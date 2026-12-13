@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:network_interface/network_interface.dart';
 
 import '../support/fake_socket_manager.dart';
+import '../support/live_topics_support.dart';
 
 /// Following live topics over the session's socket (#1127): the lease, the
 /// subscribe protocol, and what each follower hears. A real
@@ -23,7 +24,12 @@ void main() {
       managerFactory: factory.call,
     );
     var ids = 0;
-    live = LiveTopicsImpl(connection, newCorrelationId: () => 'c${++ids}');
+    live = LiveTopicsImpl(
+      connection,
+      // No retry comes due within a test: each waits a second or more.
+      random: const AtCap(),
+      newCorrelationId: () => 'c${++ids}',
+    );
   });
 
   tearDown(() async {
@@ -58,27 +64,6 @@ void main() {
     liveSocket().hear(event, data);
     await pumpEventQueue();
   }
-
-  /// A sent frame. Its data is a Map, which a record compares by identity,
-  /// so it is matched field by field.
-  Matcher sentFrame(String event, Map<String, Object?> data) =>
-      isA<RealtimeFrame>()
-          .having((f) => f.event, 'event', event)
-          .having((f) => f.data, 'data', data);
-
-  Matcher subscribe(String topic, String id) =>
-      sentFrame('subscribe', {'topic': topic, 'correlationId': id});
-
-  Matcher unsubscribe(String topic, String id) =>
-      sentFrame('unsubscribe', {'topic': topic, 'correlationId': id});
-
-  Matcher joined(Object? state, {required bool resumed}) =>
-      isA<LiveTopicJoined>()
-          .having((e) => e.state, 'state', state)
-          .having((e) => e.resumed, 'resumed', resumed);
-
-  Matcher stateChanged(Object? state) =>
-      isA<LiveTopicStateChanged>().having((e) => e.state, 'state', state);
 
   /// Hears a refusal of the subscribe with [id].
   Future<void> refuse(String id, {required int status, String? code}) =>
@@ -214,6 +199,29 @@ void main() {
       ]);
     });
 
+    test('an answer heard twice joins once', () async {
+      final heard = follow('game:1');
+      await accept();
+      await hear('topic:subscribed', {
+        'topic': 'game:1',
+        'correlationId': 'c1',
+        'state': 1,
+      });
+
+      await hear('topic:subscribed', {
+        'topic': 'game:1',
+        'correlationId': 'c1',
+        'state': 2,
+      });
+
+      expect(heard.events, [joined(1, resumed: false)]);
+
+      final later = follow('game:1');
+      await pumpEventQueue();
+
+      expect(later.events, [joined(1, resumed: false)]);
+    });
+
     test('a later follower of a joined topic gets its state at once', () async {
       final first = follow('game:1');
       await accept();
@@ -257,7 +265,10 @@ void main() {
           'correlationId': 'c1',
           'state': 1,
         });
-        expect(heard.events, [joined(1, resumed: false)]);
+        expect(heard.events, [
+          joined(1, resumed: false),
+          const LiveTopicInterrupted(),
+        ]);
 
         await hear('topic:subscribed', {
           'topic': 'game:1',
@@ -267,6 +278,7 @@ void main() {
 
         expect(heard.events, [
           joined(1, resumed: false),
+          const LiveTopicInterrupted(),
           joined(2, resumed: true),
         ]);
       },
@@ -417,7 +429,7 @@ void main() {
 
       await refuse('c1', status: 429);
 
-      expect(heard.events, isEmpty);
+      expect(heard.events, [const LiveTopicInterrupted(statusCode: 429)]);
       expect(heard.done, isFalse);
     });
 
@@ -725,6 +737,101 @@ void main() {
       expect(heard.done, isFalse);
     });
 
+    test('a cancel that fails escapes nothing', () async {
+      final lease = _StubLease(Completer<void>().future);
+      var mintsIds = true;
+      final stubbed = LiveTopicsImpl(
+        _StubConnection(lease),
+        newCorrelationId: () =>
+            mintsIds ? 'id' : throw StateError('no id could be minted'),
+      );
+      addTearDown(stubbed.close);
+
+      final errors = await errorsEscaping(() async {
+        final first = Heard(stubbed.follow('game:1'));
+        final second = Heard(stubbed.follow('game:2'));
+        lease
+          ..connected = true
+          ..hear((event: RealtimeLease.connectEvent, data: null));
+        await pumpEventQueue();
+        mintsIds = false;
+
+        // Whichever way a follower goes.
+        await first.cancelListen();
+        await second.subscription.cancel();
+        await pumpEventQueue();
+      });
+
+      expect(errors, isEmpty);
+      expect(lease.released, isTrue, reason: 'the lease is let go of anyway');
+    });
+
+    test('a frame the socket can not take escapes nothing', () async {
+      final lease = _StubLease(Completer<void>().future)..emitThrows = true;
+      final stubbed = LiveTopicsImpl(_StubConnection(lease));
+      addTearDown(stubbed.close);
+
+      final errors = await errorsEscaping(() async {
+        final heard = Heard(stubbed.follow('game:1'));
+        lease
+          ..connected = true
+          ..hear((event: RealtimeLease.connectEvent, data: null));
+        await pumpEventQueue();
+
+        await heard.subscription.cancel();
+        await pumpEventQueue();
+      });
+
+      expect(errors, isEmpty);
+      expect(lease.emits, 2, reason: 'the subscribe, then the unsubscribe');
+      expect(lease.released, isTrue);
+    });
+
+    test(
+      'close() in the turn of the last cancel lets go of the lease once',
+      () async {
+        // The cancel has the lease let go of at the end of the turn, and
+        // close() lets go of it at once.
+        final errors = await errorsEscaping(() async {
+          final heard = follow('game:1');
+          await accept();
+
+          unawaited(heard.subscription.cancel());
+          await live.close();
+          await pumpEventQueue();
+        });
+
+        expect(errors, isEmpty);
+        expect(liveSocket().disposals, 1);
+      },
+    );
+
+    for (final frameFirst in [true, false]) {
+      test('a frame in the turn of the last cancel is dropped: '
+          '${frameFirst ? 'before' : 'after'} it', () async {
+        // The lease is still held, and listened to, until the turn ends.
+        late Heard heard;
+        final errors = await errorsEscaping(() async {
+          heard = follow('game:1');
+          await accept();
+
+          if (frameFirst) {
+            liveSocket().hear('game:updated', {'topic': 'game:1', 'data': 7});
+          }
+          unawaited(heard.subscription.cancel());
+          if (!frameFirst) {
+            liveSocket().hear('game:updated', {'topic': 'game:1', 'data': 7});
+          }
+          await pumpEventQueue();
+        });
+
+        expect(errors, isEmpty);
+        expect(heard.events, isEmpty);
+        expect(heard.done, isTrue);
+        expect(liveSocket().disposed, isTrue);
+      });
+    }
+
     test('the connection closing under a follow escapes nothing', () async {
       final errors = await errorsEscaping(() async {
         follow('game:1');
@@ -781,26 +888,6 @@ void main() {
   });
 }
 
-/// One subscription, and everything its events carried.
-final class Heard {
-  Heard(this.subscription) {
-    _listening = subscription.events.listen(
-      events.add,
-      onDone: () => done = true,
-    );
-  }
-
-  final LiveTopicSubscription subscription;
-  late final StreamSubscription<LiveTopicEvent> _listening;
-
-  final List<LiveTopicEvent> events = [];
-  bool done = false;
-
-  /// Cancels the listen on the subscription's events, as a widget or bloc
-  /// does as it goes.
-  Future<void> cancelListen() => _listening.cancel();
-}
-
 /// A connection whose one lease the test drives by hand.
 final class _StubConnection implements RealtimeConnection {
   _StubConnection(this.onlyLease);
@@ -826,6 +913,15 @@ final class _StubLease implements RealtimeLease {
   /// Every frame sent while [connected], in order.
   final List<RealtimeFrame> sent = [];
 
+  /// Whether [emit] throws, as a socket that can't encode a frame would.
+  bool emitThrows = false;
+
+  /// How many times [emit] ran.
+  int emits = 0;
+
+  /// Whether [release] ran.
+  bool released = false;
+
   @override
   bool connected = false;
 
@@ -841,11 +937,14 @@ final class _StubLease implements RealtimeLease {
 
   @override
   void emit(String event, Object? data) {
+    emits += 1;
+    if (emitThrows) throw StateError('the frame could not be sent');
     if (connected) sent.add((event: event, data: data));
   }
 
   @override
   Future<void> release() async {
+    released = true;
     connected = false;
     await _frames.close();
   }

@@ -33,6 +33,10 @@ abstract interface class LiveTopics {
   /// every interrupted topic again, and starts every backoff over. Does
   /// nothing while nothing is interrupted.
   ///
+  /// Completes once a namespace that was down has answered, connected or
+  /// not, and at once otherwise. It waits on no topic's join, and never
+  /// throws.
+  ///
   /// For a pull-to-refresh, or a Try again on a screen that shows a live
   /// topic as not live.
   Future<void> retry();
@@ -46,7 +50,8 @@ abstract interface class LiveTopicSubscription {
   /// Everything the follower hears of the topic, in order.
   ///
   /// Single-subscription: it buffers until listened to. Done after
-  /// [LiveTopicLost], after [cancel], or once [LiveTopics.close] runs.
+  /// [LiveTopicLost], after [cancel], or once [LiveTopics.close] runs or the
+  /// session's connection closes.
   ///
   /// Cancelling the listen ends the follow, as [cancel] does, since nothing
   /// can listen again. Doing both counts once.
@@ -141,6 +146,12 @@ final class LiveTopicStateChanged extends LiveTopicEvent {
 ///
 /// [code] is the server's stable error code, and [statusCode] the refusal's
 /// status, when there were any.
+///
+/// A follower who joins while the topic is interrupted hears it at once.
+/// While the topic stays interrupted, it is heard again only when [code] or
+/// [statusCode] differs from the last one heard: the same failure met on
+/// every retry is not repeated. So a feature can tell a session the server
+/// refuses, a [statusCode] of 401, from the outage it came during.
 final class LiveTopicInterrupted extends LiveTopicEvent {
   const LiveTopicInterrupted({this.code, this.statusCode});
 
