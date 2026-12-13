@@ -4,6 +4,7 @@ import 'package:dio_network/src/realtime/socket_manager.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:logging/logging.dart';
 import 'package:network_interface/network_interface.dart';
+import 'package:observability/observability.dart';
 
 import '../support/fake_socket_io_server.dart';
 
@@ -232,6 +233,76 @@ void main() {
         expect(server.connects, hasLength(2));
       },
     );
+
+    test(
+      'the server ending the socket, as after auth:error, lets no error '
+      'escape',
+      () async {
+        final warnings = <LogRecord>[];
+        final previous = Logger.root.level;
+        Logger.root.level = Level.ALL;
+        addTearDown(() => Logger.root.level = previous);
+        final listening = Logger('bge.network.realtime').onRecord
+            .where((record) => record.level == Level.WARNING)
+            .listen(warnings.add);
+        addTearDown(listening.cancel);
+        final lease = connectionTo().lease('live');
+        await lease.ready(timeout: _wire);
+        final dropped = lease.frames.firstWhere(
+          (frame) => frame.event == RealtimeLease.disconnectEvent,
+        );
+
+        // The backend's `refuseSocket`: `auth:error`, then
+        // `client.disconnect(true)`, which disconnects the namespace and
+        // closes the engine connection under it.
+        final connection = server.connections.single
+          ..send('/live', 'auth:error', {'statusCode': 401})
+          ..disconnect('/live');
+        await connection.close();
+        await dropped.timeout(_wire);
+        // Whatever socket.io leaves running on the close gets its turn.
+        await Future<void>.delayed(const Duration(milliseconds: 200));
+
+        // socket_io_client 3.1.6 fails its transport's close here. Logged,
+        // with its type, and not thrown into this test's zone.
+        expect(
+          [
+            for (final record in warnings)
+              if (record.object case ContextLogMessage(:final context))
+                context['type'],
+          ],
+          contains('WebSocketConnectionClosed'),
+        );
+      },
+    );
+
+    test('an error that escapes is logged without what it carries', () async {
+      const payload = 'sentinel-payload';
+      final warnings = <LogRecord>[];
+      final listening = Logger('bge.network.realtime').onRecord
+          .where((record) => record.level == Level.WARNING)
+          .listen(warnings.add);
+      addTearDown(listening.cancel);
+      final manager = socketIoManager(
+        RealtimeEndpoint(server: server.url('/bge')),
+      );
+      addTearDown(manager.close);
+
+      // Thrown where socket.io calls back, as from its own parser. Its text
+      // names the value it was given.
+      manager.socket('/live')
+        ..onConnect(() => throw ArgumentError.value(payload, 'frame'))
+        ..connect();
+      await server.until(() => server.connects.isNotEmpty);
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+
+      final logged = warnings.single;
+      expect(
+        (logged.object! as ContextLogMessage).context,
+        {'type': 'ArgumentError'},
+      );
+      expect('${logged.message} ${logged.error}', isNot(contains(payload)));
+    });
 
     test(
       'a frame carries its payload alone, with or without the offset the '
