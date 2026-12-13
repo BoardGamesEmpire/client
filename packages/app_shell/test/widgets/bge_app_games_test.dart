@@ -21,7 +21,9 @@ import 'package:models/domain.dart';
 import 'package:network_interface/network_interface.dart';
 
 import '../support/active_server_fakes.dart';
+import '../support/fake_browser_history.dart';
 import '../support/fake_platform_bootstrap.dart';
+import '../support/fake_user_session_scope.dart';
 import '../support/navigation.dart';
 import '../support/no_later_recoveries.dart';
 
@@ -266,8 +268,12 @@ class _GamesRemote implements GamesRemoteDataSource {
     final held = this.held;
     if (held != null) return held.future;
     if (gone.contains(id)) throw const GameNotFoundException('404');
-    return (game: _catan, platformGames: platformGames);
+    return (game: stored, platformGames: platformGames);
   }
+
+  /// Catan as the server holds it, which every detail read answers. A test
+  /// may seed it, and every update changes it.
+  Game stored = _catan;
 
   @override
   Future<GameSearchResults> search(
@@ -398,7 +404,18 @@ class _GamesRemote implements GamesRemoteDataSource {
     int? minAge,
     double? complexity,
     Set<ClearableGameField> clear = const {},
-  }) => throw UnimplementedError();
+  }) async {
+    updates.add((id: id, title: title));
+    if (updateHeld case final held?) await held.future;
+    // The server's answer is the bare row, as the PATCH answers it.
+    return stored = stored.copyWith(title: title ?? stored.title);
+  }
+
+  /// The game id and title every update was sent with, in order.
+  final List<({String id, String? title})> updates = [];
+
+  /// When set, every update waits for it before it answers.
+  Completer<void>? updateHeld;
 }
 
 /// Seafarers' one expansion at its DataGateway, which the server doesn't
@@ -483,6 +500,30 @@ const CallerAccess _mayImport = CallerAccess.known({
   ),
 });
 
+/// The answer of a caller who may change every game: `update` on `Game`
+/// with extent all (#1290).
+const CallerAccess _mayEditGames = CallerAccess.known({
+  ResourceType.game: ResourceAccess(
+    create: AccessExtent.none,
+    read: AccessExtent.all,
+    update: AccessExtent.all,
+    delete: AccessExtent.none,
+    manage: AccessExtent.none,
+  ),
+});
+
+/// The answer of a caller who may change only the games they created:
+/// `update` on `Game` with extent some (#1290).
+const CallerAccess _mayEditOwnGames = CallerAccess.known({
+  ResourceType.game: ResourceAccess(
+    create: AccessExtent.none,
+    read: AccessExtent.all,
+    update: AccessExtent.some,
+    delete: AccessExtent.none,
+    manage: AccessExtent.none,
+  ),
+});
+
 /// The Games destination (#414) and the screens behind it (#42).
 void main() {
   late _MockAppBootstrapCubit cubit;
@@ -526,13 +567,15 @@ void main() {
     bool withGrant = true,
     GameSearchStreamSource? streamSource,
     SessionLease? lease,
+    UserSessionScope? userSessionScope,
+    bool withAccess = true,
   }) => FakeActiveServerScope(
     buildActiveServer(
       FakeAuthRepository(initialSession: testAuthResponse()),
       gamesRemoteDataSource: withGames ? games : null,
       listLayoutRepository: layouts,
       dataGatewayRemoteDataSource: dataGateways,
-      callerAccess: access,
+      callerAccess: withAccess ? access : null,
       gameCollectionRepository: collection,
       gameCollectionHydrationStatus: collectionHydration,
       syncOperationSender: sender,
@@ -540,6 +583,7 @@ void main() {
       dataGatewaySearchGrant: withGrant ? DataGatewaySearchGrant() : null,
       gameSearchStreamSource: streamSource,
       sessionLease: lease,
+      userSessionScope: userSessionScope,
     ),
   );
 
@@ -553,6 +597,9 @@ void main() {
     bool withGrant = true,
     GameSearchStreamSource? streamSource,
     SessionLease? lease,
+    UserSessionScope? userSessionScope,
+    bool withAccess = true,
+    bool web = false,
   }) async {
     when(() => cubit.activeServerScope).thenReturn(
       activeServer(
@@ -564,6 +611,8 @@ void main() {
         withGrant: withGrant,
         streamSource: streamSource,
         lease: lease,
+        userSessionScope: userSessionScope,
+        withAccess: withAccess,
       ),
     );
     whenListen(
@@ -571,7 +620,9 @@ void main() {
       const Stream<AppBootstrapState>.empty(),
       initialState: const AppBootstrapReady(),
     );
-    await tester.pumpWidget(BgeApp(bootstrapCubit: cubit));
+    await tester.pumpWidget(
+      BgeApp(bootstrapCubit: cubit, browserOwnsBack: web),
+    );
     await tester.pumpAndSettle();
   }
 
@@ -1860,4 +1911,480 @@ void main() {
       expect(find.byType(GameDetailScreen), findsOneWidget);
     });
   });
+  group("a game's edit page (#1290)", () {
+    /// Opens Catan's page from the Games list.
+    Future<void> openCatan(WidgetTester tester) async {
+      await openGames(tester);
+      await tester.tap(find.byKey(GameBrowseScreen.rowKey('g_catan')));
+      await tester.pumpAndSettle();
+      expect(find.byType(GameDetailScreen), findsOneWidget);
+    }
+
+    /// Opens the edit page from the game's page, and puts [title] in its
+    /// title field.
+    Future<void> editTitle(WidgetTester tester, String title) async {
+      await tester.tap(find.byKey(GameDetailScreen.editKey));
+      await tester.pumpAndSettle();
+      expect(find.byType(GameEditScreen), findsOneWidget);
+      await tester.enterText(
+        find.byKey(GameEditScreen.fieldKey(GameEditControls.title)),
+        title,
+      );
+      await tester.pumpAndSettle();
+    }
+
+    GoRouter routerOf(WidgetTester tester) =>
+        tester.widget<MaterialApp>(find.byType(MaterialApp)).routerConfig!
+            as GoRouter;
+
+    testWidgets('staff opens Edit from a game, saves a title, and the page '
+        'shows it', (tester) async {
+      access.current = _mayEditGames;
+      await pumpHome(tester);
+      await openCatan(tester);
+      games.fetched.clear();
+
+      await editTitle(tester, 'Catan: Revised');
+      expect(
+        routerOf(tester).state.uri.path,
+        AppRoutes.gameEditOf('g_catan'),
+      );
+      final save = find.byKey(GameEditScreen.saveKey);
+      await tester.ensureVisible(save);
+      await tester.pumpAndSettle();
+      await tester.tap(save);
+      await tester.pumpAndSettle();
+
+      expect(games.updates, [(id: 'g_catan', title: 'Catan: Revised')]);
+      // Back on the game, which was read again for the new title: once by
+      // the edit page as it opened, and once by the game's page after the
+      // save.
+      expect(find.byType(GameEditScreen), findsNothing);
+      expect(find.byType(GameDetailScreen), findsOneWidget);
+      expect(
+        routerOf(tester).state.uri.path,
+        AppRoutes.gameDetailOf('g_catan'),
+      );
+      // Read again exactly once after the save, though the push also
+      // answered: the game's page hears of the save from the shell alone.
+      expect(games.fetched, ['g_catan', 'g_catan']);
+      expect(
+        find.descendant(
+          of: find.byType(GameDetailScreen),
+          matching: find.text('Catan: Revised'),
+        ),
+        findsWidgets,
+      );
+      expect(find.text('Game updated'), findsOneWidget);
+    });
+
+    testWidgets('an edit page reached straight from a link, saved, returns '
+        'to the game, which reads the new title', (tester) async {
+      access.current = _mayEditGames;
+      await pumpHome(tester);
+      // As a reload on the edit page's address, or a pasted link: the game's
+      // page is built beneath without a push.
+      routerOf(tester).go(AppRoutes.gameEditOf('g_catan'));
+      await tester.pumpAndSettle();
+      expect(find.byType(GameEditScreen), findsOneWidget);
+      games.fetched.clear();
+
+      await tester.enterText(
+        find.byKey(GameEditScreen.fieldKey(GameEditControls.title)),
+        'Catan: Revised',
+      );
+      await tester.pumpAndSettle();
+      final save = find.byKey(GameEditScreen.saveKey);
+      await tester.ensureVisible(save);
+      await tester.pumpAndSettle();
+      await tester.tap(save);
+      await tester.pumpAndSettle();
+
+      expect(games.updates, [(id: 'g_catan', title: 'Catan: Revised')]);
+      expect(find.byType(GameEditScreen), findsNothing);
+      expect(find.byType(GameDetailScreen), findsOneWidget);
+      expect(
+        routerOf(tester).state.uri.path,
+        AppRoutes.gameDetailOf('g_catan'),
+      );
+      expect(games.fetched, ['g_catan']);
+      expect(
+        find.descendant(
+          of: find.byType(GameDetailScreen),
+          matching: find.text('Catan: Revised'),
+        ),
+        findsWidgets,
+      );
+      expect(find.text('Game updated'), findsOneWidget);
+    });
+
+    testWidgets('a user named only after the game page was built still sees '
+        'Edit on a game they created', (tester) async {
+      // A cold start, such as a reload: the route is built while the
+      // session scope is still being installed, before it names the user.
+      final scope = FakeUserSessionScope();
+      games.stored = _catan.copyWith(createdById: 'u1');
+      await pumpHome(
+        tester,
+        lease: FakeSessionLease(),
+        userSessionScope: scope,
+      );
+      await openCatan(tester);
+      expect(find.byKey(GameDetailScreen.editKey), findsNothing);
+
+      scope.activeUserId = 'u1';
+      access.current = _mayEditOwnGames;
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(GameDetailScreen.editKey), findsOneWidget);
+    });
+
+    testWidgets('an edit page reached by a link while the session is still '
+        'starting opens the form once it is live, and the game beneath it '
+        'offers Edit', (tester) async {
+      // A cold start on the edit page's address: both pages are built
+      // before the session scope has registered its access reader.
+      final starting = Completer<void>();
+      access.current = _mayEditGames;
+      final scope = _StartingUserSessionScope(starting.future);
+      await pumpHome(
+        tester,
+        lease: FakeSessionLease(),
+        userSessionScope: scope,
+        withAccess: false,
+      );
+      routerOf(tester).go(AppRoutes.gameEditOf('g_catan'));
+      // The page waits, spinning, so it never settles.
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.byType(GameEditScreen), findsOneWidget);
+      expect(find.byKey(GameEditScreen.loadingKey), findsOneWidget);
+
+      cubit.activeServerScope!.active!.container
+          .registerSingleton<CallerAccessRepository>(access);
+      starting.complete();
+      await tester.pumpAndSettle();
+
+      expect(
+        find.byKey(GameEditScreen.fieldKey(GameEditControls.title)),
+        findsOneWidget,
+      );
+
+      routerOf(tester).pop();
+      await tester.pumpAndSettle();
+      expect(find.byType(GameDetailScreen), findsOneWidget);
+      expect(find.byKey(GameDetailScreen.editKey), findsOneWidget);
+    });
+
+    testWidgets('a game page reached by a link while the session is still '
+        'starting offers Edit once it is live', (tester) async {
+      final starting = Completer<void>();
+      access.current = _mayEditGames;
+      final scope = _StartingUserSessionScope(starting.future);
+      await pumpHome(
+        tester,
+        lease: FakeSessionLease(),
+        userSessionScope: scope,
+        withAccess: false,
+      );
+      routerOf(tester).go(AppRoutes.gameDetailOf('g_catan'));
+      await tester.pumpAndSettle();
+      expect(find.byType(GameDetailScreen), findsOneWidget);
+      expect(find.byKey(GameDetailScreen.editKey), findsNothing);
+
+      cubit.activeServerScope!.active!.container
+          .registerSingleton<CallerAccessRepository>(access);
+      starting.complete();
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(GameDetailScreen.editKey), findsOneWidget);
+    });
+
+    testWidgets('a member without update access sees no Edit', (
+      tester,
+    ) async {
+      access.current = FakeCallerAccessRepository.of({
+        ResourceType.game: AccessExtent.all,
+      });
+      await pumpHome(tester);
+      await openCatan(tester);
+
+      expect(find.byKey(GameDetailScreen.editKey), findsNothing);
+
+      // The page follows the session's access: the same page offers Edit
+      // once the answer allows it.
+      access.current = _mayEditGames;
+      await tester.pumpAndSettle();
+      expect(find.byKey(GameDetailScreen.editKey), findsOneWidget);
+    });
+
+    testWidgets('the user who created a game sees Edit with update on games '
+        'they created', (tester) async {
+      access.current = _mayEditOwnGames;
+      games.stored = _catan.copyWith(createdById: 'u1');
+      await pumpHome(
+        tester,
+        userSessionScope: FakeUserSessionScope()..activeUserId = 'u1',
+      );
+      await openCatan(tester);
+      expect(find.byKey(GameDetailScreen.editKey), findsOneWidget);
+
+      await tester.tap(find.byKey(GameDetailScreen.editKey));
+      await tester.pumpAndSettle();
+      // The edit page asks the same, so it offers the form.
+      expect(
+        find.byKey(GameEditScreen.fieldKey(GameEditControls.title)),
+        findsOneWidget,
+      );
+      expect(find.byKey(GameEditScreen.notAllowedKey), findsNothing);
+    });
+
+    testWidgets("someone else's game shows no Edit with update on games they "
+        'created', (tester) async {
+      access.current = _mayEditOwnGames;
+      games.stored = _catan.copyWith(createdById: 'u2');
+      await pumpHome(
+        tester,
+        userSessionScope: FakeUserSessionScope()..activeUserId = 'u1',
+      );
+      await openCatan(tester);
+
+      expect(find.byKey(GameDetailScreen.editKey), findsNothing);
+    });
+
+    testWidgets('a save that answers once the session has ended leaves the '
+        'edit page where it is', (tester) async {
+      access.current = _mayEditGames;
+      final lease = FakeSessionLease();
+      await pumpHome(tester, lease: lease);
+      await openCatan(tester);
+      await editTitle(tester, 'Catan: Revised');
+      final held = games.updateHeld = Completer<void>();
+
+      final save = find.byKey(GameEditScreen.saveKey);
+      await tester.ensureVisible(save);
+      await tester.pumpAndSettle();
+      await tester.tap(save);
+      await tester.pump();
+      expect(games.updates, hasLength(1));
+
+      // A user switch ends the session in the same turn that it routes
+      // away, so the save's way out must not act on the stack (#928).
+      lease.isLive = false;
+      held.complete();
+      // Not a settle: a saved form keeps Save's spinner while it waits to
+      // leave, and here nothing takes it away.
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+
+      expect(find.byType(GameEditScreen), findsOneWidget);
+      expect(
+        routerOf(tester).state.uri.path,
+        AppRoutes.gameEditOf('g_catan'),
+      );
+      expect(find.text('Game updated'), findsNothing);
+    });
+
+    testWidgets('an edit page reached by a link before the access has '
+        'answered waits for it, and opens the form once it allows', (
+      tester,
+    ) async {
+      // A cold start on the edit page's address: the session's first ask
+      // hasn't come back.
+      await pumpHome(tester);
+      routerOf(tester).go(AppRoutes.gameEditOf('g_catan'));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(GameEditScreen), findsOneWidget);
+      expect(find.byKey(GameEditScreen.notAllowedKey), findsNothing);
+      expect(access.refreshCount, greaterThan(0));
+
+      access.current = _mayEditGames;
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(GameEditScreen.notAllowedKey), findsNothing);
+      expect(
+        find.byKey(GameEditScreen.fieldKey(GameEditControls.title)),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets("the browser's Back from the edit page leaves Edit working", (
+      tester,
+    ) async {
+      final history = FakeBrowserHistory.install(tester);
+      access.current = _mayEditGames;
+      await pumpHome(tester, web: true);
+      await openCatan(tester);
+      await tester.tap(find.byKey(GameDetailScreen.editKey));
+      await tester.pumpAndSettle();
+      expect(history.locations.last, AppRoutes.gameEditOf('g_catan'));
+
+      await history.back();
+      expect(find.byType(GameEditScreen), findsNothing);
+      expect(history.locations.last, AppRoutes.gameDetailOf('g_catan'));
+
+      await tester.tap(find.byKey(GameDetailScreen.editKey));
+      await tester.pumpAndSettle();
+      expect(find.byType(GameEditScreen), findsOneWidget);
+    });
+
+    testWidgets("the browser's Back with an edit asks first: Keep editing "
+        'stays, Discard goes', (tester) async {
+      final history = FakeBrowserHistory.install(tester);
+      access.current = _mayEditGames;
+      await pumpHome(tester, web: true);
+      await openCatan(tester);
+      await editTitle(tester, 'Catan: Revised');
+
+      await history.back();
+      expect(find.byKey(GameEditScreen.keepEditingKey), findsOneWidget);
+      expect(find.byType(GameEditScreen), findsOneWidget);
+      await tester.tap(find.byKey(GameEditScreen.keepEditingKey));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(find.text('Catan: Revised'), findsOneWidget);
+      expect(
+        routerOf(tester).state.uri.path,
+        AppRoutes.gameEditOf('g_catan'),
+      );
+
+      await history.back();
+      await tester.tap(find.byKey(GameEditScreen.discardKey));
+      await tester.pumpAndSettle();
+
+      // Asked once: the router carries the leaving out unasked.
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(find.byType(GameEditScreen), findsNothing);
+      expect(find.byType(GameDetailScreen), findsOneWidget);
+      expect(
+        routerOf(tester).state.uri.path,
+        AppRoutes.gameDetailOf('g_catan'),
+      );
+      expect(games.updates, isEmpty);
+    });
+
+    testWidgets('a tab move with an edit asks first: Keep editing stays with '
+        'the edit, Discard goes', (tester) async {
+      access.current = _mayEditGames;
+      await pumpHome(tester);
+      await openCatan(tester);
+      await editTitle(tester, 'Catan: Revised');
+
+      await goToDestination(tester, 'home');
+      expect(find.byKey(GameEditScreen.keepEditingKey), findsOneWidget);
+      await tester.tap(find.byKey(GameEditScreen.keepEditingKey));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(find.byType(GameEditScreen), findsOneWidget);
+      expect(find.text('Catan: Revised'), findsOneWidget);
+      expect(
+        routerOf(tester).state.uri.path,
+        AppRoutes.gameEditOf('g_catan'),
+      );
+
+      await goToDestination(tester, 'home');
+      await tester.tap(find.byKey(GameEditScreen.discardKey));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(find.byType(GameEditScreen), findsNothing);
+      expect(routerOf(tester).state.uri.path, AppRoutes.home);
+      expect(games.updates, isEmpty);
+    });
+
+    testWidgets('an untouched edit page goes at a tab move, unasked', (
+      tester,
+    ) async {
+      access.current = _mayEditGames;
+      await pumpHome(tester);
+      await openCatan(tester);
+      await tester.tap(find.byKey(GameDetailScreen.editKey));
+      await tester.pumpAndSettle();
+
+      await goToDestination(tester, 'home');
+
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(find.byType(GameEditScreen), findsNothing);
+      expect(routerOf(tester).state.uri.path, AppRoutes.home);
+    });
+
+    testWidgets('a save leaves for the game without a question', (
+      tester,
+    ) async {
+      access.current = _mayEditGames;
+      await pumpHome(tester);
+      await openCatan(tester);
+      await editTitle(tester, 'Catan: Revised');
+      final save = find.byKey(GameEditScreen.saveKey);
+      await tester.ensureVisible(save);
+      await tester.pumpAndSettle();
+
+      await tester.tap(save);
+      await tester.pumpAndSettle();
+
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(find.byType(GameEditScreen), findsNothing);
+      expect(find.byType(GameDetailScreen), findsOneWidget);
+
+      // And nothing is asked of the next move either.
+      await goToDestination(tester, 'home');
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(routerOf(tester).state.uri.path, AppRoutes.home);
+    });
+
+    testWidgets('Back with an edit asks first, and Discard leaves the edit '
+        'page for the game, which stays and is not read again', (
+      tester,
+    ) async {
+      access.current = _mayEditGames;
+      await pumpHome(tester);
+      await openCatan(tester);
+      games.fetched.clear();
+      await editTitle(tester, 'Catan: Revised');
+
+      // The system's Back, through go_router.
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.byKey(GameEditScreen.discardKey), findsOneWidget);
+      expect(find.byType(GameEditScreen), findsOneWidget);
+
+      await tester.tap(find.byKey(GameEditScreen.discardKey));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(GameEditScreen.discardKey), findsNothing);
+      expect(find.byType(GameEditScreen, skipOffstage: false), findsNothing);
+      expect(find.byType(GameDetailScreen), findsOneWidget);
+      expect(
+        routerOf(tester).state.uri.path,
+        AppRoutes.gameDetailOf('g_catan'),
+      );
+      expect(games.updates, isEmpty);
+      // Only the edit page's own read: nothing was saved.
+      expect(games.fetched, ['g_catan']);
+      expect(find.text('Game updated'), findsNothing);
+    });
+  });
+}
+
+/// A user scope whose activation lands only once [_started] completes, as a
+/// session still being installed.
+class _StartingUserSessionScope implements UserSessionScope {
+  _StartingUserSessionScope(this._started);
+
+  final Future<void> _started;
+
+  @override
+  String? activeUserId;
+
+  @override
+  Future<void> activate(String userId) async {
+    await _started;
+    activeUserId = userId;
+  }
+
+  @override
+  Future<void> deactivate() async => activeUserId = null;
 }
