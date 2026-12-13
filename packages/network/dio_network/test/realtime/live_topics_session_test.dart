@@ -191,6 +191,7 @@ void main() {
 
       t
         ..answer('game:1', 'c1')
+        ..answer('game:2', 'c2')
         ..elapse(const Duration(seconds: 30));
 
       expect(
@@ -429,6 +430,32 @@ void main() {
       t.flush();
 
       expect(t.sent(), [subscribe('game:2', 'c1'), subscribe('game:1', 'c2')]);
+    });
+
+    _testLive('a revoke of an earlier following loses nothing', (t) {
+      // The topic's own subscribe is still to go out, and decides.
+      t.guard.next = Completer()..complete(SessionConfirmation.confirmed);
+      final first = t.follow('game:1');
+      t
+        ..follow('game:2')
+        ..accept()
+        ..answer('game:1', 'c1');
+      unawaited(first.subscription.cancel());
+      t.flush();
+      final answer = Completer<SessionConfirmation>();
+      t.guard.next = answer;
+      final again = t.follow('game:1');
+      t
+        ..flush()
+        ..hear('topic:revoked', {'topic': 'game:1', 'code': 'GONE'});
+
+      expect(again.events, isEmpty);
+      expect(again.done, isFalse);
+
+      answer.complete(SessionConfirmation.confirmed);
+      t.flush();
+
+      expect(t.sent().last, subscribe('game:1', 'c4'));
     });
 
     _testLive('closing sends nothing after', (t) {

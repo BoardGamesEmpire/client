@@ -84,6 +84,7 @@ void main() {
 
       t
         ..accept()
+        ..answer('game:1', 'c2')
         ..elapse(const Duration(minutes: 5));
 
       expect(t.socket.connects, 1);
@@ -137,7 +138,7 @@ void main() {
       }
     });
 
-    _testLive('a reconnect that gets through starts the backoff over', (t) {
+    _testLive('a topic joining starts the reconnect backoff over', (t) {
       t
         ..follow('game:1')
         ..accept()
@@ -149,6 +150,7 @@ void main() {
 
       t
         ..accept()
+        ..answer('game:1', 'c2')
         ..drop('io server disconnect', reconnects: false)
         ..elapse(const Duration(milliseconds: 999));
 
@@ -157,6 +159,29 @@ void main() {
       t.elapse(const Duration(milliseconds: 1));
 
       expect(t.socket.connects, 4, reason: '1 s after the drop, not 4 s');
+    });
+
+    _testLive('a server that takes each connect and drops it is asked ever '
+        'more slowly', (t) {
+      t
+        ..follow('game:1')
+        ..accept()
+        ..drop('io server disconnect', reconnects: false);
+
+      var connects = 1;
+      for (final seconds in [1, 2, 4, 8, 16, 30, 30]) {
+        t.elapse(Duration(seconds: seconds) - const Duration(milliseconds: 1));
+
+        expect(t.socket.connects, connects, reason: 'before $seconds s');
+
+        t.elapse(const Duration(milliseconds: 1));
+
+        expect(t.socket.connects, connects += 1, reason: 'at $seconds s');
+
+        t
+          ..accept()
+          ..drop('io server disconnect', reconnects: false);
+      }
     });
 
     _testLive('a reconnect that fails is told only when its cause differs', (
@@ -270,7 +295,7 @@ void main() {
         lease
           ..connected = true
           ..hear((event: RealtimeLease.connectEvent, data: null));
-        async.elapse(const Duration(minutes: 5));
+        async.elapse(const Duration(seconds: 9));
 
         expect(lease.readies, readies);
         expect(lease.sent, [subscribe('game:1', 's1')]);
@@ -442,16 +467,23 @@ void main() {
       expect(other.events, hasLength(1), reason: 'only the topic it names');
     });
 
-    for (final (description, status, code) in [
-      ('a 429 refusal retries the subscribe with backoff', 429, null),
-      ('a 503 refusal retries', 503, 'DATABASE_UNAVAILABLE'),
-      ('a refusal with no status retries', null, null),
+    for (final (description, status, code, fields) in [
+      ('a 429 refusal retries the subscribe with backoff', 429, null, null),
+      ('a 503 refusal retries', 503, 'DATABASE_UNAVAILABLE', null),
+      ('a refusal with no status retries', null, null, null),
+      ('a 408 refusal retries', 408, null, null),
+      (
+        'a 409 the server says to retry retries',
+        409,
+        'DEADLOCK',
+        {'retryable': true},
+      ),
     ]) {
       _testLive(description, (t) {
         final heard = t.follow('game:1');
         t
           ..accept()
-          ..refuse('c1', status: status, code: code);
+          ..refuse('c1', status: status, code: code, fields: fields ?? {});
 
         expect(heard.events, [
           LiveTopicInterrupted(code: code, statusCode: status),
@@ -545,7 +577,7 @@ void main() {
         ..hear('topic:unavailable', {'topic': 'game:1', 'code': 'X'})
         ..hear('topic:unavailable', {'topic': 'game:1', 'code': 'X'})
         ..hear('topic:unavailable', {'topic': 'game:1', 'code': 'Y'})
-        ..elapse(const Duration(minutes: 5));
+        ..elapse(const Duration(seconds: 9));
 
       expect(heard.events, [
         joined(null, resumed: false),
@@ -585,7 +617,7 @@ void main() {
         ..accept()
         ..refuse('c1', status: 503)
         ..refuse('c1', status: 503)
-        ..elapse(const Duration(minutes: 5));
+        ..elapse(const Duration(seconds: 9));
 
       expect(t.sent(), [
         subscribe('game:1', 'c1'),
@@ -628,7 +660,7 @@ void main() {
         subscribe('game:1', 'c2'),
       ]);
 
-      t.elapse(const Duration(minutes: 5));
+      t.elapse(const Duration(seconds: 9));
 
       expect(t.sent(), hasLength(2), reason: 'its own wait was called off');
       expect(heard.events, [
@@ -644,6 +676,7 @@ void main() {
       t
         ..follow('game:2')
         ..accept()
+        ..answer('game:2', 'c2')
         ..refuse('c1', status: 429);
 
       unawaited(heard.subscription.cancel());
@@ -666,6 +699,7 @@ void main() {
         ..follow('game:2')
         ..accept()
         ..answer('game:1', 'c1')
+        ..answer('game:2', 'c2')
         ..hear('topic:unavailable', {'topic': 'game:1', 'code': 'X'})
         ..hear('topic:revoked', {'topic': 'game:1', 'code': 'GONE'});
 
@@ -678,6 +712,181 @@ void main() {
     });
   });
 
+  group('a subscribe the server leaves unanswered', () {
+    _testLive('interrupts the topic after 10 s, and goes out again', (t) {
+      final heard = t.follow('game:1');
+      t
+        ..accept()
+        ..elapse(const Duration(milliseconds: 9999));
+
+      expect(heard.events, isEmpty);
+
+      t.elapse(const Duration(milliseconds: 1));
+
+      expect(heard.events, [const LiveTopicInterrupted()]);
+      expect(t.sent(), [subscribe('game:1', 'c1')]);
+
+      t.elapse(const Duration(seconds: 1));
+
+      expect(t.sent(), [subscribe('game:1', 'c1'), subscribe('game:1', 'c2')]);
+
+      // Overdue again, and told once: it is the same gap.
+      t.elapse(const Duration(seconds: 12));
+
+      expect(t.sent().last, subscribe('game:1', 'c3'));
+      expect(heard.events, hasLength(1));
+
+      t
+        ..answer('game:1', 'c3')
+        ..elapse(const Duration(minutes: 5));
+
+      expect(heard.events.last, joined(null, resumed: true));
+      expect(t.sent(), hasLength(3), reason: 'nothing is left waiting');
+    });
+
+    _testLive('joins all the same if the answer comes late', (t) {
+      // A slow server's answer is still the latest subscribe's.
+      final heard = t.follow('game:1');
+      t
+        ..accept()
+        ..elapse(const Duration(milliseconds: 10500))
+        ..answer('game:1', 'c1', state: 1);
+
+      expect(heard.events, [
+        const LiveTopicInterrupted(),
+        joined(1, resumed: true),
+      ]);
+
+      t.elapse(const Duration(minutes: 5));
+
+      expect(t.sent(), [subscribe('game:1', 'c1')]);
+    });
+
+    _testLive('is lost all the same if it is refused late', (t) {
+      final heard = t.follow('game:1');
+      t
+        ..accept()
+        ..elapse(const Duration(milliseconds: 10500))
+        ..refuse('c1', status: 404, code: 'LIVE_TOPIC_NOT_FOUND');
+
+      expect(
+        heard.events.last,
+        const LiveTopicLost(code: 'LIVE_TOPIC_NOT_FOUND', statusCode: 404),
+      );
+    });
+
+    _testLive('goes out again at once on retry()', (t) {
+      t
+        ..follow('game:1')
+        ..accept()
+        ..elapse(const Duration(seconds: 10));
+
+      unawaited(t.live.retry());
+      t.flush();
+
+      expect(t.sent(), [subscribe('game:1', 'c1'), subscribe('game:1', 'c2')]);
+    });
+
+    _testLive('is waited on no more once its topic is unfollowed', (t) {
+      final heard = t.follow('game:1');
+      t
+        ..follow('game:2')
+        ..accept()
+        ..answer('game:2', 'c2');
+      unawaited(heard.subscription.cancel());
+      t.flush();
+
+      expect(t.async.pendingTimers, isEmpty);
+    });
+
+    test('is tried again when the socket could not take it', () {
+      fakeAsync((async) {
+        final lease = _ScriptedLease()
+          ..connected = true
+          ..emitThrows = true;
+        var ids = 0;
+        final live = LiveTopicsImpl(
+          _ScriptedConnection(lease),
+          random: const AtCap(),
+          newCorrelationId: () => 's${++ids}',
+        );
+        final heard = Heard(live.follow('game:1'));
+        async.flushMicrotasks();
+
+        expect(lease.emits, 1);
+        expect(heard.events, [const LiveTopicInterrupted()]);
+
+        lease.emitThrows = false;
+        async.elapse(const Duration(seconds: 1));
+
+        expect(lease.sent, [subscribe('game:1', 's2')]);
+
+        unawaited(live.close());
+        async.flushMicrotasks();
+      });
+    });
+  });
+
+  group('a revoke that crosses a later subscribe', () {
+    /// Joins `game:1`, unfollows it and follows it again on one connect,
+    /// whose new subscribe goes out as c4. The server's revoke of the first
+    /// following then arrives.
+    Heard revokeCrossing(_Live t) {
+      final first = t.follow('game:1');
+      t
+        ..follow('game:2')
+        ..accept()
+        ..answer('game:1', 'c1')
+        ..answer('game:2', 'c2');
+      unawaited(first.subscription.cancel());
+      t.flush();
+      final again = t.follow('game:1');
+      t
+        ..flush()
+        ..hear('topic:revoked', {'topic': 'game:1', 'code': 'GONE'});
+
+      expect(t.sent().last, subscribe('game:1', 'c4'));
+      return again;
+    }
+
+    _testLive('does not lose the topic, which is subscribed again', (t) {
+      final heard = revokeCrossing(t);
+
+      expect(heard.done, isFalse);
+      expect(heard.events, [const LiveTopicInterrupted(code: 'GONE')]);
+
+      t.elapse(const Duration(seconds: 1));
+
+      expect(t.sent().last, subscribe('game:1', 'c5'));
+
+      t.answer('game:1', 'c5');
+
+      expect(heard.events.last, joined(null, resumed: true));
+    });
+
+    _testLive('makes the answer it crossed no longer trusted', (t) {
+      // The server joins, and may revoke before it answers, so the answer
+      // can't say whether the socket is still in the topic.
+      final heard = revokeCrossing(t);
+      t.answer('game:1', 'c4');
+
+      expect(heard.events, [const LiveTopicInterrupted(code: 'GONE')]);
+    });
+
+    _testLive('loses the topic once the next subscribe is refused', (t) {
+      final heard = revokeCrossing(t);
+      t
+        ..elapse(const Duration(seconds: 1))
+        ..refuse('c5', status: 404, code: 'LIVE_TOPIC_NOT_FOUND');
+
+      expect(
+        heard.events.last,
+        const LiveTopicLost(code: 'LIVE_TOPIC_NOT_FOUND', statusCode: 404),
+      );
+      expect(heard.done, isTrue);
+    });
+  });
+
   group('a refused unsubscribe', () {
     /// Follows `game:1` (c1) and `game:2` (c2), then unfollows `game:1`,
     /// whose unsubscribe goes out as c3. Returns the follower of `game:2`,
@@ -685,7 +894,9 @@ void main() {
     Heard unfollowOne(_Live t) {
       final one = t.follow('game:1');
       final holder = t.follow('game:2');
-      t.accept();
+      t
+        ..accept()
+        ..answer('game:2', 'c2');
       unawaited(one.subscription.cancel());
       t.async.flushMicrotasks();
 
@@ -735,7 +946,7 @@ void main() {
         t.refuse('c3', status: 429, pattern: 'unsubscribe');
 
         final again = t.follow('game:1');
-        t.elapse(const Duration(minutes: 5));
+        t.elapse(const Duration(seconds: 9));
 
         expect(t.sent(), hasLength(4));
         expect(t.sent().last, subscribe('game:1', 'c4'));
@@ -754,7 +965,7 @@ void main() {
         final again = t.follow('game:1');
         t
           ..refuse('c3', status: 429, pattern: 'unsubscribe')
-          ..elapse(const Duration(minutes: 5));
+          ..elapse(const Duration(seconds: 9));
 
         expect(t.sent(), hasLength(4));
         expect(t.sent().last, subscribe('game:1', 'c4'));
@@ -835,6 +1046,7 @@ void main() {
         ..refuse('c3', status: 429, pattern: 'unsubscribe')
         ..drop('transport close')
         ..accept()
+        ..answer('game:2', 'c4')
         ..elapse(const Duration(minutes: 5));
 
       expect(t.sent(), hasLength(4));
@@ -867,7 +1079,8 @@ void main() {
       // c(2n+3), so the first unsubscribe is c3 and the 201st c403.
       t
         ..follow('hold')
-        ..accept();
+        ..accept()
+        ..answer('hold', 'c1');
       for (var n = 0; n <= 200; n++) {
         final heard = t.follow('game:$n');
         t.async.flushMicrotasks();
@@ -1353,7 +1566,7 @@ void main() {
           subscribe('game:1', 'c3'),
         ]);
 
-        t.elapse(const Duration(minutes: 5));
+        t.elapse(const Duration(seconds: 9));
 
         expect(t.sent(), hasLength(3), reason: 'its own wait was called off');
 
@@ -1398,7 +1611,7 @@ void main() {
       expect(heard.events, [const LiveTopicInterrupted()]);
 
       unawaited(t.live.retry());
-      t.elapse(const Duration(minutes: 5));
+      t.elapse(const Duration(seconds: 9));
 
       expect(t.sent(), [
         subscribe('game:1', 'c1'),
@@ -1598,7 +1811,8 @@ void main() {
       final one = t.follow('game:1');
       t
         ..follow('game:2')
-        ..accept();
+        ..accept()
+        ..answer('game:2', 'c2');
       unawaited(one.subscription.cancel());
       t
         ..refuse('c3', status: 429, pattern: 'unsubscribe')

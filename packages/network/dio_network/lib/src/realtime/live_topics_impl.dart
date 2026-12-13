@@ -65,7 +65,13 @@ import 'package:observability/observability.dart';
 /// `unsubscribe` the socket sent, and may answer an earlier subscribe late
 /// or never. So each live topic remembers only its latest subscribe's
 /// correlation id, and a `topic:subscribed` or a refusal carrying any other
-/// id changes nothing. Nothing waits on an answer.
+/// id changes nothing. No subscribe a later one has overtaken is waited on.
+///
+/// The latest is, for [_answerWait]. A server that can't say by then
+/// interrupts the live topic, which is subscribed again after its own
+/// backoff, so a check that hangs or a frame that is lost never leaves a
+/// follower waiting unheard. Its id is kept meanwhile, so a slow answer that
+/// comes before the next subscribe goes out still counts.
 ///
 /// ## What a follower hears
 ///
@@ -81,9 +87,11 @@ import 'package:observability/observability.dart';
 ///   answers. A frame for a live topic nobody follows is dropped.
 /// - `topic:state` is a [LiveTopicStateChanged], and sets the state a new
 ///   follower joins with.
-/// - `topic:revoked`, or a final refusal of the latest subscribe (any 4xx but
-///   401 and 429), loses the live topic: its followers hear [LiveTopicLost]
-///   and their events are done.
+/// - `topic:revoked`, or a final refusal of the latest subscribe
+///   ([LiveRefusal]'s `isFinal`), loses the live topic: its followers hear
+///   [LiveTopicLost] and their events are done. A `topic:revoked` that a
+///   later subscribe crossed on the way ends only the following before it:
+///   see [_revoked].
 /// - Anything that stops a live topic being followed for now interrupts it:
 ///   [LiveTopicInterrupted], with the code and status there were. While it
 ///   stays interrupted, a cause is told again only when its code or status
@@ -109,8 +117,9 @@ import 'package:observability/observability.dart';
 ///   ([RealtimeLease.ready]) after a backoff of the namespace's own, and
 ///   again after each ask that fails, whatever socket.io is doing about it
 ///   meanwhile. A connect, socket.io's or an ask's, subscribes every live
-///   topic again and starts that backoff over, unless a refusal holds it, as
-///   below.
+///   topic again. That backoff starts over once a live topic joins, not on
+///   the connect: a server can take each connect and drop it, and would be
+///   asked again about every second.
 /// - **The server refuses the session,** with a 401 on the handshake, with
 ///   `auth:error`, after which it disconnects the namespace, or with a 401
 ///   refusal of a subscribe. Every live topic the refusal reaches is
@@ -126,8 +135,9 @@ import 'package:observability/observability.dart';
 ///   topic joins or [retry] runs, so a refusal that stands is reported once,
 ///   not on every ask. A connect alone doesn't end them: a server can take
 ///   the handshake and still refuse every frame.
-/// - **`topic:unavailable`, or a subscribe refused for now** (a 429, a 5xx,
-///   or no status) interrupts its live topic, which is subscribed again
+/// - **`topic:unavailable`, or a subscribe refused for now, unanswered in
+///   time, or that the socket can't take,** interrupts its live topic, which
+///   is subscribed again
 ///   after a backoff of its own. That backoff starts over once the live
 ///   topic joins. A subscribe that goes out sooner, with another live
 ///   topic's or on a connect, calls the wait off.
@@ -135,8 +145,8 @@ import 'package:observability/observability.dart';
 ///   interrupted. Otherwise the namespace's backoff and the interrupted live
 ///   topics' start over, and none of them waits any longer: a namespace that
 ///   is down is asked for at once, and on one that is connected each
-///   interrupted live topic is subscribed again, unless its subscribe is
-///   still waiting on an answer or the session guard is still being asked
+///   interrupted live topic is subscribed again, unless its subscribe may
+///   still be answered in time or the session guard is still being asked
 ///   about it.
 ///
 /// ## Unfollowing
@@ -197,6 +207,11 @@ final class LiveTopicsImpl implements LiveTopics {
 
   static final BgeLogger _log = BgeLogger('bge.network.live');
 
+  /// How long the latest subscribe of a live topic may go unanswered before
+  /// its followers are told it is interrupted. Generous, so that only a
+  /// stalled check or a lost frame meets it, not a slow one.
+  static const Duration _answerWait = Duration(seconds: 10);
+
   /// As many unsubscribes as [_unsubscribes] remembers: as many live topics
   /// as the server lets one socket follow.
   static const int _unsubscribesKept = 200;
@@ -227,8 +242,9 @@ final class LiveTopicsImpl implements LiveTopics {
   /// down. A live topic first followed meanwhile starts interrupted with it.
   LiveTopicInterrupted? _down;
 
-  /// Paces the asks for a namespace that is down. Starts over each time it
-  /// connects, unless a refusal holds it at its cap: see [_sessionRefused].
+  /// Paces the asks for a namespace that is down. Starts over once a live
+  /// topic joins, as [_letGoOfHold] says, and a refusal holds it at its cap:
+  /// see [_sessionRefused].
   late final LiveBackoff _reconnectBackoff = LiveBackoff(random: _random);
 
   /// Whether the refused session was reported since [_reconnectBackoff] was
@@ -289,7 +305,9 @@ final class LiveTopicsImpl implements LiveTopics {
     final topics = [..._topics.values];
     _topics.clear();
     for (final topic in topics) {
-      topic.stopWaiting();
+      topic
+        ..settle()
+        ..stopWaiting();
       for (final follower in topic.followers) {
         follower.end();
       }
@@ -314,7 +332,7 @@ final class LiveTopicsImpl implements LiveTopics {
         ..stopWaiting()
         ..backoff.reset()
         // A subscribe still waiting on its answer is this try already.
-        ..due = topic.latestId == null;
+        ..due = !topic.awaitingAnswer;
     }
     if (_connected) {
       _scheduleFlush();
@@ -471,7 +489,7 @@ final class LiveTopicsImpl implements LiveTopics {
     _forgetUnsubscribes();
     for (final topic in _topics.values) {
       topic
-        ..latestId = null
+        ..settle()
         ..stopWaiting();
       _interrupt(topic, why);
     }
@@ -586,15 +604,15 @@ final class LiveTopicsImpl implements LiveTopics {
   /// [RealtimeLease.ready] to say so subscribes every followed live topic, and
   /// the other changes nothing. An ask still waiting its turn is called off.
   ///
-  /// The reconnect backoff starts over, unless a refusal holds it: that
-  /// lasts until a live topic joins, as [_sessionRefused] says.
+  /// The reconnect backoff goes on from where it was until a live topic
+  /// joins. A server that takes each connect and then drops it, or refuses
+  /// every frame, is then asked ever more slowly.
   void _connectOpened() {
     if (_connected) return;
     _connected = true;
     _connectEpoch += 1;
     _down = null;
     _cancelReconnect();
-    if (!_reconnectBackoff.held) _reconnectBackoff.reset();
     _log.debug('The live namespace connected');
     _scheduleFlush();
   }
@@ -698,7 +716,9 @@ final class LiveTopicsImpl implements LiveTopics {
     }
   }
 
-  /// Sends a subscribe for each of [topics], on [lease].
+  /// Sends a subscribe for each of [topics], on [lease], and waits up to
+  /// [_answerWait] for each one's answer. One the socket can't take is
+  /// interrupted at once. Either is tried again after its backoff.
   void _subscribe(RealtimeLease lease, List<_Topic> topics) {
     for (final topic in topics) {
       final id = _newCorrelationId();
@@ -706,26 +726,46 @@ final class LiveTopicsImpl implements LiveTopics {
       // after the live topic joined, and subscribe it again.
       topic
         ..stopWaiting()
-        ..latestId = id
+        ..settle()
         ..subscribedOn = _connectEpoch
         ..due = false;
       _log.debug('Subscribing to a live topic', context: {'topic': topic.name});
-      _send(lease, LiveWire.subscribe, topic.name, id);
+      if (_send(lease, LiveWire.subscribe, topic.name, id)) {
+        topic.awaitAnswer(id, _answerWait, () => _unanswered(topic));
+      } else {
+        _interrupt(topic, const LiveTopicInterrupted());
+        _resubscribeLater(topic);
+      }
     }
   }
 
-  /// Sends `event {topic, correlationId}` on [lease]. A frame the socket
-  /// can't take is logged and dropped, never thrown: most go out at the end
-  /// of a turn or from a timer, where nothing would catch it.
-  void _send(RealtimeLease lease, String event, String topic, String id) {
+  /// The latest subscribe of [topic] has gone [_answerWait] with no answer:
+  /// the server's check hangs, or a frame was lost. It is subscribed again
+  /// after its backoff, and an answer that comes before then still counts.
+  void _unanswered(_Topic topic) {
+    _log.debug(
+      'A live subscribe went unanswered',
+      context: {'topic': topic.name},
+    );
+    _interrupt(topic, const LiveTopicInterrupted());
+    _resubscribeLater(topic);
+  }
+
+  /// Sends `event {topic, correlationId}` on [lease], and says whether the
+  /// socket took it. A frame it can't take is logged and dropped, never
+  /// thrown: most go out at the end of a turn or from a timer, where nothing
+  /// would catch it.
+  bool _send(RealtimeLease lease, String event, String topic, String id) {
     try {
       lease.emit(event, {'topic': topic, 'correlationId': id});
+      return true;
     } on Object catch (error) {
       _log.debug(
         'Could not send a live frame',
         context: {'event': event, 'topic': topic},
         error: error,
       );
+      return false;
     }
   }
 
@@ -739,7 +779,9 @@ final class LiveTopicsImpl implements LiveTopics {
     // A live topic already lost has no entry to remove.
     if (!identical(_topics[topic.name], topic)) return;
     _topics.remove(topic.name);
-    topic.stopWaiting();
+    topic
+      ..settle()
+      ..stopWaiting();
     final lease = _lease;
     try {
       if (lease != null &&
@@ -775,14 +817,13 @@ final class LiveTopicsImpl implements LiveTopics {
   /// The server refused the latest unsubscribe of a live topic. One refused
   /// for now is sent again, with an id of its own, after a backoff. The wait
   /// is called off if the live topic is followed again or the connect ends,
-  /// as
-  /// either takes the unsubscribe out of [_unsubscribes].
+  /// as either takes the unsubscribe out of [_unsubscribes].
   void _unsubscribeRefused(_Unsubscribe unsubscribe, LiveRefusal refusal) {
     final context = {
       'topic': unsubscribe.topic,
       'statusCode': refusal.statusCode,
     };
-    if (isFinalRefusal(refusal.statusCode)) {
+    if (refusal.isFinal) {
       _log.debug('A live unsubscribe was refused for good', context: context);
       _unsubscribes.remove(unsubscribe.topic);
       return;
@@ -848,7 +889,7 @@ final class LiveTopicsImpl implements LiveTopics {
     _log.debug('Joined a live topic', context: {'topic': topic.name});
     topic
       // Answered: the same answer heard again joins nothing.
-      ..latestId = null
+      ..settle()
       // Nothing is left to retry.
       ..stopWaiting()
       ..due = false
@@ -873,11 +914,33 @@ final class LiveTopicsImpl implements LiveTopics {
     }
   }
 
+  /// The server took the socket out of a live topic, as access was refused.
+  /// That loses it, unless a later subscribe decides instead: one revoked,
+  /// unfollowed and followed again in quick succession hears the revoke of
+  /// the following before.
+  ///
+  /// - **That subscribe is yet to go out,** as while the session guard is
+  ///   asked: the revoke is not its concern.
+  /// - **It went out and isn't answered.** The revoke may be of the following
+  ///   before, or of this one, as the server joins, and may revoke before it
+  ///   answers. So its answer can't be trusted, as after `topic:unavailable`,
+  ///   and the live topic is subscribed again after its backoff. If access
+  ///   really is refused, the refusal of that one loses it.
   void _revoked(Object? data) {
     final followed = _followed(LiveWire.revoked, data);
     if (followed == null) return;
     final (:topic, :body) = followed;
-    _lose(topic, LiveTopicLost(code: stringOrNull(body['code'])));
+    final code = stringOrNull(body['code']);
+    if (topic.subscribedOn != _connectEpoch) {
+      _log.debug(
+        'Ignored a revoke from before the live topic was followed again',
+        context: {'topic': topic.name},
+      );
+    } else if (topic.latestId != null) {
+      _outOfTopic(topic, code);
+    } else {
+      _lose(topic, LiveTopicLost(code: code));
+    }
   }
 
   /// The server took the socket out of a live topic, as it couldn't re-check
@@ -886,13 +949,15 @@ final class LiveTopicsImpl implements LiveTopics {
     final followed = _followed(LiveWire.unavailable, data);
     if (followed == null) return;
     final (:topic, :body) = followed;
-    // An answer to a subscribe still out can no longer be trusted: the
-    // server joins, and may take the socket out again before it answers.
-    topic.latestId = null;
-    _interrupt(
-      topic,
-      LiveTopicInterrupted(code: stringOrNull(body['code'])),
-    );
+    _outOfTopic(topic, stringOrNull(body['code']));
+  }
+
+  /// The server took the socket out of [topic], with [code], and not for
+  /// good. An answer to a subscribe still out can no longer be trusted: the
+  /// server joins, and may take the socket out again before it answers.
+  void _outOfTopic(_Topic topic, String? code) {
+    topic.settle();
+    _interrupt(topic, LiveTopicInterrupted(code: code));
     _resubscribeLater(topic);
   }
 
@@ -940,7 +1005,7 @@ final class LiveTopicsImpl implements LiveTopics {
       );
       return;
     }
-    if (!isFinalRefusal(refusal.statusCode)) {
+    if (!refusal.isFinal) {
       _log.debug(
         'A live subscribe was refused for now',
         context: {'topic': topic.name, 'statusCode': refusal.statusCode},
@@ -949,7 +1014,7 @@ final class LiveTopicsImpl implements LiveTopics {
       // each hold, and the namespace asked for at the cap should it drop.
       if (refusal.statusCode == 401) _sessionRefused();
       // Answered: the same refusal heard again retries nothing more.
-      topic.latestId = null;
+      topic.settle();
       _interrupt(
         topic,
         LiveTopicInterrupted(
@@ -984,7 +1049,9 @@ final class LiveTopicsImpl implements LiveTopics {
       context: {'topic': topic.name, 'statusCode': lost.statusCode},
     );
     _topics.remove(topic.name);
-    topic.stopWaiting();
+    topic
+      ..settle()
+      ..stopWaiting();
     for (final follower in topic.followers) {
       follower.end(lost);
     }
@@ -1017,9 +1084,17 @@ final class _Topic {
 
   /// The correlation id of the latest subscribe, the only one whose answer
   /// counts. Null before one has gone out on this connect, and again once
-  /// that one is answered or refused, or the live topic is told
-  /// `topic:unavailable`.
-  String? latestId;
+  /// that one is settled: answered or refused, or no longer to be trusted.
+  /// One that outlasts its wait keeps it, as a late answer still counts.
+  String? get latestId => _latestId;
+  String? _latestId;
+
+  /// Waits for the latest subscribe's answer. Null once it has come, or is
+  /// overdue.
+  Timer? _answer;
+
+  /// Whether the latest subscribe may still be answered in time.
+  bool get awaitingAnswer => _answer != null;
 
   /// The connect the latest subscribe went out on.
   int? subscribedOn;
@@ -1039,6 +1114,23 @@ final class _Topic {
   /// What the followers were last told of the gap the live topic is in.
   /// Null while it isn't interrupted.
   LiveTopicInterrupted? interruption;
+
+  /// The latest subscribe went out with [id]. [overdue] is called once it has
+  /// gone [wait] without being settled.
+  void awaitAnswer(String id, Duration wait, void Function() overdue) {
+    _latestId = id;
+    _answer = Timer(wait, () {
+      _answer = null;
+      overdue();
+    });
+  }
+
+  /// No answer to the latest subscribe counts any more.
+  void settle() {
+    _latestId = null;
+    _answer?.cancel();
+    _answer = null;
+  }
 
   /// Calls off the wait to subscribe again.
   void stopWaiting() {

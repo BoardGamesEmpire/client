@@ -70,6 +70,7 @@ void main() {
       hear('exception', {
         'statusCode': status,
         'code': ?code,
+        'error': 'Refused',
         'message': 'refused',
         'pattern': 'subscribe',
         'correlationId': id,
@@ -768,7 +769,10 @@ void main() {
 
     test('a frame the socket can not take escapes nothing', () async {
       final lease = _StubLease(Completer<void>().future)..emitThrows = true;
-      final stubbed = LiveTopicsImpl(_StubConnection(lease));
+      final stubbed = LiveTopicsImpl(
+        _StubConnection(lease),
+        random: const AtCap(),
+      );
       addTearDown(stubbed.close);
 
       final errors = await errorsEscaping(() async {

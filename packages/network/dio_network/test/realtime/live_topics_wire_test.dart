@@ -143,6 +143,7 @@ void main() {
 
     server.connections.single.send('/live', 'exception', {
       'statusCode': 400,
+      'error': 'Bad Request',
       'message': 'Invalid topic',
       'code': 'LIVE_TOPIC_INVALID',
       'pattern': 'subscribe',

@@ -1,3 +1,5 @@
+import 'package:dio_network/src/network/remote_failure.dart';
+
 /// The `live` namespace's names (#1127): the frames a client sends and
 /// hears while it follows live topics.
 ///
@@ -67,11 +69,18 @@ abstract final class LiveWire {
 /// A refused frame, as [LiveWire.exception] carries it: the refused frame's
 /// correlation id, the pattern (the refused frame's event), the status, and
 /// the stable error code when the server sent one.
+///
+/// `isFinal` is whether the refusal stands, read by the rules a refused REST
+/// request and a refused search are ([remoteVerdictFor]): the same frame sent
+/// again would meet it again. A 401 is the session refused, which may yet be
+/// honoured again, and a 408, a 429, a 5xx, a 409 marked `retryable`, or a
+/// refusal with no status is worth trying again too.
 typedef LiveRefusal = ({
   String correlationId,
   String? pattern,
   int? statusCode,
   String? code,
+  bool isFinal,
 });
 
 /// Reads [data] as a [LiveRefusal]. Null unless it is a Map with a String
@@ -87,22 +96,15 @@ LiveRefusal? parseRefusal(Object? data) {
     pattern: stringOrNull(data['pattern']),
     statusCode: statusCode is int ? statusCode : null,
     code: stringOrNull(data['code']),
+    isFinal:
+        statusCode is int &&
+        remoteVerdictFor(statusCode, body: data) == RemoteVerdict.refused,
   );
 }
 
 /// [value] when it is a String, as a frame's optional text fields are read,
 /// and null otherwise.
 String? stringOrNull(Object? value) => value is String ? value : null;
-
-/// Whether a refusal with [statusCode] stands: any 4xx but 401 and 429. A
-/// 401 is the session refused, which may yet be honoured again, and a 429,
-/// a 5xx, or a refusal with no status is worth trying again too.
-bool isFinalRefusal(int? statusCode) =>
-    statusCode != null &&
-    statusCode >= 400 &&
-    statusCode < 500 &&
-    statusCode != 401 &&
-    statusCode != 429;
 
 /// The live topic a frame's [data] names, with the frame's whole body as
 /// `body` for its other fields. Null unless [data] is a Map with a String

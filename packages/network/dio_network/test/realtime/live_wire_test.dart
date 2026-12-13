@@ -11,6 +11,7 @@ void main() {
         'code': 'LIVE_TOPIC_NOT_FOUND',
         'pattern': 'subscribe',
         'correlationId': 'c1',
+        'error': 'Not Found',
         'message': 'x',
       });
 
@@ -19,6 +20,7 @@ void main() {
         pattern: 'subscribe',
         statusCode: 404,
         code: 'LIVE_TOPIC_NOT_FOUND',
+        isFinal: true,
       ));
     });
 
@@ -28,6 +30,7 @@ void main() {
         pattern: null,
         statusCode: null,
         code: null,
+        isFinal: false,
       ));
     });
 
@@ -43,15 +46,30 @@ void main() {
     });
   });
 
-  group('isFinalRefusal', () {
+  // Read by the rules a refused REST request is, and the socket's search.
+  group('isFinal', () {
+    bool? isFinal(int? status, [Map<String, Object?> fields = const {}]) =>
+        parseRefusal({
+          ...fields,
+          'statusCode': ?status,
+          'error': 'Refused',
+          'message': 'refused',
+          'correlationId': 'c1',
+        })?.isFinal;
+
     for (final status in [400, 403, 404, 409]) {
-      test('$status is final', () => expect(isFinalRefusal(status), isTrue));
+      test('a $status is final', () => expect(isFinal(status), isTrue));
     }
 
     // A 401 is the session refused, which the layer retries.
-    for (final status in [401, 429, 500, 503, null]) {
-      test('$status is retried', () => expect(isFinalRefusal(status), isFalse));
+    for (final status in [401, 407, 408, 429, 500, 503, null]) {
+      test('a $status is retried', () => expect(isFinal(status), isFalse));
     }
+
+    test('a 409 the server says to retry is retried', () {
+      expect(isFinal(409, {'retryable': true}), isFalse);
+      expect(isFinal(409, {'retryable': false}), isTrue);
+    });
   });
 
   group('topicOf', () {

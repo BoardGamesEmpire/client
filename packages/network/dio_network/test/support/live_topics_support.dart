@@ -206,15 +206,19 @@ abstract class LiveHarness {
     {'topic': topic, 'correlationId': id, 'state': state},
   );
 
-  /// The server refuses the frame sent with [id].
+  /// The server refuses the frame sent with [id], with the error envelope
+  /// `WsErrorFilter` sends and [fields] beside it.
   void refuse(
     String id, {
     required int? status,
     String? code,
     String pattern = 'subscribe',
+    Map<String, Object?> fields = const {},
   }) => hear('exception', {
+    ...fields,
     'statusCode': ?status,
     'code': ?code,
+    'error': 'Refused',
     'message': 'refused',
     'pattern': pattern,
     'correlationId': id,

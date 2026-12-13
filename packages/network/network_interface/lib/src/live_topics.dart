@@ -33,9 +33,9 @@ abstract interface class LiveTopics {
   Future<void> close();
 
   /// Tries again now: reconnects the namespace if it is down, subscribes
-  /// again each interrupted live topic whose subscribe isn't still waiting
-  /// on an answer, and starts the namespace's backoff and those live topics'
-  /// over. Does nothing while nothing is interrupted.
+  /// again each interrupted live topic whose subscribe can't still be
+  /// answered in time, and starts the namespace's backoff and those live
+  /// topics' over. Does nothing while nothing is interrupted.
   ///
   /// An unsubscribe the server refused for now keeps its own backoff: that
   /// live topic is no one's to try again.
@@ -149,10 +149,10 @@ final class LiveTopicStateChanged extends LiveTopicEvent {
 
 /// The live topic isn't followed right now: the socket is down, the server
 /// refused the session or couldn't re-check access, the subscribe was
-/// refused for now, or, on web, the session couldn't be confirmed as still
-/// this user's. Not final: the next [LiveTopicJoined] ends it, and the layer
-/// tries again, as below. A feature with another way to keep up, such as
-/// polling, uses it until then.
+/// refused for now or not answered in time, or, on web, the session couldn't
+/// be confirmed as still this user's. Not final: the next [LiveTopicJoined]
+/// ends it, and the layer tries again, as below. A feature with another way
+/// to keep up, such as polling, uses it until then.
 ///
 /// [code] is the server's stable error code, and [statusCode] the refusal's
 /// status, when there were any. A session not confirmed has the code

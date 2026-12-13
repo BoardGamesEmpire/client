@@ -28,10 +28,8 @@ final class LiveBackoff {
   /// the cap still grows.
   int _drawn = 0;
 
-  bool _held = false;
-
   /// Whether [holdAtCap] is in force.
-  bool get held => _held;
+  bool _held = false;
 
   /// The next delay: above zero, and at most the cap as it stands. While
   /// held, [longest] itself, with nothing drawn.

@@ -109,17 +109,17 @@ void main() {
     });
 
     test('is held until reset() ends the hold', () {
-      final backoff = LiveBackoff(random: const _Fixed(1));
-      expect(backoff.held, isFalse);
+      final backoff = LiveBackoff(random: const _Fixed(1))..holdAtCap();
 
-      backoff.holdAtCap();
-      expect(backoff.held, isTrue);
-      backoff.next();
-      expect(backoff.held, isTrue, reason: 'a delay drawn does not end it');
+      expect(backoff.next(), const Duration(seconds: 30));
+      expect(
+        backoff.next(),
+        const Duration(seconds: 30),
+        reason: 'a delay drawn does not end it',
+      );
 
       backoff.reset();
 
-      expect(backoff.held, isFalse);
       expect(backoff.next(), const Duration(seconds: 1));
     });
   });
