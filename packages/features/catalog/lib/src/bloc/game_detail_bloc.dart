@@ -46,6 +46,24 @@ import 'package:observability/observability.dart';
 /// the user owns and offer an add (#708). A failed read of those is logged
 /// and shows the game without them. Without a cached game,
 /// [GameDetailFailed].
+///
+/// ## A refresh
+///
+/// [GameDetailRefreshRequested] reads the game again where it is shown, as
+/// after a saved edit (#1290), without [GameDetailLoading] in between, so the
+/// page and the user's place on it stay. Its answer is cached and shown as
+/// a load's is, and a 404 or 403 makes the game unavailable as on a load.
+/// Any other failure keeps what is shown, and is logged: the edit was saved,
+/// and the page's next visit reads it. While a load is still in flight
+/// there is nothing shown to keep, so the cached copy is read instead, as
+/// on a load.
+///
+/// ## Overlapping reads
+///
+/// Only the latest read, load or refresh, is shown or cached. One that a
+/// later read has overtaken is dropped wherever it has got to, so a load
+/// sent before a save, answering after the save's refresh, can't put the
+/// old game back, on the page or in the cache.
 class GameDetailBloc extends Bloc<GameDetailEvent, GameDetailState> {
   GameDetailBloc({
     required this.gameId,
@@ -56,6 +74,13 @@ class GameDetailBloc extends Bloc<GameDetailEvent, GameDetailState> {
   }) : _logger = logger ?? BgeLogger('bge.catalog.detail'),
        super(const GameDetailLoading()) {
     on<GameDetailLoadRequested>(_onLoadRequested, transformer: droppable());
+    // One after another: a second save's refresh must read after the first
+    // one's, not be dropped, and a cancelled read's cache write would still
+    // run.
+    on<GameDetailRefreshRequested>(
+      _onRefreshRequested,
+      transformer: sequential(),
+    );
   }
 
   final String gameId;
@@ -68,19 +93,73 @@ class GameDetailBloc extends Bloc<GameDetailEvent, GameDetailState> {
   final GameRepository? _cache;
   final BgeLogger _logger;
 
+  /// How many reads have started: see "Overlapping reads". A read whose
+  /// number is no longer this has been overtaken.
+  int _reads = 0;
+
+  bool _overtaken(int read) => read != _reads;
+
   Future<void> _onLoadRequested(
     GameDetailLoadRequested event,
     Emitter<GameDetailState> emit,
   ) async {
     emit(const GameDetailLoading());
+    await _read(
+      emit,
+      onFailure: (read, error, stackTrace) {
+        _logger.warn(
+          'Game read failed; reading this device instead',
+          error: error,
+          stackTrace: stackTrace,
+        );
+        return _loadFromCache(emit, read);
+      },
+    );
+  }
 
-    final GameWithPlatformGames read;
+  Future<void> _onRefreshRequested(
+    GameDetailRefreshRequested event,
+    Emitter<GameDetailState> emit,
+  ) => _read(
+    emit,
+    onFailure: (read, error, stackTrace) async {
+      // A load still in flight was overtaken by this read: there is no game
+      // shown to keep.
+      if (state is GameDetailLoading) {
+        _logger.warn(
+          'Game re-read failed during a load; reading this device instead',
+          error: error,
+          stackTrace: stackTrace,
+        );
+        return _loadFromCache(emit, read);
+      }
+      _logger.warn(
+        'Game re-read failed; keeping the game shown',
+        error: error,
+        stackTrace: stackTrace,
+      );
+    },
+  );
+
+  /// Reads the game from the server, caches it and shows it. A game gone or
+  /// refused is unavailable; any other failure goes to [onFailure], with
+  /// this read's number. A read overtaken by a later one stops where it is:
+  /// see "Overlapping reads".
+  Future<void> _read(
+    Emitter<GameDetailState> emit, {
+    required Future<void> Function(int read, Object error, StackTrace stack)
+    onFailure,
+  }) async {
+    final read = ++_reads;
+    final GameWithPlatformGames fetched;
     try {
-      read = await _remote.fetchGame(gameId);
+      fetched = await _remote.fetchGame(gameId);
     } on GameNotFoundException {
+      if (_overtaken(read)) return;
       await _gone();
       return emit(const GameDetailUnavailable());
     } on GamesForbiddenException {
+      if (_overtaken(read)) return;
       await _gone();
       return emit(const GameDetailUnavailable());
       // fetchGame throws ArgumentError for an id it cannot send, which is
@@ -89,29 +168,32 @@ class GameDetailBloc extends Bloc<GameDetailEvent, GameDetailState> {
     } on ArgumentError {
       return emit(const GameDetailUnavailable());
     } on Object catch (error, stackTrace) {
-      _logger.warn(
-        'Game read failed; reading this device instead',
-        error: error,
-        stackTrace: stackTrace,
-      );
-      return _loadFromCache(emit);
+      if (_overtaken(read)) return;
+      return onFailure(read, error, stackTrace);
     }
 
-    if (isClosed) return;
-    await _write(read);
-    emit(GameDetailReady(game: read.game, platformGames: read.platformGames));
+    if (isClosed || _overtaken(read)) return;
+    await _write(fetched);
+    if (_overtaken(read)) return;
+    emit(
+      GameDetailReady(game: fetched.game, platformGames: fetched.platformGames),
+    );
   }
 
-  Future<void> _loadFromCache(Emitter<GameDetailState> emit) async {
+  /// Shows the cached copy, unless a later read overtakes [read] first.
+  Future<void> _loadFromCache(Emitter<GameDetailState> emit, int read) async {
     final cache = _cache;
     if (cache == null) return emit(const GameDetailFailed());
     try {
       final game = await cache.getGame(gameId);
+      if (_overtaken(read)) return;
       if (game == null) return emit(const GameDetailFailed());
+      final platformGames = await _cachedPlatformGames(cache);
+      if (_overtaken(read)) return;
       emit(
         GameDetailReady(
           game: game,
-          platformGames: await _cachedPlatformGames(cache),
+          platformGames: platformGames,
           fromCache: true,
         ),
       );
@@ -121,7 +203,7 @@ class GameDetailBloc extends Bloc<GameDetailEvent, GameDetailState> {
         error: error,
         stackTrace: stackTrace,
       );
-      emit(const GameDetailFailed());
+      if (!_overtaken(read)) emit(const GameDetailFailed());
     }
   }
 

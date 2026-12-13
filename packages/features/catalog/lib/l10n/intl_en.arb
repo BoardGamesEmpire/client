@@ -478,6 +478,10 @@
   "@catalogDetailFromCache": {
     "description": "Banner on a game's screen when the server's copy could not be loaded, for any reason, so it shows the game as this device saved it earlier. Offers a retry."
   },
+  "catalogDetailEdit": "Edit game",
+  "@catalogDetailEdit": {
+    "description": "Name and tooltip of the pencil button in a game's top bar, shown to whoever may change the game, which opens the page where they change its details (catalogEditTitle). An action, not a page title (#1290)."
+  },
   "catalogDetailPublished": "Published {year}",
   "@catalogDetailPublished": {
     "description": "The year a game was first published.",
