@@ -456,7 +456,7 @@
   },
   "catalogDetailLoading": "Loading game…",
   "@catalogDetailLoading": {
-    "description": "Announced and shown while a game is being fetched."
+    "description": "Announced and shown while a game is being fetched, on its page and on the page that edits it (catalogEditTitle)."
   },
   "catalogDetailUnavailableTitle": "This game isn't available",
   "@catalogDetailUnavailableTitle": {
@@ -468,11 +468,11 @@
   },
   "catalogDetailFailedTitle": "Couldn't load this game",
   "@catalogDetailFailedTitle": {
-    "description": "Heading shown when the server could not be reached and this device has not saved the game."
+    "description": "Heading shown when the server could not be reached and this device has not saved the game. Also shown on the page that edits a game (catalogEditTitle) when the game could not be read from the server, which that page always reads it from, or when the server could not be asked whether the user may change it."
   },
   "catalogDetailFailedBody": "Check your connection and try again.",
   "@catalogDetailFailedBody": {
-    "description": "Body under catalogDetailFailedTitle."
+    "description": "Body under catalogDetailFailedTitle, on a game's page and on the page that edits it."
   },
   "catalogDetailFromCache": "Couldn't load this game from the server. This is the copy saved on this device.",
   "@catalogDetailFromCache": {
@@ -940,5 +940,183 @@
         "example": "The game's box"
       }
     }
+  },
+  "catalogEditTitle": "Edit game",
+  "@catalogEditTitle": {
+    "description": "Title of the page where whoever has permission to change a game changes its details: title, description, pictures, players, play time and so on (#1290)."
+  },
+  "catalogEditTitleLabel": "Title",
+  "@catalogEditTitleLabel": {
+    "description": "Label of the field for the game's name, on the page that edits a game (catalogEditTitle)."
+  },
+  "catalogEditSubtitleLabel": "Subtitle",
+  "@catalogEditSubtitleLabel": {
+    "description": "Label of the field for the game's subtitle, shown under its name on its page, on the page that edits a game."
+  },
+  "catalogEditDescriptionLabel": "Description",
+  "@catalogEditDescriptionLabel": {
+    "description": "Label of the field for the game's description, which is written in Markdown, on the page that edits a game. Also labels the preview of the description shown in the field's place."
+  },
+  "catalogEditImageLabel": "Image URL",
+  "@catalogEditImageLabel": {
+    "description": "Label of the field for the web address of the game's picture, shown on its page, on the page that edits a game."
+  },
+  "catalogEditThumbnailLabel": "Thumbnail URL",
+  "@catalogEditThumbnailLabel": {
+    "description": "Label of the field for the web address of the game's small picture, shown in lists of games, on the page that edits a game."
+  },
+  "catalogEditThumbnailHelper": "Lists show the thumbnail. Left empty, it uses the image.",
+  "@catalogEditThumbnailHelper": {
+    "description": "Note under the Thumbnail URL field (catalogEditThumbnailLabel), also read with the field by a screen reader: lists of games draw the small picture, and when this field is left empty, saving fills it with the Image URL (catalogEditImageLabel)."
+  },
+  "catalogEditPublishYearLabel": "Year published",
+  "@catalogEditPublishYearLabel": {
+    "description": "Label of the field for the year the game was first published, on the page that edits a game."
+  },
+  "catalogEditMinPlayersLabel": "Fewest players",
+  "@catalogEditMinPlayersLabel": {
+    "description": "Label of the field for the smallest number of people who can play the game, on the page that edits a game."
+  },
+  "catalogEditMaxPlayersLabel": "Most players",
+  "@catalogEditMaxPlayersLabel": {
+    "description": "Label of the field for the largest number of people who can play the game, on the page that edits a game."
+  },
+  "catalogEditMinPlayTimeLabel": "Shortest play time (minutes)",
+  "@catalogEditMinPlayTimeLabel": {
+    "description": "Label of the field for how long the game takes at its quickest, in minutes, on the page that edits a game."
+  },
+  "catalogEditMaxPlayTimeLabel": "Longest play time (minutes)",
+  "@catalogEditMaxPlayTimeLabel": {
+    "description": "Label of the field for how long the game takes at its longest, in minutes, on the page that edits a game."
+  },
+  "catalogEditMinAgeLabel": "Minimum age",
+  "@catalogEditMinAgeLabel": {
+    "description": "Label of the field for the youngest age the game is recommended for, in years, on the page that edits a game."
+  },
+  "catalogEditComplexityLabel": "Complexity",
+  "@catalogEditComplexityLabel": {
+    "description": "Label of the field for how hard the game is to learn and play, a number that may have decimals, such as 2.5, on the page that edits a game."
+  },
+  "catalogEditWrite": "Write",
+  "@catalogEditWrite": {
+    "description": "One of two buttons above the description on the page that edits a game: shows the field to type the description in. The other is catalogEditPreview."
+  },
+  "catalogEditPreview": "Preview",
+  "@catalogEditPreview": {
+    "description": "One of two buttons above the description on the page that edits a game: shows the description as the game's page draws it, with its Markdown formatting, in place of the field. The other is catalogEditWrite."
+  },
+  "catalogEditPreviewEmpty": "Nothing to preview yet.",
+  "@catalogEditPreviewEmpty": {
+    "description": "Shown in place of the description's preview (catalogEditPreview) while the description is empty."
+  },
+  "catalogEditDescriptionCount": "{count} of 20,000 characters",
+  "@catalogEditDescriptionCount": {
+    "description": "Under the description on the page that edits a game: how long the description is, against the most the server takes. Counted as the server counts, so an emoji may count as two.",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "format": "decimalPattern",
+        "example": "1234"
+      }
+    }
+  },
+  "catalogEditReimportNote": "If this game came from a DataGateway, re-importing it replaces these edits.",
+  "@catalogEditReimportNote": {
+    "description": "Note above Save on the page that edits a game. A DataGateway is a data source such as BoardGameGeek that games are imported from; importing the game from it again writes over the edits made here. The app can't tell which games were imported, so the note is always shown, worded conditionally."
+  },
+  "catalogEditSave": "Save",
+  "@catalogEditSave": {
+    "description": "Button at the end of the page that edits a game, which sends the changed details to the server."
+  },
+  "catalogEditSaving": "Saving…",
+  "@catalogEditSaving": {
+    "description": "Replaces catalogEditSave on the button, and is announced, while the changes are being sent."
+  },
+  "catalogEditSaved": "Game updated",
+  "@catalogEditSaved": {
+    "description": "Brief message shown, and announced, as the page that edits a game closes after its changes were saved."
+  },
+  "catalogEditTitleRequired": "Enter a title",
+  "@catalogEditTitleRequired": {
+    "description": "Error under the Title field (catalogEditTitleLabel) when it is empty or only spaces."
+  },
+  "catalogEditWholeNumber": "Enter a whole number above 0",
+  "@catalogEditWholeNumber": {
+    "description": "Error under a number field on the page that edits a game (year, players, play time, age) when it holds something other than a whole number greater than 0."
+  },
+  "catalogEditPositiveNumber": "Enter a number above 0",
+  "@catalogEditPositiveNumber": {
+    "description": "Error under the Complexity field (catalogEditComplexityLabel) when it holds something other than a number greater than 0. Decimals are allowed."
+  },
+  "catalogEditNotBelowMin": "Must be at least {min}",
+  "@catalogEditNotBelowMin": {
+    "description": "Error under Most players or Longest play time when it is less than the field before it, Fewest players or Shortest play time; min is that field's number.",
+    "placeholders": {
+      "min": {
+        "type": "int",
+        "format": "decimalPattern",
+        "example": "1200"
+      }
+    }
+  },
+  "catalogEditTooLong": "Must be 20,000 characters or fewer",
+  "@catalogEditTooLong": {
+    "description": "Error under the description on the page that edits a game when it is longer than the server takes. Counted as the server counts, as catalogEditDescriptionCount is."
+  },
+  "catalogEditWebAddress": "Enter a web address starting with http:// or https://",
+  "@catalogEditWebAddress": {
+    "description": "Error under Image URL or Thumbnail URL when it is not a full web address. Keep http:// and https:// as they are."
+  },
+  "catalogEditFailedTitle": "Not saved",
+  "@catalogEditFailedTitle": {
+    "description": "Heading of the banner above Save when the game's changes could not be saved; the message under it says why. Also said alone, in a brief message, when such a save fails after the user has left the page."
+  },
+  "catalogEditUnreachable": "Couldn't reach the server. Your edits are still here.",
+  "@catalogEditUnreachable": {
+    "description": "Message under catalogEditFailedTitle when the server could not be reached, was down or was too busy to answer. The changes typed stay in the form, to save again."
+  },
+  "catalogEditRefused": "You can no longer edit this game.",
+  "@catalogEditRefused": {
+    "description": "Message under catalogEditFailedTitle when the server refused the user: their permission to edit the game has gone since the page opened."
+  },
+  "catalogEditInvalid": "The server didn't accept one of these values.",
+  "@catalogEditInvalid": {
+    "description": "Message under catalogEditFailedTitle when the server refused the values sent, without saying which. The app checks every value first, so this is rare."
+  },
+  "catalogEditError": "Something went wrong. Try again.",
+  "@catalogEditError": {
+    "description": "Message under catalogEditFailedTitle for any other failure to save."
+  },
+  "catalogEditLeaveTitle": "Discard your changes?",
+  "@catalogEditLeaveTitle": {
+    "description": "Title of the question asked when the user goes back from the page that edits a game with changes not yet saved."
+  },
+  "catalogEditLeaveBody": "Your edits to this game haven't been saved.",
+  "@catalogEditLeaveBody": {
+    "description": "Body of the question titled catalogEditLeaveTitle."
+  },
+  "catalogEditLeaveKeep": "Keep editing",
+  "@catalogEditLeaveKeep": {
+    "description": "Button in the question titled catalogEditLeaveTitle that closes it and stays on the page, with the changes kept."
+  },
+  "catalogEditLeaveDiscard": "Discard",
+  "@catalogEditLeaveDiscard": {
+    "description": "Button in the question titled catalogEditLeaveTitle that leaves the page, dropping the changes."
+  },
+  "catalogEditNotAllowedTitle": "You can't edit this game",
+  "@catalogEditNotAllowedTitle": {
+    "description": "Heading shown in place of the form, on the page that edits a game, to a user who may not change it. They can arrive from a link, or after their permissions changed."
+  },
+  "catalogEditNotAllowedBody": "You don't have permission to change this game's details.",
+  "@catalogEditNotAllowedBody": {
+    "description": "Body under catalogEditNotAllowedTitle."
+  },
+  "catalogEditUnavailableTitle": "This game isn't available",
+  "@catalogEditUnavailableTitle": {
+    "description": "Heading shown in place of the form, on the page that edits a game, when the server has no such game or the user may not see it. Deliberately the same either way."
+  },
+  "catalogEditUnavailableBody": "It may have been removed, or you may no longer see it.",
+  "@catalogEditUnavailableBody": {
+    "description": "Body under catalogEditUnavailableTitle."
   }
 }
