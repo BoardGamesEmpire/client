@@ -212,6 +212,9 @@ final class _Namespace {
     for (final lease in _leases) {
       lease.settle();
     }
+    for (final lease in _leases) {
+      lease.hear((event: RealtimeLease.connectEvent, data: null));
+    }
   }
 
   void _connectFailed(Object? error) {

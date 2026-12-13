@@ -102,8 +102,14 @@ void main() {
         ..hear('search:done', null);
       await pumpEventQueue();
 
-      expect(firstHeard, [(event: 'search:done', data: null)]);
-      expect(secondHeard, [(event: 'search:done', data: null)]);
+      expect(firstHeard, [
+        (event: RealtimeLease.connectEvent, data: null),
+        (event: 'search:done', data: null),
+      ]);
+      expect(secondHeard, [
+        (event: RealtimeLease.connectEvent, data: null),
+        (event: 'search:done', data: null),
+      ]);
 
       await first.release();
 
@@ -507,6 +513,7 @@ void main() {
       await pumpEventQueue();
 
       expect(heard, [
+        (event: RealtimeLease.connectEvent, data: null),
         (event: 'search:result', data: result),
         (event: 'exception', data: refused),
         (event: RealtimeLease.disconnectEvent, data: 'transport close'),
@@ -539,7 +546,10 @@ void main() {
         ..hear('search:done', null);
       await pumpEventQueue();
 
-      expect(searchHeard, [(event: 'search:done', data: null)]);
+      expect(searchHeard, [
+        (event: RealtimeLease.connectEvent, data: null),
+        (event: 'search:done', data: null),
+      ]);
       expect(importsHeard, isEmpty);
     });
 
@@ -557,7 +567,10 @@ void main() {
         ..hear('search:done', null);
       await pumpEventQueue();
 
-      expect(secondHeard, [(event: 'search:done', data: null)]);
+      expect(secondHeard, [
+        (event: RealtimeLease.connectEvent, data: null),
+        (event: 'search:done', data: null),
+      ]);
     });
 
     test('emit sends only while connected', () async {
@@ -577,6 +590,111 @@ void main() {
       lease.emit('search:start', released);
 
       expect(socket().sent, [(event: 'search:start', data: start)]);
+    });
+  });
+
+  group('connect frames', () {
+    const connect = (event: RealtimeLease.connectEvent, data: null);
+
+    test('a lease hears a connect frame on its first connect', () async {
+      final lease = connection.lease('games/search');
+      final heard = <RealtimeFrame>[];
+      lease.frames.listen(heard.add);
+
+      socket().accept();
+      await pumpEventQueue();
+
+      expect(heard, [connect]);
+    });
+
+    test('a lease hears a connect frame after socket.io reconnects', () async {
+      final lease = connection.lease('games/search');
+      final heard = <RealtimeFrame>[];
+      lease.frames.listen(heard.add);
+
+      socket()
+        ..accept()
+        ..drop('transport close')
+        ..accept();
+      await pumpEventQueue();
+
+      expect(heard, [
+        connect,
+        (event: RealtimeLease.disconnectEvent, data: 'transport close'),
+        connect,
+      ]);
+    });
+
+    test(
+      'a lease hears a connect frame when a refused namespace connects again',
+      () async {
+        final lease = connection.lease('games/search');
+        final heard = <RealtimeFrame>[];
+        lease.frames.listen(heard.add);
+        final refused = expectLater(
+          lease.ready(),
+          throwsA(unavailable(statusCode: 500)),
+        );
+        socket().refuse({'statusCode': 500});
+        await refused;
+
+        final again = expectLater(lease.ready(), completes);
+        socket().accept();
+        await again;
+        await pumpEventQueue();
+
+        expect(heard, [connect]);
+      },
+    );
+
+    test('a connect frame comes after the waits have settled', () async {
+      final lease = connection.lease('games/search');
+      var settledAtFrame = false;
+      var settled = false;
+      unawaited(lease.ready().then<void>((_) => settled = true));
+      lease.frames.listen((_) => settledAtFrame = settled);
+
+      socket().accept();
+      await pumpEventQueue();
+
+      expect(settled, isTrue);
+      expect(lease.connected, isTrue);
+      expect(settledAtFrame, isTrue);
+    });
+
+    test(
+      'a lease taken while connected hears no connect frame for that connect',
+      () async {
+        final first = connection.lease('games/search');
+        final firstHeard = <RealtimeFrame>[];
+        first.frames.listen(firstHeard.add);
+        socket().accept();
+
+        final second = connection.lease('games/search');
+        final secondHeard = <RealtimeFrame>[];
+        second.frames.listen(secondHeard.add);
+        await pumpEventQueue();
+
+        expect(firstHeard, [connect]);
+        expect(secondHeard, isEmpty);
+        expect(second.connected, isTrue);
+      },
+    );
+
+    test('a released lease hears no connect frame', () async {
+      final released = connection.lease('games/search');
+      final kept = connection.lease('games/search');
+      final releasedHeard = <RealtimeFrame>[];
+      final keptHeard = <RealtimeFrame>[];
+      released.frames.listen(releasedHeard.add);
+      kept.frames.listen(keptHeard.add);
+
+      await released.release();
+      socket().accept();
+      await pumpEventQueue();
+
+      expect(releasedHeard, isEmpty);
+      expect(keptHeard, [connect]);
     });
   });
 
