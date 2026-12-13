@@ -40,6 +40,8 @@ dependencies:
     path: ../../network/network_interface
   observability:
     path: ../../core/observability
+  # The game edit form (#1290), as in the other features' forms.
+  reactive_forms: ^18.1.1
   # Design system (#165). `ui` carries the shared widgets, `ui_tokens` the
   # scale; both declared directly because this package imports from both.
   ui:
