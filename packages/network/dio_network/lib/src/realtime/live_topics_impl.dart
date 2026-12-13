@@ -163,13 +163,15 @@ import 'package:observability/observability.dart';
 /// listen on the events, and either or both count once. The last follower's
 /// going unsubscribes the live topic, as `unsubscribe {topic,
 /// correlationId}` with an id of its own, if its subscribe went out on this
-/// connect and the namespace is connected. A subscribe that hadn't gone out
-/// is simply never sent.
+/// connect and the namespace is connected. A subscribe that hadn't gone out,
+/// or that the socket couldn't take, is simply never undone.
 ///
-/// The server answers an unsubscribe only to refuse it. One refused for now
-/// is sent again after a backoff of its own, unless its live topic is
-/// followed again or the connect ends first, and one refused for good is
-/// dropped. [retry] leaves these alone.
+/// The server answers an unsubscribe only to refuse it. One refused for now,
+/// or that the socket couldn't take, is sent again after a backoff of its
+/// own, unless a subscribe of its live topic goes out or the connect ends
+/// first, and one refused for good is dropped. A follow alone doesn't call
+/// it off: one cancelled before its subscribe went out leaves the server
+/// still to be told. [retry] leaves these alone.
 ///
 /// ## The end
 ///
@@ -229,9 +231,10 @@ final class LiveTopicsImpl implements LiveTopics {
 
   /// The unsubscribes sent on this connect, by live topic, oldest first, so
   /// that a refusal of one can be mapped back to its live topic and retried.
-  /// The server answers one it takes with nothing, so each is kept until its
-  /// live topic is followed again, the connect ends, or [_unsubscribesKept]
-  /// newer ones have gone out.
+  /// The server answers one it takes with nothing, so each is kept until a
+  /// subscribe of its live topic goes out, the connect ends, or
+  /// [_unsubscribesKept] newer ones have gone out. One waiting to go out
+  /// again is kept past that, as it still has something to do.
   final Map<String, _Unsubscribe> _unsubscribes = {};
 
   /// The lease on `live`, while any live topic is followed.
@@ -292,8 +295,9 @@ final class LiveTopicsImpl implements LiveTopics {
     if (entry == null) {
       entry = _topics[topic] = _Topic(topic, LiveBackoff(random: _random))
         ..interruption = _down;
-      // The subscribe to come is the later frame, and decides.
-      _unsubscribes.remove(topic)?.stopWaiting();
+      // An unsubscribe still to be retried is called off by the subscribe
+      // that follows it, once that goes out, not here: this follow may be
+      // cancelled first.
       _scheduleFlush();
     }
     final subscription = _Subscription(this, entry);
@@ -759,7 +763,13 @@ final class LiveTopicsImpl implements LiveTopics {
           code: LiveTopicInterrupted.sessionNotConfirmed,
         ),
       );
-      if (answer == SessionConfirmation.unanswered) _resubscribeLater(topic);
+      if (answer == SessionConfirmation.unanswered) {
+        _resubscribeLater(topic);
+      } else {
+        // Another user's session waits on no backoff, not even one left
+        // from an earlier ask that went unanswered.
+        topic.stopWaiting();
+      }
     }
   }
 
@@ -796,7 +806,12 @@ final class LiveTopicsImpl implements LiveTopics {
         ..due = false;
       _log.debug('Subscribing to a live topic', context: {'topic': topic.name});
       if (_send(lease, LiveWire.subscribe, topic.name, id)) {
-        topic.awaitAnswer(id, _answerWait, () => _unanswered(topic));
+        topic
+          ..sentOn = _connectEpoch
+          ..awaitAnswer(id, _answerWait, () => _unanswered(topic));
+        // This is the later frame, and decides: an unsubscribe of the
+        // following before is no longer to be retried.
+        _unsubscribes.remove(topic.name)?.stopWaiting();
       } else {
         _interrupt(topic, const LiveTopicInterrupted());
         _resubscribeLater(topic);
@@ -852,15 +867,15 @@ final class LiveTopicsImpl implements LiveTopics {
       if (lease != null &&
           lease.connected &&
           _connected &&
-          topic.subscribedOn == _connectEpoch) {
+          topic.sentOn == _connectEpoch) {
         final unsubscribe = _Unsubscribe(
           topic.name,
           LiveBackoff(random: _random),
         );
+        // Removed first, so that it goes in as the newest.
+        _unsubscribes.remove(topic.name)?.stopWaiting();
         _unsubscribes[topic.name] = unsubscribe;
-        if (_unsubscribes.length > _unsubscribesKept) {
-          _unsubscribes.remove(_unsubscribes.keys.first)?.stopWaiting();
-        }
+        _forgetOldestUnsubscribe(keep: unsubscribe);
         _sendUnsubscribe(lease, unsubscribe);
       }
     } finally {
@@ -876,13 +891,30 @@ final class LiveTopicsImpl implements LiveTopics {
       context: {'topic': unsubscribe.topic},
     );
     final id = unsubscribe.latestId = _newCorrelationId();
-    _send(lease, LiveWire.unsubscribe, unsubscribe.topic, id);
+    if (!_send(lease, LiveWire.unsubscribe, unsubscribe.topic, id)) {
+      // The server can't refuse a frame it never had, so nothing else would
+      // try it again.
+      _unsubscribeLater(unsubscribe);
+    }
+  }
+
+  /// Past [_unsubscribesKept], forgets the oldest unsubscribe that has
+  /// nothing left to do: one not waiting to go out again, and not [keep],
+  /// the one about to be sent. One waiting goes on, past the cap if need be.
+  void _forgetOldestUnsubscribe({required _Unsubscribe keep}) {
+    if (_unsubscribes.length <= _unsubscribesKept) return;
+    final oldest = _unsubscribes.values
+        .where(
+          (unsubscribe) =>
+              unsubscribe.timer == null && !identical(unsubscribe, keep),
+        )
+        .firstOrNull;
+    if (oldest != null) _unsubscribes.remove(oldest.topic);
   }
 
   /// The server refused the latest unsubscribe of a live topic. One refused
-  /// for now is sent again, with an id of its own, after a backoff. The wait
-  /// is called off if the live topic is followed again or the connect ends,
-  /// as either takes the unsubscribe out of [_unsubscribes].
+  /// for now is sent again, with an id of its own, after a backoff: see
+  /// [_unsubscribeLater].
   void _unsubscribeRefused(_Unsubscribe unsubscribe, LiveRefusal refusal) {
     final context = {
       'topic': unsubscribe.topic,
@@ -894,8 +926,16 @@ final class LiveTopicsImpl implements LiveTopics {
       return;
     }
     _log.debug('A live unsubscribe was refused for now', context: context);
+    _unsubscribeLater(unsubscribe);
+  }
+
+  /// Sends [unsubscribe] again, with an id of its own, once its backoff's
+  /// next delay has passed. The wait is called off if a subscribe of its
+  /// live topic goes out or the connect ends, as either takes it out of
+  /// [_unsubscribes].
+  void _unsubscribeLater(_Unsubscribe unsubscribe) {
     unsubscribe
-      // Answered: the same refusal heard again retries nothing more.
+      // Answered, or never sent: a refusal of that id retries nothing more.
       ..latestId = null
       ..timer = Timer(unsubscribe.backoff.next(), () {
         unsubscribe.timer = null;
@@ -996,7 +1036,7 @@ final class LiveTopicsImpl implements LiveTopics {
     if (followed == null) return;
     final (:topic, :body) = followed;
     final code = stringOrNull(body['code']);
-    if (topic.subscribedOn != _connectEpoch) {
+    if (topic.sentOn != _connectEpoch) {
       _log.debug(
         'Ignored a revoke from before the live topic was followed again',
         context: {'topic': topic.name},
@@ -1161,8 +1201,14 @@ final class _Topic {
   /// Whether the latest subscribe may still be answered in time.
   bool get awaitingAnswer => _answer != null;
 
-  /// The connect the latest subscribe went out on.
+  /// The connect the latest subscribe was made on, whether or not the socket
+  /// took it. It gates the next try: see [due].
   int? subscribedOn;
+
+  /// The connect a subscribe last went out on, that the socket took. Only
+  /// that is undone when the live topic is unfollowed, and only a revoke
+  /// heard since can be of this following.
+  int? sentOn;
 
   /// The connect on which the session guard is being asked about this live
   /// topic, while it is. A flush on that connect leaves it to that ask, so a

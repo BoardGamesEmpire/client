@@ -38,17 +38,23 @@ final class Heard {
   }
 
   /// Completes once [ready] holds of [events], looking again each time an
-  /// event or the end arrives, and fails after [timeout] rather than hang.
+  /// event or the end arrives, and fails once [timeout] has passed in all,
+  /// rather than hang.
   Future<void> until(
     bool Function(List<LiveTopicEvent> events) ready, {
     Duration timeout = const Duration(seconds: 10),
   }) async {
-    while (!ready(events)) {
-      try {
-        await _changes.stream.first.timeout(timeout);
-      } on TimeoutException {
-        fail('timed out; heard $events');
-      }
+    if (ready(events)) return;
+    final held = Completer<void>();
+    final looking = _changes.stream.listen((_) {
+      if (!held.isCompleted && ready(events)) held.complete();
+    });
+    try {
+      await held.future.timeout(timeout);
+    } on TimeoutException {
+      fail('timed out; heard $events');
+    } finally {
+      await looking.cancel();
     }
   }
 

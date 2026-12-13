@@ -161,8 +161,10 @@ final class LiveTopicStateChanged extends LiveTopicEvent {
 ///
 /// The layer retries every cause by itself, except one: a session the guard
 /// found to be another user's. That is the session layer's to act on, and
-/// the live topic is asked about again only on the next follow of another
-/// live topic, a reconnect, or [LiveTopics.retry].
+/// the live topic waits on no backoff of its own, and is asked about again
+/// only with another live topic: on the next follow of one, or the next
+/// retry of one that is interrupted, as the session is asked about then
+/// anyway. A reconnect or [LiveTopics.retry] asks about it too.
 ///
 /// A follower who joins while the live topic is interrupted hears it at
 /// once. While it stays interrupted, it is heard again only when [code] or

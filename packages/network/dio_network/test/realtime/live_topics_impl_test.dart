@@ -787,7 +787,11 @@ void main() {
       });
 
       expect(errors, isEmpty);
-      expect(lease.emits, 2, reason: 'the subscribe, then the unsubscribe');
+      expect(
+        lease.emits,
+        1,
+        reason: 'the subscribe, and no unsubscribe of one that never went out',
+      );
       expect(lease.released, isTrue);
     });
 

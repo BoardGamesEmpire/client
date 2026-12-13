@@ -243,6 +243,29 @@ void main() {
       expect(one.events, [_notConfirmed, joined(null, resumed: true)]);
     });
 
+    _testLive("another user's session ends a backoff left from before", (t) {
+      t.guard.next = Completer()..complete(SessionConfirmation.unanswered);
+      t
+        ..follow('game:1')
+        ..accept()
+        ..elapse(const Duration(milliseconds: 500));
+      // Within game:1's backoff, a follow of another topic asks for both.
+      t.guard.next = Completer()..complete(SessionConfirmation.notThisUser);
+      t
+        ..follow('game:2')
+        ..flush();
+
+      expect(t.guard.asked, hasLength(2));
+
+      t.elapse(const Duration(minutes: 5));
+
+      expect(
+        t.guard.asked,
+        hasLength(2),
+        reason: "another user's session waits on no backoff",
+      );
+    });
+
     _testLive('retry() asks again for a refused topic', (t) {
       t.guard.next = Completer()..complete(SessionConfirmation.notThisUser);
       t

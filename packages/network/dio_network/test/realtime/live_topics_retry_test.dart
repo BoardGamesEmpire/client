@@ -958,6 +958,74 @@ void main() {
     );
 
     _testLive(
+      'a refused unsubscribe is still retried after a follow cancelled before '
+      'its subscribe went out',
+      (t) {
+        unfollowOne(t);
+        t.refuse('c3', status: 429, pattern: 'unsubscribe');
+
+        final again = t.follow('game:1');
+        unawaited(again.subscription.cancel());
+        t.elapse(const Duration(seconds: 1));
+
+        expect(t.sent(), hasLength(4));
+        expect(t.sent().last, unsubscribe('game:1', 'c4'));
+      },
+    );
+
+    _testLive('a refused unsubscribe outlasts the unsubscribes kept', (t) {
+      unfollowOne(t);
+      t.refuse('c3', status: 429, pattern: 'unsubscribe');
+      for (var i = 0; i < 200; i++) {
+        final other = t.follow('other:$i');
+        t.flush();
+        unawaited(other.subscription.cancel());
+        t.flush();
+      }
+      final sent = t.sent().length;
+
+      t.elapse(const Duration(seconds: 1));
+
+      expect(t.sent(), hasLength(sent + 1));
+      expect(t.sent().last, unsubscribe('game:1', 'c404'));
+    });
+
+    test('an unsubscribe the socket could not take is tried again', () {
+      fakeAsync((async) {
+        final lease = _ScriptedLease();
+        var ids = 0;
+        final live = LiveTopicsImpl(
+          _ScriptedConnection(lease),
+          random: const AtCap(),
+          newCorrelationId: () => 's${++ids}',
+        );
+        final one = live.follow('game:1');
+        live.follow('game:2');
+        lease
+          ..connected = true
+          ..hear((event: RealtimeLease.connectEvent, data: null));
+        async.flushMicrotasks();
+        lease.emitThrows = true;
+        unawaited(one.cancel());
+        async.flushMicrotasks();
+
+        expect(lease.emits, 3, reason: 'the unsubscribe was tried');
+
+        lease.emitThrows = false;
+        async.elapse(const Duration(milliseconds: 999));
+
+        expect(lease.sent, hasLength(2));
+
+        async.elapse(const Duration(milliseconds: 1));
+
+        expect(lease.sent.last, unsubscribe('game:1', 's4'));
+
+        unawaited(live.close());
+        async.flushMicrotasks();
+      });
+    });
+
+    _testLive(
       'a refusal that comes once the topic is followed again changes nothing',
       (t) {
         unfollowOne(t);
@@ -1436,13 +1504,14 @@ void main() {
     _testLive('a topic followed after auth:error waits for the reconnect', (t) {
       // Nothing more is sent on a connect the server has refused the
       // session on, even before it closes the socket.
+      final first = t.follow('game:1');
       t
-        ..follow('game:1')
         ..accept()
         ..hear('auth:error', unauthorized);
 
+      // game:2 holds the lease, so the cancel below is game:1's last, and
+      // nothing but the refused connect keeps its unsubscribe from going out.
       final later = t.follow('game:2');
-      final first = t.follow('game:1');
       unawaited(first.subscription.cancel());
       t.async.flushMicrotasks();
 

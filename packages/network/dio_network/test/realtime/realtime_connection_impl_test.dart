@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:dio_network/src/realtime/realtime_connection_impl.dart';
 import 'package:dio_network/src/realtime/realtime_endpoint.dart';
+import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:network_interface/network_interface.dart';
 
@@ -519,6 +520,38 @@ void main() {
       socketFor('/live').accept();
       socketFor('/games/search').accept();
       await back;
+    });
+
+    test("reconnect() gives another namespace's wait its whole timeout", () {
+      fakeAsync((async) {
+        final live = connection.lease('live');
+        final search = connection.lease('games/search');
+        Object? failure;
+        var settled = false;
+        unawaited(
+          search
+              .ready(timeout: const Duration(seconds: 10))
+              .then<void>(
+                (_) => settled = true,
+                onError: (Object error) {
+                  failure = error;
+                  settled = true;
+                },
+              ),
+        );
+        async.elapse(const Duration(seconds: 8));
+        live.reconnect().ignore();
+        async.elapse(const Duration(seconds: 9));
+
+        expect(settled, isFalse, reason: 'it waits for the new connection');
+
+        socketFor('/games/search').accept();
+        async.flushMicrotasks();
+
+        expect(settled, isTrue);
+        expect(failure, isNull);
+        async.elapse(const Duration(seconds: 10));
+      });
     });
 
     test('reconnect() ends the waits on the connection it replaces', () async {
