@@ -4,7 +4,6 @@ import 'package:bge_test_support/session.dart';
 import 'package:dio_network/src/realtime/live_topics_impl.dart';
 import 'package:dio_network/src/realtime/realtime_connection_impl.dart';
 import 'package:dio_network/src/realtime/realtime_endpoint.dart';
-import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:interfaces/orchestration.dart';
 import 'package:network_interface/network_interface.dart';
@@ -496,117 +495,32 @@ void main() {
   });
 }
 
-/// Runs [body] over a [_Live] in a fake-async zone, and then closes it. An
-/// error escaping [body], its timers or its microtasks fails the test, as
-/// does a timer still waiting once everything is closed.
-void _testLive(String description, void Function(_Live t) body) {
-  test(description, () {
-    fakeAsync((async) {
-      final escaped = <Object>[];
-      runZonedGuarded(() {
-        final t = _Live(async);
-        body(t);
-        t.end();
-      }, (error, _) => escaped.add(error));
-      async.flushMicrotasks();
+/// Runs [body] over a [_Live]: see [testLive].
+void _testLive(String description, void Function(_Live t) body) =>
+    testLive(description, _Live.new, body);
 
-      expect(escaped, isEmpty, reason: 'nothing escapes');
-    });
-  });
-}
-
-/// A [LiveTopicsImpl] that asks [guard] for [_userId], over a real
-/// [RealtimeConnectionImpl] and a fake socket.io, in a fake-async zone.
-final class _Live {
-  _Live(this.async) {
-    connection = RealtimeConnectionImpl(
-      endpoint: RealtimeEndpoint(server: Uri.parse('https://h.test')),
-      managerFactory: factory.call,
-    );
+/// A [LiveHarness] whose [live] asks [guard] for [_userId].
+final class _Live extends LiveHarness {
+  _Live(super.async) {
     live = liveWith(guard);
   }
 
-  final FakeAsync async;
-  final FakeSocketManagerFactory factory = FakeSocketManagerFactory();
   final _HeldGuard guard = _HeldGuard();
-  late final RealtimeConnectionImpl connection;
+
+  @override
   late final LiveTopicsImpl live;
-  final List<LiveTopicsImpl> _made = [];
-  int _ids = 0;
 
   /// Another [LiveTopicsImpl] on the same connection, asking [guard], or
   /// nothing where it is null. The ids it mints carry on from the others'.
-  LiveTopicsImpl liveWith(SessionIdentityGuard? guard) {
-    final made = LiveTopicsImpl(
+  LiveTopicsImpl liveWith(SessionIdentityGuard? guard) => keep(
+    LiveTopicsImpl(
       connection,
       guard: guard,
       userId: guard == null ? null : _userId,
       random: const AtCap(),
-      newCorrelationId: () => 'c${++_ids}',
-    );
-    _made.add(made);
-    return made;
-  }
-
-  /// The latest socket opened for the `live` namespace.
-  FakeNamespaceSocket get socket => [
-    for (final manager in factory.managers)
-      for (final socket in manager.sockets)
-        if (socket.namespace == '/live') socket,
-  ].last;
-
-  /// Every frame sent on the latest `live` socket.
-  List<RealtimeFrame> sent() => socket.sent;
-
-  /// Follows [topic] on [live], hearing everything its subscription carries.
-  Heard follow(String topic) => Heard(live.follow(topic));
-
-  void flush() => async.flushMicrotasks();
-
-  void elapse(Duration duration) => async.elapse(duration);
-
-  /// The server accepts the `live` namespace. [follows] are followed first,
-  /// in the same turn.
-  void accept({List<String> follows = const []}) {
-    follows.forEach(follow);
-    socket.accept();
-    flush();
-  }
-
-  void drop(Object? reason) {
-    socket.drop(reason);
-    flush();
-  }
-
-  void hear(String event, Object? data) {
-    socket.hear(event, data);
-    flush();
-  }
-
-  /// The server takes the subscribe of [topic] sent with [id].
-  void answer(String topic, String id, {Object? state}) => hear(
-    'topic:subscribed',
-    {'topic': topic, 'correlationId': id, 'state': state},
+      newCorrelationId: newCorrelationId,
+    ),
   );
-
-  /// The server refuses the subscribe sent with [id].
-  void refuse(String id, {required int status}) => hear('exception', {
-    'statusCode': status,
-    'message': 'refused',
-    'pattern': 'subscribe',
-    'correlationId': id,
-  });
-
-  /// Closes everything, as the session's scope does, and checks that no
-  /// timer is left waiting.
-  void end() {
-    for (final made in _made) {
-      unawaited(made.close());
-    }
-    unawaited(connection.close());
-    flush();
-    expect(async.pendingTimers, isEmpty, reason: 'closing cancels every timer');
-  }
 }
 
 /// A guard whose every question waits on [next], a [Completer] the test makes

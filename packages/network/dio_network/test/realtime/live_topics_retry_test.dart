@@ -2,14 +2,11 @@ import 'dart:async';
 import 'dart:math';
 
 import 'package:dio_network/src/realtime/live_topics_impl.dart';
-import 'package:dio_network/src/realtime/realtime_connection_impl.dart';
-import 'package:dio_network/src/realtime/realtime_endpoint.dart';
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:interfaces/services.dart' show SessionRejectionSignal;
 import 'package:network_interface/network_interface.dart';
 
-import '../support/fake_socket_manager.dart';
 import '../support/live_topics_support.dart';
 
 /// Keeping live topics followed across reconnects, outages and refusals
@@ -1810,121 +1807,28 @@ void main() {
   });
 }
 
-/// Runs [body] over a [_Live] in a fake-async zone, and then closes it. An
-/// error escaping [body], its timers or its microtasks fails the test, as
-/// does a timer still waiting once everything is closed.
-void _testLive(String description, void Function(_Live t) body) {
-  test(description, () {
-    fakeAsync((async) {
-      final escaped = <Object>[];
-      runZonedGuarded(() {
-        final t = _Live(async);
-        body(t);
-        t.end();
-      }, (error, _) => escaped.add(error));
-      async.flushMicrotasks();
+/// Runs [body] over a [_Live]: see [testLive].
+void _testLive(String description, void Function(_Live t) body) =>
+    testLive(description, _Live.new, body);
 
-      expect(escaped, isEmpty, reason: 'nothing escapes');
-    });
-  });
-}
-
-/// A [LiveTopicsImpl] over a real [RealtimeConnectionImpl] and a fake
-/// socket.io, in a fake-async zone. Every delay is its cap.
-final class _Live {
-  _Live(this.async, {SessionRejectionSignal? sessionRejection}) {
-    connection = RealtimeConnectionImpl(
-      endpoint: RealtimeEndpoint(server: Uri.parse('https://h.test')),
-      managerFactory: factory.call,
-    );
-    var ids = 0;
-    live = LiveTopicsImpl(
-      connection,
-      sessionRejection: sessionRejection ?? rejections,
-      random: const AtCap(),
-      newCorrelationId: () => 'c${++ids}',
+/// A [LiveHarness] whose [live] reports a refused session to [rejections],
+/// or to the `sessionRejection` given. Every delay is its cap.
+final class _Live extends LiveHarness {
+  _Live(super.async, {SessionRejectionSignal? sessionRejection}) {
+    live = keep(
+      LiveTopicsImpl(
+        connection,
+        sessionRejection: sessionRejection ?? rejections,
+        random: const AtCap(),
+        newCorrelationId: newCorrelationId,
+      ),
     );
   }
 
-  final FakeAsync async;
-  final FakeSocketManagerFactory factory = FakeSocketManagerFactory();
   final _Rejections rejections = _Rejections();
-  late final RealtimeConnectionImpl connection;
+
+  @override
   late final LiveTopicsImpl live;
-
-  /// Every socket opened for the `live` namespace, in order.
-  List<FakeNamespaceSocket> get sockets => [
-    for (final manager in factory.managers)
-      for (final socket in manager.sockets)
-        if (socket.namespace == '/live') socket,
-  ];
-
-  /// The latest socket opened for the `live` namespace.
-  FakeNamespaceSocket get socket => sockets.last;
-
-  /// Every frame sent on the latest `live` socket.
-  List<RealtimeFrame> sent() => socket.sent;
-
-  /// Follows [topic], hearing everything its subscription carries.
-  Heard follow(String topic) => Heard(live.follow(topic));
-
-  /// Lets [duration] pass.
-  void elapse(Duration duration) => async.elapse(duration);
-
-  /// The server accepts the `live` namespace.
-  void accept() {
-    socket.accept();
-    async.flushMicrotasks();
-  }
-
-  /// The server refuses the namespace's handshake with [error], and
-  /// socket.io gives up on it.
-  void refuseHandshake(Object? error) {
-    socket.refuse(error);
-    async.flushMicrotasks();
-  }
-
-  /// The namespace drops, for [reason]. socket.io reconnects it by itself
-  /// unless [reconnects] is false, as after the server disconnected it.
-  void drop(Object? reason, {bool reconnects = true}) {
-    socket.drop(reason, reconnects: reconnects);
-    async.flushMicrotasks();
-  }
-
-  /// The server sends [event] with [data].
-  void hear(String event, Object? data) {
-    socket.hear(event, data);
-    async.flushMicrotasks();
-  }
-
-  /// The server takes the subscribe of [topic] sent with [id].
-  void answer(String topic, String id, {Object? state}) => hear(
-    'topic:subscribed',
-    {'topic': topic, 'correlationId': id, 'state': state},
-  );
-
-  /// The server refuses the frame sent with [id].
-  void refuse(
-    String id, {
-    required int? status,
-    String? code,
-    String pattern = 'subscribe',
-  }) => hear('exception', {
-    'statusCode': ?status,
-    'code': ?code,
-    'message': 'refused',
-    'pattern': pattern,
-    'correlationId': id,
-  });
-
-  /// Closes everything, as the session's scope does, and checks that no
-  /// timer is left waiting.
-  void end() {
-    unawaited(live.close());
-    unawaited(connection.close());
-    async.flushMicrotasks();
-    expect(async.pendingTimers, isEmpty, reason: 'closing cancels every timer');
-  }
 }
 
 /// Counts the reports of a refused session.

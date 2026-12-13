@@ -12,6 +12,7 @@ import 'package:models/domain.dart';
 import 'package:network_interface/network_interface.dart';
 
 import '../support/fake_socket_manager.dart';
+import '../support/live_topics_support.dart';
 
 const _server = ScopedServer(serverId: 'bge-uuid-1', displayName: 'Server');
 
@@ -248,6 +249,137 @@ void main() {
 
     expect(factory.managers.single.closed, isTrue);
     expect(() => connection.lease('games/search'), throwsStateError);
+  });
+
+  // #1127: the live topics are the session's too, over the same connection.
+  group('live topics', () {
+    void serverWithEndpoint() =>
+        serverScope.registerSingleton<RealtimeEndpoint>(
+          RealtimeEndpoint(server: Uri.parse('https://h.test')),
+        );
+
+    /// The id of the one `subscribe` [socket] has sent.
+    Object? subscribedId(FakeNamespaceSocket socket) =>
+        (socket.sent.single.data! as Map)['correlationId'];
+
+    test('registers LiveTopics beside the connection', () async {
+      serverWithEndpoint();
+
+      await signIn();
+
+      final topics = session.maybeGet<LiveTopics>();
+      expect(topics, isNotNull);
+      expect(
+        serverScope.isRegistered<LiveTopics>(),
+        isFalse,
+        reason: "the session's, as its connection is",
+      );
+      expect(
+        factory.managers,
+        isEmpty,
+        reason: 'nothing connects until a follow',
+      );
+
+      final heard = Heard(topics!.follow('game:1'));
+      addTearDown(heard.subscription.cancel);
+      await pumpEventQueue();
+
+      final socket = factory.managers.single.sockets.single;
+      expect(socket.namespace, '/live');
+      // A lease of the connection's own shares the socket.
+      session.maybeGet<RealtimeConnection>()!.lease('live');
+      expect(factory.managers, hasLength(1), reason: 'one manager for both');
+      expect(factory.managers.single.sockets, hasLength(1));
+    });
+
+    test('no endpoint, no LiveTopics', () async {
+      await signIn();
+
+      expect(session.scopeHasRegistration<LiveTopics>(), isFalse);
+      expect(session.maybeGet<LiveTopics>(), isNull);
+    });
+
+    test(
+      'tearing the scope down ends the followers, and nothing escapes',
+      () async {
+        serverWithEndpoint();
+        await signIn();
+        final topics = session.maybeGet<LiveTopics>()!;
+        final heard = Heard(topics.follow('game:1'));
+        await pumpEventQueue();
+        final manager = factory.managers.single;
+        final socket = manager.sockets.single..accept();
+        await pumpEventQueue();
+
+        // A StateError from a lease let go of on a closed connection would
+        // escape here, and fail the test.
+        await session.close();
+        await pumpEventQueue();
+
+        expect(heard.done, isTrue);
+        expect(heard.events, isEmpty);
+        expect(socket.disposed, isTrue);
+        expect(manager.closed, isTrue);
+        expect(() => topics.follow('game:2'), throwsStateError);
+      },
+    );
+
+    test(
+      "LiveTopics reports auth:error to the server scope's "
+      'SessionRejectionSignal',
+      () async {
+        final signal = _FakeSessionRejectionSignal();
+        serverWithEndpoint();
+        serverScope.registerSingleton<SessionRejectionSignal>(signal);
+        await signIn();
+        final heard = Heard(session.maybeGet<LiveTopics>()!.follow('game:1'));
+        addTearDown(heard.subscription.cancel);
+        final socket = factory.managers.single.sockets.single..accept();
+        await pumpEventQueue();
+
+        socket.hear('auth:error', {
+          'statusCode': 401,
+          'error': 'Unauthorized',
+          'message': 'Your session is invalid',
+          'pattern': 'subscribe',
+        });
+        await pumpEventQueue();
+
+        expect(signal.reports, 1);
+        expect(heard.events.last, const LiveTopicInterrupted(statusCode: 401));
+      },
+    );
+
+    test(
+      "with a SessionIdentityGuard, LiveTopics asks it for the scope's user",
+      () async {
+        final guard = ScriptedSessionGuard([SessionConfirmation.confirmed]);
+        serverWithEndpoint();
+        serverScope.registerSingleton<SessionIdentityGuard>(guard);
+        await signIn();
+        expect(guard.asked, isEmpty, reason: 'signing in asks nothing');
+        final heard = Heard(session.maybeGet<LiveTopics>()!.follow('game:1'));
+        addTearDown(heard.subscription.cancel);
+        final socket = factory.managers.single.sockets.single..accept();
+        await pumpEventQueue();
+
+        expect(guard.asked, ['user-1']);
+        expect(socket.sent, [
+          subscribe('game:1', subscribedId(socket)! as String),
+        ]);
+      },
+    );
+
+    test('without a guard, it subscribes without asking', () async {
+      serverWithEndpoint();
+      await signIn();
+      final heard = Heard(session.maybeGet<LiveTopics>()!.follow('game:1'));
+      addTearDown(heard.subscription.cancel);
+      final socket = factory.managers.single.sockets.single..accept();
+      await pumpEventQueue();
+
+      expect(socket.sent.single.event, 'subscribe');
+    });
   });
 
   test('registers nothing without one', () async {
