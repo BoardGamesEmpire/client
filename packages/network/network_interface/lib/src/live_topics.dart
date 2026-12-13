@@ -8,18 +8,21 @@ const DeepCollectionEquality _payloads = DeepCollectionEquality();
 /// Follows live topics on the server's `live` namespace, over the session's
 /// one socket (#1127).
 ///
+/// A feature *follows* a live topic, and this service *subscribes* to it on
+/// the live namespace, once however many follow it.
+///
 /// There is one per server and signed-in session, beside the session's
 /// `RealtimeConnection`, and it ends with the session. Each feature follows
-/// the topics it shows, such as a game's updates or a chat. Followers of one
-/// topic share one subscription on the server, so one feature's unfollowing
-/// never ends another's.
+/// the live topics it shows, such as a game's updates or a chat. Followers
+/// of one live topic share one subscription on the server, so one feature's
+/// unfollowing never ends another's.
 ///
 /// A server with no socket has none, and a feature does without it, as
 /// search falls back to REST.
 abstract interface class LiveTopics {
-  /// Follows [topic], such as `game:<id>`. Each call is a follower of its
-  /// own, with its own [LiveTopicSubscription], and the topic stays followed
-  /// until its last follower cancels.
+  /// Follows the live [topic], such as `game:<id>`. Each call is a follower
+  /// of its own, with its own [LiveTopicSubscription], and the live topic
+  /// stays followed until its last follower cancels.
   ///
   /// Throws [StateError] once closed.
   LiveTopicSubscription follow(String topic);
@@ -30,11 +33,15 @@ abstract interface class LiveTopics {
   Future<void> close();
 
   /// Tries again now: reconnects the namespace if it is down, subscribes
-  /// every interrupted topic again, and starts every backoff over. Does
-  /// nothing while nothing is interrupted.
+  /// again each interrupted live topic whose subscribe isn't still waiting
+  /// on an answer, and starts the namespace's backoff and those live topics'
+  /// over. Does nothing while nothing is interrupted.
+  ///
+  /// An unsubscribe the server refused for now keeps its own backoff: that
+  /// live topic is no one's to try again.
   ///
   /// Completes once a namespace that was down has answered, connected or
-  /// not, and at once otherwise. It waits on no topic's join, and never
+  /// not, and at once otherwise. It waits on no live topic's join, and never
   /// throws.
   ///
   /// For a pull-to-refresh, or a Try again on a screen that shows a live
@@ -44,10 +51,10 @@ abstract interface class LiveTopics {
 
 /// One follower's hold on a live topic (#1127).
 abstract interface class LiveTopicSubscription {
-  /// The topic followed.
+  /// The live topic followed.
   String get topic;
 
-  /// Everything the follower hears of the topic, in order.
+  /// Everything the follower hears of the live topic, in order.
   ///
   /// Single-subscription: it buffers until listened to. Done after
   /// [LiveTopicLost], after [cancel], or once [LiveTopics.close] runs or the
@@ -58,7 +65,7 @@ abstract interface class LiveTopicSubscription {
   Stream<LiveTopicEvent> get events;
 
   /// Stops following: [events] is done. The last follower's cancel
-  /// unsubscribes the topic. Idempotent.
+  /// unsubscribes the live topic. Idempotent.
   Future<void> cancel();
 }
 
@@ -70,16 +77,17 @@ sealed class LiveTopicEvent {
   const LiveTopicEvent();
 }
 
-/// The server took the subscribe, with the follower's [state] on the topic.
+/// The server took the subscribe, with the follower's [state] on the live
+/// topic.
 ///
 /// [resumed] is true when this follower has already heard a
-/// [LiveTopicJoined] or a [LiveTopicInterrupted]: the topic rejoined after a
-/// gap, as the socket was down, the server couldn't re-check access, or a
-/// refusal was retried. Things may have happened meanwhile, so it is the
+/// [LiveTopicJoined] or a [LiveTopicInterrupted]: the live topic rejoined
+/// after a gap, as the socket was down, the server couldn't re-check access,
+/// or a refusal was retried. Things may have happened meanwhile, so it is the
 /// feature's signal to catch up over REST. A [LiveTopicFrame] or
 /// [LiveTopicStateChanged] heard before the first join doesn't count, as
-/// nothing was missed: the server can publish to a topic before it answers
-/// the subscribe.
+/// nothing was missed: the server can publish to a live topic before it
+/// answers the subscribe.
 final class LiveTopicJoined extends LiveTopicEvent {
   const LiveTopicJoined({required this.state, required this.resumed});
 
@@ -100,8 +108,8 @@ final class LiveTopicJoined extends LiveTopicEvent {
   String toString() => 'LiveTopicJoined(state: $state, resumed: $resumed)';
 }
 
-/// A frame of the topic: [event] is the server's event name, and [data] its
-/// payload.
+/// A frame of the live topic: [event] is the server's event name, and [data]
+/// its payload.
 final class LiveTopicFrame extends LiveTopicEvent {
   const LiveTopicFrame({required this.event, required this.data});
 
@@ -121,8 +129,8 @@ final class LiveTopicFrame extends LiveTopicEvent {
   String toString() => 'LiveTopicFrame(event: $event, data: $data)';
 }
 
-/// The follower's state on the topic changed without losing access, such as
-/// a chat going read-only.
+/// The follower's state on the live topic changed without losing access,
+/// such as a chat going read-only.
 final class LiveTopicStateChanged extends LiveTopicEvent {
   const LiveTopicStateChanged({required this.state});
 
@@ -139,21 +147,33 @@ final class LiveTopicStateChanged extends LiveTopicEvent {
   String toString() => 'LiveTopicStateChanged(state: $state)';
 }
 
-/// The topic isn't followed right now: the socket is down, the server
-/// couldn't re-check access, or the subscribe was refused for now. Not
-/// final, as it is being retried, and the next [LiveTopicJoined] ends it. A
-/// feature with another way to keep up, such as polling, uses it until then.
+/// The live topic isn't followed right now: the socket is down, the server
+/// refused the session or couldn't re-check access, the subscribe was
+/// refused for now, or, on web, the session couldn't be confirmed as still
+/// this user's. Not final: the next [LiveTopicJoined] ends it, and the layer
+/// tries again, as below. A feature with another way to keep up, such as
+/// polling, uses it until then.
 ///
 /// [code] is the server's stable error code, and [statusCode] the refusal's
-/// status, when there were any.
+/// status, when there were any. A session not confirmed has the code
+/// [sessionNotConfirmed], this client's own, and no status.
 ///
-/// A follower who joins while the topic is interrupted hears it at once.
-/// While the topic stays interrupted, it is heard again only when [code] or
+/// The layer retries every cause by itself, except one: a session the guard
+/// found to be another user's. That is the session layer's to act on, and
+/// the live topic is asked about again only on the next follow of another
+/// live topic, a reconnect, or [LiveTopics.retry].
+///
+/// A follower who joins while the live topic is interrupted hears it at
+/// once. While it stays interrupted, it is heard again only when [code] or
 /// [statusCode] differs from the last one heard: the same failure met on
 /// every retry is not repeated. So a feature can tell a session the server
 /// refuses, a [statusCode] of 401, from the outage it came during.
 final class LiveTopicInterrupted extends LiveTopicEvent {
   const LiveTopicInterrupted({this.code, this.statusCode});
+
+  /// The [code] of a live topic whose session, on web, couldn't be confirmed
+  /// as still this user's. This client's own, with no status.
+  static const String sessionNotConfirmed = 'SESSION_NOT_CONFIRMED';
 
   final String? code;
   final int? statusCode;
@@ -172,7 +192,7 @@ final class LiveTopicInterrupted extends LiveTopicEvent {
       'LiveTopicInterrupted(code: $code, statusCode: $statusCode)';
 }
 
-/// The topic is gone for good: access was revoked, or the subscribe was
+/// The live topic is gone for good: access was revoked, or the subscribe was
 /// refused as not found, invalid or over the limit. The last event of its
 /// subscription.
 ///

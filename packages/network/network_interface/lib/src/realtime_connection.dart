@@ -10,8 +10,8 @@ typedef RealtimeFrame = ({String event, Object? data});
 /// its own credential.
 ///
 /// Features never open sockets of their own. Each takes a [RealtimeLease] on
-/// its namespace: features lease `games/search`, and live topics (import
-/// progress, chat, game updates) are topics on the one `live` namespace
+/// its namespace: features lease `games/search`, and import progress, chat
+/// and game updates are live topics, followed on the one `live` namespace
 /// through `LiveTopics` (#1127). Every namespace is multiplexed over the one
 /// connection. A screen holds its lease while it shows and releases it when it
 /// goes. Listening off-screen is the job of a holder that lives as long as the

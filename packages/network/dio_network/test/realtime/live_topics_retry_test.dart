@@ -13,8 +13,8 @@ import '../support/fake_socket_manager.dart';
 import '../support/live_topics_support.dart';
 
 /// Keeping live topics followed across reconnects, outages and refusals
-/// (#1127): what interrupts a topic, when it is tried again, and what stops
-/// the trying. Time is faked, and every delay is its cap.
+/// (#1127): what interrupts a live topic, when it is tried again, and what
+/// stops the trying. Time is faked, and every delay is its cap.
 void main() {
   group('a namespace that drops', () {
     _testLive(
@@ -985,6 +985,51 @@ void main() {
       },
     );
 
+    _testLive('a 401 refusal of a subscribe reports and retries it', (t) {
+      final heard = t.follow('game:1');
+      t
+        ..accept()
+        ..refuse('c1', status: 401);
+
+      expect(t.rejections.reports, 1);
+      expect(heard.events, [const LiveTopicInterrupted(statusCode: 401)]);
+      expect(heard.done, isFalse, reason: 'not final');
+
+      t.elapse(const Duration(milliseconds: 999));
+
+      expect(t.sent(), [subscribe('game:1', 'c1')]);
+
+      t.elapse(theRest);
+
+      expect(
+        t.sent(),
+        [subscribe('game:1', 'c1'), subscribe('game:1', 'c2')],
+        reason: "retried on the live topic's own backoff",
+      );
+
+      t.refuse('c2', status: 401);
+
+      expect(t.rejections.reports, 1, reason: 'reported once for each hold');
+      expect(heard.events, hasLength(1));
+
+      // The namespace's backoff is held at the cap.
+      t
+        ..drop('io server disconnect', reconnects: false)
+        ..elapse(almostTheCap);
+
+      expect(t.socket.connects, 1);
+
+      t.elapse(theRest);
+
+      expect(t.socket.connects, 2);
+
+      t
+        ..accept()
+        ..answer('game:1', 'c3');
+
+      expect(heard.events.last, joined(null, resumed: true));
+    });
+
     _testLive('a 403 refusal retries at the cap without a report', (t) {
       final heard = t.follow('game:1');
       t.refuseHandshake({'statusCode': 403, 'message': 'Forbidden'});
@@ -1673,6 +1718,32 @@ void main() {
         expect(t.sockets, hasLength(1));
         expect(t.socket.connects, 1);
         expect(() => t.live.follow('game:2'), throwsStateError);
+      });
+
+      _testLive('while the lease is asked for, tells nothing more', (t) {
+        final first = t.follow('game:1');
+
+        unawaited(t.connection.close());
+        t.async.flushMicrotasks();
+
+        expect(first.events, isEmpty, reason: 'the end is no outage');
+        expect(first.done, isTrue);
+
+        // A namespace already down hears its interruption once, and no more.
+        final t2 = _Live(t.async);
+        final second = t2.follow('game:1');
+        t2
+          ..accept()
+          ..drop('io server disconnect', reconnects: false)
+          ..elapse(const Duration(seconds: 1));
+        expect(t2.socket.connects, 2, reason: 'asked for again');
+
+        unawaited(t2.connection.close());
+        t2.async.flushMicrotasks();
+
+        expect(second.events, [const LiveTopicInterrupted()]);
+        expect(second.done, isTrue);
+        t2.end();
       });
 
       _testLive('cancels a topic waiting to be subscribed again', (t) {

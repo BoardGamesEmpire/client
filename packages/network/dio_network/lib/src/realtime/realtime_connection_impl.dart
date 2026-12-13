@@ -366,6 +366,12 @@ final class _Lease implements RealtimeLease {
   }
 
   /// Ends this lease with [why]: its waits throw it, and its frames are done.
+  ///
+  /// The waits are failed first, through their async completers, and the
+  /// broadcast frames closed in the same call. `LiveTopicsImpl` relies on
+  /// that order (#1127): the frames' done is queued before a failed wait's
+  /// continuation runs, so it can hear the end before it acts on the
+  /// failure.
   void end(RealtimeUnavailableException why) {
     _ended = why;
     settle(why);

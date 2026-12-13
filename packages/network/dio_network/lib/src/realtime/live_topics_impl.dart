@@ -1,8 +1,11 @@
 import 'dart:async';
 import 'dart:math';
 
+import 'package:dio_network/src/network/ask_session_guard.dart';
 import 'package:dio_network/src/realtime/live_backoff.dart';
 import 'package:dio_network/src/realtime/live_wire.dart';
+import 'package:interfaces/orchestration.dart'
+    show SessionConfirmation, SessionIdentityGuard;
 import 'package:interfaces/services.dart' show SessionRejectionSignal;
 import 'package:network_interface/network_interface.dart';
 import 'package:observability/observability.dart';
@@ -11,109 +14,144 @@ import 'package:observability/observability.dart';
 ///
 /// ## The lease
 ///
-/// The first follow of any topic takes the lease and asks it to connect.
-/// The lease is let go of at the end of the turn in which the last topic
-/// was unfollowed, and only if nothing is followed by then, so a screen that
-/// moves from one topic to another in one turn keeps the socket rather than
-/// connecting the namespace again. [close] lets go of it at once. Whatever
-/// was waiting to try again goes with the lease, and the next one starts
-/// over.
+/// The first follow of any live topic takes the lease and asks it to
+/// connect. The lease is let go of at the end of the turn in which the last
+/// live topic was unfollowed, and only if nothing is followed by then, so a
+/// screen that moves from one live topic to another in one turn keeps the
+/// socket rather than connecting the namespace again. [close] lets go of it
+/// at once. Whatever was waiting to try again goes with the lease, and the
+/// next one starts over.
 ///
 /// ## Subscribing
 ///
-/// Followers of one topic share one entry, and the topic one subscribe. Each
-/// connect of the namespace, told by its connect frame or by
+/// Followers of one live topic share one entry, and the live topic one
+/// subscribe. Each connect of the namespace, told by its connect frame or by
 /// [RealtimeLease.ready] completing while connected, whichever comes first,
-/// subscribes each followed topic once. The subscribes of one turn go out
-/// together, at the end of the turn, as `subscribe {topic, correlationId}`.
-/// A disconnect ends that connect, and the next one subscribes every topic
-/// again, as the server keeps no subscription across a reconnect.
+/// subscribes each followed live topic once. The subscribes of one turn go
+/// out together, at the end of the turn, as `subscribe {topic,
+/// correlationId}`. A disconnect ends that connect, and the next one
+/// subscribes every live topic again, as the server keeps no subscription
+/// across a reconnect.
+///
+/// ## Confirming the session, on web
+///
+/// Where the server scope has a [SessionIdentityGuard], which is on web
+/// only, each batch of subscribes asks it first whether the session is still
+/// that of the user this was built for. A reconnect's handshake sends
+/// whatever cookie the browser holds now, so after a sign-in in another tab
+/// (#432) the socket can come back as someone else (#666), and would follow
+/// live topics as them. A reconnected socket follows nothing, so asking
+/// before subscribing is enough.
+///
+/// One ask covers a turn's subscribes, and a turn with none to send asks
+/// nothing. Anything but [SessionConfirmation.confirmed] sends none of them,
+/// and interrupts each live topic with the code
+/// [LiveTopicInterrupted.sessionNotConfirmed]. A guard that couldn't answer
+/// ([SessionConfirmation.unanswered], or one that threw) leaves each live
+/// topic to be asked about again after its own backoff, as a subscribe
+/// refused for now is. A session that is another user's
+/// ([SessionConfirmation.notThisUser]) waits on no backoff: the session
+/// layer acts on that, and the next turn that subscribes, a follow's of
+/// another live topic, a connect's or another live topic's retry, asks for
+/// it again. [retry] asks at once either way. A live topic unfollowed while
+/// the guard answers is not subscribed, and the lease goes as ever when
+/// nothing is followed. An answer that comes once its connect has ended is
+/// dropped: the new connect asks again. Native has no guard, and asks
+/// nothing.
 ///
 /// ## The latest frame decides
 ///
-/// The server settles each topic by the latest `subscribe` or `unsubscribe`
-/// the socket sent, and may answer an earlier subscribe late or never. So
-/// each topic remembers only its latest subscribe's correlation id, and a
-/// `topic:subscribed` or a refusal carrying any other id changes nothing.
-/// Nothing waits on an answer.
+/// The server settles each live topic by the latest `subscribe` or
+/// `unsubscribe` the socket sent, and may answer an earlier subscribe late
+/// or never. So each live topic remembers only its latest subscribe's
+/// correlation id, and a `topic:subscribed` or a refusal carrying any other
+/// id changes nothing. Nothing waits on an answer.
 ///
 /// ## What a follower hears
 ///
-/// - `topic:subscribed` joins the topic: [LiveTopicJoined], with its state.
-///   A new follower of a joined topic hears it at once, with the state as it
-///   stands. A join is resumed when its follower has already heard a
-///   [LiveTopicJoined] or a [LiveTopicInterrupted], that is after a gap. A
-///   frame or a state change heard before the first join doesn't count.
-/// - A topic frame, any other event whose body names a followed topic, is a
-///   [LiveTopicFrame] with the body's `data`, whether or not the topic has
-///   joined yet: the server joins, publishes, and only then answers. A frame
-///   for a topic nobody follows is dropped.
+/// - `topic:subscribed` joins the live topic: [LiveTopicJoined], with its
+///   state. A new follower of a joined live topic hears it at once, with the
+///   state as it stands. A join is resumed when its follower has already
+///   heard a [LiveTopicJoined] or a [LiveTopicInterrupted], that is after a
+///   gap. A frame or a state change heard before the first join doesn't
+///   count.
+/// - A live topic's frame, any other event whose body names a followed live
+///   topic, is a [LiveTopicFrame] with the body's `data`, whether or not the
+///   live topic has joined yet: the server joins, publishes, and only then
+///   answers. A frame for a live topic nobody follows is dropped.
 /// - `topic:state` is a [LiveTopicStateChanged], and sets the state a new
 ///   follower joins with.
 /// - `topic:revoked`, or a final refusal of the latest subscribe (any 4xx but
-///   429), loses the topic: its followers hear [LiveTopicLost] and their
-///   events are done.
-/// - Anything that stops a topic being followed for now interrupts it:
-///   [LiveTopicInterrupted], with the code and status there were. While the
-///   topic stays interrupted, a cause is told again only when its code or
-///   status differs from what was last told: the same failure met on every
-///   try says nothing new, and another, such as the server refusing the
-///   session (a 401) during an outage, does. A new follower of an
-///   interrupted topic hears at once what the others last heard, and so
-///   does the first follower of a topic followed while the namespace is
-///   down.
+///   401 and 429), loses the live topic: its followers hear [LiveTopicLost]
+///   and their events are done.
+/// - Anything that stops a live topic being followed for now interrupts it:
+///   [LiveTopicInterrupted], with the code and status there were. While it
+///   stays interrupted, a cause is told again only when its code or status
+///   differs from what was last told: the same failure met on every try says
+///   nothing new, and another, such as the server refusing the session (a
+///   401) during an outage, does. A new follower of an interrupted live
+///   topic hears at once what the others last heard, and so does the first
+///   follower of a live topic followed while the namespace is down.
 ///
 /// A frame that can't be read, or is for no one, is logged at debug and
 /// dropped. Nothing about a frame's payload is logged.
 ///
 /// ## Staying followed
 ///
-/// An interrupted topic is tried again until it joins, is lost or is
+/// An interrupted live topic is tried again until it joins, is lost or is
 /// unfollowed. Nothing gives up. Each wait is a [LiveBackoff]'s: jittered,
-/// under a cap that doubles from 1 s to 30 s.
+/// under a cap that doubles from 1 s to 30 s, unless a refusal holds it at
+/// exactly 30 s.
 ///
 /// - **The namespace drops, or can't connect,** the first time included.
-///   Every topic is interrupted, with the handshake's status if the server
-///   refused it. The lease is asked for the namespace again
+///   Every live topic is interrupted, with the handshake's status if the
+///   server refused it. The lease is asked for the namespace again
 ///   ([RealtimeLease.ready]) after a backoff of the namespace's own, and
 ///   again after each ask that fails, whatever socket.io is doing about it
-///   meanwhile. A connect, socket.io's or an ask's, subscribes every topic
-///   again and starts that backoff over, unless a refusal holds it, as
+///   meanwhile. A connect, socket.io's or an ask's, subscribes every live
+///   topic again and starts that backoff over, unless a refusal holds it, as
 ///   below.
-/// - **The server refuses the session,** with a 401 on the handshake or with
-///   `auth:error`, after which it closes the socket. Every topic is
-///   interrupted with status 401, and the session is reported to the
-///   `sessionRejection` signal, to be re-read as after a REST 401 (#484).
-///   The asks go on, each under the backoff's 30 s cap: if the session has
-///   ended, its scope closes this, and if it hasn't, the topics come back by
-///   themselves. A 403 on the handshake, an anonymous session, is asked
-///   again as slowly, and reported nowhere. The slow asks and the one report
-///   last until a topic joins or [retry] runs, so a refusal that stands is
-///   reported once, not on every ask. A connect alone doesn't end them: a
-///   server can take the handshake and still refuse every frame.
+/// - **The server refuses the session,** with a 401 on the handshake, with
+///   `auth:error`, after which it disconnects the namespace, or with a 401
+///   refusal of a subscribe. Every live topic the refusal reaches is
+///   interrupted with status 401: all of them for the handshake and
+///   `auth:error`, and the refused one for a subscribe, which is subscribed
+///   again after its own backoff. The session is reported to the
+///   `sessionRejection` signal, to be re-read as after a REST 401 (#484),
+///   and the namespace's backoff is held: each ask for the namespace comes
+///   exactly 30 s after the last. If the session has ended, its scope closes
+///   this, and if it hasn't, the live topics come back by themselves. A 403
+///   on the handshake, an anonymous session, holds the backoff the same way,
+///   and is reported nowhere. The hold and the one report last until a live
+///   topic joins or [retry] runs, so a refusal that stands is reported once,
+///   not on every ask. A connect alone doesn't end them: a server can take
+///   the handshake and still refuse every frame.
 /// - **`topic:unavailable`, or a subscribe refused for now** (a 429, a 5xx,
-///   or no status) interrupts its topic, which is subscribed again after a
-///   backoff of the topic's own. That backoff starts over once the topic
-///   joins.
-/// - **[retry]** does it now. It does nothing unless a topic is interrupted.
-///   Otherwise every backoff starts over, and no interrupted topic waits any
-///   longer: a namespace that is down is asked for at once, and on one that
-///   is connected each interrupted topic is subscribed again, unless its
-///   subscribe is still waiting on an answer.
+///   or no status) interrupts its live topic, which is subscribed again
+///   after a backoff of its own. That backoff starts over once the live
+///   topic joins. A subscribe that goes out sooner, with another live
+///   topic's or on a connect, calls the wait off.
+/// - **[retry]** does it now. It does nothing unless a live topic is
+///   interrupted. Otherwise the namespace's backoff and the interrupted live
+///   topics' start over, and none of them waits any longer: a namespace that
+///   is down is asked for at once, and on one that is connected each
+///   interrupted live topic is subscribed again, unless its subscribe is
+///   still waiting on an answer or the session guard is still being asked
+///   about it.
 ///
 /// ## Unfollowing
 ///
 /// A follower unfollows by cancelling its subscription, or by cancelling its
 /// listen on the events, and either or both count once. The last follower's
-/// going unsubscribes the topic, as `unsubscribe {topic, correlationId}`
-/// with an id of its own, if its subscribe went out on this connect and the
-/// namespace is connected. A subscribe that hadn't gone out is simply never
-/// sent.
+/// going unsubscribes the live topic, as `unsubscribe {topic,
+/// correlationId}` with an id of its own, if its subscribe went out on this
+/// connect and the namespace is connected. A subscribe that hadn't gone out
+/// is simply never sent.
 ///
 /// The server answers an unsubscribe only to refuse it. One refused for now
-/// is sent again after a backoff of its own, unless its topic is followed
-/// again or the connect ends first, and one refused for good is dropped.
-/// [retry] leaves these alone.
+/// is sent again after a backoff of its own, unless its live topic is
+/// followed again or the connect ends first, and one refused for good is
+/// dropped. [retry] leaves these alone.
 ///
 /// ## The end
 ///
@@ -125,9 +163,24 @@ final class LiveTopicsImpl implements LiveTopics {
   LiveTopicsImpl(
     this._connection, {
     this._sessionRejection,
+    SessionIdentityGuard? guard,
+    String? userId,
     Random? random,
     this._newCorrelationId = uuidV4,
-  }) : _random = random ?? Random();
+  }) : assert(
+         (guard == null) == (userId == null),
+         'A guard needs the user it asks about, and only a guard does',
+       ),
+       _guard = guard,
+       _userId = userId,
+       _random = random ?? Random();
+
+  /// Asked before each batch of subscribes whether the session is still
+  /// [_userId]'s: on web only. Null on native, which asks nothing.
+  final SessionIdentityGuard? _guard;
+
+  /// The user this was built for, whom [_guard] is asked about.
+  final String? _userId;
 
   final RealtimeConnection _connection;
 
@@ -144,34 +197,34 @@ final class LiveTopicsImpl implements LiveTopics {
 
   static final BgeLogger _log = BgeLogger('bge.network.live');
 
-  /// As many unsubscribes as [_unsubscribes] remembers: as many topics as
-  /// the server lets one socket follow.
+  /// As many unsubscribes as [_unsubscribes] remembers: as many live topics
+  /// as the server lets one socket follow.
   static const int _unsubscribesKept = 200;
 
-  /// Each followed topic, by name.
+  /// Each followed live topic, by name.
   final Map<String, _Topic> _topics = {};
 
-  /// The unsubscribes sent on this connect, by topic, oldest first, so that
-  /// a refusal of one can be mapped back to its topic and retried. The
-  /// server answers one it takes with nothing, so each is kept until its
-  /// topic is followed again, the connect ends, or [_unsubscribesKept] newer
-  /// ones have gone out.
+  /// The unsubscribes sent on this connect, by live topic, oldest first, so
+  /// that a refusal of one can be mapped back to its live topic and retried.
+  /// The server answers one it takes with nothing, so each is kept until its
+  /// live topic is followed again, the connect ends, or [_unsubscribesKept]
+  /// newer ones have gone out.
   final Map<String, _Unsubscribe> _unsubscribes = {};
 
-  /// The lease on `live`, while any topic is followed.
+  /// The lease on `live`, while any live topic is followed.
   RealtimeLease? _lease;
   StreamSubscription<RealtimeFrame>? _frames;
 
-  /// Counts the namespace's connects. A topic is subscribed at most once in
-  /// each.
-  int _connect = 0;
+  /// Counts the namespace's connects. A live topic is subscribed at most
+  /// once in each, unless it comes due again.
+  int _connectEpoch = 0;
 
   /// Whether the namespace is connected, as far as its frames and
   /// [RealtimeLease.ready] have told: from a connect to the next disconnect.
   bool _connected = false;
 
   /// Why the namespace can't serve, as last told, while it is known to be
-  /// down. A topic first followed meanwhile starts interrupted with it.
+  /// down. A live topic first followed meanwhile starts interrupted with it.
   LiveTopicInterrupted? _down;
 
   /// Paces the asks for a namespace that is down. Starts over each time it
@@ -230,8 +283,8 @@ final class LiveTopicsImpl implements LiveTopics {
     if (lease != null) await _letGo(lease);
   }
 
-  /// Ends every subscription's events, and stops every topic's wait to be
-  /// subscribed again.
+  /// Ends every subscription's events, and stops every live topic's wait to
+  /// be subscribed again.
   void _endTopics() {
     final topics = [..._topics.values];
     _topics.clear();
@@ -253,8 +306,7 @@ final class LiveTopicsImpl implements LiveTopics {
       return;
     }
     _log.debug('Retrying the interrupted live topics now');
-    _reconnectTimer?.cancel();
-    _reconnectTimer = null;
+    _cancelReconnect();
     _letGoOfHold();
     for (final topic in _topics.values) {
       if (topic.interruption == null) continue;
@@ -298,6 +350,16 @@ final class LiveTopicsImpl implements LiveTopics {
       await Future<void>.sync(lease.ready);
     } on Object catch (error) {
       failure = error;
+      // The session's connection closing fails the ask before the lease's
+      // frames end, and that end is already on its way. Heard first, it
+      // makes this failure no news, rather than an outage told to every
+      // follower just before their events are done.
+      //
+      // This relies on `_Lease.end` in realtime_connection_impl.dart failing
+      // its waits through an async completer and closing its broadcast
+      // frames in the same call: the frames' done is then queued before
+      // this continuation runs, and so before this microtask.
+      await Future<void>.microtask(() {});
     }
     // The lease was let go of or ended meanwhile, so no one wants its answer.
     if (!identical(ask, _asking)) return;
@@ -314,7 +376,7 @@ final class LiveTopicsImpl implements LiveTopics {
     }
   }
 
-  /// The namespace couldn't connect, as [error] says: every topic is
+  /// The namespace couldn't connect, as [error] says: every live topic is
   /// interrupted, and the lease is asked again after a backoff.
   ///
   /// It is asked whatever socket.io is doing. [RealtimeLease.ready] fails at
@@ -341,20 +403,22 @@ final class LiveTopicsImpl implements LiveTopics {
     _scheduleReady();
   }
 
-  /// The server no longer honours the session, on the handshake or on
-  /// `auth:error`. The session is reported, to be re-read as after a REST
-  /// 401 (#484), and the asks go on at the backoff's cap: if the session has
-  /// really ended the scope closes and this with it, and if it hasn't, the
-  /// topics come back by themselves.
+  /// The server no longer honours the session: on the handshake, on
+  /// `auth:error`, or in a 401 refusal of a subscribe. The session is
+  /// reported, to be re-read as after a REST 401 (#484), and the reconnect
+  /// backoff is held, so each ask for the namespace comes exactly 30 s after
+  /// the last: if the session has really ended the scope closes and this
+  /// with it, and if it hasn't, the live topics come back by themselves.
   ///
   /// Reported once for each hold. A refusal that stands is met again on
   /// every ask, and would otherwise have the session re-read each time, for
-  /// as long as a topic is followed.
+  /// as long as a live topic is followed.
   ///
-  /// The hold outlasts a connect, and ends with [_letGoOfHold] once a topic
-  /// joins: a server can take the handshake and still refuse every frame,
-  /// and socket.io reconnects the socket it closes after `auth:error` within
-  /// a second or so, by itself.
+  /// After `auth:error` the server disconnects the namespace (`io server
+  /// disconnect`), which socket.io never reconnects by itself, so every
+  /// reconnect comes from this layer's own ask, at the cap. The hold
+  /// outlasts a connect, and ends with [_letGoOfHold] once a live topic
+  /// joins: a server can take the handshake and still refuse every frame.
   void _sessionRefused() {
     final signal = _sessionRejection;
     if (signal != null && !_reported) unawaited(_report(signal));
@@ -363,7 +427,7 @@ final class LiveTopicsImpl implements LiveTopics {
   }
 
   /// Starts the reconnect backoff over, ending a hold, so that the next
-  /// refusal of the session is reported again. A topic joined, which says
+  /// refusal of the session is reported again. A live topic joined, which says
   /// the server honours the session, or the user asked to [retry], or the
   /// lease is gone.
   void _letGoOfHold() {
@@ -391,9 +455,16 @@ final class LiveTopicsImpl implements LiveTopics {
     });
   }
 
+  /// Calls off the wait before the next ask, if one is waiting.
+  void _cancelReconnect() {
+    _reconnectTimer?.cancel();
+    _reconnectTimer = null;
+  }
+
   /// The namespace can't serve, as [why] says. The connect it was on, if
   /// any, is over: the server forgets every subscription with it, and an
-  /// answer to one sent before is out of date. Every topic is interrupted.
+  /// answer to one sent before is out of date. Every live topic is
+  /// interrupted.
   void _namespaceDown(LiveTopicInterrupted why) {
     _connected = false;
     _down = why;
@@ -406,10 +477,10 @@ final class LiveTopicsImpl implements LiveTopics {
     }
   }
 
-  /// [topic] isn't followed right now, as [why] says. Its followers hear so,
-  /// unless it is what they were last told of this gap: a cause met again,
-  /// as on each ask of a namespace that stays down, says nothing new. One
-  /// with another code or status does.
+  /// The live [topic] isn't followed right now, as [why] says. Its followers
+  /// hear so, unless it is what they were last told of this gap: a cause met
+  /// again, as on each ask of a namespace that stays down, says nothing new.
+  /// One with another code or status does.
   void _interrupt(_Topic topic, LiveTopicInterrupted why) {
     topic.joined = false;
     if (topic.interruption == why) return;
@@ -445,8 +516,7 @@ final class LiveTopicsImpl implements LiveTopics {
     _forgetUnsubscribes();
     _asked = null;
     _asking = null;
-    _reconnectTimer?.cancel();
-    _reconnectTimer = null;
+    _cancelReconnect();
     _letGoOfHold();
   }
 
@@ -513,24 +583,23 @@ final class LiveTopicsImpl implements LiveTopics {
   }
 
   /// The namespace connected. The first of its connect frame and
-  /// [RealtimeLease.ready] to say so subscribes every followed topic, and
+  /// [RealtimeLease.ready] to say so subscribes every followed live topic, and
   /// the other changes nothing. An ask still waiting its turn is called off.
   ///
   /// The reconnect backoff starts over, unless a refusal holds it: that
-  /// lasts until a topic joins, as [_sessionRefused] says.
+  /// lasts until a live topic joins, as [_sessionRefused] says.
   void _connectOpened() {
     if (_connected) return;
     _connected = true;
-    _connect += 1;
+    _connectEpoch += 1;
     _down = null;
-    _reconnectTimer?.cancel();
-    _reconnectTimer = null;
+    _cancelReconnect();
     if (!_reconnectBackoff.held) _reconnectBackoff.reset();
     _log.debug('The live namespace connected');
     _scheduleFlush();
   }
 
-  /// Subscribes, at the end of the turn, every followed topic not yet
+  /// Subscribes, at the end of the turn, every followed live topic not yet
   /// subscribed on this connect.
   void _scheduleFlush() {
     if (_flushScheduled || !_connected) return;
@@ -542,12 +611,103 @@ final class LiveTopicsImpl implements LiveTopics {
     _flushScheduled = false;
     final lease = _lease;
     if (lease == null || !_connected) return;
-    for (final topic in _topics.values) {
-      if (topic.subscribedOn == _connect && !topic.due) continue;
+    final batch = [
+      for (final topic in _topics.values)
+        // A live topic an ask on this connect already covers waits on it.
+        if (_unsent(topic) && topic.askedOn != _connectEpoch) topic,
+    ];
+    if (batch.isEmpty) return;
+    final guard = _guard;
+    final userId = _userId;
+    if (guard == null) {
+      _subscribe(lease, batch);
+    } else {
+      unawaited(_confirmThenSubscribe(lease, guard, userId, batch));
+    }
+  }
+
+  /// Whether the live [topic] is yet to be subscribed on this connect, or
+  /// again.
+  bool _unsent(_Topic topic) =>
+      topic.subscribedOn != _connectEpoch || topic.due;
+
+  /// Asks [guard] whether the session is still [userId]'s, and subscribes
+  /// [batch] if it is (#1127).
+  ///
+  /// What the answer finds may have moved on. The batch is dropped if the
+  /// lease was let go of or its connect ended meanwhile: the next connect
+  /// asks again. Of the rest, only live topics still followed, by the entry
+  /// that was asked about, are subscribed or told. No other flush on this
+  /// connect sends theirs meanwhile, as each leaves a live topic an ask
+  /// covers to it.
+  ///
+  /// Anything but [SessionConfirmation.confirmed] sends nothing and
+  /// interrupts each of them, as not followed on this connect.
+  /// [SessionConfirmation.unanswered] asks again for each after its own
+  /// backoff, as the layer goes on trying whatever stops a live topic.
+  /// [SessionConfirmation.notThisUser] starts no wait: the session layer
+  /// acts on another user's session, and the next flush, a follow's, a
+  /// connect's, another live topic's backoff or [retry], asks for them
+  /// again.
+  ///
+  /// A guard with no [userId] to ask about, which the constructor's assert
+  /// rules out, reads as unanswered: it fails closed, sending nothing.
+  Future<void> _confirmThenSubscribe(
+    RealtimeLease lease,
+    SessionIdentityGuard guard,
+    String? userId,
+    List<_Topic> batch,
+  ) async {
+    final connect = _connectEpoch;
+    for (final topic in batch) {
+      topic.askedOn = connect;
+    }
+    final answer = userId == null
+        ? SessionConfirmation.unanswered
+        : await askSessionGuard(guard, userId, log: _log);
+    for (final topic in batch) {
+      if (topic.askedOn == connect) topic.askedOn = null;
+    }
+    // A lease let go of ends its connect too, and the count goes on over
+    // the next lease's.
+    if (!_connected || _connectEpoch != connect) {
+      _log.debug('Dropped live subscribes whose connect has ended');
+      return;
+    }
+    final asked = [
+      for (final topic in batch)
+        if (identical(_topics[topic.name], topic)) topic,
+    ];
+    if (asked.isEmpty) return;
+    if (answer == SessionConfirmation.confirmed) {
+      _subscribe(lease, asked);
+      return;
+    }
+    _log.debug(
+      'The session was not confirmed; live subscribes were not sent',
+      context: {'answer': answer.name},
+    );
+    for (final topic in asked) {
+      _interrupt(
+        topic,
+        const LiveTopicInterrupted(
+          code: LiveTopicInterrupted.sessionNotConfirmed,
+        ),
+      );
+      if (answer == SessionConfirmation.unanswered) _resubscribeLater(topic);
+    }
+  }
+
+  /// Sends a subscribe for each of [topics], on [lease].
+  void _subscribe(RealtimeLease lease, List<_Topic> topics) {
+    for (final topic in topics) {
       final id = _newCorrelationId();
+      // This is the try a wait was for: one left waiting would come due
+      // after the live topic joined, and subscribe it again.
       topic
+        ..stopWaiting()
         ..latestId = id
-        ..subscribedOn = _connect
+        ..subscribedOn = _connectEpoch
         ..due = false;
       _log.debug('Subscribing to a live topic', context: {'topic': topic.name});
       _send(lease, LiveWire.subscribe, topic.name, id);
@@ -570,13 +730,13 @@ final class LiveTopicsImpl implements LiveTopics {
   }
 
   /// [subscription] cancelled. The last follower's cancel unfollows its
-  /// topic: see the class doc.
+  /// live topic: see the class doc.
   void _unfollowed(_Subscription subscription) {
     final topic = subscription.entry;
     if (!topic.followers.remove(subscription) || topic.followers.isNotEmpty) {
       return;
     }
-    // A topic already lost has no entry to remove.
+    // A live topic already lost has no entry to remove.
     if (!identical(_topics[topic.name], topic)) return;
     _topics.remove(topic.name);
     topic.stopWaiting();
@@ -585,7 +745,7 @@ final class LiveTopicsImpl implements LiveTopics {
       if (lease != null &&
           lease.connected &&
           _connected &&
-          topic.subscribedOn == _connect) {
+          topic.subscribedOn == _connectEpoch) {
         final unsubscribe = _Unsubscribe(
           topic.name,
           LiveBackoff(random: _random),
@@ -597,7 +757,7 @@ final class LiveTopicsImpl implements LiveTopics {
         _sendUnsubscribe(lease, unsubscribe);
       }
     } finally {
-      // Whatever became of the unsubscribe, the lease isn't kept for a
+      // Whatever became of the unsubscribe, the lease isn't kept for a live
       // topic nobody follows.
       _releaseIfUnfollowed();
     }
@@ -612,9 +772,10 @@ final class LiveTopicsImpl implements LiveTopics {
     _send(lease, LiveWire.unsubscribe, unsubscribe.topic, id);
   }
 
-  /// The server refused the latest unsubscribe of a topic. One refused for
-  /// now is sent again, with an id of its own, after a backoff. The wait is
-  /// called off if the topic is followed again or the connect ends, as
+  /// The server refused the latest unsubscribe of a live topic. One refused
+  /// for now is sent again, with an id of its own, after a backoff. The wait
+  /// is called off if the live topic is followed again or the connect ends,
+  /// as
   /// either takes the unsubscribe out of [_unsubscribes].
   void _unsubscribeRefused(_Unsubscribe unsubscribe, LiveRefusal refusal) {
     final context = {
@@ -647,8 +808,8 @@ final class LiveTopicsImpl implements LiveTopics {
     _unsubscribes.clear();
   }
 
-  /// The followed topic [data] names, with the frame's body. Null, and
-  /// logged, when it names no topic or one nobody follows.
+  /// The followed live topic [data] names, with the frame's body. Null, and
+  /// logged, when it names none or one nobody follows.
   ({_Topic topic, Map<Object?, Object?> body})? _followed(
     String event,
     Object? data,
@@ -669,7 +830,7 @@ final class LiveTopicsImpl implements LiveTopics {
       );
       return null;
     }
-    return (topic: topic, body: named.rest);
+    return (topic: topic, body: named.body);
   }
 
   void _subscribed(Object? data) {
@@ -688,6 +849,9 @@ final class LiveTopicsImpl implements LiveTopics {
     topic
       // Answered: the same answer heard again joins nothing.
       ..latestId = null
+      // Nothing is left to retry.
+      ..stopWaiting()
+      ..due = false
       ..joined = true
       ..interruption = null
       ..state = body['state']
@@ -713,27 +877,29 @@ final class LiveTopicsImpl implements LiveTopics {
     final followed = _followed(LiveWire.revoked, data);
     if (followed == null) return;
     final (:topic, :body) = followed;
-    final code = body['code'];
-    _lose(topic, LiveTopicLost(code: code is String ? code : null));
+    _lose(topic, LiveTopicLost(code: stringOrNull(body['code'])));
   }
 
-  /// The server took the socket out of a topic, as it couldn't re-check
-  /// access. Not final: the topic is subscribed again after its backoff.
+  /// The server took the socket out of a live topic, as it couldn't re-check
+  /// access. Not final: it is subscribed again after its backoff.
   void _unavailable(Object? data) {
     final followed = _followed(LiveWire.unavailable, data);
     if (followed == null) return;
     final (:topic, :body) = followed;
-    final code = body['code'];
     // An answer to a subscribe still out can no longer be trusted: the
     // server joins, and may take the socket out again before it answers.
     topic.latestId = null;
-    _interrupt(topic, LiveTopicInterrupted(code: code is String ? code : null));
+    _interrupt(
+      topic,
+      LiveTopicInterrupted(code: stringOrNull(body['code'])),
+    );
     _resubscribeLater(topic);
   }
 
-  /// Subscribes [topic] again once its backoff's next delay has passed,
-  /// unless that is already waiting. Without a connect there is nothing to
-  /// wait for: the next one subscribes every topic.
+  /// Subscribes the live [topic] again once its backoff's next delay has
+  /// passed, unless that is already waiting. Without a connect there is
+  /// nothing to wait for: the next one subscribes every live topic. A
+  /// subscribe of it that goes out first calls the wait off.
   void _resubscribeLater(_Topic topic) {
     if (!_connected || topic.timer != null) return;
     topic.timer = Timer(topic.backoff.next(), () {
@@ -744,12 +910,13 @@ final class LiveTopicsImpl implements LiveTopics {
     });
   }
 
-  /// A refused frame, mapped back to its topic by its correlation id. Only
-  /// a refusal of a topic's latest subscribe, or of its latest unsubscribe
-  /// since, counts.
+  /// A refused frame, mapped back to its live topic by its correlation id.
+  /// Only a refusal of a live topic's latest subscribe, or of its latest
+  /// unsubscribe since, counts.
   ///
-  /// A final refusal of a subscribe loses the topic, and any other
-  /// interrupts it until it is subscribed again, after its backoff.
+  /// A final refusal of a subscribe loses the live topic, and any other
+  /// interrupts it until it is subscribed again, after its backoff. A 401
+  /// also refuses the session, as [_sessionRefused] says.
   void _refused(Object? data) {
     final refusal = parseRefusal(data);
     if (refusal == null) {
@@ -778,6 +945,9 @@ final class LiveTopicsImpl implements LiveTopics {
         'A live subscribe was refused for now',
         context: {'topic': topic.name, 'statusCode': refusal.statusCode},
       );
+      // The session refused, as `auth:error` says it: reported once for
+      // each hold, and the namespace asked for at the cap should it drop.
+      if (refusal.statusCode == 401) _sessionRefused();
       // Answered: the same refusal heard again retries nothing more.
       topic.latestId = null;
       _interrupt(
@@ -806,8 +976,8 @@ final class LiveTopicsImpl implements LiveTopics {
     }
   }
 
-  /// Ends [topic] for good: each follower hears [lost], and its events are
-  /// done. The server holds no subscription to undo.
+  /// Ends the live [topic] for good: each follower hears [lost], and its
+  /// events are done. The server holds no subscription to undo.
   void _lose(_Topic topic, LiveTopicLost lost) {
     _log.debug(
       'Lost a live topic',
@@ -823,40 +993,51 @@ final class LiveTopicsImpl implements LiveTopics {
   }
 }
 
-/// One followed topic: its followers, and where it stands with the server.
+/// One followed live topic: its followers, and where it stands with the
+/// server.
 final class _Topic {
   _Topic(this.name, this.backoff);
 
   final String name;
 
-  /// Paces the topic's own retries, of a subscribe refused for now or after
-  /// the server couldn't re-check access. Starts over once the topic joins.
+  /// Paces the live topic's own retries, of a subscribe refused for now or
+  /// after the server couldn't re-check access. Starts over once it joins.
   final LiveBackoff backoff;
 
-  /// Waits out [backoff] before the topic is subscribed again.
+  /// Waits out [backoff] before the live topic is subscribed again. Called
+  /// off once a subscribe of it goes out, or it joins.
   Timer? timer;
 
-  /// Whether the topic is to be subscribed again on the connect its latest
-  /// subscribe already went out on.
+  /// Whether the live topic is to be subscribed again on the connect its
+  /// latest subscribe already went out on.
   bool due = false;
 
   /// Every follower, in the order they followed.
   final Set<_Subscription> followers = {};
 
   /// The correlation id of the latest subscribe, the only one whose answer
-  /// counts. Null before one has gone out on this connect.
+  /// counts. Null before one has gone out on this connect, and again once
+  /// that one is answered or refused, or the live topic is told
+  /// `topic:unavailable`.
   String? latestId;
 
   /// The connect the latest subscribe went out on.
   int? subscribedOn;
+
+  /// The connect on which the session guard is being asked about this live
+  /// topic, while it is. A flush on that connect leaves it to that ask, so a
+  /// guard that never answers strands its batch until the next reconnect:
+  /// its contract promises never to throw, and its REST call is expected to
+  /// time out.
+  int? askedOn;
 
   /// Whether the server took a subscribe, with [state] as the follower's
   /// state since.
   bool joined = false;
   Object? state;
 
-  /// What the followers were last told of the gap the topic is in. Null
-  /// while it isn't interrupted.
+  /// What the followers were last told of the gap the live topic is in.
+  /// Null while it isn't interrupted.
   LiveTopicInterrupted? interruption;
 
   /// Calls off the wait to subscribe again.
@@ -866,8 +1047,8 @@ final class _Topic {
   }
 }
 
-/// One unsubscribe sent for a topic nobody follows any more, kept in case
-/// the server refuses it.
+/// One unsubscribe sent for a live topic nobody follows any more, kept in
+/// case the server refuses it.
 final class _Unsubscribe {
   _Unsubscribe(this.topic, this.backoff);
 
@@ -936,7 +1117,7 @@ final class _Subscription implements LiveTopicSubscription {
     }
   }
 
-  /// The topic joined, with [state].
+  /// The live topic joined, with [state].
   void joined(Object? state) =>
       hear(LiveTopicJoined(state: state, resumed: _stood));
 

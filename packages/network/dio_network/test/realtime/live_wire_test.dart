@@ -2,7 +2,7 @@ import 'package:dio_network/src/realtime/live_wire.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 /// Reading the `live` namespace's server frames (#1127): refusals, which
-/// refusals are final, and the topic a frame names.
+/// refusals are final, and the live topic a frame names.
 void main() {
   group('parseRefusal', () {
     test('reads a refused subscribe', () {
@@ -48,7 +48,8 @@ void main() {
       test('$status is final', () => expect(isFinalRefusal(status), isTrue));
     }
 
-    for (final status in [429, 500, 503, null]) {
+    // A 401 is the session refused, which the layer retries.
+    for (final status in [401, 429, 500, 503, null]) {
       test('$status is retried', () => expect(isFinalRefusal(status), isFalse));
     }
   });
@@ -60,7 +61,7 @@ void main() {
       final read = topicOf(body);
 
       expect(read?.topic, 'game:1');
-      expect(read?.rest, same(body));
+      expect(read?.body, same(body));
     });
 
     test('returns null for a List', () {

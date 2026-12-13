@@ -4,7 +4,7 @@ import 'package:dio_network/src/realtime/live_backoff.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 /// The live layer's retry delays (#1127): each one drawn from above zero up
-/// to a cap that doubles from 1 s to 30 s.
+/// to a cap that doubles from 1 s to 30 s, and exactly 30 s while held.
 void main() {
   /// The cap of each delay in a run of ten, in seconds.
   const caps = [1, 2, 4, 8, 16, 30, 30, 30, 30, 30];
@@ -49,6 +49,25 @@ void main() {
     }
   });
 
+  test('each delay is drawn over the whole of its range', () {
+    const steps = [1, 2, 4, 8, 16, 30];
+    final bottom = LiveBackoff(random: const _Fixed(0));
+    final middle = LiveBackoff(random: const _Fixed(0.5));
+
+    for (final cap in steps) {
+      expect(
+        bottom.next(),
+        const Duration(milliseconds: 1),
+        reason: 'the bottom of the $cap s range',
+      );
+      expect(
+        middle.next().inMilliseconds,
+        closeTo(cap * 1000 / 2, 1),
+        reason: 'the middle of the $cap s range',
+      );
+    }
+  });
+
   test('reset() returns the cap to 1 s', () {
     final backoff = LiveBackoff(random: const _Fixed(1));
     for (var n = 0; n < 4; n++) {
@@ -62,21 +81,22 @@ void main() {
   });
 
   group('holdAtCap()', () {
-    test('draws every delay under the 30 s cap, from the first', () {
-      final seeded = LiveBackoff(random: Random(1))..holdAtCap();
-      for (final _ in caps) {
-        final delay = seeded.next();
+    test('makes every delay exactly 30 s, from the first', () {
+      for (final random in [
+        Random(1),
+        const _Fixed(0),
+        const _Fixed(0.5),
+        const _Fixed(0.999999999),
+        const _Fixed(1),
+      ]) {
+        final backoff = LiveBackoff(random: random)..holdAtCap();
 
-        expect(delay, greaterThan(Duration.zero));
-        expect(delay, lessThanOrEqualTo(const Duration(seconds: 30)));
+        expect(
+          [for (final _ in caps) backoff.next()],
+          everyElement(const Duration(seconds: 30)),
+          reason: 'with $random',
+        );
       }
-
-      final top = LiveBackoff(random: const _Fixed(1))..holdAtCap();
-
-      expect(
-        [for (final _ in caps) top.next()],
-        everyElement(const Duration(seconds: 30)),
-      );
     });
 
     test('holds a backoff that had already grown', () {
@@ -114,6 +134,9 @@ final class _Fixed implements Random {
 
   @override
   double nextDouble() => value;
+
+  @override
+  String toString() => '_Fixed($value)';
 
   @override
   bool nextBool() => throw UnimplementedError();

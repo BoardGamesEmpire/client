@@ -8,6 +8,9 @@ import 'dart:math';
 /// drawn, up to [longest]: 1 s, 2 s, 4 s, 8 s, 16 s, then 30 s. [reset]
 /// starts it over, as whatever was being retried has worked.
 ///
+/// [holdAtCap] sets the jitter aside: while held, every delay is exactly
+/// [longest], for a refusal that more tries soon won't change.
+///
 /// The jitter spreads out clients the same outage sent away together, and a
 /// user's tabs, which share one throttle on the server.
 final class LiveBackoff {
@@ -30,7 +33,8 @@ final class LiveBackoff {
   /// Whether [holdAtCap] is in force.
   bool get held => _held;
 
-  /// The next delay: above zero, and at most the cap as it stands.
+  /// The next delay: above zero, and at most the cap as it stands. While
+  /// held, [longest] itself, with nothing drawn.
   ///
   /// [Random.nextDouble] is at least 0 and below 1, so its product with the
   /// cap is floored to a whole millisecond and one is added: every
@@ -38,10 +42,9 @@ final class LiveBackoff {
   /// drawn, and zero can't. A draw of 1.0, which only a test's stub gives,
   /// is the cap.
   Duration next() {
+    if (_held) return longest;
     final grown = first.inMilliseconds << _drawn;
-    final cap = _held
-        ? longest.inMilliseconds
-        : min(grown, longest.inMilliseconds);
+    final cap = min(grown, longest.inMilliseconds);
     if (grown < longest.inMilliseconds) _drawn += 1;
     final drawn = (_random.nextDouble() * cap).floor() + 1;
     return Duration(milliseconds: min(drawn, cap));
@@ -53,7 +56,9 @@ final class LiveBackoff {
     _held = false;
   }
 
-  /// Draws every delay under [longest] from now on, until [reset]: for a
-  /// refusal that more tries soon won't change.
+  /// Makes every delay exactly [longest] from now on, with no jitter, until
+  /// [reset]: for a refusal that more tries soon won't change. A held delay
+  /// is never drawn short, so a refused client asks no more often than
+  /// every [longest].
   void holdAtCap() => _held = true;
 }
