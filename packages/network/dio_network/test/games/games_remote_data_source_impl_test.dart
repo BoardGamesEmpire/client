@@ -879,6 +879,187 @@ void main() {
     });
   });
 
+  group('updateGame', () {
+    String answer() => jsonEncode({
+      'game': _gameRow(id: 'g1', title: 'X'),
+      'message': 'ok',
+    });
+
+    test('sends PATCH /games/<id> with only the set fields', () async {
+      final remote = answering(answer());
+
+      await remote.updateGame('g1', title: 'X', minPlayers: 2);
+
+      final sent = adapter.sent.single;
+      expect(sent.method, 'PATCH');
+      expect(sent.path, '/api/games/g1');
+      expect(sent.data, {'title': 'X', 'minPlayers': 2});
+    });
+
+    test('sends every field under its wire name', () async {
+      final remote = answering(answer());
+
+      await remote.updateGame(
+        'g1',
+        title: 'T',
+        subtitle: 'S',
+        description: 'D',
+        image: 'https://a.example/i.png',
+        thumbnail: 'https://a.example/t.png',
+        publishYear: 1995,
+        minPlayers: 2,
+        maxPlayers: 4,
+        minPlayTime: 30,
+        maxPlayTime: 60,
+        minAge: 8,
+        complexity: 2.5,
+      );
+
+      expect(adapter.sent.single.data, {
+        'title': 'T',
+        'subtitle': 'S',
+        'description': 'D',
+        'image': 'https://a.example/i.png',
+        'thumbnail': 'https://a.example/t.png',
+        'publishYear': 1995,
+        'minPlayers': 2,
+        'maxPlayers': 4,
+        'minPlayTime': 30,
+        'maxPlayTime': 60,
+        'minAge': 8,
+        'complexity': 2.5,
+      });
+    });
+
+    test('clear sends explicit null', () async {
+      final remote = answering(answer());
+
+      await remote.updateGame(
+        'g1',
+        clear: {ClearableGameField.image, ClearableGameField.publishYear},
+      );
+
+      final data = adapter.sent.single.data! as Map<String, dynamic>;
+      expect(data, {'image': null, 'publishYear': null});
+      expect(data.containsKey('image'), isTrue);
+    });
+
+    test('every clearable field is sent under its own name', () async {
+      final remote = answering(answer());
+
+      await remote.updateGame('g1', clear: ClearableGameField.values.toSet());
+
+      expect(
+        (adapter.sent.single.data! as Map<String, dynamic>).keys.toSet(),
+        {
+          'subtitle',
+          'description',
+          'image',
+          'thumbnail',
+          'publishYear',
+          'minPlayers',
+          'maxPlayers',
+          'minPlayTime',
+          'maxPlayTime',
+          'minAge',
+          'complexity',
+        },
+      );
+    });
+
+    test("maps the answer's game", () async {
+      final remote = answering(answer());
+
+      final game = await remote.updateGame('g1', title: 'X');
+
+      expect(game.id, 'g1');
+      expect(game.title, 'X');
+    });
+
+    test('empty patch throws ArgumentError before any request', () {
+      final remote = answering(answer());
+
+      expect(() => remote.updateGame('g1'), throwsArgumentError);
+      expect(adapter.sent, isEmpty);
+    });
+
+    test('set and cleared together throws ArgumentError', () {
+      final remote = answering(answer());
+
+      expect(
+        () => remote.updateGame(
+          'g1',
+          minPlayers: 2,
+          clear: {ClearableGameField.minPlayers},
+        ),
+        throwsArgumentError,
+      );
+      expect(
+        () => remote.updateGame(
+          'g1',
+          title: 'X',
+          complexity: 2,
+          clear: {ClearableGameField.complexity},
+        ),
+        throwsArgumentError,
+      );
+      expect(adapter.sent, isEmpty);
+    });
+
+    test('refuses an id that is not one path segment', () {
+      final remote = answering(answer());
+
+      expect(() => remote.updateGame('', title: 'X'), throwsArgumentError);
+      expect(() => remote.updateGame('a/b', title: 'X'), throwsArgumentError);
+      expect(adapter.sent, isEmpty);
+    });
+
+    test('a 400 is permanent', () {
+      final remote = answering(_envelope(400, 'Bad Request'), status: 400);
+
+      expect(
+        remote.updateGame('g1', title: 'X'),
+        throwsA(isA<GamesRemotePermanentException>()),
+      );
+    });
+
+    test('a 403 with the envelope is forbidden', () {
+      final remote = answering(_envelope(403, 'Forbidden'), status: 403);
+
+      expect(
+        remote.updateGame('g1', title: 'X'),
+        throwsA(isA<GamesForbiddenException>()),
+      );
+    });
+
+    test('a 404 with the envelope is a missing game', () {
+      final remote = answering(_envelope(404, 'Not Found'), status: 404);
+
+      expect(
+        remote.updateGame('g1', title: 'X'),
+        throwsA(isA<GameNotFoundException>()),
+      );
+    });
+
+    test('a 5xx is transient', () {
+      final remote = answering('', status: 503);
+
+      expect(
+        remote.updateGame('g1', title: 'X'),
+        throwsA(isA<GamesRemoteTransientException>()),
+      );
+    });
+
+    test('an answer without a game is permanent', () {
+      final remote = answering(jsonEncode({'message': 'ok'}));
+
+      expect(
+        remote.updateGame('g1', title: 'X'),
+        throwsA(isA<GamesRemotePermanentException>()),
+      );
+    });
+  });
+
   group('search', () {
     String searchBody() => jsonEncode({
       'correlationId': 'c-1',

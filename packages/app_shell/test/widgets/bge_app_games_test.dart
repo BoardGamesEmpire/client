@@ -381,6 +381,24 @@ class _GamesRemote implements GamesRemoteDataSource {
       ],
     );
   }
+
+  @override
+  Future<Game> updateGame(
+    String id, {
+    String? title,
+    String? subtitle,
+    String? description,
+    String? image,
+    String? thumbnail,
+    int? publishYear,
+    int? minPlayers,
+    int? maxPlayers,
+    int? minPlayTime,
+    int? maxPlayTime,
+    int? minAge,
+    double? complexity,
+    Set<ClearableGameField> clear = const {},
+  }) => throw UnimplementedError();
 }
 
 /// Seafarers' one expansion at its DataGateway, which the server doesn't

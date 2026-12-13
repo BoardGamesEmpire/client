@@ -21,6 +21,24 @@ import 'package:network_interface/src/paginated_result.dart';
 /// backend#791 sends none at all, which reads the same.
 typedef GameWithPlatformGames = ({Game game, List<PlatformGame> platformGames});
 
+/// A game field [GamesRemoteDataSource.updateGame] can empty: the nullable
+/// ones. The title is not among them.
+///
+/// The names are the wire names, which the request body is keyed by.
+enum ClearableGameField {
+  subtitle,
+  description,
+  image,
+  thumbnail,
+  publishYear,
+  minPlayers,
+  maxPlayers,
+  minPlayTime,
+  maxPlayTime,
+  minAge,
+  complexity,
+}
+
 /// Remote data source for the server's games: the catalog, one game, and
 /// search (#42), and importing a game from a DataGateway (#43).
 ///
@@ -46,6 +64,7 @@ typedef GameWithPlatformGames = ({Game game, List<PlatformGame> platformGames});
 /// | [startImport] | `POST /api/games/import` | `{ message, batchId, baseJobId, expansionJobIds, correlationId }` |
 /// | [fetchImport] | `GET /api/games/import/:batchId` | `{ batchId, correlationId, status, jobs: [...] }` |
 /// | [fetchImports] | `GET /api/games/import` | `{ batches: [...], pagination }`, each batch as [fetchImport]'s body, newest first |
+/// | [updateGame] | `PATCH /api/games/:id` | `{ game, message }`, `game` the bare row (#1290) |
 ///
 /// The two random reads send each game as the server's game summary: `id`,
 /// `title`, `thumbnail` and `description`, the last two nullable (#615).
@@ -96,8 +115,8 @@ typedef GameWithPlatformGames = ({Game game, List<PlatformGame> platformGames});
 ///   game that exists and the caller may not read is a 403, not a 404, at
 ///   `GET /games/:id`. The list reads answer a 403 to an actor with no games
 ///   of its own.
-/// - [GameNotFoundException]: a 404 carrying the envelope from [fetchGame],
-///   or from [fetchExpansions] for a game target.
+/// - [GameNotFoundException]: a 404 carrying the envelope from [fetchGame] or
+///   [updateGame], or from [fetchExpansions] for a game target.
 /// - [GameImportNotFoundException]: a 404 carrying the envelope from
 ///   [fetchImport].
 /// - [GamesRemotePermanentException]: any other 4xx the transient rule below
@@ -185,6 +204,42 @@ abstract class GamesRemoteDataSource {
   /// Throws [GameNotFoundException] when there is no game with [id], and
   /// [GamesForbiddenException] when there is one the caller may not read.
   Future<GameWithPlatformGames> fetchGame(String id);
+
+  /// Changes the details of the game [id] (#1290), sending only what is
+  /// given: `PATCH /api/games/:id`.
+  ///
+  /// A null argument is left alone. To empty a field, name it in [clear]: it
+  /// goes as an explicit `null`, which the server reads as "no value". The
+  /// title cannot be cleared, and the server refuses a `null` one. The game's
+  /// `reach` is not sent.
+  ///
+  /// Returns the bare game row the server answers with: its relation lists
+  /// (categories, mechanics, …) are empty whatever the game holds. Callers
+  /// re-read with [fetchGame] rather than cache it.
+  ///
+  /// Throws [ArgumentError] before any request for a bad [id], for a call
+  /// that names no change (the server answers an empty patch with a 400), and
+  /// for a field both set and in [clear]. Throws [GameNotFoundException]
+  /// when there is no game with [id], and [GamesForbiddenException] when the
+  /// caller may not change it. Any 400 is a [GamesRemotePermanentException]:
+  /// none of this route's carries a code to tell one field's failure from
+  /// another.
+  Future<Game> updateGame(
+    String id, {
+    String? title,
+    String? subtitle,
+    String? description,
+    String? image,
+    String? thumbnail,
+    int? publishYear,
+    int? minPlayers,
+    int? maxPlayers,
+    int? minPlayTime,
+    int? maxPlayTime,
+    int? minAge,
+    double? complexity,
+    Set<ClearableGameField> clear = const {},
+  });
 
   /// Searches this server and its DataGateways by title.
   ///
