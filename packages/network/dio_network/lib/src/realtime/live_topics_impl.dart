@@ -43,6 +43,13 @@ import 'package:observability/observability.dart';
 /// live topics as them. A reconnected socket follows nothing, so asking
 /// before subscribing is enough.
 ///
+/// The guard says whose the cookie is now, and a socket keeps the user whose
+/// cookie it connected with. So its first answer on a connect settles what
+/// that socket is good for. One confirmed then is kept, whatever is said
+/// later. One that wasn't may be another user's, and nothing is ever
+/// subscribed on it: a later ask that is confirmed has the lease connect
+/// afresh ([RealtimeLease.reconnect]), and the new connect asks again.
+///
 /// One ask covers a turn's subscribes, and a turn with none to send asks
 /// nothing. Anything but [SessionConfirmation.confirmed] sends none of them,
 /// and interrupts each live topic with the code
@@ -144,10 +151,11 @@ import 'package:observability/observability.dart';
 /// - **[retry]** does it now. It does nothing unless a live topic is
 ///   interrupted. Otherwise the namespace's backoff and the interrupted live
 ///   topics' start over, and none of them waits any longer: a namespace that
-///   is down is asked for at once, and on one that is connected each
-///   interrupted live topic is subscribed again, unless its subscribe may
-///   still be answered in time or the session guard is still being asked
-///   about it.
+///   is down is connected afresh ([RealtimeLease.reconnect]), as an ask
+///   alone would fail at once while socket.io waits to try again, and on one
+///   that is connected each interrupted live topic is subscribed again,
+///   unless its subscribe may still be answered in time or the session guard
+///   is still being asked about it.
 ///
 /// ## Unfollowing
 ///
@@ -238,6 +246,11 @@ final class LiveTopicsImpl implements LiveTopics {
   /// [RealtimeLease.ready] have told: from a connect to the next disconnect.
   bool _connected = false;
 
+  /// What the session guard first said of this connect's socket: whether the
+  /// session was confirmed. Null until it has answered on it. See the class
+  /// doc.
+  bool? _socketConfirmed;
+
   /// Why the namespace can't serve, as last told, while it is known to be
   /// down. A live topic first followed meanwhile starts interrupted with it.
   LiveTopicInterrupted? _down;
@@ -258,6 +271,9 @@ final class LiveTopicsImpl implements LiveTopics {
   /// marks its answer as still wanted.
   Future<void>? _asked;
   Object? _asking;
+
+  /// Whether that ask is for a fresh connection: see [_askAfresh].
+  bool _askedAfresh = false;
 
   bool _flushScheduled = false;
   bool _releaseScheduled = false;
@@ -337,7 +353,7 @@ final class LiveTopicsImpl implements LiveTopics {
     if (_connected) {
       _scheduleFlush();
     } else {
-      await _askReady();
+      await _askAfresh();
     }
   }
 
@@ -356,16 +372,34 @@ final class LiveTopicsImpl implements LiveTopics {
   Future<void> _askReady() {
     final lease = _lease;
     if (lease == null) return Future<void>.value();
-    return _asked ??= _ask(lease);
+    return _asked ??= _ask(lease, lease.ready);
   }
 
-  Future<void> _ask(RealtimeLease lease) async {
+  /// Has the lease connect its namespace on a new connection, now, and
+  /// completes once that has answered. It takes over from an [_askReady]
+  /// still waiting, whose answer is no longer wanted. One runs at a time,
+  /// and a second caller gets the first's, so that asking over and over
+  /// can't keep cutting the connect short. Never throws.
+  Future<void> _askAfresh() {
+    final lease = _lease;
+    if (lease == null) return Future<void>.value();
+    if (_asked case final asked? when _askedAfresh) return asked;
+    _cancelReconnect();
+    _askedAfresh = true;
+    return _asked = _ask(lease, lease.reconnect);
+  }
+
+  /// Asks [lease] for its namespace with [connect], and acts on the answer.
+  Future<void> _ask(
+    RealtimeLease lease,
+    Future<void> Function() connect,
+  ) async {
     final ask = _asking = Object();
     Object? failure;
     try {
-      // Through sync(), so that even a ready() that throws outright answers
+      // Through sync(), so that even a connect that throws outright answers
       // in a later turn, once [_asked] holds this ask.
-      await Future<void>.sync(lease.ready);
+      await Future<void>.sync(connect);
     } on Object catch (error) {
       failure = error;
       // The session's connection closing fails the ask before the lease's
@@ -379,10 +413,12 @@ final class LiveTopicsImpl implements LiveTopics {
       // this continuation runs, and so before this microtask.
       await Future<void>.microtask(() {});
     }
-    // The lease was let go of or ended meanwhile, so no one wants its answer.
+    // The lease was let go of or ended meanwhile, or a fresh connect took
+    // over, so no one wants its answer.
     if (!identical(ask, _asking)) return;
     _asking = null;
     _asked = null;
+    _askedAfresh = false;
     if (failure != null) {
       _readyFailed(failure);
     } else if (lease.connected) {
@@ -534,6 +570,7 @@ final class LiveTopicsImpl implements LiveTopics {
     _forgetUnsubscribes();
     _asked = null;
     _asking = null;
+    _askedAfresh = false;
     _cancelReconnect();
     _letGoOfHold();
   }
@@ -611,6 +648,7 @@ final class LiveTopicsImpl implements LiveTopics {
     if (_connected) return;
     _connected = true;
     _connectEpoch += 1;
+    _socketConfirmed = null;
     _down = null;
     _cancelReconnect();
     _log.debug('The live namespace connected');
@@ -668,6 +706,9 @@ final class LiveTopicsImpl implements LiveTopics {
   /// connect's, another live topic's backoff or [retry], asks for them
   /// again.
   ///
+  /// A session confirmed on a socket whose first answer was anything else
+  /// sends nothing either: see [_replaceSocket].
+  ///
   /// A guard with no [userId] to ask about, which the constructor's assert
   /// rules out, reads as unanswered: it fails closed, sending nothing.
   Future<void> _confirmThenSubscribe(
@@ -692,13 +733,19 @@ final class LiveTopicsImpl implements LiveTopics {
       _log.debug('Dropped live subscribes whose connect has ended');
       return;
     }
+    final confirmed = answer == SessionConfirmation.confirmed;
+    final socketConfirmed = _socketConfirmed ??= confirmed;
     final asked = [
       for (final topic in batch)
         if (identical(_topics[topic.name], topic)) topic,
     ];
     if (asked.isEmpty) return;
-    if (answer == SessionConfirmation.confirmed) {
-      _subscribe(lease, asked);
+    if (confirmed) {
+      if (socketConfirmed) {
+        _subscribe(lease, asked);
+      } else {
+        _replaceSocket();
+      }
       return;
     }
     _log.debug(
@@ -714,6 +761,24 @@ final class LiveTopicsImpl implements LiveTopics {
       );
       if (answer == SessionConfirmation.unanswered) _resubscribeLater(topic);
     }
+  }
+
+  /// The session is this user's again, or could be confirmed at last, but the
+  /// socket connected while it wasn't, and may be another user's for as long
+  /// as it lasts. Connects afresh, with the cookie as it is now. Nothing is
+  /// subscribed on the old socket, and the new connect asks the guard again.
+  void _replaceSocket() {
+    _log.debug(
+      'The session was confirmed after the live socket connected; '
+      'connecting afresh',
+    );
+    // Told before the drop this makes, which is then no new cause.
+    _namespaceDown(
+      const LiveTopicInterrupted(
+        code: LiveTopicInterrupted.sessionNotConfirmed,
+      ),
+    );
+    unawaited(_askAfresh());
   }
 
   /// Sends a subscribe for each of [topics], on [lease], and waits up to

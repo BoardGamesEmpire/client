@@ -27,6 +27,12 @@ abstract interface class SocketManager {
     Future<Map<String, Object?>> Function()? auth,
   });
 
+  /// Closes the connection, whatever it is doing, and opens a new one at
+  /// once. A connected socket reports its disconnect before this returns, and
+  /// each [NamespaceSocket.active] one connects on the new connection by
+  /// itself.
+  void reconnect();
+
   /// Closes the connection, once every namespace's socket has been disposed.
   void close();
 }
@@ -158,6 +164,17 @@ final class _SocketIoManager implements SocketManager {
   }) => _zone.run(
     () => _SocketIoNamespaceSocket(_manager, _zone, namespace, auth),
   );
+
+  // `disconnect` calls off socket.io's own reconnect, waiting or under way,
+  // and has every namespace's socket report its disconnect. Each stays
+  // subscribed to the manager, so it sends its CONNECT once the engine that
+  // `open` builds is up, and `open` turns reconnection back on.
+  @override
+  void reconnect() => _zone.run(() {
+    _manager
+      ..disconnect()
+      ..open();
+  });
 
   // socket.io has most often closed the manager already, as its last
   // socket was disposed (`Manager.destroy`), and closing it again changes

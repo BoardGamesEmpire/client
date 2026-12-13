@@ -165,9 +165,10 @@ void main() {
       t.elapse(const Duration(milliseconds: 1));
 
       expect(t.guard.asked, hasLength(3), reason: 'after 2 s more');
-      expect(t.sent(), [subscribe('game:1', 'c1')]);
 
-      t.answer('game:1', 'c1');
+      t
+        ..accept()
+        ..answer('game:1', 'c1');
 
       expect(heard.events, [_notConfirmed, joined(null, resumed: true)]);
     });
@@ -175,10 +176,15 @@ void main() {
     _testLive('a topic that joins on another flush is not subscribed again', (
       t,
     ) {
+      t.guard.next = Completer()..complete(SessionConfirmation.confirmed);
+      t
+        ..follow('hold')
+        ..accept()
+        ..answer('hold', 'c1');
       t.guard.next = Completer()..complete(SessionConfirmation.unanswered);
       final one = t.follow('game:1');
       t
-        ..accept()
+        ..flush()
         ..elapse(const Duration(milliseconds: 500));
       // Within game:1's backoff, a follow of another topic flushes, and
       // game:1, still unsent, goes out with it.
@@ -187,19 +193,24 @@ void main() {
         ..follow('game:2')
         ..flush();
 
-      expect(t.sent(), [subscribe('game:1', 'c1'), subscribe('game:2', 'c2')]);
+      final sent = [
+        subscribe('hold', 'c1'),
+        subscribe('game:1', 'c2'),
+        subscribe('game:2', 'c3'),
+      ];
+      expect(t.sent(), sent);
 
       t
-        ..answer('game:1', 'c1')
-        ..answer('game:2', 'c2')
+        ..answer('game:1', 'c2')
+        ..answer('game:2', 'c3')
         ..elapse(const Duration(seconds: 30));
 
       expect(
         t.sent(),
-        [subscribe('game:1', 'c1'), subscribe('game:2', 'c2')],
+        sent,
         reason: "game:1's old wait ended when its subscribe went out",
       );
-      expect(t.guard.asked, hasLength(2));
+      expect(t.guard.asked, hasLength(3));
       expect(one.events, [_notConfirmed, joined(null, resumed: true)]);
     });
 
@@ -222,6 +233,9 @@ void main() {
         ..flush();
 
       expect(t.guard.asked, hasLength(2));
+
+      t.accept();
+
       expect(t.sent(), [subscribe('game:1', 'c1'), subscribe('game:2', 'c2')]);
 
       t.answer('game:1', 'c1');
@@ -240,7 +254,82 @@ void main() {
       t.flush();
 
       expect(t.guard.asked, hasLength(2));
+
+      t.accept();
+
       expect(t.sent(), [subscribe('game:1', 'c1')]);
+    });
+
+    for (final first in [
+      SessionConfirmation.notThisUser,
+      SessionConfirmation.unanswered,
+    ]) {
+      _testLive('a socket first met with ${first.name} is never subscribed on, '
+          'and a later yes connects afresh', (t) {
+        // The guard says whose the cookie is now. The socket keeps the user
+        // whose cookie it connected with, who may have been another.
+        t.guard.next = Completer()..complete(first);
+        final heard = t.follow('game:1');
+        t.accept();
+
+        t.guard.next = Completer()..complete(SessionConfirmation.confirmed);
+        unawaited(t.live.retry());
+        t.flush();
+
+        expect(t.sent(), isEmpty);
+        expect(t.reconnects, 1);
+        expect(heard.events, [_notConfirmed], reason: 'the gap it is in');
+
+        t.accept();
+
+        expect(t.guard.asked, hasLength(3), reason: 'the new socket is asked');
+        expect(t.sent(), [subscribe('game:1', 'c1')]);
+
+        t.answer('game:1', 'c1');
+
+        expect(heard.events.last, joined(null, resumed: true));
+        expect(t.reconnects, 1);
+      });
+    }
+
+    _testLive('a socket once confirmed is kept, whatever is said later', (t) {
+      // A cookie that moves while it is connected doesn't move its session.
+      t.guard.next = Completer()..complete(SessionConfirmation.confirmed);
+      final one = t.follow('game:1');
+      t
+        ..accept()
+        ..answer('game:1', 'c1');
+      t.guard.next = Completer()..complete(SessionConfirmation.unanswered);
+      final two = t.follow('game:2');
+      t.flush();
+      expect(two.events, [_notConfirmed]);
+
+      t.guard.next = Completer()..complete(SessionConfirmation.confirmed);
+      t.elapse(const Duration(seconds: 1));
+
+      expect(t.reconnects, 0);
+      expect(t.sent(), [subscribe('game:1', 'c1'), subscribe('game:2', 'c2')]);
+      expect(one.events, [joined(null, resumed: false)]);
+    });
+
+    _testLive('a fresh connect that fails is an outage like any other', (t) {
+      t.guard.next = Completer()..complete(SessionConfirmation.unanswered);
+      final heard = t.follow('game:1');
+      t.accept();
+      t.guard.next = Completer()..complete(SessionConfirmation.confirmed);
+      t.elapse(const Duration(seconds: 1));
+      expect(t.reconnects, 1);
+
+      t.socket.fail('down');
+      t.flush();
+
+      expect(heard.events, [_notConfirmed, const LiveTopicInterrupted()]);
+
+      t
+        ..accept()
+        ..answer('game:1', 'c1');
+
+      expect(heard.events.last, joined(null, resumed: true));
     });
 
     _testLive('a second retry() while the guard answers asks nothing more', (
@@ -262,6 +351,10 @@ void main() {
 
       answer.complete(SessionConfirmation.confirmed);
       t.flush();
+
+      expect(t.reconnects, 1);
+
+      t.accept();
 
       expect(t.sent(), [subscribe('game:1', 'c1')]);
     });

@@ -126,6 +126,11 @@ final class _FakeLease implements RealtimeLease {
   }
 
   @override
+  Future<void> reconnect({
+    Duration timeout = RealtimeConnection.connectTimeout,
+  }) => throw UnimplementedError('a search never forces a connect');
+
+  @override
   Stream<RealtimeFrame> get frames => _frames.stream;
 
   @override

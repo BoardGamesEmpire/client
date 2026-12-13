@@ -1708,7 +1708,60 @@ void main() {
       expect(t.sent().last, subscribe('game:1', 'c2'));
     });
 
-    test('retry() while the lease is being asked does not ask again', () {
+    _testLive('retry() during an outage connects afresh at once', (t) {
+      // socket.io is still on it, on a timer of its own or an attempt that
+      // hangs, so the lease alone would only say what it last said.
+      final heard = t.follow('game:1');
+      t.socket.fail('down');
+      t.flush();
+      expect(heard.events, [const LiveTopicInterrupted()]);
+
+      var retried = false;
+      unawaited(t.live.retry().then((_) => retried = true));
+      t.flush();
+
+      expect(t.reconnects, 1);
+      expect(retried, isFalse, reason: 'the namespace has yet to answer');
+
+      t.accept();
+
+      expect(retried, isTrue);
+      expect(t.sent(), [subscribe('game:1', 'c1')]);
+    });
+
+    _testLive('retry() while socket.io waits to reconnect connects now', (t) {
+      t
+        ..follow('game:1')
+        ..accept()
+        ..drop('transport close');
+
+      unawaited(t.live.retry());
+      t.flush();
+
+      expect(t.reconnects, 1);
+
+      t
+        ..accept()
+        ..answer('game:1', 'c2')
+        ..elapse(const Duration(minutes: 5));
+
+      expect(t.reconnects, 1);
+      expect(t.sent(), [subscribe('game:1', 'c1'), subscribe('game:1', 'c2')]);
+    });
+
+    _testLive('retry() on a namespace that is up drops nothing', (t) {
+      t
+        ..follow('game:1')
+        ..accept()
+        ..refuse('c1', status: 429);
+
+      unawaited(t.live.retry());
+      t.flush();
+
+      expect(t.reconnects, 0);
+    });
+
+    test('retry() takes over an ask still waiting, and only once', () {
       fakeAsync((async) {
         final asks = <Completer<void>>[];
         final lease = _ScriptedLease()
@@ -1717,27 +1770,40 @@ void main() {
             asks.add(ask);
             return ask.future;
           };
+        final fresh = Completer<void>();
+        lease.onReconnect = () => fresh.future;
         final live = LiveTopicsImpl(
           _ScriptedConnection(lease),
           random: const AtCap(),
           newCorrelationId: () => 's1',
-        )..follow('game:1');
+        );
+        final heard = Heard(live.follow('game:1'));
         asks.single.completeError(const RealtimeUnavailableException('down'));
         async.elapse(const Duration(seconds: 1));
         expect(lease.readies, 2);
 
-        var retried = false;
-        unawaited(live.retry().then((_) => retried = true));
-        async.elapse(const Duration(minutes: 5));
-
-        expect(lease.readies, 2);
-        expect(retried, isFalse);
-
-        lease.connected = true;
-        asks.last.complete();
+        var retried = 0;
+        unawaited(live.retry().then((_) => retried += 1));
+        unawaited(live.retry().then((_) => retried += 1));
         async.flushMicrotasks();
 
-        expect(retried, isTrue);
+        expect(lease.reconnects, 1, reason: 'the second waits with the first');
+
+        // The ask it took over fails with the connection it waited on.
+        asks.last.completeError(
+          const RealtimeUnavailableException('replaced', statusCode: 503),
+        );
+        async.elapse(const Duration(seconds: 9));
+
+        expect(lease.readies, 2);
+        expect(retried, 0);
+        expect(heard.events, [const LiveTopicInterrupted()]);
+
+        lease.connected = true;
+        fresh.complete();
+        async.flushMicrotasks();
+
+        expect(retried, 2);
         expect(lease.sent, [subscribe('game:1', 's1')]);
 
         unawaited(live.close());
@@ -2120,6 +2186,20 @@ final class _ScriptedLease implements RealtimeLease {
   Future<void> ready({Duration timeout = RealtimeConnection.connectTimeout}) {
     readies += 1;
     return onReady();
+  }
+
+  /// What each [reconnect] answers.
+  Future<void> Function() onReconnect = () async {};
+
+  /// How many times [reconnect] ran.
+  int reconnects = 0;
+
+  @override
+  Future<void> reconnect({
+    Duration timeout = RealtimeConnection.connectTimeout,
+  }) {
+    reconnects += 1;
+    return onReconnect();
   }
 
   @override

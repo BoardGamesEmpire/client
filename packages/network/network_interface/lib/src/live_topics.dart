@@ -32,10 +32,11 @@ abstract interface class LiveTopics {
   /// Idempotent.
   Future<void> close();
 
-  /// Tries again now: reconnects the namespace if it is down, subscribes
-  /// again each interrupted live topic whose subscribe can't still be
-  /// answered in time, and starts the namespace's backoff and those live
-  /// topics' over. Does nothing while nothing is interrupted.
+  /// Tries again now: connects the namespace afresh if it is down, rather
+  /// than wait for the next attempt to come due, subscribes again each
+  /// interrupted live topic whose subscribe can't still be answered in time,
+  /// and starts the namespace's backoff and those live topics' over. Does
+  /// nothing while nothing is interrupted.
   ///
   /// An unsubscribe the server refused for now keeps its own backoff: that
   /// live topic is no one's to try again.

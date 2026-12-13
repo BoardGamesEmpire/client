@@ -460,6 +460,86 @@ void main() {
       },
     );
 
+    test('reconnect() replaces a connection socket.io is retrying', () async {
+      final lease = connection.lease('live');
+      socket().fail('websocket error');
+
+      final again = expectLater(lease.reconnect(), completes);
+      expect(manager().reconnects, 1);
+      socket().accept();
+
+      await again;
+      expect(lease.connected, isTrue);
+      expect(manager().sockets, hasLength(1), reason: 'the same socket');
+    });
+
+    test('reconnect() drops a connected namespace, then connects it', () async {
+      final lease = connection.lease('live');
+      final heard = <String>[];
+      lease.frames.listen((frame) => heard.add(frame.event));
+      socket().accept();
+
+      final again = expectLater(lease.reconnect(), completes);
+      expect(lease.connected, isFalse);
+      socket().accept();
+
+      await again;
+      await pumpEventQueue();
+      expect(heard, ['connect', 'disconnect', 'connect']);
+    });
+
+    test('reconnect() connects a namespace the server refused', () async {
+      final lease = connection.lease('live');
+      socket().refuse({'statusCode': 500});
+
+      final again = expectLater(
+        lease.reconnect(),
+        throwsA(unavailable(statusCode: 403)),
+      );
+      expect(socket().connects, 2);
+      socket().refuse({'statusCode': 403});
+
+      await again;
+    });
+
+    test('reconnect() takes every other namespace with it', () async {
+      final live = connection.lease('live');
+      final search = connection.lease('games/search');
+      socketFor('/live').fail('down');
+      socketFor('/games/search').accept();
+      final dropped = search.frames.firstWhere(
+        (frame) => frame.event == RealtimeLease.disconnectEvent,
+      );
+
+      unawaited(live.reconnect());
+
+      await dropped;
+      expect(search.connected, isFalse);
+      final back = expectLater(search.ready(), completes);
+      socketFor('/live').accept();
+      socketFor('/games/search').accept();
+      await back;
+    });
+
+    test('reconnect() ends the waits on the connection it replaces', () async {
+      final lease = connection.lease('live');
+      final replaced = expectLater(lease.ready(), throwsA(unavailable()));
+
+      final again = expectLater(lease.reconnect(), completes);
+      await replaced;
+      socket().accept();
+
+      await again;
+    });
+
+    test('reconnect() after release throws, and connects nothing', () async {
+      final lease = connection.lease('live');
+      await lease.release();
+
+      await expectLater(lease.reconnect(), throwsA(unavailable()));
+      expect(manager().reconnects, 0);
+    });
+
     test('a release ends its own wait, and no other', () async {
       final first = connection.lease('games/search');
       final second = connection.lease('games/search');

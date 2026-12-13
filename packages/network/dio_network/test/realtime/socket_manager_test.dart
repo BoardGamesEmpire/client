@@ -202,6 +202,94 @@ void main() {
       },
     );
 
+    test(
+      'reconnect() opens a new connection, with a new handshake for every '
+      'namespace on it',
+      () async {
+        var token = 't1';
+        final connection = connectionTo(token: () async => token);
+        final live = connection.lease('live');
+        final search = connection.lease('games/search');
+        await live.ready(timeout: _wire);
+        await search.ready(timeout: _wire);
+
+        token = 't2';
+        await live.reconnect(timeout: _wire);
+        await server.until(() => server.connects.length == 4);
+        await search.ready(timeout: _wire);
+
+        expect(server.connections, hasLength(2));
+        expect(
+          {for (final c in server.connects.skip(2)) c.namespace: c.auth},
+          {
+            '/live': {'token': 't2'},
+            '/games/search': {'token': 't2'},
+          },
+        );
+        expect(
+          server.connects.skip(2).map((c) => c.connection).toSet(),
+          {server.connections.last},
+        );
+        final heard = live.frames.first;
+        server.connections.last.send('/live', 'game:updated', {'n': 1});
+        expect((await heard.timeout(_wire)).data, {'n': 1});
+      },
+    );
+
+    test(
+      "reconnect() calls off socket.io's own reconnect, so one connection "
+      'comes of it',
+      () async {
+        final lease = connectionTo().lease('live');
+        await lease.ready(timeout: _wire);
+        final dropped = lease.frames.firstWhere(
+          (frame) => frame.event == RealtimeLease.disconnectEvent,
+        );
+        await server.connections.single.close();
+        await dropped.timeout(_wire);
+
+        await lease.reconnect(timeout: _wire);
+        // Past the longest first delay of socket.io's own backoff, 1.5 s.
+        await Future<void>.delayed(const Duration(milliseconds: 1700));
+
+        expect(server.connections, hasLength(2));
+        expect(server.connects, hasLength(2));
+        expect(lease.connected, isTrue);
+      },
+    );
+
+    test('reconnect() connects a namespace the server refused', () async {
+      server.refusal = (_) => {
+        'message': 'Internal server error',
+        'data': {'statusCode': 500},
+      };
+      final lease = connectionTo().lease('live');
+      await expectLater(
+        lease.ready(timeout: _wire),
+        throwsA(isA<RealtimeUnavailableException>()),
+      );
+
+      server.refusal = (_) => null;
+      await lease.reconnect(timeout: _wire);
+
+      expect(server.connections, hasLength(2));
+      expect(server.connects, hasLength(2));
+    });
+
+    test(
+      'a connection reconnect() opened comes back by itself when it drops',
+      () async {
+        final lease = connectionTo().lease('live');
+        await lease.ready(timeout: _wire);
+        await lease.reconnect(timeout: _wire);
+
+        await server.connections.last.close();
+        await server.until(() => server.connects.length == 3);
+
+        expect(server.connections, hasLength(3));
+      },
+    );
+
     test('with no token, the handshake carries no auth', () async {
       final lease = connectionTo().lease('games/search');
 

@@ -48,8 +48,8 @@ abstract interface class RealtimeLease {
 
   /// The event of the frame [frames] carries each time the namespace
   /// connects: the first time, after socket.io reconnects it, and after a
-  /// [ready] connects it again. socket.io reserves the name, so no server
-  /// event has it. Its data is null.
+  /// [ready] or [reconnect] connects it again. socket.io reserves the name, so
+  /// no server event has it. Its data is null.
   static const String connectEvent = 'connect';
 
   /// The namespace, with its leading `/`.
@@ -77,6 +77,23 @@ abstract interface class RealtimeLease {
   /// It also throws at once after [release], and a wait still running then
   /// ends with the throw.
   Future<void> ready({Duration timeout = RealtimeConnection.connectTimeout});
+
+  /// Connects the namespace on a new connection, now, whatever the one it
+  /// has is doing, and completes or throws as [ready] does.
+  ///
+  /// For the two things [ready] can't do. It connects at once while socket.io
+  /// waits out a delay of its own, or an attempt that hangs, which is what a
+  /// user's Try again means. And it has the server authenticate the
+  /// connection again: on web that is the cookie the browser holds as it
+  /// opens, and a connection keeps the user it opened with.
+  ///
+  /// The connection is the session's one, so every other namespace on it
+  /// drops, as its leases hear, and comes back on the new one by itself. A
+  /// [ready] still waiting on this namespace throws, as what it waited on is
+  /// gone. So a feature calls this only for one of those two reasons.
+  Future<void> reconnect({
+    Duration timeout = RealtimeConnection.connectTimeout,
+  });
 
   /// Every event the server sends on the namespace, in order, a
   /// [connectEvent] frame each time the namespace connects, and a

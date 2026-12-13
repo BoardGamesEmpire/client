@@ -940,6 +940,11 @@ final class _StubLease implements RealtimeLease {
       _ready;
 
   @override
+  Future<void> reconnect({
+    Duration timeout = RealtimeConnection.connectTimeout,
+  }) => _ready;
+
+  @override
   void emit(String event, Object? data) {
     emits += 1;
     if (emitThrows) throw StateError('the frame could not be sent');

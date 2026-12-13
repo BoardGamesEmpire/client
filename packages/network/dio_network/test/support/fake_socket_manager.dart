@@ -30,6 +30,9 @@ class FakeSocketManager implements SocketManager {
   /// How many times [close] ran.
   int closes = 0;
 
+  /// How many times [reconnect] ran.
+  int reconnects = 0;
+
   bool get closed => closes > 0;
 
   @override
@@ -40,6 +43,16 @@ class FakeSocketManager implements SocketManager {
     final socket = FakeNamespaceSocket(namespace, auth: auth);
     sockets.add(socket);
     return socket;
+  }
+
+  /// Drops every connected socket, as socket.io does when its manager closes
+  /// the connection under them. Each stays active, to be accepted again.
+  @override
+  void reconnect() {
+    reconnects += 1;
+    for (final socket in sockets) {
+      if (socket.connected) socket.drop('forced close');
+    }
   }
 
   @override

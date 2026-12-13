@@ -161,6 +161,9 @@ abstract class LiveHarness {
   /// The latest socket opened for the `live` namespace.
   FakeNamespaceSocket get socket => sockets.last;
 
+  /// How many times the latest manager was made to connect afresh.
+  int get reconnects => factory.managers.last.reconnects;
+
   /// Every frame sent on the latest `live` socket.
   List<RealtimeFrame> sent() => socket.sent;
 
