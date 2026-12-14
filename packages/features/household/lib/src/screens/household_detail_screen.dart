@@ -136,7 +136,8 @@ typedef HouseholdBlockBuilder = Widget Function(
 ///
 /// As it goes, the screen asks the page beneath for its heading
 /// (`handFocusToHeadingBeneath`), whichever page that is: the household
-/// list, or the invite inbox after an accepted invite's "Open household".
+/// list, the invite inbox after an accepted invite's "Open household", or the
+/// notifications page after a row there.
 /// The framework would give focus back to the control that opened this
 /// screen, which now opens a household the user is not in, or to nothing on
 /// a page that never had focus, as the list beneath a link straight here.

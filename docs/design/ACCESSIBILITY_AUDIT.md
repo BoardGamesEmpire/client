@@ -886,7 +886,9 @@ and VoiceOver whether accessibility focus follows it to:
 - the Invites heading, after an accepted invite's "Open household". Here
   the node the navigator asks the platform to re-focus is still on the
   page, the "Open household" button, so note which of the two the reader
-  ends on.
+  ends on;
+- the Notifications heading, after a household opened from a row there. The
+  row is still on the page, so note the same.
 
 ### #850's list from #517
 

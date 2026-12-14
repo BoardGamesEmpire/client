@@ -41,9 +41,9 @@
 /// (#745, #741),
 /// `keepFocusShownAfterFrame` by `BgeFormActions`, the profile form and the
 /// settings groups, whose notices arrive above a focused Save (#741),
-/// `BgeHeadingAnchor` by the household list and the invite inbox, whose
-/// headings the household screen asks for with `handFocusToHeadingBeneath`
-/// as it leaves after a Leave or a Delete (#743),
+/// `BgeHeadingAnchor` by the household list, the invite inbox and the
+/// notifications page, whose headings the household screen asks for with
+/// `handFocusToHeadingBeneath` as it leaves after a Leave or a Delete (#743),
 /// `BgeRefreshBanner` by the 8 stale-data banners, on 4 lists, 2 detail
 /// screens, the home events section and the catalog's from-cache screens and
 /// quick look (#573, #607), `BgeRefreshButton` by the 3 lists with a Refresh

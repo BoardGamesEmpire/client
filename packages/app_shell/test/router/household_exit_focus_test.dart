@@ -18,6 +18,7 @@ import 'package:invites/invites.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:models/domain.dart';
 import 'package:network_interface/network_interface.dart';
+import 'package:notifications/notifications.dart';
 
 import '../support/active_server_fakes.dart';
 import '../support/navigation.dart';
@@ -41,6 +42,44 @@ class _MockPartyInviteRemote extends Mock
 
 /// Delivers a create as the real sender does once the server answers: the
 /// optimistic row is reconciled onto the server's id, [_id].
+/// The words of the one notification, a row that opens [_id].
+const _accepted = 'Robin joined Sunday Crew';
+
+/// The server's notifications: one, that someone joined [_id].
+class _Notifications implements NotificationRemoteDataSource {
+  @override
+  Future<int> fetchUnreadCount() async => 1;
+
+  @override
+  Future<NotificationPage> fetchPage({
+    String? cursor,
+    int limit = NotificationRemoteDataSource.defaultPageSize,
+  }) async => NotificationPage(
+    items: [
+      UserNotification(
+        id: 'n1',
+        type: 'HouseholdInviteAccepted',
+        payload: const {
+          'householdId': _id,
+          'householdName': 'Sunday Crew',
+          'memberName': 'Robin',
+        },
+        read: false,
+        createdAt: DateTime.utc(2026, 11, 27),
+      ),
+    ],
+  );
+
+  @override
+  Future<void> markRead(List<String> ids) async {}
+
+  @override
+  Future<void> markAllRead() async {}
+
+  @override
+  Future<List<UnreadNotification>> fetchUnread() => throw UnimplementedError();
+}
+
 class _FakeSender implements SyncOperationSender {
   _FakeSender(this._repository);
 
@@ -311,6 +350,7 @@ void main() {
             sessionIsLive: () => true,
           ),
           partyInviteRemoteDataSource: party,
+          notificationRemoteDataSource: _Notifications(),
           syncOperationSender: _FakeSender(repository),
         ),
       ),
@@ -550,6 +590,33 @@ void main() {
         }
       });
 
+      testWidgets('from a notifications row, focus is on the Notifications '
+          'heading, not back on the row', (tester) async {
+        // The page last focused the row that opened the household, which
+        // is still there and would open it again.
+        final semantics = tester.ensureSemantics();
+        // Disposed in a finally, not a teardown: flutter_test checks for
+        // live handles before teardowns run.
+        try {
+          await pumpApp(tester, exit: exit);
+          await openMenuEntry(tester, 'notifications');
+          await pressWithKeyboard(
+            tester,
+            find.byKey(NotificationsScreen.rowKey('n1')),
+          );
+          await tester.pumpAndSettle();
+          expect(find.byType(HouseholdDetailScreen), findsOneWidget);
+
+          await exitWithKeyboard(tester, exit);
+
+          expectOut(exit);
+          expect(find.byType(NotificationsScreen), findsOneWidget);
+          expectFocusOnHeading(tester, 'Notifications');
+        } finally {
+          semantics.dispose();
+        }
+      });
+
       testWidgets("from a list row, focus is on the list's heading", (
         tester,
       ) async {
@@ -650,6 +717,42 @@ void main() {
         expectOut(_Exit.leave);
         expect(find.byType(HouseholdListScreen), findsOneWidget);
         expectFocusOnHeading(tester, 'Households');
+      } finally {
+        semantics.dispose();
+      }
+    });
+  });
+
+  group('after a screen reader leaves from a notifications row (#743)', () {
+    testWidgets('focus is on the Notifications heading', (tester) async {
+      final semantics = tester.ensureSemantics();
+      // Disposed in a finally, not a teardown: flutter_test checks for
+      // live handles before teardowns run.
+      try {
+        await pumpApp(tester, exit: _Exit.leave);
+        await openMenuEntry(tester, 'notifications');
+        tapWithScreenReader(tester, find.text(_accepted));
+        await tester.pumpAndSettle();
+        expect(find.byType(HouseholdDetailScreen), findsOneWidget);
+        tapWithScreenReader(
+          tester,
+          find.byKey(HouseholdDetailScreen.settingsKey),
+        );
+        await tester.pumpAndSettle();
+        final leave = find.byKey(HouseholdSettingsScreen.leaveKey);
+        await tester.ensureVisible(leave);
+        await tester.pumpAndSettle();
+        tapWithScreenReader(tester, leave);
+        await tester.pumpAndSettle();
+        tapWithScreenReader(
+          tester,
+          find.byKey(HouseholdSettingsScreen.leaveConfirmKey),
+        );
+        await tester.pumpAndSettle();
+
+        expectOut(_Exit.leave);
+        expect(find.byType(NotificationsScreen), findsOneWidget);
+        expectFocusOnHeading(tester, 'Notifications');
       } finally {
         semantics.dispose();
       }
