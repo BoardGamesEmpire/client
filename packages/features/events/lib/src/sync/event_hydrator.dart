@@ -1,4 +1,4 @@
-import 'package:events/src/sync/page_one.dart';
+import 'package:hydration/hydration.dart';
 import 'package:interfaces/repositories.dart';
 import 'package:models/domain.dart';
 import 'package:network_interface/network_interface.dart';

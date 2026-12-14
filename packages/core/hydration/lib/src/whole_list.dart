@@ -19,9 +19,8 @@ enum WholeListVerdict {
 /// Whether a page 1 that says it is the last page (`hasMore: false`), with
 /// envelope [meta], is the whole list, having sent [rows] rows.
 ///
-/// Shared by the two passes that purge against such a page, `EventHydrator`
-/// and `HouseholdEventsHydrator` (#503). Each logs the verdict in its own
-/// terms.
+/// Shared by every hydrator that purges against page 1 (#503, #783). Each
+/// logs the verdict in its own terms.
 ///
 /// The purge deletes whatever page 1 leaves out, so `hasMore` alone does not
 /// license it. A page 1 contradicts itself when it is numbered as another
