@@ -164,10 +164,12 @@ class GameCollectionListBloc
   late final StreamSubscription<List<GameCollectionListItem>> _cache;
   StreamSubscription<Hydration>? _hydrationUpdates;
 
-  /// Null until the cache has answered at all, which is not the same as
-  /// having answered with nothing. The whole collection, whatever
-  /// [_filter] keeps.
-  List<GameCollectionListItem>? _items;
+  /// The cache side of the list (#574): the whole collection, whatever
+  /// [_filter] keeps, a failed read, whether the stream ended and what the
+  /// hydrate last reported. [CachedListReads.rows] is null until the cache
+  /// has answered at all, which is not the same as having answered with
+  /// nothing.
+  final _reads = CachedListReads<GameCollectionListItem>();
 
   CollectionFilter _filter = const CollectionFilter();
   CollectionSort _sort = CollectionSort.title;
@@ -180,31 +182,27 @@ class GameCollectionListBloc
   /// The order the list is shown in, held as [filter] is.
   CollectionSort get sort => _sort;
 
-  /// [_items] filtered by [_filter] and sorted by [_sort], kept until any of
+  /// The rows filtered by [_filter] and sorted by [_sort], kept until any of
   /// those three changes, which sets it back to null.
   List<GameCollectionListItem>? _shown;
 
-  /// Set by a failed read, cleared by the next rows.
-  bool _readFailed = false;
-
-  /// What the hydrate last reported. The default is also what an absent
-  /// hydrate means: idle, nothing confirmed, nothing failed.
-  Hydration _hydration = const Hydration();
-
-  /// Whether a pass this screen asked for is still running.
-  bool get _retrying => _inFlight != null;
-
-  /// Ends when the pass this screen asked for ends, or null when none is
-  /// running. Never completes with an error, so a request that joins it
-  /// only waits (#717).
-  Future<void>? _inFlight;
+  /// Runs the retry this screen asked for, one at a time. Its
+  /// [RetryGate.inFlight] never completes with an error, so a request that
+  /// joins it only waits (#717).
+  ///
+  /// The pass reports failure through the status, so a throw is unreachable
+  /// by contract. The gate catches it anyway, because the cost of being
+  /// wrong is a stuck "refreshing" the user cannot clear.
+  late final _gate = RetryGate(
+    logger: _logger,
+    escaped: 'Collection refresh escaped its own error handling',
+  );
 
   void _onCacheUpdated(
     GameCollectionListCacheUpdated event,
     Emitter<GameCollectionListState> emit,
   ) {
-    _readFailed = false;
-    _items = event.items;
+    _reads.rowsArrived(event.items);
     _shown = null;
     _emitDerived(emit);
   }
@@ -213,8 +211,8 @@ class GameCollectionListBloc
     GameCollectionListCacheFailed event,
     Emitter<GameCollectionListState> emit,
   ) {
-    _readFailed = true;
-    emit(GameCollectionListError(refreshing: _retrying));
+    _reads.failed();
+    emit(GameCollectionListError(refreshing: _gate.running));
   }
 
   void _onCacheEnded(
@@ -222,18 +220,17 @@ class GameCollectionListBloc
     Emitter<GameCollectionListState> emit,
   ) {
     // Rows already read stay up while the auth redirect pops the route.
-    if (_items != null) return;
-    // Held like a failed read: a closed stream will never send the rows
-    // that would clear it, so a later hydrate result must not lift it.
-    _readFailed = true;
-    emit(GameCollectionListError(refreshing: _retrying));
+    // Otherwise held like a failed read: a closed stream will never send the
+    // rows that would clear it, so a later hydrate result must not lift it.
+    if (!_reads.streamEnded()) return;
+    emit(GameCollectionListError(refreshing: _gate.running));
   }
 
   void _onHydrationUpdated(
     GameCollectionListHydrationUpdated event,
     Emitter<GameCollectionListState> emit,
   ) {
-    _hydration = event.hydration;
+    _reads.hydration = event.hydration;
     _emitDerived(emit);
   }
 
@@ -263,29 +260,11 @@ class GameCollectionListBloc
     // operation handler takes `droppable()` (CONTRIBUTING.md): `droppable()`
     // would drop a joining request unrun, so its `done` would never complete
     // and the pull's spinner would hang.
-    final running = _inFlight;
-    if (running != null) return running;
+    if (_gate.inFlight case final running?) return running;
 
-    final ended = Completer<void>();
-    _inFlight = ended.future;
+    final ended = _gate.run(retry);
     _emitDerived(emit);
-
-    try {
-      await retry();
-    } on Object catch (error, stackTrace) {
-      // Unreachable by contract: the pass reports failure through the
-      // status. Caught anyway, because the cost of being wrong is a stuck
-      // "refreshing" the user cannot clear. Caught here, once, so a
-      // request waiting on [_inFlight] never sees it.
-      _logger.warn(
-        'Collection refresh escaped its own error handling',
-        error: error,
-        stackTrace: stackTrace,
-      );
-    } finally {
-      _inFlight = null;
-      ended.complete();
-    }
+    await ended;
 
     if (!isClosed) _emitDerived(emit);
   }
@@ -317,49 +296,45 @@ class GameCollectionListBloc
   }
 
   void _emitDerived(Emitter<GameCollectionListState> emit) {
-    // Holds the error against everything except fresh rows.
-    if (_readFailed) {
-      return emit(GameCollectionListError(refreshing: _retrying));
-    }
+    // The held error outranks everything except fresh rows. The empty list
+    // during the first fill outranks the retry: a retry over an unconfirmed
+    // empty list returns to the spinner rather than annotating an emptiness
+    // no pass confirmed. That is this session's passes: an earlier session's
+    // empty cache may be one this pass is about to fill.
+    switch (_reads.show) {
+      case CachedListShowsError():
+        emit(GameCollectionListError(refreshing: _gate.running));
+      case CachedListShowsLoading():
+        emit(GameCollectionListLoading(refreshing: _gate.running));
+      case CachedListShowsRows(:final rows, :final refreshFailed):
+        // This device's passes (#1011): a cache an earlier session's pass
+        // completed holds the base games it landed. Every pass that ends
+        // either lands rows or fails, so this is "no pass has landed rows on
+        // this device, and none has failed in this session".
+        final hydration = _reads.hydration;
+        final firstPass =
+            hydration.state == HydrationState.running &&
+            !hydration.everConfirmed &&
+            !hydration.lastPassFailed;
 
-    final items = _items;
-    if (items == null) {
-      return emit(GameCollectionListLoading(refreshing: _retrying));
+        emit(
+          GameCollectionListReady(
+            items: _shown ??= sortCollection(
+              filterCollection(rows, _filter),
+              _sort,
+            ),
+            all: rows,
+            filter: _filter,
+            sort: _sort,
+            refreshFailed: refreshFailed,
+            refreshing: _gate.running,
+            // A pass writes a page at a time: until one has landed rows on
+            // this device, or one fails in this session, a base game may yet
+            // land (#810).
+            complete: !firstPass,
+          ),
+        );
     }
-
-    final running = _hydration.state == HydrationState.running;
-    // Outranks [_retrying]: a retry over an unconfirmed empty list returns
-    // to the spinner rather than annotating an emptiness no pass confirmed.
-    // This session's passes: an earlier session's empty cache may be one
-    // this pass is about to fill.
-    final firstFill = running && !_hydration.everRefreshed;
-    if (items.isEmpty && firstFill) {
-      return emit(GameCollectionListLoading(refreshing: _retrying));
-    }
-    // This device's passes (#1011): a cache an earlier session's pass
-    // completed holds the base games it landed. Every pass that ends either
-    // lands rows or fails, so this is "no pass has landed rows on this
-    // device, and none has failed in this session".
-    final firstPass =
-        running && !_hydration.everConfirmed && !_hydration.lastPassFailed;
-
-    emit(
-      GameCollectionListReady(
-        items: _shown ??= sortCollection(
-          filterCollection(items, _filter),
-          _sort,
-        ),
-        all: items,
-        filter: _filter,
-        sort: _sort,
-        refreshFailed: _hydration.lastPassFailed,
-        refreshing: _retrying,
-        // A pass writes a page at a time: until one has landed rows on this
-        // device, or one fails in this session, a base game may yet land
-        // (#810).
-        complete: !firstPass,
-      ),
-    );
   }
 
   @override
