@@ -635,12 +635,17 @@ void main() {
 
     test('a page 1 that sends fewer households than it counts is drained: '
         'cached, not purged', () async {
-      // The backend's contract allows a short page, since a read may filter
-      // rows after counting them. So the pass did not fail: every row the
-      // server sent is cached. But the count comes from the same
-      // membership-scoped read as the rows, so a household it counts and the
-      // page leaves out is one the user still belongs to, and nothing may be
-      // purged against it.
+      // The API reads the rows and the count together, so a page 1 short of
+      // its count came through something else, a proxy or a truncated
+      // response (see judgeWholeList). It doesn't contradict itself, so the
+      // pass did not fail: every row the server sent is cached. But the count
+      // comes from the same membership-scoped read as the rows, so a
+      // household it counts and the page leaves out is one the user still
+      // belongs to, and nothing may be purged against it, even with a
+      // membership the cache could purge.
+      when(
+        () => repo.purgeableMemberships(),
+      ).thenAnswer((_) async => {'h-extra': 'm-extra'});
       when(
         () => remote.fetchHouseholds(
           page: any(named: 'page'),

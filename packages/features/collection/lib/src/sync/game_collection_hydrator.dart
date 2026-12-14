@@ -1,3 +1,4 @@
+import 'package:hydration/hydration.dart';
 import 'package:interfaces/repositories.dart';
 import 'package:network_interface/network_interface.dart';
 import 'package:observability/observability.dart';
@@ -302,18 +303,56 @@ class GameCollectionHydrator {
   }) async {
     DateTime? newestOnPageOne;
     DateTime? newest;
-    var page = 1;
 
-    while (true) {
-      final PaginatedResult<GameCollectionWithSummary> result;
-      try {
-        result = await _remote.fetchCollectionPage(
-          page: page,
-          limit: limit,
-          includeDeleted: true,
-          updatedSince: updatedSince,
-        );
-      } on Object catch (error, stackTrace) {
+    final end = await drainPages<GameCollectionWithSummary>(
+      fetch: (page) => _remote.fetchCollectionPage(
+        page: page,
+        limit: limit,
+        includeDeleted: true,
+        updatedSince: updatedSince,
+      ),
+      take: (result, page) async {
+        final foreign = result.items
+            .where((item) => item.snapshot.entry.userId != userId)
+            .length;
+        if (foreign > 0) {
+          // Counted, not named: no user id is written to this log channel.
+          _logger.warn(
+            "Collection hydrate stopped on a page holding another user's "
+            'entries',
+            context: {
+              'pass': query,
+              'page': page,
+              'limit': limit,
+              'foreignEntries': foreign,
+            },
+          );
+          return false;
+        }
+
+        final newestOnPage = _newest(result.items);
+        if (page == 1) newestOnPageOne = newestOnPage;
+        newest = _later(newest, newestOnPage);
+
+        try {
+          await _cache(result.items, removalsSince: removalsSince);
+        } on Object catch (error, stackTrace) {
+          // A disposed repository is a real fault, but not one to throw from
+          // here. See the class doc.
+          _logger.warn(
+            'Collection hydrate stopped on a failed cache write',
+            error: error,
+            stackTrace: stackTrace,
+            context: {'pass': query, 'page': page, 'limit': limit},
+          );
+          return false;
+        }
+        return true;
+      },
+    );
+
+    switch (end) {
+      case PagesFetchFailed(:final page, :final error, :final stackTrace):
         // `Object`, not `GameCollectionRemoteException`: the data source
         // throws ArgumentError for paging it rejects locally, outside its own
         // taxonomy. User-session activate is the retry point.
@@ -324,52 +363,14 @@ class GameCollectionHydrator {
           context: {'pass': query, 'page': page, 'limit': limit},
         );
         return null;
-      }
-
-      final foreign = result.items
-          .where((item) => item.snapshot.entry.userId != userId)
-          .length;
-      if (foreign > 0) {
-        // Counted, not named: no user id is written to this log channel.
-        _logger.warn(
-          "Collection hydrate stopped on a page holding another user's "
-          'entries',
-          context: {
-            'pass': query,
-            'page': page,
-            'limit': limit,
-            'foreignEntries': foreign,
-          },
-        );
+      case PagesStopped():
+        // The page step logged why.
         return null;
-      }
-
-      final newestOnPage = _newest(result.items);
-      if (page == 1) newestOnPageOne = newestOnPage;
-      newest = _later(newest, newestOnPage);
-
-      try {
-        await _cache(result.items, removalsSince: removalsSince);
-      } on Object catch (error, stackTrace) {
-        // A disposed repository is a real fault, but not one to throw from
-        // here. See the class doc.
-        _logger.warn(
-          'Collection hydrate stopped on a failed cache write',
-          error: error,
-          stackTrace: stackTrace,
-          context: {'pass': query, 'page': page, 'limit': limit},
-        );
-        return null;
-      }
-
-      if (!result.meta.hasMore) {
-        return (pages: page, newestOnPageOne: newestOnPageOne, newest: newest);
-      }
-
-      // `hasMore` past the server's own last page is an envelope that
-      // contradicts itself. Following it would walk to the page-depth
-      // ceiling, so stop on the server's count, as the household drain does.
-      if (page >= result.meta.totalPages) {
+      case PagesOverran(:final page, :final result):
+        // `hasMore` past the server's own last page is an envelope that
+        // contradicts itself. Following it would walk to the page-depth
+        // ceiling, so stop on the server's count, as the household drain
+        // does.
         _logger.warn(
           'Collection list reports another page past its own last page; '
           'ending the hydrate.',
@@ -381,9 +382,8 @@ class GameCollectionHydrator {
           },
         );
         return null;
-      }
-
-      page++;
+      case PagesLast(:final page):
+        return (pages: page, newestOnPageOne: newestOnPageOne, newest: newest);
     }
   }
 

@@ -48,6 +48,47 @@ class _PurgeFails implements EventRepository {
       throw UnimplementedError('${invocation.memberName} is not in a hydrate');
 }
 
+/// [cache], recording how many pages had been asked for each time a purge
+/// ran. A pass calls nothing else.
+class _RecordsPurges implements EventRepository {
+  _RecordsPurges(this.cache, this.pagesAsked);
+
+  final EventRepository cache;
+
+  /// How many pages the pass had asked for so far.
+  final int Function() pagesAsked;
+
+  /// The pages asked for as each purge ran.
+  final purgedAfterPages = <int>[];
+
+  @override
+  Future<Map<String, int>> purgeableAttendance() => cache.purgeableAttendance();
+
+  @override
+  Future<void> cacheEvents(
+    List<EventSnapshot> snapshots, {
+    required EventAccessSource source,
+  }) => cache.cacheEvents(snapshots, source: source);
+
+  @override
+  Future<Set<String>> purgeAttendanceAbsentFrom(
+    Set<String> snapshotIds, {
+    required Map<String, int> purgeable,
+    DateTime? newerThan,
+  }) {
+    purgedAfterPages.add(pagesAsked());
+    return cache.purgeAttendanceAbsentFrom(
+      snapshotIds,
+      purgeable: purgeable,
+      newerThan: newerThan,
+    );
+  }
+
+  @override
+  Object? noSuchMethod(Invocation invocation) =>
+      throw UnimplementedError('${invocation.memberName} is not in a hydrate');
+}
+
 const _kUserId = 'user-abc';
 
 /// The event [id] as the list returns it, created [minute] minutes past a
@@ -271,6 +312,43 @@ void main() {
         'e-2',
       ]);
     });
+
+    test(
+      'a windowed page 1 purges once, before page 2 is read (#783)',
+      () async {
+        await attend(_row('e-stale', 55));
+        final remote = FakeEventRemote.pages([
+          _page(
+            [_row('e-6', 60), _row('e-5', 50)],
+            limit: 2,
+            total: 5,
+            hasMore: true,
+          ),
+          _page(
+            [_row('e-4', 40), _row('e-3', 30)],
+            page: 2,
+            limit: 2,
+            total: 5,
+            hasMore: true,
+          ),
+          _page([_row('e-2', 20)], page: 3, limit: 2, total: 5),
+        ]);
+        final recording = _RecordsPurges(
+          repository,
+          () => remote.requests.length,
+        );
+
+        final outcome = await EventHydrator(
+          repository: recording,
+          remote: remote,
+          limit: 2,
+        ).hydrate();
+
+        expect(outcome, EventHydrateOutcome.windowed);
+        expect(recording.purgedAfterPages, [1]);
+        expect(remote.requests, hasLength(3));
+      },
+    );
 
     test('a short first page that says it has more purges nothing', () async {
       // The API fills a first page that has more to follow, so a short one

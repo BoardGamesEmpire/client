@@ -148,21 +148,43 @@ class HouseholdEventsHydrator {
       return HouseholdEventsOutcome.failed;
     }
 
-    var page = 1;
+    Map<String, Object> pageContext(int page) => {
+      ...context,
+      'page': page,
+      'limit': limit,
+    };
 
-    while (true) {
-      final pageContext = {...context, 'page': page, 'limit': limit};
+    final end = await drainPages<EventSnapshot>(
+      fetch: (page) =>
+          _remote.fetchHouseholdEvents(householdId, page: page, limit: limit),
+      take: (result, page) async {
+        if (!await _confirmed(pageContext(page))) return false;
 
-      final PaginatedResult<EventSnapshot> result;
-      try {
-        result = await _remote.fetchHouseholdEvents(
-          householdId,
-          page: page,
-          limit: limit,
-        );
-      } on EventRemoteNotFoundException catch (error) {
-        return _finishGone(householdId, purgeable, error, pageContext);
-      } on Object catch (error, stackTrace) {
+        try {
+          // The whole page in one write, so the section rebuilds once for it
+          // rather than once per event.
+          await _repo.cacheEvents(
+            result.items,
+            source: EventAccessSource.household,
+          );
+        } on Object catch (error, stackTrace) {
+          _logger.warn(
+            'Household events hydrate stopped on a failed cache write',
+            error: error,
+            stackTrace: stackTrace,
+            context: pageContext(page),
+          );
+          return false;
+        }
+        return true;
+      },
+    );
+
+    switch (end) {
+      case PagesFetchFailed(:final page, :final error, :final stackTrace):
+        if (error is EventRemoteNotFoundException) {
+          return _finishGone(householdId, purgeable, error, pageContext(page));
+        }
         // `Object`, not `EventRemoteException`: the data source throws
         // ArgumentError for an id or paging it rejects locally, outside its
         // own taxonomy. Nothing retries here: the screen's retry is the
@@ -171,54 +193,31 @@ class HouseholdEventsHydrator {
           'Household events hydrate stopped on a failed page',
           error: error,
           stackTrace: stackTrace,
-          context: pageContext,
+          context: pageContext(page),
         );
         return HouseholdEventsOutcome.failed;
-      }
-
-      if (!await _confirmed(pageContext)) return HouseholdEventsOutcome.failed;
-
-      try {
-        // The whole page in one write, so the section rebuilds once for it
-        // rather than once per event.
-        await _repo.cacheEvents(
-          result.items,
-          source: EventAccessSource.household,
-        );
-      } on Object catch (error, stackTrace) {
-        _logger.warn(
-          'Household events hydrate stopped on a failed cache write',
-          error: error,
-          stackTrace: stackTrace,
-          context: pageContext,
-        );
+      case PagesStopped():
+        // The page step logged why.
         return HouseholdEventsOutcome.failed;
-      }
-
-      if (!result.meta.hasMore) {
-        if (page == 1) {
-          return _finishWholeList(householdId, result, purgeable);
-        }
-        return HouseholdEventsOutcome.drained;
-      }
-
-      // `hasMore` past the last page the server itself counted is an
-      // envelope that contradicts itself, and nothing else would stop the
-      // drain until the server refused a page past its offset ceiling.
-      if (page >= result.meta.totalPages) {
+      case PagesOverran(:final page, :final result):
+        // `hasMore` past the last page the server itself counted is an
+        // envelope that contradicts itself, and nothing else would stop the
+        // drain until the server refused a page past its offset ceiling.
         _logger.warn(
           'Household event list reports another page past its own last page; '
           'ending the drain. The cached set is NOT complete.',
           context: {
-            ...pageContext,
+            ...pageContext(page),
             'totalPages': result.meta.totalPages,
             'total': result.meta.total,
           },
         );
         return HouseholdEventsOutcome.failed;
-      }
-
-      page++;
+      case PagesLast(:final page, :final result):
+        if (page == 1) {
+          return _finishWholeList(householdId, result, purgeable);
+        }
+        return HouseholdEventsOutcome.drained;
     }
   }
 
