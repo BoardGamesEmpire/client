@@ -89,6 +89,19 @@ class HouseholdListBloc extends Bloc<HouseholdListEvent, HouseholdListState> {
     on<HouseholdListHydrationUpdated>(_onHydrationUpdated);
     on<HouseholdListRetryRequested>(_onRetryRequested);
 
+    _hydrationUpdates = hydration?.listen(
+      (reading) => add(HouseholdListHydrationUpdated(reading)),
+      // Nothing errors this stream today. If something ever does, the
+      // annotation is what is lost — not the list it annotates.
+      onError: (Object error, StackTrace stackTrace) => _logger.warn(
+        'Household hydration status stream failed',
+        error: error,
+        stackTrace: stackTrace,
+      ),
+    );
+
+    // After the hydrate, whose replay is then queued first: a cache answering
+    // at once must not read an empty list as settled during the first fill.
     _cache = repository.watchHouseholds().listen(
       (households) => add(HouseholdListCacheUpdated(households)),
       onError: (Object error, StackTrace stackTrace) {
@@ -104,17 +117,6 @@ class HouseholdListBloc extends Bloc<HouseholdListEvent, HouseholdListState> {
         add(const HouseholdListCacheFailed());
       },
       onDone: () => add(const HouseholdListCacheEnded()),
-    );
-
-    _hydrationUpdates = hydration?.listen(
-      (reading) => add(HouseholdListHydrationUpdated(reading)),
-      // Nothing errors this stream today. If something ever does, the
-      // annotation is what is lost — not the list it annotates.
-      onError: (Object error, StackTrace stackTrace) => _logger.warn(
-        'Household hydration status stream failed',
-        error: error,
-        stackTrace: stackTrace,
-      ),
     );
   }
 

@@ -50,6 +50,32 @@ void main() {
     expect(bloc.state, isA<GameCollectionListLoading>());
   });
 
+  test(
+    'a cache answering at once during the first fill never shows an empty '
+    'list as settled (#574)',
+    () async {
+      when(
+        repository.watchCollectionListItems,
+      ).thenAnswer((_) => Stream.value(const <GameCollectionListItem>[]));
+      final bloc = GameCollectionListBloc(
+        repository: repository,
+        hydration: Stream.value(const Hydration(state: HydrationState.running)),
+      );
+      addTearDown(bloc.close);
+
+      final seen = <GameCollectionListState>[];
+      final sub = bloc.stream.listen(seen.add);
+      addTearDown(sub.cancel);
+      await pumpEventQueue();
+
+      expect(
+        seen.whereType<GameCollectionListReady>().where((s) => s.items.isEmpty),
+        isEmpty,
+      );
+      expect(bloc.state, isA<GameCollectionListLoading>());
+    },
+  );
+
   test('shows rows as soon as the cache has them', () async {
     final bloc = build();
     addTearDown(bloc.close);

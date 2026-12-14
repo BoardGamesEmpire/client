@@ -124,6 +124,19 @@ class GameCollectionListBloc
     on<GameCollectionListFilterChanged>(_onFilterChanged);
     on<GameCollectionListSortChanged>(_onSortChanged);
 
+    _hydrationUpdates = hydration?.listen(
+      (state) => add(GameCollectionListHydrationUpdated(state)),
+      // Nothing errors this stream today. If something does, the annotation
+      // is what is lost, not the list it annotates.
+      onError: (Object error, StackTrace stackTrace) => _logger.warn(
+        'Collection hydration status stream failed',
+        error: error,
+        stackTrace: stackTrace,
+      ),
+    );
+
+    // After the hydrate, whose replay is then queued first: a cache answering
+    // at once must not read an empty list as settled during the first fill.
     _cache = repository.watchCollectionListItems().listen(
       (items) => add(GameCollectionListCacheUpdated(items)),
       onError: (Object error, StackTrace stackTrace) {
@@ -135,17 +148,6 @@ class GameCollectionListBloc
         add(const GameCollectionListCacheFailed());
       },
       onDone: () => add(const GameCollectionListCacheEnded()),
-    );
-
-    _hydrationUpdates = hydration?.listen(
-      (state) => add(GameCollectionListHydrationUpdated(state)),
-      // Nothing errors this stream today. If something does, the annotation
-      // is what is lost, not the list it annotates.
-      onError: (Object error, StackTrace stackTrace) => _logger.warn(
-        'Collection hydration status stream failed',
-        error: error,
-        stackTrace: stackTrace,
-      ),
     );
   }
 
