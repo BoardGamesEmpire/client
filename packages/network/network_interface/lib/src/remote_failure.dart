@@ -31,7 +31,8 @@ enum RemoteFailureKind {
   /// says it is retryable (#431).
   retryableConflict,
 
-  /// The family did not call the failure transient.
+  /// The family did not call the failure transient, and its status is not a
+  /// 2xx, which is [unreadableSuccess] whichever variant carries it.
   ///
   /// For the family's permanent variant that means the API refused the
   /// request and will refuse it again. It comes from the variant, not the
@@ -51,14 +52,16 @@ enum RemoteFailureKind {
 /// variant. A drain reads [kind] for the variants it has no clause of its
 /// own for.
 abstract interface class RemoteFailure implements Exception {
-  /// What the failure's answer means, for the family's transient and
-  /// permanent variants.
+  /// What the failure's answer means.
   ///
-  /// Every other variant a family names, such as one that settles an op or
-  /// says a row is gone, reads as [RemoteFailureKind.refused] here, which
-  /// does not mean it should be dropped or parked. A consumer matches the
-  /// variants it treats differently first, as the sync drain does, and
-  /// reads [kind] for the rest.
+  /// A 2xx is [RemoteFailureKind.unreadableSuccess], whichever variant
+  /// carries it. At any other status the kind is meaningful for the family's
+  /// transient and permanent variants only. Every other variant a family
+  /// names, such as one that settles an op or says a row is gone, then reads
+  /// as [RemoteFailureKind.refused], which does not mean it should be dropped
+  /// or parked. A consumer handles an unreadable success, then matches the
+  /// variants it treats differently, as the sync drain does, and reads [kind]
+  /// for the rest.
   RemoteFailureKind get kind;
 
   /// The HTTP status, when the failure carried a response.
