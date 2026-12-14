@@ -237,3 +237,24 @@ server says it's about where the client can, or as a plain row when the server s
 neither. Email and push delivery are planned.
 _Avoid_: alert, notice; notification for a webhook delivery; inbox (that is the invite
 inbox at `/invites`)
+
+### Live topics
+
+**Live topic**:
+What the client subscribes to on the live namespace to receive changes as they happen,
+such as an event chat's new messages. It is not a domain event: it carries changes out
+to clients, where a domain event is announced within the server.
+_Avoid_: topic on its own (on the server that is an inbound stream entry); domain event;
+gateway (it also names WebSocket endpoints and DataGateways)
+
+**Live namespace**:
+The single WebSocket namespace, `live`, through which the client subscribes to every
+live topic, over the session's one socket. Game search keeps a namespace of its own.
+_Avoid_: gateway on its own (it also names WebSocket endpoints and DataGateways)
+
+**Follow (a live topic)**:
+A feature's hold on a live topic through `LiveTopics`, until it cancels. Several
+follows of one live topic share one subscribe, and the unsubscribe goes out when the
+last of them ends.
+_Avoid_: subscribe, for a feature's hold (a subscribe is the frame the client sends on
+the live namespace)

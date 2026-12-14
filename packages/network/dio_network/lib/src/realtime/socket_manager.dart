@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:dio_network/src/realtime/realtime_endpoint.dart';
 import 'package:flutter/foundation.dart' show visibleForTesting;
+import 'package:observability/observability.dart';
 import 'package:socket_io_client/socket_io_client.dart' as socket_io;
 // socket.io's `Manager` is part of its API (every `Socket` names its own), but
 // the package exports no way to build one except `io()`, whose process-wide
@@ -25,6 +26,12 @@ abstract interface class SocketManager {
     String namespace, {
     Future<Map<String, Object?>> Function()? auth,
   });
+
+  /// Closes the connection, whatever it is doing, and opens a new one at
+  /// once. A connected socket reports its disconnect before this returns, and
+  /// each [NamespaceSocket.active] one connects on the new connection by
+  /// itself.
+  void reconnect();
 
   /// Closes the connection, once every namespace's socket has been disposed.
   void close();
@@ -78,6 +85,30 @@ typedef SocketManagerFactory = SocketManager Function(
 /// port alone, so two servers on one host, or one session and the next, would
 /// share a connection and the credential it opened with. A manager built here
 /// belongs to the one connection that asked for it.
+///
+/// ## Errors socket.io lets escape
+///
+/// socket.io starts async work it never waits on. In socket_io_client 3.1.6,
+/// closing a WebSocket transport whose connection the server has already
+/// closed, as the server does after `auth:error` (`disconnect(true)`), fails
+/// a future no one listens to, with `WebSocketConnectionClosed`
+/// (`WebSocketTransport.doClose`). Uncaught, that would reach the app's
+/// handler, which shows the user the crash prompt (#1127).
+///
+/// So each manager owns one zone, and builds its `Manager` in it and makes
+/// every call into socket.io that can start async work there: connecting,
+/// disconnecting, sending, disposing and closing. Whatever socket.io starts
+/// from those, and from the callbacks it runs on its connection, stays in
+/// that zone, and an error that escapes there is logged at warn, with its
+/// type and stack trace, and dropped. Its message is left out, as many an
+/// error quotes the value it was given, which could be a frame's payload. A
+/// call's own synchronous throw still reaches its caller.
+///
+/// The callbacks a lease registers on a socket ([NamespaceSocket.onConnect]
+/// and the rest) run in that zone too, as socket.io calls them from its
+/// connection. That is accepted: an error one of them leaves uncaught is
+/// logged and dropped rather than shown to the user, and each holder catches
+/// what it can throw.
 SocketManager socketIoManager(RealtimeEndpoint endpoint) =>
     _SocketIoManager(endpoint);
 
@@ -107,26 +138,67 @@ Map<String, dynamic> socketIoOptions(RealtimeEndpoint endpoint) =>
 final RegExp _trailingSlashes = RegExp(r'/+$');
 
 final class _SocketIoManager implements SocketManager {
-  _SocketIoManager(RealtimeEndpoint endpoint)
-    : _manager = socket_io.Manager(
+  _SocketIoManager(RealtimeEndpoint endpoint) {
+    _manager = _zone.run(
+      () => socket_io.Manager(
         uri: _origin(endpoint.server),
         options: socketIoOptions(endpoint),
-      );
+      ),
+    );
+  }
 
-  final socket_io.Manager _manager;
+  static final BgeLogger _log = BgeLogger('bge.network.realtime');
+
+  /// Where socket.io runs, and where the errors it lets escape end: see
+  /// [socketIoManager].
+  final Zone _zone = Zone.current.fork(
+    specification: const ZoneSpecification(handleUncaughtError: _escaped),
+  );
+
+  late final socket_io.Manager _manager;
 
   @override
   NamespaceSocket socket(
     String namespace, {
     Future<Map<String, Object?>> Function()? auth,
-  }) => _SocketIoNamespaceSocket(_manager, namespace, auth);
+  }) => _zone.run(
+    () => _SocketIoNamespaceSocket(_manager, _zone, namespace, auth),
+  );
+
+  // `disconnect` calls off socket.io's own reconnect, waiting or under way,
+  // and has every namespace's socket report its disconnect. Each stays
+  // subscribed to the manager, so it sends its CONNECT once the engine that
+  // `open` builds is up, and `open` turns reconnection back on.
+  @override
+  void reconnect() => _zone.run(() {
+    _manager
+      ..disconnect()
+      ..open();
+  });
 
   // socket.io has most often closed the manager already, as its last
   // socket was disposed (`Manager.destroy`), and closing it again changes
   // nothing. The close here keeps [SocketManager.close]'s promise without
   // leaning on that.
   @override
-  void close() => _manager.close();
+  void close() => _zone.run(_manager.close);
+
+  /// An error socket.io let escape in [_zone]: logged by its type, never its
+  /// message, and dropped. Never rethrown, and never handed on to the zone
+  /// the manager was built in.
+  static void _escaped(
+    Zone self,
+    ZoneDelegate parent,
+    Zone zone,
+    Object error,
+    StackTrace stackTrace,
+  ) {
+    _log.warn(
+      'socket.io let an error escape; it was dropped',
+      context: {'type': '${error.runtimeType}'},
+      stackTrace: stackTrace,
+    );
+  }
 
   /// The scheme, host and port: socket.io takes its path from the options,
   /// and would take a query from here.
@@ -138,7 +210,14 @@ final class _SocketIoManager implements SocketManager {
 }
 
 final class _SocketIoNamespaceSocket implements NamespaceSocket {
-  _SocketIoNamespaceSocket(this._manager, this._namespace, this._auth) {
+  /// Built in [_zone], as every call below that can start socket.io's async
+  /// work runs there.
+  _SocketIoNamespaceSocket(
+    this._manager,
+    this._zone,
+    this._namespace,
+    this._auth,
+  ) {
     _socket = _manager.socket(
       _namespace,
       _auth == null
@@ -148,6 +227,10 @@ final class _SocketIoNamespaceSocket implements NamespaceSocket {
   }
 
   final socket_io.Manager _manager;
+
+  /// The manager's zone: see [socketIoManager].
+  final Zone _zone;
+
   final String _namespace;
   final Future<Map<String, Object?>> Function()? _auth;
   late final socket_io.Socket _socket;
@@ -160,17 +243,17 @@ final class _SocketIoNamespaceSocket implements NamespaceSocket {
   bool get active => _socket.active;
 
   @override
-  void connect() => _socket.connect();
+  void connect() => _zone.run(_socket.connect);
 
   @override
-  void disconnect() => _socket.disconnect();
+  void disconnect() => _zone.run(_socket.disconnect);
 
   @override
   void emit(String event, Object? data) =>
       // socket.io spreads a list into several arguments, and sends a bare
       // null as none. Wrapped, any payload, null too, is the event's one
       // argument.
-      _socket.emit(event, [data]);
+      _zone.run(() => _socket.emit(event, [data]));
 
   @override
   void onConnect(void Function() f) => _socket.onConnect((_) => f());
@@ -206,7 +289,7 @@ final class _SocketIoNamespaceSocket implements NamespaceSocket {
   @override
   void dispose() {
     _disposed = true;
-    _socket.dispose();
+    _zone.run(_socket.dispose);
     // The manager keeps a namespace's socket for its whole life and hands the
     // same one back from `socket()`, with the auth it was first built with.
     // Forgotten here, the namespace's next lease gets a socket of its own.

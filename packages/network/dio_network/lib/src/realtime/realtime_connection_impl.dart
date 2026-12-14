@@ -31,6 +31,11 @@ import 'package:observability/observability.dart';
 /// retries, so the next [RealtimeLease.ready] connects it again, and waits
 /// for it as for a first connect.
 ///
+/// [RealtimeLease.reconnect] waits for neither: it replaces the one
+/// connection, under every namespace on it. A wait on another namespace,
+/// whose lease didn't ask for that, gets its whole timeout again, counted
+/// from the replacing, rather than giving up early on the new connection.
+///
 /// ## The handshake
 ///
 /// The endpoint's token is read on every connect and reconnect, never once
@@ -90,8 +95,19 @@ final class RealtimeConnectionImpl implements RealtimeConnection {
     return _Namespace(
       name,
       manager.socket(name, auth: token == null ? null : () => _auth(token)),
+      replaceConnection: (caller) => _replaceConnection(manager, caller),
       onLastRelease: _letGo,
     );
+  }
+
+  /// Replaces [manager]'s connection, as a lease on [caller] asked. Every
+  /// other namespace's waits start their timeouts over: they wait now for
+  /// the new connection.
+  void _replaceConnection(SocketManager manager, _Namespace caller) {
+    for (final namespace in _namespaces.values) {
+      if (!identical(namespace, caller)) namespace.restartWaits();
+    }
+    manager.reconnect();
   }
 
   /// Drops [namespace], whose last lease has gone, and closes the manager
@@ -127,7 +143,12 @@ enum _Phase { connecting, connected, unavailable }
 
 /// One leased namespace: its socket, its leases, and where it stands.
 final class _Namespace {
-  _Namespace(this.name, this.socket, {required this._onLastRelease}) {
+  _Namespace(
+    this.name,
+    this.socket, {
+    required this._replaceConnection,
+    required this._onLastRelease,
+  }) {
     socket
       ..onConnect(_connected)
       ..onConnectError(_connectFailed)
@@ -138,6 +159,11 @@ final class _Namespace {
 
   final String name;
   final NamespaceSocket socket;
+
+  /// Closes the connection every namespace rides, and opens another, for
+  /// this namespace.
+  final void Function(_Namespace caller) _replaceConnection;
+
   final void Function(_Namespace namespace) _onLastRelease;
   final Set<_Lease> _leases = {};
 
@@ -166,6 +192,35 @@ final class _Namespace {
       _Phase.unavailable => Future<void>.error(_failure!),
       _Phase.connecting => lease.wait(timeout, onTimeout: _timedOut),
     };
+  }
+
+  /// Answers [_Lease.reconnect] for [lease].
+  ///
+  /// The waits on the connection being replaced end first: each has a timer
+  /// that counts from when it was made, and the first to run out would give
+  /// up on the new connection for every one of them.
+  Future<void> reconnect(_Lease lease, Duration timeout) {
+    final replaced = RealtimeUnavailableException(
+      'The connection under the $name namespace was replaced',
+    );
+    for (final held in _leases) {
+      held.settle(replaced);
+    }
+    _replaceConnection(this);
+    _phase = _Phase.connecting;
+    _failure = null;
+    // socket.io connects an active socket on the new connection by itself,
+    // and not one the server refused or disconnected.
+    if (!socket.active) socket.connect();
+    return lease.wait(timeout, onTimeout: _timedOut);
+  }
+
+  /// Starts every wait's timeout over: the connection was replaced under
+  /// this namespace, for another's lease.
+  void restartWaits() {
+    for (final lease in _leases) {
+      lease.restartWaits();
+    }
   }
 
   /// Connects the namespace again, on its same socket: the server refused it
@@ -211,6 +266,9 @@ final class _Namespace {
     _failure = null;
     for (final lease in _leases) {
       lease.settle();
+    }
+    for (final lease in _leases) {
+      lease.hear((event: RealtimeLease.connectEvent, data: null));
     }
   }
 
@@ -324,6 +382,15 @@ final class _Lease implements RealtimeLease {
   }
 
   @override
+  Future<void> reconnect({
+    Duration timeout = RealtimeConnection.connectTimeout,
+  }) {
+    final ended = _ended;
+    if (ended != null) return Future<void>.error(ended);
+    return _namespace.reconnect(this, timeout);
+  }
+
+  @override
   void emit(String event, Object? data) {
     if (connected) _namespace.socket.emit(event, data);
   }
@@ -358,11 +425,24 @@ final class _Lease implements RealtimeLease {
     }
   }
 
+  /// Starts every wait's timeout over.
+  void restartWaits() {
+    for (final wait in _waits) {
+      wait.restart();
+    }
+  }
+
   void hear(RealtimeFrame frame) {
     if (_ended == null) _frames.add(frame);
   }
 
   /// Ends this lease with [why]: its waits throw it, and its frames are done.
+  ///
+  /// The waits are failed first, through their async completers, and the
+  /// broadcast frames closed in the same call. `LiveTopicsImpl` relies on
+  /// that order (#1127): the frames' done is queued before a failed wait's
+  /// continuation runs, so it can hear the end before it acts on the
+  /// failure.
   void end(RealtimeUnavailableException why) {
     _ended = why;
     settle(why);
@@ -372,12 +452,20 @@ final class _Lease implements RealtimeLease {
 
 /// One [_Lease.ready] call waiting, with its timer.
 final class _Wait {
-  _Wait(Duration timeout, void Function() onTimeout) {
-    _timer = Timer(timeout, onTimeout);
+  _Wait(this._timeout, this._onTimeout) {
+    _timer = Timer(_timeout, _onTimeout);
   }
 
+  final Duration _timeout;
+  final void Function() _onTimeout;
   final Completer<void> _completer = Completer<void>();
-  late final Timer _timer;
+  late Timer _timer;
+
+  /// Counts the whole timeout again, from now.
+  void restart() {
+    _timer.cancel();
+    _timer = Timer(_timeout, _onTimeout);
+  }
 
   Future<void> get future => _completer.future;
 

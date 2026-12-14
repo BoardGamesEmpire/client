@@ -1,5 +1,6 @@
 /// One frame a leased namespace heard: a server event's name and its payload,
-/// or [RealtimeLease.disconnectEvent] when the connection dropped (#473).
+/// [RealtimeLease.connectEvent] when the namespace connected, or
+/// [RealtimeLease.disconnectEvent] when the connection dropped (#473).
 typedef RealtimeFrame = ({String event, Object? data});
 
 /// The session's socket connection to its server (#473).
@@ -9,10 +10,12 @@ typedef RealtimeFrame = ({String event, Object? data});
 /// its own credential.
 ///
 /// Features never open sockets of their own. Each takes a [RealtimeLease] on
-/// its namespace (`games/search`, and later import events and chat), and
-/// every namespace is multiplexed over the one connection. A screen holds its
-/// lease while it shows and releases it when it goes. Listening off-screen is
-/// the job of a holder that lives as long as the session, never of a page.
+/// its namespace: features lease `games/search`, and import progress, chat
+/// and game updates are live topics, followed on the one `live` namespace
+/// through `LiveTopics` (#1127). Every namespace is multiplexed over the one
+/// connection. A screen holds its lease while it shows and releases it when it
+/// goes. Listening off-screen is the job of a holder that lives as long as the
+/// session, never of a page.
 abstract interface class RealtimeConnection {
   /// How long [RealtimeLease.ready] waits, by default, for a namespace that
   /// is still connecting.
@@ -43,6 +46,12 @@ abstract interface class RealtimeLease {
   /// its connection. socket.io reserves the name, so no server event has it.
   static const String disconnectEvent = 'disconnect';
 
+  /// The event of the frame [frames] carries each time the namespace
+  /// connects: the first time, after socket.io reconnects it, and after a
+  /// [ready] or [reconnect] connects it again. socket.io reserves the name, so
+  /// no server event has it. Its data is null.
+  static const String connectEvent = 'connect';
+
   /// The namespace, with its leading `/`.
   String get namespace;
 
@@ -69,9 +78,32 @@ abstract interface class RealtimeLease {
   /// ends with the throw.
   Future<void> ready({Duration timeout = RealtimeConnection.connectTimeout});
 
-  /// Every event the server sends on the namespace, in order, and a
+  /// Connects the namespace on a new connection, now, whatever the one it
+  /// has is doing, and completes or throws as [ready] does.
+  ///
+  /// For the two things [ready] can't do. It connects at once while socket.io
+  /// waits out a delay of its own, or an attempt that hangs, which is what a
+  /// user's Try again means. And it has the server authenticate the
+  /// connection again: on web that is the cookie the browser holds as it
+  /// opens, and a connection keeps the user it opened with.
+  ///
+  /// The connection is the session's one, so every other namespace on it
+  /// drops, as its leases hear, and comes back on the new one by itself. A
+  /// [ready] still waiting on this namespace throws, as what it waited on is
+  /// gone. So a feature calls this only for one of those two reasons.
+  Future<void> reconnect({
+    Duration timeout = RealtimeConnection.connectTimeout,
+  });
+
+  /// Every event the server sends on the namespace, in order, a
+  /// [connectEvent] frame each time the namespace connects, and a
   /// [disconnectEvent] frame each time a connected namespace drops. Done once
   /// the lease is released or the connection closed.
+  ///
+  /// A connect frame is sent each time the namespace connects, after the
+  /// waits on [ready] have settled. A lease taken while the namespace is
+  /// already connected hears none for that connect, so a holder checks
+  /// [connected] after [ready] rather than waiting for one.
   ///
   /// Broadcast: a frame no one listens for is lost. So is everything sent
   /// while the namespace was down, as the server replays nothing after a
