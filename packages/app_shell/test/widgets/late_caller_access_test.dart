@@ -140,7 +140,8 @@ void main() {
   });
 
   test(
-    "a listener hears the reader's answers from the read that finds it",
+    "a listener hears the reader's answer when a read finds it, then its "
+    'answers from there on',
     () async {
       final heard = <CallerAccess>[];
       final subscription = access.changes.listen(heard.add);
@@ -148,17 +149,34 @@ void main() {
 
       install();
       // Nothing has read the container yet.
-      reader.current = const CallerAccess.known({});
+      const none = CallerAccess.known({});
+      reader.current = none;
       await pumpEventQueue();
       expect(heard, isEmpty);
 
-      // A refresh finds it.
-      await access.refresh();
+      // A read the listener didn't make finds it, already answered: the
+      // reader asked again would say nothing of an answer it holds.
+      expect(access.current, none);
+      await pumpEventQueue();
+      expect(heard, [none]);
+
       reader.current = allowed;
       await pumpEventQueue();
-      expect(heard, [allowed]);
+      expect(heard, [none, allowed]);
     },
   );
+
+  test('a listener that finds an answered reader hears its answer', () async {
+    install();
+    reader.current = allowed;
+
+    final heard = <CallerAccess>[];
+    final subscription = access.changes.listen(heard.add);
+    addTearDown(subscription.cancel);
+    await pumpEventQueue();
+
+    expect(heard, [allowed]);
+  });
 
   test('a listener after the reader was found hears it at once', () async {
     install();

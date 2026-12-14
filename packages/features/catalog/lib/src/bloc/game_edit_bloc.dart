@@ -53,10 +53,25 @@ import 'package:observability/observability.dart';
 ///
 /// A save fails as [GameEditFailure.unreachable] for a transient failure,
 /// [GameEditFailure.refused] for a 403 and [GameEditFailure.invalid] for any
-/// other refusal of the values. A 404 means the game went away since it was
-/// loaded, and is [GameEditUnavailable]. Anything else is
+/// other refusal of the values. A 404 is [GameEditUnavailable] only once a
+/// read of the game finds it gone too: the server answers a route it
+/// doesn't have with the same 404, and a game still there keeps the form
+/// and its edits, as [GameEditFailure.unexpected]. Anything else is
 /// [GameEditFailure.unexpected], and logged. [GameEditEdited] after a failure
 /// goes back to [GameEditEditing], so the form can offer Save again.
+///
+/// A save that fails without an answer that says it didn't land (a
+/// transient failure, or an unexpected one) may have landed all the same:
+/// a timeout can come after the server wrote it. The bloc reads the game
+/// then, and a game that shows the patch ([gameEditPatchLanded]) is
+/// [GameEditSaved]. Otherwise nothing was written, as a save is one write,
+/// and the failure stands, with the form still compared with the game it
+/// opened with. A read that finds the game gone is [GameEditUnavailable];
+/// one that fails leaves the failure as it was.
+///
+/// A 2xx whose body can't be read is a save that landed, and is
+/// [GameEditSaved]: nothing here reads the answer, and the page that shows
+/// the game reads it again.
 class GameEditBloc extends Bloc<GameEditEvent, GameEditState> {
   GameEditBloc({
     required this.gameId,
@@ -187,26 +202,85 @@ class GameEditBloc extends Bloc<GameEditEvent, GameEditState> {
         complexity: patch.complexity,
         clear: patch.clear,
       );
-    } on GameNotFoundException {
-      return emit(const GameEditUnavailable());
+    } on GameNotFoundException catch (error, stackTrace) {
+      if (await _goneOnRead()) return emit(const GameEditUnavailable());
+      _logger.warn(
+        'Game save answered 404, but the game is still there',
+        error: error,
+        stackTrace: stackTrace,
+      );
+      return emit(GameEditFailed(game, GameEditFailure.unexpected));
     } on GamesForbiddenException {
       // The answer that allowed the save is out of date.
       unawaited(_access?.refresh());
       return emit(GameEditFailed(game, GameEditFailure.refused));
     } on GamesRemoteTransientException {
-      return emit(GameEditFailed(game, GameEditFailure.unreachable));
-    } on GamesRemotePermanentException {
-      return emit(GameEditFailed(game, GameEditFailure.invalid));
+      return emit(await _settle(game, patch, GameEditFailure.unreachable));
+    } on GamesRemotePermanentException catch (error, stackTrace) {
+      if (!_succeeded(error.statusCode)) {
+        return emit(GameEditFailed(game, GameEditFailure.invalid));
+      }
+      _logger.warn(
+        "Game saved, but the server's answer could not be read",
+        error: error,
+        stackTrace: stackTrace,
+      );
     } on Object catch (error, stackTrace) {
       _logger.warn(
         'Game save failed',
         error: error,
         stackTrace: stackTrace,
       );
-      return emit(GameEditFailed(game, GameEditFailure.unexpected));
+      return emit(await _settle(game, patch, GameEditFailure.unexpected));
     }
 
     emit(const GameEditSaved(changed: true));
+  }
+
+  /// What a save of [patch] to [game] that ended without an answer came
+  /// to, read from the game as the server holds it now: see "Save".
+  Future<GameEditState> _settle(
+    Game game,
+    GameEditPatch patch,
+    GameEditFailure reason,
+  ) async {
+    final Game live;
+    try {
+      live = (await _remote.fetchGame(gameId)).game;
+    } on GameNotFoundException {
+      return const GameEditUnavailable();
+    } on Object catch (error, stackTrace) {
+      _logger.warn(
+        'Reading the game after a save without an answer failed',
+        error: error,
+        stackTrace: stackTrace,
+      );
+      return GameEditFailed(game, reason);
+    }
+    return gameEditPatchLanded(patch, live: live, opening: game)
+        ? const GameEditSaved(changed: true)
+        : GameEditFailed(game, reason);
+  }
+
+  static bool _succeeded(int? status) =>
+      status != null && status >= 200 && status < 300;
+
+  /// Whether a read of the game finds it gone, after a save answered 404.
+  /// Any other answer, a failure included, keeps the form.
+  Future<bool> _goneOnRead() async {
+    try {
+      await _remote.fetchGame(gameId);
+      return false;
+    } on GameNotFoundException {
+      return true;
+    } on Object catch (error, stackTrace) {
+      _logger.warn(
+        'Reading the game after a save answered 404 failed',
+        error: error,
+        stackTrace: stackTrace,
+      );
+      return false;
+    }
   }
 
   void _onEdited(GameEditEdited event, Emitter<GameEditState> emit) {

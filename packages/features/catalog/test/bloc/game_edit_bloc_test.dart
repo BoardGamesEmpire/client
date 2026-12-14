@@ -425,15 +425,163 @@ void main() {
       },
       verify: (_) => expect(access.refreshCount, 1),
     );
-    failure(
-      'a game gone since the load is unavailable',
-      const GameNotFoundException('gone', statusCode: 404),
-      () => [const GameEditUnavailable()],
+    blocTest<GameEditBloc, GameEditState>(
+      'a game gone since the load, read gone again, is unavailable',
+      setUp: () {
+        serve();
+        remote.onUpdateGame = (_, _) async =>
+            throw const GameNotFoundException('gone', statusCode: 404);
+      },
+      build: build,
+      act: (bloc) async {
+        bloc.add(const GameEditLoadRequested());
+        await bloc.stream.firstWhere((s) => s is GameEditEditing);
+        remote.onFetchGame = (_) async =>
+            throw const GameNotFoundException('gone', statusCode: 404);
+        bloc.add(const GameEditSubmitted(patch));
+      },
+      skip: 2,
+      expect: () => [GameEditSaving(catan), const GameEditUnavailable()],
     );
+
+    // Nest answers a route it doesn't have with the same 404.
+    failure(
+      'a 404 for a game a read still finds keeps the form, as unexpected',
+      const GameNotFoundException('no route', statusCode: 404),
+      () => [GameEditFailed(catan, GameEditFailure.unexpected)],
+    );
+
+    blocTest<GameEditBloc, GameEditState>(
+      'a 404 whose read fails keeps the form, as unexpected',
+      setUp: () {
+        serve();
+        remote.onUpdateGame = (_, _) async =>
+            throw const GameNotFoundException('gone', statusCode: 404);
+      },
+      build: build,
+      act: (bloc) async {
+        bloc.add(const GameEditLoadRequested());
+        await bloc.stream.firstWhere((s) => s is GameEditEditing);
+        remote.onFetchGame = (_) async =>
+            throw const GamesRemoteTransientException('offline');
+        bloc.add(const GameEditSubmitted(patch));
+      },
+      skip: 2,
+      expect: () => [
+        GameEditSaving(catan),
+        GameEditFailed(catan, GameEditFailure.unexpected),
+      ],
+    );
+    // A timeout can come after the server wrote the save: the game is read
+    // to tell.
+    group('a save that ends without an answer', () {
+      void saveFails(Object error) {
+        serve();
+        remote.onUpdateGame = (_, _) => Future<Game>.error(error);
+      }
+
+      Future<void> act(
+        GameEditBloc bloc,
+        FutureOr<Game> Function() reread,
+      ) async {
+        bloc.add(const GameEditLoadRequested());
+        await bloc.stream.firstWhere((s) => s is GameEditEditing);
+        remote.onFetchGame = (_) async =>
+            (game: await reread(), platformGames: const <PlatformGame>[]);
+        bloc.add(const GameEditSubmitted(patch));
+      }
+
+      for (final (name, error, reason) in [
+        (
+          'transient',
+          const GamesRemoteTransientException('timeout'),
+          GameEditFailure.unreachable,
+        ),
+        ('unexpected', StateError('boom'), GameEditFailure.unexpected),
+      ]) {
+        blocTest<GameEditBloc, GameEditState>(
+          'a $name failure, read back with the patch in it, is saved',
+          setUp: () => saveFails(error),
+          build: build,
+          act: (bloc) =>
+              act(bloc, () => catan.copyWith(title: 'Catan: Revised')),
+          skip: 2,
+          expect: () => [
+            GameEditSaving(catan),
+            const GameEditSaved(changed: true),
+          ],
+          verify: (_) => expect(
+            remote.calls.where((c) => c.startsWith('fetchGame')),
+            hasLength(2),
+          ),
+        );
+
+        blocTest<GameEditBloc, GameEditState>(
+          'a $name failure, read back as it opened, stands',
+          setUp: () => saveFails(error),
+          build: build,
+          act: (bloc) => act(bloc, () => catan),
+          skip: 2,
+          expect: () => [GameEditSaving(catan), GameEditFailed(catan, reason)],
+        );
+      }
+
+      blocTest<GameEditBloc, GameEditState>(
+        'a failure whose read fails stands',
+        setUp: () => saveFails(const GamesRemoteTransientException('timeout')),
+        build: build,
+        act: (bloc) => act(
+          bloc,
+          () => throw const GamesRemoteTransientException('still down'),
+        ),
+        skip: 2,
+        expect: () => [
+          GameEditSaving(catan),
+          GameEditFailed(catan, GameEditFailure.unreachable),
+        ],
+      );
+
+      blocTest<GameEditBloc, GameEditState>(
+        'a failure whose read finds the game gone is unavailable',
+        setUp: () => saveFails(const GamesRemoteTransientException('timeout')),
+        build: build,
+        act: (bloc) => act(
+          bloc,
+          () => throw const GameNotFoundException('gone', statusCode: 404),
+        ),
+        skip: 2,
+        expect: () => [GameEditSaving(catan), const GameEditUnavailable()],
+      );
+
+      // A refusal says the save didn't land: nothing is read.
+      blocTest<GameEditBloc, GameEditState>(
+        'a refused value is not read back',
+        setUp: () => saveFails(
+          const GamesRemotePermanentException('bad', statusCode: 400),
+        ),
+        build: build,
+        act: (bloc) => act(bloc, () => catan),
+        skip: 2,
+        expect: () => [
+          GameEditSaving(catan),
+          GameEditFailed(catan, GameEditFailure.invalid),
+        ],
+        verify: (_) => expect(
+          remote.calls.where((c) => c.startsWith('fetchGame')),
+          hasLength(1),
+        ),
+      );
+    });
+
     failure(
       'a permanent failure is invalid',
       const GamesRemotePermanentException('bad', statusCode: 400),
       () => [GameEditFailed(catan, GameEditFailure.invalid)],
+    );
+    failure(
+      'a 2xx whose answer could not be read is saved',
+      const GamesRemotePermanentException('unparsable', statusCode: 200),
+      () => [const GameEditSaved(changed: true)],
     );
     failure(
       'anything else is unexpected',

@@ -155,13 +155,9 @@ class GameDetailBloc extends Bloc<GameDetailEvent, GameDetailState> {
     try {
       fetched = await _remote.fetchGame(gameId);
     } on GameNotFoundException {
-      if (_overtaken(read)) return;
-      await _gone();
-      return emit(const GameDetailUnavailable());
+      return _unavailable(emit, read);
     } on GamesForbiddenException {
-      if (_overtaken(read)) return;
-      await _gone();
-      return emit(const GameDetailUnavailable());
+      return _unavailable(emit, read);
       // fetchGame throws ArgumentError for an id it cannot send, which is
       // a game that cannot be shown, not a failed read to fall back from.
       // ignore: avoid_catching_errors
@@ -173,7 +169,7 @@ class GameDetailBloc extends Bloc<GameDetailEvent, GameDetailState> {
     }
 
     if (isClosed || _overtaken(read)) return;
-    await _write(fetched);
+    await _write(fetched, read);
     if (_overtaken(read)) return;
     emit(
       GameDetailReady(game: fetched.game, platformGames: fetched.platformGames),
@@ -220,15 +216,22 @@ class GameDetailBloc extends Bloc<GameDetailEvent, GameDetailState> {
     }
   }
 
-  /// Forgets the game, then says it is gone: a list told first could read
-  /// it back from the cache.
+  /// Forgets the game, then says it is gone and shows it unavailable: a
+  /// list told first could read it back from the cache.
   ///
   /// Says nothing once the detail has closed: its answer may arrive after
   /// a sign-out, and the lists open then may be another user's, who can
   /// read the game. The game is still forgotten, for this user only.
-  Future<void> _gone() async {
+  ///
+  /// Nor once a later read has overtaken [read] during the forget: that
+  /// read's answer is the one to show, and a list told the game is gone
+  /// would keep it down after the later read found it.
+  Future<void> _unavailable(Emitter<GameDetailState> emit, int read) async {
+    if (_overtaken(read)) return;
     await _forget();
-    if (!isClosed) onGone?.call(gameId);
+    if (isClosed || _overtaken(read)) return;
+    onGone?.call(gameId);
+    emit(const GameDetailUnavailable());
   }
 
   Future<void> _forget() async {
@@ -246,7 +249,9 @@ class GameDetailBloc extends Bloc<GameDetailEvent, GameDetailState> {
   }
 
   /// Caches the game, then its platform games, whose rows need the game's.
-  Future<void> _write(GameWithPlatformGames read) async {
+  /// The platform games are skipped once a later read has overtaken [number]:
+  /// that read writes its own.
+  Future<void> _write(GameWithPlatformGames read, int number) async {
     final cache = _cache;
     if (cache == null) return;
     try {
@@ -259,8 +264,9 @@ class GameDetailBloc extends Bloc<GameDetailEvent, GameDetailState> {
       );
     }
 
-    // The game's write may have outlived the detail: see "Online".
-    if (isClosed || read.platformGames.isEmpty) return;
+    // The game's write may have outlived the detail: see "Online". Or have
+    // been overtaken: see "Overlapping reads".
+    if (isClosed || _overtaken(number) || read.platformGames.isEmpty) return;
     try {
       await cache.cachePlatformGames(read.platformGames);
     } on Object catch (error, stackTrace) {

@@ -647,6 +647,8 @@ void main() {
     answer((_) => throw const GameNotFoundException('gone', statusCode: 404));
     await open(tester);
     await type(tester, GameEditControls.title, 'Catan: Revised');
+    remote.onFetchGame = (_) async =>
+        throw const GameNotFoundException('gone', statusCode: 404);
     await save(tester);
     await tester.pumpAndSettle();
 
@@ -655,6 +657,122 @@ void main() {
     expect(leaves, [true]);
     expect(results, [true]);
     expect(find.byType(SnackBar), findsNothing);
+  });
+
+  // A timeout can come after the server wrote the save: the page reads the
+  // game to tell, and a save that landed is one, not a failure the user
+  // might "fix" by typing the old value back.
+  testWidgets('a save that timed out but landed is said, and leaves', (
+    tester,
+  ) async {
+    serve();
+    answer((_) => throw const GamesRemoteTransientException('timeout'));
+    await open(tester);
+    await type(tester, GameEditControls.title, 'Catan: Revised');
+    serve(_catan.copyWith(title: 'Catan: Revised'));
+    await save(tester);
+    await tester.pumpAndSettle();
+
+    expect(inSnackBar(_savedCopy), findsOneWidget);
+    expect(saves, 1);
+    expect(leaves, [true]);
+  });
+
+  // The server answers a route it doesn't have with the same 404.
+  testWidgets('a save answered 404 for a game a read still finds keeps the '
+      'form and its edits', (tester) async {
+    serve();
+    answer(
+      (_) => throw const GameNotFoundException('no route', statusCode: 404),
+    );
+    await open(tester);
+    await type(tester, GameEditControls.title, 'Catan: Revised');
+    await save(tester);
+    await tester.pumpAndSettle();
+
+    expect(saves, 0);
+    expect(leaves, isEmpty);
+    expect(inFailure(_failedTitle), findsOneWidget);
+    expect(find.text('Catan: Revised'), findsOneWidget);
+  });
+
+  // As Settings, opened from the menu over the page while it saves:
+  // leaving would pop that page instead.
+  for (final (name, reply, copy) in [
+    ('a save', null, _savedCopy),
+    (
+      'a game gone',
+      const GameNotFoundException('gone', statusCode: 404),
+      _failedTitle,
+    ),
+  ]) {
+    testWidgets('$name answered under another page is said, and the page '
+        'on top stays', (tester) async {
+      serve();
+      final held = Completer<Game>();
+      answer((_) => held.future);
+      await open(tester);
+      await type(tester, GameEditControls.title, 'Catan: Revised');
+      await save(tester);
+
+      final context = tester.element(field(GameEditControls.title));
+      Navigator.of(context).push<void>(
+        MaterialPageRoute(
+          builder: (_) => const Scaffold(body: Text('covering')),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      if (reply != null) {
+        remote.onFetchGame = (_) async => throw reply;
+        held.completeError(reply);
+      } else {
+        held.complete(_catan.copyWith(title: 'Catan: Revised'));
+      }
+      await tester.pumpAndSettle();
+
+      expect(find.text('covering'), findsOneWidget);
+      expect(inSnackBar(copy), findsOneWidget);
+      expect(saves, 1);
+      expect(leaves, isEmpty);
+
+      // Back from the page on top: the page leaves then, unasked.
+      Navigator.of(tester.element(find.text('covering'))).pop();
+      await tester.pumpAndSettle();
+      expect(leaves, [true]);
+      expect(results, [true]);
+      expect(find.byType(GameEditScreen), findsNothing);
+      expect(find.text('open'), findsOneWidget);
+      expect(find.text(_leaveTitle), findsNothing);
+    });
+  }
+
+  testWidgets('a failed save under another page stays, said on the page', (
+    tester,
+  ) async {
+    serve();
+    final held = Completer<Game>();
+    answer((_) => held.future);
+    await open(tester);
+    await type(tester, GameEditControls.title, 'Catan: Revised');
+    await save(tester);
+
+    final context = tester.element(field(GameEditControls.title));
+    Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => const Scaffold(body: Text('covering')),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    held.completeError(const GamesRemoteTransientException('down'));
+    await tester.pumpAndSettle();
+    expect(find.text('covering'), findsOneWidget);
+
+    Navigator.of(tester.element(find.text('covering'))).pop();
+    await tester.pumpAndSettle();
+    expect(inFailure(_failedTitle), findsOneWidget);
+    expect(leaves, isEmpty);
   });
 
   testWidgets('Preview renders the typed Markdown', (tester) async {
@@ -1129,6 +1247,30 @@ void main() {
       reply.complete(_catan.copyWith(title: 'Catan: Revised'));
       await tester.pumpAndSettle();
       expect(leaves, [true]);
+    });
+
+    testWidgets('a save on its way holds the route with nothing edited, as '
+        'one that only fills the thumbnail', (tester) async {
+      serve(_catan.copyWith(thumbnail: null));
+      final reply = Completer<Game>();
+      answer((_) => reply.future);
+      await open(tester);
+      await save(tester);
+      expect(remote.updates.single.thumbnail, _catan.image);
+
+      expect(guard.mayLeave(), isFalse);
+      final context = tester.element(field(GameEditControls.title));
+      await Navigator.of(context).maybePop();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.byType(GameEditScreen), findsOneWidget);
+      expect(question(), findsNothing);
+
+      reply.completeError(const GamesRemoteTransientException('down'));
+      await tester.pumpAndSettle();
+      // The failure is on the page, to try again.
+      expect(inFailure(_failedTitle), findsOneWidget);
+      expect(leaves, isEmpty);
     });
 
     testWidgets('a saved form lets the route go unasked', (tester) async {

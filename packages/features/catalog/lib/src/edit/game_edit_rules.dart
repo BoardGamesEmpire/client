@@ -71,8 +71,10 @@ const int gameIntMax = 2147483647;
 ///
 /// The title is always required, and each maximum (players, play time) must
 /// be at least its minimum. The other checks (whole numbers, complexity,
-/// URLs, the description's cap) apply only to a field whose value differs
-/// from the one it was seeded with. `PATCH /games/:id` checks only the
+/// URLs, the description's cap) apply only to a field a save would send:
+/// one whose value differs from the one it was seeded with, as
+/// [gameEditPatchOf] compares them, so `00` for a stored 0 or an address
+/// with spaces round it is no change either. `PATCH /games/:id` checks only the
 /// fields it is sent, and a field left as stored isn't sent, while imports
 /// store values the route would refuse, such as year 0, a negative year for
 /// an ancient game, or age 0. Checking those untouched would block every
@@ -86,9 +88,22 @@ FormGroup buildGameEditForm(Game game) {
   FormControl<String> field(
     String seeded, [
     _Check? check,
+    bool Function(String text)? same,
   ]) => FormControl<String>(
     value: seeded,
-    validators: [?_whenChanged(seeded, check)],
+    validators: [?_whenChanged(seeded, check, same)],
+  );
+
+  // As [gameEditPatchOf] compares them.
+  FormControl<String> whole(int? stored) => field(
+    _textOf(stored),
+    _wholeNumber,
+    (text) => _sameNumber(_wholeNumberOf(text), stored),
+  );
+  FormControl<String> address(String? stored) => field(
+    _textOf(stored),
+    _webAddress,
+    (text) => text.trim() == _textOf(stored),
   );
 
   return FormGroup(
@@ -102,32 +117,18 @@ FormGroup buildGameEditForm(Game game) {
         _textOf(game.description),
         _notTooLong,
       ),
-      GameEditControls.image: field(_textOf(game.image), _webAddress),
-      GameEditControls.thumbnail: field(_textOf(game.thumbnail), _webAddress),
-      GameEditControls.publishYear: field(
-        _textOf(game.publishYear),
-        _wholeNumber,
-      ),
-      GameEditControls.minPlayers: field(
-        _textOf(game.minPlayers),
-        _wholeNumber,
-      ),
-      GameEditControls.maxPlayers: field(
-        _textOf(game.maxPlayers),
-        _wholeNumber,
-      ),
-      GameEditControls.minPlayTime: field(
-        _textOf(game.minPlayTime),
-        _wholeNumber,
-      ),
-      GameEditControls.maxPlayTime: field(
-        _textOf(game.maxPlayTime),
-        _wholeNumber,
-      ),
-      GameEditControls.minAge: field(_textOf(game.minAge), _wholeNumber),
+      GameEditControls.image: address(game.image),
+      GameEditControls.thumbnail: address(game.thumbnail),
+      GameEditControls.publishYear: whole(game.publishYear),
+      GameEditControls.minPlayers: whole(game.minPlayers),
+      GameEditControls.maxPlayers: whole(game.maxPlayers),
+      GameEditControls.minPlayTime: whole(game.minPlayTime),
+      GameEditControls.maxPlayTime: whole(game.maxPlayTime),
+      GameEditControls.minAge: whole(game.minAge),
       GameEditControls.complexity: field(
         _textOf(game.complexity),
         _positiveNumber,
+        (text) => _sameNumber(_numberOf(text), game.complexity),
       ),
     },
     validators: [
@@ -280,6 +281,46 @@ GameEditPatch gameEditPatchOf(FormGroup form, Game original) {
   return patch.isEmpty ? const GameEditPatch() : patch;
 }
 
+/// Whether [live], the game read after a save whose answer never came,
+/// shows [patch] landed (#1290). A save is one write, so it landed whole or
+/// not at all.
+///
+/// Each field the patch sets is as sent, and each it clears is empty. The
+/// description is the exception: the server sanitizes what it stores, so
+/// one that is no longer [opening]'s counts as landed too.
+bool gameEditPatchLanded(
+  GameEditPatch patch, {
+  required Game live,
+  required Game opening,
+}) {
+  // A field set is as sent, one cleared is empty, and one left alone says
+  // nothing.
+  bool as(Object? sent, Object? stored, [ClearableGameField? field]) {
+    if (sent != null) return sent == stored;
+    return field == null || !patch.clear.contains(field) || stored == null;
+  }
+
+  final description = patch.description;
+  final descriptionLanded = description != null
+      ? live.description == description ||
+            live.description != opening.description
+      : !patch.clear.contains(ClearableGameField.description) ||
+            live.description == null;
+
+  return descriptionLanded &&
+      as(patch.title, live.title) &&
+      as(patch.subtitle, live.subtitle, ClearableGameField.subtitle) &&
+      as(patch.image, live.image, ClearableGameField.image) &&
+      as(patch.thumbnail, live.thumbnail, ClearableGameField.thumbnail) &&
+      as(patch.publishYear, live.publishYear, ClearableGameField.publishYear) &&
+      as(patch.minPlayers, live.minPlayers, ClearableGameField.minPlayers) &&
+      as(patch.maxPlayers, live.maxPlayers, ClearableGameField.maxPlayers) &&
+      as(patch.minPlayTime, live.minPlayTime, ClearableGameField.minPlayTime) &&
+      as(patch.maxPlayTime, live.maxPlayTime, ClearableGameField.maxPlayTime) &&
+      as(patch.minAge, live.minAge, ClearableGameField.minAge) &&
+      as(patch.complexity, live.complexity, ClearableGameField.complexity);
+}
+
 /// What a save of the game edit form sends (#1290): each field that
 /// changed, and in [clear] each one emptied. A null field is left alone.
 final class GameEditPatch extends Equatable {
@@ -360,14 +401,23 @@ final class GameEditPatch extends Equatable {
 /// A check of a control's text: its errors, or null when it passes.
 typedef _Check = Map<String, Object?>? Function(String text);
 
-/// [check], run only while the control holds something other than [seeded].
-/// See [buildGameEditForm].
-Validator<dynamic>? _whenChanged(String seeded, _Check? check) => check == null
+/// [check], run only while the control holds something other than [seeded],
+/// and other than what [same] takes for it. See [buildGameEditForm].
+Validator<dynamic>? _whenChanged(
+  String seeded,
+  _Check? check, [
+  bool Function(String text)? same,
+]) => check == null
     ? null
     : Validators.delegate((control) {
         final text = (control.value as String?) ?? '';
-        return text == seeded ? null : check(text);
+        if (text == seeded || (same?.call(text) ?? false)) return null;
+        return check(text);
       });
+
+/// Whether [typed], parsed, is [stored]: a number that doesn't parse is
+/// never the same.
+bool _sameNumber(num? typed, num? stored) => typed != null && typed == stored;
 
 String _textOf(Object? stored) => stored == null ? '' : '$stored';
 
@@ -418,8 +468,9 @@ Map<String, Object?>? _positiveNumber(String text) {
       : null;
 }
 
+/// Blank text is a clear, which sends nothing to count, however long.
 Map<String, Object?>? _notTooLong(String text) =>
-    text.length > gameDescriptionMaxLength
+    text.length > gameDescriptionMaxLength && text.trim().isNotEmpty
     ? const {GameEditErrors.tooLong: true}
     : null;
 

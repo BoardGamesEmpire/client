@@ -51,6 +51,9 @@ import 'package:ui/ui.dart';
 ///   gone.
 /// - Any other failure keeps the user on the page, in a banner directly
 ///   above Save, until the next edit takes it down.
+/// - A save or a game gone, answered while another page covers this one,
+///   such as one the menu opened, is said then, and the page leaves once it
+///   is on top again: leaving before would take that page instead.
 ///
 /// ## Leaving with edits unsaved
 ///
@@ -70,7 +73,8 @@ import 'package:ui/ui.dart';
 ///   answer is no. Discard lets the route go where it was going.
 ///
 /// While a save is on its way, either waits for its answer and asks
-/// nothing: a pop is refused, and the router is told no. The answer leaves
+/// nothing: a pop is refused, and the router is told no, even with nothing
+/// edited, as when Save fills the thumbnail from the image. The answer leaves
 /// or stays. A save, Discard, a form as it opened (untouched, or with
 /// every edit undone) and a [session] that has ended all let the route go
 /// without a question, whichever way it then goes, so one leaving never
@@ -242,9 +246,14 @@ class _GameEditPageState extends State<_GameEditPage> {
   /// pop asks first. Edits all undone are none.
   bool _edited = false;
 
-  /// Whether the page has left through [GameEditScreen.onLeave]. The route
-  /// stays mounted through its exit, so nothing calls it again.
+  /// Whether the page has left through [GameEditScreen.onLeave], or holds
+  /// a way out in [_heldLeave]. The route stays mounted through its exit,
+  /// so nothing calls it again.
   bool _left = false;
+
+  /// The `saved` of a way out held while another page covers this one,
+  /// taken once it is on top again. Null when none is held.
+  bool? _heldLeave;
 
   /// The question "Discard your changes?" while it is open, so that a
   /// second way out arriving meanwhile waits on the same answer and asks
@@ -300,6 +309,19 @@ class _GameEditPageState extends State<_GameEditPage> {
     super.didChangeDependencies();
     _messenger.attach(context);
     _l10n = GameCatalogLocalizations.of(context);
+    // Read here so the page hears when it is uncovered.
+    if (ModalRoute.isCurrentOf(context) ?? true) _takeHeldLeave();
+  }
+
+  /// Leaves as [_heldLeave] says, after the frame: a pop can't run while
+  /// the tree is building.
+  void _takeHeldLeave() {
+    final saved = _heldLeave;
+    if (saved == null) return;
+    _heldLeave = null;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && (ModalRoute.isCurrentOf(context) ?? true)) _onLeave(saved);
+    });
   }
 
   @override
@@ -340,6 +362,18 @@ class _GameEditPageState extends State<_GameEditPage> {
     // [GameEditScreen.onLeave] is not called (#464).
     if (ModalRoute.isActiveOf(context) == false) {
       _messenger.say(_lateOutcome(state));
+      return;
+    }
+    // An outcome that leaves, while a page the menu opened covers this one:
+    // leaving pops the top route, which is that page. The outcome is said
+    // now, and the page leaves once it is on top again
+    // ([didChangeDependencies]). A failure stays, covered or not.
+    final leaves = state is GameEditSaved || state is GameEditUnavailable;
+    if (leaves && ModalRoute.isCurrentOf(context) == false) {
+      _left = true;
+      _messenger.say(_lateOutcome(state));
+      // A game gone leaves as saved: see [_onEnded]'s switch.
+      _heldLeave = state is! GameEditSaved || state.changed;
       return;
     }
     switch (state) {
@@ -400,13 +434,14 @@ class _GameEditPageState extends State<_GameEditPage> {
     // A session that has ended takes its pages with it, and asks nothing
     // (#928).
     if (!_session.isLive) return true;
-    // Saved or Discarded already, or never edited: nothing to lose.
     final state = _bloc.state;
+    // On its way: held, as a pop is, even one with nothing edited, such as
+    // the thumbnail filled from the image. The answer leaves or stays.
+    if (!_left && state is GameEditSaving) return false;
+    // Saved or Discarded already, or never edited: nothing to lose.
     if (_left || _discarded || !_edited || state is GameEditSaved) {
       return true;
     }
-    // On its way: held, as a pop is. The answer leaves or stays.
-    if (state is GameEditSaving) return false;
     return _askForRouter();
   }
 
@@ -498,7 +533,11 @@ class _GameEditPageState extends State<_GameEditPage> {
     }
 
     return PopScope<Object?>(
-      canPop: !_edited || _left || state is GameEditSaved,
+      // A save on its way holds the page, edited or not: see [_mayLeave].
+      canPop:
+          _left ||
+          state is GameEditSaved ||
+          (!_edited && state is! GameEditSaving),
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop) _onPopRefused();
       },

@@ -195,7 +195,8 @@ void main() {
 
     test('2147483647 is a whole number', () {
       final form = buildGameEditForm(_game());
-      _set(form, GameEditControls.minAge, '$gameIntMax');
+      // Written out, not read from gameIntMax: the server's limit is fixed.
+      _set(form, GameEditControls.minAge, '2147483647');
 
       expect(form.valid, true);
     });
@@ -402,6 +403,22 @@ void main() {
       expect(description.errors.keys, ['tooLong']);
     });
 
+    test('a description of only spaces, over the cap, is a clear: valid', () {
+      final game = _game(description: 'Stored');
+      final form = buildGameEditForm(game);
+      _set(
+        form,
+        GameEditControls.description,
+        ' ' * (gameDescriptionMaxLength + 1),
+      );
+
+      expect(form.valid, true);
+      expect(
+        gameEditPatchOf(form, game),
+        const GameEditPatch(clear: {ClearableGameField.description}),
+      );
+    });
+
     test('an over-cap stored description, changed, is checked', () {
       final stored = 'a' * (gameDescriptionMaxLength + 1);
       final form = buildGameEditForm(_game(description: stored));
@@ -442,6 +459,26 @@ void main() {
       ]);
       // The untouched one is still let through.
       expect(_control(form, GameEditControls.minAge).valid, true);
+    });
+
+    test('a stored value typed differently but equal is not checked, nor '
+        'sent', () {
+      final game = _game(
+        minAge: 0,
+        complexity: 0,
+        image: 'not a url',
+        thumbnail: 'ftp://x',
+      );
+      final form = buildGameEditForm(game);
+
+      _set(form, GameEditControls.minAge, '00');
+      _set(form, GameEditControls.complexity, '0.0');
+      _set(form, GameEditControls.image, ' not a url ');
+      _set(form, GameEditControls.thumbnail, 'ftp://x ');
+      _set(form, GameEditControls.title, 'New');
+
+      expect(form.valid, true);
+      expect(gameEditPatchOf(form, game), const GameEditPatch(title: 'New'));
     });
 
     test('a changed stored URL is checked', () {
@@ -902,6 +939,73 @@ void main() {
         expect(form.valid, true);
         expect(gameEditPatchOf(form, game), const GameEditPatch(title: 'New'));
       });
+    });
+  });
+
+  group('gameEditPatchLanded', () {
+    final opening = _game(
+      title: 'Catan',
+      description: 'Trade.',
+      minAge: 10,
+      subtitle: 'Base',
+    );
+
+    bool landed(GameEditPatch patch, Game live) =>
+        gameEditPatchLanded(patch, live: live, opening: opening);
+
+    test('every field set as sent, and every one cleared empty, landed', () {
+      const patch = GameEditPatch(
+        title: 'Catan: Revised',
+        minAge: 12,
+        clear: {ClearableGameField.subtitle},
+      );
+      final live = _game(
+        title: 'Catan: Revised',
+        description: 'Trade.',
+        minAge: 12,
+      );
+
+      expect(landed(patch, live), true);
+    });
+
+    test('a game still as it opened did not land', () {
+      expect(
+        landed(const GameEditPatch(title: 'Catan: Revised'), opening),
+        false,
+      );
+      expect(
+        landed(
+          const GameEditPatch(clear: {ClearableGameField.subtitle}),
+          opening,
+        ),
+        false,
+      );
+    });
+
+    test('one field not as sent did not land', () {
+      const patch = GameEditPatch(title: 'Catan: Revised', minAge: 12);
+      final live = _game(
+        title: 'Catan: Revised',
+        description: 'Trade.',
+        minAge: 10,
+        subtitle: 'Base',
+      );
+
+      expect(landed(patch, live), false);
+    });
+
+    test('a description stored other than sent, as the server sanitizes '
+        'it, landed once it is no longer the one the form opened with', () {
+      const patch = GameEditPatch(description: '<b>Trade</b> more.');
+      final sanitized = _game(
+        title: 'Catan',
+        description: 'Trade more.',
+        minAge: 10,
+        subtitle: 'Base',
+      );
+
+      expect(landed(patch, sanitized), true);
+      expect(landed(patch, opening), false);
     });
   });
 

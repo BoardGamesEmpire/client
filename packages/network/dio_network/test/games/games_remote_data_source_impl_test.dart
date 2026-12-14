@@ -976,17 +976,19 @@ void main() {
       expect(game.title, 'X');
     });
 
-    test('empty patch throws ArgumentError before any request', () {
+    // Each awaited before `sent` is read: a rejection that arrived after a
+    // request would otherwise pass.
+    test('empty patch throws ArgumentError before any request', () async {
       final remote = answering(answer());
 
-      expect(() => remote.updateGame('g1'), throwsArgumentError);
+      await expectLater(() => remote.updateGame('g1'), throwsArgumentError);
       expect(adapter.sent, isEmpty);
     });
 
-    test('set and cleared together throws ArgumentError', () {
+    test('set and cleared together throws ArgumentError', () async {
       final remote = answering(answer());
 
-      expect(
+      await expectLater(
         () => remote.updateGame(
           'g1',
           minPlayers: 2,
@@ -994,7 +996,7 @@ void main() {
         ),
         throwsArgumentError,
       );
-      expect(
+      await expectLater(
         () => remote.updateGame(
           'g1',
           title: 'X',
@@ -1006,11 +1008,17 @@ void main() {
       expect(adapter.sent, isEmpty);
     });
 
-    test('refuses an id that is not one path segment', () {
+    test('refuses an id that is not one path segment', () async {
       final remote = answering(answer());
 
-      expect(() => remote.updateGame('', title: 'X'), throwsArgumentError);
-      expect(() => remote.updateGame('a/b', title: 'X'), throwsArgumentError);
+      await expectLater(
+        () => remote.updateGame('', title: 'X'),
+        throwsArgumentError,
+      );
+      await expectLater(
+        () => remote.updateGame('a/b', title: 'X'),
+        throwsArgumentError,
+      );
       expect(adapter.sent, isEmpty);
     });
 

@@ -643,7 +643,10 @@ final class _GamesFailures extends RemoteFailureFamily<GamesRemoteException> {
 
   /// What the path names, which is what lets an application 404 mean that it
   /// is gone. Null for a list or write route: those are never absent, so
-  /// their 404 means the route is not deployed.
+  /// their 404 means the route is not deployed. The game's update names a
+  /// game all the same, so its 404 is [GameNotFoundException], which can
+  /// still be a route not deployed: its caller reads the game to tell
+  /// (#1290).
   final _Row? row;
 
   /// Every answer here is a conclusion about the caller or about a game,

@@ -100,6 +100,70 @@ void main() {
       expect(gated.platformGameWrites, 0);
     });
 
+    test("a load overtaken during its game's write leaves the platform "
+        'games to the later read', () async {
+      final gameWrite = Completer<void>();
+      gated.beforeCacheGame = () => gameWrite.future;
+      final refreshed = Completer<GameWithPlatformGames>();
+      final bloc = buildGated()..add(const GameDetailLoadRequested());
+      addTearDown(bloc.close);
+      await pumpEventQueue();
+      expect(gated.gameWrites, 1);
+
+      gated.beforeCacheGame = null;
+      remote.onFetchGame = (_) => refreshed.future;
+      bloc.add(const GameDetailRefreshRequested());
+      await pumpEventQueue();
+      gameWrite.complete();
+      await pumpEventQueue();
+
+      expect(gated.platformGameWrites, 0);
+      refreshed.complete((game: catan, platformGames: [tabletop]));
+      await pumpEventQueue();
+      expect(gated.platformGameWrites, 1);
+      expect(await cache.getPlatformGame('pg_1'), tabletop);
+    });
+
+    for (final (name, failure) in [
+      ('404', const GameNotFoundException('404')),
+      ('403', const GamesForbiddenException('403')),
+    ]) {
+      test('a load answered $name, overtaken while it forgets the game, '
+          'neither says it is gone nor shows it unavailable', () async {
+        final forget = Completer<void>();
+        gated.beforeForgetGame = () => forget.future;
+        remote.onFetchGame = (_) async => throw failure;
+        final gone = <String>[];
+        final bloc = GameDetailBloc(
+          gameId: 'g_catan',
+          remote: remote,
+          cache: gated,
+          onGone: gone.add,
+        )..add(const GameDetailLoadRequested());
+        addTearDown(bloc.close);
+        await pumpEventQueue();
+        expect(gated.forgets, 1);
+
+        final renamed = catan.copyWith(title: 'Catan: Revised');
+        final refreshed = Completer<GameWithPlatformGames>();
+        remote.onFetchGame = (_) => refreshed.future;
+        bloc.add(const GameDetailRefreshRequested());
+        await pumpEventQueue();
+        forget.complete();
+        await pumpEventQueue();
+
+        expect(gone, isEmpty);
+        expect(bloc.state, const GameDetailLoading());
+        refreshed.complete((game: renamed, platformGames: [tabletop]));
+        await pumpEventQueue();
+        expect(
+          bloc.state,
+          GameDetailReady(game: renamed, platformGames: [tabletop]),
+        );
+        expect(gone, isEmpty);
+      });
+    }
+
     blocTest<GameDetailBloc, GameDetailState>(
       'a failed platform-game write still shows the detail',
       setUp: () =>
@@ -520,8 +584,10 @@ class _GatedCache extends GameRepositoryImpl {
 
   Future<void> Function()? beforeCacheGame;
   Future<void> Function()? beforeCachePlatformGames;
+  Future<void> Function()? beforeForgetGame;
   int gameWrites = 0;
   int platformGameWrites = 0;
+  int forgets = 0;
 
   /// Thrown by [getPlatformGamesForGame] when set.
   Error? platformGamesReadError;
@@ -537,6 +603,13 @@ class _GatedCache extends GameRepositoryImpl {
     gameWrites++;
     await beforeCacheGame?.call();
     return super.cacheGame(game);
+  }
+
+  @override
+  Future<void> forgetGame(String id) async {
+    forgets++;
+    await beforeForgetGame?.call();
+    return super.forgetGame(id);
   }
 
   @override

@@ -3010,7 +3010,7 @@ class _BgeAppState extends State<BgeApp> {
           _gamesEdited.add(gameId);
         }
       },
-      // The screen leaves only while its own route is active, so this asks
+      // The screen leaves only while its own route is current, so this asks
       // only the session (#928): a user switch ends it in the same turn that
       // it routes away, before the navigator rebuilds. [leaveIfCurrent]
       // would ask the route of this builder's context, which sits above the

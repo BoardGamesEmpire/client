@@ -21,7 +21,9 @@ import 'package:models/domain.dart';
 /// Until a reader is found, [current] is unknown and [refresh] waits for
 /// one, then asks it; it asks nothing once the session has ended without
 /// one. A listener on [changes] hears the reader's answers from when it is
-/// found on, and its answer then if it already has one.
+/// found on, and its answer then if it already has one, whatever found it:
+/// the read that did may not be the listener's own, and a reader asked
+/// again says nothing of an answer it already holds.
 final class LateCallerAccess implements CallerAccessRepository {
   LateCallerAccess(this._container, this._lease, Listenable sessionLive)
     : _sessionLive = sessionLive {
@@ -66,18 +68,15 @@ final class LateCallerAccess implements CallerAccessRepository {
       _awaited = null;
       _stopLooking();
       _forward();
+      final current = reader.current;
+      if (current.isKnown && _changes.hasListener) _changes.add(current);
     }
     return _found;
   }
 
-  /// Looks again when a session goes live. A reader found here was found by
-  /// nothing a listener did, so its answer, if it has one, is passed on.
+  /// Looks again when a session goes live.
   void _look() {
-    if (_found != null) return;
-    final reader = _reader;
-    if (reader == null) return;
-    final current = reader.current;
-    if (current.isKnown && _changes.hasListener) _changes.add(current);
+    if (_found == null) _reader;
   }
 
   void _stopLooking() {
