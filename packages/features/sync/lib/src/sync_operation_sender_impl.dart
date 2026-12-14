@@ -878,6 +878,9 @@ class SyncOperationSenderImpl implements SyncOperationSender {
       _record(entryId, judgeFailure(error));
 
   /// What a failed request says about the op. See [SyncFailure].
+  ///
+  /// The variants that settle an op, or that no request raises, are named
+  /// first. Every other failure a remote raises reads by its kind (#727).
   @visibleForTesting
   static SyncDelivery judgeFailure(Object error) => switch (error) {
     // A success this device could not read, whichever variant carries it:
@@ -885,26 +888,26 @@ class SyncOperationSenderImpl implements SyncOperationSender {
     // a household or event create would stay local-only beside the copy the
     // next hydrate brings. Counted, the retry replays it, as for a failed
     // acknowledgement (see [_acknowledge]).
-    HouseholdRemoteException(statusCode: final status?) ||
-    GameCollectionRemoteException(statusCode: final status?) ||
-    EventRemoteException(statusCode: final status?) ||
-    CollectionSharingRemoteException(statusCode: final status?)
-        when status >= 200 && status < 300 =>
-      SyncFailed(SyncFailure.localFault, error),
+    RemoteFailure(kind: RemoteFailureKind.unreadableSuccess) => SyncFailed(
+      SyncFailure.localFault,
+      error,
+    ),
     GameCollectionRemoteException() => _judgeCollection(error),
     CollectionSharingRemoteException() => _judgeSharing(error),
-    HouseholdRemotePermanentException() ||
+    // Each is settled before it gets here, or never comes from a queued op.
+    // Counted, so it is bounded. They were the catch-all's before #727, and
+    // are named so that a failure read by its kind cannot park them.
+    HouseholdNotFoundException() ||
+    HouseholdAlreadyLiveException() ||
+    EventWriteRefusedException() ||
+    EventWriteConflictException() => SyncFailed(SyncFailure.localFault, error),
     // A create the API refused, such as for an invitee it won't take, is
     // refused the same way on every attempt (#499). The two read refusals
     // never come from a create, and would be refusals too if one did.
     EventCreateRefusedException() ||
-    EventRemotePermanentException() ||
     EventRemoteForbiddenException() ||
     EventRemoteNotFoundException() => SyncParked(error),
-    HouseholdRemoteTransientException(:final statusCode) ||
-    EventRemoteTransientException(
-      :final statusCode,
-    ) => SyncFailed(_transientFailure(statusCode), error),
+    RemoteFailure() => _byKind(error),
     // Raised before any request: a request the server would refuse, a
     // payload that won't map, a malformed id. The remotes wrap everything
     // they send, so neither reaches here from the network.
@@ -918,34 +921,24 @@ class SyncOperationSenderImpl implements SyncOperationSender {
   /// own, so that a new variant has to be placed here.
   static SyncDelivery _judgeCollection(GameCollectionRemoteException error) =>
       switch (error) {
-        GameCollectionRemotePermanentException() ||
         GameCollectionNotFoundException() ||
         // A copy removal settles on it before it gets here (#1134). No other
         // request names a copy, and from one it would be a refusal.
         GameCollectionCopyNotFoundException() => SyncParked(error),
-        GameCollectionRemoteTransientException(:final statusCode) => SyncFailed(
-          _transientFailure(statusCode),
-          error,
-        ),
         // An entry removal settles on it before it gets here, and no other
         // request is answered it. Counted, so it is bounded.
         GameCollectionAlreadyRemovedException() => SyncFailed(
           SyncFailure.localFault,
           error,
         ),
+        GameCollectionRemoteTransientException() ||
+        GameCollectionRemotePermanentException() => _byKind(error),
       };
 
   /// [judgeFailure] for what the collection sharing remote throws (#493). A
   /// switch of its own, so that a new variant has to be placed here.
   static SyncDelivery _judgeSharing(CollectionSharingRemoteException error) =>
       switch (error) {
-        // A 400 included: an invalid body, such as a reason the server finds
-        // too long, is refused the same way on every attempt.
-        CollectionSharingPermanentException() => SyncParked(error),
-        CollectionSharingTransientException(:final statusCode) => SyncFailed(
-          _transientFailure(statusCode),
-          error,
-        ),
         // Each settles the op before it gets here. Counted, so it is
         // bounded.
         CollectionSharingNotMemberException() ||
@@ -954,22 +947,41 @@ class SyncOperationSenderImpl implements SyncOperationSender {
           SyncFailure.localFault,
           error,
         ),
+        CollectionSharingTransientException() => _byKind(error),
+        // A 400 included: an invalid body, such as a reason the server finds
+        // too long, is refused the same way on every attempt.
+        CollectionSharingPermanentException() => _byKind(error),
       };
 
-  /// Which [SyncFailure] a transient answer carrying [status] is. Never a
-  /// 2xx: [judgeFailure] takes those first.
+  /// What a failure that settles nothing by its variant is, by its
+  /// [RemoteFailure.kind] (#727).
   ///
-  /// The remotes call a 403, 404 or 407 transient only when nothing says the
-  /// application wrote it, so those join the statuses that never reached
-  /// it. A 409 is transient only when it says it is retryable (#431). Any
-  /// other status is one the application answered, so it counts: bounding
-  /// an answer this list doesn't know is safer than retrying it forever.
-  static SyncFailure _transientFailure(int? status) => switch (status) {
-    null => SyncFailure.unreachable,
-    401 => SyncFailure.sessionRejected,
-    403 || 404 || 407 || 408 || 429 => SyncFailure.unreachable,
-    < 200 || (>= 300 && < 400) => SyncFailure.unreachable,
-    _ => SyncFailure.serverError,
+  /// An unreadable 2xx is counted ([SyncFailure.localFault]), a refusal is
+  /// parked, and a rejected session is [SyncFailure.sessionRejected]. A
+  /// throttle, an answer from something in front of the API and no answer
+  /// are [SyncFailure.unreachable]; a server error and a retryable conflict
+  /// are [SyncFailure.serverError].
+  ///
+  /// The status rules behind each kind, including why an answer the kinds
+  /// don't know is counted, are on [remoteFailureKind].
+  static SyncDelivery _byKind(RemoteFailure error) => switch (error.kind) {
+    RemoteFailureKind.unreadableSuccess => SyncFailed(
+      SyncFailure.localFault,
+      error,
+    ),
+    RemoteFailureKind.refused => SyncParked(error),
+    RemoteFailureKind.sessionRejected => SyncFailed(
+      SyncFailure.sessionRejected,
+      error,
+    ),
+    RemoteFailureKind.throttled ||
+    RemoteFailureKind.notTheApi ||
+    RemoteFailureKind.noAnswer => SyncFailed(SyncFailure.unreachable, error),
+    RemoteFailureKind.serverError ||
+    RemoteFailureKind.retryableConflict => SyncFailed(
+      SyncFailure.serverError,
+      error,
+    ),
   };
 
   /// Records [delivery] on the entry, and returns it.
