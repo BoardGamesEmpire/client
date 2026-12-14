@@ -3,6 +3,7 @@ import 'package:models/domain.dart';
 
 import 'package:network_interface/src/games_remote_data_source.dart';
 import 'package:network_interface/src/paginated_result.dart';
+import 'package:network_interface/src/remote_failure.dart';
 
 /// One household from the list endpoint, with the members it embeds.
 ///
@@ -540,17 +541,24 @@ final class HouseholdUpdate {
 }
 
 /// Base class for all household remote-call failures.
-sealed class HouseholdRemoteException implements Exception {
+sealed class HouseholdRemoteException implements RemoteFailure {
   const HouseholdRemoteException(this.message, {this.statusCode, this.cause});
 
   final String message;
 
   /// HTTP status when the failure carried a server response; null for
   /// connection-level faults.
+  @override
   final int? statusCode;
 
   /// The underlying error (e.g. a `DioException`), when available.
   final Object? cause;
+
+  @override
+  RemoteFailureKind get kind => remoteFailureKind(
+    statusCode: statusCode,
+    transient: this is HouseholdRemoteTransientException,
+  );
 
   @override
   String toString() =>

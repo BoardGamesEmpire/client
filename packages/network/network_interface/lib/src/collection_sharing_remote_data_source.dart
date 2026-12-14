@@ -1,4 +1,5 @@
 import 'package:models/domain.dart';
+import 'package:network_interface/src/remote_failure.dart';
 
 /// Remote data source for a member's own say over how their games join a
 /// household's game pool: their collection sharing and their excluded games
@@ -111,7 +112,7 @@ abstract class CollectionSharingRemoteDataSource {
 }
 
 /// Base class for every collection sharing remote failure.
-sealed class CollectionSharingRemoteException implements Exception {
+sealed class CollectionSharingRemoteException implements RemoteFailure {
   const CollectionSharingRemoteException(
     this.message, {
     this.statusCode,
@@ -123,10 +124,17 @@ sealed class CollectionSharingRemoteException implements Exception {
   final String message;
 
   /// The HTTP status, when the failure carried a response.
+  @override
   final int? statusCode;
 
   /// The underlying error, when there was one.
   final Object? cause;
+
+  @override
+  RemoteFailureKind get kind => remoteFailureKind(
+    statusCode: statusCode,
+    transient: this is CollectionSharingTransientException,
+  );
 
   @override
   String toString() =>
