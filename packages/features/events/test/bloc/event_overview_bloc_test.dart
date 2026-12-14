@@ -801,6 +801,22 @@ void main() {
         verify(repository.watchAttendingEventListItems).called(1);
         expect(bloc.state, const EventOverviewError());
       });
+
+      test('reads once, and cancels the failed read (#574)', () async {
+        final bloc = await buildOnAFailedRead();
+        addTearDown(bloc.close);
+        expect(items.hasListener, isTrue);
+
+        bloc.add(const EventOverviewRetryRequested());
+        await settle();
+
+        verify(repository.watchAttendingEventListItems).called(2);
+        expect(items.hasListener, isFalse);
+        expect(reread.hasListener, isTrue);
+
+        pass.complete();
+        await settle();
+      });
     });
 
     test('a pass that throws still ends the refresh', () async {
@@ -814,6 +830,99 @@ void main() {
       await settle();
 
       expect(bloc.state, readyWith(refreshing: isFalse));
+    });
+
+    /// Closes the bloc with a retry out, ends the retry, and returns the
+    /// timers set once close began and the states emitted after it.
+    ///
+    /// A timer set then would fire into the closed bloc, so the zone the
+    /// bloc runs in counts them. With [mid] the retry ends while close is
+    /// still awaiting, before the bloc is closed; otherwise after.
+    Future<({List<Duration> timers, List<EventOverviewState> emitted})>
+    closeWithARetryOut({required bool mid}) async {
+      final end = DateTime.now().add(const Duration(hours: 1));
+      var recording = false;
+      final timers = <Duration>[];
+      final emitted = <EventOverviewState>[];
+
+      await runZoned(
+        () async {
+          final bloc = build(
+            now: DateTime.now,
+            onRetry: () {
+              calls++;
+              return pass.future;
+            },
+          );
+          items.add([
+            item(
+              'e-1',
+              occurrences: [
+                confirmed(
+                  'o-1',
+                  end.subtract(const Duration(hours: 2)),
+                  end: end,
+                ),
+              ],
+            ),
+          ]);
+          await settle();
+          expect(bloc.state, readyWith(upcoming: ['e-1']));
+
+          bloc.add(const EventOverviewRetryRequested());
+          await settle();
+          expect(bloc.state, readyWith(refreshing: isTrue));
+
+          recording = true;
+          final sub = bloc.stream.listen(emitted.add);
+          addTearDown(sub.cancel);
+          if (mid) {
+            final closing = bloc.close();
+            pass.complete();
+            await closing;
+          } else {
+            await bloc.close();
+            pass.complete();
+            await settle();
+          }
+          recording = false;
+        },
+        zoneSpecification: ZoneSpecification(
+          createTimer: (self, parent, zone, duration, callback) {
+            if (recording) timers.add(duration);
+            return parent.createTimer(zone, duration, callback);
+          },
+        ),
+      );
+
+      return (
+        timers: timers.where((d) => d > Duration.zero).toList(),
+        emitted: emitted,
+      );
+    }
+
+    test('a retry that ends after close emits nothing and sets no regroup '
+        'timer (#574)', () async {
+      final result = await closeWithARetryOut(mid: false);
+
+      expect(result.emitted, isEmpty);
+      expect(result.timers, isEmpty);
+    });
+
+    test('a retry that ends while close is awaiting sets no regroup timer '
+        '(#574)', () async {
+      final result = await closeWithARetryOut(mid: true);
+
+      // The retry's end is derived before the bloc closes, so the guard
+      // that skips the regroup timer is what this reaches.
+      expect(result.emitted, [
+        isA<EventOverviewReady>().having(
+          (s) => s.refreshing,
+          'refreshing',
+          isFalse,
+        ),
+      ]);
+      expect(result.timers, isEmpty);
     });
 
     test('is a no-op where no pass was supplied', () async {
