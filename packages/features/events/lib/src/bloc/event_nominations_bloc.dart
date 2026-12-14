@@ -265,7 +265,7 @@ class EventNominationsBloc
 
   /// The sequencing of reads, and the session check every read and write
   /// asks.
-  late final SessionCheckedReads _reads = SessionCheckedReads(
+  late final SessionCheckedReads<String> _reads = SessionCheckedReads(
     confirmSession: _confirmSession,
     logger: _logger,
   );
@@ -870,7 +870,7 @@ class EventNominationsBloc
 
   @override
   Future<void> close() {
-    _reads.closing = true;
+    _reads.startClosing();
     return super.close();
   }
 }

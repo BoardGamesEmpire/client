@@ -58,7 +58,7 @@ class EventLineupBloc extends Bloc<EventLineupEvent, EventLineupState> {
   final BgeLogger _logger;
 
   /// The sequencing of reads, and the session check each read asks.
-  late final SessionCheckedReads _reads = SessionCheckedReads(
+  late final SessionCheckedReads<String> _reads = SessionCheckedReads(
     confirmSession: _confirmSession,
     logger: _logger,
   );
@@ -379,7 +379,7 @@ class EventLineupBloc extends Bloc<EventLineupEvent, EventLineupState> {
 
   @override
   Future<void> close() {
-    _reads.closing = true;
+    _reads.startClosing();
     return super.close();
   }
 }
