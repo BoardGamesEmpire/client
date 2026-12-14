@@ -55,11 +55,11 @@
 /// inside their edge on keyboard focus (#760) and whose label, a
 /// `BgeFabLabel`, it keeps on screen at large text (#50), `replaceSnackBar`
 /// by every SnackBar, at 8 uses in `lib/` (#343, #413), `closeWhenSettled`
-/// by the 12 screens and sheets that save and then leave, at 13 call sites
+/// by the 13 screens and sheets that save and then leave, at 14 call sites
 /// in `lib/`, two of them the household settings screen's Leave and Delete,
-/// all outside this package (#464, #477),
-/// `SessionMessenger` by those 12, the collection's add sheet and the
-/// household's Recently deleted list, which say every bar through it, at 14
+/// all outside this package (#464, #477, #1290),
+/// `SessionMessenger` by those 13, the collection's add sheet and the
+/// household's Recently deleted list, which say every bar through it, at 15
 /// constructor calls in `lib/`, all outside this package (#464, #694, #413),
 /// and
 /// `BgeLoadingState`, `BgeEmptyState` and `BgeStateSliver` by the loading,
