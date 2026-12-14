@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui' show Tristate;
 
 import 'package:bge_test_support/widgets.dart';
 import 'package:flutter/material.dart';
@@ -437,6 +438,63 @@ void main() {
       const HouseholdTarget('h-b'),
     ]);
     expect(routes, hasLength(2));
+  });
+
+  testWidgets('a household screen a row opened that leaves by itself hands '
+      'focus to the heading, not back to the row (#743)', (tester) async {
+    // As the household's screen does once the user has left or deleted the
+    // household: the row would only open it again.
+    const household = 'The household screen';
+    final semantics = tester.ensureSemantics();
+    // Disposed in a finally, not a teardown: flutter_test checks for
+    // live handles before teardowns run.
+    try {
+      remote
+        ..scriptPages([
+          page([joined('a')]),
+        ])
+        ..scriptMarkRead([null]);
+      await tester.pumpWidget(
+        hostScreen(
+          NotificationsScreen(
+            remote: remote,
+            onOpen: (context, _) => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => const Scaffold(body: Text(household)),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final title = find.text(titleOf('a'));
+      for (var i = 0; i < 20 && !rowHasFocus(tester, 'a'); i++) {
+        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+        await tester.pump();
+      }
+      expect(rowHasFocus(tester, 'a'), isTrue, reason: 'Tab reaches it');
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(find.text(household), findsOneWidget);
+
+      final screen = tester.element(find.text(household));
+      handFocusToHeadingBeneath(screen, pop: () => Navigator.of(screen).pop());
+      await tester.pumpAndSettle();
+
+      expect(find.text(household), findsNothing);
+      expect(title, findsOneWidget);
+      expect(primaryFocusLabel(), 'Notifications heading');
+      expect(
+        headingNode(
+          tester,
+          'Notifications',
+          level: 1,
+        ).flagsCollection.isFocused,
+        Tristate.isTrue,
+      );
+    } finally {
+      semantics.dispose();
+    }
   });
 
   testWidgets("a plain row's Mark read marks it read without onOpen", (

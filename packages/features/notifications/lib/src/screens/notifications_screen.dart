@@ -50,6 +50,10 @@ import 'package:ui_tokens/ui_tokens.dart';
 /// named for the pass, and once it has gone focus waits on the page's title.
 /// It waits for a connection, as a direct write does.
 ///
+/// A household opened from a row and then left or deleted puts focus on the
+/// title too, not back on the row: the page names its heading for a screen
+/// that leaves over it by itself (`BgeHeadingAnchor`, #743).
+///
 /// ## The unread count
 ///
 /// With a [NotificationCountCubit] above it, the page refreshes the count as
@@ -509,7 +513,12 @@ class _NotificationsViewState extends State<_NotificationsView> {
         );
 
     return BgePage.slivers(
-      title: Focus(focusNode: _heading, child: Text(l10n.notificationsTitle)),
+      // #743: a household's screen opened from a row asks for the heading
+      // as it leaves by itself.
+      title: BgeHeadingAnchor(
+        node: _heading,
+        child: Text(l10n.notificationsTitle),
+      ),
       // Rows of a title and its facts: the list measure.
       width: BgePageWidth.pane,
       // What the list holds now, grown as pages arrive. Not known until the
