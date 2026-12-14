@@ -53,6 +53,32 @@ void main() {
     expect(bloc.state, isA<HouseholdListLoading>());
   });
 
+  test(
+    'a cache answering at once during the first fill never shows an empty '
+    'list as settled (#574)',
+    () async {
+      when(
+        repository.watchHouseholds,
+      ).thenAnswer((_) => Stream.value(const <Household>[]));
+      final bloc = HouseholdListBloc(
+        repository: repository,
+        hydration: Stream.value(const Hydration(state: HydrationState.running)),
+      );
+      addTearDown(bloc.close);
+
+      final seen = <HouseholdListState>[];
+      final sub = bloc.stream.listen(seen.add);
+      addTearDown(sub.cancel);
+      await pumpEventQueue();
+
+      expect(
+        seen.whereType<HouseholdListReady>().where((s) => s.households.isEmpty),
+        isEmpty,
+      );
+      expect(bloc.state, isA<HouseholdListLoading>());
+    },
+  );
+
   test('shows rows as soon as the cache has them', () async {
     status.started();
     final bloc = build();

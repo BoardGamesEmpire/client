@@ -89,6 +89,19 @@ class HouseholdListBloc extends Bloc<HouseholdListEvent, HouseholdListState> {
     on<HouseholdListHydrationUpdated>(_onHydrationUpdated);
     on<HouseholdListRetryRequested>(_onRetryRequested);
 
+    _hydrationUpdates = hydration?.listen(
+      (reading) => add(HouseholdListHydrationUpdated(reading)),
+      // Nothing errors this stream today. If something ever does, the
+      // annotation is what is lost — not the list it annotates.
+      onError: (Object error, StackTrace stackTrace) => _logger.warn(
+        'Household hydration status stream failed',
+        error: error,
+        stackTrace: stackTrace,
+      ),
+    );
+
+    // After the hydrate, whose replay is then queued first: a cache answering
+    // at once must not read an empty list as settled during the first fill.
     _cache = repository.watchHouseholds().listen(
       (households) => add(HouseholdListCacheUpdated(households)),
       onError: (Object error, StackTrace stackTrace) {
@@ -105,17 +118,6 @@ class HouseholdListBloc extends Bloc<HouseholdListEvent, HouseholdListState> {
       },
       onDone: () => add(const HouseholdListCacheEnded()),
     );
-
-    _hydrationUpdates = hydration?.listen(
-      (reading) => add(HouseholdListHydrationUpdated(reading)),
-      // Nothing errors this stream today. If something ever does, the
-      // annotation is what is lost — not the list it annotates.
-      onError: (Object error, StackTrace stackTrace) => _logger.warn(
-        'Household hydration status stream failed',
-        error: error,
-        stackTrace: stackTrace,
-      ),
-    );
   }
 
   final BgeLogger _logger;
@@ -126,43 +128,39 @@ class HouseholdListBloc extends Bloc<HouseholdListEvent, HouseholdListState> {
   late final StreamSubscription<List<Household>> _cache;
   StreamSubscription<Hydration>? _hydrationUpdates;
 
-  /// Null until the cache has answered at all — which is not the same as
+  /// The cache side of the list (#574): the rows, a failed read, whether the
+  /// stream ended and what the hydrate last reported. [CachedListReads.rows]
+  /// is null until the cache has answered at all, which is not the same as
   /// having answered with nothing.
-  List<Household>? _households;
-
-  /// Set by a failed read, cleared by the next successful one. A cache that
-  /// ends with nothing read sets it too, and nothing clears it then.
-  bool _readFailed = false;
-
-  /// What the hydrate last reported. The default is also what an absent
-  /// hydrate means: idle, nothing confirmed, nothing failed.
   ///
   /// The status keeps the history, not this bloc (#453). The list is often
   /// opened while a pass is already running, and a bloc that remembered
   /// only the readings it saw would treat that pass as the first.
   /// [Hydration.everRefreshed] is what makes an empty list *confirmed*
   /// rather than merely unverified (#300).
-  Hydration _hydration = const Hydration();
+  final _reads = CachedListReads<Household>();
 
-  /// Whether a pass **this screen asked for** is still running (#300).
+  /// Runs the retry this screen asked for (#300), one at a time.
   ///
-  /// Not derived from the hydration state: `running` says a pass is in
-  /// flight, not who started it.
-  bool get _retrying => _inFlight != null;
-
-  /// Ends when the pass this screen asked for ends, or null when none is
-  /// running. Never completes with an error, so a request that joins it
-  /// only waits (#314).
-  Future<void>? _inFlight;
+  /// Whether a pass this screen asked for is still running is not derived
+  /// from the hydration state: `running` says a pass is in flight, not who
+  /// started it. Its [RetryGate.inFlight] never completes with an error, so
+  /// a request that joins it only waits (#314).
+  ///
+  /// The pass reports failure through the status stream and swallows the
+  /// rest (#267), so a throw is unreachable by contract. The gate catches it
+  /// anyway: the cost of being wrong is a stuck "refreshing" the user cannot
+  /// clear.
+  late final _gate = RetryGate(
+    logger: _logger,
+    escaped: 'Household refresh escaped its own error handling',
+  );
 
   void _onCacheUpdated(
     HouseholdListCacheUpdated event,
     Emitter<HouseholdListState> emit,
   ) {
-    // Rows are the one thing that clears a failed read: they are proof the
-    // stream recovered.
-    _readFailed = false;
-    _households = event.households;
+    _reads.rowsArrived(event.households);
     _emitDerived(emit);
   }
 
@@ -170,8 +168,8 @@ class HouseholdListBloc extends Bloc<HouseholdListEvent, HouseholdListState> {
     HouseholdListCacheFailed event,
     Emitter<HouseholdListState> emit,
   ) {
-    _readFailed = true;
-    emit(HouseholdListError(refreshing: _retrying));
+    _reads.failed();
+    emit(HouseholdListError(refreshing: _gate.running));
   }
 
   void _onCacheEnded(
@@ -179,19 +177,18 @@ class HouseholdListBloc extends Bloc<HouseholdListEvent, HouseholdListState> {
     Emitter<HouseholdListState> emit,
   ) {
     // Rows already read stay up; the route is being popped around us.
-    if (_households != null) return;
     // Nothing read at all is a spinner nobody will ever resolve. Held like
     // a failed read: a closed stream will never send the rows that would
     // clear it, so a later hydrate result must not lift it (#453).
-    _readFailed = true;
-    emit(HouseholdListError(refreshing: _retrying));
+    if (!_reads.streamEnded()) return;
+    emit(HouseholdListError(refreshing: _gate.running));
   }
 
   void _onHydrationUpdated(
     HouseholdListHydrationUpdated event,
     Emitter<HouseholdListState> emit,
   ) {
-    _hydration = event.hydration;
+    _reads.hydration = event.hydration;
     _emitDerived(emit);
   }
 
@@ -222,30 +219,11 @@ class HouseholdListBloc extends Bloc<HouseholdListEvent, HouseholdListState> {
     // `droppable()` (CONTRIBUTING.md): `droppable()` would drop a joining
     // request unrun, so its `done` would never complete and the pull's
     // spinner would hang.
-    final running = _inFlight;
-    if (running != null) return running;
+    if (_gate.inFlight case final running?) return running;
 
-    final ended = Completer<void>();
-    _inFlight = ended.future;
+    final ended = _gate.run(retry);
     _emitDerived(emit);
-
-    try {
-      await retry();
-    } on Object catch (error, stackTrace) {
-      // Unreachable by contract — the pass reports failure through the
-      // status stream and swallows the rest (#267). Caught anyway: the
-      // cost of being wrong is a stuck "refreshing" the user cannot
-      // clear. Caught here, once, so a request waiting on [_inFlight]
-      // never sees it.
-      _logger.warn(
-        'Household refresh escaped its own error handling',
-        error: error,
-        stackTrace: stackTrace,
-      );
-    } finally {
-      _inFlight = null;
-      ended.complete();
-    }
+    await ended;
 
     // The pass has reported its outcome to the status by now, but that
     // report reaches this bloc as a separate event, so this emit can land
@@ -255,45 +233,40 @@ class HouseholdListBloc extends Bloc<HouseholdListEvent, HouseholdListState> {
   }
 
   void _emitDerived(Emitter<HouseholdListState> emit) {
-    // Order matters below, and one ordering is load-bearing: the
-    // empty-and-filling check outranks [_retrying]. A retry over an empty
-    // list returns the screen to its spinner rather than annotating an
-    // emptiness no pass has confirmed (#269) — see the screen doc.
-    // Holds the error against everything except fresh rows — see the class
-    // doc. In particular a hydrate result must not lift it.
+    // Every state carries the gate's [RetryGate.running], not only the rows':
+    // it rides along for the refresh button's label and changes none of the
+    // ordering (#314).
     //
-    // Every state carries [_retrying], not only the rows': it rides along
-    // for the refresh button's label and changes none of the ordering
-    // (#314).
-    if (_readFailed) return emit(HouseholdListError(refreshing: _retrying));
-
-    final households = _households;
-    if (households == null) {
-      return emit(HouseholdListLoading(refreshing: _retrying));
-    }
-
+    // Order matters in [CachedListReads.show], and one ordering is
+    // load-bearing: the empty-and-filling check outranks the retry. A retry
+    // over an empty list returns the screen to its spinner rather than
+    // annotating an emptiness no pass has confirmed (#269) — see the screen
+    // doc. The held error outranks everything except fresh rows: in
+    // particular a hydrate result must not lift it.
+    //
     // "Filling" means the emptiness has never been confirmed, not merely
     // that a pass is running (#300). #269 exists to stop "no households
     // yet" rendering over a cache about to fill for the *first* time; once
     // a pass has landed `refreshed` the answer is known, and #300 makes
     // re-checking it routine — so re-confirming it must not un-render the
     // screen on every entry.
-    final filling =
-        households.isEmpty &&
-        _hydration.state == HydrationState.running &&
-        !_hydration.everRefreshed;
-    if (filling) return emit(HouseholdListLoading(refreshing: _retrying));
-
-    emit(
-      HouseholdListReady(
-        households: households,
-        // The last pass to finish, not the current state: a pass starting
-        // leaves the rows exactly as stale as the failure left them, so
-        // only one that lands clears the banner (#453).
-        refreshFailed: _hydration.lastPassFailed,
-        refreshing: _retrying,
-      ),
-    );
+    switch (_reads.show) {
+      case CachedListShowsError():
+        emit(HouseholdListError(refreshing: _gate.running));
+      case CachedListShowsLoading():
+        emit(HouseholdListLoading(refreshing: _gate.running));
+      case CachedListShowsRows(:final rows, :final refreshFailed):
+        emit(
+          HouseholdListReady(
+            households: rows,
+            // The last pass to finish, not the current state: a pass starting
+            // leaves the rows exactly as stale as the failure left them, so
+            // only one that lands clears the banner (#453).
+            refreshFailed: refreshFailed,
+            refreshing: _gate.running,
+          ),
+        );
+    }
   }
 
   @override

@@ -167,27 +167,25 @@ class EventOverviewBloc extends Bloc<EventOverviewEvent, EventOverviewState> {
   StreamSubscription<List<Household>>? _householdUpdates;
   StreamSubscription<Hydration>? _hydrationUpdates;
 
-  /// Null until the cache has answered at all, which is not the same as
-  /// having answered with nothing.
-  List<EventListItem>? _items;
+  /// The cache side of the list (#574): the events, a failed read, whether
+  /// the stream ended and what the hydrate last reported.
+  /// [CachedListReads.rows] is null until the cache has answered at all,
+  /// which is not the same as having answered with nothing.
+  final _reads = CachedListReads<EventListItem>();
 
   /// Each cached household's name, by id. Empty until the households
   /// stream emits, and for good when there is none.
   Map<String, String> _householdNames = const {};
 
-  /// Set by a failed read, cleared by the next rows.
-  bool _readFailed = false;
-
-  /// Set once the cache stream has ended, after which nothing reads it
-  /// again.
-  bool _cacheEnded = false;
-
-  /// What the hydrate last reported. The default is also what an absent
-  /// hydrate means: idle, nothing confirmed, nothing failed.
-  Hydration _hydration = const Hydration();
-
-  /// Whether a pass this screen asked for is still running.
-  bool _retrying = false;
+  /// Runs the retry this screen asked for, one at a time.
+  ///
+  /// The pass reports failure through the status, so a throw is unreachable
+  /// by contract. The gate catches it anyway, because the cost of being
+  /// wrong is a stuck "refreshing" the user cannot clear.
+  late final _gate = RetryGate(
+    logger: _logger,
+    escaped: 'Events refresh escaped its own error handling',
+  );
 
   /// Fires when the groups next move with the clock, if anything will.
   Timer? _regroup;
@@ -218,8 +216,7 @@ class EventOverviewBloc extends Bloc<EventOverviewEvent, EventOverviewState> {
     EventOverviewCacheUpdated event,
     Emitter<EventOverviewState> emit,
   ) {
-    _readFailed = false;
-    _items = event.items;
+    _reads.rowsArrived(event.items);
     _emitDerived(emit);
   }
 
@@ -227,7 +224,7 @@ class EventOverviewBloc extends Bloc<EventOverviewEvent, EventOverviewState> {
     EventOverviewCacheFailed event,
     Emitter<EventOverviewState> emit,
   ) {
-    _readFailed = true;
+    _reads.failed();
     _emitDerived(emit);
   }
 
@@ -235,12 +232,10 @@ class EventOverviewBloc extends Bloc<EventOverviewEvent, EventOverviewState> {
     EventOverviewCacheEnded event,
     Emitter<EventOverviewState> emit,
   ) {
-    _cacheEnded = true;
     // Rows already read stay up while the auth redirect pops the route.
-    if (_items != null) return;
-    // Held like a failed read: a closed stream will never send the rows
-    // that would clear it, so a later hydrate result must not lift it.
-    _readFailed = true;
+    // Otherwise held like a failed read: a closed stream will never send the
+    // rows that would clear it, so a later hydrate result must not lift it.
+    if (!_reads.streamEnded()) return;
     _emitDerived(emit);
   }
 
@@ -256,7 +251,7 @@ class EventOverviewBloc extends Bloc<EventOverviewEvent, EventOverviewState> {
     EventOverviewHydrationUpdated event,
     Emitter<EventOverviewState> emit,
   ) {
-    _hydration = event.hydration;
+    _reads.hydration = event.hydration;
     _emitDerived(emit);
   }
 
@@ -272,31 +267,18 @@ class EventOverviewBloc extends Bloc<EventOverviewEvent, EventOverviewState> {
     final retry = _onRetry;
     // The hydrator would join a second call rather than duplicate the
     // pass, but the button should not queue passes either.
-    if (retry == null || _retrying || _closing) return;
+    if (retry == null || _gate.running || _closing) return;
 
-    if (_readFailed && !_cacheEnded) {
+    if (_reads.canResubscribe) {
       final failed = _cache;
       _cache = _watchCache();
       unawaited(failed.cancel());
     }
 
-    _retrying = true;
+    final ended = _gate.run(retry);
     _emitDerived(emit);
+    await ended;
 
-    try {
-      await retry();
-    } on Object catch (error, stackTrace) {
-      // Unreachable by contract: the pass reports failure through the
-      // status. Caught anyway, because the cost of being wrong is a stuck
-      // "refreshing" the user cannot clear.
-      _logger.warn(
-        'Events refresh escaped its own error handling',
-        error: error,
-        stackTrace: stackTrace,
-      );
-    }
-
-    _retrying = false;
     if (!isClosed) _emitDerived(emit);
   }
 
@@ -304,36 +286,43 @@ class EventOverviewBloc extends Bloc<EventOverviewEvent, EventOverviewState> {
     _regroup?.cancel();
     _regroup = null;
 
-    // Holds the error against everything except fresh rows, saying only
-    // whether the retry pressed on it is still running.
-    if (_readFailed) return emit(EventOverviewError(retrying: _retrying));
+    // The held error outranks everything except fresh rows, saying only
+    // whether the retry pressed on it is still running. The empty list
+    // during the first fill outranks the retry: a retry over an unconfirmed
+    // empty list returns to the spinner rather than annotating an emptiness
+    // no pass confirmed.
+    switch (_reads.show) {
+      case CachedListShowsError():
+        emit(EventOverviewError(retrying: _gate.running));
+      case CachedListShowsLoading():
+        emit(const EventOverviewLoading());
+      case CachedListShowsRows(
+        rows: final items,
+        :final firstFill,
+        :final refreshFailed,
+      ):
+        final now = _now();
+        emit(
+          EventOverviewReady(
+            groups: groupEvents(
+              items,
+              now: now,
+              householdNames: _householdNames,
+            ),
+            refreshFailed: refreshFailed,
+            refreshing: _gate.running,
+            firstFill: firstFill,
+          ),
+        );
 
-    final items = _items;
-    if (items == null) return emit(const EventOverviewLoading());
-
-    // Outranks [_retrying]: a retry over an unconfirmed empty list returns
-    // to the spinner rather than annotating an emptiness no pass confirmed.
-    final firstFill =
-        _hydration.state == HydrationState.running && !_hydration.everRefreshed;
-    if (items.isEmpty && firstFill) return emit(const EventOverviewLoading());
-
-    final now = _now();
-    emit(
-      EventOverviewReady(
-        groups: groupEvents(items, now: now, householdNames: _householdNames),
-        refreshFailed: _hydration.lastPassFailed,
-        refreshing: _retrying,
-        firstFill: firstFill,
-      ),
-    );
-
-    if (_closing) return;
-    if (nextRegroupAt(items, now: now) case final next?) {
-      final wait = next.difference(now);
-      _regroup = Timer(
-        wait < _maxRegroupWait ? wait : _maxRegroupWait,
-        () => add(const EventOverviewClockTicked()),
-      );
+        if (_closing) return;
+        if (nextRegroupAt(items, now: now) case final next?) {
+          final wait = next.difference(now);
+          _regroup = Timer(
+            wait < _maxRegroupWait ? wait : _maxRegroupWait,
+            () => add(const EventOverviewClockTicked()),
+          );
+        }
     }
   }
 
