@@ -2,6 +2,7 @@ import 'package:meta/meta.dart';
 import 'package:models/domain.dart';
 
 import 'package:network_interface/src/paginated_result.dart';
+import 'package:network_interface/src/remote_failure.dart';
 
 /// What [EventRemoteDataSource.createEvent] got back: the event the server
 /// holds, and whether it is deleted.
@@ -1268,16 +1269,23 @@ final class OccurrenceUpdate {
 }
 
 /// Base class for every event remote failure.
-sealed class EventRemoteException implements Exception {
+sealed class EventRemoteException implements RemoteFailure {
   const EventRemoteException(this.message, {this.statusCode, this.cause});
 
   final String message;
 
   /// The HTTP status, when the failure carried a response.
+  @override
   final int? statusCode;
 
   /// The underlying error, when there was one.
   final Object? cause;
+
+  @override
+  RemoteFailureKind get kind => remoteFailureKind(
+    statusCode: statusCode,
+    transient: this is EventRemoteTransientException,
+  );
 
   @override
   String toString() =>

@@ -2,6 +2,8 @@ import 'package:bge_test_support/network.dart';
 import 'package:dio/dio.dart';
 import 'package:dio_network/src/network/remote_failure.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:network_interface/network_interface.dart'
+    show RemoteFailureKind, remoteFailureKind;
 
 /// A stand-in for a source's exception family: transient, permanent, and
 /// whatever its `refused` hook claims.
@@ -450,6 +452,45 @@ void main() {
         ),
       );
       expect(mapped, isFalse);
+    });
+  });
+
+  group('remoteFailureKind agrees with remoteVerdictFor (#727)', () {
+    // network_interface restates the transient statuses to derive a
+    // failure's kind, so a status added to one table and not the other
+    // would change what the sync drain does with it.
+    test('every transient verdict is the kind of the same name', () {
+      for (var status = 100; status < 600; status++) {
+        if (status >= 200 && status < 300) continue;
+        for (final body in <Object?>[
+          null,
+          _envelope(status),
+          '{"retryable":true}',
+        ]) {
+          final verdict = remoteVerdictFor(status, body: body);
+          if (!verdict.isTransient) continue;
+          expect(
+            remoteFailureKind(statusCode: status, transient: true),
+            RemoteFailureKind.values.byName(verdict.name),
+            reason: '$status with body $body is $verdict',
+          );
+        }
+      }
+    });
+
+    test('an enveloped 404 kept transient is not the API', () {
+      final failure = failureForStatus(
+        _family,
+        404,
+        'm',
+        body: _envelope(404),
+        cause: null,
+      );
+      expect(failure, _transient(404));
+      expect(
+        remoteFailureKind(statusCode: 404, transient: true),
+        RemoteFailureKind.notTheApi,
+      );
     });
   });
 }

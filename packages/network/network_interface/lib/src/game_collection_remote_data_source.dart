@@ -1,6 +1,7 @@
 import 'package:models/domain.dart';
 
 import 'package:network_interface/src/paginated_result.dart';
+import 'package:network_interface/src/remote_failure.dart';
 
 /// One collection entry from a read, with the copies it holds and the platform
 /// game summary it embeds (#259, #1134).
@@ -860,7 +861,7 @@ enum CollectionErrorCode {
 }
 
 /// Base class for all collection remote-call failures.
-sealed class GameCollectionRemoteException implements Exception {
+sealed class GameCollectionRemoteException implements RemoteFailure {
   const GameCollectionRemoteException(
     this.message, {
     this.statusCode,
@@ -871,6 +872,7 @@ sealed class GameCollectionRemoteException implements Exception {
 
   /// HTTP status when the failure carried a server response; null for
   /// connection-level faults.
+  @override
   final int? statusCode;
 
   /// The underlying error (e.g. a `DioException`), when available.
@@ -883,6 +885,12 @@ sealed class GameCollectionRemoteException implements Exception {
   /// done. Do not use this getter alone to decide an operation's fate — a
   /// drain should `switch` on the variant.
   bool get isRetryable => false;
+
+  @override
+  RemoteFailureKind get kind => remoteFailureKind(
+    statusCode: statusCode,
+    transient: this is GameCollectionRemoteTransientException,
+  );
 
   @override
   String toString() =>
