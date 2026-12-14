@@ -105,6 +105,7 @@ workspace:
   - packages/core/di
   - packages/core/observability
   - packages/core/hydration
+  - packages/core/session_check
   - packages/core/access
   - packages/core/analytics
   - packages/features/api_keys
