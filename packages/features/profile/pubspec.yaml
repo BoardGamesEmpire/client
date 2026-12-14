@@ -20,7 +20,11 @@ dependencies:
     path: ../../core/models
   network_interface:
     path: ../../network/network_interface
+  observability:
+    path: ../../core/observability
   reactive_forms: ^18.1.1
+  session_check:
+    path: ../../core/session_check
   ui:
     path: ../../ui/widgets
   ui_tokens:

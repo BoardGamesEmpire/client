@@ -9,6 +9,7 @@ import 'package:interfaces/repositories.dart';
 import 'package:models/domain.dart';
 import 'package:network_interface/network_interface.dart';
 import 'package:observability/observability.dart';
+import 'package:session_check/session_check.dart';
 
 /// Drives the event detail screen (#498): one cached event, read from the
 /// server once per open and written back, plus its household's name and
@@ -633,30 +634,11 @@ class EventDetailBloc extends Bloc<EventDetailEvent, EventDetailState> {
 
   /// Whether the session is still this cache's user's: `confirmSession`
   /// said yes, or there is none to ask. A no is logged.
-  Future<bool> _confirmed() async {
-    final confirm = _confirmSession;
-    if (confirm == null) return true;
-
-    final bool confirmed;
-    try {
-      confirmed = await confirm();
-    } on Object catch (error, stackTrace) {
-      // The guard behind it never throws, but the read runs unawaited.
-      _logger.warn(
-        'Event detail read stopped: the session could not be checked',
-        error: error,
-        stackTrace: stackTrace,
-      );
-      return false;
-    }
-    if (!confirmed) {
-      _logger.info(
-        'Event detail read stopped: the session could not be confirmed as '
-        "this user's",
-      );
-    }
-    return confirmed;
-  }
+  Future<bool> _confirmed() => sessionConfirmed(
+    _confirmSession,
+    logger: _logger,
+    stopped: 'Event detail read stopped',
+  );
 
   /// Forgets [eventId], which a 404 answered for, unless the cache was
   /// written since [lastWrite] was read, and says which of the two the 404

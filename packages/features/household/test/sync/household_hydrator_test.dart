@@ -753,6 +753,55 @@ void main() {
       expect(writtenIds(), ['h-1']);
     });
 
+    test(
+      'a session check that throws fails the pass and is logged (#630)',
+      () async {
+        final logger = MockBgeLogger();
+        when(
+          () => remote.fetchHouseholds(
+            page: any(named: 'page'),
+            limit: any(named: 'limit'),
+          ),
+        ).thenAnswer(
+          (_) async => _page(
+            ids: ['h-1'],
+            page: 1,
+            limit: 100,
+            total: 1,
+            hasMore: false,
+          ),
+        );
+
+        final outcome = await HouseholdHydrator(
+          repository: repo,
+          remote: remote,
+          logger: logger,
+          confirmSession: () async => throw StateError('x'),
+        ).hydrate();
+
+        expect(outcome, HydrateOutcome.failed);
+        verifyNever(() => repo.cacheHouseholdWithRoster(any(), any()));
+        verifyNever(
+          () => repo.purgeHouseholdsAbsentFrom(
+            any(),
+            purgeable: any(named: 'purgeable'),
+          ),
+        );
+        final warned = verify(
+          () => logger.warn(
+            captureAny(),
+            error: captureAny(named: 'error'),
+            stackTrace: any(named: 'stackTrace'),
+            context: any(named: 'context'),
+          ),
+        ).captured;
+        expect(warned, [
+          'Household hydrate stopped: the session could not be checked',
+          isA<StateError>(),
+        ]);
+      },
+    );
+
     test('purges nothing against a single page it could not confirm', () async {
       when(
         () => remote.fetchHouseholds(

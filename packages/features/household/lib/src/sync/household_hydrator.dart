@@ -1,6 +1,7 @@
 import 'package:interfaces/repositories.dart';
 import 'package:network_interface/network_interface.dart';
 import 'package:observability/observability.dart';
+import 'package:session_check/session_check.dart';
 
 /// What one [HouseholdHydrator.hydrate] pass achieved.
 ///
@@ -166,15 +167,7 @@ class HouseholdHydrator {
         return HydrateOutcome.failed;
       }
 
-      final confirm = confirmSession;
-      if (confirm != null && !await confirm()) {
-        _logger.info(
-          'Household hydrate stopped: a page came back once the session could '
-          "no longer be confirmed as this user's",
-          context: {'page': page},
-        );
-        return HydrateOutcome.failed;
-      }
+      if (!await _confirmed(page)) return HydrateOutcome.failed;
 
       try {
         await _cache(result.items);
@@ -279,6 +272,15 @@ class HouseholdHydrator {
       page++;
     }
   }
+
+  /// Whether the page that just came back may be written: [confirmSession]
+  /// said yes, or there is none to ask. A no, or a throw, is logged.
+  Future<bool> _confirmed(int page) => sessionConfirmed(
+    confirmSession,
+    logger: _logger,
+    stopped: 'Household hydrate stopped',
+    context: {'page': page},
+  );
 
   /// Writes one page, each household with the roster the list embedded.
   Future<void> _cache(List<HouseholdWithMembers> items) async {

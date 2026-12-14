@@ -10,6 +10,7 @@ import 'package:interfaces/sync.dart';
 import 'package:models/domain.dart';
 import 'package:network_interface/network_interface.dart';
 import 'package:observability/observability.dart';
+import 'package:session_check/session_check.dart';
 
 /// Drives one copy's page (#1134): what it shows, its edit and its removal.
 ///
@@ -454,16 +455,11 @@ class CopyBloc extends Bloc<CopyEvent, CopyState> {
   }) => state.withAction(CopyAction.saveFailed, failure: failure, sent: sent);
 
   /// Whether the session is still the user's, as far as can be told.
-  Future<bool> _confirmed() async {
-    final confirm = _confirmSession;
-    if (confirm == null) return true;
-    try {
-      return await confirm();
-    } on Object catch (error, stackTrace) {
-      _warn('Confirming the session failed', error, stackTrace);
-      return false;
-    }
-  }
+  Future<bool> _confirmed() => sessionConfirmed(
+    _confirmSession,
+    logger: _logger,
+    stopped: 'Copy edit not sent',
+  );
 
   static CopyEditFailure _failureOf(GameCollectionRemoteException error) =>
       switch (error) {

@@ -5,6 +5,7 @@ import 'package:interfaces/repositories.dart';
 import 'package:models/domain.dart';
 import 'package:network_interface/network_interface.dart';
 import 'package:observability/observability.dart';
+import 'package:session_check/session_check.dart';
 
 /// What one pass over a household's excluded games achieved.
 enum ExcludedGamesOutcome {
@@ -262,30 +263,13 @@ class ExcludedGamesSync {
   /// open, and the session is still this user's.
   Future<bool> _mayWrite(String householdId) async {
     if (_closed) return false;
-    final confirm = _confirmSession;
-    if (confirm == null) return true;
-
-    final bool confirmed;
-    try {
-      confirmed = await confirm();
-    } on Object catch (error, stackTrace) {
-      _logger.warn(
-        'Excluded games refresh held off: the session could not be checked',
-        error: error,
-        stackTrace: stackTrace,
-        context: {'householdId': householdId},
-      );
-      return false;
-    }
-    if (!confirmed) {
-      _logger.info(
-        'Excluded games refresh stopped: the read came back once the session '
-        "could no longer be confirmed as this user's",
-        context: {'householdId': householdId},
-      );
-      return false;
-    }
+    final confirmed = await sessionConfirmed(
+      _confirmSession,
+      logger: _logger,
+      stopped: 'Excluded games refresh stopped',
+      context: {'householdId': householdId},
+    );
     // The question took a turn, in which the session may have closed.
-    return !_closed;
+    return confirmed && !_closed;
   }
 }

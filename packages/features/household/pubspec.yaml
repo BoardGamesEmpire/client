@@ -46,6 +46,8 @@ dependencies:
   observability:
     path: ../../core/observability
   reactive_forms: ^18.1.1
+  session_check:
+    path: ../../core/session_check
   # Design system (#165). `ui` carries the shared widgets, `ui_tokens` the
   # scale — both declared directly because this package imports from both.
   ui:

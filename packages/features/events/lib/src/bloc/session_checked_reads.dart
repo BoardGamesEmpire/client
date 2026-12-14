@@ -1,4 +1,5 @@
 import 'package:observability/observability.dart';
+import 'package:session_check/session_check.dart';
 
 /// The sequencing a bloc that reads an event's rows online shares (#519): one
 /// read out at a time, and the latest request while it is out re-run once
@@ -66,26 +67,6 @@ final class SessionCheckedReads {
   /// Whether the session is still this viewer's: `confirmSession` said yes,
   /// or there is none to ask. A no is logged, as is a throw, each saying
   /// what [stopped].
-  Future<bool> confirmed(String stopped) async {
-    final confirm = _confirmSession;
-    if (confirm == null) return true;
-
-    final bool confirmed;
-    try {
-      confirmed = await confirm();
-    } on Object catch (error, stackTrace) {
-      _logger.warn(
-        '$stopped: the session could not be checked',
-        error: error,
-        stackTrace: stackTrace,
-      );
-      return false;
-    }
-    if (!confirmed) {
-      _logger.info(
-        "$stopped: the session could not be confirmed as this user's",
-      );
-    }
-    return confirmed;
-  }
+  Future<bool> confirmed(String stopped) =>
+      sessionConfirmed(_confirmSession, logger: _logger, stopped: stopped);
 }

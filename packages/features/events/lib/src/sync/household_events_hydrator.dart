@@ -3,6 +3,7 @@ import 'package:interfaces/repositories.dart';
 import 'package:models/domain.dart';
 import 'package:network_interface/network_interface.dart';
 import 'package:observability/observability.dart';
+import 'package:session_check/session_check.dart';
 
 /// What one [HouseholdEventsHydrator.hydrate] pass achieved (#503).
 ///
@@ -223,32 +224,12 @@ class HouseholdEventsHydrator {
 
   /// Whether the answer that just came back may be written from:
   /// [confirmSession] said yes, or there is none to ask. A no is logged.
-  Future<bool> _confirmed(Map<String, Object> context) async {
-    final confirm = confirmSession;
-    if (confirm == null) return true;
-
-    final bool confirmed;
-    try {
-      confirmed = await confirm();
-    } on Object catch (error, stackTrace) {
-      // The guard behind it never throws, but nothing may escape from here.
-      _logger.warn(
-        'Household events hydrate stopped: the session could not be checked',
-        error: error,
-        stackTrace: stackTrace,
-        context: context,
-      );
-      return false;
-    }
-    if (!confirmed) {
-      _logger.info(
-        'Household events hydrate stopped: an answer came back once the '
-        "session could no longer be confirmed as this user's",
-        context: context,
-      );
-    }
-    return confirmed;
-  }
+  Future<bool> _confirmed(Map<String, Object> context) => sessionConfirmed(
+    confirmSession,
+    logger: _logger,
+    stopped: 'Household events hydrate stopped',
+    context: context,
+  );
 
   /// Ends a pass whose page 1 says it is the whole list, purging against it
   /// when [judgeWholeList] finds it whole.

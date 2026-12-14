@@ -1,9 +1,11 @@
 import 'package:bloc_concurrency/bloc_concurrency.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:network_interface/network_interface.dart';
+import 'package:observability/observability.dart';
 
 import 'package:profile/src/bloc/profile_event.dart';
 import 'package:profile/src/bloc/profile_state.dart';
+import 'package:session_check/session_check.dart';
 
 /// Drives "Your profile" (#547): reads the caller's own profile, then saves
 /// the changes the form hands it.
@@ -37,8 +39,12 @@ import 'package:profile/src/bloc/profile_state.dart';
 /// - **Outcomes.** A save's outcome, saved or failed, stays until the next
 ///   [ProfileEdited] or save.
 class ProfileBloc extends Bloc<ProfileEvent, ProfileState> {
-  ProfileBloc({required this._remote, this._confirmSession})
-    : super(const ProfileState()) {
+  ProfileBloc({
+    required this._remote,
+    this._confirmSession,
+    BgeLogger? logger,
+  }) : _logger = logger ?? BgeLogger('bge.profile.bloc'),
+       super(const ProfileState()) {
     on<ProfileReadEvent>(_onRead, transformer: restartable());
     on<ProfileSaveRequested>(_onSaveRequested, transformer: droppable());
     on<ProfileEdited>(_onEdited);
@@ -46,6 +52,7 @@ class ProfileBloc extends Bloc<ProfileEvent, ProfileState> {
 
   final UserProfileRemoteDataSource _remote;
   final Future<bool> Function()? _confirmSession;
+  final BgeLogger _logger;
 
   Future<void> _onRead(
     ProfileReadEvent event,
@@ -71,8 +78,12 @@ class ProfileBloc extends Bloc<ProfileEvent, ProfileState> {
     }
     emit(state.copyWith(saving: true, saved: false, saveFailure: () => null));
     try {
-      final confirm = _confirmSession;
-      if (confirm != null && !await confirm()) {
+      final confirmed = await sessionConfirmed(
+        _confirmSession,
+        logger: _logger,
+        stopped: 'Profile save not sent',
+      );
+      if (!confirmed) {
         emit(
           state.copyWith(
             saving: false,
