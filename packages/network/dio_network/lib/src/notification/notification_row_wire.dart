@@ -53,6 +53,14 @@ ServerNotificationTarget? notificationTargetFromWire(Object? value) {
     case 'dataGateway':
       final gatewayId = id('gatewayId');
       return gatewayId == null ? null : ServerDataGatewayTarget(gatewayId);
+    case 'friendRequest':
+      final friendshipId = id('friendshipId');
+      return friendshipId == null
+          ? null
+          : ServerFriendRequestTarget(friendshipId);
+    case 'user':
+      final userId = id('userId');
+      return userId == null ? null : ServerUserTarget(userId);
     default:
       return null;
   }

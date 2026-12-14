@@ -1631,6 +1631,93 @@ void main() {
     });
   });
 
+  group('friend notifications (#1214)', () {
+    /// What each type is: its payload, the fields its title needs, the row a
+    /// full payload gives, and the target the server sends with it.
+    final rows = {
+      'FriendRequestReceived': (
+        payload: const <String, Object?>{
+          'friendshipId': 'f1',
+          'requesterId': 'u1',
+          'requesterName': 'Ana',
+        },
+        needed: ['friendshipId', 'requesterName'],
+        row: const NotificationPresentation(
+          icon: Icons.person_add_alt_outlined,
+          title: 'Ana sent you a friend request',
+          target: FriendsTarget(FriendsTargetTab.incoming),
+        ),
+        server: const ServerFriendRequestTarget('f1'),
+      ),
+      'FriendRequestAccepted': (
+        payload: const <String, Object?>{
+          'friendshipId': 'f1',
+          'addresseeId': 'u2',
+          'addresseeName': 'Ben',
+        },
+        needed: ['friendshipId', 'addresseeName'],
+        row: const NotificationPresentation(
+          icon: Icons.people_outline,
+          title: 'Ben accepted your friend request',
+          target: FriendsTarget(FriendsTargetTab.friends),
+        ),
+        server: const ServerUserTarget('u2'),
+      ),
+    };
+
+    for (final MapEntry(key: type, value: (:payload, :needed, :row, :server))
+        in rows.entries) {
+      group(type, () {
+        test('words its title, icon and target, with no detail or quote', () {
+          expect(present(type, payload), row);
+        });
+
+        test('a field it needs that is missing, null, blank or not a string '
+            'is a plain row', () {
+          for (final key in needed) {
+            expect(
+              present(type, {...payload}..remove(key)),
+              plain,
+              reason: 'no $key',
+            );
+            for (final value in <Object?>[null, '', '  ', 4]) {
+              expect(
+                present(type, {...payload, key: value}),
+                plain,
+                reason: '$key: $value',
+              );
+            }
+          }
+          expect(present(type, const {}), plain);
+        });
+
+        test("with the server's text, a payload it can't read shows it and "
+            'opens its target', () {
+          final presentation = present(
+            type,
+            {...payload}..remove('friendshipId'),
+            message: serverMessage,
+            target: server,
+          );
+
+          expect(presentation.title, serverMessage.title);
+          expect(presentation.quote, serverMessage.body);
+          expect(presentation.target, row.target);
+        });
+
+        test('puts the name in as it came', () {
+          final name = needed.last;
+          final presentation = present(type, {
+            ...payload,
+            name: ' <b>{$name}</b> ',
+          });
+
+          expect(presentation.title, contains(' <b>{$name}</b> '));
+        });
+      });
+    }
+  });
+
   group('a plain row', () {
     test('unknown type is a plain row', () {
       final presentation = present('SomethingNew', {'anything': 1});
@@ -1916,6 +2003,14 @@ void main() {
       expect(
         const EventTarget('e1', tab: 'lineup', date: 'o1'),
         isNot(const EventTarget('e1', tab: 'lineup', date: 'o2')),
+      );
+      expect(
+        const FriendsTarget(FriendsTargetTab.incoming),
+        const FriendsTarget(FriendsTargetTab.incoming),
+      );
+      expect(
+        const FriendsTarget(FriendsTargetTab.incoming),
+        isNot(const FriendsTarget(FriendsTargetTab.friends)),
       );
     });
   });

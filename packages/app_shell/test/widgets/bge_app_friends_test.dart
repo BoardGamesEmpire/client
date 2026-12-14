@@ -228,6 +228,19 @@ void main() {
       expectSelected(tester, FriendsTab.incoming);
     });
 
+    // A notification pushes its location, where a link goes to it (#1214).
+    testWidgets('a pushed /friends?tab=incoming opens on Incoming', (
+      tester,
+    ) async {
+      final router = await pumpApp(tester);
+
+      unawaited(router.push<void>('/friends?tab=incoming'));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(FriendsScreen), findsOneWidget);
+      expectSelected(tester, FriendsTab.incoming);
+    });
+
     testWidgets('a tab the location names wrongly opens on Friends', (
       tester,
     ) async {

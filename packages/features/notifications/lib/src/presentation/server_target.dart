@@ -10,6 +10,10 @@ import 'package:notifications/src/presentation/notification_target.dart';
 /// One that names both an event and a household, or neither, opens nothing.
 /// A household's invites open on the Open filter, which includes those
 /// awaiting approval.
+///
+/// A friend request opens Friends on its Incoming tab, without the request
+/// itself, even when it has since been withdrawn: the list shows what is
+/// current (#1214). A user opens Friends on its Friends tab (#1214).
 NotificationTarget? notificationTargetFor(ServerNotificationTarget target) =>
     switch (target) {
       ServerGameTarget(:final gameId) => GameTarget(gameId),
@@ -44,4 +48,9 @@ NotificationTarget? notificationTargetFor(ServerNotificationTarget target) =>
         const InviteInboxTarget(),
       ServerReceivedInviteTarget() => null,
       ServerDataGatewayTarget(:final gatewayId) => DataGatewayTarget(gatewayId),
+      ServerFriendRequestTarget() => const FriendsTarget(
+        FriendsTargetTab.incoming,
+      ),
+      // Opens the user's profile once there is one (#540).
+      ServerUserTarget() => const FriendsTarget(FriendsTargetTab.friends),
     };

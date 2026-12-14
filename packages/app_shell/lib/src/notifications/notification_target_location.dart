@@ -1,4 +1,5 @@
 import 'package:app_shell/src/router/app_router.dart';
+import 'package:friends/friends.dart' show FriendsTab;
 import 'package:interfaces/repositories.dart';
 import 'package:models/domain.dart';
 import 'package:notifications/notifications.dart';
@@ -39,6 +40,13 @@ Future<String> notificationTargetLocation(
   DeclinedInviteTarget(:final householdId) => await _declinedInviteLocation(
     householdId,
     households,
+  ),
+  // Friends is the default tab, which the location leaves out.
+  FriendsTarget(:final tab) => AppRoutes.friendsOf(
+    tab: switch (tab) {
+      FriendsTargetTab.friends => null,
+      FriendsTargetTab.incoming => FriendsTab.incoming.name,
+    },
   ),
 };
 

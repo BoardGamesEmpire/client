@@ -87,3 +87,23 @@ final class ServerDataGatewayTarget extends ServerNotificationTarget {
   @override
   List<Object?> get props => [gatewayId];
 }
+
+/// A friend request the reader received.
+final class ServerFriendRequestTarget extends ServerNotificationTarget {
+  const ServerFriendRequestTarget(this.friendshipId);
+
+  final String friendshipId;
+
+  @override
+  List<Object?> get props => [friendshipId];
+}
+
+/// A user.
+final class ServerUserTarget extends ServerNotificationTarget {
+  const ServerUserTarget(this.userId);
+
+  final String userId;
+
+  @override
+  List<Object?> get props => [userId];
+}

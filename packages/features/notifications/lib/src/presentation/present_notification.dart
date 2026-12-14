@@ -3,6 +3,7 @@ import 'package:models/domain.dart';
 import 'package:notifications/l10n/notifications_localizations.dart';
 import 'package:notifications/src/presentation/data_gateway_presenter.dart';
 import 'package:notifications/src/presentation/event_presenter.dart';
+import 'package:notifications/src/presentation/friend_presenter.dart';
 import 'package:notifications/src/presentation/game_presenter.dart';
 import 'package:notifications/src/presentation/household_presenter.dart';
 import 'package:notifications/src/presentation/notification_presentation.dart';
@@ -111,6 +112,8 @@ NotificationPresentation presentNotification(
     'ImportFailed' => presentImportFailed(l10n, payload),
     'GameShareReceived' => presentGameShareReceived(l10n, payload),
     'UsernameVariantAssigned' => presentUsernameVariantAssigned(l10n, payload),
+    'FriendRequestReceived' => presentFriendRequestReceived(l10n, payload),
+    'FriendRequestAccepted' => presentFriendRequestAccepted(l10n, payload),
     _ => null,
   };
   return presentation ?? _fallback(l10n, notification);

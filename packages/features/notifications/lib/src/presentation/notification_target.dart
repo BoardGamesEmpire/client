@@ -97,3 +97,16 @@ final class EventTarget extends NotificationTarget {
   @override
   List<Object?> get props => [eventId, tab, date];
 }
+
+/// The user's friends and friend requests (#1214), on the tab [tab] names.
+final class FriendsTarget extends NotificationTarget {
+  const FriendsTarget(this.tab);
+
+  final FriendsTargetTab tab;
+
+  @override
+  List<Object?> get props => [tab];
+}
+
+/// The tabs of Friends a notification opens.
+enum FriendsTargetTab { friends, incoming }
