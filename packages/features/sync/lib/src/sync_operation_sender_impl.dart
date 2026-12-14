@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:interfaces/repositories.dart';
 import 'package:interfaces/sync.dart';
 import 'package:models/domain.dart';
@@ -874,10 +875,11 @@ class SyncOperationSenderImpl implements SyncOperationSender {
   }
 
   Future<SyncDelivery> _failedRequest(String entryId, Object error) =>
-      _record(entryId, _judge(error));
+      _record(entryId, judgeFailure(error));
 
   /// What a failed request says about the op. See [SyncFailure].
-  static SyncDelivery _judge(Object error) => switch (error) {
+  @visibleForTesting
+  static SyncDelivery judgeFailure(Object error) => switch (error) {
     // A success this device could not read, whichever variant carries it:
     // the server refused nothing, and most likely applied the write. Parked,
     // a household or event create would stay local-only beside the copy the
@@ -912,8 +914,8 @@ class SyncOperationSenderImpl implements SyncOperationSender {
     _ => SyncFailed(SyncFailure.localFault, error),
   };
 
-  /// [_judge] for what the collection remote throws. A switch of its own, so
-  /// that a new variant has to be placed here.
+  /// [judgeFailure] for what the collection remote throws. A switch of its
+  /// own, so that a new variant has to be placed here.
   static SyncDelivery _judgeCollection(GameCollectionRemoteException error) =>
       switch (error) {
         GameCollectionRemotePermanentException() ||
@@ -933,8 +935,8 @@ class SyncOperationSenderImpl implements SyncOperationSender {
         ),
       };
 
-  /// [_judge] for what the collection sharing remote throws (#493). A switch
-  /// of its own, so that a new variant has to be placed here.
+  /// [judgeFailure] for what the collection sharing remote throws (#493). A
+  /// switch of its own, so that a new variant has to be placed here.
   static SyncDelivery _judgeSharing(CollectionSharingRemoteException error) =>
       switch (error) {
         // A 400 included: an invalid body, such as a reason the server finds
@@ -955,7 +957,7 @@ class SyncOperationSenderImpl implements SyncOperationSender {
       };
 
   /// Which [SyncFailure] a transient answer carrying [status] is. Never a
-  /// 2xx: [_judge] takes those first.
+  /// 2xx: [judgeFailure] takes those first.
   ///
   /// The remotes call a 403, 404 or 407 transient only when nothing says the
   /// application wrote it, so those join the statuses that never reached
