@@ -211,6 +211,26 @@
       }
     }
   },
+  "notificationFriendRequestReceivedTitle": "{requesterName} sent you a friend request",
+  "@notificationFriendRequestReceivedTitle": {
+    "description": "Title of a notification telling the user that another person sent them a friend request. Tapping it opens Friends on the tab of incoming requests. {requesterName} is the name of the person who sent it, as the server gives it: user data, inserted as it is and never translated.",
+    "placeholders": {
+      "requesterName": {
+        "type": "String",
+        "example": "Ana"
+      }
+    }
+  },
+  "notificationFriendRequestAcceptedTitle": "{addresseeName} accepted your friend request",
+  "@notificationFriendRequestAcceptedTitle": {
+    "description": "Title of a notification telling the user that a person they sent a friend request to accepted it, so the two are now friends. Tapping it opens Friends on the tab of the user's friends. {addresseeName} is the name of the person who accepted, as the server gives it: user data, inserted as it is and never translated.",
+    "placeholders": {
+      "addresseeName": {
+        "type": "String",
+        "example": "Ana"
+      }
+    }
+  },
   "notificationUsernameVariantAssignedTitle": "Your username is {username}, because {requestedUsername} was taken",
   "@notificationUsernameVariantAssignedTitle": {
     "description": "Title of a notification sent to a new user whose first sign-in through a provider brought a username that another account already had, so the server gave them the nearest free one. {username} is the username the account got, such as jason-2. {requestedUsername} is the one the provider offered, which was taken. Both are user data, inserted as they are and never translated.",

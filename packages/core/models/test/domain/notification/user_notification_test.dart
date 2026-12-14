@@ -98,6 +98,8 @@ void main() {
         (id) => ServerHouseholdInvitesTarget(id, inviteId: 'i1'),
         ServerReceivedInviteTarget.new,
         ServerDataGatewayTarget.new,
+        ServerFriendRequestTarget.new,
+        ServerUserTarget.new,
       ];
 
       for (final build in builders) {

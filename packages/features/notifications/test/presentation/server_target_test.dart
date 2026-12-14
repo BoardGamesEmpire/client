@@ -116,4 +116,18 @@ void main() {
       const DataGatewayTarget('gw1'),
     );
   });
+
+  test('a friend request opens Friends on Incoming', () {
+    expect(
+      notificationTargetFor(const ServerFriendRequestTarget('f1')),
+      const FriendsTarget(FriendsTargetTab.incoming),
+    );
+  });
+
+  test('a user opens Friends on Friends', () {
+    expect(
+      notificationTargetFor(const ServerUserTarget('u1')),
+      const FriendsTarget(FriendsTargetTab.friends),
+    );
+  });
 }

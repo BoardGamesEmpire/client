@@ -716,6 +716,22 @@ void main() {
         expect(result.target, const ServerDataGatewayTarget('d1'));
       });
 
+      test('reads a friend request', () async {
+        final result = await row({
+          'target': {'kind': 'friendRequest', 'friendshipId': 'f1'},
+        });
+
+        expect(result.target, const ServerFriendRequestTarget('f1'));
+      });
+
+      test('reads a user', () async {
+        final result = await row({
+          'target': {'kind': 'user', 'userId': 'u1'},
+        });
+
+        expect(result.target, const ServerUserTarget('u1'));
+      });
+
       test('an id is read unchanged', () async {
         final result = await row({
           'target': {
@@ -738,6 +754,8 @@ void main() {
         {'kind': 'householdInvites', 'householdId': 'h1', 'inviteId': 'i1'},
         {'kind': 'receivedInvite', 'inviteId': 'i1'},
         {'kind': 'dataGateway', 'gatewayId': 'd1'},
+        {'kind': 'friendRequest', 'friendshipId': 'f1'},
+        {'kind': 'user', 'userId': 'u1'},
       ];
 
       for (final complete in required) {

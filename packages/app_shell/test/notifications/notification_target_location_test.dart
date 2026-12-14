@@ -55,6 +55,26 @@ void main() {
     expect(AppRoutes.gameDetailOf('g 1'), '/games/g%201');
   });
 
+  test('a friend request opens Friends on Incoming (#1214)', () async {
+    expect(
+      await notificationTargetLocation(
+        const FriendsTarget(FriendsTargetTab.incoming),
+        households: households,
+      ),
+      '/friends?tab=incoming',
+    );
+  });
+
+  test('an accepted friend request opens Friends on Friends (#1214)', () async {
+    expect(
+      await notificationTargetLocation(
+        const FriendsTarget(FriendsTargetTab.friends),
+        households: households,
+      ),
+      '/friends',
+    );
+  });
+
   test("a DataGateway notification opens the DataGateway's own page", () async {
     expect(
       await notificationTargetLocation(
