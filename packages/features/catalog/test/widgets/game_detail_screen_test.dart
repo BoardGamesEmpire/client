@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:bge_test_support/access.dart';
 import 'package:bge_test_support/images.dart';
 import 'package:bge_test_support/widgets.dart';
 import 'package:flutter/gestures.dart';
@@ -9,6 +10,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:game_catalog/game_catalog.dart';
 import 'package:game_catalog/src/widgets/game_detail_platforms.dart';
+import 'package:interfaces/repositories.dart';
 import 'package:models/domain.dart';
 import 'package:network_interface/network_interface.dart';
 import 'package:ui/ui.dart';
@@ -61,6 +63,11 @@ void main() {
     GameDetailCollection? collection,
     ThemeData? theme,
     TransitionBuilder? builder,
+    CallerAccessRepository? access,
+    String? userId,
+    String? Function()? readUserId,
+    Future<void> Function(String gameId)? onEdit,
+    Stream<String>? edited,
     bool settle = true,
   }) async {
     await tester.pumpWidget(
@@ -70,6 +77,10 @@ void main() {
           remote: remote,
           cache: cache,
           collection: collection,
+          access: access,
+          userId: readUserId ?? () => userId,
+          onEdit: onEdit,
+          edited: edited,
           openLink: (uri) async => opened.add(uri),
         ),
         theme: theme,
@@ -1709,6 +1720,536 @@ void main() {
     });
   });
 
+  group('Edit (#1290)', () {
+    final mine = catan.copyWith(createdById: 'u_me');
+    final theirs = catan.copyWith(createdById: 'u_other');
+
+    Finder edit() => find.byKey(GameDetailScreen.editKey);
+
+    /// Whether keyboard focus is on the app bar's Back button.
+    bool backFocused() {
+      final focused = FocusManager.instance.primaryFocus?.context;
+      return focused != null &&
+          focused.mounted &&
+          focused.findAncestorWidgetOfExactType<BackButton>() != null;
+    }
+
+    /// Shows [shown] from the server, with Edit wired to [onEdit], or to
+    /// one that closes at once, and the page hearing [edited].
+    Future<void> showWith(
+      WidgetTester tester, {
+      Game? shown,
+      CallerAccessRepository? access,
+      String? userId = 'u_me',
+      String? Function()? readUserId,
+      Future<void> Function(String gameId)? onEdit,
+      Stream<String>? edited,
+      FakeGamesCache? cache,
+    }) async {
+      final game = shown ?? catan;
+      remote.onFetchGame ??= (_) async =>
+          (game: game, platformGames: const <PlatformGame>[]);
+      await show(
+        tester,
+        access: access,
+        userId: userId,
+        readUserId: readUserId,
+        cache: cache,
+        onEdit: onEdit ?? (_) async {},
+        edited: edited,
+      );
+    }
+
+    testWidgets('Edit shows for all-extent access', (tester) async {
+      final handle = tester.ensureSemantics();
+      try {
+        await showWith(
+          tester,
+          shown: theirs,
+          access: FakeCallerAccessRepository(_mayUpdate(AccessExtent.all)),
+        );
+
+        expect(edit(), findsOneWidget);
+        expect(find.byTooltip('Edit game'), findsOneWidget);
+        // Named once, by its label: the tooltip is kept out of semantics.
+        expect(find.bySemanticsLabel('Edit game'), findsOneWidget);
+      } finally {
+        handle.dispose();
+      }
+    });
+
+    testWidgets("Edit shows for some-extent on own game, hidden on another's", (
+      tester,
+    ) async {
+      final access = FakeCallerAccessRepository(_mayUpdate(AccessExtent.some));
+
+      await showWith(tester, shown: mine, access: access);
+      expect(edit(), findsOneWidget);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      remote.onFetchGame = null;
+      await showWith(tester, shown: theirs, access: access);
+      expect(edit(), findsNothing);
+    });
+
+    testWidgets('Edit hidden when access unknown or null', (tester) async {
+      await showWith(tester, access: FakeCallerAccessRepository());
+      expect(edit(), findsNothing);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await showWith(tester);
+      expect(edit(), findsNothing);
+    });
+
+    testWidgets('Edit hidden without a way to open the edit', (tester) async {
+      remote.onFetchGame = (_) async =>
+          (game: catan, platformGames: const <PlatformGame>[]);
+      await show(
+        tester,
+        access: FakeCallerAccessRepository(_mayUpdate(AccessExtent.all)),
+        userId: 'u_me',
+      );
+
+      expect(edit(), findsNothing);
+    });
+
+    testWidgets('Edit hidden on a from-cache page', (tester) async {
+      remote.onFetchGame = (_) async => throw unreachable();
+
+      await showWith(
+        tester,
+        access: FakeCallerAccessRepository(_mayUpdate(AccessExtent.all)),
+        cache: FakeGamesCache([catan]),
+      );
+
+      expect(find.byKey(GameDetailScreen.fromCacheBannerKey), findsOneWidget);
+      expect(edit(), findsNothing);
+    });
+
+    testWidgets('Edit appears when access changes to allow', (tester) async {
+      final access = FakeCallerAccessRepository();
+      await showWith(tester, access: access);
+      expect(edit(), findsNothing);
+
+      access.current = _mayUpdate(AccessExtent.all);
+      await tester.pumpAndSettle();
+      expect(edit(), findsOneWidget);
+
+      access.current = _mayUpdate(AccessExtent.none);
+      await tester.pumpAndSettle();
+      expect(edit(), findsNothing);
+    });
+
+    testWidgets('follows a new access handed to it', (tester) async {
+      await showWith(tester, access: FakeCallerAccessRepository());
+      expect(edit(), findsNothing);
+
+      final next = FakeCallerAccessRepository();
+      await showWith(tester, access: next);
+      next.current = _mayUpdate(AccessExtent.all);
+      await tester.pumpAndSettle();
+
+      expect(edit(), findsOneWidget);
+    });
+
+    testWidgets("the game's id told as edited re-reads it, and another "
+        "game's id doesn't", (tester) async {
+      final edited = StreamController<String>.broadcast();
+      addTearDown(edited.close);
+      var reads = 0;
+      remote.onFetchGame = (_) async => (
+        game: ++reads == 1 ? catan : catan.copyWith(title: 'Catan: Revised'),
+        platformGames: const <PlatformGame>[],
+      );
+      await showWith(
+        tester,
+        access: FakeCallerAccessRepository(_mayUpdate(AccessExtent.all)),
+        edited: edited.stream,
+      );
+      expect(reads, 1);
+
+      edited.add('g_other');
+      await tester.pumpAndSettle();
+      expect(reads, 1);
+      expect(find.text('Catan: Revised'), findsNothing);
+
+      edited.add('g_catan');
+      await tester.pumpAndSettle();
+
+      expect(reads, 2);
+      expect(find.text('Catan: Revised'), findsWidgets);
+      // No loading state between: the page stays, with Edit in its place.
+      expect(find.byKey(GameDetailScreen.loadingKey), findsNothing);
+      expect(edit(), findsOneWidget);
+    });
+
+    testWidgets('hears a new stream of edits handed to it, and not the old', (
+      tester,
+    ) async {
+      final first = StreamController<String>.broadcast();
+      final second = StreamController<String>.broadcast();
+      addTearDown(first.close);
+      addTearDown(second.close);
+      await showWith(tester, edited: first.stream);
+      await showWith(tester, edited: second.stream);
+      expect(remote.calls, ['fetchGame(g_catan)']);
+      expect(first.hasListener, isFalse);
+
+      second.add('g_catan');
+      await tester.pumpAndSettle();
+
+      expect(remote.calls, ['fetchGame(g_catan)', 'fetchGame(g_catan)']);
+    });
+
+    testWidgets("a rebuild with the same controller's stream keeps its one "
+        'subscription', (tester) async {
+      var listens = 0;
+      final edited = StreamController<String>.broadcast(
+        onListen: () => listens++,
+      );
+      addTearDown(edited.close);
+      // Each `stream` is a new wrapper of the one controller.
+      await showWith(tester, edited: edited.stream);
+      await showWith(tester, edited: edited.stream);
+
+      expect(listens, 1);
+      edited.add('g_catan');
+      await tester.pumpAndSettle();
+      expect(remote.calls, ['fetchGame(g_catan)', 'fetchGame(g_catan)']);
+    });
+
+    testWidgets('an edit page taken away without a pop lets Edit open again', (
+      tester,
+    ) async {
+      final opened = <Route<void>>[];
+      await showWith(
+        tester,
+        access: FakeCallerAccessRepository(_mayUpdate(AccessExtent.all)),
+        // As go_router's push on the web: its future completes only on a
+        // pop, and the browser's Back takes the page without one.
+        onEdit: (_) {
+          final route = MaterialPageRoute<void>(
+            builder: (_) => const Scaffold(body: Text('editing')),
+          );
+          opened.add(route);
+          tester.state<NavigatorState>(find.byType(Navigator)).push(route);
+          return Completer<void>().future;
+        },
+      );
+
+      await tester.tap(edit());
+      await tester.pumpAndSettle();
+      expect(find.text('editing'), findsOneWidget);
+
+      tester
+          .state<NavigatorState>(find.byType(Navigator))
+          .removeRoute(opened.single);
+      await tester.pumpAndSettle();
+      expect(find.text('editing'), findsNothing);
+
+      await tester.tap(edit());
+      await tester.pumpAndSettle();
+      expect(opened, hasLength(2));
+      expect(find.text('editing'), findsOneWidget);
+    });
+
+    testWidgets('closing the edit page reads nothing again', (tester) async {
+      await showWith(
+        tester,
+        access: FakeCallerAccessRepository(_mayUpdate(AccessExtent.all)),
+      );
+
+      await tester.tap(edit());
+      await tester.pumpAndSettle();
+
+      expect(remote.calls, ['fetchGame(g_catan)']);
+    });
+
+    testWidgets('a user named only after the page was built counts for a '
+        'game they created', (tester) async {
+      String? user;
+      final access = FakeCallerAccessRepository();
+      await showWith(
+        tester,
+        shown: mine,
+        access: access,
+        readUserId: () => user,
+      );
+      expect(edit(), findsNothing);
+
+      user = 'u_me';
+      access.current = _mayUpdate(AccessExtent.some);
+      await tester.pumpAndSettle();
+
+      expect(edit(), findsOneWidget);
+    });
+
+    testWidgets('a second press while the edit is open opens nothing more', (
+      tester,
+    ) async {
+      final edited = <String>[];
+      final closed = Completer<void>();
+      await showWith(
+        tester,
+        access: FakeCallerAccessRepository(_mayUpdate(AccessExtent.all)),
+        onEdit: (id) {
+          edited.add(id);
+          return closed.future;
+        },
+      );
+
+      await tester.tap(edit());
+      await tester.tap(edit());
+      await tester.pump();
+      expect(edited, ['g_catan']);
+
+      closed.complete();
+      await tester.pumpAndSettle();
+      await tester.tap(edit());
+      await tester.pump();
+      expect(edited, ['g_catan', 'g_catan']);
+    });
+
+    testWidgets('an edit page that throws reads nothing and lets Edit open '
+        'again', (tester) async {
+      var calls = 0;
+      await showWith(
+        tester,
+        access: FakeCallerAccessRepository(_mayUpdate(AccessExtent.all)),
+        onEdit: (_) async {
+          calls++;
+          throw StateError('the push failed');
+        },
+      );
+
+      await tester.tap(edit());
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(remote.calls, ['fetchGame(g_catan)']);
+
+      await tester.tap(edit());
+      await tester.pumpAndSettle();
+      expect(calls, 2);
+    });
+
+    testWidgets('while the edit page is open, Edit keeps its name and says it '
+        'is not available', (tester) async {
+      final handle = tester.ensureSemantics();
+      try {
+        final closed = Completer<void>();
+        await showWith(
+          tester,
+          access: FakeCallerAccessRepository(_mayUpdate(AccessExtent.all)),
+          onEdit: (_) => closed.future,
+        );
+        expect(
+          tester.getSemantics(find.bySemanticsLabel('Edit game')),
+          matchesSemantics(
+            label: 'Edit game',
+            isButton: true,
+            hasEnabledState: true,
+            isEnabled: true,
+            isFocusable: true,
+            hasFocusAction: true,
+            hasTapAction: true,
+          ),
+        );
+
+        await tester.tap(edit());
+        await tester.pump();
+        expect(
+          tester.getSemantics(find.bySemanticsLabel('Edit game')),
+          matchesSemantics(
+            label: 'Edit game',
+            isButton: true,
+            hasEnabledState: true,
+            isFocusable: true,
+            hasFocusAction: true,
+          ),
+        );
+
+        closed.complete();
+        await tester.pumpAndSettle();
+      } finally {
+        handle.dispose();
+      }
+    });
+
+    testWidgets('an edit told after the page has gone reads nothing, and '
+        'the page stops hearing', (tester) async {
+      final edited = StreamController<String>.broadcast();
+      addTearDown(edited.close);
+      final closed = Completer<void>();
+      await showWith(
+        tester,
+        access: FakeCallerAccessRepository(_mayUpdate(AccessExtent.all)),
+        onEdit: (_) => closed.future,
+        edited: edited.stream,
+      );
+      await tester.tap(edit());
+      await tester.pump();
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      expect(edited.hasListener, isFalse);
+      edited.add('g_catan');
+      closed.complete();
+      await tester.pumpAndSettle();
+
+      expect(remote.calls, ['fetchGame(g_catan)']);
+      expect(tester.takeException(), isNull);
+    });
+
+    /// Opens the detail over a page beneath it, as the list does, so it
+    /// has a Back button.
+    Future<void> push(
+      WidgetTester tester, {
+      CallerAccessRepository? access,
+      Stream<String>? edited,
+    }) async {
+      await tester.pumpWidget(
+        catalogApp(
+          Builder(
+            builder: (context) => TextButton(
+              onPressed: () => Navigator.of(context).push<void>(
+                MaterialPageRoute(
+                  builder: (_) => GameDetailScreen(
+                    gameId: 'g_catan',
+                    remote: remote,
+                    access: access,
+                    userId: () => 'u_me',
+                    onEdit: (_) async {},
+                    edited: edited,
+                  ),
+                ),
+              ),
+              child: const Text('open'),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('open'));
+      // The route's transition, timed: a held read's spinner never settles.
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+    }
+
+    /// Tabs until the keyboard is on Back.
+    Future<void> tabToBack(WidgetTester tester) async {
+      for (var i = 0; i < 10 && !backFocused(); i++) {
+        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+        await tester.pump();
+      }
+      expect(backFocused(), isTrue);
+    }
+
+    for (final (name, access) in [
+      (
+        'with an access',
+        () => FakeCallerAccessRepository(_mayUpdate(AccessExtent.all)),
+      ),
+      ('without one', () => null),
+    ]) {
+      testWidgets('Back keeps keyboard focus as the game lands, $name', (
+        tester,
+      ) async {
+        final read = Completer<GameWithPlatformGames>();
+        remote.onFetchGame = (_) => read.future;
+        await push(tester, access: access());
+        expect(find.byKey(GameDetailScreen.loadingKey), findsOneWidget);
+        await tabToBack(tester);
+
+        read.complete((game: catan, platformGames: const <PlatformGame>[]));
+        await tester.pumpAndSettle();
+
+        expect(find.text('Trade, build, settle'), findsOneWidget);
+        expect(backFocused(), isTrue);
+      });
+    }
+
+    testWidgets('Back keeps keyboard focus as a refresh finds the game gone', (
+      tester,
+    ) async {
+      final reread = Completer<GameWithPlatformGames>();
+      var reads = 0;
+      remote.onFetchGame = (_) async => ++reads == 1
+          ? (game: catan, platformGames: const <PlatformGame>[])
+          : reread.future;
+      final edited = StreamController<String>.broadcast();
+      addTearDown(edited.close);
+      await push(
+        tester,
+        access: FakeCallerAccessRepository(_mayUpdate(AccessExtent.all)),
+        edited: edited.stream,
+      );
+      edited.add('g_catan');
+      await tester.pump();
+      expect(reads, 2);
+      await tabToBack(tester);
+
+      reread.completeError(const GameNotFoundException('404'));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(GameDetailScreen.unavailableKey), findsOneWidget);
+      expect(backFocused(), isTrue);
+    });
+
+    testWidgets('at 320 dp and 2.0 text, pushed, the title keeps its room '
+        'beside Back and Edit', (tester) async {
+      const view = Size(320, 640);
+      useViewSize(tester, view);
+      remote.onFetchGame = (_) async =>
+          (game: catan, platformGames: const <PlatformGame>[]);
+      await tester.pumpWidget(
+        MediaQuery(
+          data: const MediaQueryData(
+            size: view,
+            textScaler: TextScaler.linear(2),
+          ),
+          child: catalogApp(
+            Builder(
+              builder: (context) => TextButton(
+                onPressed: () => Navigator.of(context).push<void>(
+                  MaterialPageRoute(
+                    builder: (_) => GameDetailScreen(
+                      gameId: 'g_catan',
+                      remote: remote,
+                      access: FakeCallerAccessRepository(
+                        _mayUpdate(AccessExtent.all),
+                      ),
+                      onEdit: (_) async {},
+                    ),
+                  ),
+                ),
+                child: const Text('open'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(BackButton), findsOneWidget);
+      expect(edit(), findsOneWidget);
+      expect(tester.getRect(edit()).right, lessThanOrEqualTo(view.width));
+      // The app bar's title, in its own face, is drawn whole on one line.
+      final title = find.descendant(
+        of: find.byType(AppBar),
+        matching: find.text('Catan'),
+      );
+      final paragraph = tester.renderObject<RenderParagraph>(title);
+      expect(paragraph.didExceedMaxLines, isFalse);
+      final whole = TextPainter(
+        text: TextSpan(text: 'Catan', style: paragraph.text.style),
+        textDirection: TextDirection.ltr,
+        textScaler: paragraph.textScaler,
+      )..layout();
+      addTearDown(whole.dispose);
+      expect(paragraph.size.width, greaterThanOrEqualTo(whole.width));
+      expect(tester.takeException(), isNull);
+    });
+  });
+
   group('accessibility audit', () {
     final steam = PlatformGame(
       id: 'pg_2',
@@ -1895,6 +2436,20 @@ void main() {
     );
 
     auditScreen(
+      'ready, with Edit (#1290)',
+      pump: (tester, theme) async {
+        readyWithOwnership();
+        await show(
+          tester,
+          theme: theme,
+          access: FakeCallerAccessRepository(_mayUpdate(AccessExtent.all)),
+          onEdit: (_) async {},
+        );
+        expect(find.byKey(GameDetailScreen.editKey), findsOneWidget);
+      },
+    );
+
+    auditScreen(
       'from the cache, under the banner',
       pump: (tester, theme) async {
         remote.onFetchGame = (_) async => throw unreachable();
@@ -1905,3 +2460,14 @@ void main() {
     );
   });
 }
+
+/// A known answer with `update` on games as [extent], and `read` on them.
+CallerAccess _mayUpdate(AccessExtent extent) => CallerAccess.known({
+  ResourceType.game: ResourceAccess(
+    create: AccessExtent.none,
+    read: AccessExtent.all,
+    update: extent,
+    delete: AccessExtent.none,
+    manage: AccessExtent.none,
+  ),
+});

@@ -13,8 +13,10 @@ class _MockAppBootstrapCubit extends MockCubit<AppBootstrapState>
 const _browseKey = Key('games_route.browse');
 const _searchKey = Key('games_route.search');
 Key _detailKey(String id) => Key('games_route.detail_$id');
+Key _editKey(String id) => Key('games_route.edit_$id');
 
-/// The #42 routes: browse, with search and one game beneath it.
+/// The #42 routes: browse, with search and one game beneath it, and the
+/// game's edit page beneath that (#1290).
 void main() {
   late _MockAppBootstrapCubit cubit;
 
@@ -29,6 +31,7 @@ void main() {
   Future<GoRouter> pumpRouter(
     WidgetTester tester, {
     bool withBuilders = true,
+    bool withEditBuilder = true,
   }) async {
     whenListen(
       cubit,
@@ -50,6 +53,9 @@ void main() {
           : null,
       gameDetailBuilder: withBuilders
           ? (_, id) => Scaffold(body: SizedBox(key: _detailKey(id)))
+          : null,
+      gameEditBuilder: withBuilders && withEditBuilder
+          ? (_, id) => Scaffold(body: SizedBox(key: _editKey(id)))
           : null,
     );
     addTearDown(() {
@@ -191,6 +197,42 @@ void main() {
 
     test('a game id is encoded into one path segment', () {
       expect(AppRoutes.gameDetailOf('a/b c'), '/games/a%2Fb%20c');
+      expect(AppRoutes.gameEditOf('a/b c'), '/games/a%2Fb%20c/edit');
+    });
+
+    testWidgets('/games/g1/edit builds the game edit builder with id g1, over '
+        'the detail', (tester) async {
+      final router = await pumpRouter(tester);
+
+      router.go(AppRoutes.gameEditOf('g1'));
+      await tester.pumpAndSettle();
+
+      expect(AppRoutes.gameEditOf('g1'), '/games/g1/edit');
+      expect(find.byKey(_editKey('g1')), findsOneWidget);
+
+      // A go straight here builds the game beneath, which a save's pop and
+      // back return to.
+      router.pop();
+      await tester.pumpAndSettle();
+      expect(find.byKey(_detailKey('g1')), findsOneWidget);
+      expect(find.byKey(_editKey('g1')), findsNothing);
+
+      // An id with a slash stays one id.
+      router.go(AppRoutes.gameEditOf('a/b'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(_editKey('a/b')), findsOneWidget);
+    });
+
+    testWidgets('the edit page falls back without its builder', (
+      tester,
+    ) async {
+      final router = await pumpRouter(tester, withEditBuilder: false);
+
+      router.go(AppRoutes.gameEditOf('g1'));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(NotYetAvailableScreen), findsOneWidget);
+      expect(find.byKey(_editKey('g1')), findsNothing);
     });
   });
 }

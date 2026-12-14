@@ -100,6 +100,70 @@ void main() {
       expect(gated.platformGameWrites, 0);
     });
 
+    test("a load overtaken during its game's write leaves the platform "
+        'games to the later read', () async {
+      final gameWrite = Completer<void>();
+      gated.beforeCacheGame = () => gameWrite.future;
+      final refreshed = Completer<GameWithPlatformGames>();
+      final bloc = buildGated()..add(const GameDetailLoadRequested());
+      addTearDown(bloc.close);
+      await pumpEventQueue();
+      expect(gated.gameWrites, 1);
+
+      gated.beforeCacheGame = null;
+      remote.onFetchGame = (_) => refreshed.future;
+      bloc.add(const GameDetailRefreshRequested());
+      await pumpEventQueue();
+      gameWrite.complete();
+      await pumpEventQueue();
+
+      expect(gated.platformGameWrites, 0);
+      refreshed.complete((game: catan, platformGames: [tabletop]));
+      await pumpEventQueue();
+      expect(gated.platformGameWrites, 1);
+      expect(await cache.getPlatformGame('pg_1'), tabletop);
+    });
+
+    for (final (name, failure) in [
+      ('404', const GameNotFoundException('404')),
+      ('403', const GamesForbiddenException('403')),
+    ]) {
+      test('a load answered $name, overtaken while it forgets the game, '
+          'neither says it is gone nor shows it unavailable', () async {
+        final forget = Completer<void>();
+        gated.beforeForgetGame = () => forget.future;
+        remote.onFetchGame = (_) async => throw failure;
+        final gone = <String>[];
+        final bloc = GameDetailBloc(
+          gameId: 'g_catan',
+          remote: remote,
+          cache: gated,
+          onGone: gone.add,
+        )..add(const GameDetailLoadRequested());
+        addTearDown(bloc.close);
+        await pumpEventQueue();
+        expect(gated.forgets, 1);
+
+        final renamed = catan.copyWith(title: 'Catan: Revised');
+        final refreshed = Completer<GameWithPlatformGames>();
+        remote.onFetchGame = (_) => refreshed.future;
+        bloc.add(const GameDetailRefreshRequested());
+        await pumpEventQueue();
+        forget.complete();
+        await pumpEventQueue();
+
+        expect(gone, isEmpty);
+        expect(bloc.state, const GameDetailLoading());
+        refreshed.complete((game: renamed, platformGames: [tabletop]));
+        await pumpEventQueue();
+        expect(
+          bloc.state,
+          GameDetailReady(game: renamed, platformGames: [tabletop]),
+        );
+        expect(gone, isEmpty);
+      });
+    }
+
     blocTest<GameDetailBloc, GameDetailState>(
       'a failed platform-game write still shows the detail',
       setUp: () =>
@@ -328,6 +392,189 @@ void main() {
       expect: () => [const GameDetailLoading(), GameDetailReady(game: catan)],
     );
   });
+
+  group('a refresh after a saved edit (#1290)', () {
+    final renamed = catan.copyWith(title: 'Catan: Revised');
+
+    /// A bloc showing [catan] from the server, with [tabletop].
+    Future<GameDetailBloc> ready() async {
+      remote.onFetchGame = (_) async =>
+          (game: catan, platformGames: [tabletop]);
+      final bloc = build()..add(const GameDetailLoadRequested());
+      addTearDown(bloc.close);
+      await pumpEventQueue();
+      expect(
+        bloc.state,
+        GameDetailReady(game: catan, platformGames: [tabletop]),
+      );
+      return bloc;
+    }
+
+    test('refresh keeps Ready while reading and emits the new game', () async {
+      final bloc = await ready();
+      final states = <GameDetailState>[];
+      final sub = bloc.stream.listen(states.add);
+      addTearDown(sub.cancel);
+      final answer = Completer<GameWithPlatformGames>();
+      remote.onFetchGame = (_) => answer.future;
+
+      bloc.add(const GameDetailRefreshRequested());
+      await pumpEventQueue();
+      expect(states, isEmpty, reason: 'no Loading while the re-read runs');
+      expect(
+        bloc.state,
+        GameDetailReady(game: catan, platformGames: [tabletop]),
+      );
+
+      answer.complete((game: renamed, platformGames: [tabletop]));
+      await pumpEventQueue();
+
+      expect(states, [
+        GameDetailReady(game: renamed, platformGames: [tabletop]),
+      ]);
+      expect(remote.calls, ['fetchGame(g_catan)', 'fetchGame(g_catan)']);
+      expect(await cache.getGame('g_catan'), renamed);
+      expect(await cache.getPlatformGame('pg_1'), tabletop);
+    });
+
+    test('a second refresh asked while the first reads is not dropped: both '
+        'read, and the second answer stays', () async {
+      final bloc = await ready();
+      final first = Completer<GameWithPlatformGames>();
+      final second = Completer<GameWithPlatformGames>();
+      final answers = [first, second];
+      var reads = 0;
+      remote.onFetchGame = (_) => answers[reads++].future;
+
+      bloc
+        ..add(const GameDetailRefreshRequested())
+        ..add(const GameDetailRefreshRequested());
+      await pumpEventQueue();
+      first.complete((game: renamed, platformGames: [tabletop]));
+      await pumpEventQueue();
+      final twice = catan.copyWith(title: 'Catan: Twice revised');
+      second.complete((game: twice, platformGames: [tabletop]));
+      await pumpEventQueue();
+
+      expect(reads, 2);
+      expect(
+        bloc.state,
+        GameDetailReady(game: twice, platformGames: [tabletop]),
+      );
+      expect(await cache.getGame('g_catan'), twice);
+    });
+
+    test('refresh failure keeps the old Ready', () async {
+      final bloc = await ready();
+      final states = <GameDetailState>[];
+      final sub = bloc.stream.listen(states.add);
+      addTearDown(sub.cancel);
+      remote.onFetchGame = (_) async => throw unreachable();
+
+      bloc.add(const GameDetailRefreshRequested());
+      await pumpEventQueue();
+
+      expect(states, isEmpty);
+      expect(
+        bloc.state,
+        GameDetailReady(game: catan, platformGames: [tabletop]),
+      );
+      expect(await cache.getGame('g_catan'), catan);
+      expect(told, isEmpty);
+    });
+
+    /// A bloc whose first load is still waiting on [load], then a refresh
+    /// asked, whose read answers [refresh].
+    GameDetailBloc loadOvertaken(
+      Completer<GameWithPlatformGames> load,
+      Future<GameWithPlatformGames> Function() refresh,
+    ) {
+      var reads = 0;
+      remote.onFetchGame = (_) => reads++ == 0 ? load.future : refresh();
+      final bloc = build()
+        ..add(const GameDetailLoadRequested())
+        ..add(const GameDetailRefreshRequested());
+      addTearDown(bloc.close);
+      return bloc;
+    }
+
+    test('a load sent before the save, answering after the refresh, does not '
+        'put the old game back', () async {
+      final load = Completer<GameWithPlatformGames>();
+      final bloc = loadOvertaken(
+        load,
+        () async => (game: renamed, platformGames: [tabletop]),
+      );
+      await pumpEventQueue();
+      expect(
+        bloc.state,
+        GameDetailReady(game: renamed, platformGames: [tabletop]),
+      );
+
+      load.complete((game: catan, platformGames: [tabletop]));
+      await pumpEventQueue();
+
+      expect(
+        bloc.state,
+        GameDetailReady(game: renamed, platformGames: [tabletop]),
+      );
+      expect(await cache.getGame('g_catan'), renamed);
+    });
+
+    test('a load that fails after the refresh landed does not show the '
+        'cached copy', () async {
+      await cache.cacheGame(catan);
+      final load = Completer<GameWithPlatformGames>();
+      final bloc = loadOvertaken(
+        load,
+        () async => (game: renamed, platformGames: [tabletop]),
+      );
+      await pumpEventQueue();
+
+      load.completeError(unreachable());
+      await pumpEventQueue();
+
+      expect(
+        bloc.state,
+        GameDetailReady(game: renamed, platformGames: [tabletop]),
+      );
+    });
+
+    test('a refresh that fails while the load is still out shows the cached '
+        'copy, and the load answering later is dropped', () async {
+      await cache.cacheGame(catan);
+      final load = Completer<GameWithPlatformGames>();
+      final bloc = loadOvertaken(load, () async => throw unreachable());
+      await pumpEventQueue();
+      expect(bloc.state, GameDetailReady(game: catan, fromCache: true));
+
+      load.complete((game: catan, platformGames: [tabletop]));
+      await pumpEventQueue();
+
+      expect(bloc.state, GameDetailReady(game: catan, fromCache: true));
+    });
+
+    for (final (name, failure) in [
+      ('404', const GameNotFoundException('404')),
+      ('403', const GamesForbiddenException('403')),
+    ]) {
+      test('refresh $name emits Unavailable and reports gone', () async {
+        final bloc = await ready();
+        final states = <GameDetailState>[];
+        final sub = bloc.stream.listen(states.add);
+        addTearDown(sub.cancel);
+        remote.onFetchGame = (_) async => throw failure;
+
+        bloc.add(const GameDetailRefreshRequested());
+        await pumpEventQueue();
+
+        expect(states, [const GameDetailUnavailable()]);
+        expect(told, ['g_catan']);
+        expect(await cachedWhenTold, isFalse);
+        expect(await cache.getGame('g_catan'), isNull);
+      });
+    }
+  });
 }
 
 /// The real games cache, with a hook before each write the bloc makes, and a
@@ -337,8 +584,10 @@ class _GatedCache extends GameRepositoryImpl {
 
   Future<void> Function()? beforeCacheGame;
   Future<void> Function()? beforeCachePlatformGames;
+  Future<void> Function()? beforeForgetGame;
   int gameWrites = 0;
   int platformGameWrites = 0;
+  int forgets = 0;
 
   /// Thrown by [getPlatformGamesForGame] when set.
   Error? platformGamesReadError;
@@ -354,6 +603,13 @@ class _GatedCache extends GameRepositoryImpl {
     gameWrites++;
     await beforeCacheGame?.call();
     return super.cacheGame(game);
+  }
+
+  @override
+  Future<void> forgetGame(String id) async {
+    forgets++;
+    await beforeForgetGame?.call();
+    return super.forgetGame(id);
   }
 
   @override

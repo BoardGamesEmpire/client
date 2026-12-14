@@ -1,9 +1,12 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:game_catalog/l10n/game_catalog_localizations.dart';
 import 'package:game_catalog/src/bloc/game_detail_bloc.dart';
 import 'package:game_catalog/src/bloc/game_detail_event.dart';
 import 'package:game_catalog/src/bloc/game_detail_state.dart';
+import 'package:game_catalog/src/edit/game_edit_rules.dart';
 import 'package:game_catalog/src/screens/game_detail_collection.dart';
 import 'package:game_catalog/src/widgets/catalog_facts.dart';
 import 'package:game_catalog/src/widgets/catalog_slivers.dart';
@@ -39,6 +42,23 @@ import 'package:url_launcher/url_launcher.dart';
 /// reported to [onGone] as soon as the server says so, so the lists already
 /// open can take it down: the one it was opened from, and any beneath that.
 ///
+/// ## Editing
+///
+/// An Edit action in the app bar opens the game's edit page through
+/// [onEdit] (#1290), for a caller [access] lets edit this game
+/// ([mayEditGame], with [userId] for a game they created). It follows
+/// [access] as its answer changes, and shows only on a game read from the
+/// server: a copy from this device may be out of date, and the edit page
+/// reads the server anyway. Unknown access, a null [access] or a null
+/// [onEdit] offer no Edit.
+///
+/// The game's id arriving on [edited] reads the game again
+/// ([GameDetailRefreshRequested]), however the edit page was reached:
+/// through Edit, or straight from a link with this page built beneath it.
+/// The page is left as it is until the answer comes, so focus handed back to
+/// Edit stays there. The page never shows the save's own answer, which
+/// lacks the game's relations.
+///
 /// ## Links
 ///
 /// A link in the description opens through [openLink], outside the app. The
@@ -51,6 +71,10 @@ class GameDetailScreen extends StatelessWidget {
     this.cache,
     this.onGone,
     this.collection,
+    this.access,
+    this.userId,
+    this.onEdit,
+    this.edited,
     this.openLink = openLinkExternally,
     super.key,
   });
@@ -68,6 +92,9 @@ class GameDetailScreen extends StatelessWidget {
 
   /// The one add button, under the platforms.
   static const Key addKey = Key('catalog_detail.add');
+
+  /// The Edit action in the app bar (#1290).
+  static const Key editKey = Key('catalog_detail.edit');
 
   static final BgeLogger _log = BgeLogger('bge.catalog.detail.link');
 
@@ -102,6 +129,28 @@ class GameDetailScreen extends StatelessWidget {
   /// add and says nothing of ownership.
   final GameDetailCollection? collection;
 
+  /// What the signed-in user may do, which decides whether Edit shows.
+  /// Null offers no Edit.
+  final CallerAccessRepository? access;
+
+  /// Answers the signed-in user's id, for a game they created: see
+  /// [mayEditGame]. Asked each time the page decides whether Edit shows, so
+  /// a user named only after the page was built still counts. Null, or an
+  /// answer of null, names no one.
+  final String? Function()? userId;
+
+  /// Opens the edit page for the game with this id. Edit is inert until
+  /// this page is uncovered again, however the edit page went: by a pop, or
+  /// taken by the router without one, as the browser's Back does on the web.
+  /// A future that completes before then, as one that fails to open does,
+  /// lets Edit go sooner. Null offers no Edit.
+  final Future<void> Function(String gameId)? onEdit;
+
+  /// The id of each game whose edits were saved, as each is saved. This
+  /// game's id reads it again; any other is ignored. Null reads nothing
+  /// again.
+  final Stream<String>? edited;
+
   /// Opens a description link outside the app.
   final Future<void> Function(Uri uri) openLink;
 
@@ -117,85 +166,233 @@ class GameDetailScreen extends StatelessWidget {
       cache: cache,
       onGone: onGone,
     )..add(const GameDetailLoadRequested()),
-    child: _GameDetailPage(collection: collection, openLink: openLink),
+    child: _GameDetailPage(
+      gameId: gameId,
+      collection: collection,
+      access: access,
+      userId: userId,
+      onEdit: onEdit,
+      edited: edited,
+      openLink: openLink,
+    ),
   );
 }
 
-class _GameDetailPage extends StatelessWidget {
-  const _GameDetailPage({required this.openLink, this.collection});
+class _GameDetailPage extends StatefulWidget {
+  const _GameDetailPage({
+    required this.gameId,
+    required this.openLink,
+    this.collection,
+    this.access,
+    this.userId,
+    this.onEdit,
+    this.edited,
+  });
 
+  final String gameId;
   final GameDetailCollection? collection;
+  final CallerAccessRepository? access;
+  final String? Function()? userId;
+  final Future<void> Function(String gameId)? onEdit;
+  final Stream<String>? edited;
   final Future<void> Function(Uri uri) openLink;
 
   @override
+  State<_GameDetailPage> createState() => _GameDetailPageState();
+}
+
+class _GameDetailPageState extends State<_GameDetailPage> {
+  static final BgeLogger _log = BgeLogger('bge.catalog.detail');
+
+  /// Whether the edit page is open from here: Edit is inert meanwhile, so a
+  /// second press, landing before its route covers this page, opens nothing
+  /// more. Let go once this page is uncovered, or [_GameDetailPage.onEdit]
+  /// completes, whichever comes first.
+  bool _editing = false;
+
+  /// Hears [_GameDetailPage.edited], from [initState] until [dispose].
+  StreamSubscription<String>? _edited;
+
+  @override
+  void initState() {
+    super.initState();
+    _edited = _listenForEdits(widget.edited);
+  }
+
+  @override
+  void didUpdateWidget(_GameDetailPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // `!=`, not `identical`: a controller's `stream` is a new wrapper on
+    // each read, and wrappers of one controller are equal.
+    if (widget.edited != oldWidget.edited) {
+      unawaited(_edited?.cancel());
+      _edited = _listenForEdits(widget.edited);
+    }
+  }
+
+  @override
+  void dispose() {
+    unawaited(_edited?.cancel());
+    super.dispose();
+  }
+
+  /// Reads the game again each time its id arrives on [edited].
+  StreamSubscription<String>? _listenForEdits(Stream<String>? edited) =>
+      edited?.listen((gameId) {
+        if (!mounted || gameId != widget.gameId) return;
+        context.read<GameDetailBloc>().add(const GameDetailRefreshRequested());
+      });
+
+  /// Whether Edit shows for [game], read from the server unless [fromCache].
+  bool _mayEdit(Game game, {required bool fromCache}) {
+    final access = widget.access;
+    return !fromCache &&
+        widget.onEdit != null &&
+        access != null &&
+        mayEditGame(access.current, game, userId: widget.userId?.call());
+  }
+
+  /// Opens the edit page, with Edit inert until it closes. A save there
+  /// reads the game again through [_GameDetailPage.edited], not through
+  /// this. An edit page that fails to open, or throws, is logged: an error
+  /// escaping here would reach the app's crash prompt.
+  ///
+  /// The future is only an early release: go_router completes a push only
+  /// on a pop, and the browser's Back takes a pushed page without one. So
+  /// Edit is let go as this page is uncovered too ([_uncovered]).
+  Future<void> _edit() async {
+    final onEdit = widget.onEdit;
+    if (_editing || onEdit == null) return;
+    setState(() => _editing = true);
+    try {
+      await onEdit(widget.gameId);
+    } on Object catch (error, stackTrace) {
+      _log.warn(
+        'Opening the game edit page failed',
+        error: error,
+        stackTrace: stackTrace,
+      );
+    }
+    _uncovered();
+  }
+
+  /// Lets Edit go: the edit page has gone, however it went.
+  void _uncovered() {
+    if (mounted && _editing) setState(() => _editing = false);
+  }
+
+  @override
   Widget build(BuildContext context) {
+    // Rebuilt as the access changes, so Edit comes and goes with it. Above
+    // the states, so that every state is a BgePage in the same place, and
+    // the app bar and its Back keep their elements, focus and semantics as
+    // the state changes. One shape with an access to follow or without; it
+    // reads the repository's current answer, never the stream's last value.
+    return ReadAgainWhenUncovered(
+      onUncovered: _uncovered,
+      child: StreamBuilder<CallerAccess>(
+        stream: widget.access?.changes,
+        builder: (context, _) => BlocBuilder<GameDetailBloc, GameDetailState>(
+          builder: _page,
+        ),
+      ),
+    );
+  }
+
+  Widget _page(BuildContext context, GameDetailState state) {
     final l10n = GameCatalogLocalizations.of(context);
+    void retry() =>
+        context.read<GameDetailBloc>().add(const GameDetailLoadRequested());
 
-    return BlocBuilder<GameDetailBloc, GameDetailState>(
-      builder: (context, state) {
-        void retry() =>
-            context.read<GameDetailBloc>().add(const GameDetailLoadRequested());
+    return switch (state) {
+      GameDetailLoading() => BgePage(
+        title: Text(l10n.catalogDetailTitle),
+        centerVertically: true,
+        child: Center(
+          child: BgeLoadingState(
+            key: GameDetailScreen.loadingKey,
+            label: l10n.catalogDetailLoading,
+          ),
+        ),
+      ),
+      GameDetailUnavailable() => BgePage(
+        title: Text(l10n.catalogDetailTitle),
+        centerVertically: true,
+        child: Column(
+          key: GameDetailScreen.unavailableKey,
+          children: [
+            Text(
+              l10n.catalogDetailUnavailableTitle,
+              style: Theme.of(context).textTheme.titleMedium,
+              textAlign: TextAlign.center,
+            ),
+            const BgeGap.sm(),
+            Text(
+              l10n.catalogDetailUnavailableBody,
+              textAlign: TextAlign.center,
+            ),
+          ],
+        ),
+      ),
+      GameDetailFailed() => BgePage(
+        title: Text(l10n.catalogDetailTitle),
+        centerVertically: true,
+        child: CatalogErrorState(
+          key: GameDetailScreen.errorKey,
+          title: l10n.catalogDetailFailedTitle,
+          body: l10n.catalogDetailFailedBody,
+          onRetry: retry,
+        ),
+      ),
+      GameDetailReady(
+        :final game,
+        :final platformGames,
+        :final fromCache,
+      ) =>
+        BgePage(
+          title: Text(game.title),
+          actions: _mayEdit(game, fromCache: fromCache)
+              ? [_EditAction(inert: _editing, onPressed: _edit)]
+              : null,
+          // The reading measure: the description is prose, and a surface
+          // mixing prose with rows takes the prose's width (STYLE_GUIDE).
+          child: _GameDetailBody(
+            game: game,
+            platformGames: platformGames,
+            fromCache: fromCache,
+            onRetry: retry,
+            collection: widget.collection,
+            openLink: widget.openLink,
+          ),
+        ),
+    };
+  }
+}
 
-        return switch (state) {
-          GameDetailLoading() => BgePage(
-            title: Text(l10n.catalogDetailTitle),
-            centerVertically: true,
-            child: Center(
-              child: BgeLoadingState(
-                key: GameDetailScreen.loadingKey,
-                label: l10n.catalogDetailLoading,
-              ),
-            ),
-          ),
-          GameDetailUnavailable() => BgePage(
-            title: Text(l10n.catalogDetailTitle),
-            centerVertically: true,
-            child: Column(
-              key: GameDetailScreen.unavailableKey,
-              children: [
-                Text(
-                  l10n.catalogDetailUnavailableTitle,
-                  style: Theme.of(context).textTheme.titleMedium,
-                  textAlign: TextAlign.center,
-                ),
-                const BgeGap.sm(),
-                Text(
-                  l10n.catalogDetailUnavailableBody,
-                  textAlign: TextAlign.center,
-                ),
-              ],
-            ),
-          ),
-          GameDetailFailed() => BgePage(
-            title: Text(l10n.catalogDetailTitle),
-            centerVertically: true,
-            child: CatalogErrorState(
-              key: GameDetailScreen.errorKey,
-              title: l10n.catalogDetailFailedTitle,
-              body: l10n.catalogDetailFailedBody,
-              onRetry: retry,
-            ),
-          ),
-          GameDetailReady(
-            :final game,
-            :final platformGames,
-            :final fromCache,
-          ) =>
-            // The reading measure: the description is prose, and a surface
-            // mixing prose with rows takes the prose's width (STYLE_GUIDE).
-            BgePage(
-              title: Text(game.title),
-              child: _GameDetailBody(
-                game: game,
-                platformGames: platformGames,
-                fromCache: fromCache,
-                onRetry: retry,
-                collection: collection,
-                openLink: openLink,
-              ),
-            ),
-        };
-      },
+/// The app bar's Edit (#1290): an icon button named "Edit game", inert
+/// while the edit page it opened is open (STYLE_GUIDE, "Disable, don't
+/// hide"). [BgeInertButton] builds its one semantics node, named by its
+/// label, so the tooltip only shows the name.
+class _EditAction extends StatelessWidget {
+  const _EditAction({required this.inert, required this.onPressed});
+
+  final bool inert;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final label = GameCatalogLocalizations.of(context).catalogDetailEdit;
+    return BgeInertButton(
+      inert: inert,
+      label: label,
+      onPressed: onPressed,
+      builder: (context, focusNode, onPressed) => IconButton(
+        key: GameDetailScreen.editKey,
+        focusNode: focusNode,
+        onPressed: onPressed,
+        tooltip: label,
+        icon: const Icon(Icons.edit_outlined),
+      ),
     );
   }
 }

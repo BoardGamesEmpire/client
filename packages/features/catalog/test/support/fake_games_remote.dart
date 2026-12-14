@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:models/domain.dart';
 import 'package:network_interface/network_interface.dart';
 
@@ -12,6 +13,7 @@ class FakeGamesRemote implements GamesRemoteDataSource {
   Future<PaginatedResult<Game>> Function(int page, int limit)? onFetchPage;
   Future<List<GameSummary>> Function(int size)? onFetchRandom;
   Future<GameWithPlatformGames> Function(String id)? onFetchGame;
+  Future<Game> Function(String id, GameUpdate update)? onUpdateGame;
   Future<GameSearchResults> Function(
     String query,
     GameSearchFilter filter,
@@ -32,6 +34,9 @@ class FakeGamesRemote implements GamesRemoteDataSource {
   /// Answers [fetchExpansions]; unscripted, it answers no expansions.
   Future<GameSearchResults> Function(GameExpansionsTarget target)?
   onFetchExpansions;
+
+  /// Every [updateGame] asked for, in order, with exactly what it was given.
+  final List<GameUpdate> updates = [];
 
   /// The targets every [fetchExpansions] asked for, in order.
   final List<GameExpansionsTarget> expansionTargets = [];
@@ -66,6 +71,44 @@ class FakeGamesRemote implements GamesRemoteDataSource {
   Future<GameWithPlatformGames> fetchGame(String id) {
     calls.add('fetchGame($id)');
     return _run(onFetchGame, 'fetchGame')(id);
+  }
+
+  @override
+  Future<Game> updateGame(
+    String id, {
+    String? title,
+    String? subtitle,
+    String? description,
+    String? image,
+    String? thumbnail,
+    int? publishYear,
+    int? minPlayers,
+    int? maxPlayers,
+    int? minPlayTime,
+    int? maxPlayTime,
+    int? minAge,
+    double? complexity,
+    Set<ClearableGameField> clear = const {},
+  }) {
+    final update = GameUpdate(
+      id: id,
+      title: title,
+      subtitle: subtitle,
+      description: description,
+      image: image,
+      thumbnail: thumbnail,
+      publishYear: publishYear,
+      minPlayers: minPlayers,
+      maxPlayers: maxPlayers,
+      minPlayTime: minPlayTime,
+      maxPlayTime: maxPlayTime,
+      minAge: minAge,
+      complexity: complexity,
+      clear: clear,
+    );
+    updates.add(update);
+    calls.add('updateGame($update)');
+    return _run(onUpdateGame, 'updateGame')(id, update);
   }
 
   @override
@@ -125,6 +168,77 @@ class FakeGamesRemote implements GamesRemoteDataSource {
 
   static T _run<T>(T? handler, String name) =>
       handler ?? (throw StateError('$name was not scripted'));
+}
+
+/// One [GamesRemoteDataSource.updateGame] call as [FakeGamesRemote] recorded
+/// it: the id, every field as it was passed, and the fields to [clear].
+@immutable
+class GameUpdate {
+  const GameUpdate({
+    required this.id,
+    this.title,
+    this.subtitle,
+    this.description,
+    this.image,
+    this.thumbnail,
+    this.publishYear,
+    this.minPlayers,
+    this.maxPlayers,
+    this.minPlayTime,
+    this.maxPlayTime,
+    this.minAge,
+    this.complexity,
+    this.clear = const {},
+  });
+
+  final String id;
+  final String? title;
+  final String? subtitle;
+  final String? description;
+  final String? image;
+  final String? thumbnail;
+  final int? publishYear;
+  final int? minPlayers;
+  final int? maxPlayers;
+  final int? minPlayTime;
+  final int? maxPlayTime;
+  final int? minAge;
+  final double? complexity;
+  final Set<ClearableGameField> clear;
+
+  /// The fields that were set, by wire name, as the request body carries
+  /// them, with each cleared one as null.
+  Map<String, Object?> get body => {
+    'title': ?title,
+    'subtitle': ?subtitle,
+    'description': ?description,
+    'image': ?image,
+    'thumbnail': ?thumbnail,
+    'publishYear': ?publishYear,
+    'minPlayers': ?minPlayers,
+    'maxPlayers': ?maxPlayers,
+    'minPlayTime': ?minPlayTime,
+    'maxPlayTime': ?maxPlayTime,
+    'minAge': ?minAge,
+    'complexity': ?complexity,
+    for (final field in clear) field.name: null,
+  };
+
+  @override
+  bool operator ==(Object other) =>
+      other is GameUpdate && other.id == id && mapEquals(other.body, body);
+
+  @override
+  int get hashCode => Object.hash(
+    id,
+    // Unordered, like `mapEquals`; a `MapEntry` has no hash of its own.
+    Object.hashAllUnordered(
+      body.entries.map((e) => Object.hash(e.key, e.value)),
+    ),
+  );
+
+  @override
+  String toString() => '$id $body';
 }
 
 /// A search as the fakes record it, over REST or the socket alike: [query],

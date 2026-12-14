@@ -39,6 +39,7 @@ import 'package:app_shell/src/widgets/crash_report_prompt.dart';
 import 'package:app_shell/src/widgets/database_recovery_notice.dart';
 import 'package:app_shell/src/widgets/detached_rehydrate.dart';
 import 'package:app_shell/src/widgets/feedback_review_screen.dart';
+import 'package:app_shell/src/widgets/late_caller_access.dart';
 import 'package:app_shell/src/widgets/leave_after_save.dart';
 import 'package:app_shell/src/widgets/offline_strip_host.dart';
 import 'package:app_shell/src/widgets/ownership_once_refreshed.dart';
@@ -345,6 +346,11 @@ class _BgeAppState extends State<BgeApp> {
   /// [_buildApiKeyCreateRoute].
   final ApiKeyCreateLeaveGuard _apiKeyCreateGuard = ApiKeyCreateLeaveGuard();
 
+  /// What the router asks before it takes the page that edits a game away
+  /// (#1290). The page answers it while it is mounted: see
+  /// [_buildGameEditRoute].
+  final GameEditLeaveGuard _gameEditGuard = GameEditLeaveGuard();
+
   /// The app-level messenger, so a message that belongs to no screen (a deep
   /// link that couldn't be opened) has somewhere to show (#984).
   final GlobalKey<ScaffoldMessengerState> _rootMessenger =
@@ -436,6 +442,17 @@ class _BgeAppState extends State<BgeApp> {
   /// [_goneReporter]: the stream outlives sessions, and a game one user may
   /// not read must not come down from the next user's shelves (#734).
   final StreamController<String> _gamesFoundGone =
+      StreamController<String>.broadcast();
+
+  /// Each game whose edits were saved (#1290), told to every game page
+  /// open, which reads the game again if it is the one. The edit page tells
+  /// it as each save lands, so the game's page beneath reads it again
+  /// however the edit page was reached, through Edit or straight from a
+  /// link, and even when the user left before the save landed.
+  ///
+  /// Told only while the session that saved it is live, as [_gamesFoundGone]
+  /// is: the stream outlives sessions.
+  final StreamController<String> _gamesEdited =
       StreamController<String>.broadcast();
 
   /// Whose session home is built for, and on which server, set by
@@ -549,6 +566,8 @@ class _BgeAppState extends State<BgeApp> {
       gameBrowseBuilder: _buildGameBrowseRoute,
       gameSearchBuilder: _buildGameSearchRoute,
       gameDetailBuilder: _buildGameDetailRoute,
+      gameEditBuilder: _buildGameEditRoute,
+      gameEditExit: _gameEditGuard.mayLeave,
       eventOverviewBuilder: _buildEventOverviewRoute,
       eventGroupBuilder: _buildEventGroupRoute,
       eventCreateBuilder: _buildEventCreateRoute,
@@ -2968,6 +2987,15 @@ class _BgeAppState extends State<BgeApp> {
   /// rest, through [_detailCollection], which resolves the repository when
   /// it is used (#45, #708). Without one, as on a signed-out server, the
   /// platforms are plain labels and the screen offers no add.
+  ///
+  /// Edit pushes the game's edit page (#1290) for a user the session's
+  /// [CallerAccessRepository] lets change the game. A save there reads the
+  /// game again through [_gamesEdited], not through the push. Without an
+  /// access to ask, as on a signed-out server, the screen offers no Edit.
+  /// The access and the user, for a game they created, are both resolved
+  /// late, as the edit page's are: a link to the edit page builds this page
+  /// beneath it in the same go, while the session scope may still be
+  /// installing ([_lateCallerAccess], [_sessionViewer]).
   Widget? _buildGameDetailRoute(BuildContext context, String gameId) {
     final container = _catalogContainer();
     if (container == null) return null;
@@ -2978,6 +3006,58 @@ class _BgeAppState extends State<BgeApp> {
       cache: _gamesCache(container),
       onGone: _goneReporter(_sessionLease(container)),
       collection: _detailCollection(container),
+      access: _lateCallerAccess(container, _homeSession),
+      userId: _sessionViewer(container),
+      onEdit: (id) => context.push<void>(AppRoutes.gameEditOf(id)),
+      edited: _gamesEdited.stream,
+    );
+  }
+
+  /// The #1290 page for editing the game [gameId]. Same gate as
+  /// [_buildGameDetailRoute].
+  ///
+  /// Not gated on the user's access: a deep link by someone who may not
+  /// change the game reaches the page, which says they can't, by the same
+  /// check that shows the detail's Edit, made in the page. The access and
+  /// the user are both resolved when the page asks, not here: a route built
+  /// while the session scope is still being installed finds neither yet
+  /// ([_lateCallerAccess], [_sessionViewer]).
+  ///
+  /// Leaving is a pop: the route is the detail's child, so the game is
+  /// always beneath it, whether the page was pushed from there or a link
+  /// built it there. Each save that changed the game tells [_gamesEdited],
+  /// which the game's page beneath hears and reads the game again.
+  ///
+  /// The page answers [_gameEditGuard], which the router asks before it
+  /// takes the page's route away: the browser's Back and a move elsewhere
+  /// pop nothing, so the page can't refuse them itself.
+  Widget? _buildGameEditRoute(BuildContext context, String gameId) {
+    final container = _catalogContainer();
+    if (container == null) return null;
+
+    final session = _sessionLease(container);
+    return GameEditScreen(
+      gameId: gameId,
+      remote: container.get<GamesRemoteDataSource>(),
+      access: _lateCallerAccess(container, _homeSession),
+      userId: _sessionViewer(container),
+      session: session,
+      leaveGuard: _gameEditGuard,
+      // Told only while the session that saved it is live, as
+      // [_gamesFoundGone] is: the stream outlives sessions.
+      onSaved: () {
+        if (session.isLive && !_gamesEdited.isClosed) {
+          _gamesEdited.add(gameId);
+        }
+      },
+      // The screen leaves only while its own route is current, so this asks
+      // only the session (#928): a user switch ends it in the same turn that
+      // it routes away, before the navigator rebuilds. [leaveIfCurrent]
+      // would ask the route of this builder's context, which sits above the
+      // page, not the page's own.
+      onLeave: (saved) {
+        if (session.isLive) context.pop(saved);
+      },
     );
   }
 
@@ -3199,7 +3279,7 @@ class _BgeAppState extends State<BgeApp> {
   /// screen offers neither Invite nor the list without both.
   ///
   /// The viewer, who says whose rows on the list are their own, is the
-  /// session scope's user: see [_eventViewer], which the screen asks again
+  /// session scope's user: see [_sessionViewer], which the screen asks again
   /// with each thing the event shows. While it names nobody, the screen
   /// reads the viewer from their own row on the event.
   ///
@@ -3248,7 +3328,7 @@ class _BgeAppState extends State<BgeApp> {
           : (ctx) => ctx.push<void>(AppRoutes.eventEditOf(eventId)),
       inviteRemote: _eventInviteClient(container),
       partyInvites: _partyInviteClient(container),
-      viewerUserId: _eventViewer(container),
+      viewerUserId: _sessionViewer(container),
       onInvite: container.isRegistered<UserRemoteDataSource>()
           ? (ctx, args) => ctx.push<EventInviteRequest>(
               AppRoutes.eventInviteOf(eventId),
@@ -3399,16 +3479,17 @@ class _BgeAppState extends State<BgeApp> {
     };
   }
 
-  /// Answers who the event screen's viewer is (#1119): the session scope's
-  /// user when the route is built, as [_confirmSession] takes it. Null where
-  /// the composition has no user session to name one.
+  /// Answers who the signed-in user is, for the event screen's viewer
+  /// (#1119) and for whether a game is one the user created (#1290): the
+  /// session scope's user when the route is built, as [_confirmSession]
+  /// takes it. Null where the composition has no user session to name one.
   ///
   /// A route built while that scope is still being installed finds no user
   /// yet, and nothing builds it again once there is one. So the answer is
   /// taken from the scope at the first ask that finds one, and only while
   /// the lease the route was built under is live: a later session's user is
   /// never taken for this one's. Until then it is null.
-  static String? Function()? _eventViewer(DependencyContainer container) {
+  static String? Function()? _sessionViewer(DependencyContainer container) {
     if (!container.isRegistered<UserSessionScope>()) return null;
     final scope = container.get<UserSessionScope>();
     final lease = _sessionLease(container);
@@ -3528,6 +3609,25 @@ class _BgeAppState extends State<BgeApp> {
       container.isRegistered<CallerAccessRepository>()
       ? container.get<CallerAccessRepository>()
       : null;
+
+  /// The session's [CallerAccessRepository], resolved when it is first
+  /// asked rather than now (#1290), for a page that waits on its answer.
+  ///
+  /// A route built while the user's session scope is still being installed
+  /// finds the session's lease but not yet its reader, and nothing builds
+  /// the route again once there is one: see [LateCallerAccess], which looks
+  /// again each time [sessionLive] moves, as [_homeSession] does once the
+  /// session is live. The reader itself where it is already registered, and
+  /// null where the composition hosts no user session to register one.
+  static CallerAccessRepository? _lateCallerAccess(
+    DependencyContainer container,
+    Listenable sessionLive,
+  ) {
+    final access = _callerAccess(container);
+    if (access != null) return access;
+    if (!container.isRegistered<UserSessionScope>()) return null;
+    return LateCallerAccess(container, _sessionLease(container), sessionLive);
+  }
 
   /// The #41 DataGateway list: the per-server [DataGatewayRemoteDataSource]
   /// and the session's [CallerAccessRepository] from the active server's
@@ -4296,6 +4396,7 @@ class _BgeAppState extends State<BgeApp> {
     unawaited(_themeModeCubit?.close());
     unawaited(_localeCubit?.close());
     unawaited(_gamesFoundGone.close());
+    unawaited(_gamesEdited.close());
     final deepLinkHandler = widget.deepLinkHandler;
     if (widget.disposeDeepLinkHandlerOnDispose && deepLinkHandler != null) {
       unawaited(deepLinkHandler.dispose());

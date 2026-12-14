@@ -336,6 +336,17 @@ abstract final class AppRoutes {
   static String gameDetailOf(String gameId) =>
       '$games/${Uri.encodeComponent(gameId)}';
 
+  /// The page for editing one game's details (#1290), beneath its detail, as
+  /// [eventEdit] is beneath its event. Build a concrete location with
+  /// [gameEditOf].
+  static const gameEdit = '$gameDetail/$_gameEditSegment';
+
+  static const _gameEditSegment = 'edit';
+
+  /// The location of the page for editing one game's details.
+  static String gameEditOf(String gameId) =>
+      '${gameDetailOf(gameId)}/$_gameEditSegment';
+
   /// The signed-in user's events overview (#497). Plural, like [games]: it
   /// lists many events, not one thing the user has. Not the reserved
   /// `/server/:serverId/event/:eventId` deep link, which names a server.
@@ -1065,6 +1076,23 @@ typedef GameDetailScreenBuilder = Widget? Function(
   String gameId,
 );
 
+/// Builds the page for editing one game's details (#1290) for the
+/// [AppRoutes.gameEdit] route, given the `:gameId` the path carried. Same
+/// null contract as [GameDetailScreenBuilder].
+typedef GameEditScreenBuilder = Widget? Function(
+  BuildContext context,
+  String gameId,
+);
+
+/// Asked before the router takes the [AppRoutes.gameEdit] route away
+/// (#1290): true lets it go, false keeps it. Supplied by `BgeApp`, which
+/// asks the page.
+///
+/// The page asks before a pop of its route itself while its form holds
+/// edits. This is for what a page can't refuse: the browser's Back, and a
+/// move to another location, which take a route without popping it.
+typedef GameEditExit = FutureOr<bool> Function();
+
 /// Builds the events overview (#497) for the [AppRoutes.events] route.
 /// Supplied by `BgeApp`; returns null at navigation time when no active
 /// server is resolvable or its container carries no `EventRepository`
@@ -1347,6 +1375,8 @@ GoRouter buildAppRouter({
   GameBrowseScreenBuilder? gameBrowseBuilder,
   GameSearchScreenBuilder? gameSearchBuilder,
   GameDetailScreenBuilder? gameDetailBuilder,
+  GameEditScreenBuilder? gameEditBuilder,
+  GameEditExit? gameEditExit,
   EventOverviewScreenBuilder? eventOverviewBuilder,
   EventGroupScreenBuilder? eventGroupBuilder,
   EventCreateScreenBuilder? eventCreateBuilder,
@@ -2131,6 +2161,34 @@ GoRouter buildAppRouter({
                             const NotYetAvailableScreen(),
                       );
                     },
+                    // #1290: the edit page is the game's child, so a `go`
+                    // straight to it builds the game beneath, which its
+                    // leaving pops back to. No push opened it then, so the
+                    // game hears of a save from the shell, never from a
+                    // push's result.
+                    routes: [
+                      GoRoute(
+                        path: AppRoutes._gameEditSegment,
+                        // The page asks before its edits are lost, as the
+                        // API key page asks before its secret is: it
+                        // answers a pop itself, and this is for the
+                        // browser's Back and a move elsewhere, which pop
+                        // nothing. A bootstrap move asks no one.
+                        onExit: gameEditExit == null
+                            ? null
+                            : (context, state) =>
+                                  refreshing ? true : gameEditExit(),
+                        pageBuilder: (context, state) {
+                          final id =
+                              state.pathParameters[AppRoutes.gameIdParam] ?? '';
+                          return _materialPage(
+                            state,
+                            gameEditBuilder?.call(context, id) ??
+                                const NotYetAvailableScreen(),
+                          );
+                        },
+                      ),
+                    ],
                   ),
                 ],
               ),

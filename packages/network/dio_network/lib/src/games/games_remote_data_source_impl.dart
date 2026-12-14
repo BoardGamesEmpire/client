@@ -126,6 +126,90 @@ class GamesRemoteDataSourceImpl implements GamesRemoteDataSource {
   }
 
   @override
+  Future<Game> updateGame(
+    String id, {
+    String? title,
+    String? subtitle,
+    String? description,
+    String? image,
+    String? thumbnail,
+    int? publishYear,
+    int? minPlayers,
+    int? maxPlayers,
+    int? minPlayTime,
+    int? maxPlayTime,
+    int? minAge,
+    double? complexity,
+    Set<ClearableGameField> clear = const {},
+  }) async {
+    _checkGameId(id);
+
+    // A field given a value and also cleared has no one meaning.
+    final set = <ClearableGameField, Object?>{
+      ClearableGameField.subtitle: subtitle,
+      ClearableGameField.description: description,
+      ClearableGameField.image: image,
+      ClearableGameField.thumbnail: thumbnail,
+      ClearableGameField.publishYear: publishYear,
+      ClearableGameField.minPlayers: minPlayers,
+      ClearableGameField.maxPlayers: maxPlayers,
+      ClearableGameField.minPlayTime: minPlayTime,
+      ClearableGameField.maxPlayTime: maxPlayTime,
+      ClearableGameField.minAge: minAge,
+      ClearableGameField.complexity: complexity,
+    };
+    for (final field in clear) {
+      if (set[field] != null) {
+        throw ArgumentError.value(
+          field.name,
+          field.name,
+          'is both set and cleared',
+        );
+      }
+    }
+
+    // Omitted, not nulled: on this route an explicit null CLEARS a field,
+    // where the client's own contract is that null means leave-unchanged. A
+    // field in [clear] is the one thing sent as null. The enum's names are
+    // the wire names. `reach` is not a parameter, so it is never sent (#1290).
+    final body = <String, dynamic>{
+      'title': ?title,
+      'subtitle': ?subtitle,
+      'description': ?description,
+      'image': ?image,
+      'thumbnail': ?thumbnail,
+      'publishYear': ?publishYear,
+      'minPlayers': ?minPlayers,
+      'maxPlayers': ?maxPlayers,
+      'minPlayTime': ?minPlayTime,
+      'maxPlayTime': ?maxPlayTime,
+      'minAge': ?minAge,
+      'complexity': ?complexity,
+      for (final field in clear) field.name: null,
+    };
+    if (body.isEmpty) {
+      throw ArgumentError.value(
+        body,
+        'fields',
+        'at least one field must be supplied or cleared: the server rejects '
+            'an empty patch with a 400',
+      );
+    }
+
+    const action = 'Game update';
+    const failures = _GamesFailures(row: _Row.game);
+    return sendForParsed(
+      () =>
+          _dio.patch<String>('$_basePath/$id', options: _plainBody, data: body),
+      action: action,
+      family: failures,
+      // The bare row: the answer carries no relations, so nothing here reads
+      // them.
+      map: (body) => _mapGame(requireObject(body['game'], 'game')),
+    );
+  }
+
+  @override
   Future<GameSearchResults> search(
     String query, {
     int limit = GamesRemoteDataSource.searchPageSize,
@@ -559,7 +643,10 @@ final class _GamesFailures extends RemoteFailureFamily<GamesRemoteException> {
 
   /// What the path names, which is what lets an application 404 mean that it
   /// is gone. Null for a list or write route: those are never absent, so
-  /// their 404 means the route is not deployed.
+  /// their 404 means the route is not deployed. The game's update names a
+  /// game all the same, so its 404 is [GameNotFoundException], which can
+  /// still be a route not deployed: its caller reads the game to tell
+  /// (#1290).
   final _Row? row;
 
   /// Every answer here is a conclusion about the caller or about a game,
