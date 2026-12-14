@@ -1,8 +1,9 @@
-import 'package:events/src/sync/page_one.dart';
+import 'package:hydration/hydration.dart';
 import 'package:interfaces/repositories.dart';
 import 'package:models/domain.dart';
 import 'package:network_interface/network_interface.dart';
 import 'package:observability/observability.dart';
+import 'package:session_check/session_check.dart';
 
 /// What one [EventHydrator.hydrate] pass achieved.
 ///
@@ -166,18 +167,25 @@ class EventHydrator {
     // Whether page 1's purge ran, which makes a drain that reaches the end
     // windowed rather than drained.
     var windowed = false;
-    var page = 1;
 
-    while (true) {
-      final PaginatedResult<EventSnapshot> result;
-      try {
-        // Archived events stay cached so Unarchive stays reachable (#502).
-        result = await _remote.fetchEvents(
-          page: page,
-          limit: limit,
-          includeArchived: true,
-        );
-      } on Object catch (error, stackTrace) {
+    final end = await drainPages<EventSnapshot>(
+      // Archived events stay cached so Unarchive stays reachable (#502).
+      fetch: (page) =>
+          _remote.fetchEvents(page: page, limit: limit, includeArchived: true),
+      take: _take,
+      pastPageOne: (pageOne) async {
+        final newerThan = _windowFloor(pageOne);
+        if (newerThan == null) return true;
+        if (!await _purge(pageOne.items, purgeable, newerThan: newerThan)) {
+          return false;
+        }
+        windowed = true;
+        return true;
+      },
+    );
+
+    switch (end) {
+      case PagesFetchFailed(:final page, :final error, :final stackTrace):
         // `Object`, not `EventRemoteException`: the data source throws
         // ArgumentError for paging it rejects locally, outside its own
         // taxonomy. Nothing retries here: user-session activate is the retry
@@ -191,42 +199,15 @@ class EventHydrator {
           context: {'page': page, 'limit': limit},
         );
         return EventHydrateOutcome.failed;
-      }
-
-      if (!await _confirmed(page)) return EventHydrateOutcome.failed;
-
-      try {
-        // The whole page in one write, so a screen watching the list
-        // rebuilds once for it rather than once per event.
-        await _repo.cacheEvents(
-          result.items,
-          source: EventAccessSource.attending,
-        );
-      } on Object catch (error, stackTrace) {
-        // Ordinarily worth rethrowing, since a disposed repository is a real
-        // fault, but not out of here. See the class doc.
-        _logger.warn(
-          'Event hydrate stopped on a failed cache write',
-          error: error,
-          stackTrace: stackTrace,
-          context: {'page': page, 'limit': limit},
-        );
+      case PagesStopped():
+        // The page step logged why.
         return EventHydrateOutcome.failed;
-      }
-
-      if (!result.meta.hasMore) {
-        if (page == 1) return _finishWholeList(result, purgeable);
-        return windowed
-            ? EventHydrateOutcome.windowed
-            : EventHydrateOutcome.drained;
-      }
-
-      // `hasMore` past the last page the server itself counted is an
-      // envelope that contradicts itself, and nothing else would stop the
-      // drain until the server refused a page past its offset ceiling, a
-      // thousand requests on at the default limit. Checked before page 1's
-      // purge, so a page 1 like that purges nothing.
-      if (page >= result.meta.totalPages) {
+      case PagesOverran(:final page, :final result):
+        // `hasMore` past the last page the server itself counted is an
+        // envelope that contradicts itself, and nothing else would stop the
+        // drain until the server refused a page past its offset ceiling, a
+        // thousand requests on at the default limit. Checked before page 1's
+        // purge, so a page 1 like that purges nothing.
         _logger.warn(
           'Event list reports another page past its own last page; ending '
           'the drain. The cached set is NOT complete.',
@@ -238,50 +219,48 @@ class EventHydrator {
           },
         );
         return EventHydrateOutcome.failed;
-      }
-
-      if (page == 1) {
-        final newerThan = _windowFloor(result);
-        if (newerThan != null) {
-          if (!await _purge(result.items, purgeable, newerThan: newerThan)) {
-            return EventHydrateOutcome.failed;
-          }
-          windowed = true;
-        }
-      }
-
-      page++;
+      case PagesLast(:final page, :final result):
+        if (page == 1) return _finishWholeList(result, purgeable);
+        return windowed
+            ? EventHydrateOutcome.windowed
+            : EventHydrateOutcome.drained;
     }
+  }
+
+  /// Writes [result], page [page], once the session says it is still this
+  /// user's. False ends the pass as failed, and says why.
+  Future<bool> _take(PaginatedResult<EventSnapshot> result, int page) async {
+    if (!await _confirmed(page)) return false;
+
+    try {
+      // The whole page in one write, so a screen watching the list
+      // rebuilds once for it rather than once per event.
+      await _repo.cacheEvents(
+        result.items,
+        source: EventAccessSource.attending,
+      );
+    } on Object catch (error, stackTrace) {
+      // Ordinarily worth rethrowing, since a disposed repository is a real
+      // fault, but not out of here. See the class doc.
+      _logger.warn(
+        'Event hydrate stopped on a failed cache write',
+        error: error,
+        stackTrace: stackTrace,
+        context: {'page': page, 'limit': limit},
+      );
+      return false;
+    }
+    return true;
   }
 
   /// Whether the page that just came back may be written: [confirmSession]
   /// said yes, or there is none to ask. A no is logged.
-  Future<bool> _confirmed(int page) async {
-    final confirm = confirmSession;
-    if (confirm == null) return true;
-
-    final bool confirmed;
-    try {
-      confirmed = await confirm();
-    } on Object catch (error, stackTrace) {
-      // The guard behind it never throws, but nothing may escape from here.
-      _logger.warn(
-        'Event hydrate stopped: the session could not be checked',
-        error: error,
-        stackTrace: stackTrace,
-        context: {'page': page},
-      );
-      return false;
-    }
-    if (!confirmed) {
-      _logger.info(
-        'Event hydrate stopped: a page came back once the session could no '
-        "longer be confirmed as this user's",
-        context: {'page': page},
-      );
-    }
-    return confirmed;
-  }
+  Future<bool> _confirmed(int page) => sessionConfirmed(
+    confirmSession,
+    logger: _logger,
+    stopped: 'Event hydrate stopped',
+    context: {'page': page},
+  );
 
   /// Ends a pass whose page 1 says it is the whole list, purging against it
   /// when its envelope agrees with itself and it sent every event it counts.

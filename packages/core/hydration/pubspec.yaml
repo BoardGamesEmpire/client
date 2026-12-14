@@ -1,5 +1,5 @@
 name: hydration
-description: "The hydrate pass every cached feature shares: one status and one single-flight pass (#407)"
+description: "The hydrate pass every cached feature shares: one status, one single-flight pass (#407), and one page loop with its page-1 rule (#783)"
 publish_to: none
 
 environment:
@@ -10,6 +10,8 @@ dependencies:
   equatable: ^2.1.0
   interfaces:
     path: ../interfaces
+  network_interface:
+    path: ../../network/network_interface
   observability:
     path: ../observability
 

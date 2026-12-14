@@ -5,6 +5,7 @@ import 'package:network_interface/network_interface.dart';
 import 'package:profile/profile.dart';
 
 import 'support/fake_user_profile_remote.dart';
+import 'support/recording_logger.dart';
 
 const _patch = ProfilePatch(bio: SettingValue.set('Hello'));
 
@@ -305,6 +306,35 @@ void main() {
         );
       }
     });
+
+    late RecordingLogger checkLogger;
+    blocTest<ProfileBloc, ProfileState>(
+      'a session check that throws fails the save and is logged (#630)',
+      build: () => ProfileBloc(
+        remote: remote,
+        confirmSession: () async => throw StateError('no'),
+        logger: checkLogger = RecordingLogger(),
+      ),
+      seed: () => loaded,
+      act: (bloc) => bloc.add(const ProfileSaveRequested(_patch)),
+      expect: () => [
+        loaded.copyWith(saving: true),
+        loaded.copyWith(
+          saving: false,
+          saveFailure: () => ProfileSaveFailure.failed,
+        ),
+      ],
+      verify: (_) {
+        expect(remote.updateCalls, isEmpty);
+        expect(checkLogger.lines, hasLength(1));
+        expect(checkLogger.lines.single.level, 'warn');
+        expect(
+          checkLogger.lines.single.message,
+          'Profile save not sent: the session could not be checked',
+        );
+        expect(checkLogger.lines.single.error, isA<StateError>());
+      },
+    );
 
     blocTest<ProfileBloc, ProfileState>(
       'an empty patch sends nothing',

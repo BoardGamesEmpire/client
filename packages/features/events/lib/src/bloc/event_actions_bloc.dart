@@ -6,6 +6,7 @@ import 'package:interfaces/repositories.dart';
 import 'package:models/domain.dart';
 import 'package:network_interface/network_interface.dart';
 import 'package:observability/observability.dart';
+import 'package:session_check/session_check.dart';
 
 /// Deletes an event from its detail screen (#501), and adds, changes and
 /// removes its dates (#506), beside the `EventDetailBloc` that reads it.
@@ -308,28 +309,8 @@ class EventActionsBloc extends Bloc<EventActionsEvent, EventActionsState> {
   /// Whether the session is still this cache's user's: `confirmSession` said
   /// yes, or there is none to ask. A no is logged, as is a throw, each
   /// saying what [stopped].
-  Future<bool> _confirmed(String stopped) async {
-    final confirm = _confirmSession;
-    if (confirm == null) return true;
-
-    final bool confirmed;
-    try {
-      confirmed = await confirm();
-    } on Object catch (error, stackTrace) {
-      _logger.warn(
-        '$stopped: the session could not be checked',
-        error: error,
-        stackTrace: stackTrace,
-      );
-      return false;
-    }
-    if (!confirmed) {
-      _logger.info(
-        "$stopped: the session could not be confirmed as this user's",
-      );
-    }
-    return confirmed;
-  }
+  Future<bool> _confirmed(String stopped) =>
+      sessionConfirmed(_confirmSession, logger: _logger, stopped: stopped);
 
   /// Removes [eventId], which the server deleted, from the cache.
   Future<void> _remove(String eventId) async {

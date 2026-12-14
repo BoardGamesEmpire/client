@@ -6,6 +6,7 @@ import 'package:invites/invites.dart' show InviteAnswerResult, InvitePages;
 import 'package:models/domain.dart';
 import 'package:network_interface/network_interface.dart';
 import 'package:observability/observability.dart';
+import 'package:session_check/session_check.dart';
 
 /// Whether the viewer [viewerUserId] sent [invite]. Their own invite is
 /// withdrawn and anyone else's revoked: the server refuses a revoke of an
@@ -395,30 +396,11 @@ class EventInvitesBloc extends Bloc<EventInvitesEvent, EventInvitesState> {
 
   /// Whether the session is still the viewer's: `confirmSession` said yes,
   /// or there is none to ask. A no is logged, as is a throw.
-  Future<bool> _confirmed(EventInviteWrite write) async {
-    final confirm = _confirmSession;
-    if (confirm == null) return true;
-
-    final bool confirmed;
-    try {
-      confirmed = await confirm();
-    } on Object catch (error, stackTrace) {
-      _logger.warn(
-        'Event invite ${write.name} not sent: the session could not be '
-        'checked',
-        error: error,
-        stackTrace: stackTrace,
-      );
-      return false;
-    }
-    if (!confirmed) {
-      _logger.info(
-        'Event invite ${write.name} not sent: the session could not be '
-        "confirmed as the viewer's",
-      );
-    }
-    return confirmed;
-  }
+  Future<bool> _confirmed(EventInviteWrite write) => sessionConfirmed(
+    _confirmSession,
+    logger: _logger,
+    stopped: 'Event invite ${write.name} not sent',
+  );
 
   /// Whether the server's list, open and expired invites, holds [invite].
   static bool _listed(PartyInvite invite) =>

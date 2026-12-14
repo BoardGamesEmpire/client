@@ -635,12 +635,17 @@ void main() {
 
     test('a page 1 that sends fewer households than it counts is drained: '
         'cached, not purged', () async {
-      // The backend's contract allows a short page, since a read may filter
-      // rows after counting them. So the pass did not fail: every row the
-      // server sent is cached. But the count comes from the same
-      // membership-scoped read as the rows, so a household it counts and the
-      // page leaves out is one the user still belongs to, and nothing may be
-      // purged against it.
+      // The API reads the rows and the count together, so a page 1 short of
+      // its count came through something else, a proxy or a truncated
+      // response (see judgeWholeList). It doesn't contradict itself, so the
+      // pass did not fail: every row the server sent is cached. But the count
+      // comes from the same membership-scoped read as the rows, so a
+      // household it counts and the page leaves out is one the user still
+      // belongs to, and nothing may be purged against it, even with a
+      // membership the cache could purge.
+      when(
+        () => repo.purgeableMemberships(),
+      ).thenAnswer((_) async => {'h-extra': 'm-extra'});
       when(
         () => remote.fetchHouseholds(
           page: any(named: 'page'),
@@ -752,6 +757,55 @@ void main() {
       expect(outcome, HydrateOutcome.failed);
       expect(writtenIds(), ['h-1']);
     });
+
+    test(
+      'a session check that throws fails the pass and is logged (#630)',
+      () async {
+        final logger = MockBgeLogger();
+        when(
+          () => remote.fetchHouseholds(
+            page: any(named: 'page'),
+            limit: any(named: 'limit'),
+          ),
+        ).thenAnswer(
+          (_) async => _page(
+            ids: ['h-1'],
+            page: 1,
+            limit: 100,
+            total: 1,
+            hasMore: false,
+          ),
+        );
+
+        final outcome = await HouseholdHydrator(
+          repository: repo,
+          remote: remote,
+          logger: logger,
+          confirmSession: () async => throw StateError('x'),
+        ).hydrate();
+
+        expect(outcome, HydrateOutcome.failed);
+        verifyNever(() => repo.cacheHouseholdWithRoster(any(), any()));
+        verifyNever(
+          () => repo.purgeHouseholdsAbsentFrom(
+            any(),
+            purgeable: any(named: 'purgeable'),
+          ),
+        );
+        final warned = verify(
+          () => logger.warn(
+            captureAny(),
+            error: captureAny(named: 'error'),
+            stackTrace: any(named: 'stackTrace'),
+            context: any(named: 'context'),
+          ),
+        ).captured;
+        expect(warned, [
+          'Household hydrate stopped: the session could not be checked',
+          isA<StateError>(),
+        ]);
+      },
+    );
 
     test('purges nothing against a single page it could not confirm', () async {
       when(

@@ -1,6 +1,8 @@
+import 'package:hydration/hydration.dart';
 import 'package:interfaces/repositories.dart';
 import 'package:network_interface/network_interface.dart';
 import 'package:observability/observability.dart';
+import 'package:session_check/session_check.dart';
 
 /// What one [HouseholdHydrator.hydrate] pass achieved.
 ///
@@ -140,13 +142,31 @@ class HouseholdHydrator {
       );
       return HydrateOutcome.failed;
     }
-    var page = 1;
 
-    while (true) {
-      final PaginatedResult<HouseholdWithMembers> result;
-      try {
-        result = await _remote.fetchHouseholds(page: page, limit: limit);
-      } on Object catch (error, stackTrace) {
+    final end = await drainPages<HouseholdWithMembers>(
+      fetch: (page) => _remote.fetchHouseholds(page: page, limit: limit),
+      take: (result, page) async {
+        if (!await _confirmed(page)) return false;
+
+        try {
+          await _cache(result.items);
+        } on Object catch (error, stackTrace) {
+          // Ordinarily worth rethrowing — a disposed repository is a real
+          // fault — but not out of here. See the class doc.
+          _logger.warn(
+            'Household hydrate stopped on a failed cache write',
+            error: error,
+            stackTrace: stackTrace,
+            context: {'page': page, 'limit': limit},
+          );
+          return false;
+        }
+        return true;
+      },
+    );
+
+    switch (end) {
+      case PagesFetchFailed(:final page, :final error, :final stackTrace):
         // Deliberately `Object`, not `HouseholdRemoteException`: the data
         // source validates paging locally and throws **ArgumentError** —
         // outside its own taxonomy — before spending a round trip. A
@@ -164,105 +184,18 @@ class HouseholdHydrator {
           context: {'page': page, 'limit': limit},
         );
         return HydrateOutcome.failed;
-      }
-
-      final confirm = confirmSession;
-      if (confirm != null && !await confirm()) {
-        _logger.info(
-          'Household hydrate stopped: a page came back once the session could '
-          "no longer be confirmed as this user's",
-          context: {'page': page},
-        );
+      case PagesStopped():
+        // The page step logged why.
         return HydrateOutcome.failed;
-      }
-
-      try {
-        await _cache(result.items);
-      } on Object catch (error, stackTrace) {
-        // Ordinarily worth rethrowing — a disposed repository is a real
-        // fault — but not out of here. See the class doc.
-        _logger.warn(
-          'Household hydrate stopped on a failed cache write',
-          error: error,
-          stackTrace: stackTrace,
-          context: {'page': page, 'limit': limit},
-        );
-        return HydrateOutcome.failed;
-      }
-
-      if (!result.meta.hasMore) {
-        if (page > 1) return HydrateOutcome.drained;
-        // The purge deletes whatever page 1 leaves out, so `hasMore` alone
-        // does not license it: the rest of the envelope must also say this
-        // page is the whole list, and the rows are held to `total` too.
-        final counts = {
-          'rows': result.items.length,
-          'page': result.meta.page,
-          'totalPages': result.meta.totalPages,
-          'total': result.meta.total,
-          'limit': result.meta.limit,
-        };
-        // A page 1 contradicts itself when it is numbered as another page,
-        // counts other than one page, or counts fewer households than it
-        // sent. The server derives `totalPages` from `total` over `limit`,
-        // rounded up, so a single page counts one, or none when it is empty.
-        // Its own contract calls the last case broken.
-        if (result.meta.page != page ||
-            result.meta.totalPages != (result.meta.total == 0 ? 0 : 1) ||
-            result.meta.total > result.meta.limit ||
-            result.items.length > result.meta.total) {
-          _logger.warn(
-            'Household list reports page 1 as its last but contradicts '
-            'itself; purging nothing. The cached set is NOT complete.',
-            context: counts,
-          );
-          return HydrateOutcome.failed;
-        }
-        // A short page doesn't: the server may filter rows after counting.
-        // Every row it sent is cached, so the pass did not fail. But the
-        // count comes from the same membership-scoped read as the rows, so a
-        // household counted and not sent is one the user still belongs to,
-        // and the page licenses no purge.
-        if (result.items.length < result.meta.total) {
-          _logger.warn(
-            'Household list sent fewer households than it counts on its '
-            'only page; caching them and purging nothing.',
-            context: counts,
-          );
-          return HydrateOutcome.drained;
-        }
-        try {
-          final purged = await _repo.purgeHouseholdsAbsentFrom({
-            for (final item in result.items) item.household.id,
-          }, purgeable: purgeable);
-          if (purged.isNotEmpty) {
-            _logger.info(
-              'Household hydrate removed households the server no longer '
-              'lists for this user',
-              context: {'householdIds': purged.toList()..sort()},
-            );
-          }
-        } on Object catch (error, stackTrace) {
-          // A cache write like any other; see the one above.
-          _logger.warn(
-            'Household hydrate could not purge against a complete snapshot',
-            error: error,
-            stackTrace: stackTrace,
-          );
-          return HydrateOutcome.failed;
-        }
-        return HydrateOutcome.complete;
-      }
-
-      // `hasMore` past the last page the server itself counted is a
-      // self-contradictory envelope, and nothing else would stop the
-      // drain: it would walk to the server's page-depth ceiling and be
-      // terminated ~1000 wasted requests later by the ArgumentError the
-      // catch above now absorbs. Terminating on the server's own count
-      // keeps the loop bounded by data rather than by an error, and the set
-      // cannot be certified complete when the envelope disagrees with
-      // itself.
-      if (page >= result.meta.totalPages) {
+      case PagesOverran(:final page, :final result):
+        // `hasMore` past the last page the server itself counted is a
+        // self-contradictory envelope, and nothing else would stop the
+        // drain: it would walk to the server's page-depth ceiling and be
+        // terminated ~1000 wasted requests later by the ArgumentError the
+        // fetch above now absorbs. Terminating on the server's own count
+        // keeps the loop bounded by data rather than by an error, and the set
+        // cannot be certified complete when the envelope disagrees with
+        // itself.
         _logger.warn(
           'Household list reports another page past its own last page; '
           'ending the drain. The cached set is NOT complete.',
@@ -274,11 +207,83 @@ class HouseholdHydrator {
           },
         );
         return HydrateOutcome.failed;
-      }
-
-      page++;
+      case PagesLast(:final page, :final result):
+        if (page > 1) return HydrateOutcome.drained;
+        return _finishWholeList(result, purgeable);
     }
   }
+
+  /// Ends a pass whose page 1 says it is the whole list. The purge deletes
+  /// whatever page 1 leaves out, so `hasMore` alone does not license it:
+  /// [judgeWholeList] must also find the rest of the envelope saying this page
+  /// is the whole list, and the rows held to `total`.
+  Future<HydrateOutcome> _finishWholeList(
+    PaginatedResult<HouseholdWithMembers> pageOne,
+    Map<String, String> purgeable,
+  ) async {
+    final meta = pageOne.meta;
+    final counts = {
+      'rows': pageOne.items.length,
+      'page': meta.page,
+      'totalPages': meta.totalPages,
+      'total': meta.total,
+      'limit': meta.limit,
+    };
+    switch (judgeWholeList(meta, pageOne.items.length)) {
+      case WholeListVerdict.contradicts:
+        _logger.warn(
+          'Household list reports page 1 as its last but contradicts '
+          'itself; purging nothing. The cached set is NOT complete.',
+          context: counts,
+        );
+        return HydrateOutcome.failed;
+      case WholeListVerdict.short:
+        // Every row it sent is cached, so the pass did not fail. But the
+        // count comes from the same membership-scoped read as the rows, so a
+        // household counted and not sent is one the user still belongs to,
+        // and the page licenses no purge. `judgeWholeList` gives the
+        // reasoning: the server reads the rows and the count in one
+        // REPEATABLE READ and filters nothing after, so a short page did not
+        // come from the API.
+        _logger.warn(
+          'Household list sent fewer households than it counts on its '
+          'only page; caching them and purging nothing.',
+          context: counts,
+        );
+        return HydrateOutcome.drained;
+      case WholeListVerdict.whole:
+        try {
+          final purged = await _repo.purgeHouseholdsAbsentFrom({
+            for (final item in pageOne.items) item.household.id,
+          }, purgeable: purgeable);
+          if (purged.isNotEmpty) {
+            _logger.info(
+              'Household hydrate removed households the server no longer '
+              'lists for this user',
+              context: {'householdIds': purged.toList()..sort()},
+            );
+          }
+        } on Object catch (error, stackTrace) {
+          // A cache write like any other; see the drain's.
+          _logger.warn(
+            'Household hydrate could not purge against a complete snapshot',
+            error: error,
+            stackTrace: stackTrace,
+          );
+          return HydrateOutcome.failed;
+        }
+        return HydrateOutcome.complete;
+    }
+  }
+
+  /// Whether the page that just came back may be written: [confirmSession]
+  /// said yes, or there is none to ask. A no, or a throw, is logged.
+  Future<bool> _confirmed(int page) => sessionConfirmed(
+    confirmSession,
+    logger: _logger,
+    stopped: 'Household hydrate stopped',
+    context: {'page': page},
+  );
 
   /// Writes one page, each household with the roster the list embedded.
   Future<void> _cache(List<HouseholdWithMembers> items) async {

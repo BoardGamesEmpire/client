@@ -1250,6 +1250,25 @@ void main() {
       }
     });
 
+    test(
+      "a session that is no longer this user's is logged at info (#630)",
+      () async {
+        final bloc = await opened(confirmSession: () async => false);
+        await submit(bloc, untouched.copyWith(note: 'New'));
+
+        nothingSent();
+        expect(bloc.state.action, CopyAction.saveFailed);
+        expect(bloc.state.failure, CopyEditFailure.failed);
+        verify(
+          () => logger.info(
+            'Copy edit not sent: the session could not be confirmed as this '
+            "user's",
+            context: any(named: 'context'),
+          ),
+        ).called(1);
+      },
+    );
+
     test('its outcome is cleared once it is said, and not while one is under '
         'way', () async {
       final sending = Completer<CollectionCopy>();

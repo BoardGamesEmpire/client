@@ -7,6 +7,7 @@ import 'package:interfaces/repositories.dart';
 import 'package:models/domain.dart';
 import 'package:network_interface/network_interface.dart';
 import 'package:observability/observability.dart';
+import 'package:session_check/session_check.dart';
 
 /// Saves an edit of one event's own fields and its rules (#500).
 ///
@@ -217,24 +218,11 @@ class EditEventBloc extends Bloc<EditEventEvent, EditEventState> {
       fields.any(_maybeSaved.contains);
 
   /// Whether the session is still the cache's user's. A throw is a no.
-  Future<bool> _confirmed() async {
-    final confirm = _confirmSession;
-    if (confirm == null) return true;
-    try {
-      final confirmed = await confirm();
-      if (!confirmed) {
-        _logger.info("Event edit not sent: the session is not this user's");
-      }
-      return confirmed;
-    } on Object catch (error, stackTrace) {
-      _logger.warn(
-        'Event edit not sent: the session could not be checked',
-        error: error,
-        stackTrace: stackTrace,
-      );
-      return false;
-    }
-  }
+  Future<bool> _confirmed() => sessionConfirmed(
+    _confirmSession,
+    logger: _logger,
+    stopped: 'Event edit not sent',
+  );
 
   /// Runs [write], which caches [what]'s answer, and logs a write that
   /// throws or declines. The server has saved it either way, and the

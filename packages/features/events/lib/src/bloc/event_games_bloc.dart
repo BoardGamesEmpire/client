@@ -1,7 +1,6 @@
-import 'dart:async';
-
 import 'package:events/src/bloc/event_games_event.dart';
 import 'package:events/src/bloc/event_games_state.dart';
+import 'package:events/src/bloc/session_checked_reads.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:models/domain.dart';
 import 'package:network_interface/network_interface.dart';
@@ -203,31 +202,22 @@ class EventGamesBloc extends Bloc<EventGamesEvent, EventGamesState> {
   final Future<bool> Function()? _confirmSession;
   final BgeLogger _logger;
 
+  /// The sequencing of reads, and the session check every read and write
+  /// asks. A read's cancel signal is its own, completed by [close] (#851),
+  /// and a read that ends gone drops the one marked for the same event.
+  late final SessionCheckedReads<_PoolRead> _reads = SessionCheckedReads(
+    confirmSession: _confirmSession,
+    logger: _logger,
+  );
+
   /// Set once [close] starts. A send's or a read's answer can land after it,
   /// and emits nothing then.
-  bool _closing = false;
-
-  /// The read that is out's cancel signal, which [close] completes (#851).
-  /// One per read, dropped as the read ends, so a read that has ended leaves
-  /// nothing listening for the bloc's close.
-  Completer<void>? _cancelRead;
-
-  /// Whether a read is out, or asking the session before it goes.
-  bool _reading = false;
-
-  /// What to read once the read that is out ends: what the latest request
-  /// while it was out named. A read that ends gone drops it when it names the
-  /// same event (#851).
-  _PoolRead? _readAgain;
+  bool get _closing => _reads.closing;
 
   /// The event and attendees named last, by a request to read or a write
   /// that started. A write's closing read is for these, so a roster asked
   /// for while the write was out isn't read over by the one it started with.
   late _PoolRead _lastNamed;
-
-  /// Whether a retry joined the reads running now, which
-  /// [EventGamesState.refreshing] says until they end.
-  bool _retrying = false;
 
   /// The offered games taken back, done, since the read that is out started.
   /// Its answer can still hold them, so they are left out of it.
@@ -242,7 +232,7 @@ class EventGamesBloc extends Bloc<EventGamesEvent, EventGamesState> {
     EventGamesRetryRequested event,
     Emitter<EventGamesState> emit,
   ) {
-    _retrying = true;
+    _reads.retrying = true;
     // At once, before the session is asked, so the retry shows under way
     // from the press.
     if (!_closing) emit(state.copyWith(refreshing: true));
@@ -465,7 +455,7 @@ class EventGamesBloc extends Bloc<EventGamesEvent, EventGamesState> {
   /// the event's read, and a read before then would start in gone and, on
   /// its own 404, end failed (#851). Never throws.
   Future<void> _readAfterWrite(Emitter<EventGamesState> emit) async {
-    if (state.load == EventGamesLoad.gone && !_reading) return;
+    if (state.load == EventGamesLoad.gone && !_reads.reading) return;
     await _read(_lastNamed, emit);
   }
 
@@ -473,25 +463,8 @@ class EventGamesBloc extends Bloc<EventGamesEvent, EventGamesState> {
   /// came in meanwhile, once each run. While a read is out, this marks one
   /// more and returns. A read that ends gone drops the one marked for the
   /// same event (#851). Never throws.
-  Future<void> _read(_PoolRead read, Emitter<EventGamesState> emit) async {
-    if (_reading) {
-      _readAgain = read;
-      return;
-    }
-    _reading = true;
-    try {
-      _PoolRead? next = read;
-      while (next != null && !_closing) {
-        _readAgain = null;
-        await _readOnce(next, emit);
-        next = _readAgain;
-      }
-    } finally {
-      _readAgain = null;
-      _reading = false;
-      _retrying = false;
-    }
-  }
+  Future<void> _read(_PoolRead read, Emitter<EventGamesState> emit) =>
+      _reads.run(read, (next) => _readOnce(next, emit));
 
   /// Reads the pool [read] names once the session says yes, and fails it
   /// when the session says no. Never throws.
@@ -512,17 +485,18 @@ class EventGamesBloc extends Bloc<EventGamesEvent, EventGamesState> {
           EventGamesLoad.hidden || EventGamesLoad.gone => state.load,
           _ => EventGamesLoad.loading,
         },
-        refreshing: _retrying,
+        refreshing: _reads.retrying,
       ),
     );
 
-    final cancel = _cancelRead = Completer<void>();
     final List<OfferedGame> games;
     try {
-      games = await _remote.fetchGamesPool(
-        read.eventId,
-        attendeeIds: read.attendeeIds,
-        cancelled: cancel.future,
+      games = await _reads.cancellable(
+        (cancelled) => _remote.fetchGamesPool(
+          read.eventId,
+          attendeeIds: read.attendeeIds,
+          cancelled: cancelled,
+        ),
       );
     } on EventRemoteForbiddenException catch (error) {
       _logger.info('Pool not shown to this viewer', error: error);
@@ -547,8 +521,6 @@ class EventGamesBloc extends Bloc<EventGamesEvent, EventGamesState> {
       _logger.warn('Pool read failed', error: error, stackTrace: stackTrace);
       _readEnded(EventGamesLoad.failed, state.games, emit);
       return;
-    } finally {
-      _cancelRead = null;
     }
     if (!await _confirmed('Pool answer dropped')) {
       _readEnded(EventGamesLoad.failed, state.games, emit);
@@ -563,7 +535,7 @@ class EventGamesBloc extends Bloc<EventGamesEvent, EventGamesState> {
           games.where((game) => !_takenBackSinceRead.contains(game.id)),
         ),
         refreshFailed: false,
-        refreshing: _stillRefreshing,
+        refreshing: _reads.stillRefreshing,
       ),
     );
   }
@@ -584,8 +556,8 @@ class EventGamesBloc extends Bloc<EventGamesEvent, EventGamesState> {
       _readEnded(EventGamesLoad.failed, state.games, emit);
       return;
     }
-    if (load == EventGamesLoad.gone && _readAgain?.eventId == read.eventId) {
-      _readAgain = null;
+    if (load == EventGamesLoad.gone) {
+      _reads.dropQueuedWhere((queued) => queued.eventId == read.eventId);
     }
     _readEnded(load, const [], emit);
   }
@@ -602,40 +574,12 @@ class EventGamesBloc extends Bloc<EventGamesEvent, EventGamesState> {
         load: load,
         games: games,
         refreshFailed: load == EventGamesLoad.failed,
-        refreshing: _stillRefreshing,
+        refreshing: _reads.stillRefreshing,
       ),
     );
   }
 
-  /// Whether a retry is still under way as a read ends: one joined the
-  /// reads, and another is to run after this one.
-  bool get _stillRefreshing => _retrying && _readAgain != null;
-
-  /// Whether the session is still this viewer's: `confirmSession` said yes,
-  /// or there is none to ask. A no is logged, as is a throw, each saying
-  /// what [stopped].
-  Future<bool> _confirmed(String stopped) async {
-    final confirm = _confirmSession;
-    if (confirm == null) return true;
-
-    final bool confirmed;
-    try {
-      confirmed = await confirm();
-    } on Object catch (error, stackTrace) {
-      _logger.warn(
-        '$stopped: the session could not be checked',
-        error: error,
-        stackTrace: stackTrace,
-      );
-      return false;
-    }
-    if (!confirmed) {
-      _logger.info(
-        "$stopped: the session could not be confirmed as this user's",
-      );
-    }
-    return confirmed;
-  }
+  Future<bool> _confirmed(String stopped) => _reads.confirmed(stopped);
 
   void _onOutcomeDismissed(
     EventGamesOutcomeDismissed event,
@@ -647,9 +591,7 @@ class EventGamesBloc extends Bloc<EventGamesEvent, EventGamesState> {
 
   @override
   Future<void> close() {
-    _closing = true;
-    final cancel = _cancelRead;
-    if (cancel != null && !cancel.isCompleted) cancel.complete();
+    _reads.startClosing();
     return super.close();
   }
 }

@@ -1,6 +1,7 @@
 import 'package:events/src/bloc/event_actions_state.dart';
 import 'package:events/src/bloc/event_poll_event.dart';
 import 'package:events/src/bloc/event_poll_state.dart';
+import 'package:events/src/bloc/session_checked_reads.dart';
 import 'package:events/src/detail/event_actions.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:models/domain.dart';
@@ -143,20 +144,16 @@ class EventPollBloc extends Bloc<EventPollEvent, EventPollState> {
   final Future<bool> Function()? _confirmSession;
   final BgeLogger _logger;
 
+  /// The sequencing of reads, and the session check every read and vote
+  /// asks.
+  late final SessionCheckedReads<String> _reads = SessionCheckedReads(
+    confirmSession: _confirmSession,
+    logger: _logger,
+  );
+
   /// Set once [close] starts. A vote's or a read's answer can land after it,
   /// and emits nothing then.
-  bool _closing = false;
-
-  /// Whether a read is out, or asking the session before it goes.
-  bool _reading = false;
-
-  /// The event to read once the read that is out ends: the one the latest
-  /// request while it was out named.
-  String? _readAgain;
-
-  /// Whether a retry joined the reads running now, which
-  /// [EventPollState.refreshing] says until they end.
-  bool _retrying = false;
+  bool get _closing => _reads.closing;
 
   /// The dates with a vote out, or asking the session before it goes. Each
   /// date's handler sends the date's votes until none is queued.
@@ -182,7 +179,7 @@ class EventPollBloc extends Bloc<EventPollEvent, EventPollState> {
     EventPollRetryRequested event,
     Emitter<EventPollState> emit,
   ) {
-    _retrying = true;
+    _reads.retrying = true;
     // At once, before the session is asked, so the retry shows under way
     // from the press.
     if (!_closing) {
@@ -319,25 +316,8 @@ class EventPollBloc extends Bloc<EventPollEvent, EventPollState> {
   /// Reads the poll on [eventId], then again for each request that came in
   /// meanwhile, once each run. While a read is out, this marks one more and
   /// returns. Never throws.
-  Future<void> _read(String eventId, Emitter<EventPollState> emit) async {
-    if (_reading) {
-      _readAgain = eventId;
-      return;
-    }
-    _reading = true;
-    try {
-      String? next = eventId;
-      while (next != null && !_closing) {
-        _readAgain = null;
-        await _readOnce(next, emit);
-        next = _readAgain;
-      }
-    } finally {
-      _readAgain = null;
-      _reading = false;
-      _retrying = false;
-    }
-  }
+  Future<void> _read(String eventId, Emitter<EventPollState> emit) =>
+      _reads.run(eventId, (id) => _readOnce(id, emit));
 
   /// Reads the poll on [eventId] once the session says yes, and fails it
   /// when the session says no. Never throws.
@@ -361,7 +341,7 @@ class EventPollBloc extends Bloc<EventPollEvent, EventPollState> {
         pending: state.pending,
         outcome: state.outcome,
         refreshFailed: state.refreshFailed,
-        refreshing: _retrying,
+        refreshing: _reads.retrying,
       ),
     );
 
@@ -398,7 +378,7 @@ class EventPollBloc extends Bloc<EventPollEvent, EventPollState> {
         summary: summary,
         pending: _pendingWithout(held),
         outcome: state.outcome,
-        refreshing: _stillRefreshing,
+        refreshing: _reads.stillRefreshing,
       ),
     );
   }
@@ -430,14 +410,10 @@ class EventPollBloc extends Bloc<EventPollEvent, EventPollState> {
         pending: state.pending,
         outcome: state.outcome,
         refreshFailed: load == EventPollLoad.failed,
-        refreshing: _stillRefreshing,
+        refreshing: _reads.stillRefreshing,
       ),
     );
   }
-
-  /// Whether a retry is still under way as a read ends: one joined the
-  /// reads, and another is to run after this one.
-  bool get _stillRefreshing => _retrying && _readAgain != null;
 
   /// [EventPollState.pending] without [dates], unmodifiable.
   Map<String, AvailabilityResponse> _pendingWithout(Set<String> dates) =>
@@ -447,31 +423,7 @@ class EventPollBloc extends Bloc<EventPollEvent, EventPollState> {
           if (!dates.contains(date)) date: response,
       });
 
-  /// Whether the session is still this viewer's: `confirmSession` said yes,
-  /// or there is none to ask. A no is logged, as is a throw, each saying
-  /// what [stopped].
-  Future<bool> _confirmed(String stopped) async {
-    final confirm = _confirmSession;
-    if (confirm == null) return true;
-
-    final bool confirmed;
-    try {
-      confirmed = await confirm();
-    } on Object catch (error, stackTrace) {
-      _logger.warn(
-        '$stopped: the session could not be checked',
-        error: error,
-        stackTrace: stackTrace,
-      );
-      return false;
-    }
-    if (!confirmed) {
-      _logger.info(
-        "$stopped: the session could not be confirmed as this user's",
-      );
-    }
-    return confirmed;
-  }
+  Future<bool> _confirmed(String stopped) => _reads.confirmed(stopped);
 
   void _onOutcomeDismissed(
     EventPollOutcomeDismissed event,
@@ -491,7 +443,7 @@ class EventPollBloc extends Bloc<EventPollEvent, EventPollState> {
 
   @override
   Future<void> close() {
-    _closing = true;
+    _reads.startClosing();
     return super.close();
   }
 }

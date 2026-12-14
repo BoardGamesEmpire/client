@@ -6,6 +6,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:interfaces/repositories.dart';
 import 'package:models/domain.dart' show OidcStrategy;
 import 'package:observability/observability.dart';
+import 'package:session_check/session_check.dart';
 
 /// The state behind the Sign-in methods screen (#582): the user's methods,
 /// the providers still open to link, and how the last link or unlink ended.
@@ -235,29 +236,8 @@ class SignInMethodsBloc extends Bloc<SignInMethodsEvent, SignInMethodsState> {
   /// Whether the session is still this screen's user's: `confirmSession` said
   /// yes, or there is none to ask. A no, or a throw, is logged as [stopped],
   /// and is a no.
-  Future<bool> _confirmed(String stopped) async {
-    final confirm = _confirmSession;
-    if (confirm == null) return true;
-
-    final bool confirmed;
-    try {
-      confirmed = await confirm();
-    } on Object catch (error, stackTrace) {
-      // The guard behind it never throws, but a callback may.
-      _log.warn(
-        '$stopped: the session could not be checked',
-        error: error,
-        stackTrace: stackTrace,
-      );
-      return false;
-    }
-    if (!confirmed) {
-      _log.info(
-        "$stopped: the session could not be confirmed as this user's",
-      );
-    }
-    return confirmed;
-  }
+  Future<bool> _confirmed(String stopped) =>
+      sessionConfirmed(_confirmSession, logger: _log, stopped: stopped);
 
   SignInMethodsState _loaded(SignInMethodsState from) {
     final described = describeSignInMethods(
