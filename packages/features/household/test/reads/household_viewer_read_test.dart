@@ -437,6 +437,54 @@ void main() {
     expect(reads.last, const HouseholdViewerAbsent(refreshFailed: false));
   });
 
+  test('a read started before a report, which succeeds after the report and '
+      'its retry have failed, is shown', () async {
+    repository.member = _me(HouseholdRole.householdOwner);
+    await watch(hydrationStream: hydration.stream);
+    hydration.add(running);
+    await pumpEventQueue();
+    expect(reads.last, const HouseholdViewerWaiting());
+
+    // A read starts before the pass settles, and is still out after.
+    repository.holdReads = true;
+    repository.members.add([]);
+    await pumpEventQueue();
+    hydration.add(
+      const Hydration(state: HydrationState.refreshed, everRefreshed: true),
+    );
+    await pumpEventQueue();
+    expect(repository.held, hasLength(2));
+
+    // The report's read fails, and so does its retry.
+    repository.readError = StateError('busy');
+    repository.held[1].completeError(StateError('busy'));
+    await pumpEventQueue();
+    expect(reads.last, const HouseholdViewerAbsent(refreshFailed: false));
+
+    // The earlier read is newer than the answer fallen back on.
+    repository.held[0].complete(_household());
+    await pumpEventQueue();
+
+    final found = reads.last as HouseholdViewerFound;
+    expect(found.household.id, _id);
+    expect(found.role, HouseholdRole.householdOwner);
+  });
+
+  test('cancelling waits for the watched streams to let go', () async {
+    final released = Completer<void>();
+    final held = StreamController<Hydration>(onCancel: () => released.future);
+    await watch(hydrationStream: held.stream);
+
+    var cancelled = false;
+    final cancelling = subscription.cancel().then((_) => cancelled = true);
+    await pumpEventQueue();
+    expect(cancelled, isFalse);
+
+    released.complete();
+    await cancelling;
+    expect(cancelled, isTrue);
+  });
+
   test('cancelling stops the reads', () async {
     await watch(hydrationStream: hydration.stream);
     await subscription.cancel();

@@ -85,9 +85,11 @@ final class HouseholdViewerFound extends HouseholdViewerRead {
 /// A last answer that predates the latest report is no answer for it, for the
 /// reason above. So when the read the report started fails, a newer read
 /// still out speaks instead, or the read is tried once more. Only a second
-/// failure falls back on that answer.
+/// failure falls back on that answer, and once it has, a read started before
+/// the report that succeeds later is shown: it is newer than that answer.
 ///
-/// Cancelling the subscription cancels every stream it watches.
+/// Cancelling the subscription cancels every stream it watches, and completes
+/// once they have let go.
 Stream<HouseholdViewerRead> watchHouseholdViewer({
   required HouseholdRepository repository,
   required String householdId,
@@ -137,12 +139,19 @@ class _HouseholdViewerWatcher {
   int _readApplied = 0;
 
   /// The read the latest hydrate report started. A successful read started
-  /// before it is stored but not shown (see [watchHouseholdViewer]).
+  /// before it is stored but not shown (see [watchHouseholdViewer]), until
+  /// the report has fallen back.
   int _reportRead = 0;
 
   /// The report read that a failure has already tried again, so a read that
   /// keeps failing is tried once, not forever.
   int _retriedReport = 0;
+
+  /// The report read whose retry failed too, so the last answer was shown for
+  /// it. A read started before it that succeeds after is newer than that
+  /// answer, so it is shown rather than kept back for a report that has
+  /// nothing more to say.
+  int _fellBackOn = 0;
 
   /// Reads started and not yet resolved.
   final Set<int> _pending = {};
@@ -189,12 +198,13 @@ class _HouseholdViewerWatcher {
     _reread();
   }
 
-  void _stop() {
+  Future<void> _stop() async {
     _stopped = true;
-    for (final subscription in _subscriptions) {
-      unawaited(subscription.cancel());
-    }
+    final cancellations = [
+      for (final subscription in _subscriptions) subscription.cancel(),
+    ];
     _subscriptions.clear();
+    await Future.wait(cancellations);
   }
 
   /// Listens to [open], whose stream may fail to open at all as well as fail
@@ -245,8 +255,9 @@ class _HouseholdViewerWatcher {
     _read = result;
     if (result.household != null) _everFound = true;
     // Started before the latest hydrate report, it may predate the rows that
-    // pass wrote: the read the report started will say.
-    if (read < _reportRead) return;
+    // pass wrote: the read the report started will say, unless it has failed
+    // twice and fallen back on an answer older than this one.
+    if (read < _reportRead && _fellBackOn != _reportRead) return;
     _emit(result);
   }
 
@@ -264,6 +275,7 @@ class _HouseholdViewerWatcher {
         _reportRead = _retriedReport = _reread();
         return;
       }
+      _fellBackOn = _reportRead;
     }
     _emit(_read ?? (household: null, role: null));
   }
