@@ -1,6 +1,7 @@
 import 'package:bge_test_support/widgets.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show SemanticsNode;
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ui/ui.dart';
 import 'package:ui_tokens/ui_tokens.dart';
@@ -139,6 +140,160 @@ void main() {
       await tester.tap(find.byKey(key), warnIfMissed: false);
       expect(retried, 0);
       handle.dispose();
+    });
+
+    group('Try again while its retry runs (#854)', () {
+      const key = Key('retry');
+      late ValueNotifier<bool> retrying;
+      late int retried;
+
+      setUp(() {
+        retrying = ValueNotifier(false);
+        retried = 0;
+      });
+      tearDown(() => retrying.dispose());
+
+      /// The state after a button to tab past. A retry starts running.
+      Widget page() => _host(
+        Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextButton(onPressed: () {}, child: const Text('Before')),
+            ValueListenableBuilder<bool>(
+              valueListenable: retrying,
+              builder: (context, isRetrying, _) => BgeErrorState(
+                icon: Icons.error_outline,
+                title: "Can't reach Home BGE",
+                body: 'Check your connection and try again.',
+                retryLabel: 'Try again',
+                retryProgressLabel: 'Trying again…',
+                retrying: isRetrying,
+                onRetry: () {
+                  retried++;
+                  retrying.value = true;
+                },
+                retryKey: key,
+              ),
+            ),
+          ],
+        ),
+      );
+
+      /// Focuses Before, then tabs to Try again, and returns its node.
+      Future<FocusNode> tabToRetry(WidgetTester tester) async {
+        await tester.pumpWidget(page());
+        await tester.pump();
+        Focus.of(tester.element(find.text('Before'))).requestFocus();
+        await tester.pump();
+        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+        await tester.pump();
+        final node = FocusManager.instance.primaryFocus!;
+        expect(
+          node.context?.findAncestorWidgetOfExactType<BgeErrorState>(),
+          isNotNull,
+        );
+        return node;
+      }
+
+      testWidgets('Try again pressed by keyboard keeps focus while retrying '
+          'and after a retry that fails again', (tester) async {
+        final handle = tester.ensureSemantics();
+        final node = await tabToRetry(tester);
+        final id = tester.getSemantics(find.byKey(key)).id;
+
+        await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+        await tester.pump();
+        await tester.pump();
+
+        expect(retried, 1);
+        expect(node.hasPrimaryFocus, isTrue);
+        final busy = tester.getSemantics(find.byKey(key));
+        expect(busy.id, id);
+        expect(
+          busy,
+          isSemantics(
+            label: 'Trying again…',
+            isButton: true,
+            hasEnabledState: true,
+            isEnabled: false,
+            isFocused: true,
+            isLiveRegion: true,
+          ),
+        );
+
+        // The retry fails again.
+        retrying.value = false;
+        await tester.pump();
+        await tester.pump();
+
+        expect(node.hasPrimaryFocus, isTrue);
+        final rest = tester.getSemantics(find.byKey(key));
+        expect(rest.id, id);
+        expect(
+          rest,
+          isSemantics(
+            label: 'Try again',
+            isButton: true,
+            hasEnabledState: true,
+            isEnabled: true,
+            isFocused: true,
+            isLiveRegion: true,
+          ),
+        );
+        handle.dispose();
+      });
+
+      testWidgets('a press while retrying does nothing', (tester) async {
+        final node = await tabToRetry(tester);
+        retrying.value = true;
+        await tester.pump();
+
+        expect(node.hasPrimaryFocus, isTrue);
+        await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+        await tester.sendKeyEvent(LogicalKeyboardKey.space);
+        await tester.tap(find.byKey(key));
+        await tester.pump();
+
+        expect(retried, 0);
+        expect(node.hasPrimaryFocus, isTrue);
+      });
+
+      // Enabled, the button keeps its primary fill: a spinner in the
+      // default primary would not show on it.
+      testWidgets('the spinner draws in the label colour, not the fill', (
+        tester,
+      ) async {
+        await tester.pumpWidget(page());
+        retrying.value = true;
+        await tester.pump();
+
+        final spinner = tester
+            .widget<CircularProgressIndicator>(
+              find.byType(CircularProgressIndicator),
+            )
+            .color;
+        final label = tester
+            .widget<RichText>(
+              find.descendant(
+                of: find.text('Trying again…'),
+                matching: find.byType(RichText),
+              ),
+            )
+            .text
+            .style
+            ?.color;
+        final fill = tester
+            .widget<Material>(
+              find.descendant(
+                of: find.byKey(key),
+                matching: find.byType(Material),
+              ),
+            )
+            .color;
+        expect(label, isNotNull);
+        expect(spinner, label);
+        expect(spinner, isNot(fill));
+      });
     });
 
     testWidgets('retryKey identifies the retry button', (tester) async {

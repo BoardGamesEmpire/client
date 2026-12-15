@@ -28,6 +28,28 @@ String? _focusedDomButton() {
   return (active['textContent'] as JSString?)?.toDart.trim();
 }
 
+/// The element that has the browser's focus.
+JSObject? get _active => _document['activeElement'] as JSObject?;
+
+/// Counts the times an element of the page loses the browser's focus, from
+/// now until the test ends. `activeElement` says only where focus is now: not
+/// that it left in between and came back.
+int Function() _countBlurs() {
+  var blurs = 0;
+  final listener = ((JSObject _) {
+    blurs++;
+  }).toJS;
+  _document.callMethod('addEventListener'.toJS, 'focusout'.toJS, listener);
+  addTearDown(
+    () => _document.callMethod(
+      'removeEventListener'.toJS,
+      'focusout'.toJS,
+      listener,
+    ),
+  );
+  return () => blurs;
+}
+
 /// A turn of the browser's event loop, with a frame either side: what the
 /// engine sends the framework from a browser focus event runs outside the
 /// test's fake clock.
@@ -72,8 +94,10 @@ void main() {
   setUp(() => busy = ValueNotifier(false));
   tearDown(() => busy.dispose());
 
-  /// Pumps [page] with the browser's focus in it, tabs past Before to the
-  /// button named [_label], and returns its focus node, read before a press.
+  /// Pumps [page] with the browser's focus in it, focuses Before and tabs
+  /// on to the button named [_label], and returns its focus node, read
+  /// before a press. From Before, not from wherever the page put focus: a
+  /// button may take focus as it appears, as Try again does.
   Future<FocusNode> tabToButton(WidgetTester tester, Widget page) async {
     await tester.pumpWidget(page);
     await tester.pumpAndSettle();
@@ -83,14 +107,13 @@ void main() {
     await _turn(tester);
     expect(semanticsElementCount(), greaterThan(0));
     final node = Focus.of(tester.element(find.text(_label)));
-    final before = Focus.of(tester.element(find.text('Before')));
-    final stops = <FocusNode>[];
+    Focus.of(tester.element(find.text('Before'))).requestFocus();
+    await _turn(tester);
+    expect(_focusedDomButton(), 'Before');
     for (var i = 0; i < 10 && !node.hasPrimaryFocus; i++) {
       await tester.sendKeyEvent(LogicalKeyboardKey.tab);
       await tester.pump();
-      stops.add(FocusManager.instance.primaryFocus!);
     }
-    expect(stops, contains(before));
     expect(node.hasPrimaryFocus, isTrue);
     await _turn(tester);
     expect(_focusedDomButton(), _label);
@@ -138,6 +161,46 @@ void main() {
     await _turn(tester);
 
     expect(FocusManager.instance.primaryFocus, same(node));
+    expect(_focusedDomButton(), _label);
+  });
+
+  focusTest('Try again keeps its element and focus through a retry that '
+      'fails again', (tester) async {
+    final node = await tabToButton(
+      tester,
+      _page(
+        busy,
+        ({required busy, required onPressed}) => BgeErrorState(
+          icon: Icons.cloud_off_outlined,
+          title: "Can't reach Home BGE",
+          body: 'Check your connection and try again.',
+          retryLabel: _label,
+          retryProgressLabel: _progressLabel,
+          retrying: busy,
+          onRetry: onPressed,
+        ),
+      ),
+    );
+    final element = _active;
+    final blurs = _countBlurs();
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await _turn(tester);
+
+    expect(busy.value, isTrue);
+    expect(find.text(_progressLabel), findsOneWidget);
+    expect(FocusManager.instance.primaryFocus, same(node));
+    expect(_active, same(element));
+    expect(blurs(), 0);
+    expect(_focusedDomButton(), _progressLabel);
+
+    // The retry fails again.
+    busy.value = false;
+    await _turn(tester);
+
+    expect(FocusManager.instance.primaryFocus, same(node));
+    expect(_active, same(element));
+    expect(blurs(), 0);
     expect(_focusedDomButton(), _label);
   });
 }
