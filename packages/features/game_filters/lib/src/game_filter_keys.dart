@@ -42,6 +42,9 @@ abstract final class GameFilterKeys {
   static Key medium(GameMedium medium) =>
       Key('catalog_search.medium_${medium.name}');
 
+  /// The sheet's chip for [reach] (#264).
+  static Key reach(Reach reach) => Key('catalog_search.reach_${reach.name}');
+
   /// The sheet's switch that keeps only the expansions shown without their
   /// base game (#715).
   static const Key missingBaseGame = Key('catalog_search.missing_base_game');
@@ -52,10 +55,10 @@ abstract final class GameFilterKeys {
       Key('catalog_search.exclude_${facet.name}');
 
   /// The chip for one filter in use: `content_<name>`, `platform_<name>`,
-  /// `medium_<name>`, `year`, `players`, `time` or `missing_base_game`; or
-  /// for one source chosen (#634): `source_server`, `source_gateways` or
-  /// `source_gateway_<id>` for a DataGateway chosen by its id, as the
-  /// sheet's own keys name them.
+  /// `medium_<name>`, `reach_<name>`, `year`, `players`, `time` or
+  /// `missing_base_game`; or for one source chosen (#634): `source_server`,
+  /// `source_gateways` or `source_gateway_<id>` for a DataGateway chosen by
+  /// its id, as the sheet's own keys name them.
   static Key inUse(String id) => Key('catalog_search.in_use_$id');
 
   /// A range's From field, or its To field when [from] is false. [range]
@@ -81,6 +84,7 @@ abstract final class GameFilterKeys {
     CollectionFacet.contentType ||
     CollectionFacet.platformType ||
     CollectionFacet.medium ||
+    CollectionFacet.reach ||
     CollectionFacet.missingBaseGame => throw ArgumentError.value(
       range,
       'range',

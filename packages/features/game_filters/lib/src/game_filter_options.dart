@@ -7,10 +7,10 @@ import 'package:models/domain.dart';
 /// The defaults are the game search's: every content type and platform type
 /// it can send, and the highest bound the server accepts.
 ///
-/// [medium], [missingBaseGame] and [exclusion] are off by default: the game
-/// search's sheet has none of them. The collection's filters (#715) turn on
-/// all three. The Offer games page (#516) turns on [medium] and [exclusion],
-/// and leaves [missingBaseGame] off.
+/// [medium], [reach], [missingBaseGame] and [exclusion] are off by default:
+/// the game search's sheet has none of them. The collection's filters (#715,
+/// #264) turn on all four. The Offer games page (#516) turns on [medium] and
+/// [exclusion], and leaves [reach] and [missingBaseGame] off.
 @immutable
 class GameFilterOptions {
   const GameFilterOptions({
@@ -18,6 +18,7 @@ class GameFilterOptions {
     this.platformTypes = searchPlatformTypes,
     this.maxRangeBound = defaultMaxRangeBound,
     this.medium = false,
+    this.reach = false,
     this.missingBaseGame = false,
     this.exclusion = false,
   });
@@ -81,6 +82,11 @@ class GameFilterOptions {
   /// Whether the sheet offers to narrow by a collection entry's medium,
   /// [CollectionFilter.mediums]. A game search result has no medium.
   final bool medium;
+
+  /// Whether the sheet offers to narrow by who can see a collection entry,
+  /// [CollectionFilter.reaches] (#264). A game search result has no reach,
+  /// nor does a game in an event's pool.
+  final bool reach;
 
   /// Whether the sheet offers to keep only the expansions shown without
   /// their base game, [CollectionFilter.missingBaseGame].

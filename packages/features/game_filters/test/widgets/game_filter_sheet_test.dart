@@ -83,6 +83,145 @@ void main() {
     );
   });
 
+  // #264: the reach section, offered only where the options ask for it.
+  group('who can see it', () {
+    const withReach = GameFilterOptions(reach: true, exclusion: true);
+
+    testWidgets('the default options show none', (tester) async {
+      await openFilterSheet(tester);
+
+      expect(find.text('Who can see it'), findsNothing);
+      for (final reach in Reach.ladder) {
+        expect(find.byKey(GameFilterKeys.reach(reach)), findsNothing);
+      }
+    });
+
+    testWidgets('shows the section and five chips in ladder order', (
+      tester,
+    ) async {
+      final handle = tester.ensureSemantics();
+      await openFilterSheet(tester, options: withReach);
+
+      expect(find.text('Who can see it'), findsOneWidget);
+      headingNode(tester, 'Who can see it', level: 2);
+      final labels = {
+        Reach.private: 'Only me',
+        Reach.friends: 'Friends',
+        Reach.friendsOfFriends: 'Friends of friends',
+        Reach.extendedNetwork: 'Extended network',
+        Reach.public: 'Everyone',
+      };
+      for (final MapEntry(key: reach, value: label) in labels.entries) {
+        final chip = find.byKey(GameFilterKeys.reach(reach));
+        await tester.ensureVisible(chip);
+        await tester.pumpAndSettle();
+        expect(
+          find.descendant(of: chip, matching: find.text(label)),
+          findsOneWidget,
+          reason: label,
+        );
+      }
+      expect(labels.keys, Reach.ladder);
+      // The chips are in the tree in ladder order.
+      expect(
+        [
+          for (final chip in tester.widgetList<FilterChip>(
+            find.byType(FilterChip),
+          ))
+            for (final reach in Reach.ladder)
+              if (chip.key == GameFilterKeys.reach(reach)) reach,
+        ],
+        Reach.ladder,
+      );
+      handle.dispose();
+    });
+
+    testWidgets('the section comes after Medium and before the ranges', (
+      tester,
+    ) async {
+      await openFilterSheet(
+        tester,
+        options: const GameFilterOptions(medium: true, reach: true),
+      );
+
+      final medium = tester.getRect(find.text('Medium'));
+      final reach = tester.getRect(find.text('Who can see it'));
+      final year = tester.getRect(find.text('Publish year'));
+      expect(reach.top, greaterThan(medium.bottom));
+      expect(year.top, greaterThan(reach.bottom));
+    });
+
+    testWidgets('a chip sends the reach, and a second tap takes it back', (
+      tester,
+    ) async {
+      final sent = await openFilterSheet(tester, options: withReach);
+
+      await tapInSheet(tester, find.byKey(GameFilterKeys.reach(Reach.friends)));
+      expect(sent.last, const CollectionFilter(reaches: {Reach.friends}));
+      expect(
+        tester
+            .widget<FilterChip>(find.byKey(GameFilterKeys.reach(Reach.friends)))
+            .selected,
+        isTrue,
+      );
+
+      await tapInSheet(tester, find.byKey(GameFilterKeys.reach(Reach.friends)));
+      expect(sent.last, const CollectionFilter());
+    });
+
+    testWidgets('the leave-out switch flips it, and goes with its last '
+        'choice', (tester) async {
+      final sent = await openFilterSheet(tester, options: withReach);
+      final flip = _flip(CollectionFacet.reach);
+
+      expect(_enabled(tester, flip), isFalse);
+      await tapInSheet(tester, find.byKey(GameFilterKeys.reach(Reach.public)));
+      expect(_enabled(tester, flip), isTrue);
+      await tapInSheet(tester, flip);
+      expect(
+        sent.last,
+        const CollectionFilter(
+          reaches: {Reach.public},
+          excluded: {CollectionFacet.reach},
+        ),
+      );
+
+      await tapInSheet(tester, find.byKey(GameFilterKeys.reach(Reach.public)));
+      expect(sent.last, const CollectionFilter());
+    });
+
+    testWidgets('Clear all clears the reaches', (tester) async {
+      final sent = await openFilterSheet(
+        tester,
+        options: withReach,
+        initial: const CollectionFilter(
+          reaches: {Reach.friends},
+          excluded: {CollectionFacet.reach},
+        ),
+      );
+
+      await tapInSheet(tester, find.byKey(GameFilterKeys.clearAll));
+
+      expect(sent.last, const CollectionFilter());
+    });
+
+    testWidgets('where the options leave it out, a reach in the filter '
+        'stays through Clear all', (tester) async {
+      final sent = await openFilterSheet(
+        tester,
+        options: const GameFilterOptions(medium: true),
+        initial: const CollectionFilter(
+          reaches: {Reach.friends},
+          mediums: {GameMedium.digital},
+        ),
+      );
+
+      await tapInSheet(tester, find.byKey(GameFilterKeys.clearAll));
+
+      expect(sent.last, const CollectionFilter(reaches: {Reach.friends}));
+    });
+  });
+
   testWidgets('the medium section comes after Platform', (tester) async {
     await openFilterSheet(
       tester,

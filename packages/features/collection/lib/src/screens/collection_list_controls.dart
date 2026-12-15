@@ -8,16 +8,17 @@ import 'package:game_collection/src/bloc/game_collection_list_event.dart';
 import 'package:game_collection/src/bloc/game_collection_list_state.dart';
 import 'package:game_collection/src/screens/game_collection_list_screen.dart';
 import 'package:game_filters/game_filters.dart';
-// The domain's Visibility is who may see a thing; the widget is wanted here.
 import 'package:models/domain.dart';
 import 'package:ui/ui.dart';
 import 'package:ui_tokens/ui_tokens.dart';
 
 /// What the collection's filter sheet offers, and so what its chips name and
 /// its Filters button counts (#715): the game search's sections, plus the
-/// medium, the expansions missing their base game, and a flip under each.
+/// medium, who can see the entry (#264), the expansions missing their base
+/// game, and a flip under each.
 const collectionFilterOptions = GameFilterOptions(
   medium: true,
+  reach: true,
   missingBaseGame: true,
   exclusion: true,
 );

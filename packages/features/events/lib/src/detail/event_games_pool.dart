@@ -97,6 +97,8 @@ FilterableGame _factsOf(OfferedGame game) => (
   contentType: game.contentType,
   platformType: game.platformType,
   medium: game.medium,
+  // The pool's rows carry no reach, and its sheet doesn't offer the facet.
+  reach: null,
   publishYear: game.publishYear,
   minPlayers: game.minPlayers,
   maxPlayers: game.maxPlayers,

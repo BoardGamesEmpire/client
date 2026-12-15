@@ -50,6 +50,18 @@ String mediumLabel(GameFiltersLocalizations l10n, GameMedium medium) =>
       GameMedium.digital => l10n.gameFiltersMediumDigital,
     };
 
+/// The label of [reach], as the filters name it (#264), or null for one this
+/// client does not know.
+String? reachLabel(GameFiltersLocalizations l10n, Reach reach) =>
+    switch (reach) {
+      Reach.private => l10n.gameFiltersReachPrivate,
+      Reach.friends => l10n.gameFiltersReachFriends,
+      Reach.friendsOfFriends => l10n.gameFiltersReachFriendsOfFriends,
+      Reach.extendedNetwork => l10n.gameFiltersReachExtendedNetwork,
+      Reach.public => l10n.gameFiltersReachPublic,
+      Reach.unknown => null,
+    };
+
 /// How many players a game takes, or null when neither bound is known.
 GameFact? playersFact(GameFiltersLocalizations l10n, int? min, int? max) =>
     switch ((min, max)) {

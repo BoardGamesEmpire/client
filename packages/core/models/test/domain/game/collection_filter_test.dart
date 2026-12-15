@@ -22,12 +22,14 @@ GameCollectionListItem _item(
   int? maxPlayers,
   int? minPlayTime,
   int? maxPlayTime,
+  Reach reach = Reach.unknown,
 }) => GameCollectionListItem(
   entry: GameCollection(
     id: id ?? 'e-$title',
     userId: 'u-1',
     platformGameId: 'pg-$title',
     medium: medium,
+    reach: reach,
     createdAt: createdAt ?? _epoch,
     updatedAt: createdAt ?? _epoch,
     rating: rating,
@@ -81,6 +83,7 @@ void main() {
         CollectionFacet.medium: CollectionFilter(
           mediums: {GameMedium.digital},
         ),
+        CollectionFacet.reach: CollectionFilter(reaches: {Reach.friends}),
         CollectionFacet.publishYear: CollectionFilter(
           game: GameSearchFilter(publishYear: GameSearchRange(min: 2000)),
         ),
@@ -465,6 +468,70 @@ void main() {
           ),
           ['Catan'],
         );
+      });
+    });
+
+    // #264: the entry's reach, who besides its owner's households sees it.
+    group('reach', () {
+      final items = [
+        _item('Private', reach: Reach.private),
+        _item('Friends', reach: Reach.friends),
+        _item('Public', reach: Reach.public),
+        _item('Unread'),
+      ];
+
+      test('keeps only the entries whose reach the set names', () {
+        expect(
+          _titles(items, const CollectionFilter(reaches: {Reach.friends})),
+          ['Friends'],
+        );
+        expect(
+          _titles(
+            items,
+            const CollectionFilter(reaches: {Reach.friends, Reach.public}),
+          ),
+          ['Friends', 'Public'],
+        );
+      });
+
+      test('flipped, keeps every other entry, one with an unknown reach '
+          'included', () {
+        expect(
+          _titles(
+            items,
+            const CollectionFilter(
+              reaches: {Reach.friends},
+              excluded: {CollectionFacet.reach},
+            ),
+          ),
+          ['Private', 'Public', 'Unread'],
+        );
+      });
+
+      test('an entry whose reach is unknown is dropped by any reach in use, '
+          'when not flipped', () {
+        for (final reach in Reach.ladder) {
+          expect(
+            _titles([_item('Unread')], CollectionFilter(reaches: {reach})),
+            isEmpty,
+            reason: reach.name,
+          );
+        }
+      });
+
+      test('an empty set does not narrow', () {
+        const filter = CollectionFilter(
+          excluded: {CollectionFacet.reach},
+        );
+
+        expect(filter.facetsInUse, isEmpty);
+        expect(_titles(items, filter), [
+          'Private',
+          'Friends',
+          'Public',
+          'Unread',
+        ]);
+        expect(_titles(items, const CollectionFilter()), hasLength(4));
       });
     });
 
@@ -873,9 +940,11 @@ void main() {
       int? maxPlayers,
       int? minPlayTime,
       int? maxPlayTime,
+      Reach? reach,
     }) => (
       id: id,
       facts: (
+        reach: reach,
         title: title,
         subtitle: subtitle,
         contentType: contentType,
@@ -919,6 +988,23 @@ void main() {
           const CollectionFilter(
             game: GameSearchFilter(platformTypes: set),
             excluded: {CollectionFacet.platformType},
+          ),
+        ),
+        ['a'],
+      );
+    });
+
+    test('a null reach is in no set', () {
+      final rows = [row('a'), row('b', reach: Reach.friends)];
+      const set = {Reach.friends};
+
+      expect(ids(rows, const CollectionFilter(reaches: set)), ['b']);
+      expect(
+        ids(
+          rows,
+          const CollectionFilter(
+            reaches: set,
+            excluded: {CollectionFacet.reach},
           ),
         ),
         ['a'],

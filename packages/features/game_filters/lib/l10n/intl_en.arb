@@ -684,5 +684,29 @@
         "example": "30 minutes"
       }
     }
+  },
+  "gameFiltersReach": "Who can see it",
+  "@gameFiltersReach": {
+    "description": "Heading over the filter choices for who besides its owner's households can see a collection entry (its reach). With none chosen, every entry is shown."
+  },
+  "gameFiltersReachPrivate": "Only me",
+  "@gameFiltersReachPrivate": {
+    "description": "A filter choice under the Who can see it heading, and a filter in use under the collection's search field: entries only the owner's households and the server's staff can see."
+  },
+  "gameFiltersReachFriends": "Friends",
+  "@gameFiltersReachFriends": {
+    "description": "A filter choice under the Who can see it heading, and a filter in use under the collection's search field: entries the owner's friends can see too."
+  },
+  "gameFiltersReachFriendsOfFriends": "Friends of friends",
+  "@gameFiltersReachFriendsOfFriends": {
+    "description": "A filter choice under the Who can see it heading, and a filter in use under the collection's search field: entries the owner's friends and their friends can see too."
+  },
+  "gameFiltersReachExtendedNetwork": "Extended network",
+  "@gameFiltersReachExtendedNetwork": {
+    "description": "A filter choice under the Who can see it heading, and a filter in use under the collection's search field: entries everyone up to three friendships away can see too."
+  },
+  "gameFiltersReachPublic": "Everyone",
+  "@gameFiltersReachPublic": {
+    "description": "A filter choice under the Who can see it heading, and a filter in use under the collection's search field: entries anyone on the server can see."
   }
 }
