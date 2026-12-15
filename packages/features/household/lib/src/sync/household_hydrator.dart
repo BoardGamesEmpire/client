@@ -143,13 +143,20 @@ class HouseholdHydrator {
       return HydrateOutcome.failed;
     }
 
+    // The ticket of the page being read, taken as its request goes out and
+    // written with its answer (#577). Pages are sequential, so one variable
+    // holds the page in flight.
+    int? pageTicket;
     final end = await drainPages<HouseholdWithMembers>(
-      fetch: (page) => _remote.fetchHouseholds(page: page, limit: limit),
+      fetch: (page) {
+        pageTicket = _repo.readTicket();
+        return _remote.fetchHouseholds(page: page, limit: limit);
+      },
       take: (result, page) async {
         if (!await _confirmed(page)) return false;
 
         try {
-          await _cache(result.items);
+          await _cache(result.items, pageTicket!);
         } on Object catch (error, stackTrace) {
           // Ordinarily worth rethrowing — a disposed repository is a real
           // fault — but not out of here. See the class doc.
@@ -285,12 +292,14 @@ class HouseholdHydrator {
     context: {'page': page},
   );
 
-  /// Writes one page, each household with the roster the list embedded.
-  Future<void> _cache(List<HouseholdWithMembers> items) async {
+  /// Writes one page, each household with the roster the list embedded, at
+  /// the [ticket] taken before the page was requested (#577).
+  Future<void> _cache(List<HouseholdWithMembers> items, int ticket) async {
     for (final item in items) {
       final write = await _repo.cacheHouseholdWithRoster(
         item.household,
         item.members,
+        ticket: ticket,
       );
       if (write == HouseholdRosterWrite.merged) {
         // Every household in a membership-scoped list has the caller on its

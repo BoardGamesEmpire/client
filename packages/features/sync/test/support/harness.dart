@@ -421,6 +421,7 @@ class Harness {
           collectionSharing: collectionSharing,
         ),
       ],
+      ticket: households.readTicket(),
     );
   }
 

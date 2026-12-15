@@ -52,11 +52,24 @@ enum HouseholdRosterWrite {
 /// This device's own membership changes go straight to the server (#122).
 /// Their answers are written through [updateCachedMembers] and
 /// [removeCachedMember]. A hydrate that read the roster before such a
-/// change can write the old roster back after it. The caller therefore marks
-/// the list stale and runs another pass (`refreshAfterMembershipChange`), and
-/// that pass corrects it.
+/// change would write the old roster back after it, so the server copies are
+/// ordered by request ticket (#577): see below. The caller still marks
+/// the list stale and runs another pass (`refreshAfterMembershipChange`), to
+/// pick up whatever else moved.
 /// Nothing is queued, so there is no pending window to hold against the two
 /// writers above.
+///
+/// ## Request tickets (#577)
+///
+/// A server copy of a household or of a member row is ordered against the
+/// others by the ticket of its request, not by the row's `updatedAt`: the
+/// server does not bump a household's for a settings-only edit. A read takes
+/// a ticket when its request goes out ([readTicket]) and passes it with its
+/// answer ([cacheHouseholdWithRoster]). A write's answer takes one when the
+/// writer is called, which is when the answer has arrived. A copy whose
+/// ticket is older than the newest one that wrote or removed its row is
+/// skipped, and equal tickets still write. Rows a queue owns are outside
+/// this, as before.
 ///
 /// ## A member's collection sharing (#493)
 ///
@@ -281,6 +294,10 @@ abstract class HouseholdRepository {
   /// settings as they are: the server's create answer carries none, and
   /// neither does an older server. [cacheHouseholdWithRoster] and
   /// [reconcileCreatedHousehold] write settings by the same rule (#476).
+  ///
+  /// This is a write's answer, ticketed when it is called (#577): a
+  /// [cacheHouseholdWithRoster] whose [readTicket] was taken before this call
+  /// does not write over it.
   Future<void> cacheHousehold(Household household);
 
   /// Upserts a [HouseholdMember] from a server response. User-agnostic
@@ -290,10 +307,12 @@ abstract class HouseholdRepository {
   /// only where that row is stamped no later than [member], and over a row
   /// of another membership whatever its stamp (see the class doc), as by
   /// every member write here.
+  ///
+  /// Ticketed when it is called (#577), like [updateCachedMembers].
   Future<void> cacheMember(HouseholdMember member);
 
   /// Upserts a batch of members. Same user-agnostic semantics as
-  /// [cacheMember].
+  /// [cacheMember], and ticketed the same way (#577).
   Future<void> cacheMembers(List<HouseholdMember> members);
 
   /// Writes each of [members] over the cached row for the same person in
@@ -306,6 +325,11 @@ abstract class HouseholdRepository {
   /// answer lands was taken out after the request went out, by that member
   /// leaving or a removal, and an upsert would put it back. Putting back
   /// the viewer's own row would bring back a household they have left.
+  ///
+  /// Ticketed when it is called (#577), like [cacheHousehold]: a member row
+  /// a newer write or removal has been to is skipped, and a
+  /// [cacheHouseholdWithRoster] read before this call does not write over the
+  /// rows it wrote.
   Future<void> updateCachedMembers(List<HouseholdMember> members);
 
   /// Deletes the cached member row for [userId] in [householdId], if there
@@ -320,6 +344,13 @@ abstract class HouseholdRepository {
   /// one transaction (#492): it was read as a member.
   Future<void> removeCachedMember(String householdId, String userId);
 
+  /// A ticket for a read about to be sent (#577). Take it just before the
+  /// request goes out, and pass it with that read's answer.
+  ///
+  /// Tickets are ordered within this repository, which lives as long as the
+  /// user session; none outlives it.
+  int readTicket();
+
   /// Writes one household from a server read together with the roster
   /// that read embedded, and makes the cached roster match it (#268): a
   /// cached member whose user is not in [roster] is deleted and the rest
@@ -330,6 +361,12 @@ abstract class HouseholdRepository {
   /// This is how a member removed on another device leaves this one. It
   /// relies on the server reading each household and its roster together,
   /// which the household list does.
+  ///
+  /// [ticket] is the [readTicket] taken before the request that returned
+  /// [household] and [roster] went out (#577). Each row it would write or
+  /// delete is skipped, and left as cached, if a write or removal with a newer
+  /// ticket got to it first: the household's own fields, and each member by
+  /// household and user. A skipped row does not stop the others.
   ///
   /// Two cases write less, and the result says which:
   ///
@@ -345,8 +382,9 @@ abstract class HouseholdRepository {
   ///   household would vanish from their list.
   Future<HouseholdRosterWrite> cacheHouseholdWithRoster(
     Household household,
-    List<HouseholdMember> roster,
-  );
+    List<HouseholdMember> roster, {
+    required int ticket,
+  });
 
   /// The memberships [purgeHouseholdsAbsentFrom] could remove right now, as
   /// household id to the id of the current user's member row in it: every

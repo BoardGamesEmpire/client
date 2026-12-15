@@ -959,6 +959,7 @@ class _Walk {
       await households.cacheHouseholdWithRoster(
         serverHousehold(id: householdId, name: 'Household $householdId'),
         _roster(householdId, sharing: true, stamp: _kSeededAt),
+        ticket: households.readTicket(),
       );
       for (final userId in [kUserId, _kOtherUserId]) {
         await db
@@ -1754,6 +1755,7 @@ class _Walk {
       await households.cacheHouseholdWithRoster(
         serverHousehold(id: householdId, name: 'Household $householdId'),
         _roster(householdId, sharing: sharing, stamp: stamp),
+        ticket: households.readTicket(),
       );
       if (!stamp.isBefore(member.stamp)) {
         member
