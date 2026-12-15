@@ -112,6 +112,7 @@ void main() {
           playAgain: any(named: 'playAgain'),
           favorite: any(named: 'favorite'),
           comment: any(named: 'comment'),
+          reach: any(named: 'reach'),
           clear: any(named: 'clear'),
         ),
       ).thenAnswer(
@@ -132,6 +133,7 @@ void main() {
     playAgain: any(named: 'playAgain'),
     favorite: any(named: 'favorite'),
     comment: any(named: 'comment'),
+    reach: any(named: 'reach'),
     clear: any(named: 'clear'),
   );
 
@@ -146,6 +148,7 @@ void main() {
     String? comment = 'ok',
     bool favorite = false,
     bool playAgain = true,
+    Reach? reach,
     GameCollection? base,
   }) => CollectionEntryEditSubmitted(
     base: base ?? row().entry,
@@ -153,6 +156,7 @@ void main() {
     comment: comment,
     favorite: favorite,
     playAgain: playAgain,
+    reach: reach,
   );
 
   /// Waits for the watch's row to reach the bloc.
@@ -384,6 +388,80 @@ void main() {
         // And no other.
         verifyNever(callUpdate);
       },
+    );
+
+    // #264: the reach the form holds is a change only where it differs from
+    // the one the sheet opened on.
+    blocTest<CollectionEntryBloc, CollectionEntryState>(
+      'with the reach the sheet opened on changes nothing, and makes no call',
+      build: build,
+      act: (bloc) async {
+        final friends = row().entry.copyWith(reach: Reach.friends);
+        await show(bloc, row());
+        bloc.add(edit(base: friends, reach: Reach.friends));
+      },
+      skip: 1,
+      expect: () => [
+        ready(row(), action: CollectionEntryAction.saved, changed: false),
+      ],
+      verify: (_) {
+        verifyNoUpdate();
+        verifyNoSend();
+      },
+    );
+
+    blocTest<CollectionEntryBloc, CollectionEntryState>(
+      'with a different reach alone saves it, and every other field is null',
+      setUp: answerUpdate,
+      build: build,
+      act: (bloc) async {
+        final friends = row().entry.copyWith(reach: Reach.friends);
+        await show(bloc, row());
+        bloc.add(edit(base: friends, reach: Reach.public));
+      },
+      verify: (_) {
+        verify(
+          () => repository.updateCollectionEntry(
+            id: 'gc_1',
+            reach: Reach.public,
+          ),
+        ).called(1);
+        verify(() => sender.deliver(any(), any())).called(1);
+      },
+    );
+
+    blocTest<CollectionEntryBloc, CollectionEntryState>(
+      'with no reach on an entry whose reach is unknown leaves it, and saves '
+      'what else changed',
+      setUp: answerUpdate,
+      build: build,
+      act: (bloc) async {
+        await show(bloc, row());
+        bloc.add(edit(rating: 9));
+      },
+      verify: (_) => verify(
+        () => repository.updateCollectionEntry(
+          id: 'gc_1',
+          rating: 9,
+          reach: any(named: 'reach', that: isNull),
+        ),
+      ).called(1),
+    );
+
+    blocTest<CollectionEntryBloc, CollectionEntryState>(
+      'with a reach on an entry whose reach is unknown saves it',
+      setUp: answerUpdate,
+      build: build,
+      act: (bloc) async {
+        await show(bloc, row());
+        bloc.add(edit(reach: Reach.friends));
+      },
+      verify: (_) => verify(
+        () => repository.updateCollectionEntry(
+          id: 'gc_1',
+          reach: Reach.friends,
+        ),
+      ).called(1),
     );
 
     // The base is what the user saw: a rating another device set since isn't
@@ -2242,6 +2320,7 @@ void main() {
             playAgain: any(named: 'playAgain'),
             favorite: any(named: 'favorite'),
             comment: any(named: 'comment'),
+            reach: any(named: 'reach'),
             clear: any(named: 'clear'),
           ),
         ).called(1);
@@ -2406,6 +2485,7 @@ void main() {
             playAgain: any(named: 'playAgain'),
             favorite: any(named: 'favorite'),
             comment: any(named: 'comment'),
+            reach: any(named: 'reach'),
             clear: any(named: 'clear'),
           ),
         ).thenAnswer((_) async {

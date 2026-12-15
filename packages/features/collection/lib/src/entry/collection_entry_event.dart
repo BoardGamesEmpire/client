@@ -13,6 +13,9 @@ sealed class CollectionEntryEvent {
 /// A null [rating] is none: it clears the rating when [base] had one, and is
 /// unchanged when it had none (#679). So is a null or blank [comment], and a
 /// comment of [base]'s that is only whitespace counts as none.
+///
+/// A null [reach] is "Leave it as it is" (#264): nothing is sent for it,
+/// whatever [base] holds. So is a [reach] equal to [base]'s.
 final class CollectionEntryEditSubmitted extends CollectionEntryEvent {
   const CollectionEntryEditSubmitted({
     required this.base,
@@ -20,6 +23,7 @@ final class CollectionEntryEditSubmitted extends CollectionEntryEvent {
     required this.playAgain,
     this.rating,
     this.comment,
+    this.reach,
   });
 
   /// The entry the sheet opened on, whose values the form started from.
@@ -37,6 +41,10 @@ final class CollectionEntryEditSubmitted extends CollectionEntryEvent {
   final String? comment;
   final bool favorite;
   final bool playAgain;
+
+  /// Who besides the owner's households sees the entry, as the form holds
+  /// it, or null for "Leave it as it is". Never [Reach.unknown].
+  final Reach? reach;
 }
 
 /// The user asked to read the entry again after its watch failed. Watches it

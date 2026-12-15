@@ -7,6 +7,7 @@ import 'package:game_collection/src/entry/collection_entry_bloc.dart';
 import 'package:game_collection/src/entry/collection_entry_event.dart';
 import 'package:game_collection/src/entry/collection_entry_state.dart';
 import 'package:game_collection/src/form/collection_rating_field.dart';
+import 'package:game_collection/src/form/collection_reach_field.dart';
 import 'package:models/domain.dart';
 import 'package:reactive_forms/reactive_forms.dart';
 import 'package:ui/ui.dart';
@@ -44,9 +45,10 @@ Future<void> showEditCollectionEntrySheet(
 ///
 /// ## What the sheet asks
 ///
-/// The entry's four editable fields (#46): rating, comment, favorite and
-/// would-play-again. Copies aren't edited here, each being added and removed on
-/// its own (#1134), nor are plays and the last played date.
+/// The entry's five editable fields: rating, comment, favorite,
+/// would-play-again (#46) and who can see it (#264). Copies aren't edited
+/// here, each being added and removed on its own (#1134), nor are plays and
+/// the last played date.
 /// The sheet sends the form's whole state with the entry it opened on, and
 /// the bloc works out what changed against that entry, so a save with
 /// nothing changed makes no call and closes. A row changed elsewhere while
@@ -56,6 +58,15 @@ Future<void> showEditCollectionEntrySheet(
 /// While a save is under way the fields are read-only, the switches too,
 /// never disabled: each keeps its place in the focus order and its value.
 /// The in-flight signal is the submit button's.
+///
+/// ## Who can see it (#264)
+///
+/// Five options, one for each rung of [Reach.ladder], under the switches, with
+/// the entry's own chosen. An entry whose reach this app couldn't read, as one
+/// cached before the app read it, starts on a first option, "Leave it as it
+/// is", and saving with it chosen sends no reach. A reach the form still holds
+/// as it opened is no change either, so a save for the rating alone leaves the
+/// reach as the server has it.
 ///
 /// ## Clearing (#679)
 ///
@@ -92,6 +103,10 @@ abstract final class EditCollectionEntrySheet {
   static const Key favoriteKey = Key('collection_edit.favorite');
   static const Key playAgainKey = Key('collection_edit.play_again');
   static const Key submitKey = Key('collection_edit.submit');
+
+  /// The start of the reach options' keys: `BgeReachOptions.optionKey` and
+  /// `BgeReachOptions.unchangedKey` build them from it.
+  static const String reachKeyPrefix = 'collection_edit.reach';
 }
 
 class _EditCollectionEntrySheet extends StatefulWidget {
@@ -107,6 +122,7 @@ class _EditCollectionEntrySheetState extends State<_EditCollectionEntrySheet> {
   static const String _comment = 'comment';
   static const String _favorite = 'favorite';
   static const String _playAgain = 'playAgain';
+  static const String _reach = 'reach';
 
   /// The entry the sheet opened on, which the form starts from and the submit
   /// sends as the edit's base.
@@ -128,6 +144,11 @@ class _EditCollectionEntrySheetState extends State<_EditCollectionEntrySheet> {
     _comment: FormControl<String>(value: _opened.comment),
     _favorite: FormControl<bool>(value: _opened.favorite ?? false),
     _playAgain: FormControl<bool>(value: _opened.playAgain ?? false),
+    // Null is "Leave it as it is", which is all there is to choose for a
+    // reach this app couldn't read: unknown is never sent (#264).
+    _reach: FormControl<Reach>(
+      value: _opened.reach == Reach.unknown ? null : _opened.reach,
+    ),
   });
 
   /// Whether this sheet has submitted since it opened or since the form was
@@ -175,6 +196,7 @@ class _EditCollectionEntrySheetState extends State<_EditCollectionEntrySheet> {
         comment: _form.control(_comment).value as String?,
         favorite: _form.control(_favorite).value! as bool,
         playAgain: _form.control(_playAgain).value! as bool,
+        reach: _form.control(_reach).value as Reach?,
       ),
     );
   }
@@ -263,6 +285,13 @@ class _EditCollectionEntrySheetState extends State<_EditCollectionEntrySheet> {
             switchKey: EditCollectionEntrySheet.playAgainKey,
             formControlName: _playAgain,
             label: l10n.editCollectionPlayAgain,
+            readOnly: busy,
+          ),
+          const BgeGap.lg(),
+          CollectionReachField(
+            formControlName: _reach,
+            keyPrefix: EditCollectionEntrySheet.reachKeyPrefix,
+            offerUnchanged: _opened.reach == Reach.unknown,
             readOnly: busy,
           ),
           const BgeGap.lg(),

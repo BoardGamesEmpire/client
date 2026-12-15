@@ -92,6 +92,7 @@ void main() {
         playAgain: any(named: 'playAgain'),
         favorite: any(named: 'favorite'),
         comment: any(named: 'comment'),
+        reach: any(named: 'reach'),
         clear: any(named: 'clear'),
       ),
     ).thenAnswer(
@@ -128,6 +129,7 @@ void main() {
     playAgain: any(named: 'playAgain'),
     favorite: any(named: 'favorite'),
     comment: any(named: 'comment'),
+    reach: any(named: 'reach'),
     clear: any(named: 'clear'),
   );
 
@@ -141,6 +143,7 @@ void main() {
         favorite: true,
         playAgain: true,
         playCount: 12,
+        reach: Reach.friends,
         // Midday, so the local date is the 14th in any test time zone.
         lastPlayed: DateTime.utc(2026, 3, 14, 12),
         comment: comment,
@@ -578,6 +581,198 @@ void main() {
       expect(error, findsNothing);
       expect(find.text('12 plays'), findsOneWidget);
       expect(find.byKey(CollectionEntryScreen.editKey), findsOneWidget);
+    });
+  });
+
+  group('who can see it (#264)', () {
+    const friendsLine = 'Who can see it: Friends';
+    const unknownLine = "Who can see it: a setting this app doesn't know";
+    const hint = 'Change who can see it';
+
+    Finder line() => find.byKey(CollectionEntryScreen.reachKey);
+
+    testWidgets('a friends entry says so on its page', (tester) async {
+      await show(tester);
+
+      expect(
+        find.descendant(of: line(), matching: find.text(friendsLine)),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('an entry whose reach is unknown says that', (tester) async {
+      await show(tester, item: bareRow());
+
+      expect(
+        find.descendant(of: line(), matching: find.text(unknownLine)),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('it is a button with a hint, that reads the whole line', (
+      tester,
+    ) async {
+      final semantics = tester.ensureSemantics();
+      await show(tester);
+      await tester.ensureVisible(line());
+      await tester.pumpAndSettle();
+
+      expect(
+        find.semantics.byLabel(friendsLine).evaluate().single,
+        isSemantics(
+          label: friendsLine,
+          hint: hint,
+          isButton: true,
+          isFocusable: true,
+          hasEnabledState: true,
+          isEnabled: true,
+          hasTapAction: true,
+        ),
+      );
+      // The text and the icon say nothing of their own.
+      expect(find.semantics.byLabel('Who can see it'), findsNothing);
+      semantics.dispose();
+    });
+
+    testWidgets('tapping it opens the edit sheet', (tester) async {
+      await show(tester);
+
+      await tapInView(tester, line());
+
+      expect(find.byKey(EditCollectionEntrySheet.sheetKey), findsOneWidget);
+    });
+
+    testWidgets('a second press before the sheet is up opens no second one', (
+      tester,
+    ) async {
+      await show(tester);
+      await tester.ensureVisible(line());
+      await tester.pumpAndSettle();
+
+      // Both land before a frame builds the first sheet's barrier, as a
+      // double activation from an accessibility tool can. A tester tap
+      // builds a frame between the two, so the second would hit the barrier.
+      final press = tester
+          .widget<InkWell>(
+            find.descendant(of: line(), matching: find.byType(InkWell)),
+          )
+          .onTap!;
+      press();
+      press();
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(EditCollectionEntrySheet.sheetKey), findsOneWidget);
+    });
+
+    testWidgets('pressing it from the keyboard opens the edit sheet', (
+      tester,
+    ) async {
+      await show(tester);
+      await tester.ensureVisible(line());
+      await tester.pumpAndSettle();
+      Focus.of(
+        tester.element(
+          find.descendant(of: line(), matching: find.byType(Text)),
+        ),
+      ).requestFocus();
+      await tester.pumpAndSettle();
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(EditCollectionEntrySheet.sheetKey), findsOneWidget);
+    });
+
+    testWidgets('while a removal is under way it is held as Edit is, shown '
+        'and read as disabled, and opens nothing', (tester) async {
+      final semantics = tester.ensureSemantics();
+      final removal = holdRemoval();
+      await showPushed(tester);
+      await confirmRemove(tester);
+      expect(blocOf(tester).state.action, CollectionEntryAction.removing);
+      await tester.ensureVisible(line());
+      await tester.pumpAndSettle();
+
+      expect(line(), findsOneWidget);
+      expect(
+        find.semantics.byLabel(friendsLine).evaluate().single,
+        isSemantics(
+          isButton: true,
+          hasEnabledState: true,
+          isEnabled: false,
+          isFocusable: true,
+          hasTapAction: false,
+        ),
+      );
+      expect(
+        find.semantics.byLabel('Edit').evaluate().single,
+        isSemantics(
+          isButton: true,
+          hasEnabledState: true,
+          isEnabled: false,
+          isFocusable: true,
+          hasTapAction: false,
+        ),
+      );
+      await tester.tap(line());
+      await tester.pumpAndSettle();
+      expect(find.byKey(EditCollectionEntrySheet.sheetKey), findsNothing);
+
+      removal.complete((syncQueueId: 'sq_2', operation: _removeOp));
+      await tester.pumpAndSettle();
+      semantics.dispose();
+    });
+
+    testWidgets('while a save is under way it is held as Edit is', (
+      tester,
+    ) async {
+      final semantics = tester.ensureSemantics();
+      await show(tester);
+      final saving = await submitHeldThenDismiss(tester);
+      await tester.ensureVisible(line());
+      await tester.pumpAndSettle();
+
+      expect(
+        find.semantics.byLabel(friendsLine).evaluate().single,
+        isSemantics(
+          isButton: true,
+          hasEnabledState: true,
+          isEnabled: false,
+          hasTapAction: false,
+        ),
+      );
+      await tester.tap(line());
+      await tester.pumpAndSettle();
+      expect(find.byKey(EditCollectionEntrySheet.sheetKey), findsNothing);
+
+      saving.complete((
+        entry: listItem('gc_1').entry,
+        syncQueueId: 'sq_1',
+        operation: _updateOp,
+      ));
+      await tester.pumpAndSettle();
+      semantics.dispose();
+    });
+
+    testWidgets('a reach that changes under the page is drawn', (
+      tester,
+    ) async {
+      await show(tester);
+
+      final base = fullRow();
+      watch.add(
+        GameCollectionListItem(
+          entry: base.entry.copyWith(reach: Reach.public),
+          gameId: base.gameId,
+          title: base.title,
+          subtitle: base.subtitle,
+          platformName: base.platformName,
+          thumbnail: base.thumbnail,
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Who can see it: Everyone'), findsOneWidget);
     });
   });
 
@@ -2449,13 +2644,22 @@ void main() {
       expect(find.text('Copy 2'), findsOneWidget);
     }
 
+    // Scrolled until the reach line (#264) sits at the view's top edge, whole.
+    // Not to the end: there, at 320dp × 2.0, the page cannot scroll the line
+    // wholly away, and leaves a sliver of it under the top edge, which
+    // Flutter's tap-target check fails at its clipped size (#50). The whole
+    // page below audits what is left under the fold.
     auditScreen(
-      'ready, its copies, scrolled to the end',
+      'ready, its copies, scrolled to the reach line',
       pump: pushed(gameDetails: true, held: twoCopies),
       arrange: (tester) async {
         expectCopies();
-        await scrollPageToEnd(tester);
-        expect(find.text('Copy 2').hitTestable(), findsOneWidget);
+        await scrollToReach(tester);
+        expect(
+          find.byKey(CollectionEntryScreen.reachKey).hitTestable(),
+          findsOneWidget,
+        );
+        expect(find.text('Copies (2)').hitTestable(), findsOneWidget);
       },
     );
 
@@ -2619,4 +2823,25 @@ void main() {
       arrange: (tester) => openWhole(tester, dialog, openDialog),
     );
   });
+}
+
+/// Scrolls the page until the reach line's top is at its view's top edge, and
+/// checks that the line is whole there: not scrolled past, and not clipped by
+/// the edge, which Flutter's tap-target check fails at its clipped size (#50).
+Future<void> scrollToReach(WidgetTester tester) async {
+  await tester.pumpAndSettle();
+  final line = find.byKey(CollectionEntryScreen.reachKey);
+  final scrollable = Scrollable.of(tester.element(line));
+  final viewportTop = (scrollable.context.findRenderObject()! as RenderBox)
+      .localToGlobal(Offset.zero)
+      .dy;
+  final position = scrollable.position;
+  position.jumpTo(
+    (position.pixels + tester.getTopLeft(line).dy - viewportTop).clamp(
+      position.minScrollExtent,
+      position.maxScrollExtent,
+    ),
+  );
+  await tester.pumpAndSettle();
+  expect(tester.getTopLeft(line).dy, greaterThanOrEqualTo(viewportTop));
 }

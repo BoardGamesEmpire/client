@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:game_collection/l10n/game_collection_localizations.dart';
@@ -8,6 +9,7 @@ import 'package:game_collection/src/copies/copy_form_sheet.dart';
 import 'package:game_collection/src/entry/collection_entry_bloc.dart';
 import 'package:game_collection/src/entry/collection_entry_event.dart';
 import 'package:game_collection/src/entry/collection_entry_state.dart';
+import 'package:game_collection/src/entry/collection_reach_copy.dart';
 import 'package:game_collection/src/entry/edit_collection_entry_sheet.dart';
 import 'package:game_collection/src/entry/held_button.dart';
 import 'package:game_collection/src/entry/remove_from_collection_dialog.dart';
@@ -147,6 +149,10 @@ class CollectionEntryScreen extends StatefulWidget {
 
   /// Key on the content's "Rating history".
   static const Key ratingHistoryKey = Key('collection_entry.rating_history');
+
+  /// Key on the line that says who can see the entry, which opens the edit
+  /// sheet (#264).
+  static const Key reachKey = Key('collection_entry.reach');
 
   /// Key on the gone state.
   static const Key goneKey = Key('collection_entry.gone');
@@ -321,6 +327,9 @@ class _CollectionEntryScreenState extends State<CollectionEntryScreen> {
   }
 
   Future<void> _edit() async {
+    // Edit and the reach line both open it: a second press before the
+    // sheet's barrier is up would stack another (#264).
+    if (_sheetOpen) return;
     _sheetOpen = true;
     try {
       await showEditCollectionEntrySheet(context, bloc: _bloc);
@@ -642,6 +651,7 @@ class CollectionEntryDetail extends StatelessWidget {
           corrections: corrections,
           onOpenPastCopy: onOpenPastCopy,
           onOpenRatingHistory: onOpenRatingHistory,
+          onEdit: screen == null ? null : () => unawaited(screen._edit()),
           takeRevived: screen?._takeOpenedFromGone,
         ),
       },
@@ -707,6 +717,7 @@ class _Entry extends StatefulWidget {
     this.corrections,
     this.onOpenPastCopy,
     this.onOpenRatingHistory,
+    this.onEdit,
     this.takeRevived,
   });
 
@@ -724,6 +735,11 @@ class _Entry extends StatefulWidget {
   final void Function(BuildContext context, String entryId)?
   onOpenRatingHistory;
 
+  /// Opens the edit sheet from the line that says who can see the entry
+  /// (#264), or null where the page that hosts the detail has no such sheet to
+  /// open, and the line is only text.
+  final VoidCallback? onEdit;
+
   /// Takes the past copy the gone view opened, if any, once.
   final String? Function()? takeRevived;
 
@@ -733,6 +749,17 @@ class _Entry extends StatefulWidget {
     Widget Function(BuildContext context, {required bool held}) builder,
   ) => BlocSelector<CollectionEntryBloc, CollectionEntryState, bool>(
     selector: (state) => _removalBegun(state.action),
+    builder: (context, held) => builder(context, held: held),
+  );
+
+  /// [builder] with whether Edit is held: a save or a removal is under way,
+  /// as the app bar's Edit is (STYLE_GUIDE §5, "Disable, don't hide").
+  static Widget _heldByEdit(
+    Widget Function(BuildContext context, {required bool held}) builder,
+  ) => BlocSelector<CollectionEntryBloc, CollectionEntryState, bool>(
+    selector: (state) =>
+        _removalBegun(state.action) ||
+        state.action == CollectionEntryAction.saving,
     builder: (context, held) => builder(context, held: held),
   );
 
@@ -797,6 +824,7 @@ class _EntryState extends State<_Entry> {
       :corrections,
       :onOpenPastCopy,
       :onOpenRatingHistory,
+      :onEdit,
     ) = widget;
     final l10n = GameCollectionLocalizations.of(context);
     final theme = Theme.of(context);
@@ -935,6 +963,15 @@ class _EntryState extends State<_Entry> {
               : l10n.collectionEntryCommentSpoken(comment),
           style: comment == null ? muted : null,
         ),
+        // Last of the fields, as it is the one that is a control: it opens
+        // the edit sheet, which the app bar's Edit does too (#264).
+        _Entry._heldByEdit(
+          (context, {required held}) => _ReachLine(
+            reach: entry.reach,
+            held: held,
+            onOpen: onEdit,
+          ),
+        ),
         const BgeGap.lg(),
         // Last: the rows can be many, and what followed them would read as
         // part of the last one.
@@ -978,6 +1015,7 @@ class _Field extends StatelessWidget {
     required this.text,
     this.spoken,
     this.style,
+    super.key,
   });
 
   final IconData icon;
@@ -1009,6 +1047,134 @@ class _Field extends StatelessWidget {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// The line that says who can see the entry (#264): "Who can see it:
+/// Friends". With [onOpen] it is a button that opens the edit sheet, where
+/// the reach is changed; without, it is only text.
+///
+/// The line is one node, a button named by the whole line with a hint that
+/// says what it does. Its icon and text are decorative. While [held], a save
+/// or a removal is under way and Edit is held too: the row stays in place,
+/// drawn as a disabled row is and read as disabled, but its tile stays enabled
+/// underneath so that it keeps the focus it has, and a press does nothing
+/// (STYLE_GUIDE §5, "Disable, don't hide"), as `CopyRowShell`'s does.
+class _ReachLine extends StatefulWidget {
+  const _ReachLine({
+    required this.reach,
+    required this.held,
+    required this.onOpen,
+  });
+
+  final Reach reach;
+  final bool held;
+  final VoidCallback? onOpen;
+
+  @override
+  State<_ReachLine> createState() => _ReachLineState();
+}
+
+class _ReachLineState extends State<_ReachLine> {
+  /// The row's focus node, which says whether the row has the focus now that
+  /// the one its ink builds is excluded.
+  final FocusNode _focusNode = FocusNode(debugLabel: 'Collection entry reach');
+
+  static void _ignore() {}
+
+  @override
+  void dispose() {
+    _focusNode.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = GameCollectionLocalizations.of(context);
+    final theme = Theme.of(context);
+    final tokens = BgeTokens.of(context);
+    final text = l10n.collectionEntryReach(
+      collectionReachCopy(l10n, widget.reach)?.label ??
+          l10n.collectionEntryReachUnknown,
+    );
+    final open = widget.onOpen;
+    if (open == null) {
+      return _Field(
+        key: CollectionEntryScreen.reachKey,
+        icon: Icons.visibility_outlined,
+        text: text,
+      );
+    }
+    final held = widget.held;
+    final disabledColor = theme.disabledColor;
+    final clear = disabledColor.withValues(alpha: 0);
+
+    return ListenableBuilder(
+      listenable: _focusNode,
+      builder: (context, row) => Semantics(
+        container: true,
+        button: true,
+        enabled: !held,
+        focusable: true,
+        focused: _focusNode.hasPrimaryFocus,
+        label: text,
+        hint: l10n.collectionEntryReachHint,
+        onTap: held ? null : open,
+        // As `Focus` has it: withheld on iOS (flutter/flutter#150030).
+        onFocus: defaultTargetPlatform == TargetPlatform.iOS
+            ? null
+            : _focusNode.requestFocus,
+        excludeSemantics: true,
+        child: row,
+      ),
+      child: BgeRowFocusRing(
+        key: CollectionEntryScreen.reachKey,
+        focusNode: _focusNode,
+        focusOnTap: true,
+        builder: (context, row) => InkWell(
+          focusNode: row.focusNode,
+          onFocusChange: row.onFocusChange,
+          focusColor: row.focusColor,
+          borderRadius: BgeOutlinedRow.borderRadiusOf(context),
+          onTap: row.onTap(held ? _ignore : open),
+          // Drawn as a disabled row is, and with no answer to a press or a
+          // hover. The focus ring and tint stay, since they are how a
+          // keyboard user sees where they are.
+          hoverColor: held ? clear : null,
+          splashColor: held ? clear : null,
+          mouseCursor: held ? SystemMouseCursors.basic : null,
+          enableFeedback: !held,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(
+              minHeight: kMinInteractiveDimension,
+            ),
+            child: Padding(
+              padding: EdgeInsets.symmetric(vertical: tokens.spaceXs),
+              child: Row(
+                children: [
+                  // Unlabelled, so silent: the row's node says it all.
+                  Icon(
+                    Icons.visibility_outlined,
+                    color: held
+                        ? disabledColor
+                        : theme.colorScheme.onSurfaceVariant,
+                  ),
+                  const BgeGap.sm(axis: Axis.horizontal),
+                  Expanded(
+                    child: Text(
+                      text,
+                      style: theme.textTheme.bodyLarge?.copyWith(
+                        color: held ? disabledColor : null,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
       ),
     );
   }

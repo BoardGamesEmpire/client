@@ -447,11 +447,17 @@ class CollectionEntryBloc
     final playAgain = event.playAgain != (base.playAgain ?? false)
         ? event.playAgain
         : null;
+    // Null is "Leave it as it is", and a reach the form still holds as it
+    // opened is no change (#264).
+    final reach = event.reach != null && event.reach != base.reach
+        ? event.reach
+        : null;
 
     if (rating == null &&
         comment == null &&
         favorite == null &&
         playAgain == null &&
+        reach == null &&
         clear.isEmpty) {
       return emit(
         state.withAction(CollectionEntryAction.saved, changed: false),
@@ -473,6 +479,7 @@ class CollectionEntryBloc
         playAgain: playAgain,
         favorite: favorite,
         comment: comment,
+        reach: reach,
         clear: clear,
       );
     } on Object catch (error, stackTrace) {
