@@ -181,6 +181,7 @@ class AddToCollectionBloc
         quantity: event.quantity,
         rating: event.rating,
         comment: event.comment,
+        reach: event.reach,
       );
     } on CollectionCopyLimitExceeded catch (error) {
       // Not a failure: the copies field says so, and the add can be sent
