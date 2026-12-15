@@ -177,6 +177,78 @@ void main() {
     },
   );
 
+  // #572: the household screen beneath reads the same cache, so a pop would
+  // only land on its not-found page. The way back goes to the households.
+  group('the not-found page, Back to households (#572)', () {
+    testWidgets('from a cold go, lands on the list', (tester) async {
+      final router = await pumpApp(tester);
+
+      router.go(AppRoutes.householdEditOf('missing'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(HouseholdDetailScreen.notFoundKey), findsOneWidget);
+
+      await tester.tap(find.byKey(HouseholdDetailScreen.notFoundBackKey));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(HouseholdDetailScreen.notFoundKey), findsNothing);
+      expect(
+        find.byType(HouseholdDetailScreen, skipOffstage: false),
+        findsNothing,
+      );
+      expect(find.byType(HouseholdListScreen), findsOneWidget);
+      expect(router.state.uri.path, AppRoutes.household);
+    });
+
+    testWidgets('pushed from outside the households, still lands on the list', (
+      tester,
+    ) async {
+      final router = await pumpApp(tester);
+      router.go(AppRoutes.notifications);
+      await tester.pumpAndSettle();
+
+      unawaited(router.push<void>(AppRoutes.householdEditOf('missing')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(HouseholdDetailScreen.notFoundKey), findsOneWidget);
+
+      await tester.tap(find.byKey(HouseholdDetailScreen.notFoundBackKey));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(HouseholdDetailScreen.notFoundKey), findsNothing);
+      expect(find.byType(HouseholdListScreen), findsOneWidget);
+      expect(router.state.uri.path, AppRoutes.household);
+    });
+
+    testWidgets('from the form opened over settings, once the household is '
+        'gone, lands on the list', (tester) async {
+      final router = await pumpApp(tester);
+      await openSettings(tester, router);
+      await tester.tap(find.byKey(HouseholdSettingsScreen.editKey));
+      await tester.pumpAndSettle();
+      expect(find.byType(EditHouseholdForm), findsOneWidget);
+
+      when(() => repository.getHousehold('hh_a')).thenAnswer((_) async => null);
+      households.add(const []);
+      await tester.pumpAndSettle();
+      expect(find.byKey(HouseholdDetailScreen.notFoundKey), findsOneWidget);
+      expect(find.byType(EditHouseholdForm), findsNothing);
+
+      await tester.tap(find.byKey(HouseholdDetailScreen.notFoundBackKey));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(HouseholdDetailScreen.notFoundKey), findsNothing);
+      expect(
+        find.byType(HouseholdSettingsScreen, skipOffstage: false),
+        findsNothing,
+      );
+      expect(
+        find.byType(HouseholdDetailScreen, skipOffstage: false),
+        findsNothing,
+      );
+      expect(find.byType(HouseholdListScreen), findsOneWidget);
+      expect(router.state.uri.path, AppRoutes.household);
+    });
+  });
+
   testWidgets('a save from settings pops back to settings, and the '
       'household screen beneath shows the new name', (tester) async {
     when(() => remote.updateHousehold('hh_a', any()))

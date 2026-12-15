@@ -7,7 +7,10 @@ import 'package:household/src/bloc/edit_household_bloc.dart';
 import 'package:household/src/bloc/edit_household_event.dart';
 import 'package:household/src/bloc/edit_household_state.dart';
 import 'package:household/src/permissions/household_actions.dart';
+import 'package:household/src/reads/household_viewer_read.dart';
 import 'package:household/src/widgets/edit_household_form.dart';
+import 'package:household/src/widgets/household_message_pages.dart';
+import 'package:hydration/hydration.dart';
 import 'package:interfaces/orchestration.dart';
 import 'package:interfaces/repositories.dart';
 import 'package:models/domain.dart';
@@ -22,10 +25,14 @@ import 'package:ui/ui.dart';
 /// and its answer is cached, so nothing waits in the sync queue. A save
 /// that cannot reach the server leaves the form as typed.
 ///
-/// It reads the household and who is looking from the cache, and reads them
-/// again whenever the household's roster changes, as the send-invite route
-/// does. On a deep link the cache may be cold when the screen opens, and a
-/// role changed under the open form reaches it the same way: one lost
+/// It reads the household and who is looking from the cache, through
+/// `watchHouseholdViewer`, as the send-invite route does. On a deep link the
+/// cache may be cold when the screen opens, so it waits on the hydrate
+/// ([hydration]) and shows a spinner while the household is missing and the
+/// cache might still fill, and says it was not found only once the hydrate
+/// has settled, with the may-be-stale banner and its retry when the hydrate
+/// failed (#572).
+/// A role changed under the open form reaches it the same way: one lost
 /// swaps the form for a note. A later read never replaces what was typed:
 /// the form and its bloc keep the household they opened with.
 ///
@@ -53,6 +60,8 @@ class EditHouseholdScreen extends StatelessWidget {
     required this.languages,
     required this.session,
     required this.onSaved,
+    this.hydration,
+    this.onBackToHouseholds,
     this.onRefresh,
     super.key,
   });
@@ -83,9 +92,19 @@ class EditHouseholdScreen extends StatelessWidget {
   /// that bloc was never made under (#928).
   final void Function(BuildContext context) onSaved;
 
+  /// What the households' hydrate is doing, which the household not being in
+  /// the cache waits on (#572). Null where this composition has no hydrate,
+  /// which reads as settled, so the screen does not spin forever.
+  final Stream<Hydration>? hydration;
+
+  /// The not-found page's Back to households (#572). The household screen
+  /// beneath reads the same cache and would only show that page again, so
+  /// the caller takes it away too. Null pops this page only.
+  final void Function(BuildContext context)? onBackToHouseholds;
+
   /// Reads the user's households again, after an answer that says the
   /// cached one is out of date: it is gone, or this user may no longer
-  /// edit it.
+  /// edit it. Also the not-found page's retry, after a failed pass.
   final Future<void> Function()? onRefresh;
 
   @override
@@ -95,10 +114,6 @@ class EditHouseholdScreen extends StatelessWidget {
     screen: this,
   );
 }
-
-/// One read of the cache: the household, or null when the cache does not
-/// hold it for this user, and the viewer's role in it.
-typedef _Read = ({Household? household, HouseholdRole? role});
 
 class _EditHouseholdReads extends StatefulWidget {
   const _EditHouseholdReads({required this.screen, super.key});
@@ -110,62 +125,52 @@ class _EditHouseholdReads extends StatefulWidget {
 }
 
 class _EditHouseholdReadsState extends State<_EditHouseholdReads> {
-  late final Stream<_Read> _reads = _watch();
+  late final Stream<HouseholdViewerRead> _reads;
 
-  Stream<_Read> _watch() async* {
-    yield await _read() ?? (household: null, role: null);
-    try {
-      await for (final _ in widget.screen.repository.watchMembers(
-        widget.screen.householdId,
-      )) {
-        // A failed read again: the last answer stands, and so does the form.
-        if (await _read() case final read?) yield read;
-      }
-    } on Object {
-      // The last answer stands.
-    }
-  }
-
-  Future<_Read?> _read() async {
-    final repository = widget.screen.repository;
-    final id = widget.screen.householdId;
-    try {
-      final (household, member) = await (
-        repository.getHousehold(id),
-        repository.getCurrentUserMember(id),
-      ).wait;
-      return (household: household, role: member?.role);
-    } on Object {
-      return null;
-    }
+  @override
+  void initState() {
+    super.initState();
+    final screen = widget.screen;
+    _reads = watchHouseholdViewer(
+      repository: screen.repository,
+      householdId: screen.householdId,
+      hydration: screen.hydration,
+    );
   }
 
   @override
   Widget build(BuildContext context) {
     final l10n = HouseholdLocalizations.of(context);
-    return StreamBuilder<_Read>(
+    return StreamBuilder<HouseholdViewerRead>(
       stream: _reads,
       builder: (context, snapshot) {
-        final read = snapshot.data;
-        if (read == null) {
-          return BgePage(
+        final read = snapshot.data ?? const HouseholdViewerWaiting();
+        return switch (read) {
+          HouseholdViewerWaiting() => BgePage(
             title: Text(l10n.editHouseholdTitle),
             centerVertically: true,
             child: BgeLoadingState(label: l10n.householdDetailLoading),
-          );
-        }
-        final household = read.household;
-        if (household == null) return _Note(l10n.editHouseholdNotFound);
-        if (household.isLocalOnly) {
-          return _Note(l10n.editHouseholdNotYetSynced);
-        }
-        if (!householdActionsFor(
-          household,
-          read.role,
-        ).contains(HouseholdAction.edit)) {
-          return _Note(l10n.editHouseholdNotAllowed);
-        }
-        return _EditHouseholdView(household: household, screen: widget.screen);
+          ),
+          HouseholdViewerAbsent(:final refreshFailed) => HouseholdNotFoundPage(
+            refreshFailed: refreshFailed,
+            onRetry: widget.screen.onRefresh,
+            onBack:
+                widget.screen.onBackToHouseholds ??
+                (context) => Navigator.of(context).maybePop(),
+          ),
+          HouseholdViewerFound(:final household, :final role) =>
+            household.isLocalOnly
+                ? _Note(l10n.editHouseholdNotYetSynced)
+                : !householdActionsFor(
+                    household,
+                    role,
+                  ).contains(HouseholdAction.edit)
+                ? _Note(l10n.editHouseholdNotAllowed)
+                : _EditHouseholdView(
+                    household: household,
+                    screen: widget.screen,
+                  ),
+        };
       },
     );
   }

@@ -2094,6 +2094,12 @@ class _BgeAppState extends State<BgeApp> {
   /// without an active server, or where [_canEditHouseholds] says this
   /// composition lacks something the form needs.
   ///
+  /// The page waits on the household hydrate, as the detail screen does: a
+  /// deep link on a cold cache spins until the hydrate has settled, and only
+  /// then says the household was not found (#572). The optional
+  /// [HouseholdHydrationStatus] is resolved as [_buildHouseholdSettingsRoute]
+  /// resolves it, and its absence reads as settled.
+  ///
   /// Not gated on the viewer's role: a deep link by someone who may not
   /// edit reaches the screen, which says only owners and admins can.
   /// Leaving after a save is a pop: the route is the detail screen's
@@ -2114,6 +2120,10 @@ class _BgeAppState extends State<BgeApp> {
       remote: container.get<HouseholdRemoteDataSource>(),
       languages: container.get<LanguageRemoteDataSource>(),
       session: session,
+      hydration: container.isRegistered<HouseholdHydrationStatus>()
+          ? container.get<HouseholdHydrationStatus>().watch()
+          : null,
+      onBackToHouseholds: _backToHouseholds,
       onRefresh: _householdRetry(container),
       onSaved: (ctx) => leaveIfCurrent(ctx, session, () => ctx.pop()),
     );
@@ -6161,6 +6171,22 @@ class _SendHouseholdInviteRouteState extends State<_SendHouseholdInviteRoute> {
         unawaited(router.push<void>(AppRoutes.invitesSent));
       }),
     );
+  }
+}
+
+/// The not-found page's Back to households, for the pages above a household
+/// that read the same cache as the household screen (#572). That screen, and
+/// settings or the invites where the page was opened through them, would only
+/// show the not-found page again, so every route above the list goes, by
+/// pops, which keep whatever is beneath the list. A page pushed from outside
+/// the households, with no list beneath it, goes to the list instead.
+void _backToHouseholds(BuildContext context) {
+  final router = GoRouter.of(context);
+  while (router.state.fullPath != AppRoutes.household && router.canPop()) {
+    router.pop();
+  }
+  if (router.state.fullPath != AppRoutes.household) {
+    router.go(AppRoutes.household);
   }
 }
 

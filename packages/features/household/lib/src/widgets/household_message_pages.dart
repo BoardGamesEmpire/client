@@ -1,9 +1,12 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:household/l10n/household_localizations.dart';
 import 'package:household/src/bloc/household_detail_bloc.dart';
 import 'package:household/src/bloc/household_detail_event.dart';
 import 'package:household/src/screens/household_detail_screen.dart';
+import 'package:observability/observability.dart';
 import 'package:ui/ui.dart';
 import 'package:ui_tokens/ui_tokens.dart';
 
@@ -24,10 +27,17 @@ class HouseholdNotFoundPage extends StatefulWidget {
     this.refreshFailed = false,
     this.refreshing = false,
     this.canRetry = false,
+    this.onRetry,
     super.key,
   });
 
   final void Function(BuildContext context)? onBack;
+
+  /// The retry for a page with no `HouseholdDetailBloc` above it to ask, as
+  /// on the pages above a household that read it through
+  /// `watchHouseholdViewer` (#572). Given, the retry is offered, and the page
+  /// says it is refreshing until the pass it starts has run.
+  final Future<void> Function()? onRetry;
 
   /// Whether a retry can be offered. This is the surface where it is worth
   /// the most (#300): a household absent from a cache whose last pass failed
@@ -56,6 +66,8 @@ class HouseholdNotFoundPage extends StatefulWidget {
 }
 
 class _HouseholdNotFoundPageState extends State<HouseholdNotFoundPage> {
+  static final _logger = BgeLogger('bge.household.not_found');
+
   /// The heading. No Tab stop, so the next Tab goes on from the top of the
   /// page; it keeps its semantics, so a screen reader is told where focus is.
   final FocusNode _heading = FocusNode(
@@ -80,6 +92,27 @@ class _HouseholdNotFoundPageState extends State<HouseholdNotFoundPage> {
     super.dispose();
   }
 
+  /// [HouseholdNotFoundPage.onRetry]'s pass is running.
+  bool _retrying = false;
+
+  Future<void> _retry() async {
+    final retry = widget.onRetry;
+    if (retry == null || _retrying) return;
+    setState(() => _retrying = true);
+    try {
+      await retry();
+    } on Object catch (error, stackTrace) {
+      // As the detail bloc's retry: caught because the cost of being wrong
+      // is a "refreshing" the user cannot clear.
+      _logger.warn(
+        'Household refresh escaped its own error handling',
+        error: error,
+        stackTrace: stackTrace,
+      );
+    }
+    if (mounted) setState(() => _retrying = false);
+  }
+
   /// Whether the page this one replaces had focus on a control: the old page
   /// is still in the tree as this one is built, and so is its focus.
   bool _replacedFocus() {
@@ -94,7 +127,7 @@ class _HouseholdNotFoundPageState extends State<HouseholdNotFoundPage> {
     final l10n = HouseholdLocalizations.of(context);
     final back = widget.onBack;
     final refreshFailed = widget.refreshFailed;
-    final refreshing = widget.refreshing;
+    final refreshing = widget.refreshing || _retrying;
 
     return BgePage(
       title: Text(l10n.householdListTitle),
@@ -107,8 +140,11 @@ class _HouseholdNotFoundPageState extends State<HouseholdNotFoundPage> {
           if (refreshFailed || refreshing) ...[
             householdRefreshBanner(
               context,
-              canRetry: widget.canRetry,
+              canRetry: widget.canRetry || widget.onRetry != null,
               refreshing: refreshing,
+              onRetry: widget.onRetry == null
+                  ? null
+                  : () => unawaited(_retry()),
             ),
             const BgeGap.lg(),
           ],
@@ -127,8 +163,10 @@ class _HouseholdNotFoundPageState extends State<HouseholdNotFoundPage> {
             style: Theme.of(context).textTheme.bodyMedium,
             textAlign: TextAlign.center,
           ),
-          // The app bar's back button does the same thing. This one is here
-          // because leaving is the likely intent on this surface.
+          // On the household screen, the app bar's back button does the same
+          // thing. Above it, that button pops one page, onto the household
+          // screen's own not-found page. This one is here because leaving is
+          // the likely intent on this surface.
           if (back != null) ...[
             const BgeGap.lg(),
             FilledButton.icon(
@@ -149,11 +187,13 @@ class _HouseholdNotFoundPageState extends State<HouseholdNotFoundPage> {
 ///
 /// [canRetry] is threaded down rather than the callback itself, because
 /// the dispatch needs a context under the [BlocProvider] — which the
-/// reserved-`create` path deliberately does not have.
+/// reserved-`create` path deliberately does not have. A page with no bloc to
+/// ask passes [onRetry], which the press runs in its place.
 Widget householdRefreshBanner(
   BuildContext context, {
   required bool canRetry,
   bool refreshing = false,
+  VoidCallback? onRetry,
 }) {
   final l10n = HouseholdLocalizations.of(context);
   return BgeRefreshBanner(
@@ -164,9 +204,10 @@ Widget householdRefreshBanner(
     retryLabel: l10n.householdRefreshRetry,
     refreshing: refreshing,
     onRetry: canRetry
-        ? () => context.read<HouseholdDetailBloc>().add(
-            const HouseholdDetailRetryRequested(),
-          )
+        ? onRetry ??
+              () => context.read<HouseholdDetailBloc>().add(
+                const HouseholdDetailRetryRequested(),
+              )
         : null,
   );
 }

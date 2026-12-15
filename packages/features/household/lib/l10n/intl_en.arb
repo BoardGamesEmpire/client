@@ -634,10 +634,6 @@
   "@editHouseholdNotYetSynced": {
     "description": "Shown on the household edit screen instead of the form when the household has not reached the server yet."
   },
-  "editHouseholdNotFound": "We couldn't find this household.",
-  "@editHouseholdNotFound": {
-    "description": "Shown on the household edit screen instead of the form when the household is not cached, or the user is no longer a member."
-  },
   "householdMemberDoneRole": "Role changed.",
   "@householdMemberDoneRole": {
     "description": "Banner on the household screen after an owner or admin changed another member's role and the server accepted it."
