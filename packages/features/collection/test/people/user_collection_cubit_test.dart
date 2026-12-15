@@ -54,6 +54,42 @@ void main() {
     expect(subject.state.moreStatus, UserCollectionMore.idle);
   });
 
+  test('a row a later page repeats is shown once', () async {
+    // An edit at the front of the live list pushes b onto page 2 as well.
+    final remote = FakeUserCollectionRemote(
+      (request) => request.page == 1
+          ? userPage([userEntry('a'), userEntry('b')], total: 5, limit: 2)
+          : request.page == 2
+          ? userPage(
+              [userEntry('b'), userEntry('c')],
+              total: 5,
+              limit: 2,
+              page: 2,
+            )
+          : userPage([userEntry('d')], total: 5, limit: 2, page: 3),
+    );
+    final subject = cubit(remote);
+    addTearDown(subject.close);
+    await subject.load();
+
+    await subject.loadMore();
+    expect(subject.state.rows.map((row) => row.snapshot.entry.id), [
+      'gc-a',
+      'gc-b',
+      'gc-c',
+    ]);
+
+    // Paging follows the pages read, not the rows kept.
+    await subject.loadMore();
+    expect(remote.requests.last.page, 3);
+    expect(subject.state.rows.map((row) => row.snapshot.entry.id), [
+      'gc-a',
+      'gc-b',
+      'gc-c',
+      'gc-d',
+    ]);
+  });
+
   test('loadMore does nothing once complete', () async {
     final remote = FakeUserCollectionRemote(
       (_) => userPage([userEntry('a')], total: 1, limit: 2),
@@ -70,13 +106,28 @@ void main() {
 
   test('filterByMedium reloads page 1 with the medium', () async {
     final remote = FakeUserCollectionRemote(
-      (request) => request.medium == null
-          ? userPage([userEntry('a'), userEntry('b')], total: 4, limit: 2)
-          : userPage(
-              [userEntry('d', medium: GameMedium.digital)],
-              total: 1,
-              limit: 2,
-            ),
+      (request) => switch ((request.medium, request.page)) {
+        (null, _) => userPage(
+          [userEntry('a'), userEntry('b')],
+          total: 4,
+          limit: 2,
+          page: request.page,
+        ),
+        (_, 1) => userPage(
+          [
+            userEntry('d', medium: GameMedium.digital),
+            userEntry('e', medium: GameMedium.digital),
+          ],
+          total: 3,
+          limit: 2,
+        ),
+        _ => userPage(
+          [userEntry('f', medium: GameMedium.digital)],
+          total: 3,
+          limit: 2,
+          page: 2,
+        ),
+      },
     );
     final subject = cubit(remote);
     addTearDown(subject.close);
@@ -92,10 +143,25 @@ void main() {
       medium: GameMedium.digital,
     ));
     expect(subject.state.medium, GameMedium.digital);
-    expect(subject.state.rows, hasLength(1));
-    expect(subject.state.total, 1);
+    expect(subject.state.rows, hasLength(2));
+    expect(subject.state.total, 3);
 
-    // And the next page continues the filtered list, not the old one.
+    // And the next page continues the filtered list, not the old one: page
+    // 2 again, though page 2 of the old list was read before.
+    await subject.loadMore();
+    expect(remote.requests.last, (
+      userId: 'user-9',
+      page: 2,
+      limit: 2,
+      medium: GameMedium.digital,
+    ));
+    expect(subject.state.rows.map((row) => row.snapshot.entry.id), [
+      'gc-d',
+      'gc-e',
+      'gc-f',
+    ]);
+    expect(subject.state.complete, isTrue);
+
     await subject.filterByMedium(null);
     expect(subject.state.medium, isNull);
     expect(subject.state.rows, hasLength(2));

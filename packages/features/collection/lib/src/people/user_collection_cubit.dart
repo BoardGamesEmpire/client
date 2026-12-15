@@ -12,7 +12,8 @@ import 'package:observability/observability.dart';
 /// an unfriending, or an owner making an entry private, shows at once.
 ///
 /// A failed read says so, and is never an empty collection. A failed page
-/// after the first keeps the rows already shown. A new filter, or a read
+/// after the first keeps the rows already shown. A row a later page repeats
+/// is shown once. A new filter, or a read
 /// again, starts over from page 1, and an older read that answers late is
 /// dropped.
 class UserCollectionCubit extends Cubit<UserCollectionState> {
@@ -93,9 +94,17 @@ class UserCollectionCubit extends Cubit<UserCollectionState> {
       );
       if (isClosed || generation != _generation) return;
       _nextPage++;
+      // The list is live, newest-updated first: an edit mid-browse moves a
+      // row to the front and pushes the one before the page break onto this
+      // page too. The row already shown stays; the repeat is dropped.
+      final shown = {for (final row in state.rows) row.snapshot.entry.id};
       emit(
         state.copyWith(
-          rows: [...state.rows, ...page.items],
+          rows: [
+            ...state.rows,
+            for (final row in page.items)
+              if (shown.add(row.snapshot.entry.id)) row,
+          ],
           total: page.meta.total,
           moreStatus: UserCollectionMore.idle,
           complete: !page.meta.hasMore,

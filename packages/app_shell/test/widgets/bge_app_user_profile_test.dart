@@ -56,12 +56,16 @@ class _FakeProfileRemote implements UserProfileRemoteDataSource {
   final Map<String, UserProfile> others;
   final asked = <String>[];
 
+  /// Set to hold every read until it completes.
+  Completer<void>? held;
+
   @override
   Future<UserProfile> fetchOwn() async => _profile(_me, displayName: 'Me');
 
   @override
   Future<UserProfile> fetchById(String userId) async {
     asked.add(userId);
+    await held?.future;
     return others[userId] ?? (throw _hidden);
   }
 
@@ -284,6 +288,34 @@ void main() {
     expect(find.byType(ProfileFriendSection), findsOneWidget);
     expect(find.byType(UserCollectionPreview), findsOneWidget);
     expect(collections.asked, ['u-2']);
+  });
+
+  testWidgets('a read that lands after the session closed rebuilds the '
+      'friendship section', (tester) async {
+    final router = await pumpApp(tester);
+    profiles.held = Completer<void>();
+    router.go(AppRoutes.userOf('u-2'));
+    // A spinner shows while the read is held, so nothing settles.
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.byType(ProfileFriendSection), findsOneWidget);
+
+    // The user scope closes while the page is still up, as on sign-out
+    // during its exit, and only then does the profile answer.
+    final active = cubit.activeServerScope!.active!;
+    await active.container.dispose();
+    profiles.held!.complete();
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
+    expect(
+      find.descendant(
+        of: find.byKey(UserProfileScreen.headerKey),
+        matching: find.text('Zed'),
+      ),
+      findsOneWidget,
+    );
+    expect(find.byType(ProfileFriendSection), findsOneWidget);
   });
 
   testWidgets('own user id builds the own profile', (tester) async {

@@ -3877,6 +3877,11 @@ class _BgeAppState extends State<BgeApp> {
     final collections = container.isRegistered<GameCollectionRemoteDataSource>()
         ? container.get<GameCollectionRemoteDataSource>()
         : null;
+    // Taken now, while the session is live: the page rebuilds as its read
+    // lands, which can be during the exit after the user scope has closed.
+    final friendships = _canReadFriends(container)
+        ? container.get<FriendshipStore>()
+        : null;
 
     return UserProfileScreen(
       key: ValueKey(userId),
@@ -3884,9 +3889,9 @@ class _BgeAppState extends State<BgeApp> {
       userId: userId,
       seed: seed,
       onOpenLink: (uri) => unawaited(GameDetailScreen.openLinkExternally(uri)),
-      friendSection: _canReadFriends(container)
+      friendSection: friendships != null
           ? (context, person) => ProfileFriendSection(
-              store: container.get<FriendshipStore>(),
+              store: friendships,
               person: UserSummary(
                 id: person.userId,
                 username: person.username ?? '',

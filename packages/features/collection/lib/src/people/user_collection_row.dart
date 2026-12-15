@@ -7,12 +7,12 @@ import 'package:network_interface/network_interface.dart';
 import 'package:ui/ui.dart';
 
 /// One entry of another person's collection (#540): the game's thumbnail and
-/// title, its medium, how many copies they own, and each copy's edition and
-/// condition where the server says them.
+/// title, its platform and medium, how many copies they own, and each copy's
+/// edition and condition where the server says them.
 ///
 /// Read-only and not tappable: there is no page for another person's entry.
-/// It is one semantics node, which reads the title, the medium and the
-/// copies in turn.
+/// It is one semantics node, which reads the title, the platform, the
+/// medium and the copies in turn.
 ///
 /// The server shows a viewer nothing of a copy but its edition and condition.
 class UserCollectionRow extends StatelessWidget {
@@ -30,7 +30,10 @@ class UserCollectionRow extends StatelessWidget {
         ? game.title
         : l10n.collectionListTitleWithSubtitle(game.title, subtitle);
 
+    // The platform first, as in the user's own list: one game owned on two
+    // platforms is two rows that differ only there.
     final overview = [
+      item.summary.platformName,
       mediumLabel(l10n, entry.medium),
       l10n.collectionListQuantity(entry.quantity),
     ];

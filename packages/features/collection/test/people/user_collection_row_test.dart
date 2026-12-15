@@ -43,7 +43,7 @@ void main() {
     await tester.pumpWidget(_app(UserCollectionRow(item: entry)));
 
     expect(find.text('Wingspan: Asia'), findsOneWidget);
-    expect(find.text('Physical · 3 copies'), findsOneWidget);
+    expect(find.text('Board game · Physical · 3 copies'), findsOneWidget);
     expect(find.text('Second printing (2020) · Like new'), findsOneWidget);
     expect(find.text('Good'), findsOneWidget);
     // The copy with neither is counted, and has no line.
@@ -61,7 +61,7 @@ void main() {
       ),
     );
     expect(node.label, contains('Wingspan: Asia'));
-    expect(node.label, contains('Physical, 3 copies'));
+    expect(node.label, contains('Board game, Physical, 3 copies'));
     expect(node.label, contains('Second printing (2020), Like new'));
     // Read-only: nothing to tap, and no focus to take.
     final data = node.getSemanticsData();

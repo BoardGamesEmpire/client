@@ -1323,15 +1323,23 @@ void main() {
     testWidgets('a row still there keeps the focus it gets back', (
       tester,
     ) async {
+      remote.onAccept = (_) async => _incomingFrom(_dave).copyWith(
+        status: FriendshipStatus.accepted,
+        respondedAt: DateTime.utc(2026, 12),
+      );
       await tester.pumpWidget(harness(onOpenPerson: openAndPush));
       await tester.pumpAndSettle();
       final node = tester.widget<InkWell>(ink()).focusNode!;
 
       await tester.tap(find.text('Alice Smith'));
       await tester.pumpAndSettle();
-      // A change that leaves her row where it was.
-      await store.accept('i_dave');
+      // A change that leaves her row where it was: Dave joins the friends.
+      expect(await store.accept('i_dave'), isA<FriendActionDone>());
       await tester.pumpAndSettle();
+      expect(
+        store.current.rows!.singleWhere((row) => row.id == 'i_dave').status,
+        FriendshipStatus.accepted,
+      );
       tester.state<NavigatorState>(find.byType(Navigator)).pop();
       await tester.pumpAndSettle();
 
