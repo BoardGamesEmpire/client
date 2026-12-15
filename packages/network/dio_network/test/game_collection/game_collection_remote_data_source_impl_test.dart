@@ -29,6 +29,7 @@ Map<String, dynamic> _entryJson({
   String? deletedAt,
   String? deleteReason,
   List<Map<String, dynamic>> copies = const [],
+  String? reach = 'Private',
 }) => {
   'id': id,
   'userId': userId,
@@ -46,8 +47,7 @@ Map<String, dynamic> _entryJson({
   'deleteReason': deleteReason,
   'createdAt': '2026-01-15T10:30:00.000Z',
   'updatedAt': '2026-02-02T09:00:00.000Z',
-  // Fields the server sends that the domain model doesn't carry (#253):
-  'visibility': 'Private',
+  'reach': reach,
   'platformGame': {
     'id': 'pg_1',
     'image': 'pg.png',
@@ -328,6 +328,30 @@ void main() {
       expect(entry.updatedAt, DateTime.parse('2026-02-02T09:00:00.000Z'));
       expect(entry.deletedAt, isNull);
       expect(entry.isDeleted, isFalse);
+    });
+
+    test('maps the entry reach by its wire name (#264)', () async {
+      stubGet(_resp({'collection': _entryJson(reach: 'Friends')}));
+
+      final (:snapshot, summary: _) = await remote.fetchEntry('gc_server_1');
+
+      expect(snapshot.entry.reach, Reach.friends);
+    });
+
+    test('an entry with no reach, or one this build cannot read, maps to '
+        'unknown rather than failing the row (#264)', () async {
+      stubGet(_resp({'collection': _entryJson(reach: null)}));
+      final (snapshot: none, summary: _) = await remote.fetchEntry('gc_1');
+      expect(none.entry.reach, Reach.unknown);
+
+      final withoutKey = _entryJson()..remove('reach');
+      stubGet(_resp({'collection': withoutKey}));
+      final (snapshot: missing, summary: _) = await remote.fetchEntry('gc_1');
+      expect(missing.entry.reach, Reach.unknown);
+
+      stubGet(_resp({'collection': _entryJson(reach: 'Galaxy')}));
+      final (snapshot: galaxy, summary: _) = await remote.fetchEntry('gc_1');
+      expect(galaxy.entry.reach, Reach.unknown);
     });
 
     test('a server-confirmed row has both sync flags false', () async {
@@ -1297,6 +1321,48 @@ void main() {
       );
     });
 
+    test('sends reach by its wire name when supplied (#264)', () async {
+      stubPost(_resp({'collection': _entryJson()}, statusCode: 201));
+
+      await remote.addToCollection(
+        platformGameId: 'pg_1',
+        medium: GameMedium.physical,
+        reach: Reach.friendsOfFriends,
+      );
+
+      expect(
+        capturedBody(),
+        equals({
+          'platformGameId': 'pg_1',
+          'medium': 'Physical',
+          'reach': 'FriendsOfFriends',
+        }),
+      );
+    });
+
+    test('sends no reach key when none is supplied (#264)', () async {
+      stubPost(_resp({'collection': _entryJson()}, statusCode: 201));
+
+      await remote.addToCollection(
+        platformGameId: 'pg_1',
+        medium: GameMedium.physical,
+      );
+
+      expect(capturedBody().containsKey('reach'), isFalse);
+    });
+
+    test('Reach.unknown is an ArgumentError before the request (#264)', () {
+      expect(
+        () => remote.addToCollection(
+          platformGameId: 'pg_1',
+          medium: GameMedium.physical,
+          reach: Reach.unknown,
+        ),
+        throwsArgumentError,
+      );
+      verifyZeroInteractions(mockDio);
+    });
+
     test('a 404 (unknown platform game) is not-found, not already-removed', () {
       stubPostThrows(_dioError(DioExceptionType.badResponse, status: 404));
       expect(
@@ -1379,6 +1445,26 @@ void main() {
       expect(body.containsKey('lastPlayed'), isFalse);
       expect(body.containsKey('platformGameId'), isFalse);
       expect(body.containsKey('medium'), isFalse);
+    });
+
+    test('a reach alone is a patch, sent by its wire name (#264)', () async {
+      stubPatch(_resp({'collection': _entryJson()}));
+
+      await remote.updateEntry(id: 'gc_server_1', reach: Reach.public);
+
+      expect(capturedBody(), equals({'reach': 'Public'}));
+    });
+
+    test('Reach.unknown is an ArgumentError before the request (#264)', () {
+      expect(
+        () => remote.updateEntry(
+          id: 'gc_server_1',
+          rating: 3,
+          reach: Reach.unknown,
+        ),
+        throwsArgumentError,
+      );
+      verifyZeroInteractions(mockDio);
     });
 
     test('an all-null patch is rejected before the request', () {

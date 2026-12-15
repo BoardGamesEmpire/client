@@ -313,6 +313,7 @@ class FakeCollectionRemote implements GameCollectionRemoteDataSource {
     bool? playAgain,
     CopyDraft? copy,
     String? clientRequestId,
+    Reach? reach,
   }) => _write((
     method: 'POST',
     id: null,
@@ -325,6 +326,7 @@ class FakeCollectionRemote implements GameCollectionRemoteDataSource {
       'playAgain': playAgain,
       'copy': copy,
       'clientRequestId': clientRequestId,
+      'reach': reach,
     },
   ));
 
@@ -335,6 +337,7 @@ class FakeCollectionRemote implements GameCollectionRemoteDataSource {
     String? comment,
     bool? favorite,
     bool? playAgain,
+    Reach? reach,
     Set<ClearableEntryField> clear = const {},
   }) => _write((
     method: 'PATCH',
@@ -344,6 +347,7 @@ class FakeCollectionRemote implements GameCollectionRemoteDataSource {
       'comment': comment,
       'favorite': favorite,
       'playAgain': playAgain,
+      'reach': reach,
       'clear': clear,
     },
   ));
