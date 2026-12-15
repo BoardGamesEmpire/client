@@ -16,7 +16,6 @@ Widget _host({
   bool ignoreKeyRepeats = true,
   FocusNode? focusNode,
   String? hint,
-  bool liveRegion = false,
   bool? reportSelectedAsChecked,
 }) => MaterialApp(
   theme: BgeTheme.light(),
@@ -30,7 +29,6 @@ Widget _host({
         ignoreKeyRepeats: ignoreKeyRepeats,
         focusNode: focusNode,
         hint: hint,
-        liveRegion: liveRegion,
         reportSelectedAsChecked: reportSelectedAsChecked,
         onPressed: onPressed,
         builder: (context, focusNode, onPressed) => TextButton(
@@ -465,7 +463,8 @@ void main() {
     expect(presses, 4);
   });
 
-  testWidgets('hint and liveRegion are on the node in every state', (
+  testWidgets('hint is on the node in every state, and it is no live '
+      'region', (
     tester,
   ) async {
     final handle = tester.ensureSemantics();
@@ -476,7 +475,6 @@ void main() {
           _host(
             inert: inert,
             hint: 'Because',
-            liveRegion: true,
             onPressed: enabled ? () {} : null,
           ),
         );
@@ -493,7 +491,7 @@ void main() {
       final n = node();
       expect(n.id, id);
       expect(n.hint, 'Because');
-      expect(n.flagsCollection.isLiveRegion, isTrue);
+      expect(n.flagsCollection.isLiveRegion, isFalse);
     }
     handle.dispose();
   });

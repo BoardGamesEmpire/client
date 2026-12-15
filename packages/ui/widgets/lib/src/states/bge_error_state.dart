@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:ui/src/buttons/bge_inert_button.dart';
 import 'package:ui/src/buttons/bge_progress_row.dart';
 import 'package:ui/src/buttons/bge_submit_button.dart';
+import 'package:ui/src/forms/live_error_announcer.dart';
 import 'package:ui_tokens/ui_tokens.dart';
 
 /// A failure that fills its surface and offers a retry: an icon, a title, a
@@ -42,9 +43,12 @@ import 'package:ui_tokens/ui_tokens.dart';
 ///   every other button in the app.
 /// - **A running retry is said, not hidden.** While [retrying], the button
 ///   stays in place with [BgeSubmitButton]'s in-flight spinner and label,
-///   and is named by [retryProgressLabel] in a live region. Otherwise a
-///   press that leaves the failure on screen looks like a press that did
-///   nothing (#497). It stays enabled and inert ([BgeInertButton]), so a
+///   and is named by [retryProgressLabel], which a live region of its own
+///   says as each retry starts. Otherwise a press that leaves the failure on
+///   screen looks like a press that did nothing (#497). The button itself is
+///   no live region: every platform reads a live region as it appears, so
+///   Try again would be said over the failure's own announcement, and again
+///   as each retry ends. It stays enabled and inert ([BgeInertButton]), so a
 ///   keyboard or screen-reader user who pressed it keeps their place through
 ///   the retry and after one that fails again (#854). Its fill stays primary,
 ///   so its spinner takes the label's colour.
@@ -133,26 +137,41 @@ class BgeErrorState extends StatelessWidget {
         const BgeGap.lg(),
         // One tree, retrying or not, so its focus node and semantics node
         // stay its own (#854).
-        BgeInertButton(
-          inert: retrying,
-          label: retrying ? (retryProgressLabel ?? retryLabel) : retryLabel,
-          liveRegion: true,
-          onPressed: onRetry,
-          builder: (context, focusNode, onPressed) => FilledButton(
-            key: retryKey,
-            autofocus: true,
-            focusNode: focusNode,
-            style: retrying
-                ? BgeInertButton.heldStyle(context, muted: false)
-                : null,
-            onPressed: onPressed,
-            child: retrying
-                ? BgeProgressRow(
-                    label: retryProgressLabel ?? retryLabel,
-                    spinnerInLabelColor: true,
-                  )
-                : Text(retryLabel),
-          ),
+        Stack(
+          children: [
+            BgeInertButton(
+              inert: retrying,
+              label: retrying ? (retryProgressLabel ?? retryLabel) : retryLabel,
+              onPressed: onRetry,
+              builder: (context, focusNode, onPressed) => FilledButton(
+                key: retryKey,
+                autofocus: true,
+                focusNode: focusNode,
+                style: retrying
+                    ? BgeInertButton.heldStyle(context, muted: false)
+                    : null,
+                onPressed: onPressed,
+                child: retrying
+                    ? BgeProgressRow(
+                        label: retryProgressLabel ?? retryLabel,
+                        spinnerInLabelColor: true,
+                      )
+                    : Text(retryLabel),
+              ),
+            ),
+            // Says the retry as it starts. A node of its own, there only
+            // while a retry runs, so each retry's is new and is read: the
+            // web engine skips a live region's label it has already said,
+            // so the button's own node would say a second retry nothing.
+            // Positioned, so it takes no room.
+            Positioned(
+              left: 0,
+              top: 0,
+              child: LiveErrorRegion(
+                message: retrying ? (retryProgressLabel ?? retryLabel) : null,
+              ),
+            ),
+          ],
         ),
         for (final action in secondaryActions) ...[const BgeGap.sm(), action],
       ],

@@ -57,7 +57,6 @@ class BgeInertButton extends StatefulWidget {
     this.ignoreKeyRepeats = true,
     this.focusNode,
     this.hint,
-    this.liveRegion = false,
     @visibleForTesting this.reportSelectedAsChecked,
     super.key,
   });
@@ -150,10 +149,6 @@ class BgeInertButton extends StatefulWidget {
   /// not available, say. Null for none.
   final String? hint;
 
-  /// Whether the node is a live region, in every state, so a label that
-  /// changes as the work starts is read as it does.
-  final bool liveRegion;
-
   /// Whether [selected] is reported as checked, as it is on the web (#749).
   /// Null means whether this is the web, so a VM test can run both branches.
   @visibleForTesting
@@ -218,7 +213,6 @@ class _BgeInertButtonState extends State<BgeInertButton> {
         selected: asChecked ? null : selected,
         checked: asChecked ? selected : null,
         focused: focusable ? focusNode.hasPrimaryFocus : null,
-        liveRegion: widget.liveRegion,
         label: widget.label,
         hint: widget.hint,
         onTap: inert ? null : onPressed,

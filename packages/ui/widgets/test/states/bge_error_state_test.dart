@@ -25,6 +25,25 @@ BgeErrorState _state({
   secondaryActions: secondaryActions,
 );
 
+/// Every live region on screen, by id, with its label.
+Map<int, String> _liveRegions(WidgetTester tester) {
+  final regions = <int, String>{};
+  void collect(SemanticsNode node) {
+    final data = node.getSemanticsData();
+    if (data.flagsCollection.isLiveRegion) regions[node.id] = data.label;
+    node.visitChildren((child) {
+      collect(child);
+      return true;
+    });
+  }
+
+  tester.binding.rootPipelineOwner.visitChildren((owner) {
+    final root = owner.semanticsOwner?.rootSemanticsNode;
+    if (root != null) collect(root);
+  });
+  return regions;
+}
+
 void main() {
   group('BgeErrorState', () {
     testWidgets('shows the title, body and retry, and retry fires onRetry', (
@@ -133,8 +152,12 @@ void main() {
           isButton: true,
           hasEnabledState: true,
           isEnabled: false,
-          isLiveRegion: true,
+          isLiveRegion: false,
         ),
+      );
+      expect(
+        _liveRegions(tester).values,
+        contains('Trying again…'),
       );
 
       await tester.tap(find.byKey(key), warnIfMissed: false);
@@ -217,7 +240,7 @@ void main() {
             hasEnabledState: true,
             isEnabled: false,
             isFocused: true,
-            isLiveRegion: true,
+            isLiveRegion: false,
           ),
         );
 
@@ -237,7 +260,7 @@ void main() {
             hasEnabledState: true,
             isEnabled: true,
             isFocused: true,
-            isLiveRegion: true,
+            isLiveRegion: false,
           ),
         );
         handle.dispose();
@@ -260,6 +283,47 @@ void main() {
 
       // Enabled, the button keeps its primary fill: a spinner in the
       // default primary would not show on it.
+      testWidgets('at rest, the failure is the only live region, so Try '
+          'again is not said over it', (tester) async {
+        final handle = tester.ensureSemantics();
+        await tester.pumpWidget(page());
+        await tester.pump();
+
+        expect(_liveRegions(tester).values, [
+          "Can't reach Home BGE\nCheck your connection and try again.",
+        ]);
+        handle.dispose();
+      });
+
+      testWidgets('each retry is said by a live region new to it, and a '
+          'retry that ends says nothing', (tester) async {
+        final handle = tester.ensureSemantics();
+        await tester.pumpWidget(page());
+        await tester.pump();
+        final failure = _liveRegions(tester).keys.single;
+
+        int retryRegion() {
+          final regions = _liveRegions(tester)..remove(failure);
+          expect(regions.values, ['Trying again…']);
+          return regions.keys.single;
+        }
+
+        retrying.value = true;
+        await tester.pump();
+        final first = retryRegion();
+
+        retrying.value = false;
+        await tester.pump();
+        expect(_liveRegions(tester).keys, [failure]);
+
+        // A node already read would not be read again on the web, which
+        // skips a live region's label it has said.
+        retrying.value = true;
+        await tester.pump();
+        expect(retryRegion(), isNot(first));
+        handle.dispose();
+      });
+
       testWidgets('the spinner draws in the label colour, not the fill', (
         tester,
       ) async {
