@@ -9,6 +9,11 @@ class FakeUserProfileRemote implements UserProfileRemoteDataSource {
   final List<Completer<UserProfile>> updates = [];
   final List<ProfilePatch> updateCalls = [];
 
+  /// Each read of another person's profile, by the id it asked for, and the
+  /// answer the test completes by hand.
+  final List<String> fetchedIds = [];
+  final List<Completer<UserProfile>> fetchesById = [];
+
   @override
   Future<UserProfile> fetchOwn() {
     final completer = Completer<UserProfile>();
@@ -25,9 +30,43 @@ class FakeUserProfileRemote implements UserProfileRemoteDataSource {
   }
 
   @override
-  Future<UserProfile> fetchById(String userId) =>
-      throw UnimplementedError('fetchById');
+  Future<UserProfile> fetchById(String userId) {
+    fetchedIds.add(userId);
+    final completer = Completer<UserProfile>();
+    fetchesById.add(completer);
+    return completer.future;
+  }
 }
+
+/// Another person's profile as the server shows it to a viewer: the
+/// owner-only fields are left out.
+UserProfile otherProfileFixture({
+  String userId = 'user-2',
+  String username = 'grace',
+  String? displayName = 'Grace Hopper',
+  String? avatarUrl,
+  String? bio,
+  String? pronouns,
+  String? location,
+  int? preferredPlayerCount,
+  String? houseRulesPreference,
+  bool willingToTeach = false,
+  bool openToNewPlayers = false,
+  bool hostingCapability = false,
+}) => UserProfile(
+  userId: userId,
+  username: username,
+  displayName: displayName,
+  avatarUrl: avatarUrl,
+  bio: bio,
+  pronouns: pronouns,
+  location: location,
+  preferredPlayerCount: preferredPlayerCount,
+  houseRulesPreference: houseRulesPreference,
+  willingToTeach: willingToTeach,
+  openToNewPlayers: openToNewPlayers,
+  hostingCapability: hostingCapability,
+);
 
 /// The caller's own profile, as the server would send it to its owner.
 UserProfile profileFixture({

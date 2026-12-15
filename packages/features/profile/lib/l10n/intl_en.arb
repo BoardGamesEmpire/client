@@ -221,5 +221,61 @@
         "example": "ada"
       }
     }
+  },
+  "userProfileUnnamed": "This person",
+  "@userProfileUnnamed": {
+    "description": "Name shown for another person on their profile page, in the page's title and its header, when the page knows neither their display name nor their username: it was opened from a link or a restored page, and the server did not share their profile."
+  },
+  "userProfileLoading": "Loading this profile…",
+  "@userProfileLoading": {
+    "description": "Announced and shown while another person's profile is being fetched."
+  },
+  "userProfileLoadFailed": "Couldn't load this profile.",
+  "@userProfileLoadFailed": {
+    "description": "Title of the error shown in place of another person's profile when it could not be read, whether the server was unreachable or answered with an error."
+  },
+  "userProfileLoadFailedBody": "Check your connection and try again.",
+  "@userProfileLoadFailedBody": {
+    "description": "Body under userProfileLoadFailed. The button below it reads the profile again."
+  },
+  "userProfileRefusedBody": "This server doesn't let you open other people's profiles.",
+  "@userProfileRefusedBody": {
+    "description": "Body under userProfileLoadFailed when the server refused the request, because its permissions don't allow the user to read another person's profile. The button below it reads the profile again."
+  },
+  "userProfileHidden": "They haven't shared their profile with you.",
+  "@userProfileHidden": {
+    "description": "Shown under another person's name on their profile page when the server has no profile for the user to read: they have chosen not to share it with the user, or it is not for the user to see. The server does not say which. Not an error."
+  },
+  "userProfileImageAlt": "Image: {alt}",
+  "@userProfileImageAlt": {
+    "description": "Stands in for a picture in another person's bio that cannot be shown, giving its description.",
+    "placeholders": {
+      "alt": {
+        "type": "String",
+        "example": "My game shelf"
+      }
+    }
+  },
+  "userProfileMetaSeparator": " · ",
+  "@userProfileMetaSeparator": {
+    "description": "Joins the parts of the line under a person's name on their profile page, such as their username and their pronouns, for example '@ada · she/her'. Keep or drop the surrounding spaces as the language's punctuation needs."
+  },
+  "userProfileMetaSpokenSeparator": ", ",
+  "@userProfileMetaSpokenSeparator": {
+    "description": "Joins the same parts when a screen reader reads the line aloud, in place of userProfileMetaSeparator, whose symbol would be read out. It should sound like a short pause."
+  },
+  "userProfileFact": "{label}: {value}",
+  "@userProfileFact": {
+    "description": "A fact on another person's profile page that has a name and a value, such as their location or their preferred number of players. The label is one of the profile's field labels, for example 'Location: York' or 'Preferred number of players: 4'.",
+    "placeholders": {
+      "label": {
+        "type": "String",
+        "example": "Location"
+      },
+      "value": {
+        "type": "String",
+        "example": "York"
+      }
+    }
   }
 }
