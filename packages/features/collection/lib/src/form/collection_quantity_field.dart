@@ -127,10 +127,12 @@ class _CollectionQuantityFieldState extends State<CollectionQuantityField> {
 
 /// A minus or plus button, at least a tap target square.
 ///
-/// At its limit, [onStep] is null and the button stays enabled but does
-/// nothing: a disabled button gives up the focus, so stepping down to 1
-/// would drop it. Its look and its semantics say it is disabled. The node is
-/// named in its label, not by the tooltip, which iOS doesn't read as a name.
+/// At its limit, [onStep] is null and the button is inert, not disabled: a
+/// disabled button gives up the focus, so stepping down to 1 would drop it
+/// (#695). A `BgeInertButton` keeps the focus and reports it, offers the
+/// focus action off iOS, and says it is not enabled. It is named in its
+/// label, not by the tooltip, which iOS doesn't read as a name. A held key
+/// steps, as the shelf's arrows do.
 class _StepButton extends StatelessWidget {
   const _StepButton({
     required this.icon,
@@ -148,23 +150,22 @@ class _StepButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = BgeTokens.of(context);
-    final onStep = this.onStep;
+    final inert = onStep == null;
 
-    return Semantics(
-      container: true,
-      button: true,
-      enabled: onStep != null,
+    return BgeInertButton(
+      inert: inert,
       label: label,
-      onTap: onStep,
-      excludeSemantics: true,
-      child: SizedBox(
+      onPressed: onStep ?? _ignore,
+      ignoreKeyRepeats: false,
+      builder: (context, focusNode, onPressed) => SizedBox(
         width: tokens.minTapTarget,
         height: tokens.minTapTarget,
         child: IconButton(
+          focusNode: focusNode,
           icon: Icon(icon),
           tooltip: label,
-          color: onStep == null ? Theme.of(context).disabledColor : null,
-          onPressed: onStep ?? _ignore,
+          style: inert ? BgeInertButton.heldStyle(context) : null,
+          onPressed: onPressed,
         ),
       ),
     );
