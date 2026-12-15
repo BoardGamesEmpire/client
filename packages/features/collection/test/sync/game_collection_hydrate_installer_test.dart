@@ -14,8 +14,6 @@ import '../support/fake_collection_remote.dart';
 class _MockGameCollectionRepository extends Mock
     implements GameCollectionRepository {}
 
-class _MockGameRepository extends Mock implements GameRepository {}
-
 /// Answers [confirm] with [answer], recording whom it was asked about
 /// (#432).
 class _FakeIdentityGuard implements SessionIdentityGuard {
@@ -88,16 +86,16 @@ void main() {
   void register({
     bool client = true,
     bool collection = true,
-    bool games = true,
   }) {
     // A pass reads the removal mark first, and every page is written, empty
-    // ones too, so the read and both writes must answer.
+    // ones too, so the read and the write must answer.
     if (collection) {
       collectionRepository = _MockGameCollectionRepository();
       when(collectionRepository.removalMark).thenAnswer((_) async => 0);
       when(
-        () => collectionRepository.mergeFromServer(
+        () => collectionRepository.mergePageFromServer(
           any(),
+          summaries: any(named: 'summaries'),
           removalsSince: any(named: 'removalsSince'),
         ),
       ).thenAnswer((_) async {});
@@ -109,12 +107,6 @@ void main() {
       container.registerSingleton<GameCollectionRepository>(
         collectionRepository,
       );
-    }
-    if (games) {
-      final repository = _MockGameRepository();
-      when(() => repository.cachePlatformGameSummaries(any()))
-          .thenAnswer((_) async {});
-      container.registerSingleton<GameRepository>(repository);
     }
     if (client) {
       container.registerSingleton<GameCollectionRemoteDataSource>(remote);
@@ -162,7 +154,6 @@ void main() {
     for (final (label, registerAllBut) in <(String, void Function())>[
       ('the collection client', () => register(client: false)),
       ('the collection repository', () => register(collection: false)),
-      ('the game repository', () => register(games: false)),
     ]) {
       test('without $label', () async {
         registerAllBut();

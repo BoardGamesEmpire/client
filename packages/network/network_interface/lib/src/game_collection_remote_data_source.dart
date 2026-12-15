@@ -13,7 +13,8 @@ import 'package:network_interface/src/remote_failure.dart';
 /// (`GameRepository.cachePlatformGameSummaries` for the summary,
 /// `GameCollectionRepository` for the entry). The summary is written first,
 /// because the local collection row has a foreign key onto the platform game
-/// it names.
+/// it names, and in the same transaction as the entry
+/// (`GameCollectionRepository.mergePageFromServer`, #610).
 typedef GameCollectionWithSummary = ({
   CollectionEntrySnapshot snapshot,
   PlatformGameSummary summary,

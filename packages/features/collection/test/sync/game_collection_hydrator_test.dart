@@ -74,6 +74,46 @@ typedef _Pass = ({
   List<CollectionListRequest> requests,
 });
 
+/// The real repository, recording how a page reached it (#610).
+class _Recording extends GameCollectionRepositoryImpl {
+  _Recording({
+    required super.db,
+    required super.syncQueue,
+    required super.games,
+    required super.currentUserId,
+    required super.clock,
+  });
+
+  /// The summaries of every page written through [mergePageFromServer].
+  final List<List<PlatformGameSummary>> pages = [];
+
+  /// The pages written through [mergeFromServer] instead.
+  int merges = 0;
+
+  @override
+  Future<void> mergeFromServer(
+    List<CollectionEntrySnapshot> snapshots, {
+    required int removalsSince,
+  }) {
+    merges++;
+    return super.mergeFromServer(snapshots, removalsSince: removalsSince);
+  }
+
+  @override
+  Future<void> mergePageFromServer(
+    List<CollectionEntrySnapshot> snapshots, {
+    required List<PlatformGameSummary> summaries,
+    required int removalsSince,
+  }) {
+    pages.add(summaries);
+    return super.mergePageFromServer(
+      snapshots,
+      summaries: summaries,
+      removalsSince: removalsSince,
+    );
+  }
+}
+
 void main() {
   late ServerDatabase db;
   late GameRepositoryImpl games;
@@ -106,7 +146,6 @@ void main() {
     int limit = 100,
   }) => GameCollectionHydrator(
     collection: collection,
-    games: games,
     remote: remote,
     userId: _kUserId,
     limit: limit,
@@ -127,6 +166,37 @@ void main() {
 
       expect(outcome, CollectionHydrateOutcome.complete);
       expect(await listedTitles(), ['Game 1', 'Game 2']);
+    });
+
+    test('a page is written through mergePageFromServer, a tombstone with no '
+        'summary (#610)', () async {
+      final recording = collection = _Recording(
+        db: db,
+        syncQueue: queue,
+        games: games,
+        currentUserId: _kUserId,
+        clock: const LocalClockService(),
+      );
+      final remote = FakeCollectionRemote(
+        (_) => _page([
+          _row(1),
+          _row(2, deletedAt: DateTime.utc(2026, 3)),
+          _row(3),
+        ]),
+      );
+
+      await build(remote).hydrate();
+
+      expect(recording.pages, hasLength(1));
+      expect(
+        [for (final summary in recording.pages.single) summary.id],
+        [
+          'pg-1',
+          'pg-3',
+        ],
+      );
+      expect(recording.merges, 0);
+      expect(await listedTitles(), ['Game 1', 'Game 3']);
     });
 
     test('asks for page 1 at the page-size cap, tombstones included', () async {
@@ -599,10 +669,11 @@ void main() {
       expect(third.requests.first.updatedSince, isNull);
     });
 
-    // A disposed repository is how this suite fails a cache write. The
-    // summaries are written first, so a disposed game repository fails the
-    // page while the removal mark can still be read. The next pass fails
-    // the same way, but only after its first request.
+    // A disposed repository is how this suite fails a cache write. A page's
+    // summaries are written through the game repository, inside the page's
+    // transaction, so a disposed one fails the page while the removal mark
+    // can still be read. The next pass fails the same way, but only after
+    // its first request.
     test('a delta whose cache write fails ends failed, and the next is a '
         'full drain', () async {
       final rows = [_row(1, updatedAt: t)];
