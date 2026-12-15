@@ -193,6 +193,39 @@ void main() {
       expect(decoded!.snapshot.copies.single.condition, isNull);
     });
 
+    test('server copy without reach decodes as unknown (#264)', () {
+      final stored = _stored(valid);
+      (stored['entry'] as Map<String, dynamic>).remove('reach');
+
+      final decoded = CollectionServerCopy.decode(jsonEncode(stored));
+
+      expect(decoded, valid);
+      expect(decoded!.snapshot.entry.reach, Reach.unknown);
+    });
+
+    test('reads a reach from a newer build as unknown, keeping the rest '
+        '(#264)', () {
+      final stored = _stored(valid);
+      (stored['entry'] as Map<String, dynamic>)['reach'] = 'Galaxy';
+
+      final decoded = CollectionServerCopy.decode(jsonEncode(stored));
+
+      expect(decoded, valid);
+    });
+
+    test('keeps the reach the server named (#264)', () {
+      final copy = CollectionServerCopy(
+        snapshot: CollectionEntrySnapshot(
+          entry: _entry().copyWith(reach: Reach.extendedNetwork),
+          copies: [_copy('s1')],
+        ),
+      );
+
+      final storedEntry = _stored(copy)['entry'] as Map<String, dynamic>;
+      expect(storedEntry['reach'], 'ExtendedNetwork');
+      expect(CollectionServerCopy.decode(copy.encode()), copy);
+    });
+
     test('reads what is not JSON as none', () {
       expect(CollectionServerCopy.decode('not json {'), isNull);
       expect(CollectionServerCopy.decode(''), isNull);

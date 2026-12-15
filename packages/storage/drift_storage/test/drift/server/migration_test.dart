@@ -27,6 +27,7 @@ import 'generated/schema_v23.dart' as v23;
 import 'generated/schema_v24.dart' as v24;
 import 'generated/schema_v25.dart' as v25;
 import 'generated/schema_v26.dart' as v26;
+import 'generated/schema_v27.dart' as v27;
 import 'generated/schema_v3.dart' as v3;
 import 'generated/schema_v4.dart' as v4;
 import 'generated/schema_v5.dart' as v5;
@@ -2417,6 +2418,142 @@ void main() {
     expect(read.languageTagId, isNull);
     expect(read.language, isNull);
     expect(read.settings?.gamePoolReach, Reach.unknown);
+  });
+
+  // Data-integrity coverage for v26 → v27 (#264): the step adds one nullable
+  // `game_collections` column, the entry's reach. An entry cached before it
+  // comes through with every column as it was and no reach, which reads as
+  // unknown until a server read writes it.
+  test('v26 to v27 keeps each collection entry, with no reach', () async {
+    const at = '2024-01-15T10:30:00.000Z';
+    const later = '2024-02-15T10:30:00.000Z';
+    const userId = 'user_v26_1';
+
+    void createItems(Batch batch, v26.DatabaseAtV26 oldDb) {
+      batch
+        ..insert(
+          oldDb.games,
+          const v26.GamesData(
+            id: 'g_v26_1',
+            title: 'Brass: Birmingham',
+            contentType: 'BaseGame',
+            totalPlayCount: 0,
+            ownedByCount: 1,
+            categoriesJson: '[]',
+            mechanicsJson: '[]',
+            designersJson: '[]',
+            publishersJson: '[]',
+            tagsJson: '[]',
+            baseGamesJson: '[]',
+            reach: 'Public',
+            createdAt: at,
+            updatedAt: at,
+          ),
+        )
+        ..insert(
+          oldDb.platformGames,
+          const v26.PlatformGamesData(
+            id: 'pg_v26_1',
+            gameId: 'g_v26_1',
+            platformId: 'plat_tabletop',
+            platformName: 'Tabletop',
+            supportsSolo: 1,
+            supportsLocal: 1,
+            supportsOnline: 0,
+            hasAsyncPlay: 0,
+            hasRealtime: 0,
+            hasTutorial: 0,
+            createdAt: at,
+            updatedAt: at,
+          ),
+        )
+        ..insert(
+          oldDb.gameCollections,
+          const v26.GameCollectionsData(
+            id: 'gc_v26_1',
+            userId: userId,
+            platformGameId: 'pg_v26_1',
+            medium: 'Physical',
+            quantity: 2,
+            rating: 8,
+            playCount: 3,
+            playAgain: 1,
+            favorite: 0,
+            comment: 'Heavy and good',
+            lastPlayed: later,
+            lastUpdated: later,
+            isDirty: 1,
+            isLocalOnly: 0,
+            serverCopy: '{"entry":{}}',
+            createdAt: at,
+            updatedAt: later,
+          ),
+        )
+        ..insert(
+          oldDb.gameCollections,
+          const v26.GameCollectionsData(
+            id: 'gc_v26_2',
+            userId: userId,
+            platformGameId: 'pg_v26_1',
+            medium: 'Digital',
+            quantity: 0,
+            isDirty: 0,
+            isLocalOnly: 0,
+            deletedAt: later,
+            createdAt: at,
+            updatedAt: later,
+          ),
+        );
+    }
+
+    await verifier.testWithDataIntegrity(
+      oldVersion: 26,
+      newVersion: 27,
+      createOld: v26.DatabaseAtV26.new,
+      createNew: v27.DatabaseAtV27.new,
+      openTestedDatabase: ServerDatabase.new,
+      createItems: createItems,
+      validateItems: (newDb) async {
+        expect(
+          await (newDb.select(
+            newDb.gameCollections,
+          )..orderBy([(t) => OrderingTerm.asc(t.id)])).get(),
+          const [
+            v27.GameCollectionsData(
+              id: 'gc_v26_1',
+              userId: userId,
+              platformGameId: 'pg_v26_1',
+              medium: 'Physical',
+              quantity: 2,
+              rating: 8,
+              playCount: 3,
+              playAgain: 1,
+              favorite: 0,
+              comment: 'Heavy and good',
+              lastPlayed: later,
+              lastUpdated: later,
+              isDirty: 1,
+              isLocalOnly: 0,
+              serverCopy: '{"entry":{}}',
+              createdAt: at,
+              updatedAt: later,
+            ),
+            v27.GameCollectionsData(
+              id: 'gc_v26_2',
+              userId: userId,
+              platformGameId: 'pg_v26_1',
+              medium: 'Digital',
+              quantity: 0,
+              isDirty: 0,
+              isLocalOnly: 0,
+              deletedAt: later,
+              createdAt: at,
+              updatedAt: later,
+            ),
+          ],
+        );
+      },
+    );
   });
 
   // The upgraded database as the app opens it: foreign keys are on after the

@@ -64,7 +64,7 @@ part 'server_database.g.dart';
 ///
 /// ## Migrations
 ///
-/// `schemaVersion` is **26**.
+/// `schemaVersion` is **27**.
 ///
 /// - **v1 → v2 (#39):** adds `households.is_dirty` and
 ///   `households.is_local_only`, the optimistic-write flags the household
@@ -235,6 +235,11 @@ part 'server_database.g.dart';
 ///   earlier version read any of them, so every household reads with an
 ///   unknown reach and game pool reach and no language until a server read
 ///   writes them.
+/// - **v26 → v27 (#264):** adds `game_collections.reach`, who besides the
+///   owner's households sees an entry, as a reach's wire name. One nullable
+///   `addColumn`, so no table is rebuilt. Nothing is backfilled: no earlier
+///   version read it, so every entry reads with an unknown reach until a
+///   server read writes it.
 ///
 /// The [migration] strategy is built by `bgeMigrationStrategy()` (see
 /// `migration_policy.dart`), which refuses schema *downgrades* by throwing a
@@ -252,7 +257,7 @@ part 'server_database.g.dart';
 /// closure below for the generated `stepByStep(...)` dispatcher. Either
 /// way, the committed schema snapshot must be refreshed:
 /// `melos run schema:dump` writes
-/// `drift_schemas/server/drift_schema_v26.json`, and
+/// `drift_schemas/server/drift_schema_v27.json`, and
 /// `melos run schema:migrations` regenerates `server_database.steps.dart`
 /// plus the `test/drift/` scaffold; the CI schema freshness job
 /// byte-compares the snapshot against a fresh dump.
@@ -307,7 +312,7 @@ class ServerDatabase extends _$ServerDatabase {
   // `web_storage` (#288).
 
   @override
-  int get schemaVersion => 26;
+  int get schemaVersion => 27;
 
   @override
   MigrationStrategy get migration => bgeMigrationStrategy(
@@ -681,6 +686,21 @@ class ServerDatabase extends _$ServerDatabase {
         await m.addColumn(householdsTable, householdsTable.languageTagId);
         await m.addColumn(householdsTable, householdsTable.languageTag);
         await m.addColumn(householdsTable, householdsTable.languageName);
+      }
+      if (from < 27 && to >= 27) {
+        // v26 → v27 (#264): an entry's reach. One nullable column: ALTER TABLE
+        // ADD COLUMN adds it in place and every entry reads null, which is
+        // right because nothing earlier read it. A null reach reads as
+        // unknown. No table is rebuilt, so no FK-off wrapper is needed (#54
+        // stays deferred).
+        //
+        // No earlier step reads `game_collections` through the live table,
+        // which has this column now, apart from v24 → v25's `addColumn` of
+        // `server_copy`, which names its own column alone: v5 → v6 backfills
+        // with literal SQL, v10 → v11 creates an index on `platform_game_id`
+        // and v20 → v21 drops `release_id` by name, so none needs to drop the
+        // column again.
+        await m.addColumn(gameCollectionsTable, gameCollectionsTable.reach);
       }
     },
   );

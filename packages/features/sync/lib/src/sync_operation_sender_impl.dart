@@ -409,6 +409,7 @@ class SyncOperationSenderImpl implements SyncOperationSender {
         medium: GameMedium.fromWire(op.medium),
         rating: op.rating,
         comment: op.comment,
+        reach: op.reach,
         // The same key on every attempt at this add, so once one made its
         // copy, a retry after a lost response makes no other, doesn't acquire
         // again an entry removed since, and is answered with that copy under
@@ -463,6 +464,7 @@ class SyncOperationSenderImpl implements SyncOperationSender {
         comment: op.comment,
         favorite: op.favorite,
         playAgain: op.playAgain,
+        reach: op.reach,
         clear: op.clear,
       );
     } on Object catch (error) {

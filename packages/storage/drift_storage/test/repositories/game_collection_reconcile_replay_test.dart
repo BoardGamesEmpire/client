@@ -22,6 +22,7 @@ GameCollection _server({
   int? rating,
   int? playCount,
   String? comment,
+  Reach reach = Reach.unknown,
   DateTime? deletedAt,
 }) => GameCollection(
   id: id,
@@ -32,6 +33,7 @@ GameCollection _server({
   rating: rating,
   playCount: playCount,
   comment: comment,
+  reach: reach,
   deletedAt: deletedAt,
   createdAt: DateTime.utc(2026),
   updatedAt: DateTime.utc(2026, 2),
@@ -111,6 +113,50 @@ void main() {
         _kServerId,
         reason: 'remapped to the server id, so its send finds the row',
       );
+    });
+
+    test('a reach change, then a rating-only change, queued behind the '
+        'acknowledged add, both keep their fields, and the row ends on the '
+        'picked reach (#264)', () async {
+      final added = await add();
+      await repo.updateCollectionEntry(id: added.id, reach: Reach.public);
+      await repo.updateCollectionEntry(id: added.id, rating: 7);
+      final [addOp, reachOp, ratingOp] = await queue.getAllEntries();
+
+      await repo.reconcileFromServer(
+        _server(reach: Reach.private).snapshot,
+        completedSyncQueueId: addOp.id,
+      );
+
+      final row = await onlyRow();
+      expect(row.id, _kServerId);
+      expect(row.reach, 'Public');
+      expect(row.rating, 7);
+      expect(row.isDirty, isTrue);
+
+      final pending = await queue.getPendingEntries();
+      expect(pending.map((e) => e.id), [reachOp.id, ratingOp.id]);
+      final reachUpdate = pending[0].operation as UpdateCollectionOperation;
+      final ratingUpdate = pending[1].operation as UpdateCollectionOperation;
+      expect(reachUpdate.collectionId, _kServerId);
+      expect(reachUpdate.reach, Reach.public);
+      expect(reachUpdate.rating, isNull);
+      expect(ratingUpdate.collectionId, _kServerId);
+      expect(ratingUpdate.rating, 7);
+      expect(ratingUpdate.reach, isNull);
+    });
+
+    test('an acknowledged add stores the reach the server sent on a row with '
+        'nothing queued behind it (#264)', () async {
+      await add();
+      final [addOp] = await queue.getAllEntries();
+
+      await repo.reconcileFromServer(
+        _server(reach: Reach.friends).snapshot,
+        completedSyncQueueId: addOp.id,
+      );
+
+      expect((await onlyRow()).reach, 'Friends');
     });
 
     test('the same when the server keeps the local id', () async {

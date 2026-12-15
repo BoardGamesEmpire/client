@@ -623,6 +623,253 @@ void main() {
       });
     });
 
+    group('reach (#264)', () {
+      List<SyncOperation> queuedOps() =>
+          verify(() => mockSync.enqueue(captureAny())).captured
+              .cast<SyncOperation>();
+
+      Future<String?> columnOf(String id) async => (await (db.select(
+        db.gameCollectionsTable,
+      )..where((t) => t.id.equals(id))).getSingle()).reach;
+
+      test('an update of the reach writes the column at once and queues one '
+          'update that carries it and nothing else', () async {
+        final entry = (await repo.addToCollection(
+          platformGameId: kFixturePlatformGameId,
+          medium: _kMedium,
+        )).entry;
+        clearInteractions(mockSync);
+
+        final result = await repo.updateCollectionEntry(
+          id: entry.id,
+          reach: Reach.friends,
+        );
+
+        expect(result.entry.reach, Reach.friends);
+        expect(result.entry.isDirty, isTrue);
+        expect(await columnOf(entry.id), 'Friends');
+        final op = queuedOps().single as UpdateCollectionOperation;
+        expect(op.reach, Reach.friends);
+        expect(op.rating, isNull);
+        expect(op.comment, isNull);
+        expect(op.favorite, isNull);
+        expect(op.playAgain, isNull);
+        expect(op.clear, isEmpty);
+        expect(op.isEmpty, isFalse);
+      });
+
+      test('an update that leaves the reach out leaves it, in the column and '
+          'in the op', () async {
+        final entry = (await repo.addToCollection(
+          platformGameId: kFixturePlatformGameId,
+          medium: _kMedium,
+          reach: Reach.friends,
+        )).entry;
+        clearInteractions(mockSync);
+
+        final result = await repo.updateCollectionEntry(
+          id: entry.id,
+          rating: 7,
+        );
+
+        expect(result.entry.reach, Reach.friends);
+        expect((await repo.getCollection()).single.reach, Reach.friends);
+        expect(await columnOf(entry.id), 'Friends');
+        final op = queuedOps().single as UpdateCollectionOperation;
+        expect(op.rating, 7);
+        expect(op.reach, isNull);
+      });
+
+      test('an update of Reach.unknown is an ArgumentError, with nothing '
+          'written or queued', () async {
+        final entry = (await repo.addToCollection(
+          platformGameId: kFixturePlatformGameId,
+          medium: _kMedium,
+          reach: Reach.friends,
+        )).entry;
+        clearInteractions(mockSync);
+
+        await expectLater(
+          () => repo.updateCollectionEntry(
+            id: entry.id,
+            rating: 4,
+            reach: Reach.unknown,
+          ),
+          throwsArgumentError,
+        );
+
+        verifyNever(() => mockSync.enqueue(any()));
+        expect(await columnOf(entry.id), 'Friends');
+        expect((await repo.getCollection()).single.rating, isNull);
+      });
+
+      test('an add of Reach.unknown is an ArgumentError, with nothing '
+          'written or queued', () async {
+        await expectLater(
+          () => repo.addToCollection(
+            platformGameId: kFixturePlatformGameId,
+            medium: _kMedium,
+            reach: Reach.unknown,
+          ),
+          throwsArgumentError,
+        );
+
+        expect(await repo.getCollection(), isEmpty);
+        verifyNever(() => mockSync.enqueue(any()));
+      });
+
+      // The server may revive a removed entry this device no longer holds,
+      // at that entry's reach.
+      test('a fresh add with no reach reads as unknown, and its op carries '
+          'none', () async {
+        final added = await repo.addToCollection(
+          platformGameId: kFixturePlatformGameId,
+          medium: _kMedium,
+        );
+
+        expect(added.entry.reach, Reach.unknown);
+        expect(await columnOf(added.entry.id), isNull);
+        final op = queuedOps().single as AddToCollectionOperation;
+        expect(op.reach, isNull);
+      });
+
+      test(
+        'a fresh add with a reach reads as it, and its op carries it',
+        () async {
+          final added = await repo.addToCollection(
+            platformGameId: kFixturePlatformGameId,
+            medium: _kMedium,
+            reach: Reach.public,
+          );
+
+          expect(added.entry.reach, Reach.public);
+          expect(await columnOf(added.entry.id), 'Public');
+          final op = queuedOps().single as AddToCollectionOperation;
+          expect(op.reach, Reach.public);
+        },
+      );
+
+      test('an add over a live entry joins its reach to the update it '
+          'queues, even with no rating or comment', () async {
+        final first = (await repo.addToCollection(
+          platformGameId: kFixturePlatformGameId,
+          medium: _kMedium,
+          reach: Reach.friends,
+        )).entry;
+        clearInteractions(mockSync);
+
+        final second = (await repo.addToCollection(
+          platformGameId: kFixturePlatformGameId,
+          medium: _kMedium,
+          reach: Reach.public,
+        )).entry;
+
+        expect(second.id, first.id);
+        expect(second.reach, Reach.public);
+        final ops = queuedOps();
+        final update = ops.whereType<UpdateCollectionOperation>().single;
+        expect(update.reach, Reach.public);
+        expect(update.rating, isNull);
+        expect(update.comment, isNull);
+      });
+
+      test('an add over a live entry with no reach leaves it, and queues no '
+          'update for it', () async {
+        await repo.addToCollection(
+          platformGameId: kFixturePlatformGameId,
+          medium: _kMedium,
+          reach: Reach.friends,
+        );
+        clearInteractions(mockSync);
+
+        final again = (await repo.addToCollection(
+          platformGameId: kFixturePlatformGameId,
+          medium: _kMedium,
+        )).entry;
+
+        expect(again.reach, Reach.friends);
+        expect(queuedOps().whereType<UpdateCollectionOperation>(), isEmpty);
+      });
+
+      test('re-adding a removed entry with the reach untouched keeps the '
+          'reach it had', () async {
+        final first = (await repo.addToCollection(
+          platformGameId: kFixturePlatformGameId,
+          medium: _kMedium,
+          reach: Reach.friends,
+        )).entry;
+        await repo.removeFromCollection(first.id);
+        expect(await columnOf(first.id), 'Friends');
+        clearInteractions(mockSync);
+
+        final revived = (await repo.addToCollection(
+          platformGameId: kFixturePlatformGameId,
+          medium: _kMedium,
+        )).entry;
+
+        expect(revived.id, first.id);
+        expect(revived.deletedAt, isNull);
+        expect(revived.reach, Reach.friends);
+        expect(await columnOf(first.id), 'Friends');
+        final op = queuedOps().single as AddToCollectionOperation;
+        expect(op.reach, isNull);
+      });
+
+      test('re-adding a removed entry with a reach takes that reach', () async {
+        final first = (await repo.addToCollection(
+          platformGameId: kFixturePlatformGameId,
+          medium: _kMedium,
+          reach: Reach.friends,
+        )).entry;
+        await repo.removeFromCollection(first.id);
+        clearInteractions(mockSync);
+
+        final revived = (await repo.addToCollection(
+          platformGameId: kFixturePlatformGameId,
+          medium: _kMedium,
+          reach: Reach.extendedNetwork,
+        )).entry;
+
+        expect(revived.reach, Reach.extendedNetwork);
+        expect(await columnOf(first.id), 'ExtendedNetwork');
+        final op = queuedOps().single as AddToCollectionOperation;
+        expect(op.reach, Reach.extendedNetwork);
+      });
+
+      test('re-adding a removed entry whose reach was never read leaves it '
+          'unread', () async {
+        final first = (await repo.addToCollection(
+          platformGameId: kFixturePlatformGameId,
+          medium: _kMedium,
+        )).entry;
+        await repo.removeFromCollection(first.id);
+        await (db.update(db.gameCollectionsTable)
+              ..where((t) => t.id.equals(first.id)))
+            .write(const GameCollectionsTableCompanion(reach: Value(null)));
+
+        final revived = (await repo.addToCollection(
+          platformGameId: kFixturePlatformGameId,
+          medium: _kMedium,
+        )).entry;
+
+        expect(revived.reach, Reach.unknown);
+        expect(await columnOf(first.id), isNull);
+      });
+
+      test('a column holding a name this build cannot read reads as '
+          'unknown', () async {
+        final first = (await repo.addToCollection(
+          platformGameId: kFixturePlatformGameId,
+          medium: _kMedium,
+        )).entry;
+        await (db.update(db.gameCollectionsTable)
+              ..where((t) => t.id.equals(first.id)))
+            .write(const GameCollectionsTableCompanion(reach: Value('Galaxy')));
+
+        expect((await repo.getCollection()).single.reach, Reach.unknown);
+      });
+    });
+
     group('validation', () {
       // The validation runs BEFORE the transaction opens, so all of
       // these assertions also verify that no DB row was written and

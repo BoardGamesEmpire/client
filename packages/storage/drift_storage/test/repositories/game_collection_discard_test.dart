@@ -21,6 +21,7 @@ GameCollection _server({
   int quantity = 1,
   int? rating,
   String? comment,
+  Reach reach = Reach.unknown,
   DateTime? deletedAt,
   DateTime? updatedAt,
 }) => GameCollection(
@@ -31,6 +32,7 @@ GameCollection _server({
   quantity: quantity,
   rating: rating,
   comment: comment,
+  reach: reach,
   deletedAt: deletedAt,
   createdAt: DateTime.utc(2026),
   updatedAt: updatedAt ?? DateTime.utc(2026, 2),
@@ -78,11 +80,15 @@ void main() {
       )).entry;
 
   /// A clean row the server has confirmed, with nothing queued for it.
-  Future<void> seedConfirmed({int quantity = 1, int? rating}) async {
+  Future<void> seedConfirmed({
+    int quantity = 1,
+    int? rating,
+    Reach reach = Reach.unknown,
+  }) async {
     await add(rating: rating);
     final addOp = (await queue.getAllEntries()).single;
     await repo.reconcileFromServer(
-      _server(quantity: quantity, rating: rating).snapshot,
+      _server(quantity: quantity, rating: rating, reach: reach).snapshot,
       completedSyncQueueId: addOp.id,
     );
     await queue.purgeCompleted();
@@ -132,6 +138,96 @@ void main() {
   Future<List<String>> copyIds() async => [
     for (final copy in await f.copyRows()) copy.id,
   ];
+
+  group('reach (#264)', () {
+    test("discard restores the server's reach", () async {
+      await seedConfirmed(reach: Reach.friends);
+      expect((await repo.getCollection()).single.reach, Reach.friends);
+      await repo.updateCollectionEntry(id: _kServerId, reach: Reach.public);
+      expect((await repo.getCollection()).single.reach, Reach.public);
+      final change = await parkNewest();
+
+      expect(await repo.discardQueuedOp(change.id), isTrue);
+
+      final entry = (await repo.getCollection()).single;
+      expect(entry.reach, Reach.friends);
+      expect((await rows()).single.reach, 'Friends');
+      expect(await queue.getAllEntries(), isEmpty);
+    });
+
+    test('discarding a rating edit keeps a reach change queued before it, '
+        'and the reach change keeps the rating', () async {
+      await seedConfirmed(reach: Reach.friends);
+      await repo.updateCollectionEntry(id: _kServerId, reach: Reach.public);
+      await repo.updateCollectionEntry(id: _kServerId, rating: 7);
+      final rating = await parkNewest();
+
+      expect(await repo.discardQueuedOp(rating.id), isTrue);
+
+      final entry = (await repo.getCollection()).single;
+      expect(entry.reach, Reach.public);
+      expect(entry.rating, isNull);
+    });
+
+    test(
+      'discarding a re-add that set a reach, over an entry the server '
+      'never saw, leaves it unknown: the add left may revive one it holds',
+      () async {
+        final added = await add();
+        await repo.removeFromCollection(added.id);
+        await repo.addToCollection(
+          platformGameId: kFixturePlatformGameId,
+          medium: GameMedium.physical,
+          reach: Reach.public,
+        );
+        final readd = await parkNewest();
+        expect((await repo.getCollection()).single.reach, Reach.public);
+
+        await repo.discardQueuedOp(readd.id);
+
+        expect((await rows()).single.reach, isNull);
+      },
+    );
+
+    test('discarding a reach change over an add the server has yet to see, '
+        'which carries none, leaves it unknown', () async {
+      final added = await add();
+      expect((await rows()).single.reach, isNull);
+      await repo.updateCollectionEntry(id: added.id, reach: Reach.friends);
+      expect((await repo.getCollection()).single.reach, Reach.friends);
+      final change = await parkNewest();
+
+      expect(await repo.discardQueuedOp(change.id), isTrue);
+
+      expect((await repo.getCollection()).single.reach, Reach.unknown);
+      expect((await rows()).single.reach, isNull);
+    });
+
+    test('discarding a reach change over an add that carries a reach '
+        'leaves the reach the add carries', () async {
+      final added = (await repo.addToCollection(
+        platformGameId: kFixturePlatformGameId,
+        medium: GameMedium.physical,
+        reach: Reach.public,
+      )).entry;
+      await repo.updateCollectionEntry(id: added.id, reach: Reach.friends);
+      final change = await parkNewest();
+
+      expect(await repo.discardQueuedOp(change.id), isTrue);
+
+      expect((await repo.getCollection()).single.reach, Reach.public);
+    });
+
+    test('discarding an unrelated op keeps the reach of the row', () async {
+      await seedConfirmed(reach: Reach.friends);
+      await repo.updateCollectionEntry(id: _kServerId, rating: 4);
+      final rating = await parkNewest();
+
+      await repo.discardQueuedOp(rating.id);
+
+      expect((await repo.getCollection()).single.reach, Reach.friends);
+    });
+  });
 
   group('an add for an entry the server has never seen', () {
     test('deletes the row, and every op held behind the add', () async {

@@ -665,6 +665,51 @@ void main() {
       expect(updated.isDirty, isFalse);
     });
 
+    test('an add that carries a reach sends it, and one that carries none '
+        'sends none (#264)', () async {
+      final withReach = await h.queuedAdd(reach: Reach.friends);
+
+      await h.sender.deliver(withReach.id, withReach.op);
+
+      expect(h.collectionRemote.writes.single.fields['reach'], Reach.friends);
+    });
+
+    test('an add with no reach calls the remote with none (#264)', () async {
+      final queued = await h.queuedAdd();
+
+      await h.sender.deliver(queued.id, queued.op);
+
+      expect(h.collectionRemote.writes.single.fields['reach'], isNull);
+    });
+
+    test('an update that carries a reach sends it, with no other field '
+        '(#264)', () async {
+      await h.confirmedEntry();
+      final update = await h.queuedReach(Reach.public);
+      h.collectionRemote.respond = (_) => serverSnapshot();
+
+      final delivery = await h.sender.deliver(update.id, update.op);
+
+      expect(delivery, isA<SyncDelivered>());
+      final write = h.collectionRemote.writes.single;
+      expect(write.method, 'PATCH');
+      expect(write.id, 'gc-server');
+      expect(write.fields['reach'], Reach.public);
+      expect(write.fields['rating'], isNull);
+      expect(write.fields['comment'], isNull);
+      expect(write.fields['clear'], isEmpty);
+    });
+
+    test('a rating-only update sends no reach (#264)', () async {
+      await h.confirmedEntry();
+      final update = await h.queuedRating(4);
+      h.collectionRemote.respond = (_) => serverSnapshot(rating: 4);
+
+      await h.sender.deliver(update.id, update.op);
+
+      expect(h.collectionRemote.writes.single.fields['reach'], isNull);
+    });
+
     test('an update the server answers with a tombstone purges the '
         'entry', () async {
       // Removed on another device: the backend answers a PATCH on a

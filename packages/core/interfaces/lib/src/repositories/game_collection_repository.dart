@@ -96,6 +96,10 @@ abstract class GameCollectionRepository {
   /// the live entry in the transaction, so a caller's own check against an
   /// earlier read can't let a total through.
   ///
+  /// [reach] is who besides the owner's households sees the entry (#264). Null
+  /// says nothing of it. Implementations throw [ArgumentError] before opening
+  /// the transaction for [Reach.unknown], which has no wire name.
+  ///
   /// Writes the entry and its copies locally and queues what sends them, in
   /// one transaction. Returns the entry as written and every op it queued, in
   /// the order a drain sends them.
@@ -104,11 +108,11 @@ abstract class GameCollectionRepository {
   ///
   /// - **A game the user doesn't own**, or one they removed: an
   ///   [AddToCollectionOperation], which makes one copy, under its `copyId`,
-  ///   with any [rating] and [comment]; then one [AddCopyOperation] for each
-  ///   further copy, under its own `clientRequestId`.
-  /// - **A game they own**: an [UpdateCollectionOperation] first, if a [rating]
-  ///   or [comment] came; then one [AddCopyOperation] for each copy. An entry
-  ///   add for an owned game makes no copy on the server.
+  ///   with any [rating], [comment] and [reach]; then one [AddCopyOperation]
+  ///   for each further copy, under its own `clientRequestId`.
+  /// - **A game they own**: an [UpdateCollectionOperation] first, if a
+  ///   [rating], [comment] or [reach] came; then one [AddCopyOperation] for
+  ///   each copy. An entry add for an owned game makes no copy on the server.
   ///
   /// Each copy is in the local collection at once, under the id its op holds.
   ///
@@ -138,6 +142,11 @@ abstract class GameCollectionRepository {
   ///   leave-unchanged, supplied value overwrites. The prior
   ///   rating and comment survive a remove + re-add if the caller
   ///   doesn't override them.
+  /// - **`reach`** (#264): the same, so a re-add that says nothing of it
+  ///   keeps the reach the entry had. A fresh entry given none reads
+  ///   [Reach.unknown] until the server says what it is: the server may
+  ///   still hold a removed entry for the game, which an add that says
+  ///   nothing brings back at its old reach.
   /// - **`playCount`, `lastPlayed`, `playAgain`, `favorite`**:
   ///   PRESERVED across the resurrection. These are factual play
   ///   records and opinions about the game itself, not about the
@@ -155,6 +164,7 @@ abstract class GameCollectionRepository {
     int quantity = 1,
     int? rating,
     String? comment,
+    Reach? reach,
   });
 
   /// Adds a copy to an entry the user owns (#1134), with what [draft] says
@@ -267,6 +277,10 @@ abstract class GameCollectionRepository {
   /// none (#679): for a nullable field, `null` means leave-unchanged, so
   /// clearing one is said separately. Enqueues [UpdateCollectionOperation].
   ///
+  /// [reach] (#264) is a field like the others: null leaves it as it is, and
+  /// alone it is a valid update. [Reach.unknown] has no wire name, so
+  /// implementations throw [ArgumentError] for it.
+  ///
   /// Implementations should throw [ArgumentError] before opening the
   /// transaction when nothing is set or cleared, since that update has nothing
   /// to send, and when a field is both set and cleared, since it can't be
@@ -302,6 +316,7 @@ abstract class GameCollectionRepository {
     bool? playAgain,
     bool? favorite,
     String? comment,
+    Reach? reach,
     Set<ClearableEntryField> clear = const {},
   });
 

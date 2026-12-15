@@ -242,10 +242,12 @@ typedef _Undone = ({int quantity, DateTime? deletedAt, bool isLocalOnly});
 ///   opinion of the GAME, not of the current ownership entry.
 ///   Preserved on the same principle — surviving an
 ///   ownership-state toggle.
-/// - **Rating / comment**: same semantic as the live-row update
+/// - **Rating / comment / reach**: same semantic as the live-row update
 ///   path — if the caller supplies a new value, the prior value
 ///   is overwritten; if null/omitted, the prior value is
-///   preserved (`Value.absent()` on the companion).
+///   preserved (`Value.absent()` on the companion). A re-add that
+///   says nothing of reach therefore keeps the one the entry had
+///   (#264).
 /// - **Copies and quantity**: the caller's copies replace any the
 ///   tombstone holds; those were tied to the previous ownership,
 ///   which is over. (Contrast the live-row branch, which ADDS to
@@ -278,7 +280,7 @@ typedef _Undone = ({int quantity, DateTime? deletedAt, bool isLocalOnly});
 /// `addToCollection` branches on the result:
 ///
 /// - **No row exists**: fresh insert with a new cuid2 id.
-/// - **Live row exists**: add the copies to it (rating/comment
+/// - **Live row exists**: add the copies to it (rating/comment/reach
 ///   overwritten only if the caller supplied them; existing values
 ///   otherwise preserved).
 /// - **Tombstoned row(s) exist, no live row**: resurrect the **most
@@ -288,7 +290,7 @@ typedef _Undone = ({int quantity, DateTime? deletedAt, bool isLocalOnly});
 ///
 /// The first and last queue an `AddToCollectionOperation`, which makes
 /// one copy, and an `AddCopyOperation` for each further one. A live row
-/// queues an `UpdateCollectionOperation` for a rating or comment, and an
+/// queues an `UpdateCollectionOperation` for a rating, comment or reach, and an
 /// `AddCopyOperation` for every copy: the server makes no copy for an
 /// entry add of a game the user owns.
 ///
@@ -449,8 +451,10 @@ class GameCollectionRepositoryImpl
     int quantity = 1,
     int? rating,
     String? comment,
+    Reach? reach,
   }) async {
     checkNotDisposed();
+    _checkReach(reach);
     // Validate BEFORE opening the transaction so the cache and the
     // sync queue stay untouched on bad input. A zero or negative
     // quantity makes no business sense: there is no copy to add. Use
@@ -495,19 +499,21 @@ class GameCollectionRepositoryImpl
             quantity: Value(existing.quantity + quantity),
             rating: rating != null ? Value(rating) : const Value.absent(),
             comment: comment != null ? Value(comment) : const Value.absent(),
+            reach: _reachValue(reach),
           ),
           at: now,
         );
         // An entry add for an owned game would change nothing on the server
-        // but the rating and comment it carries, so those go as the edit
-        // they are, ahead of the copies.
-        if (rating != null || comment != null) {
+        // but the rating, comment and reach it carries, so those go as the
+        // edit they are, ahead of the copies.
+        if (rating != null || comment != null || reach != null) {
           queued.add(
             await _enqueue(
               UpdateCollectionOperation(
                 collectionId: entryId,
                 rating: rating,
                 comment: comment,
+                reach: reach,
               ),
             ),
           );
@@ -532,6 +538,10 @@ class GameCollectionRepositoryImpl
                   quantity: Value(quantity),
                   rating: Value(rating),
                   comment: Value(comment),
+                  // Unknown when the add says nothing (#264): the server
+                  // may revive a removed entry this device no longer
+                  // holds, at that entry's reach.
+                  reach: Value(reach?.toWire()),
                   isDirty: const Value(true),
                   isLocalOnly: const Value(true),
                   createdAt: now,
@@ -561,6 +571,8 @@ class GameCollectionRepositoryImpl
           //                   else preserved
           //   - comment:      caller-supplied IF provided;
           //                   else preserved
+          //   - reach:        caller-supplied IF provided;
+          //                   else preserved (#264)
           //
           // What this write LEAVES UNTOUCHED (preserved per-game
           // metadata):
@@ -586,6 +598,7 @@ class GameCollectionRepositoryImpl
               quantity: Value(quantity),
               rating: rating != null ? Value(rating) : const Value.absent(),
               comment: comment != null ? Value(comment) : const Value.absent(),
+              reach: _reachValue(reach),
               deletedAt: const Value(null),
               isLocalOnly: const Value(true),
             ),
@@ -609,6 +622,7 @@ class GameCollectionRepositoryImpl
               copyId: copyId,
               rating: rating,
               comment: comment,
+              reach: reach,
             ),
           ),
         );
@@ -814,9 +828,11 @@ class GameCollectionRepositoryImpl
     bool? playAgain,
     bool? favorite,
     String? comment,
+    Reach? reach,
     Set<ClearableEntryField> clear = const {},
   }) async {
     checkNotDisposed();
+    _checkReach(reach);
     final clearsRating = clear.contains(ClearableEntryField.rating);
     final clearsComment = clear.contains(ClearableEntryField.comment);
     UpdateCollectionOperation updateOf(String collectionId) =>
@@ -826,6 +842,7 @@ class GameCollectionRepositoryImpl
           playAgain: playAgain,
           favorite: favorite,
           comment: comment,
+          reach: reach,
           clear: clear,
         );
     // Nothing set and nothing cleared is an update with nothing in it: the
@@ -870,6 +887,7 @@ class GameCollectionRepositoryImpl
           comment: comment != null || clearsComment
               ? Value(comment)
               : const Value.absent(),
+          reach: _reachValue(reach),
         ),
         at: now,
       );
@@ -1624,7 +1642,11 @@ class GameCollectionRepositoryImpl
   /// values before any of the ops. Play history is one, which no op sets and
   /// a resurrected row keeps from its tombstone. A value one of them does set
   /// starts empty, so a discarded op takes its value with it: what the row
-  /// held before that op is not stored.
+  /// held before that op is not stored. Reach is one: it starts as
+  /// [Reach.unknown], and an add that carries one sets it in the replay
+  /// (#264). The server may hold the entry under another id, or a removed
+  /// one for the game, which an add that carries no reach brings back at
+  /// its old reach, so what the entry would have is not known.
   static CollectionEntrySnapshot _unseen(
     GameCollectionsTableData row, {
     required DateTime removedAt,
@@ -1634,16 +1656,23 @@ class GameCollectionRepositoryImpl
     var comment = row.comment;
     var favorite = row.favorite;
     var playAgain = row.playAgain;
+    var reach = _reachOf(row.reach);
     for (final queuedOp in queued) {
       switch (queuedOp.operation) {
-        case AddToCollectionOperation(rating: final r, comment: final c):
+        case AddToCollectionOperation(
+          rating: final r,
+          comment: final c,
+          reach: final h,
+        ):
           if (r != null) rating = null;
           if (c != null) comment = null;
+          if (h != null) reach = Reach.unknown;
         case UpdateCollectionOperation(
           rating: final r,
           comment: final c,
           favorite: final f,
           playAgain: final p,
+          reach: final h,
           :final clear,
         ):
           if (r != null || clear.contains(ClearableEntryField.rating)) {
@@ -1654,6 +1683,7 @@ class GameCollectionRepositoryImpl
           }
           if (f != null) favorite = null;
           if (p != null) playAgain = null;
+          if (h != null) reach = Reach.unknown;
         default:
           break;
       }
@@ -1670,6 +1700,7 @@ class GameCollectionRepositoryImpl
         playAgain: playAgain,
         favorite: favorite,
         comment: comment,
+        reach: reach,
         lastPlayed: row.lastPlayed,
         lastUpdated: row.lastUpdated,
         deletedAt: row.deletedAt ?? removedAt,
@@ -1708,6 +1739,7 @@ class GameCollectionRepositoryImpl
         playAgain: Value(entry.playAgain),
         favorite: Value(entry.favorite),
         comment: Value(entry.comment),
+        reach: Value(_reachColumn(entry.reach)),
         lastPlayed: Value(entry.lastPlayed),
         lastUpdated: Value(entry.lastUpdated),
         deletedAt: Value(
@@ -3278,6 +3310,28 @@ class GameCollectionRepositoryImpl
 
   // ── Mappers ────────────────────────────────────────────────────────────────
 
+  /// An entry's reach as the column holds it: null reads as [Reach.unknown],
+  /// and so does a name this build can't read (#264).
+  static Reach _reachOf(String? column) => Reach.fromWire(column ?? '');
+
+  /// [reach] as the column holds it: its wire name, or null for
+  /// [Reach.unknown], which has none (#264).
+  static String? _reachColumn(Reach reach) =>
+      reach == Reach.unknown ? null : reach.toWire();
+
+  /// A write of [reach] to the row: the column takes it, or stays as it is
+  /// when null (#264).
+  static Value<String?> _reachValue(Reach? reach) =>
+      reach == null ? const Value.absent() : Value(reach.toWire());
+
+  /// Refuses [Reach.unknown], which has no wire name, before anything is
+  /// written or queued (#264).
+  static void _checkReach(Reach? reach) {
+    if (reach == Reach.unknown) {
+      throw ArgumentError.value(reach, 'reach', 'has no wire name');
+    }
+  }
+
   GameCollection _mapRow(GameCollectionsTableData row) => GameCollection(
     id: row.id,
     userId: row.userId,
@@ -3289,6 +3343,7 @@ class GameCollectionRepositoryImpl
     playAgain: row.playAgain,
     favorite: row.favorite,
     comment: row.comment,
+    reach: _reachOf(row.reach),
     lastPlayed: row.lastPlayed,
     lastUpdated: row.lastUpdated,
     isDirty: row.isDirty,
@@ -3352,6 +3407,7 @@ class GameCollectionRepositoryImpl
     playAgain: Value(m.playAgain),
     favorite: Value(m.favorite),
     comment: Value(m.comment),
+    reach: Value(_reachColumn(m.reach)),
     lastPlayed: Value(m.lastPlayed),
     lastUpdated: Value(m.lastUpdated),
     isDirty: Value(m.isDirty),

@@ -153,8 +153,9 @@ class EditHouseholdForm extends StatefulWidget {
 
   /// The option that leaves a game pool reach this client could not read as
   /// it is.
-  static final Key gamePoolReachUnchangedKey =
-      BgeReachOptions.unchangedKey(_gamePoolReachKeyPrefix);
+  static final Key gamePoolReachUnchangedKey = BgeReachOptions.unchangedKey(
+    _gamePoolReachKeyPrefix,
+  );
 
   static const String _reachKeyPrefix = 'edit_household.reach';
   static const String _gamePoolReachKeyPrefix =

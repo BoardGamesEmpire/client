@@ -12,6 +12,7 @@ GameCollection _entry({
   int? rating,
   String? comment,
   bool? favorite,
+  Reach reach = Reach.unknown,
   DateTime? deletedAt,
 }) => GameCollection(
   id: _kEntryId,
@@ -22,6 +23,7 @@ GameCollection _entry({
   rating: rating,
   comment: comment,
   favorite: favorite,
+  reach: reach,
   deletedAt: deletedAt,
   createdAt: DateTime.utc(2026),
   updatedAt: DateTime.utc(2026, 2),
@@ -40,16 +42,28 @@ CollectionEntrySnapshot _owning(
   List<String> copyIds, {
   int? rating,
   String? comment,
+  Reach reach = Reach.unknown,
 }) => CollectionEntrySnapshot(
-  entry: _entry(quantity: copyIds.length, rating: rating, comment: comment),
+  entry: _entry(
+    quantity: copyIds.length,
+    rating: rating,
+    comment: comment,
+    reach: reach,
+  ),
   copies: [for (final id in copyIds) _copy(id)],
 );
 
 /// A removed entry as the server sends it.
-CollectionEntrySnapshot _removed({int? rating}) => CollectionEntrySnapshot(
-  entry: _entry(quantity: 0, rating: rating, deletedAt: DateTime.utc(2026, 3)),
-  copies: const [],
-);
+CollectionEntrySnapshot _removed({int? rating, Reach reach = Reach.unknown}) =>
+    CollectionEntrySnapshot(
+      entry: _entry(
+        quantity: 0,
+        rating: rating,
+        reach: reach,
+        deletedAt: DateTime.utc(2026, 3),
+      ),
+      copies: const [],
+    );
 
 var _queued = 0;
 
@@ -60,13 +74,19 @@ SyncQueueEntry _q(SyncOperation operation, {DateTime? at}) => SyncQueueEntry(
   createdAt: at ?? _kQueuedAt,
 );
 
-SyncQueueEntry _addEntry({String? copyId, int? rating, bool? raised}) => _q(
+SyncQueueEntry _addEntry({
+  String? copyId,
+  int? rating,
+  Reach? reach,
+  bool? raised,
+}) => _q(
   AddToCollectionOperation(
     localId: _kEntryId,
     platformGameId: 'pg-1',
     medium: 'Physical',
     copyId: copyId,
     rating: rating,
+    reach: reach,
     raised: raised,
   ),
 );
@@ -95,6 +115,7 @@ SyncQueueEntry _update({
   int? rating,
   String? comment,
   bool? favorite,
+  Reach? reach,
   Set<ClearableEntryField> clear = const {},
 }) => _q(
   UpdateCollectionOperation(
@@ -102,6 +123,7 @@ SyncQueueEntry _update({
     rating: rating,
     comment: comment,
     favorite: favorite,
+    reach: reach,
     clear: clear,
   ),
 );
@@ -326,6 +348,32 @@ void main() {
       expect(replayed.copies, isEmpty);
     });
 
+    test(
+      'replay revive keeps the reach the entry had when the add carries none '
+      '(#264)',
+      () {
+        final replayed = _replay(_removed(reach: Reach.friends), [
+          _addEntry(copyId: 'k1'),
+        ]);
+
+        expect(replayed.entry.deletedAt, isNull);
+        expect(replayed.entry.reach, Reach.friends);
+      },
+    );
+
+    test('a revive takes the reach the add carries, and so does an add over '
+        'a live entry (#264)', () {
+      final revived = _replay(_removed(reach: Reach.friends), [
+        _addEntry(copyId: 'k1', reach: Reach.public),
+      ]);
+      final live = _replay(_owning(['s1'], reach: Reach.friends), [
+        _addEntry(copyId: 'k1', reach: Reach.extendedNetwork),
+      ]);
+
+      expect(revived.entry.reach, Reach.public);
+      expect(live.entry.reach, Reach.extendedNetwork);
+    });
+
     test('that says it found the entry there never revives one', () {
       final replayed = _replay(_removed(), [
         _addEntry(raised: true, rating: 4),
@@ -395,6 +443,32 @@ void main() {
       expect(replayed.entry.quantity, 2);
       expect(replayed.copies, _owning(['s1', 's2']).copies);
     });
+
+    test('replay keeps reach under a later update (#264)', () {
+      final replayed = _replay(_owning(['s1'], reach: Reach.friends), [
+        _update(reach: Reach.public),
+        _update(rating: 7),
+      ]);
+
+      expect(replayed.entry.reach, Reach.public);
+      expect(replayed.entry.rating, 7);
+    });
+
+    test(
+      'with no reach leaves the entry its own, even one not read yet (#264)',
+      () {
+        expect(
+          _replay(_owning(['s1'], reach: Reach.friends), [
+            _update(rating: 3),
+          ]).entry.reach,
+          Reach.friends,
+        );
+        expect(
+          _replay(_owning(['s1']), [_update(rating: 3)]).entry.reach,
+          Reach.unknown,
+        );
+      },
+    );
 
     test('queued with nothing in it changes nothing', () {
       final value = _owning(['s1'], rating: 7);

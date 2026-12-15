@@ -703,6 +703,9 @@ class _ServerEntry {
   final List<_ServerCopy> copies = [];
   int? rating;
   String? comment;
+
+  /// The server's default until a write says otherwise (#264).
+  Reach reach = Reach.private;
   DateTime? removedAt;
   late DateTime updatedAt;
 }
@@ -823,6 +826,7 @@ class _Server {
         quantity: copies.length,
         rating: entry.rating,
         comment: entry.comment,
+        reach: entry.reach,
         deletedAt: entry.removedAt,
         createdAt: DateTime.utc(2026),
         updatedAt: entry.updatedAt,
@@ -840,6 +844,7 @@ class _Server {
     GameMedium medium, {
     int? rating,
     String? comment,
+    Reach? reach,
     String? key,
     String? by,
   }) {
@@ -854,7 +859,8 @@ class _Server {
     if (!entry.copies.any((copy) => copy.owned)) _newCopy(entry, key, by: by);
     entry
       ..rating = rating ?? entry.rating
-      ..comment = comment ?? entry.comment;
+      ..comment = comment ?? entry.comment
+      ..reach = reach ?? entry.reach;
     _wrote(entry);
     return snapshot(entry);
   }
@@ -864,6 +870,7 @@ class _Server {
     final entry = _entry(id);
     if (op.rating != null) entry.rating = op.rating;
     if (op.comment != null) entry.comment = op.comment;
+    if (op.reach != null) entry.reach = op.reach!;
     if (op.clear.contains(ClearableEntryField.rating)) entry.rating = null;
     if (op.clear.contains(ClearableEntryField.comment)) entry.comment = null;
     _wrote(entry);
@@ -1450,6 +1457,7 @@ class _Device {
             GameMedium.fromWire(op.medium),
             rating: op.rating,
             comment: op.comment,
+            reach: op.reach,
             key: copyId,
             by: id,
           );
@@ -2251,8 +2259,9 @@ class _Device {
   ///   last sent, as at the discard-everything ending ([_expectAsHeard]).
   /// - With ops left on a row that recorded the server's entry under its own
   ///   id, the row is that entry with the ops it [shown] replayed over it.
-  ///   Of its values the walk changes only the rating: the last edit left
-  ///   that sets or clears it, or else the server's.
+  ///   Of its values the walk changes only the rating and the reach: the last
+  ///   edit left that sets or clears the rating, or else the server's, and
+  ///   the last that sets the reach, or else the server's (#264).
   Future<void> _expectDiscarded(
     GameMedium medium, {
     required String target,
@@ -2277,15 +2286,18 @@ class _Device {
     final row = (await f.rows()).where((row) => row.id == target).firstOrNull;
     if (row == null) return;
     var rating = heard.entry.rating;
+    var reach = heard.entry.reach;
     for (final queued in left) {
       if (_targetOf(queued.operation) != target || !shown(queued.id)) continue;
       if (queued.operation case UpdateCollectionOperation(
         rating: final set,
+        reach: final reachSet,
         :final clear,
       )) {
         rating = clear.contains(ClearableEntryField.rating)
             ? null
             : set ?? rating;
+        reach = reachSet ?? reach;
       }
     }
     _tally.count('discard checked: ops left, rating');
@@ -2295,6 +2307,14 @@ class _Device {
       reason:
           'a discard left ${row.id} rated ${row.rating}, not the rating the '
           'server last sent (${heard.entry.rating}) with the edits it shows '
+          'over it',
+    );
+    expect(
+      row.reach,
+      reach.toWire(),
+      reason:
+          'a discard left ${row.id} reaching ${row.reach}, not the reach the '
+          'server last sent (${heard.entry.reach}) with the edits it shows '
           'over it',
     );
   }
@@ -2409,6 +2429,7 @@ class _Device {
       expect(row.quantity, owned.length);
       expect(row.rating, entry.rating);
       expect(row.comment, entry.comment);
+      expect(row.reach, entry.reach.toWire());
       expect({
         for (final copy in copies)
           if (copy.entryId == row.id) copy.id,
@@ -2505,6 +2526,7 @@ class _Device {
         quantity: row.quantity,
         rating: row.rating,
         comment: row.comment,
+        reach: row.reach,
       ),
       (
         id: heard.entry.id,
@@ -2514,6 +2536,7 @@ class _Device {
         quantity: heard.entry.quantity,
         rating: heard.entry.rating,
         comment: heard.entry.comment,
+        reach: heard.entry.reach.toWire(),
       ),
       reason: reason,
     );
@@ -2765,11 +2788,24 @@ class _Device {
         case 5 when held != null:
           did = 'edit';
           await _beforeChange(id: held.id);
-          await f.repo.updateCollectionEntry(
-            id: held.id,
-            rating: held.rating == null ? 1 + random.nextInt(10) : null,
-            clear: {if (held.rating != null) ClearableEntryField.rating},
-          );
+          if (step % 3 == 0) {
+            // A reach other than the one it shows, as the edit sheet sends
+            // one (#264).
+            final others = [
+              for (final reach in Reach.ladder)
+                if (reach != held.reach) reach,
+            ];
+            await f.repo.updateCollectionEntry(
+              id: held.id,
+              reach: others[random.nextInt(others.length)],
+            );
+          } else {
+            await f.repo.updateCollectionEntry(
+              id: held.id,
+              rating: held.rating == null ? 1 + random.nextInt(10) : null,
+              clear: {if (held.rating != null) ClearableEntryField.rating},
+            );
+          }
         case 6:
           did = 'another device';
           switch (random.nextInt(4)) {

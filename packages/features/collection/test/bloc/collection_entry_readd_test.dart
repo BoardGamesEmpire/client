@@ -69,6 +69,7 @@ void main() {
           quantity: 2,
           playCount: 12,
           lastPlayed: _lastPlayed,
+          reach: Reach.friends,
           createdAt: DateTime.utc(2026),
           updatedAt: DateTime.utc(2026),
         ),
@@ -124,5 +125,8 @@ void main() {
     expect(entry.lastPlayed!.isAtSameMomentAs(_lastPlayed), isTrue);
     // A re-add is a fresh ownership: its quantity, not the old one.
     expect(entry.quantity, 1);
+    // The add said nothing of reach, so the entry keeps the one it had
+    // (#264).
+    expect(entry.reach, Reach.friends);
   });
 }
