@@ -124,10 +124,10 @@ void main() {
     );
   });
 
-  test('a user opens Friends on Friends', () {
+  test("a user target opens that user's profile", () {
     expect(
       notificationTargetFor(const ServerUserTarget('u1')),
-      const FriendsTarget(FriendsTargetTab.friends),
+      const UserTarget('u1'),
     );
   });
 }

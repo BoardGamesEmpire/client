@@ -30,13 +30,15 @@ NotificationPresentation? presentFriendRequestReceived(
   );
 }
 
-/// `FriendRequestAccepted`, sent to the requester: opens Friends on its
-/// Friends tab.
+/// `FriendRequestAccepted`, sent to the requester: opens the profile of the
+/// person who accepted, `addresseeId` (#540), or Friends on its Friends tab
+/// where the payload doesn't say who that is.
 NotificationPresentation? presentFriendRequestAccepted(
   NotificationsLocalizations l10n,
   Map<String, Object?> payload,
 ) {
   final addresseeName = nonBlankString(payload, 'addresseeName');
+  final addresseeId = nonBlankString(payload, 'addresseeId');
   if (nonBlankString(payload, 'friendshipId') == null ||
       addresseeName == null) {
     return null;
@@ -44,6 +46,8 @@ NotificationPresentation? presentFriendRequestAccepted(
   return NotificationPresentation(
     icon: Icons.people_outline,
     title: l10n.notificationFriendRequestAcceptedTitle(addresseeName),
-    target: const FriendsTarget(FriendsTargetTab.friends),
+    target: addresseeId == null
+        ? const FriendsTarget(FriendsTargetTab.friends)
+        : UserTarget(addresseeId),
   );
 }

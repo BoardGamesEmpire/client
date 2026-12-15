@@ -1335,6 +1335,9 @@ class _BgeAppState extends State<BgeApp> {
   /// waits for the page it opens to arrive, and the page's rows wait for its
   /// route to be the top one again.
   ///
+  /// A user's profile is the user's own for their own id (#540), as a row
+  /// opens it ([_openPerson]).
+  ///
   /// The household cache, which a declined invite's location reads, and the
   /// session's lease are taken now, as the route is built. A session that
   /// ends while the location is read opens nothing: its pages are leaving,
@@ -1354,6 +1357,7 @@ class _BgeAppState extends State<BgeApp> {
       final location = await notificationTargetLocation(
         target,
         households: households,
+        isOwnUser: (userId) => _isOwnUser(container, userId),
       );
       if (!lease.isLive) return;
       if (from != null && !from.isCurrent) return;
@@ -3838,7 +3842,7 @@ class _BgeAppState extends State<BgeApp> {
   /// Whether [userId] is the active session's own user, or the server's
   /// alias for them, `me`, which `GET /users/me/profile` reads as the
   /// caller (#540).
-  bool _isOwnUser(DependencyContainer container, String userId) {
+  static bool _isOwnUser(DependencyContainer container, String userId) {
     if (userId == 'me') return true;
     if (!container.isRegistered<UserSessionScope>()) return false;
     final own = container.get<UserSessionScope>().activeUserId;

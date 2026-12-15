@@ -108,5 +108,16 @@ final class FriendsTarget extends NotificationTarget {
   List<Object?> get props => [tab];
 }
 
+/// A user's profile (#540): another user's, or the user's own where
+/// [userId] is theirs, which app_shell tells apart.
+final class UserTarget extends NotificationTarget {
+  const UserTarget(this.userId);
+
+  final String userId;
+
+  @override
+  List<Object?> get props => [userId];
+}
+
 /// The tabs of Friends a notification opens.
 enum FriendsTargetTab { friends, incoming }

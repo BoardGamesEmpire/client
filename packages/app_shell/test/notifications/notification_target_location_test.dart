@@ -75,6 +75,37 @@ void main() {
     );
   });
 
+  test("a user notification opens that user's profile (#540)", () async {
+    expect(
+      await notificationTargetLocation(
+        const UserTarget('u 2'),
+        households: households,
+        isOwnUser: (id) => id == 'u-me',
+      ),
+      AppRoutes.userOf('u 2'),
+    );
+    // With no one known as the user, it is someone else's.
+    expect(
+      await notificationTargetLocation(
+        const UserTarget('u-me'),
+        households: households,
+      ),
+      AppRoutes.userOf('u-me'),
+    );
+  });
+
+  test('a notification about the user themselves opens their own profile '
+      '(#540)', () async {
+    expect(
+      await notificationTargetLocation(
+        const UserTarget('u-me'),
+        households: households,
+        isOwnUser: (id) => id == 'u-me',
+      ),
+      AppRoutes.profile,
+    );
+  });
+
   test("a DataGateway notification opens the DataGateway's own page", () async {
     expect(
       await notificationTargetLocation(

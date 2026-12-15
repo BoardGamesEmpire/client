@@ -20,10 +20,12 @@ import 'package:models/domain.dart';
 import 'package:models/dto.dart';
 import 'package:network_interface/network_interface.dart';
 import 'package:notifications/notifications.dart';
+import 'package:profile/profile.dart';
 import 'package:ui/ui.dart' show BgePage;
 
 import '../support/active_server_fakes.dart';
 import '../support/fake_platform_bootstrap.dart';
+import '../support/fake_user_session_scope.dart';
 import '../support/navigation.dart';
 import '../support/no_later_recoveries.dart';
 
@@ -151,6 +153,11 @@ class _Profile implements UserProfileRemoteDataSource {
     reach: Reach.friends,
     isSearchable: true,
   );
+
+  /// Anyone else has hidden theirs (#540).
+  @override
+  Future<UserProfile> fetchById(String userId) async =>
+      throw const UserProfileNotFoundException('none', statusCode: 404);
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
@@ -298,6 +305,7 @@ void main() {
     bool withHouseholds = true,
     bool profile = false,
     bool web = false,
+    UserSessionScope? userSessionScope,
   }) async {
     lease = FakeSessionLease();
     active = buildActiveServer(
@@ -307,6 +315,7 @@ void main() {
           : null,
       notificationRemoteDataSource: notifications,
       userProfileRemoteDataSource: profile ? _Profile() : null,
+      userSessionScope: userSessionScope,
       gameCollectionRepository: _Collection(),
       gamesRemoteDataSource: _Games(),
       eventRepository: _Events(),
@@ -665,6 +674,63 @@ void main() {
       expect(find.byType(NotificationsScreen), findsOneWidget);
       expect(find.byType(GameDetailScreen), findsNothing);
       expect(find.text('Something new happened'), findsOneWidget);
+    });
+
+    group('a user notification (#540)', () {
+      /// A friend request [addresseeId] accepted.
+      UserNotification acceptedBy(String addresseeId) => UserNotification(
+        id: 'n1',
+        type: 'FriendRequestAccepted',
+        payload: {
+          'friendshipId': 'f1',
+          'addresseeId': addresseeId,
+          'addresseeName': 'Ben',
+        },
+        read: false,
+        createdAt: DateTime.utc(2026, 12, 14),
+        target: ServerUserTarget(addresseeId),
+      );
+
+      testWidgets('opening a user notification pushes /users/<id>', (
+        tester,
+      ) async {
+        final router = await pumpApp(
+          tester,
+          notifications: _Notifications(unread: 1, items: [acceptedBy('u-2')]),
+          profile: true,
+          userSessionScope: FakeUserSessionScope()..activeUserId = 'u1',
+        );
+        await openMenuEntry(tester, 'notifications');
+
+        await tester.tap(find.byKey(NotificationsScreen.rowKey('n1')));
+        await tester.pumpAndSettle();
+
+        expect(router.state.uri.path, AppRoutes.userOf('u-2'));
+        expect(find.byType(UserProfileScreen), findsOneWidget);
+
+        await tester.pageBack();
+        await tester.pumpAndSettle();
+        expect(find.byType(NotificationsScreen), findsOneWidget);
+      });
+
+      testWidgets('one about the user themselves opens /profile', (
+        tester,
+      ) async {
+        final router = await pumpApp(
+          tester,
+          notifications: _Notifications(unread: 1, items: [acceptedBy('u1')]),
+          profile: true,
+          userSessionScope: FakeUserSessionScope()..activeUserId = 'u1',
+        );
+        await openMenuEntry(tester, 'notifications');
+
+        await tester.tap(find.byKey(NotificationsScreen.rowKey('n1')));
+        await tester.pumpAndSettle();
+
+        expect(router.state.uri.path, AppRoutes.profile);
+        expect(find.byType(ProfileScreen), findsOneWidget);
+        expect(find.byType(UserProfileScreen), findsNothing);
+      });
     });
 
     testWidgets("a declined invite opens the household's invites on Declined "
