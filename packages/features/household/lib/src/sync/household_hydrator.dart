@@ -88,6 +88,14 @@ enum HydrateOutcome {
 /// ([HydrateOutcome.drained]). A user above one page of households keeps
 /// the stale window they always had.
 ///
+/// **Pages read before a local change (#577, #1308).** Each page takes a
+/// [HouseholdRepository.readTicket] as its request goes out and is written
+/// with it, so the repository skips a household or member row that a newer
+/// edit, role change, Leave or Delete got to first. A pass starts by applying
+/// the removals whose cache write failed
+/// ([HouseholdRepository.applyPendingRemovals]). The purge below stays
+/// page 1 only.
+///
 /// The purge is limited to the memberships
 /// [HouseholdRepository.purgeableMemberships] named **before page 1 was
 /// requested**: a household created or rejoined while the request was in
@@ -131,6 +139,9 @@ class HouseholdHydrator {
   Future<HydrateOutcome> hydrate() async {
     final Map<String, String> purgeable;
     try {
+      // A Leave or a Delete whose cache write failed is deleted again before
+      // any page is written (#1308).
+      await _repo.applyPendingRemovals();
       purgeable = await _repo.purgeableMemberships();
     } on Object catch (error, stackTrace) {
       // A disposed repository, in practice; every write after it would fail

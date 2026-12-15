@@ -678,6 +678,160 @@ void main() {
       );
     });
   });
+
+  group('removals held for the session (#1308)', () {
+    final roster = [_member('h-1', _kUserId), _member('h-1', _kOtherUserId)];
+
+    Future<void> seed() => repo.cacheHouseholdWithRoster(
+      _household('h-1'),
+      roster,
+      ticket: repo.readTicket(),
+    );
+
+    Future<void> refuseMemberDeletes() => db.customStatement(
+      'CREATE TRIGGER refuse_member_delete BEFORE DELETE ON '
+      'household_members '
+      "BEGIN SELECT RAISE(ABORT, 'refused'); END",
+    );
+
+    Future<void> allowMemberDeletes() =>
+        db.customStatement('DROP TRIGGER refuse_member_delete');
+
+    test("a page read before a Leave does not bring the viewer's membership "
+        'back', () async {
+      await seed();
+      final ticket = repo.readTicket();
+
+      await repo.removeCachedMember('h-1', _kUserId);
+      final write = await repo.cacheHouseholdWithRoster(
+        _household('h-1'),
+        roster,
+        ticket: ticket,
+      );
+
+      expect(write, equals(HouseholdRosterWrite.replaced));
+      expect(await repo.getCurrentUserMember('h-1'), isNull);
+      expect(await repo.getHouseholds(), isEmpty);
+      expect(await repo.watchHouseholds().first, isEmpty);
+    });
+
+    test('a page read after a removal is admitted: a re-join shows '
+        'again', () async {
+      await seed();
+      await repo.removeCachedMember('h-1', _kUserId);
+      final ticket = repo.readTicket();
+
+      await repo.cacheHouseholdWithRoster(
+        _household('h-1'),
+        roster,
+        ticket: ticket,
+      );
+
+      expect(await repo.getCurrentUserMember('h-1'), isNotNull);
+      expect((await repo.getHouseholds()).map((h) => h.id), ['h-1']);
+    });
+
+    test('a removal whose delete failed is applied by applyPendingRemovals '
+        '(#1308)', () async {
+      await seed();
+      await refuseMemberDeletes();
+
+      await expectLater(
+        repo.removeCachedMember('h-1', _kUserId),
+        throwsA(anything),
+      );
+      expect(await repo.getCurrentUserMember('h-1'), isNotNull);
+
+      await allowMemberDeletes();
+      await repo.applyPendingRemovals();
+
+      expect(await repo.getCurrentUserMember('h-1'), isNull);
+      expect(await repo.getHouseholds(), isEmpty);
+    });
+
+    test('a pending removal is applied once, and a later pass leaves a '
+        're-joined row alone', () async {
+      await seed();
+      await refuseMemberDeletes();
+      await expectLater(
+        repo.removeCachedMember('h-1', _kUserId),
+        throwsA(anything),
+      );
+      await allowMemberDeletes();
+      await repo.applyPendingRemovals();
+      // The user re-joined: a newer read brings the membership back, and
+      // nothing is pending any more.
+      await repo.cacheHouseholdWithRoster(
+        _household('h-1'),
+        roster,
+        ticket: repo.readTicket(),
+      );
+
+      await repo.applyPendingRemovals();
+
+      expect(await repo.getCurrentUserMember('h-1'), isNotNull);
+    });
+
+    test('a pending removal a newer read has overtaken is dropped, not '
+        'applied', () async {
+      await seed();
+      await refuseMemberDeletes();
+      await expectLater(
+        repo.removeCachedMember('h-1', _kUserId),
+        throwsA(anything),
+      );
+      await allowMemberDeletes();
+      // The leave was refused elsewhere, or the user re-joined: a read sent
+      // after the removal lists the viewer.
+      await repo.cacheHouseholdWithRoster(
+        _household('h-1'),
+        roster,
+        ticket: repo.readTicket(),
+      );
+
+      await repo.applyPendingRemovals();
+
+      expect(await repo.getCurrentUserMember('h-1'), isNotNull);
+    });
+
+    test('applyPendingRemovals never throws, and keeps a removal that still '
+        'fails', () async {
+      await seed();
+      await refuseMemberDeletes();
+      await expectLater(
+        repo.removeCachedMember('h-1', _kUserId),
+        throwsA(anything),
+      );
+
+      await repo.applyPendingRemovals();
+      expect(await repo.getCurrentUserMember('h-1'), isNotNull);
+
+      await allowMemberDeletes();
+      await repo.applyPendingRemovals();
+      expect(await repo.getCurrentUserMember('h-1'), isNull);
+    });
+
+    test('a stale page after a failed delete is refused, and the next pass '
+        'deletes the row', () async {
+      await seed();
+      final ticket = repo.readTicket();
+      await refuseMemberDeletes();
+      await expectLater(
+        repo.removeCachedMember('h-1', _kUserId),
+        throwsA(anything),
+      );
+      await allowMemberDeletes();
+
+      await repo.applyPendingRemovals();
+      await repo.cacheHouseholdWithRoster(
+        _household('h-1'),
+        roster,
+        ticket: ticket,
+      );
+
+      expect(await repo.getCurrentUserMember('h-1'), isNull);
+    });
+  });
 }
 
 Future<void> _seedHousehold(

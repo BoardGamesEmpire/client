@@ -81,6 +81,7 @@ void main() {
     ).thenAnswer((_) async => HouseholdRosterWrite.replaced);
     var lastTicket = 0;
     when(() => repo.readTicket()).thenAnswer((_) => ++lastTicket);
+    when(() => repo.applyPendingRemovals()).thenAnswer((_) async {});
     when(() => repo.purgeableMemberships())
         .thenAnswer((_) async => <String, String>{});
     when(
@@ -282,6 +283,53 @@ void main() {
           'fetch 2',
           'write h-3 11',
         ]),
+      );
+    });
+  });
+
+  group('HouseholdHydrator — removals held for the session (#1308)', () {
+    test('a pass applies pending removals before it reads', () async {
+      final log = <String>[];
+      when(() => repo.applyPendingRemovals()).thenAnswer((_) async {
+        log.add('apply');
+      });
+      when(() => repo.purgeableMemberships()).thenAnswer((_) async {
+        log.add('purgeable');
+        return <String, String>{};
+      });
+      when(
+        () => remote.fetchHouseholds(
+          page: any(named: 'page'),
+          limit: any(named: 'limit'),
+        ),
+      ).thenAnswer((_) async {
+        log.add('fetch');
+        return _page(
+          ids: ['h-1'],
+          page: 1,
+          limit: 100,
+          total: 1,
+          hasMore: false,
+        );
+      });
+
+      await build().hydrate();
+
+      expect(log, equals(['apply', 'purgeable', 'fetch']));
+    });
+
+    test('a throwing cache read before the pass ends it as failed', () async {
+      when(
+        () => repo.applyPendingRemovals(),
+      ).thenAnswer((_) async => throw StateError('disposed'));
+
+      expect(await build().hydrate(), equals(HydrateOutcome.failed));
+
+      verifyNever(
+        () => remote.fetchHouseholds(
+          page: any(named: 'page'),
+          limit: any(named: 'limit'),
+        ),
       );
     });
   });

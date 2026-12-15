@@ -126,6 +126,7 @@ void main() {
     ).thenAnswer((_) async => HouseholdRosterWrite.replaced);
     var lastTicket = 0;
     when(() => repo.readTicket()).thenAnswer((_) => ++lastTicket);
+    when(() => repo.applyPendingRemovals()).thenAnswer((_) async {});
     when(() => repo.purgeableMemberships())
         .thenAnswer((_) async => <String, String>{});
     when(

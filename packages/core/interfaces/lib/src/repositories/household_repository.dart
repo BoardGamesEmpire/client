@@ -71,6 +71,11 @@ enum HouseholdRosterWrite {
 /// skipped, and equal tickets still write. Rows a queue owns are outside
 /// this, as before.
 ///
+/// A removal ([removeCachedMember], #1308) takes a ticket too, and is kept in
+/// the same record for the session: a page read before it cannot bring the
+/// row back, and a page read after it can. Nothing is persisted, so no
+/// tombstone outlives the session (#413).
+///
 /// ## A member's collection sharing (#493)
 ///
 /// A member's collection sharing is the one member field this device changes
@@ -342,7 +347,24 @@ abstract class HouseholdRepository {
   ///
   /// The game pool stored for [userId] in [householdId] goes with the row, in
   /// one transaction (#492): it was read as a member.
+  ///
+  /// The removal is recorded before the delete, and kept for the rest of the
+  /// session (#1308): a [cacheHouseholdWithRoster] whose [readTicket] was
+  /// taken before this call does not write the row back, so a Leave or a
+  /// Delete stays done when an older page lands after it. A read taken after
+  /// it is admitted, as the server's later word (a re-join). A delete that
+  /// throws leaves the removal pending for [applyPendingRemovals], and throws
+  /// as before. Nothing is persisted, so no tombstone outlives the session
+  /// (#413).
   Future<void> removeCachedMember(String householdId, String userId);
+
+  /// Deletes again each member row a [removeCachedMember] call failed to
+  /// delete this session (#1308). Never throws; a row still failing stays
+  /// pending.
+  ///
+  /// A removal a newer read has overtaken, because that read listed the
+  /// member again, is dropped rather than applied.
+  Future<void> applyPendingRemovals();
 
   /// A ticket for a read about to be sent (#577). Take it just before the
   /// request goes out, and pass it with that read's answer.

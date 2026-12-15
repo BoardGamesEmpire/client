@@ -119,6 +119,7 @@ void main() {
     // pages included.
     var lastTicket = 0;
     when(() => repository.readTicket()).thenAnswer((_) => ++lastTicket);
+    when(() => repository.applyPendingRemovals()).thenAnswer((_) async {});
     when(() => repository.purgeableMemberships())
         .thenAnswer((_) async => <String, String>{});
     when(
