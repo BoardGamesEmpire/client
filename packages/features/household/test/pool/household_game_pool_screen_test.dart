@@ -1,5 +1,8 @@
+import 'dart:ui' show SemanticsAction;
+
 import 'package:bge_test_support/widgets.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:household/household.dart';
 import 'package:household/l10n/household_localizations.dart';
@@ -151,6 +154,29 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(finder);
     await tester.pumpAndSettle();
+  }
+
+  /// Clear all with nothing chosen (#1231): it reads as not enabled and keeps
+  /// its focus action, and a press does nothing.
+  Future<void> expectClearAllInert(WidgetTester tester) async {
+    final handle = tester.ensureSemantics();
+    try {
+      expect(
+        find.semantics.byLabel('Clear all').evaluate().single,
+        isSemantics(
+          isButton: true,
+          hasEnabledState: true,
+          isEnabled: false,
+          hasFocusAction: true,
+          hasTapAction: false,
+        ),
+      );
+      await tapInSheet(tester, find.byKey(GamePoolFilterKeys.clearAll));
+      expect(tester.takeException(), isNull);
+      expect(find.byKey(GamePoolFilterKeys.clearAll), findsOneWidget);
+    } finally {
+      handle.dispose();
+    }
   }
 
   /// Closes the filter sheet by tapping the barrier above it.
@@ -409,7 +435,7 @@ void main() {
       await open(tester);
       await openFilters(tester);
       final clearAll = find.byKey(GamePoolFilterKeys.clearAll);
-      expect(tester.widget<TextButton>(clearAll).onPressed, isNull);
+      await expectClearAllInert(tester);
 
       await tapInSheet(tester, find.byKey(GamePoolFilterKeys.owner('m-sam')));
       await tapInSheet(tester, find.byKey(GamePoolFilterKeys.platform('p-pc')));
@@ -418,6 +444,176 @@ void main() {
 
       expect(rowsShown(tester), hasLength(4));
       expect(find.text('Filters'), findsOneWidget);
+    });
+
+    // #1231: a press that clears the last filter made the button unavailable,
+    // so it stays focusable and does nothing, and the user keeps their place.
+    group('Clear all keeps focus once nothing is left to clear (#1231)', () {
+      Finder clearAll() => find.byKey(GamePoolFilterKeys.clearAll);
+
+      /// Whether the primary focus is inside Clear all.
+      bool clearAllFocused() {
+        final focused = FocusManager.instance.primaryFocus?.context;
+        if (focused == null) return false;
+        return find
+            .descendant(
+              of: clearAll(),
+              matching: find.byElementPredicate((e) => identical(e, focused)),
+            )
+            .evaluate()
+            .isNotEmpty;
+      }
+
+      Future<void> press(WidgetTester tester, LogicalKeyboardKey key) async {
+        await tester.sendKeyEvent(key);
+        await tester.pumpAndSettle();
+      }
+
+      testWidgets('Clear all by keyboard clears the last filter and keeps '
+          'focus', (tester) async {
+        repository.store(_household, _games);
+        await open(tester);
+        await filterByOwner(tester, 'm-sam');
+        expect(rowsShown(tester), ['g-azul', 'g-catan']);
+        await openFilters(tester);
+
+        for (var i = 0; i < 4 && !clearAllFocused(); i++) {
+          await press(tester, LogicalKeyboardKey.tab);
+        }
+        expect(clearAllFocused(), isTrue);
+
+        await press(tester, LogicalKeyboardKey.enter);
+        expect(clearAllFocused(), isTrue);
+        await closeFilters(tester);
+        expect(rowsShown(tester), hasLength(4));
+
+        // Nothing is left to clear: a press sends nothing, and focus stays.
+        await openFilters(tester);
+        for (var i = 0; i < 4 && !clearAllFocused(); i++) {
+          await press(tester, LogicalKeyboardKey.tab);
+        }
+        expect(clearAllFocused(), isTrue);
+        await press(tester, LogicalKeyboardKey.space);
+        await press(tester, LogicalKeyboardKey.enter);
+        expect(clearAllFocused(), isTrue);
+        await closeFilters(tester);
+        expect(rowsShown(tester), hasLength(4));
+      });
+
+      testWidgets('Clear all by keyboard sends one change, and a press after '
+          'it sends nothing', (tester) async {
+        final sent = <GamePoolFilter>[];
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: BgeTheme.light(),
+            localizationsDelegates:
+                HouseholdLocalizations.localizationsDelegates,
+            supportedLocales: HouseholdLocalizations.supportedLocales,
+            home: Scaffold(
+              body: GamePoolFilterSheet(
+                initial: const GamePoolFilter(owners: {'m-sam'}),
+                owners: const [(id: 'm-sam', label: 'Sam')],
+                platforms: const [],
+                onChanged: sent.add,
+              ),
+            ),
+          ),
+        );
+
+        for (var i = 0; i < 4 && !clearAllFocused(); i++) {
+          await press(tester, LogicalKeyboardKey.tab);
+        }
+        expect(clearAllFocused(), isTrue);
+
+        await press(tester, LogicalKeyboardKey.enter);
+        expect(sent, [const GamePoolFilter()]);
+        expect(clearAllFocused(), isTrue);
+
+        await press(tester, LogicalKeyboardKey.space);
+        await press(tester, LogicalKeyboardKey.enter);
+        expect(sent, hasLength(1));
+        expect(clearAllFocused(), isTrue);
+      });
+
+      testWidgets('Clear all with nothing chosen reads as not enabled and '
+          'keeps its focus action', (tester) async {
+        repository.store(_household, _games);
+        await open(tester);
+        await openFilters(tester);
+
+        await expectClearAllInert(tester);
+      });
+
+      testWidgets('a screen reader tap on Clear all clears, and a second does '
+          'nothing', (tester) async {
+        final handle = tester.ensureSemantics();
+        try {
+          repository.store(_household, _games);
+          await open(tester);
+          await filterByOwner(tester, 'm-sam');
+          await openFilters(tester);
+          final node = find.semantics.byLabel('Clear all');
+
+          // No input focus moves: the second lands in the turn of the first,
+          // before the sheet builds again.
+          tester.semantics.tap(node);
+          tester.semantics.tap(node);
+          await tester.pumpAndSettle();
+          expect(tester.takeException(), isNull);
+          await closeFilters(tester);
+          expect(rowsShown(tester), hasLength(4));
+
+          // Built again, it offers no tap, and a stale one does nothing.
+          await openFilters(tester);
+          expect(
+            node.evaluate().single,
+            isSemantics(hasEnabledState: true, isEnabled: false),
+          );
+          tester.semantics.performAction(
+            node,
+            SemanticsAction.tap,
+            checkForAction: false,
+          );
+          await tester.pumpAndSettle();
+          expect(tester.takeException(), isNull);
+        } finally {
+          handle.dispose();
+        }
+      });
+    });
+
+    testWidgets('two screen reader taps in one turn on Clear all send one '
+        'change (#1231)', (tester) async {
+      final handle = tester.ensureSemantics();
+      try {
+        final sent = <GamePoolFilter>[];
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: BgeTheme.light(),
+            localizationsDelegates:
+                HouseholdLocalizations.localizationsDelegates,
+            supportedLocales: HouseholdLocalizations.supportedLocales,
+            home: Scaffold(
+              body: GamePoolFilterSheet(
+                initial: const GamePoolFilter(owners: {'m-sam'}),
+                owners: const [(id: 'm-sam', label: 'Sam')],
+                platforms: const [],
+                onChanged: sent.add,
+              ),
+            ),
+          ),
+        );
+        final node = find.semantics.byLabel('Clear all');
+
+        tester.semantics.tap(node);
+        tester.semantics.tap(node);
+        await tester.pumpAndSettle();
+
+        expect(sent, [const GamePoolFilter()]);
+        expect(tester.takeException(), isNull);
+      } finally {
+        handle.dispose();
+      }
     });
 
     testWidgets('the search survives a filter chosen in the sheet', (

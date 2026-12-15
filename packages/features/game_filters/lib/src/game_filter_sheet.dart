@@ -227,6 +227,7 @@ class _GameFilterSheetState extends State<_GameFilterSheet> {
     final options = widget.options;
     final game = _filter.game;
     final filterNarrows = _filter != _cleared(_filter);
+    final nothingToClear = !filterNarrows && !_sources.narrows;
 
     // One section per facet, in the order the sheet offers them; a gap
     // separates each from the next.
@@ -377,34 +378,44 @@ class _GameFilterSheetState extends State<_GameFilterSheet> {
                     style: Theme.of(context).textTheme.titleLarge,
                   ),
                 ),
-                TextButton(
-                  key: GameFilterKeys.clearAll,
-                  onPressed: !filterNarrows && !_sources.narrows
-                      ? null
-                      : () {
-                          setState(() => _clears++);
-                          // Each half is sent only where it changes, read
-                          // as it is now: a field that committed in this
-                          // turn has changed [_filter] since the build.
-                          final cleared = _cleared(_filter);
-                          final sources = widget.sources;
-                          if (_filter != cleared &&
-                              sources != null &&
-                              _sources.narrows) {
-                            // Both change: sent as one (#634).
-                            setState(() {
-                              _filter = cleared;
-                              _sources = const GameSearchSources();
-                            });
-                            sources.onClearAll(cleared);
-                            return;
-                          }
-                          if (_filter != cleared) _edit(_cleared);
-                          if (_sources.narrows) {
-                            _editSources((_) => const GameSearchSources());
-                          }
-                        },
-                  child: Text(l10n.gameFiltersClearAll),
+                // Inert, not disabled, once nothing is left to clear: the
+                // press that clears the last filter must not take the
+                // user's focus with it (#1231).
+                BgeInertButton(
+                  inert: nothingToClear,
+                  label: l10n.gameFiltersClearAll,
+                  onPressed: () {
+                    setState(() => _clears++);
+                    // Each half is sent only where it changes, read as it
+                    // is now: a field that committed in this turn has
+                    // changed [_filter] since the build.
+                    final cleared = _cleared(_filter);
+                    final sources = widget.sources;
+                    if (_filter != cleared &&
+                        sources != null &&
+                        _sources.narrows) {
+                      // Both change: sent as one (#634).
+                      setState(() {
+                        _filter = cleared;
+                        _sources = const GameSearchSources();
+                      });
+                      sources.onClearAll(cleared);
+                      return;
+                    }
+                    if (_filter != cleared) _edit(_cleared);
+                    if (_sources.narrows) {
+                      _editSources((_) => const GameSearchSources());
+                    }
+                  },
+                  builder: (context, focusNode, onPressed) => TextButton(
+                    key: GameFilterKeys.clearAll,
+                    focusNode: focusNode,
+                    style: nothingToClear
+                        ? BgeInertButton.heldStyle(context)
+                        : null,
+                    onPressed: onPressed,
+                    child: Text(l10n.gameFiltersClearAll),
+                  ),
                 ),
               ],
             ),
