@@ -59,6 +59,7 @@ export 'src/screens/edit_household_screen.dart';
 export 'src/screens/household_detail_screen.dart';
 export 'src/screens/household_invite_list_screen.dart';
 export 'src/screens/household_list_screen.dart';
+export 'src/screens/send_household_invite_route.dart';
 export 'src/screens/send_household_invite_screen.dart';
 export 'src/settings/household_departures.dart';
 export 'src/settings/household_restorer.dart';

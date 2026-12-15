@@ -159,6 +159,10 @@ void main() {
   late _MockUserRemote users;
   late int refreshes;
 
+  /// The households the cache holds, which `getHousehold` answers from. What
+  /// `watchHouseholds` emits is the test's to keep in step with it.
+  late List<Household> cache;
+
   /// Event passes started after a change, which wait out one in flight.
   late int eventRefreshes;
 
@@ -215,11 +219,14 @@ void main() {
     void Function(HouseholdRepository repository)? stub,
   }) async {
     final repository = _MockHouseholdRepository();
-    when(repository.watchHouseholds).thenAnswer(
-      (_) => Stream.value([
-        _household('hh_a', 'Alpha Crew'),
-        _household('hh_b', 'Beta Crew'),
-      ]),
+    cache = [_household('hh_a', 'Alpha Crew'), _household('hh_b', 'Beta Crew')];
+    when(repository.watchHouseholds).thenAnswer((_) => Stream.value(cache));
+    when(() => repository.getHousehold(any())).thenAnswer(
+      (invocation) async => cache
+          .where(
+            (household) => household.id == invocation.positionalArguments.first,
+          )
+          .firstOrNull,
     );
     when(() => repository.watchMembers(any())).thenAnswer((invocation) {
       final id = invocation.positionalArguments.first as String;
@@ -266,12 +273,11 @@ void main() {
   /// [policy].
   void Function(HouseholdRepository) asMember(MemberInvitePolicy policy) =>
       (repository) {
-        when(repository.watchHouseholds).thenAnswer(
-          (_) => Stream.value([
-            _household('hh_a', 'Alpha Crew', policy: policy),
-            _household('hh_b', 'Beta Crew'),
-          ]),
-        );
+        cache = [
+          _household('hh_a', 'Alpha Crew', policy: policy),
+          _household('hh_b', 'Beta Crew'),
+        ];
+        when(repository.watchHouseholds).thenAnswer((_) => Stream.value(cache));
         when(() => repository.watchMembers(any())).thenAnswer(
           (invocation) => Stream.value([
             _member(invocation.positionalArguments.first as String),
@@ -524,6 +530,29 @@ void main() {
       findsOneWidget,
       reason: 'an owner gets the form, not the not-allowed note',
     );
+  });
+
+  // #572: the household screen beneath reads the same cache, so a pop would
+  // only land on its not-found page. The way back goes to the households.
+  testWidgets('the send form not-found page, Back to households, lands on the '
+      'list (#572)', (tester) async {
+    final router = await pumpApp(tester);
+
+    router.go(AppRoutes.householdInviteSendOf('missing'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(HouseholdDetailScreen.notFoundKey), findsOneWidget);
+    expect(find.byType(SendHouseholdInviteScreen), findsNothing);
+
+    await tester.tap(find.byKey(HouseholdDetailScreen.notFoundBackKey));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(HouseholdDetailScreen.notFoundKey), findsNothing);
+    expect(
+      find.byType(HouseholdDetailScreen, skipOffstage: false),
+      findsNothing,
+    );
+    expect(find.byType(HouseholdListScreen), findsOneWidget);
+    expect(router.state.uri.path, AppRoutes.household);
   });
 
   testWidgets("the send-invite resolver's spinner is labelled", (tester) async {
@@ -835,6 +864,7 @@ void main() {
         tester,
         stub: (repository) {
           asMember(MemberInvitePolicy.direct)(repository);
+          cache = households;
           when(repository.watchHouseholds).thenAnswer((_) async* {
             yield households;
             yield* updates.stream;
@@ -848,6 +878,7 @@ void main() {
       households = [
         _household('hh_a', 'Alpha Crew', policy: MemberInvitePolicy.off),
       ];
+      cache = households;
       updates.add(households);
       await tester.pumpAndSettle();
 
@@ -867,6 +898,7 @@ void main() {
         tester,
         stub: (repository) {
           asMember(MemberInvitePolicy.direct)(repository);
+          cache = households;
           when(repository.watchHouseholds).thenAnswer((_) async* {
             yield households;
             yield* updates.stream;
@@ -884,6 +916,7 @@ void main() {
       households = [
         _household('hh_a', 'Alpha Crew', policy: MemberInvitePolicy.direct),
       ];
+      cache = households;
       updates.add(households);
       await tester.pumpAndSettle();
 

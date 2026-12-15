@@ -365,6 +365,10 @@
   "@inviteSendTitle": {
     "description": "Title of the form for inviting someone to a household."
   },
+  "inviteSendLoading": "Loading the invite form\u2026",
+  "@inviteSendLoading": {
+    "description": "Announced and shown while the send-invite form works out who is looking, from the household's cached members, before it can show the form or the not-allowed note."
+  },
   "inviteSendByEmail": "Email",
   "@inviteSendByEmail": {
     "description": "Choice on the invite form: invite by email address."
