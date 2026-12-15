@@ -637,6 +637,8 @@ The pages that pin, and this list is where a new one is added:
 - the Find people page, whose footer says how an action on a person the
   search found went: a friend request sent, withdrawn or accepted, on a
   list of up to 20 people (#1212).
+- another person's collection, whose footer says that reading the next
+  page failed, an action on a list of any length (#540).
 
 A pop-up has no `BgePage`, so the quick look pins through
 `QuickLookLayout.footer`, not `BgePage.footer`, and keeps its rules, save
