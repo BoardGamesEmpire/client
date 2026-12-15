@@ -3,15 +3,46 @@ import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:household/household.dart';
-import 'package:household/l10n/household_localizations.dart';
-import 'package:models/domain.dart';
+import 'package:models/reach.dart';
 import 'package:ui/ui.dart';
 import 'package:ui_tokens/ui_tokens.dart';
 
 const _prefix = 'test.reach';
 
-/// Pins the household reach options (#123): the rungs offered, in ladder
+const List<Reach> _offeredByDefault = [Reach.private, Reach.friends];
+
+/// The words the tests read, in the shape a feature's copy function returns.
+ReachWords? _words(Reach reach) => switch (reach) {
+  Reach.private => (
+    label: 'Members only',
+    detail: 'Only the people in the household can see it.',
+  ),
+  Reach.friends => (
+    label: 'Members and their friends',
+    detail:
+        "Friends of anyone in the household can see it and who's in it too.",
+  ),
+  Reach.friendsOfFriends => (
+    label: 'Friends of friends',
+    detail: 'Friends of those friends can see it too.',
+  ),
+  Reach.extendedNetwork => (
+    label: 'Extended network',
+    detail: 'Anyone a few steps away can see it too.',
+  ),
+  Reach.public => (
+    label: 'Everyone',
+    detail: 'Anyone signed in to the server can see it.',
+  ),
+  Reach.unknown => null,
+};
+
+const ReachWords _unchangedWords = (
+  label: 'Leave it as it is',
+  detail: 'The household keeps the setting it has now.',
+);
+
+/// Pins the reach options (#123, #264): the rungs offered, in ladder
 /// order; a stored rung the form doesn't offer, kept in its place; the
 /// leading choice that leaves the reach as it is; a rung another control
 /// makes unavailable, disabled and never hidden (STYLE_GUIDE §5); and
@@ -26,7 +57,7 @@ void main() {
   /// the user.
   Widget harness({
     Reach? value = Reach.private,
-    List<Reach> offered = householdReachesOffered,
+    List<Reach> offered = _offeredByDefault,
     Reach? current,
     bool offerUnchanged = false,
     ValueNotifier<bool Function(Reach)?>? isDisabled,
@@ -38,35 +69,28 @@ void main() {
     final disabled = isDisabled ?? ValueNotifier<bool Function(Reach)?>(null);
     return MaterialApp(
       theme: theme ?? BgeTheme.light(),
-      localizationsDelegates: HouseholdLocalizations.localizationsDelegates,
-      supportedLocales: HouseholdLocalizations.supportedLocales,
       home: Scaffold(
         body: SingleChildScrollView(
           padding: const EdgeInsets.all(16),
-          child: Builder(
-            builder: (context) {
-              final l10n = HouseholdLocalizations.of(context);
-              return ValueListenableBuilder<bool Function(Reach)?>(
-                valueListenable: disabled,
-                builder: (context, isDisabled, _) => StatefulBuilder(
-                  builder: (context, setState) => HouseholdReachOptions(
-                    keyPrefix: _prefix,
-                    value: chosen,
-                    offered: offered,
-                    current: current,
-                    offerUnchanged: offerUnchanged,
-                    isDisabled: isDisabled,
-                    readOnly: readOnly,
-                    disabledReason: disabledReason,
-                    copy: (reach) => householdReachCopy(l10n, reach),
-                    onChanged: (reach) {
-                      changes.add(reach);
-                      setState(() => chosen = reach);
-                    },
-                  ),
-                ),
-              );
-            },
+          child: ValueListenableBuilder<bool Function(Reach)?>(
+            valueListenable: disabled,
+            builder: (context, isDisabled, _) => StatefulBuilder(
+              builder: (context, setState) => BgeReachOptions(
+                keyPrefix: _prefix,
+                value: chosen,
+                offered: offered,
+                current: current,
+                unchanged: offerUnchanged ? _unchangedWords : null,
+                isDisabled: isDisabled,
+                readOnly: readOnly,
+                disabledReason: disabledReason,
+                copy: _words,
+                onChanged: (reach) {
+                  changes.add(reach);
+                  setState(() => chosen = reach);
+                },
+              ),
+            ),
           ),
         ),
       ),
@@ -74,9 +98,9 @@ void main() {
   }
 
   Finder option(Reach reach) =>
-      find.byKey(HouseholdReachOptions.optionKey(_prefix, reach));
+      find.byKey(BgeReachOptions.optionKey(_prefix, reach));
 
-  final unchanged = find.byKey(HouseholdReachOptions.unchangedKey(_prefix));
+  final unchanged = find.byKey(BgeReachOptions.unchangedKey(_prefix));
 
   RadioGroup<Reach?> radioGroup(WidgetTester tester) =>
       tester.widget(find.byType(RadioGroup<Reach?>));
@@ -102,46 +126,7 @@ void main() {
     return [for (final e in tiles) e.widget.key];
   }
 
-  group('householdReachCopy and gamePoolReachCopy', () {
-    testWidgets('every ladder rung has household and game pool copy', (
-      tester,
-    ) async {
-      late HouseholdLocalizations l10n;
-      await tester.pumpWidget(
-        MaterialApp(
-          localizationsDelegates: HouseholdLocalizations.localizationsDelegates,
-          supportedLocales: HouseholdLocalizations.supportedLocales,
-          home: Builder(
-            builder: (context) {
-              l10n = HouseholdLocalizations.of(context);
-              return const SizedBox();
-            },
-          ),
-        ),
-      );
-
-      for (final reach in Reach.ladder) {
-        for (final (name, copy) in [
-          ('household', householdReachCopy(l10n, reach)),
-          ('game pool', gamePoolReachCopy(l10n, reach)),
-        ]) {
-          expect(copy, isNotNull, reason: '$name $reach');
-          expect(copy!.label, isNotEmpty, reason: '$name $reach label');
-          expect(copy.detail, isNotEmpty, reason: '$name $reach detail');
-        }
-      }
-      expect(householdReachCopy(l10n, Reach.unknown), isNull);
-      expect(gamePoolReachCopy(l10n, Reach.unknown), isNull);
-      expect(householdReachCopy(l10n, Reach.private)?.label, 'Members only');
-      expect(
-        gamePoolReachCopy(l10n, Reach.friends)?.detail,
-        "Members' friends can open it too, and see only the games they could "
-        'already see.',
-      );
-    });
-  });
-
-  group('HouseholdReachOptions', () {
+  group('BgeReachOptions', () {
     testWidgets('lists only the offered rungs in ladder order', (tester) async {
       // Offered out of order: the ladder sets the order, not the list.
       await tester.pumpWidget(
@@ -149,9 +134,9 @@ void main() {
       );
 
       expect(listed(tester), [
-        HouseholdReachOptions.optionKey(_prefix, Reach.private),
-        HouseholdReachOptions.optionKey(_prefix, Reach.friends),
-        HouseholdReachOptions.optionKey(_prefix, Reach.public),
+        BgeReachOptions.optionKey(_prefix, Reach.private),
+        BgeReachOptions.optionKey(_prefix, Reach.friends),
+        BgeReachOptions.optionKey(_prefix, Reach.public),
       ]);
       expect(option(Reach.friendsOfFriends), findsNothing);
       expect(option(Reach.extendedNetwork), findsNothing);
@@ -186,9 +171,9 @@ void main() {
       );
 
       expect(listed(tester), [
-        HouseholdReachOptions.optionKey(_prefix, Reach.private),
-        HouseholdReachOptions.optionKey(_prefix, Reach.friends),
-        HouseholdReachOptions.optionKey(_prefix, Reach.friendsOfFriends),
+        BgeReachOptions.optionKey(_prefix, Reach.private),
+        BgeReachOptions.optionKey(_prefix, Reach.friends),
+        BgeReachOptions.optionKey(_prefix, Reach.friendsOfFriends),
       ]);
       expect(radioGroup(tester).groupValue, Reach.friendsOfFriends);
 
@@ -209,14 +194,14 @@ void main() {
       expect(find.byType(RadioListTile<Reach?>), findsNWidgets(2));
     });
 
-    testWidgets('offerUnchanged adds a leading choice that keeps the value '
+    testWidgets('unchanged adds a leading choice that keeps the value '
         'null', (tester) async {
       await tester.pumpWidget(harness(value: null, offerUnchanged: true));
 
       expect(listed(tester), [
-        HouseholdReachOptions.unchangedKey(_prefix),
-        HouseholdReachOptions.optionKey(_prefix, Reach.private),
-        HouseholdReachOptions.optionKey(_prefix, Reach.friends),
+        BgeReachOptions.unchangedKey(_prefix),
+        BgeReachOptions.optionKey(_prefix, Reach.private),
+        BgeReachOptions.optionKey(_prefix, Reach.friends),
       ]);
       expect(
         find.descendant(
@@ -392,7 +377,7 @@ void main() {
 
   group('accessibility audit', () {
     auditScreen(
-      'HouseholdReachOptions',
+      'BgeReachOptions',
       build: (theme) => harness(theme: theme),
     );
 
@@ -400,7 +385,7 @@ void main() {
     // doesn't offer, and a rung another control disables, whose dimmed label
     // passes only while its node says disabled.
     auditScreen(
-      'HouseholdReachOptions, with every kind of option',
+      'BgeReachOptions, with every kind of option',
       build: (theme) => harness(
         theme: theme,
         value: null,
@@ -411,7 +396,7 @@ void main() {
     );
 
     auditScreen(
-      'HouseholdReachOptions, read-only',
+      'BgeReachOptions, read-only',
       build: (theme) => harness(theme: theme, readOnly: true),
     );
   });

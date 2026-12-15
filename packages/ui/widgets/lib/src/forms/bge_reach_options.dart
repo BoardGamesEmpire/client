@@ -1,13 +1,16 @@
 import 'package:flutter/material.dart';
-import 'package:household/l10n/household_localizations.dart';
-import 'package:household/src/widgets/household_reach_copy.dart';
-import 'package:models/domain.dart';
-import 'package:ui/ui.dart';
+import 'package:models/reach.dart';
+import 'package:ui/src/focus/bge_focus_park.dart';
+import 'package:ui/src/focus/bge_row_focus_ring.dart';
 
-/// A choice of reach on the household forms (#123): who can see the
-/// household, or who can open its game pool. One radio tile per rung, each
-/// with a line under its name that says what it means, as the edit form's
-/// invite policy options are.
+/// A reach's name, and the line under it that says what it means.
+typedef ReachWords = ({String label, String detail});
+
+/// A choice of reach on a form: who can see a household (#123), who can open
+/// its game pool, or who can see a collection entry (#264). One radio tile
+/// per rung, each with a line under its name that says what it means, as the
+/// edit form's invite policy options are. The caller supplies the words, so
+/// no l10n lives here.
 ///
 /// The rungs are listed in [Reach.ladder]'s order, whatever order [offered]
 /// gives them in. [current], a stored rung the form doesn't offer, is listed
@@ -15,8 +18,8 @@ import 'package:ui/ui.dart';
 /// sends that this build reads but doesn't offer yet is not lost by an
 /// unrelated save.
 ///
-/// With [offerUnchanged], a first option leaves the reach as it is: choosing
-/// it hands back null. For a reach this app couldn't read.
+/// With [unchanged], a first option, in those words, leaves the reach as it
+/// is: choosing it hands back null. For a reach this app couldn't read.
 ///
 /// A rung [isDisabled] picks is made unavailable by another control, so it
 /// is disabled, never hidden (STYLE_GUIDE §5, "Disable, don't hide"): shown,
@@ -28,15 +31,15 @@ import 'package:ui/ui.dart';
 /// [readOnly] is for a form whose submission is in flight (STYLE_GUIDE §4,
 /// "In-flight forms"): every option stays enabled and in the focus order,
 /// and a change is ignored.
-class HouseholdReachOptions extends StatelessWidget {
-  const HouseholdReachOptions({
+class BgeReachOptions extends StatelessWidget {
+  const BgeReachOptions({
     required this.keyPrefix,
     required this.value,
     required this.onChanged,
     required this.offered,
     required this.copy,
     this.current,
-    this.offerUnchanged = false,
+    this.unchanged,
     this.isDisabled,
     this.disabledReason,
     this.readOnly = false,
@@ -47,7 +50,7 @@ class HouseholdReachOptions extends StatelessWidget {
   /// it, such as `create_household.reach`.
   final String keyPrefix;
 
-  /// The chosen rung, or null for none, which with [offerUnchanged] is the
+  /// The chosen rung, or null for none, which with [unchanged] is the
   /// option that leaves the reach as it is.
   final Reach? value;
 
@@ -55,7 +58,7 @@ class HouseholdReachOptions extends StatelessWidget {
   /// reach as it is. Never while [readOnly].
   final ValueChanged<Reach?> onChanged;
 
-  /// The rungs the form offers, such as `householdReachesOffered`.
+  /// The rungs the form offers.
   final List<Reach> offered;
 
   /// A rung's name, and the line under it. A rung with no copy is not listed.
@@ -65,8 +68,9 @@ class HouseholdReachOptions extends StatelessWidget {
   /// that it can be kept. Null, or [Reach.unknown], adds nothing.
   final Reach? current;
 
-  /// Whether a first option leaves the reach as it is.
-  final bool offerUnchanged;
+  /// The words of a first option that leaves the reach as it is, handing back
+  /// null when chosen. Null offers no such option.
+  final ReachWords? unchanged;
 
   /// Which rungs another control makes unavailable. Those are disabled,
   /// never hidden.
@@ -96,7 +100,7 @@ class HouseholdReachOptions extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final l10n = HouseholdLocalizations.of(context);
+    final unchangedWords = unchanged;
     return RadioGroup<Reach?>(
       groupValue: value,
       // Read-only while submitting, as the fields are: the options stay in
@@ -108,7 +112,7 @@ class HouseholdReachOptions extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
         children: [
-          if (offerUnchanged)
+          if (unchangedWords != null)
             BgeRowFocusRing(
               key: const ValueKey<String>('unchanged'),
               outsideSides: true,
@@ -118,8 +122,8 @@ class HouseholdReachOptions extends StatelessWidget {
                 onFocusChange: row.onFocusChange,
                 value: null,
                 contentPadding: EdgeInsets.zero,
-                title: Text(l10n.householdReachUnchanged),
-                subtitle: Text(l10n.householdReachUnchangedDetail),
+                title: Text(unchangedWords.label),
+                subtitle: Text(unchangedWords.detail),
               ),
             ),
           for (final reach in _listed)

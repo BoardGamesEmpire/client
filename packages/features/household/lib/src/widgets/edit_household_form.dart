@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:household/l10n/household_localizations.dart';
 import 'package:household/src/widgets/household_reach_copy.dart';
-import 'package:household/src/widgets/household_reach_options.dart';
 import 'package:language_picker/language_picker.dart';
 import 'package:models/domain.dart';
 import 'package:network_interface/network_interface.dart';
@@ -31,7 +30,7 @@ import 'package:ui_tokens/ui_tokens.dart';
 ///
 /// ## Who can see it, and who can open the game pool
 ///
-/// Each is a `HouseholdReachOptions` over `householdReachesOffered`, with
+/// Each is a `BgeReachOptions` over `householdReachesOffered`, with
 /// the cached rung chosen. A cached rung the form doesn't offer is listed
 /// too, so it can be kept, and one this client could not read gets the
 /// leading option that leaves it as it is, chosen. The form hands over what
@@ -140,22 +139,22 @@ class EditHouseholdForm extends StatefulWidget {
   /// Per-rung key of who can see the household:
   /// `edit_household.reach_<name>`.
   static Key reachOptionKey(Reach reach) =>
-      HouseholdReachOptions.optionKey(_reachKeyPrefix, reach);
+      BgeReachOptions.optionKey(_reachKeyPrefix, reach);
 
   /// The option that leaves a reach this client could not read as it is.
-  static final Key reachUnchangedKey = HouseholdReachOptions.unchangedKey(
+  static final Key reachUnchangedKey = BgeReachOptions.unchangedKey(
     _reachKeyPrefix,
   );
 
   /// Per-rung key of who can open the game pool:
   /// `edit_household.game_pool_reach_<name>`.
   static Key gamePoolReachOptionKey(Reach reach) =>
-      HouseholdReachOptions.optionKey(_gamePoolReachKeyPrefix, reach);
+      BgeReachOptions.optionKey(_gamePoolReachKeyPrefix, reach);
 
   /// The option that leaves a game pool reach this client could not read as
   /// it is.
   static final Key gamePoolReachUnchangedKey =
-      HouseholdReachOptions.unchangedKey(_gamePoolReachKeyPrefix);
+      BgeReachOptions.unchangedKey(_gamePoolReachKeyPrefix);
 
   static const String _reachKeyPrefix = 'edit_household.reach';
   static const String _gamePoolReachKeyPrefix =
@@ -418,12 +417,17 @@ class _EditHouseholdFormState extends State<EditHouseholdForm> {
           const BgeGap.lg(),
           Text(l10n.householdReachHeading, style: theme.textTheme.titleMedium),
           const BgeGap.sm(),
-          HouseholdReachOptions(
+          BgeReachOptions(
             keyPrefix: EditHouseholdForm._reachKeyPrefix,
             value: _reach,
             offered: householdReachesOffered,
             current: _storedReach,
-            offerUnchanged: _storedReach == Reach.unknown,
+            unchanged: _storedReach == Reach.unknown
+                ? (
+                    label: l10n.householdReachUnchanged,
+                    detail: l10n.householdReachUnchangedDetail,
+                  )
+                : null,
             copy: (rung) => householdReachCopy(l10n, rung),
             readOnly: widget.submitting,
             onChanged: _onReachChanged,
@@ -475,12 +479,17 @@ class _EditHouseholdFormState extends State<EditHouseholdForm> {
           const BgeGap.lg(),
           Text(l10n.gamePoolReachHeading, style: theme.textTheme.titleMedium),
           const BgeGap.sm(),
-          HouseholdReachOptions(
+          BgeReachOptions(
             keyPrefix: EditHouseholdForm._gamePoolReachKeyPrefix,
             value: gamePoolReach,
             offered: householdReachesOffered,
             current: gamePoolCurrent,
-            offerUnchanged: _storedGamePoolReach == Reach.unknown,
+            unchanged: _storedGamePoolReach == Reach.unknown
+                ? (
+                    label: l10n.householdReachUnchanged,
+                    detail: l10n.householdReachUnchangedDetail,
+                  )
+                : null,
             isDisabled: outOfReach,
             disabledReason: l10n.editHouseholdGamePoolCapped,
             copy: (rung) => gamePoolReachCopy(l10n, rung),
