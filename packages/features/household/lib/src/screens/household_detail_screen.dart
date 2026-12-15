@@ -145,9 +145,13 @@ typedef HouseholdBlockBuilder = Widget Function(
 /// user has moved it meanwhile. Back asks for nothing: that is the user's
 /// own way out, and the control they came from is theirs to come back to.
 ///
-/// ## What this screen does not show
+/// ## A member's row opens their profile (#540)
 ///
-/// No opening a member's row yet (#540).
+/// Where the composition passes [onOpenPerson], tapping a member's row, on
+/// their avatar or their name, opens that person's profile. The row's menu
+/// keeps its own actions. The user's own row opens too, and the composition
+/// sends it to their own profile. The row takes focus as it is tapped, by a
+/// screen reader too, so focus comes back to it after Back.
 ///
 /// ## Not-found is an answer, not an error
 ///
@@ -172,6 +176,7 @@ class HouseholdDetailScreen extends StatelessWidget {
     this.gamesEntry,
     this.members,
     this.onMembershipChanged,
+    this.onOpenPerson,
     super.key,
   });
 
@@ -330,6 +335,12 @@ class HouseholdDetailScreen extends StatelessWidget {
   /// without a menu, as a null [members] does.
   final Future<void> Function()? onMembershipChanged;
 
+  /// Opens a member's profile, with the row's context and what the roster
+  /// knows of them (#540): the feature package doesn't know the route table.
+  /// Null leaves every row without a tap.
+  final void Function(BuildContext context, UserProfileSeed person)?
+  onOpenPerson;
+
   @override
   Widget build(BuildContext context) {
     // A path that resolved `create` or `deleted` as an id means the route
@@ -401,10 +412,17 @@ class _HouseholdDetailBlocs extends StatelessWidget {
         eventsSection: screen.eventsSection,
         gamesEntry: screen.gamesEntry,
         hasMemberActionsBloc: actions != null,
+        onOpenPerson: screen.onOpenPerson,
       ),
     );
   }
 }
+
+/// [HouseholdDetailScreen.onOpenPerson]'s type.
+typedef _OpenPerson = void Function(
+  BuildContext context,
+  UserProfileSeed person,
+);
 
 /// Draws the household as the bloc has it, except while the session's
 /// departures hold it (#1272).
@@ -456,6 +474,7 @@ class _HouseholdDetailView extends StatefulWidget {
     this.eventsSection,
     this.gamesEntry,
     this.hasMemberActionsBloc = false,
+    this.onOpenPerson,
   });
 
   /// The id the screen was opened with.
@@ -483,6 +502,9 @@ class _HouseholdDetailView extends StatefulWidget {
   /// Whether a [HouseholdMemberActionsBloc] is provided above, which is
   /// whether the composition passed a member client.
   final bool hasMemberActionsBloc;
+
+  /// [HouseholdDetailScreen.onOpenPerson].
+  final _OpenPerson? onOpenPerson;
 
   @override
   State<_HouseholdDetailView> createState() => _HouseholdDetailViewState();
@@ -655,6 +677,7 @@ class _HouseholdDetailViewState extends State<_HouseholdDetailView> {
         eventsSection: widget.eventsSection,
         gamesEntry: widget.gamesEntry,
         hasMemberActionsBloc: widget.hasMemberActionsBloc,
+        onOpenPerson: widget.onOpenPerson,
       ),
     };
   }
@@ -672,6 +695,7 @@ class _ReadyPage extends StatefulWidget {
     this.eventsSection,
     this.gamesEntry,
     this.hasMemberActionsBloc = false,
+    this.onOpenPerson,
   });
 
   final HouseholdDetailReady state;
@@ -697,6 +721,9 @@ class _ReadyPage extends StatefulWidget {
 
   /// Whether a [HouseholdMemberActionsBloc] is provided above.
   final bool hasMemberActionsBloc;
+
+  /// [HouseholdDetailScreen.onOpenPerson].
+  final _OpenPerson? onOpenPerson;
 
   @override
   State<_ReadyPage> createState() => _ReadyPageState();
@@ -796,6 +823,7 @@ class _ReadyPageState extends State<_ReadyPage> {
             drawn: widget.drawn,
             hasMemberActionsBloc: hasMemberActionsBloc,
             headingFocus: _membersHeading,
+            onOpenPerson: widget.onOpenPerson,
           ),
           // Omitted entirely when there is no role to state (#270): a null
           // binding, or an identity we could not resolve. An empty "Your role"
@@ -1066,6 +1094,7 @@ class _Roster extends StatefulWidget {
     required this.drawn,
     required this.hasMemberActionsBloc,
     required this.headingFocus,
+    this.onOpenPerson,
   });
 
   final HouseholdDetailReady state;
@@ -1080,6 +1109,9 @@ class _Roster extends StatefulWidget {
 
   /// Whether a [HouseholdMemberActionsBloc] is provided above.
   final bool hasMemberActionsBloc;
+
+  /// [HouseholdDetailScreen.onOpenPerson].
+  final _OpenPerson? onOpenPerson;
 
   @override
   State<_Roster> createState() => _RosterState();
@@ -1301,6 +1333,7 @@ class _RosterState extends State<_Roster> {
             member: member,
             isYou: member.userId == state.currentUserId,
             menu: _menuFor(member, actionsState),
+            onOpen: widget.onOpenPerson,
           ),
       ],
     );
@@ -1339,13 +1372,20 @@ class _RosterState extends State<_Roster> {
 ///
 /// The member's menu, where the viewer has one, sits beside that node and
 /// outside it, so a screen reader reaches it as a control of its own rather
-/// than as part of the row's label (#480). Tapping the row itself does
-/// nothing yet; #540 will open the member's profile there.
+/// than as part of the row's label (#480).
+///
+/// With [onOpen], the avatar and the name are one tap target that opens the
+/// member's profile (#540), and the node is a button saying so. The row
+/// takes focus before it opens, so Back hands focus back to it, after a
+/// screen reader's tap too, which moves no focus of its own. The menu stays
+/// outside the target. Without [onOpen] the row is as it was: no ink, no
+/// tap.
 class _MemberRow extends StatelessWidget {
   const _MemberRow({
     required this.member,
     required this.isYou,
     this.menu,
+    this.onOpen,
     super.key,
   });
 
@@ -1357,6 +1397,9 @@ class _MemberRow extends StatelessWidget {
   /// The member's menu, or null for none.
   final Widget? menu;
 
+  /// Opens the member's profile, or null where the row opens nothing.
+  final _OpenPerson? onOpen;
+
   @override
   Widget build(BuildContext context) {
     final l10n = HouseholdLocalizations.of(context);
@@ -1366,43 +1409,100 @@ class _MemberRow extends StatelessWidget {
     final roleLabel = role == null ? null : householdRoleLabel(l10n, role);
     final byRoleAlone = !isYou && name == null;
     final menu = this.menu;
+    final onOpen = this.onOpen;
 
-    final details = MergeSemantics(
-      key: HouseholdDetailScreen.memberKey(member.userId),
-      child: Padding(
-        padding: EdgeInsets.symmetric(vertical: BgeTokens.of(context).spaceSm),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text(switch ((isYou, name)) {
-              (true, final name?) => l10n.householdDetailMemberYou(name),
-              (true, null) => l10n.householdDetailMemberYouUnnamed,
-              (false, final name?) => name,
-              (false, null) => roleLabel ?? l10n.householdDetailMemberUnnamed,
-            }, style: theme.textTheme.bodyLarge),
-            if (roleLabel != null && !byRoleAlone)
-              Text(
-                roleLabel,
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
-                ),
+    final words = Padding(
+      padding: EdgeInsets.symmetric(vertical: BgeTokens.of(context).spaceSm),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(switch ((isYou, name)) {
+            (true, final name?) => l10n.householdDetailMemberYou(name),
+            (true, null) => l10n.householdDetailMemberYouUnnamed,
+            (false, final name?) => name,
+            (false, null) => roleLabel ?? l10n.householdDetailMemberUnnamed,
+          }, style: theme.textTheme.bodyLarge),
+          if (roleLabel != null && !byRoleAlone)
+            Text(
+              roleLabel,
+              style: theme.textTheme.bodyMedium?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
               ),
-          ],
-        ),
+            ),
+        ],
       ),
     );
 
-    // The avatar sits outside the merged node: it is decorative, and the
-    // name beside it is what a screen reader reads. A "You" row takes its
-    // initials from the member's own name, not the "(you)" text (#603).
+    // The avatar is decorative, and the name beside it is what a screen
+    // reader reads. A "You" row takes its initials from the member's own
+    // name, not the "(you)" text (#603).
+    final avatar = BgeAvatar(
+      initials: personInitials(name),
+      imageUrl: member.avatarUrl,
+    );
+
+    if (onOpen == null) {
+      // The avatar sits outside the merged node.
+      return Row(
+        children: [
+          avatar,
+          const BgeGap.md(axis: Axis.horizontal),
+          Expanded(
+            child: MergeSemantics(
+              key: HouseholdDetailScreen.memberKey(member.userId),
+              child: words,
+            ),
+          ),
+          ?menu,
+        ],
+      );
+    }
+
+    final seed = UserProfileSeed(
+      userId: member.userId,
+      username: member.username,
+      displayName: member.displayName,
+      avatarUrl: member.avatarUrl,
+    );
+    final radius = BgeOutlinedRow.borderRadiusOf(context);
+    // One node: the ink's tap and focus, the words, and the button flag and
+    // hint, merged. The avatar excludes its own semantics.
     return Row(
       children: [
-        BgeAvatar(
-          initials: personInitials(name),
-          imageUrl: member.avatarUrl,
+        Expanded(
+          child: MergeSemantics(
+            key: HouseholdDetailScreen.memberKey(member.userId),
+            child: Semantics(
+              button: true,
+              hint: isYou
+                  ? l10n.householdMemberOpensOwnProfile
+                  : l10n.householdMemberOpensProfile,
+              child: BgeRowFocusRing(
+                focusOnTap: true,
+                builder: (context, row) => InkWell(
+                  focusNode: row.focusNode,
+                  onFocusChange: row.onFocusChange,
+                  focusColor: row.focusColor,
+                  borderRadius: radius,
+                  onTap: row.onTap(() => onOpen(context, seed)),
+                  // At least a tap target tall, however short the words.
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(
+                      minHeight: BgeTokens.of(context).minTapTarget,
+                    ),
+                    child: Row(
+                      children: [
+                        avatar,
+                        const BgeGap.md(axis: Axis.horizontal),
+                        Expanded(child: words),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
         ),
-        const BgeGap.md(axis: Axis.horizontal),
-        Expanded(child: details),
         ?menu,
       ],
     );

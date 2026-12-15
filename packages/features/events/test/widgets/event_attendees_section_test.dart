@@ -1,3 +1,5 @@
+import 'dart:ui' show SemanticsAction;
+
 import 'package:bge_test_support/widgets.dart';
 import 'package:events/events.dart';
 import 'package:events/l10n/events_localizations.dart';
@@ -44,6 +46,7 @@ void main() {
     void Function(EventAttendee row, EventParticipationStatus answer)? onAnswer,
     void Function(EventAttendee row)? onRemove,
     Widget? inviteButton,
+    void Function(BuildContext context, UserProfileSeed person)? onOpenPerson,
     bool offline = false,
   }) async {
     if (size != null) {
@@ -77,6 +80,7 @@ void main() {
               onAnswer: onAnswer,
               onRemove: onRemove,
               inviteButton: inviteButton,
+              onOpenPerson: onOpenPerson,
             ),
           ),
         ),
@@ -323,6 +327,207 @@ void main() {
     );
 
     expect(tester.takeException(), isNull);
+  });
+
+  group("opening a person's profile (#540)", () {
+    late List<UserProfileSeed> opened;
+
+    setUp(() => opened = []);
+
+    void open(BuildContext context, UserProfileSeed person) =>
+        opened.add(person);
+
+    /// Someone with an account.
+    EventAttendee member(
+      String id,
+      String userId,
+      String displayName,
+      EventParticipationStatus status,
+    ) => EventAttendee(
+      id: id,
+      eventId: 'e-1',
+      userId: userId,
+      username: '${userId}_name',
+      displayName: displayName,
+      avatarUrl: 'https://example.test/$userId.png',
+      role: EventRole.participant,
+      status: status,
+      createdAt: kItemInstant,
+      updatedAt: kItemInstant,
+    );
+
+    Finder rowOf(String name) => find
+        .ancestor(of: find.text(name), matching: find.byType(MergeSemantics))
+        .last;
+
+    Finder inkOf(String name) =>
+        find.ancestor(of: find.text(name), matching: find.byType(InkWell));
+
+    testWidgets('tapping a row opens the person with their seed', (
+      tester,
+    ) async {
+      await pump(tester, [
+        member('1', 'u-2', 'Zed', going),
+      ], onOpenPerson: open);
+
+      await tester.tap(find.text('Zed'));
+      await tester.pumpAndSettle();
+
+      expect(opened, const [
+        UserProfileSeed(
+          userId: 'u-2',
+          username: 'u-2_name',
+          displayName: 'Zed',
+          avatarUrl: 'https://example.test/u-2.png',
+        ),
+      ]);
+    });
+
+    testWidgets("the row's menu still opens its menu, not the profile", (
+      tester,
+    ) async {
+      await pump(
+        tester,
+        [member('1', 'u-2', 'Zed', going)],
+        reach: AttendeeReach.allRoles,
+        viewerAttendeeId: 'me',
+        enabled: true,
+        onAnswer: (_, _) {},
+        onRemove: (_) {},
+        onOpenPerson: open,
+      );
+
+      await tester.tap(find.byKey(EventDetailScreen.attendeeMenuKey('1')));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.byKey(EventDetailScreen.attendeeActionKey('1', 'remove')),
+        findsOneWidget,
+      );
+      expect(opened, isEmpty);
+    });
+
+    testWidgets('the row is one button node that says it opens the profile', (
+      tester,
+    ) async {
+      final semantics = tester.ensureSemantics();
+      try {
+        await pump(tester, [
+          member('1', 'u-2', 'Zed', going),
+        ], onOpenPerson: open);
+
+        expect(
+          tester.getSemantics(rowOf('Zed')),
+          isSemantics(
+            hint: 'Opens their profile',
+            isButton: true,
+            hasTapAction: true,
+            isFocusable: true,
+          ),
+        );
+        expect(
+          tester.getSemantics(rowOf('Zed')).getSemanticsData().label,
+          startsWith('Zed'),
+        );
+      } finally {
+        semantics.dispose();
+      }
+    });
+
+    testWidgets('your own row says it opens your profile', (tester) async {
+      final semantics = tester.ensureSemantics();
+      try {
+        await pump(
+          tester,
+          [
+            member('me', 'u-me', 'Alex', going),
+            member('1', 'u-2', 'Zed', going),
+          ],
+          viewerAttendeeId: 'me',
+          onOpenPerson: open,
+        );
+
+        expect(
+          tester.getSemantics(rowOf('Alex')).getSemanticsData().hint,
+          'Opens your profile',
+        );
+        expect(
+          tester.getSemantics(rowOf('Zed')).getSemanticsData().hint,
+          'Opens their profile',
+        );
+      } finally {
+        semantics.dispose();
+      }
+    });
+
+    testWidgets('guest attendee row opens nothing', (tester) async {
+      final semantics = tester.ensureSemantics();
+      try {
+        await pump(tester, [_who('1', 'Ann', going)], onOpenPerson: open);
+
+        expect(inkOf('Ann'), findsNothing);
+        expect(
+          tester.getSemantics(rowOf('Ann')),
+          isSemantics(isButton: false, hasTapAction: false, isFocusable: false),
+        );
+        await tester.tap(find.text('Ann'));
+        await tester.pumpAndSettle();
+        expect(opened, isEmpty);
+      } finally {
+        semantics.dispose();
+      }
+    });
+
+    testWidgets('no onOpenPerson leaves the row without a tap action', (
+      tester,
+    ) async {
+      final semantics = tester.ensureSemantics();
+      try {
+        await pump(tester, [member('1', 'u-2', 'Zed', going)]);
+
+        expect(inkOf('Zed'), findsNothing);
+        expect(
+          tester.getSemantics(rowOf('Zed')),
+          isSemantics(isButton: false, hasTapAction: false, isFocusable: false),
+        );
+      } finally {
+        semantics.dispose();
+      }
+    });
+
+    testWidgets('tapping records the opener for focus return', (tester) async {
+      final semantics = tester.ensureSemantics();
+      try {
+        await pump(
+          tester,
+          [member('1', 'u-2', 'Zed', going)],
+          onOpenPerson: (context, person) {
+            opened.add(person);
+            Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => const Scaffold(body: Text('Their profile')),
+              ),
+            );
+          },
+        );
+        final node = tester.widget<InkWell>(inkOf('Zed')).focusNode!;
+
+        // As a screen reader taps: an action on the node, which moves no
+        // input focus of its own.
+        final opener = tester.getSemantics(rowOf('Zed'));
+        opener.owner!.performAction(opener.id, SemanticsAction.tap);
+        await tester.pumpAndSettle();
+        expect(find.text('Their profile'), findsOneWidget);
+
+        tester.state<NavigatorState>(find.byType(Navigator)).pop();
+        await tester.pumpAndSettle();
+
+        expect(opened.map((p) => p.userId), ['u-2']);
+        expect(node.hasPrimaryFocus, isTrue);
+      } finally {
+        semantics.dispose();
+      }
+    });
   });
 
   group("a row's menu (#510)", () {

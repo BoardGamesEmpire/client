@@ -4044,5 +4044,13 @@
         "example": "Ada Lovelace"
       }
     }
+  },
+  "eventsAttendeeOpensProfile": "Opens their profile",
+  "@eventsAttendeeOpensProfile": {
+    "description": "A spoken hint on an attendee's row on an event's roster, which opens that person's profile when tapped (#540). Never on a guest's row, who has no profile."
+  },
+  "eventsAttendeeOpensOwnProfile": "Opens your profile",
+  "@eventsAttendeeOpensOwnProfile": {
+    "description": "A spoken hint on the viewer's own row on an event's roster, which opens their own profile when tapped (#540)."
   }
 }

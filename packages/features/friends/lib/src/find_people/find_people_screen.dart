@@ -39,7 +39,12 @@ import 'package:user_search/user_search.dart';
 /// are the user search's, so the caller registers `UserSearchLocalizations`
 /// beside this package's.
 class FindPeopleScreen extends StatelessWidget {
-  const FindPeopleScreen({required this.store, required this.users, super.key});
+  const FindPeopleScreen({
+    required this.store,
+    required this.users,
+    this.onOpenPerson,
+    super.key,
+  });
 
   /// The search's text field.
   static const Key searchFieldKey = Key('find_people.search');
@@ -68,6 +73,12 @@ class FindPeopleScreen extends StatelessWidget {
   /// The user search, on the server the store's session is on.
   final UserRemoteDataSource users;
 
+  /// Opens a person's profile, with the row's context and what the search
+  /// found of them (#540): the feature package doesn't know the route
+  /// table. Null leaves every row without a tap.
+  final void Function(BuildContext context, UserProfileSeed person)?
+  onOpenPerson;
+
   @override
   Widget build(BuildContext context) => MultiBlocProvider(
     // Another session's store, or another server's search, is another page.
@@ -80,7 +91,7 @@ class FindPeopleScreen extends StatelessWidget {
         create: (_) => UserSearchBloc(remote: users),
       ),
     ],
-    child: const _FindPeopleView(),
+    child: _FindPeopleView(onOpenPerson: onOpenPerson),
   );
 }
 
@@ -89,7 +100,10 @@ class FindPeopleScreen extends StatelessWidget {
 const _queryControl = 'query';
 
 class _FindPeopleView extends StatefulWidget {
-  const _FindPeopleView();
+  const _FindPeopleView({required this.onOpenPerson});
+
+  final void Function(BuildContext context, UserProfileSeed person)?
+  onOpenPerson;
 
   @override
   State<_FindPeopleView> createState() => _FindPeopleViewState();
@@ -293,8 +307,11 @@ class _FindPeopleViewState extends State<_FindPeopleView>
         BgeKeyedSliverList<UserSummary>(
           items: users,
           keyOf: (user) => FindPeopleScreen.rowKey(user.id),
-          itemBuilder: (context, user) =>
-              _PersonFound(person: user, friendships: friendships),
+          itemBuilder: (context, user) => _PersonFound(
+            person: user,
+            friendships: friendships,
+            onOpenPerson: widget.onOpenPerson,
+          ),
         ),
         // The first page only (#1212): typing more finds fewer.
         if (matched > users.length)
@@ -324,10 +341,16 @@ class _FindPeopleViewState extends State<_FindPeopleView>
 /// takes another's place, as Withdraw takes Add friend's once a request
 /// lands, doesn't inherit its focus (#741): the outcome's Dismiss gets it.
 class _PersonFound extends StatelessWidget {
-  const _PersonFound({required this.person, required this.friendships});
+  const _PersonFound({
+    required this.person,
+    required this.friendships,
+    required this.onOpenPerson,
+  });
 
   final UserSummary person;
   final FindPeopleState friendships;
+  final void Function(BuildContext context, UserProfileSeed person)?
+  onOpenPerson;
 
   @override
   Widget build(BuildContext context) {
@@ -346,11 +369,22 @@ class _PersonFound extends StatelessWidget {
       onAct: (verb) => unawaited(cubit.act(verb, person)),
     );
 
+    final onOpenPerson = this.onOpenPerson;
     return PersonRow(
       person: person,
       status: status,
       actions: actions,
       busy: busy,
+      onTap: onOpenPerson == null
+          ? null
+          : () => onOpenPerson(
+              context,
+              UserProfileSeed(
+                userId: person.id,
+                username: person.username,
+                displayName: person.displayName,
+              ),
+            ),
     );
   }
 }

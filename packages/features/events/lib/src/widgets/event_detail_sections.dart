@@ -539,6 +539,11 @@ class _OccurrenceEntry extends StatelessWidget {
 /// through [onRemove]. A row with nothing to offer has no menu, not an empty
 /// one, and the viewer's own row ([viewerAttendeeId]) never has one: their
 /// chips answer for them, and leaving is #512's.
+///
+/// With [onOpenPerson], a row with an account opens that person's profile
+/// when tapped, on their avatar or their name (#540). A guest's row has no
+/// profile to open, and stays as it was. The viewer's own row opens too:
+/// the caller sends it to their own profile.
 class EventAttendeesSection extends StatelessWidget {
   const EventAttendeesSection({
     required this.attendees,
@@ -549,6 +554,7 @@ class EventAttendeesSection extends StatelessWidget {
     this.onAnswer,
     this.onRemove,
     this.inviteButton,
+    this.onOpenPerson,
     super.key,
   });
 
@@ -580,6 +586,11 @@ class EventAttendeesSection extends StatelessWidget {
   /// A control under the heading and the viewer's answer, held to its own
   /// width, an inter-control step above the roster. Null shows none.
   final Widget? inviteButton;
+
+  /// Opens a person's profile, with the row's context and what the roster
+  /// knows of them (#540). Null leaves every row without a tap.
+  final void Function(BuildContext context, UserProfileSeed person)?
+  onOpenPerson;
 
   @override
   Widget build(BuildContext context) {
@@ -620,6 +631,8 @@ class EventAttendeesSection extends StatelessWidget {
                     status: status,
                     attendees: group,
                     menuFor: _menuFor,
+                    onOpenPerson: onOpenPerson,
+                    viewerAttendeeId: viewerAttendeeId,
                   ),
               ],
             ),
@@ -708,6 +721,8 @@ class _AttendeeGroup extends StatelessWidget {
     required this.status,
     required this.attendees,
     required this.menuFor,
+    this.onOpenPerson,
+    this.viewerAttendeeId,
     super.key,
   });
 
@@ -716,6 +731,13 @@ class _AttendeeGroup extends StatelessWidget {
 
   /// A row's menu, or null for none.
   final Widget? Function(EventAttendee row) menuFor;
+
+  /// [EventAttendeesSection.onOpenPerson].
+  final void Function(BuildContext context, UserProfileSeed person)?
+  onOpenPerson;
+
+  /// [EventAttendeesSection.viewerAttendeeId].
+  final String? viewerAttendeeId;
 
   @override
   Widget build(BuildContext context) {
@@ -750,6 +772,8 @@ class _AttendeeGroup extends StatelessWidget {
             key: ValueKey(attendee.id),
             attendee: attendee,
             menu: menuFor(attendee),
+            onOpen: onOpenPerson,
+            isViewer: attendee.id == viewerAttendeeId,
           ),
       ],
     );
@@ -878,13 +902,32 @@ class _AttendeeMenu extends StatelessWidget {
 /// Their menu, where they have one (#510), sits beside that node and outside
 /// it, as a date's does, so a screen reader reaches it as a control of its
 /// own rather than as part of the person's label.
+///
+/// With [onOpen], the avatar and the words of a person with an account are
+/// one tap target that opens their profile (#540), and the node is a button
+/// saying so. The row takes focus before it opens, so Back hands focus back
+/// to it, after a screen reader's tap too, which moves no focus of its own.
+/// The menu stays outside the target. A guest's row, and any row without
+/// [onOpen], is as it was: no ink, no tap.
 class _AttendeeEntry extends StatelessWidget {
-  const _AttendeeEntry({required this.attendee, this.menu, super.key});
+  const _AttendeeEntry({
+    required this.attendee,
+    this.menu,
+    this.onOpen,
+    this.isViewer = false,
+    super.key,
+  });
 
   final EventAttendee attendee;
 
+  /// Whether the row is the viewer's own, which opens their own profile.
+  final bool isViewer;
+
   /// The row's menu, or null for none.
   final Widget? menu;
+
+  /// Opens the person's profile, or null where the row opens nothing.
+  final void Function(BuildContext context, UserProfileSeed person)? onOpen;
 
   @override
   Widget build(BuildContext context) {
@@ -894,6 +937,8 @@ class _AttendeeEntry extends StatelessWidget {
     final note = _noteOf(attendee);
     final details = _attendeeDetails(l10n, attendee);
     final menu = this.menu;
+    final onOpen = this.onOpen;
+    final userId = attendee.userId;
 
     final entry = EventDetailEntry(
       children: [
@@ -908,22 +953,74 @@ class _AttendeeEntry extends StatelessWidget {
       ],
     );
 
-    // The avatar sits outside the merged entry: it is decorative, and the
-    // name is what a screen reader reads (#603).
+    // The avatar is decorative, and the name is what a screen reader reads
+    // (#603).
+    final avatar = Padding(
+      padding: EdgeInsets.symmetric(vertical: BgeTokens.of(context).spaceSm),
+      child: BgeAvatar(
+        initials: personInitials(name),
+        imageUrl: attendee.avatarUrl,
+      ),
+    );
+
+    if (onOpen == null || userId == null) {
+      // The avatar sits outside the merged entry.
+      return Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          avatar,
+          const BgeGap.md(axis: Axis.horizontal),
+          Expanded(child: entry),
+          ?menu,
+        ],
+      );
+    }
+
+    final seed = UserProfileSeed(
+      userId: userId,
+      username: attendee.username,
+      displayName: attendee.displayName,
+      avatarUrl: attendee.avatarUrl,
+    );
+    // One node: the ink's tap and focus, the entry's words, and the button
+    // flag and hint, merged. The avatar excludes its own semantics.
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Padding(
-          padding: EdgeInsets.symmetric(
-            vertical: BgeTokens.of(context).spaceSm,
-          ),
-          child: BgeAvatar(
-            initials: personInitials(name),
-            imageUrl: attendee.avatarUrl,
+        Expanded(
+          child: MergeSemantics(
+            child: Semantics(
+              button: true,
+              hint: isViewer
+                  ? l10n.eventsAttendeeOpensOwnProfile
+                  : l10n.eventsAttendeeOpensProfile,
+              child: BgeRowFocusRing(
+                focusOnTap: true,
+                builder: (context, row) => InkWell(
+                  focusNode: row.focusNode,
+                  onFocusChange: row.onFocusChange,
+                  focusColor: row.focusColor,
+                  borderRadius: BgeOutlinedRow.borderRadiusOf(context),
+                  onTap: row.onTap(() => onOpen(context, seed)),
+                  // At least a tap target tall, however short the words.
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(
+                      minHeight: BgeTokens.of(context).minTapTarget,
+                    ),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        avatar,
+                        const BgeGap.md(axis: Axis.horizontal),
+                        Expanded(child: entry),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
           ),
         ),
-        const BgeGap.md(axis: Axis.horizontal),
-        Expanded(child: entry),
         ?menu,
       ],
     );

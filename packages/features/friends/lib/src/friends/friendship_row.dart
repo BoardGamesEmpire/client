@@ -26,6 +26,7 @@ class FriendshipRow extends StatefulWidget {
     required this.row,
     required this.me,
     required this.busy,
+    this.onOpenPerson,
     super.key,
   });
 
@@ -44,6 +45,11 @@ class FriendshipRow extends StatefulWidget {
 
   /// An action on [row] is waiting for the server.
   final bool busy;
+
+  /// Opens the other person's profile (#540). Null leaves the row without a
+  /// tap.
+  final void Function(BuildContext context, UserProfileSeed person)?
+  onOpenPerson;
 
   @override
   State<FriendshipRow> createState() => _FriendshipRowState();
@@ -113,6 +119,7 @@ class _FriendshipRowState extends State<FriendshipRow> {
     final busy = widget.busy;
     final person = row.otherThan(widget.me);
     final name = person.label;
+    final onOpenPerson = widget.onOpenPerson;
 
     // The one pressed waits on its press, and the others are disabled. Each
     // says why while the row is busy.
@@ -137,6 +144,16 @@ class _FriendshipRowState extends State<FriendshipRow> {
     return PersonRow(
       person: person,
       busy: busy,
+      onTap: onOpenPerson == null
+          ? null
+          : () => onOpenPerson(
+              context,
+              UserProfileSeed(
+                userId: person.id,
+                username: person.username,
+                displayName: person.displayName,
+              ),
+            ),
       actions: switch (widget.tab) {
         FriendsTab.friends => [
           action(

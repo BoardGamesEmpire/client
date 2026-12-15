@@ -106,7 +106,7 @@ enum HouseholdRosterWrite {
 /// enforcement happens at read time so the cache stays a faithful
 /// local mirror of what the server sent.
 ///
-/// Non-members read households through another user's profile (#540), and
+/// Non-members read households through another user's profile (#1330), and
 /// this gate stays members-only.
 abstract class HouseholdRepository {
   /// Returns all households the current user is a member of, ordered by

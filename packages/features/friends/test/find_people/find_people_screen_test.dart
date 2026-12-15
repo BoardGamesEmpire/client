@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui' show SemanticsAction;
 
 import 'package:bge_test_support/widgets.dart';
 import 'package:flutter/foundation.dart' show ValueListenable;
@@ -139,6 +140,7 @@ void main() {
     ThemeData? theme,
     ValueListenable<bool>? offline,
     TextScaler? textScaler,
+    void Function(BuildContext context, UserProfileSeed person)? onOpenPerson,
   }) => MaterialApp(
     theme: theme ?? BgeTheme.light(),
     localizationsDelegates: const [
@@ -165,7 +167,11 @@ void main() {
         ),
       );
     },
-    home: FindPeopleScreen(store: store, users: users),
+    home: FindPeopleScreen(
+      store: store,
+      users: users,
+      onOpenPerson: onOpenPerson,
+    ),
   );
 
   /// The page in a view of [size], by default tall enough to build every
@@ -175,9 +181,16 @@ void main() {
     ValueListenable<bool>? offline,
     TextScaler? textScaler,
     Size size = const Size(800, 1400),
+    void Function(BuildContext context, UserProfileSeed person)? onOpenPerson,
   }) async {
     useViewSize(tester, size);
-    await tester.pumpWidget(harness(offline: offline, textScaler: textScaler));
+    await tester.pumpWidget(
+      harness(
+        offline: offline,
+        textScaler: textScaler,
+        onOpenPerson: onOpenPerson,
+      ),
+    );
     await tester.pumpAndSettle();
   }
 
@@ -883,6 +896,131 @@ void main() {
     });
   }
 
+  group("opening a person's profile (#540)", () {
+    late List<UserProfileSeed> opened;
+
+    setUp(() => opened = []);
+
+    void record(BuildContext context, UserProfileSeed person) =>
+        opened.add(person);
+
+    Finder row() => find
+        .ancestor(
+          of: find.text('Ana Silva'),
+          matching: find.byType(MergeSemantics),
+        )
+        .last;
+    Finder ink() => find.ancestor(
+      of: find.text('Ana Silva'),
+      matching: find.byType(InkWell),
+    );
+
+    testWidgets('tapping a row opens the person with their seed', (
+      tester,
+    ) async {
+      await open(tester, onOpenPerson: record);
+      await search(tester, 'an');
+
+      await tester.tap(find.text('Ana Silva'));
+      await tester.pumpAndSettle();
+
+      expect(opened, const [
+        UserProfileSeed(
+          userId: 'u_ana',
+          username: 'ana',
+          displayName: 'Ana Silva',
+        ),
+      ]);
+    });
+
+    testWidgets('an action button does not open the profile', (tester) async {
+      friendships.onSendRequest = (addresseeId) async =>
+          _row('s_ana', requester: _me, addressee: _ana);
+      await open(tester, onOpenPerson: record);
+      await search(tester, 'an');
+
+      await tester.tap(action(FriendVerb.send, 'u_ana'));
+      await tester.pumpAndSettle();
+
+      expect(writes(), ['sendRequest(u_ana)']);
+      expect(opened, isEmpty);
+    });
+
+    testWidgets('the row is one button node that says it opens the profile', (
+      tester,
+    ) async {
+      final semantics = tester.ensureSemantics();
+      try {
+        await open(tester, onOpenPerson: record);
+        await search(tester, 'an');
+
+        expect(
+          tester.getSemantics(row()),
+          isSemantics(
+            hint: 'Opens their profile',
+            isButton: true,
+            hasTapAction: true,
+            isFocusable: true,
+          ),
+        );
+      } finally {
+        semantics.dispose();
+      }
+    });
+
+    testWidgets('no onOpenPerson leaves the row without a tap action', (
+      tester,
+    ) async {
+      final semantics = tester.ensureSemantics();
+      try {
+        await open(tester);
+        await search(tester, 'an');
+
+        expect(ink(), findsNothing);
+        expect(
+          tester.getSemantics(row()),
+          isSemantics(isButton: false, hasTapAction: false, isFocusable: false),
+        );
+      } finally {
+        semantics.dispose();
+      }
+    });
+
+    testWidgets('tapping records the opener for focus return', (tester) async {
+      final semantics = tester.ensureSemantics();
+      try {
+        await open(
+          tester,
+          onOpenPerson: (context, person) {
+            opened.add(person);
+            Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => const Scaffold(body: Text('Their profile')),
+              ),
+            );
+          },
+        );
+        await search(tester, 'an');
+        final node = tester.widget<InkWell>(ink()).focusNode!;
+
+        // As a screen reader taps: an action on the node, which moves no
+        // input focus of its own.
+        final opener = tester.getSemantics(row());
+        opener.owner!.performAction(opener.id, SemanticsAction.tap);
+        await tester.pumpAndSettle();
+        expect(find.text('Their profile'), findsOneWidget);
+
+        tester.state<NavigatorState>(find.byType(Navigator)).pop();
+        await tester.pumpAndSettle();
+
+        expect(opened.map((p) => p.userId), ['u_ana']);
+        expect(node.hasPrimaryFocus, isTrue);
+      } finally {
+        semantics.dispose();
+      }
+    });
+  });
+
   group('accessibility audit', () {
     /// FindPeopleScreen over the fakes as [seed] leaves them; `build` runs
     /// before the first read, so the state is chosen here.
@@ -893,7 +1031,11 @@ void main() {
       seed();
       final notifier = offline ? ValueNotifier(true) : null;
       if (notifier != null) addTearDown(notifier.dispose);
-      return harness(theme: theme, offline: notifier);
+      return harness(
+        theme: theme,
+        offline: notifier,
+        onOpenPerson: (_, _) {},
+      );
     };
 
     /// The fakes as `setUp` left them.

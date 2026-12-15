@@ -1,5 +1,5 @@
 import 'dart:async';
-import 'dart:ui' show Tristate;
+import 'dart:ui' show SemanticsAction, Tristate;
 
 import 'package:bge_test_support/session.dart';
 import 'package:bge_test_support/widgets.dart';
@@ -126,6 +126,7 @@ void main() {
     HouseholdBlockBuilder? gamesEntry,
     HouseholdMemberRemoteDataSource? members,
     Future<void> Function()? onMembershipChanged,
+    void Function(BuildContext context, UserProfileSeed person)? onOpenPerson,
     ValueListenable<bool>? offline,
     bool pushed = false,
     WidgetBuilder? beneath,
@@ -144,6 +145,7 @@ void main() {
       gamesEntry: gamesEntry,
       members: members,
       onMembershipChanged: onMembershipChanged,
+      onOpenPerson: onOpenPerson,
     );
     return MaterialApp(
       theme: theme ?? BgeTheme.light(),
@@ -728,6 +730,196 @@ void main() {
     members.add([_member('u-me')]);
     await tester.pumpAndSettle();
     expectStillShown();
+  });
+
+  group("opening a member's profile (#540)", () {
+    late List<UserProfileSeed> opened;
+
+    setUp(() => opened = []);
+
+    void open(BuildContext context, UserProfileSeed person) =>
+        opened.add(person);
+
+    Finder rowOf(String userId) =>
+        find.byKey(HouseholdDetailScreen.memberKey(userId));
+
+    /// The row's own focus node: its ink's.
+    FocusNode rowFocus(WidgetTester tester, String userId) => tester
+        .widget<InkWell>(
+          find.descendant(of: rowOf(userId), matching: find.byType(InkWell)),
+        )
+        .focusNode!;
+
+    final roster = [
+      _member('u-me', displayName: 'Alex', username: 'alexd'),
+      _member(
+        'u-2',
+        displayName: 'Zed',
+        username: 'zed99',
+        avatarUrl: 'https://example.test/zed.png',
+      ),
+    ];
+
+    testWidgets('tapping a row opens the person with their seed', (
+      tester,
+    ) async {
+      await tester.pumpWidget(harness(onOpenPerson: open));
+      await settleWith(tester, roster: roster);
+
+      await tester.tap(rowOf('u-2'));
+      await tester.pumpAndSettle();
+      // Your own row opens too: the composition sends it to /profile.
+      await tester.tap(rowOf('u-me'));
+      await tester.pumpAndSettle();
+
+      expect(opened, const [
+        UserProfileSeed(
+          userId: 'u-2',
+          username: 'zed99',
+          displayName: 'Zed',
+          avatarUrl: 'https://example.test/zed.png',
+        ),
+        UserProfileSeed(userId: 'u-me', username: 'alexd', displayName: 'Alex'),
+      ]);
+    });
+
+    testWidgets('a tap on the avatar opens the person too', (tester) async {
+      await tester.pumpWidget(harness(onOpenPerson: open));
+      await settleWith(tester, roster: roster);
+
+      await tester.tap(
+        find.descendant(of: rowOf('u-2'), matching: find.byType(BgeAvatar)),
+      );
+      await tester.pumpAndSettle();
+
+      expect(opened.map((p) => p.userId), ['u-2']);
+    });
+
+    testWidgets("the row's menu still opens its menu, not the profile", (
+      tester,
+    ) async {
+      registerFallbackValue(_member('u-fallback'));
+      await tester.pumpWidget(
+        harness(
+          members: _MockMemberRemote(),
+          onMembershipChanged: () async {},
+          onOpenPerson: open,
+        ),
+      );
+      await settleWith(
+        tester,
+        roster: [
+          _member('u-me', role: HouseholdRole.householdOwner),
+          _member('u-2', displayName: 'Zed'),
+        ],
+      );
+
+      await tester.tap(
+        find.byKey(HouseholdDetailScreen.memberActionsKey('u-2')),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(HouseholdDetailScreen.changeRoleKey), findsOneWidget);
+      expect(opened, isEmpty);
+    });
+
+    testWidgets('the row is one button node that says it opens the profile', (
+      tester,
+    ) async {
+      final semantics = tester.ensureSemantics();
+      try {
+        await tester.pumpWidget(harness(onOpenPerson: open));
+        await settleWith(tester, roster: roster);
+
+        expect(
+          tester.getSemantics(rowOf('u-2')),
+          isSemantics(
+            label: 'Zed\nMember',
+            hint: 'Opens their profile',
+            isButton: true,
+            hasTapAction: true,
+            isFocusable: true,
+          ),
+        );
+      } finally {
+        semantics.dispose();
+      }
+    });
+
+    testWidgets('your own row says it opens your profile', (tester) async {
+      final semantics = tester.ensureSemantics();
+      try {
+        await tester.pumpWidget(harness(onOpenPerson: open));
+        await settleWith(tester, roster: roster);
+
+        expect(
+          tester.getSemantics(rowOf('u-me')).getSemanticsData().hint,
+          'Opens your profile',
+        );
+      } finally {
+        semantics.dispose();
+      }
+    });
+
+    testWidgets('no onOpenPerson leaves the row without a tap action', (
+      tester,
+    ) async {
+      final semantics = tester.ensureSemantics();
+      try {
+        await tester.pumpWidget(harness());
+        await settleWith(tester, roster: roster);
+
+        expect(
+          tester.getSemantics(rowOf('u-2')),
+          isSemantics(
+            label: 'Zed\nMember',
+            isButton: false,
+            hasTapAction: false,
+            isFocusable: false,
+          ),
+        );
+        expect(
+          find.descendant(of: rowOf('u-2'), matching: find.byType(InkWell)),
+          findsNothing,
+        );
+      } finally {
+        semantics.dispose();
+      }
+    });
+
+    testWidgets('tapping records the opener for focus return', (tester) async {
+      final semantics = tester.ensureSemantics();
+      try {
+        await tester.pumpWidget(
+          harness(
+            onOpenPerson: (context, person) {
+              opened.add(person);
+              Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => const Scaffold(body: Text('Their profile')),
+                ),
+              );
+            },
+          ),
+        );
+        await settleWith(tester, roster: roster);
+
+        // As a screen reader taps: an action on the node, which moves no
+        // input focus of its own.
+        final opener = tester.getSemantics(rowOf('u-2'));
+        opener.owner!.performAction(opener.id, SemanticsAction.tap);
+        await tester.pumpAndSettle();
+        expect(find.text('Their profile'), findsOneWidget);
+
+        tester.state<NavigatorState>(find.byType(Navigator)).pop();
+        await tester.pumpAndSettle();
+
+        expect(opened.map((p) => p.userId), ['u-2']);
+        expect(rowFocus(tester, 'u-2').hasPrimaryFocus, isTrue);
+      } finally {
+        semantics.dispose();
+      }
+    });
   });
 
   group('not found', () {
@@ -4677,6 +4869,7 @@ void main() {
       HydrateOutcome? finished,
       Future<void> Function()? onRetry,
       bool offline = false,
+      bool opensPeople = true,
     }) => (theme) {
       if (started) status.started();
       if (finished != null) status.finished(finished);
@@ -4692,6 +4885,7 @@ void main() {
         invites: invites,
         onOpenSettings: (_, _) {},
         onNewEvent: (_, _) {},
+        onOpenPerson: opensPeople ? (_, _) {} : null,
         eventsSection: (_, _) =>
             const Text('No upcoming events with a confirmed date.'),
         gamesEntry: (_, id) => HouseholdGamesEntry(
@@ -4851,9 +5045,14 @@ void main() {
       },
     );
 
+    // At 320dp × 2.0 the end leaves Zed's row partly under the top edge, and
+    // once it opens their profile (#540) Flutter's tap-target check measures
+    // what shows of it: the row's node sits below the scrollable's own, where
+    // the check's edge test doesn't find it. The whole page below audits the
+    // row whole.
     auditScreen(
       'ready as owner, scrolled to the end',
-      build: screen(finished: HydrateOutcome.complete),
+      build: screen(finished: HydrateOutcome.complete, opensPeople: false),
       arrange: (tester) async {
         await settleAsOwner(tester);
         await scrollPageToEnd(tester);
