@@ -4,13 +4,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:friends/l10n/friends_localizations.dart';
 import 'package:friends/src/data/friend_action_result.dart';
-import 'package:friends/src/data/friend_relation.dart';
 import 'package:friends/src/data/friendship_store.dart';
 import 'package:friends/src/find_people/find_people_cubit.dart';
 import 'package:friends/src/find_people/find_people_state.dart';
-import 'package:friends/src/widgets/friend_action_button.dart';
 import 'package:friends/src/widgets/friend_outcome_banner.dart';
 import 'package:friends/src/widgets/friend_outcome_focus.dart';
+import 'package:friends/src/widgets/friend_standing.dart';
 import 'package:friends/src/widgets/friends_read_banner.dart';
 import 'package:friends/src/widgets/person_row.dart';
 import 'package:models/domain.dart';
@@ -332,73 +331,20 @@ class _PersonFound extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final l10n = FriendsLocalizations.of(context);
     final cubit = context.read<FindPeopleCubit>();
-    final name = person.label;
     final ready = friendships.ready;
     // The row's one action is the one pressed: nothing else on it can be.
     final busy = friendships.busy.contains(person.id);
 
-    Widget action(
-      FriendVerb verb, {
-      required String label,
-      required String semanticsLabel,
-      bool filled = false,
-    }) => FriendActionButton(
-      verb: verb,
-      buttonKey: FindPeopleScreen.actionKey(verb, person.id),
-      label: label,
-      semanticsLabel: semanticsLabel,
-      filled: filled,
-      waiting: busy,
-      enabled: ready,
-      reason: ready ? null : l10n.friendsFindPeopleNotReady,
-      onPressed: () => unawaited(cubit.act(verb, person)),
+    final (:status, :actions) = friendStanding(
+      context,
+      relation: ready ? friendships.relationTo(person.id) : null,
+      person: person,
+      ready: ready,
+      busy: busy,
+      actionKey: (verb) => FindPeopleScreen.actionKey(verb, person.id),
+      onAct: (verb) => unawaited(cubit.act(verb, person)),
     );
-
-    final (status, actions) = switch (ready
-        ? friendships.relationTo(person.id)
-        : null) {
-      null || FriendRelation.none => (
-        null,
-        [
-          action(
-            FriendVerb.send,
-            label: l10n.friendsFindPeopleAdd,
-            semanticsLabel: l10n.friendsFindPeopleAddFor(name),
-            filled: true,
-          ),
-        ],
-      ),
-      FriendRelation.requestSent => (
-        l10n.friendsFindPeopleRequestSent,
-        [
-          // At once, as on the Friends screen: the request can be sent
-          // again.
-          action(
-            FriendVerb.withdraw,
-            label: l10n.friendsWithdraw,
-            semanticsLabel: l10n.friendsWithdrawFor(name),
-          ),
-        ],
-      ),
-      FriendRelation.requestReceived => (
-        l10n.friendsFindPeopleRequestReceived,
-        [
-          action(
-            FriendVerb.accept,
-            label: l10n.friendsAccept,
-            semanticsLabel: l10n.friendsAcceptFor(name),
-            filled: true,
-          ),
-        ],
-      ),
-      FriendRelation.friends => (l10n.friendsFindPeopleFriends, <Widget>[]),
-      FriendRelation.unavailable => (
-        l10n.friendsFindPeopleUnavailable,
-        <Widget>[],
-      ),
-    };
 
     return PersonRow(
       person: person,

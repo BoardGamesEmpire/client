@@ -361,5 +361,13 @@
         "example": "25"
       }
     }
+  },
+  "friendsProfileHeading": "Friends",
+  "@friendsProfileHeading": {
+    "description": "Heading of the section on another person's profile that says where the user stands with them, such as friends or a request sent, and offers the action that fits, such as Add friend."
+  },
+  "friendsUnnamedPerson": "this person",
+  "@friendsUnnamedPerson": {
+    "description": "Stands in for a person's name in the accessible names of the friend actions on their profile, such as 'Add friend: this person', and in the banner saying how an action went, such as 'Friend request sent to this person.', when the page knows neither their display name nor their username: it was opened from a link or a restored page, and the server did not share their profile."
   }
 }
