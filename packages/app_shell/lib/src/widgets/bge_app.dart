@@ -2463,34 +2463,34 @@ class _BgeAppState extends State<BgeApp> {
       // it: the pushed one on the drawer path (list → FAB → create), and the
       // one go_router builds for a `go` straight to the create route, which
       // is the list's child (#308).
-      onCreated: (ctx, householdId) {
-        // #300: a create makes the local set stale by definition, so the next
-        // entry to the list re-hydrates rather than waiting out the remaining
-        // window. Cleared here, before the navigation, and not inside the
-        // household feature — the invalidation belongs to *mutation*, and this
-        // is where mutations are already wired. A member's role change or
-        // removal (#480, #122) does the same from the detail route, through
-        // `refreshAfterMembershipChange`.
-        //
-        // Absent on a composition that runs no drain (a container with no
-        // household client): nothing to invalidate, and a create must not
-        // care.
-        //
-        // Only while the session that sent it is live (#928): the status is
-        // the session's, resolved now, so once a user switch has ended it
-        // this is the next user's, whose set the create never touched. A
-        // form the user has left still invalidates, as its session's set
-        // did change.
+      onCreated: (ctx, householdId) => leaveIfCurrent(
+        ctx,
+        session,
+        () => _replaceSpentForm(ctx, AppRoutes.householdDetailOf(householdId)),
+      ),
+      // #300: a create makes the local set stale by definition, so the next
+      // entry to the list re-hydrates rather than waiting out the remaining
+      // window. Cleared here and not inside the household feature — the
+      // invalidation belongs to *mutation*, and this is where mutations are
+      // already wired. A member's role change or removal (#480, #122) does the
+      // same from the detail route, through `refreshAfterMembershipChange`.
+      //
+      // On any create that lands (#929), not on the navigation that follows
+      // it: one that lands after the user has left the form, or while it is
+      // leaving, changed the set just the same, and `onCreated` never hears of
+      // it.
+      //
+      // Absent on a composition that runs no drain (a container with no
+      // household client): nothing to invalidate, and a create must not care.
+      //
+      // Only while the session that sent it is live (#928): the status is the
+      // session's, resolved now, so once a user switch has ended it this is
+      // the next user's, whose set the create never touched.
+      onLanded: () {
         if (session.isLive &&
             container.isRegistered<HouseholdHydrationStatus>()) {
           container.get<HouseholdHydrationStatus>().markStale();
         }
-        leaveIfCurrent(
-          ctx,
-          session,
-          () =>
-              _replaceSpentForm(ctx, AppRoutes.householdDetailOf(householdId)),
-        );
       },
     );
   }

@@ -108,6 +108,7 @@ void main() {
   // there has its answer in place and the case passes themed.
   Widget harness({
     required void Function(String) onCreated,
+    VoidCallback? onLanded,
     ThemeData? theme,
   }) => MaterialApp(
     theme: theme ?? BgeTheme.light(),
@@ -123,6 +124,7 @@ void main() {
                 sender: sender,
                 session: lease,
                 onCreated: (_, householdId) => onCreated(householdId),
+                onLanded: onLanded,
               ),
             ),
           ),
@@ -250,6 +252,23 @@ void main() {
       expect(inSnackBar(_refusedCopy), findsOneWidget);
       expect(inSnackBar(_queuedCopy), findsNothing);
       expect(created, 'hh_local');
+    });
+
+    testWidgets('a refused create still calls onLanded: the household was '
+        'created locally (#929)', (tester) async {
+      when(() => sender.deliver(any(), any()))
+          .thenAnswer((_) async => SyncParked(Exception('rejected: 400')));
+      var landed = 0;
+      await tester.pumpWidget(
+        harness(onCreated: (_) {}, onLanded: () => landed++),
+      );
+      await openScreen(tester);
+
+      await fillAndSubmit(tester);
+      await tester.pumpAndSettle();
+
+      expect(inSnackBar(_refusedCopy), findsOneWidget);
+      expect(landed, 1);
     });
 
     testWidgets('a local failure surfaces the localized error and never '
@@ -636,6 +655,63 @@ void main() {
       expect(later, isNull);
     });
 
+    testWidgets('a create that lands with the form showing calls onLanded '
+        'once, before onCreated (#929)', (tester) async {
+      final calls = <String>[];
+      await tester.pumpWidget(
+        harness(
+          onCreated: (id) => calls.add('created $id'),
+          onLanded: () => calls.add('landed'),
+        ),
+      );
+      await openScreen(tester);
+
+      await fillAndSubmit(tester);
+      await tester.pumpAndSettle();
+
+      expect(calls, ['landed', 'created hh_server']);
+    });
+
+    testWidgets('an onLanded that throws raises no uncaught error, and the '
+        'create still goes on to onCreated (#929)', (tester) async {
+      String? created;
+      await tester.pumpWidget(
+        harness(
+          onCreated: (id) => created = id,
+          onLanded: () => throw StateError('container disposed'),
+        ),
+      );
+      await openScreen(tester);
+
+      await fillAndSubmit(tester);
+      await tester.pumpAndSettle();
+
+      expect(tester.takeException(), isNull);
+      expect(created, 'hh_server');
+    });
+
+    testWidgets('a create that fails never calls onLanded (#929)', (
+      tester,
+    ) async {
+      when(
+        () => repo.create(
+          name: any(named: 'name'),
+          description: any(named: 'description'),
+          reach: any(named: 'reach'),
+        ),
+      ).thenAnswer((_) async => throw StateError('db is down'));
+      var landed = 0;
+      await tester.pumpWidget(
+        harness(onCreated: (_) {}, onLanded: () => landed++),
+      );
+      await openScreen(tester);
+
+      await fillAndSubmit(tester);
+      await tester.pumpAndSettle();
+
+      expect(landed, 0);
+    });
+
     testWidgets('a blank name never reaches the repository', (tester) async {
       await tester.pumpWidget(harness(onCreated: (_) {}));
       await openScreen(tester);
@@ -697,9 +773,13 @@ void main() {
     group('left mid-save', () {
       late Completer<_Draft> gate;
       late List<String> created;
+      late int landed;
       late CreateHouseholdBloc bloc;
 
-      setUp(() => created = []);
+      setUp(() {
+        created = [];
+        landed = 0;
+      });
 
       /// Submits a create that waits on [gate].
       Future<void> submitHeld(WidgetTester tester) async {
@@ -713,7 +793,9 @@ void main() {
             reach: any(named: 'reach'),
           ),
         ).thenAnswer((_) => gate.future);
-        await tester.pumpWidget(harness(onCreated: created.add));
+        await tester.pumpWidget(
+          harness(onCreated: created.add, onLanded: () => landed++),
+        );
         await openScreen(tester);
         await fillAndSubmit(tester);
         await tester.pump();
@@ -758,6 +840,44 @@ void main() {
         expect(inSnackBar(_syncedCopy), findsOneWidget);
         expectStackUnchanged(tester);
         expect(await closed(tester), isTrue);
+      });
+
+      testWidgets('a create that lands after the form is gone still calls '
+          'onLanded (#929)', (tester) async {
+        await submitThenLeave(tester);
+        expect(landed, 0);
+
+        gate.complete(_draft());
+        await tester.pumpAndSettle();
+
+        expect(landed, 1);
+        expect(created, isEmpty);
+      });
+
+      testWidgets('a create that fails after the form is gone does not call '
+          'onLanded (#929)', (tester) async {
+        await submitThenLeave(tester);
+
+        gate.completeError(StateError('db is down'));
+        await tester.pumpAndSettle();
+
+        expect(landed, 0);
+      });
+
+      testWidgets('a create that lands while the form is on its way out '
+          'calls onLanded once, and onCreated not at all (#929)', (
+        tester,
+      ) async {
+        await submitHeld(tester);
+        Navigator.of(tester.element(find.byType(CreateHouseholdForm))).pop();
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 50));
+
+        gate.complete(_draft());
+        await tester.pumpAndSettle();
+
+        expect(landed, 1);
+        expect(created, isEmpty);
       });
 
       testWidgets('left mid-save, a failure is still said', (tester) async {
