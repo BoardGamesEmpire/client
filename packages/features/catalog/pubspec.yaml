@@ -19,11 +19,6 @@ dependencies:
   flutter_bloc: ^9.1.1
   flutter_localizations:
     sdk: flutter
-  # Game descriptions are Markdown (#472). The maintained fork of the
-  # discontinued `flutter_markdown`, chosen by a probe against the pinned
-  # Flutter: it never renders raw HTML, and every link tap reaches one
-  # callback.
-  flutter_markdown_plus: ^1.0.12
   # The search's filter sheet, its chips, and the labels the catalog's facts
   # share with them (#715): one of the three feature packages another may
   # depend on.
@@ -32,7 +27,8 @@ dependencies:
   interfaces:
     path: ../../core/interfaces
   intl: ^0.20.2
-  # The parser behind `flutter_markdown_plus`, named for the extension set.
+  # The parser behind the Markdown renderer, named for the extension set the
+  # search's one-line summaries share with it (#558).
   markdown: ^7.3.1
   models:
     path: ../../core/models
