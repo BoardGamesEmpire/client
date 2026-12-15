@@ -3,6 +3,7 @@ import 'package:drift_storage/drift_storage_native.dart'
     show inMemoryServerDatabase;
 import 'package:drift_storage/src/databases/server_database.dart';
 import 'package:drift_storage/src/repositories/game_collection_repository_impl.dart';
+import 'package:drift_storage/src/repositories/game_repository_impl.dart';
 import 'package:drift_storage/src/repositories/sync_queue_repository_impl.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:models/domain.dart';
@@ -61,6 +62,7 @@ void main() {
     repo = GameCollectionRepositoryImpl(
       db: db,
       syncQueue: queue,
+      games: GameRepositoryImpl(db, userId: _kUserId),
       currentUserId: _kUserId,
       clock: clock,
     );

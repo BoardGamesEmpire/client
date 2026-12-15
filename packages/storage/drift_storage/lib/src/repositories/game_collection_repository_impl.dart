@@ -301,6 +301,7 @@ class GameCollectionRepositoryImpl
   GameCollectionRepositoryImpl({
     required this._db,
     required this._syncQueue,
+    required this._games,
     required String currentUserId,
     required this._clock,
   }) : _userId = currentUserId,
@@ -314,6 +315,10 @@ class GameCollectionRepositoryImpl
 
   final ServerDatabase _db;
   final SyncQueueRepository _syncQueue;
+
+  /// Writes a page's summaries inside [mergePageFromServer]'s transaction
+  /// (#610). Its own transaction nests in that one, as a savepoint.
+  final GameRepository _games;
   final String _userId;
 
   /// Ends the user's `collection` records once their last entry for a
@@ -330,9 +335,10 @@ class GameCollectionRepositoryImpl
   /// The platform games the open transaction purged entries on, and a
   /// merge's whole page, for it to release once its other writes are done
   /// (#469). Open only inside [_purgingTransaction], which
-  /// [reconcileFromServer], [confirmRemoved], [mergeFromServer] and
-  /// [discardQueuedOp] run in, and null again once they release or throw, so
-  /// a purge anywhere else throws rather than skipping its release.
+  /// [reconcileFromServer], [confirmRemoved], [mergeFromServer],
+  /// [mergePageFromServer] and [discardQueuedOp] run in, and null again once
+  /// they release or throw, so a purge anywhere else throws rather than
+  /// skipping its release.
   ///
   /// A field, not a parameter through [_writeServerEntry]: drift runs the
   /// transactions on one database one at a time, so two never share it.
@@ -2281,65 +2287,104 @@ class GameCollectionRepositoryImpl
     required int removalsSince,
   }) async {
     checkNotDisposed();
+    if (!_beginMerge(snapshots, caller: 'mergeFromServer')) return;
+
+    return _purgingTransaction(() => _merge(snapshots, removalsSince));
+  }
+
+  /// Writes the page's summaries, then merges its entries as
+  /// [mergeFromServer] does, in one transaction (#610).
+  ///
+  /// The outer transaction is this repository's own, so the moves it
+  /// collects reach [_moves] only when it ends, whatever the summaries'
+  /// write does inside it. [GameRepository.cachePlatformGameSummaries] runs
+  /// its own transaction, which nests here as a savepoint: a throw from it,
+  /// or from the merge after it, rolls the whole page back.
+  @override
+  Future<void> mergePageFromServer(
+    List<CollectionEntrySnapshot> snapshots, {
+    required List<PlatformGameSummary> summaries,
+    required int removalsSince,
+  }) async {
+    checkNotDisposed();
+    if (!_beginMerge(snapshots, caller: 'mergePageFromServer')) return;
+
+    return _purgingTransaction(() async {
+      await _games.cachePlatformGameSummaries(summaries);
+      await _merge(snapshots, removalsSince);
+    });
+  }
+
+  /// The checks both merges make before any write. False for a page with no
+  /// entry, which has nothing to write.
+  bool _beginMerge(
+    List<CollectionEntrySnapshot> snapshots, {
+    required String caller,
+  }) {
     for (final snapshot in snapshots) {
-      _checkServerEntryUser(snapshot.entry, caller: 'mergeFromServer');
+      _checkServerEntryUser(snapshot.entry, caller: caller);
     }
-    if (snapshots.isEmpty) return;
+    if (snapshots.isEmpty) return false;
     // Seen, whether or not the merge writes it. A row it keeps stamped is
     // counted again, at a cost of one more full read.
     _counted.removeAll(snapshots.map((snapshot) => snapshot.entry.id));
+    return true;
+  }
 
-    return _purgingTransaction(() async {
-      final stored = await _copies.ofEntries([
-        for (final snapshot in snapshots)
-          if (snapshot.entry.deletedAt == null) snapshot.entry.id,
-      ]);
-      // An id the list names twice is read again the second time: the first
-      // write is not in [stored]. Nor is a purge, which takes the copies of
-      // every row of its triplet, under whatever id.
-      final written = <String>{};
-      var purged = false;
-      for (final snapshot in snapshots) {
-        final serverEntry = snapshot.entry;
-        // Read once for both checks: a reacquire that returns false wrote
-        // nothing.
-        final rows = await _rowsAt(serverEntry);
-        if (await _reacquire(
+  /// [mergeFromServer]'s writes, inside the caller's [_purgingTransaction].
+  Future<void> _merge(
+    List<CollectionEntrySnapshot> snapshots,
+    int removalsSince,
+  ) async {
+    final stored = await _copies.ofEntries([
+      for (final snapshot in snapshots)
+        if (snapshot.entry.deletedAt == null) snapshot.entry.id,
+    ]);
+    // An id the list names twice is read again the second time: the first
+    // write is not in [stored]. Nor is a purge, which takes the copies of
+    // every row of its triplet, under whatever id.
+    final written = <String>{};
+    var purged = false;
+    for (final snapshot in snapshots) {
+      final serverEntry = snapshot.entry;
+      // Read once for both checks: a reacquire that returns false wrote
+      // nothing.
+      final rows = await _rowsAt(serverEntry);
+      if (await _reacquire(
+        snapshot,
+        rows: rows,
+        removalsSince: removalsSince,
+      )) {
+        written.add(serverEntry.id);
+        continue;
+      }
+      if (_localRowWins(serverEntry, rows)) {
+        await _recordServerCopy(
           snapshot,
           rows: rows,
           removalsSince: removalsSince,
-        )) {
-          written.add(serverEntry.id);
-          continue;
-        }
-        if (_localRowWins(serverEntry, rows)) {
-          await _recordServerCopy(
-            snapshot,
-            rows: rows,
-            removalsSince: removalsSince,
-          );
-          continue;
-        }
-        if (_removedSince(serverEntry, removalsSince)) continue;
-        await _writeServerEntry(
-          snapshot,
-          stored: written.add(serverEntry.id) && !purged
-              ? stored[serverEntry.id] ?? const []
-              : null,
         );
-        purged = purged || serverEntry.deletedAt != null;
+        continue;
       }
-      // The page's summaries gave the user a record on every platform game
-      // it names, including one whose copy was skipped above for a removal
-      // confirmed since the read. A platform game the user has no entry on
-      // by now ends that record too.
-      _released!.addAll(
-        snapshots.map((snapshot) => snapshot.entry.platformGameId),
+      if (_removedSince(serverEntry, removalsSince)) continue;
+      await _writeServerEntry(
+        snapshot,
+        stored: written.add(serverEntry.id) && !purged
+            ? stored[serverEntry.id] ?? const []
+            : null,
       );
-      // After the whole page: a live entry later in it may hold a platform
-      // game an earlier tombstone purged.
-      await _releasePurged();
-    });
+      purged = purged || serverEntry.deletedAt != null;
+    }
+    // The page's summaries gave the user a record on every platform game
+    // it names, including one whose copy was skipped above for a removal
+    // confirmed since the read. A platform game the user has no entry on
+    // by now ends that record too.
+    _released!.addAll(
+      snapshots.map((snapshot) => snapshot.entry.platformGameId),
+    );
+    // After the whole page: a live entry later in it may hold a platform
+    // game an earlier tombstone purged.
+    await _releasePurged();
   }
 
   /// Writes [snapshot] over a removed row kept for a stuck add, then replays

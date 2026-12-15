@@ -83,6 +83,7 @@ void main() {
   GameCollectionRepositoryImpl openCollection() => GameCollectionRepositoryImpl(
     db: db,
     syncQueue: queue,
+    games: games,
     currentUserId: _kUserId,
     clock: const LocalClockService(),
   );

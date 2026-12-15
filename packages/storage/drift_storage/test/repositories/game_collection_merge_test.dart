@@ -1,3 +1,5 @@
+import 'dart:async' show Zone;
+
 import 'package:drift/drift.dart'
     show
         ApplyInterceptor,
@@ -9,6 +11,7 @@ import 'package:drift/native.dart' show NativeDatabase;
 import 'package:drift_storage/src/databases/server_database.dart';
 import 'package:drift_storage/src/repositories/collection_server_copy.dart';
 import 'package:drift_storage/src/repositories/game_collection_repository_impl.dart';
+import 'package:drift_storage/src/repositories/game_repository_impl.dart';
 import 'package:drift_storage/src/tables/game_access_table.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:interfaces/repositories.dart';
@@ -98,6 +101,7 @@ void main() {
     repo = GameCollectionRepositoryImpl(
       db: db,
       syncQueue: queue,
+      games: GameRepositoryImpl(db, userId: _kUserId),
       currentUserId: _kUserId,
       clock: const SystemClockService(),
     );
@@ -529,6 +533,180 @@ void main() {
     });
   });
 
+  group('mergePageFromServer (#610)', () {
+    late _SummaryHooks games;
+    late CollectionFixture f;
+
+    setUp(() {
+      games = _SummaryHooks(db);
+      f = CollectionFixture.over(db, games: games);
+    });
+
+    Future<List<String>> platformGameIds() async => [
+      for (final row in await db.select(db.platformGamesTable).get()) row.id,
+    ];
+
+    test('a removal confirmed while a page is in flight no longer fails the '
+        'merge', () async {
+      // A physical copy the user then removed, with the removal queued: the
+      // drain confirms it once the page's summaries are written, which ends
+      // the user's last entry on the platform game. The page holds another
+      // medium of the same game, which the removal mark doesn't skip.
+      await f.seedConfirmed(['s1']);
+      final removal = await f.removeEntry();
+      final mark = await f.repo.removalMark();
+      final digital = f
+          .server(id: 'gc-digital')
+          .copyWith(medium: GameMedium.digital)
+          .snapshot;
+      final landed = <String>[];
+      late Future<void> confirmation;
+      games.afterSummaries = () {
+        // Asked from outside the page's transaction, as the drain asks,
+        // which queues it behind the page.
+        confirmation = Zone.root.run(
+          () => f.repo
+              .confirmRemoved(
+                CollectionFixture.serverId,
+                completedSyncQueueId: removal.id,
+              )
+              .whenComplete(() => landed.add('removal')),
+        );
+      };
+
+      await f.repo
+          .mergePageFromServer(
+            [digital],
+            summaries: [_summary()],
+            removalsSince: mark,
+          )
+          .whenComplete(() => landed.add('page'));
+      await confirmation;
+
+      expect(landed, ['page', 'removal']);
+      expect((await f.repo.getCollection()).map((entry) => entry.id), [
+        'gc-digital',
+      ]);
+      expect(await platformGameIds(), [kFixturePlatformGameId]);
+    });
+
+    test('the same two writes made apart still lose the row', () async {
+      // The control for the test above: what #610 fixes. With the summaries
+      // and the merge in separate transactions, the confirmation lands
+      // between them and the merge has no platform game to join.
+      await f.seedConfirmed(['s1']);
+      final removal = await f.removeEntry();
+      final mark = await f.repo.removalMark();
+      await games.cachePlatformGameSummaries([_summary()]);
+      await f.repo.confirmRemoved(
+        CollectionFixture.serverId,
+        completedSyncQueueId: removal.id,
+      );
+
+      await expectLater(
+        f.repo.mergeFromServer([
+          f
+              .server(id: 'gc-digital')
+              .copyWith(medium: GameMedium.digital)
+              .snapshot,
+        ], removalsSince: mark),
+        throwsA(anything),
+      );
+    });
+
+    test('writes the summaries and the entries of a page', () async {
+      await seedGame(db, id: 'game-2');
+      await f.repo.mergePageFromServer(
+        [f.server(id: 'gc-2').copyWith(platformGameId: 'pg-2').snapshot],
+        summaries: [_summary(id: 'pg-2', gameId: 'game-2')],
+        removalsSince: mark,
+      );
+
+      expect((await f.repo.getCollection()).single.id, 'gc-2');
+      expect(await platformGameIds(), containsAll(['pg-2']));
+    });
+
+    test('a page of tombstones writes no summaries and still merges', () async {
+      await f.seedConfirmed(['s1']);
+
+      await f.repo.mergePageFromServer(
+        [f.removed()],
+        summaries: const [],
+        removalsSince: await f.repo.removalMark(),
+      );
+
+      expect(await f.rows(), isEmpty);
+      // The tombstone's purge released the platform game, and nothing wrote
+      // it again.
+      expect(await platformGameIds(), isEmpty);
+      expect(games.written, isEmpty);
+    });
+
+    test('a summary write that fails writes no entries', () async {
+      await seedGame(db, id: 'game-2');
+      games.afterSummaries = () => throw StateError('the summary write died');
+
+      await expectLater(
+        f.repo.mergePageFromServer(
+          [f.server(id: 'gc-2').copyWith(platformGameId: 'pg-2').snapshot],
+          summaries: [_summary(id: 'pg-2', gameId: 'game-2')],
+          removalsSince: mark,
+        ),
+        throwsStateError,
+      );
+
+      expect(await f.rows(), isEmpty);
+      // The summaries went with it: the games write nested in the page's
+      // transaction, as a savepoint of it.
+      expect(await platformGameIds(), [kFixturePlatformGameId]);
+      expect(await platformGameRecords(db, _kUserId), {
+        cacheAccessSourceCollection,
+      });
+    });
+
+    test('a merge that fails writes no summaries', () async {
+      await seedGame(db, id: 'game-2');
+      final orphan = f
+          .server(id: 'gc-orphan')
+          .copyWith(platformGameId: 'pg-nowhere')
+          .snapshot;
+
+      await expectLater(
+        f.repo.mergePageFromServer(
+          [orphan],
+          summaries: [_summary(id: 'pg-2', gameId: 'game-2')],
+          removalsSince: mark,
+        ),
+        throwsA(anything),
+      );
+
+      expect(await f.rows(), isEmpty);
+      expect(await platformGameIds(), [kFixturePlatformGameId]);
+    });
+
+    test("a foreign user's entry is refused before anything is "
+        'written', () async {
+      await seedGame(db, id: 'game-2');
+      final foreign = f
+          .server(id: 'gc-foreign')
+          .copyWith(userId: 'someone-else', platformGameId: 'pg-2')
+          .snapshot;
+
+      await expectLater(
+        f.repo.mergePageFromServer(
+          [f.server(id: 'gc-2').snapshot, foreign],
+          summaries: [_summary(id: 'pg-2', gameId: 'game-2')],
+          removalsSince: mark,
+        ),
+        throwsStateError,
+      );
+
+      expect(games.written, isEmpty);
+      expect(await f.rows(), isEmpty);
+      expect(await platformGameIds(), [kFixturePlatformGameId]);
+    });
+  });
+
   group("a row the queue owns takes the server's copy as its record of it, "
       'and nothing else (#548)', () {
     late CollectionFixture f;
@@ -589,6 +767,38 @@ void main() {
       expect(copies, hasLength(1));
     });
   });
+}
+
+/// The summary a page's response carries for a platform game (#610).
+PlatformGameSummary _summary({
+  String id = kFixturePlatformGameId,
+  String gameId = kFixtureGameId,
+}) => PlatformGameSummary(
+  id: id,
+  platformId: 'plat-1',
+  platformName: 'Tabletop',
+  game: GameSummary(id: gameId, title: 'Test Game'),
+);
+
+/// A game cache that records the summaries written through it, and runs
+/// [afterSummaries] once they are written, in the window a removal lands in
+/// when the page is written in two transactions (#610).
+class _SummaryHooks extends GameRepositoryImpl {
+  _SummaryHooks(super._db) : super(userId: _kUserId);
+
+  /// The non-empty batches of summaries written.
+  final List<List<PlatformGameSummary>> written = [];
+
+  void Function()? afterSummaries;
+
+  @override
+  Future<void> cachePlatformGameSummaries(
+    List<PlatformGameSummary> summaries,
+  ) async {
+    if (summaries.isNotEmpty) written.add(summaries);
+    await super.cachePlatformGameSummaries(summaries);
+    afterSummaries?.call();
+  }
 }
 
 /// Counts the statements that name `collection_copies`. A copy deleted with

@@ -308,6 +308,7 @@ class StoredCollection {
     collection = GameCollectionRepositoryImpl(
       db: db,
       syncQueue: queue,
+      games: GameRepositoryImpl(db, userId: _userId),
       currentUserId: _userId,
       clock: _clock,
     );

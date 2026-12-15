@@ -128,6 +128,15 @@ class UserSessionScopeInstaller implements UserScopeInstaller {
     // them.
     container.registerSingleton<HouseholdRepository>(households);
 
+    // Data-scoped, as the collection below is (#434): `games` and
+    // `platform_games` hold each row once per server, and this instance reads
+    // only the rows cached for this user. Fixed-id rather than a lazy
+    // provider because the collection repository writes a page's summaries
+    // through it, inside the transaction that merges that page's entries
+    // (#610), and, as the collection's id is, it is fixed. Built first, for
+    // the collection to take; registered after it.
+    final games = GameRepositoryImpl(db, userId: userId);
+
     // User-scoped like the queue above, and for the same reason (#150):
     // every read, write and stream filters on this id. It takes the
     // `syncQueue` instance directly — not a container lookup — so the
@@ -167,6 +176,7 @@ class UserSessionScopeInstaller implements UserScopeInstaller {
     final collections = GameCollectionRepositoryImpl(
       db: db,
       syncQueue: syncQueue,
+      games: games,
       currentUserId: userId,
       clock: clock,
     );
@@ -176,18 +186,13 @@ class UserSessionScopeInstaller implements UserScopeInstaller {
     // repository is Disposable (WatchDisposal); without that, a
     // subscription taken under one user would keep emitting that user's
     // frozen rows after sign-out.
-    container.registerSingleton<GameCollectionRepository>(collections);
-
-    // Data-scoped like the collection (#434): `games` and `platform_games`
-    // hold each row once per server, and this instance reads only the rows
-    // cached for this user. Fixed-id rather than a lazy provider because the
-    // hydrate writes a page's summaries through it just before merging that
-    // page's entries through the collection, whose id is fixed.
-    final games = GameRepositoryImpl(db, userId: userId);
-    // Close-on-teardown (#138): its watch streams are tied to the
-    // per-server database, which outlives this scope. The container closes
-    // them because the repository is Disposable (WatchDisposal).
-    container.registerSingleton<GameRepository>(games);
+    container
+      ..registerSingleton<GameCollectionRepository>(collections)
+      // The game cache, built above for the collection to take. Close-on-
+      // teardown (#138): its watch streams are tied to the per-server
+      // database, which outlives this scope. The container closes them
+      // because the repository is Disposable (WatchDisposal).
+      ..registerSingleton<GameRepository>(games);
 
     // Data-scoped like the game cache (#496): `events` and the tables beside
     // it hold each row once per server, and this instance reads only the

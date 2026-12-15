@@ -204,6 +204,7 @@ class Harness {
       GameCollectionRepositoryImpl(
         db: db,
         syncQueue: queue,
+        games: GameRepositoryImpl(db, userId: kUserId),
         currentUserId: kUserId,
         clock: const LocalClockService(),
       );

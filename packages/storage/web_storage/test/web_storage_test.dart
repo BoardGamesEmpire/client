@@ -480,6 +480,7 @@ void main() {
           userId: _kUserId,
           localNowUtc: clock.nowUtc,
         ),
+        games: GameRepositoryImpl(db, userId: _kUserId),
         currentUserId: _kUserId,
         clock: clock,
       );
