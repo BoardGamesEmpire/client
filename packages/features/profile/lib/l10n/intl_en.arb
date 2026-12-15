@@ -248,7 +248,7 @@
   },
   "userProfileImageAlt": "Image: {alt}",
   "@userProfileImageAlt": {
-    "description": "Stands in for a picture in another person's bio that cannot be shown, giving its description.",
+    "description": "Stands in for a picture in another person's bio, giving its description. A bio's pictures are never loaded, so each one shows as this.",
     "placeholders": {
       "alt": {
         "type": "String",

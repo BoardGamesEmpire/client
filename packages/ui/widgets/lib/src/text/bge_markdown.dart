@@ -30,6 +30,11 @@ import 'package:markdown/markdown.dart' as md;
 /// web where the host sends no CORS header, as the thumbnails do. Any other
 /// address, and an image that fails, shows its description instead.
 ///
+/// With [loadsImages] off, no image is fetched and every one shows its
+/// description. A fetch tells the image's host the viewer's address and
+/// when they looked, so Markdown that any user writes, such as a bio, turns
+/// it off: its author must not learn who read it (#540).
+///
 /// Decoded no wider than the display, in device pixels, keeping its shape
 /// ([ResizeImagePolicy.fit], which never enlarges), so a full-size original
 /// is not held at tens of megabytes. The display, not the laid-out width:
@@ -41,6 +46,7 @@ class BgeMarkdown extends StatelessWidget {
     required this.markdown,
     required this.onOpenLink,
     required this.imageAltLabel,
+    this.loadsImages = true,
     super.key,
   });
 
@@ -53,6 +59,10 @@ class BgeMarkdown extends StatelessWidget {
   /// description. A string of the caller's, as this package has no
   /// localizations.
   final String Function(String alt) imageAltLabel;
+
+  /// Whether an `http` or `https` image is fetched. Off, every image shows
+  /// its description; see Images, above.
+  final bool loadsImages;
 
   /// GitHub's extensions, less inline HTML.
   static final md.ExtensionSet extensions = md.ExtensionSet(
@@ -86,8 +96,12 @@ class BgeMarkdown extends StatelessWidget {
       final uri = openableLink(href);
       if (uri != null) onOpenLink(uri);
     },
-    imageBuilder: (uri, title, alt) =>
-        _MarkdownImage(uri: uri, alt: alt, altLabel: imageAltLabel),
+    imageBuilder: (uri, title, alt) => _MarkdownImage(
+      uri: uri,
+      alt: alt,
+      altLabel: imageAltLabel,
+      fetches: loadsImages,
+    ),
   );
 }
 
@@ -95,12 +109,14 @@ class _MarkdownImage extends StatelessWidget {
   const _MarkdownImage({
     required this.uri,
     required this.altLabel,
+    required this.fetches,
     this.alt,
   });
 
   final Uri uri;
   final String? alt;
   final String Function(String alt) altLabel;
+  final bool fetches;
 
   @override
   Widget build(BuildContext context) {
@@ -109,7 +125,8 @@ class _MarkdownImage extends StatelessWidget {
         ? const SizedBox.shrink()
         : Text(altLabel(alt));
 
-    if (!BgeMarkdown.fetchableSchemes.contains(uri.scheme.toLowerCase())) {
+    if (!fetches ||
+        !BgeMarkdown.fetchableSchemes.contains(uri.scheme.toLowerCase())) {
       return fallback;
     }
 

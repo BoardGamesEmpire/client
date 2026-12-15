@@ -241,6 +241,9 @@ class _ViewState extends State<_View> {
             markdown: profile.bio!,
             onOpenLink: widget.onOpenLink,
             imageAltLabel: l10n.userProfileImageAlt,
+            // A fetched image would tell the bio's author who looked, and
+            // when.
+            loadsImages: false,
           ),
         if (UserProfileDetails.hasAnyOf(profile))
           UserProfileDetails(

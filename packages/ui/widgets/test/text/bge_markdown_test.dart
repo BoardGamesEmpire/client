@@ -9,7 +9,11 @@ void main() {
 
   setUp(() => opened = []);
 
-  Future<void> show(WidgetTester tester, String markdown) => tester.pumpWidget(
+  Future<void> show(
+    WidgetTester tester,
+    String markdown, {
+    bool loadsImages = true,
+  }) => tester.pumpWidget(
     MaterialApp(
       theme: BgeTheme.light(),
       home: Scaffold(
@@ -17,6 +21,7 @@ void main() {
           markdown: markdown,
           onOpenLink: opened.add,
           imageAltLabel: (alt) => 'Picture: $alt',
+          loadsImages: loadsImages,
         ),
       ),
     ),
@@ -84,6 +89,32 @@ void main() {
       await show(tester, '![The box](ftp://example.com/box.png)');
 
       expect(find.text('Picture: The box'), findsOneWidget);
+    });
+
+    testWidgets('fetches an https image', (tester) async {
+      await show(tester, '![The box](https://example.com/box.png)');
+
+      final image = tester.widget<Image>(find.byType(Image));
+      final resized = image.image as ResizeImage;
+      expect(
+        (resized.imageProvider as NetworkImage).url,
+        'https://example.com/box.png',
+      );
+      expect(find.text('Picture: The box'), findsNothing);
+    });
+
+    testWidgets('with loadsImages off fetches no image, and shows each as '
+        'its description', (tester) async {
+      await show(
+        tester,
+        '![The box](https://example.com/box.png)\n\n'
+        '![The board](http://example.com/board.png)',
+        loadsImages: false,
+      );
+
+      expect(find.byType(Image), findsNothing);
+      expect(find.text('Picture: The box'), findsOneWidget);
+      expect(find.text('Picture: The board'), findsOneWidget);
     });
 
     testWidgets("renders a bio's emphasis and list as text a screen reader "

@@ -241,6 +241,27 @@ void main() {
     expect(opened, [Uri.parse('https://example.test/me')]);
   });
 
+  testWidgets("a bio's image is never fetched, and shows as its "
+      'description', (tester) async {
+    await open(tester);
+    await answer(
+      tester,
+      otherProfileFixture(
+        bio: 'My shelf: ![My game shelf](https://example.test/shelf.png)',
+      ),
+    );
+
+    final bio = find.byKey(UserProfileScreen.bioKey);
+    expect(
+      find.descendant(of: bio, matching: find.byType(Image)),
+      findsNothing,
+    );
+    expect(
+      find.descendant(of: bio, matching: find.text('Image: My game shelf')),
+      findsOneWidget,
+    );
+  });
+
   testWidgets("hidden profile with a seed uses the seed's name and avatar", (
     tester,
   ) async {
