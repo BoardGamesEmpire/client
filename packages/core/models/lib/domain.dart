@@ -134,5 +134,6 @@ export 'src/domain/user/user_external_identity.dart';
 export 'src/domain/user/user_login_history.dart';
 export 'src/domain/user/user_preferences.dart';
 export 'src/domain/user/user_profile.dart';
+export 'src/domain/user/user_profile_seed.dart';
 export 'src/domain/user/user_session.dart';
 export 'src/domain/user/user_summary.dart';
