@@ -19,6 +19,12 @@ class UserProfileRemoteDataSourceImpl implements UserProfileRemoteDataSource {
 
   static const String _path = '/api/users/me/profile';
   static const String _routeNotFoundCode = 'ROUTE_NOT_FOUND';
+
+  /// One path segment of URL-safe characters, as the collection source takes
+  /// an entry id: an id that could leave the route is refused before the
+  /// request, because Nest answers an unmatched route with the enveloped 404
+  /// a hidden profile gets.
+  static final RegExp _wellFormedId = RegExp(r'^[A-Za-z0-9_-]{1,128}$');
   static const _failures = _UserProfileFailures();
 
   /// See `GameCollectionRemoteDataSourceImpl._plainBody`: `Response<String>`
@@ -32,6 +38,29 @@ class UserProfileRemoteDataSourceImpl implements UserProfileRemoteDataSource {
     const action = 'Own profile fetch';
     return sendForParsed(
       () => _dio.get<String>(_path, options: _plainBody),
+      action: action,
+      family: _failures,
+      map: _mapProfile,
+    );
+  }
+
+  @override
+  Future<UserProfile> fetchById(String userId) async {
+    if (!_wellFormedId.hasMatch(userId)) {
+      throw ArgumentError.value(
+        userId,
+        'userId',
+        'is not a well-formed user id, so the request could reach another '
+            'route',
+      );
+    }
+
+    const action = 'Profile fetch';
+    return sendForParsed(
+      () => _dio.get<String>(
+        '/api/users/${Uri.encodeComponent(userId)}/profile',
+        options: _plainBody,
+      ),
       action: action,
       family: _failures,
       map: _mapProfile,

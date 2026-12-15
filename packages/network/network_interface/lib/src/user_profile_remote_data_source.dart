@@ -1,9 +1,11 @@
 import 'package:models/domain.dart';
 
-/// Remote data source for the caller's own profile (#547).
+/// Remote data source for the caller's own profile (#547), and a read of
+/// another user's (#540).
 ///
 /// There is no local copy: the profile screen reads through this each time it
-/// opens, and a save goes straight to the server.
+/// opens, and a save goes straight to the server. Another user's profile is
+/// never stored either.
 ///
 /// Implementations run over a **per-server** authenticated transport, like
 /// [UserRemoteDataSource]: the injected client carries the base URL and the
@@ -18,17 +20,20 @@ import 'package:models/domain.dart';
 /// |---|---|---|
 /// | [fetchOwn] | `GET /api/users/me/profile` | `{ profile: {...} }` |
 /// | [updateOwn] | `PATCH /api/users/me/profile` | the changed fields; `{ profile: {...} }` |
+/// | [fetchById] | `GET /api/users/:id/profile` | `{ profile: {...} }` |
 ///
 /// The server leaves a field it did not get as it is, and a text field or
 /// the preferred player count sent as `null` is cleared. The owner's answer
-/// carries the owner-only fields.
+/// carries the owner-only fields; anyone else's answer leaves them out.
 ///
 /// ## Failures
 ///
 /// - [UserProfileNotFoundException]: an enveloped 404 that is not
-///   `ROUTE_NOT_FOUND`. The caller has no profile row. A missing route is
-///   another thing: a server that does not have this route yet, or a proxy
-///   in front of it, which a later attempt may get past, so it stays
+///   `ROUTE_NOT_FOUND`. The caller has no profile row, or, from [fetchById],
+///   there is no profile the caller may read: the person is hidden from the
+///   caller or does not exist, and the server does not say which. A missing
+///   route is another thing: a server that does not have this route yet, or
+///   a proxy in front of it, which a later attempt may get past, so it stays
 ///   transient.
 /// - [UserProfileRefusedException]: an enveloped 403, from either route. The
 ///   server refuses the caller: its permissions don't allow the request, or,
@@ -36,6 +41,8 @@ import 'package:models/domain.dart';
 /// - [UserProfileTransientException] and [UserProfilePermanentException]: the
 ///   shared rules. A 400, including the empty body the server refuses, is
 ///   permanent.
+/// - [ArgumentError], unwrapped, from [fetchById]: an id that isn't one path
+///   segment of URL-safe characters, which could reach another route.
 /// - [ArgumentError], unwrapped, from [updateOwn]: an empty patch, a
 ///   [Reach.unknown], a display name that is blank after trimming, a
 ///   preferred player count outside `minPlayerCount..maxPlayerCount`, or a
@@ -76,6 +83,16 @@ abstract class UserProfileRemoteDataSource {
   ///
   /// Throws [ArgumentError] for an invalid [patch], before any request.
   Future<UserProfile> updateOwn(ProfilePatch patch);
+
+  /// Another user's profile: `GET /api/users/:id/profile`.
+  ///
+  /// The owner-only fields (`reach`, `isSearchable`, `dietaryRestrictions`
+  /// and `accessibilityNeeds`) are null for anyone but the owner.
+  ///
+  /// Throws [UserProfileNotFoundException] for an enveloped 404 that is not
+  /// `ROUTE_NOT_FOUND`: no profile the caller may read. Throws [ArgumentError]
+  /// for a [userId] that isn't one path segment, before any request.
+  Future<UserProfile> fetchById(String userId);
 }
 
 /// Base class for every profile remote failure.

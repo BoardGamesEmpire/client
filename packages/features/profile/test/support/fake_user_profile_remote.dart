@@ -23,6 +23,10 @@ class FakeUserProfileRemote implements UserProfileRemoteDataSource {
     updates.add(completer);
     return completer.future;
   }
+
+  @override
+  Future<UserProfile> fetchById(String userId) =>
+      throw UnimplementedError('fetchById');
 }
 
 /// The caller's own profile, as the server would send it to its owner.

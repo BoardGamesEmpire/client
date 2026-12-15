@@ -200,6 +200,73 @@ void main() {
     });
   });
 
+  group('fetchById', () {
+    Map<String, dynamic> othersRow() =>
+        {
+          ..._row(),
+          'userId': 'u-2',
+          'username': 'ben',
+        }..removeWhere(
+          (key, _) => const {
+            'dietaryRestrictions',
+            'accessibilityNeeds',
+            'reach',
+            'isSearchable',
+          }.contains(key),
+        );
+
+    test(
+      "reads another user's profile with the owner-only fields absent",
+      () async {
+        final remote = answering(_profile(othersRow()));
+
+        final profile = await remote.fetchById('u-2');
+
+        expect(adapter.sent.single.method, 'GET');
+        expect(adapter.sent.single.path, '/api/users/u-2/profile');
+        expect(profile.userId, 'u-2');
+        expect(profile.username, 'ben');
+        expect(profile.reach, isNull);
+        expect(profile.isSearchable, isNull);
+        expect(profile.dietaryRestrictions, isNull);
+        expect(profile.accessibilityNeeds, isNull);
+      },
+    );
+
+    test('maps an enveloped 404 to UserProfileNotFoundException', () async {
+      final remote = answering(
+        _envelope(404, 'Not Found', 'Profile for user u-2 not found'),
+        status: 404,
+      );
+
+      await expectLater(
+        remote.fetchById('u-2'),
+        throwsA(isA<UserProfileNotFoundException>()),
+      );
+    });
+
+    test('ROUTE_NOT_FOUND stays transient', () async {
+      final remote = answering(
+        _envelope(404, 'Not Found', 'Cannot GET', 'ROUTE_NOT_FOUND'),
+        status: 404,
+      );
+
+      await expectLater(
+        remote.fetchById('u-2'),
+        throwsA(isA<UserProfileTransientException>()),
+      );
+    });
+
+    test('rejects an id with a slash, and sends nothing', () async {
+      final remote = answering(_profile());
+
+      await expectLater(remote.fetchById('u-2/profile'), throwsArgumentError);
+      await expectLater(remote.fetchById(''), throwsArgumentError);
+      await expectLater(remote.fetchById('..'), throwsArgumentError);
+      expect(adapter.sent, isEmpty);
+    });
+  });
+
   group('updateOwn', () {
     test("sends only the patch's fields", () async {
       final remote = answering(_profile());

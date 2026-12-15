@@ -136,6 +136,53 @@ class GameCollectionRemoteDataSourceImpl
   }
 
   @override
+  Future<PaginatedResult<GameCollectionWithSummary>> fetchUserCollectionPage(
+    String userId, {
+    int page = 1,
+    int limit = GameCollectionRemoteDataSource.maxPageSize,
+    GameMedium? medium,
+    String? storeId,
+  }) async {
+    if (!_wellFormedId.hasMatch(userId)) {
+      throw ArgumentError.value(
+        userId,
+        'userId',
+        'is not a well-formed user id, so the request could reach another '
+            'route',
+      );
+    }
+    checkPage(
+      page: page,
+      limit: limit,
+      maxSize: GameCollectionRemoteDataSource.maxPageSize,
+      maxDepth: GameCollectionRemoteDataSource.maxPageDepth,
+    );
+
+    const action = 'User collection list';
+    // As for the caller's own list: a 404 never reached the endpoint.
+    const failures = _CollectionFailures(_NotFoundMeaning.unreachableEndpoint);
+    return sendForParsed(
+      () => _dio.get<String>(
+        '/api/users/${Uri.encodeComponent(userId)}/game-collections',
+        options: _plainBody,
+        queryParameters: {
+          'page': page,
+          'limit': limit,
+          'medium': ?medium?.toWire(),
+          'storeId': ?storeId,
+        },
+      ),
+      action: action,
+      family: failures,
+      map: (body) => PaginatedResult.fromEnvelope(
+        body,
+        key: 'collections',
+        item: _mapEntryWithSummary,
+      ),
+    );
+  }
+
+  @override
   Future<GameCollectionWithSummary> fetchEntry(String id) async {
     _checkEntryId(id);
 
