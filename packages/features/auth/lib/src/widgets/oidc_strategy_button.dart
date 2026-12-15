@@ -124,7 +124,11 @@ class _OidcButton extends StatelessWidget {
       focusNode: focusNode,
       onPressed: onPressed,
       style: waiting
-          ? inertButtonStyle(context, muted: !busy).merge(style)
+          ? BgeInertButton.heldStyle(
+              context,
+              muted: !busy,
+              outlined: true,
+            ).merge(style)
           : style,
       icon: busy
           ? const BusyButtonSpinner()

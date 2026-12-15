@@ -536,7 +536,9 @@ class _WarningButton extends StatelessWidget {
       key: buttonKey,
       focusNode: focusNode,
       onPressed: onPressed,
-      style: inert ? _busyStyle(context) : null,
+      style: inert
+          ? BgeInertButton.heldStyle(context, muted: false, outlined: true)
+          : null,
       child: Stack(
         alignment: Alignment.center,
         children: [
@@ -546,20 +548,6 @@ class _WarningButton extends StatelessWidget {
       ),
     ),
   );
-
-  static ButtonStyle _busyStyle(BuildContext context) {
-    final disabled = Theme.of(context).disabledColor;
-    return ButtonStyle(
-      overlayColor: WidgetStateProperty.resolveWith(
-        (states) => states.contains(WidgetState.focused)
-            ? null
-            : disabled.withValues(alpha: 0),
-      ),
-      mouseCursor: const WidgetStatePropertyAll(SystemMouseCursors.basic),
-      splashFactory: NoSplash.splashFactory,
-      enableFeedback: false,
-    );
-  }
 }
 
 /// A busy warning button's spinner: scaled with the label it stands in for,

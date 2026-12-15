@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:ui/ui.dart';
 
 /// A button that is held, rather than disabled or hidden, while an edit or
 /// a removal is under way (STYLE_GUIDE §5, "Disable, don't hide").
@@ -60,21 +61,7 @@ class HeldButton extends StatefulWidget {
     required bool outlined,
     bool muted = true,
   }) {
-    final color = Theme.of(context).disabledColor;
-    return ButtonStyle(
-      foregroundColor: muted ? WidgetStatePropertyAll(color) : null,
-      side: muted && outlined
-          ? WidgetStatePropertyAll(BorderSide(color: color))
-          : null,
-      overlayColor: WidgetStateProperty.resolveWith(
-        (states) => states.contains(WidgetState.focused)
-            ? null
-            : color.withValues(alpha: 0),
-      ),
-      mouseCursor: const WidgetStatePropertyAll(SystemMouseCursors.basic),
-      splashFactory: NoSplash.splashFactory,
-      enableFeedback: false,
-    );
+    return BgeInertButton.heldStyle(context, muted: muted, outlined: outlined);
   }
 
   @override

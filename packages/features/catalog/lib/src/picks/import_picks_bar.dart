@@ -106,7 +106,9 @@ class ImportPicksBar extends StatelessWidget {
               builder: (context, focusNode, onPressed) => FilledButton(
                 key: importKey,
                 focusNode: focusNode,
-                style: none ? _inertStyle(context, filled: true) : null,
+                style: none
+                    ? BgeInertButton.heldStyle(context, filled: true)
+                    : null,
                 onPressed: onPressed,
                 child: Text(importLabel),
               ),
@@ -118,7 +120,7 @@ class ImportPicksBar extends StatelessWidget {
               builder: (context, focusNode, onPressed) => TextButton(
                 key: clearKey,
                 focusNode: focusNode,
-                style: none ? _inertStyle(context, filled: false) : null,
+                style: none ? BgeInertButton.heldStyle(context) : null,
                 onPressed: onPressed,
                 child: Text(clearLabel),
               ),
@@ -131,34 +133,6 @@ class ImportPicksBar extends StatelessWidget {
           ],
         ),
       ],
-    );
-  }
-
-  /// Drawn as a disabled button is, and with no answer to a press or a
-  /// hover, as the other inert buttons are. The focus overlay stays, since
-  /// it is how a keyboard user sees where they are.
-  static ButtonStyle _inertStyle(
-    BuildContext context, {
-    required bool filled,
-  }) {
-    final theme = Theme.of(context);
-    final color = theme.disabledColor;
-    return ButtonStyle(
-      // A disabled filled button's, as Material has it.
-      backgroundColor: filled
-          ? WidgetStatePropertyAll(
-              theme.colorScheme.onSurface.withValues(alpha: 0.12),
-            )
-          : null,
-      foregroundColor: WidgetStatePropertyAll(color),
-      overlayColor: WidgetStateProperty.resolveWith(
-        (states) => states.contains(WidgetState.focused)
-            ? null
-            : color.withValues(alpha: 0),
-      ),
-      mouseCursor: const WidgetStatePropertyAll(SystemMouseCursors.basic),
-      splashFactory: NoSplash.splashFactory,
-      enableFeedback: false,
     );
   }
 }

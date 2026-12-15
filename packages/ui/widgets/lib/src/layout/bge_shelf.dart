@@ -388,26 +388,8 @@ class _ShelfButton extends StatelessWidget {
       focusNode: focusNode,
       tooltip: label,
       icon: Icon(icon),
-      style: atEnd ? _atEndStyle(context) : null,
+      style: atEnd ? BgeInertButton.heldStyle(context) : null,
       onPressed: onPressed,
     ),
   );
-
-  /// Drawn as a disabled button is, and with no answer to a press or a hover.
-  /// The focus overlay stays, since it is how a keyboard user sees where they
-  /// are.
-  ButtonStyle _atEndStyle(BuildContext context) {
-    final color = Theme.of(context).disabledColor;
-    return ButtonStyle(
-      foregroundColor: WidgetStatePropertyAll(color),
-      overlayColor: WidgetStateProperty.resolveWith(
-        (states) => states.contains(WidgetState.focused)
-            ? null
-            : color.withValues(alpha: 0),
-      ),
-      mouseCursor: const WidgetStatePropertyAll(SystemMouseCursors.basic),
-      splashFactory: NoSplash.splashFactory,
-      enableFeedback: false,
-    );
-  }
 }
