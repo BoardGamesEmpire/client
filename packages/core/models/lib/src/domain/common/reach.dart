@@ -5,8 +5,8 @@ import 'package:freezed_annotation/freezed_annotation.dart';
 ///
 /// Mirrors the backend's `Reach` enum (`prisma/models/enums/reach.prisma` in
 /// `board-games-empire-backend`). The backend shares it across resources rather
-/// than tying it to events, so it lives beside `Visibility` and not with the
-/// event types (#496).
+/// than tying it to events, so it lives in `common` and not with the event
+/// types (#496).
 ///
 /// The values follow the backend's alphabetical order, not the order of the
 /// ladder, so their `index` says nothing about how far one reaches: [ladder]

@@ -84,6 +84,7 @@ final class AddToCollectionOperation extends SyncOperation {
     this.copyId,
     this.rating,
     this.comment,
+    this.reach,
     this.raised,
   });
 
@@ -98,6 +99,7 @@ final class AddToCollectionOperation extends SyncOperation {
         copyId: json['copy_id'] as String?,
         rating: json['rating'] as int?,
         comment: json['comment'] as String?,
+        reach: _entryReachFromJson('AddToCollectionOperation', json['reach']),
         raised: json['raised'] as bool?,
       );
 
@@ -137,6 +139,14 @@ final class AddToCollectionOperation extends SyncOperation {
   final int? rating;
   final String? comment;
 
+  /// Who the entry reaches (#264). The add sheet always sets it when the
+  /// entry isn't live, and over a live one only when the person changed it.
+  /// Null means the add says nothing about it: a new entry takes the
+  /// server's default, and a removed one comes back with the reach it had.
+  /// Sent as the backend's enum name, and [Reach.unknown] has none, so it
+  /// throws [StateError] when serialized.
+  final Reach? reach;
+
   /// True when this add found the entry already there, rather than creating
   /// it or reviving a removed one (#190).
   ///
@@ -164,8 +174,23 @@ final class AddToCollectionOperation extends SyncOperation {
     if (copyId != null) 'copy_id': copyId,
     if (rating != null) 'rating': rating,
     if (comment != null) 'comment': comment,
+    if (reach != null) 'reach': reach!.toWire(),
     if (raised != null) 'raised': raised,
   };
+}
+
+/// The reach a queued entry op holds under `reach`, or null when it holds none.
+///
+/// A name this build cannot read fails the decode with a [FormatException]:
+/// reading it as none would send an op that does less than it was queued to
+/// do (#264).
+Reach? _entryReachFromJson(String op, Object? raw) {
+  if (raw == null) return null;
+  final reach = Reach.fromWire(raw as String);
+  if (reach == Reach.unknown) {
+    throw FormatException('$op: no reach "$raw"');
+  }
+  return reach;
 }
 
 /// An entry field an update can clear, to say "no value" rather than leave it
@@ -188,6 +213,7 @@ final class UpdateCollectionOperation extends SyncOperation {
     this.playAgain,
     this.favorite,
     this.comment,
+    this.reach,
     this.clear = const {},
   });
 
@@ -198,7 +224,8 @@ final class UpdateCollectionOperation extends SyncOperation {
   ///
   /// A name in `clear` this build does not know fails the decode with a
   /// [FormatException], like an enum name of [CreateEventOperation]: leaving
-  /// it out would send an update that does less than it was queued to do.
+  /// it out would send an update that does less than it was queued to do. So
+  /// does a `reach` this build does not know (#264).
   factory UpdateCollectionOperation.fromJson(Map<String, dynamic> json) =>
       UpdateCollectionOperation(
         collectionId: json['collection_id'] as String,
@@ -206,6 +233,10 @@ final class UpdateCollectionOperation extends SyncOperation {
         playAgain: json['play_again'] as bool?,
         favorite: json['favorite'] as bool?,
         comment: json['comment'] as String?,
+        reach: _entryReachFromJson(
+          'UpdateCollectionOperation',
+          json['reach'],
+        ),
         clear: {
           for (final name in json['clear'] as List<dynamic>? ?? const [])
             ClearableEntryField.fromNameOrNull(name as String) ??
@@ -223,6 +254,11 @@ final class UpdateCollectionOperation extends SyncOperation {
   final bool? favorite;
   final String? comment;
 
+  /// Who the entry reaches from now on (#264). Null leaves it as it is, and is
+  /// never sent as null: the server answers 400. [Reach.unknown] has no wire
+  /// name, so it throws [StateError] when serialized.
+  final Reach? reach;
+
   /// The fields this update clears (#1134). A field named here has no value
   /// afterwards, whatever its own field says.
   final Set<ClearableEntryField> clear;
@@ -233,6 +269,7 @@ final class UpdateCollectionOperation extends SyncOperation {
       playAgain == null &&
       favorite == null &&
       comment == null &&
+      reach == null &&
       clear.isEmpty;
 
   @override
@@ -246,6 +283,7 @@ final class UpdateCollectionOperation extends SyncOperation {
     if (playAgain != null) 'play_again': playAgain,
     if (favorite != null) 'favorite': favorite,
     if (comment != null) 'comment': comment,
+    if (reach != null) 'reach': reach!.toWire(),
     if (clear.isNotEmpty)
       'clear': [
         for (final field in ClearableEntryField.values)

@@ -1,6 +1,6 @@
 import 'package:freezed_annotation/freezed_annotation.dart';
 
-import 'package:models/src/domain/common/visibility.dart';
+import 'package:models/src/domain/common/reach.dart';
 
 part 'user_preferences.freezed.dart';
 part 'user_preferences.g.dart';
@@ -26,7 +26,9 @@ abstract class UserPreferences with _$UserPreferences {
     @Default([]) List<String> dislikedCategories,
     @Default([]) List<String> dislikedMechanics,
     String? languageId,
-    @Default(Visibility.private) Visibility defaultReviewVisibility,
+    @Default(Reach.private)
+    @JsonKey(unknownEnumValue: Reach.unknown)
+    Reach defaultReviewVisibility,
     DateTime? createdAt,
     DateTime? updatedAt,
   }) = _UserPreferences;

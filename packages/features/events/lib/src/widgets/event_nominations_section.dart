@@ -20,7 +20,7 @@ import 'package:events/src/widgets/nomination_row_controls.dart';
 import 'package:events/src/widgets/pool_row_controls.dart';
 import 'package:flutter/material.dart';
 import 'package:game_filters/game_filters.dart' show InUseChip, InUseChips;
-import 'package:models/domain.dart' hide Visibility;
+import 'package:models/domain.dart';
 import 'package:ui/ui.dart';
 import 'package:ui_tokens/ui_tokens.dart';
 

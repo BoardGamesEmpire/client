@@ -9,7 +9,9 @@ GameCollection _make({
   bool isDirty = false,
   bool isLocalOnly = false,
   DateTime? deletedAt,
+  Reach reach = Reach.unknown,
 }) => GameCollection(
+  reach: reach,
   id: 'col_1',
   userId: 'user_1',
   platformGameId: 'pg_1',
@@ -31,6 +33,35 @@ void main() {
       expect(col.isDeleted, isFalse);
       expect(col.quantity, equals(1));
       expect(col.deletedAt, isNull);
+    });
+
+    group('reach (#264)', () {
+      Map<String, dynamic> json() => _make().toJson();
+
+      test('a payload without it reads as unknown', () {
+        final map = json()..remove('reach');
+
+        expect(GameCollection.fromJson(map).reach, Reach.unknown);
+      });
+
+      test('reads the backend name', () {
+        final map = json()..['reach'] = 'Friends';
+
+        expect(GameCollection.fromJson(map).reach, Reach.friends);
+      });
+
+      test('a name this build does not know reads as unknown', () {
+        final map = json()..['reach'] = 'Galaxy';
+
+        expect(GameCollection.fromJson(map).reach, Reach.unknown);
+      });
+
+      test('writes the backend name', () {
+        expect(
+          _make(reach: Reach.extendedNetwork).toJson()['reach'],
+          'ExtendedNetwork',
+        );
+      });
     });
 
     group('isOwned', () {
