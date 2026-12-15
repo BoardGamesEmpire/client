@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show SemanticsNode;
+import 'package:flutter/semantics.dart' show SemanticsRole;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ui/ui.dart';
 import 'package:ui_tokens/ui_tokens.dart';
@@ -149,6 +151,41 @@ void main() {
           hasEnabledState: true,
           isEnabled: false,
         ),
+      );
+      handle.dispose();
+    });
+
+    // On the web a spinner's role on the button's node makes the engine
+    // replace the button's element, and the browser's focus leaves (#964).
+    testWidgets('in flight, the button node has no progress-indicator child '
+        'and still reads the progress label as a live region', (tester) async {
+      final handle = tester.ensureSemantics();
+      await tester.pumpWidget(
+        _host(
+          const BgeSubmitButton(
+            label: 'Submit',
+            progressLabel: 'Submitting…',
+            submitting: true,
+            onPressed: null,
+          ),
+        ),
+      );
+
+      final button = tester.getSemantics(find.text('Submitting…'));
+      final roles = <SemanticsRole>[];
+      void collect(SemanticsNode node) {
+        roles.add(node.getSemanticsData().role);
+        node.visitChildren((child) {
+          collect(child);
+          return true;
+        });
+      }
+
+      collect(button);
+      expect(roles, isNot(contains(SemanticsRole.loadingSpinner)));
+      expect(
+        button,
+        isSemantics(label: 'Submitting…', isButton: true, isLiveRegion: true),
       );
       handle.dispose();
     });

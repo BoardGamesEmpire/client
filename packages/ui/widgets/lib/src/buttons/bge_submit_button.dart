@@ -44,6 +44,10 @@ import 'package:ui_tokens/ui_tokens.dart';
 ///   as an unnamed button.
 /// - The swap sits in a **live region**, so assistive tech announces the state
 ///   change instead of only exposing it on next focus.
+/// - **The spinner is mute.** The progress label says the button is busy. A
+///   spinner's `loadingSpinner` role on the button's node makes the web
+///   engine replace the button's element, and the browser's focus leaves
+///   it, so a hand-back to the button afterwards lands elsewhere (#964).
 class BgeSubmitButton extends StatelessWidget {
   /// Creates a submit button.
   const BgeSubmitButton({
@@ -93,16 +97,20 @@ class BgeSubmitButton extends StatelessWidget {
                 mainAxisAlignment: MainAxisAlignment.center,
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  SizedBox.square(
-                    // Scaled by the ambient text scaler, not a fixed 16.
-                    // The spinner sits inline with the label and reads as
-                    // part of it, so a fixed size shrinks to a speck beside
-                    // doubled text at the 200% scale the app guarantees.
-                    // Clamped so it cannot outgrow the button on its own.
-                    dimension: MediaQuery.textScalerOf(context)
-                        .clamp(maxScaleFactor: BgeTextScale.maxScaleFactor)
-                        .scale(tokens.spaceMd),
-                    child: const CircularProgressIndicator(strokeWidth: 2),
+                  // Mute: the label says it is in progress (#964).
+                  ExcludeSemantics(
+                    child: SizedBox.square(
+                      // Scaled by the ambient text scaler, not a fixed 16.
+                      // The spinner sits inline with the label and reads as
+                      // part of it, so a fixed size shrinks to a speck
+                      // beside doubled text at the 200% scale the app
+                      // guarantees. Clamped so it cannot outgrow the button
+                      // on its own.
+                      dimension: MediaQuery.textScalerOf(context)
+                          .clamp(maxScaleFactor: BgeTextScale.maxScaleFactor)
+                          .scale(tokens.spaceMd),
+                      child: const CircularProgressIndicator(strokeWidth: 2),
+                    ),
                   ),
                   // 8dp: an intra-control gap, deliberately tighter than the
                   // 16dp inter-control rhythm. Resolves the "there is no 12 in

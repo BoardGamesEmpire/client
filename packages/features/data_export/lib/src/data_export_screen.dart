@@ -1,6 +1,3 @@
-import 'dart:async';
-import 'dart:ui' show ViewFocusEvent, ViewFocusState;
-
 import 'package:data_export/l10n/data_export_localizations.dart';
 import 'package:data_export/src/assemble_user_data_export.dart';
 import 'package:data_export/src/data_export_cubit.dart';
@@ -51,14 +48,6 @@ import 'package:ui_tokens/ui_tokens.dart';
 ///   user tabbed past on the way to Export. When the run lands, Export is
 ///   enabled again, and focus goes back to it, if it was there when Export
 ///   was pressed.
-///
-/// On the web with the semantics tree on, a busy Export also takes the
-/// browser's focus off the page: its spinner makes it a different kind of
-/// node to the engine, which replaces its element, and the framework parks
-/// focus on the root scope. A hand-off then brings the browser's focus back
-/// to the page, and the view answers that by focusing the first focusable
-/// node in it, the app's text-selection region where it has one. So a
-/// hand-off holds its target against that answer.
 class DataExportScreen extends StatelessWidget {
   const DataExportScreen({
     required this.server,
@@ -104,8 +93,7 @@ class _DataExportView extends StatefulWidget {
   State<_DataExportView> createState() => _DataExportViewState();
 }
 
-class _DataExportViewState extends State<_DataExportView>
-    with WidgetsBindingObserver {
+class _DataExportViewState extends State<_DataExportView> {
   /// Around the warning's two buttons, to tell whether either has focus.
   /// Never focused itself.
   final FocusNode _warningButtons = FocusNode(
@@ -127,36 +115,10 @@ class _DataExportViewState extends State<_DataExportView>
   /// Whether Export held focus when the run it started began.
   bool _exportHadFocus = false;
 
-  /// The focus request just made, until it has applied
-  /// ([_requestAndHold]).
-  VoidCallback? _heldRequest;
-
-  /// Whether the browser's focus is in the page, as the view's focus events
-  /// last said.
-  bool _viewHasFocus = true;
-
-  /// The view this screen is in, read while the element is active: the
-  /// observer still hears view focus events after it is deactivated, where
-  /// looking the view up would fail.
-  int? _viewId;
-
   DataExportScreen get _screen => widget.screen;
 
   @override
-  void initState() {
-    super.initState();
-    WidgetsBinding.instance.addObserver(this);
-  }
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    _viewId = View.of(context).viewId;
-  }
-
-  @override
   void dispose() {
-    WidgetsBinding.instance.removeObserver(this);
     _warningButtons.dispose();
     _exportFocus.dispose();
     _dismiss.dispose();
@@ -193,19 +155,12 @@ class _DataExportViewState extends State<_DataExportView>
   ///
   /// Only if Export still has focus then: focus the user moved between the
   /// press and that frame stays theirs.
-  ///
-  /// Not when that frame took the browser's focus off the page, as a busy
-  /// Export does on the web with the semantics tree on: the framework has
-  /// parked focus on the root scope then, which is free as well. Parking on
-  /// the page's scope instead would leave the view's answer to the browser's
-  /// focus coming back until a frame after the landing's hand-off, out of
-  /// reach of [_requestAndHold].
   void _onExportStarts(BuildContext context, DataExportState state) {
     _exportHadFocus = _exportFocus.hasFocus;
     if (!_exportHadFocus) return;
     WidgetsBinding.instance
       ..addPostFrameCallback((_) {
-        if (!mounted || !_viewHasFocus || !_exportFocus.hasFocus) return;
+        if (!mounted || !_exportFocus.hasFocus) return;
         FocusScope.of(
           this.context,
           createDependency: false,
@@ -260,38 +215,9 @@ class _DataExportViewState extends State<_DataExportView>
         if (!mounted || !focusIsFree(this.context, untouched: untouched)) {
           return;
         }
-        if (target(cubit.state) case final node?) {
-          _requestAndHold(node.requestFocus);
-        }
+        target(cubit.state)?.requestFocus();
       })
       ..ensureVisualUpdate();
-  }
-
-  /// Makes the focus [request], and makes it again if applying it brings
-  /// the browser's focus back to the page.
-  ///
-  /// The request applies in a microtask. If the browser's focus had left
-  /// the page, applying it focuses the page again, and the view's focus
-  /// event arrives while it applies: the view answers it first, by focusing
-  /// the first focusable node in the page ([didChangeViewFocus] repeats the
-  /// request after that). The microtask below runs once the request has
-  /// applied, and ends the hold.
-  void _requestAndHold(VoidCallback request) {
-    _heldRequest = request;
-    request();
-    scheduleMicrotask(() {
-      if (identical(_heldRequest, request)) _heldRequest = null;
-    });
-  }
-
-  @override
-  void didChangeViewFocus(ViewFocusEvent event) {
-    if (event.viewId != _viewId) return;
-    _viewHasFocus = event.state == ViewFocusState.focused;
-    final request = _heldRequest;
-    if (request == null || !_viewHasFocus) return;
-    _heldRequest = null;
-    request();
   }
 
   /// The Export button's own node, the one traversable node under the
