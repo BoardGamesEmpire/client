@@ -224,6 +224,25 @@ abstract final class AppRoutes {
   /// The current user's own profile (#547).
   static const profile = '/profile';
 
+  /// Another user's profile (#540): one location for every way in, a row,
+  /// a link or a notification, pushed over whatever opened it. The user's
+  /// own id here builds their own [profile]. Build a concrete location with
+  /// [userOf].
+  static const user = '/users/:$userIdParam';
+
+  /// The id segment of [user].
+  static const userIdParam = 'userId';
+
+  /// The location of the profile of the user [userId] (#540).
+  static String userOf(String userId) =>
+      '/users/${Uri.encodeComponent(userId)}';
+
+  /// The location of the whole collection of the user [userId] (#540): a
+  /// child of [user], so Back returns to their profile.
+  static String userCollectionOf(String userId) =>
+      '${userOf(userId)}/$_userCollectionSegment';
+  static const _userCollectionSegment = 'collection';
+
   /// Every notification the current user has on the active server, read or
   /// not (#475). Top-level: a notification can be about anything, so it
   /// belongs under nothing. Never the [invites] inbox, which lists invites.
@@ -896,6 +915,30 @@ typedef FindPeopleScreenBuilder = Widget? Function(BuildContext context);
 /// [NotYetAvailableScreen].
 typedef ProfileScreenBuilder = Widget? Function(BuildContext context);
 
+/// Builds another user's profile (#540) for the [AppRoutes.user] route,
+/// given the [userId] from the path and the [seed] the opener passed as the
+/// push's `extra`, null for a link, a restored page or a notification.
+/// Supplied by `BgeApp`; returns null under [ProfileScreenBuilder]'s
+/// conditions, in which case the route falls back to
+/// [NotYetAvailableScreen].
+typedef UserProfileScreenBuilder = Widget? Function(
+  BuildContext context,
+  String userId,
+  UserProfileSeed? seed,
+);
+
+/// Builds another user's whole collection (#540) for the
+/// [AppRoutes.userCollectionOf] route, with the same [userId] and [seed] as
+/// [UserProfileScreenBuilder]. Supplied by `BgeApp`; returns null when no
+/// active server is resolvable, or its container lacks the
+/// `GameCollectionRemoteDataSource` or a user session, in which case the
+/// route falls back to [NotYetAvailableScreen].
+typedef UserCollectionScreenBuilder = Widget? Function(
+  BuildContext context,
+  String userId,
+  UserProfileSeed? seed,
+);
+
 /// Builds the Notifications page (#475) for the [AppRoutes.notifications]
 /// route. Supplied by `BgeApp`; the same null contract as
 /// [InviteInboxScreenBuilder]: null when no active server is resolvable, or
@@ -1366,6 +1409,8 @@ GoRouter buildAppRouter({
   FriendsScreenBuilder? friendsBuilder,
   FindPeopleScreenBuilder? findPeopleBuilder,
   ProfileScreenBuilder? profileBuilder,
+  UserProfileScreenBuilder? userProfileBuilder,
+  UserCollectionScreenBuilder? userCollectionBuilder,
   NotificationsScreenBuilder? notificationsBuilder,
   SentInvitesScreenBuilder? sentInvitesBuilder,
   CollectionListScreenBuilder? collectionListBuilder,
@@ -1610,7 +1655,9 @@ GoRouter buildAppRouter({
           // its page in a [BgeTopLevelRoute]. Where the browser owns Back,
           // such a page shows the menu however it was reached, and a page
           // under one shows no in-app arrow. The routes nested beneath them
-          // are not wrapped.
+          // are not wrapped. One route here is no section's top: another
+          // user's profile, [AppRoutes.user] (#540), is pushed over the row
+          // that opened it, on any section, so it is not wrapped either.
           ShellRoute(
             observers: [BgePopupCoverObserver(), modalGuard.shellObserver],
             builder: (context, state, child) => BgeOuterRoute(
@@ -1959,6 +2006,47 @@ GoRouter buildAppRouter({
                         const NotYetAvailableScreen(),
                   ),
                 ),
+              ),
+              // #540: another user's profile, pushed over the row that
+              // opened it, so Back returns there. No menu destination, so a
+              // plain page. The opener's seed comes as the push's `extra`,
+              // and is gone on a link or a restored page.
+              GoRoute(
+                path: AppRoutes.user,
+                pageBuilder: (context, state) {
+                  final id = state.pathParameters[AppRoutes.userIdParam] ?? '';
+                  final extra = state.extra;
+                  return _materialPage(
+                    state,
+                    userProfileBuilder?.call(
+                          context,
+                          id,
+                          extra is UserProfileSeed ? extra : null,
+                        ) ??
+                        const NotYetAvailableScreen(),
+                  );
+                },
+                routes: [
+                  // #540: their whole collection, pushed from the profile's
+                  // See all.
+                  GoRoute(
+                    path: AppRoutes._userCollectionSegment,
+                    pageBuilder: (context, state) {
+                      final id =
+                          state.pathParameters[AppRoutes.userIdParam] ?? '';
+                      final extra = state.extra;
+                      return _materialPage(
+                        state,
+                        userCollectionBuilder?.call(
+                              context,
+                              id,
+                              extra is UserProfileSeed ? extra : null,
+                            ) ??
+                            const NotYetAvailableScreen(),
+                      );
+                    },
+                  ),
+                ],
               ),
               // #475: every notification, pushed from the navigation menu
               // and from the bell's preview. Under the shell, so the page

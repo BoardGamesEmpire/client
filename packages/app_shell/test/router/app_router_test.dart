@@ -821,6 +821,11 @@ void main() {
       ];
     }
 
+    /// Routes directly under the shell that are no section's top: another
+    /// user's profile (#540) is pushed over whatever opened it, a row on any
+    /// section, and is no menu destination.
+    const notSectionTops = {AppRoutes.user};
+
     testWidgets('every route directly under the navigation shell marks its '
         'page', (tester) async {
       final router = await pumpRouter(
@@ -846,7 +851,9 @@ void main() {
         ]),
       );
 
-      for (final route in routes) {
+      expect(routes, containsAll(notSectionTops));
+
+      for (final route in routes.where((r) => !notSectionTops.contains(r))) {
         router.go(route);
         await tester.pumpAndSettle();
 
@@ -880,6 +887,8 @@ void main() {
         '/admin/data-gateways/new',
         '/admin/households',
         '/admin/households/hh-1',
+        '/users/u-2',
+        '/users/u-2/collection',
       ]) {
         router.go(route);
         await tester.pumpAndSettle();

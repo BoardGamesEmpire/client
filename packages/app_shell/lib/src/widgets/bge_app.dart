@@ -556,6 +556,8 @@ class _BgeAppState extends State<BgeApp> {
       friendsBuilder: _buildFriendsRoute,
       findPeopleBuilder: _buildFindPeopleRoute,
       profileBuilder: _buildProfileRoute,
+      userProfileBuilder: _buildUserProfileRoute,
+      userCollectionBuilder: _buildUserCollectionRoute,
       notificationsBuilder: _buildNotificationsRoute,
       sentInvitesBuilder: _buildSentInvitesRoute,
       createHouseholdBuilder: _buildCreateHouseholdRoute,
@@ -1768,6 +1770,8 @@ class _BgeAppState extends State<BgeApp> {
       // for a household the server does not know yet; here it is only
       // whether this composition has a game pool cache to count from.
       gamesEntry: _householdGamesEntry(container),
+      // #540: a member's row opens their profile.
+      onOpenPerson: _openPerson,
     );
   }
 
@@ -2335,6 +2339,8 @@ class _BgeAppState extends State<BgeApp> {
       onFindPeople: _canFindPeople(container)
           ? (ctx) => unawaited(ctx.push<void>(AppRoutes.friendsFind))
           : null,
+      // #540: a row opens the person's profile.
+      onOpenPerson: _openPerson,
     );
   }
 
@@ -2352,6 +2358,8 @@ class _BgeAppState extends State<BgeApp> {
     return FindPeopleScreen(
       store: container.get<FriendshipStore>(),
       users: container.get<UserRemoteDataSource>(),
+      // #540: a row opens the person's profile.
+      onOpenPerson: _openPerson,
     );
   }
 
@@ -3321,6 +3329,8 @@ class _BgeAppState extends State<BgeApp> {
       households: _eventHouseholds(container),
       householdRole: _eventHouseholdRole(container),
       onBack: (ctx) => ctx.pop(),
+      // #540: an attendee's row opens their profile; a guest's opens none.
+      onOpenPerson: _openPerson,
       onWhoAnswered: (ctx) =>
           unawaited(ctx.push<void>(AppRoutes.eventAvailabilityOf(eventId))),
       onEdit: _eventRemote(container) == null
@@ -3822,6 +3832,123 @@ class _BgeAppState extends State<BgeApp> {
     return ProfileScreen(
       remote: container.get<UserProfileRemoteDataSource>(),
       confirmSession: _confirmSession(container),
+    );
+  }
+
+  /// Whether [userId] is the active session's own user, or the server's
+  /// alias for them, `me`, which `GET /users/me/profile` reads as the
+  /// caller (#540).
+  bool _isOwnUser(DependencyContainer container, String userId) {
+    if (userId == 'me') return true;
+    if (!container.isRegistered<UserSessionScope>()) return false;
+    final own = container.get<UserSessionScope>().activeUserId;
+    return own != null && own == userId;
+  }
+
+  /// Another user's profile (#540), under [_buildProfileRoute]'s gate, and
+  /// null under the same conditions. Their own id, as from a link, builds
+  /// what [_buildProfileRoute] builds, never the other-user view of
+  /// themselves.
+  ///
+  /// The friendship section is there where the session reads its friends
+  /// ([_canReadFriends]), and the collection preview where the server has
+  /// the collection client; its See all pushes the person's whole
+  /// collection with the seed the profile has by then. Keyed by the user, so
+  /// one person's page is never another's.
+  Widget? _buildUserProfileRoute(
+    BuildContext context,
+    String userId,
+    UserProfileSeed? seed,
+  ) {
+    final active = widget.bootstrapCubit.activeServerScope?.active;
+    if (active == null) return null;
+
+    final container = active.container;
+    if (!container.isRegistered<UserProfileRemoteDataSource>() ||
+        !container.isRegistered<HouseholdRepository>()) {
+      return null;
+    }
+    if (_isOwnUser(container, userId)) return _buildProfileRoute(context);
+
+    final collections = container.isRegistered<GameCollectionRemoteDataSource>()
+        ? container.get<GameCollectionRemoteDataSource>()
+        : null;
+
+    return UserProfileScreen(
+      key: ValueKey(userId),
+      remote: container.get<UserProfileRemoteDataSource>(),
+      userId: userId,
+      seed: seed,
+      onOpenLink: (uri) => unawaited(GameDetailScreen.openLinkExternally(uri)),
+      friendSection: _canReadFriends(container)
+          ? (context, person) => ProfileFriendSection(
+              store: container.get<FriendshipStore>(),
+              person: UserSummary(
+                id: person.userId,
+                username: person.username ?? '',
+                displayName: person.displayName,
+              ),
+            )
+          : null,
+      collectionSection: collections == null
+          ? null
+          : (context, person) => UserCollectionPreview(
+              remote: collections,
+              userId: userId,
+              onSeeAll: () => unawaited(
+                context.push<void>(
+                  AppRoutes.userCollectionOf(userId),
+                  extra: person,
+                ),
+              ),
+            ),
+    );
+  }
+
+  /// Another user's whole collection (#540): the collection client, under
+  /// [_buildProfileRoute]'s session gate. Null otherwise, which the route
+  /// shows as not yet available. Named by the seed the profile passed, and
+  /// by no one on a link or a restored page. Their own id, and `me`, build
+  /// what [_buildCollectionListRoute] builds: the user's own collection,
+  /// never the other-user view of it.
+  Widget? _buildUserCollectionRoute(
+    BuildContext context,
+    String userId,
+    UserProfileSeed? seed,
+  ) {
+    final active = widget.bootstrapCubit.activeServerScope?.active;
+    if (active == null) return null;
+
+    final container = active.container;
+    if (_isOwnUser(container, userId)) {
+      return _buildCollectionListRoute(context);
+    }
+    if (!container.isRegistered<GameCollectionRemoteDataSource>() ||
+        !container.isRegistered<HouseholdRepository>()) {
+      return null;
+    }
+
+    return UserCollectionScreen(
+      key: ValueKey(userId),
+      remote: container.get<GameCollectionRemoteDataSource>(),
+      userId: userId,
+      personName: seed?.name,
+    );
+  }
+
+  /// Opens [person]'s profile from a row that shows them (#540): your own
+  /// profile for your own row, and theirs, with what the row knows of them
+  /// as the push's `extra`, for anyone else. Pushed, so Back returns to the
+  /// row.
+  void _openPerson(BuildContext context, UserProfileSeed person) {
+    final container =
+        widget.bootstrapCubit.activeServerScope?.active?.container;
+    if (container != null && _isOwnUser(container, person.userId)) {
+      unawaited(context.push<void>(AppRoutes.profile));
+      return;
+    }
+    unawaited(
+      context.push<void>(AppRoutes.userOf(person.userId), extra: person),
     );
   }
 
