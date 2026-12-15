@@ -37,12 +37,17 @@ import 'package:ui_tokens/ui_tokens.dart';
 /// online-only controls require. Only the reason line, the online-only note
 /// and the spinner come and go.
 ///
-/// The node is built here rather than by [BgeInertButton], whose node says
-/// it can take focus in every state: over a disabled tile it would offer a
-/// focus action the tile can't take. Otherwise it is built as that one is:
-/// not enabled and with no tap action while inert, still focusable while
-/// busy, and with the tile's own semantics left out, so its label carries
-/// the second line itself.
+/// The node is built here rather than by [BgeInertButton], whose null
+/// `onPressed` has disabled it in place since #508, with no focus action. Its
+/// node is a container of its own, though, so under this row's
+/// `MergeSemantics` the merged node's own label and enabled flags move onto a
+/// child that is merged in, and the tests that read them off the node (the
+/// label test, the contrast audit) no longer find them. Tests that find the
+/// park by `Focus.of` from the tile meet the button's key-repeat `Focus`
+/// first (#744). The node is built as that one is otherwise: not enabled and
+/// with no tap action while inert, still focusable while busy, and with the
+/// tile's own semantics left out, so its label carries the second line
+/// itself.
 ///
 /// ## Where focus goes when the row turns disabled
 ///

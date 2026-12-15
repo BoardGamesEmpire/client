@@ -648,6 +648,42 @@ void main() {
         expect(tester.getSemantics(leaveRow()).id, node);
       });
 
+      testWidgets('disabled under focus, the merged node reads focused and not '
+          'enabled, with no focus action (#744)', (tester) async {
+        // The probe for moving the row onto `BgeInertButton`: the park says
+        // focused while it holds the place, and the disabled button says
+        // nothing of focus, under one merged node.
+        offline.value = false;
+        await tester.pumpWidget(withLeave(offline: offline));
+        await settleWith(tester, roster: [_member('u-me'), _coOwner]);
+        final node = tester.getSemantics(leaveRow()).id;
+
+        for (var i = 0; i < 5 && !rowFocused(); i++) {
+          await press(tester, LogicalKeyboardKey.tab);
+        }
+        expect(rowFocused(), isTrue);
+
+        offline.value = true;
+        await tester.pump();
+        await tester.pump();
+
+        expect(leaveTile(tester).enabled, isFalse);
+        expect(rowPark(tester).hasPrimaryFocus, isTrue);
+        expect(
+          tester.getSemantics(leaveRow()),
+          isSemantics(
+            label: '$_leaveCopy\n$_onlineOnlyCopy',
+            isButton: true,
+            hasEnabledState: true,
+            isEnabled: false,
+            isFocused: true,
+            hasFocusAction: false,
+            hasTapAction: false,
+          ),
+        );
+        expect(tester.getSemantics(leaveRow()).id, node);
+      });
+
       testWidgets('offline and last owner, only the last-owner reason shows', (
         tester,
       ) async {
