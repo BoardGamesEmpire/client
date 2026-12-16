@@ -353,10 +353,13 @@ version numbers, never user-facing copy. It does not always arrive typed:
 drift hands it back wrapped in `DriftRemoteException`s, which native's
 classifier unwraps, and on web only as text, which `WebStorageInstaller`
 parses back with `SchemaDowngradeError.tryParse`. The file is kept, never
-recovered or wiped. The failure screen offers the reset, which deletes the
-meta database (and with it the server list) and the stored sessions. On
-native it does not delete a server's own database, so a server file the
-downgrade refused stays on disk with nothing pointing at it.
+recovered or wiped on its own. The failure screen offers the reset, which
+the user confirms, and what it deletes is the platform's. On native it is the
+meta database (and with it the server list) and the stored sessions, not a
+server's own database, so a server file the downgrade refused stays on disk
+with nothing pointing at it. On web it is every server database the browser
+holds for the origin, so the refused data is gone, with any changes the server
+never received.
 
 **Foreign keys must be off during destructive migrations.** SQLite cannot
 rewrite tables with FK enforcement on, and `PRAGMA foreign_keys` is a no-op
