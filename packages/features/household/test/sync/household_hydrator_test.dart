@@ -72,8 +72,16 @@ void main() {
     repo = MockHouseholdRepository();
     remote = MockHouseholdRemoteDataSource();
 
-    when(() => repo.cacheHouseholdWithRoster(any(), any()))
-        .thenAnswer((_) async => HouseholdRosterWrite.replaced);
+    when(
+      () => repo.cacheHouseholdWithRoster(
+        any(),
+        any(),
+        ticket: any(named: 'ticket'),
+      ),
+    ).thenAnswer((_) async => HouseholdRosterWrite.replaced);
+    var lastTicket = 0;
+    when(() => repo.readTicket()).thenAnswer((_) => ++lastTicket);
+    when(() => repo.applyPendingRemovals()).thenAnswer((_) async {});
     when(() => repo.purgeableMemberships())
         .thenAnswer((_) async => <String, String>{});
     when(
@@ -85,11 +93,13 @@ void main() {
   });
 
   /// The households the pass wrote, in order.
-  List<String> writtenIds() =>
-      verify(() => repo.cacheHouseholdWithRoster(captureAny(), any())).captured
-          .cast<Household>()
-          .map((h) => h.id)
-          .toList();
+  List<String> writtenIds() => verify(
+    () => repo.cacheHouseholdWithRoster(
+      captureAny(),
+      any(),
+      ticket: any(named: 'ticket'),
+    ),
+  ).captured.cast<Household>().map((h) => h.id).toList();
 
   HouseholdHydrator build({
     int limit = HouseholdRemoteDataSource.maxPageSize,
@@ -138,7 +148,11 @@ void main() {
         await build().hydrate();
 
         final rosters = verify(
-          () => repo.cacheHouseholdWithRoster(any(), captureAny()),
+          () => repo.cacheHouseholdWithRoster(
+            any(),
+            captureAny(),
+            ticket: any(named: 'ticket'),
+          ),
         ).captured.cast<List<HouseholdMember>>();
         expect(rosters.single.single.id, equals('m-h-1'));
         expect(rosters.single.single.householdId, equals('h-1'));
@@ -210,6 +224,112 @@ void main() {
       verify(() => remote.fetchHouseholds(limit: 2)).called(1);
       verifyNever(
         () => remote.fetchHouseholds(page: 2, limit: any(named: 'limit')),
+      );
+    });
+
+    test('each page is written with the ticket taken before its request '
+        '(#577)', () async {
+      final log = <String>[];
+      var next = 10;
+      when(() => repo.readTicket()).thenAnswer((_) {
+        final ticket = next++;
+        log.add('ticket $ticket');
+        return ticket;
+      });
+      when(
+        () => repo.cacheHouseholdWithRoster(
+          any(),
+          any(),
+          ticket: any(named: 'ticket'),
+        ),
+      ).thenAnswer((invocation) async {
+        final household = invocation.positionalArguments.first as Household;
+        log.add('write ${household.id} ${invocation.namedArguments[#ticket]}');
+        return HouseholdRosterWrite.replaced;
+      });
+      when(() => remote.fetchHouseholds(limit: 2)).thenAnswer((_) async {
+        log.add('fetch 1');
+        return _page(
+          ids: ['h-1', 'h-2'],
+          page: 1,
+          limit: 2,
+          total: 3,
+          hasMore: true,
+        );
+      });
+      when(() => remote.fetchHouseholds(page: 2, limit: 2)).thenAnswer((
+        _,
+      ) async {
+        log.add('fetch 2');
+        return _page(
+          ids: ['h-3'],
+          page: 2,
+          limit: 2,
+          total: 3,
+          hasMore: false,
+        );
+      });
+
+      await build(limit: 2).hydrate();
+
+      expect(
+        log,
+        equals([
+          'ticket 10',
+          'fetch 1',
+          'write h-1 10',
+          'write h-2 10',
+          'ticket 11',
+          'fetch 2',
+          'write h-3 11',
+        ]),
+      );
+    });
+  });
+
+  group('HouseholdHydrator — removals held for the session (#1308)', () {
+    test('a pass applies pending removals before it reads', () async {
+      final log = <String>[];
+      when(() => repo.applyPendingRemovals()).thenAnswer((_) async {
+        log.add('apply');
+      });
+      when(() => repo.purgeableMemberships()).thenAnswer((_) async {
+        log.add('purgeable');
+        return <String, String>{};
+      });
+      when(
+        () => remote.fetchHouseholds(
+          page: any(named: 'page'),
+          limit: any(named: 'limit'),
+        ),
+      ).thenAnswer((_) async {
+        log.add('fetch');
+        return _page(
+          ids: ['h-1'],
+          page: 1,
+          limit: 100,
+          total: 1,
+          hasMore: false,
+        );
+      });
+
+      await build().hydrate();
+
+      expect(log, equals(['apply', 'purgeable', 'fetch']));
+    });
+
+    test('a throwing cache read before the pass ends it as failed', () async {
+      when(
+        () => repo.applyPendingRemovals(),
+      ).thenAnswer((_) async => throw StateError('disposed'));
+
+      expect(await build().hydrate(), equals(HydrateOutcome.failed));
+
+      verifyNever(
+        () => remote.fetchHouseholds(
+          page: any(named: 'page'),
+          limit: any(named: 'limit'),
+        ),
       );
     });
   });
@@ -358,6 +478,7 @@ void main() {
         () => repo.cacheHouseholdWithRoster(
           any(that: isA<Household>().having((h) => h.id, 'id', 'h-2')),
           any(),
+          ticket: any(named: 'ticket'),
         ),
       ).thenAnswer((_) async => HouseholdRosterWrite.merged);
 
@@ -785,7 +906,13 @@ void main() {
         ).hydrate();
 
         expect(outcome, HydrateOutcome.failed);
-        verifyNever(() => repo.cacheHouseholdWithRoster(any(), any()));
+        verifyNever(
+          () => repo.cacheHouseholdWithRoster(
+            any(),
+            any(),
+            ticket: any(named: 'ticket'),
+          ),
+        );
         verifyNever(
           () => repo.purgeHouseholdsAbsentFrom(
             any(),
@@ -821,7 +948,13 @@ void main() {
       final outcome = await confirming([false]).hydrate();
 
       expect(outcome, HydrateOutcome.failed);
-      verifyNever(() => repo.cacheHouseholdWithRoster(any(), any()));
+      verifyNever(
+        () => repo.cacheHouseholdWithRoster(
+          any(),
+          any(),
+          ticket: any(named: 'ticket'),
+        ),
+      );
       verifyNever(
         () => repo.purgeHouseholdsAbsentFrom(
           any(),
@@ -900,8 +1033,13 @@ void main() {
         (_) async =>
             _page(ids: ['h-1'], page: 1, limit: 2, total: 5, hasMore: true),
       );
-      when(() => repo.cacheHouseholdWithRoster(any(), any()))
-          .thenThrow(StateError('HouseholdRepositoryImpl has been disposed'));
+      when(
+        () => repo.cacheHouseholdWithRoster(
+          any(),
+          any(),
+          ticket: any(named: 'ticket'),
+        ),
+      ).thenThrow(StateError('HouseholdRepositoryImpl has been disposed'));
 
       expect(await build(limit: 2).hydrate(), equals(HydrateOutcome.failed));
     });
@@ -966,8 +1104,13 @@ void main() {
         (_) async =>
             _page(ids: ['h-1'], page: 1, limit: 2, total: 5, hasMore: true),
       );
-      when(() => repo.cacheHouseholdWithRoster(any(), any()))
-          .thenThrow(StateError('HouseholdRepositoryImpl has been disposed'));
+      when(
+        () => repo.cacheHouseholdWithRoster(
+          any(),
+          any(),
+          ticket: any(named: 'ticket'),
+        ),
+      ).thenThrow(StateError('HouseholdRepositoryImpl has been disposed'));
 
       await build(limit: 2).hydrate();
 

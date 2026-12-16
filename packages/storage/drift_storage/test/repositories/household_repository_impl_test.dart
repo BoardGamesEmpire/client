@@ -476,6 +476,7 @@ void main() {
               ),
             ),
             const [],
+            ticket: repo.readTicket(),
           );
 
           final read = await repo.getHousehold('h-1');
@@ -634,6 +635,7 @@ void main() {
           await repo.cacheHouseholdWithRoster(
             household(name: 'Renamed', languageTagId: portuguese.id),
             const [],
+            ticket: repo.readTicket(),
           );
 
           final read = await repo.getHousehold('h-1');
@@ -1597,7 +1599,7 @@ void main() {
 
         final write = await repo.cacheHouseholdWithRoster(household('h-1'), [
           member('h-1', 'm-me-h-1', _kUserId),
-        ]);
+        ], ticket: repo.readTicket());
 
         expect(write, HouseholdRosterWrite.replaced);
         expect(await otherPool.watchGamePool('h-1').first, isNull);
@@ -1613,11 +1615,11 @@ void main() {
         await repo.cacheHouseholdWithRoster(household('h-1'), [
           member('h-1', 'm-me-h-1', _kUserId),
           member('h-1', 'm-other-h-1', _kOtherUserId),
-        ]);
+        ], ticket: repo.readTicket());
         // Leaves the viewer out, so it is merged and deletes no one.
         final merged = await repo.cacheHouseholdWithRoster(household('h-1'), [
           member('h-1', 'm-other-h-1', _kOtherUserId),
-        ]);
+        ], ticket: repo.readTicket());
 
         expect(merged, HouseholdRosterWrite.merged);
         expect(await myPool.watchGamePool('h-1').first, games);
@@ -1791,14 +1793,14 @@ void main() {
           await repo.cacheHouseholdWithRoster(household(), [
             member('m-me', _kUserId, collectionSharing: false),
             member('m-other', _kOtherUserId),
-          ]),
+          ], ticket: repo.readTicket()),
           HouseholdRosterWrite.replaced,
         );
         await expectKept(stored: false);
         expect(
           await repo.cacheHouseholdWithRoster(household(), [
             member('m-other', _kOtherUserId, collectionSharing: false),
-          ]),
+          ], ticket: repo.readTicket()),
           HouseholdRosterWrite.merged,
         );
         await expectKept(stored: false);
@@ -1807,7 +1809,7 @@ void main() {
         expect(
           await repo.cacheHouseholdWithRoster(household(), [
             member('m-me', _kUserId),
-          ]),
+          ], ticket: repo.readTicket()),
           HouseholdRosterWrite.held,
         );
         await expectKept(stored: false);
@@ -1854,7 +1856,7 @@ void main() {
           await repo.cacheHouseholdWithRoster(household(), [
             older(HouseholdRole.householdMember),
             member('m-other', _kOtherUserId),
-          ]),
+          ], ticket: repo.readTicket()),
           HouseholdRosterWrite.replaced,
         );
         await expectKept('cacheHouseholdWithRoster', 'HouseholdMember');
@@ -1868,7 +1870,7 @@ void main() {
         await repo.cacheHouseholdWithRoster(household(), [
           member('m-me', _kUserId, collectionSharing: false, updatedAt: later),
           member('m-other', _kOtherUserId),
-        ]);
+        ], ticket: repo.readTicket());
         expect((await columns())['m-me'], (false, null));
       });
 
@@ -1930,7 +1932,7 @@ void main() {
         await repo.cacheHouseholdWithRoster(household(), [
           member('m-me', _kUserId),
           member('m-other', _kOtherUserId),
-        ]);
+        ], ticket: repo.readTicket());
         await repo.cacheMember(member('m-me', _kUserId));
         await repo.cacheMembers([member('m-me', _kUserId)]);
         await repo.updateCachedMembers([member('m-me', _kUserId)]);
@@ -1947,7 +1949,7 @@ void main() {
         final write = await repo.cacheHouseholdWithRoster(household(), [
           member('m-me-rejoined', _kUserId),
           member('m-other', _kOtherUserId),
-        ]);
+        ], ticket: repo.readTicket());
 
         expect(write, HouseholdRosterWrite.replaced);
         expect(await excluded(), {'ce-1': 'm-me-rejoined'});

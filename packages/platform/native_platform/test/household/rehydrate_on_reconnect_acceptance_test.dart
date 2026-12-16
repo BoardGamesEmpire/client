@@ -117,8 +117,16 @@ void main() {
     container
       ..registerSingleton<HouseholdRepository>(repo)
       ..registerSingleton<HouseholdRemoteDataSource>(remote);
-    when(() => repo.cacheHouseholdWithRoster(any(), any()))
-        .thenAnswer((_) async => HouseholdRosterWrite.replaced);
+    when(
+      () => repo.cacheHouseholdWithRoster(
+        any(),
+        any(),
+        ticket: any(named: 'ticket'),
+      ),
+    ).thenAnswer((_) async => HouseholdRosterWrite.replaced);
+    var lastTicket = 0;
+    when(() => repo.readTicket()).thenAnswer((_) => ++lastTicket);
+    when(() => repo.applyPendingRemovals()).thenAnswer((_) async {});
     when(() => repo.purgeableMemberships())
         .thenAnswer((_) async => <String, String>{});
     when(
@@ -197,7 +205,13 @@ void main() {
     // Where #302 starts: the list is showing "couldn't refresh", and
     // nothing in the client will ever ask again on its own.
     expect(status.state, equals(HydrationState.failed));
-    verifyNever(() => repo.cacheHouseholdWithRoster(any(), any()));
+    verifyNever(
+      () => repo.cacheHouseholdWithRoster(
+        any(),
+        any(),
+        ticket: any(named: 'ticket'),
+      ),
+    );
 
     await tester.pumpWidget(
       SessionRehydrateTrigger(
@@ -222,7 +236,13 @@ void main() {
     await tester.pumpAndSettle();
 
     verify(() => remote.fetchHouseholds()).called(1);
-    verify(() => repo.cacheHouseholdWithRoster(any(), any())).called(1);
+    verify(
+      () => repo.cacheHouseholdWithRoster(
+        any(),
+        any(),
+        ticket: any(named: 'ticket'),
+      ),
+    ).called(1);
     expect(status.state, equals(HydrationState.refreshed));
   });
 

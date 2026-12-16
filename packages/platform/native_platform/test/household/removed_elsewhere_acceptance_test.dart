@@ -159,6 +159,74 @@ void main() {
     final listed = await repo.getHouseholds();
     expect(listed.map((h) => h.id), equals(['h-server']));
   });
+
+  test('a multi-page pass whose page 2 was read before a Leave leaves the '
+      'household off the list (#1308)', () async {
+    // The purge is page 1 only, so nothing after the Leave would take the
+    // household off the list once page 2 wrote the viewer's row back.
+    await repo.cacheHouseholdWithRoster(
+      _household('h-left'),
+      [_member('h-left', _kUserId), _member('h-left', _kOtherUserId)],
+      ticket: repo.readTicket(),
+    );
+    final pageTwo = Completer<PaginatedResult<HouseholdWithMembers>>();
+    final pageTwoRequested = Completer<void>();
+    when(() => remote.fetchHouseholds(limit: 1)).thenAnswer(
+      (_) async => PaginatedResult(
+        items: [
+          (
+            household: _household('h-kept'),
+            members: [_member('h-kept', _kUserId)],
+          ),
+        ],
+        meta: const PaginationMeta(
+          page: 1,
+          limit: 1,
+          total: 2,
+          totalPages: 2,
+          hasMore: true,
+        ),
+      ),
+    );
+    when(() => remote.fetchHouseholds(page: 2, limit: 1)).thenAnswer((_) {
+      pageTwoRequested.complete();
+      return pageTwo.future;
+    });
+
+    final pass = HouseholdHydrator(
+      repository: repo,
+      remote: remote,
+      limit: 1,
+    ).hydrate();
+    // Page 2's request is out. The Leave lands, and then the page is read.
+    await pageTwoRequested.future;
+    await repo.removeCachedMember('h-left', _kUserId);
+    pageTwo.complete(
+      PaginatedResult(
+        items: [
+          (
+            household: _household('h-left'),
+            members: [
+              _member('h-left', _kUserId),
+              _member('h-left', _kOtherUserId),
+            ],
+          ),
+        ],
+        meta: const PaginationMeta(
+          page: 2,
+          limit: 1,
+          total: 2,
+          totalPages: 2,
+          hasMore: false,
+        ),
+      ),
+    );
+
+    expect(await pass, equals(HydrateOutcome.drained));
+    final listed = await repo.getHouseholds();
+    expect(listed.map((h) => h.id), equals(['h-kept']));
+    expect(await repo.getCurrentUserMember('h-left'), isNull);
+  });
 }
 
 List<String> _listed(HouseholdListState state) => switch (state) {

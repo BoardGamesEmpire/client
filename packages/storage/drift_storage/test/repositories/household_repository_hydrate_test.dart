@@ -66,11 +66,11 @@ void main() {
       await repo.cacheHouseholdWithRoster(_household('h-1'), [
         _member('h-1', _kUserId),
         _member('h-1', _kOtherUserId),
-      ]);
+      ], ticket: repo.readTicket());
 
       final write = await repo.cacheHouseholdWithRoster(_household('h-1'), [
         _member('h-1', _kUserId),
-      ]);
+      ], ticket: repo.readTicket());
 
       expect(write, equals(HouseholdRosterWrite.replaced));
       final members = await repo.getMembers('h-1');
@@ -89,6 +89,7 @@ void main() {
       final write = await repo.cacheHouseholdWithRoster(
         _household('h-1', name: 'Server'),
         [_member('h-1', _kUserId)],
+        ticket: repo.readTicket(),
       );
 
       expect(write, equals(HouseholdRosterWrite.held));
@@ -116,6 +117,7 @@ void main() {
           _member('h-1', _kUserId, username: 'alexd', displayName: 'Alex'),
           _member('h-1', 'user-third', username: 'cy'),
         ],
+        ticket: repo.readTicket(),
       );
 
       expect(write, equals(HouseholdRosterWrite.held));
@@ -138,6 +140,7 @@ void main() {
       final write = await repo.cacheHouseholdWithRoster(
         _household(id, name: 'Server'),
         [_member(id, _kUserId), _member(id, _kOtherUserId)],
+        ticket: repo.readTicket(),
       );
 
       expect(write, equals(HouseholdRosterWrite.held));
@@ -154,11 +157,12 @@ void main() {
       await repo.cacheHouseholdWithRoster(_household('h-1'), [
         _member('h-1', _kUserId),
         _member('h-1', _kOtherUserId),
-      ]);
+      ], ticket: repo.readTicket());
 
       final write = await repo.cacheHouseholdWithRoster(
         _household('h-1', name: 'Renamed'),
         const [],
+        ticket: repo.readTicket(),
       );
 
       expect(write, equals(HouseholdRosterWrite.merged));
@@ -179,11 +183,11 @@ void main() {
         _member('h-1', _kUserId),
         _member('h-1', _kOtherUserId),
         _member('h-1', 'user-third'),
-      ]);
+      ], ticket: repo.readTicket());
 
       final write = await repo.cacheHouseholdWithRoster(_household('h-1'), [
         _member('h-1', _kOtherUserId),
-      ]);
+      ], ticket: repo.readTicket());
 
       expect(write, equals(HouseholdRosterWrite.merged));
       final members = await repo.getMembers('h-1');
@@ -203,7 +207,7 @@ void main() {
           avatarUrl: 'https://x/a.png',
         ),
         _member('h-1', _kOtherUserId, username: 'bea'),
-      ]);
+      ], ticket: repo.readTicket());
 
       final members = await repo.watchMembers('h-1').first;
       final byUser = {for (final m in members) m.userId: m};
@@ -227,11 +231,11 @@ void main() {
             displayName: 'Alex',
             avatarUrl: 'https://x/a.png',
           ),
-        ]);
+        ], ticket: repo.readTicket());
 
         await repo.cacheHouseholdWithRoster(_household('h-1'), [
           _member('h-1', _kUserId, username: 'alexd'),
-        ]);
+        ], ticket: repo.readTicket());
 
         final member = (await repo.getMembers('h-1')).single;
         expect(member.username, 'alexd');
@@ -258,10 +262,10 @@ void main() {
         // apart, and nothing here needs to.
         await repo.cacheHouseholdWithRoster(_household('h-kept'), [
           _member('h-kept', _kUserId),
-        ]);
+        ], ticket: repo.readTicket());
         await repo.cacheHouseholdWithRoster(_household('h-gone'), [
           _member('h-gone', _kUserId),
-        ]);
+        ], ticket: repo.readTicket());
         final purgeable = await repo.purgeableMemberships();
 
         final purged = await repo.purgeHouseholdsAbsentFrom({
@@ -284,7 +288,7 @@ void main() {
       await repo.cacheHouseholdWithRoster(_household('h-shared'), [
         _member('h-shared', _kUserId),
         _member('h-shared', _kOtherUserId),
-      ]);
+      ], ticket: repo.readTicket());
       final purgeable = await repo.purgeableMemberships();
 
       final purged = await repo.purgeHouseholdsAbsentFrom(
@@ -330,7 +334,7 @@ void main() {
       // The edit hands it to the queue while the snapshot is in flight.
       await repo.cacheHouseholdWithRoster(_household('h-1'), [
         _member('h-1', _kUserId),
-      ]);
+      ], ticket: repo.readTicket());
       final purgeable = await repo.purgeableMemberships();
       await (db.update(db.householdsTable)..where((t) => t.id.equals('h-1')))
           .write(const HouseholdsTableCompanion(isDirty: Value(true)));
@@ -350,7 +354,7 @@ void main() {
       // handed someone else's row.
       await repo.cacheHouseholdWithRoster(_household('h-theirs'), [
         _member('h-theirs', _kOtherUserId),
-      ]);
+      ], ticket: repo.readTicket());
 
       final purged = await repo.purgeHouseholdsAbsentFrom(
         const {},
@@ -438,11 +442,12 @@ void main() {
       // later one. The server gave the rejoined membership a new id.
       await repo.cacheHouseholdWithRoster(_household('h-1'), [
         _member('h-1', _kUserId, id: 'm-before'),
-      ]);
+      ], ticket: repo.readTicket());
       final purgeable = await repo.purgeableMemberships();
-      await anotherTab().cacheHouseholdWithRoster(_household('h-1'), [
+      final tab = anotherTab();
+      await tab.cacheHouseholdWithRoster(_household('h-1'), [
         _member('h-1', _kUserId, id: 'm-rejoined'),
-      ]);
+      ], ticket: tab.readTicket());
 
       final purged = await repo.purgeHouseholdsAbsentFrom(
         const {},
@@ -461,7 +466,7 @@ void main() {
       final purgeable = await repo.purgeableMemberships();
       await repo.cacheHouseholdWithRoster(_household('h-joined'), [
         _member('h-joined', _kUserId),
-      ]);
+      ], ticket: repo.readTicket());
 
       final purged = await repo.purgeHouseholdsAbsentFrom(
         const {},
@@ -487,6 +492,458 @@ void main() {
 
       expect(purged, equals({'h-server'}));
       expect(await repo.getHouseholds(), isEmpty);
+    });
+  });
+
+  group('request tickets (#577)', () {
+    HouseholdSettings settings(MemberInvitePolicy policy) => HouseholdSettings(
+      memberInvitePolicy: policy,
+      gamePoolReach: Reach.friends,
+    );
+
+    Household withPolicy(MemberInvitePolicy policy) =>
+        _household('h-1').copyWith(settings: settings(policy));
+
+    Future<void> seed() async {
+      await repo.cacheHouseholdWithRoster(
+        withPolicy(MemberInvitePolicy.needsApproval),
+        [_member('h-1', _kUserId), _member('h-1', _kOtherUserId)],
+        ticket: repo.readTicket(),
+      );
+    }
+
+    test(
+      'a page read before an edit does not write the old name back',
+      () async {
+        await seed();
+        final ticket = repo.readTicket();
+
+        await repo.cacheHousehold(_household('h-1', name: 'Annex'));
+        await repo.cacheHouseholdWithRoster(
+          _household('h-1', name: 'Den'),
+          [_member('h-1', _kUserId), _member('h-1', _kOtherUserId)],
+          ticket: ticket,
+        );
+
+        expect((await repo.getHousehold('h-1'))!.name, equals('Annex'));
+      },
+    );
+
+    test(
+      'a page read before a policy-only edit keeps the new policy',
+      () async {
+        // The edit leaves `updatedAt` alone, as the server does for a
+        // settings-only PATCH, so only the ticket tells the copies apart.
+        await seed();
+        final ticket = repo.readTicket();
+
+        await repo.cacheHousehold(withPolicy(MemberInvitePolicy.off));
+        await repo.cacheHouseholdWithRoster(
+          withPolicy(MemberInvitePolicy.needsApproval),
+          [_member('h-1', _kUserId), _member('h-1', _kOtherUserId)],
+          ticket: ticket,
+        );
+
+        final cached = await repo.getHousehold('h-1');
+        expect(cached!.settings!.memberInvitePolicy, MemberInvitePolicy.off);
+      },
+    );
+
+    test('a page read before a role change keeps the new role', () async {
+      await seed();
+      final ticket = repo.readTicket();
+
+      await repo.updateCachedMembers([
+        _member(
+          'h-1',
+          _kOtherUserId,
+        ).copyWith(role: HouseholdRole.householdAdmin),
+      ]);
+      await repo.cacheHouseholdWithRoster(
+        _household('h-1'),
+        [_member('h-1', _kUserId), _member('h-1', _kOtherUserId)],
+        ticket: ticket,
+      );
+
+      final members = await repo.getMembers('h-1');
+      final other = members.singleWhere((m) => m.userId == _kOtherUserId);
+      expect(other.role, HouseholdRole.householdAdmin);
+      // The member the role change did not touch is still written.
+      expect(members.map((m) => m.userId), contains(_kUserId));
+    });
+
+    test('a page read before a transfer keeps both new roles', () async {
+      await seed();
+      final ticket = repo.readTicket();
+
+      await repo.updateCachedMembers([
+        _member(
+          'h-1',
+          _kOtherUserId,
+        ).copyWith(role: HouseholdRole.householdOwner),
+        _member(
+          'h-1',
+          _kUserId,
+        ).copyWith(role: HouseholdRole.householdAdmin),
+      ]);
+      await repo.cacheHouseholdWithRoster(
+        _household('h-1'),
+        [_member('h-1', _kUserId), _member('h-1', _kOtherUserId)],
+        ticket: ticket,
+      );
+
+      expect(
+        {for (final m in await repo.getMembers('h-1')) m.userId: m.role},
+        {
+          _kOtherUserId: HouseholdRole.householdOwner,
+          _kUserId: HouseholdRole.householdAdmin,
+        },
+      );
+    });
+
+    test(
+      "a page read before a create's answer does not write over it",
+      () async {
+        final created = await repo.create(name: 'Just made');
+        final ticket = repo.readTicket();
+
+        await repo.reconcileCreatedHousehold(
+          created.household.copyWith(
+            id: 'h-server',
+            isDirty: false,
+            isLocalOnly: false,
+          ),
+          localId: created.household.id,
+          completedSyncQueueId: created.syncQueueId,
+        );
+        await repo.cacheHouseholdWithRoster(
+          _household('h-server', name: 'Older'),
+          [_member('h-server', _kUserId)],
+          ticket: ticket,
+        );
+
+        expect((await repo.getHousehold('h-server'))!.name, 'Just made');
+        expect(
+          (await repo.getCurrentUserMember('h-server'))!.role,
+          HouseholdRole.householdOwner,
+        );
+      },
+    );
+
+    test('a queue-owned household takes no server copy, whatever its '
+        'ticket', () async {
+      await _seedHousehold(db, id: 'h-1', name: 'Local edit', isDirty: true);
+      await _seedMember(db, householdId: 'h-1', userId: _kUserId);
+
+      final write = await repo.cacheHouseholdWithRoster(
+        _household('h-1', name: 'Server'),
+        [_member('h-1', _kUserId), _member('h-1', _kOtherUserId)],
+        ticket: repo.readTicket(),
+      );
+
+      expect(write, equals(HouseholdRosterWrite.held));
+      expect((await repo.getHousehold('h-1'))!.name, equals('Local edit'));
+      expect(
+        (await repo.getMembers('h-1')).map((m) => m.userId),
+        equals([_kUserId]),
+      );
+    });
+
+    test('a page read after the edit writes over it', () async {
+      await seed();
+      await repo.cacheHousehold(_household('h-1', name: 'Annex'));
+      final ticket = repo.readTicket();
+
+      await repo.cacheHouseholdWithRoster(
+        _household('h-1', name: 'Barn'),
+        [_member('h-1', _kUserId)],
+        ticket: ticket,
+      );
+
+      expect((await repo.getHousehold('h-1'))!.name, equals('Barn'));
+      expect(
+        (await repo.getMembers('h-1')).map((m) => m.userId),
+        equals([_kUserId]),
+      );
+    });
+
+    test('the same copy cached twice at one ticket is unchanged', () async {
+      final ticket = repo.readTicket();
+      final roster = [_member('h-1', _kUserId), _member('h-1', _kOtherUserId)];
+
+      await repo.cacheHouseholdWithRoster(
+        _household('h-1', name: 'Den'),
+        roster,
+        ticket: ticket,
+      );
+      await repo.cacheHouseholdWithRoster(
+        _household('h-1', name: 'Den'),
+        roster,
+        ticket: ticket,
+      );
+
+      expect((await repo.getHousehold('h-1'))!.name, equals('Den'));
+      expect(await repo.getMembers('h-1'), hasLength(2));
+    });
+
+    test(
+      'a page read before a cacheMember answer does not overwrite it',
+      () async {
+        await seed();
+        final ticket = repo.readTicket();
+
+        await repo.cacheMember(
+          _member(
+            'h-1',
+            _kOtherUserId,
+          ).copyWith(role: HouseholdRole.householdAdmin),
+        );
+        await repo.cacheHouseholdWithRoster(
+          _household('h-1'),
+          [_member('h-1', _kUserId), _member('h-1', _kOtherUserId)],
+          ticket: ticket,
+        );
+
+        final other = (await repo.getMembers(
+          'h-1',
+        )).singleWhere((m) => m.userId == _kOtherUserId);
+        expect(other.role, HouseholdRole.householdAdmin);
+      },
+    );
+
+    test('a page read before an edit does not drop a member a newer answer '
+        'wrote', () async {
+      // The roster replace respects member-row tickets: a member the older
+      // page omits, but a newer answer wrote, stays.
+      await seed();
+      final ticket = repo.readTicket();
+
+      await repo.updateCachedMembers([
+        _member(
+          'h-1',
+          _kOtherUserId,
+        ).copyWith(role: HouseholdRole.householdAdmin),
+      ]);
+      await repo.cacheHouseholdWithRoster(
+        _household('h-1'),
+        [_member('h-1', _kUserId)],
+        ticket: ticket,
+      );
+
+      expect(
+        (await repo.getMembers('h-1')).map((m) => m.userId),
+        unorderedEquals([_kUserId, _kOtherUserId]),
+      );
+    });
+  });
+
+  group('removals held for the session (#1308)', () {
+    final roster = [_member('h-1', _kUserId), _member('h-1', _kOtherUserId)];
+
+    Future<void> seed() => repo.cacheHouseholdWithRoster(
+      _household('h-1'),
+      roster,
+      ticket: repo.readTicket(),
+    );
+
+    Future<void> refuseMemberDeletes() => db.customStatement(
+      'CREATE TRIGGER refuse_member_delete BEFORE DELETE ON '
+      'household_members '
+      "BEGIN SELECT RAISE(ABORT, 'refused'); END",
+    );
+
+    Future<void> allowMemberDeletes() =>
+        db.customStatement('DROP TRIGGER refuse_member_delete');
+
+    test("a page read before a Leave does not bring the viewer's membership "
+        'back', () async {
+      await seed();
+      final ticket = repo.readTicket();
+
+      await repo.removeCachedMember('h-1', _kUserId);
+      final write = await repo.cacheHouseholdWithRoster(
+        _household('h-1'),
+        roster,
+        ticket: ticket,
+      );
+
+      expect(write, equals(HouseholdRosterWrite.replaced));
+      expect(await repo.getCurrentUserMember('h-1'), isNull);
+      expect(await repo.getHouseholds(), isEmpty);
+      expect(await repo.watchHouseholds().first, isEmpty);
+    });
+
+    test('a page read after a removal is admitted: a re-join shows '
+        'again', () async {
+      await seed();
+      await repo.removeCachedMember('h-1', _kUserId);
+      final ticket = repo.readTicket();
+
+      await repo.cacheHouseholdWithRoster(
+        _household('h-1'),
+        roster,
+        ticket: ticket,
+      );
+
+      expect(await repo.getCurrentUserMember('h-1'), isNotNull);
+      expect((await repo.getHouseholds()).map((h) => h.id), ['h-1']);
+    });
+
+    test('a removal whose delete failed is applied by applyPendingRemovals '
+        '(#1308)', () async {
+      await seed();
+      await refuseMemberDeletes();
+
+      await expectLater(
+        repo.removeCachedMember('h-1', _kUserId),
+        throwsA(anything),
+      );
+      expect(await repo.getCurrentUserMember('h-1'), isNotNull);
+
+      await allowMemberDeletes();
+      await repo.applyPendingRemovals();
+
+      expect(await repo.getCurrentUserMember('h-1'), isNull);
+      expect(await repo.getHouseholds(), isEmpty);
+    });
+
+    test('a pending removal is applied once, and a later pass leaves a '
+        're-joined row alone', () async {
+      await seed();
+      await refuseMemberDeletes();
+      await expectLater(
+        repo.removeCachedMember('h-1', _kUserId),
+        throwsA(anything),
+      );
+      await allowMemberDeletes();
+      await repo.applyPendingRemovals();
+      // The user re-joined: a newer read brings the membership back, and
+      // nothing is pending any more.
+      await repo.cacheHouseholdWithRoster(
+        _household('h-1'),
+        roster,
+        ticket: repo.readTicket(),
+      );
+
+      await repo.applyPendingRemovals();
+
+      expect(await repo.getCurrentUserMember('h-1'), isNotNull);
+    });
+
+    test('a pending removal a newer read has overtaken is dropped, not '
+        'applied', () async {
+      await seed();
+      await refuseMemberDeletes();
+      await expectLater(
+        repo.removeCachedMember('h-1', _kUserId),
+        throwsA(anything),
+      );
+      await allowMemberDeletes();
+      // The leave was refused elsewhere, or the user re-joined: a read sent
+      // after the removal lists the viewer.
+      await repo.cacheHouseholdWithRoster(
+        _household('h-1'),
+        roster,
+        ticket: repo.readTicket(),
+      );
+
+      await repo.applyPendingRemovals();
+
+      expect(await repo.getCurrentUserMember('h-1'), isNotNull);
+    });
+
+    test('applyPendingRemovals never throws, and keeps a removal that still '
+        'fails', () async {
+      await seed();
+      await refuseMemberDeletes();
+      await expectLater(
+        repo.removeCachedMember('h-1', _kUserId),
+        throwsA(anything),
+      );
+
+      await repo.applyPendingRemovals();
+      expect(await repo.getCurrentUserMember('h-1'), isNotNull);
+
+      await allowMemberDeletes();
+      await repo.applyPendingRemovals();
+      expect(await repo.getCurrentUserMember('h-1'), isNull);
+    });
+
+    test('a stale page after a failed delete is refused, and the next pass '
+        'deletes the row', () async {
+      await seed();
+      final ticket = repo.readTicket();
+      await refuseMemberDeletes();
+      await expectLater(
+        repo.removeCachedMember('h-1', _kUserId),
+        throwsA(anything),
+      );
+      await allowMemberDeletes();
+
+      await repo.applyPendingRemovals();
+      await repo.cacheHouseholdWithRoster(
+        _household('h-1'),
+        roster,
+        ticket: ticket,
+      );
+
+      expect(await repo.getCurrentUserMember('h-1'), isNull);
+    });
+
+    test('a role answer that lands after a removal whose delete failed '
+        'leaves the removal pending', () async {
+      // The role change went out first, so the server made it before the
+      // removal; its answer only arrived later.
+      await seed();
+      await refuseMemberDeletes();
+      await expectLater(
+        repo.removeCachedMember('h-1', _kOtherUserId),
+        throwsA(anything),
+      );
+      await repo.updateCachedMembers([
+        _member(
+          'h-1',
+          _kOtherUserId,
+        ).copyWith(role: HouseholdRole.householdAdmin),
+      ]);
+      await allowMemberDeletes();
+
+      await repo.applyPendingRemovals();
+
+      expect(
+        (await repo.getMembers('h-1')).map((m) => m.userId),
+        equals([_kUserId]),
+      );
+    });
+
+    test('a pending removal leaves alone a membership another tab cached '
+        'since', () async {
+      // The Leave's delete failed here; the user re-joined, and another tab
+      // over the same storage cached the new membership, which the server
+      // gave a new id, before this tab's next pass.
+      await seed();
+      await refuseMemberDeletes();
+      await expectLater(
+        repo.removeCachedMember('h-1', _kUserId),
+        throwsA(anything),
+      );
+      await allowMemberDeletes();
+      final clock = FixedClockService(_t);
+      final otherTab = HouseholdRepositoryImpl(
+        db: db,
+        currentUserId: () => _kUserId,
+        syncQueue: SyncQueueRepositoryImpl(db, clock, userId: _kUserId),
+        clock: clock,
+      );
+      await otherTab.cacheHouseholdWithRoster(_household('h-1'), [
+        _member('h-1', _kUserId, id: 'm-rejoined'),
+        _member('h-1', _kOtherUserId),
+      ], ticket: otherTab.readTicket());
+
+      await repo.applyPendingRemovals();
+
+      expect((await repo.getCurrentUserMember('h-1'))?.id, 'm-rejoined');
+      expect((await repo.getHouseholds()).map((h) => h.id), ['h-1']);
     });
   });
 }

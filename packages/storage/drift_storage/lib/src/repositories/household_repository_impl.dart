@@ -1,12 +1,18 @@
 import 'package:cuid2/cuid2.dart';
 import 'package:drift/drift.dart';
 import 'package:drift_storage/src/databases/server_database.dart';
+import 'package:drift_storage/src/repositories/cache_tickets.dart';
 import 'package:drift_storage/src/repositories/household_game_pool_repository_impl.dart';
 import 'package:drift_storage/src/repositories/queued_discard.dart';
 import 'package:drift_storage/src/repositories/watch_disposal.dart';
 import 'package:interfaces/repositories.dart';
 import 'package:interfaces/services.dart';
 import 'package:models/domain.dart';
+
+/// A member row's identity in the ticket ledger: the membership, which the
+/// server keeps one of per person and household, whatever id the row has
+/// (#577).
+typedef _MemberKey = ({String householdId, String userId});
 
 /// Read cache + cache-writer implementation of [HouseholdRepository].
 ///
@@ -98,12 +104,16 @@ import 'package:models/domain.dart';
 /// write here touches; reads show it on their own row only ([_mapMember]).
 ///
 /// This device's own membership changes go straight to the server (#122).
-/// Their answers are written through [cacheMember] and [removeCachedMember].
-/// A hydrate that read the roster before such a change can write the old
-/// roster back after it. The caller therefore marks the list stale and runs
-/// another pass (`refreshAfterMembershipChange`), and that pass corrects it.
-/// Nothing is queued, so there is no pending window to hold against the two
-/// writers above (see [HouseholdRepository]).
+/// Their answers are written through [updateCachedMembers] and
+/// [removeCachedMember]. A hydrate that read the roster before such a
+/// change would write the old roster back after it, so each server copy of a
+/// household or a member row carries a request ticket, and a copy older than
+/// the newest ticket that wrote the row is skipped (#577). The tickets are
+/// in memory, per repository, and so end with the user session this
+/// repository lives in. The caller still marks the list stale and runs
+/// another pass (`refreshAfterMembershipChange`), to pick up whatever else
+/// moved. Nothing is queued, so there is no pending window to hold against the
+/// two writers above (see [HouseholdRepository]).
 ///
 /// A household's reach does not open these reads to non-members: they read
 /// households through another user's profile (#540), and the gate here stays
@@ -141,6 +151,27 @@ class HouseholdRepositoryImpl
   /// with the sync-queue and collection timestamps against the same
   /// server.
   final ClockService _clock;
+
+  /// Orders the server copies this repository writes (#577). In memory and
+  /// per instance: this repository is the user session's, so the tickets end
+  /// with it, and none is stored.
+  final CacheTicketCounter _tickets = CacheTicketCounter();
+  final CacheTicketLedger<String> _householdTickets =
+      CacheTicketLedger<String>();
+  final CacheTicketLedger<_MemberKey> _memberTickets =
+      CacheTicketLedger<_MemberKey>();
+
+  /// The memberships [removeCachedMember] was told to remove and has not
+  /// yet deleted (#1308), for [applyPendingRemovals], each to the id of the
+  /// member row it found, or null if it never read one. In memory like the
+  /// ledger, and gone with the session.
+  final Map<_MemberKey, String?> _pendingRemovals = {};
+
+  static _MemberKey _memberKey(String householdId, String userId) =>
+      (householdId: householdId, userId: userId);
+
+  @override
+  int readTicket() => _tickets.take();
 
   /// Close-on-dispose machinery lives in the shared [WatchDisposal]
   /// mixin (#135, one fix surface with `SyncQueueRepositoryImpl`): the
@@ -214,18 +245,23 @@ class HouseholdRepositoryImpl
   @override
   Future<void> cacheHousehold(Household household) async {
     checkNotDisposed();
-    await _writeServerHousehold(household);
+    // A write's answer: ticketed now, when it has arrived.
+    await _writeServerHousehold(household, _tickets.take());
   }
 
-  /// Upserts a server copy of a household, except over a row that is
-  /// `isDirty` or `isLocalOnly`: that row is left alone, flags and values.
-  /// The sync queue owns it until the server acknowledges the change, and
-  /// only the acknowledgement clears it ([_acknowledgeHousehold]). A server
-  /// tombstone over such a row is skipped too; the queued operation settles
-  /// it when it drains.
-  Future<void> _writeServerHousehold(Household household) {
+  /// Upserts a server copy of a household taken at [ticket], except over a
+  /// row that is `isDirty` or `isLocalOnly`: that row is left alone, flags and
+  /// values. The sync queue owns it until the server acknowledges the change,
+  /// and only the acknowledgement clears it ([_acknowledgeHousehold]). A
+  /// server tombstone over such a row is skipped too; the queued operation
+  /// settles it when it drains.
+  ///
+  /// A copy older than the newest ticket that wrote the household is skipped
+  /// (#577).
+  Future<void> _writeServerHousehold(Household household, int ticket) async {
+    if (!_householdTickets.wrote(household.id, ticket)) return;
     final row = _serverHouseholdCompanion(household);
-    return _db
+    await _db
         .into(_db.householdsTable)
         .insert(
           row,
@@ -338,23 +374,35 @@ class HouseholdRepositoryImpl
   @override
   Future<void> cacheMember(HouseholdMember member) async {
     checkNotDisposed();
-    await _upsertMembers([member]);
+    // A write's answer: ticketed now, when it has arrived (#577).
+    await _upsertMembers(_admittedMembers([member], _tickets.take()));
   }
 
   @override
   Future<void> cacheMembers(List<HouseholdMember> members) async {
     checkNotDisposed();
-    await _upsertMembers(members);
+    await _upsertMembers(_admittedMembers(members, _tickets.take()));
   }
 
   @override
   Future<void> updateCachedMembers(List<HouseholdMember> members) async {
     checkNotDisposed();
+    // A write's answer: ticketed now, when it has arrived (#577). It never
+    // clears a removal recorded before it arrived: the server could change
+    // the member only while they were one, so it made the removal after
+    // this, and a removal whose delete failed stays pending (#1308).
+    final ticket = _tickets.take();
+    final admitted = [
+      for (final m in members)
+        if (!_memberTickets.isRemoved(_memberKey(m.householdId, m.userId)) &&
+            _memberTickets.wrote(_memberKey(m.householdId, m.userId), ticket))
+          m,
+    ];
     // An update matches on the same `(householdId, userId)` pair the
     // upserts conflict on, so it replaces a synthesized owner row's id as
     // they do.
     await _db.batch((b) {
-      for (final m in members) {
+      for (final m in admitted) {
         _writeSharingIfNewer(b, m);
         b.update(
           _db.householdMembersTable,
@@ -369,20 +417,78 @@ class HouseholdRepositoryImpl
   @override
   Future<void> removeCachedMember(String householdId, String userId) async {
     checkNotDisposed();
-    await _db.transaction(() async {
-      // The game pool [userId] read as a member goes with their membership
-      // (#492).
+    // Recorded before the delete, and kept for the session (#1308): a page
+    // read before this call, written after it, does not bring the row back.
+    // The entry stays pending until the delete has succeeded, so a failed
+    // delete is retried by [applyPendingRemovals].
+    final key = _memberKey(householdId, userId);
+    _memberTickets.removed(key, _tickets.take());
+    _pendingRemovals[key] = null;
+    await _deletePendingMember(key);
+    _pendingRemovals.remove(key);
+  }
+
+  @override
+  Future<void> applyPendingRemovals() async {
+    for (final key in [..._pendingRemovals.keys]) {
+      // A read taken after the removal that listed the member, a re-join or
+      // a leave refused elsewhere, has already settled it: the row is the
+      // server's again, and deleting it would undo that.
+      if (!_memberTickets.isRemoved(key)) {
+        _pendingRemovals.remove(key);
+        continue;
+      }
+      try {
+        checkNotDisposed();
+        await _deletePendingMember(key);
+        _pendingRemovals.remove(key);
+      } on Object {
+        // Best effort, as a hydrate pass's cache writes are: a row that
+        // still fails stays pending for the next pass.
+      }
+    }
+  }
+
+  /// Deletes the member row of the pending removal [key], with the game pool
+  /// its user read as a member (#492), in one transaction.
+  ///
+  /// The row's id is kept with the pending removal before the delete runs,
+  /// so a retry deletes that membership and no other (#1308). A user who
+  /// re-joined has a new one, which another tab over the same storage may
+  /// have cached since, and none of this repository's tickets saw it.
+  Future<void> _deletePendingMember(_MemberKey key) => _db.transaction(
+    () async {
+      final (:householdId, :userId) = key;
+      final row =
+          await (_db.select(_db.householdMembersTable)..where(
+                (t) =>
+                    t.householdId.equals(householdId) & t.userId.equals(userId),
+              ))
+              .getSingleOrNull();
+      final removedId = _pendingRemovals[key];
+      if (row == null || (removedId != null && row.id != removedId)) return;
+      _pendingRemovals[key] = row.id;
       await deleteCachedGamePools(
         _db,
         (column) => column.equals(householdId),
         userId: userId,
       );
-      await (_db.delete(_db.householdMembersTable)..where(
-            (t) => t.householdId.equals(householdId) & t.userId.equals(userId),
-          ))
-          .go();
-    });
-  }
+      await (_db.delete(
+        _db.householdMembersTable,
+      )..where((t) => t.id.equals(row.id))).go();
+    },
+  );
+
+  /// The members of [members] a copy taken at [ticket] may write, in order,
+  /// each recorded as written at it (#577). One a newer write or removal has
+  /// been to is left out, and recorded for nothing.
+  List<HouseholdMember> _admittedMembers(
+    List<HouseholdMember> members,
+    int ticket,
+  ) => [
+    for (final m in members)
+      if (_memberTickets.wrote(_memberKey(m.householdId, m.userId), ticket)) m,
+  ];
 
   Future<void> _upsertMembers(List<HouseholdMember> members) async {
     await _db.batch((b) {
@@ -430,8 +536,9 @@ class HouseholdRepositoryImpl
   @override
   Future<HouseholdRosterWrite> cacheHouseholdWithRoster(
     Household household,
-    List<HouseholdMember> roster,
-  ) async {
+    List<HouseholdMember> roster, {
+    required int ticket,
+  }) async {
     checkNotDisposed();
     return _db.transaction(() async {
       // Read here rather than left to [_writeServerHousehold]'s guarded
@@ -445,34 +552,45 @@ class HouseholdRepositoryImpl
         return HouseholdRosterWrite.held;
       }
 
-      await _writeServerHousehold(household);
+      await _writeServerHousehold(household, ticket);
       final userId = _currentUserId();
       if (!roster.any((m) => m.userId == userId)) {
-        await _upsertMembers(roster);
+        await _upsertMembers(_admittedMembers(roster, ticket));
         return HouseholdRosterWrite.merged;
       }
 
       final listed = roster.map((m) => m.userId);
+      // A member the roster drops is deleted only if no newer write or
+      // removal has been to their row since the read (#577), and the deletion
+      // is recorded at its ticket. A refused row stays as cached.
+      final cachedAbsent =
+          await (_db.select(_db.householdMembersTable)..where(
+                (t) =>
+                    t.householdId.equals(household.id) &
+                    t.userId.isNotIn(listed),
+              ))
+              .get();
+      final dropped = [
+        for (final row in cachedAbsent)
+          if (_memberTickets.removed(
+            _memberKey(household.id, row.userId),
+            ticket,
+          ))
+            row.userId,
+      ];
       // Each member the roster drops takes the game pool they read as a
       // member with them (#492). Only theirs: a copy of a user with no member
       // row here is not this roster's to judge.
-      final dropped = _db.selectOnly(_db.householdMembersTable)
-        ..addColumns([_db.householdMembersTable.userId])
-        ..where(
-          _db.householdMembersTable.householdId.equals(household.id) &
-              _db.householdMembersTable.userId.isNotIn(listed),
-        );
       await deleteCachedGamePools(
         _db,
         (column) => column.equals(household.id),
-        users: (column) => column.isInQuery(dropped),
+        users: (column) => column.isIn(dropped),
       );
       await (_db.delete(_db.householdMembersTable)..where(
-            (t) =>
-                t.householdId.equals(household.id) & t.userId.isNotIn(listed),
+            (t) => t.householdId.equals(household.id) & t.userId.isIn(dropped),
           ))
           .go();
-      await _upsertMembers(roster);
+      await _upsertMembers(_admittedMembers(roster, ticket));
       return HouseholdRosterWrite.replaced;
     });
   }
@@ -675,6 +793,8 @@ class HouseholdRepositoryImpl
     String? completedSyncQueueId,
   }) async {
     checkNotDisposed();
+    // The answer to the create has arrived: ticketed now (#577).
+    final ticket = _tickets.take();
     await _db.transaction(() async {
       // 1. Write the server-confirmed household. Done first so the members
       //    FK target exists before the re-point below (FK enforcement is
@@ -684,8 +804,9 @@ class HouseholdRepositoryImpl
       //    rule, so a dirty one keeps its changes.
       if (localId == serverHousehold.id) {
         await _acknowledgeHousehold(serverHousehold);
+        _householdTickets.wrote(serverHousehold.id, ticket);
       } else {
-        await _writeServerHousehold(serverHousehold);
+        await _writeServerHousehold(serverHousehold, ticket);
       }
 
       // 2. Server-assigned id path: migrate the synthesized owner member
@@ -737,6 +858,18 @@ class HouseholdRepositoryImpl
       //    knows which one it was.
       if (completedSyncQueueId != null) {
         await _syncQueue.markCompleted(completedSyncQueueId);
+      }
+
+      // The members the canonical household now has are as written at this
+      // ticket (#577): a page read before the answer must not replace them.
+      final written = await (_db.select(
+        _db.householdMembersTable,
+      )..where((t) => t.householdId.equals(serverHousehold.id))).get();
+      for (final row in written) {
+        _memberTickets.wrote(
+          _memberKey(serverHousehold.id, row.userId),
+          ticket,
+        );
       }
     });
     // So a caller here can ask at once, without waiting on a household

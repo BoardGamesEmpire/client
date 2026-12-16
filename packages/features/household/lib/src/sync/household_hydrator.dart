@@ -88,6 +88,14 @@ enum HydrateOutcome {
 /// ([HydrateOutcome.drained]). A user above one page of households keeps
 /// the stale window they always had.
 ///
+/// **Pages read before a local change (#577, #1308).** Each page takes a
+/// [HouseholdRepository.readTicket] as its request goes out and is written
+/// with it, so the repository skips a household or member row that a newer
+/// edit, role change, Leave or Delete got to first. A pass starts by applying
+/// the removals whose cache write failed
+/// ([HouseholdRepository.applyPendingRemovals]). The purge below stays
+/// page 1 only.
+///
 /// The purge is limited to the memberships
 /// [HouseholdRepository.purgeableMemberships] named **before page 1 was
 /// requested**: a household created or rejoined while the request was in
@@ -131,6 +139,9 @@ class HouseholdHydrator {
   Future<HydrateOutcome> hydrate() async {
     final Map<String, String> purgeable;
     try {
+      // A Leave or a Delete whose cache write failed is deleted again before
+      // any page is written (#1308).
+      await _repo.applyPendingRemovals();
       purgeable = await _repo.purgeableMemberships();
     } on Object catch (error, stackTrace) {
       // A disposed repository, in practice; every write after it would fail
@@ -143,13 +154,20 @@ class HouseholdHydrator {
       return HydrateOutcome.failed;
     }
 
+    // The ticket of the page being read, taken as its request goes out and
+    // written with its answer (#577). Pages are sequential, so one variable
+    // holds the page in flight.
+    int? pageTicket;
     final end = await drainPages<HouseholdWithMembers>(
-      fetch: (page) => _remote.fetchHouseholds(page: page, limit: limit),
+      fetch: (page) {
+        pageTicket = _repo.readTicket();
+        return _remote.fetchHouseholds(page: page, limit: limit);
+      },
       take: (result, page) async {
         if (!await _confirmed(page)) return false;
 
         try {
-          await _cache(result.items);
+          await _cache(result.items, pageTicket!);
         } on Object catch (error, stackTrace) {
           // Ordinarily worth rethrowing — a disposed repository is a real
           // fault — but not out of here. See the class doc.
@@ -285,12 +303,14 @@ class HouseholdHydrator {
     context: {'page': page},
   );
 
-  /// Writes one page, each household with the roster the list embedded.
-  Future<void> _cache(List<HouseholdWithMembers> items) async {
+  /// Writes one page, each household with the roster the list embedded, at
+  /// the [ticket] taken before the page was requested (#577).
+  Future<void> _cache(List<HouseholdWithMembers> items, int ticket) async {
     for (final item in items) {
       final write = await _repo.cacheHouseholdWithRoster(
         item.household,
         item.members,
+        ticket: ticket,
       );
       if (write == HouseholdRosterWrite.merged) {
         // Every household in a membership-scoped list has the caller on its

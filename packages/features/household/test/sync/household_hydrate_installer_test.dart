@@ -85,6 +85,9 @@ void main() {
       ..registerSingleton<HouseholdRemoteDataSource>(remote);
     // Every single-page pass purges against what it read (#268), empty
     // pages included.
+    var lastTicket = 0;
+    when(() => repo.readTicket()).thenAnswer((_) => ++lastTicket);
+    when(() => repo.applyPendingRemovals()).thenAnswer((_) async {});
     when(() => repo.purgeableMemberships())
         .thenAnswer((_) async => <String, String>{});
     when(

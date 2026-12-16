@@ -237,7 +237,7 @@ void main() {
           id: _kOtherMemberId,
           userId: _kOtherUserId,
         ),
-      ]);
+      ], ticket: households.readTicket());
 
       final member = await me();
       expect(member.collectionSharing, isFalse);
@@ -531,6 +531,7 @@ void main() {
         await households.cacheHouseholdWithRoster(
           _household(),
           roster(mine: true, stamped: read),
+          ticket: households.readTicket(),
         );
         await households.cacheMembers(roster(mine: true, stamped: read));
 
@@ -550,6 +551,7 @@ void main() {
           await households.cacheHouseholdWithRoster(
             _household(),
             roster(mine: true, stamped: landed),
+            ticket: households.readTicket(),
           );
 
           expect(await queue.claim(off.syncQueueId), isTrue);
@@ -689,7 +691,7 @@ void main() {
           id: _kOtherMemberId,
           userId: _kOtherUserId,
         ),
-      ]);
+      ], ticket: households.readTicket());
       await pumpEventQueue();
       expect(seen, hasLength(1));
 
@@ -2132,7 +2134,7 @@ void main() {
 
       await households.cacheHouseholdWithRoster(_household(), [
         _serverMember(collectionSharing: true),
-      ]);
+      ], ticket: households.readTicket());
 
       expect(await _rows(db), {
         'ce-mine': (ExcludedGameState.excluded, null, _at),
