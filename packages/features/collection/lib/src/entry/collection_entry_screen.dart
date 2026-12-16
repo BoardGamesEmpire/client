@@ -11,10 +11,10 @@ import 'package:game_collection/src/entry/collection_entry_event.dart';
 import 'package:game_collection/src/entry/collection_entry_state.dart';
 import 'package:game_collection/src/entry/collection_reach_copy.dart';
 import 'package:game_collection/src/entry/edit_collection_entry_sheet.dart';
-import 'package:game_collection/src/entry/held_button.dart';
 import 'package:game_collection/src/entry/remove_from_collection_dialog.dart';
 import 'package:game_collection/src/entry/shown_entry_builder.dart';
 import 'package:game_collection/src/history/copy_corrections.dart';
+import 'package:game_collection/src/history/history_outcome_banner.dart';
 import 'package:game_collection/src/history/past_copies_section.dart';
 import 'package:game_collection/src/history/past_copy.dart';
 import 'package:game_collection/src/medium_label.dart';
@@ -45,17 +45,20 @@ import 'package:ui_tokens/ui_tokens.dart';
 ///
 /// Each is named by its visible label, which every screen reader reads:
 /// VoiceOver doesn't take a tooltip as a name. Both are there while the entry
-/// is live. While a save or a removal is under way both stay in place but do
-/// nothing, read as disabled, and keep the keyboard focus a user left on
-/// them (STYLE_GUIDE §5, "Disable, don't hide"). The one under way says so
-/// in its label, "Saving…" or "Removing…", as it starts. So the only edit
-/// sheet that can be open when a save ends is the one that submitted it.
+/// is live, and stay in place while a save or a removal is under way
+/// (STYLE_GUIDE §5, "Disable, don't hide"), as #1191 has it. The one whose
+/// own press started it does nothing, keeps the keyboard focus a user left on
+/// it, and says so in its label, "Saving…" or "Removing…", as it starts. The
+/// other is disabled, and a `BgeFocusPark` keeps the focus it had in its
+/// place until it is available again. So the only edit sheet that can be open
+/// when a save ends is the one that submitted it.
 ///
 /// ## What it says
 ///
-/// Every outcome of an edit or a removal is said here, in a SnackBar on the
-/// messenger above the route, since the edit sheet can be dismissed while
-/// its save is under way:
+/// Every outcome of an edit or a removal is said here, since the edit sheet
+/// can be dismissed while its save is under way. A failed removal is said in a
+/// banner at the page's foot (#1191). The rest are said in a SnackBar on the
+/// messenger above the route:
 ///
 /// - A save says whether the server has it, it waits to sync, or the server
 ///   refused it. A save that changed nothing says nothing.
@@ -66,8 +69,10 @@ import 'package:ui_tokens/ui_tokens.dart';
 ///   Remove, "Game details", the copies and "Add a copy" do nothing, so
 ///   nothing of this screen's own opens over it. One that lands while
 ///   another route covers it is said over that route, and the screen stays,
-///   showing the entry gone, with nothing held. A failed removal is said, and
-///   the screen stays.
+///   showing the entry gone, with nothing held. A failed removal is said in
+///   the banner, and the screen stays. Where Remove had the focus as it
+///   failed, the focus goes to the banner's Dismiss, and a Dismiss pressed
+///   with the focus on it hands it back to Remove.
 ///
 /// The screen holds its bloc, not a `BlocProvider`. One left while a save or
 /// a removal is under way keeps the bloc until it settles, says the outcome
@@ -149,6 +154,11 @@ class CollectionEntryScreen extends StatefulWidget {
 
   /// Key on the content's "Rating history".
   static const Key ratingHistoryKey = Key('collection_entry.rating_history');
+
+  /// Key on the banner at the page's foot that says a removal failed, and on
+  /// its Dismiss (#1191).
+  static const Key outcomeKey = Key('collection_entry.outcome');
+  static const Key outcomeDismissKey = Key('collection_entry.outcome.dismiss');
 
   /// Key on the line that says who can see the entry, which opens the edit
   /// sheet (#264).
@@ -237,6 +247,22 @@ class _CollectionEntryScreenState extends State<CollectionEntryScreen> {
   /// press before it is up opens no other.
   bool _adding = false;
 
+  /// Remove's focus node, which the failed removal's Dismiss hands the focus
+  /// back to.
+  final FocusNode _removeFocus = FocusNode(
+    debugLabel: 'Collection entry remove',
+  );
+
+  /// The failed removal's Dismiss, which takes the focus where Remove had it.
+  final FocusNode _dismissFocus = FocusNode(
+    debugLabel: 'Collection entry outcome dismiss',
+  );
+
+  /// What the banner at the page's foot says of a failed removal, until it is
+  /// dismissed or replaced, and how many it has said, so that each is news.
+  String? _removalFailure;
+  int _removalFailures = 0;
+
   /// The past copy last opened from the gone view's "Past copies", until the
   /// screen is the top one again: where it is brought back on its page, the
   /// entry revives, and the live view built in the gone view's place while
@@ -287,6 +313,8 @@ class _CollectionEntryScreenState extends State<CollectionEntryScreen> {
         close: _bloc.close,
       ),
     );
+    _removeFocus.dispose();
+    _dismissFocus.dispose();
     super.dispose();
   }
 
@@ -389,6 +417,42 @@ class _CollectionEntryScreenState extends State<CollectionEntryScreen> {
     );
   }
 
+  /// Shows [message] in the banner at the page's foot, and, where Remove has
+  /// the focus as it lands, hands it to the banner's Dismiss after the frame
+  /// that builds it (#1191).
+  void _showRemovalFailure(String message) {
+    if (_removeFocus.hasFocus) {
+      handFocusOnAfterFrame(
+        context,
+        untouched: _removeFocus,
+        to: () => _removalFailure == null ? null : _dismissFocus,
+      );
+    }
+    setState(() {
+      _removalFailure = message;
+      _removalFailures++;
+    });
+  }
+
+  /// Puts the banner away. Pressed with the focus on it, its Dismiss hands the
+  /// focus back to Remove after the frame that takes the banner away; with the
+  /// focus elsewhere, as a touch or a screen reader's tap leaves it, the focus
+  /// stays where it is.
+  void _dismissRemovalFailure() {
+    if (_dismissFocus.hasPrimaryFocus) {
+      handFocusOnAfterFrame(
+        context,
+        untouched: _dismissFocus,
+        // A new failure can land before the frame, and the banner then
+        // stays, with the Dismiss and its focus.
+        to: () => _removalFailure == null && _removeFocus.canRequestFocus
+            ? _removeFocus
+            : null,
+      );
+    }
+    setState(() => _removalFailure = null);
+  }
+
   void _onAction(BuildContext context, CollectionEntryState state) {
     // Popped or removed, and mounted only for its exit: the user has left,
     // so what settles now is said as it would be once the screen had gone,
@@ -418,9 +482,11 @@ class _CollectionEntryScreenState extends State<CollectionEntryScreen> {
         // Covered: it stays, so nothing may stay held. The bloc shows the
         // entry gone once its row is.
         _bloc.add(const CollectionEntryActionCleared());
-      case CollectionEntryAction.saved ||
-          CollectionEntryAction.saveFailed ||
-          CollectionEntryAction.removeFailed:
+      case CollectionEntryAction.removeFailed:
+        // The screen stays, so it says it itself (#1191).
+        _showRemovalFailure(_outcomeOf(state)!);
+        _bloc.add(const CollectionEntryActionCleared());
+      case CollectionEntryAction.saved || CollectionEntryAction.saveFailed:
         _messenger.say(_outcomeOf(state));
         // Each outcome is said once. Cleared, the next one is a change the
         // listener sees, even when it equals this one.
@@ -446,7 +512,7 @@ class _CollectionEntryScreenState extends State<CollectionEntryScreen> {
             final ready = state.view == CollectionEntryView.ready;
             final saving = action == CollectionEntryAction.saving;
             final removing = _removalBegun(action);
-            final held = saving || removing;
+            final failure = _removalFailure;
 
             return BgePage(
               // An empty title rather than none, which would drop the app
@@ -460,27 +526,48 @@ class _CollectionEntryScreenState extends State<CollectionEntryScreen> {
                     // says "Saving…", Remove's otherwise.
                     yielding: saving ? 0 : 1,
                     children: [
-                      HeldButton(
+                      // Inert while its own save runs, disabled while the
+                      // removal does (#1191).
+                      _PageAction(
                         buttonKey: CollectionEntryScreen.editKey,
-                        label: l10n.collectionEntryEdit,
-                        progressLabel: saving
+                        label: saving
                             ? l10n.editCollectionInProgress
-                            : null,
-                        onPressed: held ? null : () => unawaited(_edit()),
+                            : l10n.collectionEntryEdit,
+                        inert: saving,
+                        onPressed: removing ? null : () => unawaited(_edit()),
                       ),
-                      HeldButton(
+                      // Inert while its own removal runs, disabled while a
+                      // save does.
+                      _PageAction(
                         buttonKey: CollectionEntryScreen.removeKey,
-                        label: l10n.collectionEntryRemove,
-                        progressLabel: removing
+                        focusNode: _removeFocus,
+                        label: removing
                             ? l10n.collectionEntryRemoving
-                            : null,
-                        onPressed: held ? null : () => unawaited(_remove()),
+                            : l10n.collectionEntryRemove,
+                        inert: removing,
+                        onPressed: saving ? null : () => unawaited(_remove()),
                       ),
                     ],
                   ),
               ],
               // A message is centred; the entry starts at the top.
               centerVertically: !ready,
+              // On every build of a live entry, empty while there is nothing
+              // to say, so the page keeps one tree (#1191).
+              footer: !ready
+                  ? null
+                  : failure == null
+                  ? const SizedBox.shrink()
+                  : HistoryOutcomeBanner(
+                      key: CollectionEntryScreen.outcomeKey,
+                      number: _removalFailures,
+                      failed: true,
+                      message: failure,
+                      dismissKey: CollectionEntryScreen.outcomeDismissKey,
+                      dismissLabel: l10n.collectionEntryOutcomeDismiss,
+                      dismissFocus: _dismissFocus,
+                      onDismiss: _dismissRemovalFailure,
+                    ),
               child: CollectionEntryDetail(
                 onOpenGame: widget.onOpenGame,
                 onOpenCopy: widget.onOpenCopy,
@@ -536,16 +623,18 @@ bool _removalBegun(CollectionEntryAction action) =>
 /// ## What opens a page
 ///
 /// "Game details", "Rating history", a copy's row, a past copy's and "Add a
-/// copy" do nothing while a removal is under way, held as Edit and Remove are,
-/// so nothing opens over the screen the removal is about to close. "Game
-/// details" and "Rating history" open one page a frame, and none while
-/// another route covers the screen, as a copy's row does (#1189).
+/// copy" do nothing while a removal is under way, so nothing opens over the
+/// screen the removal is about to close. "Game details", "Rating history" and
+/// "Add a copy" are disabled meanwhile, as Edit is, and a `BgeFocusPark` keeps
+/// the focus each had in its place (#1191). "Game details" and "Rating
+/// history" open one page a frame, and none while another route covers the
+/// screen, as a copy's row does (#1189).
 ///
 /// ## Rating history (#1134)
 ///
 /// With [onOpenRatingHistory], "Rating history" sits under the rating. A game
-/// the server doesn't have yet has no history there: the button stays, held,
-/// and says why under it and as its hint.
+/// the server doesn't have yet has no history there: the button stays,
+/// disabled, and says why under it and as its hint (#1191).
 ///
 /// ## Past copies (#1134)
 ///
@@ -874,7 +963,7 @@ class _EntryState extends State<_Entry> {
         if (open != null) ...[
           const BgeGap.md(),
           _Entry._heldByRemoval(
-            (context, {required held}) => HeldButton(
+            (context, {required held}) => _PageAction(
               buttonKey: CollectionEntryScreen.gameDetailsKey,
               label: l10n.collectionEntryGameDetails,
               outlined: true,
@@ -909,7 +998,7 @@ class _EntryState extends State<_Entry> {
         if (onOpenRatingHistory case final openRatings?) ...[
           const BgeGap.xs(),
           _Entry._heldByRemoval(
-            (context, {required held}) => HeldButton(
+            (context, {required held}) => _PageAction(
               buttonKey: CollectionEntryScreen.ratingHistoryKey,
               label: l10n.collectionEntryRatingHistory,
               outlined: true,
@@ -1176,6 +1265,118 @@ class _ReachLineState extends State<_ReachLine> {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// A button of the page's that a save or a removal can make unavailable, as
+/// STYLE_GUIDE §5 has it (#1191). One [BgeInertButton] in every state, so it
+/// keeps its element, its focus node and its semantics node:
+///
+/// - While [inert], the write its own press started runs: it does nothing,
+///   [label] says what it is doing, and it keeps the focus it has. A live
+///   region beside it says [label] as that starts, since the button's own
+///   node is none (#854).
+/// - While [onPressed] is null, something else makes it unavailable: it is
+///   disabled, drawn as a disabled button is, and the `BgeFocusPark` round it
+///   keeps the focus it had in its place until it is available again (#741).
+///
+/// [hint] is said in every state, where there is one.
+class _PageAction extends StatelessWidget {
+  const _PageAction({
+    required this.buttonKey,
+    required this.label,
+    required this.onPressed,
+    this.inert = false,
+    this.outlined = false,
+    this.focusNode,
+    this.hint,
+  });
+
+  /// The key on the button itself.
+  final Key buttonKey;
+
+  final String label;
+
+  /// Null while disabled.
+  final VoidCallback? onPressed;
+
+  final bool inert;
+
+  /// An outlined button in the content, whose label wraps, rather than a
+  /// text one in the app bar, whose label is one line.
+  final bool outlined;
+
+  /// The button's focus node, where the page moves focus to it, or null.
+  final FocusNode? focusNode;
+
+  final String? hint;
+
+  @override
+  Widget build(BuildContext context) {
+    final label = this.label;
+    // The content's outlined button wraps, as the content does. The app bar's
+    // are one line, ellipsized where the bar runs out of room; the node reads
+    // the whole label.
+    final text = outlined
+        ? Text(label)
+        : Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            softWrap: false,
+          );
+
+    return Stack(
+      children: [
+        MergeSemantics(
+          child: Semantics(
+            // Disabled, the merged node says so itself, for the
+            // text-contrast check (#1123).
+            enabled: onPressed == null ? false : null,
+            child: BgeFocusPark(
+              child: BgeInertButton(
+                inert: inert,
+                label: label,
+                hint: hint,
+                focusNode: focusNode,
+                onPressed: onPressed,
+                builder: (context, focusNode, onPressed) {
+                  final style = inert
+                      ? BgeInertButton.heldStyle(
+                          context,
+                          muted: false,
+                          outlined: outlined,
+                        )
+                      : null;
+                  return outlined
+                      ? OutlinedButton(
+                          key: buttonKey,
+                          focusNode: focusNode,
+                          style: style,
+                          onPressed: onPressed,
+                          child: text,
+                        )
+                      : TextButton(
+                          key: buttonKey,
+                          focusNode: focusNode,
+                          style: style,
+                          onPressed: onPressed,
+                          child: text,
+                        );
+                },
+              ),
+            ),
+          ),
+        ),
+        // There only while inert, so each start is a node new to a screen
+        // reader, and read. Positioned, so it takes no room.
+        Positioned(
+          left: 0,
+          top: 0,
+          child: LiveErrorRegion(message: inert ? label : null),
+        ),
+      ],
     );
   }
 }

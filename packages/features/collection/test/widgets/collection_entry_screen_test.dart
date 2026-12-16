@@ -350,6 +350,31 @@ void main() {
   Finder snackBarText(String text) =>
       find.descendant(of: find.byType(SnackBar), matching: find.text(text));
 
+  /// The live regions a screen reader hears [message] from.
+  Iterable<SemanticsNode> liveRegionsSaying(String message) => find.semantics
+      .byPredicate(
+        (node) =>
+            node.getSemanticsData().flagsCollection.isLiveRegion &&
+            node.getSemanticsData().label == message,
+      )
+      .evaluate();
+
+  /// The failed removal's banner at the page's foot, saying [message].
+  Finder banner(String message) => find.descendant(
+    of: find.byKey(CollectionEntryScreen.outcomeKey),
+    matching: find.text(message),
+  );
+
+  /// Focus on the back button, then Tab: to Edit, then Remove, with [tabs].
+  Future<void> tabFromBack(WidgetTester tester, int tabs) async {
+    Focus.of(tester.element(find.byType(BackButtonIcon))).requestFocus();
+    await tester.pump();
+    for (var i = 0; i < tabs; i++) {
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pump();
+    }
+  }
+
   group('the entry', () {
     testWidgets('shows the summary and every field', (tester) async {
       await show(tester);
@@ -704,13 +729,14 @@ void main() {
           hasTapAction: false,
         ),
       );
+      // Edit is disabled, since the removal holds it (#1191).
       expect(
         find.semantics.byLabel('Edit').evaluate().single,
         isSemantics(
           isButton: true,
           hasEnabledState: true,
           isEnabled: false,
-          isFocusable: true,
+          isFocusable: false,
           hasTapAction: false,
         ),
       );
@@ -854,28 +880,30 @@ void main() {
       final held = await submitHeldThenDismiss(tester);
 
       // Edit and Remove wait for the save: a second sheet would not be the
-      // one that submitted. They stay, held, and Edit says what is under
-      // way (STYLE_GUIDE §5, "Disable, don't hide").
+      // one that submitted. They stay (STYLE_GUIDE §5, "Disable, don't
+      // hide"): Edit inert, saying what is under way, with a live region
+      // beside it that says so, and Remove disabled (#1191).
       expect(find.byKey(CollectionEntryScreen.editKey), findsOneWidget);
       expect(find.byKey(CollectionEntryScreen.removeKey), findsOneWidget);
       expect(
-        find.semantics.byLabel(l10n.editCollectionInProgress).evaluate().single,
+        tester.getSemantics(find.text(l10n.editCollectionInProgress)),
         isSemantics(
           isButton: true,
           hasEnabledState: true,
           isEnabled: false,
-          isLiveRegion: true,
+          isLiveRegion: false,
           isFocusable: true,
           hasTapAction: false,
         ),
       );
+      expect(liveRegionsSaying(l10n.editCollectionInProgress), hasLength(1));
       expect(
         find.semantics.byLabel(l10n.collectionEntryRemove).evaluate().single,
         isSemantics(
           isButton: true,
           hasEnabledState: true,
           isEnabled: false,
-          isFocusable: true,
+          isFocusable: false,
           hasTapAction: false,
         ),
       );
@@ -1236,24 +1264,28 @@ void main() {
         ),
         findsOneWidget,
       );
+      // Remove is inert, busy with its own press, and a live region beside
+      // it says so as it starts; Edit, unavailable because of it, is
+      // disabled (#1191).
       expect(
-        find.semantics.byLabel(l10n.collectionEntryRemoving).evaluate().single,
+        tester.getSemantics(find.text(l10n.collectionEntryRemoving)),
         isSemantics(
           isButton: true,
           hasEnabledState: true,
           isEnabled: false,
-          isLiveRegion: true,
+          isLiveRegion: false,
           isFocusable: true,
           hasTapAction: false,
         ),
       );
+      expect(liveRegionsSaying(l10n.collectionEntryRemoving), hasLength(1));
       expect(
         find.semantics.byLabel(l10n.collectionEntryEdit).evaluate().single,
         isSemantics(
           isButton: true,
           hasEnabledState: true,
           isEnabled: false,
-          isFocusable: true,
+          isFocusable: false,
           hasTapAction: false,
         ),
       );
@@ -1303,7 +1335,7 @@ void main() {
       expect(blocOf(tester).state.action, CollectionEntryAction.removing);
       expect(remove.hasPrimaryFocus, isTrue);
       expect(
-        find.semantics.byLabel(l10n.collectionEntryRemoving).evaluate().single,
+        tester.getSemantics(find.text(l10n.collectionEntryRemoving)),
         isSemantics(isButton: true, isEnabled: false, isFocused: true),
       );
 
@@ -1332,11 +1364,12 @@ void main() {
             .byLabel(l10n.collectionEntryGameDetails)
             .evaluate()
             .single,
+        // Disabled, since the removal, not its own press, holds it (#1191).
         isSemantics(
           isButton: true,
           hasEnabledState: true,
           isEnabled: false,
-          isFocusable: true,
+          isFocusable: false,
           hasTapAction: false,
         ),
       );
@@ -1570,11 +1603,164 @@ void main() {
       await confirmRemove(tester);
 
       expect(find.byType(CollectionEntryScreen), findsOneWidget);
-      expect(snackBarText(_removeFailedCopy), findsOneWidget);
+      // At the page's foot, in the error tone, not in a SnackBar (#1191).
+      expect(banner(_removeFailedCopy), findsOneWidget);
+      expect(
+        tester
+            .widget<BgeInlineBanner>(
+              find.descendant(
+                of: find.byKey(CollectionEntryScreen.outcomeKey),
+                matching: find.byType(BgeInlineBanner),
+              ),
+            )
+            .tone,
+        BgeBannerTone.error,
+      );
+      expect(find.byType(SnackBar), findsNothing);
       expect(find.text('Wingspan'), findsOneWidget);
       expect(find.byKey(CollectionEntryScreen.editKey), findsOneWidget);
       expect(find.byKey(CollectionEntryScreen.removeKey), findsOneWidget);
       expect(blocOf(tester).state.action, CollectionEntryAction.idle);
+
+      // A touch on its Dismiss puts it away, and moves no focus.
+      await tester.tap(find.byKey(CollectionEntryScreen.outcomeDismissKey));
+      await tester.pumpAndSettle();
+      expect(find.byKey(CollectionEntryScreen.outcomeKey), findsNothing);
+    });
+
+    testWidgets('Remove pressed by keyboard stays focused and inert while '
+        'removing', (tester) async {
+      final semantics = tester.ensureSemantics();
+      final held = holdRemoval();
+      await showPushed(tester);
+      final l10n = l10nOf(tester);
+      final remove = focusOf(
+        tester,
+        CollectionEntryScreen.removeKey,
+        l10n.collectionEntryRemove,
+      );
+
+      await tabFromBack(tester, 2);
+      expect(remove.hasPrimaryFocus, isTrue);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(RemoveFromCollectionDialog.confirmKey));
+      await tester.pumpAndSettle();
+      expect(blocOf(tester).state.action, CollectionEntryAction.removing);
+
+      expect(remove.hasPrimaryFocus, isTrue);
+      expect(
+        tester.getSemantics(find.text(l10n.collectionEntryRemoving)),
+        isSemantics(
+          label: l10n.collectionEntryRemoving,
+          isButton: true,
+          hasEnabledState: true,
+          isEnabled: false,
+          isFocusable: true,
+          isFocused: true,
+          isLiveRegion: false,
+          hasTapAction: false,
+        ),
+      );
+      // Said as it starts, by a live region beside it.
+      expect(liveRegionsSaying(l10n.collectionEntryRemoving), hasLength(1));
+
+      // A press sends nothing more.
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(find.byType(RemoveFromCollectionDialog), findsNothing);
+      verify(() => repository.removeFromCollection('gc_1')).called(1);
+
+      held.complete((syncQueueId: 'sq_2', operation: _removeOp));
+      await tester.pumpAndSettle();
+      expect(find.byType(CollectionEntryScreen), findsNothing);
+      semantics.dispose();
+    });
+
+    testWidgets('Edit is disabled and keeps its place while a removal runs', (
+      tester,
+    ) async {
+      final semantics = tester.ensureSemantics();
+      final held = holdRemoval();
+      await showPushed(tester);
+      final l10n = l10nOf(tester);
+      final edit = focusOf(
+        tester,
+        CollectionEntryScreen.editKey,
+        l10n.collectionEntryEdit,
+      );
+      await tabFromBack(tester, 1);
+      expect(edit.hasPrimaryFocus, isTrue);
+
+      // A touch on Remove leaves the focus on Edit, where the dialog gives
+      // it back.
+      await confirmRemove(tester);
+      expect(blocOf(tester).state.action, CollectionEntryAction.removing);
+
+      expect(edit.canRequestFocus, isFalse);
+      expect(edit.hasFocus, isFalse);
+      // The park holds its place: the one node reads focused, not enabled.
+      expect(
+        tester.getSemantics(find.byKey(CollectionEntryScreen.editKey)),
+        isSemantics(
+          isButton: true,
+          hasEnabledState: true,
+          isEnabled: false,
+          isFocused: true,
+          hasTapAction: false,
+        ),
+      );
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(find.byKey(EditCollectionEntrySheet.sheetKey), findsNothing);
+
+      held.completeError(StateError('disposed'));
+      await tester.pumpAndSettle();
+      expect(banner(_removeFailedCopy), findsOneWidget);
+      // Back on Edit, not handed to the banner: Remove didn't have it.
+      expect(edit.hasPrimaryFocus, isTrue);
+      semantics.dispose();
+    });
+
+    testWidgets('a failed removal shows an inline banner and moves focus to '
+        'its Dismiss; Dismiss hands focus back to Remove', (tester) async {
+      final semantics = tester.ensureSemantics();
+      final held = holdRemoval();
+      await showPushed(tester);
+      final l10n = l10nOf(tester);
+      final remove = focusOf(
+        tester,
+        CollectionEntryScreen.removeKey,
+        l10n.collectionEntryRemove,
+      );
+      await tabFromBack(tester, 2);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(RemoveFromCollectionDialog.confirmKey));
+      await tester.pumpAndSettle();
+      expect(remove.hasPrimaryFocus, isTrue);
+
+      held.completeError(StateError('disposed'));
+      await tester.pumpAndSettle();
+
+      expect(banner(_removeFailedCopy), findsOneWidget);
+      expect(liveRegionsSaying(_removeFailedCopy), hasLength(1));
+      expect(find.byType(SnackBar), findsNothing);
+      final dismiss = Focus.of(
+        tester.element(
+          find.descendant(
+            of: find.byKey(CollectionEntryScreen.outcomeDismissKey),
+            matching: find.text(l10n.collectionEntryOutcomeDismiss),
+          ),
+        ),
+      );
+      expect(dismiss.hasPrimaryFocus, isTrue);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(find.byKey(CollectionEntryScreen.outcomeKey), findsNothing);
+      expect(remove.hasPrimaryFocus, isTrue);
+      semantics.dispose();
     });
   });
 
@@ -2730,16 +2916,25 @@ void main() {
       },
     );
 
-    // The removal failed: said in a SnackBar, and the screen stays.
+    /// A removal that fails: said in a banner at the page's foot, and the
+    /// screen stays (#1191).
+    Future<void> failRemoval(WidgetTester tester) async {
+      when(() => repository.removeFromCollection('gc_1'))
+          .thenThrow(StateError('disposed'));
+      await confirmRemove(tester);
+      expect(banner(_removeFailedCopy), findsOneWidget);
+      expect(find.byKey(CollectionEntryScreen.removeKey), findsOneWidget);
+    }
+
+    auditScreen('a failed removal', pump: pushed(), arrange: failRemoval);
+
     auditScreen(
-      'a failed removal',
-      pump: pushed(),
+      'a failed removal, whole page',
+      pump: pushed(gameDetails: true, held: twoCopies),
       arrange: (tester) async {
-        when(() => repository.removeFromCollection('gc_1'))
-            .thenThrow(StateError('disposed'));
-        await confirmRemove(tester);
-        expect(snackBarText(_removeFailedCopy), findsOneWidget);
-        expect(find.byKey(CollectionEntryScreen.removeKey), findsOneWidget);
+        await useWholePage(tester);
+        expectWholePage(tester);
+        await failRemoval(tester);
       },
     );
 

@@ -707,13 +707,17 @@
   },
   "collectionEntryRemoveFailed": "Couldn't remove {title}.",
   "@collectionEntryRemoveFailed": {
-    "description": "SnackBar when removing a game from the user's collection failed, naming the game. Nothing was removed, and the entry stays open.",
+    "description": "Message at the foot of a collection entry's page when removing the game from the user's collection failed, naming the game (#1191). Nothing was removed, and the entry stays open. A SnackBar instead on the page the user went to, where they left the entry's page before the removal ended.",
     "placeholders": {
       "title": {
         "type": "String",
         "example": "Wingspan"
       }
     }
+  },
+  "collectionEntryOutcomeDismiss": "Dismiss",
+  "@collectionEntryOutcomeDismiss": {
+    "description": "Button on the message at the foot of a collection entry's page, saying that removing the game failed (#1191), that puts the message away."
   },
   "collectionEntryRemoving": "Removing…",
   "@collectionEntryRemoving": {
