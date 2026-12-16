@@ -1173,6 +1173,37 @@ class EventRepositoryImpl with WatchDisposal implements EventRepository {
   }
 
   @override
+  Future<bool> cacheOccurrencePolicy({
+    required String eventId,
+    required EventOccurrencePolicy policy,
+  }) async {
+    checkNotDisposed();
+    return _db.transaction(() async {
+      // Checked inside the transaction, which starts after the lock, so the
+      // guards hold for the write.
+      if (!await _isCachedAndServerOwned(eventId)) return false;
+
+      final dates = _db.selectOnly(_db.eventOccurrencesTable)
+        ..addColumns([_db.eventOccurrencesTable.id])
+        ..where(
+          _db.eventOccurrencesTable.id.equals(policy.occurrenceId) &
+              _db.eventOccurrencesTable.eventId.equals(eventId),
+        );
+      if (await dates.getSingleOrNull() == null) return false;
+
+      // The date's row alone: the policy row's `occurrence_policies_read`
+      // stays as it is, since this answer says nothing of the other dates.
+      await _db
+          .into(_db.eventOccurrencePoliciesTable)
+          .insertOnConflictUpdate(
+            _occurrencePolicyToCompanion(policy, eventId: eventId),
+          );
+      await _db.batch((b) => _stampGeneration(b, [eventId]));
+      return true;
+    });
+  }
+
+  @override
   Future<bool> removeCachedOccurrence({
     required String eventId,
     required String occurrenceId,
