@@ -8972,8 +8972,12 @@ void main() {
       EventDetail oneDate({
         required GameAdditionMode event,
         required GameAdditionMode date,
+        EventAttendee? viewer,
       }) {
-        final detail = detailOf(viewer: host, policy: policyOf(event));
+        final detail = detailOf(
+          viewer: viewer ?? host,
+          policy: policyOf(event),
+        );
         return detail.copyWith(
           snapshot: detail.snapshot.copyWith(
             occurrencePolicies: [
@@ -9090,6 +9094,8 @@ void main() {
 
         await openQuickLook(tester, azul.id);
         expect(nominateInQuickLook(), findsOneWidget);
+        // It names the date it nominates for (#1010).
+        expect(inQuickLook(find.textContaining('For ')), findsOneWidget);
         await tester.tap(nominateInQuickLook());
         await animate(tester);
 
@@ -9103,6 +9109,33 @@ void main() {
             occurrenceId: 'o-1',
           ),
         ]);
+      });
+
+      testWidgets("where only the date's rule allows it, the row's Nominate "
+          'names the date', (tester) async {
+        final semantics = tester.ensureSemantics();
+        await showGames(
+          tester,
+          detail: oneDate(
+            viewer: _row('att-me', name: 'Me'),
+            event: GameAdditionMode.hostOnly,
+            date: GameAdditionMode.requiresVote,
+          ),
+        );
+
+        expect(nominateOn(azul.id), findsOneWidget);
+        expect(
+          find.descendant(
+            of: find.byKey(EventDetailScreen.poolRowKey(azul.id)),
+            matching: find.textContaining('For '),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          tester.getSemantics(nominateOn(azul.id)).hint,
+          startsWith('For '),
+        );
+        semantics.dispose();
       });
 
       testWidgets('where both allow it, Nominate sends for the whole event', (

@@ -25,6 +25,7 @@ import 'package:events/src/widgets/event_games_date_row.dart';
 import 'package:events/src/widgets/event_games_footer.dart';
 import 'package:events/src/widgets/event_games_row_lines.dart';
 import 'package:events/src/widgets/event_games_tab_scope.dart';
+import 'package:events/src/widgets/event_labels.dart';
 import 'package:events/src/widgets/event_lineup_section.dart';
 import 'package:events/src/widgets/event_nominations_section.dart';
 import 'package:events/src/widgets/event_pool_people_sheet.dart';
@@ -746,6 +747,8 @@ class EventGamesTab extends StatelessWidget {
                         scopes: scopes,
                         addScopes: addScopes,
                         now: now,
+                        dateName: (date) =>
+                            eventDateName(context, date, now: now),
                         lineup: lineup,
                       );
                       final buttons = poolRowButtons(
@@ -781,7 +784,7 @@ class EventGamesTab extends StatelessWidget {
                             : add != null
                             ? gates.addToLineup?.reason
                             : nominate != null
-                            ? gates.nominate?.drawnReason
+                            ? gates.nominate?.note
                             : gates.takeBack?.blockedReason,
                         // One main action (#946): Nominate where the viewer
                         // is offered it, or Add to lineup in its place, else

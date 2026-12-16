@@ -201,7 +201,8 @@ String? alreadyTaken(
 /// What Nominate on a pool row is built with (#517): [NominateButton]'s
 /// [NominateButton.closed], [NominateButton.unread],
 /// [NominateButton.notGoing], [NominateButton.already],
-/// [NominateButton.enabled] and [NominateButton.runOver].
+/// [NominateButton.enabled], [NominateButton.runOver] and
+/// [NominateButton.forDate].
 typedef NominateGates = ({
   String? closed,
   String? unread,
@@ -209,6 +210,7 @@ typedef NominateGates = ({
   String? already,
   bool enabled,
   bool runOver,
+  String? forDate,
 });
 
 /// Why Nominate on a pool row can't be pressed, where anything says so, in
@@ -242,6 +244,10 @@ extension NominateGatesReason on NominateGates {
     final reason = this.reason;
     return reason == already ? null : reason;
   }
+
+  /// The line under Nominate: why it can't be pressed, else the date it
+  /// nominates for where nothing else on the page names it (#1010).
+  String? get note => drawnReason ?? forDate;
 }
 
 /// What Take back on a pool row is built with (#516): [TakeBackButton]'s
@@ -321,6 +327,7 @@ PoolRowGates poolRowGates(
   required List<NominateScope>? scopes,
   required List<NominateScope>? addScopes,
   required DateTime now,
+  required String Function(EventOccurrence date) dateName,
   EventLineupState? lineup,
 }) {
   final viewerId = detail.detail.attendance?.id;
@@ -342,6 +349,11 @@ PoolRowGates poolRowGates(
               lineup: lineupGames,
             ),
         ]);
+  // With no view, a date is chosen only where it is the event's one date
+  // and the event's rule refuses the whole event: nothing else names it.
+  final loneDate = controller.dateView == null
+      ? choices?.firstOrNull?.date
+      : null;
   final takesBack = own
       ? offerGamesGate(detail) != OfferGamesGate.hidden
       : canTakeBackAnyGame(detail);
@@ -405,6 +417,9 @@ PoolRowGates poolRowGates(
                 !nominations.busy &&
                 nominationsKnown(nominations, controller),
             runOver: !nominations.busy,
+            forDate: loneDate == null
+                ? null
+                : l10n.eventsNominationForDate(dateName(loneDate)),
           ),
     addToLineup: lineup == null || addScopes == null
         ? null
@@ -486,6 +501,7 @@ poolRowButtons(
             already: nominate.already,
             enabled: nominate.enabled,
             runOver: nominate.runOver,
+            forDate: nominate.forDate,
             onPressed: () => nominateGame(context, game, clock: clock),
           ),
     addToLineup: add == null
@@ -668,11 +684,16 @@ class NominateButton extends StatefulWidget {
     required this.enabled,
     required this.runOver,
     required this.onPressed,
+    this.forDate,
     this.buttonKey,
     super.key,
   });
 
   final OfferedGame game;
+
+  /// The date it nominates for, as "For" and the date, where nothing else on
+  /// the page names it (#1010): its hint while no reason is. Null otherwise.
+  final String? forDate;
 
   /// Key on the button itself: the row's ([EventDetailScreen.poolNominateKey])
   /// where null, or the quick look's (#957).
@@ -794,7 +815,7 @@ class NominateButtonState extends State<NominateButton>
         enabled: available || inert,
         showNote: false,
         child: Semantics(
-          hint: reason,
+          hint: offline ? null : reason ?? widget.forDate,
           child: BgeInertButton(
             inert: inert,
             label: already == null

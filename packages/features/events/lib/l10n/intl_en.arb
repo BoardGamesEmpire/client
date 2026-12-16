@@ -2176,7 +2176,7 @@
   },
   "eventsNominationForDate": "For {date}",
   "@eventsNominationForDate": {
-    "description": "Line of a nominated game's quick look, the pop-up its row opens in the Nominations section of an event's Games tab: the game is nominated for one date of the event. Also a choice in the add dialog (eventsLineupAddTitle), a choice in the nominations' date filter (eventsNominationsDate), one per date, and the chip naming it while it narrows the list. {date} is the date's own label, or when it starts, for example 'Fri, Nov 6 · 7:30 PM'.",
+    "description": "Line of a nominated game's quick look, the pop-up its row opens in the Nominations section of an event's Games tab: the game is nominated for one date of the event. Also a choice in the add dialog (eventsLineupAddTitle), a choice in the nominations' date filter (eventsNominationsDate), one per date, and the chip naming it while it narrows the list. Also the line under a pool row's Nominate (eventsNominate), or in its quick look, where it nominates for the event's one date and not the whole event. {date} is the date's own label, or when it starts, for example 'Fri, Nov 6 · 7:30 PM'.",
     "placeholders": {
       "date": {
         "type": "String",

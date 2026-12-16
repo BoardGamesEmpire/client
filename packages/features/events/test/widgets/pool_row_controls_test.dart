@@ -296,6 +296,7 @@ void main() {
         scopes: nominateChoicesIn(detail, view: view, now: now),
         addScopes: null,
         now: now,
+        dateName: (date) => date.id,
       );
     }
 
