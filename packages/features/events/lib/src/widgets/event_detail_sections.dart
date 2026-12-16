@@ -376,6 +376,7 @@ class _DateMenu extends StatelessWidget {
     final items = {
       EventAction.confirmDate: l10n.eventsDateConfirm,
       EventAction.editDate: l10n.eventsDateEdit,
+      EventAction.editDateRules: l10n.eventsDateEditRules,
       EventAction.declineDate: l10n.eventsDateDecline,
       EventAction.cancelDate: l10n.eventsDateCancel,
       EventAction.removeDate: l10n.eventsDateRemove,

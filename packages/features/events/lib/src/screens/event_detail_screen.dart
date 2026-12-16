@@ -381,6 +381,12 @@ typedef OpenEventGame = void Function(BuildContext context, String gameId);
 /// which the server would still confirm (backend#1005, #655). Removing a
 /// Confirmed date asks once, and is a cancel and then a remove (#446).
 ///
+/// *Rules for this date* (#1010), where the viewer holds `editRules` and the
+/// date is proposed or confirmed and not passed, opens a page of its own
+/// through [onEditDateRules], as Edit does: it waits for a connection, a
+/// running read and a request already out, and the screen reads the event
+/// again once the page has closed.
+///
 /// Every end shows a banner, done included, since the screen stays, and
 /// each is read again as [EventActionOutcome.rereads] says: the server
 /// derives the event's status from its dates.
@@ -526,6 +532,7 @@ class EventDetailScreen extends StatelessWidget {
     this.onBack,
     this.onWhoAnswered,
     this.onEdit,
+    this.onEditDateRules,
     this.inviteRemote,
     this.partyInvites,
     this.viewerUserId,
@@ -1170,6 +1177,13 @@ class EventDetailScreen extends StatelessWidget {
   /// offers no Edit.
   final Future<void> Function(BuildContext context)? onEdit;
 
+  /// Opens the page for editing one date's own rules (#1010), with this
+  /// screen's context and the date's id, and completes once it has closed,
+  /// when the screen reads the event again, as for [onEdit]. Null offers no
+  /// *Rules for this date*.
+  final Future<void> Function(BuildContext context, String occurrenceId)?
+  onEditDateRules;
+
   /// The per-server client for the event's invites (#1119): sending one,
   /// the list of open ones and revoking another person's. Null, or a null
   /// [partyInvites], offers neither Invite nor the list.
@@ -1388,6 +1402,7 @@ class _EventDetailBlocsState extends State<_EventDetailBlocs> {
       onBack: screen.onBack,
       onWhoAnswered: screen.onWhoAnswered,
       onEdit: screen.onEdit,
+      onEditDateRules: screen.onEditDateRules,
       onInvite: screen.onInvite,
       onOfferGames: screen.onOfferGames,
       onOpenGame: screen.onOpenGame,
@@ -1837,6 +1852,7 @@ class _EventDetailView extends StatelessWidget {
     this.onBack,
     this.onWhoAnswered,
     this.onEdit,
+    this.onEditDateRules,
     this.onInvite,
     this.onOfferGames,
     this.onOpenGame,
@@ -1849,6 +1865,8 @@ class _EventDetailView extends StatelessWidget {
   final void Function(BuildContext context)? onBack;
   final void Function(BuildContext context)? onWhoAnswered;
   final Future<void> Function(BuildContext context)? onEdit;
+  final Future<void> Function(BuildContext context, String occurrenceId)?
+  onEditDateRules;
   final _OpenInvite? onInvite;
   final OpenOfferGames? onOfferGames;
   final OpenEventGame? onOpenGame;
@@ -1916,6 +1934,7 @@ class _EventDetailView extends StatelessWidget {
             hasInvites: hasInvites,
             onWhoAnswered: onWhoAnswered,
             onEdit: onEdit,
+            onEditDateRules: onEditDateRules,
             onInvite: onInvite,
             onOfferGames: onOfferGames,
             onOpenPerson: onOpenPerson,
@@ -2733,6 +2752,7 @@ class _ReadyPage extends StatelessWidget {
     required this.hasInvites,
     this.onWhoAnswered,
     this.onEdit,
+    this.onEditDateRules,
     this.onInvite,
     this.onOfferGames,
     this.onOpenPerson,
@@ -2762,6 +2782,8 @@ class _ReadyPage extends StatelessWidget {
   final bool hasInvites;
   final void Function(BuildContext context)? onWhoAnswered;
   final Future<void> Function(BuildContext context)? onEdit;
+  final Future<void> Function(BuildContext context, String occurrenceId)?
+  onEditDateRules;
   final _OpenInvite? onInvite;
   final OpenOfferGames? onOfferGames;
 
@@ -3175,6 +3197,7 @@ class _ReadyPage extends StatelessWidget {
           hasActions: actionsState != null,
           poll: pollState,
           onWhoAnswered: onWhoAnswered,
+          onEditDateRules: onEditDateRules,
           acting: acting,
           // Not while a read runs, whose answer landing after the write
           // would put the date back as it was (#589). Nor while a request
@@ -3471,6 +3494,22 @@ class _ClockedPageState extends State<_ClockedPage> {
   Widget build(BuildContext context) => widget.builder(context);
 }
 
+/// Opens a page through [open] (#500, #1010), and reads the event again
+/// once it has closed: the server works out other fields from an edit, and
+/// one it refused may mean the viewer's role has changed. Nothing is read
+/// once the screen has gone.
+Future<void> _edit(
+  BuildContext context,
+  Future<void> Function(BuildContext context) open,
+) async {
+  // Read before the page opens, as a write's blocs are.
+  final detail = context.read<EventDetailBloc>();
+  await open(context);
+  // The bloc can still read as open just after its provider has gone.
+  if (!context.mounted || detail.isClosed) return;
+  detail.add(const EventDetailRetryRequested());
+}
+
 /// The app bar's More actions menu (#501): Edit where the viewer may edit
 /// the event (#500), then the status changes they may make as it stands
 /// (#502), then Delete where they may delete it. See [EventDetailScreen] on
@@ -3572,22 +3611,6 @@ class _ActionsMenu extends StatelessWidget {
         ),
       ),
     );
-  }
-
-  /// Opens the edit page through [open] (#500), and reads the event again
-  /// once it has closed: the server works out other fields from an edit, and
-  /// one it refused may mean the viewer's role has changed. Nothing is read
-  /// once the screen has gone.
-  Future<void> _edit(
-    BuildContext context,
-    Future<void> Function(BuildContext context) open,
-  ) async {
-    // Read before the page opens, as a write's blocs are.
-    final detail = context.read<EventDetailBloc>();
-    await open(context);
-    // The bloc can still read as open just after its provider has gone.
-    if (!context.mounted || detail.isClosed) return;
-    detail.add(const EventDetailRetryRequested());
   }
 
   Future<void> _delete(BuildContext context) async {
@@ -3797,6 +3820,7 @@ class _Dates extends StatelessWidget {
     required this.acting,
     this.poll,
     this.onWhoAnswered,
+    this.onEditDateRules,
   });
 
   final EventDetailReady state;
@@ -3818,17 +3842,31 @@ class _Dates extends StatelessWidget {
   final EventPollState? poll;
   final void Function(BuildContext context)? onWhoAnswered;
 
+  /// [EventDetailScreen.onEditDateRules].
+  final Future<void> Function(BuildContext context, String occurrenceId)?
+  onEditDateRules;
+
   @override
   Widget build(BuildContext context) {
     final snapshot = state.detail.snapshot;
     final event = snapshot.event;
+    final editRules = onEditDateRules;
     return EventDatesSection(
       occurrences: snapshot.occurrences,
       schedulingMode: event.schedulingMode,
       now: now,
       actionsFor: hasActions
-          ? (occurrence, at) =>
-                dateActionsFor(event, occurrence, state.actions, now: at)
+          ? (occurrence, at) => {
+              for (final action in dateActionsFor(
+                event,
+                occurrence,
+                state.actions,
+                now: at,
+              ))
+                // Its page is the app's to open (#1010).
+                if (action != EventAction.editDateRules || editRules != null)
+                  action,
+            }
           : null,
       onAdd:
           hasActions && canAddDate(event, snapshot.occurrences, state.actions)
@@ -3838,12 +3876,16 @@ class _Dates extends StatelessWidget {
           : null,
       onAction: hasActions
           ? (occurrence, action) => unawaited(
-              _send(
-                context,
-                action,
-                () => _ask(context, occurrence, action),
-                occurrenceId: occurrence.id,
-              ),
+              action == EventAction.editDateRules
+                  // A page, not a write: the detail reads the event again
+                  // once it has closed (#1010).
+                  ? _edit(context, (c) => editRules!(c, occurrence.id))
+                  : _send(
+                      context,
+                      action,
+                      () => _ask(context, occurrence, action),
+                      occurrenceId: occurrence.id,
+                    ),
             )
           : null,
       poll: _pollView(context),

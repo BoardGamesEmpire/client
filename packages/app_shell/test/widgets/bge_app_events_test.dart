@@ -186,6 +186,42 @@ EventDetail _detail(String id, {EventAttendee? attendance}) {
 }
 
 /// The current user's own roster row on event [id], as its host.
+/// What the cache holds for an [_upcoming] event once its rules and its
+/// dates' rules have been read (#1010): an event whose games are voted on,
+/// and no date setting a rule of its own.
+EventDetail _detailWithRules(String id, {EventAttendee? attendance}) {
+  final at = DateTime.utc(2026);
+  final detail = _detail(id, attendance: attendance);
+  return EventDetail(
+    snapshot: detail.snapshot.copyWith(
+      policy: EventPolicy(
+        id: 'p-$id',
+        eventId: id,
+        allowMemberInvites: true,
+        allowGuestInvites: false,
+        restrictToGameCategories: false,
+        requireHostApprovalToJoin: false,
+        allowSpectators: false,
+        strictCapacity: false,
+        gameAdditionMode: GameAdditionMode.requiresVote,
+        restrictToAttendeePool: false,
+        voteThresholdType: VoteThresholdType.supermajority,
+        voteThresholdValue: 75,
+        voteQuorumType: VoteQuorumType.percentOfAttendees,
+        voteQuorumValue: 40,
+        votingWindowHours: 48,
+        voteEligibility: VoteEligibility.allAttendees,
+        interestedWeight: InterestedWeight.asAbstain,
+        createdAt: at,
+        updatedAt: at,
+      ),
+      occurrencePolicies: const <EventOccurrencePolicy>[],
+    ),
+    attendance: detail.attendance,
+  );
+}
+
+/// The current user's own roster row on event [id], as its host.
 EventAttendee _hosting(String id) => EventAttendee(
   id: 'att-$id',
   eventId: id,
@@ -224,6 +260,7 @@ void main() {
     registerFallbackValue(_hosting('e-0'));
     registerFallbackValue(_upcoming('e-0').event);
     registerFallbackValue(EventUpdate(title: 'x'));
+    registerFallbackValue(EventOccurrencePolicyUpdate(votingWindowHours: 1));
   });
 
   setUp(() {
@@ -1094,6 +1131,87 @@ void main() {
         expect(history.locations.last, AppRoutes.eventDetailOf('e-0'));
         expect(find.text('Event saved.'), findsOneWidget);
         // And the event is read again, for what the server worked out.
+        verify(() => remote.fetchEvent('e-0')).called(1);
+      });
+    });
+
+    group("editing a date's own rules (#1010)", () {
+      testWidgets("the date menu's Rules for this date opens "
+          '/events/:id/dates/:oid/rules, and saving returns to the detail', (
+        tester,
+      ) async {
+        final history = FakeBrowserHistory.install(tester);
+        final remote = _MockEventRemote();
+        when(() => remote.fetchEvent(any()))
+            .thenAnswer((_) async => _detailWithRules('e-0').snapshot);
+        when(
+          () => remote.updateOccurrencePolicy(any(), any(), any()),
+        ).thenAnswer((_) async => null);
+        when(() => repository.cacheEventRow(any()))
+            .thenAnswer((_) async => true);
+        await pumpHome(
+          tester,
+          remote: remote,
+          attendance: _hosting('e-0'),
+          detailCache: Stream.multi(
+            (cache) => cache.add(
+              _detailWithRules('e-0', attendance: _hosting('e-0')),
+            ),
+          ),
+        );
+        await openTheOverview(tester);
+        await openRow(tester, 'e-0');
+        verify(() => remote.fetchEvent('e-0')).called(1);
+
+        final menu = find.byKey(EventDetailScreen.dateMenuKey('o-e-0'));
+        await tester.ensureVisible(menu);
+        await tester.pumpAndSettle();
+        await tester.tap(menu);
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.byKey(
+            EventDetailScreen.dateActionKey(
+              'o-e-0',
+              EventAction.editDateRules,
+            ),
+          ),
+        );
+        // A menu item's press lands a frame after its tap.
+        await tester.pump();
+        await tester.pumpAndSettle();
+
+        expect(find.byType(EditDateRulesScreen), findsOneWidget);
+        // On web it has an address of its own (#321).
+        expect(
+          history.locations.last,
+          AppRoutes.eventDateRulesOf('e-0', 'o-e-0'),
+        );
+
+        final window = find.byKey(EditDateRulesScreen.windowKey);
+        await tester.ensureVisible(window);
+        await tester.pumpAndSettle();
+        await tester.enterText(window, '6');
+        await tester.pumpAndSettle();
+        final save = find.byKey(EditDateRulesScreen.saveKey);
+        await tester.ensureVisible(save);
+        await tester.pumpAndSettle();
+        await tester.tap(save);
+        await tester.pumpAndSettle();
+
+        final sent =
+            verify(
+                  () => remote.updateOccurrencePolicy(
+                    'e-0',
+                    'o-e-0',
+                    captureAny(),
+                  ),
+                ).captured.single
+                as EventOccurrencePolicyUpdate;
+        expect(sent, EventOccurrencePolicyUpdate(votingWindowHours: 6));
+        expect(find.byType(EditDateRulesScreen), findsNothing);
+        expect(find.byType(EventDetailScreen), findsOneWidget);
+        expect(history.locations.last, AppRoutes.eventDetailOf('e-0'));
+        // The answer carried no rules to cache, so the event is read again.
         verify(() => remote.fetchEvent('e-0')).called(1);
       });
     });

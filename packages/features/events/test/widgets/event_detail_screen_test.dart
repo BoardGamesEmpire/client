@@ -276,6 +276,8 @@ void main() {
     )?
     onInvite,
     Future<void> Function(BuildContext context)? onEdit,
+    Future<void> Function(BuildContext context, String occurrenceId)?
+    onEditDateRules,
     Future<bool> Function()? confirmSession,
     TextScaler? textScaler,
     ValueListenable<bool>? offline,
@@ -330,6 +332,7 @@ void main() {
       partyInvites: invites,
       onInvite: onInvite,
       onEdit: onEdit,
+      onEditDateRules: onEditDateRules,
       confirmSession: confirmSession,
       now: clock ?? () => now,
       onOpenPerson: onOpenPerson,
@@ -354,6 +357,8 @@ void main() {
     void Function(BuildContext context)? onBack,
     void Function(BuildContext context)? onWhoAnswered,
     Future<void> Function(BuildContext context)? onEdit,
+    Future<void> Function(BuildContext context, String occurrenceId)?
+    onEditDateRules,
     Future<bool> Function()? confirmSession,
     TextScaler? textScaler,
     ValueListenable<bool>? offline,
@@ -367,6 +372,7 @@ void main() {
         onBack: onBack,
         onWhoAnswered: onWhoAnswered,
         onEdit: onEdit,
+        onEditDateRules: onEditDateRules,
         confirmSession: confirmSession,
         textScaler: textScaler,
         offline: offline,
@@ -5469,6 +5475,52 @@ void main() {
       await submit(tester);
     }
 
+    testWidgets("the date menu's Rules for this date opens onEditDateRules "
+        "with the date's id, and the detail re-reads when it returns", (
+      tester,
+    ) async {
+      final page = Completer<void>();
+      final remote = answering();
+      final opened = <String>[];
+      await show(
+        tester,
+        hosted([date('o-1'), date('o-2', day: 13)]),
+        remote: remote,
+        onBack: back,
+        onEditDateRules: (_, occurrenceId) {
+          opened.add(occurrenceId);
+          return page.future;
+        },
+      );
+      expect(remote.detailRequests, ['e-1']);
+
+      await choose(tester, 'o-2', EventAction.editDateRules);
+
+      expect(opened, ['o-2']);
+      // A page, not a write: nothing is sent, and nothing is read while it
+      // is open.
+      expect(remote.detailRequests, ['e-1']);
+
+      page.complete();
+      await settle(tester);
+
+      expect(remote.detailRequests, ['e-1', 'e-1']);
+    });
+
+    testWidgets('no way to the page, no Rules for this date', (tester) async {
+      await show(
+        tester,
+        hosted([date('o-1')]),
+        remote: answering(),
+        onBack: back,
+      );
+
+      await toggleMenu(tester, 'o-1');
+
+      expect(itemOf('o-1', EventAction.editDateRules), findsNothing);
+      expect(itemOf('o-1', EventAction.editDate), findsOneWidget);
+    });
+
     testWidgets("a host sees each date's menu with the actions its status "
         'allows', (tester) async {
       await show(
@@ -6234,6 +6286,7 @@ void main() {
         ]),
         remote: answering(),
         onBack: back,
+        onEditDateRules: (_, _) async {},
         textScaler: const TextScaler.linear(BgeTextScale.maxScaleFactor),
       );
       expect(tester.takeException(), isNull);
@@ -6246,6 +6299,7 @@ void main() {
       const window = Rect.fromLTWH(0, 0, 320, 640);
       for (final action in [
         EventAction.editDate,
+        EventAction.editDateRules,
         EventAction.cancelDate,
         EventAction.removeDate,
       ]) {
