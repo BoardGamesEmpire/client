@@ -4013,7 +4013,9 @@ class _Dates extends StatelessWidget {
         EventActionsEvent removeRequest(EventSnapshot shown) =>
             EventDateRemoveRequested(shown.event.id, id);
         return removeRequest;
-      // A date's menu offers only the date actions above.
+      // A date's menu offers only the date actions above. Its rules (#1010)
+      // open a page of their own, not a request built here.
+      case EventAction.editDateRules:
       case EventAction.edit:
       case EventAction.editRules:
       case EventAction.delete:

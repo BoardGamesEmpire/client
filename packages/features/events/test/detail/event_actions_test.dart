@@ -67,8 +67,11 @@ void main() {
   };
 
   /// The host holds every action, so a new [EventAction] fails the host and
-  /// co-host rows until the table says who else gets it.
-  final everything = EventAction.values.toSet();
+  /// co-host rows until the table says who else gets it. But a date's rules
+  /// (#1010), which `dateActionsFor` offers to whoever holds editRules: the
+  /// table has no row for them.
+  final everything = EventAction.values.toSet()
+    ..remove(EventAction.editDateRules);
 
   // Every action but `delete`, which the catalog gives the host alone. The
   // co-host holds both status grants (#502).
@@ -324,7 +327,7 @@ void main() {
     test('the host and co-host sets are the full sets', () {
       expect(
         eventActionsFor(plain, eventRole: EventRole.host),
-        equals(EventAction.values.toSet()),
+        equals(everything),
       );
       expect(
         eventActionsFor(plain, eventRole: EventRole.coHost),

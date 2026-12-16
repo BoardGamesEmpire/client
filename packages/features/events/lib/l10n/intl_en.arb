@@ -2924,6 +2924,10 @@
   "@eventsDateEdit": {
     "description": "Item in a date's menu on an event's screen. Opens a dialog that changes the date's label, when it starts and ends, or its place."
   },
+  "eventsDateEditRules": "Rules for this date",
+  "@eventsDateEditRules": {
+    "description": "Item in a proposed or confirmed date's menu on an event's screen. Opens a page that sets the date's own rules for adding games and voting, over the event's. Shown only to someone who may change the event's rules."
+  },
   "eventsDateConfirm": "Confirm",
   "@eventsDateConfirm": {
     "description": "Item in a proposed date's menu on an event's screen, and the confirm button of the dialog it opens. Settles on that date for the event. A verb."

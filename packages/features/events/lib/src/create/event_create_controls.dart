@@ -261,7 +261,7 @@ EventPolicyDraft rulesOf(FormGroup form) {
     EventCreateControls.quorum,
   ).value;
   int? numberIn(String name) =>
-      _wholeNumberOf(controlOf<String>(form, name).value);
+      wholeNumberOf(controlOf<String>(form, name).value);
 
   return EventPolicyDraft(
     allowMemberInvites: memberInvites,
@@ -410,12 +410,12 @@ Map<String, dynamic>? _checkLink(AbstractControl<dynamic> control) {
 ///   [EventCreateErrors.wholeNumber]. The window may be left empty, for
 ///   voting the host closes.
 Map<String, AbstractControl<dynamic>> buildEventRulesControls() {
-  final gameAddition = _Choice<GameAdditionMode>();
-  final threshold = _Choice<VoteThresholdType>(
+  final gameAddition = ChoiceControl<GameAdditionMode>();
+  final threshold = ChoiceControl<VoteThresholdType>(
     value: VoteThresholdType.simpleMajority,
     disabled: true,
   );
-  final quorum = _Choice<VoteQuorumType>(
+  final quorum = ChoiceControl<VoteQuorumType>(
     value: VoteQuorumType.none,
     disabled: true,
   );
@@ -423,7 +423,7 @@ Map<String, AbstractControl<dynamic>> buildEventRulesControls() {
     disabled: true,
     validators: [
       Validators.delegate(
-        (control) => _checkWholeNumber(
+        (control) => checkWholeNumber(
           control,
           thresholdNumberOf(threshold.value)?.range,
         ),
@@ -435,7 +435,7 @@ Map<String, AbstractControl<dynamic>> buildEventRulesControls() {
     validators: [
       Validators.delegate(
         (control) =>
-            _checkWholeNumber(control, quorumNumberOf(quorum.value)?.range),
+            checkWholeNumber(control, quorumNumberOf(quorum.value)?.range),
       ),
     ],
   );
@@ -443,7 +443,7 @@ Map<String, AbstractControl<dynamic>> buildEventRulesControls() {
     disabled: true,
     validators: [
       Validators.delegate(
-        (control) => _checkWholeNumber(control, _windowRange, optional: true),
+        (control) => checkWholeNumber(control, windowRange, optional: true),
       ),
     ],
   );
@@ -464,11 +464,11 @@ Map<String, AbstractControl<dynamic>> buildEventRulesControls() {
 
   gameAddition.onChange = follow;
   threshold.onChange = () {
-    _startOver(thresholdValue, thresholdNumberOf(threshold.value)?.start);
+    startOver(thresholdValue, thresholdNumberOf(threshold.value)?.start);
     follow();
   };
   quorum.onChange = () {
-    _startOver(quorumValue, quorumNumberOf(quorum.value)?.start);
+    startOver(quorumValue, quorumNumberOf(quorum.value)?.start);
     follow();
   };
 
@@ -490,8 +490,8 @@ Map<String, AbstractControl<dynamic>> buildEventRulesControls() {
 /// later, so a submit could read the voting settings as they stood before
 /// the switch, which is why feedback's compose form syncs its severity
 /// where it is read.
-class _Choice<T> extends FormControl<T> {
-  _Choice({super.value, super.disabled});
+class ChoiceControl<T> extends FormControl<T> {
+  ChoiceControl({super.value, super.disabled});
 
   /// Set once the controls that follow it exist, so building it runs none.
   void Function()? onChange;
@@ -555,7 +555,7 @@ VoteSettingNumber? quorumNumberOf(VoteQuorumType? type) => switch (type) {
 
 /// The hours a vote stays open: any whole number of them, or none for
 /// voting the host closes.
-const WholeNumberRange _windowRange = (min: 1, max: null);
+const WholeNumberRange windowRange = (min: 1, max: null);
 
 /// The largest number any of the rules takes. The server sets no top, but
 /// it stores each in a Postgres integer: a larger number passes its checks,
@@ -567,7 +567,7 @@ const _largestNumber = 2147483647;
 /// [range], when there is one. An empty one passes where [optional].
 ///
 /// A range with no top names the largest number taken once it is passed.
-Map<String, dynamic>? _checkWholeNumber(
+Map<String, dynamic>? checkWholeNumber(
   AbstractControl<dynamic> control,
   WholeNumberRange? range, {
   bool optional = false,
@@ -576,7 +576,7 @@ Map<String, dynamic>? _checkWholeNumber(
   final text = (control.value as String?)?.trim() ?? '';
   if (optional && text.isEmpty) return null;
 
-  final number = _wholeNumberOf(text);
+  final number = wholeNumberOf(text);
   final max = range.max;
   if (number != null &&
       number >= range.min &&
@@ -597,7 +597,7 @@ Map<String, dynamic>? _checkWholeNumber(
 /// The whole number [text] says once trimmed, or null when it says none.
 /// Digits alone, so no sign, point or exponent: `int.parse` would take a
 /// sign, and `0x` too.
-int? _wholeNumberOf(String? text) {
+int? wholeNumberOf(String? text) {
   final trimmed = text?.trim() ?? '';
   return _digits.hasMatch(trimmed) ? int.tryParse(trimmed) : null;
 }
@@ -606,7 +606,7 @@ final _digits = RegExp(r'^[0-9]+$');
 
 /// Sets [number] to [start], and checks it against its new type even when
 /// it held [start] already.
-void _startOver(FormControl<String> number, int? start) {
+void startOver(FormControl<String> number, int? start) {
   number
     ..value = start?.toString()
     ..updateValueAndValidity();
