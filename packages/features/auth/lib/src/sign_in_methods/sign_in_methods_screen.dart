@@ -478,7 +478,7 @@ class _MethodRow extends StatelessWidget {
                 focusNode: focusNode,
                 onPressed: onPressed,
                 style: unlinking
-                    ? inertButtonStyle(
+                    ? BgeInertButton.heldStyle(
                         context,
                         muted: false,
                       ).merge(_wrappingShape(context))
@@ -543,7 +543,7 @@ class _LinkButton extends StatelessWidget {
           focusNode: focusNode,
           onPressed: onPressed,
           style: linking
-              ? inertButtonStyle(context, muted: false).merge(size)
+              ? BgeInertButton.heldStyle(context, muted: false).merge(size)
               : size,
           icon: linking ? const BusyButtonSpinner() : const Icon(Icons.link),
           // OutlinedButton.icon puts the label in a Flexible, so it wraps.

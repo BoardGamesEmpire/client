@@ -805,7 +805,7 @@ class NominateButtonState extends State<NominateButton>
                   EventDetailScreen.poolNominateKey(widget.game.id),
               focusNode: focusNode,
               onPressed: onPressed,
-              style: kept ? _unavailableStyle(context) : null,
+              style: kept ? BgeInertButton.heldStyle(context) : null,
               icon: held
                   ? const HeldSpinner()
                   : Icon(already == null ? Icons.playlist_add : Icons.check),
@@ -820,26 +820,6 @@ class NominateButtonState extends State<NominateButton>
       ),
     );
   }
-}
-
-/// Drawn as a disabled button is, and with no answer to a press or a hover:
-/// for a pool row's button kept inert while it holds focus, though it can't
-/// be pressed (#607). The focus overlay stays, since it is how a keyboard
-/// user sees where they are.
-ButtonStyle _unavailableStyle(BuildContext context) {
-  final color = Theme.of(context).disabledColor;
-  return ButtonStyle(
-    foregroundColor: WidgetStatePropertyAll(color),
-    iconColor: WidgetStatePropertyAll(color),
-    overlayColor: WidgetStateProperty.resolveWith(
-      (states) => states.contains(WidgetState.focused)
-          ? null
-          : color.withValues(alpha: 0),
-    ),
-    mouseCursor: const WidgetStatePropertyAll(SystemMouseCursors.basic),
-    splashFactory: NoSplash.splashFactory,
-    enableFeedback: false,
-  );
 }
 
 /// Take back on one of the viewer's rows (#516), or, for whoever may take
@@ -983,7 +963,7 @@ class TakeBackButtonState extends State<TakeBackButton>
                   EventDetailScreen.poolTakeBackKey(game.id),
               focusNode: focusNode,
               onPressed: onPressed,
-              style: kept ? _unavailableStyle(context) : null,
+              style: kept ? BgeInertButton.heldStyle(context) : null,
               icon: held
                   ? const HeldSpinner()
                   : const Icon(Icons.remove_circle_outline),

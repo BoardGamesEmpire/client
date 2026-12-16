@@ -1,6 +1,7 @@
 import 'package:bge_test_support/widgets.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show SemanticsNode;
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ui/ui.dart';
 import 'package:ui_tokens/ui_tokens.dart';
@@ -23,6 +24,25 @@ BgeErrorState _state({
   onRetry: onRetry ?? () {},
   secondaryActions: secondaryActions,
 );
+
+/// Every live region on screen, by id, with its label.
+Map<int, String> _liveRegions(WidgetTester tester) {
+  final regions = <int, String>{};
+  void collect(SemanticsNode node) {
+    final data = node.getSemanticsData();
+    if (data.flagsCollection.isLiveRegion) regions[node.id] = data.label;
+    node.visitChildren((child) {
+      collect(child);
+      return true;
+    });
+  }
+
+  tester.binding.rootPipelineOwner.visitChildren((owner) {
+    final root = owner.semanticsOwner?.rootSemanticsNode;
+    if (root != null) collect(root);
+  });
+  return regions;
+}
 
 void main() {
   group('BgeErrorState', () {
@@ -132,13 +152,212 @@ void main() {
           isButton: true,
           hasEnabledState: true,
           isEnabled: false,
-          isLiveRegion: true,
+          isLiveRegion: false,
         ),
+      );
+      expect(
+        _liveRegions(tester).values,
+        contains('Trying again…'),
       );
 
       await tester.tap(find.byKey(key), warnIfMissed: false);
       expect(retried, 0);
       handle.dispose();
+    });
+
+    group('Try again while its retry runs (#854)', () {
+      const key = Key('retry');
+      late ValueNotifier<bool> retrying;
+      late int retried;
+
+      setUp(() {
+        retrying = ValueNotifier(false);
+        retried = 0;
+      });
+      tearDown(() => retrying.dispose());
+
+      /// The state after a button to tab past. A retry starts running.
+      Widget page() => _host(
+        Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextButton(onPressed: () {}, child: const Text('Before')),
+            ValueListenableBuilder<bool>(
+              valueListenable: retrying,
+              builder: (context, isRetrying, _) => BgeErrorState(
+                icon: Icons.error_outline,
+                title: "Can't reach Home BGE",
+                body: 'Check your connection and try again.',
+                retryLabel: 'Try again',
+                retryProgressLabel: 'Trying again…',
+                retrying: isRetrying,
+                onRetry: () {
+                  retried++;
+                  retrying.value = true;
+                },
+                retryKey: key,
+              ),
+            ),
+          ],
+        ),
+      );
+
+      /// Focuses Before, then tabs to Try again, and returns its node.
+      Future<FocusNode> tabToRetry(WidgetTester tester) async {
+        await tester.pumpWidget(page());
+        await tester.pump();
+        Focus.of(tester.element(find.text('Before'))).requestFocus();
+        await tester.pump();
+        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+        await tester.pump();
+        final node = FocusManager.instance.primaryFocus!;
+        expect(
+          node.context?.findAncestorWidgetOfExactType<BgeErrorState>(),
+          isNotNull,
+        );
+        return node;
+      }
+
+      testWidgets('Try again pressed by keyboard keeps focus while retrying '
+          'and after a retry that fails again', (tester) async {
+        final handle = tester.ensureSemantics();
+        final node = await tabToRetry(tester);
+        final id = tester.getSemantics(find.byKey(key)).id;
+
+        await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+        await tester.pump();
+        await tester.pump();
+
+        expect(retried, 1);
+        expect(node.hasPrimaryFocus, isTrue);
+        final busy = tester.getSemantics(find.byKey(key));
+        expect(busy.id, id);
+        expect(
+          busy,
+          isSemantics(
+            label: 'Trying again…',
+            isButton: true,
+            hasEnabledState: true,
+            isEnabled: false,
+            isFocused: true,
+            isLiveRegion: false,
+          ),
+        );
+
+        // The retry fails again.
+        retrying.value = false;
+        await tester.pump();
+        await tester.pump();
+
+        expect(node.hasPrimaryFocus, isTrue);
+        final rest = tester.getSemantics(find.byKey(key));
+        expect(rest.id, id);
+        expect(
+          rest,
+          isSemantics(
+            label: 'Try again',
+            isButton: true,
+            hasEnabledState: true,
+            isEnabled: true,
+            isFocused: true,
+            isLiveRegion: false,
+          ),
+        );
+        handle.dispose();
+      });
+
+      testWidgets('a press while retrying does nothing', (tester) async {
+        final node = await tabToRetry(tester);
+        retrying.value = true;
+        await tester.pump();
+
+        expect(node.hasPrimaryFocus, isTrue);
+        await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+        await tester.sendKeyEvent(LogicalKeyboardKey.space);
+        await tester.tap(find.byKey(key));
+        await tester.pump();
+
+        expect(retried, 0);
+        expect(node.hasPrimaryFocus, isTrue);
+      });
+
+      // Enabled, the button keeps its primary fill: a spinner in the
+      // default primary would not show on it.
+      testWidgets('at rest, the failure is the only live region, so Try '
+          'again is not said over it', (tester) async {
+        final handle = tester.ensureSemantics();
+        await tester.pumpWidget(page());
+        await tester.pump();
+
+        expect(_liveRegions(tester).values, [
+          "Can't reach Home BGE\nCheck your connection and try again.",
+        ]);
+        handle.dispose();
+      });
+
+      testWidgets('each retry is said by a live region new to it, and a '
+          'retry that ends says nothing', (tester) async {
+        final handle = tester.ensureSemantics();
+        await tester.pumpWidget(page());
+        await tester.pump();
+        final failure = _liveRegions(tester).keys.single;
+
+        int retryRegion() {
+          final regions = _liveRegions(tester)..remove(failure);
+          expect(regions.values, ['Trying again…']);
+          return regions.keys.single;
+        }
+
+        retrying.value = true;
+        await tester.pump();
+        final first = retryRegion();
+
+        retrying.value = false;
+        await tester.pump();
+        expect(_liveRegions(tester).keys, [failure]);
+
+        // A node already read would not be read again on the web, which
+        // skips a live region's label it has said.
+        retrying.value = true;
+        await tester.pump();
+        expect(retryRegion(), isNot(first));
+        handle.dispose();
+      });
+
+      testWidgets('the spinner draws in the label colour, not the fill', (
+        tester,
+      ) async {
+        await tester.pumpWidget(page());
+        retrying.value = true;
+        await tester.pump();
+
+        final spinner = tester
+            .widget<CircularProgressIndicator>(
+              find.byType(CircularProgressIndicator),
+            )
+            .color;
+        final label = tester
+            .widget<RichText>(
+              find.descendant(
+                of: find.text('Trying again…'),
+                matching: find.byType(RichText),
+              ),
+            )
+            .text
+            .style
+            ?.color;
+        final fill = tester
+            .widget<Material>(
+              find.descendant(
+                of: find.byKey(key),
+                matching: find.byType(Material),
+              ),
+            )
+            .color;
+        expect(label, isNotNull);
+        expect(spinner, label);
+        expect(spinner, isNot(fill));
+      });
     });
 
     testWidgets('retryKey identifies the retry button', (tester) async {

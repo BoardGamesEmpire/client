@@ -66,7 +66,9 @@ class FriendActionButton extends StatelessWidget {
   Widget build(BuildContext context) {
     final offline = BgeConnectivityScope.offlineOf(context);
     final available = waiting || enabled;
-    final style = waiting ? _inertStyle(context) : null;
+    final style = waiting
+        ? BgeInertButton.heldStyle(context, muted: false)
+        : null;
 
     return BgeOnlineOnly(
       enabled: available,
@@ -96,22 +98,6 @@ class FriendActionButton extends StatelessWidget {
                 ),
         ),
       ),
-    );
-  }
-
-  /// An action waiting on its own press shows no press, hover or splash; the
-  /// row's spinner says it is waiting.
-  static ButtonStyle _inertStyle(BuildContext context) {
-    final disabled = Theme.of(context).disabledColor;
-    return ButtonStyle(
-      overlayColor: WidgetStateProperty.resolveWith(
-        (states) => states.contains(WidgetState.focused)
-            ? null
-            : disabled.withValues(alpha: 0),
-      ),
-      mouseCursor: const WidgetStatePropertyAll(SystemMouseCursors.basic),
-      splashFactory: NoSplash.splashFactory,
-      enableFeedback: false,
     );
   }
 }

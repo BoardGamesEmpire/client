@@ -91,6 +91,7 @@ class _GamePoolFilterSheetState extends State<GamePoolFilterSheet> {
     final l10n = HouseholdLocalizations.of(context);
     final tokens = BgeTokens.of(context);
     final filter = _filter;
+    final nothingToClear = filter.inUseCount == 0;
 
     // As tall as its controls, scrolling once they outgrow the screen. As a
     // dialog it has no drag handle above the heading, so it makes the room
@@ -121,12 +122,26 @@ class _GamePoolFilterSheetState extends State<GamePoolFilterSheet> {
                     style: Theme.of(context).textTheme.titleLarge,
                   ),
                 ),
-                TextButton(
-                  key: GamePoolFilterKeys.clearAll,
-                  onPressed: filter.inUseCount == 0
-                      ? null
-                      : () => _edit(filter.withoutChoices),
-                  child: Text(l10n.householdGamesFiltersClearAll),
+                // Inert, not disabled, once nothing is left to clear: the
+                // press that clears the last filter must not take the
+                // user's focus with it (#1231).
+                BgeInertButton(
+                  inert: nothingToClear,
+                  label: l10n.householdGamesFiltersClearAll,
+                  // Read as it is now: a second press in the same turn, as a
+                  // screen reader's can be, finds nothing left to clear.
+                  onPressed: () {
+                    if (_filter.inUseCount > 0) _edit(_filter.withoutChoices);
+                  },
+                  builder: (context, focusNode, onPressed) => TextButton(
+                    key: GamePoolFilterKeys.clearAll,
+                    focusNode: focusNode,
+                    style: nothingToClear
+                        ? BgeInertButton.heldStyle(context)
+                        : null,
+                    onPressed: onPressed,
+                    child: Text(l10n.householdGamesFiltersClearAll),
+                  ),
                 ),
               ],
             ),

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:ui/src/buttons/bge_progress_row.dart';
 import 'package:ui_tokens/ui_tokens.dart';
 
 /// The primary submit control, with its in-flight treatment built in
@@ -44,6 +45,10 @@ import 'package:ui_tokens/ui_tokens.dart';
 ///   as an unnamed button.
 /// - The swap sits in a **live region**, so assistive tech announces the state
 ///   change instead of only exposing it on next focus.
+/// - **The spinner is mute.** The progress label says the button is busy. A
+///   spinner's `loadingSpinner` role on the button's node makes the web
+///   engine replace the button's element, and the browser's focus leaves
+///   it, so a hand-back to the button afterwards lands elsewhere (#964).
 class BgeSubmitButton extends StatelessWidget {
   /// Creates a submit button.
   const BgeSubmitButton({
@@ -81,7 +86,6 @@ class BgeSubmitButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final tokens = BgeTokens.of(context);
     final effectiveLabel = submitting ? (progressLabel ?? label) : label;
 
     final button = FilledButton(
@@ -89,34 +93,7 @@ class BgeSubmitButton extends StatelessWidget {
       child: submitting
           ? Semantics(
               liveRegion: true,
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  SizedBox.square(
-                    // Scaled by the ambient text scaler, not a fixed 16.
-                    // The spinner sits inline with the label and reads as
-                    // part of it, so a fixed size shrinks to a speck beside
-                    // doubled text at the 200% scale the app guarantees.
-                    // Clamped so it cannot outgrow the button on its own.
-                    dimension: MediaQuery.textScalerOf(context)
-                        .clamp(maxScaleFactor: BgeTextScale.maxScaleFactor)
-                        .scale(tokens.spaceMd),
-                    child: const CircularProgressIndicator(strokeWidth: 2),
-                  ),
-                  // 8dp: an intra-control gap, deliberately tighter than the
-                  // 16dp inter-control rhythm. Resolves the "there is no 12 in
-                  // the scale" question from #165 in exactly one place, so the
-                  // call sites can no longer disagree about it.
-                  const BgeGap.sm(axis: Axis.horizontal),
-                  Flexible(
-                    child: Text(
-                      effectiveLabel,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                ],
-              ),
+              child: BgeProgressRow(label: effectiveLabel),
             )
           : _RestingChild(label: label, icon: icon),
     );

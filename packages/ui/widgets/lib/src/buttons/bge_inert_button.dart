@@ -1,6 +1,6 @@
 import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter/widgets.dart';
 
 /// Builds the button a [BgeInertButton] wraps, from the focus node and the
 /// press handler it must use. The handler is null while the button is
@@ -44,8 +44,8 @@ typedef BgeInertButtonBuilder = Widget Function(
 ///
 /// [builder] gets the focus node and the press handler to give the button.
 /// The handler ignores a press while [inert], so the button can always be
-/// enabled. Its look while inert, a spinner or a muted style, is the
-/// caller's.
+/// enabled. Its look while inert is the caller's: a spinner, or
+/// [heldStyle], which every inert button shares (#695).
 class BgeInertButton extends StatefulWidget {
   const BgeInertButton({
     required this.inert,
@@ -55,8 +55,61 @@ class BgeInertButton extends StatefulWidget {
     this.expanded,
     this.selected,
     this.ignoreKeyRepeats = true,
+    this.focusNode,
+    this.hint,
+    @visibleForTesting this.reportSelectedAsChecked,
     super.key,
   });
+
+  /// The look of a button that does nothing now, as the inert buttons share
+  /// it (#695): with no answer to a press or a hover, and, when [muted],
+  /// drawn as a disabled button is. The focus overlay stays, since it is how
+  /// a keyboard user sees where they are.
+  ///
+  /// [muted] is false for a button busy with its own press, whose label says
+  /// why a press does nothing. [filled] and [outlined] say what a muted
+  /// button's disabled look is made of: a filled button's background, or an
+  /// outlined one's border.
+  static ButtonStyle heldStyle(
+    BuildContext context, {
+    bool muted = true,
+    bool filled = false,
+    bool outlined = false,
+  }) {
+    final theme = Theme.of(context);
+    final color = theme.disabledColor;
+    return ButtonStyle(
+      foregroundColor: muted ? WidgetStatePropertyAll(color) : null,
+      iconColor: muted ? WidgetStatePropertyAll(color) : null,
+      // A disabled filled button's, as Material has it.
+      backgroundColor: muted && filled
+          ? WidgetStatePropertyAll(
+              theme.colorScheme.onSurface.withValues(alpha: 0.12),
+            )
+          : null,
+      side: muted && outlined
+          ? WidgetStatePropertyAll(BorderSide(color: color))
+          : null,
+      // Null, for the button's own focus overlay, only while focus is the
+      // one highlightable state. An ink well fixes a highlight's opacity
+      // from every state the button is in when the highlight first shows,
+      // so a hover over a focused button would take Material's hover
+      // opacity from the focused branch. A focus that arrives under a
+      // resting pointer then gets no overlay; the theme's focus ring still
+      // shows it.
+      overlayColor: WidgetStateProperty.resolveWith(
+        (states) =>
+            states.contains(WidgetState.focused) &&
+                !states.contains(WidgetState.hovered) &&
+                !states.contains(WidgetState.pressed)
+            ? null
+            : color.withValues(alpha: 0),
+      ),
+      mouseCursor: const WidgetStatePropertyAll(SystemMouseCursors.basic),
+      splashFactory: NoSplash.splashFactory,
+      enableFeedback: false,
+    );
+  }
 
   /// Whether a press does nothing now.
   final bool inert;
@@ -88,6 +141,19 @@ class BgeInertButton extends StatefulWidget {
   /// row's arrows.
   final bool ignoreKeyRepeats;
 
+  /// The button's focus node, where a caller moves focus to it, or null for
+  /// one of its own. The caller that gives one disposes of it.
+  final FocusNode? focusNode;
+
+  /// What the node says besides its label, in every state: why the button is
+  /// not available, say. Null for none.
+  final String? hint;
+
+  /// Whether [selected] is reported as checked, as it is on the web (#749).
+  /// Null means whether this is the web, so a VM test can run both branches.
+  @visibleForTesting
+  final bool? reportSelectedAsChecked;
+
   final BgeInertButtonBuilder builder;
 
   @override
@@ -95,10 +161,9 @@ class BgeInertButton extends StatefulWidget {
 }
 
 class _BgeInertButtonState extends State<BgeInertButton> {
-  late final FocusNode _focusNode = FocusNode(
-    debugLabel: 'BgeInertButton',
-    onKeyEvent: _ignoreActivationRepeat,
-  );
+  FocusNode? _own;
+  FocusNode get _focusNode =>
+      widget.focusNode ?? (_own ??= FocusNode(debugLabel: 'BgeInertButton'));
 
   static final Set<LogicalKeyboardKey> _activationKeys = {
     LogicalKeyboardKey.enter,
@@ -106,6 +171,10 @@ class _BgeInertButtonState extends State<BgeInertButton> {
     LogicalKeyboardKey.space,
   };
 
+  // On a node of its own above the button's, not on the button's: a caller's
+  // node carries no handler of ours, and a key event bubbles from the
+  // button's node through here before it reaches the app's activation
+  // shortcuts.
   KeyEventResult _ignoreActivationRepeat(FocusNode _, KeyEvent event) =>
       widget.ignoreKeyRepeats &&
           event is KeyRepeatEvent &&
@@ -119,7 +188,7 @@ class _BgeInertButtonState extends State<BgeInertButton> {
 
   @override
   void dispose() {
-    _focusNode.dispose();
+    _own?.dispose();
     super.dispose();
   }
 
@@ -127,31 +196,40 @@ class _BgeInertButtonState extends State<BgeInertButton> {
   Widget build(BuildContext context) {
     final inert = widget.inert;
     final onPressed = widget.onPressed;
+    final focusNode = _focusNode;
     // Disabled, the button can't take focus, and its node says so, as
     // `Focus` has it for a node that can't.
     final focusable = onPressed != null;
     final selected = widget.selected;
+    final asChecked = widget.reportSelectedAsChecked ?? kIsWeb;
 
     return ListenableBuilder(
-      listenable: _focusNode,
+      listenable: focusNode,
       builder: (context, button) => Semantics(
         container: true,
         button: true,
         enabled: focusable && !inert,
         expanded: widget.expanded,
-        selected: kIsWeb ? null : selected,
-        checked: kIsWeb ? selected : null,
-        focused: focusable ? _focusNode.hasPrimaryFocus : null,
+        selected: asChecked ? null : selected,
+        checked: asChecked ? selected : null,
+        focused: focusable ? focusNode.hasPrimaryFocus : null,
         label: widget.label,
+        hint: widget.hint,
         onTap: inert ? null : onPressed,
         // As `Focus` has it: withheld on iOS (flutter/flutter#150030).
         onFocus: !focusable || defaultTargetPlatform == TargetPlatform.iOS
             ? null
-            : _focusNode.requestFocus,
+            : focusNode.requestFocus,
         excludeSemantics: true,
         child: button,
       ),
-      child: widget.builder(context, _focusNode, focusable ? _press : null),
+      child: Focus(
+        canRequestFocus: false,
+        skipTraversal: true,
+        includeSemantics: false,
+        onKeyEvent: _ignoreActivationRepeat,
+        child: widget.builder(context, focusNode, focusable ? _press : null),
+      ),
     );
   }
 }

@@ -1,6 +1,9 @@
+import 'dart:ui' show SemanticsAction;
+
 import 'package:bge_test_support/widgets.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:game_filters/game_filters.dart';
 import 'package:models/domain.dart';
@@ -20,6 +23,35 @@ Finder _flip(CollectionFacet facet) =>
 /// Whether the switch [finder] finds can be turned.
 bool _enabled(WidgetTester tester, Finder finder) =>
     tester.widget<SwitchListTile>(finder).onChanged != null;
+
+/// Clear all with nothing left to clear (#1231): it reads as not enabled and
+/// keeps its focus action, and a press sends nothing to any of [sent].
+Future<void> _expectClearAllInert(
+  WidgetTester tester,
+  List<List<Object?>> sent,
+) async {
+  final handle = tester.ensureSemantics();
+  try {
+    expect(
+      find.semantics.byLabel('Clear all').evaluate().single,
+      isSemantics(
+        isButton: true,
+        hasEnabledState: true,
+        isEnabled: false,
+        hasFocusAction: true,
+        hasTapAction: false,
+      ),
+    );
+    final counts = [for (final list in sent) list.length];
+    await tester.ensureVisible(find.byKey(GameFilterKeys.clearAll));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(GameFilterKeys.clearAll));
+    await tester.pumpAndSettle();
+    expect([for (final list in sent) list.length], counts);
+  } finally {
+    handle.dispose();
+  }
+}
 
 void main() {
   // #1101: the sheet is a page of its own, its title the first level and
@@ -496,18 +528,116 @@ void main() {
           excluded: {CollectionFacet.contentType, CollectionFacet.medium},
         ),
       );
-      expect(
-        tester
-            .widget<TextButton>(find.byKey(GameFilterKeys.clearAll))
-            .onPressed,
-        isNull,
-      );
+      await _expectClearAllInert(tester, [sent]);
     });
 
-    testWidgets('is disabled while only what the options leave out is chosen', (
+    // #1231: a press that clears the last filter made the button unavailable,
+    // so it stays focusable and does nothing, and the user keeps their place.
+    group('keeps focus once nothing is left to clear (#1231)', () {
+      const oneChip = CollectionFilter(
+        game: GameSearchFilter(platformTypes: {PlatformType.tabletop}),
+      );
+
+      Finder clearAll() => find.byKey(GameFilterKeys.clearAll);
+
+      /// Whether the primary focus is inside Clear all.
+      bool clearAllFocused(WidgetTester tester) {
+        final focused = FocusManager.instance.primaryFocus?.context;
+        if (focused == null) return false;
+        return find
+            .descendant(
+              of: clearAll(),
+              matching: find.byElementPredicate((e) => identical(e, focused)),
+            )
+            .evaluate()
+            .isNotEmpty;
+      }
+
+      Future<void> press(WidgetTester tester, LogicalKeyboardKey key) async {
+        await tester.sendKeyEvent(key);
+        await tester.pumpAndSettle();
+      }
+
+      testWidgets('Clear all by keyboard clears the last filter and keeps '
+          'focus', (tester) async {
+        final sent = await openFilterSheet(tester, initial: oneChip);
+
+        for (var i = 0; i < 4 && !clearAllFocused(tester); i++) {
+          await press(tester, LogicalKeyboardKey.tab);
+        }
+        expect(clearAllFocused(tester), isTrue);
+
+        await press(tester, LogicalKeyboardKey.enter);
+        expect(sent, [const CollectionFilter()]);
+        expect(clearAllFocused(tester), isTrue);
+
+        // Nothing is left to clear: a press sends nothing, and focus stays.
+        await press(tester, LogicalKeyboardKey.space);
+        await press(tester, LogicalKeyboardKey.enter);
+        expect(sent, hasLength(1));
+        expect(clearAllFocused(tester), isTrue);
+      });
+
+      testWidgets('Clear all with nothing chosen reads as not enabled and '
+          'keeps its focus action', (tester) async {
+        final handle = tester.ensureSemantics();
+        try {
+          await openFilterSheet(tester);
+
+          expect(
+            find.semantics.byLabel('Clear all').evaluate().single,
+            isSemantics(
+              isButton: true,
+              hasEnabledState: true,
+              isEnabled: false,
+              hasFocusAction: true,
+              hasTapAction: false,
+            ),
+          );
+        } finally {
+          handle.dispose();
+        }
+      });
+
+      testWidgets('a screen reader tap on Clear all clears, and a second does '
+          'nothing', (tester) async {
+        final handle = tester.ensureSemantics();
+        try {
+          final sent = await openFilterSheet(tester, initial: oneChip);
+          final node = find.semantics.byLabel('Clear all');
+
+          // No input focus moves: the second lands in the turn of the first,
+          // before the sheet builds again.
+          tester.semantics.tap(node);
+          tester.semantics.tap(node);
+          await tester.pumpAndSettle();
+
+          expect(sent, [const CollectionFilter()]);
+          expect(tester.takeException(), isNull);
+
+          // Built again, it offers no tap, and a stale one sends nothing.
+          expect(
+            node.evaluate().single,
+            isSemantics(hasEnabledState: true, isEnabled: false),
+          );
+          tester.semantics.performAction(
+            node,
+            SemanticsAction.tap,
+            checkForAction: false,
+          );
+          await tester.pumpAndSettle();
+          expect(sent, hasLength(1));
+          expect(tester.takeException(), isNull);
+        } finally {
+          handle.dispose();
+        }
+      });
+    });
+
+    testWidgets('is inert while only what the options leave out is chosen', (
       tester,
     ) async {
-      await openFilterSheet(
+      final sent = await openFilterSheet(
         tester,
         initial: const CollectionFilter(
           query: 'cat',
@@ -516,12 +646,7 @@ void main() {
         ),
       );
 
-      expect(
-        tester
-            .widget<TextButton>(find.byKey(GameFilterKeys.clearAll))
-            .onPressed,
-        isNull,
-      );
+      await _expectClearAllInert(tester, [sent]);
     });
   });
 
@@ -869,12 +994,7 @@ void main() {
       expect(filters, isEmpty);
       expect(selected(tester, GameFilterKeys.sourceThisServer), isFalse);
       expect(selected(tester, GameFilterKeys.sourceDataGateway('a')), isFalse);
-      expect(
-        tester
-            .widget<TextButton>(find.byKey(GameFilterKeys.clearAll))
-            .onPressed,
-        isNull,
-      );
+      await _expectClearAllInert(tester, [sources, filters, clearedAll]);
     });
 
     testWidgets('Clear all is enabled by sources alone, and sends no '

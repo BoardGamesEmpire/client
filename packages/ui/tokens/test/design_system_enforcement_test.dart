@@ -238,6 +238,14 @@ void main() {
         '/* a note */ FilterChip(label: l)': 'chip-without-motion',
         "Text('a /* b'), FilterChip(label: l)": 'chip-without-motion',
         r"Text('${f('x')}'), FilterChip(label: l)": 'chip-without-motion',
+        // A held style is `BgeInertButton.heldStyle`'s: a hand-built one is
+        // a copy that drifts (#695).
+        'ButtonStyle(splashFactory: NoSplash.splashFactory)': 'held-style',
+        'static ButtonStyle _style(BuildContext c) => ButtonStyle(\n'
+                '  overlayColor: o,\n'
+                '  splashFactory: NoSplash.splashFactory,\n'
+                '  enableFeedback: false,\n)':
+            'held-style',
       };
 
       const shouldNotFire = <String>[
@@ -326,6 +334,10 @@ void main() {
         'FilterChip(label: l, chipAnimationStyle: $_style, onSelected: f)',
         'ActionChip.elevated(label: l, chipAnimationStyle: $_style)',
         _styledChip,
+        // The sanctioned held style, and a doc line that names the raw one
+        // (#695).
+        'style: BgeInertButton.heldStyle(context, muted: false)',
+        '// splashFactory: NoSplash.splashFactory',
         // Names that only contain a chip's, and the theme around one.
         'GameFilterChipLabel(name)',
         'ChipTheme(data: d, child: c)',
@@ -400,6 +412,20 @@ void main() {
           );
         });
       }
+
+      // `BgeInertButton.heldStyle` is where the held style is made, so its
+      // rule ends at `packages/ui` (#695).
+      test('allows ButtonStyle(splashFactory: NoSplash.splashFactory) inside '
+          'packages/ui', () {
+        expect(
+          _scanSource(
+            'ButtonStyle(splashFactory: NoSplash.splashFactory)',
+            path: 'packages/ui/widgets/lib/src/buttons/bge_inert_button.dart',
+          ).map((v) => v.rule.id),
+          isEmpty,
+          reason: 'the shared held style is built from the raw splash itself',
+        );
+      });
 
       // `BgeHeading` and `BgePage` are built from the raw node, so the heading
       // rule ends at `packages/ui` (#1101).
@@ -679,6 +705,15 @@ final List<_Rule> _rules = [
     'AlertDialog without semanticLabel, which leaves its route named "Alert" '
         'or by its title natively (pass the same label as showBgeDialog, #762)',
   ),
+  // Outside `packages/ui` only. `BgeInertButton.heldStyle` is the one look of a
+  // button that does nothing now: no hover, splash or feedback, the focus
+  // overlay kept. A hand-built copy, found by the splash it drops, drifts from
+  // it, as the seven before it did.
+  _Rule(
+    'held-style',
+    RegExp(r'\bNoSplash\.splashFactory\b'),
+    'hand-built held style; use BgeInertButton.heldStyle (#695)',
+  ),
 ];
 
 /// Rules that hold outside `packages/ui` only. The shared widgets there are
@@ -690,6 +725,7 @@ const Set<String> _outsideUiRules = {
   'raw-dialog',
   'raw-modal-sheet',
   'alert-without-label',
+  'held-style',
 };
 
 class _Violation {

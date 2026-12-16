@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:bge_test_support/session.dart';
 import 'package:bge_test_support/widgets.dart';
+import 'package:flutter/foundation.dart'
+    show debugDefaultTargetPlatformOverride;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -1177,6 +1179,106 @@ void main() {
       tester.getSemantics(find.byKey(AddToCollectionSheet.quantityIncreaseKey)),
       isSemantics(label: 'One more copy', isEnabled: true, hasTapAction: true),
     );
+    semantics.dispose();
+  });
+
+  /// Moves focus back one stop from the copies field, to its minus button.
+  Future<void> shiftTab(WidgetTester tester) async {
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+    await tester.pump();
+  }
+
+  for (final (platform, offersFocus) in [
+    (TargetPlatform.android, true),
+    (TargetPlatform.iOS, false),
+  ]) {
+    testWidgets('step buttons report focus and offer a focus action off iOS '
+        '($platform)', (tester) async {
+      debugDefaultTargetPlatformOverride = platform;
+      final semantics = tester.ensureSemantics();
+      try {
+        await open(tester);
+        await type(tester, AddToCollectionSheet.quantityKey, '2');
+        final minus = find.byKey(AddToCollectionSheet.quantityDecreaseKey);
+        final plus = find.byKey(AddToCollectionSheet.quantityIncreaseKey);
+
+        // Tab from the field reaches plus, Shift+Tab from it minus.
+        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+        await tester.pump();
+        expect(
+          tester.getSemantics(plus),
+          isSemantics(
+            label: 'One more copy',
+            isFocused: true,
+            hasFocusAction: offersFocus,
+          ),
+        );
+        expect(
+          tester.getSemantics(minus),
+          isSemantics(label: 'One fewer copy', isFocused: false),
+        );
+
+        await shiftTab(tester); // plus -> field
+        await shiftTab(tester); // field -> minus
+        expect(
+          tester.getSemantics(minus),
+          isSemantics(
+            label: 'One fewer copy',
+            isButton: true,
+            isFocusable: true,
+            isFocused: true,
+            hasEnabledState: true,
+            isEnabled: true,
+            hasTapAction: true,
+            hasFocusAction: offersFocus,
+          ),
+        );
+      } finally {
+        debugDefaultTargetPlatformOverride = null;
+        semantics.dispose();
+      }
+    });
+  }
+
+  testWidgets('a step button at its limit takes no hover or splash and stays '
+      'focused', (tester) async {
+    final semantics = tester.ensureSemantics();
+    await open(tester);
+    await type(tester, AddToCollectionSheet.quantityKey, '1');
+
+    final minus = find.byKey(AddToCollectionSheet.quantityDecreaseKey);
+    final button = find.descendant(
+      of: minus,
+      matching: find.byType(IconButton),
+    );
+    await shiftTab(tester);
+    expect(
+      Focus.of(tester.element(find.byIcon(Icons.remove))).hasFocus,
+      isTrue,
+    );
+    expect(
+      tester.getSemantics(minus),
+      isSemantics(isFocused: true, isEnabled: false, hasTapAction: false),
+    );
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pump();
+    expect(copiesText(tester), '1');
+    expect(
+      Focus.of(tester.element(find.byIcon(Icons.remove))).hasPrimaryFocus,
+      isTrue,
+    );
+
+    final style = tester.widget<IconButton>(button).style!;
+    expect(style.splashFactory, NoSplash.splashFactory);
+    expect(style.mouseCursor!.resolve({}), SystemMouseCursors.basic);
+    expect(style.enableFeedback, isFalse);
+
+    // Off its limit, the button is the plain one.
+    await increase(tester);
+    expect(tester.widget<IconButton>(button).style, isNull);
     semantics.dispose();
   });
 
