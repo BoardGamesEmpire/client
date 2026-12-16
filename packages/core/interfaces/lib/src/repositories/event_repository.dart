@@ -515,8 +515,10 @@ abstract class EventRepository {
   /// It takes a ticket when it is called (#589), for the event's roster, and
   /// for the user's own answer too when the row is theirs: a detail read or a
   /// hydrate page sent before it can't write the old answer back on the
-  /// roster row or on either access row, and one sent after can. While the
-  /// event is held as removed it writes nothing and returns false.
+  /// roster row or on either access row, and one sent after can. A detail
+  /// read's empty roster still applies, since it says the user may not read
+  /// the roster. While the event is held as removed it writes nothing and
+  /// returns false.
   Future<bool> cacheAttendee(EventAttendee attendee);
 
   /// Removes the cached roster row [attendeeId] of [eventId], whom the server

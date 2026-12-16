@@ -291,6 +291,12 @@ class EventRepositoryImpl with WatchDisposal implements EventRepository {
   /// - A part a newer copy has written stays as it is. The access row and the
   ///   generation still go on, so a page that lost its details to a detail
   ///   read still records the event for the user.
+  /// - An empty roster is the exception: the server refuses this user the
+  ///   roster, so it applies whatever its ticket. A newer ticket may be only
+  ///   a write's answer, which says nothing of who may read the roster, and
+  ///   keeping the cached one would show other people's names and notes. In
+  ///   a rare overlap this hides a roster the user may still read, or drops
+  ///   their own newer row, until the next detail read.
   /// - Where the event is not cached and a newer copy has written its
   ///   details, nothing is there to attach a roster, an answer or an access
   ///   row to, so the copy writes nothing: the event was purged since, and
@@ -308,11 +314,13 @@ class EventRepositoryImpl with WatchDisposal implements EventRepository {
       return null;
     }
     if (_removals.isRemoved(id)) _removals.wrote(id, ticket);
+    final refusesRoster = snapshot.attendees?.isEmpty ?? false;
     return {
       if (_partTickets.wrote(_part(id, _EventCachePart.details), ticket))
         _EventCachePart.details,
       if ((allParts || snapshot.attendees != null) &&
-          _partTickets.wrote(_part(id, _EventCachePart.roster), ticket))
+          (_partTickets.wrote(_part(id, _EventCachePart.roster), ticket) ||
+              refusesRoster))
         _EventCachePart.roster,
       if (_partTickets.wrote(_part(id, _EventCachePart.answer), ticket))
         _EventCachePart.answer,

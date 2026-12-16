@@ -490,6 +490,25 @@ void main() {
       );
     });
 
+    test('a detail read with an empty roster hides the roster even after a '
+        'newer RSVP ticketed it', () async {
+      await cachePage(page(), repo.readTicket());
+      await cacheDetail(detail(), repo.readTicket());
+      final detailRead = repo.readTicket();
+
+      expect(
+        await repo.cacheAttendee(me(EventParticipationStatus.attending)),
+        isTrue,
+      );
+      // The server refuses the roster to this read, sent before the RSVP.
+      await cacheDetail(
+        testSnapshot('e-1', attendees: const []),
+        detailRead,
+      );
+
+      expect(await rosterNames(), isEmpty);
+    });
+
     test('a detail read older than a page that says the user has no answer '
         'does not put their roster row back', () async {
       final detailRead = repo.readTicket();
