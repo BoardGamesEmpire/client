@@ -219,13 +219,21 @@ void showDateRulesVoting(
   EventOccurrencePolicy? date, {
   required bool voting,
 }) {
+  // Read before anything is put back: putting a type back to the event's
+  // empties its number, which is no clear of the host's.
+  final cleared = voting
+      ? const <String>{}
+      : {
+          for (final name in DateRulesControls.voting)
+            if (_clearedByHost(form, name)) name,
+        };
   for (final name in DateRulesControls.voting) {
     final control = form.control(name);
     if (voting) {
       if (control.disabled) control.markAsEnabled();
       continue;
     }
-    if (!_clearedByHost(form, name)) {
+    if (!cleared.contains(name)) {
       // The value before the control is disabled, so the type's follower
       // doesn't start its number over a second time.
       final opened = _openedValue(date, name);

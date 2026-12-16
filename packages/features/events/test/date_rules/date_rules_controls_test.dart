@@ -774,6 +774,51 @@ void main() {
       expect(dateRulesUpdateOf(p, dateRulesOf(form)).isEmpty, isTrue);
     });
 
+    test('a type picked over a number of the date\u{2019}s own, then hidden, '
+        'puts the number back', () {
+      // Putting the type back to the event's empties its number, which is
+      // no choice of the host's to clear the date's own.
+      for (final (p, type, number, pick) in [
+        (
+          date(thresholdValue: 70),
+          DateRulesControls.voteThresholdType,
+          DateRulesControls.voteThresholdValue,
+          VoteThresholdType.fixedCount as Object,
+        ),
+        (
+          date(quorumValue: 4),
+          DateRulesControls.voteQuorumType,
+          DateRulesControls.voteQuorumValue,
+          VoteQuorumType.fixedCount as Object,
+        ),
+      ]) {
+        final form = buildDateRulesForm(p);
+        set(form, type, pick);
+
+        showDateRulesVoting(form, p, voting: false);
+
+        expect(form.control(type).value, isNull);
+        expect(form.control(number).value, isNot(anyOf(isNull, isEmpty)));
+        expect(dateRulesUpdateOf(p, dateRulesOf(form)).isEmpty, isTrue);
+      }
+    });
+
+    test(
+      'a number of the date\u{2019}s own the host emptied stays cleared',
+      () {
+        final p = date(thresholdValue: 70);
+        final form = buildDateRulesForm(p);
+        set(form, DateRulesControls.voteThresholdValue, '');
+
+        showDateRulesVoting(form, p, voting: false);
+
+        expect(
+          dateRulesUpdateOf(p, dateRulesOf(form)),
+          EventOccurrencePolicyUpdate(clearVoteThresholdValue: true),
+        );
+      },
+    );
+
     test('leaving a vote puts an unknown type back as it opened', () {
       final p = date(
         thresholdType: VoteThresholdType.unknown,
