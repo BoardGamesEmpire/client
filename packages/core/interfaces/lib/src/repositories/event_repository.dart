@@ -205,6 +205,8 @@ abstract class EventRepository {
   ///
   /// An event [forgetEvent] or [removeDeletedEvent] removed after [ticket] is
   /// not written at all, and a snapshot read after the removal brings it back.
+  /// A snapshot read before the removal stays out even then, its access row
+  /// included.
   ///
   /// Returns whether it wrote the snapshot's details: false for an event it
   /// left alone as queue-owned, or as removed after [ticket], and for one
@@ -422,12 +424,14 @@ abstract class EventRepository {
   /// back, access row and roster included. A read sent after it can. A forget
   /// the [lastWrite] mark refused records nothing.
   ///
-  /// [lastWrite] is null when nothing was cached for the user when the read
-  /// went out, as on a first open from a link. There is then nothing to
-  /// remove, but the 404 is still a removal to keep: it is recorded at
-  /// [ticket], and this returns false. If the event is readable by then, a
-  /// write has landed since the read went out, which is newer news than the
-  /// 404, and nothing is recorded.
+  /// Where the event isn't readable for the user by then, there is nothing
+  /// to remove, but the 404 is still a removal to keep: it is recorded at
+  /// [ticket], and this returns false. That covers a first open from a link,
+  /// when nothing was cached for the user when the read went out and
+  /// [lastWrite] is null, and an event another 404 or a purge removed since
+  /// the read went out. If [lastWrite] is null and the event is readable by
+  /// then, a write has landed since the read went out, which is newer news
+  /// than the 404, and nothing is recorded.
   ///
   /// In one transaction it removes their access rows of every source, then
   /// their own row on the event's roster, and then deletes the event with its
@@ -522,7 +526,9 @@ abstract class EventRepository {
   ///
   /// It takes a ticket when it is called (#589), for the event's roster, and
   /// for the user's own answer too when the row is theirs: a detail read sent
-  /// before it can't bring the row back. While the event is held as removed it
+  /// before it can't bring the row back. Where the row is gone already, as a
+  /// purge takes the user's own, the roster is still ticketed if one is
+  /// cached, and this returns false. While the event is held as removed it
   /// writes nothing and returns false.
   Future<bool> removeCachedAttendee({
     required String eventId,

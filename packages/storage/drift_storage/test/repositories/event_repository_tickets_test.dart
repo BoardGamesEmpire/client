@@ -490,6 +490,113 @@ void main() {
       );
     });
 
+    test('a detail read older than a page that says the user has no answer '
+        'does not put their roster row back', () async {
+      final detailRead = repo.readTicket();
+
+      // A household's list row with no answer: the user isn't attending.
+      await repo.cacheEvents(
+        [testSnapshot('e-1')],
+        source: EventAccessSource.household,
+        ticket: repo.readTicket(),
+      );
+      await cacheDetail(
+        detail(answer: EventParticipationStatus.attending),
+        detailRead,
+      );
+
+      expect(await rosterNames(), ['att-other']);
+      expect(await rosterAnswer(), isNull);
+    });
+
+    test('a detail read older than an answer under a new attendee id puts '
+        "the user's row under that id", () async {
+      final detailRead = repo.readTicket();
+
+      // The user left and was invited back: the page's answer names the new
+      // row, and the older roster the old one.
+      await cachePage(
+        testSnapshot(
+          'e-1',
+          attendance: const EventAttendance(
+            attendeeId: 'att-me-again',
+            status: EventParticipationStatus.attending,
+          ),
+        ),
+        repo.readTicket(),
+      );
+      await cacheDetail(detail(), detailRead);
+
+      expect(
+        await rosterNames(),
+        unorderedEquals(['att-me-again', 'att-other']),
+      );
+      final own = await repo.getCurrentUserAttendance('e-1');
+      expect(own?.id, 'att-me-again');
+      expect(own?.status, EventParticipationStatus.attending);
+    });
+
+    test('an older page does not put back the attending row a newer detail '
+        'read took away', () async {
+      await cachePage(page(), repo.readTicket());
+      final pageRead = repo.readTicket();
+
+      // The user left: the detail read carries no answer, and a roster
+      // without them.
+      await cacheDetail(
+        testSnapshot('e-1', attendees: [other()]),
+        repo.readTicket(),
+      );
+      expect(await repo.watchAttendingEvents().first, isEmpty);
+      await cachePage(page(), pageRead);
+
+      expect(await repo.watchAttendingEvents().first, isEmpty);
+    });
+
+    test(
+      'the attending row an older page adds keeps the newer answer',
+      () async {
+        final pageRead = repo.readTicket();
+
+        // A household's list row carries the newer answer first.
+        await repo.cacheEvents(
+          [page(answer: EventParticipationStatus.attending)],
+          source: EventAccessSource.household,
+          ticket: repo.readTicket(),
+        );
+        await cachePage(page(), pageRead);
+
+        expect(await attendingAnswer(), attending);
+      },
+    );
+
+    test('removing a row a purge took already keeps a detail read sent '
+        'before it from putting the row back', () async {
+      await cachePage(page(), repo.readTicket());
+      await cacheDetail(detail(), repo.readTicket());
+      final detailRead = repo.readTicket();
+
+      // The attending purge takes the user's own roster row; the `read` row
+      // keeps the event cached.
+      expect(
+        await repo.purgeAttendanceAbsentFrom(
+          const {},
+          purgeable: await repo.purgeableAttendance(),
+        ),
+        {'e-1'},
+      );
+      expect(
+        await repo.removeCachedAttendee(eventId: 'e-1', attendeeId: 'att-me'),
+        isFalse,
+      );
+      await cacheDetail(detail(), detailRead);
+
+      final rows = await (db.select(
+        db.eventAttendeesTable,
+      )..where((t) => t.eventId.equals('e-1'))).get();
+      expect([for (final row in rows) row.id], ['att-other']);
+    });
+
     test('reconcileCreatedEvent is not rolled back by a page read before the '
         'create answer', () async {
       final created = await repo.create(
@@ -639,21 +746,53 @@ void main() {
       expect(await title(), 'Newer');
     });
 
-    test(
-      'a forget of an event nothing is cached for records no removal',
-      () async {
-        final before = repo.readTicket();
-        final forgotten = repo.readTicket();
+    test('a second 404 for an event the first forgot keeps out a 200 read '
+        'between them', () async {
+      await cacheDetail(detail(), repo.readTicket());
+      // Three reads of the same cached event, with the same mark.
+      final mark = await repo.lastWrite('e-1');
+      final first = repo.readTicket();
+      final between = repo.readTicket();
+      final last = repo.readTicket();
 
-        expect(
-          await repo.forgetEvent('e-1', lastWrite: 1, ticket: forgotten),
-          isFalse,
-        );
-        await cacheDetail(detail(title: 'Read before'), before);
+      expect(
+        await repo.forgetEvent('e-1', lastWrite: mark, ticket: first),
+        isTrue,
+      );
+      // Nothing is left to forget, but the 404 is newer than the 200 below.
+      expect(
+        await repo.forgetEvent('e-1', lastWrite: mark, ticket: last),
+        isFalse,
+      );
+      expect(await cacheDetail(detail(), between), isFalse);
 
-        expect(await title(), 'Read before');
-      },
-    );
+      expect(await repo.getEvent('e-1'), isNull);
+      expect(await accessIds(), isEmpty);
+    });
+
+    test('a 404 for an event a purge removed since keeps out a page read '
+        'before it', () async {
+      await cachePage(page(), repo.readTicket());
+      final mark = await repo.lastWrite('e-1');
+      final pageRead = repo.readTicket();
+      final detailRead = repo.readTicket();
+      expect(
+        await repo.purgeAttendanceAbsentFrom(
+          const {},
+          purgeable: await repo.purgeableAttendance(),
+        ),
+        {'e-1'},
+      );
+
+      expect(
+        await repo.forgetEvent('e-1', lastWrite: mark, ticket: detailRead),
+        isFalse,
+      );
+      await cachePage(page(title: 'Older'), pageRead);
+
+      expect(await repo.getEvent('e-1'), isNull);
+      expect(await accessIds(), isEmpty);
+    });
 
     test('a forget for an event nothing was cached for at the read still '
         'keeps an earlier 200 out', () async {
@@ -748,6 +887,22 @@ void main() {
       expect(await title(), 'Back');
       expect(await repo.getEvent('e-1'), isNotNull);
       expect(await rosterNames(), isEmpty);
+      // Nor does it add the `read` row the forget took away.
+      expect(await accessIds(), ['e-1/attending']);
+    });
+
+    test('a page read before a forget adds no attending row after a newer '
+        'read brought the event back', () async {
+      await cacheDetail(detail(), repo.readTicket());
+      final beforeForget = repo.readTicket();
+      expect(await forget(repo.readTicket()), isTrue);
+      await cacheDetail(detail(title: 'Back'), repo.readTicket());
+
+      await cachePage(page(title: 'Old'), beforeForget);
+
+      expect(await title(), 'Back');
+      expect(await accessIds(), ['e-1/read']);
+      expect(await repo.watchAttendingEvents().first, isEmpty);
     });
 
     test("a page read before a create's deleted replay does not bring the "
