@@ -15,10 +15,13 @@ user session activates, on native and web alike, and registers it with the
 session's `SessionRehydrator` so a pass that started offline runs again later.
 
 Each server row carries a summary of its platform game and game. The hydrator
-writes that summary first (`GameRepository.cachePlatformGameSummaries`), then
-the entry (`GameCollectionRepository.mergeFromServer`). The order matters: the
-local collection row has an enforced foreign key onto its platform game, so on
-a fresh device the entry alone cannot be stored.
+hands a page's summaries and entries to
+`GameCollectionRepository.mergePageFromServer`, which writes the summaries
+first and then the entries, in one transaction. The order matters: the local
+collection row has an enforced foreign key onto its platform game, so on a
+fresh device the entry alone cannot be stored. The one transaction matters
+too: a removal that lands between the two writes could delete the summary an
+entry of the page needs (#610).
 
 `mergeFromServer` leaves any dirty or local-only entry alone, tombstones
 included, so a hydrate never overwrites a change the sync queue has yet to

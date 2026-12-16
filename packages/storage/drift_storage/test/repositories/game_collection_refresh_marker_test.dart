@@ -1,6 +1,7 @@
 import 'package:drift/native.dart' show NativeDatabase;
 import 'package:drift_storage/src/databases/server_database.dart';
 import 'package:drift_storage/src/repositories/game_collection_repository_impl.dart';
+import 'package:drift_storage/src/repositories/game_repository_impl.dart';
 import 'package:drift_storage/src/repositories/sync_queue_repository_impl.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -27,6 +28,7 @@ void main() {
       GameCollectionRepositoryImpl(
         db: db,
         syncQueue: SyncQueueRepositoryImpl(db, clock, userId: userId),
+        games: GameRepositoryImpl(db, userId: userId),
         currentUserId: userId,
         clock: clock,
       );

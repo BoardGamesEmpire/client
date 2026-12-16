@@ -1347,6 +1347,7 @@ void main() {
           const LocalClockService(),
           userId: userId,
         ),
+        games: GameRepositoryImpl(db, userId: userId),
         currentUserId: userId,
         clock: const LocalClockService(),
       );

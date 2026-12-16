@@ -24,24 +24,25 @@ enum CollectionHydrateOutcome {
 /// reinstall or a second device shows an empty list while the server holds
 /// the user's games.
 ///
-/// ## Each page is written summaries first
+/// ## Each page is written in one transaction (#610)
 ///
 /// A collection row has an enforced foreign key onto its platform game, and
 /// that onto its game. Nothing else writes those from the network, so on a
 /// fresh device the entry alone cannot be stored. Every page therefore
-/// writes the platform game summaries its live rows embed first, through
-/// [GameRepository.cachePlatformGameSummaries], and only then its entries.
-/// A tombstone skips the summary: merging one only ever deletes.
+/// carries the platform game summaries its live rows embed, and
+/// [GameCollectionRepository.mergePageFromServer] writes them and then its
+/// entries in one transaction. A tombstone passes no summary: merging one
+/// only ever deletes.
 ///
-/// Each of those is one write for the whole page, not one per row. A list
-/// open during the hydrate then grows a page at a time, rather than
-/// re-running its join after every row and showing each partial state.
+/// That is one write for the whole page, not one per row. A list open during
+/// the hydrate then grows a page at a time, rather than re-running its join
+/// after every row and showing each partial state.
 ///
-/// The entry, with its copies (#1134), goes through
-/// [GameCollectionRepository.mergeFromServer], not `reconcileFromServer`.
-/// This is server state nobody on this device asked
-/// for, and a row the user changed offline must keep that change until the
-/// sync queue sends it.
+/// The entry, with its copies (#1134), is merged as
+/// [GameCollectionRepository.mergeFromServer] merges it, not as
+/// `reconcileFromServer` does. This is server state nobody on this device
+/// asked for, and a row the user changed offline must keep that change until
+/// the sync queue sends it.
 ///
 /// ## It must never throw
 ///
@@ -108,14 +109,11 @@ enum CollectionHydrateOutcome {
 /// the user has another entry on that platform game (#469).
 ///
 /// A confirmation, a discard that deletes a local-only entry, or a detail's
-/// `forgetGame` can also land between a page's summary write and its
-/// merge. If it leaves the user no entry on a platform game, it ends their
-/// `collection` record for it and deletes the rows no one reads, the
-/// summary's included (#469). A live entry the page holds for that platform
-/// game, other than a copy the removal mark skips, then has no row to join,
-/// so the merge fails and the pass ends [CollectionHydrateOutcome.failed].
-/// The next pass, which reads the whole list after a failed one (below),
-/// writes it.
+/// `forgetGame` can land while a page is in flight too, and may leave the
+/// user no entry on a platform game a live entry of the page names. It can
+/// no longer land between the page's summaries and its entries: those are
+/// one transaction, so the removal waits for the page, and the entry has the
+/// game it joins (#610).
 ///
 /// ## A re-run reads only what changed (#450)
 ///
@@ -193,7 +191,6 @@ enum CollectionHydrateOutcome {
 class GameCollectionHydrator {
   GameCollectionHydrator({
     required this._collection,
-    required this._games,
     required this._remote,
     required this.userId,
     this.limit = GameCollectionRemoteDataSource.maxPageSize,
@@ -201,7 +198,6 @@ class GameCollectionHydrator {
   }) : _logger = logger ?? BgeLogger('bge.collection.hydrate');
 
   final GameCollectionRepository _collection;
-  final GameRepository _games;
   final GameCollectionRemoteDataSource _remote;
   final BgeLogger _logger;
 
@@ -387,8 +383,8 @@ class GameCollectionHydrator {
     }
   }
 
-  /// Writes one page: its summaries, then its entries with their copies
-  /// (#1134). See the class doc for why that order.
+  /// Writes one page: its summaries and its entries with their copies, in
+  /// one transaction (#610). See the class doc.
   ///
   /// A tombstone's summary is skipped. Merging a tombstone only ever
   /// deletes, so its entry needs no parent row, and writing one would cache
@@ -396,15 +392,14 @@ class GameCollectionHydrator {
   Future<void> _cache(
     List<GameCollectionWithSummary> items, {
     required int removalsSince,
-  }) async {
-    await _games.cachePlatformGameSummaries([
+  }) => _collection.mergePageFromServer(
+    [for (final (:snapshot, summary: _) in items) snapshot],
+    summaries: [
       for (final (:snapshot, :summary) in items)
         if (!snapshot.entry.isDeleted) summary,
-    ]);
-    await _collection.mergeFromServer([
-      for (final (:snapshot, summary: _) in items) snapshot,
-    ], removalsSince: removalsSince);
-  }
+    ],
+    removalsSince: removalsSince,
+  );
 
   /// The newest `updatedAt` among [items], or null for an empty page.
   ///

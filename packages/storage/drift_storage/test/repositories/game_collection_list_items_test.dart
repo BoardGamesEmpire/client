@@ -95,6 +95,7 @@ void main() {
     collection = GameCollectionRepositoryImpl(
       db: db,
       syncQueue: queue,
+      games: games,
       currentUserId: _kUserId,
       clock: const SystemClockService(),
     );

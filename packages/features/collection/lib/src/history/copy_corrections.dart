@@ -19,13 +19,12 @@ import 'package:observability/observability.dart';
 /// A correction answers the copy alone, and it can remove the entry with its
 /// last owned copy, or bring a removed entry back. So the entry is read again
 /// ([GameCollectionRemoteDataSource.fetchEntry]) and merged
-/// ([GameCollectionRepository.mergeFromServer]) with the removal mark read
-/// **before** the request, so a removal confirmed meanwhile isn't undone by an
-/// older read. A live entry's game is cached first
-/// ([GameRepository.cachePlatformGameSummaries]): an entry that was removed
-/// here may have taken its game with it, and the entry can't be stored
-/// without one. A merge leaves an entry with queued ops to the queue, so they
-/// survive.
+/// ([GameCollectionRepository.mergePageFromServer]) with the removal mark
+/// read **before** the request, so a removal confirmed meanwhile isn't undone
+/// by an older read. A live entry's game is written with it, in one
+/// transaction (#610): an entry that was removed here may have taken its game
+/// with it, and the entry can't be stored without one. A merge leaves an
+/// entry with queued ops to the queue, so they survive.
 ///
 /// An owned copy it answers with, as a restore of one, is stored first
 /// ([GameCollectionRepository.writeOwnedCopy]), as an edit's answer is, so the
@@ -52,14 +51,12 @@ import 'package:observability/observability.dart';
 class CopyCorrections {
   CopyCorrections({
     required this._collection,
-    required this._games,
     required this._remote,
     this._confirmSession,
     BgeLogger? logger,
   }) : _logger = logger ?? BgeLogger('bge.collection.history');
 
   final GameCollectionRepository _collection;
-  final GameRepository _games;
   final GameCollectionRemoteDataSource _remote;
   final Future<bool> Function()? _confirmSession;
   final BgeLogger _logger;
@@ -177,10 +174,11 @@ class CopyCorrections {
     }
     try {
       final (:snapshot, :summary) = await _remote.fetchEntry(entryId);
-      if (!snapshot.entry.isDeleted) {
-        await _games.cachePlatformGameSummaries([summary]);
-      }
-      await _collection.mergeFromServer([snapshot], removalsSince: mark);
+      await _collection.mergePageFromServer(
+        [snapshot],
+        summaries: [if (!snapshot.entry.isDeleted) summary],
+        removalsSince: mark,
+      );
     } on Object catch (error, stackTrace) {
       _logger.warnByType(
         'Reading the entry again after correcting a copy failed',

@@ -347,6 +347,7 @@ void main() {
         final real = GameCollectionRepositoryImpl(
           db: db,
           syncQueue: SyncQueueRepositoryImpl(db, clock, userId: userId),
+          games: GameRepositoryImpl(db, userId: userId),
           currentUserId: userId,
           clock: clock,
         );

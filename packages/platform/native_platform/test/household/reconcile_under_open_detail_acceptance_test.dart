@@ -123,6 +123,7 @@ void main() {
     final collection = GameCollectionRepositoryImpl(
       db: db,
       syncQueue: syncQueue,
+      games: GameRepositoryImpl(db, userId: _kUserId),
       currentUserId: _kUserId,
       clock: const LocalClockService(),
     );

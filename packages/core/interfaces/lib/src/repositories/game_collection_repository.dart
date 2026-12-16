@@ -924,8 +924,9 @@ abstract class GameCollectionRepository {
   /// persisting the mark.
   Future<int> removalMark();
 
-  /// Merges server state that no local mutation asked for, such as a
-  /// hydrate's page (#259).
+  /// Merges server state that no local mutation asked for, with no
+  /// summaries to write (#259). A hydrate's page goes through
+  /// [mergePageFromServer] (#610).
   ///
   /// Each of [snapshots] is merged by the rules below, the entry and its
   /// copies together (#1134). The whole list lands in one transaction, so a
@@ -1033,6 +1034,31 @@ abstract class GameCollectionRepository {
   /// repository's user, before any write.
   Future<void> mergeFromServer(
     List<CollectionEntrySnapshot> snapshots, {
+    required int removalsSince,
+  });
+
+  /// Writes one page of a server read: [summaries]' games and platform
+  /// games, then [snapshots] as [mergeFromServer] does, in one transaction,
+  /// so no removal lands between the two (#610).
+  ///
+  /// A removal that ends the user's last entry on a platform game ends
+  /// their `collection` record for it and deletes the rows no one else
+  /// reads. Landing between the two writes, it would delete a summary an
+  /// entry of the page needs, and the merge would fail. Here it waits for
+  /// the page.
+  ///
+  /// [summaries] are the games the page's live entries name. A server
+  /// tombstone needs none, as merging one only deletes, and the caller
+  /// leaves its summary out. A throw from either write, from the summaries
+  /// or from the merge, rolls back both.
+  ///
+  /// An empty [snapshots] writes nothing, the summaries included.
+  ///
+  /// Throws [StateError] if any entry's `userId` is not this repository's
+  /// user, before any write, the summaries included.
+  Future<void> mergePageFromServer(
+    List<CollectionEntrySnapshot> snapshots, {
+    required List<PlatformGameSummary> summaries,
     required int removalsSince,
   });
 

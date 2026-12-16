@@ -19,9 +19,9 @@ import 'package:observability/observability.dart';
 ///
 /// What it resolves, and from where:
 ///
-/// - [GameCollectionRepository] and [GameRepository], both registered in
-///   the user-session scope by `UserSessionScopeInstaller`, so the
-///   summaries a page writes are recorded for this session's user (#434);
+/// - [GameCollectionRepository], registered in the user-session scope by
+///   `UserSessionScopeInstaller`, which writes a page's summaries through the
+///   game cache it holds, recorded for this session's user (#434, #610);
 /// - [GameCollectionRemoteDataSource], registered per server by the network
 ///   installer, and reached because the user-scope container view falls
 ///   through to it. On web the view finds the session's own first, which
@@ -104,8 +104,7 @@ class GameCollectionHydrateInstaller implements UserScopeInstaller {
     String userId,
   ) async {
     if (!container.isRegistered<GameCollectionRemoteDataSource>() ||
-        !container.isRegistered<GameCollectionRepository>() ||
-        !container.isRegistered<GameRepository>()) {
+        !container.isRegistered<GameCollectionRepository>()) {
       _log.debug(
         'No collection client or cache on this server; skipping hydrate',
         context: {'serverId': server.serverId},
@@ -116,7 +115,6 @@ class GameCollectionHydrateInstaller implements UserScopeInstaller {
     final collection = container.get<GameCollectionRepository>();
     final hydrator = GameCollectionHydrator(
       collection: collection,
-      games: container.get<GameRepository>(),
       remote: container.get<GameCollectionRemoteDataSource>(),
       userId: userId,
     );

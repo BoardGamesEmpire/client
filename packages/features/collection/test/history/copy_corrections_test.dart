@@ -14,8 +14,6 @@ class _MockRemote extends Mock implements GameCollectionRemoteDataSource {}
 
 class _MockCollection extends Mock implements GameCollectionRepository {}
 
-class _MockGames extends Mock implements GameRepository {}
-
 const _userId = 'user-abc';
 
 const _summary = PlatformGameSummary(
@@ -74,17 +72,17 @@ void main() {
       db = inMemoryServerDatabase();
       const clock = LocalClockService();
       queue = SyncQueueRepositoryImpl(db, clock, userId: _userId);
+      final games = GameRepositoryImpl(db, userId: _userId);
       collection = GameCollectionRepositoryImpl(
         db: db,
         syncQueue: queue,
+        games: games,
         currentUserId: _userId,
         clock: clock,
       );
-      final games = GameRepositoryImpl(db, userId: _userId);
       remote = _MockRemote();
       corrections = CopyCorrections(
         collection: collection,
-        games: games,
         remote: remote,
       );
       await games.cachePlatformGameSummaries(const [_summary]);
@@ -108,6 +106,39 @@ void main() {
       platformGameId: 'pg-1',
       medium: GameMedium.physical,
     );
+
+    test("a correction's re-read stores the entry with its game "
+        'row', () async {
+      // Taking the last copy back removed the entry here, and with it the
+      // game no one else reads (#469). The re-read brings both back. That
+      // the two are one write is pinned by the verifyInOrder tests over
+      // fakes below, and by the merge tests in drift_storage.
+      await hold([_copy('c1')]);
+      await collection.mergeFromServer([
+        CollectionEntrySnapshot(
+          entry: _entry(quantity: 0, deletedAt: _removedAt),
+          copies: const [],
+        ),
+      ], removalsSince: await collection.removalMark());
+      expect(await db.select(db.platformGamesTable).get(), isEmpty);
+      when(
+        () => remote.undoTakeBackCopy('gc_1', 'c1'),
+      ).thenAnswer((_) async => _copy('c1'));
+      answerRead(
+        CollectionEntrySnapshot(entry: _entry(), copies: [_copy('c1')]),
+      );
+
+      await corrections.undoTakeBack('gc_1', 'c1');
+
+      expect((await held())?.id, 'gc_1');
+      expect(
+        [
+          for (final row in await db.select(db.platformGamesTable).get())
+            row.id,
+        ],
+        ['pg-1'],
+      );
+    });
 
     test('a restore that removes the last copy leaves the entry gone, and one '
         'that revives it brings it back', () async {
@@ -236,21 +267,17 @@ void main() {
   group('over fakes', () {
     late _MockRemote remote;
     late _MockCollection collection;
-    late _MockGames games;
 
     setUp(() {
       remote = _MockRemote();
       collection = _MockCollection();
-      games = _MockGames();
       when(() => collection.removalMark()).thenAnswer((_) async => 41);
       when(
-        () => collection.mergeFromServer(
+        () => collection.mergePageFromServer(
           any(),
+          summaries: any(named: 'summaries'),
           removalsSince: any(named: 'removalsSince'),
         ),
-      ).thenAnswer((_) async {});
-      when(
-        () => games.cachePlatformGameSummaries(any()),
       ).thenAnswer((_) async {});
       when(
         () => collection.writeOwnedCopy(any(), any()),
@@ -260,13 +287,12 @@ void main() {
     CopyCorrections build({Future<bool> Function()? confirmSession}) =>
         CopyCorrections(
           collection: collection,
-          games: games,
           remote: remote,
           confirmSession: confirmSession,
         );
 
     test('reads the mark before the request, the entry after it, and merges '
-        'it with that mark, its game first', () async {
+        'it with that mark and its game, in one write', () async {
       final snapshot = CollectionEntrySnapshot(
         entry: _entry(),
         copies: [_copy('c1')],
@@ -285,8 +311,11 @@ void main() {
         () => collection.removalMark(),
         () => remote.undoTakeBackCopy('gc_1', 'c1'),
         () => remote.fetchEntry('gc_1'),
-        () => games.cachePlatformGameSummaries([_summary]),
-        () => collection.mergeFromServer([snapshot], removalsSince: 41),
+        () => collection.mergePageFromServer(
+          [snapshot],
+          summaries: [_summary],
+          removalsSince: 41,
+        ),
       ]);
       expect(answered, [_copy('c1')]);
     });
@@ -313,8 +342,11 @@ void main() {
       verifyInOrder([
         () => collection.removalMark(),
         () => remote.fetchEntry('gc_1'),
-        () => games.cachePlatformGameSummaries([_summary]),
-        () => collection.mergeFromServer([snapshot], removalsSince: 41),
+        () => collection.mergePageFromServer(
+          [snapshot],
+          summaries: [_summary],
+          removalsSince: 41,
+        ),
       ]);
     });
 
@@ -330,14 +362,15 @@ void main() {
       );
       await build().readEntryAgain('gc_1');
       verifyNever(
-        () => collection.mergeFromServer(
+        () => collection.mergePageFromServer(
           any(),
+          summaries: any(named: 'summaries'),
           removalsSince: any(named: 'removalsSince'),
         ),
       );
     });
 
-    test('a removed entry is merged without its game', () async {
+    test('a removed entry is merged with no game to write', () async {
       final snapshot = CollectionEntrySnapshot(
         entry: _entry(quantity: 0, deletedAt: _removedAt),
         copies: const [],
@@ -351,9 +384,12 @@ void main() {
 
       await build().takeBack('gc_1', 'c1');
 
-      verifyNever(() => games.cachePlatformGameSummaries(any()));
       verify(
-        () => collection.mergeFromServer([snapshot], removalsSince: 41),
+        () => collection.mergePageFromServer(
+          [snapshot],
+          summaries: const [],
+          removalsSince: 41,
+        ),
       ).called(1);
     });
 
@@ -391,8 +427,9 @@ void main() {
       expect(copy, _copy('c1', takenBack: true));
       verifyNever(() => remote.fetchEntry(any()));
       verifyNever(
-        () => collection.mergeFromServer(
+        () => collection.mergePageFromServer(
           any(),
+          summaries: any(named: 'summaries'),
           removalsSince: any(named: 'removalsSince'),
         ),
       );

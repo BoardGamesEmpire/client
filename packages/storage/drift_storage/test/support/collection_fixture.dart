@@ -2,6 +2,7 @@ import 'package:drift/drift.dart' show OrderingTerm, QueryExecutor;
 import 'package:drift/native.dart' show NativeDatabase;
 import 'package:drift_storage/src/databases/server_database.dart';
 import 'package:drift_storage/src/repositories/game_collection_repository_impl.dart';
+import 'package:drift_storage/src/repositories/game_repository_impl.dart';
 import 'package:drift_storage/src/repositories/sync_queue_repository_impl.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:models/domain.dart';
@@ -18,13 +19,15 @@ import 'platform_game_fixture.dart';
 /// opened ticking: then the clock moves with every read, as a real one does
 /// between any two writes.
 class CollectionFixture {
-  CollectionFixture._(this.db, this.clock, this.queue, this.repo);
+  CollectionFixture._(this.db, this.clock, this.queue, this.games, this.repo);
 
   /// One over [db], which the caller seeded and closes, with a repository and
-  /// a queue of its own unless [repo] and [queue] are given.
+  /// a queue of its own unless [repo] and [queue] are given, and a game
+  /// repository unless [games] is.
   factory CollectionFixture.over(
     ServerDatabase db, {
     SyncQueueRepositoryImpl? queue,
+    GameRepositoryImpl? games,
     GameCollectionRepositoryImpl? repo,
     bool ticking = false,
   }) {
@@ -41,14 +44,17 @@ class CollectionFixture {
           userId: userId,
           localNowUtc: () => now.add(Duration(milliseconds: claims++)),
         );
+    final ownGames = games ?? GameRepositoryImpl(db, userId: userId);
     return CollectionFixture._(
       db,
       clock,
       ownQueue,
+      ownGames,
       repo ??
           GameCollectionRepositoryImpl(
             db: db,
             syncQueue: ownQueue,
+            games: ownGames,
             currentUserId: userId,
             clock: clock,
           ),
@@ -77,6 +83,10 @@ class CollectionFixture {
   final FixedClockService clock;
   final SyncQueueRepositoryImpl queue;
 
+  /// The game cache the collection repository writes a page's summaries
+  /// through (#610).
+  final GameRepositoryImpl games;
+
   /// Replaced with [otherTab]'s to start the app again over the same data.
   GameCollectionRepositoryImpl repo;
 
@@ -85,6 +95,7 @@ class CollectionFixture {
   GameCollectionRepositoryImpl otherTab() => GameCollectionRepositoryImpl(
     db: db,
     syncQueue: queue,
+    games: games,
     currentUserId: userId,
     clock: clock,
   );

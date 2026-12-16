@@ -808,6 +808,7 @@ void main() {
             const LocalClockService(),
             userId: _userId,
           ),
+          games: GameRepositoryImpl(db, userId: _userId),
           currentUserId: _userId,
           clock: const LocalClockService(),
         );

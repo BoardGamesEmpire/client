@@ -38,8 +38,6 @@ class _MockSyncOperationSender extends Mock implements SyncOperationSender {}
 
 class _MockRemote extends Mock implements GameCollectionRemoteDataSource {}
 
-class _MockGameRepository extends Mock implements GameRepository {}
-
 /// A session guard that gives [answer] and records whom it was asked about.
 class _RecordingGuard implements SessionIdentityGuard {
   _RecordingGuard(this.answer);
@@ -227,7 +225,6 @@ void main() {
     SessionIdentityGuard? guard,
     List<CollectionCopy> copies = const [],
     GameCollectionRepository? collection,
-    GameRepository? gameRepository,
   }) async {
     final repository = collection ?? _MockGameCollectionRepository();
     when(repository.watchCollectionListItems).thenAnswer(
@@ -260,7 +257,6 @@ void main() {
       gamesRemoteDataSource: games,
       listLayoutRepository: layouts,
       userSessionScope: userSessionScope,
-      gameRepository: gameRepository,
     );
     if (lease != null) {
       active.container.registerSingleton<SessionLease>(lease);
@@ -709,10 +705,13 @@ void main() {
       return (screen.entryId, screen.copyId);
     }
 
-    Future<void> pumpCopies(WidgetTester tester) => pumpHome(
+    Future<void> pumpCopies(
+      WidgetTester tester, {
+      GameCollectionRemoteDataSource? remote,
+    }) => pumpHome(
       tester,
       withSender: true,
-      remote: _MockRemote(),
+      remote: remote ?? _MockRemote(),
       copies: copies,
     );
 
@@ -810,7 +809,10 @@ void main() {
     });
 
     testWidgets('that is gone goes back to its entry', (tester) async {
-      await pumpCopies(tester);
+      // The server is asked for a copy the store doesn't hold, and has none.
+      final remote = _MockRemote();
+      when(() => remote.fetchCopies('e-1')).thenAnswer((_) async => const []);
+      await pumpCopies(tester, remote: remote);
       await openTheList(tester);
       await go(tester, AppRoutes.collectionCopyOf('e-1', 'c-9'));
       expect(find.byKey(CopyScreen.goneKey), findsOneWidget);
@@ -958,7 +960,6 @@ void main() {
           withSender: true,
           remote: remote,
           copies: copies,
-          gameRepository: _MockGameRepository(),
         );
         await openEntry(tester);
         final row = find.text('Removed June 2024 · Sold');
@@ -994,7 +995,6 @@ void main() {
           withSender: true,
           remote: _MockRemote(),
           copies: copies,
-          gameRepository: _MockGameRepository(),
         );
         await openTheList(tester);
         await go(tester, AppRoutes.collectionCopyOf('e-1', 'c-1'));
@@ -1002,23 +1002,6 @@ void main() {
         final screen = tester.widget<CopyScreen>(find.byType(CopyScreen));
         expect(screen.corrections, isNotNull);
         expect(screen.past, isNull);
-      });
-
-      testWidgets('without the game cache, neither page offers them', (
-        tester,
-      ) async {
-        await pumpCopies(tester);
-        await openEntry(tester);
-
-        final entry = tester.widget<CollectionEntryScreen>(
-          find.byType(CollectionEntryScreen),
-        );
-        expect(entry.corrections, isNull);
-        await tester.pageBack();
-        await tester.pumpAndSettle();
-        await go(tester, AppRoutes.collectionCopyOf('e-1', 'c-1'));
-        final screen = tester.widget<CopyScreen>(find.byType(CopyScreen));
-        expect(screen.corrections, isNull);
       });
     });
 

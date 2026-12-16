@@ -2713,19 +2713,17 @@ class _BgeAppState extends State<BgeApp> {
   }
 
   /// A copy's history on the server and its corrections (#1134), over the
-  /// active session's collection and game caches and the server's client:
+  /// active session's collection cache and the server's client:
   /// "Past copies" on the entry's page, and taking a copy back, its undo and
   /// earlier versions on the copy's. Null where [container] lacks one of them.
   /// Each request first asks that the session is still the user's.
   static CopyCorrections? _copyCorrections(DependencyContainer container) {
     if (!container.isRegistered<GameCollectionRepository>() ||
-        !container.isRegistered<GameRepository>() ||
         !container.isRegistered<GameCollectionRemoteDataSource>()) {
       return null;
     }
     return CopyCorrections(
       collection: container.get<GameCollectionRepository>(),
-      games: container.get<GameRepository>(),
       remote: container.get<GameCollectionRemoteDataSource>(),
       confirmSession: _confirmSession(container),
     );
