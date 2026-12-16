@@ -95,8 +95,6 @@ import 'package:ui/ui.dart'
         BgeConnectivityScope,
         BgeImageLoader,
         BgeImageSource,
-        BgeLoadingState,
-        BgePage,
         BgeSnackBars,
         UnverifiedSessionBanner;
 import 'package:ui_tokens/ui_tokens.dart';
@@ -2102,6 +2100,12 @@ class _BgeAppState extends State<BgeApp> {
   /// without an active server, or where [_canEditHouseholds] says this
   /// composition lacks something the form needs.
   ///
+  /// The page waits on the household hydrate, as the detail screen does: a
+  /// deep link on a cold cache spins until the hydrate has settled, and only
+  /// then says the household was not found (#572). The optional
+  /// [HouseholdHydrationStatus] is resolved as [_buildHouseholdSettingsRoute]
+  /// resolves it, and its absence reads as settled.
+  ///
   /// Not gated on the viewer's role: a deep link by someone who may not
   /// edit reaches the screen, which says only owners and admins can.
   /// Leaving after a save is a pop: the route is the detail screen's
@@ -2122,6 +2126,10 @@ class _BgeAppState extends State<BgeApp> {
       remote: container.get<HouseholdRemoteDataSource>(),
       languages: container.get<LanguageRemoteDataSource>(),
       session: session,
+      hydration: container.isRegistered<HouseholdHydrationStatus>()
+          ? container.get<HouseholdHydrationStatus>().watch()
+          : null,
+      onBackToHouseholds: _backToHouseholds,
       onRefresh: _householdRetry(container),
       onSaved: (ctx) => leaveIfCurrent(ctx, session, () => ctx.pop()),
     );
@@ -2245,6 +2253,11 @@ class _BgeAppState extends State<BgeApp> {
   /// an edit refused with 403 does, and the form redraws from what it
   /// brings back.
   ///
+  /// The page is the household package's `SendHouseholdInviteRoute`, which
+  /// waits on the household hydrate like the edit page, so a deep link on a
+  /// cold cache spins before it says anything (#572). This composes it: the
+  /// hydration stream, and the two ways out of the form.
+  ///
   /// The route is the detail screen's child. An owner or admin leaves after
   /// a send by a pop, back to the invites they pushed it from, which read
   /// themselves again as they come back into view, or to the household. A
@@ -2261,7 +2274,8 @@ class _BgeAppState extends State<BgeApp> {
     final container = active.container;
     if (!_canSendInvites(container)) return null;
 
-    return _SendHouseholdInviteRoute(
+    final session = _sessionLease(container);
+    return SendHouseholdInviteRoute(
       // A new household is a new read of who is looking. Without the key, a
       // `go` between two households' forms would offer the first one's
       // roles until the second read lands.
@@ -2270,8 +2284,25 @@ class _BgeAppState extends State<BgeApp> {
       repository: container.get<HouseholdRepository>(),
       remote: container.get<HouseholdInviteRemoteDataSource>(),
       users: container.get<UserRemoteDataSource>(),
-      session: _sessionLease(container),
+      session: session,
+      hydration: container.isRegistered<HouseholdHydrationStatus>()
+          ? container.get<HouseholdHydrationStatus>().watch()
+          : null,
+      onBackToHouseholds: _backToHouseholds,
       onRefresh: _householdRetry(container),
+      onSent: (ctx) => leaveIfCurrent(ctx, session, () => ctx.pop()),
+      // Back from Sent returns to where the form was opened from: the
+      // household's settings (#1272) or the household, even under a form
+      // opened from its invites by a viewer who has since lost them (#569).
+      // Pops, rather than a `go`, keep that page and what is beneath it.
+      onMemberSent: (ctx) => leaveIfCurrent(ctx, session, () {
+        final router = GoRouter.of(ctx);
+        while (!_memberSentLandings.contains(router.state.fullPath) &&
+            router.canPop()) {
+          router.pop();
+        }
+        unawaited(router.push<void>(AppRoutes.invitesSent));
+      }),
     );
   }
 
@@ -2444,34 +2475,34 @@ class _BgeAppState extends State<BgeApp> {
       // it: the pushed one on the drawer path (list → FAB → create), and the
       // one go_router builds for a `go` straight to the create route, which
       // is the list's child (#308).
-      onCreated: (ctx, householdId) {
-        // #300: a create makes the local set stale by definition, so the next
-        // entry to the list re-hydrates rather than waiting out the remaining
-        // window. Cleared here, before the navigation, and not inside the
-        // household feature — the invalidation belongs to *mutation*, and this
-        // is where mutations are already wired. A member's role change or
-        // removal (#480, #122) does the same from the detail route, through
-        // `refreshAfterMembershipChange`.
-        //
-        // Absent on a composition that runs no drain (a container with no
-        // household client): nothing to invalidate, and a create must not
-        // care.
-        //
-        // Only while the session that sent it is live (#928): the status is
-        // the session's, resolved now, so once a user switch has ended it
-        // this is the next user's, whose set the create never touched. A
-        // form the user has left still invalidates, as its session's set
-        // did change.
+      onCreated: (ctx, householdId) => leaveIfCurrent(
+        ctx,
+        session,
+        () => _replaceSpentForm(ctx, AppRoutes.householdDetailOf(householdId)),
+      ),
+      // #300: a create makes the local set stale by definition, so the next
+      // entry to the list re-hydrates rather than waiting out the remaining
+      // window. Cleared here and not inside the household feature — the
+      // invalidation belongs to *mutation*, and this is where mutations are
+      // already wired. A member's role change or removal (#480, #122) does the
+      // same from the detail route, through `refreshAfterMembershipChange`.
+      //
+      // On any create that lands (#929), not on the navigation that follows
+      // it: one that lands after the user has left the form, or while it is
+      // leaving, changed the set just the same, and `onCreated` never hears of
+      // it.
+      //
+      // Absent on a composition that runs no drain (a container with no
+      // household client): nothing to invalidate, and a create must not care.
+      //
+      // Only while the session that sent it is live (#928): the status is the
+      // session's, resolved now, so once a user switch has ended it this is
+      // the next user's, whose set the create never touched.
+      onLanded: () {
         if (session.isLive &&
             container.isRegistered<HouseholdHydrationStatus>()) {
           container.get<HouseholdHydrationStatus>().markStale();
         }
-        leaveIfCurrent(
-          ctx,
-          session,
-          () =>
-              _replaceSpentForm(ctx, AppRoutes.householdDetailOf(householdId)),
-        );
       },
     );
   }
@@ -6138,165 +6169,19 @@ class _UnverifiedSessionBannerHostState
   }
 }
 
-/// Resolves who is looking and the household's member invite policy, then
-/// shows the send-invite form (#455, #569).
-///
-/// Cache reads that take a frame or two. Until both have answered once the
-/// page shows a spinner under the form's own title, so the route does not
-/// flash a different screen first. A failed role read is a viewer the cache
-/// cannot place, and a household list that fails before it answers is a
-/// policy nobody knows; the form answers either with its not-allowed text.
-///
-/// Asked again whenever the household's roster or the households change,
-/// the household detail screen's way: on a deep link the cache may be cold
-/// when the route opens, and the hydrate's rows are what let the form open.
-/// A role or a policy changed under the open form reaches it the same way,
-/// so a switch to `Off` replaces a member's form with the reason. Once a
-/// stream has answered, an error on it leaves the last answer standing.
-class _SendHouseholdInviteRoute extends StatefulWidget {
-  const _SendHouseholdInviteRoute({
-    required this.householdId,
-    required this.repository,
-    required this.remote,
-    required this.users,
-    required this.session,
-    this.onRefresh,
-    super.key,
-  });
-
-  final String householdId;
-  final HouseholdRepository repository;
-  final HouseholdInviteRemoteDataSource remote;
-  final UserRemoteDataSource users;
-
-  /// The user session [repository] and [remote] came from, for the form's
-  /// late outcome (#694).
-  final SessionLease session;
-
-  /// Runs the households' own pass after a send refused with 403.
-  final Future<void> Function()? onRefresh;
-
-  @override
-  State<_SendHouseholdInviteRoute> createState() =>
-      _SendHouseholdInviteRouteState();
-}
-
-class _SendHouseholdInviteRouteState extends State<_SendHouseholdInviteRoute> {
-  StreamSubscription<List<HouseholdMember>>? _members;
-  StreamSubscription<List<Household>>? _households;
-
-  /// The newest household list, once [_householdsAnswered].
-  List<Household>? _latestHouseholds;
-  bool _householdsAnswered = false;
-
-  /// Who is looking under which policy, once both have answered. A record,
-  /// so a null role or policy still reads as an answer.
-  ({HouseholdRole? role, MemberInvitePolicy? policy})? _viewer;
-
-  /// Role reads started, and the newest one applied. Each event starts a
-  /// read, and one that resolves after a newer one is dropped.
-  int _readsStarted = 0;
-  int _readApplied = 0;
-
-  @override
-  void initState() {
-    super.initState();
-    unawaited(_reread());
-    _members = widget.repository
-        .watchMembers(widget.householdId)
-        .listen(
-          (_) => unawaited(_reread()),
-          // The last answer stands.
-          onError: (Object _) {},
-        );
-    _households = widget.repository.watchHouseholds().listen(
-      (households) {
-        _latestHouseholds = households;
-        _householdsAnswered = true;
-        unawaited(_reread());
-      },
-      onError: (Object _) {
-        // The last answer stands, or with none yet, no policy is known.
-        if (_householdsAnswered) return;
-        _householdsAnswered = true;
-        unawaited(_reread());
-      },
-    );
+/// The not-found page's Back to households, for the pages above a household
+/// that read the same cache as the household screen (#572). That screen, and
+/// settings or the invites where the page was opened through them, would only
+/// show the not-found page again, so every route above the list goes, by
+/// pops, which keep whatever is beneath the list. A page pushed from outside
+/// the households, with no list beneath it, goes to the list instead.
+void _backToHouseholds(BuildContext context) {
+  final router = GoRouter.of(context);
+  while (router.state.fullPath != AppRoutes.household && router.canPop()) {
+    router.pop();
   }
-
-  @override
-  void dispose() {
-    unawaited(_members?.cancel());
-    unawaited(_households?.cancel());
-    super.dispose();
-  }
-
-  /// Reads the role again, and shows it with the newest policy, so the two
-  /// change on screen together.
-  Future<void> _reread() async {
-    final read = ++_readsStarted;
-    final role = await _readRole();
-    if (!mounted || read < _readApplied || !_householdsAnswered) return;
-    _readApplied = read;
-    final household = _latestHouseholds
-        ?.where((household) => household.id == widget.householdId)
-        .firstOrNull;
-    setState(
-      () => _viewer = (
-        role: role,
-        policy: household?.settings?.memberInvitePolicy,
-      ),
-    );
-  }
-
-  Future<HouseholdRole?> _readRole() async {
-    try {
-      final member = await widget.repository.getCurrentUserMember(
-        widget.householdId,
-      );
-      return member?.role;
-    } on Object {
-      return null;
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final viewer = _viewer;
-    if (viewer == null) {
-      return BgePage(
-        title: Text(HouseholdLocalizations.of(context).inviteSendTitle),
-        width: BgePageWidth.pane,
-        centerVertically: true,
-        child: Center(
-          child: BgeLoadingState(
-            label: ShellLocalizations.of(context).shellInviteSendLoading,
-          ),
-        ),
-      );
-    }
-    return SendHouseholdInviteScreen(
-      householdId: widget.householdId,
-      viewerRole: viewer.role,
-      memberInvitePolicy: viewer.policy,
-      remote: widget.remote,
-      users: widget.users,
-      session: widget.session,
-      onRefresh: widget.onRefresh,
-      onSent: (ctx) => leaveIfCurrent(ctx, widget.session, () => ctx.pop()),
-      // Back from Sent returns to where the form was opened from: the
-      // household's settings (#1272) or the household, even under a form
-      // opened from its invites by a viewer who has since lost them (#569).
-      // Pops, rather than a `go`, keep that page and what is beneath it.
-      onMemberSent: (ctx) => leaveIfCurrent(ctx, widget.session, () {
-        final router = GoRouter.of(ctx);
-        while (!_memberSentLandings.contains(router.state.fullPath) &&
-            router.canPop()) {
-          router.pop();
-        }
-        unawaited(router.push<void>(AppRoutes.invitesSent));
-      }),
-    );
+  if (router.state.fullPath != AppRoutes.household) {
+    router.go(AppRoutes.household);
   }
 }
 

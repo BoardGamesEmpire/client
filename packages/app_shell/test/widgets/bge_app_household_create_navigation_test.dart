@@ -539,6 +539,76 @@ void main() {
       expect(next.sinceRefresh, isNotNull);
     });
 
+    // #929: the mark belongs to the save, not to the navigation after it, so
+    // a create the user walked away from invalidates the set all the same.
+    testWidgets('a create that lands after leaving the form marks the '
+        'hydration stale (#929)', (tester) async {
+      final status = freshlyRefreshed();
+      await pumpApp(tester, hydrationStatus: status);
+      routerOf(tester).go(AppRoutes.household);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(HouseholdListScreen.createFabKey));
+      await tester.pumpAndSettle();
+
+      final held = sender.held = Completer<void>();
+      await tester.enterText(
+        find.byKey(CreateHouseholdForm.nameFieldKey),
+        'Sunday Crew',
+      );
+      await tester.tap(find.byKey(CreateHouseholdForm.submitButtonKey));
+      await tester.pump();
+      await tester.tap(find.byType(BackButton));
+      await tester.pumpAndSettle();
+      expect(find.byType(CreateHouseholdScreen), findsNothing);
+      expect(status.sinceRefresh, isNotNull);
+
+      held.complete();
+      await tester.pumpAndSettle();
+
+      expect(find.byType(HouseholdListScreen), findsOneWidget);
+      expect(status.sinceRefresh, isNull);
+    });
+
+    testWidgets('a create that lands after a user switch marks nothing '
+        'stale (#929)', (tester) async {
+      final status = freshlyRefreshed();
+      final lease = FakeSessionLease();
+      final container = _NextSessionContainer();
+      await pumpApp(
+        tester,
+        hydrationStatus: status,
+        lease: lease,
+        nextSession: container,
+      );
+      routerOf(tester).go(AppRoutes.household);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(HouseholdListScreen.createFabKey));
+      await tester.pumpAndSettle();
+
+      final held = sender.held = Completer<void>();
+      await tester.enterText(
+        find.byKey(CreateHouseholdForm.nameFieldKey),
+        'Sunday Crew',
+      );
+      await tester.tap(find.byKey(CreateHouseholdForm.submitButtonKey));
+      await tester.pump();
+      await tester.tap(find.byType(BackButton));
+      await tester.pumpAndSettle();
+      expect(find.byType(CreateHouseholdScreen), findsNothing);
+
+      // The user has gone, and the next session has a window of its own.
+      lease.isLive = false;
+      final next = freshlyRefreshed();
+      container
+        ..lease = FakeSessionLease()
+        ..status = next;
+      held.complete();
+      await tester.pumpAndSettle();
+
+      expect(status.sinceRefresh, isNotNull);
+      expect(next.sinceRefresh, isNotNull);
+    });
+
     testWidgets('a composition with no hydration status still creates', (
       tester,
     ) async {

@@ -365,6 +365,10 @@
   "@inviteSendTitle": {
     "description": "Title of the form for inviting someone to a household."
   },
+  "inviteSendLoading": "Loading the invite form\u2026",
+  "@inviteSendLoading": {
+    "description": "Announced and shown while the send-invite form works out who is looking, from the household's cached members, before it can show the form or the not-allowed note."
+  },
   "inviteSendByEmail": "Email",
   "@inviteSendByEmail": {
     "description": "Choice on the invite form: invite by email address."
@@ -633,10 +637,6 @@
   "editHouseholdNotYetSynced": "This household is still being created. You can edit it once it has synced.",
   "@editHouseholdNotYetSynced": {
     "description": "Shown on the household edit screen instead of the form when the household has not reached the server yet."
-  },
-  "editHouseholdNotFound": "We couldn't find this household.",
-  "@editHouseholdNotFound": {
-    "description": "Shown on the household edit screen instead of the form when the household is not cached, or the user is no longer a member."
   },
   "householdMemberDoneRole": "Role changed.",
   "@householdMemberDoneRole": {

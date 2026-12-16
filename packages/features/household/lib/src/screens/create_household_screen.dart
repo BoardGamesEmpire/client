@@ -10,6 +10,7 @@ import 'package:household/src/widgets/create_household_form.dart';
 import 'package:interfaces/orchestration.dart';
 import 'package:interfaces/repositories.dart';
 import 'package:interfaces/sync.dart';
+import 'package:observability/observability.dart';
 import 'package:ui/ui.dart';
 
 /// Screen for creating a household (#40).
@@ -37,12 +38,17 @@ import 'package:ui/ui.dart';
 /// is said once [session] has ended, whether the screen is gone or still
 /// leaving: it is no news to whoever signs in next (#694). The bloc closes
 /// either way.
+///
+/// What a landed create changes is [onLanded]'s, which is called whether the
+/// form is current, leaving or gone (#929): it belongs to the save, not to the
+/// navigation that follows it.
 class CreateHouseholdScreen extends StatefulWidget {
   const CreateHouseholdScreen({
     required this.repository,
     required this.sender,
     required this.session,
     required this.onCreated,
+    this.onLanded,
     super.key,
   });
 
@@ -77,11 +83,24 @@ class CreateHouseholdScreen extends StatefulWidget {
   /// that bloc was never made under (#928).
   final void Function(BuildContext context, String householdId) onCreated;
 
+  /// Called once for every create that lands, synced or still queued or
+  /// refused, whether the form is current, on its way out, or gone (#929).
+  /// Unlike [onCreated] it is not a way out: it is for what the save itself
+  /// has changed, which leaving the form does not undo. It runs before
+  /// [onCreated] does, and is not called for a create that fails.
+  ///
+  /// The one the screen had when its bloc was made is the one called, as with
+  /// [onCreated] (#928). It runs while the bloc lives, so for a create left
+  /// under way, once it settles and not after.
+  final VoidCallback? onLanded;
+
   @override
   State<CreateHouseholdScreen> createState() => _CreateHouseholdScreenState();
 }
 
 class _CreateHouseholdScreenState extends State<CreateHouseholdScreen> {
+  static final _logger = BgeLogger('bge.household.create');
+
   /// Held here rather than by a `BlocProvider`, which would close it with
   /// the route: a create still under way then would never say how it ended.
   /// See [dispose].
@@ -109,10 +128,28 @@ class _CreateHouseholdScreenState extends State<CreateHouseholdScreen> {
     super.initState();
     _session = widget.session;
     _onCreated = widget.onCreated;
+    final onLanded = widget.onLanded;
     _bloc = CreateHouseholdBloc(
       repository: widget.repository,
       sender: widget.sender,
     );
+    // On the bloc, not on the form's listener, which goes with the route: a
+    // create the user walked away from lands all the same (#929). Not
+    // cancelled in [dispose]: it ends when `closeWhenSettled` closes the bloc,
+    // which is after a create under way has settled. Guarded, since it can
+    // run long after the form, where nothing would catch what it throws.
+    _bloc.stream.listen((state) {
+      if (state is! CreateHouseholdSuccess) return;
+      try {
+        onLanded?.call();
+      } on Object catch (error, stackTrace) {
+        _logger.warn(
+          'A landed household create failed to mark what it changed',
+          error: error,
+          stackTrace: stackTrace,
+        );
+      }
+    });
   }
 
   @override

@@ -95,7 +95,7 @@ const _notAllowedCopy = "Only the household's owners and admins can edit it.";
 const _notYetSyncedCopy =
     'This household is still being created. You can edit it once it has '
     'synced.';
-const _notFoundCopy = "We couldn't find this household.";
+const _notFoundCopy = "We couldn't find this household";
 const _savedCopy = 'Household updated.';
 const _notSavedLateCopy = "Your changes to Den weren't saved.";
 const _unconfirmedLateCopy =
@@ -117,6 +117,8 @@ void main() {
   late List<BuildContext> saved;
   late int refreshes;
   late FakeSessionLease lease;
+  late StreamController<List<Household>> households;
+  Stream<Hydration>? hydration;
 
   setUpAll(() => registerFallbackValue(_household()));
 
@@ -128,6 +130,8 @@ void main() {
           tagPageOf(const [_french, _portuguese]);
     offline = false;
     members = StreamController<List<HouseholdMember>>.broadcast();
+    households = StreamController<List<Household>>.broadcast();
+    hydration = null;
     household = _household();
     role = HouseholdRole.householdOwner;
     saved = [];
@@ -137,10 +141,15 @@ void main() {
     when(() => repository.getCurrentUserMember(_id))
         .thenAnswer((_) async => _me(role));
     when(() => repository.watchMembers(_id)).thenAnswer((_) => members.stream);
+    when(() => repository.watchHouseholds())
+        .thenAnswer((_) => households.stream);
     when(() => repository.cacheHousehold(any())).thenAnswer((_) async {});
   });
 
-  tearDown(() => unawaited(members.close()));
+  tearDown(() {
+    unawaited(members.close());
+    unawaited(households.close());
+  });
 
   /// Offline, when [offline] is set before it is built, as the app's
   /// connectivity scope says it.
@@ -166,6 +175,7 @@ void main() {
       languages: languages,
       session: lease,
       onSaved: saved.add,
+      hydration: hydration,
       onRefresh: () async => refreshes++,
     ),
   );
@@ -309,6 +319,60 @@ void main() {
 
     expect(find.text(_notFoundCopy), findsOneWidget);
     expect(find.byType(EditHouseholdForm), findsNothing);
+  });
+
+  testWidgets('a deep link on a cold cache spins, not not-found, until the '
+      'hydrate writes the household (#572)', (tester) async {
+    final status = StreamController<Hydration>.broadcast();
+    addTearDown(status.close);
+    hydration = status.stream;
+    household = null;
+    role = null;
+
+    await tester.pumpWidget(harness());
+    status.add(const Hydration(state: HydrationState.running));
+    // Pumped, not settled: the spinner never does.
+    await tester.pump();
+    await tester.pump();
+
+    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+    expect(find.text(_notFoundCopy), findsNothing);
+
+    household = _household();
+    role = HouseholdRole.householdOwner;
+    await reread(tester);
+
+    expect(find.byType(EditHouseholdForm), findsOneWidget);
+    expect(find.text(_notFoundCopy), findsNothing);
+  });
+
+  testWidgets('a failed hydrate shows not-found with the stale banner and '
+      'its retry (#572)', (tester) async {
+    final status = StreamController<Hydration>.broadcast();
+    addTearDown(status.close);
+    hydration = status.stream;
+    household = null;
+    role = null;
+
+    await tester.pumpWidget(harness());
+    status.add(const Hydration(state: HydrationState.running));
+    // Pumped, not settled: the spinner never does.
+    await tester.pump();
+    await tester.pump();
+    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+
+    status.add(
+      const Hydration(state: HydrationState.failed, lastPassFailed: true),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text(_notFoundCopy), findsOneWidget);
+    expect(find.byKey(HouseholdDetailScreen.refreshBannerKey), findsOneWidget);
+    expect(find.byType(EditHouseholdForm), findsNothing);
+
+    await tester.tap(find.byKey(HouseholdDetailScreen.refreshRetryKey));
+    await tester.pumpAndSettle();
+    expect(refreshes, 1);
   });
 
   testWidgets('a household re-read under the open form keeps what was '
