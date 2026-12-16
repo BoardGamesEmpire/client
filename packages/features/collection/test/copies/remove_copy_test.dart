@@ -448,6 +448,46 @@ void main() {
       await confirm(tester);
       expectOpen(open: false);
     });
+
+    // The banner answers the copy shown and goes when it does: one that
+    // failed to load as the removal ran would hold a failure nothing shows,
+    // or one the retry drops unread.
+    testWidgets('that it failed in a bar, where the page failed to load as '
+        'it ran', (tester) async {
+      final writing = holding();
+      await open(tester);
+      await ask(tester);
+      await confirm(tester);
+
+      h.entries.addError(StateError('the read failed'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(CopyScreen.errorKey), findsOneWidget);
+
+      writing.completeError(StateError('disposed'));
+      await tester.pumpAndSettle();
+
+      expectOpen(open: true);
+      expect(bar(_failed), findsOneWidget);
+      expect(find.byKey(CopyScreen.failureKey), findsNothing);
+    });
+
+    // The shell ends a session in the turn it routes away: the page can still
+    // be current as the removal fails.
+    testWidgets('nothing, where it failed once the session ended, the page '
+        'still current', (tester) async {
+      final writing = holding();
+      await open(tester);
+      await ask(tester);
+      await confirm(tester);
+
+      h.lease.isLive = false;
+      writing.completeError(StateError('repository disposed'));
+      await tester.pumpAndSettle();
+
+      expectOpen(open: true);
+      expect(find.byKey(CopyScreen.failureKey), findsNothing);
+      expect(find.byType(SnackBar), findsNothing);
+    });
   });
 
   group('while it is under way', () {

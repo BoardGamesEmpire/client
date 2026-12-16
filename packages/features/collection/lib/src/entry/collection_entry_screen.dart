@@ -426,7 +426,12 @@ class _CollectionEntryScreenState extends State<CollectionEntryScreen> {
   /// Shows [message] in the banner at the page's foot, and, where Remove has
   /// the focus as it lands, hands it to the banner's Dismiss after the frame
   /// that builds it (#1191).
+  ///
+  /// Nothing once the session has ended, as with the bar: the page can still
+  /// be current then, until the shell's routing away takes it off, and its
+  /// banner would be announced as the next session's pages come up.
   void _showRemovalFailure(String message) {
+    if (!_session.isLive) return;
     if (_removeFocus.hasFocus) {
       handFocusOnAfterFrame(
         context,
@@ -491,11 +496,14 @@ class _CollectionEntryScreenState extends State<CollectionEntryScreen> {
       case CollectionEntryAction.removeFailed:
         // The screen stays, so it says it itself (#1191). Covered, it is
         // said over the page on top too, as it was before the banner: the
-        // user hears of it now, and finds it here when they come back.
-        if (!(ModalRoute.isCurrentOf(context) ?? true)) {
+        // user hears of it now, and finds it here when they come back. The
+        // banner is a live entry's, so where the entry failed to load as the
+        // removal ran, the bar says it alone.
+        final ready = state.view == CollectionEntryView.ready;
+        if (!ready || !(ModalRoute.isCurrentOf(context) ?? true)) {
           _messenger.say(_outcomeOf(state));
         }
-        _showRemovalFailure(_outcomeOf(state)!);
+        if (ready) _showRemovalFailure(_outcomeOf(state)!);
         _bloc.add(const CollectionEntryActionCleared());
       case CollectionEntryAction.saved || CollectionEntryAction.saveFailed:
         _messenger.say(_outcomeOf(state));

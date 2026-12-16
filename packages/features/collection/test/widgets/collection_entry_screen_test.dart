@@ -1651,6 +1651,45 @@ void main() {
       expect(find.byKey(CollectionEntryScreen.outcomeKey), findsNothing);
     });
 
+    // The banner is built only on a live entry: one that failed to load as
+    // the removal ran would hold a failure nothing shows.
+    testWidgets('a removal that fails while the entry failed to load is said '
+        'in a bar', (tester) async {
+      final held = holdRemoval();
+      await showPushed(tester);
+      await confirmRemove(tester);
+      expect(blocOf(tester).state.action, CollectionEntryAction.removing);
+
+      watch.addError(StateError('the read failed'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(CollectionEntryScreen.errorKey), findsOneWidget);
+
+      held.completeError(StateError('disposed'));
+      await tester.pumpAndSettle();
+
+      expect(snackBarText(_removeFailedCopy), findsOneWidget);
+      expect(find.byKey(CollectionEntryScreen.outcomeKey), findsNothing);
+      expect(blocOf(tester).state.action, CollectionEntryAction.idle);
+    });
+
+    // The shell ends a session in the turn it routes away: the page can still
+    // be current as the removal fails.
+    testWidgets('a removal that fails once the session has ended, the page '
+        'still current, shows and says nothing', (tester) async {
+      final held = holdRemoval();
+      await showPushed(tester);
+      await confirmRemove(tester);
+
+      lease.isLive = false;
+      held.completeError(StateError('repository disposed'));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(CollectionEntryScreen), findsOneWidget);
+      expect(find.byKey(CollectionEntryScreen.outcomeKey), findsNothing);
+      expect(find.byType(SnackBar), findsNothing);
+      expect(blocOf(tester).state.action, CollectionEntryAction.idle);
+    });
+
     testWidgets('Remove pressed by keyboard stays focused and inert while '
         'removing', (tester) async {
       final semantics = tester.ensureSemantics();

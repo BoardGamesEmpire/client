@@ -612,7 +612,12 @@ class _CopyScreenState extends State<CopyScreen> {
   /// lands, hands it to the banner's Dismiss after the frame that builds it,
   /// and after the park that holds a control the failure leaves disabled, as
   /// a correction under way does Remove (#1191).
+  ///
+  /// Nothing once the session has ended, as with the bar: the page can still
+  /// be current then, until the shell's routing away takes it off, and its
+  /// banner would be announced as the next session's pages come up.
   void _showFailure(String message, {required bool removal}) {
+    if (!_session.isLive) return;
     final control = removal ? _removeFocus : _editFocus;
     if (control.hasFocus) {
       handFocusOnAfterFrame(
@@ -816,14 +821,19 @@ class _CopyScreenState extends State<CopyScreen> {
       case CopyAction.saveFailed || CopyAction.removeFailed:
         // The page stays, so it says it itself (#1191). Covered, it is said
         // over the page on top too, as it was before the banner: the user
-        // hears of it now, and finds it here when they come back.
-        if (!(ModalRoute.isCurrentOf(context) ?? true)) {
+        // hears of it now, and finds it here when they come back. The banner
+        // answers the copy shown, and goes when it does, so where the copy
+        // isn't ready as the write fails, the bar says it alone.
+        final ready = state.view == CopyView.ready;
+        if (!ready || !(ModalRoute.isCurrentOf(context) ?? true)) {
           _messenger.say(_outcomeOf(state));
         }
-        _showFailure(
-          _outcomeOf(state)!,
-          removal: state.action == CopyAction.removeFailed,
-        );
+        if (ready) {
+          _showFailure(
+            _outcomeOf(state)!,
+            removal: state.action == CopyAction.removeFailed,
+          );
+        }
         _bloc.add(const CopyActionCleared());
       case CopyAction.saved:
         // An edit that lands answers a failed one: the banner would say a
