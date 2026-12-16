@@ -854,6 +854,31 @@ void main() {
       );
     });
 
+    testWidgets("a number under the event's type shows, and emptied is "
+        'cleared', (tester) async {
+      final remote = serving();
+      cache(
+        _detail(
+          own: _own(mode: GameAdditionMode.requiresVote, quorumValue: 4),
+        ),
+      );
+      await open(tester, remote: remote);
+
+      final field = find.byKey(EditDateRulesScreen.quorumValueKey);
+      expect(
+        find.descendant(of: field, matching: find.text('4')),
+        findsOneWidget,
+      );
+      await enterText(tester, EditDateRulesScreen.quorumValueKey, '');
+      await save(tester);
+      await tester.pumpAndSettle();
+
+      expect(
+        remote.occurrencePolicyEdits.single.update,
+        EventOccurrencePolicyUpdate(clearVoteQuorumValue: true),
+      );
+    });
+
     testWidgets('going back to the event\u{2019}s type clears it and its '
         'number', (tester) async {
       final remote = serving();

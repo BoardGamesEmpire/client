@@ -42,9 +42,11 @@ import 'package:ui_tokens/ui_tokens.dart';
 ///   the settings the event's vote would have shown. A setting that goes
 ///   is put back as the page opened with it, so it is neither sent nor
 ///   checked ([showDateRulesVoting]).
-/// - **A number** shows only while its own type is the date's, and takes
-///   one. Under the event's type it is hidden, and sent with its type's
-///   clear, so a date can't leave a number under a type that takes none.
+/// - **A number** shows while its own type is the date's, and takes one.
+///   Under the event's type it is hidden, and sent with its type's clear, so
+///   a date can't leave a number under a type that takes none. But a date
+///   that already holds a number under the event's type shows it, so it can
+///   be changed, or emptied to take the event's.
 ///   A date that sets a type but takes the event's number opens with it
 ///   empty, and says the event's under it; left empty, it stays the
 ///   event's.
@@ -115,13 +117,13 @@ class _DateRulesFormState extends State<DateRulesForm> {
 
   /// Whether the date's games are voted on: its mode, else the event's.
   bool _votes() =>
-      (_mode.value ?? widget.eventRules.gameAdditionMode) ==
+      _effectiveMode(_mode.value, widget.eventRules) ==
       GameAdditionMode.requiresVote;
 
   @override
   void initState() {
     super.initState();
-    _form = buildDateRulesForm(widget.original);
+    _form = buildDateRulesForm(widget.original, event: widget.eventRules);
     _voting = _votes();
     showDateRulesVoting(_form, widget.original, voting: _voting);
     // A failure is about the form as it was sent, so any change takes it
@@ -207,7 +209,7 @@ class _DateRulesFormState extends State<DateRulesForm> {
           ReactiveValueListenableBuilder<GameAdditionMode?>(
             formControlName: DateRulesControls.gameAdditionMode,
             builder: (context, mode, _) =>
-                (mode.value ?? event.gameAdditionMode) ==
+                _effectiveMode(mode.value, event) ==
                     GameAdditionMode.requiresVote
                 ? _Voting(
                     form: _form,
@@ -283,23 +285,31 @@ class _Voting extends StatelessWidget {
         ),
         ReactiveValueListenableBuilder<VoteThresholdType?>(
           formControlName: DateRulesControls.voteThresholdType,
-          builder: (context, control, _) =>
-              switch (thresholdNumberOf(control.value)) {
-                final number? => EventRulesNumberField(
-                  key: EditDateRulesScreen.thresholdValueKey,
-                  controlName: DateRulesControls.voteThresholdValue,
-                  label: number.percent
-                      ? l10n.eventCreateThresholdPercent
-                      : l10n.eventCreateThresholdCount,
-                  helper: thresholdNumberInherited(original, control.value)
-                      ? _eventNumber(l10n, eventRules.voteThresholdValue)
-                      : null,
-                  helperAsHint: true,
-                  readOnly: readOnly,
-                ),
-                // The event's type, or one that takes no number.
-                null => const SizedBox.shrink(),
-              },
+          builder: (context, control, _) => switch (_numberShown(
+            control.value,
+            thresholdNumberOf,
+            stray: thresholdNumberStray(original),
+            eventType: eventRules.voteThresholdType,
+          )) {
+            final number? => EventRulesNumberField(
+              key: EditDateRulesScreen.thresholdValueKey,
+              controlName: DateRulesControls.voteThresholdValue,
+              label: number.percent
+                  ? l10n.eventCreateThresholdPercent
+                  : l10n.eventCreateThresholdCount,
+              helper:
+                  thresholdNumberInherited(original, control.value) ||
+                      (control.value == null &&
+                          thresholdNumberOf(eventRules.voteThresholdType) !=
+                              null)
+                  ? _eventNumber(l10n, eventRules.voteThresholdValue)
+                  : null,
+              helperAsHint: true,
+              readOnly: readOnly,
+            ),
+            // The event's type, or one that takes no number.
+            null => const SizedBox.shrink(),
+          },
         ),
         const BgeGap.md(),
         BgeDropdownField<VoteQuorumType?>(
@@ -316,22 +326,29 @@ class _Voting extends StatelessWidget {
         ),
         ReactiveValueListenableBuilder<VoteQuorumType?>(
           formControlName: DateRulesControls.voteQuorumType,
-          builder: (context, control, _) =>
-              switch (quorumNumberOf(control.value)) {
-                final number? => EventRulesNumberField(
-                  key: EditDateRulesScreen.quorumValueKey,
-                  controlName: DateRulesControls.voteQuorumValue,
-                  label: number.percent
-                      ? l10n.eventCreateQuorumPercent
-                      : l10n.eventCreateQuorumCount,
-                  helper: quorumNumberInherited(original, control.value)
-                      ? _eventNumber(l10n, eventRules.voteQuorumValue)
-                      : null,
-                  helperAsHint: true,
-                  readOnly: readOnly,
-                ),
-                null => const SizedBox.shrink(),
-              },
+          builder: (context, control, _) => switch (_numberShown(
+            control.value,
+            quorumNumberOf,
+            stray: quorumNumberStray(original),
+            eventType: eventRules.voteQuorumType,
+          )) {
+            final number? => EventRulesNumberField(
+              key: EditDateRulesScreen.quorumValueKey,
+              controlName: DateRulesControls.voteQuorumValue,
+              label: number.percent
+                  ? l10n.eventCreateQuorumPercent
+                  : l10n.eventCreateQuorumCount,
+              helper:
+                  quorumNumberInherited(original, control.value) ||
+                      (control.value == null &&
+                          quorumNumberOf(eventRules.voteQuorumType) != null)
+                  ? _eventNumber(l10n, eventRules.voteQuorumValue)
+                  : null,
+              helperAsHint: true,
+              readOnly: readOnly,
+            ),
+            null => const SizedBox.shrink(),
+          },
         ),
         EventRulesNumberField(
           key: EditDateRulesScreen.windowKey,
@@ -348,6 +365,32 @@ class _Voting extends StatelessWidget {
       ],
     );
   }
+}
+
+/// The date's mode, else the event's, which is also what stands in for one
+/// this app doesn't know.
+GameAdditionMode _effectiveMode(
+  GameAdditionMode? mode,
+  EffectiveGamePolicy event,
+) => mode == null || mode == GameAdditionMode.unknown
+    ? event.gameAdditionMode
+    : mode;
+
+/// The number field to show for [type], or null for none. A [stray] number,
+/// held under the event's type, shows as [eventType] would label it, or as a
+/// count where that type takes none.
+({bool percent})? _numberShown<T>(
+  T? type,
+  ({WholeNumberRange range, int start, bool percent})? Function(T? type)
+  numberOf, {
+  required bool stray,
+  required T eventType,
+}) {
+  if (type == null) {
+    return stray ? (percent: numberOf(eventType)?.percent ?? false) : null;
+  }
+  final number = numberOf(type);
+  return number == null ? null : (percent: number.percent);
 }
 
 /// What an empty number field takes: the event's [number], or null where

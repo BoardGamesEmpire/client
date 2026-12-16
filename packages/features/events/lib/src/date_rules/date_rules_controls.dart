@@ -60,10 +60,15 @@ typedef DateRulesDraft = ({
 /// null for the event's value, and a number is empty for it.
 ///
 /// [date] is null for a date whose rules weren't read, which is all the
-/// event's. A threshold or quorum type this app doesn't know is kept in its
-/// control as `unknown`, which no menu item matches, so the field shows none.
-/// The draft then says "untouched" apart from "the event's" (null), and
+/// event's. A mode or type this app doesn't know is kept in its control as
+/// `unknown`, which no menu item matches, so the field shows none. The draft
+/// then says "untouched" apart from "the event's" (null), and
 /// [dateRulesUpdateOf] leaves that rule, and its number, alone.
+///
+/// A date may hold a number under the event's type ([thresholdNumberStray],
+/// [quorumNumberStray]). It is shown so it can be changed or emptied, and is
+/// checked against the range of the event's type, by [event], only once it
+/// is changed: one that no longer fits mustn't block a save of something else.
 ///
 /// - Choosing a type that takes a number starts the number at that type's
 ///   default, as the event's own form does, and choosing one that takes none
@@ -73,7 +78,10 @@ typedef DateRulesDraft = ({
 ///   opened with and sets no number of its own, which takes the event's
 ///   ([thresholdNumberInherited], [quorumNumberInherited]). The window may be
 ///   empty, for the event's.
-FormGroup buildDateRulesForm(EventOccurrencePolicy? date) {
+FormGroup buildDateRulesForm(
+  EventOccurrencePolicy? date, {
+  EffectiveGamePolicy? event,
+}) {
   final thresholdType = ChoiceControl<VoteThresholdType?>(
     value: date?.voteThresholdType,
   );
@@ -84,11 +92,19 @@ FormGroup buildDateRulesForm(EventOccurrencePolicy? date) {
     value: _text(date?.voteThresholdValue),
     validators: [
       Validators.delegate(
-        (control) => checkWholeNumber(
-          control,
-          thresholdNumberOf(thresholdType.value)?.range,
-          optional: thresholdNumberInherited(date, thresholdType.value),
-        ),
+        (control) => thresholdType.value == null
+            ? _checkStray(
+                control,
+                opened: date?.voteThresholdValue,
+                range: event == null
+                    ? null
+                    : thresholdNumberOf(event.voteThresholdType)?.range,
+              )
+            : checkWholeNumber(
+                control,
+                thresholdNumberOf(thresholdType.value)?.range,
+                optional: thresholdNumberInherited(date, thresholdType.value),
+              ),
       ),
     ],
   );
@@ -96,11 +112,19 @@ FormGroup buildDateRulesForm(EventOccurrencePolicy? date) {
     value: _text(date?.voteQuorumValue),
     validators: [
       Validators.delegate(
-        (control) => checkWholeNumber(
-          control,
-          quorumNumberOf(quorumType.value)?.range,
-          optional: quorumNumberInherited(date, quorumType.value),
-        ),
+        (control) => quorumType.value == null
+            ? _checkStray(
+                control,
+                opened: date?.voteQuorumValue,
+                range: event == null
+                    ? null
+                    : quorumNumberOf(event.voteQuorumType)?.range,
+              )
+            : checkWholeNumber(
+                control,
+                quorumNumberOf(quorumType.value)?.range,
+                optional: quorumNumberInherited(date, quorumType.value),
+              ),
       ),
     ],
   );
@@ -114,7 +138,7 @@ FormGroup buildDateRulesForm(EventOccurrencePolicy? date) {
 
   return FormGroup({
     DateRulesControls.gameAdditionMode: FormControl<GameAdditionMode?>(
-      value: _known(date?.gameAdditionMode, GameAdditionMode.unknown),
+      value: date?.gameAdditionMode,
     ),
     DateRulesControls.voteThresholdType: thresholdType,
     DateRulesControls.voteThresholdValue: thresholdValue,
@@ -130,6 +154,31 @@ FormGroup buildDateRulesForm(EventOccurrencePolicy? date) {
     ),
   });
 }
+
+/// The check of a number under the event's type: empty, or as it [opened],
+/// passes. A changed one is a whole number in [range], the event's type's, or
+/// from 1 where that type takes none.
+Map<String, dynamic>? _checkStray(
+  AbstractControl<dynamic> control, {
+  required int? opened,
+  required WholeNumberRange? range,
+}) => control.value == _text(opened)
+    ? null
+    : checkWholeNumber(
+        control,
+        range ?? (min: 1, max: null),
+        optional: true,
+      );
+
+/// Whether [date] holds a threshold number with no threshold type of its own.
+bool thresholdNumberStray(EventOccurrencePolicy? date) =>
+    date != null &&
+    date.voteThresholdType == null &&
+    date.voteThresholdValue != null;
+
+/// [thresholdNumberStray] for [date]'s quorum.
+bool quorumNumberStray(EventOccurrencePolicy? date) =>
+    date != null && date.voteQuorumType == null && date.voteQuorumValue != null;
 
 /// Whether [date]'s threshold number, under threshold type [type], is the
 /// event's: [type] is the type the date set for itself as the form opened,
@@ -159,8 +208,8 @@ bool quorumNumberInherited(EventOccurrencePolicy? date, VoteQuorumType? type) =>
 /// under a vote the date then left is neither sent nor a bad number that
 /// blocks a save, with nothing on the page to say why.
 ///
-/// What the host cleared stays cleared. A type set to the event's (null), and
-/// the number that went with it, and a window emptied, are the host's choice
+/// What the host cleared stays cleared. A type set to the event's (null), the
+/// number emptied under it, and a window emptied, are the host's choice
 /// to take the event's value, which hiding the controls doesn't undo: they
 /// would otherwise stay on the date, hidden and listed on its row. A type
 /// this app doesn't know that the host left alone is put back, since only
@@ -195,23 +244,25 @@ bool _clearedByHost(FormGroup form, String name) {
     DateRulesControls.voteThresholdType ||
     DateRulesControls.voteQuorumType => value == null,
     DateRulesControls.voteThresholdValue =>
-      form.control(DateRulesControls.voteThresholdType).value == null,
+      form.control(DateRulesControls.voteThresholdType).value == null &&
+          _isEmpty(value),
     DateRulesControls.voteQuorumValue =>
-      form.control(DateRulesControls.voteQuorumType).value == null,
-    DateRulesControls.votingWindowHours =>
-      value == null || (value as String).trim().isEmpty,
+      form.control(DateRulesControls.voteQuorumType).value == null &&
+          _isEmpty(value),
+    DateRulesControls.votingWindowHours => _isEmpty(value),
     _ => false,
   };
 }
+
+/// Whether a number field holding [value] is empty.
+bool _isEmpty(Object? value) =>
+    value == null || (value as String).trim().isEmpty;
 
 /// What control [name] holds when the form opens over [date], as
 /// [buildDateRulesForm] fills it in.
 Object? _openedValue(EventOccurrencePolicy? date, String name) =>
     switch (name) {
-      DateRulesControls.gameAdditionMode => _known(
-        date?.gameAdditionMode,
-        GameAdditionMode.unknown,
-      ),
+      DateRulesControls.gameAdditionMode => date?.gameAdditionMode,
       DateRulesControls.voteThresholdType => date?.voteThresholdType,
       DateRulesControls.voteThresholdValue => _text(date?.voteThresholdValue),
       DateRulesControls.voteQuorumType => date?.voteQuorumType,
@@ -222,8 +273,10 @@ Object? _openedValue(EventOccurrencePolicy? date, String name) =>
 
 /// What [form] holds: each rule as the date's own, or null for the event's.
 ///
-/// Read it from a valid form. A number is read only while its type takes
-/// one, so one left behind a type that takes none is no part of the draft.
+/// Read it from a valid form. A number is read only while its type takes one,
+/// or is the event's, where the field holds only a stray one
+/// ([thresholdNumberStray]). So one left behind a type that takes none is no
+/// part of the draft.
 /// The controls are read directly, since a disabled one is left out of the
 /// form's value.
 DateRulesDraft dateRulesOf(FormGroup form) {
@@ -240,11 +293,12 @@ DateRulesDraft dateRulesOf(FormGroup form) {
       DateRulesControls.gameAdditionMode,
     ),
     voteThresholdType: threshold,
-    voteThresholdValue: thresholdNumberOf(threshold) == null
+    voteThresholdValue:
+        threshold != null && thresholdNumberOf(threshold) == null
         ? null
         : number(DateRulesControls.voteThresholdValue),
     voteQuorumType: quorum,
-    voteQuorumValue: quorumNumberOf(quorum) == null
+    voteQuorumValue: quorum != null && quorumNumberOf(quorum) == null
         ? null
         : number(DateRulesControls.voteQuorumValue),
     votingWindowHours: number(DateRulesControls.votingWindowHours),
@@ -261,14 +315,11 @@ DateRulesDraft dateRulesOf(FormGroup form) {
 ///
 /// - A rule that went from the date's own to the event's is sent as its
 ///   clear, and a clear is sent again on a resend.
-/// - Clearing a type clears its number too, which the event's type would
-///   otherwise judge: a number left behind another type is an invalid
-///   policy. So does a type that takes no number, where the original had
-///   one.
-/// - A number goes only with a type sent, or alone where it changed. A save
-///   that leaves a type as it is leaves its number too: one the date sets
-///   under the event's type, which the page doesn't show, isn't cleared by
-///   a save of something else.
+/// - Under the event's type, an empty number is the event's: it is cleared
+///   where the original had one. So is the number of a type cleared, which
+///   the event's type would otherwise judge. So does a type that takes no
+///   number.
+/// - A number goes only with a type sent, or alone where it changed.
 /// - A type that takes a number is sent with it, changed or not. The number
 ///   is a share under one type and a count under another, and the server
 ///   keeps the one left out.
@@ -282,15 +333,16 @@ EventOccurrencePolicyUpdate dateRulesUpdateOf(
   bool sends(DateRuleField field, Object? value, Object? before) =>
       resend.contains(field) || value != before;
 
-  final beforeMode = _known(
-    original?.gameAdditionMode,
-    GameAdditionMode.unknown,
-  );
-  final sendMode = sends(
-    DateRuleField.gameAdditionMode,
-    draft.gameAdditionMode,
-    beforeMode,
-  );
+  // A mode this app doesn't know is kept by the form, as a type is below.
+  final mode = _known(draft.gameAdditionMode, GameAdditionMode.unknown);
+  final sendMode =
+      !(draft.gameAdditionMode == GameAdditionMode.unknown &&
+          original?.gameAdditionMode == GameAdditionMode.unknown) &&
+      sends(
+        DateRuleField.gameAdditionMode,
+        mode,
+        original?.gameAdditionMode,
+      );
 
   // A type this app doesn't know is kept by the form as `unknown`, and the
   // draft that still holds it is untouched: the rule is left as it is,
@@ -361,8 +413,8 @@ EventOccurrencePolicyUpdate dateRulesUpdateOf(
       );
 
   return EventOccurrencePolicyUpdate(
-    gameAdditionMode: sendMode ? draft.gameAdditionMode : null,
-    clearGameAdditionMode: sendMode && draft.gameAdditionMode == null,
+    gameAdditionMode: sendMode ? mode : null,
+    clearGameAdditionMode: sendMode && mode == null,
     voteThresholdType: threshold.type,
     clearVoteThresholdType: threshold.clearType,
     voteThresholdValue: threshold.number,
@@ -405,14 +457,17 @@ _TypeAndNumber<T> _typeWithNumber<T extends Enum>({
   // it, whatever the type is.
   final clearNumber = (typeSent && numberBefore != null) || numberResent;
 
-  // The event's type: its number goes with it, or the event's type would
-  // judge a number left behind.
+  final valid = number != null && number >= 1;
+  // The event's type. An empty number is the event's too, so one the date
+  // had is cleared, or the event's type would judge it.
   if (type == null) {
     return (
       type: null,
       clearType: typeSent,
-      number: null,
-      clearNumber: clearNumber || typeResent,
+      number: valid && numberSent(number) ? number : null,
+      clearNumber:
+          number == null &&
+          (numberBefore != null || numberResent || typeResent),
     );
   }
   // A type that takes none, where the date's old one is no use.
@@ -424,12 +479,13 @@ _TypeAndNumber<T> _typeWithNumber<T extends Enum>({
       clearNumber: clearNumber,
     );
   }
-  final valid = number != null && number >= 1;
   return (
     type: typeSent ? type : null,
     clearType: false,
     number: valid && (typeSent || numberSent(number)) ? number : null,
-    clearNumber: false,
+    // Emptied after a send that may have written one: the server may still
+    // hold it, so it is cleared.
+    clearNumber: number == null && numberResent,
   );
 }
 

@@ -223,13 +223,79 @@ void main() {
         expect(sent, EventOccurrencePolicyUpdate(votingWindowHours: 6));
       });
 
-      test('a resend of its clear still sends it', () {
-        final sent = update(
-          date(quorumValue: 4),
-          resend: {DateRuleField.voteQuorumValue},
+      test('a resend sends what the field holds', () {
+        final resend = {DateRuleField.voteQuorumValue};
+
+        expect(
+          update(date(quorumValue: 4), resend: resend),
+          EventOccurrencePolicyUpdate(voteQuorumValue: 4),
+        );
+        expect(
+          update(
+            date(quorumValue: 4),
+            resend: resend,
+            change: (form) => set(form, DateRulesControls.voteQuorumValue, ''),
+          ),
+          EventOccurrencePolicyUpdate(clearVoteQuorumValue: true),
+        );
+      });
+
+      test('changed, it is sent alone; emptied, it is cleared', () {
+        final p = date(quorumValue: 4, thresholdValue: 3);
+
+        expect(
+          update(
+            p,
+            change: (form) => set(form, DateRulesControls.voteQuorumValue, '7'),
+          ),
+          EventOccurrencePolicyUpdate(voteQuorumValue: 7),
+        );
+        expect(
+          update(
+            p,
+            change: (form) =>
+                set(form, DateRulesControls.voteThresholdValue, ''),
+          ),
+          EventOccurrencePolicyUpdate(clearVoteThresholdValue: true),
+        );
+      });
+
+      test('is checked against the event\u{2019}s range only once changed', () {
+        // 4 is no share from 51, which the event's type now takes.
+        final form = buildDateRulesForm(
+          date(thresholdValue: 4),
+          event: (
+            gameAdditionMode: GameAdditionMode.requiresVote,
+            voteThresholdType: VoteThresholdType.supermajority,
+            voteThresholdValue: 66,
+            voteQuorumType: VoteQuorumType.none,
+            voteQuorumValue: null,
+            votingWindowHours: null,
+            voteEligibility: VoteEligibility.values.first,
+            interestedWeight: InterestedWeight.values.first,
+          ),
         );
 
-        expect(sent, EventOccurrencePolicyUpdate(clearVoteQuorumValue: true));
+        expect(form.valid, isTrue);
+        set(form, DateRulesControls.voteThresholdValue, '5');
+        expect(form.valid, isFalse);
+        set(form, DateRulesControls.voteThresholdValue, '70');
+        expect(form.valid, isTrue);
+        set(form, DateRulesControls.voteThresholdValue, '');
+        expect(form.valid, isTrue);
+        // A type that takes no number still takes no nonsense.
+        set(form, DateRulesControls.voteQuorumValue, 'x');
+        expect(form.valid, isFalse);
+      });
+
+      test('changed, then hidden with the vote, is put back', () {
+        final p = date(quorumValue: 4);
+        final form = buildDateRulesForm(p);
+
+        set(form, DateRulesControls.voteQuorumValue, '9');
+        showDateRulesVoting(form, p, voting: false);
+
+        expect(dateRulesUpdateOf(p, dateRulesOf(form)).isEmpty, isTrue);
       });
 
       test('a type chosen over it sends the type with its number', () {
@@ -384,6 +450,33 @@ void main() {
         VoteThresholdType.unknown,
       );
       expect(update(p).isEmpty, isTrue);
+    });
+
+    test('a number emptied after a lost answer is cleared, under the '
+        'date\u{2019}s own type', () {
+      final sent = update(
+        date(thresholdType: VoteThresholdType.supermajority),
+        resend: {DateRuleField.voteThresholdValue},
+      );
+
+      expect(
+        sent,
+        EventOccurrencePolicyUpdate(clearVoteThresholdValue: true),
+      );
+    });
+
+    test('a mode this app does not know is left alone until the event\u{2019}s '
+        'is chosen', () {
+      final p = date(mode: GameAdditionMode.unknown);
+
+      expect(update(p).isEmpty, isTrue);
+      expect(
+        update(
+          p,
+          change: (form) => set(form, DateRulesControls.gameAdditionMode, null),
+        ),
+        EventOccurrencePolicyUpdate(clearGameAdditionMode: true),
+      );
     });
 
     group('a type this app does not know, with a number', () {
