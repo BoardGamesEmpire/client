@@ -67,6 +67,7 @@ typedef CreatedEvent = ({EventSnapshot snapshot, DateTime? deletedAt});
 /// | [unarchiveEvent] | `POST /api/events/:id/unarchive` | `{ message, event }` |
 /// | [updateEvent] | `PATCH /api/events/:id` | `{ message, event }` |
 /// | [updateEventPolicy] | `PATCH /api/events/:id/policy` | `{ message, policy }` |
+/// | [updateOccurrencePolicy] | `PATCH /api/events/:id/occurrences/:oid/policy` | `{ message, policy }` |
 /// | [addOccurrence] | `POST /api/events/:id/occurrences` | `{ message, occurrence }` |
 /// | [updateOccurrence] | `PATCH /api/events/:id/occurrences/:oid` | `{ message, occurrence }` |
 /// | [confirmOccurrence] | `POST /api/events/:id/occurrences/:oid/confirm` | `{ message, occurrence }` |
@@ -507,6 +508,27 @@ abstract class EventRemoteDataSource {
   /// [ArgumentError] before the request for an empty id or an
   /// [EventPolicyUpdate.isEmpty] one. Failures read as for [updateEvent].
   Future<EventPolicy?> updateEventPolicy(String id, EventPolicyUpdate update);
+
+  /// `PATCH /api/events/:eventId/occurrences/:occurrenceId/policy`: changes
+  /// the rules one date keeps of its own as [update] says, and returns them as
+  /// the server holds them (#1010).
+  ///
+  /// Only what [update] names is sent. A field cleared goes as `null`, which
+  /// hands it back to the event's. The answer is `{ message, policy }`. A
+  /// `null` policy there is a caller who may change the rules but not read
+  /// them (backend#796): the rules are saved, and null is returned, with
+  /// nothing to cache. Throws [ArgumentError] before the request for an empty
+  /// id or an [EventOccurrencePolicyUpdate.isEmpty] one.
+  ///
+  /// A 400 carries one of [EventWriteConflictException.policyInvalid],
+  /// [EventWriteConflictException.overrideNotAllowed] and
+  /// [EventWriteConflictException.unknownReference] as its code, and a
+  /// validation 400 has none. Other failures read as for [updateEvent].
+  Future<EventOccurrencePolicy?> updateOccurrencePolicy(
+    String eventId,
+    String occurrenceId,
+    EventOccurrencePolicyUpdate update,
+  );
 
   /// `POST /api/events/:eventId/occurrences`: adds [draft] as a date of the
   /// event, at position [sortOrder], and returns it as the server holds it.
@@ -1181,6 +1203,154 @@ final class EventPolicyUpdate {
   }
 }
 
+/// A change to the rules one date keeps of its own, for
+/// [EventRemoteDataSource.updateOccurrencePolicy] (#1010): how games get
+/// added and voted on for that day.
+///
+/// A field left out stays as it is. To hand a field back to the event's, set
+/// its `clear` flag instead of a value: the PATCH can't send both, so a value
+/// with its own flag throws [ArgumentError]. So does an enum that is
+/// `unknown`, which has nothing to send, and a number below 1, which the
+/// server rejects. No list, flag or capacity is ever sent from here.
+///
+/// Equal by its fields, as the bloc event carrying it is compared.
+@immutable
+final class EventOccurrencePolicyUpdate {
+  EventOccurrencePolicyUpdate({
+    this.gameAdditionMode,
+    this.clearGameAdditionMode = false,
+    this.voteThresholdType,
+    this.clearVoteThresholdType = false,
+    this.voteThresholdValue,
+    this.clearVoteThresholdValue = false,
+    this.voteQuorumType,
+    this.clearVoteQuorumType = false,
+    this.voteQuorumValue,
+    this.clearVoteQuorumValue = false,
+    this.votingWindowHours,
+    this.clearVotingWindowHours = false,
+  }) {
+    _checkNotBoth(gameAdditionMode, clearGameAdditionMode, 'gameAdditionMode');
+    _checkNotBoth(
+      voteThresholdType,
+      clearVoteThresholdType,
+      'voteThresholdType',
+    );
+    _checkNotBoth(
+      voteThresholdValue,
+      clearVoteThresholdValue,
+      'voteThresholdValue',
+    );
+    _checkNotBoth(voteQuorumType, clearVoteQuorumType, 'voteQuorumType');
+    _checkNotBoth(voteQuorumValue, clearVoteQuorumValue, 'voteQuorumValue');
+    _checkNotBoth(
+      votingWindowHours,
+      clearVotingWindowHours,
+      'votingWindowHours',
+    );
+    if (gameAdditionMode == GameAdditionMode.unknown) {
+      throw ArgumentError.value(
+        gameAdditionMode,
+        'gameAdditionMode',
+        'has no wire name',
+      );
+    }
+    if (voteThresholdType == VoteThresholdType.unknown) {
+      throw ArgumentError.value(
+        voteThresholdType,
+        'voteThresholdType',
+        'has no wire name',
+      );
+    }
+    if (voteQuorumType == VoteQuorumType.unknown) {
+      throw ArgumentError.value(
+        voteQuorumType,
+        'voteQuorumType',
+        'has no wire name',
+      );
+    }
+    _checkAtLeastOne(voteThresholdValue, 'voteThresholdValue');
+    _checkAtLeastOne(voteQuorumValue, 'voteQuorumValue');
+    _checkAtLeastOne(votingWindowHours, 'votingWindowHours');
+  }
+
+  final GameAdditionMode? gameAdditionMode;
+  final bool clearGameAdditionMode;
+  final VoteThresholdType? voteThresholdType;
+  final bool clearVoteThresholdType;
+  final int? voteThresholdValue;
+  final bool clearVoteThresholdValue;
+  final VoteQuorumType? voteQuorumType;
+  final bool clearVoteQuorumType;
+  final int? voteQuorumValue;
+  final bool clearVoteQuorumValue;
+  final int? votingWindowHours;
+  final bool clearVotingWindowHours;
+
+  @override
+  bool operator ==(Object other) =>
+      other is EventOccurrencePolicyUpdate &&
+      other.gameAdditionMode == gameAdditionMode &&
+      other.clearGameAdditionMode == clearGameAdditionMode &&
+      other.voteThresholdType == voteThresholdType &&
+      other.clearVoteThresholdType == clearVoteThresholdType &&
+      other.voteThresholdValue == voteThresholdValue &&
+      other.clearVoteThresholdValue == clearVoteThresholdValue &&
+      other.voteQuorumType == voteQuorumType &&
+      other.clearVoteQuorumType == clearVoteQuorumType &&
+      other.voteQuorumValue == voteQuorumValue &&
+      other.clearVoteQuorumValue == clearVoteQuorumValue &&
+      other.votingWindowHours == votingWindowHours &&
+      other.clearVotingWindowHours == clearVotingWindowHours;
+
+  @override
+  int get hashCode => Object.hash(
+    gameAdditionMode,
+    clearGameAdditionMode,
+    voteThresholdType,
+    clearVoteThresholdType,
+    voteThresholdValue,
+    clearVoteThresholdValue,
+    voteQuorumType,
+    clearVoteQuorumType,
+    voteQuorumValue,
+    clearVoteQuorumValue,
+    votingWindowHours,
+    clearVotingWindowHours,
+  );
+
+  /// Whether this changes nothing, which the remote refuses to send.
+  bool get isEmpty =>
+      gameAdditionMode == null &&
+      !clearGameAdditionMode &&
+      voteThresholdType == null &&
+      !clearVoteThresholdType &&
+      voteThresholdValue == null &&
+      !clearVoteThresholdValue &&
+      voteQuorumType == null &&
+      !clearVoteQuorumType &&
+      voteQuorumValue == null &&
+      !clearVoteQuorumValue &&
+      votingWindowHours == null &&
+      !clearVotingWindowHours;
+
+  static void _checkNotBoth(Object? value, bool clear, String name) {
+    if (value != null && clear) {
+      throw ArgumentError.value(
+        value,
+        name,
+        'cannot be given with its clear flag',
+      );
+    }
+  }
+
+  static void _checkAtLeastOne(int? value, String name) {
+    if (value != null && value < 1) {
+      throw ArgumentError.value(value, name, 'must be at least 1');
+    }
+  }
+}
+
 /// A change to one date of an event, for
 /// [EventRemoteDataSource.updateOccurrence] (#506).
 ///
@@ -1379,9 +1549,20 @@ final class EventWriteConflictException extends EventRemoteException {
 
   /// The [code] of the one coded refusal an edit of an event's rules can meet
   /// (#500): a vote threshold or quorum the edit would leave without the
-  /// number its type needs. The policy's other codes are about fields that
-  /// edit never sends.
+  /// number its type needs. An edit of a date's own rules can meet it the
+  /// same way. The policy's other codes ([overrideNotAllowed],
+  /// [unknownReference]) are about a date's lists and capacity, which no
+  /// edit sends yet (#515).
   static const String policyInvalid = 'EVENT_POLICY_INVALID';
+
+  /// The [code] of a change to a date's own rules that goes past the event's
+  /// `occurrenceOverrideScope` (#1010).
+  static const String overrideNotAllowed =
+      'EVENT_OCCURRENCE_OVERRIDE_NOT_ALLOWED';
+
+  /// The [code] of a change to a date's own rules naming a platform or
+  /// category the server doesn't know (#1010).
+  static const String unknownReference = 'EVENT_POLICY_UNKNOWN_REFERENCE';
 
   /// The `message` of the API's error envelope, when it is a string, where
   /// [message] is this client's own.
@@ -1392,7 +1573,8 @@ final class EventWriteConflictException extends EventRemoteException {
 
   /// The `code` of the API's error envelope, when it carries one, which names
   /// why the server refused a coded write such as an edit of an event's rules
-  /// (#500): see [policyInvalid]. Null for the plain conflicts that have none.
+  /// (#500, #1010): see [policyInvalid], [overrideNotAllowed] and
+  /// [unknownReference]. Null for the plain conflicts that have none.
   final String? code;
 }
 

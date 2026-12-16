@@ -278,6 +278,64 @@ class EventRemoteDataSourceImpl implements EventRemoteDataSource {
     );
   }
 
+  @override
+  Future<EventOccurrencePolicy?> updateOccurrencePolicy(
+    String eventId,
+    String occurrenceId,
+    EventOccurrencePolicyUpdate update,
+  ) async {
+    checkPathId(eventId, name: 'eventId');
+    checkPathId(occurrenceId, name: 'occurrenceId');
+    _checkNotEmpty(update.isEmpty, update);
+
+    const action = 'Date rules update';
+    const failures = _EventFailures(_Route.write);
+    // Null for a caller who may change the rules but not read them: the
+    // rules are saved all the same.
+    return sendForParsed(
+      () => _dio.patch<String>(
+        '${_occurrencePath(eventId, occurrenceId)}/policy',
+        options: _plainBody,
+        data: {
+          if (update.clearGameAdditionMode)
+            'gameAdditionMode': null
+          else
+            'gameAdditionMode': ?update.gameAdditionMode?.toWire(),
+          if (update.clearVoteThresholdType)
+            'voteThresholdType': null
+          else
+            'voteThresholdType': ?update.voteThresholdType?.toWire(),
+          if (update.clearVoteThresholdValue)
+            'voteThresholdValue': null
+          else
+            'voteThresholdValue': ?update.voteThresholdValue,
+          if (update.clearVoteQuorumType)
+            'voteQuorumType': null
+          else
+            'voteQuorumType': ?update.voteQuorumType?.toWire(),
+          if (update.clearVoteQuorumValue)
+            'voteQuorumValue': null
+          else
+            'voteQuorumValue': ?update.voteQuorumValue,
+          if (update.clearVotingWindowHours)
+            'votingWindowHours': null
+          else
+            'votingWindowHours': ?update.votingWindowHours,
+        },
+      ),
+      action: action,
+      family: failures,
+      map: (body) => switch (body['policy']) {
+        null => null,
+        final Map<String, dynamic> row => mapOccurrencePolicy(row),
+        final other => throw FormatException(
+          'date rules "policy" is ${other.runtimeType}, expected an object '
+          'or null',
+        ),
+      },
+    );
+  }
+
   static void _checkNotEmpty(bool isEmpty, Object update) {
     if (isEmpty) {
       throw ArgumentError.value(update, 'update', 'must change something');

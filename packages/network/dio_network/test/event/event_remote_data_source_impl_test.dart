@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'package:bge_test_support/network.dart';
 import 'package:dio/dio.dart';
 import 'package:dio_network/dio_network.dart';
+import 'package:dio_network/src/event/event_json.dart' show mapOccurrencePolicy;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:models/domain.dart';
 import 'package:network_interface/network_interface.dart';
@@ -5951,6 +5952,237 @@ void main() {
       await expectLater(
         remote.fetchEvent('ev_1'),
         throwsA(isA<EventRemoteTransientException>()),
+      );
+    });
+  });
+
+  group('updateOccurrencePolicy', () {
+    String answer(Object? policy) =>
+        jsonEncode({'message': 'Done', 'policy': policy});
+
+    String codedBody(String code) => jsonEncode({
+      'statusCode': 400,
+      'error': 'Bad Request',
+      'message': 'x',
+      'code': code,
+    });
+
+    test(
+      "sends only the fields it names, to the date's policy route",
+      () async {
+        final remote = answering(answer(_occurrencePolicyRow()));
+
+        await remote.updateOccurrencePolicy(
+          'e-1',
+          'o-1',
+          EventOccurrencePolicyUpdate(
+            gameAdditionMode: GameAdditionMode.requiresVote,
+            votingWindowHours: 24,
+          ),
+        );
+
+        expect(adapter.sent.single.method, 'PATCH');
+        expect(
+          adapter.sent.single.path,
+          '/api/events/e-1/occurrences/o-1/policy',
+        );
+        expect(adapter.sent.single.body, {
+          'gameAdditionMode': 'RequiresVote',
+          'votingWindowHours': 24,
+        });
+      },
+    );
+
+    test('sends every field it names, each by its wire name', () async {
+      final remote = answering(answer(_occurrencePolicyRow()));
+
+      await remote.updateOccurrencePolicy(
+        'e-1',
+        'o-1',
+        EventOccurrencePolicyUpdate(
+          voteThresholdType: VoteThresholdType.supermajority,
+          voteThresholdValue: 75,
+          voteQuorumType: VoteQuorumType.fixedCount,
+          voteQuorumValue: 3,
+        ),
+      );
+
+      expect(adapter.sent.single.body, {
+        'voteThresholdType': 'Supermajority',
+        'voteThresholdValue': 75,
+        'voteQuorumType': 'FixedCount',
+        'voteQuorumValue': 3,
+      });
+    });
+
+    test('sends a clear as null', () async {
+      final remote = answering(answer(_occurrencePolicyRow()));
+
+      await remote.updateOccurrencePolicy(
+        'e-1',
+        'o-1',
+        EventOccurrencePolicyUpdate(
+          clearVoteThresholdType: true,
+          clearVoteThresholdValue: true,
+        ),
+      );
+
+      expect(adapter.sent.single.body, {
+        'voteThresholdType': null,
+        'voteThresholdValue': null,
+      });
+    });
+
+    test('sends each of the six clears as null', () async {
+      final remote = answering(answer(_occurrencePolicyRow()));
+
+      await remote.updateOccurrencePolicy(
+        'e-1',
+        'o-1',
+        EventOccurrencePolicyUpdate(
+          clearGameAdditionMode: true,
+          clearVoteThresholdType: true,
+          clearVoteThresholdValue: true,
+          clearVoteQuorumType: true,
+          clearVoteQuorumValue: true,
+          clearVotingWindowHours: true,
+        ),
+      );
+
+      expect(adapter.sent.single.body, {
+        'gameAdditionMode': null,
+        'voteThresholdType': null,
+        'voteThresholdValue': null,
+        'voteQuorumType': null,
+        'voteQuorumValue': null,
+        'votingWindowHours': null,
+      });
+    });
+
+    test("maps the answer's policy", () async {
+      final row = _occurrencePolicyRow({'votingWindowHours': 12});
+      final remote = answering(answer(row));
+
+      final policy = await remote.updateOccurrencePolicy(
+        'e-1',
+        'o-1',
+        EventOccurrencePolicyUpdate(votingWindowHours: 12),
+      );
+
+      expect(policy, mapOccurrencePolicy(row));
+      expect(policy!.votingWindowHours, 12);
+    });
+
+    test('answers null for a null policy', () async {
+      final remote = answering(answer(null));
+
+      expect(
+        await remote.updateOccurrencePolicy(
+          'e-1',
+          'o-1',
+          EventOccurrencePolicyUpdate(votingWindowHours: 12),
+        ),
+        isNull,
+      );
+    });
+
+    test('a policy that is not an object is a contract break', () async {
+      final remote = answering(answer('none'));
+
+      await expectLater(
+        remote.updateOccurrencePolicy(
+          'e-1',
+          'o-1',
+          EventOccurrencePolicyUpdate(votingWindowHours: 12),
+        ),
+        throwsA(isA<EventRemotePermanentException>()),
+      );
+    });
+
+    test(
+      'throws ArgumentError for an empty update, before any request',
+      () async {
+        final remote = answering(answer(null));
+
+        await expectLater(
+          remote.updateOccurrencePolicy(
+            'e-1',
+            'o-1',
+            EventOccurrencePolicyUpdate(),
+          ),
+          throwsArgumentError,
+        );
+        expect(adapter.sent, isEmpty);
+      },
+    );
+
+    test('refuses an empty or dot id before any request', () async {
+      final remote = answering(answer(null));
+      final update = EventOccurrencePolicyUpdate(votingWindowHours: 12);
+
+      await expectLater(
+        remote.updateOccurrencePolicy('', 'o-1', update),
+        throwsArgumentError,
+      );
+      await expectLater(
+        remote.updateOccurrencePolicy('e-1', '..', update),
+        throwsArgumentError,
+      );
+      expect(adapter.sent, isEmpty);
+    });
+
+    test('reads each 400 code', () async {
+      final codes = {
+        EventWriteConflictException.overrideNotAllowed:
+            'EVENT_OCCURRENCE_OVERRIDE_NOT_ALLOWED',
+        EventWriteConflictException.unknownReference:
+            'EVENT_POLICY_UNKNOWN_REFERENCE',
+        EventWriteConflictException.policyInvalid: 'EVENT_POLICY_INVALID',
+      };
+      for (final MapEntry(key: constant, value: wire) in codes.entries) {
+        expect(constant, wire);
+        final remote = answering(codedBody(wire), status: 400);
+
+        await expectLater(
+          remote.updateOccurrencePolicy(
+            'e-1',
+            'o-1',
+            EventOccurrencePolicyUpdate(votingWindowHours: 12),
+          ),
+          throwsA(
+            isA<EventWriteConflictException>().having(
+              (e) => e.code,
+              'code',
+              constant,
+            ),
+          ),
+        );
+      }
+    });
+
+    test('a validation 400 carries no code', () async {
+      final remote = answering(
+        jsonEncode({
+          'statusCode': 400,
+          'message': ['votingWindowHours must not be less than 1'],
+          'error': 'Bad Request',
+        }),
+        status: 400,
+      );
+
+      await expectLater(
+        remote.updateOccurrencePolicy(
+          'e-1',
+          'o-1',
+          EventOccurrencePolicyUpdate(votingWindowHours: 12),
+        ),
+        throwsA(
+          isA<EventRemoteException>().having(
+            (e) => e is EventWriteConflictException ? e.code : null,
+            'code',
+            isNull,
+          ),
+        ),
       );
     });
   });

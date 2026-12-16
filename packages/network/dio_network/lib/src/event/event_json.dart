@@ -47,7 +47,7 @@ EventSnapshot mapDetail(
       ? mapObjects(
           json['occurrencePolicies'],
           field: 'occurrencePolicies',
-          item: _mapOccurrencePolicy,
+          item: mapOccurrencePolicy,
         )
       : null,
   attendees: mapObjects(
@@ -336,7 +336,7 @@ EventPolicy? mapPolicy(Object? raw, {required bool served}) {
 /// Maps one date's own rules (#1009). The nullable fields are overrides, and
 /// null means the event's. The lists and `*Unrestricted` flags are never null
 /// on the wire, so a missing or mistyped one throws.
-EventOccurrencePolicy _mapOccurrencePolicy(
+EventOccurrencePolicy mapOccurrencePolicy(
   Map<String, dynamic> json,
 ) => EventOccurrencePolicy(
   id: json['id'] as String,
