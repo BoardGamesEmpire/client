@@ -572,6 +572,64 @@ void main() {
       expect(members.map((m) => m.userId), contains(_kUserId));
     });
 
+    test('a page read before a transfer keeps both new roles', () async {
+      await seed();
+      final ticket = repo.readTicket();
+
+      await repo.updateCachedMembers([
+        _member(
+          'h-1',
+          _kOtherUserId,
+        ).copyWith(role: HouseholdRole.householdOwner),
+        _member(
+          'h-1',
+          _kUserId,
+        ).copyWith(role: HouseholdRole.householdAdmin),
+      ]);
+      await repo.cacheHouseholdWithRoster(
+        _household('h-1'),
+        [_member('h-1', _kUserId), _member('h-1', _kOtherUserId)],
+        ticket: ticket,
+      );
+
+      expect(
+        {for (final m in await repo.getMembers('h-1')) m.userId: m.role},
+        {
+          _kOtherUserId: HouseholdRole.householdOwner,
+          _kUserId: HouseholdRole.householdAdmin,
+        },
+      );
+    });
+
+    test(
+      "a page read before a create's answer does not write over it",
+      () async {
+        final created = await repo.create(name: 'Just made');
+        final ticket = repo.readTicket();
+
+        await repo.reconcileCreatedHousehold(
+          created.household.copyWith(
+            id: 'h-server',
+            isDirty: false,
+            isLocalOnly: false,
+          ),
+          localId: created.household.id,
+          completedSyncQueueId: created.syncQueueId,
+        );
+        await repo.cacheHouseholdWithRoster(
+          _household('h-server', name: 'Older'),
+          [_member('h-server', _kUserId)],
+          ticket: ticket,
+        );
+
+        expect((await repo.getHousehold('h-server'))!.name, 'Just made');
+        expect(
+          (await repo.getCurrentUserMember('h-server'))!.role,
+          HouseholdRole.householdOwner,
+        );
+      },
+    );
+
     test('a queue-owned household takes no server copy, whatever its '
         'ticket', () async {
       await _seedHousehold(db, id: 'h-1', name: 'Local edit', isDirty: true);
