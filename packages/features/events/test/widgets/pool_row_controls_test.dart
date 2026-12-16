@@ -110,10 +110,22 @@ void main() {
       );
     });
 
-    test("with no view, Nominate checks the whole event against the event's "
-        'rule', () {
-      // One date, so no row of dates: Nominate offers the whole event alone
-      // (#1062), and a date that would take a vote doesn't open it (#1070).
+    test("with no view, each choice is checked by its own scope's rule "
+        '(#1070)', () {
+      // One date, so no row of dates: the whole event is checked against
+      // the event's rule, and the date against its own.
+      final detail = ready(
+        [soon],
+        overrides: [hostOnlyOn('soon')],
+      );
+
+      expect(forWhat(nominateChoicesIn(detail, view: null, now: now)!), [
+        null,
+      ]);
+    });
+
+    test('with no view, a date whose own rule allows it is offered where the '
+        "event's refuses (#1010)", () {
       final detail = ready(
         [soon],
         mode: GameAdditionMode.hostOnly,
@@ -122,7 +134,104 @@ void main() {
         ],
       );
 
+      expect(forWhat(nominateChoicesIn(detail, view: null, now: now)!), [
+        'soon',
+      ]);
+    });
+
+    test('with no view, neither rule allowing it offers nothing', () {
+      final detail = ready(
+        [soon],
+        mode: GameAdditionMode.hostOnly,
+        overrides: [hostOnlyOn('soon')],
+      );
+
       expect(nominateChoicesIn(detail, view: null, now: now), isNull);
+    });
+  });
+
+  group('nominateScopeIn (#1010)', () {
+    test("sends for the date where only the date's rule allows Nominate", () {
+      final detail = ready(
+        [soon],
+        mode: GameAdditionMode.hostOnly,
+        overrides: [
+          occurrencePolicyOn('soon', mode: GameAdditionMode.requiresVote),
+        ],
+      );
+
+      final scope = nominateScopeIn(detail, view: null, now: now)!;
+
+      expect(scope.scope, const DateScope('soon'));
+      expect(scope.scope.occurrenceId, 'soon');
+      expect(scope.date, soon);
+    });
+
+    test('sends for the whole event where both rules allow it', () {
+      final detail = ready(
+        [soon],
+        overrides: [
+          occurrencePolicyOn('soon', mode: GameAdditionMode.requiresVote),
+        ],
+      );
+
+      final scope = nominateScopeIn(detail, view: null, now: now)!;
+
+      expect(scope.scope, const WholeEventScope());
+      expect(scope.scope.occurrenceId, isNull);
+    });
+
+    test('sends for the whole event where only the event allows it', () {
+      final detail = ready([soon], overrides: [hostOnlyOn('soon')]);
+
+      expect(
+        nominateScopeIn(detail, view: null, now: now)!.scope,
+        const WholeEventScope(),
+      );
+    });
+
+    test('is null where neither does', () {
+      final detail = ready(
+        [soon],
+        mode: GameAdditionMode.hostOnly,
+        overrides: [hostOnlyOn('soon')],
+      );
+
+      expect(nominateScopeIn(detail, view: null, now: now), isNull);
+    });
+
+    test("is null while the date's rules are unread, where the event's "
+        'refuses', () {
+      final detail = EventDetailReady(
+        detail: EventDetail(
+          snapshot: EventSnapshot(
+            event: item('e').event,
+            occurrences: [soon],
+            policy: policy(GameAdditionMode.hostOnly),
+          ),
+          attendance: attendance(EventParticipationStatus.attending),
+        ),
+        actions: const {EventAction.nominateGame},
+      );
+
+      expect(nominateScopeIn(detail, view: null, now: now), isNull);
+    });
+
+    test("under a view, is the view's choice", () {
+      final detail = ready([soon, later]);
+
+      expect(
+        nominateScopeIn(
+          detail,
+          view: const OneDateView('later'),
+          now: now,
+        )!.scope,
+        const DateScope('later'),
+      );
+      expect(
+        nominateScopeIn(detail, view: const EveryDateView(), now: now)!.scope,
+        const WholeEventScope(),
+      );
     });
   });
 

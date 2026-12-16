@@ -40,6 +40,7 @@ void main() {
     String title = 'Catan',
     int? Function(NominationScope scope)? fillerMaxPlayTimeOf,
     bool Function(NominationScope scope)? startedOf,
+    bool namesLoneDate = false,
     ThemeData? theme,
   }) => MaterialApp(
     theme: theme ?? BgeTheme.light(),
@@ -57,6 +58,7 @@ void main() {
                 now: now,
                 fillerMaxPlayTimeOf: fillerMaxPlayTimeOf,
                 startedOf: startedOf,
+                namesLoneDate: namesLoneDate,
               ).then((result) {
                 done = true;
                 value = result;
@@ -77,6 +79,7 @@ void main() {
     int? fillerMaxPlayTime,
     int? Function(NominationScope scope)? fillerMaxPlayTimeOf,
     bool Function(NominationScope scope)? startedOf,
+    bool namesLoneDate = false,
     Size size = const Size(400, 800),
   }) async {
     done = false;
@@ -88,6 +91,7 @@ void main() {
         title: title,
         fillerMaxPlayTimeOf: fillerMaxPlayTimeOf ?? (_) => fillerMaxPlayTime,
         startedOf: startedOf,
+        namesLoneDate: namesLoneDate,
       ),
     );
     await tester.tap(find.text('Open'));
@@ -125,6 +129,62 @@ void main() {
       )
       .controller
       .text;
+
+  testWidgets("the dialog names a lone date left by the event's rule "
+      '(#1010)', (tester) async {
+    await open(tester, scopes: [onFriday], namesLoneDate: true);
+
+    // Said, not asked: one line, and no radio button.
+    expect(
+      inDialog(find.text('For Fri, Nov 6 \u{b7} 7:00 PM')),
+      findsOneWidget,
+    );
+    expect(find.byType(RadioListTile<NominationScope>), findsNothing);
+    expect(scope('d-1'), findsNothing);
+
+    await choose(tester, confirm);
+
+    expect(value?.occurrenceId, 'd-1');
+  });
+
+  testWidgets('under a date view, the dialog still asks nothing and names '
+      'nothing', (tester) async {
+    await open(tester, scopes: [onFriday]);
+
+    expect(inDialog(find.textContaining('For ')), findsNothing);
+    expect(find.byType(RadioListTile<NominationScope>), findsNothing);
+  });
+
+  testWidgets('a lone whole event is not named', (tester) async {
+    await open(tester, scopes: [wholeEvent], namesLoneDate: true);
+
+    expect(inDialog(find.textContaining('For ')), findsNothing);
+  });
+
+  testWidgets('naming the lone date, it still says the date has started', (
+    tester,
+  ) async {
+    await open(
+      tester,
+      scopes: [onFriday],
+      namesLoneDate: true,
+      startedOf: (_) => true,
+    );
+
+    expect(
+      inDialog(find.text('For Fri, Nov 6 \u{b7} 7:00 PM')),
+      findsOneWidget,
+    );
+    expect(
+      inDialog(
+        find.text(
+          "This date has started, so a game added now can't be taken out of "
+          'the lineup.',
+        ),
+      ),
+      findsOneWidget,
+    );
+  });
 
   testWidgets('one scope asks no date', (tester) async {
     await open(tester);

@@ -9014,10 +9014,18 @@ void main() {
         await animate(tester);
 
         // The date alone, so the dialog asks nothing: the whole event, under
-        // a rule that takes a vote, isn't offered.
+        // a rule that takes a vote, isn't offered. It names the date it adds
+        // to instead of adding to it unnamed (#1010).
         expect(find.byType(AlertDialog), findsOneWidget);
         expect(scopeChoice(null), findsNothing);
         expect(scopeChoice('o-1'), findsNothing);
+        expect(
+          find.descendant(
+            of: find.byType(AlertDialog),
+            matching: find.textContaining('For '),
+          ),
+          findsOneWidget,
+        );
         await press(tester, confirm);
         await animate(tester);
 
@@ -9041,14 +9049,94 @@ void main() {
         await tester.tap(inQuickLook(addInQuickLook));
         await animate(tester);
 
-        // The whole event alone: the date is never offered.
+        // The whole event alone: the date is never offered, and the dialog
+        // names no date.
         expect(find.byType(AlertDialog), findsOneWidget);
         expect(scopeChoice('o-1'), findsNothing);
         expect(scopeChoice(null), findsNothing);
+        expect(
+          find.descendant(
+            of: find.byType(AlertDialog),
+            matching: find.textContaining('For '),
+          ),
+          findsNothing,
+        );
         await press(tester, confirm);
         await animate(tester);
 
         expect(remote.directAdds.single.occurrenceId, isNull);
+      });
+
+      // The quick look's Nominate, where the row's main action is Add to
+      // lineup under the event's host-only rule.
+      Finder nominateInQuickLook() => inQuickLook(
+        find.byKey(EventDetailScreen.quickLookNominateKey),
+      );
+
+      testWidgets('on a one-date event where the event is host-only and the '
+          'date allows nominations, Nominate is offered and sends '
+          'occurrenceId o-1', (tester) async {
+        lineupAnswer = (_) => const [];
+        await showGames(
+          tester,
+          detail: oneDate(
+            event: GameAdditionMode.hostOnly,
+            date: GameAdditionMode.requiresVote,
+          ),
+        );
+        // The row still follows the event's rule (#1070).
+        expect(addOn(azul.id), findsOneWidget);
+        expect(nominateOn(azul.id), findsNothing);
+
+        await openQuickLook(tester, azul.id);
+        expect(nominateInQuickLook(), findsOneWidget);
+        await tester.tap(nominateInQuickLook());
+        await animate(tester);
+
+        // Nothing to choose: no dialog, and it is for the date.
+        expect(find.byType(AlertDialog), findsNothing);
+        expect(remote.nominates, [
+          (
+            eventId: 'e-1',
+            platformGameId: 'pg-o-2',
+            suppliedFromId: 'o-2',
+            occurrenceId: 'o-1',
+          ),
+        ]);
+      });
+
+      testWidgets('where both allow it, Nominate sends for the whole event', (
+        tester,
+      ) async {
+        await showGames(
+          tester,
+          detail: oneDate(
+            event: GameAdditionMode.requiresVote,
+            date: GameAdditionMode.requiresVote,
+          ),
+        );
+
+        await press(tester, nominateOn(azul.id));
+        await animate(tester);
+
+        expect(find.byType(AlertDialog), findsNothing);
+        expect(remote.nominates.single.occurrenceId, isNull);
+      });
+
+      testWidgets('where neither does, Nominate is hidden', (tester) async {
+        lineupAnswer = (_) => const [];
+        await showGames(
+          tester,
+          detail: oneDate(
+            event: GameAdditionMode.hostOnly,
+            date: GameAdditionMode.hostOnly,
+          ),
+        );
+
+        expect(nominateOn(azul.id), findsNothing);
+        await openQuickLook(tester, azul.id);
+        expect(nominateInQuickLook(), findsNothing);
+        expect(remote.nominates, isEmpty);
       });
 
       // The date's rules are read already, so a read running leaves its

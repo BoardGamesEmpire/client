@@ -35,15 +35,26 @@ void main() {
   ];
 
   group('nominateScopes', () {
-    test('with no view, an event of one date offers the whole event alone', () {
+    test('with no view, an event of one date offers the whole event, then '
+        'the date (#1010)', () {
       expect(
         forWhat(nominateScopes(eventOn([soon]), now: now)),
-        [null],
+        [null, 'soon'],
       );
     });
 
-    test('with no view, an event of more dates offers the whole event alone '
-        '(#1062)', () {
+    test('with no view, an event of no date offers the whole event alone', () {
+      expect(forWhat(nominateScopes(eventOn([]), now: now)), [null]);
+    });
+
+    test('with no view, a date that can take no nomination now is not '
+        'offered', () {
+      expect(forWhat(nominateScopes(eventOn([passed]), now: now)), [null]);
+      expect(forWhat(nominateScopes(eventOn([cancelled]), now: now)), [null]);
+    });
+
+    test('with no view on an event of more dates, whose row has not settled '
+        'yet, the whole event alone (#1010)', () {
       final detail = eventOn([later, cancelled, passed, soon]);
 
       expect(forWhat(nominateScopes(detail, now: now)), [null]);
