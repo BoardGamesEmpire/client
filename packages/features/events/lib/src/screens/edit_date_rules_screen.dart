@@ -527,7 +527,11 @@ class _EditDateRulesViewState extends State<_EditDateRulesView> {
         stackTrace: stackTrace,
       );
     }
+    // Left while it asked, before anything went: nothing goes now, whether
+    // the page is gone or still mounted for its exit. A save already sent
+    // still settles (#464).
     if (!mounted || _bloc.isClosed) return;
+    if (ModalRoute.isActiveOf(context) == false) return;
 
     final date = detail.snapshot.occurrences
         .where((occurrence) => occurrence.id == widget.date.id)

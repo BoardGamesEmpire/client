@@ -1313,6 +1313,47 @@ void main() {
       expect(leaves, 0);
     });
 
+    // Back while the date is checked, before anything went: whether the
+    // check answers during the page's exit or after it has gone, nothing is
+    // sent.
+    for (final (name, duringExit) in [
+      ('during its exit', true),
+      ('once it has gone', false),
+    ]) {
+      testWidgets('left while the date is checked, nothing is sent ($name)', (
+        tester,
+      ) async {
+        final remote = serving();
+        cache(_detail(own: _own(window: 12)));
+        await open(tester, remote: remote);
+        await enterText(tester, EditDateRulesScreen.windowKey, '6');
+
+        final read = Completer<EventDetail?>();
+        when(
+          () => repository.watchEvent(any()),
+        ).thenAnswer((_) => Stream.fromFuture(read.future));
+        await save(tester);
+        await tester.pump();
+
+        await tester.pageBack();
+        if (duringExit) {
+          // The pop has started; the page is mounted for its exit.
+          await tester.pump();
+          expect(find.byType(EditDateRulesScreen), findsOneWidget);
+        } else {
+          await tester.pumpAndSettle();
+          expect(find.byType(EditDateRulesScreen), findsNothing);
+        }
+
+        read.complete(_detail(own: _own(window: 12)));
+        await tester.pumpAndSettle();
+
+        expect(remote.occurrencePolicyEdits, isEmpty);
+        expect(find.byType(SnackBar), findsNothing);
+        expect(leaves, 0);
+      });
+    }
+
     testWidgets('nothing is said once the session has ended', (tester) async {
       final answer = Completer<EventOccurrencePolicy?>();
       cache(_detail(own: _own(window: 12)));

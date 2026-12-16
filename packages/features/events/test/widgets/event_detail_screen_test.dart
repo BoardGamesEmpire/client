@@ -5542,8 +5542,21 @@ void main() {
         onBack: back,
       );
 
-      expect(find.text('Own rules: quorum, voting window'), findsOneWidget);
-      // Only on the date that sets them.
+      // On the date that sets them, and not on the other.
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('o-2')),
+          matching: find.text('Own rules: quorum, voting window'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('o-1')),
+          matching: find.textContaining('Own rules'),
+        ),
+        findsNothing,
+      );
       expect(find.textContaining('Own rules'), findsOneWidget);
     });
 
