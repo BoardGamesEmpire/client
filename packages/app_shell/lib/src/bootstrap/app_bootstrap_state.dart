@@ -1,3 +1,4 @@
+import 'package:app_shell/src/bootstrap/failure_kind.dart';
 import 'package:flutter/foundation.dart';
 import 'package:models/domain.dart';
 
@@ -28,12 +29,14 @@ final class AppBootstrapInitializing extends AppBootstrapState {
 }
 
 /// Bootstrap threw. Always retryable; the destructive recovery action is
-/// offered only after repeated failures on platforms that support it.
+/// offered after repeated failures on platforms that support it, or at once
+/// for local data saved by a newer app (#55).
 final class AppBootstrapFailed extends AppBootstrapState {
   const AppBootstrapFailed({
     required this.error,
     required this.attemptCount,
     required this.canOfferReset,
+    this.failure = const OtherFailure(),
   });
 
   /// The error thrown by the failing attempt.
@@ -44,12 +47,19 @@ final class AppBootstrapFailed extends AppBootstrapState {
 
   /// Whether the UI may offer the delete-local-data recovery action:
   /// the failures that count toward it have reached the configured
-  /// threshold **and** the platform supports reset. A failure to compose
+  /// threshold, or this one is [LocalDataTooNew], which no retry can fix
+  /// (#55), **and** the platform supports reset. A failure to compose
   /// server-add neither offers it nor counts toward it (#218), so this can
   /// stay false at an `attemptCount` past the threshold. Deletion itself
   /// still requires explicit user confirmation — the shell never destroys
   /// the meta database on its own.
   final bool canOfferReset;
+
+  /// What the platform made of an attempt's [error] (#55): a retry that
+  /// fails otherwise reads [OtherFailure]. A failed reset is the exception.
+  /// Its own error says nothing about the data, so it keeps the kind of the
+  /// failure the reset was offered for.
+  final FailureKind failure;
 
   @override
   bool operator ==(Object other) =>
@@ -57,15 +67,16 @@ final class AppBootstrapFailed extends AppBootstrapState {
       other is AppBootstrapFailed &&
           other.error == error &&
           other.attemptCount == attemptCount &&
-          other.canOfferReset == canOfferReset;
+          other.canOfferReset == canOfferReset &&
+          other.failure == failure;
 
   @override
-  int get hashCode => Object.hash(error, attemptCount, canOfferReset);
+  int get hashCode => Object.hash(error, attemptCount, canOfferReset, failure);
 
   @override
   String toString() =>
       'AppBootstrapFailed(attemptCount: $attemptCount, '
-      'canOfferReset: $canOfferReset, error: $error)';
+      'canOfferReset: $canOfferReset, failure: $failure, error: $error)';
 }
 
 /// No server is registered on this device — route to server-add (#24/#36).

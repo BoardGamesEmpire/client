@@ -42,6 +42,8 @@ class FakePlatformBootstrap implements PlatformBootstrap {
     this.supportsReset = true,
     this.browserOwnsBack = false,
     this.countsTowardResetWhen = _countsEveryFailure,
+    this.localDataScope = LocalDataScope.device,
+    this.classifyFailureWhen = _classifiesAsOther,
     this._orchestrator,
     this._activeServerScope,
     this._knownServerLookup,
@@ -72,6 +74,19 @@ class FakePlatformBootstrap implements PlatformBootstrap {
 
   @override
   bool countsTowardReset(Object error) => countsTowardResetWhen(error);
+
+  /// Native's scope by default (#953).
+  @override
+  final LocalDataScope localDataScope;
+
+  /// Decides [classifyFailure] (#55); [OtherFailure] for every error by
+  /// default.
+  final FailureKind Function(Object error) classifyFailureWhen;
+
+  static FailureKind _classifiesAsOther(Object _) => const OtherFailure();
+
+  @override
+  FailureKind classifyFailure(Object error) => classifyFailureWhen(error);
 
   /// Scripts [createRootContainer]; see the class docs.
   Object? rootContainerOutcome;

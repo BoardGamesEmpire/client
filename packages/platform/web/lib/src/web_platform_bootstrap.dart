@@ -229,6 +229,13 @@ class WebPlatformBootstrap implements PlatformBootstrap {
   bool countsTowardReset(Object error) =>
       _storageReset?.answers(error) ?? false;
 
+  @override
+  LocalDataScope get localDataScope => LocalDataScope.browser;
+
+  @override
+  FailureKind classifyFailure(Object error) =>
+      _storageReset?.classify(error) ?? const OtherFailure();
+
   /// Releases the held server, then deletes the browser's server databases
   /// (#793). The release comes first: an open connection would block its own
   /// delete.

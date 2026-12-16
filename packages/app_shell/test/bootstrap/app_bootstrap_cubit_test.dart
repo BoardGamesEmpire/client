@@ -669,6 +669,170 @@ void main() {
       });
     });
 
+    group('a local database saved by a newer version (#55)', () {
+      const tooNew = LocalDataTooNew(onDisk: 28, supported: 27);
+      final broken = _Broken();
+
+      AppBootstrapFailed failedOf(AppBootstrapCubit cubit) =>
+          cubit.state as AppBootstrapFailed;
+
+      test('a first failure the platform classifies as LocalDataTooNew '
+          'offers the reset at once', () async {
+        final cubit = buildCubit(
+          bootstrap: FakePlatformBootstrap(
+            outcomes: [broken],
+            classifyFailureWhen: (_) => tooNew,
+          ),
+        );
+        addTearDown(cubit.close);
+
+        await cubit.initialize();
+
+        expect(
+          cubit.state,
+          AppBootstrapFailed(
+            error: broken,
+            attemptCount: 1,
+            canOfferReset: true,
+            failure: tooNew,
+          ),
+        );
+      });
+
+      test('LocalDataTooNew offers no reset when the platform does not count '
+          'the error', () async {
+        final cubit = buildCubit(
+          bootstrap: FakePlatformBootstrap(
+            outcomes: [broken],
+            countsTowardResetWhen: (_) => false,
+            classifyFailureWhen: (_) => tooNew,
+          ),
+        );
+        addTearDown(cubit.close);
+
+        await cubit.initialize();
+
+        expect(failedOf(cubit).failure, tooNew);
+        expect(failedOf(cubit).canOfferReset, isFalse);
+      });
+
+      test('LocalDataTooNew offers no reset without supportsReset', () async {
+        final cubit = buildCubit(
+          bootstrap: FakePlatformBootstrap(
+            outcomes: [broken],
+            supportsReset: false,
+            classifyFailureWhen: (_) => tooNew,
+          ),
+        );
+        addTearDown(cubit.close);
+
+        await cubit.initialize();
+
+        expect(failedOf(cubit).canOfferReset, isFalse);
+      });
+
+      test('an OtherFailure still waits for the threshold', () async {
+        final cubit = buildCubit(
+          bootstrap: FakePlatformBootstrap(outcomes: [broken]),
+        );
+        addTearDown(cubit.close);
+
+        await cubit.initialize();
+
+        expect(failedOf(cubit).failure, const OtherFailure());
+        expect(failedOf(cubit).canOfferReset, isFalse);
+      });
+
+      test('the kind is per attempt: a retry failing otherwise reads '
+          'OtherFailure', () async {
+        final first = StateError('first');
+        final second = StateError('second');
+        final cubit = buildCubit(
+          bootstrap: FakePlatformBootstrap(
+            outcomes: [first, second],
+            classifyFailureWhen: (error) =>
+                identical(error, first) ? tooNew : const OtherFailure(),
+          ),
+        );
+        addTearDown(cubit.close);
+
+        await cubit.initialize();
+        expect(failedOf(cubit).failure, tooNew);
+        expect(failedOf(cubit).canOfferReset, isTrue);
+
+        await cubit.retry();
+
+        expect(failedOf(cubit).error, same(second));
+        expect(failedOf(cubit).failure, const OtherFailure());
+        // The count of failures toward the offer is one short of the
+        // threshold, so the retry's failure alone does not offer it.
+        expect(failedOf(cubit).canOfferReset, isFalse);
+      });
+
+      test('a failed reset after LocalDataTooNew keeps the offer and the '
+          'kind, and LocalDataInUseError withdraws the offer only', () async {
+        final bootstrap = FakePlatformBootstrap(
+          outcomes: [broken],
+          classifyFailureWhen: (error) =>
+              error is _Broken ? tooNew : const OtherFailure(),
+        );
+        final cubit = buildCubit(bootstrap: bootstrap);
+        addTearDown(cubit.close);
+
+        await cubit.initialize();
+        expect(failedOf(cubit).canOfferReset, isTrue);
+
+        // Not a downgrade itself, and below the threshold: what the reset
+        // was offered for is still there, and still too new.
+        final resetFailure = StateError('delete failed');
+        bootstrap.resetError = resetFailure;
+        await cubit.resetAndRetry();
+        expect(failedOf(cubit).error, same(resetFailure));
+        expect(failedOf(cubit).canOfferReset, isTrue);
+        expect(failedOf(cubit).failure, tooNew);
+
+        bootstrap.resetError = const LocalDataInUseError();
+        await cubit.resetAndRetry();
+        expect(failedOf(cubit).error, isA<LocalDataInUseError>());
+        expect(failedOf(cubit).canOfferReset, isFalse);
+        expect(failedOf(cubit).failure, tooNew);
+      });
+
+      test('a retry after a failed reset classifies afresh', () async {
+        final second = StateError('second');
+        final bootstrap = FakePlatformBootstrap(
+          outcomes: [broken, second],
+          classifyFailureWhen: (error) =>
+              error is _Broken ? tooNew : const OtherFailure(),
+        );
+        final cubit = buildCubit(bootstrap: bootstrap);
+        addTearDown(cubit.close);
+
+        await cubit.initialize();
+        bootstrap.resetError = StateError('delete failed');
+        await cubit.resetAndRetry();
+        expect(failedOf(cubit).failure, tooNew);
+
+        await cubit.retry();
+
+        expect(failedOf(cubit).error, same(second));
+        expect(failedOf(cubit).failure, const OtherFailure());
+      });
+
+      test('localDataScope and classifyFailure come from the platform', () {
+        final cubit = buildCubit(
+          bootstrap: FakePlatformBootstrap(
+            localDataScope: LocalDataScope.browser,
+            classifyFailureWhen: (_) => tooNew,
+          ),
+        );
+        addTearDown(cubit.close);
+
+        expect(cubit.localDataScope, LocalDataScope.browser);
+        expect(cubit.classifyFailure(broken), tooNew);
+      });
+    });
+
     group('resetAndRetry()', () {
       blocTest<AppBootstrapCubit, AppBootstrapState>(
         'calls platform reset() before re-initializing and restarts the '

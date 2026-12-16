@@ -2,13 +2,16 @@ import 'dart:js_interop';
 import 'dart:js_interop_unsafe';
 import 'dart:ui_web' as ui_web;
 
-import 'package:app_shell/app_shell.dart' show LocalDataInUseError;
+import 'package:app_shell/app_shell.dart'
+    show FailureKind, LocalDataInUseError, LocalDataTooNew, OtherFailure;
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:interfaces/orchestration.dart';
 import 'package:interfaces/sync.dart' show CrossTabLock;
 import 'package:models/domain.dart' show ServerIdentity;
 import 'package:network_interface/network_interface.dart' show WellKnownClient;
 import 'package:observability/observability.dart' show BgeLogger, FeedbackSink;
+import 'package:storage_interface/storage_interface.dart'
+    show SchemaDowngradeError;
 import 'package:web/web.dart' as web;
 import 'package:web_network/web_network.dart';
 import 'package:web_platform/src/data_export/download_user_data_export_sink.dart';
@@ -228,6 +231,22 @@ final class WasmServerDatabaseReset implements WebStorageReset {
 
   @override
   bool answers(Object error) => error is WebDatabaseOpenFailure;
+
+  /// A database saved by a newer schema reaches here as a
+  /// [WebDatabaseOpenFailure] carrying the typed [SchemaDowngradeError]
+  /// (`WebStorageInstaller` makes the worker's text typed, #55). A bare one
+  /// reads the same.
+  @override
+  FailureKind classify(Object error) {
+    final cause = error is WebDatabaseOpenFailure ? error.cause : error;
+    return switch (cause) {
+      SchemaDowngradeError(:final onDisk, :final supported) => LocalDataTooNew(
+        onDisk: onDisk,
+        supported: supported,
+      ),
+      _ => const OtherFailure(),
+    };
+  }
 
   /// Throws [LocalDataInUseError] when another tab holds a database open.
   @override

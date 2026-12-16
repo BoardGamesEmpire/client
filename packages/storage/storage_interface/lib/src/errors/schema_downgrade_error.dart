@@ -7,15 +7,14 @@
 /// data loss).
 ///
 /// This is a storage-layer *contract* type, deliberately defined in
-/// `storage_interface` rather than in a concrete backend: the application
-/// layer can catch it while depending only on the storage abstraction. The
-/// storage implementation throws it; the app layer catches it, refuses to
-/// open the affected database, and surfaces a localized message.
+/// `storage_interface` rather than in a concrete backend: the platform
+/// packages can recognise it while the shell depends only on the storage
+/// abstraction. The storage implementation throws it; each platform's
+/// `PlatformBootstrap.classifyFailure` maps it to the shell's
+/// `LocalDataTooNew`, and the shell words it (#55).
 ///
-/// Localization is the app layer's responsibility. This type carries only the
+/// Localization is the shell's responsibility. This type carries only the
 /// raw version numbers ([onDisk], [supported]) and never any user-facing copy.
-/// Suggested ARB key: `storageSchemaDowngradeMessage`, with integer
-/// placeholders `{onDisk}` and `{supported}`.
 class SchemaDowngradeError implements Exception {
   /// Creates an error describing a refused downgrade from an [onDisk] schema
   /// version to the [supported] one. [onDisk] must be strictly greater than

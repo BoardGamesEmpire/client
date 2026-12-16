@@ -5,6 +5,9 @@ import 'package:app_shell/app_shell.dart';
 import 'package:bge_test_support/domain.dart';
 import 'package:drift/drift.dart' hide isNull;
 import 'package:drift/native.dart';
+// The library is @experimental for its wire protocol; this type is stable.
+// ignore: experimental_member_use
+import 'package:drift/remote.dart' show DriftRemoteException;
 import 'package:drift_storage/drift_storage_native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:interfaces/orchestration.dart';
@@ -136,6 +139,45 @@ class _SpyExecutor extends LazyDatabase {
   }
 }
 
+/// A database whose open fails with [error] from its migration, as a
+/// downgrade does.
+class _FailingMigrationDatabase extends GeneratedDatabase {
+  _FailingMigrationDatabase(super.executor, this.error);
+
+  final Object error;
+
+  @override
+  Iterable<TableInfo<Table, dynamic>> get allTables => const [];
+
+  @override
+  int get schemaVersion => 1;
+
+  @override
+  MigrationStrategy get migration => MigrationStrategy(
+    // Scripted to be thrown, like the outcomes of the platform fakes.
+    // ignore: only_throw_errors
+    onCreate: (_) async => throw error,
+  );
+}
+
+/// The error a native database open raises when its migration throws
+/// [error]: drift's isolate hands it back wrapped in [DriftRemoteException]s
+/// (#55), which this takes from a real open, not a hand-built imitation.
+Future<Object> _wrappedByDrift(Object error, Directory dir) async {
+  final db = _FailingMigrationDatabase(
+    NativeDatabase.createInBackground(File('${dir.path}/wrapped.db')),
+    error,
+  );
+  try {
+    await db.customSelect('SELECT 1').get();
+  } on Object catch (thrown) {
+    return thrown;
+  } finally {
+    await db.close().catchError((Object _) {});
+  }
+  throw StateError('the open did not fail');
+}
+
 void main() {
   late Directory tempDir;
   late File metaFile;
@@ -162,6 +204,7 @@ void main() {
     orchestratorsBuilt = 0;
     when(() => orchestrator.initialize()).thenAnswer((_) async {});
     when(() => orchestrator.dispose()).thenAnswer((_) async {});
+    when(() => orchestrator.restoreFailures).thenReturn(const {});
   });
 
   tearDown(() {
@@ -205,6 +248,95 @@ void main() {
         () => NativePlatformBootstrap(executorFactory: executorFactory),
         throwsA(isA<AssertionError>()),
       );
+    });
+
+    test('localDataScope is device on native (#953)', () {
+      expect(buildBootstrap().localDataScope, LocalDataScope.device);
+    });
+
+    group('classifyFailure (#55)', () {
+      const downgrade = SchemaDowngradeError(onDisk: 28, supported: 27);
+      const tooNew = LocalDataTooNew(onDisk: 28, supported: 27);
+
+      test('a raw SchemaDowngradeError is LocalDataTooNew', () {
+        expect(buildBootstrap().classifyFailure(downgrade), tooNew);
+      });
+
+      test('the error a real drift isolate hands back is LocalDataTooNew, '
+          'at any depth', () async {
+        final wrapped = await _wrappedByDrift(downgrade, tempDir);
+
+        expect(wrapped, isA<DriftRemoteException>());
+        expect(buildBootstrap().classifyFailure(wrapped), tooNew);
+      });
+
+      test(
+        'NoServerRestoredError whose every cause is a downgrade reads as one',
+        () async {
+          final wrapped = await _wrappedByDrift(downgrade, tempDir);
+
+          expect(
+            buildBootstrap().classifyFailure(
+              NoServerRestoredError(
+                registeredCount: 2,
+                causes: [downgrade, wrapped],
+              ),
+            ),
+            tooNew,
+          );
+        },
+      );
+
+      test('NoServerRestoredError with a downgrade beside another cause is '
+          'OtherFailure, so a retry can still bring that server up', () async {
+        final wrapped = await _wrappedByDrift(downgrade, tempDir);
+
+        expect(
+          buildBootstrap().classifyFailure(
+            NoServerRestoredError(
+              registeredCount: 2,
+              causes: [StateError('x'), wrapped],
+            ),
+          ),
+          const OtherFailure(),
+        );
+      });
+
+      test('NoServerRestoredError without a downgrade is OtherFailure', () {
+        expect(
+          buildBootstrap().classifyFailure(
+            NoServerRestoredError(
+              registeredCount: 1,
+              causes: [StateError('x')],
+            ),
+          ),
+          const OtherFailure(),
+        );
+        expect(
+          buildBootstrap().classifyFailure(
+            const NoServerRestoredError(registeredCount: 1),
+          ),
+          const OtherFailure(),
+        );
+      });
+
+      test('a DatabaseKeyError is OtherFailure', () {
+        expect(
+          buildBootstrap().classifyFailure(
+            const DatabaseKeyError(
+              databasePath: 'p',
+              failure: DatabaseKeyFailure.keyMismatch,
+            ),
+          ),
+          const OtherFailure(),
+        );
+      });
+
+      test('a drift error that is not a downgrade is OtherFailure', () async {
+        final wrapped = await _wrappedByDrift(StateError('boom'), tempDir);
+
+        expect(buildBootstrap().classifyFailure(wrapped), const OtherFailure());
+      });
     });
 
     group('initialize()', () {
@@ -289,6 +421,28 @@ void main() {
           ),
         );
         verify(() => orchestrator.dispose()).called(1);
+      });
+
+      test('NoServerRestoredError carries the orchestrator restore failures '
+          '(#55)', () async {
+        const downgrade = SchemaDowngradeError(onDisk: 28, supported: 27);
+        when(() => serverRepository.getAllServers())
+            .thenAnswer((_) async => [_serverConfig()]);
+        when(() => orchestrator.activeServerId).thenReturn(null);
+        when(() => orchestrator.restoreFailures).thenReturn({'a': downgrade});
+        final bootstrap = buildBootstrap();
+        addTearDown(bootstrap.dispose);
+
+        await expectLater(
+          bootstrap.initialize(),
+          throwsA(
+            isA<NoServerRestoredError>().having(
+              (e) => e.causes,
+              'causes',
+              [downgrade],
+            ),
+          ),
+        );
       });
 
       test('the shell shows NoServerRestoredError as a failed boot, '

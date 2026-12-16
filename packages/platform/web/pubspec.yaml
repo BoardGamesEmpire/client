@@ -71,6 +71,10 @@ dependencies:
     path: ../../core/observability
   server_settings:
     path: ../../features/server_settings
+  # `SchemaDowngradeError`, which `WasmServerDatabaseReset.classify` reads a
+  # failed open for (#55): this package names the symbol.
+  storage_interface:
+    path: ../../storage/storage_interface
   # The sync queue feature, for the shared `SyncSenderInstaller` the create
   # screen sends through (#121) and the `SyncQueueDrainInstaller` over it
   # (#447), on the same rule.

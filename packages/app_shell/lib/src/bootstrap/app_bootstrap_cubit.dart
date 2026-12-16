@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:app_shell/src/bootstrap/app_bootstrap_state.dart';
+import 'package:app_shell/src/bootstrap/failure_kind.dart';
 import 'package:app_shell/src/bootstrap/local_data_in_use_error.dart';
 import 'package:app_shell/src/bootstrap/platform_bootstrap.dart';
 import 'package:app_shell/src/bootstrap/server_add_composition_error.dart';
@@ -106,6 +107,14 @@ class AppBootstrapCubit extends Cubit<AppBootstrapState> {
   /// built with the app.
   Stream<List<ServerConfig>> get laterRecoveries => _laterRecoveries.stream;
 
+  /// Where the local data a reset deletes lives, from the platform (#953).
+  LocalDataScope get localDataScope => _platformBootstrap.localDataScope;
+
+  /// What the platform makes of [error], from bootstrap or from connecting
+  /// a server (#55).
+  FailureKind classifyFailure(Object error) =>
+      _platformBootstrap.classifyFailure(error);
+
   /// The platform's [ServerOrchestrator] once bootstrap has succeeded;
   /// `null` before that and always `null` on web (single-server by
   /// construction, no orchestration).
@@ -188,7 +197,7 @@ class AppBootstrapCubit extends Cubit<AppBootstrapState> {
         error: error,
         stackTrace: stackTrace,
       );
-      emit(_failedState(error, failedReset: true));
+      emit(_failedState(error, failedReset: true, carry: current.failure));
       return;
     }
     _consecutiveFailures = 0;
@@ -430,19 +439,36 @@ class AppBootstrapCubit extends Cubit<AppBootstrapState> {
   /// (#793); see [_updateFailuresTowardReset]. A [failedReset] keeps the
   /// offer whatever the platform says of its error, unless it is a
   /// [LocalDataInUseError]: the reset was offered, and what it was offered
-  /// for is still there.
-  AppBootstrapFailed _failedState(Object error, {bool failedReset = false}) =>
-      AppBootstrapFailed(
-        error: error,
-        attemptCount: _consecutiveFailures,
-        canOfferReset:
-            error is! ServerAddCompositionError &&
-            (failedReset
-                ? error is! LocalDataInUseError
-                : _countsTowardReset(error)) &&
-            _failuresTowardReset >= _resetOfferThreshold &&
-            _platformBootstrap.supportsReset,
-      );
+  /// for is still there. That includes an offer made at once for
+  /// [LocalDataTooNew], which sits below the threshold (#55), so a failed
+  /// reset does not look for the threshold again.
+  ///
+  /// The [AppBootstrapFailed.failure] is classified for this attempt alone.
+  /// A failed reset is not an attempt, and its own error says nothing about
+  /// the data, so it carries the [carry] kind of the failure the reset was
+  /// offered for: the screen keeps saying what is wrong with the data.
+  AppBootstrapFailed _failedState(
+    Object error, {
+    bool failedReset = false,
+    FailureKind? carry,
+  }) {
+    final failure = failedReset && carry != null
+        ? carry
+        : _platformBootstrap.classifyFailure(error);
+    return AppBootstrapFailed(
+      error: error,
+      attemptCount: _consecutiveFailures,
+      canOfferReset:
+          error is! ServerAddCompositionError &&
+          (failedReset
+              ? error is! LocalDataInUseError
+              : _countsTowardReset(error) &&
+                    (_failuresTowardReset >= _resetOfferThreshold ||
+                        failure is LocalDataTooNew)) &&
+          _platformBootstrap.supportsReset,
+      failure: failure,
+    );
+  }
 
   static Future<void> _defaultHydratedStorageInitializer(
     PlatformBootstrap bootstrap,

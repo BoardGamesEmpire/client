@@ -346,11 +346,17 @@ starts empty at the new version.
 **Downgrades are refused, never attempted.** Drift routes both directions
 through `onUpgrade`. `guardAgainstDowngrade(from, to)` (in
 `migration_policy.dart`) throws `SchemaDowngradeError` (defined in
-`storage_interface`) when `from > to`. The storage layer throws; the **app
-layer catches and localizes** — it refuses to open that database and shows a
-localized message (suggested ARB key `storageSchemaDowngradeMessage`, integer
-placeholders `{onDisk}` / `{supported}`). The error carries only version
-numbers, never user-facing copy.
+`storage_interface`) when `from > to`. The storage layer throws; each
+platform's `PlatformBootstrap.classifyFailure` maps it to the shell's
+`LocalDataTooNew`, and the shell words it (#55). The error carries only
+version numbers, never user-facing copy. It does not always arrive typed:
+drift hands it back wrapped in `DriftRemoteException`s, which native's
+classifier unwraps, and on web only as text, which `WebStorageInstaller`
+parses back with `SchemaDowngradeError.tryParse`. The file is kept, never
+recovered or wiped. The failure screen offers the reset, which deletes the
+meta database (and with it the server list) and the stored sessions. On
+native it does not delete a server's own database, so a server file the
+downgrade refused stays on disk with nothing pointing at it.
 
 **Foreign keys must be off during destructive migrations.** SQLite cannot
 rewrite tables with FK enforcement on, and `PRAGMA foreign_keys` is a no-op
@@ -397,7 +403,3 @@ promote `drift_dev` from a dev-dependency to a runtime dependency, so it is
   trigger is the first rebuild of an FK-referenced table (see "Adding a
   schema change"). The
   generated `test/drift/**` migration tests already exist and are committed.
-- **#55 — app-layer downgrade handling.** Catching `SchemaDowngradeError`,
-  refusing to open the affected database, and rendering the localized
-  `storageSchemaDowngradeMessage` are the app layer's responsibility, pending
-  the Phase 2 open/close path.

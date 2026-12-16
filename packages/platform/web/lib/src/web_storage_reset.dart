@@ -1,3 +1,5 @@
+import 'package:app_shell/app_shell.dart' show FailureKind;
+
 /// What the browser deletes when the user resets a web database that won't
 /// open (#793).
 ///
@@ -11,6 +13,14 @@ abstract interface class WebStorageReset {
   /// Only those count toward the failure screen's reset offer; a network
   /// failure, say, would be the same after the data was gone.
   bool answers(Object error);
+
+  /// What [error] says about the stored data (#55): `LocalDataTooNew` for a
+  /// database saved by a newer app, `OtherFailure` for anything else.
+  ///
+  /// Reads the stored data's failures, as [answers] does, and unwraps what
+  /// web's storage puts around them: a `WebDatabaseOpenFailure` carries the
+  /// error from the failed open.
+  FailureKind classify(Object error);
 
   /// Deletes every server database the browser holds for this origin.
   ///
