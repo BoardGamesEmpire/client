@@ -47,6 +47,7 @@ void main() {
         ],
       ),
       source: EventAccessSource.attending,
+      ticket: a.readTicket(),
     );
 
     expect(await b.getEvent('e-1'), isNull);
@@ -58,7 +59,11 @@ void main() {
 
   test('a read-only event is readable but not attending', () async {
     final a = repoFor(_kUserA);
-    await a.cacheEvent(testSnapshot('e-1'), source: EventAccessSource.read);
+    await a.cacheEvent(
+      testSnapshot('e-1'),
+      source: EventAccessSource.read,
+      ticket: a.readTicket(),
+    );
 
     expect(await a.getEvent('e-1'), isNotNull);
     expect(await a.watchAttendingEvents().first, isEmpty);
@@ -77,6 +82,7 @@ void main() {
       await a.cacheEvent(
         testSnapshot('e-1', attendees: roster),
         source: EventAccessSource.attending,
+        ticket: a.readTicket(),
       );
 
       // B reads the event as a friend would, and the server serves a friend
@@ -85,6 +91,7 @@ void main() {
       await b.cacheEvent(
         testSnapshot('e-1', attendees: const []),
         source: EventAccessSource.read,
+        ticket: b.readTicket(),
       );
 
       final rosterForB = (await b.getEvent('e-1'))!.attendees;
@@ -108,8 +115,13 @@ void main() {
         ],
       ),
       source: EventAccessSource.attending,
+      ticket: a.readTicket(),
     );
-    await b.cacheEvent(testSnapshot('e-1'), source: EventAccessSource.read);
+    await b.cacheEvent(
+      testSnapshot('e-1'),
+      source: EventAccessSource.read,
+      ticket: b.readTicket(),
+    );
 
     // B leaves, and reads the event again as a friend. The server serves
     // a friend no roster (backend#560), so B's old row must stop showing
@@ -117,6 +129,7 @@ void main() {
     await b.cacheEvent(
       testSnapshot('e-1', attendees: const []),
       source: EventAccessSource.read,
+      ticket: b.readTicket(),
     );
 
     expect((await b.getEvent('e-1'))!.attendees, isEmpty);
@@ -135,6 +148,7 @@ void main() {
     await a.cacheEvent(
       testSnapshot('e-1', attendees: roster),
       source: EventAccessSource.read,
+      ticket: a.readTicket(),
     );
 
     // B's hydrate caches the event from the list, which carries no roster.
@@ -142,6 +156,7 @@ void main() {
     await b.cacheEvent(
       testSnapshot('e-1'),
       source: EventAccessSource.attending,
+      ticket: b.readTicket(),
     );
 
     expect((await b.getEvent('e-1'))!.attendees, roster);
@@ -160,6 +175,7 @@ void main() {
     await b.cacheEvent(
       testSnapshot('e-b', attendees: [mine]),
       source: EventAccessSource.attending,
+      ticket: b.readTicket(),
     );
     await a.cacheEvent(
       testSnapshot(
@@ -170,12 +186,14 @@ void main() {
         ],
       ),
       source: EventAccessSource.attending,
+      ticket: a.readTicket(),
     );
 
     // B reads A's event as a friend would, and is served no roster.
     await b.cacheEvent(
       testSnapshot('e-a', attendees: const []),
       source: EventAccessSource.read,
+      ticket: b.readTicket(),
     );
 
     final roster = (await b.getEvent('e-a'))!.attendees;
@@ -196,12 +214,14 @@ void main() {
         attendees: [testAttendee('att-b', userId: _kUserB, eventId: 'e-b')],
       ),
       source: EventAccessSource.attending,
+      ticket: b.readTicket(),
     );
     // A attends e-a, and A's detail read of it names B, who is invited too.
     // The server has sent B nothing of e-a on this device.
     await a.cacheEvent(
       testSnapshot('e-a'),
       source: EventAccessSource.attending,
+      ticket: a.readTicket(),
     );
     await a.cacheEvent(
       testSnapshot(
@@ -212,6 +232,7 @@ void main() {
         ],
       ),
       source: EventAccessSource.read,
+      ticket: a.readTicket(),
     );
 
     expect(await b.getEvent('e-a'), isNull);

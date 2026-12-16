@@ -168,11 +168,21 @@ class EventHydrator {
     // windowed rather than drained.
     var windowed = false;
 
+    // The ticket of the page being read, taken as its request goes out and
+    // written with its answer (#589). Pages are sequential, so one variable
+    // holds the page in flight.
+    int? pageTicket;
     final end = await drainPages<EventSnapshot>(
       // Archived events stay cached so Unarchive stays reachable (#502).
-      fetch: (page) =>
-          _remote.fetchEvents(page: page, limit: limit, includeArchived: true),
-      take: _take,
+      fetch: (page) {
+        pageTicket = _repo.readTicket();
+        return _remote.fetchEvents(
+          page: page,
+          limit: limit,
+          includeArchived: true,
+        );
+      },
+      take: (result, page) => _take(result, page, pageTicket!),
       pastPageOne: (pageOne) async {
         final newerThan = _windowFloor(pageOne);
         if (newerThan == null) return true;
@@ -227,9 +237,13 @@ class EventHydrator {
     }
   }
 
-  /// Writes [result], page [page], once the session says it is still this
-  /// user's. False ends the pass as failed, and says why.
-  Future<bool> _take(PaginatedResult<EventSnapshot> result, int page) async {
+  /// Writes [result], page [page], read at [ticket], once the session says it
+  /// is still this user's. False ends the pass as failed, and says why.
+  Future<bool> _take(
+    PaginatedResult<EventSnapshot> result,
+    int page,
+    int ticket,
+  ) async {
     if (!await _confirmed(page)) return false;
 
     try {
@@ -238,6 +252,7 @@ class EventHydrator {
       await _repo.cacheEvents(
         result.items,
         source: EventAccessSource.attending,
+        ticket: ticket,
       );
     } on Object catch (error, stackTrace) {
       // Ordinarily worth rethrowing, since a disposed repository is a real

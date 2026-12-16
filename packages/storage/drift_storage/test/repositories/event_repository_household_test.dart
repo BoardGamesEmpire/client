@@ -44,15 +44,19 @@ void main() {
     EventRepositoryImpl? repo,
     EventAttendance? attendance,
     List<EventOccurrence>? occurrences,
-  }) => (repo ?? a).cacheEvent(
-    testSnapshot(
-      id,
-      householdId: householdId,
-      attendance: attendance,
-      occurrences: occurrences,
-    ),
-    source: EventAccessSource.household,
-  );
+  }) {
+    final target = repo ?? a;
+    return target.cacheEvent(
+      testSnapshot(
+        id,
+        householdId: householdId,
+        attendance: attendance,
+        occurrences: occurrences,
+      ),
+      source: EventAccessSource.household,
+      ticket: target.readTicket(),
+    );
+  }
 
   Future<List<String>> listed(
     String householdId, {
@@ -101,6 +105,7 @@ void main() {
     await a.cacheEvent(
       testSnapshot('e-1', attendance: mine),
       source: EventAccessSource.attending,
+      ticket: a.readTicket(),
     );
     expect(
       (await a.watchAttendingEventListItems().first).single.attendance,
@@ -133,6 +138,7 @@ void main() {
       await a.cacheEvent(
         testSnapshot('e-1', attendance: mine),
         source: EventAccessSource.attending,
+        ticket: a.readTicket(),
       );
       await cache('e-1', attendance: mine);
 
@@ -147,6 +153,7 @@ void main() {
     await a.cacheEvent(
       testSnapshot('e-1', attendees: [testAttendee('att-a', userId: _kUserA)]),
       source: EventAccessSource.read,
+      ticket: a.readTicket(),
     );
     await cache('e-1');
 
@@ -186,6 +193,7 @@ void main() {
           attendees: [testAttendee('att-a', userId: _kUserA)],
         ),
         source: EventAccessSource.read,
+        ticket: a.readTicket(),
       );
       await cache('e-1', attendance: mine);
 
@@ -209,10 +217,15 @@ void main() {
       await a.cacheEvent(
         testSnapshot('e-1', attendance: going),
         source: EventAccessSource.read,
+        ticket: a.readTicket(),
       );
       expect(await householdAnswer(), going);
 
-      await a.cacheEvent(testSnapshot('e-1'), source: EventAccessSource.read);
+      await a.cacheEvent(
+        testSnapshot('e-1'),
+        source: EventAccessSource.read,
+        ticket: a.readTicket(),
+      );
       expect(await householdAnswer(), isNull);
     });
 
@@ -226,6 +239,7 @@ void main() {
       await a.cacheEvent(
         testSnapshot('e-1', attendance: notGoing),
         source: EventAccessSource.attending,
+        ticket: a.readTicket(),
       );
       expect(await householdAnswer(), notGoing);
 
@@ -234,6 +248,7 @@ void main() {
       await a.cacheEvent(
         testSnapshot('e-1'),
         source: EventAccessSource.attending,
+        ticket: a.readTicket(),
       );
       expect(await householdAnswer(), isNull);
     });
@@ -265,6 +280,7 @@ void main() {
       await a.cacheEvent(
         testSnapshot('e-1', attendees: [rostered]),
         source: EventAccessSource.read,
+        ticket: a.readTicket(),
       );
 
       expect(
@@ -277,6 +293,7 @@ void main() {
       await a.cacheEvent(
         testSnapshot('e-1', attendance: mine),
         source: EventAccessSource.attending,
+        ticket: a.readTicket(),
       );
       await cache('e-1', attendance: mine);
       final p = await a.purgeableAttendance();
@@ -331,6 +348,7 @@ void main() {
     await a.cacheEvent(
       testSnapshot('e-2', attendees: [attendee]),
       source: EventAccessSource.attending,
+      ticket: a.readTicket(),
     );
     await cache('e-2');
     await cache('e-2', repo: b);

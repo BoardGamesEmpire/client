@@ -100,8 +100,14 @@ void main() {
       repository = _MockEventRepository();
       when(() => repository.purgeableHouseholdEvents(any()))
           .thenAnswer((_) async => _purgeable);
-      when(() => repository.cacheEvents(any(), source: any(named: 'source')))
-          .thenAnswer((_) async {});
+      when(() => repository.readTicket()).thenReturn(1);
+      when(
+        () => repository.cacheEvents(
+          any(),
+          source: any(named: 'source'),
+          ticket: any(named: 'ticket'),
+        ),
+      ).thenAnswer((_) async {});
       when(
         () => repository.purgeHouseholdEventsAbsentFrom(
           any(),
@@ -133,7 +139,11 @@ void main() {
     );
 
     void verifyNoWrite() => verifyNever(
-      () => repository.cacheEvents(any(), source: any(named: 'source')),
+      () => repository.cacheEvents(
+        any(),
+        source: any(named: 'source'),
+        ticket: any(named: 'ticket'),
+      ),
     );
 
     group('what a pass writes (#503)', () {
@@ -154,10 +164,12 @@ void main() {
           () => repository.cacheEvents(
             first.items,
             source: EventAccessSource.household,
+            ticket: any(named: 'ticket'),
           ),
           () => repository.cacheEvents(
             second.items,
             source: EventAccessSource.household,
+            ticket: any(named: 'ticket'),
           ),
         ]);
         // A list past page 1 is no snapshot of the household's events, so
@@ -166,6 +178,42 @@ void main() {
         expect(remote.householdRequests, [
           (householdId: _kHousehold, page: 1, limit: 2),
           (householdId: _kHousehold, page: 2, limit: 2),
+        ]);
+      });
+    });
+
+    group('the tickets (#589)', () {
+      test('each page is written with the ticket taken before its request '
+          '(#589)', () async {
+        final first = _page(
+          [_row('e-2'), _row('e-1')],
+          limit: 2,
+          total: 3,
+          hasMore: true,
+        );
+        final second = _page([_row('e-3')], page: 2, limit: 2, total: 3);
+        final remote = _remote([first, second]);
+        final requestsWhenTaken = <int>[];
+        var next = 10;
+        when(() => repository.readTicket()).thenAnswer((_) {
+          requestsWhenTaken.add(remote.householdRequests.length);
+          return ++next;
+        });
+
+        await build(remote, limit: 2).hydrate(_kHousehold);
+
+        expect(requestsWhenTaken, [0, 1]);
+        verifyInOrder([
+          () => repository.cacheEvents(
+            first.items,
+            source: EventAccessSource.household,
+            ticket: 11,
+          ),
+          () => repository.cacheEvents(
+            second.items,
+            source: EventAccessSource.household,
+            ticket: 12,
+          ),
         ]);
       });
     });
@@ -260,6 +308,7 @@ void main() {
               () => repository.cacheEvents(
                 envelope.items,
                 source: EventAccessSource.household,
+                ticket: any(named: 'ticket'),
               ),
             ).called(1);
             verifyNoPurge();
@@ -281,6 +330,7 @@ void main() {
           () => repository.cacheEvents(
             short.items,
             source: EventAccessSource.household,
+            ticket: any(named: 'ticket'),
           ),
         ).called(1);
         verifyNoPurge();
@@ -366,6 +416,7 @@ void main() {
           () => repository.cacheEvents(
             first.items,
             source: EventAccessSource.household,
+            ticket: any(named: 'ticket'),
           ),
           () => repository.purgeHouseholdEventsAbsentFrom(
             _kHousehold,
@@ -466,6 +517,7 @@ void main() {
           () => repository.cacheEvents(
             first.items,
             source: EventAccessSource.household,
+            ticket: any(named: 'ticket'),
           ),
         ).called(1);
         verifyNoPurge();
@@ -535,7 +587,11 @@ void main() {
 
         test('writing a page', () async {
           when(
-            () => repository.cacheEvents(any(), source: any(named: 'source')),
+            () => repository.cacheEvents(
+              any(),
+              source: any(named: 'source'),
+              ticket: any(named: 'ticket'),
+            ),
           ).thenThrow(disposed);
           final remote = _remote([
             _page([_row('e-1')]),
@@ -609,8 +665,11 @@ void main() {
 
     /// Caches [id] as the household's list sent it, as an earlier pass would
     /// have.
-    Future<void> listedBefore(String id) =>
-        repository.cacheEvent(_row(id), source: EventAccessSource.household);
+    Future<void> listedBefore(String id) => repository.cacheEvent(
+      _row(id),
+      source: EventAccessSource.household,
+      ticket: repository.readTicket(),
+    );
 
     /// The ids of the household's events, as its section reads them.
     Future<Set<String>> section() async => {
@@ -626,6 +685,7 @@ void main() {
       await repository.cacheEvent(
         _row('e-attended'),
         source: EventAccessSource.attending,
+        ticket: repository.readTicket(),
       );
       final remote = _remote([
         _page([_row('e-1')]),

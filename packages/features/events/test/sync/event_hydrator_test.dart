@@ -31,7 +31,11 @@ class _PurgeFails implements EventRepository {
   Future<void> cacheEvents(
     List<EventSnapshot> snapshots, {
     required EventAccessSource source,
-  }) => cache.cacheEvents(snapshots, source: source);
+    required int ticket,
+  }) => cache.cacheEvents(snapshots, source: source, ticket: ticket);
+
+  @override
+  int readTicket() => cache.readTicket();
 
   @override
   Future<Set<String>> purgeAttendanceAbsentFrom(
@@ -68,7 +72,11 @@ class _RecordsPurges implements EventRepository {
   Future<void> cacheEvents(
     List<EventSnapshot> snapshots, {
     required EventAccessSource source,
-  }) => cache.cacheEvents(snapshots, source: source);
+    required int ticket,
+  }) => cache.cacheEvents(snapshots, source: source, ticket: ticket);
+
+  @override
+  int readTicket() => cache.readTicket();
 
   @override
   Future<Set<String>> purgeAttendanceAbsentFrom(
@@ -83,6 +91,63 @@ class _RecordsPurges implements EventRepository {
       newerThan: newerThan,
     );
   }
+
+  @override
+  Object? noSuchMethod(Invocation invocation) =>
+      throw UnimplementedError('${invocation.memberName} is not in a hydrate');
+}
+
+/// [cache], recording the tickets a pass takes and writes with, and how many
+/// pages had been asked for as each was taken. A pass calls nothing else the
+/// recording doesn't forward.
+class _RecordsTickets implements EventRepository {
+  _RecordsTickets(this.cache, this.pagesAsked);
+
+  final EventRepository cache;
+
+  /// How many pages the pass had asked for so far.
+  final int Function() pagesAsked;
+
+  /// The pages asked for as each ticket was taken.
+  final takenAfterPages = <int>[];
+
+  /// The tickets taken, in order.
+  final taken = <int>[];
+
+  /// The ticket each page was written with, in order.
+  final written = <int>[];
+
+  @override
+  int readTicket() {
+    takenAfterPages.add(pagesAsked());
+    final ticket = cache.readTicket();
+    taken.add(ticket);
+    return ticket;
+  }
+
+  @override
+  Future<Map<String, int>> purgeableAttendance() => cache.purgeableAttendance();
+
+  @override
+  Future<void> cacheEvents(
+    List<EventSnapshot> snapshots, {
+    required EventAccessSource source,
+    required int ticket,
+  }) {
+    written.add(ticket);
+    return cache.cacheEvents(snapshots, source: source, ticket: ticket);
+  }
+
+  @override
+  Future<Set<String>> purgeAttendanceAbsentFrom(
+    Set<String> snapshotIds, {
+    required Map<String, int> purgeable,
+    DateTime? newerThan,
+  }) => cache.purgeAttendanceAbsentFrom(
+    snapshotIds,
+    purgeable: purgeable,
+    newerThan: newerThan,
+  );
 
   @override
   Object? noSuchMethod(Invocation invocation) =>
@@ -174,8 +239,11 @@ void main() {
   );
 
   /// Caches [snapshot] as attended, as an earlier pass would have.
-  Future<void> attend(EventSnapshot snapshot) =>
-      repository.cacheEvent(snapshot, source: EventAccessSource.attending);
+  Future<void> attend(EventSnapshot snapshot) => repository.cacheEvent(
+    snapshot,
+    source: EventAccessSource.attending,
+    ticket: repository.readTicket(),
+  );
 
   /// The ids of the events this user attends, in the list's order.
   Future<List<String>> attending() async => [
@@ -185,6 +253,44 @@ void main() {
   /// A fresh repository over the same database, as the next session opens
   /// one, to read the cache back once [repository] has been disposed.
   EventRepositoryImpl nextSession() => openRepository();
+
+  group('the tickets (#589)', () {
+    test('each page is written with the ticket taken before its request '
+        '(#589)', () async {
+      final remote = FakeEventRemote.pages([
+        _page(
+          [_row('e-3', 30)],
+          limit: 1,
+          total: 3,
+          hasMore: true,
+        ),
+        _page(
+          [_row('e-2', 20)],
+          page: 2,
+          limit: 1,
+          total: 3,
+          hasMore: true,
+        ),
+        _page([_row('e-1', 10)], page: 3, limit: 1, total: 3),
+      ]);
+      final recording = _RecordsTickets(
+        repository,
+        () => remote.requests.length,
+      );
+
+      await EventHydrator(
+        repository: recording,
+        remote: remote,
+        limit: 1,
+      ).hydrate();
+
+      // One ticket per page, each taken before that page's request went out,
+      // and each page written with its own.
+      expect(recording.takenAfterPages, [0, 1, 2]);
+      expect(recording.taken.toSet(), hasLength(3));
+      expect(recording.written, recording.taken);
+    });
+  });
 
   group('what a pass writes (#496)', () {
     test('a page at a time, so a live list changes once a page', () async {
@@ -551,6 +657,7 @@ void main() {
       await repository.cacheEvent(
         _row('e-read', 30),
         source: EventAccessSource.read,
+        ticket: repository.readTicket(),
       );
       final remote = FakeEventRemote.pages([
         _page([_row('e-1', 10)]),

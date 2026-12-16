@@ -141,6 +141,14 @@ enum EventAccessSource {
 /// `household` access alone: their `attending` and `read` access and their
 /// roster row stay.
 abstract class EventRepository {
+  /// A ticket for a read about to be sent (#589). Take it just before the
+  /// request goes out, and pass it with that read's answer, to [cacheEvent],
+  /// [cacheEvents] or [forgetEvent].
+  ///
+  /// Tickets are ordered within this repository, which lives as long as the
+  /// user session; none outlives it.
+  int readTicket();
+
   /// Writes one read's [snapshot] for the current user, in one transaction:
   ///
   /// - upserts the event, and its policy when the snapshot carries one,
@@ -192,6 +200,7 @@ abstract class EventRepository {
   Future<bool> cacheEvent(
     EventSnapshot snapshot, {
     required EventAccessSource source,
+    required int ticket,
   });
 
   /// Writes a page of [snapshots] for the current user, each as [cacheEvent]
@@ -206,6 +215,7 @@ abstract class EventRepository {
   Future<void> cacheEvents(
     List<EventSnapshot> snapshots, {
     required EventAccessSource source,
+    required int ticket,
   });
 
   /// The events [purgeAttendanceAbsentFrom] could remove the current user's
@@ -400,7 +410,11 @@ abstract class EventRepository {
   /// `isLocalOnly`: the sync queue owns those until the server acknowledges
   /// them, and an event created offline is one the server has never heard
   /// of, so its 404 says nothing about it (#298's rule for households).
-  Future<bool> forgetEvent(String id, {required int lastWrite});
+  Future<bool> forgetEvent(
+    String id, {
+    required int lastWrite,
+    required int ticket,
+  });
 
   /// Removes the cached event [id] for every user on this device, for an
   /// event the server has deleted, and returns whether it did: one it

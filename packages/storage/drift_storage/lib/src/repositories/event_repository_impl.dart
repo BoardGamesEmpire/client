@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:cuid2/cuid2.dart';
 import 'package:drift/drift.dart';
 import 'package:drift_storage/src/databases/server_database.dart';
+import 'package:drift_storage/src/repositories/cache_tickets.dart';
 import 'package:drift_storage/src/repositories/queued_discard.dart';
 import 'package:drift_storage/src/repositories/stored_enum_name.dart';
 import 'package:drift_storage/src/repositories/string_list_codec.dart';
@@ -76,6 +77,11 @@ class EventRepositoryImpl with WatchDisposal implements EventRepository {
   /// is never undone.
   final Map<String, String> _moves = {};
 
+  /// Orders the server copies this repository writes (#589). In memory and
+  /// per instance: this repository is the user session's, so the tickets end
+  /// with it, and none is stored.
+  final CacheTicketCounter _tickets = CacheTicketCounter();
+
   /// The access sources whose rows keep the user's own answer: the two lists
   /// that carry one (#667, #503). Every write of an answer goes on both, where
   /// the rows exist, so a list item reads the same answer from either.
@@ -87,15 +93,19 @@ class EventRepositoryImpl with WatchDisposal implements EventRepository {
   @override
   String get disposedRepositoryName => 'EventRepository';
 
+  @override
+  int readTicket() => _tickets.take();
+
   // ── Writes ─────────────────────────────────────────────────────────────
 
   @override
   Future<bool> cacheEvent(
     EventSnapshot snapshot, {
     required EventAccessSource source,
+    required int ticket,
   }) async {
     checkNotDisposed();
-    final written = await _writeSnapshots([snapshot], source);
+    final written = await _writeSnapshots([snapshot], source, ticket);
     return written.isNotEmpty;
   }
 
@@ -103,9 +113,10 @@ class EventRepositoryImpl with WatchDisposal implements EventRepository {
   Future<void> cacheEvents(
     List<EventSnapshot> snapshots, {
     required EventAccessSource source,
+    required int ticket,
   }) async {
     checkNotDisposed();
-    await _writeSnapshots(snapshots, source);
+    await _writeSnapshots(snapshots, source, ticket);
   }
 
   /// Writes [snapshots] for this user under [source]: the steps
@@ -126,6 +137,7 @@ class EventRepositoryImpl with WatchDisposal implements EventRepository {
   Future<Set<String>> _writeSnapshots(
     List<EventSnapshot> snapshots,
     EventAccessSource source,
+    int ticket,
   ) async {
     // An event named twice is written from its later snapshot alone, so its
     // occurrences and roster aren't inserted twice.
@@ -705,6 +717,8 @@ class EventRepositoryImpl with WatchDisposal implements EventRepository {
     String? completedSyncQueueId,
   }) async {
     checkNotDisposed();
+    // The answer to the create has arrived: ticketed now (#589).
+    final ticket = _tickets.take();
     final serverId = server.event.id;
     // Not where the server kept the local id: a move to itself would have a
     // screen that follows moves follow it forever.
@@ -732,12 +746,16 @@ class EventRepositoryImpl with WatchDisposal implements EventRepository {
         // as a read's, it still answers a screen following the move.
         final attends =
             roster == null || roster.any((a) => a.userId == _userId);
-        await _writeSnapshots([
-          if (roster == null)
-            server
-          else
-            server.copyWith(attendees: await _keepCachedNames(roster)),
-        ], attends ? EventAccessSource.attending : EventAccessSource.read);
+        await _writeSnapshots(
+          [
+            if (roster == null)
+              server
+            else
+              server.copyWith(attendees: await _keepCachedNames(roster)),
+          ],
+          attends ? EventAccessSource.attending : EventAccessSource.read,
+          ticket,
+        );
         // A hydrate may have cached it as attended before they left. The
         // repeat is the newer news, and takes that attendance back as the
         // next purge would.
@@ -998,7 +1016,11 @@ class EventRepositoryImpl with WatchDisposal implements EventRepository {
   }
 
   @override
-  Future<bool> forgetEvent(String id, {required int lastWrite}) async {
+  Future<bool> forgetEvent(
+    String id, {
+    required int lastWrite,
+    required int ticket,
+  }) async {
     checkNotDisposed();
     return _db.transaction(() async {
       // Only an event this user can read, and not one the sync queue owns.

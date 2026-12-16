@@ -45,6 +45,7 @@ void main() {
   Future<void> attend(String id, {DateTime? createdAt}) => a.cacheEvent(
     testSnapshot(id, createdAt: createdAt),
     source: EventAccessSource.attending,
+    ticket: a.readTicket(),
   );
 
   // Only a create sets the flags yet, and only on an event of its own
@@ -69,6 +70,7 @@ void main() {
       await a.cacheEvent(
         testSnapshot('e-read'),
         source: EventAccessSource.read,
+        ticket: a.readTicket(),
       );
       await markDirty('e-dirty');
       await markLocalOnly('e-local');
@@ -104,6 +106,7 @@ void main() {
         ),
       ),
       source: EventAccessSource.read,
+      ticket: a.readTicket(),
     );
     final emissions = a.watchAttendingEvents().take(2).toList();
     await pumpEventQueue();
@@ -140,11 +143,13 @@ void main() {
     await a.cacheEvent(
       testSnapshot('e-1', attendees: roster),
       source: EventAccessSource.read,
+      ticket: a.readTicket(),
     );
     await attend('e-1');
     await b.cacheEvent(
       testSnapshot('e-1'),
       source: EventAccessSource.attending,
+      ticket: b.readTicket(),
     );
 
     final purged = await a.purgeAttendanceAbsentFrom(
@@ -168,7 +173,11 @@ void main() {
     final b = repoFor(_kUserB);
     // A still reads it by id, so the event stays cached for them. Read
     // first: a read with no answer clears the one the list kept.
-    await a.cacheEvent(testSnapshot('e-1'), source: EventAccessSource.read);
+    await a.cacheEvent(
+      testSnapshot('e-1'),
+      source: EventAccessSource.read,
+      ticket: a.readTicket(),
+    );
     const mine = EventAttendance(
       attendeeId: 'att-a',
       status: EventParticipationStatus.maybe,
@@ -176,6 +185,7 @@ void main() {
     await a.cacheEvent(
       testSnapshot('e-1', attendance: mine),
       source: EventAccessSource.attending,
+      ticket: a.readTicket(),
     );
     expect(
       (await a.watchAttendingEventListItems().first).single.attendance,
@@ -190,6 +200,7 @@ void main() {
     await b.cacheEvent(
       testSnapshot('e-1', attendance: theirs),
       source: EventAccessSource.attending,
+      ticket: b.readTicket(),
     );
 
     final purged = await a.purgeAttendanceAbsentFrom(
@@ -233,6 +244,7 @@ void main() {
     await b.cacheEvent(
       testSnapshot('e-1'),
       source: EventAccessSource.attending,
+      ticket: b.readTicket(),
     );
 
     final purged = await a.purgeAttendanceAbsentFrom(
@@ -395,6 +407,7 @@ void main() {
         attendance: EventAttendance.fromAttendee(mine),
       ),
       source: EventAccessSource.read,
+      ticket: a.readTicket(),
     );
 
     final purged = await a.purgeAttendanceAbsentFrom(
@@ -442,6 +455,7 @@ void main() {
             ],
           ),
           source: EventAccessSource.attending,
+          ticket: a.readTicket(),
         );
       }
 
@@ -478,6 +492,7 @@ void main() {
           occurrencePolicies: [testOccurrencePolicy('$id-o1')],
         ),
         source: EventAccessSource.attending,
+        ticket: a.readTicket(),
       );
     }
 

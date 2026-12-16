@@ -1007,6 +1007,7 @@ void main() {
 
     setUp(() {
       events = _MockEventRepository();
+      when(() => events.readTicket()).thenReturn(1);
       when(() => events.watchHouseholdEventListItems(_id))
           .thenAnswer((_) => Stream.value([upcoming]));
       // Home sits beneath the detail and lists the user's own events.
@@ -1016,8 +1017,13 @@ void main() {
           .thenAnswer((_) => Stream<EventDetail?>.value(null));
       when(() => events.purgeableHouseholdEvents(any()))
           .thenAnswer((_) async => <String, int>{});
-      when(() => events.cacheEvents(any(), source: any(named: 'source')))
-          .thenAnswer((_) async {});
+      when(
+        () => events.cacheEvents(
+          any(),
+          source: any(named: 'source'),
+          ticket: any(named: 'ticket'),
+        ),
+      ).thenAnswer((_) async {});
       when(
         () => events.purgeHouseholdEventsAbsentFrom(
           any(),

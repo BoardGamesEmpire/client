@@ -162,6 +162,7 @@ void main() {
 
   setUp(() {
     repository = _MockEventRepository();
+    when(() => repository.readTicket()).thenReturn(1);
     cache = StreamController<EventDetail?>.broadcast();
     lease = FakeSessionLease();
     server = FakeEventInviteServer()..listing(const []);
@@ -169,7 +170,11 @@ void main() {
     // A read's answer reaches the screen through the cache, as it does in
     // the app.
     when(
-      () => repository.cacheEvent(any(), source: any(named: 'source')),
+      () => repository.cacheEvent(
+        any(),
+        source: any(named: 'source'),
+        ticket: any(named: 'ticket'),
+      ),
     ).thenAnswer((invocation) async {
       final snapshot = invocation.positionalArguments.first as EventSnapshot;
       cached = EventDetail(snapshot: snapshot, attendance: cached.attendance);
@@ -178,7 +183,11 @@ void main() {
     });
     when(() => repository.lastWrite(any())).thenAnswer((_) async => 7);
     when(
-      () => repository.forgetEvent(any(), lastWrite: any(named: 'lastWrite')),
+      () => repository.forgetEvent(
+        any(),
+        lastWrite: any(named: 'lastWrite'),
+        ticket: any(named: 'ticket'),
+      ),
     ).thenAnswer((_) async => true);
   });
 
@@ -1576,7 +1585,11 @@ void main() {
       // The read's answer brings the viewer's own row as the server has it,
       // as the app's cache does.
       when(
-        () => repository.cacheEvent(any(), source: any(named: 'source')),
+        () => repository.cacheEvent(
+          any(),
+          source: any(named: 'source'),
+          ticket: any(named: 'ticket'),
+        ),
       ).thenAnswer((invocation) async {
         cached = EventDetail(
           snapshot: invocation.positionalArguments.first as EventSnapshot,

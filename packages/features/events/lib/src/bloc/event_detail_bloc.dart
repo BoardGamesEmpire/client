@@ -557,11 +557,15 @@ class EventDetailBloc extends Bloc<EventDetailEvent, EventDetailState> {
     }
 
     int? lastWrite;
+    // Taken with the mark, before the request goes out, and passed with its
+    // answer: a copy the cache has a newer one of is skipped (#589).
+    int? ticket;
     final EventSnapshot snapshot;
     try {
       // Before the request goes out, so that a write landing while it is out
       // is one its 404 can't speak for.
       lastWrite = await _repository.lastWrite(eventId);
+      ticket = _repository.readTicket();
       snapshot = await remote.fetchEvent(eventId);
     } on EventRemoteNotFoundException {
       if (!await _confirmed()) {
@@ -573,7 +577,7 @@ class EventDetailBloc extends Bloc<EventDetailEvent, EventDetailState> {
       if (lastWrite != null) {
         _settle(eventId, EventDetailReadOutcome.forgetting);
       }
-      return _settle(eventId, await _forget(eventId, lastWrite));
+      return _settle(eventId, await _forget(eventId, lastWrite, ticket));
     } on Object catch (error, stackTrace) {
       _logger.warn(
         'Event detail read failed',
@@ -591,6 +595,7 @@ class EventDetailBloc extends Bloc<EventDetailEvent, EventDetailState> {
       written = await _repository.cacheEvent(
         snapshot,
         source: EventAccessSource.read,
+        ticket: ticket,
       );
     } on Object catch (error, stackTrace) {
       _logger.warn(
@@ -642,11 +647,20 @@ class EventDetailBloc extends Bloc<EventDetailEvent, EventDetailState> {
 
   /// Forgets [eventId], which a 404 answered for, unless the cache was
   /// written since [lastWrite] was read, and says which of the two the 404
-  /// was.
-  Future<EventDetailReadOutcome> _forget(String eventId, int? lastWrite) async {
+  /// was. [ticket] is the one taken with [lastWrite], before the request.
+  Future<EventDetailReadOutcome> _forget(
+    String eventId,
+    int? lastWrite,
+    int? ticket,
+  ) async {
     try {
       if (lastWrite != null &&
-          await _repository.forgetEvent(eventId, lastWrite: lastWrite)) {
+          ticket != null &&
+          await _repository.forgetEvent(
+            eventId,
+            lastWrite: lastWrite,
+            ticket: ticket,
+          )) {
         return EventDetailReadOutcome.notFound;
       }
       // Declined, or nothing was cached to forget. A write since the request

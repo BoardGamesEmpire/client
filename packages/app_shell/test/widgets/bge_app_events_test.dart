@@ -229,6 +229,7 @@ void main() {
   setUp(() {
     cubit = _MockAppBootstrapCubit();
     repository = _MockEventRepository();
+    when(() => repository.readTicket()).thenReturn(1);
     final storage = _MockStorage();
     when(() => storage.read(any())).thenReturn(null);
     when(() => storage.write(any(), any<dynamic>())).thenAnswer((_) async {});
@@ -296,11 +297,20 @@ void main() {
             ),
           ),
     );
-    when(() => repository.cacheEvent(any(), source: any(named: 'source')))
-        .thenAnswer((_) async => true);
+    when(
+      () => repository.cacheEvent(
+        any(),
+        source: any(named: 'source'),
+        ticket: any(named: 'ticket'),
+      ),
+    ).thenAnswer((_) async => true);
     when(() => repository.lastWrite(any())).thenAnswer((_) async => 7);
     when(
-      () => repository.forgetEvent(any(), lastWrite: any(named: 'lastWrite')),
+      () => repository.forgetEvent(
+        any(),
+        lastWrite: any(named: 'lastWrite'),
+        ticket: any(named: 'ticket'),
+      ),
     ).thenAnswer((_) async => true);
     when(() => repository.removeDeletedEvent(any()))
         .thenAnswer((_) async => true);
@@ -537,7 +547,11 @@ void main() {
           .thenAnswer((_) async => _detail('e-offered').snapshot);
       await pumpHome(tester, events: 0, remote: remote);
       verifyNever(
-        () => repository.cacheEvent(any(), source: any(named: 'source')),
+        () => repository.cacheEvent(
+          any(),
+          source: any(named: 'source'),
+          ticket: any(named: 'ticket'),
+        ),
       );
 
       await tester.tap(find.byKey(UpcomingEventsSection.rowKey('e-offered')));
@@ -549,10 +563,19 @@ void main() {
         'e-offered',
       );
       // `read` is what keeps it off the events screen, which lists `attending`.
-      verify(() => repository.cacheEvent(any(), source: EventAccessSource.read))
-          .called(1);
+      verify(
+        () => repository.cacheEvent(
+          any(),
+          source: EventAccessSource.read,
+          ticket: any(named: 'ticket'),
+        ),
+      ).called(1);
       verifyNever(
-        () => repository.cacheEvent(any(), source: EventAccessSource.attending),
+        () => repository.cacheEvent(
+          any(),
+          source: EventAccessSource.attending,
+          ticket: any(named: 'ticket'),
+        ),
       );
 
       await tester.pageBack();
@@ -830,8 +853,13 @@ void main() {
       // Once before the request, and once before its answer is written.
       expect(guard.asked, ['u1', 'u1']);
       verify(() => remote.fetchEvent('e-0')).called(1);
-      verify(() => repository.cacheEvent(any(), source: EventAccessSource.read))
-          .called(1);
+      verify(
+        () => repository.cacheEvent(
+          any(),
+          source: EventAccessSource.read,
+          ticket: any(named: 'ticket'),
+        ),
+      ).called(1);
     });
 
     testWidgets('back from the detail returns to the list', (tester) async {
@@ -874,7 +902,11 @@ void main() {
 
       expect(find.byKey(EventDetailScreen.notFoundKey), findsOneWidget);
       verify(
-        () => repository.forgetEvent('e-0', lastWrite: any(named: 'lastWrite')),
+        () => repository.forgetEvent(
+          'e-0',
+          lastWrite: any(named: 'lastWrite'),
+          ticket: any(named: 'ticket'),
+        ),
       ).called(1);
       // The list is beneath the detail, not on screen.
       expect(find.byType(EventOverviewScreen), findsNothing);
@@ -902,7 +934,11 @@ void main() {
         expect(find.byKey(EventDetailScreen.datesKey), findsOneWidget);
         // Nothing to read from, so nothing written, and nothing to retry.
         verifyNever(
-          () => repository.cacheEvent(any(), source: any(named: 'source')),
+          () => repository.cacheEvent(
+            any(),
+            source: any(named: 'source'),
+            ticket: any(named: 'ticket'),
+          ),
         );
         expect(find.byKey(EventDetailScreen.errorKey), findsNothing);
         expect(find.byKey(EventDetailScreen.refreshBannerKey), findsNothing);
@@ -922,8 +958,13 @@ void main() {
       await openRow(tester, 'e-0');
 
       verify(() => remote.fetchEvent('e-0')).called(1);
-      verify(() => repository.cacheEvent(any(), source: EventAccessSource.read))
-          .called(1);
+      verify(
+        () => repository.cacheEvent(
+          any(),
+          source: EventAccessSource.read,
+          ticket: any(named: 'ticket'),
+        ),
+      ).called(1);
     });
 
     testWidgets('a failed read leaves the cached event with a retry', (
@@ -1167,11 +1208,16 @@ void main() {
               watch.add(listOf(cached));
             }),
           );
-          when(() => repository.cacheEvent(any(), source: any(named: 'source')))
-              .thenAnswer((call) async {
-                publish(call.positionalArguments.first as EventSnapshot);
-                return true;
-              });
+          when(
+            () => repository.cacheEvent(
+              any(),
+              source: any(named: 'source'),
+              ticket: any(named: 'ticket'),
+            ),
+          ).thenAnswer((call) async {
+            publish(call.positionalArguments.first as EventSnapshot);
+            return true;
+          });
           when(() => repository.cacheOccurrence(any()))
               .thenAnswer((call) async {
                 final date = call.positionalArguments.first as EventOccurrence;

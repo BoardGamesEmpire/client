@@ -154,9 +154,19 @@ class HouseholdEventsHydrator {
       'limit': limit,
     };
 
+    // The ticket of the page being read, taken as its request goes out and
+    // written with its answer (#589). Pages are sequential, so one variable
+    // holds the page in flight.
+    int? pageTicket;
     final end = await drainPages<EventSnapshot>(
-      fetch: (page) =>
-          _remote.fetchHouseholdEvents(householdId, page: page, limit: limit),
+      fetch: (page) {
+        pageTicket = _repo.readTicket();
+        return _remote.fetchHouseholdEvents(
+          householdId,
+          page: page,
+          limit: limit,
+        );
+      },
       take: (result, page) async {
         if (!await _confirmed(pageContext(page))) return false;
 
@@ -166,6 +176,7 @@ class HouseholdEventsHydrator {
           await _repo.cacheEvents(
             result.items,
             source: EventAccessSource.household,
+            ticket: pageTicket!,
           );
         } on Object catch (error, stackTrace) {
           _logger.warn(

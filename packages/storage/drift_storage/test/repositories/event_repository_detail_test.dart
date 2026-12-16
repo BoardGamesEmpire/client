@@ -58,7 +58,11 @@ void main() {
   // A forget whose read saw the cache as it is now, so nothing has written
   // the event since.
   Future<bool> forget(EventRepositoryImpl repo, String id) async =>
-      repo.forgetEvent(id, lastWrite: await repo.lastWrite(id) ?? 0);
+      repo.forgetEvent(
+        id,
+        lastWrite: await repo.lastWrite(id) ?? 0,
+        ticket: repo.readTicket(),
+      );
 
   group('watchEvent', () {
     test("emits null for an event that isn't cached", () async {
@@ -81,6 +85,7 @@ void main() {
           ],
         ),
         source: EventAccessSource.read,
+        ticket: a.readTicket(),
       );
 
       final detail = (await a.watchEvent('e-1').first)!;
@@ -96,6 +101,7 @@ void main() {
       await a.cacheEvent(
         testSnapshot('e-1'),
         source: EventAccessSource.attending,
+        ticket: a.readTicket(),
       );
       var detail = (await a.watchEvent('e-1').first)!;
       expect(detail.snapshot.attendees, isNull);
@@ -113,10 +119,12 @@ void main() {
           ],
         ),
         source: EventAccessSource.read,
+        ticket: a.readTicket(),
       );
       await a.cacheEvent(
         testSnapshot('e-1', attendees: const []),
         source: EventAccessSource.read,
+        ticket: a.readTicket(),
       );
       detail = (await a.watchEvent('e-1').first)!;
       expect(detail.snapshot.attendees, isNotNull);
@@ -128,6 +136,7 @@ void main() {
       await a.cacheEvent(
         testSnapshot('e-1', attendees: [att]),
         source: EventAccessSource.read,
+        ticket: a.readTicket(),
       );
       detail = (await a.watchEvent('e-1').first)!;
       expect(detail.snapshot.attendees, [att]);
@@ -141,6 +150,7 @@ void main() {
           attendees: [testAttendee('att-a', userId: _kUserA)],
         ),
         source: EventAccessSource.read,
+        ticket: a.readTicket(),
       );
       final emissions = a.watchEvent('e-1').take(2).toList();
       await pumpEventQueue();
@@ -154,6 +164,7 @@ void main() {
           ],
         ),
         source: EventAccessSource.read,
+        ticket: a.readTicket(),
       );
 
       final seen = await emissions.timeout(const Duration(seconds: 5));
@@ -164,6 +175,7 @@ void main() {
       await a.cacheEvent(
         testSnapshot('e-1'),
         source: EventAccessSource.attending,
+        ticket: a.readTicket(),
       );
       final emissions = a.watchEvent('e-1').take(2).toList();
       await pumpEventQueue();
@@ -179,6 +191,7 @@ void main() {
       await a.cacheEvent(
         testSnapshot('e-1', attendees: [att]),
         source: EventAccessSource.attending,
+        ticket: a.readTicket(),
       );
       final emissions = a.watchEvent('e-1').take(2).toList();
       await pumpEventQueue();
@@ -189,6 +202,7 @@ void main() {
       await a.cacheEvent(
         testSnapshot('e-1', attendees: [att]),
         source: EventAccessSource.attending,
+        ticket: a.readTicket(),
       );
       await pumpEventQueue();
       await a.cacheEvent(
@@ -200,6 +214,7 @@ void main() {
           ],
         ),
         source: EventAccessSource.attending,
+        ticket: a.readTicket(),
       );
 
       final seen = await emissions.timeout(const Duration(seconds: 5));
@@ -213,8 +228,13 @@ void main() {
           attendees: [testAttendee('att-b', userId: _kUserB)],
         ),
         source: EventAccessSource.read,
+        ticket: b.readTicket(),
       );
-      await a.cacheEvent(testSnapshot('e-1'), source: EventAccessSource.read);
+      await a.cacheEvent(
+        testSnapshot('e-1'),
+        source: EventAccessSource.read,
+        ticket: a.readTicket(),
+      );
 
       final detail = (await a.watchEvent('e-1').first)!;
 
@@ -230,6 +250,7 @@ void main() {
           occurrencePolicies: [testOccurrencePolicy('e-1-o1')],
         ),
         source: EventAccessSource.read,
+        ticket: a.readTicket(),
       );
       final emissions = a.watchEvent('e-1').take(2).toList();
       await pumpEventQueue();
@@ -282,6 +303,7 @@ void main() {
         occurrencePolicies: dateRules ?? rules,
       ),
       source: EventAccessSource.read,
+      ticket: a.readTicket(),
     );
 
     Future<EventPoliciesTableData> policyRow() =>
@@ -327,13 +349,17 @@ void main() {
           // The list rows, as `GET /events` and a household's list serve
           // them: the policy row with none of its lists, and no date rules.
           // Its own columns are newer news, and are written.
-          await a.cacheEvents([
-            testSnapshot(
-              'e-1',
-              occurrences: dates,
-              policy: listedPolicy(testPolicy()).copyWith(maxAttendees: 10),
-            ),
-          ], source: source);
+          await a.cacheEvents(
+            [
+              testSnapshot(
+                'e-1',
+                occurrences: dates,
+                policy: listedPolicy(testPolicy()).copyWith(maxAttendees: 10),
+              ),
+            ],
+            source: source,
+            ticket: a.readTicket(),
+          );
 
           final cached = (await a.getEvent('e-1'))!;
           expect(
@@ -361,6 +387,7 @@ void main() {
           ).copyWith(occurrenceOverrideScope: OccurrenceOverrideScope.none),
         ),
         source: EventAccessSource.attending,
+        ticket: a.readTicket(),
       );
 
       final policy = (await a.getEvent('e-1'))!.policy!;
@@ -408,6 +435,7 @@ void main() {
           occurrencePolicies: const [],
         ),
         source: EventAccessSource.read,
+        ticket: a.readTicket(),
       );
 
       final cached = (await a.getEvent('e-1'))!;
@@ -429,13 +457,18 @@ void main() {
           policy: listedPolicy(testPolicy()),
         ),
         source: EventAccessSource.attending,
+        ticket: a.readTicket(),
       );
       var cached = (await a.getEvent('e-1'))!;
       expect(cached.policy!.allowedPlatformIds, isNull);
       expect(cached.occurrencePolicies, isNull);
 
       // No policy cached at all.
-      await a.cacheEvent(testSnapshot('e-2'), source: EventAccessSource.read);
+      await a.cacheEvent(
+        testSnapshot('e-2'),
+        source: EventAccessSource.read,
+        ticket: a.readTicket(),
+      );
       expect((await a.getEvent('e-2'))!.occurrencePolicies, isNull);
 
       await readDetail(dateRules: const []);
@@ -452,6 +485,7 @@ void main() {
         await a.cacheEvent(
           testSnapshot('e-1', occurrences: dates, policy: testPolicy()),
           source: EventAccessSource.read,
+          ticket: a.readTicket(),
         );
         var cached = (await a.getEvent('e-1'))!;
         expect(cached.policy!.allowedPlatformIds, isNotNull);
@@ -469,6 +503,7 @@ void main() {
             policy: listedPolicy(testPolicy()),
           ),
           source: EventAccessSource.attending,
+          ticket: a.readTicket(),
         );
         cached = (await a.getEvent('e-1'))!;
         expect(cached.occurrencePolicies, rules);
@@ -488,14 +523,19 @@ void main() {
             policy: listedPolicy(testPolicy()),
           ),
           source: EventAccessSource.attending,
+          ticket: a.readTicket(),
         ),
-        'a household list read': () => a.cacheEvents([
-          testSnapshot(
-            'e-1',
-            occurrences: [...dates, added],
-            policy: listedPolicy(testPolicy()),
-          ),
-        ], source: EventAccessSource.household),
+        'a household list read': () => a.cacheEvents(
+          [
+            testSnapshot(
+              'e-1',
+              occurrences: [...dates, added],
+              policy: listedPolicy(testPolicy()),
+            ),
+          ],
+          source: EventAccessSource.household,
+          ticket: a.readTicket(),
+        ),
         'a detail read refused the policy': () => a.cacheEvent(
           testSnapshot(
             'e-1',
@@ -504,6 +544,7 @@ void main() {
             occurrencePolicies: const [],
           ),
           source: EventAccessSource.read,
+          ticket: a.readTicket(),
         ),
         'a date write': () => a.cacheOccurrence(added),
       };
@@ -546,6 +587,7 @@ void main() {
           policy: listedPolicy(testPolicy()),
         ),
         source: EventAccessSource.attending,
+        ticket: a.readTicket(),
       );
       expect((await a.getEvent('e-1'))!.occurrencePolicies, [rules.first]);
       expect((await policyRow()).occurrencePoliciesRead, isTrue);
@@ -557,8 +599,13 @@ void main() {
       await a.cacheEvent(
         testSnapshot('e-1'),
         source: EventAccessSource.attending,
+        ticket: a.readTicket(),
       );
-      await a.cacheEvent(testSnapshot('e-1'), source: EventAccessSource.read);
+      await a.cacheEvent(
+        testSnapshot('e-1'),
+        source: EventAccessSource.read,
+        ticket: a.readTicket(),
+      );
 
       expect(await forget(a, 'e-1'), isTrue);
 
@@ -570,6 +617,7 @@ void main() {
       await a.cacheEvent(
         testSnapshot('e-1'),
         source: EventAccessSource.attending,
+        ticket: a.readTicket(),
       );
       expect(await a.watchAttendingEventListItems().first, hasLength(1));
 
@@ -587,6 +635,7 @@ void main() {
         await repo.cacheEvent(
           testSnapshot('e-1', attendees: roster),
           source: EventAccessSource.attending,
+          ticket: repo.readTicket(),
         );
       }
 
@@ -607,6 +656,7 @@ void main() {
           occurrencePolicies: [testOccurrencePolicy('e-1-o1')],
         ),
         source: EventAccessSource.attending,
+        ticket: a.readTicket(),
       );
       // So the emptiness below is the delete's, not an unwritten fixture's.
       expect(
@@ -629,6 +679,7 @@ void main() {
         await repo.cacheEvent(
           testSnapshot('e-1', policy: testPolicy()),
           source: EventAccessSource.read,
+          ticket: repo.readTicket(),
         );
       }
 
@@ -643,6 +694,7 @@ void main() {
       await a.cacheEvent(
         testSnapshot('e-1'),
         source: EventAccessSource.attending,
+        ticket: a.readTicket(),
       );
       await markLocalOnly('e-1');
 
@@ -655,6 +707,7 @@ void main() {
       await a.cacheEvent(
         testSnapshot('e-1'),
         source: EventAccessSource.attending,
+        ticket: a.readTicket(),
       );
       await markDirty('e-1');
 
@@ -666,13 +719,28 @@ void main() {
     test("returns false for an event the user can't read", () async {
       // Cached for B alone: A has no access row, so there is nothing of A's
       // to remove, and B's copy is left whole.
-      await b.cacheEvent(testSnapshot('e-1'), source: EventAccessSource.read);
+      await b.cacheEvent(
+        testSnapshot('e-1'),
+        source: EventAccessSource.read,
+        ticket: b.readTicket(),
+      );
 
       // B's own mark, so the refusal is A's access and not a stale mark.
       final lastWrite = (await b.lastWrite('e-1'))!;
-      expect(await a.forgetEvent('e-1', lastWrite: lastWrite), isFalse);
       expect(
-        await a.forgetEvent('e-never-cached', lastWrite: lastWrite),
+        await a.forgetEvent(
+          'e-1',
+          lastWrite: lastWrite,
+          ticket: a.readTicket(),
+        ),
+        isFalse,
+      );
+      expect(
+        await a.forgetEvent(
+          'e-never-cached',
+          lastWrite: lastWrite,
+          ticket: a.readTicket(),
+        ),
         isFalse,
       );
 
@@ -682,13 +750,17 @@ void main() {
     test('throws once the session has ended', () async {
       await a.onDispose();
 
-      expect(() => a.forgetEvent('e-1', lastWrite: 1), throwsStateError);
+      expect(
+        () => a.forgetEvent('e-1', lastWrite: 1, ticket: a.readTicket()),
+        throwsStateError,
+      );
     });
 
     test('does not forget an event written since its read was sent', () async {
       await a.cacheEvent(
         testSnapshot('e-1'),
         source: EventAccessSource.attending,
+        ticket: a.readTicket(),
       );
       final lastWrite = (await a.lastWrite('e-1'))!;
 
@@ -702,25 +774,55 @@ void main() {
           ),
         ),
         source: EventAccessSource.read,
+        ticket: a.readTicket(),
       );
 
-      expect(await a.forgetEvent('e-1', lastWrite: lastWrite), isFalse);
+      expect(
+        await a.forgetEvent(
+          'e-1',
+          lastWrite: lastWrite,
+          ticket: a.readTicket(),
+        ),
+        isFalse,
+      );
 
       expect(await a.getEvent('e-1'), isNotNull);
       expect(await a.watchAttendingEventListItems().first, hasLength(1));
     });
 
     test('does not forget an event cached again since it was', () async {
-      await a.cacheEvent(testSnapshot('e-1'), source: EventAccessSource.read);
+      await a.cacheEvent(
+        testSnapshot('e-1'),
+        source: EventAccessSource.read,
+        ticket: a.readTicket(),
+      );
       final lastWrite = (await a.lastWrite('e-1'))!;
-      expect(await a.forgetEvent('e-1', lastWrite: lastWrite), isTrue);
+      expect(
+        await a.forgetEvent(
+          'e-1',
+          lastWrite: lastWrite,
+          ticket: a.readTicket(),
+        ),
+        isTrue,
+      );
 
       // Deleted, then cached afresh: the new row's mark must not repeat the
       // deleted one's, or a second 404 from the first read's time would
       // pass for it.
-      await a.cacheEvent(testSnapshot('e-1'), source: EventAccessSource.read);
+      await a.cacheEvent(
+        testSnapshot('e-1'),
+        source: EventAccessSource.read,
+        ticket: a.readTicket(),
+      );
 
-      expect(await a.forgetEvent('e-1', lastWrite: lastWrite), isFalse);
+      expect(
+        await a.forgetEvent(
+          'e-1',
+          lastWrite: lastWrite,
+          ticket: a.readTicket(),
+        ),
+        isFalse,
+      );
       expect(await a.getEvent('e-1'), isNotNull);
     });
   });
@@ -734,6 +836,7 @@ void main() {
       await a.cacheEvent(
         testSnapshot('e-1', policy: testPolicy(), attendees: roster),
         source: EventAccessSource.attending,
+        ticket: a.readTicket(),
       );
       await b.cacheEvent(
         testSnapshot(
@@ -743,6 +846,7 @@ void main() {
           occurrencePolicies: [testOccurrencePolicy('e-1-o1')],
         ),
         source: EventAccessSource.read,
+        ticket: b.readTicket(),
       );
       // So the emptiness below is the delete's, not an unwritten fixture's.
       expect(
@@ -766,13 +870,18 @@ void main() {
       await a.cacheEvent(
         testSnapshot('e-1'),
         source: EventAccessSource.attending,
+        ticket: a.readTicket(),
       );
       final lastWrite = (await a.lastWrite('e-1'))!;
 
       // Written again since, as a hydrate landing mid-request does. The
       // marked forget would decline here, and the delete is already
       // accepted.
-      await a.cacheEvent(testSnapshot('e-1'), source: EventAccessSource.read);
+      await a.cacheEvent(
+        testSnapshot('e-1'),
+        source: EventAccessSource.read,
+        ticket: a.readTicket(),
+      );
       expect(await a.lastWrite('e-1'), isNot(lastWrite));
 
       expect(await a.removeDeletedEvent('e-1'), isTrue);
@@ -784,6 +893,7 @@ void main() {
       await a.cacheEvent(
         testSnapshot('e-1'),
         source: EventAccessSource.attending,
+        ticket: a.readTicket(),
       );
       final detail = a.watchEvent('e-1').take(2).toList();
       final list = a.watchAttendingEventListItems().take(2).toList();
@@ -801,6 +911,7 @@ void main() {
       await a.cacheEvent(
         testSnapshot('e-1'),
         source: EventAccessSource.attending,
+        ticket: a.readTicket(),
       );
       await markDirty('e-1');
       expect(await a.removeDeletedEvent('e-1'), isFalse);
@@ -809,6 +920,7 @@ void main() {
       await a.cacheEvent(
         testSnapshot('e-2'),
         source: EventAccessSource.attending,
+        ticket: a.readTicket(),
       );
       await markLocalOnly('e-2');
       expect(await a.removeDeletedEvent('e-2'), isFalse);
@@ -828,17 +940,29 @@ void main() {
 
   group('lastWrite', () {
     test('moves with every write of the event', () async {
-      await a.cacheEvent(testSnapshot('e-1'), source: EventAccessSource.read);
+      await a.cacheEvent(
+        testSnapshot('e-1'),
+        source: EventAccessSource.read,
+        ticket: a.readTicket(),
+      );
       final first = await a.lastWrite('e-1');
 
-      await b.cacheEvent(testSnapshot('e-1'), source: EventAccessSource.read);
+      await b.cacheEvent(
+        testSnapshot('e-1'),
+        source: EventAccessSource.read,
+        ticket: b.readTicket(),
+      );
 
       expect(first, isNotNull);
       expect(await a.lastWrite('e-1'), isNot(first));
     });
 
     test("is null for an event the user can't read", () async {
-      await b.cacheEvent(testSnapshot('e-1'), source: EventAccessSource.read);
+      await b.cacheEvent(
+        testSnapshot('e-1'),
+        source: EventAccessSource.read,
+        ticket: b.readTicket(),
+      );
 
       expect(await a.lastWrite('e-1'), isNull);
       expect(await a.lastWrite('e-never-cached'), isNull);
