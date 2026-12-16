@@ -31,6 +31,10 @@ dependencies:
   # which is how a failed open tells a database fault from a failed engine
   # load (#793).
   sqlite3: ^3.5.2
+  # SchemaDowngradeError: a database saved by a newer schema fails the open as
+  # a WebDatabaseOpenFailure carrying it (#55).
+  storage_interface:
+    path: ../storage_interface
   web: ^1.1.1
 
 dev_dependencies:

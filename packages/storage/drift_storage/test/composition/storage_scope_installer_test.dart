@@ -8,6 +8,9 @@ import 'dart:io';
 
 import 'package:bge_test_support/domain.dart';
 import 'package:drift/drift.dart' hide isNull;
+// The library is @experimental for its wire protocol; this type is stable.
+// ignore: experimental_member_use
+import 'package:drift/remote.dart' show DriftRemoteException;
 import 'package:drift_storage/drift_storage.dart';
 import 'package:drift_storage/drift_storage_native.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -138,6 +141,16 @@ class _AlwaysFailingFactory extends EncryptedExecutorFactory {
     databasePath: 'always-failing',
     failure: DatabaseKeyFailure.keyMismatch,
   );
+}
+
+/// What [error]'s `remoteCause` chain ends in: drift wraps an error from its
+/// isolate in a [DriftRemoteException], and did so twice when measured (#55).
+Object? _endOfRemoteCauses(DriftRemoteException error) {
+  Object? cause = error;
+  while (cause is DriftRemoteException) {
+    cause = cause.remoteCause;
+  }
+  return cause;
 }
 
 ServerConfig _makeConfig({String id = 'server-local-1'}) => ServerConfig(
@@ -374,6 +387,42 @@ void main() {
         throwsA(isA<DatabaseKeyError>()),
       );
       expect(container.isRegistered<ServerDatabase>(), isFalse);
+    });
+  });
+
+  // #55: a file saved by a newer app is refused as it is. It is not a key
+  // loss, so nothing is recovered or deleted.
+  group('schema downgrade (#55)', () {
+    test('a file saved by a newer schema fails the install as a '
+        'DriftRemoteException ending in SchemaDowngradeError, is kept, and is '
+        'not recovered', () async {
+      await makeInstaller().install(container, config);
+      final db = container.get<ServerDatabase>();
+      final supported = db.schemaVersion;
+      await db.customStatement('PRAGMA user_version = ${supported + 1}');
+      await container.dispose();
+
+      final second = _FakeContainer();
+      addTearDown(second.dispose);
+      final events = <DatabaseRecoveryEvent>[];
+
+      // drift's isolate hands the error back wrapped, more than once, so the
+      // typed error is what the chain ends in.
+      await expectLater(
+        makeInstaller(onRecovery: events.add).install(second, config),
+        throwsA(
+          isA<DriftRemoteException>().having(
+            _endOfRemoteCauses,
+            'the end of its remoteCause chain',
+            isA<SchemaDowngradeError>()
+                .having((e) => e.onDisk, 'onDisk', supported + 1)
+                .having((e) => e.supported, 'supported', supported),
+          ),
+        ),
+      );
+      expect(dbFile().existsSync(), isTrue);
+      expect(events, isEmpty);
+      expect(second.isRegistered<ServerDatabase>(), isFalse);
     });
   });
 }

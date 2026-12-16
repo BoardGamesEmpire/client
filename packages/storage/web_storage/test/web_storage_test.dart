@@ -66,6 +66,7 @@ import 'package:drift_storage/drift_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:interfaces/repositories.dart';
 import 'package:models/domain.dart';
+import 'package:storage_interface/storage_interface.dart';
 import 'package:web/web.dart' as web;
 import 'package:web_storage/web_storage.dart';
 
@@ -1118,6 +1119,36 @@ void main() {
       );
       expect(opened, isTrue, reason: 'the failure must come from the open');
       expect(container.isRegistered<ServerDatabase>(), isFalse);
+    });
+
+    test('a stored database saved by a newer schema fails the install as '
+        'WebDatabaseOpenFailure carrying SchemaDowngradeError (#55)', () async {
+      final serverId = _uniqueServerId();
+      final first = DependencyContainerImpl();
+      await const WebStorageInstaller().install(first, _identity(serverId));
+      final db = first.get<ServerDatabase>();
+      final supported = db.schemaVersion;
+      await db.customStatement('PRAGMA user_version = ${supported + 1}');
+      await first.dispose();
+
+      final second = DependencyContainerImpl();
+      addTearDown(second.dispose);
+
+      await expectLater(
+        const WebStorageInstaller().install(second, _identity(serverId)),
+        throwsA(
+          isA<WebDatabaseOpenFailure>().having(
+            (failure) => failure.cause,
+            'cause',
+            isA<SchemaDowngradeError>().having(
+              (e) => e.onDisk,
+              'onDisk',
+              supported + 1,
+            ),
+          ),
+        ),
+      );
+      expect(second.isRegistered<ServerDatabase>(), isFalse);
     });
 
     test('a failed registration closes the database it just opened', () async {

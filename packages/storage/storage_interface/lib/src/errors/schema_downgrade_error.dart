@@ -37,4 +37,26 @@ class SchemaDowngradeError implements Exception {
   String toString() =>
       'SchemaDowngradeError: on-disk schema v$onDisk is newer than the '
       'supported schema v$supported; refusing to open.';
+
+  static final RegExp _text = RegExp(
+    r'SchemaDowngradeError: on-disk schema v(\d+) is newer than the '
+    r'supported schema v(\d+); refusing to open\.',
+  );
+
+  /// The error [text] describes, or null when [text] holds no
+  /// [SchemaDowngradeError] [toString].
+  ///
+  /// It exists because drift's web worker sends an error raised while
+  /// opening back as its text, not as the typed error (#55). The format and
+  /// its parser live together so a change to one is a change to both.
+  static SchemaDowngradeError? tryParse(String text) {
+    final match = _text.firstMatch(text);
+    if (match == null) return null;
+    final onDisk = int.tryParse(match.group(1)!);
+    final supported = int.tryParse(match.group(2)!);
+    if (onDisk == null || supported == null || onDisk <= supported) {
+      return null;
+    }
+    return SchemaDowngradeError(onDisk: onDisk, supported: supported);
+  }
 }

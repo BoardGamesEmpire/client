@@ -8,6 +8,8 @@ import 'package:interfaces/orchestration.dart';
 import 'package:interfaces/repositories.dart';
 import 'package:models/domain.dart';
 import 'package:sqlite3/common.dart' show SqliteException;
+import 'package:storage_interface/storage_interface.dart'
+    show SchemaDowngradeError;
 
 import 'package:web_storage/src/composition/web_database_exclusivity.dart';
 import 'package:web_storage/src/composition/web_database_in_use.dart';
@@ -159,6 +161,16 @@ class WebStorageInstaller {
       release();
       // Typed so the app layer can tell a database that won't open, which
       // deleting it can fix, from any other failure (#793).
+      //
+      // A database saved by a newer app is one of those, and is carried as
+      // the typed error, not as the worker's text (#55).
+      final downgrade = _asSchemaDowngrade(error);
+      if (downgrade != null) {
+        Error.throwWithStackTrace(
+          WebDatabaseOpenFailure(downgrade),
+          stackTrace,
+        );
+      }
       if (_isStoredDataFault(error)) {
         Error.throwWithStackTrace(WebDatabaseOpenFailure(error), stackTrace);
       }
@@ -282,15 +294,40 @@ class WebStorageInstaller {
   /// the database can't fix those. A database fault is a [SqliteException]
   /// raised in the worker, which drift's shared worker sends back as its text
   /// (measured on 2.35.4; protocol v4 can send it typed, so both count). An
-  /// error raised in this page, such as a `SchemaDowngradeError` from a
-  /// migration, or a [SqliteException] from a database hosted in the page, is
-  /// about the stored database too.
+  /// error raised in this page, such as a [SqliteException] from a database
+  /// hosted in the page, is about the stored database too.
+  ///
+  /// A `SchemaDowngradeError` from a migration is not decided here. The
+  /// worker hosts the migration too, so it arrives as a
+  /// [DriftRemoteException] whose cause is only the error's text, which this
+  /// would call an engine fault. [_asSchemaDowngrade] reads it first (#55).
   static bool _isStoredDataFault(Object error) => switch (error) {
     DriftRemoteException(:final remoteCause) =>
       remoteCause is SqliteException ||
           '$remoteCause'.startsWith('SqliteException('),
     _ => true,
   };
+
+  /// The [SchemaDowngradeError] [error] carries, or null when it is not one
+  /// (#55).
+  ///
+  /// The worker sends an error raised while opening back as its text
+  /// (measured on 2.35.4: a [DriftRemoteException] whose `remoteCause` is a
+  /// `String`), so the cause's text is parsed. A typed error, as protocol v4
+  /// can send or a migration hosted in the page raises, is taken as it is.
+  /// Nested [DriftRemoteException]s are followed.
+  static SchemaDowngradeError? _asSchemaDowngrade(Object error) {
+    Object? cause = error;
+    while (cause is DriftRemoteException) {
+      cause = cause.remoteCause;
+    }
+    return switch (cause) {
+      SchemaDowngradeError() => cause,
+      // Read as text, as [_isStoredDataFault] reads a cause: a worker's
+      // error comes back as its `toString`, whatever type the cause is.
+      _ => SchemaDowngradeError.tryParse('$cause'),
+    };
+  }
 
   /// Closes a database whose open may have failed; drift can throw again from
   /// `close()` in that situation, which is irrelevant here.
