@@ -415,6 +415,20 @@ abstract class EventRepository {
   /// again and cached, or after a hydrate cached it once the user was
   /// invited back.
   ///
+  /// [ticket] is the [readTicket] taken before that read was sent (#589).
+  /// When it forgets the event, it is kept for the rest of the session: a
+  /// [cacheEvent] or [cacheEvents] whose ticket is older writes nothing of the
+  /// event, so a 200 or a hydrate page read before the 404 can't bring it
+  /// back, access row and roster included. A read sent after it can. A forget
+  /// the [lastWrite] mark refused records nothing.
+  ///
+  /// [lastWrite] is null when nothing was cached for the user when the read
+  /// went out, as on a first open from a link. There is then nothing to
+  /// remove, but the 404 is still a removal to keep: it is recorded at
+  /// [ticket], and this returns false. If the event is readable by then, a
+  /// write has landed since the read went out, which is newer news than the
+  /// 404, and nothing is recorded.
+  ///
   /// In one transaction it removes their access rows of every source, then
   /// their own row on the event's roster, and then deletes the event with its
   /// occurrences, roster, policy and its dates' own rules if no user has an
@@ -431,7 +445,7 @@ abstract class EventRepository {
   /// of, so its 404 says nothing about it (#298's rule for households).
   Future<bool> forgetEvent(
     String id, {
-    required int lastWrite,
+    required int? lastWrite,
     required int ticket,
   });
 
@@ -446,8 +460,12 @@ abstract class EventRepository {
   /// dates' own rules. And it takes no [lastWrite] mark. A mark guards a
   /// read's 404 against a newer answer the server may have sent, and nothing
   /// restores a deleted event, so an event written since is removed too
-  /// (#501). A hydrate page already in flight can still cache it again: that
-  /// is the cache's last-write-wins (#589), not this method's.
+  /// (#501).
+  ///
+  /// The delete is kept for the rest of the session, at a ticket taken when
+  /// this is called (#589): a hydrate page or a detail read sent before it
+  /// writes nothing of the event when it lands, and one sent after can. It
+  /// is in memory, so a restart forgets it, as it does every ticket.
   ///
   /// It writes the event, its occurrences, its roster, its policy, its dates'
   /// own rules and everyone's access to it, so [watchEvent] emits null and
@@ -455,10 +473,11 @@ abstract class EventRepository {
   /// list without it, when it removed something.
   ///
   /// Returns true when it removed the event. Returns false, and changes
-  /// nothing, when nothing is cached under [id], or when the event is
-  /// `isDirty` or `isLocalOnly`: the sync queue owns those until the server
-  /// acknowledges them, as [forgetEvent] leaves them. A delete never reaches
-  /// a local-only event, since the server has never heard of it.
+  /// nothing, when the event is `isDirty` or `isLocalOnly`: the sync queue
+  /// owns those until the server acknowledges them, as [forgetEvent] leaves
+  /// them. A delete never reaches a local-only event, since the server has
+  /// never heard of it. Returns false too when nothing is cached under [id],
+  /// with the delete still kept against a read sent before it.
   Future<bool> removeDeletedEvent(String id);
 
   /// Writes [occurrence], which a date write returned, over the cached one
@@ -469,8 +488,12 @@ abstract class EventRepository {
   /// [removeDeletedEvent] leaves them. Stamps the event's generation, as every
   /// event write does, and [watchEvent] emits.
   ///
-  /// Like the other writes of a server answer, this is last-write-wins
-  /// (#589): a detail read in flight may still write the event over it.
+  /// Like the other writes of a server answer, it takes a ticket when it is
+  /// called (#589), for the event's details: a detail read or a hydrate page
+  /// sent before it can't write the date's old copy over it, and a read sent
+  /// after can. While the event is held as removed by [forgetEvent] or
+  /// [removeDeletedEvent] it writes nothing and returns false, and never
+  /// brings the event back.
   ///
   /// A date new to the cache arrives without its own rules, so the event's
   /// cached dates' rules read as not known after it, until the next detail
@@ -483,13 +506,24 @@ abstract class EventRepository {
   ///
   /// Returns false, writing nothing, when the event isn't cached or is
   /// `isDirty` or `isLocalOnly`, or when no such row is cached. Stamps the
-  /// generation, and [watchEvent] emits. Last-write-wins (#589).
+  /// generation, and [watchEvent] emits.
+  ///
+  /// It takes a ticket when it is called (#589), for the event's roster, and
+  /// for the user's own answer too when the row is theirs: a detail read or a
+  /// hydrate page sent before it can't write the old answer back on the
+  /// roster row or on either access row, and one sent after can. While the
+  /// event is held as removed it writes nothing and returns false.
   Future<bool> cacheAttendee(EventAttendee attendee);
 
   /// Removes the cached roster row [attendeeId] of [eventId], whom the server
   /// removed (#510). Returns false, changing nothing, when it wasn't cached
   /// or the event is `isDirty` or `isLocalOnly`. Stamps the generation, and
-  /// [watchEvent] emits. Last-write-wins (#589).
+  /// [watchEvent] emits.
+  ///
+  /// It takes a ticket when it is called (#589), for the event's roster, and
+  /// for the user's own answer too when the row is theirs: a detail read sent
+  /// before it can't bring the row back. While the event is held as removed it
+  /// writes nothing and returns false.
   Future<bool> removeCachedAttendee({
     required String eventId,
     required String attendeeId,
@@ -507,8 +541,11 @@ abstract class EventRepository {
   /// [cacheOccurrence] leaves them. Stamps the event's generation, as every
   /// event write does, and [watchEvent] emits.
   ///
-  /// Like the other writes of a server answer, this is last-write-wins
-  /// (#589): a detail read in flight may still write the event over it.
+  /// Like the other writes of a server answer, it takes a ticket when it is
+  /// called (#589), for the event's details: a detail read or a hydrate page
+  /// sent before it can't write the old row over it. While the event is held
+  /// as removed by [forgetEvent] or [removeDeletedEvent] it writes nothing and
+  /// returns false.
   Future<bool> cacheEventRow(Event event);
 
   /// Writes [policy], the rules a policy edit returned, over the cached
@@ -524,8 +561,10 @@ abstract class EventRepository {
   /// [cacheEventRow] leaves them. Stamps the event's generation, and
   /// [watchEvent] emits.
   ///
-  /// Like the other writes of a server answer, this is last-write-wins
-  /// (#589): a detail read in flight may still write the rules over it.
+  /// Like the other writes of a server answer, it takes a ticket when it is
+  /// called (#589), for the event's details: a detail read sent before it
+  /// can't write the old rules over it. While the event is held as removed it
+  /// writes nothing and returns false.
   Future<bool> cacheEventPolicy(EventPolicy policy);
 
   /// Removes the cached date [occurrenceId] of [eventId], which the server
@@ -533,8 +572,8 @@ abstract class EventRepository {
   ///
   /// Returns false, changing nothing, when it wasn't cached, or the event is
   /// `isDirty` or `isLocalOnly`. Stamps the event's generation when it
-  /// removes one, and [watchEvent] emits. Last-write-wins, as
-  /// [cacheOccurrence] is (#589).
+  /// removes one, and [watchEvent] emits. It is ticketed as [cacheOccurrence]
+  /// is (#589): a detail read sent before it can't bring the date back.
   Future<bool> removeCachedOccurrence({
     required String eventId,
     required String occurrenceId,
@@ -633,6 +672,11 @@ abstract class EventRepository {
   /// [reconciledEventId]. When [completedSyncQueueId] is given, that queue
   /// entry is completed in the same transaction. If any step throws, all of
   /// it rolls back.
+  ///
+  /// The answer takes a ticket when it is called (#589), for all three parts
+  /// of the event, so a page or a detail read sent before it can't write its
+  /// older copy over [server]'s, and it brings back an event a forget or a
+  /// delete removed.
   ///
   /// So a copy of [server] a hydrate cached first is written over, and the
   /// cache holds one event, under the server's id. A repeat of the create

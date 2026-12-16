@@ -549,4 +549,323 @@ void main() {
       },
     );
   });
+
+  group('a forget or a delete is kept for the session (#589)', () {
+    /// The ids the user has access rows for.
+    Future<List<String>> accessIds() async => [
+      for (final row in await (db.select(
+        db.eventAccessTable,
+      )..where((t) => t.userId.equals(_kMe))).get())
+        '${row.eventId}/${row.source}',
+    ];
+
+    /// Forgets `e-1` for the user the way a 404 does: the mark is taken first.
+    Future<bool> forget(int ticket) async => repo.forgetEvent(
+      'e-1',
+      lastWrite: await repo.lastWrite('e-1'),
+      ticket: ticket,
+    );
+
+    test("an earlier 200 that completes after a later 404's forget leaves "
+        'the event forgotten', () async {
+      await cacheDetail(detail(), repo.readTicket());
+      final earlier = repo.readTicket();
+      final later = repo.readTicket();
+
+      expect(await forget(later), isTrue);
+      expect(await cacheDetail(detail(title: 'Earlier'), earlier), isFalse);
+
+      expect(await repo.getEvent('e-1'), isNull);
+      expect(await accessIds(), isEmpty);
+      expect(await db.select(db.eventsTable).get(), isEmpty);
+    });
+
+    test('a hydrate page read before a delete does not bring the event '
+        'back', () async {
+      await cachePage(page(), repo.readTicket());
+      final pageRead = repo.readTicket();
+
+      expect(await repo.removeDeletedEvent('e-1'), isTrue);
+      await cachePage(page(), pageRead);
+
+      expect(await repo.getEvent('e-1'), isNull);
+      expect(await accessIds(), isEmpty);
+      expect(await repo.watchAttendingEvents().first, isEmpty);
+    });
+
+    test('a delete of an event nothing is cached for keeps a read sent '
+        'before it from caching it', () async {
+      // Opened from a link: nothing is cached when the read goes out.
+      final detailRead = repo.readTicket();
+
+      expect(await repo.removeDeletedEvent('e-1'), isFalse);
+      expect(await cacheDetail(detail(), detailRead), isFalse);
+
+      expect(await repo.getEvent('e-1'), isNull);
+      expect(await accessIds(), isEmpty);
+      expect(await db.select(db.eventsTable).get(), isEmpty);
+    });
+
+    test('a detail read left running by a closed screen does not bring a '
+        'deleted event back', () async {
+      await cacheDetail(detail(), repo.readTicket());
+      final closedScreensRead = repo.readTicket();
+
+      expect(await repo.removeDeletedEvent('e-1'), isTrue);
+      expect(await cacheDetail(detail(), closedScreensRead), isFalse);
+
+      expect(await repo.getEvent('e-1'), isNull);
+      expect(await accessIds(), isEmpty);
+    });
+
+    test('a forget the generation check refuses records no removal', () async {
+      await cachePage(page(), repo.readTicket());
+      final mark = (await repo.lastWrite('e-1'))!;
+      final older = repo.readTicket();
+      final forgotten = repo.readTicket();
+
+      // A newer write lands before the 404 does, so the forget is refused.
+      await cachePage(page(title: 'Newer'), repo.readTicket());
+      expect(
+        await repo.forgetEvent('e-1', lastWrite: mark, ticket: forgotten),
+        isFalse,
+      );
+
+      // So a copy read before the refused forget still writes what the newer
+      // page carries none of.
+      // The roster is written, but the page's details are newer, so it says no.
+      expect(await cacheDetail(detail(), older), isFalse);
+      expect(await rosterNames(), ['att-me', 'att-other']);
+      expect(await title(), 'Newer');
+    });
+
+    test(
+      'a forget of an event nothing is cached for records no removal',
+      () async {
+        final before = repo.readTicket();
+        final forgotten = repo.readTicket();
+
+        expect(
+          await repo.forgetEvent('e-1', lastWrite: 1, ticket: forgotten),
+          isFalse,
+        );
+        await cacheDetail(detail(title: 'Read before'), before);
+
+        expect(await title(), 'Read before');
+      },
+    );
+
+    test('a forget for an event nothing was cached for at the read still '
+        'keeps an earlier 200 out', () async {
+      // The first open of an event, from a link: no mark to take, since
+      // nothing was cached when the read went out.
+      final earlier = repo.readTicket();
+      final later = repo.readTicket();
+
+      expect(
+        await repo.forgetEvent('e-1', lastWrite: null, ticket: later),
+        isFalse,
+      );
+      expect(await cacheDetail(detail(title: 'Earlier'), earlier), isFalse);
+
+      expect(await repo.getEvent('e-1'), isNull);
+      expect(await accessIds(), isEmpty);
+      expect(await db.select(db.eventsTable).get(), isEmpty);
+      // A read sent after it brings the event.
+      expect(
+        await cacheDetail(detail(title: 'After'), repo.readTicket()),
+        isTrue,
+      );
+      expect(await title(), 'After');
+    });
+
+    test('a forget with no mark that finds the event cached since records no '
+        'removal', () async {
+      final older = repo.readTicket();
+      final forgotten = repo.readTicket();
+
+      // Written after the read went out, so newer news than its 404.
+      await cachePage(page(), repo.readTicket());
+      expect(
+        await repo.forgetEvent('e-1', lastWrite: null, ticket: forgotten),
+        isFalse,
+      );
+
+      expect(await title(), 'Game night');
+      expect(await cacheDetail(detail(), older), isFalse);
+      expect(await rosterNames(), ['att-me', 'att-other']);
+    });
+
+    test("a forget with no mark leaves another user's copy alone", () async {
+      final otherUser = repoFor(_kOther);
+      await cacheDetail(detail(), otherUser.readTicket(), as: otherUser);
+
+      expect(
+        await repo.forgetEvent(
+          'e-1',
+          lastWrite: null,
+          ticket: repo.readTicket(),
+        ),
+        isFalse,
+      );
+
+      expect(await otherUser.getEvent('e-1'), isNotNull);
+    });
+
+    test('a read sent after the forget brings the event back', () async {
+      await cacheDetail(detail(), repo.readTicket());
+      expect(await forget(repo.readTicket()), isTrue);
+      expect(await repo.getEvent('e-1'), isNull);
+
+      expect(
+        await cacheDetail(detail(title: 'Back'), repo.readTicket()),
+        isTrue,
+      );
+
+      expect(await title(), 'Back');
+      expect(await accessIds(), ['e-1/read']);
+    });
+
+    test('a read sent after a delete brings the event back', () async {
+      await cacheDetail(detail(), repo.readTicket());
+      expect(await repo.removeDeletedEvent('e-1'), isTrue);
+
+      await cachePage(page(title: 'Back'), repo.readTicket());
+
+      expect(await title(), 'Back');
+    });
+
+    test('a copy read before a forget stays older than it after a newer page '
+        'brought the event back', () async {
+      await cacheDetail(detail(), repo.readTicket());
+      final beforeForget = repo.readTicket();
+      expect(await forget(repo.readTicket()), isTrue);
+      await cachePage(page(title: 'Back'), repo.readTicket());
+
+      // The page carries no roster, so only the forget keeps the old one out.
+      expect(await cacheDetail(detail(title: 'Old'), beforeForget), isFalse);
+
+      expect(await title(), 'Back');
+      expect(await repo.getEvent('e-1'), isNotNull);
+      expect(await rosterNames(), isEmpty);
+    });
+
+    test("a page read before a create's deleted replay does not bring the "
+        'event back', () async {
+      final created = await repo.create(
+        EventDraft(
+          title: 'Game night',
+          occurrences: [
+            EventOccurrenceDraft(startDate: DateTime.utc(2026, 11)),
+          ],
+        ),
+      );
+      final pageRead = repo.readTicket();
+
+      await repo.reconcileCreatedEvent(
+        testSnapshot('e-1'),
+        localId: created.event.id,
+        deleted: true,
+        completedSyncQueueId: created.syncQueueId,
+      );
+      await cachePage(page(), pageRead);
+
+      expect(await repo.getEvent('e-1'), isNull);
+      expect(await accessIds(), isEmpty);
+      // A page read after it can.
+      await cachePage(page(title: 'After'), repo.readTicket());
+      expect(await title(), 'After');
+    });
+
+    group('a write answer after a forget', () {
+      late EventRepositoryImpl otherUser;
+      late int pageRead;
+
+      setUp(() async {
+        // Another user holds the event, so its row survives the forget.
+        otherUser = repoFor(_kOther);
+        await cacheDetail(
+          detail(title: 'Held by the other'),
+          otherUser.readTicket(),
+          as: otherUser,
+        );
+        await cacheDetail(detail(), repo.readTicket());
+        pageRead = repo.readTicket();
+        expect(await forget(repo.readTicket()), isTrue);
+        expect(await otherUser.getEvent('e-1'), isNotNull);
+      });
+
+      test('writes nothing and keeps the removal', () async {
+        final held = await otherUser.getEvent('e-1');
+        final writers = <String, Future<bool> Function()>{
+          'cacheOccurrence': () => repo.cacheOccurrence(
+            testOccurrence('e-1-o1').copyWith(label: 'Moved'),
+          ),
+          'cacheAttendee': () => repo.cacheAttendee(
+            other(EventParticipationStatus.maybe),
+          ),
+          'removeCachedAttendee': () => repo.removeCachedAttendee(
+            eventId: 'e-1',
+            attendeeId: 'att-other',
+          ),
+          'cacheEventRow': () =>
+              repo.cacheEventRow(testEvent('e-1', title: 'Edited')),
+          'cacheEventPolicy': () => repo.cacheEventPolicy(testPolicy()),
+          'removeCachedOccurrence': () => repo.removeCachedOccurrence(
+            eventId: 'e-1',
+            occurrenceId: 'e-1-o1',
+          ),
+        };
+
+        for (final MapEntry(key: name, value: write) in writers.entries) {
+          expect(await write(), isFalse, reason: name);
+          expect(await otherUser.getEvent('e-1'), held, reason: name);
+        }
+
+        // A page read before the forget stays out, whatever the answers
+        // above did.
+        await cachePage(page(), pageRead);
+        expect(await repo.getEvent('e-1'), isNull);
+        expect(await accessIds(), isEmpty);
+
+        // A read sent after the forget clears it, and the writers work again.
+        await cacheDetail(detail(), repo.readTicket());
+        expect(
+          await repo.cacheEventRow(testEvent('e-1', title: 'Edited')),
+          isTrue,
+        );
+      });
+
+      test("a create's answer for the event clears the removal", () async {
+        final created = await repo.create(
+          EventDraft(
+            title: 'Game night',
+            occurrences: [
+              EventOccurrenceDraft(startDate: DateTime.utc(2026, 11)),
+            ],
+          ),
+        );
+
+        await repo.reconcileCreatedEvent(
+          testSnapshot(
+            'e-1',
+            title: 'From the create',
+            attendees: [me(EventParticipationStatus.attending)],
+          ),
+          localId: created.event.id,
+          deleted: false,
+          completedSyncQueueId: created.syncQueueId,
+        );
+
+        expect(await title(), 'From the create');
+        expect(
+          await repo.cacheEventRow(testEvent('e-1', title: 'Edited')),
+          isTrue,
+        );
+        // And a page read before the forget is still older than it.
+        await cachePage(page(title: 'Stale'), pageRead);
+        expect(await title(), 'Edited');
+      });
+    });
+  });
 }

@@ -462,6 +462,155 @@ void main() {
     });
   });
 
+  group('two reads of one event over the real cache (#589)', () {
+    // Open an event, go back and open it again while the first read is out:
+    // two blocs each send a read, and the first one's answer can land last.
+    late ServerDatabase db;
+    late EventRepositoryImpl cached;
+
+    setUp(() {
+      db = inMemoryServerDatabase();
+      cached = EventRepositoryImpl(
+        db,
+        userId: 'user-me',
+        syncQueue: SyncQueueRepositoryImpl(
+          db,
+          const LocalClockService(),
+          userId: 'user-me',
+        ),
+        clock: const LocalClockService(),
+      );
+    });
+
+    tearDown(() => db.close());
+
+    /// A detail bloc for `e-1` over the real cache, whose read is answered by
+    /// the returned completer, and that has sent it.
+    Future<
+      ({
+        EventDetailBloc bloc,
+        FakeEventRemote remote,
+        Completer<EventSnapshot> answer,
+      })
+    >
+    open() async {
+      final answer = Completer<EventSnapshot>();
+      final remote = FakeEventRemote.detail((_) => answer.future);
+      final bloc = EventDetailBloc(
+        eventId: 'e-1',
+        repository: cached,
+        remote: remote,
+      );
+      addTearDown(bloc.close);
+      while (remote.detailRequests.isEmpty) {
+        await pumpEventQueue();
+      }
+      return (bloc: bloc, remote: remote, answer: answer);
+    }
+
+    Future<void> cacheOnce() => cached.cacheEvent(
+      _snapshot(title: 'Cached'),
+      source: EventAccessSource.read,
+      ticket: cached.readTicket(),
+    );
+
+    test("the first read's 200 landing after the second's leaves the second "
+        'cached', () async {
+      final first = await open();
+      final second = await open();
+
+      second.answer.complete(_snapshot(title: 'Second'));
+      await pumpEventQueue();
+      first.answer.complete(_snapshot(title: 'First'));
+      await pumpEventQueue();
+
+      expect((await cached.getEvent('e-1'))?.event.title, 'Second');
+    });
+
+    test("the first read's 200 landing after the second's waits on no cache "
+        'answer', () async {
+      final first = await open();
+      final second = await open();
+      final policy = EventPolicy(
+        id: 'p-1',
+        eventId: 'e-1',
+        allowMemberInvites: true,
+        allowGuestInvites: false,
+        restrictToGameCategories: false,
+        requireHostApprovalToJoin: false,
+        allowSpectators: false,
+        strictCapacity: false,
+        gameAdditionMode: GameAdditionMode.direct,
+        restrictToAttendeePool: false,
+        voteThresholdType: VoteThresholdType.simpleMajority,
+        voteQuorumType: VoteQuorumType.none,
+        voteEligibility: VoteEligibility.allAttendees,
+        interestedWeight: InterestedWeight.asAbstain,
+        createdAt: DateTime.utc(2026),
+        updatedAt: DateTime.utc(2026),
+      );
+
+      second.answer.complete(_snapshot(title: 'Second'));
+      await pumpEventQueue();
+      first.answer.complete(
+        _snapshot(
+          title: 'First',
+        ).copyWith(policy: policy, occurrencePolicies: const []),
+      );
+      await pumpEventQueue();
+
+      // Its details were refused, so nothing is on its way to the cache.
+      final state = first.bloc.state as EventDetailReady;
+      expect(state.occurrencePoliciesArriving, isFalse);
+      expect(state.reading, isFalse);
+    });
+
+    test("the first read's 200 landing after the second's 404 leaves an event "
+        'nothing was cached for forgotten', () async {
+      // Opened from a link: nothing is cached when either read goes out.
+      final first = await open();
+      final second = await open();
+
+      second.answer.completeError(const EventRemoteNotFoundException('gone'));
+      await second.bloc.stream
+          .firstWhere((state) => state is EventDetailNotFound)
+          .timeout(const Duration(seconds: 5));
+
+      first.answer.complete(_snapshot(title: 'First'));
+      await pumpEventQueue();
+
+      expect(await cached.getEvent('e-1'), isNull);
+      expect(await db.select(db.eventAccessTable).get(), isEmpty);
+      // The cache refused its copy outright, so no answer is on its way:
+      // the screen it opened settles rather than spinning.
+      expect(first.bloc.state, isA<EventDetailNotFound>());
+    });
+
+    test("the first read's 200 landing after the second's 404 leaves the "
+        'event forgotten', () async {
+      await cacheOnce();
+      final first = await open();
+      final second = await open();
+
+      second.answer.completeError(
+        const EventRemoteNotFoundException('gone'),
+      );
+      await second.bloc.stream
+          .firstWhere((state) => state is EventDetailNotFound)
+          .timeout(const Duration(seconds: 5));
+      expect(await cached.getEvent('e-1'), isNull);
+
+      first.answer.complete(_snapshot(title: 'First'));
+      await pumpEventQueue();
+
+      expect(await cached.getEvent('e-1'), isNull);
+      expect(await db.select(db.eventAccessTable).get(), isEmpty);
+      // The cache refused its copy outright, so no answer is on its way:
+      // the screen it opened settles rather than spinning.
+      expect(first.bloc.state, isA<EventDetailNotFound>());
+    });
+  });
+
   group('the ticket (#589)', () {
     test('the detail read writes with the ticket it took before its request '
         '(#589)', () async {
@@ -709,18 +858,19 @@ void main() {
       cache.add(null);
       await settle();
       when(() => repository.lastWrite('e-1')).thenAnswer((_) async => 8);
-      read.completeError(const EventRemoteNotFoundException('gone'));
-      await settle();
-      cache.add(_detail());
-      await settle();
-
-      verifyNever(
+      // The repository finds the event cached by now and records nothing.
+      when(
         () => repository.forgetEvent(
           any(),
           lastWrite: any(named: 'lastWrite'),
           ticket: any(named: 'ticket'),
         ),
-      );
+      ).thenAnswer((_) async => false);
+      read.completeError(const EventRemoteNotFoundException('gone'));
+      await settle();
+      cache.add(_detail());
+      await settle();
+
       expect(bloc.state, readyWith(detail: _detail(), refreshFailed: isFalse));
       expect(states, isNot(contains(const EventDetailError())));
     });
@@ -749,8 +899,17 @@ void main() {
       expect(bloc.state, const EventDetailNotFound());
     });
 
-    test('a 404 over nothing cached forgets nothing', () async {
+    test('a 404 over nothing cached has nothing to forget, and still keeps '
+        'the 404 (#589)', () async {
       when(() => repository.lastWrite('e-1')).thenAnswer((_) async => null);
+      when(() => repository.readTicket()).thenReturn(5);
+      when(
+        () => repository.forgetEvent(
+          any(),
+          lastWrite: any(named: 'lastWrite'),
+          ticket: any(named: 'ticket'),
+        ),
+      ).thenAnswer((_) async => false);
       final bloc = build(
         remote: failing(const EventRemoteNotFoundException('gone')),
       );
@@ -760,13 +919,11 @@ void main() {
       await settle();
 
       expect(bloc.state, const EventDetailNotFound());
-      verifyNever(
-        () => repository.forgetEvent(
-          any(),
-          lastWrite: any(named: 'lastWrite'),
-          ticket: any(named: 'ticket'),
-        ),
-      );
+      // With no mark, so the repository records the removal at the ticket
+      // and deletes nothing.
+      verify(
+        () => repository.forgetEvent('e-1', lastWrite: null, ticket: 5),
+      ).called(1);
     });
 
     test('a retry in not found reads and forgets nothing more', () async {

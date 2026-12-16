@@ -326,6 +326,20 @@ class EventRepositoryImpl with WatchDisposal implements EventRepository {
     };
   }
 
+  /// Records that event [id] was removed by a read's 404 or a delete, at
+  /// [ticket], and that no copy read before it may write any of its parts.
+  /// Returns whether it did: a removal older than one already recorded is
+  /// not recorded.
+  bool _recordRemoval(String id, int ticket) {
+    if (!_removals.removed(id, ticket)) return false;
+    // Kept apart from the removal, which a newer copy clears: a copy read
+    // before this removal stays older than it whatever came since.
+    for (final part in _EventCachePart.values) {
+      _partTickets.removed(_part(id, part), ticket);
+    }
+    return true;
+  }
+
   /// Gives each of [eventIds] the next generation, in [b], after the batch
   /// has written them.
   ///
@@ -627,10 +641,10 @@ class EventRepositoryImpl with WatchDisposal implements EventRepository {
       switch (source) {
         // The list speaks for the user's own attendance, so its answer goes
         // on their `attending` row, null included, over whatever an earlier
-        // read left there: the last write wins (#667, #589).
+        // read left there (#667). The newer copy wins, by ticket (#589): an
+        // answer a newer copy has written is left as it is, but the row that
+        // records the event on the list still goes on.
         case EventAccessSource.attending:
-          // An answer a newer copy has written is left as it is, but the
-          // row that records the event on the list still goes on (#589).
           b
             ..insertAll(
               _db.eventAccessTable,
@@ -963,6 +977,11 @@ class EventRepositoryImpl with WatchDisposal implements EventRepository {
       //    local id replaces it. A deleted event's copy goes instead.
       if (deleted) {
         await _deleteServerCopy(serverId);
+        // Deleted for everyone, so a page or a detail read sent before this
+        // answer must not bring it back (#589). Not one the queue still owns.
+        if ((await _queueOwnedIds([serverId])).isEmpty) {
+          _recordRemoval(serverId, ticket);
+        }
       } else {
         final roster = server.attendees;
         // Attended, unless the roster leaves the creator off: a repeat
@@ -1244,7 +1263,7 @@ class EventRepositoryImpl with WatchDisposal implements EventRepository {
   @override
   Future<bool> forgetEvent(
     String id, {
-    required int lastWrite,
+    required int? lastWrite,
     required int ticket,
   }) async {
     checkNotDisposed();
@@ -1256,6 +1275,14 @@ class EventRepositoryImpl with WatchDisposal implements EventRepository {
       final event = await (_db.select(
         _db.eventsTable,
       )..where((t) => t.id.equals(id) & _readableEvent(t))).getSingleOrNull();
+      if (lastWrite == null) {
+        // Nothing was cached for this user when the read went out, so there
+        // is nothing to remove. One cached since was written after the
+        // read, which may be newer news than its 404. Otherwise the 404 is
+        // kept, so a 200 read before it can't cache the event (#589).
+        if (event == null) _recordRemoval(id, ticket);
+        return false;
+      }
       if (event == null || event.isDirty || event.isLocalOnly) return false;
       // Nor one written since the read was sent, which may be newer news
       // than its 404, as the purge leaves one alone.
@@ -1279,6 +1306,11 @@ class EventRepositoryImpl with WatchDisposal implements EventRepository {
       )..where((t) => t.userId.equals(_userId) & t.eventId.equals(id))).go();
 
       await _deleteUnreachable({id});
+      // Kept for the session, at the ticket of the read that was refused: a
+      // copy read before it, landing later, does not bring the event back
+      // (#589). Only now that it forgot: one the generation check refused
+      // leaves the cache as it is, and so leaves later copies alone.
+      _recordRemoval(id, ticket);
       return true;
     });
   }
@@ -1286,6 +1318,8 @@ class EventRepositoryImpl with WatchDisposal implements EventRepository {
   @override
   Future<bool> removeDeletedEvent(String id) async {
     checkNotDisposed();
+    // The delete's answer has arrived: ticketed now (#589).
+    final ticket = _tickets.take();
     return _db.transaction(() async {
       // Any user's copy, and with no mark: the server deleted the event for
       // everyone, so it needn't be one this user can read, and nothing
@@ -1295,9 +1329,19 @@ class EventRepositoryImpl with WatchDisposal implements EventRepository {
       final cached = await (_db.select(
         _db.eventsTable,
       )..where((t) => t.id.equals(id))).getSingleOrNull();
-      if (cached == null || cached.isDirty || cached.isLocalOnly) return false;
+      if (cached == null) {
+        // Nothing to delete, but a read sent before the delete may still be
+        // out, as on a first open from a link. The delete is kept all the
+        // same, so its 200 can't cache the event (#589).
+        _recordRemoval(id, ticket);
+        return false;
+      }
+      if (cached.isDirty || cached.isLocalOnly) return false;
 
       await _deleteServerCopy(id);
+      // Kept for the session, so a page or a detail read sent before the
+      // delete does not bring the event back (#589).
+      _recordRemoval(id, ticket);
       return true;
     });
   }

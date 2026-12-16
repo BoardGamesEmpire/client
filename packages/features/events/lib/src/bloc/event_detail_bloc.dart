@@ -27,8 +27,9 @@ import 'package:session_check/session_check.dart';
 /// - cache: a detail; the read: any other; state: ready: a populated
 ///   cache is never hidden.
 /// - cache: null; the read: 404, its forget running; state: not found.
-/// - cache: null or an error; the read: succeeded, and no answer since
-///   its write; state: loading.
+/// - cache: null or an error; the read: succeeded, the cache holding the
+///   event for this user after its write, and no answer since; state:
+///   loading.
 /// - cache: null or an error; the read: the user's, running; state:
 ///   error, `refreshing`.
 /// - cache: null or an error; the read: the open's, running; state:
@@ -38,7 +39,9 @@ import 'package:session_check/session_check.dart';
 /// - cache: nothing yet; the read: not started; state: loading.
 /// - cache: null; the read: failed; state: error.
 /// - cache: null; the read: succeeded, overtaken, or never run; state:
-///   not found.
+///   not found. A read whose copy the cache refused outright, as for an
+///   event deleted or forgotten after its request went out (#589), leaves
+///   nothing on the way, and lands here.
 /// - cache: ended; the read: any; state: error where the cases above say
 ///   loading, else theirs.
 ///
@@ -490,7 +493,9 @@ class EventDetailBloc extends Bloc<EventDetailEvent, EventDetailState> {
     final failedBefore = _outcome == EventDetailReadOutcome.failed;
     _outcome = event.outcome;
     final succeeded = event.outcome == EventDetailReadOutcome.succeeded;
-    _writePending = succeeded;
+    // Only while the cache holds the event: one it refused outright has no
+    // answer coming (#589).
+    _writePending = succeeded && event.cacheHolds;
     // Sure to change what the cache holds, so sure to be answered, unless
     // the cache declined the write, as an event the sync queue owns, or has
     // ended and nothing answers any more.
@@ -591,12 +596,19 @@ class EventDetailBloc extends Bloc<EventDetailEvent, EventDetailState> {
       return _settle(eventId, EventDetailReadOutcome.failed);
     }
     final bool written;
+    final bool held;
     try {
       written = await _repository.cacheEvent(
         snapshot,
         source: EventAccessSource.read,
         ticket: ticket,
       );
+      // A copy whose details the cache refused may still have recorded the
+      // event for this user, and the cache's answer with it is then on its
+      // way, or here. One it refused outright, as for an event deleted or
+      // forgotten after the request went out, leaves nothing to wait for
+      // (#589).
+      held = written || await _repository.lastWrite(eventId) != null;
     } on Object catch (error, stackTrace) {
       _logger.warn(
         'Event detail read could not be written to the cache',
@@ -615,6 +627,7 @@ class EventDetailBloc extends Bloc<EventDetailEvent, EventDetailState> {
       carriedOccurrencePolicies:
           snapshot.policy != null && snapshot.occurrencePolicies != null,
       cacheWritten: written,
+      cacheHolds: held,
     );
   }
 
@@ -624,6 +637,7 @@ class EventDetailBloc extends Bloc<EventDetailEvent, EventDetailState> {
     bool rosterWithheld = false,
     bool carriedOccurrencePolicies = false,
     bool cacheWritten = false,
+    bool cacheHolds = false,
   }) {
     if (_closing) return;
     add(
@@ -633,6 +647,7 @@ class EventDetailBloc extends Bloc<EventDetailEvent, EventDetailState> {
         rosterWithheld: rosterWithheld,
         carriedOccurrencePolicies: carriedOccurrencePolicies,
         cacheWritten: cacheWritten,
+        cacheHolds: cacheHolds,
       ),
     );
   }
@@ -654,8 +669,9 @@ class EventDetailBloc extends Bloc<EventDetailEvent, EventDetailState> {
     int? ticket,
   ) async {
     try {
-      if (lastWrite != null &&
-          ticket != null &&
+      // Even with nothing cached when the read went out, so the 404 is kept
+      // against a 200 that was read before it (#589).
+      if (ticket != null &&
           await _repository.forgetEvent(
             eventId,
             lastWrite: lastWrite,
