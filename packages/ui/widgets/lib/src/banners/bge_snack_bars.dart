@@ -27,6 +27,11 @@ extension BgeSnackBars on ScaffoldMessengerState {
   /// [duration] is how long a bar with no action stays; null is Flutter's
   /// own.
   ///
+  /// [persist] keeps a bar with no action until it is closed or replaced,
+  /// with the same close icon. Use it for a message too long to read in
+  /// a bar's few seconds that the user has to act on, such as the steps to
+  /// fix a failure (#55).
+  ///
   /// [onFront] is called as the bar reaches the front of the queue, once for
   /// each Scaffold showing it: the messenger builds only the bar there, and
   /// this is called as it is first built, in the frame its entrance starts.
@@ -40,6 +45,7 @@ extension BgeSnackBars on ScaffoldMessengerState {
     String message, {
     SnackBarAction? action,
     Duration? duration,
+    bool persist = false,
     VoidCallback? onFront,
   }) {
     clearSnackBars();
@@ -47,18 +53,21 @@ extension BgeSnackBars on ScaffoldMessengerState {
     final content = onFront == null
         ? text
         : _AtFront(onFront: onFront, child: text);
-    final showCloseIcon = action == null ? null : true;
+    final stays = persist || action != null;
+    final showCloseIcon = stays ? true : null;
     return showSnackBar(
       duration == null
           ? SnackBar(
               content: content,
               action: action,
               showCloseIcon: showCloseIcon,
+              persist: stays,
             )
           : SnackBar(
               content: content,
               action: action,
               showCloseIcon: showCloseIcon,
+              persist: stays,
               duration: duration,
             ),
     );

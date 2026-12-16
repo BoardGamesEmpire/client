@@ -17,15 +17,18 @@ const _longName = 'Riverside Library Tuesday Boardgame Club';
 /// The servers on the device, the orchestrator they are connected through,
 /// and the app the screen is shown in.
 class _Harness {
-  _Harness({String alphaName = 'Alpha', this._listing})
-    : registered = FakeRegisteredServers([
-        testRegisteredServer('alpha', alphaName),
-        testRegisteredServer('beta', 'Beta'),
-        testRegisteredServer('gamma', 'Gamma'),
-      ]),
-      orchestrator = FakeServerOrchestrator()
-        ..activate('alpha')
-        ..connect('beta') {
+  _Harness({
+    String alphaName = 'Alpha',
+    this._listing,
+    this.classifyFailure = _classifiesAsOther,
+  }) : registered = FakeRegisteredServers([
+         testRegisteredServer('alpha', alphaName),
+         testRegisteredServer('beta', 'Beta'),
+         testRegisteredServer('gamma', 'Gamma'),
+       ]),
+       orchestrator = FakeServerOrchestrator()
+         ..activate('alpha')
+         ..connect('beta') {
     addTearDown(registered.close);
     addTearDown(orchestrator.close);
   }
@@ -36,6 +39,11 @@ class _Harness {
 
   /// What the screen lists from, when it isn't [registered].
   final RegisteredServers? _listing;
+
+  /// What the platform makes of a failed pick (#55).
+  final FailureKind Function(Object error) classifyFailure;
+
+  static FailureKind _classifiesAsOther(Object _) => const OtherFailure();
 
   Widget app({ThemeData? theme, String initialLocation = AppRoutes.servers}) {
     router = GoRouter(
@@ -52,6 +60,7 @@ class _Harness {
               registered: _listing ?? registered,
               orchestrator: orchestrator,
             ),
+            classifyFailure: classifyFailure,
           ),
         ),
         GoRoute(
@@ -234,6 +243,34 @@ void main() {
       find.widgetWithText(SnackBar, "Couldn't switch servers. Try again."),
       findsOneWidget,
     );
+    expect(find.byType(ServersScreen), findsOneWidget);
+  });
+
+  testWidgets('a pick failing as LocalDataTooNew says to install the newer '
+      'version (#55)', (tester) async {
+    final error = StateError('downgrade');
+    final harness = _Harness(
+      classifyFailure: (e) => identical(e, error)
+          ? const LocalDataTooNew(onDisk: 28, supported: 27)
+          : const OtherFailure(),
+    );
+    harness.orchestrator.onActivate = (_) async => throw error;
+    await harness.pump(tester);
+
+    await tester.tap(_row('beta'));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.widgetWithText(
+        SnackBar,
+        "This server's data on this device was saved by a newer version of "
+        'the app. Install the latest version to open it. '
+        '(Data version 28; this app reads up to 27.)',
+      ),
+      findsOneWidget,
+    );
+    // Too long to read in a bar's few seconds, so it stays until closed.
+    expect(tester.widget<SnackBar>(find.byType(SnackBar)).persist, isTrue);
     expect(find.byType(ServersScreen), findsOneWidget);
   });
 

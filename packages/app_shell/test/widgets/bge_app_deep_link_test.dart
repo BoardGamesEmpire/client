@@ -146,6 +146,7 @@ void main() {
     required String? Function() activeId,
     required Map<String, String> knownServers,
     _MockServerOrchestrator? orchestrator,
+    FailureKind Function(Object error)? classifyFailureWhen,
   }) {
     final mock = orchestrator ?? _MockServerOrchestrator();
     when(() => mock.activeServerId).thenAnswer((_) => activeId());
@@ -154,6 +155,7 @@ void main() {
         orchestrator: mock,
         activeServerScope: scope,
         knownServerLookup: _FakeLookup(knownServers),
+        classifyFailureWhen: classifyFailureWhen ?? (_) => const OtherFailure(),
       ),
       hydratedStorageInitializer: noopHydrated,
     );
@@ -187,6 +189,7 @@ void main() {
     FakeAuthRepository secondRepo, {
     FakeAuthRepository? firstRepo,
     UserSessionScope? firstSession,
+    FailureKind Function(Object error)? classifyFailureWhen,
   }) {
     final first = buildActiveServer(
       firstRepo ?? FakeAuthRepository(initialSession: testAuthResponse()),
@@ -236,6 +239,7 @@ void main() {
       activeId: () => activeId,
       knownServers: {'bge-1': first.serverId, 'bge-2': second.serverId},
       orchestrator: orchestrator,
+      classifyFailureWhen: classifyFailureWhen,
     );
     return (cubit: cubit, orchestrator: orchestrator);
   }
@@ -770,6 +774,37 @@ void main() {
     );
     expect(location(tester), before);
     expect(holder.peek, isNull);
+  });
+
+  testWidgets('a link whose switch fails on local data newer than the app '
+      'says to install the newer version (#55)', (tester) async {
+    final holder = buildHolder();
+    final failure = StateError('downgrade');
+    final (:cubit, :orchestrator) = buildTwoServerCubit(
+      FakeAuthRepository(initialSession: testAuthResponse()),
+      classifyFailureWhen: (e) => identical(e, failure)
+          ? const LocalDataTooNew(onDisk: 28, supported: 27)
+          : const OtherFailure(),
+    );
+    when(
+      () => orchestrator.connectServer(
+        any(),
+        makeActive: any(named: 'makeActive'),
+      ),
+    ).thenAnswer((_) async => throw failure);
+    await pumpApp(tester, cubit, holder: holder);
+
+    holder.set(secondServerLink);
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('Install the latest version'), findsOneWidget);
+    expect(
+      find.textContaining('Data version 28; this app reads up to 27'),
+      findsOneWidget,
+    );
+    // Too long to read in a bar's few seconds, so it stays until closed.
+    expect(tester.widget<SnackBar>(find.byType(SnackBar)).persist, isTrue);
+    expect(find.text("Couldn't open that link."), findsNothing);
   });
 
   testWidgets('with no holder, nothing is wired', (tester) async {

@@ -122,6 +122,21 @@ void main() {
       expect(find.byIcon(Icons.close), findsNothing);
     });
 
+    testWidgets('a persistent bar with no action outlives its duration and '
+        'closes from its close icon (#55)', (tester) async {
+      final messenger = await _pumpHost(tester);
+
+      messenger.replaceSnackBar('Install the latest version.', persist: true);
+      await tester.pump();
+      await _pastOneLifetime(tester);
+
+      expect(find.text('Install the latest version.'), findsOneWidget);
+      await tester.tap(find.byIcon(Icons.close));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(SnackBar), findsNothing);
+    });
+
     testWidgets("with no duration, the bar keeps Flutter's own", (
       tester,
     ) async {

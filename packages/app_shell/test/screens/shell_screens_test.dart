@@ -173,7 +173,8 @@ void main() {
       VoidCallback? onRetry,
       VoidCallback? onReset,
       bool localDataInUse = false,
-      bool isWeb = false,
+      LocalDataScope localDataScope = LocalDataScope.device,
+      FailureKind failure = const OtherFailure(),
       ThemeData? theme,
     }) => _wrap(
       BootstrapErrorScreen(
@@ -181,7 +182,8 @@ void main() {
         onRetry: onRetry ?? () {},
         onReset: onReset ?? () {},
         localDataInUse: localDataInUse,
-        isWeb: isWeb,
+        localDataScope: localDataScope,
+        failure: failure,
       ),
       theme: theme,
     );
@@ -271,9 +273,16 @@ void main() {
       expect(find.textContaining("couldn't finish starting"), findsNothing);
     });
 
-    testWidgets('on web, the confirmation names unsent changes and not the '
-        'server list', (tester) async {
-      await tester.pumpWidget(buildScreen(canOfferReset: true, isWeb: true));
+    testWidgets('the reset confirmation takes its body from localDataScope '
+        '(#953): browser names unsent changes and not the server list', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        buildScreen(
+          canOfferReset: true,
+          localDataScope: LocalDataScope.browser,
+        ),
+      );
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(BootstrapErrorScreen.resetButtonKey));
       await tester.pumpAndSettle();
@@ -285,7 +294,8 @@ void main() {
       expect(find.textContaining('list of servers'), findsNothing);
     });
 
-    testWidgets('on native, the confirmation names the server list', (
+    testWidgets('the reset confirmation takes its body from localDataScope '
+        '(#953): device names the server list', (
       tester,
     ) async {
       await tester.pumpWidget(buildScreen(canOfferReset: true));
@@ -294,6 +304,92 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.textContaining('list of servers'), findsOneWidget);
+    });
+
+    group('a local database saved by a newer version (#55)', () {
+      const tooNew = LocalDataTooNew(onDisk: 28, supported: 27);
+
+      testWidgets('LocalDataTooNew on device scope shows the install wording '
+          'with both versions', (tester) async {
+        await tester.pumpWidget(buildScreen(failure: tooNew));
+        await tester.pumpAndSettle();
+
+        expect(
+          find.textContaining('Install the latest version'),
+          findsOneWidget,
+        );
+        expect(
+          find.textContaining('Data version 28; this app reads up to 27'),
+          findsOneWidget,
+        );
+        expect(find.textContaining("couldn't finish starting"), findsNothing);
+      });
+
+      testWidgets('LocalDataTooNew on browser scope shows the server wording', (
+        tester,
+      ) async {
+        await tester.pumpWidget(
+          buildScreen(
+            failure: tooNew,
+            localDataScope: LocalDataScope.browser,
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(
+          find.textContaining('once your server is updated'),
+          findsOneWidget,
+        );
+        expect(
+          find.textContaining('Data version 28; this app reads up to 27'),
+          findsOneWidget,
+        );
+        expect(find.textContaining('Install the latest version'), findsNothing);
+      });
+
+      testWidgets('localDataInUse wins over LocalDataTooNew', (tester) async {
+        await tester.pumpWidget(
+          buildScreen(failure: tooNew, localDataInUse: true),
+        );
+        await tester.pumpAndSettle();
+
+        expect(
+          find.textContaining('open in another tab or window'),
+          findsOneWidget,
+        );
+        expect(find.textContaining('Install the latest version'), findsNothing);
+      });
+
+      testWidgets('keeps the reset offered beside the downgrade wording', (
+        tester,
+      ) async {
+        await tester.pumpWidget(
+          buildScreen(failure: tooNew, canOfferReset: true),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.byKey(BootstrapErrorScreen.resetButtonKey), findsOneWidget);
+        expect(
+          find.textContaining('Install the latest version'),
+          findsOneWidget,
+        );
+      });
+
+      testWidgets('the downgrade body is in the live region', (tester) async {
+        final semantics = tester.ensureSemantics();
+        await tester.pumpWidget(buildScreen(failure: tooNew));
+        await tester.pumpAndSettle();
+
+        // The title and the body are one merged live-region node.
+        final node = tester.getSemantics(find.text('Startup failed'));
+        expect(node, isSemantics(isLiveRegion: true));
+        expect(node.label, contains('Install the latest version'));
+        expect(
+          node.label,
+          contains('Data version 28; this app reads up to 27'),
+        );
+        semantics.dispose();
+      });
     });
 
     testWidgets('cancelling the confirmation performs no reset', (
@@ -328,6 +424,7 @@ void main() {
               canOfferReset: true,
               onRetry: () {},
               onReset: () {},
+              localDataScope: LocalDataScope.device,
             ),
             theme: BgeTheme.light(),
           ),

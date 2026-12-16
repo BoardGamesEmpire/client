@@ -809,14 +809,19 @@ class _BgeAppState extends State<BgeApp> {
     final context = _rootMessenger.currentContext;
     if (messenger == null || context == null) return;
     final l10n = ShellLocalizations.of(context);
-    messenger.replaceSnackBar(switch (failure) {
-      DeepLinkLookupFailed() => l10n.shellDeepLinkOpenFailed,
-      DeepLinkActivationFailed(:final error) => serverActivationFailureText(
+    final (:message, :persist) = switch (failure) {
+      DeepLinkLookupFailed() => (
+        message: l10n.shellDeepLinkOpenFailed,
+        persist: false,
+      ),
+      DeepLinkActivationFailed(:final error) => serverActivationFailure(
         l10n,
         error,
         fallback: l10n.shellDeepLinkOpenFailed,
+        classify: widget.bootstrapCubit.classifyFailure,
       ),
-    });
+    };
+    messenger.replaceSnackBar(message, persist: persist);
   }
 
   /// Resolves an **optional** device-global service from
@@ -4251,6 +4256,7 @@ class _BgeAppState extends State<BgeApp> {
         registered: registered,
         orchestrator: orchestrator,
       ),
+      classifyFailure: widget.bootstrapCubit.classifyFailure,
     );
   }
 

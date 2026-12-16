@@ -277,6 +277,7 @@ void main() {
     bool firstRun = false,
     UnsentChangesNoticeRepository? unsentChanges,
     PendingDeepLinkHolder? holder,
+    FailureKind Function(Object error)? classifyFailureWhen,
   }) async {
     orchestrator = FakeServerOrchestrator();
     addTearDown(orchestrator.close);
@@ -306,6 +307,7 @@ void main() {
 
     final cubit = AppBootstrapCubit(
       platformBootstrap: FakePlatformBootstrap(
+        classifyFailureWhen: classifyFailureWhen ?? (_) => const OtherFailure(),
         outcomes: [
           if (native)
             BootstrapResult(
@@ -853,6 +855,35 @@ void main() {
       expect(cubit.state, isA<AppBootstrapNeedsAuth>());
       expectSignInFor(tester, name: 'Gamma', serverId: _gammaId);
       expect(find.byType(ServersScreen, skipOffstage: false), findsNothing);
+    });
+
+    testWidgets("a pick failing on a server's newer local data says to "
+        'install the newer version (#55)', (tester) async {
+      final failure = StateError('downgrade');
+      await pumpApp(
+        tester,
+        FakeAuthRepository(),
+        others: [_gamma(FakeAuthRepository())],
+        classifyFailureWhen: (e) => identical(e, failure)
+            ? const LocalDataTooNew(onDisk: 28, supported: 27)
+            : const OtherFailure(),
+      );
+      orchestrator.onActivate = (_) async => throw failure;
+      await tapManageServers(tester);
+
+      await tester.tap(gammaRow);
+      await tester.pumpAndSettle();
+
+      expect(
+        find.widgetWithText(
+          SnackBar,
+          "This server's data on this device was saved by a newer version of "
+          'the app. Install the latest version to open it. '
+          '(Data version 28; this app reads up to 27.)',
+        ),
+        findsOneWidget,
+      );
+      expect(find.byType(ServersScreen), findsOneWidget);
     });
 
     testWidgets('picking a signed-in server from the manager opened at '

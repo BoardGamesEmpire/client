@@ -1,4 +1,5 @@
 import 'package:app_shell/l10n/shell_localizations.dart';
+import 'package:app_shell/src/bootstrap/failure_kind.dart';
 import 'package:interfaces/orchestration.dart';
 import 'package:models/domain.dart';
 
@@ -38,15 +39,33 @@ Future<void> activateServer(
   }
 }
 
-/// The text for a failed [activateServer]: the capacity limit when the
-/// device is full, otherwise [fallback].
-String serverActivationFailureText(
+/// The bar for a failed [activateServer]: the capacity limit when the
+/// device is full, the install-a-newer-version text when [classify] says the
+/// server's local data was saved by a newer app (#55), otherwise [fallback].
+///
+/// `persist` is true for the newer-app text only. It is long, and it is the
+/// one place that says what to do, so the bar stays until it is closed
+/// rather than going after a few seconds.
+///
+/// [classify] is the platform's, so a missed wiring cannot read as the
+/// generic text: the parameter has no default.
+({String message, bool persist}) serverActivationFailure(
   ShellLocalizations l10n,
   Object error, {
   required String fallback,
+  required FailureKind Function(Object error) classify,
 }) {
   if (error is ServerCapacityExceededException) {
-    return l10n.shellServerCapacityReached(error.maxCapacity);
+    return (
+      message: l10n.shellServerCapacityReached(error.maxCapacity),
+      persist: false,
+    );
   }
-  return fallback;
+  if (classify(error) case LocalDataTooNew(:final onDisk, :final supported)) {
+    return (
+      message: l10n.shellServerDataTooNew(onDisk, supported),
+      persist: true,
+    );
+  }
+  return (message: fallback, persist: false);
 }
