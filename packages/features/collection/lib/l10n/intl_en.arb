@@ -1918,5 +1918,72 @@
   "ratingSheetSaveFailedTitle": "Couldn't save the change",
   "@ratingSheetSaveFailedTitle": {
     "description": "Heading of the banner above the correction sheet's button when correcting a change in the rating history failed. The sheet stays open with what the user entered."
+  },
+  "userCollectionHeading": "Game collection",
+  "@userCollectionHeading": {
+    "description": "Heading of the section on another person's profile that previews the games they own."
+  },
+  "userCollectionCount": "{count, plural, =1{1 game} other{{count} games}}",
+  "@userCollectionCount": {
+    "description": "How many games another person's collection holds, under the heading of the section on their profile.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "userCollectionSeeAll": "See all",
+  "@userCollectionSeeAll": {
+    "description": "Button under the preview of another person's collection that opens the whole list. Shown only when the collection holds more games than the preview does."
+  },
+  "userCollectionEmpty": "Nothing to show",
+  "@userCollectionEmpty": {
+    "description": "Said in place of another person's collection, on their profile or in the full list, when they have no games the viewer may see, or none matching the medium chosen. Not an error: the person may own nothing, or share nothing."
+  },
+  "userCollectionLoading": "Loading their collection…",
+  "@userCollectionLoading": {
+    "description": "Announced and shown while another person's collection is being fetched."
+  },
+  "userCollectionLoadFailed": "Couldn't load their collection.",
+  "@userCollectionLoadFailed": {
+    "description": "Message of the banner shown in place of another person's collection when it could not be read, whether the server was unreachable or answered with an error. Its button reads it again."
+  },
+  "userCollectionRetry": "Try again",
+  "@userCollectionRetry": {
+    "description": "Button on the banners of another person's collection that read it, or the next page of it, again."
+  },
+  "userCollectionTitle": "{name}'s collection",
+  "@userCollectionTitle": {
+    "description": "Title of the screen listing another person's whole collection. {name} is the person's display name, or their username without one.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "Ada"
+      }
+    }
+  },
+  "userCollectionTitleUnnamed": "Their collection",
+  "@userCollectionTitleUnnamed": {
+    "description": "Title of the screen listing another person's whole collection when the screen does not know their name."
+  },
+  "userCollectionFilterAll": "All",
+  "@userCollectionFilterAll": {
+    "description": "Choice in the medium filter of another person's collection that shows games of every medium. The other choices are named Physical and Digital."
+  },
+  "userCollectionShowMore": "Show more",
+  "@userCollectionShowMore": {
+    "description": "Button at the end of another person's collection that reads the next page of games."
+  },
+  "userCollectionShowingMore": "Loading more…",
+  "@userCollectionShowingMore": {
+    "description": "Replaces userCollectionShowMore while the next page of another person's collection is being read, and is the busy button's accessible name meanwhile."
+  },
+  "userCollectionMoreFailed": "Couldn't load more games.",
+  "@userCollectionMoreFailed": {
+    "description": "Message of the banner under another person's collection when reading its next page failed. The games already shown stay, and the banner's button reads the page again."
+  },
+  "userCollectionLoadFailedBody": "Check your connection and try again.",
+  "@userCollectionLoadFailedBody": {
+    "description": "Body under userCollectionLoadFailed on the screen listing another person's whole collection, when its first page could not be read. The button below it reads it again."
   }
 }

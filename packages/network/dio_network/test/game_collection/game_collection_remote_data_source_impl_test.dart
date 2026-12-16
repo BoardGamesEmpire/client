@@ -659,6 +659,100 @@ void main() {
     });
   });
 
+  group('fetchUserCollectionPage', () {
+    test('sends page, limit and medium under the user', () async {
+      stubGet(_resp(_listEnvelope(const [])));
+
+      await remote.fetchUserCollectionPage('u-2', medium: GameMedium.digital);
+
+      final captured = verify(
+        () => mockDio.get<String>(
+          captureAny(),
+          options: any(named: 'options'),
+          queryParameters: captureAny(named: 'queryParameters'),
+        ),
+      ).captured;
+      expect(captured.first, '/api/users/u-2/game-collections');
+      expect(captured.last, {'page': 1, 'limit': 100, 'medium': 'Digital'});
+      final query = captured.last as Map<String, dynamic>;
+      expect(query.containsKey('includeDeleted'), isFalse);
+      expect(query.containsKey('favorite'), isFalse);
+    });
+
+    test('sends the store filter when asked', () async {
+      stubGet(_resp(_listEnvelope(const [])));
+
+      await remote.fetchUserCollectionPage('u-2', page: 2, storeId: 'st_1');
+
+      expect(capturedQuery(), {'page': 2, 'limit': 100, 'storeId': 'st_1'});
+    });
+
+    test('maps public copies', () async {
+      stubGet(
+        _resp(
+          _listEnvelope([
+            _entryJson(userId: 'u-2', copies: [_publicCopyJson()]),
+          ]),
+        ),
+      );
+
+      final page = await remote.fetchUserCollectionPage('u-2');
+
+      final copy = page.items.single.snapshot.copies.single;
+      expect(page.items.single.snapshot.entry.userId, 'u-2');
+      expect(copy.id, 'copy_9');
+      expect(copy.release?.id, 'rel_9');
+      expect(copy.condition, GameCondition.good);
+      expect(copy.pricePaid, isNull);
+      expect(copy.currentValue, isNull);
+      expect(copy.acquiredFrom, isNull);
+      expect(copy.acquiredOn, isNull);
+      expect(copy.createdAt, isNull);
+    });
+
+    test('a 404 is transient, even enveloped', () async {
+      stubGetThrows(
+        _dioError(DioExceptionType.badResponse, status: 404),
+      );
+
+      await expectLater(
+        remote.fetchUserCollectionPage('u-2'),
+        throwsA(isA<GameCollectionRemoteTransientException>()),
+      );
+    });
+
+    test('rejects a bad page, and sends nothing', () {
+      expect(
+        () => remote.fetchUserCollectionPage('u-2', page: 0),
+        throwsArgumentError,
+      );
+      expect(
+        () => remote.fetchUserCollectionPage('u-2', limit: 101),
+        throwsArgumentError,
+      );
+      verifyNever(
+        () => mockDio.get<String>(
+          any(),
+          options: any(named: 'options'),
+          queryParameters: any(named: 'queryParameters'),
+        ),
+      );
+    });
+
+    test('rejects an id that is not one path segment, and sends nothing', () {
+      for (final id in ['', 'u-2/game-collections', 'a b', '../x', 'u?x=1']) {
+        expect(() => remote.fetchUserCollectionPage(id), throwsArgumentError);
+      }
+      verifyNever(
+        () => mockDio.get<String>(
+          any(),
+          options: any(named: 'options'),
+          queryParameters: any(named: 'queryParameters'),
+        ),
+      );
+    });
+  });
+
   group('fetchCollectionPage', () {
     test('maps a page of entries and reads the pagination meta', () async {
       stubGet(

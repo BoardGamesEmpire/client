@@ -22,6 +22,13 @@ resolution: workspace
 dependencies:
   flutter:
     sdk: flutter
+  # Markdown is drawn by BgeMarkdown (#472, #540). The maintained fork of the
+  # discontinued `flutter_markdown`, chosen by a probe against the pinned
+  # Flutter: it never renders raw HTML, and every link tap reaches one
+  # callback.
+  flutter_markdown_plus: ^1.0.12
+  # The parser behind `flutter_markdown_plus`, named for the extension set.
+  markdown: ^7.3.1
   # Forms. BgeTextField and BgeDropdownField bind to its controls.
   reactive_forms: ^18.1.1
   # Design tokens (#32) — the dependency-cheap leaf. Widgets consume the theme

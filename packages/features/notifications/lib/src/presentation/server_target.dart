@@ -13,7 +13,7 @@ import 'package:notifications/src/presentation/notification_target.dart';
 ///
 /// A friend request opens Friends on its Incoming tab, without the request
 /// itself, even when it has since been withdrawn: the list shows what is
-/// current (#1214). A user opens Friends on its Friends tab (#1214).
+/// current (#1214). A user opens that user's profile (#540).
 NotificationTarget? notificationTargetFor(ServerNotificationTarget target) =>
     switch (target) {
       ServerGameTarget(:final gameId) => GameTarget(gameId),
@@ -51,6 +51,5 @@ NotificationTarget? notificationTargetFor(ServerNotificationTarget target) =>
       ServerFriendRequestTarget() => const FriendsTarget(
         FriendsTargetTab.incoming,
       ),
-      // Opens the user's profile once there is one (#540).
-      ServerUserTarget() => const FriendsTarget(FriendsTargetTab.friends),
+      ServerUserTarget(:final userId) => UserTarget(userId),
     };

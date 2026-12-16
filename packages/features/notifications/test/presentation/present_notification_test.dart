@@ -1659,7 +1659,8 @@ void main() {
         row: const NotificationPresentation(
           icon: Icons.people_outline,
           title: 'Ben accepted your friend request',
-          target: FriendsTarget(FriendsTargetTab.friends),
+          // The person who accepted: their profile (#540).
+          target: UserTarget('u2'),
         ),
         server: const ServerUserTarget('u2'),
       ),
@@ -1716,6 +1717,21 @@ void main() {
         });
       });
     }
+
+    test('FriendRequestAccepted with no one to name opens Friends, as it '
+        'did (#540)', () {
+      for (final addresseeId in <Object?>[null, '', '  ', 4]) {
+        expect(
+          present('FriendRequestAccepted', {
+            'friendshipId': 'f1',
+            'addresseeId': ?addresseeId,
+            'addresseeName': 'Ben',
+          }).target,
+          const FriendsTarget(FriendsTargetTab.friends),
+          reason: '$addresseeId',
+        );
+      }
+    });
   });
 
   group('a plain row', () {

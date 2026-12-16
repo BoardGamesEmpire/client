@@ -6,3 +6,4 @@ export 'src/data/friendship_store_installer.dart';
 export 'src/find_people/find_people_screen.dart';
 export 'src/friends/friends_screen.dart';
 export 'src/friends/friends_state.dart' show FriendsTab;
+export 'src/profile/profile_friend_section.dart';

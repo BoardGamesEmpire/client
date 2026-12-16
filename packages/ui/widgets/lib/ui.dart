@@ -201,3 +201,4 @@ export 'src/states/bge_state_sliver.dart';
 export 'src/sync/bge_sync_badge.dart';
 export 'src/sync/bge_sync_status_relay.dart';
 export 'src/sync/bge_sync_status_scope.dart';
+export 'src/text/bge_markdown.dart';

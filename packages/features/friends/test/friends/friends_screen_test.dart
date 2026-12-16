@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui' show SemanticsAction;
 
 import 'package:bge_test_support/widgets.dart';
 import 'package:flutter/foundation.dart' show ValueListenable;
@@ -116,6 +117,7 @@ void main() {
     void Function(BuildContext context)? onFindPeople,
     FriendsTab tab = FriendsTab.friends,
     void Function(BuildContext context, FriendsTab tab)? onTabChanged,
+    void Function(BuildContext context, UserProfileSeed person)? onOpenPerson,
   }) => MaterialApp(
     theme: theme ?? BgeTheme.light(),
     localizationsDelegates: FriendsLocalizations.localizationsDelegates,
@@ -144,6 +146,7 @@ void main() {
       onFindPeople: onFindPeople,
       tab: tab,
       onTabChanged: onTabChanged,
+      onOpenPerson: onOpenPerson,
     ),
   );
 
@@ -1060,6 +1063,290 @@ void main() {
     });
   }
 
+  group("opening a person's profile (#540)", () {
+    late List<UserProfileSeed> opened;
+
+    setUp(() {
+      opened = [];
+      remote.listing(_everyone);
+    });
+
+    void open(BuildContext context, UserProfileSeed person) =>
+        opened.add(person);
+
+    /// Pushes a stand-in profile, as the shell does.
+    void openAndPush(BuildContext context, UserProfileSeed person) {
+      opened.add(person);
+      Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => const Scaffold(body: Text('Their profile')),
+        ),
+      );
+    }
+
+    /// Alice's row's merged node, and its ink.
+    Finder row() => find
+        .ancestor(
+          of: find.text('Alice Smith'),
+          matching: find.byType(MergeSemantics),
+        )
+        .last;
+    Finder ink() => find.ancestor(
+      of: find.text('Alice Smith'),
+      matching: find.byType(InkWell),
+    );
+
+    testWidgets('tapping a row opens the person with their seed', (
+      tester,
+    ) async {
+      await tester.pumpWidget(harness(onOpenPerson: open));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Alice Smith'));
+      await tester.pumpAndSettle();
+      await openTab(tester, FriendsTab.incoming);
+      await tester.tap(find.text('Dave'));
+      await tester.pumpAndSettle();
+      await openTab(tester, FriendsTab.sent);
+      await tester.tap(find.text('erin'));
+      await tester.pumpAndSettle();
+
+      expect(opened, const [
+        UserProfileSeed(
+          userId: 'u_alice',
+          username: 'alice',
+          displayName: 'Alice Smith',
+        ),
+        UserProfileSeed(
+          userId: 'u_dave',
+          username: 'dave',
+          displayName: 'Dave',
+        ),
+        UserProfileSeed(userId: 'u_erin', username: 'erin'),
+      ]);
+    });
+
+    testWidgets('an action button does not open the profile', (tester) async {
+      await tester.pumpWidget(harness(onOpenPerson: open));
+      await tester.pumpAndSettle();
+
+      await tester.tap(action(FriendVerb.remove, 'f_alice'));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(FriendsScreen.confirmKey), findsOneWidget);
+      expect(opened, isEmpty);
+    });
+
+    testWidgets('the row is one button node that says it opens the profile', (
+      tester,
+    ) async {
+      final semantics = tester.ensureSemantics();
+      try {
+        await tester.pumpWidget(harness(onOpenPerson: open));
+        await tester.pumpAndSettle();
+
+        expect(
+          tester.getSemantics(row()),
+          isSemantics(
+            label: 'Alice Smith\nalice',
+            hint: 'Opens their profile',
+            isButton: true,
+            hasTapAction: true,
+            isFocusable: true,
+          ),
+        );
+      } finally {
+        semantics.dispose();
+      }
+    });
+
+    testWidgets('no onOpenPerson leaves the row without a tap action', (
+      tester,
+    ) async {
+      final semantics = tester.ensureSemantics();
+      try {
+        await tester.pumpWidget(harness());
+        await tester.pumpAndSettle();
+
+        expect(ink(), findsNothing);
+        expect(
+          tester.getSemantics(row()),
+          isSemantics(
+            label: 'Alice Smith\nalice',
+            isButton: false,
+            hasTapAction: false,
+            isFocusable: false,
+          ),
+        );
+      } finally {
+        semantics.dispose();
+      }
+    });
+
+    testWidgets('tapping records the opener for focus return', (tester) async {
+      final semantics = tester.ensureSemantics();
+      try {
+        await tester.pumpWidget(harness(onOpenPerson: openAndPush));
+        await tester.pumpAndSettle();
+        final node = tester.widget<InkWell>(ink()).focusNode!;
+
+        // As a screen reader taps: an action on the node, which moves no
+        // input focus of its own.
+        final opener = tester.getSemantics(row());
+        opener.owner!.performAction(opener.id, SemanticsAction.tap);
+        await tester.pumpAndSettle();
+        expect(find.text('Their profile'), findsOneWidget);
+
+        tester.state<NavigatorState>(find.byType(Navigator)).pop();
+        await tester.pumpAndSettle();
+
+        expect(opened.map((p) => p.userId), ['u_alice']);
+        expect(node.hasPrimaryFocus, isTrue);
+      } finally {
+        semantics.dispose();
+      }
+    });
+    testWidgets(
+      'a row that leaves while its profile is open hands focus to the '
+      'heading on the way back',
+      (tester) async {
+        // Tall enough to build every row.
+        useViewSize(tester, const Size(800, 1400));
+        remote
+          ..listing([..._everyone, _incomingFrom(_frank, day: 2)])
+          ..onAccept = (_) async => _incomingFrom(_dave).copyWith(
+            status: FriendshipStatus.accepted,
+            respondedAt: DateTime.utc(2026, 12),
+          );
+        await tester.pumpWidget(harness(onOpenPerson: openAndPush));
+        await tester.pumpAndSettle();
+        await openTab(tester, FriendsTab.incoming);
+        // Through Frank's Accept first, so the page's focus history has
+        // another person's button to fall back to.
+        await _walkTo(tester, action(FriendVerb.accept, 'i_frank'));
+
+        await tester.tap(find.text('Dave'));
+        await tester.pumpAndSettle();
+        expect(find.text('Their profile'), findsOneWidget);
+        // Accepted on the profile: his row leaves Incoming while covered.
+        await store.accept('i_dave');
+        await tester.pumpAndSettle();
+
+        tester.state<NavigatorState>(find.byType(Navigator)).pop();
+        await tester.pumpAndSettle();
+
+        expect(find.byKey(FriendsScreen.rowKey('i_dave')), findsNothing);
+        expect(
+          FocusManager.instance.primaryFocus?.debugLabel,
+          'FriendsScreen.heading',
+        );
+      },
+    );
+
+    testWidgets(
+      'a row that leaves after its profile is closed hands focus to the '
+      'heading as it goes',
+      (tester) async {
+        // Tall enough to build every row.
+        useViewSize(tester, const Size(800, 1400));
+        final answer = Completer<Friendship>();
+        remote
+          ..listing([..._everyone, _incomingFrom(_frank, day: 2)])
+          ..onAccept = (_) => answer.future;
+        await tester.pumpWidget(harness(onOpenPerson: openAndPush));
+        await tester.pumpAndSettle();
+        await openTab(tester, FriendsTab.incoming);
+        // Through Frank's Accept first, so the page's focus history has
+        // another person's button to fall back to.
+        await _walkTo(tester, action(FriendVerb.accept, 'i_frank'));
+
+        await tester.tap(find.text('Dave'));
+        await tester.pumpAndSettle();
+        expect(find.text('Their profile'), findsOneWidget);
+        // Accepted on the profile, and Back pressed before the answer.
+        unawaited(store.accept('i_dave'));
+        await tester.pump();
+        tester.state<NavigatorState>(find.byType(Navigator)).pop();
+        await tester.pumpAndSettle();
+        expect(find.byKey(FriendsScreen.rowKey('i_dave')), findsOneWidget);
+
+        answer.complete(
+          _incomingFrom(_dave).copyWith(
+            status: FriendshipStatus.accepted,
+            respondedAt: DateTime.utc(2026, 12),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.byKey(FriendsScreen.rowKey('i_dave')), findsNothing);
+        expect(
+          FocusManager.instance.primaryFocus?.debugLabel,
+          'FriendsScreen.heading',
+        );
+      },
+    );
+
+    testWidgets('an opener the user has left is not chased when its row goes', (
+      tester,
+    ) async {
+      useViewSize(tester, const Size(800, 1400));
+      final answer = Completer<Friendship>();
+      remote
+        ..listing([..._everyone, _incomingFrom(_frank, day: 2)])
+        ..onAccept = (_) => answer.future;
+      await tester.pumpWidget(harness(onOpenPerson: openAndPush));
+      await tester.pumpAndSettle();
+      await openTab(tester, FriendsTab.incoming);
+
+      await tester.tap(find.text('Dave'));
+      await tester.pumpAndSettle();
+      unawaited(store.accept('i_dave'));
+      await tester.pump();
+      tester.state<NavigatorState>(find.byType(Navigator)).pop();
+      await tester.pumpAndSettle();
+      // The user goes on to Frank's Accept before the answer lands.
+      await _walkTo(tester, action(FriendVerb.accept, 'i_frank'));
+      final frank = FocusManager.instance.primaryFocus;
+
+      answer.complete(
+        _incomingFrom(_dave).copyWith(
+          status: FriendshipStatus.accepted,
+          respondedAt: DateTime.utc(2026, 12),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(FriendsScreen.rowKey('i_dave')), findsNothing);
+      expect(FocusManager.instance.primaryFocus, same(frank));
+    });
+
+    testWidgets('a row still there keeps the focus it gets back', (
+      tester,
+    ) async {
+      remote.onAccept = (_) async => _incomingFrom(_dave).copyWith(
+        status: FriendshipStatus.accepted,
+        respondedAt: DateTime.utc(2026, 12),
+      );
+      await tester.pumpWidget(harness(onOpenPerson: openAndPush));
+      await tester.pumpAndSettle();
+      final node = tester.widget<InkWell>(ink()).focusNode!;
+
+      await tester.tap(find.text('Alice Smith'));
+      await tester.pumpAndSettle();
+      // A change that leaves her row where it was: Dave joins the friends.
+      expect(await store.accept('i_dave'), isA<FriendActionDone>());
+      await tester.pumpAndSettle();
+      expect(
+        store.current.rows!.singleWhere((row) => row.id == 'i_dave').status,
+        FriendshipStatus.accepted,
+      );
+      tester.state<NavigatorState>(find.byType(Navigator)).pop();
+      await tester.pumpAndSettle();
+
+      expect(node.hasPrimaryFocus, isTrue);
+    });
+  });
+
   group('accessibility audit', () {
     /// FriendsScreen over the fake as [seed] leaves it; `build` runs before
     /// the first read, so the state is chosen here.
@@ -1075,6 +1362,7 @@ void main() {
         offline: offline,
         tab: tab,
         onFindPeople: onFindPeople,
+        onOpenPerson: (_, _) {},
       );
     };
 

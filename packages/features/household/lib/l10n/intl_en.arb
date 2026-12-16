@@ -1943,5 +1943,13 @@
   "gamePoolReachPublicDetail": "Anyone signed in to this server can open its game pool.",
   "@gamePoolReachPublicDetail": {
     "description": "Under the \"Everyone on this server\" game pool reach: what it means. The forms offer only the first two rungs for now; the wider ones come with #1268. Keep \"friends\" lowercase."
+  },
+  "householdMemberOpensProfile": "Opens their profile",
+  "@householdMemberOpensProfile": {
+    "description": "A spoken hint on a member's row in a household's roster, which opens that person's profile when tapped (#540)."
+  },
+  "householdMemberOpensOwnProfile": "Opens your profile",
+  "@householdMemberOpensOwnProfile": {
+    "description": "A spoken hint on the viewer's own row in a household's roster, which opens their own profile when tapped (#540)."
   }
 }

@@ -281,6 +281,7 @@ void main() {
     ValueListenable<bool>? offline,
     DateTime Function()? clock,
     ThemeData? theme,
+    void Function(BuildContext context, UserProfileSeed person)? onOpenPerson,
   }) => MaterialApp(
     theme: theme ?? BgeTheme.light(),
     locale: const Locale('en', 'US'),
@@ -331,6 +332,7 @@ void main() {
       onEdit: onEdit,
       confirmSession: confirmSession,
       now: clock ?? () => now,
+      onOpenPerson: onOpenPerson,
     ),
   );
 
@@ -790,6 +792,41 @@ void main() {
         find.text("You can't see who's coming to this event."),
         findsNothing,
       );
+    });
+
+    testWidgets("a member's row opens their profile, a guest's opens nothing "
+        '(#540)', (tester) async {
+      final opened = <UserProfileSeed>[];
+      await tester.pumpWidget(
+        harness(onOpenPerson: (_, person) => opened.add(person)),
+      );
+      cache.add(
+        _detail(
+          attendees: [
+            _member(
+              'att-1',
+              displayName: 'Ana Ortiz',
+              username: 'ana',
+              avatarUrl: 'https://example.test/ana.png',
+            ),
+            _guest('att-3', 'Bob Guest'),
+          ],
+        ),
+      );
+      await settle(tester);
+
+      await tester.tap(find.text('Ana Ortiz'));
+      await tester.tap(find.text('Bob Guest'));
+      await tester.pumpAndSettle();
+
+      expect(opened, const [
+        UserProfileSeed(
+          userId: 'user-att-1',
+          username: 'ana',
+          displayName: 'Ana Ortiz',
+          avatarUrl: 'https://example.test/ana.png',
+        ),
+      ]);
     });
 
     testWidgets('a read that withholds the roster says so', (tester) async {
@@ -10488,6 +10525,7 @@ void main() {
           invites: FakeEventInviteServer()..listing(const []),
           onInvite: (_, _) async => null,
           onEdit: (_) async {},
+          onOpenPerson: (_, _) {},
           offline: isOffline ? offline : null,
         );
 

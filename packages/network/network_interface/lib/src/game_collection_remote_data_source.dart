@@ -42,6 +42,7 @@ typedef GameCollectionWithSummary = ({
 /// | Method | Path | Success | Envelope |
 /// |---|---|---|---|
 /// | [fetchCollectionPage] | `GET /api/game-collections` | 200 | `{ collections: [...], pagination }` |
+/// | [fetchUserCollectionPage] | `GET /api/users/:userId/game-collections` | 200 | `{ collections: [...], pagination }` |
 /// | [fetchEntry] | `GET /api/game-collections/:id` | 200 | `{ collection }` |
 /// | [addToCollection] | `POST /api/game-collections` | 201 | `{ collection, message }` |
 /// | [updateEntry] | `PATCH /api/game-collections/:id` | 200 | `{ collection, message }` |
@@ -378,6 +379,29 @@ abstract class GameCollectionRemoteDataSource {
     GameMedium? medium,
     bool? favorite,
     DateTime? updatedSince,
+  });
+
+  /// Fetches **one page** of another user's collection, as the caller may see
+  /// it (#540): `GET /api/users/:userId/game-collections`.
+  ///
+  /// The same page rules and row mapping as [fetchCollectionPage]. The
+  /// server leaves out removed entries and has no search or sort here; the
+  /// filters it takes are [medium] and [storeId]. Each entry's copies arrive
+  /// in the public shape: an id, an edition and a condition, with no price,
+  /// source, note or date, which read as null.
+  ///
+  /// A 404 is **transient**, as on [fetchCollectionPage]: the person's
+  /// collection is never absent for a caller the server lets in, so a 404
+  /// says the request did not reach the endpoint. Whether the caller may see
+  /// the person at all is the profile's to say. Throws [ArgumentError] for a
+  /// bad [page] or [limit], or a [userId] that isn't one path segment of
+  /// URL-safe characters, before any request.
+  Future<PaginatedResult<GameCollectionWithSummary>> fetchUserCollectionPage(
+    String userId, {
+    int page = 1,
+    int limit = maxPageSize,
+    GameMedium? medium,
+    String? storeId,
   });
 
   /// Fetches a single entry by its server id, with its embedded summary.

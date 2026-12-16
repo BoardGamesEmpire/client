@@ -4,13 +4,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:friends/l10n/friends_localizations.dart';
 import 'package:friends/src/data/friend_action_result.dart';
-import 'package:friends/src/data/friend_relation.dart';
 import 'package:friends/src/data/friendship_store.dart';
 import 'package:friends/src/find_people/find_people_cubit.dart';
 import 'package:friends/src/find_people/find_people_state.dart';
-import 'package:friends/src/widgets/friend_action_button.dart';
 import 'package:friends/src/widgets/friend_outcome_banner.dart';
 import 'package:friends/src/widgets/friend_outcome_focus.dart';
+import 'package:friends/src/widgets/friend_standing.dart';
 import 'package:friends/src/widgets/friends_read_banner.dart';
 import 'package:friends/src/widgets/person_row.dart';
 import 'package:models/domain.dart';
@@ -40,7 +39,12 @@ import 'package:user_search/user_search.dart';
 /// are the user search's, so the caller registers `UserSearchLocalizations`
 /// beside this package's.
 class FindPeopleScreen extends StatelessWidget {
-  const FindPeopleScreen({required this.store, required this.users, super.key});
+  const FindPeopleScreen({
+    required this.store,
+    required this.users,
+    this.onOpenPerson,
+    super.key,
+  });
 
   /// The search's text field.
   static const Key searchFieldKey = Key('find_people.search');
@@ -69,6 +73,12 @@ class FindPeopleScreen extends StatelessWidget {
   /// The user search, on the server the store's session is on.
   final UserRemoteDataSource users;
 
+  /// Opens a person's profile, with the row's context and what the search
+  /// found of them (#540): the feature package doesn't know the route
+  /// table. Null leaves every row without a tap.
+  final void Function(BuildContext context, UserProfileSeed person)?
+  onOpenPerson;
+
   @override
   Widget build(BuildContext context) => MultiBlocProvider(
     // Another session's store, or another server's search, is another page.
@@ -81,7 +91,7 @@ class FindPeopleScreen extends StatelessWidget {
         create: (_) => UserSearchBloc(remote: users),
       ),
     ],
-    child: const _FindPeopleView(),
+    child: _FindPeopleView(onOpenPerson: onOpenPerson),
   );
 }
 
@@ -90,7 +100,10 @@ class FindPeopleScreen extends StatelessWidget {
 const _queryControl = 'query';
 
 class _FindPeopleView extends StatefulWidget {
-  const _FindPeopleView();
+  const _FindPeopleView({required this.onOpenPerson});
+
+  final void Function(BuildContext context, UserProfileSeed person)?
+  onOpenPerson;
 
   @override
   State<_FindPeopleView> createState() => _FindPeopleViewState();
@@ -294,8 +307,11 @@ class _FindPeopleViewState extends State<_FindPeopleView>
         BgeKeyedSliverList<UserSummary>(
           items: users,
           keyOf: (user) => FindPeopleScreen.rowKey(user.id),
-          itemBuilder: (context, user) =>
-              _PersonFound(person: user, friendships: friendships),
+          itemBuilder: (context, user) => _PersonFound(
+            person: user,
+            friendships: friendships,
+            onOpenPerson: widget.onOpenPerson,
+          ),
         ),
         // The first page only (#1212): typing more finds fewer.
         if (matched > users.length)
@@ -325,86 +341,50 @@ class _FindPeopleViewState extends State<_FindPeopleView>
 /// takes another's place, as Withdraw takes Add friend's once a request
 /// lands, doesn't inherit its focus (#741): the outcome's Dismiss gets it.
 class _PersonFound extends StatelessWidget {
-  const _PersonFound({required this.person, required this.friendships});
+  const _PersonFound({
+    required this.person,
+    required this.friendships,
+    required this.onOpenPerson,
+  });
 
   final UserSummary person;
   final FindPeopleState friendships;
+  final void Function(BuildContext context, UserProfileSeed person)?
+  onOpenPerson;
 
   @override
   Widget build(BuildContext context) {
-    final l10n = FriendsLocalizations.of(context);
     final cubit = context.read<FindPeopleCubit>();
-    final name = person.label;
     final ready = friendships.ready;
     // The row's one action is the one pressed: nothing else on it can be.
     final busy = friendships.busy.contains(person.id);
 
-    Widget action(
-      FriendVerb verb, {
-      required String label,
-      required String semanticsLabel,
-      bool filled = false,
-    }) => FriendActionButton(
-      verb: verb,
-      buttonKey: FindPeopleScreen.actionKey(verb, person.id),
-      label: label,
-      semanticsLabel: semanticsLabel,
-      filled: filled,
-      waiting: busy,
-      enabled: ready,
-      reason: ready ? null : l10n.friendsFindPeopleNotReady,
-      onPressed: () => unawaited(cubit.act(verb, person)),
+    final (:status, :actions) = friendStanding(
+      context,
+      relation: ready ? friendships.relationTo(person.id) : null,
+      person: person,
+      ready: ready,
+      busy: busy,
+      actionKey: (verb) => FindPeopleScreen.actionKey(verb, person.id),
+      onAct: (verb) => unawaited(cubit.act(verb, person)),
     );
 
-    final (status, actions) = switch (ready
-        ? friendships.relationTo(person.id)
-        : null) {
-      null || FriendRelation.none => (
-        null,
-        [
-          action(
-            FriendVerb.send,
-            label: l10n.friendsFindPeopleAdd,
-            semanticsLabel: l10n.friendsFindPeopleAddFor(name),
-            filled: true,
-          ),
-        ],
-      ),
-      FriendRelation.requestSent => (
-        l10n.friendsFindPeopleRequestSent,
-        [
-          // At once, as on the Friends screen: the request can be sent
-          // again.
-          action(
-            FriendVerb.withdraw,
-            label: l10n.friendsWithdraw,
-            semanticsLabel: l10n.friendsWithdrawFor(name),
-          ),
-        ],
-      ),
-      FriendRelation.requestReceived => (
-        l10n.friendsFindPeopleRequestReceived,
-        [
-          action(
-            FriendVerb.accept,
-            label: l10n.friendsAccept,
-            semanticsLabel: l10n.friendsAcceptFor(name),
-            filled: true,
-          ),
-        ],
-      ),
-      FriendRelation.friends => (l10n.friendsFindPeopleFriends, <Widget>[]),
-      FriendRelation.unavailable => (
-        l10n.friendsFindPeopleUnavailable,
-        <Widget>[],
-      ),
-    };
-
+    final onOpenPerson = this.onOpenPerson;
     return PersonRow(
       person: person,
       status: status,
       actions: actions,
       busy: busy,
+      onTap: onOpenPerson == null
+          ? null
+          : () => onOpenPerson(
+              context,
+              UserProfileSeed(
+                userId: person.id,
+                username: person.username,
+                displayName: person.displayName,
+              ),
+            ),
     );
   }
 }

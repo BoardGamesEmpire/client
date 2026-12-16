@@ -22,12 +22,19 @@ import 'package:ui_tokens/ui_tokens.dart';
 /// where they are: a control hidden mid-action would lose the user's place.
 /// The caller keeps the one pressed enabled and ignoring presses
 /// (`BgeInertButton`), and disables the others (STYLE_GUIDE §5).
+///
+/// With [onTap], the avatar and the name are one tap target, which opens the
+/// person's profile (#540), and the node is a button saying so. The row takes
+/// focus before [onTap] runs, so Back hands focus back to it, after a screen
+/// reader's tap too, which moves no focus of its own. The actions stay
+/// outside the target. Without [onTap] the row is as it was: no ink, no tap.
 class PersonRow extends StatelessWidget {
   const PersonRow({
     required this.person,
     this.status,
     this.actions = const [],
     this.busy = false,
+    this.onTap,
     super.key,
   });
 
@@ -43,13 +50,28 @@ class PersonRow extends StatelessWidget {
   /// An action on the row is waiting for the server.
   final bool busy;
 
+  /// Opens the person's profile, or null where the row opens nothing.
+  final VoidCallback? onTap;
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final tokens = BgeTokens.of(context);
     final status = this.status;
+    final onTap = this.onTap;
     final secondary = theme.textTheme.bodyMedium?.copyWith(
       color: theme.colorScheme.onSurfaceVariant,
+    );
+
+    // The avatar only repeats the name, and excludes its own semantics.
+    final avatar = BgeAvatar(initials: personInitials(person.label));
+    final words = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(person.label, style: theme.textTheme.bodyLarge),
+        if (person.displayName != null) Text(person.username, style: secondary),
+        if (status != null) Text(status, style: theme.textTheme.bodyMedium),
+      ],
     );
 
     return BgeOutlinedRow(
@@ -64,22 +86,49 @@ class PersonRow extends StatelessWidget {
           children: [
             Row(
               children: [
-                BgeAvatar(initials: personInitials(person.label)),
-                const BgeGap.md(axis: Axis.horizontal),
-                Expanded(
-                  child: MergeSemantics(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(person.label, style: theme.textTheme.bodyLarge),
-                        if (person.displayName != null)
-                          Text(person.username, style: secondary),
-                        if (status != null)
-                          Text(status, style: theme.textTheme.bodyMedium),
-                      ],
+                if (onTap == null) ...[
+                  avatar,
+                  const BgeGap.md(axis: Axis.horizontal),
+                  Expanded(child: MergeSemantics(child: words)),
+                ] else
+                  // One node: the ink's tap and focus, the words, and the
+                  // button flag and hint, merged.
+                  Expanded(
+                    child: MergeSemantics(
+                      child: Semantics(
+                        button: true,
+                        hint: FriendsLocalizations.of(
+                          context,
+                        ).friendsRowOpensProfile,
+                        child: BgeRowFocusRing(
+                          focusOnTap: true,
+                          builder: (context, row) => InkWell(
+                            focusNode: row.focusNode,
+                            onFocusChange: row.onFocusChange,
+                            focusColor: row.focusColor,
+                            borderRadius: BgeOutlinedRow.borderRadiusOf(
+                              context,
+                            ),
+                            onTap: row.onTap(onTap),
+                            // At least a tap target tall, however short the
+                            // words.
+                            child: ConstrainedBox(
+                              constraints: BoxConstraints(
+                                minHeight: BgeTokens.of(context).minTapTarget,
+                              ),
+                              child: Row(
+                                children: [
+                                  avatar,
+                                  const BgeGap.md(axis: Axis.horizontal),
+                                  Expanded(child: words),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
                     ),
                   ),
-                ),
                 if (busy) ...[
                   const BgeGap.sm(axis: Axis.horizontal),
                   const _BusyIndicator(),

@@ -17,10 +17,14 @@ final BgeLogger _log = BgeLogger('bge.shell.notifications');
 /// the device's cache. Any other role, no member record there, no cache, or
 /// a read that fails opens the sent invites.
 ///
+/// A user opens their profile (#540): the user's own, at [AppRoutes.profile],
+/// where [isOwnUser] says the id is theirs, and another user's otherwise.
+///
 /// Never throws: a notification always opens somewhere.
 Future<String> notificationTargetLocation(
   NotificationTarget target, {
   required HouseholdRepository? households,
+  bool Function(String userId)? isOwnUser,
 }) async => switch (target) {
   InviteInboxTarget() => AppRoutes.invites,
   GameTarget(:final gameId) => AppRoutes.gameDetailOf(gameId),
@@ -48,6 +52,10 @@ Future<String> notificationTargetLocation(
       FriendsTargetTab.incoming => FriendsTab.incoming.name,
     },
   ),
+  UserTarget(:final userId) =>
+    (isOwnUser?.call(userId) ?? false)
+        ? AppRoutes.profile
+        : AppRoutes.userOf(userId),
 };
 
 /// Where a declined invite to [householdId] is listed for the user.

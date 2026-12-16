@@ -31,6 +31,7 @@ class FriendsScreen extends StatelessWidget {
     this.onFindPeople,
     this.tab = FriendsTab.friends,
     this.onTabChanged,
+    this.onOpenPerson,
     super.key,
   });
 
@@ -77,6 +78,12 @@ class FriendsScreen extends StatelessWidget {
   /// Called with each tab the user chooses, for the location to name.
   final void Function(BuildContext context, FriendsTab tab)? onTabChanged;
 
+  /// Opens a person's profile, with the row's context and what the row knows
+  /// of them (#540): the feature package doesn't know the route table. Null
+  /// leaves every row without a tap.
+  final void Function(BuildContext context, UserProfileSeed person)?
+  onOpenPerson;
+
   @override
   Widget build(BuildContext context) => BlocProvider<FriendsCubit>(
     // Another session's store is another list.
@@ -96,6 +103,7 @@ class FriendsScreen extends StatelessWidget {
         tab: tab,
         onTabChanged: onTabChanged,
         onFindPeople: onFindPeople,
+        onOpenPerson: onOpenPerson,
       ),
     ),
   );
@@ -106,11 +114,14 @@ class _FriendsView extends StatefulWidget {
     required this.tab,
     required this.onTabChanged,
     required this.onFindPeople,
+    required this.onOpenPerson,
   });
 
   final FriendsTab tab;
   final void Function(BuildContext context, FriendsTab tab)? onTabChanged;
   final void Function(BuildContext context)? onFindPeople;
+  final void Function(BuildContext context, UserProfileSeed person)?
+  onOpenPerson;
 
   @override
   State<_FriendsView> createState() => _FriendsViewState();
@@ -192,18 +203,32 @@ class _FriendsViewState extends State<_FriendsView> with FriendOutcomeFocus {
   Widget build(BuildContext context) {
     final tabs = _tabs!;
 
-    return BlocConsumer<FriendsCubit, FriendsState>(
-      // Each action that answers brings a new outcome, whatever it says.
-      listenWhen: (previous, current) =>
-          current.outcome != null &&
-          !identical(current.outcome, previous.outcome),
-      listener: (_, _) => handRowFocusOn<PersonRow>(),
-      builder: (context, state) => ListenableBuilder(
-        listenable: tabs,
-        builder: (context, _) =>
-            _page(context, state, FriendsTab.values[tabs.index]),
+    // Every state, as a row that opened a profile can leave after Back.
+    return BlocListener<FriendsCubit, FriendsState>(
+      listener: (_, _) => handOpenerFocusOnChange(),
+      child: BlocConsumer<FriendsCubit, FriendsState>(
+        // Each action that answers brings a new outcome, whatever it says.
+        listenWhen: (previous, current) =>
+            current.outcome != null &&
+            !identical(current.outcome, previous.outcome),
+        listener: (_, _) => handRowFocusOn<PersonRow>(),
+        builder: (context, state) => ReadAgainWhenUncovered(
+          onUncovered: handOpenerFocusOn,
+          child: ListenableBuilder(
+            listenable: tabs,
+            builder: (context, _) =>
+                _page(context, state, FriendsTab.values[tabs.index]),
+          ),
+        ),
       ),
     );
+  }
+
+  /// Opens [person] from a row, noting the row so that focus can leave it
+  /// for the heading if it goes, while the profile is open or after Back.
+  void _openPerson(BuildContext context, UserProfileSeed person) {
+    noteOpener();
+    widget.onOpenPerson!(context, person);
   }
 
   Widget _page(BuildContext context, FriendsState state, FriendsTab tab) {
@@ -328,6 +353,7 @@ class _FriendsViewState extends State<_FriendsView> with FriendOutcomeFocus {
                 row: row,
                 me: state.me,
                 busy: state.busy.contains(row.id),
+                onOpenPerson: widget.onOpenPerson == null ? null : _openPerson,
               ),
             ),
         ],

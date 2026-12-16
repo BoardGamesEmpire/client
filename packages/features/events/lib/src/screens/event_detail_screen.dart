@@ -536,6 +536,7 @@ class EventDetailScreen extends StatelessWidget {
     this.tab,
     this.date,
     this.onLocationChanged,
+    this.onOpenPerson,
     super.key,
   });
 
@@ -1216,6 +1217,13 @@ class EventDetailScreen extends StatelessWidget {
   /// (`showBgePopup`). Null offers no View game.
   final OpenEventGame? onOpenGame;
 
+  /// Opens the profile of a person on the roster, with the row's context and
+  /// what the roster knows of them (#540): the feature package doesn't know
+  /// the route table. A guest's row opens nothing. Null leaves every row
+  /// without a tap.
+  final void Function(BuildContext context, UserProfileSeed person)?
+  onOpenPerson;
+
   /// The clock that decides whether a date is this year's, whether a
   /// proposed one has passed, and where the event stands as its dates pass,
   /// which picks the menu's status changes (#502, #655). Defaults to the
@@ -1383,6 +1391,7 @@ class _EventDetailBlocsState extends State<_EventDetailBlocs> {
       onInvite: screen.onInvite,
       onOfferGames: screen.onOfferGames,
       onOpenGame: screen.onOpenGame,
+      onOpenPerson: screen.onOpenPerson,
       now: screen.now ?? DateTime.now,
       hasActions: provided != null,
       hasInvites: invites != null,
@@ -1831,6 +1840,7 @@ class _EventDetailView extends StatelessWidget {
     this.onInvite,
     this.onOfferGames,
     this.onOpenGame,
+    this.onOpenPerson,
     this.date,
     this.onLocationChanged,
   });
@@ -1842,6 +1852,10 @@ class _EventDetailView extends StatelessWidget {
   final _OpenInvite? onInvite;
   final OpenOfferGames? onOfferGames;
   final OpenEventGame? onOpenGame;
+
+  /// [EventDetailScreen.onOpenPerson].
+  final void Function(BuildContext context, UserProfileSeed person)?
+  onOpenPerson;
 
   /// The tab [EventDetailScreen.tab] names (#856).
   final EventScreenTab screenTab;
@@ -1904,6 +1918,7 @@ class _EventDetailView extends StatelessWidget {
             onEdit: onEdit,
             onInvite: onInvite,
             onOfferGames: onOfferGames,
+            onOpenPerson: onOpenPerson,
           ),
         };
       },
@@ -2720,6 +2735,7 @@ class _ReadyPage extends StatelessWidget {
     this.onEdit,
     this.onInvite,
     this.onOfferGames,
+    this.onOpenPerson,
   });
 
   /// Key on the sliver that holds the tab bar.
@@ -2748,6 +2764,10 @@ class _ReadyPage extends StatelessWidget {
   final Future<void> Function(BuildContext context)? onEdit;
   final _OpenInvite? onInvite;
   final OpenOfferGames? onOfferGames;
+
+  /// [EventDetailScreen.onOpenPerson].
+  final void Function(BuildContext context, UserProfileSeed person)?
+  onOpenPerson;
 
   @override
   Widget build(BuildContext context) {
@@ -3180,6 +3200,7 @@ class _ReadyPage extends StatelessWidget {
               ? null
               : (row) => unawaited(_removeAttendee(context, row)),
           inviteButton: _inviteButton(context, invitesState, acting: acting),
+          onOpenPerson: onOpenPerson,
         ),
         // Directly under who's coming: who has been asked and hasn't
         // answered (#1119). Only for a viewer who may list them, which the
