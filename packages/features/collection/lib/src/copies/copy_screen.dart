@@ -9,7 +9,6 @@ import 'package:game_collection/src/copies/copy_event.dart';
 import 'package:game_collection/src/copies/copy_form_sheet.dart';
 import 'package:game_collection/src/copies/copy_state.dart';
 import 'package:game_collection/src/copies/edition_label.dart';
-import 'package:game_collection/src/entry/held_button.dart';
 import 'package:game_collection/src/entry/remove_from_collection_dialog.dart';
 import 'package:game_collection/src/history/copy_corrections.dart';
 import 'package:game_collection/src/history/copy_history_cubit.dart';
@@ -1826,7 +1825,7 @@ class _Actions extends StatelessWidget {
         key: CopyScreen.editKey,
         focusNode: focusNode,
         style: saving
-            ? HeldButton.heldStyle(context, outlined: true, muted: false)
+            ? BgeInertButton.heldStyle(context, outlined: true, muted: false)
             : null,
         onPressed: onPressed,
         child: Text(label),

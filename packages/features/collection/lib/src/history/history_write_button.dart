@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:game_collection/src/entry/held_button.dart';
 import 'package:ui/ui.dart';
 
 /// A direct write's button on a history page (#1134): a copy's take-back, its
@@ -60,7 +59,11 @@ class HistoryWriteButton extends StatelessWidget {
             key: buttonKey,
             focusNode: focusNode,
             style: own
-                ? HeldButton.heldStyle(context, outlined: true, muted: false)
+                ? BgeInertButton.heldStyle(
+                    context,
+                    outlined: true,
+                    muted: false,
+                  )
                 : null,
             onPressed: onPressed,
             child: Text(shown),

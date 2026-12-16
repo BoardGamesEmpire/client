@@ -6,7 +6,6 @@ import 'package:game_collection/src/copies/condition_label.dart';
 import 'package:game_collection/src/copies/copy_row_shell.dart';
 import 'package:game_collection/src/copies/edition_label.dart';
 import 'package:game_collection/src/entry/collection_entry_state.dart';
-import 'package:game_collection/src/entry/held_button.dart';
 import 'package:game_collection/src/sync_label.dart';
 import 'package:game_collection/src/values/partial_date_format.dart';
 import 'package:models/domain.dart';
@@ -300,7 +299,7 @@ class _CopiesSectionState extends State<CopiesSection> {
 /// past copy's row shares ([CopyRowShell]).
 ///
 /// While [held] a press does nothing and the row reads as disabled, but it
-/// keeps the focus it has, as a [HeldButton] does.
+/// keeps the focus it has, as an inert `BgeInertButton` does.
 class _CopyRow extends StatefulWidget {
   const _CopyRow({
     required this.rowId,
