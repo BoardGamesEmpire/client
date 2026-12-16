@@ -334,7 +334,9 @@ abstract class HouseholdRepository {
   /// Ticketed when it is called (#577), like [cacheHousehold]: a member row
   /// a newer write or removal has been to is skipped, and a
   /// [cacheHouseholdWithRoster] read before this call does not write over the
-  /// rows it wrote.
+  /// rows it wrote. A member removed before the answer arrived is skipped
+  /// too, and their removal stays as it was (#1308): the server changed them
+  /// while they were a member, so before it removed them.
   Future<void> updateCachedMembers(List<HouseholdMember> members);
 
   /// Deletes the cached member row for [userId] in [householdId], if there
@@ -363,7 +365,9 @@ abstract class HouseholdRepository {
   /// pending.
   ///
   /// A removal a newer read has overtaken, because that read listed the
-  /// member again, is dropped rather than applied.
+  /// member again, is dropped rather than applied. A retry deletes only the
+  /// membership the removal found: a re-join is a new one, which another tab
+  /// over the same storage may have cached since.
   Future<void> applyPendingRemovals();
 
   /// A ticket for a read about to be sent (#577). Take it just before the

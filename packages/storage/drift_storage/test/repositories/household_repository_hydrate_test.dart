@@ -831,6 +831,62 @@ void main() {
 
       expect(await repo.getCurrentUserMember('h-1'), isNull);
     });
+
+    test('a role answer that lands after a removal whose delete failed '
+        'leaves the removal pending', () async {
+      // The role change went out first, so the server made it before the
+      // removal; its answer only arrived later.
+      await seed();
+      await refuseMemberDeletes();
+      await expectLater(
+        repo.removeCachedMember('h-1', _kOtherUserId),
+        throwsA(anything),
+      );
+      await repo.updateCachedMembers([
+        _member(
+          'h-1',
+          _kOtherUserId,
+        ).copyWith(role: HouseholdRole.householdAdmin),
+      ]);
+      await allowMemberDeletes();
+
+      await repo.applyPendingRemovals();
+
+      expect(
+        (await repo.getMembers('h-1')).map((m) => m.userId),
+        equals([_kUserId]),
+      );
+    });
+
+    test('a pending removal leaves alone a membership another tab cached '
+        'since', () async {
+      // The Leave's delete failed here; the user re-joined, and another tab
+      // over the same storage cached the new membership, which the server
+      // gave a new id, before this tab's next pass.
+      await seed();
+      await refuseMemberDeletes();
+      await expectLater(
+        repo.removeCachedMember('h-1', _kUserId),
+        throwsA(anything),
+      );
+      await allowMemberDeletes();
+      final clock = FixedClockService(_t);
+      final otherTab = HouseholdRepositoryImpl(
+        db: db,
+        currentUserId: () => _kUserId,
+        syncQueue: SyncQueueRepositoryImpl(db, clock, userId: _kUserId),
+        clock: clock,
+      );
+      await otherTab.cacheHouseholdWithRoster(_household('h-1'), [
+        _member('h-1', _kUserId, id: 'm-rejoined'),
+        _member('h-1', _kOtherUserId),
+      ], ticket: otherTab.readTicket());
+
+      await repo.applyPendingRemovals();
+
+      expect((await repo.getCurrentUserMember('h-1'))?.id, 'm-rejoined');
+      expect((await repo.getHouseholds()).map((h) => h.id), ['h-1']);
+    });
   });
 }
 

@@ -162,9 +162,10 @@ class HouseholdRepositoryImpl
       CacheTicketLedger<_MemberKey>();
 
   /// The memberships [removeCachedMember] was told to remove and has not
-  /// yet deleted (#1308), for [applyPendingRemovals]. In memory like the
+  /// yet deleted (#1308), for [applyPendingRemovals], each to the id of the
+  /// member row it found, or null if it never read one. In memory like the
   /// ledger, and gone with the session.
-  final Set<_MemberKey> _pendingRemovals = {};
+  final Map<_MemberKey, String?> _pendingRemovals = {};
 
   static _MemberKey _memberKey(String householdId, String userId) =>
       (householdId: householdId, userId: userId);
@@ -386,8 +387,17 @@ class HouseholdRepositoryImpl
   @override
   Future<void> updateCachedMembers(List<HouseholdMember> members) async {
     checkNotDisposed();
-    // A write's answer: ticketed now, when it has arrived (#577).
-    final admitted = _admittedMembers(members, _tickets.take());
+    // A write's answer: ticketed now, when it has arrived (#577). It never
+    // clears a removal recorded before it arrived: the server could change
+    // the member only while they were one, so it made the removal after
+    // this, and a removal whose delete failed stays pending (#1308).
+    final ticket = _tickets.take();
+    final admitted = [
+      for (final m in members)
+        if (!_memberTickets.isRemoved(_memberKey(m.householdId, m.userId)) &&
+            _memberTickets.wrote(_memberKey(m.householdId, m.userId), ticket))
+          m,
+    ];
     // An update matches on the same `(householdId, userId)` pair the
     // upserts conflict on, so it replaces a synthesized owner row's id as
     // they do.
@@ -413,14 +423,14 @@ class HouseholdRepositoryImpl
     // delete is retried by [applyPendingRemovals].
     final key = _memberKey(householdId, userId);
     _memberTickets.removed(key, _tickets.take());
-    _pendingRemovals.add(key);
-    await _deleteMember(householdId, userId);
+    _pendingRemovals[key] = null;
+    await _deletePendingMember(key);
     _pendingRemovals.remove(key);
   }
 
   @override
   Future<void> applyPendingRemovals() async {
-    for (final key in [..._pendingRemovals]) {
+    for (final key in [..._pendingRemovals.keys]) {
       // A read taken after the removal that listed the member, a re-join or
       // a leave refused elsewhere, has already settled it: the row is the
       // server's again, and deleting it would undo that.
@@ -430,7 +440,7 @@ class HouseholdRepositoryImpl
       }
       try {
         checkNotDisposed();
-        await _deleteMember(key.householdId, key.userId);
+        await _deletePendingMember(key);
         _pendingRemovals.remove(key);
       } on Object {
         // Best effort, as a hydrate pass's cache writes are: a row that
@@ -439,21 +449,35 @@ class HouseholdRepositoryImpl
     }
   }
 
-  Future<void> _deleteMember(String householdId, String userId) =>
-      _db.transaction(() async {
-        // The game pool [userId] read as a member goes with their membership
-        // (#492).
-        await deleteCachedGamePools(
-          _db,
-          (column) => column.equals(householdId),
-          userId: userId,
-        );
-        await (_db.delete(_db.householdMembersTable)..where(
-              (t) =>
-                  t.householdId.equals(householdId) & t.userId.equals(userId),
-            ))
-            .go();
-      });
+  /// Deletes the member row of the pending removal [key], with the game pool
+  /// its user read as a member (#492), in one transaction.
+  ///
+  /// The row's id is kept with the pending removal before the delete runs,
+  /// so a retry deletes that membership and no other (#1308). A user who
+  /// re-joined has a new one, which another tab over the same storage may
+  /// have cached since, and none of this repository's tickets saw it.
+  Future<void> _deletePendingMember(_MemberKey key) => _db.transaction(
+    () async {
+      final (:householdId, :userId) = key;
+      final row =
+          await (_db.select(_db.householdMembersTable)..where(
+                (t) =>
+                    t.householdId.equals(householdId) & t.userId.equals(userId),
+              ))
+              .getSingleOrNull();
+      final removedId = _pendingRemovals[key];
+      if (row == null || (removedId != null && row.id != removedId)) return;
+      _pendingRemovals[key] = row.id;
+      await deleteCachedGamePools(
+        _db,
+        (column) => column.equals(householdId),
+        userId: userId,
+      );
+      await (_db.delete(
+        _db.householdMembersTable,
+      )..where((t) => t.id.equals(row.id))).go();
+    },
+  );
 
   /// The members of [members] a copy taken at [ticket] may write, in order,
   /// each recorded as written at it (#577). One a newer write or removal has
