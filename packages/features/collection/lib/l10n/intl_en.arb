@@ -486,11 +486,11 @@
   },
   "editCollectionInProgress": "Saving…",
   "@editCollectionInProgress": {
-    "description": "Replaces the edit sheet's submit label while the change is being saved, and is the disabled button's accessible name meanwhile."
+    "description": "Replaces the edit sheet's submit label while the change is being saved, and is the disabled button's accessible name meanwhile. Also replaces the Edit button's label on a collection entry's page and on a copy's page while that save runs, its sheet dismissed: the button stays focusable but does nothing (#1191), and this is its accessible name meanwhile. On the entry's page it is announced to screen readers as it appears."
   },
   "editCollectionFailedTitle": "Couldn't save your changes",
   "@editCollectionFailedTitle": {
-    "description": "Heading of the banner above the edit sheet's submit button when the save failed. The sheet stays open with what the user entered."
+    "description": "Heading of the banner above the edit sheet's submit button when the save failed. The sheet stays open with what the user entered. Where the sheet was dismissed before the save ended, it is said instead at the foot of a copy's page (#1191), or in a SnackBar over an entry's page or the page the user went to."
   },
   "editCollectionFailedBody": "Nothing was changed. Try again.",
   "@editCollectionFailedBody": {
@@ -977,7 +977,7 @@
   },
   "collectionCopyRemoveFailed": "Couldn't remove your copy of {title}.",
   "@collectionCopyRemoveFailed": {
-    "description": "SnackBar when removing one copy of a game from the user's collection failed, naming the game. Nothing was removed, and the copy's page stays open.",
+    "description": "Message at the foot of a copy's page when removing the copy from the user's collection failed, naming the game (#1191). Nothing was removed, and the copy's page stays open. A SnackBar instead on the page the user went to, where they left the copy's page before the removal ended.",
     "placeholders": {
       "title": {
         "type": "String",
@@ -1631,9 +1631,17 @@
   "@collectionCopyCorrectionFailed": {
     "description": "Why a change to a copy's history may not have landed: there was no answer from the server, or no usable one."
   },
+  "collectionCopyEditTakenBack": "Undo taking this copy back to edit it.",
+  "@collectionCopyEditTakenBack": {
+    "description": "Said by a screen reader as the hint of a copy's Edit button while the copy is taken back (the user said they never had it), which the server takes no edit of until it is undone (#1223)."
+  },
+  "collectionCopyRemoveTakenBack": "Undo taking this copy back to remove it.",
+  "@collectionCopyRemoveTakenBack": {
+    "description": "Said by a screen reader as the hint of a copy's Remove button while the copy is taken back (the user said they never had it), which the server takes no removal of until it is undone (#1223)."
+  },
   "collectionCopyOutcomeDismiss": "Dismiss",
   "@collectionCopyOutcomeDismiss": {
-    "description": "Button on the message at the foot of a copy's page, saying how a change to its history went, that puts the message away."
+    "description": "Button on a message at the foot of a copy's page, saying how a change to its history went, or that an edit or a removal of the copy failed (#1191), that puts the message away."
   },
   "collectionEntryRatingHistory": "Rating history",
   "@collectionEntryRatingHistory": {

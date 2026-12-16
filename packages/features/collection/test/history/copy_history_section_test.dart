@@ -4,9 +4,12 @@ import 'package:bge_test_support/session.dart';
 import 'package:bge_test_support/widgets.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:game_collection/game_collection.dart';
 import 'package:game_collection/l10n/game_collection_localizations.dart';
+import 'package:game_collection/src/copies/copy_bloc.dart';
+import 'package:game_collection/src/copies/copy_event.dart';
 import 'package:game_collection/src/history/copy_history_section.dart';
 import 'package:interfaces/repositories.dart';
 import 'package:interfaces/sync.dart';
@@ -33,6 +36,9 @@ const _undo = 'Undo taking it back';
 const _lastCopy =
     'This is your only copy. Add the right one first, or remove the game.';
 const _copyLimit = 'You already have 100 copies of this.';
+const _busy = 'Another change to this copy is on its way.';
+const _editTakenBack = 'Undo taking this copy back to edit it.';
+const _removeTakenBack = 'Undo taking this copy back to remove it.';
 
 final CollectionCopy _owned = CollectionCopy(
   id: 'c1',
@@ -244,8 +250,13 @@ void main() {
       expect(find.text('Taken back'), findsOneWidget);
       expect(correctionLabel(tester), _undo);
       expect(tester.element(correction()), same(button));
-      expect(find.byKey(CopyScreen.editKey), findsNothing);
-      expect(find.byKey(CopyScreen.removeKey), findsNothing);
+      // They stay, unavailable (#1223).
+      for (final key in [CopyScreen.editKey, CopyScreen.removeKey]) {
+        expect(
+          tester.widget<ButtonStyleButton>(find.byKey(key)).onPressed,
+          isNull,
+        );
+      }
       expect(
         outcome(tester),
         'Taken back. This copy no longer counts as one you had.',
@@ -295,8 +306,13 @@ void main() {
 
       expect(find.text('Taken back'), findsOneWidget);
       expect(correctionLabel(tester), _undo);
-      expect(find.byKey(CopyScreen.editKey), findsNothing);
-      expect(find.byKey(CopyScreen.removeKey), findsNothing);
+      // They stay, unavailable (#1223).
+      for (final key in [CopyScreen.editKey, CopyScreen.removeKey]) {
+        expect(
+          tester.widget<ButtonStyleButton>(find.byKey(key)).onPressed,
+          isNull,
+        );
+      }
 
       // Caught up, the store lets go of it, and the page stays as it is.
       copies.add(const []);
@@ -508,6 +524,199 @@ void main() {
 
     expect(find.byType(BgeInlineBanner), findsNothing);
     expect(Focus.of(tester.element(find.text(_undo))).hasPrimaryFocus, isTrue);
+  });
+
+  group('a taken-back copy (#1223)', () {
+    testWidgets('a taken-back copy shows Edit and Remove, unavailable, with '
+        'the undo reason as hint', (tester) async {
+      final semantics = tester.ensureSemantics();
+      await showPast(tester, _takenBack);
+
+      for (final (key, label, hint) in [
+        (CopyScreen.editKey, 'Edit', _editTakenBack),
+        (CopyScreen.removeKey, 'Remove', _removeTakenBack),
+      ]) {
+        expect(
+          tester.getSemantics(find.byKey(key)),
+          isSemantics(
+            label: label,
+            hint: hint,
+            isButton: true,
+            hasEnabledState: true,
+            isEnabled: false,
+            isFocusable: false,
+            hasTapAction: false,
+          ),
+          reason: label,
+        );
+        await press(tester, find.byKey(key));
+      }
+      expect(find.byType(BottomSheet), findsNothing);
+      expect(find.byType(RemoveFromCollectionDialog), findsNothing);
+      semantics.dispose();
+    });
+
+    testWidgets('offline, the reason shows once for its actions, under '
+        "Edit's", (tester) async {
+      await showPast(tester, _takenBack);
+      offline.value = true;
+      await tester.pumpAndSettle();
+
+      // Edit's own, and one under each version.
+      expect(find.text(_offlineReason), findsNWidgets(3));
+      final reason = find.text(_offlineReason).first;
+      expect(
+        tester.getTopLeft(reason).dy,
+        greaterThan(tester.getTopLeft(find.byKey(CopyScreen.editKey)).dy),
+      );
+      expect(
+        tester.getTopLeft(reason).dy,
+        lessThan(tester.getTopLeft(correction()).dy),
+      );
+    });
+
+    testWidgets('taking a copy back or undoing it leaves focus where it was', (
+      tester,
+    ) async {
+      final semantics = tester.ensureSemantics();
+      answerTakeBack(_takenBack);
+      when(
+        () => corrections.undoTakeBack(
+          'gc_1',
+          'c1',
+          answered: any(named: 'answered'),
+        ),
+      ).thenAnswer((invocation) async {
+        (invocation.namedArguments[#answered] as void Function(CollectionCopy))(
+          _owned,
+        );
+        copies.add([_owned]);
+        return _owned;
+      });
+      await show(tester, _owned);
+      final edit = tester.element(find.byKey(CopyScreen.editKey));
+      final remove = tester.element(find.byKey(CopyScreen.removeKey));
+      // Tab from Remove, before it.
+      Focus.of(tester.element(find.text('Remove'))).requestFocus();
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pump();
+      final node = Focus.of(tester.element(find.text(_takeBack)));
+      expect(node.hasPrimaryFocus, isTrue);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(CopyScreen.takeBackConfirmKey));
+      await tester.pumpAndSettle();
+
+      expect(correctionLabel(tester), _undo);
+      expect(node.hasPrimaryFocus, isTrue);
+      expect(tester.element(find.byKey(CopyScreen.editKey)), same(edit));
+      expect(tester.element(find.byKey(CopyScreen.removeKey)), same(remove));
+      expect(
+        tester.getSemantics(find.byKey(CopyScreen.editKey)).hint,
+        _editTakenBack,
+      );
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+
+      expect(correctionLabel(tester), _takeBack);
+      expect(node.hasPrimaryFocus, isTrue);
+      expect(tester.element(find.byKey(CopyScreen.editKey)), same(edit));
+      expect(tester.element(find.byKey(CopyScreen.removeKey)), same(remove));
+      expect(
+        tester
+            .widget<ButtonStyleButton>(find.byKey(CopyScreen.removeKey))
+            .onPressed,
+        isNotNull,
+      );
+      semantics.dispose();
+    });
+  });
+
+  // A correction can't be set off by a press while a removal runs, nor the
+  // removal while a correction does, so the removal is set off on the bloc
+  // here, as one landing in the same frame as the correction would be.
+  testWidgets('a failed removal during a correction: banner shows, Remove '
+      'goes disabled with the correction hint, focus moves to Dismiss', (
+    tester,
+  ) async {
+    final semantics = tester.ensureSemantics();
+    final takingBack = Completer<CollectionCopy>();
+    when(
+      () => corrections.takeBack(
+        'gc_1',
+        'c1',
+        answered: any(named: 'answered'),
+      ),
+    ).thenAnswer((_) => takingBack.future);
+    final removing = Completer<QueuedCollectionOp?>();
+    when(
+      () => repository.removeCopy(
+        collectionId: any(named: 'collectionId'),
+        copyId: any(named: 'copyId'),
+        removedOn: any(named: 'removedOn'),
+        reason: any(named: 'reason'),
+      ),
+    ).thenAnswer((_) => removing.future);
+    await show(tester, _owned);
+    final take = Focus.of(tester.element(find.text(_takeBack)))..requestFocus();
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(CopyScreen.takeBackConfirmKey));
+    await tester.pumpAndSettle();
+    expect(take.hasPrimaryFocus, isTrue);
+
+    BlocProvider.of<CopyBloc>(
+      tester.element(find.byKey(CopyScreen.removeKey)),
+    ).add(const CopyRemoveConfirmed());
+    await tester.pumpAndSettle();
+    // Inert, busy with its own removal, it takes the focus from beside it.
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+    await tester.pump();
+    final remove = Focus.of(tester.element(find.text('Removing…')));
+    expect(remove.hasPrimaryFocus, isTrue);
+
+    removing.completeError(StateError('disposed'));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.descendant(
+        of: find.byKey(CopyScreen.failureKey),
+        matching: find.text("Couldn't remove your copy of Wingspan."),
+      ),
+      findsOneWidget,
+    );
+    expect(find.byType(SnackBar), findsNothing);
+    expect(
+      tester.getSemantics(find.byKey(CopyScreen.removeKey)),
+      isSemantics(
+        label: 'Remove',
+        hint: _busy,
+        isButton: true,
+        hasEnabledState: true,
+        isEnabled: false,
+        isFocusable: false,
+        hasTapAction: false,
+      ),
+    );
+    final dismiss = Focus.of(
+      tester.element(
+        find.descendant(
+          of: find.byKey(CopyScreen.failureDismissKey),
+          matching: find.text('Dismiss'),
+        ),
+      ),
+    );
+    expect(dismiss.hasPrimaryFocus, isTrue);
+
+    takingBack.complete(_owned);
+    await tester.pumpAndSettle();
+    semantics.dispose();
   });
 
   group('a copy opened from Past copies', () {

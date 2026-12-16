@@ -1628,6 +1628,29 @@ void main() {
       expect(find.byKey(CollectionEntryScreen.outcomeKey), findsNothing);
     });
 
+    // A failure answers the entry as it was: one that went and came back
+    // is news of its own.
+    testWidgets('its banner goes with the entry, and does not come back as '
+        'the entry does', (tester) async {
+      when(
+        () => repository.removeFromCollection('gc_1'),
+      ).thenThrow(StateError('disposed'));
+      await showPushed(tester);
+      await confirmRemove(tester);
+      expect(banner(_removeFailedCopy), findsOneWidget);
+
+      watch.add(null);
+      await tester.pumpAndSettle();
+      expect(find.byKey(CollectionEntryScreen.goneKey), findsOneWidget);
+      expect(find.byKey(CollectionEntryScreen.outcomeKey), findsNothing);
+
+      watch.add(fullRow());
+      await tester.pumpAndSettle();
+      expect(find.byKey(CollectionEntryScreen.goneKey), findsNothing);
+      expect(find.byKey(CollectionEntryScreen.removeKey), findsOneWidget);
+      expect(find.byKey(CollectionEntryScreen.outcomeKey), findsNothing);
+    });
+
     testWidgets('Remove pressed by keyboard stays focused and inert while '
         'removing', (tester) async {
       final semantics = tester.ensureSemantics();
@@ -1762,6 +1785,44 @@ void main() {
       expect(remove.hasPrimaryFocus, isTrue);
       semantics.dispose();
     });
+
+    // A save holds Remove disabled, and the focus has a place to go.
+    testWidgets('Dismiss hands focus to Edit while a save holds Remove', (
+      tester,
+    ) async {
+      when(
+        () => repository.removeFromCollection('gc_1'),
+      ).thenThrow(StateError('disposed'));
+      await showPushed(tester);
+      final l10n = l10nOf(tester);
+      await confirmRemove(tester);
+      final dismiss = Focus.of(
+        tester.element(
+          find.descendant(
+            of: find.byKey(CollectionEntryScreen.outcomeDismissKey),
+            matching: find.text(l10n.collectionEntryOutcomeDismiss),
+          ),
+        ),
+      )..requestFocus();
+      await tester.pump();
+
+      // The sheet gives the focus back to the Dismiss as it closes.
+      final held = await submitHeldThenDismiss(tester);
+      expect(dismiss.hasPrimaryFocus, isTrue);
+      final edit = focusOf(
+        tester,
+        CollectionEntryScreen.editKey,
+        l10n.editCollectionInProgress,
+      );
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(find.byKey(CollectionEntryScreen.outcomeKey), findsNothing);
+      expect(edit.hasPrimaryFocus, isTrue);
+
+      held.completeError(StateError('disposed'));
+      await tester.pumpAndSettle();
+    });
   });
 
   // A copy's own page covers this one as it removes the copy, and with the
@@ -1819,6 +1880,32 @@ void main() {
       expect(find.byType(CollectionEntryScreen), findsNothing);
       expect(find.text(_listCopy), findsOneWidget);
       semantics.dispose();
+    });
+
+    // Said where the user is, as it was before the banner, and there when
+    // they come back.
+    testWidgets('a failed removal is said over it, and shown on it once it '
+        'is back on top', (tester) async {
+      final held = holdRemoval();
+      await showPushed(tester);
+      await confirmRemove(tester);
+      cover(tester);
+      await tester.pumpAndSettle();
+
+      held.completeError(StateError('disposed'));
+      await tester.pumpAndSettle();
+      expect(find.text(_coveringCopy), findsOneWidget);
+      expect(snackBarText(_removeFailedCopy), findsOneWidget);
+
+      Navigator.of(tester.element(find.text(_coveringCopy))).pop();
+      await tester.pumpAndSettle();
+      expect(
+        find.descendant(
+          of: find.byKey(CollectionEntryScreen.outcomeKey),
+          matching: find.text(_removeFailedCopy),
+        ),
+        findsOneWidget,
+      );
     });
 
     testWidgets('the entry going is shown as that page closes alone', (

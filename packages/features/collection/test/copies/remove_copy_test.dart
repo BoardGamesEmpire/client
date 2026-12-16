@@ -171,6 +171,12 @@ void main() {
   Finder bar(String text) =>
       find.descendant(of: find.byType(SnackBar), matching: find.text(text));
 
+  /// The banner at the page's foot that says the removal failed (#1191).
+  Finder failure(String text) => find.descendant(
+    of: find.byKey(CopyScreen.failureKey),
+    matching: find.text(text),
+  );
+
   /// Waits out the bar, which lies over the page's end.
   Future<void> barGone(WidgetTester tester) async {
     await tester.pump(const Duration(seconds: 10));
@@ -409,25 +415,34 @@ void main() {
       expect(bar(_removed), findsOneWidget);
     });
 
-    testWidgets('that it failed, and stays, with nothing held and the focus '
-        'on Remove', (tester) async {
+    testWidgets('that it failed, in a banner at its foot, and stays, with '
+        "nothing held, the focus on the banner's Dismiss and then back on "
+        'Remove', (tester) async {
       when(anyRemoval).thenThrow(StateError('disposed'));
       await open(tester);
-      focusOf(tester, 'Remove').requestFocus();
+      // Tab from Edit, before it.
+      focusOf(tester, 'Edit').requestFocus();
       await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pump();
+      expect(focusOf(tester, 'Remove').hasPrimaryFocus, isTrue);
       await tester.sendKeyEvent(LogicalKeyboardKey.enter);
       await tester.pumpAndSettle();
       await confirm(tester);
 
       expectOpen(open: true);
-      expect(bar(_failed), findsOneWidget);
-      expect(focusOf(tester, 'Remove').hasPrimaryFocus, isTrue);
+      expect(failure(_failed), findsOneWidget);
+      expect(find.byType(SnackBar), findsNothing);
+      expect(focusOf(tester, 'Dismiss').hasPrimaryFocus, isTrue);
       expect(
         tester.widget<OutlinedButton>(find.byKey(CopyScreen.editKey)).onPressed,
         isNotNull,
       );
 
-      await barGone(tester);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(find.byKey(CopyScreen.failureKey), findsNothing);
+      expect(focusOf(tester, 'Remove').hasPrimaryFocus, isTrue);
       answering();
       await ask(tester);
       await confirm(tester);
@@ -449,16 +464,27 @@ void main() {
       await tester.pumpAndSettle();
       await confirm(tester);
 
+      // Its own node is no live region; one beside it says it (#1191).
       expect(
-        node('Removing…').evaluate().single,
+        tester.getSemantics(find.text('Removing…')),
         isSemantics(
           isButton: true,
           hasEnabledState: true,
           isEnabled: false,
-          isLiveRegion: true,
+          isLiveRegion: false,
           isFocused: true,
           hasTapAction: false,
         ),
+      );
+      expect(
+        find.semantics
+            .byPredicate(
+              (node) =>
+                  node.getSemanticsData().flagsCollection.isLiveRegion &&
+                  node.label == 'Removing…',
+            )
+            .evaluate(),
+        hasLength(1),
       );
       expect(
         tester.getSemantics(find.byKey(CopyScreen.editKey)),
@@ -554,7 +580,7 @@ void main() {
       await tapInView(tester, find.byKey(CopyScreen.editKey));
       await ask(tester);
       await confirm(tester);
-      expect(bar(_failed), findsOneWidget);
+      expect(failure(_failed), findsOneWidget);
 
       reading.complete('USD');
       await tester.pumpAndSettle();
@@ -1202,7 +1228,7 @@ void main() {
         when(anyRemoval).thenThrow(StateError('disposed'));
         await ask(tester);
         await confirm(tester);
-        expect(bar(_failed), findsOneWidget);
+        expect(failure(_failed), findsOneWidget);
       },
     );
     auditScreen(

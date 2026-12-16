@@ -89,8 +89,11 @@ class CopiesSection extends StatefulWidget {
   /// been read.
   final List<CollectionEntryCopy>? copies;
 
-  /// Whether the rows and "Add a copy" do nothing for now: they stay in place
-  /// and keep the focus they have, and read as disabled.
+  /// Whether the rows and "Add a copy" do nothing for now, as while the
+  /// entry's removal runs. They stay in place and read as disabled. A row
+  /// keeps the focus it has. "Add a copy" is disabled, and a `BgeFocusPark`
+  /// keeps the focus it had in its place until it is available again, since
+  /// no press of its own made it unavailable (STYLE_GUIDE §5, #1191).
   final bool held;
 
   /// Opens a copy's own page, called with a context in the section and the
@@ -265,12 +268,26 @@ class _CopiesSectionState extends State<CopiesSection> {
           const BgeGap.sm(),
           Align(
             alignment: AlignmentDirectional.centerStart,
-            child: HeldButton(
-              buttonKey: CopiesSection.addKey,
-              focusNode: _addFocus,
-              label: l10n.collectionCopiesAdd,
-              outlined: true,
-              onPressed: held ? null : () => add(context),
+            child: MergeSemantics(
+              child: Semantics(
+                // Disabled, the merged node says so itself, for the
+                // text-contrast check (#1123).
+                enabled: held ? false : null,
+                child: BgeFocusPark(
+                  child: BgeInertButton(
+                    inert: false,
+                    label: l10n.collectionCopiesAdd,
+                    focusNode: _addFocus,
+                    onPressed: held ? null : () => add(context),
+                    builder: (context, focusNode, onPressed) => OutlinedButton(
+                      key: CopiesSection.addKey,
+                      focusNode: focusNode,
+                      onPressed: onPressed,
+                      child: Text(l10n.collectionCopiesAdd),
+                    ),
+                  ),
+                ),
+              ),
             ),
           ),
         ],

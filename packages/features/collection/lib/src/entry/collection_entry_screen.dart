@@ -72,7 +72,8 @@ import 'package:ui_tokens/ui_tokens.dart';
 ///   showing the entry gone, with nothing held. A failed removal is said in
 ///   the banner, and the screen stays. Where Remove had the focus as it
 ///   failed, the focus goes to the banner's Dismiss, and a Dismiss pressed
-///   with the focus on it hands it back to Remove.
+///   with the focus on it hands it back to Remove. The banner goes with the
+///   entry, as it goes elsewhere, and doesn't come back with it.
 ///
 /// The screen holds its bloc, not a `BlocProvider`. One left while a save or
 /// a removal is under way keeps the bloc until it settles, says the outcome
@@ -253,6 +254,10 @@ class _CollectionEntryScreenState extends State<CollectionEntryScreen> {
     debugLabel: 'Collection entry remove',
   );
 
+  /// Edit's, which takes it there while Remove can't: Remove is disabled only
+  /// while a save runs, and Edit is then inert, which keeps it focusable.
+  final FocusNode _editFocus = FocusNode(debugLabel: 'Collection entry edit');
+
   /// The failed removal's Dismiss, which takes the focus where Remove had it.
   final FocusNode _dismissFocus = FocusNode(
     debugLabel: 'Collection entry outcome dismiss',
@@ -314,6 +319,7 @@ class _CollectionEntryScreenState extends State<CollectionEntryScreen> {
       ),
     );
     _removeFocus.dispose();
+    _editFocus.dispose();
     _dismissFocus.dispose();
     super.dispose();
   }
@@ -435,9 +441,9 @@ class _CollectionEntryScreenState extends State<CollectionEntryScreen> {
   }
 
   /// Puts the banner away. Pressed with the focus on it, its Dismiss hands the
-  /// focus back to Remove after the frame that takes the banner away; with the
-  /// focus elsewhere, as a touch or a screen reader's tap leaves it, the focus
-  /// stays where it is.
+  /// focus back to Remove after the frame that takes the banner away, or to
+  /// Edit while a save holds Remove disabled; with the focus elsewhere, as a
+  /// touch or a screen reader's tap leaves it, the focus stays where it is.
   void _dismissRemovalFailure() {
     if (_dismissFocus.hasPrimaryFocus) {
       handFocusOnAfterFrame(
@@ -445,9 +451,9 @@ class _CollectionEntryScreenState extends State<CollectionEntryScreen> {
         untouched: _dismissFocus,
         // A new failure can land before the frame, and the banner then
         // stays, with the Dismiss and its focus.
-        to: () => _removalFailure == null && _removeFocus.canRequestFocus
-            ? _removeFocus
-            : null,
+        to: () => _removalFailure != null
+            ? null
+            : _takesFocus(_removeFocus) ?? _takesFocus(_editFocus),
       );
     }
     setState(() => _removalFailure = null);
@@ -483,7 +489,12 @@ class _CollectionEntryScreenState extends State<CollectionEntryScreen> {
         // entry gone once its row is.
         _bloc.add(const CollectionEntryActionCleared());
       case CollectionEntryAction.removeFailed:
-        // The screen stays, so it says it itself (#1191).
+        // The screen stays, so it says it itself (#1191). Covered, it is
+        // said over the page on top too, as it was before the banner: the
+        // user hears of it now, and finds it here when they come back.
+        if (!(ModalRoute.isCurrentOf(context) ?? true)) {
+          _messenger.say(_outcomeOf(state));
+        }
         _showRemovalFailure(_outcomeOf(state)!);
         _bloc.add(const CollectionEntryActionCleared());
       case CollectionEntryAction.saved || CollectionEntryAction.saveFailed:
@@ -500,9 +511,26 @@ class _CollectionEntryScreenState extends State<CollectionEntryScreen> {
 
     return BlocProvider<CollectionEntryBloc>.value(
       value: _bloc,
-      child: BlocListener<CollectionEntryBloc, CollectionEntryState>(
-        listenWhen: (previous, current) => previous.action != current.action,
-        listener: _onAction,
+      child: MultiBlocListener(
+        listeners: [
+          BlocListener<CollectionEntryBloc, CollectionEntryState>(
+            listenWhen: (previous, current) =>
+                previous.action != current.action,
+            listener: _onAction,
+          ),
+          // A failure answers the entry as it was, so it goes with it: an
+          // entry that comes back is no failure's (#1191).
+          BlocListener<CollectionEntryBloc, CollectionEntryState>(
+            listenWhen: (previous, current) =>
+                previous.view != current.view &&
+                current.view != CollectionEntryView.ready,
+            listener: (_, _) {
+              if (_removalFailure != null) {
+                setState(() => _removalFailure = null);
+              }
+            },
+          ),
+        ],
         child: ShownEntryBuilder(
           buildWhen: (previous, current) =>
               previous.view != current.view ||
@@ -530,6 +558,7 @@ class _CollectionEntryScreenState extends State<CollectionEntryScreen> {
                       // removal does (#1191).
                       _PageAction(
                         buttonKey: CollectionEntryScreen.editKey,
+                        focusNode: _editFocus,
                         label: saving
                             ? l10n.editCollectionInProgress
                             : l10n.collectionEntryEdit,
@@ -583,6 +612,12 @@ class _CollectionEntryScreenState extends State<CollectionEntryScreen> {
     );
   }
 }
+
+/// [node], where its control is built and can take the focus, else null. A
+/// node keeps its context, and says it can take focus, after its control has
+/// gone.
+FocusNode? _takesFocus(FocusNode node) =>
+    (node.context?.mounted ?? false) && node.canRequestFocus ? node : null;
 
 /// Whether the entry's removal is under way, or has landed with the page about
 /// to close.
@@ -1276,7 +1311,8 @@ class _ReachLineState extends State<_ReachLine> {
 /// - While [inert], the write its own press started runs: it does nothing,
 ///   [label] says what it is doing, and it keeps the focus it has. A live
 ///   region beside it says [label] as that starts, since the button's own
-///   node is none (#854).
+///   node is none (#854). A button no press of its own makes inert, [inert]
+///   null, has no such region, nor the stack that would hold it.
 /// - While [onPressed] is null, something else makes it unavailable: it is
 ///   disabled, drawn as a disabled button is, and the `BgeFocusPark` round it
 ///   keeps the focus it had in its place until it is available again (#741).
@@ -1287,7 +1323,7 @@ class _PageAction extends StatelessWidget {
     required this.buttonKey,
     required this.label,
     required this.onPressed,
-    this.inert = false,
+    this.inert,
     this.outlined = false,
     this.focusNode,
     this.hint,
@@ -1301,7 +1337,9 @@ class _PageAction extends StatelessWidget {
   /// Null while disabled.
   final VoidCallback? onPressed;
 
-  final bool inert;
+  /// Whether its own press's write runs, or null where its press starts none,
+  /// as where it opens a page.
+  final bool? inert;
 
   /// An outlined button in the content, whose label wraps, rather than a
   /// text one in the app bar, whose label is one line.
@@ -1315,6 +1353,7 @@ class _PageAction extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final label = this.label;
+    final inert = this.inert ?? false;
     // The content's outlined button wraps, as the content does. The app bar's
     // are one line, ellipsized where the bar runs out of room; the node reads
     // the whole label.
@@ -1327,48 +1366,51 @@ class _PageAction extends StatelessWidget {
             softWrap: false,
           );
 
-    return Stack(
-      children: [
-        MergeSemantics(
-          child: Semantics(
-            // Disabled, the merged node says so itself, for the
-            // text-contrast check (#1123).
-            enabled: onPressed == null ? false : null,
-            child: BgeFocusPark(
-              child: BgeInertButton(
-                inert: inert,
-                label: label,
-                hint: hint,
-                focusNode: focusNode,
-                onPressed: onPressed,
-                builder: (context, focusNode, onPressed) {
-                  final style = inert
-                      ? BgeInertButton.heldStyle(
-                          context,
-                          muted: false,
-                          outlined: outlined,
-                        )
-                      : null;
-                  return outlined
-                      ? OutlinedButton(
-                          key: buttonKey,
-                          focusNode: focusNode,
-                          style: style,
-                          onPressed: onPressed,
-                          child: text,
-                        )
-                      : TextButton(
-                          key: buttonKey,
-                          focusNode: focusNode,
-                          style: style,
-                          onPressed: onPressed,
-                          child: text,
-                        );
-                },
-              ),
-            ),
+    final button = MergeSemantics(
+      child: Semantics(
+        // Disabled, the merged node says so itself, for the text-contrast
+        // check (#1123). The hint is its own too.
+        enabled: onPressed == null ? false : null,
+        hint: hint,
+        child: BgeFocusPark(
+          child: BgeInertButton(
+            inert: inert,
+            label: label,
+            focusNode: focusNode,
+            onPressed: onPressed,
+            builder: (context, focusNode, onPressed) {
+              final style = inert
+                  ? BgeInertButton.heldStyle(
+                      context,
+                      muted: false,
+                      outlined: outlined,
+                    )
+                  : null;
+              return outlined
+                  ? OutlinedButton(
+                      key: buttonKey,
+                      focusNode: focusNode,
+                      style: style,
+                      onPressed: onPressed,
+                      child: text,
+                    )
+                  : TextButton(
+                      key: buttonKey,
+                      focusNode: focusNode,
+                      style: style,
+                      onPressed: onPressed,
+                      child: text,
+                    );
+            },
           ),
         ),
+      ),
+    );
+    if (this.inert == null) return button;
+
+    return Stack(
+      children: [
+        button,
         // There only while inert, so each start is a node new to a screen
         // reader, and read. Positioned, so it takes no room.
         Positioned(
