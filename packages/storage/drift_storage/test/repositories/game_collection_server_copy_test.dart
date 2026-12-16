@@ -2149,10 +2149,12 @@ class _Walk {
       required int? rating,
       required String? comment,
       required bool? favorite,
+      required Reach reach,
       required Iterable<(String, bool)> copies,
     }) =>
         'removed: $removed, quantity: $quantity, rating: $rating, '
-        'comment: $comment, favorite: $favorite, copies: ${_byId(copies)}';
+        'comment: $comment, favorite: $favorite, reach: $reach, '
+        'copies: ${_byId(copies)}';
     final entry = replayed.entry;
     expect(
       shown(
@@ -2161,6 +2163,7 @@ class _Walk {
         rating: entry.rating,
         comment: entry.comment,
         favorite: entry.favorite,
+        reach: entry.reach,
         copies: [
           for (final copy in replayed.copies) (copy.id, copy.removedAt != null),
         ],
@@ -2171,6 +2174,8 @@ class _Walk {
         rating: row.rating,
         comment: row.comment,
         favorite: row.favorite,
+        // The column holds null for a reach the entry doesn't know.
+        reach: Reach.fromWire(row.reach ?? ''),
         copies: [
           for (final copy in await f.copyRows(row.id))
             (copy.id, copy.removedAt != null),
