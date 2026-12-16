@@ -193,10 +193,26 @@ abstract class EventRepository {
   /// what the queue is about to send. Nothing of it is written, whatever the
   /// snapshot says. A read after the flags clear writes it as any other.
   ///
-  /// Returns whether it wrote the snapshot: false for an event it left alone
-  /// as queue-owned, judged in the write's own transaction. A caller waiting
-  /// for [watchEvent] to answer with what it wrote waits only on true
-  /// (#1063).
+  /// [ticket] is the [readTicket] taken before the request that returned
+  /// [snapshot] went out (#589). An event has three parts, each ordered by its
+  /// own ticket: its details (the row, dates, policy and the dates' rules), its
+  /// roster, and the user's own answer, wherever it is copied. A part is
+  /// written only if no copy read after [ticket] has written it, so an earlier
+  /// answer landing later leaves the later one cached. A snapshot writes the
+  /// parts it carries: a list row carries no roster, so one that overtakes a
+  /// detail read leaves the detail's roster, and the detail, landing second,
+  /// still writes it. The access row and the generation go on either way.
+  ///
+  /// An event [forgetEvent] or [removeDeletedEvent] removed after [ticket] is
+  /// not written at all, and a snapshot read after the removal brings it back.
+  ///
+  /// Returns whether it wrote the snapshot's details: false for an event it
+  /// left alone as queue-owned, or as removed after [ticket], and for one
+  /// whose details a copy read after [ticket] has written, judged in the
+  /// write's own transaction. The last may still write the roster or the
+  /// answer. A caller waiting for [watchEvent] to answer with what it wrote
+  /// waits only on true (#1063), for what only the details hold, as the
+  /// policy and the dates' rules.
   Future<bool> cacheEvent(
     EventSnapshot snapshot, {
     required EventAccessSource source,
@@ -206,6 +222,9 @@ abstract class EventRepository {
   /// Writes a page of [snapshots] for the current user, each as [cacheEvent]
   /// writes one, all in one transaction. An event that is `isDirty` or
   /// `isLocalOnly` is skipped as there, and the others are written.
+  ///
+  /// [ticket] is the [readTicket] taken before the page's request went out
+  /// (#589), and orders each event of the page as it does [cacheEvent].
   ///
   /// The hydrate writes up to a hundred events a page. A transaction per
   /// event had a live [watchAttendingEvents] rebuild its list once per event

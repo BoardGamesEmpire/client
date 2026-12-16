@@ -1548,6 +1548,32 @@ void main() {
       );
     });
 
+    test('a read whose details a newer copy had written has nothing '
+        'arriving: the cache never answers it (#589)', () async {
+      // The cache says it wrote none of it, as it does for a copy older than
+      // one it holds, and its watch is distinct, so it will not emit.
+      when(
+        () => repository.cacheEvent(
+          any(),
+          source: any(named: 'source'),
+          ticket: any(named: 'ticket'),
+        ),
+      ).thenAnswer((_) async => false);
+      final read = Completer<EventSnapshot>();
+      final bloc = build(remote: FakeEventRemote.detail((_) => read.future));
+      addTearDown(bloc.close);
+
+      cache.add(_detail());
+      await settle();
+      read.complete(withRules);
+      await settle();
+
+      expect(
+        bloc.state,
+        readyWith(reading: false, occurrencePoliciesArriving: false),
+      );
+    });
+
     test('a read refused the policy has nothing arriving: the cache may '
         'never answer', () async {
       // The server serves `occurrencePolicies: []` beside `policy: null`,

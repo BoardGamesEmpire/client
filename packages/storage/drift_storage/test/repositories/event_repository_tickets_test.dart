@@ -1,0 +1,552 @@
+import 'package:drift/drift.dart' show BooleanExpressionOperators, Value;
+import 'package:drift_storage/drift_storage_native.dart'
+    show inMemoryServerDatabase;
+import 'package:drift_storage/src/databases/server_database.dart';
+import 'package:drift_storage/src/repositories/event_repository_impl.dart';
+import 'package:drift_storage/src/repositories/sync_queue_repository_impl.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:interfaces/repositories.dart';
+import 'package:models/domain.dart';
+
+import '../support/event_fixture.dart';
+import '../support/fixed_clock.dart';
+
+// Request tickets order the server copies of one event (#589). A read takes
+// its ticket as its request goes out, a write's answer takes one when it
+// arrives, and a copy older than the newest one that touched the same part of
+// the event is skipped, whatever order the copies reach the cache in. An
+// event has three parts: its details, its roster and the viewer's own answer.
+// A forget or a delete is a removal kept for the session: an older copy no
+// longer brings the event back.
+
+const _kMe = 'user-me';
+const _kOther = 'user-other';
+
+final _clock = FixedClockService(DateTime.utc(2026, 10, 26, 12));
+
+void main() {
+  late ServerDatabase db;
+  late EventRepositoryImpl repo;
+
+  /// [userId]'s repository over the same database, with a queue of its own,
+  /// as the session scope wires it. A second one is another user's session.
+  EventRepositoryImpl repoFor(String userId) => EventRepositoryImpl(
+    db,
+    userId: userId,
+    syncQueue: SyncQueueRepositoryImpl(db, _clock, userId: userId),
+    clock: _clock,
+  );
+
+  setUp(() {
+    db = inMemoryServerDatabase();
+    repo = repoFor(_kMe);
+  });
+
+  tearDown(() => db.close());
+
+  /// The current user's place on `e-1`'s roster, answering [status].
+  EventAttendee me([
+    EventParticipationStatus status = EventParticipationStatus.invited,
+  ]) => testAttendee('att-me', userId: _kMe).copyWith(status: status);
+
+  EventAttendee other([
+    EventParticipationStatus status = EventParticipationStatus.attending,
+  ]) => testAttendee('att-other', userId: _kOther).copyWith(status: status);
+
+  /// `e-1` as a detail read returns it: dates, a roster of the user and one
+  /// other, and the user's own answer.
+  EventSnapshot detail({
+    String title = 'Game night',
+    EventParticipationStatus answer = EventParticipationStatus.invited,
+    EventAttendee? otherRow,
+    List<EventOccurrence>? occurrences,
+    EventPolicy? policy,
+  }) => testSnapshot(
+    'e-1',
+    title: title,
+    occurrences: occurrences,
+    policy: policy,
+    attendees: [me(answer), otherRow ?? other()],
+    attendance: EventAttendance.fromAttendee(me(answer)),
+  );
+
+  /// `e-1` as a list page returns it: no roster, the user's own answer.
+  EventSnapshot page({
+    String title = 'Game night',
+    EventParticipationStatus answer = EventParticipationStatus.invited,
+    List<EventOccurrence>? occurrences,
+    EventPolicy? policy,
+  }) => testSnapshot(
+    'e-1',
+    title: title,
+    occurrences: occurrences,
+    policy: policy,
+    attendance: EventAttendance.fromAttendee(me(answer)),
+  );
+
+  Future<bool> cacheDetail(
+    EventSnapshot snapshot,
+    int ticket, {
+    EventRepositoryImpl? as,
+  }) => (as ?? repo).cacheEvent(
+    snapshot,
+    source: EventAccessSource.read,
+    ticket: ticket,
+  );
+
+  Future<void> cachePage(
+    EventSnapshot snapshot,
+    int ticket, {
+    EventRepositoryImpl? as,
+  }) => (as ?? repo).cacheEvents(
+    [snapshot],
+    source: EventAccessSource.attending,
+    ticket: ticket,
+  );
+
+  Future<String?> title() async => (await repo.getEvent('e-1'))?.event.title;
+
+  Future<List<String>> rosterNames() async => [
+    for (final a
+        in (await repo.getEvent('e-1'))?.attendees ?? <EventAttendee>[])
+      a.id,
+  ];
+
+  /// What the user's `attending` access row holds as their answer.
+  Future<String?> attendingAnswer() async =>
+      (await (db.select(db.eventAccessTable)..where(
+                (t) => t.userId.equals(_kMe) & t.source.equals('attending'),
+              ))
+              .getSingle())
+          .attendanceStatus;
+
+  /// What the user's own row on the cached roster holds as their answer.
+  Future<EventParticipationStatus?> rosterAnswer() async =>
+      (await repo.getCurrentUserAttendance('e-1'))?.status;
+
+  final attending = EventParticipationStatus.attending.toWire();
+  final invited = EventParticipationStatus.invited.toWire();
+
+  Future<void> markDirty(String id) =>
+      (db.update(db.eventsTable)..where((t) => t.id.equals(id))).write(
+        const EventsTableCompanion(isDirty: Value(true)),
+      );
+
+  group('an older copy does not overwrite a newer one (#589)', () {
+    test('an earlier 200 that completes after a later 200 leaves the later '
+        'snapshot cached', () async {
+      final earlier = repo.readTicket();
+      final later = repo.readTicket();
+
+      expect(await cacheDetail(detail(title: 'Later'), later), isTrue);
+      await cacheDetail(detail(title: 'Earlier'), earlier);
+
+      expect(await title(), 'Later');
+    });
+
+    test('an earlier page that is written after a later one leaves the later '
+        'page cached', () async {
+      final earlier = repo.readTicket();
+      final later = repo.readTicket();
+
+      await cachePage(page(title: 'Later'), later);
+      await cachePage(page(title: 'Earlier'), earlier);
+
+      expect(await title(), 'Later');
+    });
+
+    test(
+      'cacheEvent says it wrote only when the details were written',
+      () async {
+        final earlier = repo.readTicket();
+        final later = repo.readTicket();
+
+        expect(await cacheDetail(detail(title: 'Later'), later), isTrue);
+        // Older: its details are refused, and so nothing it carries is "the
+        // event", whatever else of it the cache took.
+        expect(await cacheDetail(detail(title: 'Earlier'), earlier), isFalse);
+        // The same copy again is written again.
+        expect(await cacheDetail(detail(title: 'Later'), later), isTrue);
+      },
+    );
+
+    test('a write answer that touched no roster row does not refuse an '
+        'older roster', () async {
+      await cachePage(page(), repo.readTicket());
+      final detailRead = repo.readTicket();
+
+      // No roster is cached, so there is no row to change or to remove.
+      expect(
+        await repo.cacheAttendee(other(EventParticipationStatus.maybe)),
+        isFalse,
+      );
+      expect(
+        await repo.removeCachedAttendee(
+          eventId: 'e-1',
+          attendeeId: 'att-other',
+        ),
+        isFalse,
+      );
+      await cacheDetail(detail(), detailRead);
+
+      expect(await rosterNames(), ['att-me', 'att-other']);
+    });
+
+    test('the same copy cached twice is unchanged', () async {
+      final ticket = repo.readTicket();
+
+      await cacheDetail(detail(title: 'Once'), ticket);
+      await cacheDetail(detail(title: 'Twice'), ticket);
+
+      expect(await title(), 'Twice');
+    });
+
+    test("an edit's cacheEventRow is not rolled back by a detail read sent "
+        'before it', () async {
+      await cacheDetail(detail(title: 'Before'), repo.readTicket());
+      final sentBefore = repo.readTicket();
+
+      final edited = testEvent('e-1', title: 'Edited');
+      expect(await repo.cacheEventRow(edited), isTrue);
+      await cacheDetail(detail(title: 'Before'), sentBefore);
+
+      expect(await title(), 'Edited');
+    });
+
+    test("an edit's cacheEventPolicy is not rolled back by a detail read sent "
+        'before it', () async {
+      await cacheDetail(detail(policy: testPolicy()), repo.readTicket());
+      final sentBefore = repo.readTicket();
+
+      expect(
+        await repo.cacheEventPolicy(testPolicy().copyWith(maxAttendees: 3)),
+        isTrue,
+      );
+      await cacheDetail(detail(policy: testPolicy()), sentBefore);
+
+      expect((await repo.getEvent('e-1'))!.policy!.maxAttendees, 3);
+    });
+
+    test('cacheOccurrence is not rolled back by a hydrate page read before '
+        'it', () async {
+      await cachePage(page(), repo.readTicket());
+      final pageRead = repo.readTicket();
+
+      final moved = testOccurrence('e-1-o1').copyWith(
+        label: 'Moved',
+      );
+      expect(await repo.cacheOccurrence(moved), isTrue);
+      await cachePage(page(), pageRead);
+
+      final cached = (await repo.getEvent('e-1'))!.occurrences;
+      expect([for (final o in cached) o.label], ['Moved']);
+    });
+
+    test('removeCachedOccurrence is not rolled back by a detail read sent '
+        'before it', () async {
+      final both = [
+        testOccurrence('e-1-o1'),
+        testOccurrence('e-1-o2', sortOrder: 1),
+      ];
+      await cacheDetail(detail(occurrences: both), repo.readTicket());
+      final sentBefore = repo.readTicket();
+
+      expect(
+        await repo.removeCachedOccurrence(
+          eventId: 'e-1',
+          occurrenceId: 'e-1-o2',
+        ),
+        isTrue,
+      );
+      await cacheDetail(detail(occurrences: both), sentBefore);
+
+      final cached = (await repo.getEvent('e-1'))!.occurrences;
+      expect([for (final o in cached) o.id], ['e-1-o1']);
+    });
+
+    test('cacheAttendee is not rolled back by a detail read sent before it, '
+        "for another's row", () async {
+      await cacheDetail(detail(), repo.readTicket());
+      final sentBefore = repo.readTicket();
+
+      final moved = other(EventParticipationStatus.maybe);
+      expect(await repo.cacheAttendee(moved), isTrue);
+      await cacheDetail(detail(), sentBefore);
+
+      final roster = (await repo.getEvent('e-1'))!.attendees!;
+      expect(
+        roster.singleWhere((a) => a.id == 'att-other').status,
+        EventParticipationStatus.maybe,
+      );
+    });
+
+    test('removeCachedAttendee is not rolled back by a detail read sent '
+        'before it', () async {
+      await cacheDetail(detail(), repo.readTicket());
+      final sentBefore = repo.readTicket();
+
+      expect(
+        await repo.removeCachedAttendee(
+          eventId: 'e-1',
+          attendeeId: 'att-other',
+        ),
+        isTrue,
+      );
+      await cacheDetail(detail(), sentBefore);
+
+      expect(await rosterNames(), ['att-me']);
+    });
+
+    test("removing the user's own row keeps the answer a page read before it "
+        'does not restore', () async {
+      await cachePage(page(), repo.readTicket());
+      await cacheDetail(detail(), repo.readTicket());
+      final sentBefore = repo.readTicket();
+
+      expect(
+        await repo.removeCachedAttendee(eventId: 'e-1', attendeeId: 'att-me'),
+        isTrue,
+      );
+      await cachePage(
+        page(answer: EventParticipationStatus.attending),
+        sentBefore,
+      );
+
+      expect(await attendingAnswer(), invited);
+    });
+
+    test('a hydrate page that overtakes a detail read keeps the roster and '
+        'takes the page fields', () async {
+      final detailRead = repo.readTicket();
+      final pageRead = repo.readTicket();
+
+      await cachePage(
+        page(
+          title: 'From the page',
+          answer: EventParticipationStatus.attending,
+        ),
+        pageRead,
+      );
+      await cacheDetail(detail(title: 'From the detail'), detailRead);
+
+      expect(await title(), 'From the page');
+      expect(await rosterNames(), ['att-me', 'att-other']);
+      // The page's answer is the newer one, on the roster row the detail
+      // wrote as well as on the access row.
+      expect(await attendingAnswer(), attending);
+      expect(await rosterAnswer(), EventParticipationStatus.attending);
+    });
+
+    test('a detail read that lands after a newer page keeps the own row '
+        'the page updated', () async {
+      await cacheDetail(detail(), repo.readTicket());
+      final detailRead = repo.readTicket();
+      final pageRead = repo.readTicket();
+
+      await cachePage(
+        page(answer: EventParticipationStatus.attending),
+        pageRead,
+      );
+      await cacheDetail(
+        detail(answer: EventParticipationStatus.maybe),
+        detailRead,
+      );
+
+      expect(await attendingAnswer(), attending);
+      expect(await rosterAnswer(), EventParticipationStatus.attending);
+      expect(await rosterNames(), ['att-me', 'att-other']);
+    });
+
+    test('a newer answer a detail read carries lands on the own roster row '
+        'when the roster itself is older news', () async {
+      await cachePage(page(), repo.readTicket());
+      await cacheDetail(detail(), repo.readTicket());
+      final detailRead = repo.readTicket();
+
+      // Another attendee's change bumps the roster, not the user's answer.
+      expect(
+        await repo.cacheAttendee(other(EventParticipationStatus.maybe)),
+        isTrue,
+      );
+      await cacheDetail(
+        detail(answer: EventParticipationStatus.attending),
+        detailRead,
+      );
+
+      expect(await attendingAnswer(), attending);
+      expect(await rosterAnswer(), EventParticipationStatus.attending);
+      final roster = (await repo.getEvent('e-1'))!.attendees!;
+      expect(
+        roster.singleWhere((a) => a.id == 'att-other').status,
+        EventParticipationStatus.maybe,
+      );
+    });
+
+    test('the detail that overtakes a page leaves the roster to the next '
+        'page, which carries none', () async {
+      final pageRead = repo.readTicket();
+      final detailRead = repo.readTicket();
+
+      await cacheDetail(detail(title: 'From the detail'), detailRead);
+      await cachePage(page(title: 'From the page'), pageRead);
+
+      expect(await title(), 'From the detail');
+      expect(await rosterNames(), ['att-me', 'att-other']);
+    });
+
+    test('a page read before an RSVP does not roll the answer back on either '
+        'copy', () async {
+      await cachePage(page(), repo.readTicket());
+      await cacheDetail(detail(), repo.readTicket());
+      final pageRead = repo.readTicket();
+
+      expect(
+        await repo.cacheAttendee(me(EventParticipationStatus.attending)),
+        isTrue,
+      );
+      await cachePage(page(), pageRead);
+
+      expect(await attendingAnswer(), attending);
+      expect(await rosterAnswer(), EventParticipationStatus.attending);
+    });
+
+    test('a detail read sent before an RSVP does not roll the answer back on '
+        'either copy', () async {
+      await cachePage(page(), repo.readTicket());
+      await cacheDetail(detail(), repo.readTicket());
+      final detailRead = repo.readTicket();
+
+      await repo.cacheAttendee(me(EventParticipationStatus.attending));
+      await cacheDetail(detail(), detailRead);
+
+      expect(await attendingAnswer(), attending);
+      expect(await rosterAnswer(), EventParticipationStatus.attending);
+    });
+
+    test('an RSVP that lands only on the roster row is not rolled back by a '
+        'page read before it', () async {
+      // Opened from a link: a `read` row and the roster, no list row to copy
+      // the answer onto.
+      await cacheDetail(detail(), repo.readTicket());
+      final pageRead = repo.readTicket();
+
+      expect(
+        await repo.cacheAttendee(me(EventParticipationStatus.attending)),
+        isTrue,
+      );
+      await cachePage(page(), pageRead);
+
+      expect(await rosterAnswer(), EventParticipationStatus.attending);
+    });
+
+    test('an RSVP that lands only on the roster row is not rolled back by a '
+        'detail read sent before it', () async {
+      await cacheDetail(detail(), repo.readTicket());
+      final detailRead = repo.readTicket();
+
+      // Another's change bumps the roster after the read went out, so the
+      // read's roster is refused and only its answer is left to judge.
+      expect(
+        await repo.cacheAttendee(other(EventParticipationStatus.maybe)),
+        isTrue,
+      );
+      expect(
+        await repo.cacheAttendee(me(EventParticipationStatus.attending)),
+        isTrue,
+      );
+      await cacheDetail(detail(), detailRead);
+
+      expect(await rosterAnswer(), EventParticipationStatus.attending);
+    });
+
+    test("a page read after an RSVP's answer is the newer copy", () async {
+      await cachePage(page(), repo.readTicket());
+      await cacheDetail(detail(), repo.readTicket());
+
+      await repo.cacheAttendee(me(EventParticipationStatus.attending));
+      await cachePage(
+        page(answer: EventParticipationStatus.maybe),
+        repo.readTicket(),
+      );
+
+      expect(await attendingAnswer(), EventParticipationStatus.maybe.toWire());
+    });
+
+    test('an older page with no answer row to write still records the event '
+        'the user attends', () async {
+      final older = repo.readTicket();
+      final newer = repo.readTicket();
+
+      await cacheDetail(detail(title: 'Newer'), newer);
+      await cachePage(page(title: 'Older'), older);
+
+      expect(await title(), 'Newer');
+      expect(
+        await (db.select(db.eventAccessTable)..where(
+              (t) => t.userId.equals(_kMe) & t.source.equals('attending'),
+            ))
+            .get(),
+        hasLength(1),
+      );
+    });
+
+    test('reconcileCreatedEvent is not rolled back by a page read before the '
+        'create answer', () async {
+      final created = await repo.create(
+        EventDraft(
+          title: 'Game night',
+          occurrences: [
+            EventOccurrenceDraft(startDate: DateTime.utc(2026, 11)),
+          ],
+        ),
+      );
+      final pageRead = repo.readTicket();
+
+      await repo.reconcileCreatedEvent(
+        testSnapshot(
+          'e-1',
+          title: 'From the create',
+          attendees: [me(EventParticipationStatus.attending)],
+        ),
+        localId: created.event.id,
+        deleted: false,
+        completedSyncQueueId: created.syncQueueId,
+      );
+      await cachePage(page(title: 'From the page'), pageRead);
+
+      expect(await title(), 'From the create');
+    });
+
+    test('an older copy of an event a purge removed writes nothing, and '
+        'leaves no access row behind', () async {
+      final older = repo.readTicket();
+      final newer = repo.readTicket();
+      await cachePage(page(), newer);
+
+      final purged = await repo.purgeAttendanceAbsentFrom(
+        const {},
+        purgeable: await repo.purgeableAttendance(),
+      );
+      expect(purged, {'e-1'});
+      await cachePage(page(title: 'Older'), older);
+
+      expect(await repo.getEvent('e-1'), isNull);
+      expect(await db.select(db.eventAccessTable).get(), isEmpty);
+      expect(await db.select(db.eventsTable).get(), isEmpty);
+    });
+
+    test(
+      'a queue-owned event takes no server copy, whatever its ticket',
+      () async {
+        await cacheDetail(detail(title: 'Cached'), repo.readTicket());
+        await markDirty('e-1');
+
+        final newest = repo.readTicket();
+        expect(await cacheDetail(detail(title: 'Server'), newest), isFalse);
+        await cachePage(page(title: 'Page'), repo.readTicket());
+
+        expect(await title(), 'Cached');
+      },
+    );
+  });
+}

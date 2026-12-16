@@ -13,6 +13,26 @@ import 'package:interfaces/repositories.dart';
 import 'package:interfaces/services.dart';
 import 'package:models/domain.dart';
 
+/// The three parts of a cached event that carry their own request ticket
+/// (#589). A copy of an event that reaches the cache writes only the parts it
+/// carries, and only those no newer copy has written.
+enum _EventCachePart {
+  /// The event row, its occurrences, its policy and its dates' own rules.
+  details,
+
+  /// The roster rows, other users' answers copied from them, and the
+  /// viewer's own row when a roster the server refuses them removes it.
+  roster,
+
+  /// The viewer's own answer, wherever it is copied: their roster row, the
+  /// `attending` access row and the `read` and `household` access answers,
+  /// and the `attending` row a null answer deletes.
+  answer,
+}
+
+/// An event's part, as the ticket ledger keys it.
+typedef _PartKey = ({String eventId, _EventCachePart part});
+
 /// [EventRepository] over the per-server [ServerDatabase], for one user
 /// (#496).
 ///
@@ -41,6 +61,24 @@ import 'package:models/domain.dart';
 /// [forgetEvent] or [removeDeletedEvent] removes it. [reconcileCreatedEvent]
 /// deletes it, writes the server's copy in its place by a read's rules, and
 /// records in `event_moves` where it went, for [reconciledEventId].
+///
+/// ## Request tickets (#589)
+///
+/// A server copy of an event arrives out of order: a detail read that
+/// outlives its screen, a hydrate page written after a read of the same
+/// event, an RSVP's answer landing beside either. Each read takes a ticket
+/// when its request goes out ([readTicket]), and each write answer takes one
+/// when it arrives. An event has three parts, each with its own ticket (see
+/// [_EventCachePart]), and a copy writes only the parts it carries and no
+/// newer copy has written. So a list page that overtakes a detail read takes
+/// the page's fields and leaves the detail's roster, which it carries none of.
+///
+/// A forget or a delete is a removal kept for the session: a copy read before
+/// it writes nothing of that event, and the first copy read after it brings
+/// the event back. The write answers of an edit, an RSVP or a date never
+/// bring back an event held as removed. The tickets are in memory and per
+/// repository, so they end with the user session. The `event_generation`
+/// counter and the purge's checks stay beside them.
 ///
 /// ## Disposal
 ///
@@ -81,6 +119,14 @@ class EventRepositoryImpl with WatchDisposal implements EventRepository {
   /// per instance: this repository is the user session's, so the tickets end
   /// with it, and none is stored.
   final CacheTicketCounter _tickets = CacheTicketCounter();
+  final CacheTicketLedger<_PartKey> _partTickets =
+      CacheTicketLedger<_PartKey>();
+
+  /// The events a forget or a delete removed, by the removal's ticket.
+  final CacheTicketLedger<String> _removals = CacheTicketLedger<String>();
+
+  static _PartKey _part(String eventId, _EventCachePart part) =>
+      (eventId: eventId, part: part);
 
   /// The access sources whose rows keep the user's own answer: the two lists
   /// that carry one (#667, #503). Every write of an answer goes on both, where
@@ -133,12 +179,15 @@ class EventRepositoryImpl with WatchDisposal implements EventRepository {
   /// also joins the caller's, where there is one, as Drift nests it in a
   /// savepoint.
   ///
-  /// Returns the ids it wrote: [snapshots]' less the queue-owned ones.
+  /// Returns the ids whose details it wrote: [snapshots]' less the
+  /// queue-owned ones, those held as removed, and those a newer copy has
+  /// written the details of (#589).
   Future<Set<String>> _writeSnapshots(
     List<EventSnapshot> snapshots,
     EventAccessSource source,
-    int ticket,
-  ) async {
+    int ticket, {
+    bool allParts = false,
+  }) async {
     // An event named twice is written from its later snapshot alone, so its
     // occurrences and roster aren't inserted twice.
     final named = {for (final s in snapshots) s.event.id: s};
@@ -151,9 +200,130 @@ class EventRepositoryImpl with WatchDisposal implements EventRepository {
           if (!owned.contains(entry.key)) entry.key: entry.value,
       };
       if (byId.isEmpty) return const <String>{};
-      await _writeBatch(byId, source);
-      return byId.keys.toSet();
+
+      // Each event's parts this copy may write (#589).
+      final cached = await _cachedIds(byId.keys);
+      final admitted = <String, Set<_EventCachePart>>{};
+      for (final MapEntry(key: id, value: snapshot) in byId.entries) {
+        final parts = _admittedParts(
+          id,
+          snapshot,
+          ticket,
+          cached: cached.contains(id),
+          allParts: allParts,
+        );
+        if (parts != null) admitted[id] = parts;
+      }
+      if (admitted.isEmpty) return const <String>{};
+
+      await _writeBatch(
+        {for (final id in admitted.keys) id: byId[id]!},
+        source,
+        admitted,
+      );
+      return {
+        for (final MapEntry(key: id, value: parts) in admitted.entries)
+          if (parts.contains(_EventCachePart.details)) id,
+      };
     });
+  }
+
+  /// The answer the cache holds for the user on [eventId], or null when it
+  /// holds none: their own row on the cached roster, else the newest of the
+  /// answers on their `attending` and `household` access rows (#589).
+  Future<
+    ({EventParticipationStatus status, EventRole? role, DateTime? rsvpDate})?
+  >
+  _cachedOwnAnswer(String eventId) async {
+    final row =
+        await (_db.select(_db.eventAttendeesTable)..where(
+              (t) => t.eventId.equals(eventId) & t.userId.equals(_userId),
+            ))
+            .getSingleOrNull();
+    if (row != null) {
+      final attendee = _mapAttendee(row);
+      return (
+        status: attendee.status,
+        role: attendee.role,
+        rsvpDate: attendee.rsvpDate,
+      );
+    }
+    final answers =
+        await (_db.select(_db.eventAccessTable)..where(
+              (t) =>
+                  t.eventId.equals(eventId) &
+                  t.userId.equals(_userId) &
+                  t.source.isIn(_answerSources) &
+                  t.attendanceStatus.isNotNull(),
+            ))
+            .get();
+    if (answers.isEmpty) return null;
+    // Both copies are written together, so they agree but for a write that
+    // reached one first: the later RSVP date is the newer answer.
+    answers.sort(
+      (a, b) => (b.rsvpDate ?? DateTime.fromMillisecondsSinceEpoch(0))
+          .compareTo(a.rsvpDate ?? DateTime.fromMillisecondsSinceEpoch(0)),
+    );
+    final newest = answers.first;
+    return (
+      status: EventParticipationStatus.fromWire(newest.attendanceStatus!),
+      role: newest.attendanceRole == null
+          ? null
+          : EventRole.fromWire(newest.attendanceRole!),
+      rsvpDate: newest.rsvpDate,
+    );
+  }
+
+  /// Which of [eventIds] have an `events` row.
+  Future<Set<String>> _cachedIds(Iterable<String> eventIds) async {
+    final t = _db.eventsTable;
+    final query = _db.selectOnly(t)
+      ..addColumns([t.id])
+      ..where(t.id.isIn(eventIds));
+    return {for (final row in await query.get()) row.read(t.id)!};
+  }
+
+  /// The parts of event [id] that [snapshot], read at [ticket], may write, or
+  /// null when it may write nothing of it, not even the user's access to it
+  /// (#589). Records each part it admits at [ticket]. Run inside the
+  /// transaction that writes, after the queue-owned events are left out.
+  ///
+  /// - An event held as removed, by a forget or a delete read after [ticket],
+  ///   takes no copy. A copy read after the removal clears it.
+  /// - A copy carries the parts it has: the details always, the roster only
+  ///   when [snapshot] has one (null is not asked), and the answer always.
+  ///   [allParts] has it carry the roster too, for an answer that says what
+  ///   the roster is even where it holds none.
+  /// - A part a newer copy has written stays as it is. The access row and the
+  ///   generation still go on, so a page that lost its details to a detail
+  ///   read still records the event for the user.
+  /// - Where the event is not cached and a newer copy has written its
+  ///   details, nothing is there to attach a roster, an answer or an access
+  ///   row to, so the copy writes nothing: the event was purged since, and
+  ///   the purge is newer news than this copy.
+  Set<_EventCachePart>? _admittedParts(
+    String id,
+    EventSnapshot snapshot,
+    int ticket, {
+    required bool cached,
+    required bool allParts,
+  }) {
+    final removed = _removals.isRemoved(id);
+    if (removed && !_removals.admits(id, ticket)) return null;
+    if (!cached &&
+        !_partTickets.admits(_part(id, _EventCachePart.details), ticket)) {
+      return null;
+    }
+    if (removed) _removals.wrote(id, ticket);
+    return {
+      if (_partTickets.wrote(_part(id, _EventCachePart.details), ticket))
+        _EventCachePart.details,
+      if ((allParts || snapshot.attendees != null) &&
+          _partTickets.wrote(_part(id, _EventCachePart.roster), ticket))
+        _EventCachePart.roster,
+      if (_partTickets.wrote(_part(id, _EventCachePart.answer), ticket))
+        _EventCachePart.answer,
+    };
   }
 
   /// Gives each of [eventIds] the next generation, in [b], after the batch
@@ -248,17 +418,29 @@ class EventRepositoryImpl with WatchDisposal implements EventRepository {
   /// trip, which on web is one message to the database worker rather than
   /// several per event. Drift tells a live query about the page once because
   /// [_writeSnapshots] holds the transaction open around it.
+  ///
+  /// [admitted] says which parts of each event may be written (#589). The
+  /// event's access row and its generation go on whichever they are.
   Future<void> _writeBatch(
     Map<String, EventSnapshot> byId,
     EventAccessSource source,
+    Map<String, Set<_EventCachePart>> admitted,
   ) async {
     final written = byId.values;
+    Iterable<EventSnapshot> withPart(_EventCachePart part) => [
+      for (final s in written)
+        if (admitted[s.event.id]!.contains(part)) s,
+    ];
+    final detailed = withPart(_EventCachePart.details);
+    final detailedIds = [for (final s in detailed) s.event.id];
+    final rostered = withPart(_EventCachePart.roster);
+    final answered = withPart(_EventCachePart.answer);
 
     // The list carries no roster, and an empty one is a roster the caller
     // may not read, so only a roster with someone on it replaces the cached
     // one.
     final rosters = {
-      for (final s in written)
+      for (final s in rostered)
         if (s.attendees case final attendees? when attendees.isNotEmpty)
           s.event.id: attendees,
     };
@@ -266,10 +448,29 @@ class EventRepositoryImpl with WatchDisposal implements EventRepository {
     // always sees themselves. Kept, their own row would go on passing the
     // roster rule, and showing them everyone else on it.
     final refused = {
-      for (final s in written)
+      for (final s in rostered)
         if (s.attendees case final attendees? when attendees.isEmpty)
           s.event.id,
     };
+    // A roster is written whole, the user's own row with it. Where a newer
+    // copy has written their answer, that row must not take this roster's
+    // older one back: it keeps the answer the cache holds (#589).
+    for (final id in [...rosters.keys]) {
+      if (admitted[id]!.contains(_EventCachePart.answer)) continue;
+      final own = await _cachedOwnAnswer(id);
+      if (own == null) continue;
+      rosters[id] = [
+        for (final a in rosters[id]!)
+          if (a.userId == _userId)
+            a.copyWith(
+              status: own.status,
+              role: own.role,
+              rsvpDate: own.rsvpDate,
+            )
+          else
+            a,
+      ];
+    }
     // Only the detail read carries the dates' rules, and it carries the rules
     // of every date it serves that has any, so they're replaced wholesale, as
     // the occurrences are, and an empty list beside a policy clears them. A
@@ -279,7 +480,7 @@ class EventRepositoryImpl with WatchDisposal implements EventRepository {
     // empty list says no more about the dates' rules than the null does
     // about the policy (#1009).
     final dateRules = {
-      for (final s in written)
+      for (final s in detailed)
         if (s.policy != null) s.event.id: ?s.occurrencePolicies,
     };
     // A snapshot without them may still bring a date the cache doesn't hold,
@@ -287,7 +488,7 @@ class EventRepositoryImpl with WatchDisposal implements EventRepository {
     // every date, so they read as not known until the next detail read. One
     // that only keeps or drops dates leaves them known.
     final unreadDates = await _gainingUncoveredDates({
-      for (final s in written)
+      for (final s in detailed)
         if (!dateRules.containsKey(s.event.id)) s.event.id: s.occurrences,
     });
 
@@ -296,7 +497,7 @@ class EventRepositoryImpl with WatchDisposal implements EventRepository {
       // keys are enforced. An upsert, not a REPLACE, which would delete the
       // rows their keys name before writing them again.
       b.insertAllOnConflictUpdate(_db.eventsTable, [
-        for (final s in written) _eventToCompanion(s.event),
+        for (final s in detailed) _eventToCompanion(s.event),
       ]);
       _stampGeneration(b, byId.keys);
 
@@ -308,7 +509,7 @@ class EventRepositoryImpl with WatchDisposal implements EventRepository {
       // it leaves the lists a detail read cached (#1009).
       b
         ..insertAllOnConflictUpdate(_db.eventPoliciesTable, [
-          for (final s in written)
+          for (final s in detailed)
             if (s.policy case final policy?) _policyToCompanion(policy),
         ])
         // Every read, list, detail or household, carries all of an event's
@@ -316,10 +517,11 @@ class EventRepositoryImpl with WatchDisposal implements EventRepository {
         // clears them.
         ..deleteWhere(
           _db.eventOccurrencesTable,
-          (t) => t.eventId.isIn(byId.keys),
+          (t) => t.eventId.isIn(detailedIds),
         )
         ..insertAll(_db.eventOccurrencesTable, [
-          for (final s in written) ...s.occurrences.map(_occurrenceToCompanion),
+          for (final s in detailed)
+            ...s.occurrences.map(_occurrenceToCompanion),
         ]);
 
       if (dateRules.isNotEmpty) {
@@ -398,8 +600,15 @@ class EventRepositoryImpl with WatchDisposal implements EventRepository {
       // newer than a cached roster's copy of it. So it updates their row in
       // place, matched by attendee id and by user, and adds none: one row on
       // an event with no roster cached would read as a roster of one (#667).
-      for (final s in written) {
-        if ((s.attendees, s.attendance) case (null, final attendance?)) {
+      for (final s in answered) {
+        // Wherever the roster itself wasn't written: a list row carries none,
+        // and a roster a newer copy has written is left as it is, but the
+        // answer is newer than its copy of it (#589).
+        final rosterWritten =
+            s.attendees != null &&
+            admitted[s.event.id]!.contains(_EventCachePart.roster);
+        if (rosterWritten) continue;
+        if (s.attendance case final attendance?) {
           b.update(
             _db.eventAttendeesTable,
             EventAttendeesTableCompanion(
@@ -420,32 +629,48 @@ class EventRepositoryImpl with WatchDisposal implements EventRepository {
         // on their `attending` row, null included, over whatever an earlier
         // read left there: the last write wins (#667, #589).
         case EventAccessSource.attending:
-          b.insertAll(
-            _db.eventAccessTable,
-            [
-              for (final s in written)
-                _answerToCompanion(s.attendance).copyWith(
-                  userId: Value(_userId),
-                  eventId: Value(s.event.id),
-                  source: const Value(eventAccessSourceAttending),
-                ),
-            ],
-            onConflict:
-                DoUpdate<
-                  $EventAccessTableTable,
-                  EventAccessTableData
-                >.withExcluded(
-                  (_, excluded) => EventAccessTableCompanion.custom(
-                    attendeeId: excluded.attendeeId,
-                    attendanceStatus: excluded.attendanceStatus,
-                    attendanceRole: excluded.attendanceRole,
-                    rsvpDate: excluded.rsvpDate,
+          // An answer a newer copy has written is left as it is, but the
+          // row that records the event on the list still goes on (#589).
+          b
+            ..insertAll(
+              _db.eventAccessTable,
+              [
+                for (final s in written)
+                  if (!admitted[s.event.id]!.contains(_EventCachePart.answer))
+                    EventAccessTableCompanion.insert(
+                      userId: _userId,
+                      eventId: s.event.id,
+                      source: eventAccessSourceAttending,
+                    ),
+              ],
+              mode: InsertMode.insertOrIgnore,
+            )
+            ..insertAll(
+              _db.eventAccessTable,
+              [
+                for (final s in answered)
+                  _answerToCompanion(s.attendance).copyWith(
+                    userId: Value(_userId),
+                    eventId: Value(s.event.id),
+                    source: const Value(eventAccessSourceAttending),
                   ),
-                ),
-          );
+              ],
+              onConflict:
+                  DoUpdate<
+                    $EventAccessTableTable,
+                    EventAccessTableData
+                  >.withExcluded(
+                    (_, excluded) => EventAccessTableCompanion.custom(
+                      attendeeId: excluded.attendeeId,
+                      attendanceStatus: excluded.attendanceStatus,
+                      attendanceRole: excluded.attendanceRole,
+                      rsvpDate: excluded.rsvpDate,
+                    ),
+                  ),
+            );
           // And onto the user's `household` row, where there is one, so the
           // household's list doesn't show an answer this list replaced.
-          for (final s in written) {
+          for (final s in answered) {
             b.update(
               _db.eventAccessTable,
               _answerToCompanion(s.attendance),
@@ -480,7 +705,7 @@ class EventRepositoryImpl with WatchDisposal implements EventRepository {
                 source: name,
               ),
           ], mode: InsertMode.insertOrIgnore);
-          for (final s in written) {
+          for (final s in answered) {
             b.update(
               _db.eventAccessTable,
               _answerToCompanion(s.attendance),
@@ -498,7 +723,7 @@ class EventRepositoryImpl with WatchDisposal implements EventRepository {
           // `read` and `household` rows stay (#752).
           if (source == EventAccessSource.read) {
             final notAttending = [
-              for (final s in written)
+              for (final s in answered)
                 if (s.attendance == null) s.event.id,
             ];
             if (notAttending.isNotEmpty) {
@@ -755,6 +980,7 @@ class EventRepositoryImpl with WatchDisposal implements EventRepository {
           ],
           attends ? EventAccessSource.attending : EventAccessSource.read,
           ticket,
+          allParts: true,
         );
         // A hydrate may have cached it as attended before they left. The
         // repeat is the newer news, and takes that attendance back as the
@@ -1080,10 +1306,15 @@ class EventRepositoryImpl with WatchDisposal implements EventRepository {
   Future<bool> cacheOccurrence(EventOccurrence occurrence) async {
     checkNotDisposed();
     final eventId = occurrence.eventId;
+    // A write's answer: ticketed now, when it has arrived (#589).
+    final ticket = _tickets.take();
     return _db.transaction(() async {
       // The event row and the queue's mark are checked inside the
       // transaction, which starts after the lock, so they hold for the write.
       if (!await _isCachedAndServerOwned(eventId)) return false;
+      if (!_admitsWriteAnswer(eventId, ticket, [_EventCachePart.details])) {
+        return false;
+      }
 
       // A date new to the cache arrives without its rules, which the answer
       // carries and this client doesn't read, so the cached rules no longer
@@ -1112,24 +1343,46 @@ class EventRepositoryImpl with WatchDisposal implements EventRepository {
   Future<bool> cacheAttendee(EventAttendee attendee) async {
     checkNotDisposed();
     final eventId = attendee.eventId;
+    // A write's answer: ticketed now, when it has arrived (#589).
+    final ticket = _tickets.take();
+    final own = attendee.userId == _userId;
     return _db.transaction(() async {
       if (!await _isCachedAndServerOwned(eventId)) return false;
+      // The roster, and the user's answer when the row is theirs. Each is
+      // left as it is where a copy read after this answer got there first,
+      // and ticketed only once it has written a row (#589).
+      final writes = _admitsWrite(eventId, ticket, [
+        _EventCachePart.roster,
+        if (own) _EventCachePart.answer,
+      ]);
 
       // The roster row with this id, where one is cached. An RSVP answers
       // for a row the server has, but a roster this client never read has no
       // row to replace, and one row alone would read as a roster of one.
-      final rosterRows =
-          await (_db.update(_db.eventAttendeesTable)..where(
-                (t) => t.id.equals(attendee.id) & t.eventId.equals(eventId),
-              ))
-              .write(
-                _attendeeToCompanion(attendee).copyWith(
-                  id: const Value.absent(),
-                  eventId: const Value.absent(),
-                ),
-              );
+      final rosterRows = !writes.contains(_EventCachePart.roster)
+          ? 0
+          : await (_db.update(_db.eventAttendeesTable)..where(
+                  (t) => t.id.equals(attendee.id) & t.eventId.equals(eventId),
+                ))
+                .write(
+                  _attendeeToCompanion(attendee).copyWith(
+                    id: const Value.absent(),
+                    eventId: const Value.absent(),
+                  ),
+                );
 
-      final answerRows = await _writeOwnAnswer(attendee);
+      final answerRows = !writes.contains(_EventCachePart.answer)
+          ? 0
+          : await _writeOwnAnswer(attendee);
+      if (rosterRows > 0) {
+        _partTickets.wrote(_part(eventId, _EventCachePart.roster), ticket);
+      }
+      // The user's own roster row is a copy of their answer too, so it
+      // tickets the answer where no access row took it, as for an event they
+      // read from a link and have no list row for.
+      if (answerRows > 0 || (own && rosterRows > 0)) {
+        _partTickets.wrote(_part(eventId, _EventCachePart.answer), ticket);
+      }
 
       if (rosterRows == 0 && answerRows == 0) return false;
       await _db.batch((b) => _stampGeneration(b, [eventId]));
@@ -1143,8 +1396,29 @@ class EventRepositoryImpl with WatchDisposal implements EventRepository {
     required String attendeeId,
   }) async {
     checkNotDisposed();
+    // A write's answer: ticketed now, when it has arrived (#589).
+    final ticket = _tickets.take();
     return _db.transaction(() async {
       if (!await _isCachedAndServerOwned(eventId)) return false;
+      if (_removals.isRemoved(eventId)) return false;
+
+      // The row's user, to know whether it is the user's own answer that
+      // goes with it. A roster this client never read has no row to find.
+      final attendees = _db.eventAttendeesTable;
+      final user =
+          await (_db.selectOnly(attendees)
+                ..addColumns([attendees.userId])
+                ..where(
+                  attendees.id.equals(attendeeId) &
+                      attendees.eventId.equals(eventId),
+                ))
+              .getSingleOrNull();
+      final own = user?.read(attendees.userId) == _userId;
+      final writes = _admitsWrite(eventId, ticket, [
+        _EventCachePart.roster,
+        if (own) _EventCachePart.answer,
+      ]);
+      if (!writes.contains(_EventCachePart.roster)) return false;
 
       final removed =
           await (_db.delete(_db.eventAttendeesTable)..where(
@@ -1152,6 +1426,11 @@ class EventRepositoryImpl with WatchDisposal implements EventRepository {
               ))
               .go();
       if (removed == 0) return false;
+      // Ticketed only now that it removed a row (#589).
+      _partTickets.wrote(_part(eventId, _EventCachePart.roster), ticket);
+      if (writes.contains(_EventCachePart.answer)) {
+        _partTickets.wrote(_part(eventId, _EventCachePart.answer), ticket);
+      }
 
       await _db.batch((b) => _stampGeneration(b, [eventId]));
       return true;
@@ -1162,10 +1441,15 @@ class EventRepositoryImpl with WatchDisposal implements EventRepository {
   Future<bool> cacheEventRow(Event event) async {
     checkNotDisposed();
     final id = event.id;
+    // A write's answer: ticketed now, when it has arrived (#589).
+    final ticket = _tickets.take();
     return _db.transaction(() async {
       // Checked inside the transaction, which starts after the lock, so the
       // guards hold for the write.
       if (!await _isCachedAndServerOwned(id)) return false;
+      if (!_admitsWriteAnswer(id, ticket, [_EventCachePart.details])) {
+        return false;
+      }
 
       // The companion leaves the two sync flags absent, so they stay as they
       // are, and it touches no child table.
@@ -1181,10 +1465,15 @@ class EventRepositoryImpl with WatchDisposal implements EventRepository {
   Future<bool> cacheEventPolicy(EventPolicy policy) async {
     checkNotDisposed();
     final id = policy.eventId;
+    // A write's answer: ticketed now, when it has arrived (#589).
+    final ticket = _tickets.take();
     return _db.transaction(() async {
       // Checked inside the transaction, which starts after the lock, so the
       // guards hold for the write.
       if (!await _isCachedAndServerOwned(id)) return false;
+      if (!_admitsWriteAnswer(id, ticket, [_EventCachePart.details])) {
+        return false;
+      }
 
       await _db
           .into(_db.eventPoliciesTable)
@@ -1200,8 +1489,13 @@ class EventRepositoryImpl with WatchDisposal implements EventRepository {
     required String occurrenceId,
   }) async {
     checkNotDisposed();
+    // A write's answer: ticketed now, when it has arrived (#589).
+    final ticket = _tickets.take();
     return _db.transaction(() async {
       if (!await _isCachedAndServerOwned(eventId)) return false;
+      if (!_admitsWriteAnswer(eventId, ticket, [_EventCachePart.details])) {
+        return false;
+      }
 
       final removed =
           await (_db.delete(_db.eventOccurrencesTable)..where(
@@ -1220,6 +1514,47 @@ class EventRepositoryImpl with WatchDisposal implements EventRepository {
       return true;
     });
   }
+
+  /// The [parts] of [eventId] that a write's answer taken at [ticket] may
+  /// write, and records them at it (#589): none while the event is held as
+  /// removed, and not a part a copy read after [ticket] has written. A write
+  /// answer never clears a removal, whose ticket it would otherwise pass: only
+  /// a read taken after it, or a create's answer, brings the event back. Run
+  /// inside the transaction that writes, after the queue-owned check.
+  Set<_EventCachePart> _admittedWriteParts(
+    String eventId,
+    int ticket,
+    Iterable<_EventCachePart> parts,
+  ) {
+    if (_removals.isRemoved(eventId)) return const {};
+    return {
+      for (final part in parts)
+        if (_partTickets.wrote(_part(eventId, part), ticket)) part,
+    };
+  }
+
+  /// The [parts] of [eventId] that a write's answer taken at [ticket] may
+  /// write, as [_admittedWriteParts] says, without recording them. The writer
+  /// records each at [ticket] once it has written a row of it (#589).
+  Set<_EventCachePart> _admitsWrite(
+    String eventId,
+    int ticket,
+    Iterable<_EventCachePart> parts,
+  ) {
+    if (_removals.isRemoved(eventId)) return const {};
+    return {
+      for (final part in parts)
+        if (_partTickets.admits(_part(eventId, part), ticket)) part,
+    };
+  }
+
+  /// Whether a write's answer taken at [ticket] may write every one of
+  /// [parts] of [eventId]. See [_admittedWriteParts].
+  bool _admitsWriteAnswer(
+    String eventId,
+    int ticket,
+    List<_EventCachePart> parts,
+  ) => _admittedWriteParts(eventId, ticket, parts).length == parts.length;
 
   /// Whether [eventId] is cached, by any user's read, and the server's to
   /// write: neither `isDirty` nor `isLocalOnly`. Run inside the transaction
