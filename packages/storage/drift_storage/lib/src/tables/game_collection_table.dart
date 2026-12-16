@@ -31,6 +31,11 @@ class GameCollectionsTable extends Table {
   BoolColumn get playAgain => boolean().nullable()();
   BoolColumn get favorite => boolean().nullable()();
   TextColumn get comment => text().nullable()();
+
+  /// Who besides the owner's households sees this entry, by the reach's wire
+  /// name (#264). Null until a server read writes it, and for a reach this
+  /// client could not read: both read as unknown.
+  TextColumn get reach => text().nullable()();
   DateTimeColumn get lastPlayed => dateTime().nullable()();
   DateTimeColumn get lastUpdated => dateTime().nullable()();
 

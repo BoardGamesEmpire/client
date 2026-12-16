@@ -587,6 +587,7 @@ class _Server implements GameCollectionRemoteDataSource {
     bool? playAgain,
     CopyDraft? copy,
     String? clientRequestId,
+    Reach? reach,
   }) async {
     _reach();
     if (refusesAdds) {

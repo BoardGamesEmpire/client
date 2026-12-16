@@ -986,6 +986,51 @@ void main() {
       );
 
       test(
+        'remap keeps reach on both entry ops, and the queue order (#264)',
+        () async {
+          await repo.enqueue(
+            const AddToCollectionOperation(
+              localId: 'local-R',
+              platformGameId: 'pg-1',
+              medium: 'Physical',
+              reach: Reach.friendsOfFriends,
+            ),
+          );
+          await repo.enqueue(
+            const UpdateCollectionOperation(
+              collectionId: 'local-R',
+              reach: Reach.public,
+            ),
+          );
+          await repo.enqueue(
+            const UpdateCollectionOperation(collectionId: 'local-R', rating: 7),
+          );
+
+          final remapped = await repo.remapCollectionId(
+            oldCollectionId: 'local-R',
+            newCollectionId: 'server-R',
+          );
+          expect(remapped, equals(3));
+
+          final ops = [
+            for (final entry in await repo.getAllEntries())
+              SyncOperation.deserialize(entry.payload),
+          ];
+          final add = ops[0] as AddToCollectionOperation;
+          final reachUpdate = ops[1] as UpdateCollectionOperation;
+          final ratingUpdate = ops[2] as UpdateCollectionOperation;
+          expect(add.localId, 'server-R');
+          expect(add.reach, Reach.friendsOfFriends);
+          expect(reachUpdate.collectionId, 'server-R');
+          expect(reachUpdate.reach, Reach.public);
+          expect(reachUpdate.rating, isNull);
+          expect(ratingUpdate.collectionId, 'server-R');
+          expect(ratingUpdate.rating, 7);
+          expect(ratingUpdate.reach, isNull);
+        },
+      );
+
+      test(
         'rewrites every retryable entry that targets oldId in a single call',
         () async {
           // End-to-end scenario the production callsite exercises:

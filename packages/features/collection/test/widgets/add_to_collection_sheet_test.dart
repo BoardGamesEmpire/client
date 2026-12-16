@@ -14,6 +14,7 @@ import 'package:interfaces/repositories.dart';
 import 'package:interfaces/sync.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:models/domain.dart';
+import 'package:ui/ui.dart';
 import 'package:ui_tokens/ui_tokens.dart';
 
 class _MockGameCollectionRepository extends Mock
@@ -113,12 +114,16 @@ void main() {
     String platformGameId = 'pg_1',
     GameMedium medium = GameMedium.physical,
     int quantity = 1,
+    Reach reach = Reach.unknown,
+    DateTime? deletedAt,
   }) => GameCollection(
     id: 'gc_1',
     userId: 'user-a',
     platformGameId: platformGameId,
     medium: medium,
     quantity: quantity,
+    reach: reach,
+    deletedAt: deletedAt,
     createdAt: DateTime.utc(2026),
     updatedAt: DateTime.utc(2026),
   );
@@ -143,9 +148,11 @@ void main() {
       invocation,
     ) {
       final ids = invocation.positionalArguments.single as Set<String>;
+      // Live entries only, as the drift query reads them.
       List<GameCollection> entries() => [
         for (final entry in stored.values)
-          if (ids.contains(entry.platformGameId)) entry,
+          if (ids.contains(entry.platformGameId) && entry.deletedAt == null)
+            entry,
       ];
       return Stream.multi((watcher) {
         watcher.add(entries());
@@ -162,6 +169,7 @@ void main() {
         quantity: any(named: 'quantity'),
         rating: any(named: 'rating'),
         comment: any(named: 'comment'),
+        reach: any(named: 'reach'),
       ),
     ).thenAnswer(
       (_) async => (entry: entry(), queued: _queued),
@@ -174,6 +182,8 @@ void main() {
     GameMedium medium,
     int quantity, {
     String platformGameId = 'pg_1',
+    Reach reach = Reach.unknown,
+    DateTime? deletedAt,
   }) {
     if (quantity == 0) {
       stored.remove((platformGameId, medium));
@@ -182,6 +192,8 @@ void main() {
         platformGameId: platformGameId,
         medium: medium,
         quantity: quantity,
+        reach: reach,
+        deletedAt: deletedAt,
       );
     }
     storedChanged.add(null);
@@ -194,6 +206,7 @@ void main() {
       quantity: any(named: 'quantity'),
       rating: any(named: 'rating'),
       comment: any(named: 'comment'),
+      reach: any(named: 'reach'),
     ),
   );
 
@@ -326,6 +339,7 @@ void main() {
     () => repository.addToCollection(
       platformGameId: platformGameId,
       medium: medium,
+      reach: any(named: 'reach'),
     ),
   ).called(1);
 
@@ -733,6 +747,7 @@ void main() {
       () => repository.addToCollection(
         platformGameId: 'pg_1',
         medium: GameMedium.physical,
+        reach: any(named: 'reach'),
       ),
     ).called(1);
     expect(find.byKey(AddToCollectionSheet.sheetKey), findsNothing);
@@ -762,6 +777,7 @@ void main() {
       () => repository.addToCollection(
         platformGameId: 'pg_1',
         medium: GameMedium.physical,
+        reach: any(named: 'reach'),
       ),
     ).called(1);
     expect(find.byKey(AddToCollectionSheet.sheetKey), findsNothing);
@@ -896,6 +912,7 @@ void main() {
         quantity: any(named: 'quantity'),
         rating: any(named: 'rating'),
         comment: any(named: 'comment'),
+        reach: any(named: 'reach'),
       ),
     ).thenAnswer((_) => write.future);
     await open(tester);
@@ -931,6 +948,7 @@ void main() {
         quantity: any(named: 'quantity'),
         rating: any(named: 'rating'),
         comment: any(named: 'comment'),
+        reach: any(named: 'reach'),
       ),
     ).thenAnswer((_) async => throw StateError('disposed'));
     await open(tester);
@@ -983,6 +1001,7 @@ void main() {
             platformGameId: 'pg_1',
             medium: GameMedium.physical,
             quantity: 2,
+            reach: any(named: 'reach'),
           ),
         ).called(1);
       } else {
@@ -1017,6 +1036,7 @@ void main() {
         platformGameId: 'pg_1',
         medium: GameMedium.physical,
         quantity: 7,
+        reach: any(named: 'reach'),
       ),
     ).called(1);
   });
@@ -1091,6 +1111,7 @@ void main() {
         platformGameId: 'pg_1',
         medium: GameMedium.physical,
         quantity: 3,
+        reach: any(named: 'reach'),
       ),
     ).called(1);
   });
@@ -1362,6 +1383,7 @@ void main() {
         medium: GameMedium.physical,
         rating: 7,
         comment: 'Great',
+        reach: any(named: 'reach'),
       ),
     ).called(1);
   });
@@ -1381,6 +1403,7 @@ void main() {
       () => repository.addToCollection(
         platformGameId: 'pg_1',
         medium: GameMedium.physical,
+        reach: any(named: 'reach'),
       ),
     ).called(1);
   });
@@ -1395,6 +1418,7 @@ void main() {
         quantity: any(named: 'quantity'),
         rating: any(named: 'rating'),
         comment: any(named: 'comment'),
+        reach: any(named: 'reach'),
       ),
     ).thenAnswer((_) async => throw StateError('disposed'));
     await open(tester);
@@ -1430,6 +1454,7 @@ void main() {
           quantity: any(named: 'quantity'),
           rating: any(named: 'rating'),
           comment: any(named: 'comment'),
+          reach: any(named: 'reach'),
         ),
       ).thenAnswer((invocation) async {
         if (!refused) {
@@ -1482,6 +1507,7 @@ void main() {
           platformGameId: 'pg_1',
           medium: GameMedium.digital,
           quantity: 10,
+          reach: any(named: 'reach'),
         ),
       ).called(1);
     });
@@ -1513,6 +1539,7 @@ void main() {
           quantity: any(named: 'quantity'),
           rating: any(named: 'rating'),
           comment: any(named: 'comment'),
+          reach: any(named: 'reach'),
         ),
       ).called(1);
 
@@ -1543,6 +1570,7 @@ void main() {
           platformGameId: 'pg_1',
           medium: GameMedium.physical,
           quantity: 3,
+          reach: any(named: 'reach'),
         ),
       ).called(1);
       expect(resolved, isTrue);
@@ -1558,6 +1586,7 @@ void main() {
           quantity: any(named: 'quantity'),
           rating: any(named: 'rating'),
           comment: any(named: 'comment'),
+          reach: any(named: 'reach'),
         ),
       ).thenAnswer((_) async {
         owning(GameMedium.physical, _storedMax);
@@ -1729,6 +1758,7 @@ void main() {
           platformGameId: 'pg_tabletop',
           medium: GameMedium.physical,
           quantity: 2,
+          reach: any(named: 'reach'),
         ),
       ).called(1);
     });
@@ -1774,6 +1804,7 @@ void main() {
         quantity: any(named: 'quantity'),
         rating: any(named: 'rating'),
         comment: any(named: 'comment'),
+        reach: any(named: 'reach'),
       ),
     ).thenAnswer((_) async => throw StateError('disposed'));
     await open(tester);
@@ -1819,6 +1850,7 @@ void main() {
           quantity: any(named: 'quantity'),
           rating: any(named: 'rating'),
           comment: any(named: 'comment'),
+          reach: any(named: 'reach'),
         ),
       ).thenAnswer(
         (_) async => (
@@ -1863,6 +1895,7 @@ void main() {
           quantity: any(named: 'quantity'),
           rating: any(named: 'rating'),
           comment: any(named: 'comment'),
+          reach: any(named: 'reach'),
         ),
       ).thenAnswer(
         (_) async => (
@@ -1912,6 +1945,7 @@ void main() {
           quantity: any(named: 'quantity'),
           rating: any(named: 'rating'),
           comment: any(named: 'comment'),
+          reach: any(named: 'reach'),
         ),
       ).thenAnswer(
         (_) async => (
@@ -1971,6 +2005,272 @@ void main() {
       findsOneWidget,
     );
     expect(find.text('10 out of 10'), findsOneWidget);
+  });
+
+  group('who can see it (#264)', () {
+    const prefix = AddToCollectionSheet.reachKeyPrefix;
+
+    Finder rung(Reach reach) =>
+        find.byKey(BgeReachOptions.optionKey(prefix, reach));
+    final unchanged = find.byKey(BgeReachOptions.unchangedKey(prefix));
+
+    /// The reach the sheet's one group holds, null for none.
+    Reach? held(WidgetTester tester) => tester
+        .widget<RadioGroup<Reach?>>(find.byType(RadioGroup<Reach?>))
+        .groupValue;
+
+    Future<void> openOnSteam(WidgetTester tester) =>
+        open(tester, options: [option(onSteam)]);
+
+    void verifyReach(Reach? reach) => verify(
+      () => repository.addToCollection(
+        platformGameId: 'pg_steam',
+        medium: GameMedium.digital,
+        reach: reach ?? any(named: 'reach', that: isNull),
+      ),
+    ).called(1);
+
+    // Over a live entry, an add sends no reach when nobody changed it, and
+    // the entry keeps what it has. With no live entry it always sends the
+    // reach shown: the server may hold a removed entry, which an add that
+    // says nothing brings back at its old reach.
+    testWidgets('with no entry, an untouched add sends Only me', (
+      tester,
+    ) async {
+      await openOnSteam(tester);
+      await tester.ensureVisible(rung(Reach.private));
+      await tester.pumpAndSettle();
+
+      expect(held(tester), Reach.private);
+      expect(unchanged, findsNothing);
+      await submit(tester);
+
+      verifyReach(Reach.private);
+    });
+
+    testWidgets('picking Friends sends reach: friends', (tester) async {
+      await openOnSteam(tester);
+
+      await tapInView(tester, rung(Reach.friends));
+      await submit(tester);
+
+      verifyReach(Reach.friends);
+    });
+
+    testWidgets('with no entry, picking Only me again sends it', (
+      tester,
+    ) async {
+      await openOnSteam(tester);
+
+      await tapInView(tester, rung(Reach.friends));
+      await tapInView(tester, rung(Reach.private));
+      await submit(tester);
+
+      verifyReach(Reach.private);
+    });
+
+    testWidgets('with a live entry at Everyone, it starts there, sends none '
+        'untouched, and Only me is a change', (tester) async {
+      owning(
+        GameMedium.digital,
+        1,
+        platformGameId: 'pg_steam',
+        reach: Reach.public,
+      );
+      await openOnSteam(tester);
+      await tester.ensureVisible(rung(Reach.public));
+      await tester.pumpAndSettle();
+      expect(held(tester), Reach.public);
+      await submit(tester);
+      verifyReach(null);
+
+      await openOnSteam(tester);
+      await tapInView(tester, rung(Reach.private));
+      await submit(tester);
+
+      verify(
+        () => repository.addToCollection(
+          platformGameId: 'pg_steam',
+          medium: GameMedium.digital,
+          reach: Reach.private,
+        ),
+      ).called(1);
+    });
+
+    testWidgets('with a live entry whose reach is unknown, the unchanged '
+        'option is offered and chosen', (tester) async {
+      owning(GameMedium.digital, 1, platformGameId: 'pg_steam');
+      await openOnSteam(tester);
+      await tester.ensureVisible(unchanged);
+      await tester.pumpAndSettle();
+
+      expect(unchanged, findsOneWidget);
+      expect(held(tester), isNull);
+      await submit(tester);
+
+      verifyReach(null);
+    });
+
+    // The watch reads live entries only, so a removed one is no start: the
+    // sheet can't show its reach, and sends the one it does show.
+    testWidgets('a removed entry at Everyone starts it on Only me, and an '
+        'untouched re-add sends Only me', (tester) async {
+      owning(
+        GameMedium.digital,
+        1,
+        platformGameId: 'pg_steam',
+        reach: Reach.public,
+        deletedAt: DateTime.utc(2026, 2),
+      );
+      await openOnSteam(tester);
+      await tester.ensureVisible(rung(Reach.private));
+      await tester.pumpAndSettle();
+
+      expect(held(tester), Reach.private);
+      expect(unchanged, findsNothing);
+      await submit(tester);
+
+      verifyReach(Reach.private);
+    });
+
+    testWidgets('a removed entry whose reach is unknown offers no "Leave it as '
+        'it is"', (tester) async {
+      owning(
+        GameMedium.digital,
+        1,
+        platformGameId: 'pg_steam',
+        deletedAt: DateTime.utc(2026, 2),
+      );
+      await openOnSteam(tester);
+      await tester.ensureVisible(rung(Reach.private));
+      await tester.pumpAndSettle();
+
+      expect(unchanged, findsNothing);
+      expect(held(tester), Reach.private);
+      await tapInView(tester, rung(Reach.friends));
+      await submit(tester);
+
+      verifyReach(Reach.friends);
+    });
+
+    testWidgets('the start follows the entry that turns up under the open '
+        'sheet, until the person has picked', (tester) async {
+      await openOnSteam(tester);
+      expect(held(tester), Reach.private);
+
+      owning(
+        GameMedium.digital,
+        1,
+        platformGameId: 'pg_steam',
+        reach: Reach.friends,
+      );
+      await tester.pumpAndSettle();
+      expect(held(tester), Reach.friends);
+
+      owning(
+        GameMedium.digital,
+        1,
+        platformGameId: 'pg_steam',
+        reach: Reach.extendedNetwork,
+      );
+      await tester.pumpAndSettle();
+      expect(held(tester), Reach.extendedNetwork);
+
+      await tapInView(tester, rung(Reach.public));
+      owning(
+        GameMedium.digital,
+        1,
+        platformGameId: 'pg_steam',
+        reach: Reach.friendsOfFriends,
+      );
+      await tester.pumpAndSettle();
+      expect(held(tester), Reach.public);
+      await submit(tester);
+
+      // Against the start it has now: Public is not Friends of friends.
+      verifyReach(Reach.public);
+    });
+
+    testWidgets('the start follows a change of platform or medium that '
+        'changes the entry', (tester) async {
+      owning(
+        GameMedium.physical,
+        1,
+        platformGameId: 'pg_tabletop',
+        reach: Reach.public,
+      );
+      await open(
+        tester,
+        options: [option(onTabletop), option(onSteam)],
+      );
+      await pick(tester, AddToCollectionSheet.platformKey, 'Steam');
+      await tester.ensureVisible(rung(Reach.private));
+      await tester.pumpAndSettle();
+      expect(held(tester), Reach.private);
+
+      await pick(tester, AddToCollectionSheet.platformKey, 'Tabletop');
+      await tester.ensureVisible(rung(Reach.public));
+      await tester.pumpAndSettle();
+      expect(held(tester), Reach.public);
+    });
+
+    testWidgets('leaving it as it is, then moving to a choice with no entry, '
+        'starts the control on Only me', (tester) async {
+      owning(GameMedium.physical, 1, platformGameId: 'pg_tabletop');
+      await open(
+        tester,
+        options: [option(onTabletop), option(onSteam)],
+        platformGameId: 'pg_tabletop',
+      );
+      await tapInView(tester, rung(Reach.friends));
+      expect(held(tester), Reach.friends);
+      await tapInView(tester, unchanged);
+      expect(held(tester), isNull);
+
+      await pick(tester, AddToCollectionSheet.platformKey, 'Steam');
+      await tester.ensureVisible(rung(Reach.private));
+      await tester.pumpAndSettle();
+
+      expect(unchanged, findsNothing);
+      expect(held(tester), Reach.private);
+      await submit(tester);
+      verifyReach(Reach.private);
+    });
+
+    testWidgets('lists the five rungs in ladder order, under a level 2 '
+        'heading, with the note under them', (tester) async {
+      final semantics = tester.ensureSemantics();
+      await openOnSteam(tester);
+      await tester.ensureVisible(rung(Reach.public));
+      await tester.pumpAndSettle();
+
+      final tops = [
+        for (final reach in Reach.ladder) tester.getTopLeft(rung(reach)).dy,
+      ];
+      expect(tops, [...tops]..sort());
+      for (final label in [
+        'Only me',
+        'Friends',
+        'Friends of friends',
+        'Extended network',
+        'Everyone',
+      ]) {
+        expect(find.text(label), findsOneWidget, reason: label);
+      }
+      final data = find.semantics
+          .byLabel('Who can see it')
+          .evaluate()
+          .single
+          .getSemanticsData();
+      expect(data.headingLevel, 2);
+      final note = find.textContaining('Households you share your games with');
+      expect(note, findsOneWidget);
+      expect(
+        tester.getTopLeft(note).dy,
+        greaterThan(tester.getTopLeft(rung(Reach.public)).dy),
+      );
+      semantics.dispose();
+    });
   });
 
   group('accessibility audit', () {

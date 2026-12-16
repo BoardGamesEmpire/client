@@ -1985,5 +1985,79 @@
   "userCollectionLoadFailedBody": "Check your connection and try again.",
   "@userCollectionLoadFailedBody": {
     "description": "Body under userCollectionLoadFailed on the screen listing another person's whole collection, when its first page could not be read. The button below it reads it again."
+  },
+  "collectionReachHeading": "Who can see it",
+  "@collectionReachHeading": {
+    "description": "Heading over the choice of who can see a collection entry (its reach), on the add and edit sheets: who besides the owner's households may see the game in the owner's collection."
+  },
+  "collectionReachPrivate": "Only me",
+  "@collectionReachPrivate": {
+    "description": "Collection entry reach option for the narrowest rung. Names who still sees it: the owner's households that share their games, and the server's staff."
+  },
+  "collectionReachPrivateDetail": "You, the households you share your games with, and this server's staff",
+  "@collectionReachPrivateDetail": {
+    "description": "Line under the Only me option of a collection entry's reach: who sees the entry at that rung."
+  },
+  "collectionReachFriends": "Friends",
+  "@collectionReachFriends": {
+    "description": "Collection entry reach option: the owner's friends can see it."
+  },
+  "collectionReachFriendsDetail": "Your friends too",
+  "@collectionReachFriendsDetail": {
+    "description": "Line under the Friends option of a collection entry's reach."
+  },
+  "collectionReachFriendsOfFriends": "Friends of friends",
+  "@collectionReachFriendsOfFriends": {
+    "description": "Collection entry reach option: the owner's friends and their friends can see it."
+  },
+  "collectionReachFriendsOfFriendsDetail": "Your friends and their friends too",
+  "@collectionReachFriendsOfFriendsDetail": {
+    "description": "Line under the Friends of friends option of a collection entry's reach."
+  },
+  "collectionReachExtendedNetwork": "Extended network",
+  "@collectionReachExtendedNetwork": {
+    "description": "Collection entry reach option: everyone up to three friendships away can see it."
+  },
+  "collectionReachExtendedNetworkDetail": "Everyone up to three friendships away too",
+  "@collectionReachExtendedNetworkDetail": {
+    "description": "Line under the Extended network option of a collection entry's reach."
+  },
+  "collectionReachPublic": "Everyone",
+  "@collectionReachPublic": {
+    "description": "Collection entry reach option for the widest rung: anyone on the server can see it."
+  },
+  "collectionReachPublicDetail": "Anyone on this server, signed in or not",
+  "@collectionReachPublicDetail": {
+    "description": "Line under the Everyone option of a collection entry's reach."
+  },
+  "collectionReachUnchanged": "Leave it as it is",
+  "@collectionReachUnchanged": {
+    "description": "Collection entry reach option, offered only when this app couldn't read who can see the entry, that sends no change to it. Worded as the household reach's option is."
+  },
+  "collectionReachUnchangedDetail": "This app couldn't read who can see it now, so it keeps that setting.",
+  "@collectionReachUnchangedDetail": {
+    "description": "Under the option that leaves a collection entry's reach, which this app couldn't read, unchanged."
+  },
+  "collectionReachNote": "Households you share your games with always see it. Anyone else it reaches sees your rating, comment and each copy's edition, condition and store.",
+  "@collectionReachNote": {
+    "description": "Note under the choice of a collection entry's reach: households that share the owner's games see the entry whatever is picked, and what anyone else it reaches sees of it besides the game."
+  },
+  "collectionEntryReach": "Who can see it: {label}",
+  "@collectionEntryReach": {
+    "description": "The line on a collection entry's page that says who can see the entry, for example \"Who can see it: Friends\". It opens the edit sheet.",
+    "placeholders": {
+      "label": {
+        "type": "String",
+        "example": "Friends"
+      }
+    }
+  },
+  "collectionEntryReachUnknown": "a setting this app doesn't know",
+  "@collectionEntryReachUnknown": {
+    "description": "Replaces the reach's name in collectionEntryReach when this app couldn't read it, for example \"Who can see it: a setting this app doesn't know\"."
+  },
+  "collectionEntryReachHint": "Change who can see it",
+  "@collectionEntryReachHint": {
+    "description": "Hint of the line that says who can see a collection entry: what pressing it does, which is open the edit sheet."
   }
 }

@@ -215,6 +215,7 @@ class GameCollectionRemoteDataSourceImpl
     bool? playAgain,
     CopyDraft? copy,
     String? clientRequestId,
+    Reach? reach,
   }) async {
     if (clientRequestId != null) {
       checkClientRequestId(
@@ -222,6 +223,7 @@ class GameCollectionRemoteDataSourceImpl
         maxLength: GameCollectionRemoteDataSource.maxClientRequestIdLength,
       );
     }
+    final reachName = _reachWire(reach);
 
     const action = 'Collection add';
     const failures = _CollectionFailures(_NotFoundMeaning.missingRow);
@@ -237,6 +239,7 @@ class GameCollectionRemoteDataSourceImpl
           'comment': ?comment,
           'favorite': ?favorite,
           'playAgain': ?playAgain,
+          'reach': ?reachName,
           if (copy != null || clientRequestId != null)
             'copy': {
               'clientRequestId': ?clientRequestId,
@@ -262,9 +265,11 @@ class GameCollectionRemoteDataSourceImpl
     String? comment,
     bool? favorite,
     bool? playAgain,
+    Reach? reach,
     Set<ClearableEntryField> clear = const {},
   }) async {
     _checkEntryId(id);
+    final reachName = _reachWire(reach);
 
     if (rating != null && clear.contains(ClearableEntryField.rating)) {
       throw ArgumentError.value(
@@ -293,6 +298,7 @@ class GameCollectionRemoteDataSourceImpl
       'comment': ?comment,
       'favorite': ?favorite,
       'playAgain': ?playAgain,
+      'reach': ?reachName,
       for (final field in clear) _wireKey(field): null,
     };
     if (body.isEmpty) {
@@ -1061,6 +1067,16 @@ class GameCollectionRemoteDataSourceImpl
     'note': ?draft.note,
   };
 
+  /// [reach]'s backend name, or null for none. [Reach.unknown] has no name, so
+  /// it throws before any request, as `household_remote_data_source_impl`'s
+  /// reach does.
+  static String? _reachWire(Reach? reach) {
+    if (reach == Reach.unknown) {
+      throw ArgumentError.value(reach, 'reach', 'has no wire name');
+    }
+    return reach?.toWire();
+  }
+
   static Map<String, dynamic>? _moneyBody(Money? money) => money == null
       ? null
       : {'amount': money.amount, 'currency': money.currency};
@@ -1069,11 +1085,14 @@ class GameCollectionRemoteDataSourceImpl
   ///
   /// Explicit field mapping (not [GameCollection.fromJson]) keeps the server
   /// representation decoupled from the local-persistence representation: the
-  /// response carries fields the model doesn't (`visibility`, `deleteReason`,
-  /// `copies`, which [_mapSnapshot] reads — #253, #264, #1134 — and the
-  /// `platformGame` summary, which [_mapSummary] reads for the two reads) and
-  /// omits the client-only sync flags, which default to `false` for this
+  /// response carries fields the model doesn't (`deleteReason` and `copies`,
+  /// which [_mapSnapshot] reads — #253, #1134 — and the `platformGame`
+  /// summary, which [_mapSummary] reads for the two reads) and omits the
+  /// client-only sync flags, which default to `false` for this
   /// server-confirmed row.
+  ///
+  /// `reach` is mapped (#264). A missing one, or a name this build can't
+  /// read, is [Reach.unknown], never a failed row.
   GameCollection _mapEntry(Map<String, dynamic> json) => GameCollection(
     id: json['id'] as String,
     userId: json['userId'] as String,
@@ -1085,6 +1104,7 @@ class GameCollectionRemoteDataSourceImpl
     playAgain: json['playAgain'] as bool?,
     favorite: json['favorite'] as bool?,
     comment: json['comment'] as String?,
+    reach: Reach.fromWire(json['reach'] as String? ?? ''),
     lastPlayed: dateOrNull(json['lastPlayed']),
     lastUpdated: dateOrNull(json['lastUpdated']),
     deletedAt: dateOrNull(json['deletedAt']),

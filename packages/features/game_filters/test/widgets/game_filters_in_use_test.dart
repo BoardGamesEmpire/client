@@ -60,6 +60,46 @@ void main() {
     expect(_shown(tester, 'missing_base_game'), 'Missing base game');
   });
 
+  // #264
+  testWidgets('a picked reach shows as a chip, and Not once flipped, and '
+      'takes only itself away', (tester) async {
+    final sent = await _showChips(
+      tester,
+      const CollectionFilter(reaches: {Reach.friends, Reach.public}),
+      options: const GameFilterOptions(reach: true),
+    );
+
+    expect(_shown(tester, 'reach_friends'), 'Friends');
+    expect(_shown(tester, 'reach_public'), 'Everyone');
+    expect(find.byKey(GameFilterKeys.inUse('reach_private')), findsNothing);
+
+    await tester.tap(find.byKey(GameFilterKeys.inUse('reach_friends')));
+    await tester.pumpAndSettle();
+    expect(sent.single, const CollectionFilter(reaches: {Reach.public}));
+
+    await _showChips(
+      tester,
+      const CollectionFilter(
+        reaches: {Reach.friends},
+        excluded: {CollectionFacet.reach},
+      ),
+      options: const GameFilterOptions(reach: true),
+    );
+    expect(_shown(tester, 'reach_friends'), 'Not Friends');
+  });
+
+  testWidgets('a reach is no chip where the options leave it out', (
+    tester,
+  ) async {
+    await _showChips(
+      tester,
+      const CollectionFilter(reaches: {Reach.friends}),
+      options: const GameFilterOptions(medium: true),
+    );
+
+    expect(find.byKey(GameFilterKeys.inUse('reach_friends')), findsNothing);
+  });
+
   testWidgets("a flipped filter's chip says Not", (tester) async {
     final handle = tester.ensureSemantics();
     await _showChips(

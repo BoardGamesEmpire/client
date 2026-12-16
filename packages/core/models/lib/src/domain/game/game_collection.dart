@@ -1,5 +1,6 @@
 import 'package:freezed_annotation/freezed_annotation.dart';
 
+import 'package:models/src/domain/common/reach.dart';
 import 'package:models/src/domain/game/game_medium.dart';
 
 part 'game_collection.freezed.dart';
@@ -32,6 +33,16 @@ abstract class GameCollection with _$GameCollection {
     bool? playAgain,
     bool? favorite,
     String? comment,
+
+    /// Who besides the owner's households sees this entry, and with it the
+    /// rating, comment and each copy's edition, condition and store (#264).
+    ///
+    /// [Reach.unknown] means the reach has not been read yet, as for an entry
+    /// cached before the field existed, or that the server named one this
+    /// build cannot read. It is never sent.
+    @Default(Reach.unknown)
+    @JsonKey(unknownEnumValue: Reach.unknown)
+    Reach reach,
     DateTime? lastPlayed,
     DateTime? lastUpdated,
 

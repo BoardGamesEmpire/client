@@ -17,7 +17,9 @@ import 'package:models/domain.dart';
 ///
 /// ## What an entry holds
 ///
-/// An entry carries `quantity`, and `copies`: the copies the user owns, as
+/// An entry carries its `reach`, who besides the owner's households can see
+/// it, by the backend's name: `null` where this build couldn't read it
+/// (#264). It carries `quantity`, and `copies`: the copies the user owns, as
 /// `watchCopies` shows them, each with its edition, condition, acquisition,
 /// price paid, current value and note. A copy removed or taken back is not
 /// exported. A field the user has not given is an explicit `null`, and so is
@@ -171,6 +173,9 @@ class GameCollectionExporter implements UserDataExporter {
       'title': item.title,
       'platformName': item.platformName,
       'medium': entry.medium.toWire(),
+      // Who can see the entry (#264), by the backend's name. Null where this
+      // build has not read it, which is not the same as `Private`.
+      'reach': entry.reach == Reach.unknown ? null : entry.reach.toWire(),
       'quantity': entry.quantity,
       'copies': [for (final copy in copies) _copy(copy)],
       'rating': entry.rating,

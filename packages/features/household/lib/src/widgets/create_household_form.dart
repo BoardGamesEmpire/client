@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:household/l10n/household_localizations.dart';
 import 'package:household/src/widgets/household_reach_copy.dart';
-import 'package:household/src/widgets/household_reach_options.dart';
 import 'package:models/domain.dart';
 import 'package:reactive_forms/reactive_forms.dart';
 import 'package:ui/ui.dart';
@@ -79,7 +78,7 @@ class CreateHouseholdForm extends StatefulWidget {
 
   /// Per-rung key: `create_household.reach_<name>`.
   static Key reachOptionKey(Reach reach) =>
-      HouseholdReachOptions.optionKey(_reachKeyPrefix, reach);
+      BgeReachOptions.optionKey(_reachKeyPrefix, reach);
 
   static const String _reachKeyPrefix = 'create_household.reach';
 
@@ -173,7 +172,7 @@ class _CreateHouseholdFormState extends State<CreateHouseholdForm> {
           const BgeGap.sm(),
           ReactiveValueListenableBuilder<Reach>(
             formControlName: 'reach',
-            builder: (context, control, _) => HouseholdReachOptions(
+            builder: (context, control, _) => BgeReachOptions(
               keyPrefix: CreateHouseholdForm._reachKeyPrefix,
               value: control.value,
               offered: householdReachesOffered,

@@ -191,6 +191,7 @@ _MockGameCollectionRepository _collection({
       quantity: any(named: 'quantity'),
       rating: any(named: 'rating'),
       comment: any(named: 'comment'),
+      reach: any(named: 'reach'),
     ),
   ).thenAnswer((invocation) async {
     final medium = invocation.namedArguments[#medium] as GameMedium;
@@ -1453,6 +1454,7 @@ void main() {
         () => collection.addToCollection(
           platformGameId: 'pg_1',
           medium: GameMedium.physical,
+          reach: any(named: 'reach'),
         ),
       ).called(1);
       // Sent at once, through the session's sender (#45).
@@ -1859,6 +1861,7 @@ void main() {
         () => current.addToCollection(
           platformGameId: 'pg_1',
           medium: GameMedium.physical,
+          reach: any(named: 'reach'),
         ),
       ).called(1);
       verifyNever(
@@ -1868,6 +1871,7 @@ void main() {
           quantity: any(named: 'quantity'),
           rating: any(named: 'rating'),
           comment: any(named: 'comment'),
+          reach: any(named: 'reach'),
         ),
       );
       verify(() => currentSender.deliver('sq_1', any())).called(1);

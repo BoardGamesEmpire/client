@@ -462,9 +462,100 @@ void main() {
       expect(round.comment, 'fun');
       expect(withCopy.toJson()['copy_id'], 'copy_1');
     });
+
+    test('round-trips its reach by its wire name (#264)', () {
+      const withReach = AddToCollectionOperation(
+        localId: 'col_1',
+        platformGameId: 'pg_1',
+        medium: 'Physical',
+        reach: Reach.friends,
+      );
+
+      final round = AddToCollectionOperation.fromJson(withReach.toJson());
+
+      expect(withReach.toJson()['reach'], 'Friends');
+      expect(round.reach, Reach.friends);
+    });
+
+    test('an add with no reach leaves the key out and decodes null', () {
+      expect(add.toJson().containsKey('reach'), isFalse);
+      expect(AddToCollectionOperation.fromJson(add.toJson()).reach, isNull);
+    });
+
+    test('a reach this build cannot read fails the decode', () {
+      expect(
+        () => AddToCollectionOperation.fromJson(const {
+          'type': 'add_to_collection',
+          'local_id': 'col_1',
+          'platform_game_id': 'pg_1',
+          'medium': 'Physical',
+          'reach': 'Galaxy',
+        }),
+        throwsA(isA<FormatException>()),
+      );
+    });
+
+    test('Reach.unknown has no wire name, so serializing it throws', () {
+      const op = AddToCollectionOperation(
+        localId: 'col_1',
+        platformGameId: 'pg_1',
+        medium: 'Physical',
+        reach: Reach.unknown,
+      );
+
+      expect(() => op.toJson(), throwsStateError);
+    });
   });
 
   group('UpdateCollectionOperation', () {
+    test('round-trips its reach by its wire name (#264)', () {
+      const op = UpdateCollectionOperation(
+        collectionId: 'c',
+        reach: Reach.public,
+      );
+
+      final round = UpdateCollectionOperation.fromJson(op.toJson());
+
+      expect(op.toJson()['reach'], 'Public');
+      expect(round.reach, Reach.public);
+    });
+
+    test('an update with no reach leaves the key out and decodes null', () {
+      const op = UpdateCollectionOperation(collectionId: 'c', rating: 7);
+
+      expect(op.toJson().containsKey('reach'), isFalse);
+      expect(UpdateCollectionOperation.fromJson(op.toJson()).reach, isNull);
+    });
+
+    test('a reach alone is not empty', () {
+      expect(
+        const UpdateCollectionOperation(
+          collectionId: 'c',
+          reach: Reach.public,
+        ).isEmpty,
+        isFalse,
+      );
+    });
+
+    test('a reach this build cannot read fails the decode', () {
+      expect(
+        () => UpdateCollectionOperation.fromJson(const {
+          'type': 'update_collection',
+          'collection_id': 'c',
+          'reach': 'Galaxy',
+        }),
+        throwsA(isA<FormatException>()),
+      );
+    });
+
+    test('Reach.unknown has no wire name, so serializing it throws', () {
+      const op = UpdateCollectionOperation(
+        collectionId: 'c',
+        reach: Reach.unknown,
+      );
+
+      expect(() => op.toJson(), throwsStateError);
+    });
     test('an update queued with only a quantity decodes empty', () {
       final op = UpdateCollectionOperation.fromJson(const {
         'type': 'update_collection',

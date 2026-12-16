@@ -15,9 +15,10 @@ import 'package:models/domain.dart';
 ///
 /// - **An entry add** over a removed entry revives it with one copy, under the
 ///   id the op holds for it, in place of any copy the removed entry held, and
-///   sets the rating and comment it carries. Over a live entry it sets those
-///   two alone: the server makes no copy for an entry add of a game the user
-///   owns. So a revive the server made already, its answer lost, is counted
+///   sets the rating, comment and reach it carries. Over a live entry it sets
+///   those alone: the server makes no copy for an entry add of a game the user
+///   owns. A revive keeps the reach the entry had when the add carries none
+///   (#264). So a revive the server made already, its answer lost, is counted
 ///   once: the entry is live, and lists that copy. One that says it found the
 ///   entry there (`raised`, queued by an earlier version) never revives.
 /// - **An update** sets the fields it carries, then clears the ones it names.
@@ -104,6 +105,7 @@ CollectionEntrySnapshot replayCollectionOps(
         :final copyId,
         :final rating,
         :final comment,
+        :final reach,
         :final raised,
       ):
         if (entry.isDeleted && raised != true) {
@@ -119,12 +121,14 @@ CollectionEntrySnapshot replayCollectionOps(
         entry = entry.copyWith(
           rating: rating ?? entry.rating,
           comment: comment ?? entry.comment,
+          reach: reach ?? entry.reach,
         );
       case UpdateCollectionOperation(
         :final rating,
         :final playAgain,
         :final favorite,
         :final comment,
+        :final reach,
         :final clear,
       ):
         entry = entry.copyWith(
@@ -136,6 +140,7 @@ CollectionEntrySnapshot replayCollectionOps(
           comment: clear.contains(ClearableEntryField.comment)
               ? null
               : comment ?? entry.comment,
+          reach: reach ?? entry.reach,
         );
       case RemoveFromCollectionOperation():
         if (entry.isDeleted) break;

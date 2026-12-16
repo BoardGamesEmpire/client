@@ -12,6 +12,7 @@ import 'package:interfaces/sync.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:models/domain.dart';
 import 'package:observability/observability.dart';
+import 'package:ui/ui.dart';
 import 'package:ui_tokens/ui_tokens.dart';
 
 import '../support/list_items.dart';
@@ -61,6 +62,7 @@ void main() {
         playAgain: any(named: 'playAgain'),
         favorite: any(named: 'favorite'),
         comment: any(named: 'comment'),
+        reach: any(named: 'reach'),
         clear: any(named: 'clear'),
       ),
     ).thenAnswer(
@@ -77,6 +79,7 @@ void main() {
   GameCollectionListItem row({
     int? rating = 7,
     String? comment = 'ok',
+    Reach reach = Reach.unknown,
   }) {
     final base = listItem('gc_1');
     return GameCollectionListItem(
@@ -89,6 +92,7 @@ void main() {
         rating: rating,
         comment: comment,
         playAgain: true,
+        reach: reach,
         createdAt: base.entry.createdAt,
         updatedAt: base.entry.updatedAt,
       ),
@@ -107,6 +111,7 @@ void main() {
       playAgain: any(named: 'playAgain'),
       favorite: any(named: 'favorite'),
       comment: any(named: 'comment'),
+      reach: any(named: 'reach'),
       clear: any(named: 'clear'),
     ),
   );
@@ -458,6 +463,7 @@ void main() {
         playAgain: any(named: 'playAgain'),
         favorite: any(named: 'favorite'),
         comment: any(named: 'comment'),
+        reach: any(named: 'reach'),
         clear: any(named: 'clear'),
       ),
     ).thenThrow(StateError('disposed'));
@@ -487,6 +493,7 @@ void main() {
         playAgain: any(named: 'playAgain'),
         favorite: any(named: 'favorite'),
         comment: any(named: 'comment'),
+        reach: any(named: 'reach'),
         clear: any(named: 'clear'),
       ),
     ).thenThrow(StateError('disposed'));
@@ -551,6 +558,7 @@ void main() {
         playAgain: any(named: 'playAgain'),
         favorite: any(named: 'favorite'),
         comment: any(named: 'comment'),
+        reach: any(named: 'reach'),
         clear: any(named: 'clear'),
       ),
     ).thenAnswer((_) => held.future);
@@ -697,6 +705,209 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
+  });
+
+  group('who can see it (#264)', () {
+    const prefix = EditCollectionEntrySheet.reachKeyPrefix;
+
+    Finder option(Reach reach) =>
+        find.byKey(BgeReachOptions.optionKey(prefix, reach));
+
+    final unchanged = find.byKey(BgeReachOptions.unchangedKey(prefix));
+
+    /// The reach the sheet's one group holds, null for none.
+    Reach? held(WidgetTester tester) => tester
+        .widget<RadioGroup<Reach?>>(find.byType(RadioGroup<Reach?>))
+        .groupValue;
+
+    bool chosen(WidgetTester tester, Reach reach) => held(tester) == reach;
+
+    testWidgets('an entry that reaches friends opens on Friends, with no '
+        'unchanged option', (tester) async {
+      await open(tester, item: row(reach: Reach.friends));
+      await tester.ensureVisible(option(Reach.friends));
+      await tester.pumpAndSettle();
+
+      expect(chosen(tester, Reach.friends), isTrue);
+      expect(chosen(tester, Reach.private), isFalse);
+      expect(unchanged, findsNothing);
+    });
+
+    testWidgets('picking Everyone saves reach: public', (tester) async {
+      await open(tester, item: row(reach: Reach.friends));
+
+      await tapInView(tester, option(Reach.public));
+      await submit(tester);
+
+      verify(
+        () => repository.updateCollectionEntry(
+          id: 'gc_1',
+          reach: Reach.public,
+        ),
+      ).called(1);
+      expect(find.byKey(EditCollectionEntrySheet.sheetKey), findsNothing);
+    });
+
+    testWidgets('picking the reach it has saves nothing', (tester) async {
+      await open(tester, item: row(reach: Reach.friends));
+
+      await tapInView(tester, option(Reach.public));
+      await tapInView(tester, option(Reach.friends));
+      await submit(tester);
+
+      verifyNoUpdate();
+    });
+
+    // An entry cached before v27 is edited for its rating only, and its
+    // reach stays unread.
+    testWidgets('unknown reach saves rating without reach', (tester) async {
+      await open(tester, item: row());
+      await tester.ensureVisible(unchanged);
+      await tester.pumpAndSettle();
+
+      expect(unchanged, findsOneWidget);
+      expect(
+        tester.widget<RadioListTile<Reach?>>(unchanged).value,
+        isNull,
+      );
+      expect(held(tester), isNull);
+      expect(find.text('Leave it as it is'), findsOneWidget);
+      expect(
+        find.text(
+          "This app couldn't read who can see it now, so it keeps that "
+          'setting.',
+        ),
+        findsOneWidget,
+      );
+
+      await pick(tester, EditCollectionEntrySheet.ratingKey, '9 out of 10');
+      await submit(tester);
+
+      // The reach is left out: it stays as the server has it.
+      verify(
+        () => repository.updateCollectionEntry(
+          id: 'gc_1',
+          rating: 9,
+          reach: any(named: 'reach', that: isNull),
+        ),
+      ).called(1);
+    });
+
+    testWidgets('an unknown reach can be picked, then left again', (
+      tester,
+    ) async {
+      await open(tester, item: row());
+
+      await tapInView(tester, option(Reach.friends));
+      expect(chosen(tester, Reach.friends), isTrue);
+      await tapInView(tester, unchanged);
+      expect(chosen(tester, Reach.friends), isFalse);
+      await submit(tester);
+
+      verifyNoUpdate();
+    });
+
+    testWidgets('lists the five rungs in ladder order with their lines, and '
+        'the note under them', (tester) async {
+      await open(tester, item: row(reach: Reach.friends));
+      await tester.ensureVisible(option(Reach.public));
+      await tester.pumpAndSettle();
+
+      final tops = [
+        for (final reach in Reach.ladder) tester.getTopLeft(option(reach)).dy,
+      ];
+      expect(tops, [...tops]..sort());
+      expect(Reach.ladder, hasLength(5));
+      for (final (label, detail) in [
+        (
+          'Only me',
+          "You, the households you share your games with, and this server's "
+              'staff',
+        ),
+        ('Friends', 'Your friends too'),
+        ('Friends of friends', 'Your friends and their friends too'),
+        ('Extended network', 'Everyone up to three friendships away too'),
+        ('Everyone', 'Anyone on this server, signed in or not'),
+      ]) {
+        expect(find.text(label), findsOneWidget, reason: label);
+        expect(find.text(detail), findsOneWidget, reason: detail);
+      }
+      final note = find.text(
+        'Households you share your games with always see it. Anyone else it '
+        "reaches sees your rating, comment and each copy's edition, "
+        'condition and store.',
+      );
+      expect(note, findsOneWidget);
+      expect(
+        tester.getTopLeft(note).dy,
+        greaterThan(tester.getTopLeft(option(Reach.public)).dy),
+      );
+    });
+
+    testWidgets('the heading is a level 2 heading', (tester) async {
+      final semantics = tester.ensureSemantics();
+      await open(tester, item: row(reach: Reach.friends));
+      await tester.ensureVisible(option(Reach.public));
+      await tester.pumpAndSettle();
+
+      final node = find.semantics.byLabel('Who can see it').evaluate().single;
+      final data = node.getSemanticsData();
+      expect(data.headingLevel, 2);
+      expect(data.flagsCollection.isHeader, isTrue);
+      semantics.dispose();
+    });
+
+    testWidgets('while saving the options are read-only, not disabled', (
+      tester,
+    ) async {
+      final pending =
+          Completer<
+            ({
+              GameCollection entry,
+              String syncQueueId,
+              UpdateCollectionOperation operation,
+            })
+          >();
+      when(
+        () => repository.updateCollectionEntry(
+          id: any(named: 'id'),
+          rating: any(named: 'rating'),
+          playAgain: any(named: 'playAgain'),
+          favorite: any(named: 'favorite'),
+          comment: any(named: 'comment'),
+          reach: any(named: 'reach'),
+          clear: any(named: 'clear'),
+        ),
+      ).thenAnswer((_) => pending.future);
+      await open(tester, item: row(reach: Reach.friends));
+      await tapInView(tester, option(Reach.public));
+      await tester.ensureVisible(
+        find.byKey(EditCollectionEntrySheet.submitKey),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(EditCollectionEntrySheet.submitKey));
+      await tester.pump();
+      await tester.pump();
+      expect(bloc.state.action, CollectionEntryAction.saving);
+
+      for (final reach in Reach.ladder) {
+        expect(
+          tester.widget<RadioListTile<Reach?>>(option(reach)).enabled,
+          isTrue,
+          reason: reach.name,
+        );
+      }
+      await tester.ensureVisible(option(Reach.private));
+      // Pumped, not settled: the submit button spins while the save is out.
+      await tester.pump(const Duration(milliseconds: 100));
+      await tester.tap(option(Reach.private), warnIfMissed: false);
+      await tester.pump();
+      expect(chosen(tester, Reach.public), isTrue);
+      expect(chosen(tester, Reach.private), isFalse);
+
+      pending.completeError(StateError('disposed'));
+      await tester.pumpAndSettle();
+    });
   });
 
   testWidgets('opens nothing when the bloc has no item', (tester) async {

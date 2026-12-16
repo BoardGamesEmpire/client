@@ -29,6 +29,10 @@ dependencies:
   flutter_markdown_plus: ^1.0.12
   # The parser behind `flutter_markdown_plus`, named for the extension set.
   markdown: ^7.3.1
+  # `Reach`, for BgeReachOptions (#264). The leaf of the workspace: it
+  # depends on no other package of ours.
+  models:
+    path: ../../core/models
   # Forms. BgeTextField and BgeDropdownField bind to its controls.
   reactive_forms: ^18.1.1
   # Design tokens (#32) — the dependency-cheap leaf. Widgets consume the theme

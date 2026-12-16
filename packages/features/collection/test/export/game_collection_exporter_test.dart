@@ -24,6 +24,7 @@ const _lockedKeys = {
   'title',
   'platformName',
   'medium',
+  'reach',
   'quantity',
   'copies',
   'rating',
@@ -141,6 +142,8 @@ void main() {
         'title': 'Azul',
         'platformName': 'Board game',
         'medium': 'Physical',
+        // Not read yet, so not said (#264).
+        'reach': null,
         'quantity': 2,
         'copies': <Object?>[],
         'rating': 9,
@@ -152,6 +155,24 @@ void main() {
         'createdAt': '2026-01-02T03:04:05.000Z',
         'updatedAt': '2026-01-01T00:00:00.000Z',
       });
+    });
+
+    // #264: the wire's name, as `medium` is, and null where it was not read.
+    test('reach is exported by its wire name, and null when unknown', () async {
+      container.registerSingleton<GameCollectionRepository>(repository);
+      final base = listItem('a');
+      rows([
+        base.copyWith(entry: base.entry.copyWith(reach: Reach.friends)),
+        listItem('b'),
+      ]);
+
+      final export = await exporter.export(server);
+
+      final entries = [
+        for (final entry in export!.data['entries']! as List<Object?>)
+          entry! as Map<String, Object?>,
+      ];
+      expect(entries.map((entry) => entry['reach']), ['Friends', null]);
     });
 
     test('lastPlayed is exported as a UTC instant when set', () async {

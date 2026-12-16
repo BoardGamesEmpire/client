@@ -10,8 +10,22 @@ void main() {
 
       expect(preferences.theme, 'system');
       expect(preferences.showOnlineStatus, isTrue);
-      expect(preferences.defaultReviewVisibility, Visibility.private);
+      expect(preferences.defaultReviewVisibility, Reach.private);
       expect(preferences.favoriteCategories, isEmpty);
+    });
+
+    test('reads a default review reach by its backend name (#544)', () {
+      final preferences = UserPreferences.fromJson({
+        'id': 'pref123',
+        'userId': 'user123',
+        'defaultReviewVisibility': 'FriendsOfFriends',
+      });
+
+      expect(preferences.defaultReviewVisibility, Reach.friendsOfFriends);
+      expect(
+        preferences.toJson()['defaultReviewVisibility'],
+        'FriendsOfFriends',
+      );
     });
 
     test('handles notification preferences', () {

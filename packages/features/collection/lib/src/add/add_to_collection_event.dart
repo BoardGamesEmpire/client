@@ -31,6 +31,11 @@ final class AddToCollectionChoiceChanged extends AddToCollectionEvent {
 /// The user submitted the sheet's form, which has validated it: a platform
 /// game and a medium are chosen, [quantity] is at least 1, [rating] is null
 /// or 1 to 10, and [comment] is null or not blank.
+///
+/// A null [reach] says nothing of who can see the entry (#264). Over a live
+/// entry the form sends one only when the person changed it from where it
+/// started. With no live entry it always sends the one shown, since a removed
+/// entry the server still holds would otherwise come back at its old reach.
 final class AddToCollectionSubmitted extends AddToCollectionEvent {
   const AddToCollectionSubmitted({
     required this.platformGameId,
@@ -38,6 +43,7 @@ final class AddToCollectionSubmitted extends AddToCollectionEvent {
     required this.quantity,
     this.rating,
     this.comment,
+    this.reach,
   });
 
   /// The platform game the add is on, as the form holds it at the submit.
@@ -47,6 +53,10 @@ final class AddToCollectionSubmitted extends AddToCollectionEvent {
   final int? rating;
   final String? comment;
 
+  /// The reach to send, or null where the add leaves it alone. Never
+  /// [Reach.unknown].
+  final Reach? reach;
+
   @override
   List<Object?> get props => [
     platformGameId,
@@ -54,6 +64,7 @@ final class AddToCollectionSubmitted extends AddToCollectionEvent {
     quantity,
     rating,
     comment,
+    reach,
   ];
 }
 

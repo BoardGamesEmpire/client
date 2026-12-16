@@ -451,9 +451,15 @@ abstract class GameCollectionRemoteDataSource {
   /// optimistic row (via the triplet lookup and
   /// `SyncQueueRepository.remapCollectionId`).
   ///
+  /// [reach] is who besides the owner's households sees the entry (#264). It
+  /// is sent as the backend's enum name, and null is left out: a new entry
+  /// then takes the server's default, and a removed one comes back with the
+  /// reach it had. [Reach.unknown] has no name to send, so it is an
+  /// [ArgumentError].
+  ///
   /// Throws [ArgumentError] before the request for a [clientRequestId] the
   /// server would refuse (empty after trimming, or over
-  /// [maxClientRequestIdLength]).
+  /// [maxClientRequestIdLength]), and for a [reach] of [Reach.unknown].
   ///
   /// A missing platform game is a 404 mapped to
   /// [GameCollectionNotFoundException]; a condition on a digital copy, a date
@@ -469,6 +475,7 @@ abstract class GameCollectionRemoteDataSource {
     bool? playAgain,
     CopyDraft? copy,
     String? clientRequestId,
+    Reach? reach,
   });
 
   /// Patches the mutable fields of an entry.
@@ -480,6 +487,12 @@ abstract class GameCollectionRemoteDataSource {
   /// cleared: the server rejects an empty patch with a 400. Implementations
   /// throw [ArgumentError] before the request for both.
   ///
+  /// [reach] is who besides the owner's households sees the entry (#264),
+  /// sent as the backend's enum name. It is a field like the others, so
+  /// alone it is a valid patch, and null leaves it as it is: it is never sent
+  /// as `null`, which the server answers with a 400. [Reach.unknown] has no
+  /// name to send, so it is an [ArgumentError] before the request.
+  ///
   /// Throws [GameCollectionNotFoundException] on a 404. An [id] that isn't
   /// one path segment throws [ArgumentError] before the request.
   Future<CollectionEntrySnapshot> updateEntry({
@@ -488,6 +501,7 @@ abstract class GameCollectionRemoteDataSource {
     String? comment,
     bool? favorite,
     bool? playAgain,
+    Reach? reach,
     Set<ClearableEntryField> clear = const {},
   });
 

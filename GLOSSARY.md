@@ -110,14 +110,6 @@ removed, and can be restored. Not a game taken back from an event's **games pool
 offer was made, and is over.
 _Avoid_: Deleted, or retracted, in prose. Code names it `retractedAt`.
 
-**Visibility**:
-Who may see a thing beyond its owner. Six levels, widening: private, household,
-friends, friends-of-friends, friends-of-households, public
-(`packages/core/models/lib/src/domain/common/visibility.dart`).
-Visibility is a *ceiling*, not a guarantee: household visibility still yields to the
-owner's sharing preference and to exclusions.
-_Avoid_: Privacy, sharing setting, permissions
-
 **Recently added**:
 The newest games a caller can see on the server, in the order `GET /games?sort=newest`
 returns them, including hand-made and private ones.

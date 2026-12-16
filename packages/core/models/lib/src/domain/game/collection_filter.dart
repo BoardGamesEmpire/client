@@ -1,5 +1,6 @@
 import 'package:freezed_annotation/freezed_annotation.dart';
 
+import 'package:models/src/domain/common/reach.dart';
 import 'package:models/src/domain/game/content_type.dart';
 import 'package:models/src/domain/game/expansion_placement.dart';
 import 'package:models/src/domain/game/game_collection_list_item.dart';
@@ -20,6 +21,9 @@ enum CollectionFacet {
 
   /// The entry's medium is in [CollectionFilter.mediums].
   medium,
+
+  /// The entry's reach is in [CollectionFilter.reaches] (#264).
+  reach,
 
   /// The publish year fits [GameSearchFilter.publishYear].
   publishYear,
@@ -57,6 +61,10 @@ abstract class CollectionFilter with _$CollectionFilter {
     /// The entry's media.
     @Default(<GameMedium>{}) Set<GameMedium> mediums,
 
+    /// The entry's reaches, who besides its owner's households sees it
+    /// (#264).
+    @Default(<Reach>{}) Set<Reach> reaches,
+
     /// Whether to keep only the expansions shown without their base game.
     @Default(false) bool missingBaseGame,
 
@@ -73,6 +81,7 @@ abstract class CollectionFilter with _$CollectionFilter {
       if (game.contentTypes.isNotEmpty) CollectionFacet.contentType,
       if (game.platformTypes.isNotEmpty) CollectionFacet.platformType,
       if (mediums.isNotEmpty) CollectionFacet.medium,
+      if (reaches.isNotEmpty) CollectionFacet.reach,
       if (inUse(game.publishYear)) CollectionFacet.publishYear,
       if (inUse(game.playerCount)) CollectionFacet.playerCount,
       if (inUse(game.playTime)) CollectionFacet.playTime,
@@ -123,6 +132,9 @@ enum CollectionSort {
 ///   null platform type is in no set, and [PlatformType.unknown] only in a
 ///   set that names it.
 /// - [CollectionFacet.medium]: its entry's `medium` is in the set.
+/// - [CollectionFacet.reach]: its entry's `reach` is in the set; a reach this
+///   app couldn't read is [Reach.unknown], which is in no set, so the item
+///   is dropped, and kept when the facet is flipped (#264).
 /// - The three ranges: the rule the cached game search applies (drift's
 ///   `GameRepositoryImpl`, after the server's `localFilterConditions`). A
 ///   comparison with a missing value is no match, and the range's
@@ -161,6 +173,7 @@ List<GameCollectionListItem> filterCollection(
       contentType: item.contentType,
       platformType: item.platformType,
       medium: item.entry.medium,
+      reach: item.entry.reach,
       publishYear: item.publishYear,
       minPlayers: item.minPlayers,
       maxPlayers: item.maxPlayers,
@@ -179,6 +192,7 @@ typedef FilterableGame = ({
   ContentType? contentType,
   PlatformType? platformType,
   GameMedium? medium,
+  Reach? reach,
   int? publishYear,
   int? minPlayers,
   int? maxPlayers,
@@ -190,8 +204,9 @@ typedef FilterableGame = ({
 /// item's facts through [factsOf] (#851).
 ///
 /// The rules are [filterCollection]'s, over [FilterableGame]'s facts. A null
-/// content type, platform type or medium is in no set, so that facet drops
-/// the item, or keeps it when the facet is in [CollectionFilter.excluded].
+/// content type, platform type, medium or reach is in no set, so that facet
+/// drops the item, or keeps it when the facet is in
+/// [CollectionFilter.excluded].
 /// The ranges read a missing value as [filterCollection] says.
 /// [CollectionFacet.missingBaseGame] is decided by [missingBaseGame], which
 /// says whether an item is an expansion shown without its base game. A
@@ -225,6 +240,7 @@ List<T> filterGames<T>(
         facts.platformType,
       ),
       CollectionFacet.medium => filter.mediums.contains(facts.medium),
+      CollectionFacet.reach => filter.reaches.contains(facts.reach),
       CollectionFacet.publishYear => _inPublishYear(facts, game.publishYear),
       CollectionFacet.playerCount => _supportsPlayerCount(
         facts,

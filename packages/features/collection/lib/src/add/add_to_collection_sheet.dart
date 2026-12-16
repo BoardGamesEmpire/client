@@ -11,6 +11,7 @@ import 'package:game_collection/src/add/add_to_collection_state.dart';
 import 'package:game_collection/src/add/starting_medium.dart';
 import 'package:game_collection/src/form/collection_quantity_field.dart';
 import 'package:game_collection/src/form/collection_rating_field.dart';
+import 'package:game_collection/src/form/collection_reach_field.dart';
 import 'package:game_collection/src/medium_label.dart';
 import 'package:game_collection/src/sync/collection_sync.dart';
 import 'package:interfaces/orchestration.dart';
@@ -151,6 +152,22 @@ Future<CollectionSync?> showAddToCollectionSheet(
 /// rating" and a comment left blank are sent as none, so an entry removed
 /// and added again keeps its old ones.
 ///
+/// ## Who can see it (#264)
+///
+/// Under the comment, one option for each rung of [Reach.ladder]. The control
+/// starts on the reach of the live entry already there, and on "Only me"
+/// where there is none. A live entry whose reach this app couldn't read
+/// starts it on a first option, "Leave it as it is".
+///
+/// Over a live entry, the add carries a reach only when the person changed
+/// it from where it started, so an add left alone changes nothing. With no
+/// live entry, the add always carries the reach shown. The server may still
+/// hold a removed entry for the game, and a re-add that says nothing keeps
+/// that entry's reach. The sheet can't see a removed entry, so it can't show
+/// that reach. Sending the reach shown makes the entry what the sheet says.
+/// The start follows the entry as a platform or medium picked, or a sync
+/// under the open sheet, changes it, until the person has picked.
+///
 /// ## What is already there
 ///
 /// Once a medium is chosen, a note under it says how many copies of the
@@ -211,6 +228,10 @@ abstract final class AddToCollectionSheet {
   static const Key existingKey = Key('collection_add.existing');
   static const Key fullKey = Key('collection_add.full');
   static const Key submitKey = Key('collection_add.submit');
+
+  /// The start of the reach options' keys: `BgeReachOptions.optionKey` and
+  /// `BgeReachOptions.unchangedKey` build them from it.
+  static const String reachKeyPrefix = 'collection_add.reach';
 }
 
 class _AddToCollectionSheet extends StatefulWidget {
@@ -238,6 +259,7 @@ class _AddToCollectionSheetState extends State<_AddToCollectionSheet> {
   static const String _quantity = 'quantity';
   static const String _rating = 'rating';
   static const String _comment = 'comment';
+  static const String _reach = 'reach';
 
   static const String _quantityInvalid = 'quantityInvalid';
 
@@ -267,6 +289,11 @@ class _AddToCollectionSheetState extends State<_AddToCollectionSheet> {
   /// (#776). The medium the sheet opens on was never changed, so it has no
   /// note: the field says what it holds.
   String? _setMediumFor;
+
+  /// Whether the person picked a reach, which a new start no longer replaces,
+  /// unless the pick was to leave it as it is, which only an unreadable reach
+  /// offers. The sheet sets the control itself without telling `onPicked`.
+  bool _reachPicked = false;
 
   late final FormGroup _form;
 
@@ -313,6 +340,7 @@ class _AddToCollectionSheetState extends State<_AddToCollectionSheet> {
       ),
       _rating: FormControl<int>(),
       _comment: FormControl<String>(),
+      _reach: FormControl<Reach>(value: _startReach(null)),
     });
     _values = _form.value;
     if (option != null) {
@@ -347,6 +375,14 @@ class _AddToCollectionSheetState extends State<_AddToCollectionSheet> {
     }
     _form.dispose();
     super.dispose();
+  }
+
+  /// Where the reach control starts for the live entry [existing]: its
+  /// reach, null for one this app couldn't read, and "Only me" where there
+  /// is none.
+  static Reach? _startReach(GameCollection? existing) {
+    if (existing == null) return Reach.private;
+    return existing.reach == Reach.unknown ? null : existing.reach;
   }
 
   CollectionAddOption? _optionFor(String platformGameId) => widget.options
@@ -449,8 +485,21 @@ class _AddToCollectionSheetState extends State<_AddToCollectionSheet> {
         rating: _form.control(_rating).value as int?,
         // Blank is none, which keeps an old comment on an entry added again.
         comment: comment == null || comment.isEmpty ? null : comment,
+        reach: _reachToSend(),
       ),
     );
+  }
+
+  /// The reach to send. Over a live entry, it is the reach the control
+  /// holds where that differs from where it started, and null otherwise, so
+  /// an add the person left alone says nothing of it. With no live entry, it
+  /// is always the reach the control holds: a removed entry the server still
+  /// holds would otherwise come back at a reach the sheet never showed.
+  Reach? _reachToSend() {
+    final picked = _form.control(_reach).value as Reach?;
+    final existing = _bloc.state.existing;
+    if (existing == null) return picked;
+    return picked != _startReach(existing) ? picked : null;
   }
 
   @override
@@ -460,6 +509,23 @@ class _AddToCollectionSheetState extends State<_AddToCollectionSheet> {
 
     return MultiBlocListener(
       listeners: [
+        // The entry under the choice changed, and with it where the reach
+        // starts: the control follows until the person has picked.
+        BlocListener<AddToCollectionBloc, AddToCollectionState>(
+          listenWhen: (previous, current) =>
+              _startReach(previous.existing) != _startReach(current.existing),
+          listener: (_, state) {
+            // A pick stands, except "Leave it as it is" (null): where the
+            // new start has no such option, it would leave the group with
+            // nothing selected.
+            if (_reachPicked && _form.control(_reach).value != null) return;
+            _reachPicked = false;
+            _form.control(_reach).value = _startReach(state.existing);
+            // The sheet's own change, not the user's: it retires no failure,
+            // as a sync under a failed add must leave it showing.
+            _values = _form.value;
+          },
+        ),
         BlocListener<AddToCollectionBloc, AddToCollectionState>(
           listenWhen: (previous, current) => previous.owned != current.owned,
           listener: (_, _) => _revalidateCopies(),
@@ -654,6 +720,14 @@ class _AddToCollectionSheetState extends State<_AddToCollectionSheet> {
             minLines: 1,
             maxLines: 4,
             onSubmitted: _submit,
+          ),
+          const BgeGap.lg(),
+          CollectionReachField(
+            formControlName: _reach,
+            keyPrefix: AddToCollectionSheet.reachKeyPrefix,
+            offerUnchanged: _startReach(existing) == null,
+            readOnly: busy,
+            onPicked: (_) => _reachPicked = true,
           ),
           const BgeGap.lg(),
           BgeFormActions(

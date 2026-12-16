@@ -1319,6 +1319,10 @@ class _WalkServer {
   int? rating;
   bool? favorite;
   String? comment;
+
+  /// Who the entry reaches: the server's default until a write says
+  /// otherwise (#264).
+  Reach reach = Reach.private;
   final List<_WalkCopy> copies = [];
   DateTime? removedAt;
   late DateTime updatedAt;
@@ -1373,6 +1377,7 @@ class _WalkServer {
         rating: rating,
         favorite: favorite,
         comment: comment,
+        reach: reach,
         deletedAt: removedAt,
         createdAt: DateTime.utc(2026),
         updatedAt: updatedAt,
@@ -1389,6 +1394,7 @@ class _WalkServer {
       if (!_owns) _make(key);
       rating = op.rating ?? rating;
       comment = op.comment ?? comment;
+      reach = op.reach ?? reach;
     }
     _wrote();
     return snapshot();
@@ -1403,6 +1409,7 @@ class _WalkServer {
         ? null
         : op.comment ?? comment;
     favorite = op.favorite ?? favorite;
+    reach = op.reach ?? reach;
     _wrote();
     return snapshot();
   }
@@ -1442,11 +1449,13 @@ class _WalkServer {
       for (final copy in copies)
         if (copy.owned) copy,
     ];
-    switch (random.nextInt(3)) {
+    switch (random.nextInt(4)) {
       case 0:
         rating = random.nextInt(10) + 1;
       case 1:
         _make('elsewhere-$_ids');
+      case 3:
+        reach = Reach.ladder[random.nextInt(Reach.ladder.length)];
       case _:
         if (owned.isEmpty) return;
         owned[random.nextInt(owned.length)].owned = false;
@@ -1599,6 +1608,7 @@ class _Walk {
         rating: row.rating,
         comment: row.comment,
         favorite: row.favorite,
+        reach: row.reach,
       ),
       (
         id: _kServerId,
@@ -1611,6 +1621,7 @@ class _Walk {
         rating: held.entry.rating,
         comment: held.entry.comment,
         favorite: held.entry.favorite,
+        reach: held.entry.reach.toWire(),
       ),
       reason: reason,
     );
@@ -1691,13 +1702,16 @@ class _Walk {
   Future<void> _edit() async {
     final row = await _live();
     if (row == null) return;
-    final pick = _random.nextInt(4);
+    final pick = _random.nextInt(5);
     await _local(() async {
       final edited = await f.repo.updateCollectionEntry(
         id: row.id,
         rating: pick == 0 ? _random.nextInt(10) + 1 : null,
         comment: pick == 1 ? 'Comment ${_random.nextInt(100)}' : null,
         favorite: pick == 2 ? _random.nextBool() : null,
+        reach: pick == 4
+            ? Reach.ladder[_random.nextInt(Reach.ladder.length)]
+            : null,
         clear: pick == 3 ? const {ClearableEntryField.rating} : const {},
       );
       return [edited.syncQueueId];
@@ -1748,6 +1762,9 @@ class _Walk {
         medium: GameMedium.physical,
         quantity: 1 + _random.nextInt(2),
         rating: _random.nextBool() ? null : _random.nextInt(10) + 1,
+        reach: _random.nextInt(3) == 0
+            ? Reach.ladder[_random.nextInt(Reach.ladder.length)]
+            : null,
       );
       return [for (final queued in added.queued) queued.syncQueueId];
     });
@@ -2132,10 +2149,12 @@ class _Walk {
       required int? rating,
       required String? comment,
       required bool? favorite,
+      required Reach reach,
       required Iterable<(String, bool)> copies,
     }) =>
         'removed: $removed, quantity: $quantity, rating: $rating, '
-        'comment: $comment, favorite: $favorite, copies: ${_byId(copies)}';
+        'comment: $comment, favorite: $favorite, reach: $reach, '
+        'copies: ${_byId(copies)}';
     final entry = replayed.entry;
     expect(
       shown(
@@ -2144,6 +2163,7 @@ class _Walk {
         rating: entry.rating,
         comment: entry.comment,
         favorite: entry.favorite,
+        reach: entry.reach,
         copies: [
           for (final copy in replayed.copies) (copy.id, copy.removedAt != null),
         ],
@@ -2154,6 +2174,8 @@ class _Walk {
         rating: row.rating,
         comment: row.comment,
         favorite: row.favorite,
+        // The column holds null for a reach the entry doesn't know.
+        reach: Reach.fromWire(row.reach ?? ''),
         copies: [
           for (final copy in await f.copyRows(row.id))
             (copy.id, copy.removedAt != null),

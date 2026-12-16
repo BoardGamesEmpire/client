@@ -20,8 +20,8 @@ import 'package:models/domain.dart';
 /// too. The collection passes none.
 ///
 /// Then the filters come in the sheet's order, for what [options] offers:
-/// one per chosen content type, platform type and medium, then one per range
-/// that names a bound, then one for the missing-base switch. A range that
+/// one per chosen content type, platform type, medium and reach, then one per
+/// range that names a bound, then one for the missing-base switch. A range that
 /// keeps unknown values says so, as "1990–2000 or no year", since those
 /// games are kept too; clearing a range clears whether it keeps them. With
 /// no filter in use and no source chosen it is empty.
@@ -189,8 +189,8 @@ List<_InUse<GameSearchSources>> _sourcesInUse(
 }
 
 /// Every filter in use that [options] offers, in the sheet's order: one per
-/// chosen content type, platform type and medium, one per range that names
-/// a bound, and one for the missing-base switch.
+/// chosen content type, platform type, medium and reach, one per range that
+/// names a bound, and one for the missing-base switch.
 ///
 /// Built without the labels, which only the chips read, so the count and
 /// the chips come from this one list.
@@ -280,6 +280,19 @@ List<_InUse<CollectionFilter>> _filtersInUse(
             ),
             without: without(
               filter.copyWith(mediums: {...filter.mediums}..remove(medium)),
+            ),
+          ),
+    if (options.reach)
+      for (final reach in Reach.ladder)
+        if (filter.reaches.contains(reach))
+          (
+            id: 'reach_${reach.name}',
+            label: flippable(
+              CollectionFacet.reach,
+              (l10n) => sameFact(reachLabel(l10n, reach)!),
+            ),
+            without: without(
+              filter.copyWith(reaches: {...filter.reaches}..remove(reach)),
             ),
           ),
     if (publishYear.narrows)

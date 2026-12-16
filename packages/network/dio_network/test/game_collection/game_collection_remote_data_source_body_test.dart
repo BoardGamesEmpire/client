@@ -33,7 +33,7 @@ Map<String, dynamic> _entry(String id) => {
   'deleteReason': null,
   'createdAt': '2026-01-15T10:30:00.000Z',
   'updatedAt': '2026-02-02T09:00:00.000Z',
-  'visibility': 'Private',
+  'reach': 'Private',
   'platformGame': {
     'id': 'pg_1',
     'image': null,

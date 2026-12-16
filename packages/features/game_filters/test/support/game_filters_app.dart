@@ -8,6 +8,7 @@ import 'package:ui_tokens/ui_tokens.dart';
 /// Every part the sheet can offer, on.
 const everyOption = GameFilterOptions(
   medium: true,
+  reach: true,
   missingBaseGame: true,
   exclusion: true,
 );

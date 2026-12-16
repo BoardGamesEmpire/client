@@ -1,8 +1,6 @@
 import 'package:household/l10n/household_localizations.dart';
 import 'package:models/domain.dart';
-
-/// A reach's name, and the line under it that says what it means.
-typedef ReachWords = ({String label, String detail});
+import 'package:ui/ui.dart';
 
 /// A household reach's name, and the line under it that says who that lets
 /// see the household and who's in it (#123), or null for [Reach.unknown],

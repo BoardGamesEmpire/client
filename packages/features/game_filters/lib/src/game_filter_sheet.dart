@@ -20,7 +20,8 @@ import 'package:ui_tokens/ui_tokens.dart';
 /// (#762). [options] says which sections it offers: always the content
 /// types and platform types it names and the three ranges; with
 /// [GameFilterOptions.medium], a Medium section after Platform; with
-/// [GameFilterOptions.missingBaseGame], a switch, last, keeping only the
+/// [GameFilterOptions.reach], a Who can see it section after that (#264);
+/// with [GameFilterOptions.missingBaseGame], a switch, last, keeping only the
 /// expansions shown without their base game (#715).
 ///
 /// With [sources], a Sources section comes first, choosing which sources a
@@ -215,6 +216,7 @@ class _GameFilterSheetState extends State<_GameFilterSheet> {
           ),
         ),
         mediums: options.medium ? const {} : filter.mediums,
+        reaches: options.reach ? const {} : filter.reaches,
         missingBaseGame: !options.missingBaseGame && filter.missingBaseGame,
       ),
     );
@@ -293,6 +295,25 @@ class _GameFilterSheetState extends State<_GameFilterSheet> {
               ),
           ],
           exclude: _exclude(CollectionFacet.medium, l10n.gameFiltersMedium),
+        ),
+      if (options.reach)
+        _ChipSection(
+          heading: l10n.gameFiltersReach,
+          chips: [
+            for (final reach in Reach.ladder)
+              FilterChip(
+                key: GameFilterKeys.reach(reach),
+                chipAnimationStyle: BgeMotion.chipAnimationStyleOf(context),
+                label: GameFilterChipLabel(reachLabel(l10n, reach)!),
+                selected: _filter.reaches.contains(reach),
+                onSelected: (on) => _edit(
+                  (filter) => filter.copyWith(
+                    reaches: _toggled(filter.reaches, reach, on),
+                  ),
+                ),
+              ),
+          ],
+          exclude: _exclude(CollectionFacet.reach, l10n.gameFiltersReach),
         ),
       _range(
         CollectionFacet.publishYear,
@@ -676,6 +697,7 @@ class _GameFilterSheetState extends State<_GameFilterSheet> {
     CollectionFacet.contentType ||
     CollectionFacet.platformType ||
     CollectionFacet.medium ||
+    CollectionFacet.reach ||
     CollectionFacet.missingBaseGame => throw ArgumentError.value(
       range,
       'range',
@@ -695,6 +717,7 @@ class _GameFilterSheetState extends State<_GameFilterSheet> {
     CollectionFacet.contentType ||
     CollectionFacet.platformType ||
     CollectionFacet.medium ||
+    CollectionFacet.reach ||
     CollectionFacet.missingBaseGame => throw ArgumentError.value(
       range,
       'range',

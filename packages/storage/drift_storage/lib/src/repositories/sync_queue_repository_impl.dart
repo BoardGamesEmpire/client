@@ -676,6 +676,7 @@ class SyncQueueRepositoryImpl
         copyId: op.copyId,
         rating: op.rating,
         comment: op.comment,
+        reach: op.reach,
         raised: op.raised,
       ),
       UpdateCollectionOperation() => UpdateCollectionOperation(
@@ -684,6 +685,7 @@ class SyncQueueRepositoryImpl
         playAgain: op.playAgain,
         favorite: op.favorite,
         comment: op.comment,
+        reach: op.reach,
         clear: op.clear,
       ),
       RemoveFromCollectionOperation() => RemoveFromCollectionOperation(

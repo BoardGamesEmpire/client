@@ -22,7 +22,7 @@ import 'package:events/src/widgets/nomination_voters_sheet.dart';
 import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
-import 'package:models/domain.dart' hide Visibility;
+import 'package:models/domain.dart';
 import 'package:ui/ui.dart';
 
 /// A host's decision on a nomination (#518), in the order their buttons

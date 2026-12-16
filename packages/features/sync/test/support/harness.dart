@@ -333,11 +333,12 @@ class Harness {
       List<QueuedCollectionOp> copyAdds,
     })
   >
-  queuedAdd({int quantity = 1}) async {
+  queuedAdd({int quantity = 1, Reach? reach}) async {
     final added = await collection.addToCollection(
       platformGameId: kPlatformGameId,
       medium: GameMedium.physical,
       quantity: quantity,
+      reach: reach,
     );
     final [first, ...copyAdds] = added.queued;
     return (
@@ -387,6 +388,19 @@ class Harness {
     final updated = await collection.updateCollectionEntry(
       id: id,
       rating: rating,
+    );
+    return (op: updated.operation, id: updated.syncQueueId);
+  }
+
+  /// The reach of the entry [id] changed offline (#264), and its queued
+  /// update.
+  Future<({UpdateCollectionOperation op, String id})> queuedReach(
+    Reach reach, {
+    String id = 'gc-server',
+  }) async {
+    final updated = await collection.updateCollectionEntry(
+      id: id,
+      reach: reach,
     );
     return (op: updated.operation, id: updated.syncQueueId);
   }

@@ -650,6 +650,7 @@ class _CollectionRemote implements GameCollectionRemoteDataSource {
     bool? playAgain,
     CopyDraft? copy,
     String? clientRequestId,
+    Reach? reach,
   }) async {
     final server = _server;
     final fault = server._begin('POST', null, null);

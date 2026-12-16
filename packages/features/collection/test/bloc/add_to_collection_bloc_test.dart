@@ -98,6 +98,7 @@ void main() {
           quantity: any(named: 'quantity'),
           rating: any(named: 'rating'),
           comment: any(named: 'comment'),
+          reach: any(named: 'reach'),
         ),
       ).thenAnswer(
         (_) async => (
@@ -519,6 +520,74 @@ void main() {
     ).called(1),
   );
 
+  // #264: what the sheet picked goes to the repository, and nothing of it
+  // where the person left it alone.
+  blocTest<AddToCollectionBloc, AddToCollectionState>(
+    'submitting with a reach passes it to the add',
+    setUp: () => answerAdd(() async => entry(quantity: 1)),
+    build: build,
+    act: (bloc) => bloc.add(
+      const AddToCollectionSubmitted(
+        platformGameId: 'pg_1',
+        medium: GameMedium.digital,
+        quantity: 1,
+        reach: Reach.friends,
+      ),
+    ),
+    verify: (_) => verify(
+      () => repository.addToCollection(
+        platformGameId: 'pg_1',
+        medium: GameMedium.digital,
+        reach: Reach.friends,
+      ),
+    ).called(1),
+  );
+
+  blocTest<AddToCollectionBloc, AddToCollectionState>(
+    'submitting with no reach passes none',
+    setUp: () => answerAdd(() async => entry(quantity: 1)),
+    build: build,
+    act: (bloc) => bloc.add(
+      const AddToCollectionSubmitted(
+        platformGameId: 'pg_1',
+        medium: GameMedium.digital,
+        quantity: 1,
+      ),
+    ),
+    verify: (_) => verify(
+      () => repository.addToCollection(
+        platformGameId: 'pg_1',
+        medium: GameMedium.digital,
+        reach: any(named: 'reach', that: isNull),
+      ),
+    ).called(1),
+  );
+
+  test('a reach is part of what makes two submits equal', () {
+    const base = AddToCollectionSubmitted(
+      platformGameId: 'pg_1',
+      medium: GameMedium.digital,
+      quantity: 1,
+    );
+    const friends = AddToCollectionSubmitted(
+      platformGameId: 'pg_1',
+      medium: GameMedium.digital,
+      quantity: 1,
+      reach: Reach.friends,
+    );
+
+    expect(friends, isNot(base));
+    expect(
+      friends,
+      const AddToCollectionSubmitted(
+        platformGameId: 'pg_1',
+        medium: GameMedium.digital,
+        quantity: 1,
+        reach: Reach.friends,
+      ),
+    );
+  });
+
   blocTest<AddToCollectionBloc, AddToCollectionState>(
     "submit adds on the event's platform game",
     setUp: () => answerAdd(() async => entry(platformGameId: 'pg_2')),
@@ -549,6 +618,7 @@ void main() {
           quantity: any(named: 'quantity'),
           rating: any(named: 'rating'),
           comment: any(named: 'comment'),
+          reach: any(named: 'reach'),
         ),
       );
     },
@@ -591,6 +661,7 @@ void main() {
           quantity: any(named: 'quantity'),
           rating: any(named: 'rating'),
           comment: any(named: 'comment'),
+          reach: any(named: 'reach'),
         ),
       ).called(1),
     );
@@ -828,6 +899,7 @@ void main() {
           quantity: any(named: 'quantity'),
           rating: any(named: 'rating'),
           comment: any(named: 'comment'),
+          reach: any(named: 'reach'),
         ),
       ).thenAnswer(
         (_) async => (
