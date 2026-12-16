@@ -22,6 +22,8 @@ import 'package:events/src/bloc/event_nominations_state.dart';
 import 'package:events/src/bloc/event_poll_bloc.dart';
 import 'package:events/src/bloc/event_poll_event.dart';
 import 'package:events/src/bloc/event_poll_state.dart';
+import 'package:events/src/date_rules/date_rules_controls.dart'
+    show DateRule, ownRulesOf;
 import 'package:events/src/detail/event_actions.dart';
 import 'package:events/src/detail/event_date_actions.dart';
 import 'package:events/src/detail/event_detail_write.dart';
@@ -383,9 +385,9 @@ typedef OpenEventGame = void Function(BuildContext context, String gameId);
 ///
 /// *Rules for this date* (#1010), where the viewer holds `editRules` and the
 /// date is proposed or confirmed and not passed, opens a page of its own
-/// through [onEditDateRules], as Edit does: it waits for a connection, a
-/// running read and a request already out, and the screen reads the event
-/// again once the page has closed.
+/// through [onEditDateRules], as Edit does: it is unavailable without a
+/// connection, during a running read and while a request is out, and the
+/// screen reads the event again once the page has closed.
 ///
 /// Every end shows a banner, done included, since the screen stays, and
 /// each is read again as [EventActionOutcome.rereads] says: the server
@@ -3889,9 +3891,22 @@ class _Dates extends StatelessWidget {
             )
           : null,
       poll: _pollView(context),
+      ownRulesOf: _ownRulesOf(snapshot.occurrencePolicies),
       enabled: enabled,
     );
   }
+
+  /// What a date sets for itself (#1010), from the rules the read carried,
+  /// or null where it carried none, so no date says anything of them.
+  Set<DateRule> Function(EventOccurrence occurrence)? _ownRulesOf(
+    List<EventOccurrencePolicy>? policies,
+  ) => policies == null
+      ? null
+      : (occurrence) => ownRulesOf(
+          policies
+              .where((policy) => policy.occurrenceId == occurrence.id)
+              .firstOrNull,
+        );
 
   /// The poll on the dates (#507), or null where none shows: no poll bloc,
   /// or no poll the server can be asked about, by the check the reads use.

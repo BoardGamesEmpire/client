@@ -2928,6 +2928,36 @@
   "@eventsDateEditRules": {
     "description": "Item in a proposed or confirmed date's menu on an event's screen. Opens a page that sets the date's own rules for adding games and voting, over the event's. Shown only to someone who may change the event's rules."
   },
+  "eventsDateOwnRules": "Own rules: {rules}",
+  "@eventsDateOwnRules": {
+    "description": "Line on a date's row in the Dates section of an event's screen, under its other lines, naming the rules this date sets for itself over the event's (#1010). Shown only where it sets one. {rules} lists their names, joined by eventsDateOwnRulesSeparator, in this order: eventsDateRuleGameAddition, eventsDateRuleThreshold, eventsDateRuleQuorum, eventsDateRuleWindow.",
+    "placeholders": {
+      "rules": {
+        "type": "String",
+        "example": "quorum, voting window"
+      }
+    }
+  },
+  "eventsDateOwnRulesSeparator": ", ",
+  "@eventsDateOwnRulesSeparator": {
+    "description": "Joins the names of the rules a date sets for itself in eventsDateOwnRules. Keep or drop the space as your language's punctuation needs."
+  },
+  "eventsDateRuleGameAddition": "how games get added",
+  "@eventsDateRuleGameAddition": {
+    "description": "Names the rule for how games get added to an event's lineup, in the list a date's row gives of the rules it sets for itself (eventsDateOwnRules). Lower case: it follows a colon and a comma."
+  },
+  "eventsDateRuleThreshold": "votes needed",
+  "@eventsDateRuleThreshold": {
+    "description": "Names the rule for how many votes a game needs to pass, in the list a date's row gives of the rules it sets for itself (eventsDateOwnRules). Lower case: it follows a colon and a comma."
+  },
+  "eventsDateRuleQuorum": "quorum",
+  "@eventsDateRuleQuorum": {
+    "description": "Names the rule for how many people must vote for the result to count, in the list a date's row gives of the rules it sets for itself (eventsDateOwnRules). Lower case: it follows a colon and a comma."
+  },
+  "eventsDateRuleWindow": "voting window",
+  "@eventsDateRuleWindow": {
+    "description": "Names the rule for how long a vote stays open, in the list a date's row gives of the rules it sets for itself (eventsDateOwnRules). Lower case: it follows a colon and a comma."
+  },
   "eventsDateConfirm": "Confirm",
   "@eventsDateConfirm": {
     "description": "Item in a proposed date's menu on an event's screen, and the confirm button of the dialog it opens. Settles on that date for the event. A verb."
@@ -4067,7 +4097,7 @@
       }
     }
   },
-  "eventDateRulesIntro": "These rules apply to the games added for this date. Where you leave the event's, the event's own rule applies.",
+  "eventDateRulesIntro": "These rules apply to the games added for this date. A rule set to the event's follows the event.",
   "@eventDateRulesIntro": {
     "description": "Short note at the top of the page that changes the rules one date of an event sets for itself, saying what the rules are for and what leaving a menu or number on the event's value means."
   },

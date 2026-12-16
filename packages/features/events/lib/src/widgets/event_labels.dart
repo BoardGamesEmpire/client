@@ -1,4 +1,5 @@
 import 'package:events/l10n/events_localizations.dart';
+import 'package:events/src/date_rules/date_rules_controls.dart';
 import 'package:events/src/overview/event_groups.dart';
 import 'package:flutter/material.dart';
 import 'package:models/domain.dart';
@@ -25,6 +26,14 @@ String? eventTypeLabel(EventsLocalizations l10n, EventType type) =>
       EventType.strategyNight => l10n.eventsTypeStrategyNight,
       EventType.unknown => null,
     };
+
+/// A rule a date sets for itself, as the date's row names it (#1010).
+String dateRuleLabel(EventsLocalizations l10n, DateRule rule) => switch (rule) {
+  DateRule.gameAdditionMode => l10n.eventsDateRuleGameAddition,
+  DateRule.voteThreshold => l10n.eventsDateRuleThreshold,
+  DateRule.voteQuorum => l10n.eventsDateRuleQuorum,
+  DateRule.votingWindow => l10n.eventsDateRuleWindow,
+};
 
 /// Where the event stands in its life.
 String? eventStatusLabel(EventsLocalizations l10n, EventStatus status) =>
