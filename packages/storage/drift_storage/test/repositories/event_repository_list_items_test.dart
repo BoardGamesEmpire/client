@@ -754,6 +754,7 @@ void main() {
       await repo.purgeAttendanceAbsentFrom(
         const {},
         purgeable: await repo.purgeableAttendance(),
+        ticket: repo.readTicket(),
       );
       await pumpEventQueue();
 

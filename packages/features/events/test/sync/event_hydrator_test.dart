@@ -41,6 +41,7 @@ class _PurgeFails implements EventRepository {
   Future<Set<String>> purgeAttendanceAbsentFrom(
     Set<String> snapshotIds, {
     required Map<String, int> purgeable,
+    required int ticket,
     DateTime? newerThan,
   }) async {
     purgeAsked = true;
@@ -82,12 +83,14 @@ class _RecordsPurges implements EventRepository {
   Future<Set<String>> purgeAttendanceAbsentFrom(
     Set<String> snapshotIds, {
     required Map<String, int> purgeable,
+    required int ticket,
     DateTime? newerThan,
   }) {
     purgedAfterPages.add(pagesAsked());
     return cache.purgeAttendanceAbsentFrom(
       snapshotIds,
       purgeable: purgeable,
+      ticket: ticket,
       newerThan: newerThan,
     );
   }
@@ -117,6 +120,9 @@ class _RecordsTickets implements EventRepository {
   /// The ticket each page was written with, in order.
   final written = <int>[];
 
+  /// The ticket each purge ran with, in order.
+  final purgedWith = <int>[];
+
   @override
   int readTicket() {
     takenAfterPages.add(pagesAsked());
@@ -142,12 +148,17 @@ class _RecordsTickets implements EventRepository {
   Future<Set<String>> purgeAttendanceAbsentFrom(
     Set<String> snapshotIds, {
     required Map<String, int> purgeable,
+    required int ticket,
     DateTime? newerThan,
-  }) => cache.purgeAttendanceAbsentFrom(
-    snapshotIds,
-    purgeable: purgeable,
-    newerThan: newerThan,
-  );
+  }) {
+    purgedWith.add(ticket);
+    return cache.purgeAttendanceAbsentFrom(
+      snapshotIds,
+      purgeable: purgeable,
+      ticket: ticket,
+      newerThan: newerThan,
+    );
+  }
 
   @override
   Object? noSuchMethod(Invocation invocation) =>
@@ -289,6 +300,27 @@ void main() {
       expect(recording.takenAfterPages, [0, 1, 2]);
       expect(recording.taken.toSet(), hasLength(3));
       expect(recording.written, recording.taken);
+      // The windowed purge judges by page 1, and runs with its ticket.
+      expect(recording.purgedWith, [recording.taken.first]);
+    });
+
+    test("a whole list's purge runs with page 1's ticket", () async {
+      final remote = FakeEventRemote.pages([
+        _page([_row('e-1', 10)], limit: 3, total: 1),
+      ]);
+      final recording = _RecordsTickets(
+        repository,
+        () => remote.requests.length,
+      );
+
+      await EventHydrator(
+        repository: recording,
+        remote: remote,
+        limit: 3,
+      ).hydrate();
+
+      expect(recording.taken, hasLength(1));
+      expect(recording.purgedWith, recording.taken);
     });
   });
 

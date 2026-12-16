@@ -163,6 +163,7 @@ void main() {
     final purged = await b.purgeAttendanceAbsentFrom(
       const {},
       purgeable: await b.purgeableAttendance(),
+      ticket: b.readTicket(),
     );
 
     expect(purged, {'e-1'});

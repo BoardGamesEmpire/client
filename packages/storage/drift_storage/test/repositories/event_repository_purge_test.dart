@@ -85,9 +85,13 @@ void main() {
     await attend('e-also-gone');
     final purgeable = await a.purgeableAttendance();
 
-    final purged = await a.purgeAttendanceAbsentFrom({
-      'e-kept',
-    }, purgeable: purgeable);
+    final purged = await a.purgeAttendanceAbsentFrom(
+      {
+        'e-kept',
+      },
+      purgeable: purgeable,
+      ticket: a.readTicket(),
+    );
 
     expect(purged, {'e-gone', 'e-also-gone'});
     expect(await a.getEvent('e-gone'), isNull);
@@ -114,6 +118,7 @@ void main() {
     final purged = await a.purgeAttendanceAbsentFrom(
       const {},
       purgeable: await a.purgeableAttendance(),
+      ticket: a.readTicket(),
     );
 
     expect(purged, {'e-1'});
@@ -155,6 +160,7 @@ void main() {
     final purged = await a.purgeAttendanceAbsentFrom(
       const {},
       purgeable: await a.purgeableAttendance(),
+      ticket: a.readTicket(),
     );
 
     expect(purged, {'e-1'});
@@ -206,6 +212,7 @@ void main() {
     final purged = await a.purgeAttendanceAbsentFrom(
       const {},
       purgeable: await a.purgeableAttendance(),
+      ticket: a.readTicket(),
     );
 
     expect(purged, {'e-1'});
@@ -250,6 +257,7 @@ void main() {
     final purged = await a.purgeAttendanceAbsentFrom(
       const {},
       purgeable: await a.purgeableAttendance(),
+      ticket: a.readTicket(),
     );
 
     expect(purged, {'e-1'});
@@ -281,6 +289,7 @@ void main() {
       final purged = await a.purgeAttendanceAbsentFrom(
         {'e-named'},
         purgeable: purgeable,
+        ticket: a.readTicket(),
         newerThan: boundary,
       );
 
@@ -311,6 +320,7 @@ void main() {
     final purged = await a.purgeAttendanceAbsentFrom(
       {'e-last'},
       purgeable: purgeable,
+      ticket: a.readTicket(),
       newerThan: boundary,
     );
 
@@ -327,6 +337,7 @@ void main() {
     final purged = await a.purgeAttendanceAbsentFrom(
       const {},
       purgeable: purgeable,
+      ticket: a.readTicket(),
     );
 
     expect(purged, isEmpty);
@@ -343,6 +354,7 @@ void main() {
     final purged = await a.purgeAttendanceAbsentFrom(
       const {},
       purgeable: purgeable,
+      ticket: a.readTicket(),
     );
 
     expect(purged, isEmpty);
@@ -362,6 +374,7 @@ void main() {
       final purged = await a.purgeAttendanceAbsentFrom(
         const {},
         purgeable: purgeable,
+        ticket: a.readTicket(),
       );
 
       expect(purged, isEmpty);
@@ -382,12 +395,14 @@ void main() {
       await a.purgeAttendanceAbsentFrom(
         const {},
         purgeable: await a.purgeableAttendance(),
+        ticket: a.readTicket(),
       );
       await attend('e-1');
 
       final purged = await a.purgeAttendanceAbsentFrom(
         const {},
         purgeable: purgeable,
+        ticket: a.readTicket(),
       );
 
       expect(purged, isEmpty);
@@ -413,6 +428,7 @@ void main() {
     final purged = await a.purgeAttendanceAbsentFrom(
       const {},
       purgeable: purgeable,
+      ticket: a.readTicket(),
     );
 
     expect(purged, isEmpty);
@@ -459,9 +475,13 @@ void main() {
         );
       }
 
-      final purged = await a.purgeAttendanceAbsentFrom({
-        'e-kept',
-      }, purgeable: await a.purgeableAttendance());
+      final purged = await a.purgeAttendanceAbsentFrom(
+        {
+          'e-kept',
+        },
+        purgeable: await a.purgeableAttendance(),
+        ticket: a.readTicket(),
+      );
 
       expect(purged, {'e-gone'});
       expect(await rowsOf('e-gone'), {
@@ -496,9 +516,13 @@ void main() {
       );
     }
 
-    final purged = await a.purgeAttendanceAbsentFrom({
-      'e-kept',
-    }, purgeable: await a.purgeableAttendance());
+    final purged = await a.purgeAttendanceAbsentFrom(
+      {
+        'e-kept',
+      },
+      purgeable: await a.purgeableAttendance(),
+      ticket: a.readTicket(),
+    );
 
     expect(purged, {'e-gone'});
     final rows = await db.select(db.eventOccurrencePoliciesTable).get();

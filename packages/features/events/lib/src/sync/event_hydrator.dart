@@ -172,10 +172,13 @@ class EventHydrator {
     // written with its answer (#589). Pages are sequential, so one variable
     // holds the page in flight.
     int? pageTicket;
+    // Page 1's, which the purge judges by, and so writes its removals with.
+    int? pageOneTicket;
     final end = await drainPages<EventSnapshot>(
       // Archived events stay cached so Unarchive stays reachable (#502).
       fetch: (page) {
         pageTicket = _repo.readTicket();
+        if (page == 1) pageOneTicket = pageTicket;
         return _remote.fetchEvents(
           page: page,
           limit: limit,
@@ -186,7 +189,12 @@ class EventHydrator {
       pastPageOne: (pageOne) async {
         final newerThan = _windowFloor(pageOne);
         if (newerThan == null) return true;
-        if (!await _purge(pageOne.items, purgeable, newerThan: newerThan)) {
+        if (!await _purge(
+          pageOne.items,
+          purgeable,
+          ticket: pageOneTicket!,
+          newerThan: newerThan,
+        )) {
           return false;
         }
         windowed = true;
@@ -230,7 +238,9 @@ class EventHydrator {
         );
         return EventHydrateOutcome.failed;
       case PagesLast(:final page, :final result):
-        if (page == 1) return _finishWholeList(result, purgeable);
+        if (page == 1) {
+          return _finishWholeList(result, purgeable, pageOneTicket!);
+        }
         return windowed
             ? EventHydrateOutcome.windowed
             : EventHydrateOutcome.drained;
@@ -282,6 +292,7 @@ class EventHydrator {
   Future<EventHydrateOutcome> _finishWholeList(
     PaginatedResult<EventSnapshot> pageOne,
     Map<String, int> purgeable,
+    int ticket,
   ) async {
     final meta = pageOne.meta;
     final rows = pageOne.items.length;
@@ -311,7 +322,7 @@ class EventHydrator {
         );
         return EventHydrateOutcome.drained;
       case WholeListVerdict.whole:
-        return await _purge(pageOne.items, purgeable)
+        return await _purge(pageOne.items, purgeable, ticket: ticket)
             ? EventHydrateOutcome.complete
             : EventHydrateOutcome.failed;
     }
@@ -362,18 +373,20 @@ class EventHydrator {
 
   /// Removes the current user's attendance of each event in [purgeable] that
   /// [pageOne] doesn't name, among those created after [newerThan] when it is
-  /// set, and logs what it removed.
+  /// set, and logs what it removed. [ticket] is page 1's (#589).
   ///
   /// Returns false when the purge failed, which it logs.
   Future<bool> _purge(
     List<EventSnapshot> pageOne,
     Map<String, int> purgeable, {
+    required int ticket,
     DateTime? newerThan,
   }) async {
     try {
       final purged = await _repo.purgeAttendanceAbsentFrom(
         {for (final snapshot in pageOne) snapshot.event.id},
         purgeable: purgeable,
+        ticket: ticket,
         newerThan: newerThan,
       );
       if (purged.isNotEmpty) {

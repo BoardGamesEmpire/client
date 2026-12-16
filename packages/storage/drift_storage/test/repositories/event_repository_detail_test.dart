@@ -763,6 +763,8 @@ void main() {
         ticket: a.readTicket(),
       );
       final lastWrite = (await a.lastWrite('e-1'))!;
+      // The first read's, taken with its mark as its request goes out.
+      final firstRead = a.readTicket();
 
       // A later open's read, or a hydrate, caches the event while the first
       // read's 404 is still on its way.
@@ -778,11 +780,7 @@ void main() {
       );
 
       expect(
-        await a.forgetEvent(
-          'e-1',
-          lastWrite: lastWrite,
-          ticket: a.readTicket(),
-        ),
+        await a.forgetEvent('e-1', lastWrite: lastWrite, ticket: firstRead),
         isFalse,
       );
 
@@ -797,12 +795,11 @@ void main() {
         ticket: a.readTicket(),
       );
       final lastWrite = (await a.lastWrite('e-1'))!;
+      // Two reads sent together, with the same mark.
+      final firstRead = a.readTicket();
+      final secondRead = a.readTicket();
       expect(
-        await a.forgetEvent(
-          'e-1',
-          lastWrite: lastWrite,
-          ticket: a.readTicket(),
-        ),
+        await a.forgetEvent('e-1', lastWrite: lastWrite, ticket: firstRead),
         isTrue,
       );
 
@@ -816,11 +813,7 @@ void main() {
       );
 
       expect(
-        await a.forgetEvent(
-          'e-1',
-          lastWrite: lastWrite,
-          ticket: a.readTicket(),
-        ),
+        await a.forgetEvent('e-1', lastWrite: lastWrite, ticket: secondRead),
         isFalse,
       );
       expect(await a.getEvent('e-1'), isNotNull);

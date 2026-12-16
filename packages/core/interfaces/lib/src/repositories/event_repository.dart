@@ -296,9 +296,18 @@ abstract class EventRepository {
   /// An event left with no access row at all, from any user, is deleted with
   /// its occurrences, roster, policy and its dates' own rules, since no read
   /// can reach it.
+  ///
+  /// [ticket] is the [readTicket] taken before that page was requested
+  /// (#589). The purge is that page's answer for the user's attendance, so a
+  /// [cacheEvent] or [cacheEvents] whose ticket is older writes neither the
+  /// answer nor the roster of the events it purged: a detail read sent
+  /// before the page can't put the user's row back on the roster, their
+  /// answer back on their `household` row, or the roster back on show. Its
+  /// details are written as usual.
   Future<Set<String>> purgeAttendanceAbsentFrom(
     Set<String> snapshotIds, {
     required Map<String, int> purgeable,
+    required int ticket,
     DateTime? newerThan,
   });
 
@@ -411,18 +420,20 @@ abstract class EventRepository {
   /// returns whether it did.
   ///
   /// [lastWrite] is a [EventRepository.lastWrite] read taken before that
-  /// read was sent. An event written since, by any read, is one a newer
-  /// answer from the server may have sent than the 404, and is left alone:
-  /// a read that outlives its screen can answer after the event was opened
-  /// again and cached, or after a hydrate cached it once the user was
-  /// invited back.
+  /// read was sent. An event written since by a copy newer than that read,
+  /// by its ticket, holds a newer answer from the server than the 404, and
+  /// is left alone: a read that outlives its screen can answer after the
+  /// event was opened again and cached, or after a hydrate cached it once the
+  /// user was invited back. One written since only by copies read before
+  /// the 404's request, which landed while it was out, is older news than
+  /// the 404, and is forgotten (#589).
   ///
   /// [ticket] is the [readTicket] taken before that read was sent (#589).
   /// When it forgets the event, it is kept for the rest of the session: a
   /// [cacheEvent] or [cacheEvents] whose ticket is older writes nothing of the
   /// event, so a 200 or a hydrate page read before the 404 can't bring it
   /// back, access row and roster included. A read sent after it can. A forget
-  /// the [lastWrite] mark refused records nothing.
+  /// refused for a newer copy records nothing.
   ///
   /// Where the event isn't readable for the user by then, there is nothing
   /// to remove, but the 404 is still a removal to keep: it is recorded at
@@ -430,8 +441,8 @@ abstract class EventRepository {
   /// when nothing was cached for the user when the read went out and
   /// [lastWrite] is null, and an event another 404 or a purge removed since
   /// the read went out. If [lastWrite] is null and the event is readable by
-  /// then, a write has landed since the read went out, which is newer news
-  /// than the 404, and nothing is recorded.
+  /// then, a write has landed since the read went out, and the rule above
+  /// decides by its ticket.
   ///
   /// In one transaction it removes their access rows of every source, then
   /// their own row on the event's roster, and then deletes the event with its
@@ -442,8 +453,9 @@ abstract class EventRepository {
   /// gives: kept, it would still answer with the user's old role and RSVP.
   ///
   /// Returns true when it removed access. Returns false, and changes
-  /// nothing, when the user had no access to the event, when it has been
-  /// written since [lastWrite], or when the event is `isDirty` or
+  /// nothing, when the user had no access to the event, when a copy newer
+  /// than the read has written it since [lastWrite], or when the event is
+  /// `isDirty` or
   /// `isLocalOnly`: the sync queue owns those until the server acknowledges
   /// them, and an event created offline is one the server has never heard
   /// of, so its 404 says nothing about it (#298's rule for households).

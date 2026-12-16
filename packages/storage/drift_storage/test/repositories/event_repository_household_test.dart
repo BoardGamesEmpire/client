@@ -298,9 +298,16 @@ void main() {
       await cache('e-1', attendance: mine);
       final p = await a.purgeableAttendance();
 
-      expect(await a.purgeAttendanceAbsentFrom(const {}, purgeable: p), {
-        'e-1',
-      });
+      expect(
+        await a.purgeAttendanceAbsentFrom(
+          const {},
+          purgeable: p,
+          ticket: a.readTicket(),
+        ),
+        {
+          'e-1',
+        },
+      );
 
       expect(await listed('household-1'), ['e-1']);
       expect(await householdAnswer(), isNull);

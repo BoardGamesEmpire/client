@@ -601,6 +601,7 @@ void main() {
         await repo.purgeAttendanceAbsentFrom(
           const {},
           purgeable: await repo.purgeableAttendance(),
+          ticket: repo.readTicket(),
         ),
         {'e-1'},
       );
@@ -652,6 +653,7 @@ void main() {
       final purged = await repo.purgeAttendanceAbsentFrom(
         const {},
         purgeable: await repo.purgeableAttendance(),
+        ticket: repo.readTicket(),
       );
       expect(purged, {'e-1'});
       await cachePage(page(title: 'Older'), older);
@@ -659,6 +661,93 @@ void main() {
       expect(await repo.getEvent('e-1'), isNull);
       expect(await db.select(db.eventAccessTable).get(), isEmpty);
       expect(await db.select(db.eventsTable).get(), isEmpty);
+    });
+
+    test('a detail read sent before a purge puts back neither the answer nor '
+        'the roster it took', () async {
+      await cachePage(page(), repo.readTicket());
+      await cacheDetail(detail(), repo.readTicket());
+      final detailRead = repo.readTicket();
+
+      // Page 1 leaves the event out; the `read` row keeps it cached.
+      expect(
+        await repo.purgeAttendanceAbsentFrom(
+          const {},
+          purgeable: await repo.purgeableAttendance(),
+          ticket: repo.readTicket(),
+        ),
+        {'e-1'},
+      );
+      expect(
+        await cacheDetail(
+          detail(title: 'Older', answer: EventParticipationStatus.attending),
+          detailRead,
+        ),
+        isTrue,
+      );
+
+      // The details are the older read's, which the page says nothing of.
+      expect(await title(), 'Older');
+      final rows = await (db.select(
+        db.eventAttendeesTable,
+      )..where((t) => t.eventId.equals('e-1'))).get();
+      expect([for (final row in rows) row.id], ['att-other']);
+      expect(await rosterAnswer(), isNull);
+      final read =
+          await (db.select(db.eventAccessTable)..where(
+                (t) => t.userId.equals(_kMe) & t.source.equals('read'),
+              ))
+              .getSingle();
+      expect(read.rosterShown, isFalse);
+    });
+
+    test('a newer answer of none beats the roster row it left in place, for '
+        'an older roster and an older page', () async {
+      await cacheDetail(detail(), repo.readTicket());
+      final detailRead = repo.readTicket();
+      final pageRead = repo.readTicket();
+
+      // A household's list row with no answer: the user has no place on the
+      // event. Their cached roster row stays as it was (#667).
+      await repo.cacheEvents(
+        [testSnapshot('e-1')],
+        source: EventAccessSource.household,
+        ticket: repo.readTicket(),
+      );
+
+      await cacheDetail(
+        detail(answer: EventParticipationStatus.attending),
+        detailRead,
+      );
+      expect(await rosterNames(), ['att-other']);
+      expect(await rosterAnswer(), isNull);
+
+      await cachePage(page(), pageRead);
+      expect(await repo.watchAttendingEvents().first, isEmpty);
+    });
+
+    test('a newer answer under a new attendee id beats the roster row it '
+        'left in place, for an older roster', () async {
+      await cacheDetail(detail(), repo.readTicket());
+      final detailRead = repo.readTicket();
+
+      await cachePage(
+        testSnapshot(
+          'e-1',
+          attendance: const EventAttendance(
+            attendeeId: 'att-me-again',
+            status: EventParticipationStatus.attending,
+          ),
+        ),
+        repo.readTicket(),
+      );
+
+      await cacheDetail(detail(), detailRead);
+      expect(
+        await rosterNames(),
+        unorderedEquals(['att-me-again', 'att-other']),
+      );
+      expect(await rosterAnswer(), EventParticipationStatus.attending);
     });
 
     test(
@@ -799,6 +888,7 @@ void main() {
         await repo.purgeAttendanceAbsentFrom(
           const {},
           purgeable: await repo.purgeableAttendance(),
+          ticket: repo.readTicket(),
         ),
         {'e-1'},
       );
@@ -852,6 +942,67 @@ void main() {
       expect(await title(), 'Game night');
       expect(await cacheDetail(detail(), older), isFalse);
       expect(await rosterNames(), ['att-me', 'att-other']);
+    });
+
+    test('a 404 forgets an event an older copy wrote while its request was '
+        'out', () async {
+      await cacheDetail(detail(), repo.readTicket());
+      final mark = await repo.lastWrite('e-1');
+      final pageRead = repo.readTicket();
+      final forgotten = repo.readTicket();
+
+      // A page sent before the 404's request lands while it is out, and
+      // gives the event a new generation.
+      await cachePage(page(title: 'Older'), pageRead);
+      expect(
+        await repo.forgetEvent('e-1', lastWrite: mark, ticket: forgotten),
+        isTrue,
+      );
+
+      expect(await repo.getEvent('e-1'), isNull);
+      expect(await accessIds(), isEmpty);
+    });
+
+    test('a 404 with no mark forgets an event that only an older copy cached '
+        'since', () async {
+      // Opened from a link: nothing cached as the read goes out, and a page
+      // sent before it caches the event while it is out.
+      final pageRead = repo.readTicket();
+      final forgotten = repo.readTicket();
+      await cachePage(page(), pageRead);
+
+      expect(
+        await repo.forgetEvent('e-1', lastWrite: null, ticket: forgotten),
+        isTrue,
+      );
+
+      expect(await repo.getEvent('e-1'), isNull);
+      expect(await accessIds(), isEmpty);
+    });
+
+    test("a 404 leaves an event another tab's read wrote while its request "
+        'was out', () async {
+      await cacheDetail(detail(), repo.readTicket());
+      final mark = await repo.lastWrite('e-1');
+      final pageRead = repo.readTicket();
+      final forgotten = repo.readTicket();
+      // The same user's repository in another tab, over the same database:
+      // its tickets are its own, so its write can't be ordered by this one's.
+      final otherTab = repoFor(_kMe);
+
+      await cachePage(page(title: 'Older'), pageRead);
+      await cacheDetail(
+        detail(title: 'Other tab'),
+        otherTab.readTicket(),
+        as: otherTab,
+      );
+      expect(
+        await repo.forgetEvent('e-1', lastWrite: mark, ticket: forgotten),
+        isFalse,
+      );
+
+      expect(await title(), 'Other tab');
+      expect(await accessIds(), isNotEmpty);
     });
 
     test("a forget with no mark leaves another user's copy alone", () async {

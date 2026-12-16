@@ -131,6 +131,12 @@ class EventRepositoryImpl with WatchDisposal implements EventRepository {
   /// the event, its access row included, even once the event is back.
   final CacheTicketLedger<String> _removalFloors = CacheTicketLedger<String>();
 
+  /// The generation each event's newest write from this repository left on
+  /// it, with that write's ticket (#589). One the event no longer carries
+  /// was written over since, by this repository's local writes or by another
+  /// over the same database, as another browser tab's.
+  final Map<String, ({int generation, int ticket})> _ownStamps = {};
+
   static _PartKey _part(String eventId, _EventCachePart part) =>
       (eventId: eventId, part: part);
 
@@ -227,6 +233,7 @@ class EventRepositoryImpl with WatchDisposal implements EventRepository {
         source,
         admitted,
       );
+      await _noteOwnStamps(admitted.keys, ticket);
       return {
         for (final MapEntry(key: id, value: parts) in admitted.entries)
           if (parts.contains(_EventCachePart.details)) id,
@@ -235,35 +242,42 @@ class EventRepositoryImpl with WatchDisposal implements EventRepository {
   }
 
   /// The answer the cache holds for the user on [eventId], or null when it
-  /// holds none: their own row on the cached roster, else the newest of the
-  /// answers on their `attending` and `household` access rows (#589).
+  /// holds none: the newest of the answers on their `attending` and
+  /// `household` access rows where they have either, else their own row on
+  /// the cached roster (#589).
+  ///
+  /// The access rows first: every answer goes on them where they exist, but
+  /// a list row's answer of none, or one under another attendee id, leaves
+  /// the roster row as it was (#667). That row would then answer with what an
+  /// older copy said.
   ///
   /// Where a newer copy than the one being written has written the answer,
   /// null is that answer: none, as the server sends for a user who left or
   /// was removed, or none left since, as after a purge.
   Future<EventAttendance?> _cachedOwnAnswer(String eventId) async {
-    final row =
-        await (_db.select(_db.eventAttendeesTable)..where(
-              (t) => t.eventId.equals(eventId) & t.userId.equals(_userId),
-            ))
-            .getSingleOrNull();
-    if (row != null) return EventAttendance.fromAttendee(_mapAttendee(row));
     final answers =
         await (_db.select(_db.eventAccessTable)..where(
               (t) =>
                   t.eventId.equals(eventId) &
                   t.userId.equals(_userId) &
-                  t.source.isIn(_answerSources) &
-                  t.attendanceStatus.isNotNull(),
+                  t.source.isIn(_answerSources),
             ))
             .get();
-    // Both copies are written together, so they agree but for a write that
-    // reached one first: the later RSVP date is the newer answer.
-    answers.sort(
-      (a, b) => (b.rsvpDate ?? DateTime.fromMillisecondsSinceEpoch(0))
-          .compareTo(a.rsvpDate ?? DateTime.fromMillisecondsSinceEpoch(0)),
-    );
-    return answers.map(_mapAnswer).nonNulls.firstOrNull;
+    if (answers.isNotEmpty) {
+      // Both copies are written together, so they agree but for a write that
+      // reached one first: the later RSVP date is the newer answer.
+      answers.sort(
+        (a, b) => (b.rsvpDate ?? DateTime.fromMillisecondsSinceEpoch(0))
+            .compareTo(a.rsvpDate ?? DateTime.fromMillisecondsSinceEpoch(0)),
+      );
+      return answers.map(_mapAnswer).nonNulls.firstOrNull;
+    }
+    final row =
+        await (_db.select(_db.eventAttendeesTable)..where(
+              (t) => t.eventId.equals(eventId) & t.userId.equals(_userId),
+            ))
+            .getSingleOrNull();
+    return row == null ? null : EventAttendance.fromAttendee(_mapAttendee(row));
   }
 
   /// Which of [eventIds] have an `events` row.
@@ -327,6 +341,20 @@ class EventRepositoryImpl with WatchDisposal implements EventRepository {
     };
   }
 
+  /// Whether every write event [id] has had since a read at [ticket] went
+  /// out was a copy read before it: the newest write, at [generation], was
+  /// this repository's at an older ticket, and no copy taken after [ticket]
+  /// has written or removed any of its parts. A write this repository didn't
+  /// stamp, as another browser tab's, is one it can't order, and isn't.
+  bool _onlyOlderCopiesSince(String id, int generation, int ticket) {
+    final stamp = _ownStamps[id];
+    if (stamp == null || stamp.generation != generation) return false;
+    if (stamp.ticket > ticket) return false;
+    return [
+      for (final part in _EventCachePart.values) _part(id, part),
+    ].every((key) => _partTickets.admits(key, ticket));
+  }
+
   /// Records that event [id] was removed by a read's 404 or a delete, at
   /// [ticket], and that no copy read before it may write any of its parts.
   /// Returns whether it did: a removal older than one already recorded is
@@ -374,6 +402,28 @@ class EventRepositoryImpl with WatchDisposal implements EventRepository {
         ),
         where: (t) => t.id.isIn(eventIds),
       );
+  }
+
+  /// Stamps [eventIds] as [_stampGeneration] does, for a write at [ticket],
+  /// and notes the generation in [_ownStamps]. Run inside the transaction
+  /// that writes.
+  Future<void> _stampOwn(List<String> eventIds, int ticket) async {
+    await _db.batch((b) => _stampGeneration(b, eventIds));
+    await _noteOwnStamps(eventIds, ticket);
+  }
+
+  /// Notes in [_ownStamps] the generation a write at [ticket] just stamped on
+  /// [eventIds]: the shared counter's, which the stamp took, read inside the
+  /// same transaction.
+  Future<void> _noteOwnStamps(Iterable<String> eventIds, int ticket) async {
+    final counter = _db.eventGenerationTable;
+    final row = await (_db.selectOnly(
+      counter,
+    )..addColumns([counter.lastGeneration])).getSingle();
+    final generation = row.read(counter.lastGeneration)!;
+    for (final id in eventIds) {
+      _ownStamps[id] = (generation: generation, ticket: ticket);
+    }
   }
 
   /// Which of [byEvent]'s events have their dates' rules read, and would gain
@@ -1162,6 +1212,7 @@ class EventRepositoryImpl with WatchDisposal implements EventRepository {
   Future<Set<String>> purgeAttendanceAbsentFrom(
     Set<String> snapshotIds, {
     required Map<String, int> purgeable,
+    required int ticket,
     DateTime? newerThan,
   }) async {
     checkNotDisposed();
@@ -1175,6 +1226,17 @@ class EventRepositoryImpl with WatchDisposal implements EventRepository {
           if (purgeable[id] == generation && !snapshotIds.contains(id)) id,
       };
       if (purged.isEmpty) return const <String>{};
+
+      // The page's answer for the user's attendance, at its ticket (#589). A
+      // copy read before the page writes neither the answer nor the roster
+      // of these events: the purge takes the user's row off the roster and
+      // hides the rest, and an older roster would put back both. The details
+      // stay open to it, as the page says nothing of them.
+      for (final id in purged) {
+        _partTickets
+          ..wrote(_part(id, _EventCachePart.answer), ticket)
+          ..wrote(_part(id, _EventCachePart.roster), ticket);
+      }
 
       // This user's attendance only. The list speaks for nobody else's, nor
       // for what this user may read by id.
@@ -1300,13 +1362,16 @@ class EventRepositoryImpl with WatchDisposal implements EventRepository {
         _recordRemoval(id, ticket);
         return false;
       }
-      // Cached since the read went out, so written after it, which may be
-      // newer news than its 404.
-      if (lastWrite == null) return false;
       if (event.isDirty || event.isLocalOnly) return false;
-      // Nor one written since the read was sent, which may be newer news
-      // than its 404, as the purge leaves one alone.
-      if (event.generation != lastWrite) return false;
+      // Written since the read went out: cached since, with no mark, or with
+      // a new generation. That may be newer news than the 404, and the event
+      // is left alone, unless the write was a copy read before the 404's
+      // request that landed while it was out, which is older news (#589).
+      final writtenSince = lastWrite == null || event.generation != lastWrite;
+      if (writtenSince &&
+          !_onlyOlderCopiesSince(id, event.generation, ticket)) {
+        return false;
+      }
 
       // Every source, where the purge removes `attending` alone. The list
       // speaks for a user's attendance and nothing else, but an event the
@@ -1398,7 +1463,7 @@ class EventRepositoryImpl with WatchDisposal implements EventRepository {
           ),
         );
       }
-      await _db.batch((b) => _stampGeneration(b, [eventId]));
+      await _stampOwn([eventId], ticket);
       return true;
     });
   }
@@ -1449,7 +1514,7 @@ class EventRepositoryImpl with WatchDisposal implements EventRepository {
       }
 
       if (rosterRows == 0 && answerRows == 0) return false;
-      await _db.batch((b) => _stampGeneration(b, [eventId]));
+      await _stampOwn([eventId], ticket);
       return true;
     });
   }
@@ -1507,7 +1572,7 @@ class EventRepositoryImpl with WatchDisposal implements EventRepository {
         _partTickets.wrote(_part(eventId, _EventCachePart.answer), ticket);
       }
 
-      await _db.batch((b) => _stampGeneration(b, [eventId]));
+      await _stampOwn([eventId], ticket);
       return true;
     });
   }
@@ -1531,7 +1596,7 @@ class EventRepositoryImpl with WatchDisposal implements EventRepository {
       await (_db.update(
         _db.eventsTable,
       )..where((t) => t.id.equals(id))).write(_eventToCompanion(event));
-      await _db.batch((b) => _stampGeneration(b, [id]));
+      await _stampOwn([id], ticket);
       return true;
     });
   }
@@ -1553,7 +1618,7 @@ class EventRepositoryImpl with WatchDisposal implements EventRepository {
       await _db
           .into(_db.eventPoliciesTable)
           .insertOnConflictUpdate(_policyToCompanion(policy));
-      await _db.batch((b) => _stampGeneration(b, [id]));
+      await _stampOwn([id], ticket);
       return true;
     });
   }
@@ -1585,7 +1650,7 @@ class EventRepositoryImpl with WatchDisposal implements EventRepository {
           ))
           .go();
 
-      await _db.batch((b) => _stampGeneration(b, [eventId]));
+      await _stampOwn([eventId], ticket);
       return true;
     });
   }
