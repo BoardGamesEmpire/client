@@ -66,6 +66,17 @@ abstract class DataGatewayChanges with _$DataGatewayChanges {
     );
   }
 
+  /// Whether [row] holds every value these changes set (#566).
+  ///
+  /// A null field isn't compared. Text is compared trimmed, as in
+  /// [DataGatewayChanges.between], and an empty description matches a row
+  /// with none.
+  bool heldBy(DataGateway row) =>
+      (name == null || name == row.name.trim()) &&
+      (connectionUrl == null || connectionUrl == row.connectionUrl.trim()) &&
+      (connectionPort == null || connectionPort == row.connectionPort) &&
+      (description == null || description == (row.description?.trim() ?? ''));
+
   /// Whether nothing changed. The server refuses an empty update with a 400.
   bool get isEmpty =>
       name == null &&

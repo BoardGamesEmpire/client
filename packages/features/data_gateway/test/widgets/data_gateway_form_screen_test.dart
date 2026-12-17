@@ -21,6 +21,13 @@ import '../support/fake_data_gateway_remote.dart';
 /// What a save that failed for any other reason says (#464 reuses it late).
 const _addFailedLateCopy = "We couldn't add the data gateway.";
 
+/// What a save with no answer says when reading again didn't show it (#566).
+const _unconfirmedCopy =
+    "We couldn't confirm the save. Check the data gateways list before "
+    'trying again.';
+const _addUnconfirmedLateCopy =
+    "We couldn't confirm the data gateway was added. Check the list.";
+
 void main() {
   late FakeDataGatewayRemote remote;
   late FakeCallerAccessRepository access;
@@ -127,6 +134,44 @@ void main() {
         ),
       );
       expect(find.text('Added BGG and connected to it.'), findsOneWidget);
+      expect(doneCount, 1);
+    });
+
+    testWidgets('an unconfirmed save says so on the form, and the form stays '
+        '(#566)', (tester) async {
+      remote
+        ..onCreate = ((_) async => throw unreachable())
+        ..listing([]);
+      await pumpForm(tester);
+
+      await fillValid(tester);
+      await submit(tester);
+
+      expect(
+        find.descendant(
+          of: find.byKey(DataGatewayFormScreen.errorBannerKey),
+          matching: find.text(_unconfirmedCopy),
+        ),
+        findsOneWidget,
+      );
+      expect(find.byKey(DataGatewayForm.submitKey), findsOneWidget);
+      expect(doneCount, 0);
+    });
+
+    testWidgets('an add confirmed by reading again claims nothing about its '
+        'connection (#566)', (tester) async {
+      remote
+        ..onCreate = ((_) async => throw unreachable())
+        ..listing([
+          gateway('dg_1', name: 'BGG', connectionUrl: 'bgg.internal'),
+        ]);
+      await pumpForm(tester);
+
+      await fillValid(tester);
+      await submit(tester);
+
+      expect(find.text('Added BGG.'), findsOneWidget);
+      expect(find.textContaining('connected'), findsNothing);
       expect(doneCount, 1);
     });
 
@@ -584,6 +629,98 @@ void main() {
       expect(doneCount, 0);
       // Still closed: ending the session skips the message, not the close.
       expect(await closed(tester), isTrue);
+    });
+
+    // The re-read is held on a completer made in the test body, so the user
+    // can leave while it runs (#566).
+    group('a save with no answer, read again (#566)', () {
+      /// With [found], the re-read finds that row: the add's, or the edit's
+      /// row as saved.
+      Future<void> leaveWhileReading(
+        WidgetTester tester, {
+        String? editingId,
+        DataGateway? found,
+      }) async {
+        await submitHeld(tester, editingId: editingId);
+        final reread = Completer<void>();
+        // Set after the form opened, so the one read it makes is this.
+        remote
+          ..onFetchOne = ((_) async {
+            await reread.future;
+            return found ?? bgg;
+          })
+          ..onFetchPage = ((_, _) async {
+            await reread.future;
+            return pageOf([?found]);
+          });
+        gate.completeError(unreachable());
+        await tester.pump();
+        expect(
+          remote.calls.where(
+            (c) => c.startsWith('fetchPage') || c == 'fetchOne(dg_1)',
+          ),
+          hasLength(editingId == null ? 1 : 2),
+        );
+
+        await tester.pageBack();
+        await tester.pumpAndSettle();
+        expect(find.byType(DataGatewayFormScreen), findsNothing);
+        expect(find.byType(SnackBar), findsNothing);
+
+        reread.complete();
+        await tester.pumpAndSettle();
+      }
+
+      testWidgets('an add that could not be confirmed is said after the form '
+          'has gone', (tester) async {
+        await leaveWhileReading(tester);
+
+        expect(inSnackBar(_addUnconfirmedLateCopy), findsOneWidget);
+        expect(inSnackBar(_addFailedLateCopy), findsNothing);
+        expect(doneCount, 0);
+        expect(await closed(tester), isTrue);
+      });
+
+      testWidgets('an add that the re-read finds is said as saved, late, and '
+          'claims nothing about its connection', (tester) async {
+        await leaveWhileReading(
+          tester,
+          found: gateway('dg_1', name: 'BGG', connectionUrl: 'bgg.internal'),
+        );
+
+        expect(inSnackBar('Added BGG.'), findsOneWidget);
+        expect(inSnackBar(_addUnconfirmedLateCopy), findsNothing);
+        expect(doneCount, 0);
+        expect(await closed(tester), isTrue);
+      });
+
+      testWidgets('an edit that the re-read finds is said as saved, late', (
+        tester,
+      ) async {
+        await leaveWhileReading(
+          tester,
+          editingId: 'dg_1',
+          found: bgg.copyWith(connectionPort: 50060),
+        );
+
+        expect(inSnackBar('Saved BGG.'), findsOneWidget);
+        expect(doneCount, 0);
+        expect(await closed(tester), isTrue);
+      });
+
+      testWidgets('an edit that could not be confirmed names the row as it '
+          'opened', (tester) async {
+        await leaveWhileReading(tester, editingId: 'dg_1');
+
+        expect(
+          inSnackBar(
+            "We couldn't confirm your changes to BGG. Check the list.",
+          ),
+          findsOneWidget,
+        );
+        expect(doneCount, 0);
+        expect(await closed(tester), isTrue);
+      });
     });
 
     // The shell ends a session in the same turn it routes away, and the
