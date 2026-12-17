@@ -527,6 +527,29 @@ void main() {
       expect(await rosterAnswer(), EventParticipationStatus.attending);
     });
 
+    test("an older detail read's empty roster applies when a newer one's "
+        'write failed', () async {
+      await cachePage(page(), repo.readTicket());
+      await cacheDetail(detail(), repo.readTicket());
+      expect(await rosterNames(), ['att-me', 'att-other']);
+      final olderRead = repo.readTicket();
+      final newerRead = repo.readTicket();
+
+      // Both reads are refused the roster. The newer one's write fails, here
+      // on a date named twice, after it has taken its tickets.
+      final twice = testOccurrence('e-1-o9');
+      await expectLater(
+        cacheDetail(
+          testSnapshot('e-1', attendees: const [], occurrences: [twice, twice]),
+          newerRead,
+        ),
+        throwsA(anything),
+      );
+      await cacheDetail(testSnapshot('e-1', attendees: const []), olderRead);
+
+      expect(await rosterNames(), isEmpty);
+    });
+
     test('a detail read older than a page that says the user has no answer '
         'does not put their roster row back', () async {
       final detailRead = repo.readTicket();
@@ -607,11 +630,39 @@ void main() {
       },
     );
 
+    test('a household row an older page adds keeps the newer RSVP on the '
+        'roster row, for an older attending page after it', () async {
+      final householdRead = repo.readTicket();
+      final pageRead = repo.readTicket();
+      // Opened from a link: a `read` row and the roster, no list row.
+      await cacheDetail(detail(), repo.readTicket());
+      expect(
+        await repo.cacheAttendee(me(EventParticipationStatus.attending)),
+        isTrue,
+      );
+
+      await repo.cacheEvents(
+        [page()],
+        source: EventAccessSource.household,
+        ticket: householdRead,
+      );
+      await cachePage(page(), pageRead);
+
+      expect(await attendingAnswer(), attending);
+      expect(
+        (await (db.select(db.eventAccessTable)..where(
+                  (t) => t.userId.equals(_kMe) & t.source.equals('household'),
+                ))
+                .getSingle())
+            .attendanceStatus,
+        attending,
+      );
+    });
+
     test('removing a row a purge took already keeps a detail read sent '
         'before it from putting the row back', () async {
       await cachePage(page(), repo.readTicket());
       await cacheDetail(detail(), repo.readTicket());
-      final detailRead = repo.readTicket();
 
       // The attending purge takes the user's own roster row; the `read` row
       // keeps the event cached.
@@ -623,6 +674,8 @@ void main() {
         ),
         {'e-1'},
       );
+      // Sent after the purge, so only the removal's own ticket is newer.
+      final detailRead = repo.readTicket();
       expect(
         await repo.removeCachedAttendee(eventId: 'e-1', attendeeId: 'att-me'),
         isFalse,
@@ -705,6 +758,36 @@ void main() {
         expect(await db.select(db.eventsTable).get(), isEmpty);
       },
     );
+
+    test('an older page of an event a purge removed leaves a detail read '
+        'sent before both free to bring the event back', () async {
+      await cachePage(page(), repo.readTicket());
+      final detailRead = repo.readTicket();
+      final pageRead = repo.readTicket();
+      expect(
+        await repo.purgeAttendanceAbsentFrom(
+          const {},
+          purgeable: await repo.purgeableAttendance(),
+          ticket: repo.readTicket(),
+        ),
+        {'e-1'},
+      );
+      await cachePage(page(title: 'Older page'), pageRead);
+      expect(await db.select(db.eventsTable).get(), isEmpty);
+
+      expect(await cacheDetail(detail(title: 'Detail'), detailRead), isTrue);
+
+      expect(await title(), 'Detail');
+      expect(
+        [
+          for (final row in await (db.select(
+            db.eventAccessTable,
+          )..where((t) => t.userId.equals(_kMe))).get())
+            row.source,
+        ],
+        ['read'],
+      );
+    });
 
     test('a detail read sent before a purge puts back neither the answer nor '
         'the roster it took', () async {
@@ -1045,6 +1128,30 @@ void main() {
       );
 
       expect(await title(), 'Other tab');
+      expect(await accessIds(), isNotEmpty);
+    });
+
+    test("a 404 leaves an event another tab's read wrote while its request "
+        'was out, after an older page of its own wrote over it', () async {
+      await cacheDetail(detail(), repo.readTicket());
+      final mark = await repo.lastWrite('e-1');
+      final pageRead = repo.readTicket();
+      final forgotten = repo.readTicket();
+      final otherTab = repoFor(_kMe);
+
+      await cacheDetail(
+        detail(title: 'Other tab'),
+        otherTab.readTicket(),
+        as: otherTab,
+      );
+      // This tab's own older page lands last, so the newest generation is
+      // its own: the other tab's write is still news the 404 can't order.
+      await cachePage(page(title: 'Older'), pageRead);
+      expect(
+        await repo.forgetEvent('e-1', lastWrite: mark, ticket: forgotten),
+        isFalse,
+      );
+
       expect(await accessIds(), isNotEmpty);
     });
 
