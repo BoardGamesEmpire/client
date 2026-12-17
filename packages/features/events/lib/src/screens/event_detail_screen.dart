@@ -55,8 +55,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:interfaces/orchestration.dart';
 import 'package:interfaces/repositories.dart';
-import 'package:invites/invites.dart'
-    show InviteAnswerResult, InviteOutcomeFocus;
+import 'package:invites/invites.dart' show InviteAnswerResult;
 import 'package:models/domain.dart';
 import 'package:network_interface/network_interface.dart';
 import 'package:ui/ui.dart';
@@ -1539,7 +1538,7 @@ class _EventInvitesHost extends StatefulWidget {
 }
 
 class _EventInvitesHostState extends State<_EventInvitesHost>
-    with InviteOutcomeFocus<_EventInvitesHost> {
+    with BgeOutcomeFocus<_EventInvitesHost> {
   late _InvitesFor _madeFor;
   late EventInvitesBloc _bloc;
 

@@ -6,7 +6,7 @@ import 'package:app_shell/src/bootstrap/app_bootstrap_state.dart';
 import 'package:app_shell/src/widgets/router_back_interceptor.dart';
 import 'package:flutter/material.dart';
 import 'package:models/domain.dart';
-import 'package:ui/ui.dart' show bgeWebSemantics;
+import 'package:ui/ui.dart' show bgeWebSemantics, nodeTakesFocus;
 
 /// Tells the user that the data saved on this device for a server could not
 /// be opened and was rebuilt empty, so changes made on this device that the
@@ -161,13 +161,10 @@ class _DatabaseRecoveryNoticeState extends State<DatabaseRecoveryNotice> {
     // After the frame that lets the app take focus again.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      // A node keeps its context after its widget is gone, and focus given
-      // back to it leaves Tab nothing to move through.
-      final canReturn =
-          before != null &&
-          (before.context?.mounted ?? false) &&
-          before.canRequestFocus;
-      (canReturn ? before : widget.fallbackFocus?.call())?.requestFocus();
+      // Focus given back to a control that has gone leaves Tab nothing to
+      // move through.
+      (nodeTakesFocus(before) ? before : widget.fallbackFocus?.call())
+          ?.requestFocus();
     });
     widget.onAcknowledged?.call();
   }

@@ -32,4 +32,3 @@ export 'src/screens/sent_invites_screen.dart';
 export 'src/sent_invite_actions.dart';
 export 'src/widgets/invite_awaiting_badge.dart';
 export 'src/widgets/invite_busy_indicator.dart';
-export 'src/widgets/invite_outcome_focus.dart';

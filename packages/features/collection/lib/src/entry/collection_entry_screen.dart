@@ -458,7 +458,10 @@ class _CollectionEntryScreenState extends State<CollectionEntryScreen> {
         // stays, with the Dismiss and its focus.
         to: () => _removalFailure != null
             ? null
-            : _takesFocus(_removeFocus) ?? _takesFocus(_editFocus),
+            : [
+                _removeFocus,
+                _editFocus,
+              ].where(nodeTakesFocus).firstOrNull,
       );
     }
     setState(() => _removalFailure = null);
@@ -620,12 +623,6 @@ class _CollectionEntryScreenState extends State<CollectionEntryScreen> {
     );
   }
 }
-
-/// [node], where its control is built and can take the focus, else null. A
-/// node keeps its context, and says it can take focus, after its control has
-/// gone.
-FocusNode? _takesFocus(FocusNode node) =>
-    (node.context?.mounted ?? false) && node.canRequestFocus ? node : null;
 
 /// Whether the entry's removal is under way, or has landed with the page about
 /// to close.

@@ -276,7 +276,7 @@ class _LanguageLinkWorklistState extends State<LanguageLinkWorklist> {
       context,
       untouched: focused,
       to: () {
-        if (focused?.context?.mounted ?? false) return null;
+        if (nodeIsBuilt(focused)) return null;
         final state = context.read<LanguageLinkListBloc>().state;
         if (onDismiss) {
           // What focus would fall back on, the last to have it before.
@@ -376,18 +376,16 @@ class _LanguageLinkWorklistState extends State<LanguageLinkWorklist> {
   /// is listed and not built takes nothing: the page has moved on from it, and
   /// the chip would pull it back.
   FocusNode? _focusBackTarget(String? rowId, LanguageLinkFilter filter) {
-    if (rowId == null) return _built(_chips[filter]) ?? widget.refresh;
-    return _built(
-      _menus[rowId]?.descendants
-          .where((node) => node.canRequestFocus)
-          .firstOrNull,
-    );
+    if (rowId == null) {
+      // Built is enough: refresh is for where the chips have gone.
+      final chip = _chips[filter];
+      return nodeIsBuilt(chip) ? chip : widget.refresh;
+    }
+    final menu = _menus[rowId]?.descendants
+        .where((node) => node.canRequestFocus)
+        .firstOrNull;
+    return nodeIsBuilt(menu) ? menu : null;
   }
-
-  /// [node] if its widget is in the tree: a node keeps its context after its
-  /// widget is gone.
-  static FocusNode? _built(FocusNode? node) =>
-      (node?.context?.mounted ?? false) ? node : null;
 
   @override
   void dispose() {

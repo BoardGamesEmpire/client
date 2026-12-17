@@ -77,7 +77,8 @@ class _Section extends StatefulWidget {
   State<_Section> createState() => _SectionState();
 }
 
-class _SectionState extends State<_Section> with FriendOutcomeFocus {
+class _SectionState extends State<_Section>
+    with BgeOutcomeFocus, FriendOutcomeFocus {
   @override
   String get focusLabel => 'ProfileFriendSection';
 

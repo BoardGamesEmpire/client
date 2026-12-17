@@ -110,7 +110,7 @@ class _FindPeopleView extends StatefulWidget {
 }
 
 class _FindPeopleViewState extends State<_FindPeopleView>
-    with FriendOutcomeFocus {
+    with BgeOutcomeFocus, FriendOutcomeFocus {
   @override
   String get focusLabel => 'FindPeopleScreen';
 

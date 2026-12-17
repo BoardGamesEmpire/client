@@ -127,7 +127,8 @@ class _FriendsView extends StatefulWidget {
   State<_FriendsView> createState() => _FriendsViewState();
 }
 
-class _FriendsViewState extends State<_FriendsView> with FriendOutcomeFocus {
+class _FriendsViewState extends State<_FriendsView>
+    with BgeOutcomeFocus, FriendOutcomeFocus {
   @override
   String get focusLabel => 'FriendsScreen';
 

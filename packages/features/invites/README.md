@@ -68,10 +68,6 @@ never the reverse.
   status a settled invite shows in its place. They take the invite's status
   and expiry, so a `HouseholdInvite` row and a `PartyInvite` row word them
   alike.
-- `InviteOutcomeFocus` — a mixin for a list screen's `State`. Focus on a
-  row's action that the answer takes away goes to the outcome banner's
-  Dismiss, and focus on that Dismiss as it is pressed goes to the page's
-  heading, so a second Enter never presses another invite's action.
 - `InviteBusyIndicator` — a row's spinner while its action runs, announced
   in words.
 

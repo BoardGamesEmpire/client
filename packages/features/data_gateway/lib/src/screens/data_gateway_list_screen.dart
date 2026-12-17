@@ -234,12 +234,7 @@ class _DataGatewayListViewState extends State<_DataGatewayListView> {
         // has stayed only if it is still offered.
         final addGoes =
             onAdd && !(now is DataGatewayListReady && now.mayCreate);
-        // A node keeps its context after its widget is gone.
-        final stayed =
-            focused != null &&
-            (focused.context?.mounted ?? false) &&
-            focused.canRequestFocus;
-        if (stayed && !addGoes) return null;
+        if (nodeTakesFocus(focused) && !addGoes) return null;
         // A read refused or failed: the list offers nothing.
         if (now is! DataGatewayListReady) return _heading;
         // The banner and the row are looked up now, as that frame built them.

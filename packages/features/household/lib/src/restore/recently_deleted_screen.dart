@@ -8,7 +8,6 @@ import 'package:household/src/restore/recently_deleted_event.dart';
 import 'package:household/src/restore/recently_deleted_state.dart';
 import 'package:household/src/settings/household_restorer.dart';
 import 'package:interfaces/orchestration.dart';
-import 'package:invites/invites.dart';
 import 'package:network_interface/network_interface.dart';
 import 'package:ui/ui.dart';
 import 'package:ui_tokens/ui_tokens.dart';
@@ -109,7 +108,7 @@ class RecentlyDeletedScreen extends StatefulWidget {
 }
 
 class _RecentlyDeletedScreenState extends State<RecentlyDeletedScreen>
-    with InviteOutcomeFocus {
+    with BgeOutcomeFocus {
   @override
   String get focusLabel => 'RecentlyDeletedScreen';
 

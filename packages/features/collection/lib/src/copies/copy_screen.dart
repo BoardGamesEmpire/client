@@ -653,8 +653,7 @@ class _CopyScreenState extends State<CopyScreen> {
         // stays, with the Dismiss and its focus.
         to: () => _failure != null
             ? null
-            : _takesFocus(control) ??
-                  _takesFocus(other) ??
+            : [control, other].where(nodeTakesFocus).firstOrNull ??
                   _correctionFocus.traversalDescendants.firstOrNull,
       );
     }
@@ -1104,12 +1103,6 @@ class _CopyScreenState extends State<CopyScreen> {
     );
   }
 }
-
-/// [node], where its control is built and can take the focus, else null. A
-/// node keeps its context, and says it can take focus, after its control has
-/// gone.
-FocusNode? _takesFocus(FocusNode node) =>
-    (node.context?.mounted ?? false) && node.canRequestFocus ? node : null;
 
 /// A failed edit or removal, as the banner at the page's foot says it: its
 /// words, and whether it answers Remove rather than Edit.

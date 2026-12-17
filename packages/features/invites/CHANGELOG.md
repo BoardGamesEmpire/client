@@ -29,3 +29,5 @@
   `BgeChoiceMenu` from `ui`, which every choice menu in the app now shares,
   with `fillsWidth: true` for the button as wide as the pane. Opening it from
   the keyboard puts focus on the chosen filter, as it did here.
+* `InviteOutcomeFocus` is removed (#1170). It is `BgeOutcomeFocus` in `ui`
+  now, unchanged, so the friends screens use the same one.

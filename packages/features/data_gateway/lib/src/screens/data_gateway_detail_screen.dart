@@ -886,8 +886,8 @@ class _OutcomeFooterState extends State<_OutcomeFooter> {
           _focusDismiss();
           return null;
         }
-        return others.where(_takesFocus).firstOrNull ??
-            _stops().where(_takesFocus).firstOrNull ??
+        return others.where(nodeTakesFocus).firstOrNull ??
+            _stops().where(nodeTakesFocus).firstOrNull ??
             widget.refresh;
       },
     );
@@ -915,21 +915,15 @@ class _OutcomeFooterState extends State<_OutcomeFooter> {
     return stops;
   }
 
-  /// Whether [node] is in the tree and able to take focus. Not asked as
-  /// `hasFocus`, which a control the last frame disabled keeps a moment
-  /// longer. A node keeps its context after its widget is gone.
-  static bool _takesFocus(FocusNode? node) =>
-      node != null && (node.context?.mounted ?? false) && node.canRequestFocus;
-
   /// Whether focus on [node] stays through the frame just drawn. A control
   /// that frame only disabled has its place held (#741), for the connection
   /// or an interview, or with no banner for access falling too. One whose
   /// place was held already stays held, also where access then falls with
   /// the banner showing: the park's node, which has the focus, can keep it.
   bool _keepsFocus(FocusNode? node) {
-    if (_takesFocus(node)) return true;
+    if (nodeTakesFocus(node)) return true;
     final now = context.read<DataGatewayDetailBloc>().state;
-    return (node?.context?.mounted ?? false) &&
+    return nodeIsBuilt(node) &&
         now is DataGatewayDetailReady &&
         (now.mayUpdate || now.outcome == null);
   }

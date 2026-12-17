@@ -13,7 +13,6 @@ import 'package:invites/src/invites/sent_invite_filter.dart';
 import 'package:invites/src/sent_invite_actions.dart';
 import 'package:invites/src/widgets/invite_awaiting_badge.dart';
 import 'package:invites/src/widgets/invite_busy_indicator.dart';
-import 'package:invites/src/widgets/invite_outcome_focus.dart';
 import 'package:models/domain.dart';
 import 'package:network_interface/network_interface.dart';
 import 'package:ui/ui.dart';
@@ -75,7 +74,7 @@ class _SentInvitesView extends StatefulWidget {
 }
 
 class _SentInvitesViewState extends State<_SentInvitesView>
-    with InviteOutcomeFocus {
+    with BgeOutcomeFocus {
   @override
   String get focusLabel => 'SentInvitesScreen';
 
