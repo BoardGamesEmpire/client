@@ -49,6 +49,11 @@
 /// sent invites, the invite inbox, a household's and an event's invites,
 /// Recently deleted, Friends, Find people and a person's profile (#741,
 /// #1170),
+/// `BgeFocusNodeRegistry` by the 7 screens that hand focus on from a row that
+/// goes, at 9 constructor calls in `lib/`, all outside this package: the
+/// admin dashboard, the staff households list, a household's roster, its
+/// excluded games, Recently deleted, the DataGateway list and its language
+/// worklist (#875),
 /// `BgeHeadingAnchor` by the household list, the invite inbox and the
 /// notifications page, whose headings the household screen asks for with
 /// `handFocusToHeadingBeneath` as it leaves after a Leave or a Delete (#743),
@@ -174,6 +179,7 @@ export 'src/connectivity/bge_online_only.dart';
 export 'src/connectivity/bge_online_only_menu.dart';
 export 'src/connectivity/bge_online_only_popup_menu_item.dart';
 export 'src/focus/bge_focus_handoff.dart';
+export 'src/focus/bge_focus_node_registry.dart';
 export 'src/focus/bge_focus_park.dart';
 export 'src/focus/bge_focus_ring.dart';
 export 'src/focus/bge_heading_anchor.dart';

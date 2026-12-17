@@ -181,11 +181,17 @@ class _AdminHouseholdListViewState extends State<_AdminHouseholdListView> {
 
   /// Around each row, by id, for as long as the row is listed: the handle on
   /// the first control in it. It takes no focus itself.
-  final Map<String, FocusNode> _rows = {};
+  final BgeFocusNodeRegistry<String> _rows = BgeFocusNodeRegistry(
+    debugLabel: 'admin household',
+    canRequestFocus: false,
+  );
 
   /// Around each deleted row's Restore, by id, for as long as it is offered.
   /// It takes no focus itself: the button inside does.
-  final Map<String, FocusNode> _restores = {};
+  final BgeFocusNodeRegistry<String> _restores = BgeFocusNodeRegistry(
+    debugLabel: 'admin household restore',
+    canRequestFocus: false,
+  );
 
   final TextEditingController _query = TextEditingController();
 
@@ -233,19 +239,6 @@ class _AdminHouseholdListViewState extends State<_AdminHouseholdListView> {
 
   /// How many restores have answered, to make each answer's banner new.
   int _answers = 0;
-
-  FocusNode _rowNode(String id) => _rows.putIfAbsent(
-    id,
-    () => FocusNode(debugLabel: 'admin household $id', canRequestFocus: false),
-  );
-
-  FocusNode _restoreNode(String id) => _restores.putIfAbsent(
-    id,
-    () => FocusNode(
-      debugLabel: 'admin household restore $id',
-      canRequestFocus: false,
-    ),
-  );
 
   @override
   void initState() {
@@ -300,9 +293,8 @@ class _AdminHouseholdListViewState extends State<_AdminHouseholdListView> {
     _search.dispose();
     _dismiss.dispose();
     _more.dispose();
-    for (final node in [..._rows.values, ..._restores.values]) {
-      node.dispose();
-    }
+    _rows.dispose();
+    _restores.dispose();
     _query.dispose();
     super.dispose();
   }
@@ -329,7 +321,7 @@ class _AdminHouseholdListViewState extends State<_AdminHouseholdListView> {
   void _onState(BuildContext context, AdminHouseholdListState state) {
     _handOffFocus(context, state);
     _followOpened(state);
-    _forgetRowsGone(state);
+    _forgetRowsGone(context.read<AdminHouseholdListBloc>());
     _listed = [
       if (state is AdminHouseholdListReady)
         for (final row in state.rows) row.id,
@@ -343,22 +335,22 @@ class _AdminHouseholdListViewState extends State<_AdminHouseholdListView> {
   /// focus, and hands it on after that frame. Not if the user has moved focus
   /// meanwhile, and not if the control still has it then.
   void _handOffFocus(BuildContext context, AdminHouseholdListState state) {
-    final restoreGoes = _restores.entries
-        .where((entry) => entry.value.hasFocus)
-        .where((entry) => !_offersRestore(state, entry.key))
-        .firstOrNull
-        ?.key;
+    final onRestore = _restores.focused;
+    final restoreGoes = onRestore == null || _offersRestore(state, onRestore)
+        ? null
+        : onRestore;
     final moreGoes = _more.hasFocus && !_offersMore(state);
     // A live row's tile, taken away or turned deleted. Focus on a Restore is
-    // [restoreGoes]'s.
-    final rowGoes = restoreGoes != null
+    // [restoreGoes]'s. Once, by the state that takes the row: a later one
+    // before the same frame finds it focused still, and not where it was.
+    final onRow = _rows.focused;
+    final rowGoes =
+        onRow == null ||
+            onRestore != null ||
+            !_listed.contains(onRow) ||
+            _listsLive(state, onRow)
         ? null
-        : _rows.entries
-              .where((entry) => entry.value.hasFocus)
-              .where((entry) => !(_restores[entry.key]?.hasFocus ?? false))
-              .where((entry) => !_listsLive(state, entry.key))
-              .firstOrNull
-              ?.key;
+        : onRow;
     if (restoreGoes == null && !moreGoes && rowGoes == null) return;
 
     // The first row the last page brought, which follows Load more as the
@@ -532,30 +524,18 @@ class _AdminHouseholdListViewState extends State<_AdminHouseholdListView> {
   FocusNode? _firstControlIn(String id) =>
       _rows[id]?.traversalDescendants.firstOrNull;
 
-  /// Disposes the nodes of rows no longer listed, and of Restores no longer
-  /// offered, after the frame that takes them down: a [Focus] holds its node
-  /// until then.
-  void _forgetRowsGone(AdminHouseholdListState state) {
-    final rows = state is AdminHouseholdListReady
-        ? state.rows
-        : const <AdminHouseholdRow>[];
-    final listed = {for (final row in rows) row.id};
-    final deleted = {
-      for (final row in rows)
-        if (row.isDeleted) row.id,
+  /// Drops the nodes of rows no longer listed, and of Restores no longer
+  /// offered, once the frame that takes them down has ended.
+  void _forgetRowsGone(AdminHouseholdListBloc bloc) {
+    Set<String> listed({required bool deletedOnly}) => switch (bloc.state) {
+      AdminHouseholdListReady(:final rows) => {
+        for (final row in rows)
+          if (!deletedOnly || row.isDeleted) row.id,
+      },
+      _ => const {},
     };
-    final nodes = [
-      for (final id in [..._rows.keys])
-        if (!listed.contains(id)) ?_rows.remove(id),
-      for (final id in [..._restores.keys])
-        if (!deleted.contains(id)) ?_restores.remove(id),
-    ];
-    if (nodes.isEmpty) return;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      for (final node in nodes) {
-        node.dispose();
-      }
-    });
+    _rows.keepOnly(() => listed(deletedOnly: false));
+    _restores.keepOnly(() => listed(deletedOnly: true));
   }
 
   /// Whether a restore has answered between [previous] and [current].
@@ -582,7 +562,7 @@ class _AdminHouseholdListViewState extends State<_AdminHouseholdListView> {
   /// as after a failed restore: it is brought back into view, as Tab would,
   /// for a user who can see focus.
   void _onArrival(BuildContext context, AdminHouseholdListState state) {
-    bool restoreFocused() => _restores.values.any((node) => node.hasFocus);
+    bool restoreFocused() => _restores.focused != null;
     if (!restoreFocused()) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted ||
@@ -798,9 +778,9 @@ class _AdminHouseholdListViewState extends State<_AdminHouseholdListView> {
                     itemBuilder: (context, row) => _HouseholdRow(
                       row: row,
                       restoring: ready.restoring.contains(row.id),
-                      focusNode: _rowNode(row.id),
+                      focusNode: _rows.of(row.id),
                       restoreFocusNode: row.isDeleted
-                          ? _restoreNode(row.id)
+                          ? _restores.of(row.id)
                           : null,
                       onOpen: widget.onOpen == null
                           ? null

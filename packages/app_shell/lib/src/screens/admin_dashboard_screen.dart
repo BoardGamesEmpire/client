@@ -92,9 +92,10 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
     skipTraversal: true,
   );
 
-  /// Each listed row's own node, by section id. A row's node outlives the
-  /// frame that takes the row away, since its `Focus` holds it until then.
-  final Map<String, FocusNode> _entries = {};
+  /// Each listed row's own node, by section id.
+  final BgeFocusNodeRegistry<String> _entries = BgeFocusNodeRegistry(
+    debugLabel: 'admin entry',
+  );
 
   /// This page's route.
   ModalRoute<Object?>? _route;
@@ -185,9 +186,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
     unawaited(_changes?.cancel());
     _above?.removeStatusListener(_onAboveChanged);
     _heading.dispose();
-    for (final node in _entries.values) {
-      node.dispose();
-    }
+    _entries.dispose();
     super.dispose();
   }
 
@@ -247,9 +246,6 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
     _handOff(from: before);
   }
 
-  FocusNode _entryNode(String id) =>
-      _entries.putIfAbsent(id, () => FocusNode(debugLabel: 'admin entry $id'));
-
   /// When a row in [from] is no longer listed and has keyboard focus, hands
   /// it on after the frame that takes the row away, and forgets the nodes of
   /// rows gone by then.
@@ -263,7 +259,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
     final listed = {for (final section in _listed) section.id};
     if (from.every((section) => listed.contains(section.id))) return;
 
-    _afterFrame(_forgetRowsGone);
+    _entries.keepOnly(() => {for (final section in _listed) section.id});
     final gone = from.indexWhere(
       (section) =>
           !listed.contains(section.id) &&
@@ -376,20 +372,6 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
       ..ensureVisualUpdate();
   }
 
-  /// Disposes the nodes of rows no longer listed, once the frame that takes
-  /// them down has drawn: a [Focus] holds its node until then.
-  void _forgetRowsGone() {
-    if (!mounted) return;
-    final listed = {for (final section in _listed) section.id};
-    final gone = [
-      for (final id in _entries.keys)
-        if (!listed.contains(id)) id,
-    ];
-    for (final id in gone) {
-      _entries.remove(id)?.dispose();
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     final l10n = ShellLocalizations.of(context);
@@ -434,7 +416,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
             keyOf: (section) => AdminDashboardScreen.entryKey(section.id),
             itemBuilder: (context, section) => _Entry(
               section: section,
-              focusNode: _entryNode(section.id),
+              focusNode: _entries.of(section.id),
               onOpen: (context) {
                 _opened = section.id;
                 section.onOpen(context);

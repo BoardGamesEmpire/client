@@ -134,7 +134,10 @@ class _LanguageLinkWorklistState extends State<LanguageLinkWorklist> {
   ///
   /// `PopupMenuButton` takes no focus node of its own, so this is the handle on
   /// a row's menu. It can't take focus itself: focus goes to the button inside.
-  final Map<String, FocusNode> _menus = {};
+  final BgeFocusNodeRegistry<String> _menus = BgeFocusNodeRegistry(
+    debugLabel: 'language link menu',
+    canRequestFocus: false,
+  );
 
   /// Each filter chip's node.
   final Map<LanguageLinkFilter, FocusNode> _chips = {
@@ -164,12 +167,6 @@ class _LanguageLinkWorklistState extends State<LanguageLinkWorklist> {
   static List<LanguageLink> _linksOf(LanguageLinkListState state) =>
       state is LanguageLinkListReady ? state.links : const [];
 
-  FocusNode _menuNode(String id) => _menus.putIfAbsent(
-    id,
-    () =>
-        FocusNode(debugLabel: 'language link menu $id', canRequestFocus: false),
-  );
-
   Future<void> _act(LanguageLink link, LanguageLinkAction action) async {
     // Read before the picker opens: the page can move on while it is up, and
     // this bloc closes with the page.
@@ -196,7 +193,7 @@ class _LanguageLinkWorklistState extends State<LanguageLinkWorklist> {
     _followFocusedMenu(state, links);
     _listed = links;
     _listedUnder = state.filter;
-    _forgetRowsGone(links);
+    _menus.keepOnly(() => {for (final link in _listed) link.id});
 
     if (state is! LanguageLinkListReady) {
       // The rows came down, or the filter changed, so there is no place to
@@ -266,7 +263,7 @@ class _LanguageLinkWorklistState extends State<LanguageLinkWorklist> {
   void _followFocusedControl() {
     final onDismiss = widget.dismiss.hasFocus;
     if (!onDismiss && !widget.within.hasFocus) return;
-    if (_menus.values.any((menu) => menu.hasFocus)) return;
+    if (_menus.focused != null) return;
     final focused = FocusManager.instance.primaryFocus;
     // The row above Show more, the one control that goes and leaves the rows.
     final above = onDismiss ? null : _listed.lastOrNull;
@@ -284,7 +281,7 @@ class _LanguageLinkWorklistState extends State<LanguageLinkWorklist> {
             context,
             createDependency: false,
           ).focusedChild;
-          if (_menus.values.any((menu) => menu.descendants.contains(before))) {
+          if (_menus.nodes.any((menu) => menu.descendants.contains(before))) {
             return before;
           }
         }
@@ -325,23 +322,6 @@ class _LanguageLinkWorklistState extends State<LanguageLinkWorklist> {
         return _focusBackTarget(row?.id, state.filter);
       },
     );
-  }
-
-  /// Disposes the nodes of rows no longer listed, after the frame that takes
-  /// them down: a [Focus] holds its node until then.
-  void _forgetRowsGone(List<LanguageLink> links) {
-    final listed = {for (final link in links) link.id};
-    final gone = [
-      for (final id in _menus.keys)
-        if (!listed.contains(id)) id,
-    ];
-    if (gone.isEmpty) return;
-    final nodes = [for (final id in gone) _menus.remove(id)!];
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      for (final node in nodes) {
-        node.dispose();
-      }
-    });
   }
 
   /// Moves focus off the row's menu to the page, as it gives way to a spinner.
@@ -389,9 +369,7 @@ class _LanguageLinkWorklistState extends State<LanguageLinkWorklist> {
 
   @override
   void dispose() {
-    for (final node in _menus.values) {
-      node.dispose();
-    }
+    _menus.dispose();
     for (final node in _chips.values) {
       node.dispose();
     }
@@ -435,7 +413,7 @@ class _LanguageLinkWorklistState extends State<LanguageLinkWorklist> {
                     itemBuilder: (context, link) => _LinkRow(
                       link: link,
                       busy: busy.contains(link.id),
-                      menuFocus: mayUpdate ? _menuNode(link.id) : null,
+                      menuFocus: mayUpdate ? _menus.of(link.id) : null,
                       onAction: (action) => unawaited(_act(link, action)),
                     ),
                   ),

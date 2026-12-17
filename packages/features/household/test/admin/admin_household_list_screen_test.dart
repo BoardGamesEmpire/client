@@ -1316,6 +1316,65 @@ void main() {
 
       expectFocusOn(tester, heading());
     });
+
+    /// Focuses Bea's row by Tab, from the row above it.
+    Future<void> tabToBea(WidgetTester tester) async {
+      await focusOn(tester, find.text("Ada's table"));
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pump();
+      expect(focusIsIn(tester, tile('Bea games')), isTrue);
+    }
+
+    /// Has the list read [rows], all the way to the state, and draws no
+    /// frame.
+    Future<void> readWithNoFrame(
+      WidgetTester tester,
+      List<AdminHouseholdRow> rows,
+    ) async {
+      remote.listing(rows);
+      blocOf(tester).add(const AdminHouseholdListLoadRequested());
+      await tester.idle();
+      expect(
+        (blocOf(tester).state as AdminHouseholdListReady).rows,
+        hasLength(rows.length),
+      );
+    }
+
+    testWidgets('a focused row that a read drops and the next brings back '
+        'within a frame keeps its focus (#875)', (tester) async {
+      /// The node the screen keeps around Bea's row.
+      FocusNode rowNode() => FocusManager.instance.primaryFocus!.ancestors
+          .firstWhere((node) => node.debugLabel == 'admin household h_bea');
+      remote.listing([ada, bea, gone]);
+      await pumpScreen(tester);
+      await tabToBea(tester);
+      final before = rowNode();
+
+      await readWithNoFrame(tester, [ada, gone]);
+      await readWithNoFrame(tester, [ada, bea, gone]);
+      await tester.pumpAndSettle();
+
+      expect(focusIsIn(tester, tile('Bea games')), isTrue);
+      // The row is the same one to a hand-off, too.
+      expect(rowNode(), same(before));
+    });
+
+    testWidgets('a focused row that one read drops, and another read lands '
+        'without before the frame, hands focus to the next row (#875)', (
+      tester,
+    ) async {
+      final cy = adminRow('h_cy', name: 'Cy club');
+      final di = adminRow('h_di', name: 'Di den');
+      remote.listing([ada, bea, cy, di]);
+      await pumpScreen(tester);
+      await tabToBea(tester);
+
+      await readWithNoFrame(tester, [ada, cy, di]);
+      await readWithNoFrame(tester, [ada, cy]);
+      await tester.pumpAndSettle();
+
+      expect(focusIsIn(tester, tile('Cy club')), isTrue);
+    });
   });
 
   group('keeping keyboard focus on return from a household (#833)', () {

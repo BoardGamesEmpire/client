@@ -166,7 +166,9 @@ class _DataGatewayListViewState extends State<_DataGatewayListView> {
 
   /// Each row's own node, by id, for as long as the row is listed. It takes
   /// focus only while the row opens.
-  final Map<String, FocusNode> _rows = {};
+  final BgeFocusNodeRegistry<String> _rows = BgeFocusNodeRegistry(
+    debugLabel: 'data gateway',
+  );
 
   /// The node of the [Focus] around each row's menu, by id, for as long as
   /// the row is listed.
@@ -174,15 +176,9 @@ class _DataGatewayListViewState extends State<_DataGatewayListView> {
   /// `PopupMenuButton` takes no focus node of its own, so this is the handle
   /// on a row's menu. It can't take focus itself: focus goes to the button
   /// inside.
-  final Map<String, FocusNode> _menus = {};
-
-  FocusNode _rowNode(String id) =>
-      _rows.putIfAbsent(id, () => FocusNode(debugLabel: 'data gateway $id'));
-
-  FocusNode _menuNode(String id) => _menus.putIfAbsent(
-    id,
-    () =>
-        FocusNode(debugLabel: 'data gateway menu $id', canRequestFocus: false),
+  final BgeFocusNodeRegistry<String> _menus = BgeFocusNodeRegistry(
+    debugLabel: 'data gateway menu',
+    canRequestFocus: false,
   );
 
   /// Hands keyboard focus on when the control that has it goes (#456, #692),
@@ -207,20 +203,16 @@ class _DataGatewayListViewState extends State<_DataGatewayListView> {
   /// focus, and hands it on after that frame. Not if the user has moved focus
   /// meanwhile, and not if the control can still take focus then.
   void _onState(BuildContext context, DataGatewayListState state) {
-    final onMenu = _menus.entries
-        .where((entry) => entry.value.hasFocus)
-        .firstOrNull;
+    final onMenu = _menus.focused;
     final onAdd = _add.hasFocus;
     if (onMenu == null &&
         !onAdd &&
         !_dismiss.hasFocus &&
-        !_rows.values.any((row) => row.hasFocus)) {
+        _rows.focused == null) {
       return;
     }
 
-    final ownRowId = onMenu != null && widget.onOpen != null
-        ? onMenu.key
-        : null;
+    final ownRowId = widget.onOpen == null ? null : onMenu;
     final focused = FocusManager.instance.primaryFocus;
     final bloc = context.read<DataGatewayListBloc>();
     // Shown on screen for a keyboard: the banner heads the list, which may be
@@ -251,28 +243,21 @@ class _DataGatewayListViewState extends State<_DataGatewayListView> {
     );
   }
 
-  /// Disposes the nodes of rows no longer listed, after the frame that takes
-  /// them down: a [Focus] holds its node until then. A row back by the end of
-  /// that frame keeps its nodes, and focus with them (#692).
+  /// Drops the nodes of rows no longer listed once the frame that takes them
+  /// down has ended. A row back by then keeps its nodes, and focus with them
+  /// (#692).
   void _forgetRowsGone(BuildContext context, DataGatewayListState state) {
     final bloc = context.read<DataGatewayListBloc>();
-    WidgetsBinding.instance
-      ..addPostFrameCallback((_) {
-        if (!mounted) return;
-        final now = bloc.state;
-        final listed = {
-          if (now is DataGatewayListReady)
-            for (final gateway in now.gateways) gateway.id,
-        };
-        for (final nodes in [_rows, _menus]) {
-          nodes.removeWhere((id, node) {
-            if (listed.contains(id)) return false;
-            node.dispose();
-            return true;
-          });
-        }
-      })
-      ..ensureVisualUpdate();
+    Set<String> listed() {
+      final now = bloc.state;
+      return {
+        if (now is DataGatewayListReady)
+          for (final gateway in now.gateways) gateway.id,
+      };
+    }
+
+    _rows.keepOnly(listed);
+    _menus.keepOnly(listed);
   }
 
   @override
@@ -280,9 +265,8 @@ class _DataGatewayListViewState extends State<_DataGatewayListView> {
     _heading.dispose();
     _add.dispose();
     _dismiss.dispose();
-    for (final node in [..._rows.values, ..._menus.values]) {
-      node.dispose();
-    }
+    _rows.dispose();
+    _menus.dispose();
     super.dispose();
   }
 
@@ -384,8 +368,8 @@ class _DataGatewayListViewState extends State<_DataGatewayListView> {
                       busy: busy.contains(gateway.id),
                       mayUpdate: mayUpdate,
                       mayDelete: mayDelete,
-                      focusNode: _rowNode(gateway.id),
-                      menuFocusNode: _menuNode(gateway.id),
+                      focusNode: _rows.of(gateway.id),
+                      menuFocusNode: _menus.of(gateway.id),
                       onEdit: edit == null
                           ? null
                           : () => edit(context, gateway.id),
