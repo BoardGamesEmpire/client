@@ -4,12 +4,21 @@ import 'package:household/household.dart';
 import 'package:household/l10n/household_localizations.dart';
 import 'package:network_interface/network_interface.dart';
 
-HouseholdInviteRefusedException _refused(int status, {InviteQuota? quota}) =>
-    HouseholdInviteRefusedException(
-      'refused',
-      statusCode: status,
-      quota: quota,
-    );
+HouseholdInviteRefusedException _refused(
+  int status, {
+  String? code,
+  String? state,
+  InviteQuota? quota,
+}) => HouseholdInviteRefusedException(
+  'refused',
+  statusCode: status,
+  code: code,
+  state: state,
+  quota: quota,
+);
+
+HouseholdInviteRefusedException _notOutstanding(String? state) =>
+    _refused(409, code: 'INVITE_NOT_OUTSTANDING', state: state);
 
 void main() {
   final l10n = lookupHouseholdLocalizations(const Locale('en'));
@@ -54,9 +63,9 @@ void main() {
       }
     });
 
-    test('a 410 is an expired invite, on any action', () {
+    test('a 410 is unexpected: no invite route answers one', () {
       for (final action in HouseholdInviteAction.values) {
-        expect(message(action, _refused(410)), 'This invite has expired.');
+        expect(message(action, _refused(410)), unexpected, reason: action.name);
       }
     });
 
@@ -158,6 +167,41 @@ void main() {
           'This invite was already settled. The list is up to date.',
         );
       }
+    });
+
+    test('withdraw, revoke or approve: an expired invite says so (#1246)', () {
+      for (final action in [
+        HouseholdInviteAction.withdraw,
+        HouseholdInviteAction.revoke,
+        HouseholdInviteAction.approve,
+      ]) {
+        expect(
+          message(action, _notOutstanding('Expired')),
+          'This invite has expired.',
+          reason: action.name,
+        );
+      }
+    });
+
+    test('any other state, or none, is already settled, and a send keeps its '
+        'own conflict', () {
+      for (final action in [
+        HouseholdInviteAction.withdraw,
+        HouseholdInviteAction.revoke,
+        HouseholdInviteAction.approve,
+      ]) {
+        for (final state in ['Accepted', 'Withdrawn', null]) {
+          expect(
+            message(action, _notOutstanding(state)),
+            'This invite was already settled. The list is up to date.',
+            reason: '${action.name} $state',
+          );
+        }
+      }
+      expect(
+        message(HouseholdInviteAction.send, _notOutstanding('Expired')),
+        "They're already a member, or already have an open invite.",
+      );
     });
 
     test('revoke or approve: 403 is a role that changed', () {

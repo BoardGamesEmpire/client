@@ -1,5 +1,6 @@
 import 'package:dio/dio.dart';
 import 'package:dio_network/src/invite/invite_requests.dart';
+import 'package:dio_network/src/network/api_error_envelope.dart';
 import 'package:dio_network/src/network/json_reads.dart';
 import 'package:dio_network/src/network/remote_failure.dart';
 import 'package:dio_network/src/network/request_guards.dart';
@@ -48,6 +49,8 @@ class HouseholdInviteRemoteDataSourceImpl
       HouseholdInviteRefusedException(
         refusal.message,
         statusCode: refusal.status,
+        code: apiErrorField(refusal.body, 'code'),
+        state: apiErrorField(refusal.body, 'state'),
         cause: refusal.cause,
         quota: inviteRefusalQuota(refusal),
       );

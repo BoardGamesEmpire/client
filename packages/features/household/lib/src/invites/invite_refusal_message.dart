@@ -8,12 +8,11 @@ enum HouseholdInviteAction { send, withdraw, revoke, approve }
 
 /// What to tell the person when [action] failed with [error] (#455).
 ///
-/// Worded from the status alone, and from a 402's quota. The server's error
-/// bodies carry no stable code yet
-/// (BoardGamesEmpire/board-games-empire-backend#822), so where one status
-/// has several causes the message names each of them. The body's own
-/// `message` is never shown: the server translates it, and it may not be in
-/// the app's language.
+/// Worded from the status, a 402's quota, and a 409's code and `state`: an
+/// invite that is no longer outstanding says whether it expired (#1246).
+/// Where one status still has several causes the message names each of
+/// them. The body's own `message` is never shown: the server translates it,
+/// and it may not be in the app's language.
 String inviteRefusalMessage(
   HouseholdLocalizations l10n,
   HouseholdInviteAction action,
@@ -24,12 +23,13 @@ String inviteRefusalMessage(
   HouseholdInviteTransientException(statusCode: 401) =>
     l10n.inviteErrorUnexpected,
   HouseholdInviteTransientException() => l10n.inviteErrorOffline,
-  HouseholdInviteRefusedException(:final statusCode, :final quota) => _refusal(
-    l10n,
-    action,
-    statusCode!,
-    quota,
-  ),
+  HouseholdInviteRefusedException(
+    :final statusCode,
+    :final code,
+    :final state,
+    :final quota,
+  ) =>
+    _refusal(l10n, action, statusCode!, code, state, quota),
   _ => l10n.inviteErrorUnexpected,
 };
 
@@ -37,6 +37,8 @@ String _refusal(
   HouseholdLocalizations l10n,
   HouseholdInviteAction action,
   int status,
+  String? code,
+  String? state,
   InviteQuota? quota,
 ) {
   const settles = {
@@ -51,7 +53,6 @@ String _refusal(
   const manages = {HouseholdInviteAction.revoke, HouseholdInviteAction.approve};
 
   return switch (status) {
-    410 => l10n.inviteErrorExpired,
     // A send names no invite: its 404 is the household, or the person
     // picked from search no longer having an account.
     404 when action == HouseholdInviteAction.send => l10n.inviteSendErrorGone,
@@ -63,7 +64,11 @@ String _refusal(
       l10n.inviteSendErrorRefused,
     409 when action == HouseholdInviteAction.send =>
       l10n.inviteSendErrorConflict,
-    409 when settles.contains(action) => l10n.inviteErrorAlreadySettled,
+    409 when settles.contains(action) =>
+      code == HouseholdInviteRefusedException.inviteNotOutstanding &&
+              state == 'Expired'
+          ? l10n.inviteErrorExpired
+          : l10n.inviteErrorAlreadySettled,
     403 when manages.contains(action) => l10n.inviteErrorRoleChanged,
     _ => l10n.inviteErrorUnexpected,
   };
