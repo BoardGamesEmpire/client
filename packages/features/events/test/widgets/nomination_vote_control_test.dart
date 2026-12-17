@@ -178,10 +178,15 @@ void main() {
 
   setUp(() {
     repository = _MockEventRepository();
+    when(() => repository.readTicket()).thenReturn(1);
     cache = StreamController<EventDetail?>.broadcast();
     when(() => repository.watchEvent(any())).thenAnswer((_) => cache.stream);
     when(
-      () => repository.cacheEvent(any(), source: any(named: 'source')),
+      () => repository.cacheEvent(
+        any(),
+        source: any(named: 'source'),
+        ticket: any(named: 'ticket'),
+      ),
     ).thenAnswer((_) async => true);
     when(() => repository.lastWrite(any())).thenAnswer((_) async => 7);
     nominationsAnswer = (_) => [_nomination('n-1')];

@@ -41,6 +41,13 @@ EventAttendance _answer(
   rsvpDate: _answeredAt,
 );
 
+/// Caches [snapshot] through [repo], under a ticket taken from it now.
+Future<bool> _cacheFor(
+  EventRepositoryImpl repo,
+  EventSnapshot snapshot, {
+  required EventAccessSource source,
+}) => repo.cacheEvent(snapshot, source: source, ticket: repo.readTicket());
+
 void main() {
   late ServerDatabase db;
   late EventRepositoryImpl repo;
@@ -71,6 +78,7 @@ void main() {
     await repo.cacheEvent(
       testSnapshot('e-1', occurrences: [o3, o2, o1]),
       source: EventAccessSource.attending,
+      ticket: repo.readTicket(),
     );
 
     final item = (await repo.watchAttendingEventListItems().first).single;
@@ -94,6 +102,7 @@ void main() {
           ],
         ),
         source: EventAccessSource.attending,
+        ticket: repo.readTicket(),
       );
     }
 
@@ -113,10 +122,12 @@ void main() {
     await repo.cacheEvent(
       testSnapshot('e-undated', createdAt: t, occurrences: const []),
       source: EventAccessSource.attending,
+      ticket: repo.readTicket(),
     );
     await repo.cacheEvent(
       testSnapshot('e-dated', createdAt: t.add(const Duration(minutes: 1))),
       source: EventAccessSource.attending,
+      ticket: repo.readTicket(),
     );
 
     final items = await repo.watchAttendingEventListItems().first;
@@ -132,6 +143,7 @@ void main() {
     await repo.cacheEvent(
       testSnapshot('e-1'),
       source: EventAccessSource.attending,
+      ticket: repo.readTicket(),
     );
 
     final item = (await repo.watchAttendingEventListItems().first).single;
@@ -147,6 +159,7 @@ void main() {
         attendees: [_me, _other],
       ),
       source: EventAccessSource.attending,
+      ticket: repo.readTicket(),
     );
 
     final item = (await repo.watchAttendingEventListItems().first).single;
@@ -165,10 +178,12 @@ void main() {
     await otherRepo.cacheEvent(
       testSnapshot('e-1', attendees: [_other]),
       source: EventAccessSource.attending,
+      ticket: otherRepo.readTicket(),
     );
     await repo.cacheEvent(
       testSnapshot('e-1'),
       source: EventAccessSource.attending,
+      ticket: repo.readTicket(),
     );
 
     final mine = (await repo.watchAttendingEventListItems().first).single;
@@ -184,10 +199,12 @@ void main() {
     await repo.cacheEvent(
       testSnapshot('e-read'),
       source: EventAccessSource.read,
+      ticket: repo.readTicket(),
     );
     await repo.cacheEvent(
       testSnapshot('e-mine'),
       source: EventAccessSource.attending,
+      ticket: repo.readTicket(),
     );
 
     final items = await repo.watchAttendingEventListItems().first;
@@ -200,6 +217,7 @@ void main() {
     await otherRepo.cacheEvent(
       testSnapshot('e-theirs'),
       source: EventAccessSource.attending,
+      ticket: otherRepo.readTicket(),
     );
 
     expect(await repo.watchAttendingEventListItems().first, isEmpty);
@@ -212,10 +230,14 @@ void main() {
       String id,
       EventAttendance? attendance, {
       EventRepositoryImpl? as,
-    }) => (as ?? repo).cacheEvent(
-      testSnapshot(id, attendance: attendance),
-      source: EventAccessSource.attending,
-    );
+    }) {
+      final target = as ?? repo;
+      return target.cacheEvent(
+        testSnapshot(id, attendance: attendance),
+        source: EventAccessSource.attending,
+        ticket: target.readTicket(),
+      );
+    }
 
     Future<EventListItem> itemOf([EventRepositoryImpl? as]) async =>
         (await (as ?? repo).watchAttendingEventListItems().first).single;
@@ -251,10 +273,14 @@ void main() {
       EventAttendance answer(String id, EventParticipationStatus status) =>
           _answer(status, attendeeId: 'att-me-$id');
       Future<void> page(Map<String, EventParticipationStatus> answers) =>
-          repo.cacheEvents([
-            for (final MapEntry(key: id, value: status) in answers.entries)
-              testSnapshot(id, attendance: answer(id, status)),
-          ], source: EventAccessSource.attending);
+          repo.cacheEvents(
+            [
+              for (final MapEntry(key: id, value: status) in answers.entries)
+                testSnapshot(id, attendance: answer(id, status)),
+            ],
+            source: EventAccessSource.attending,
+            ticket: repo.readTicket(),
+          );
       await page({
         'e-1': EventParticipationStatus.maybe,
         'e-2': EventParticipationStatus.attending,
@@ -293,6 +319,7 @@ void main() {
           attendance: EventAttendance.fromAttendee(_me),
         ),
         source: EventAccessSource.read,
+        ticket: repo.readTicket(),
       );
 
       await listRow(
@@ -320,6 +347,7 @@ void main() {
       await repo.cacheEvent(
         testSnapshot('e-1', attendees: [_me, _other]),
         source: EventAccessSource.read,
+        ticket: repo.readTicket(),
       );
 
       await listRow(
@@ -331,6 +359,7 @@ void main() {
       await otherRepo.cacheEvent(
         testSnapshot('e-1'),
         source: EventAccessSource.read,
+        ticket: otherRepo.readTicket(),
       );
       expect((await otherRepo.getEvent('e-1'))!.attendees, [_me, _other]);
     });
@@ -346,6 +375,7 @@ void main() {
           attendance: EventAttendance.fromAttendee(said),
         ),
         source: EventAccessSource.read,
+        ticket: repo.readTicket(),
       );
 
       expect((await itemOf()).attendance, EventAttendance.fromAttendee(said));
@@ -359,6 +389,7 @@ void main() {
         await repo.cacheEvent(
           testSnapshot('e-1', attendees: const []),
           source: EventAccessSource.read,
+          ticket: repo.readTicket(),
         );
 
         expect(await repo.watchAttendingEventListItems().first, isEmpty);
@@ -373,6 +404,7 @@ void main() {
         await repo.cacheEvent(
           testSnapshot('e-1', attendees: [_other]),
           source: EventAccessSource.read,
+          ticket: repo.readTicket(),
         );
 
         expect(await repo.watchAttendingEventListItems().first, isEmpty);
@@ -385,6 +417,7 @@ void main() {
       await repo.cacheEvent(
         testSnapshot('e-1'),
         source: EventAccessSource.household,
+        ticket: repo.readTicket(),
       );
       await listRow('e-1', _answer(EventParticipationStatus.attending));
       // The list row copied its answer onto the household's access.
@@ -396,6 +429,7 @@ void main() {
       await repo.cacheEvent(
         testSnapshot('e-1', attendees: [_other]),
         source: EventAccessSource.read,
+        ticket: repo.readTicket(),
       );
 
       expect(await repo.watchAttendingEventListItems().first, isEmpty);
@@ -415,6 +449,7 @@ void main() {
           attendance: _answer(EventParticipationStatus.attending),
         ),
         source: EventAccessSource.read,
+        ticket: repo.readTicket(),
       );
 
       expect(
@@ -435,7 +470,8 @@ void main() {
         rsvpDate: _answeredAt,
       );
 
-      await repoFor(_kOtherUserId).cacheEvent(
+      await _cacheFor(
+        repoFor(_kOtherUserId),
         testSnapshot(
           'e-1',
           attendees: [changed, _other],
@@ -464,7 +500,8 @@ void main() {
       // without this user doesn't say they left.
       await listRow('e-1', _answer(EventParticipationStatus.maybe));
 
-      await repoFor(_kOtherUserId).cacheEvent(
+      await _cacheFor(
+        repoFor(_kOtherUserId),
         testSnapshot(
           'e-1',
           attendees: [_other],
@@ -482,7 +519,8 @@ void main() {
     test("another user's detail read adds no attending row for this "
         'user', () async {
       // Their roster names this user, but this user's list never had it.
-      await repoFor(_kOtherUserId).cacheEvent(
+      await _cacheFor(
+        repoFor(_kOtherUserId),
         testSnapshot(
           'e-1',
           attendees: [_me, _other],
@@ -503,6 +541,7 @@ void main() {
           attendance: EventAttendance.fromAttendee(_me),
         ),
         source: EventAccessSource.read,
+        ticket: repo.readTicket(),
       );
 
       expect(await repo.watchAttendingEventListItems().first, isEmpty);
@@ -512,7 +551,8 @@ void main() {
         'one', () async {
       await listRow('e-1', null);
       // Another user's read: this user's own would say they don't attend.
-      await repoFor(_kOtherUserId).cacheEvent(
+      await _cacheFor(
+        repoFor(_kOtherUserId),
         testSnapshot(
           'e-1',
           attendees: [_me, _other],
@@ -530,6 +570,7 @@ void main() {
       await repo.cacheEvent(
         testSnapshot('e-1', attendees: [_me, _other]),
         source: EventAccessSource.read,
+        ticket: repo.readTicket(),
       );
 
       await listRow(
@@ -584,6 +625,7 @@ void main() {
             attendance: EventAttendance.fromAttendee(own),
           ),
           source: EventAccessSource.read,
+          ticket: who.readTicket(),
         );
         await who.cacheEvent(
           testSnapshot(
@@ -592,6 +634,7 @@ void main() {
             attendance: EventAttendance.fromAttendee(own),
           ),
           source: EventAccessSource.attending,
+          ticket: who.readTicket(),
         );
       }
 
@@ -616,6 +659,7 @@ void main() {
       await repo.cacheEvent(
         testSnapshot('e-1', occurrences: [testOccurrence('o-1')]),
         source: EventAccessSource.attending,
+        ticket: repo.readTicket(),
       );
       final emitted = await watch();
 
@@ -625,6 +669,7 @@ void main() {
           occurrences: [testOccurrence('o-1'), testOccurrence('o-2')],
         ),
         source: EventAccessSource.attending,
+        ticket: repo.readTicket(),
       );
       await pumpEventQueue();
 
@@ -635,6 +680,7 @@ void main() {
       await repo.cacheEvent(
         testSnapshot('e-1'),
         source: EventAccessSource.attending,
+        ticket: repo.readTicket(),
       );
       final emitted = await watch();
       expect(emitted.last.single.attendance, isNull);
@@ -647,6 +693,7 @@ void main() {
           attendance: EventAttendance.fromAttendee(_me),
         ),
         source: EventAccessSource.read,
+        ticket: repo.readTicket(),
       );
       await pumpEventQueue();
 
@@ -661,6 +708,7 @@ void main() {
           attendance: _answer(EventParticipationStatus.maybe),
         ),
         source: EventAccessSource.attending,
+        ticket: repo.readTicket(),
       );
       final emitted = await watch();
       expect(
@@ -674,6 +722,7 @@ void main() {
           attendance: _answer(EventParticipationStatus.attending),
         ),
         source: EventAccessSource.attending,
+        ticket: repo.readTicket(),
       );
       await pumpEventQueue();
 
@@ -689,6 +738,7 @@ void main() {
       await repo.cacheEvent(
         testSnapshot('e-1'),
         source: EventAccessSource.attending,
+        ticket: repo.readTicket(),
       );
       await repo.cacheEvent(
         testSnapshot(
@@ -696,6 +746,7 @@ void main() {
           attendance: _answer(EventParticipationStatus.attending),
         ),
         source: EventAccessSource.read,
+        ticket: repo.readTicket(),
       );
       final emitted = await watch();
       expect(emitted.last, hasLength(1));
@@ -703,6 +754,7 @@ void main() {
       await repo.purgeAttendanceAbsentFrom(
         const {},
         purgeable: await repo.purgeableAttendance(),
+        ticket: repo.readTicket(),
       );
       await pumpEventQueue();
 

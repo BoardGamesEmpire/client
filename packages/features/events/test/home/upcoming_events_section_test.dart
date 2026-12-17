@@ -67,6 +67,7 @@ void main() {
 
   setUp(() {
     repository = _MockEventRepository();
+    when(() => repository.readTicket()).thenReturn(1);
     items = StreamController<List<EventListItem>>.broadcast();
     status = EventHydrationStatus();
     remote = FakeEventRemote((_) => throw StateError('the list is not read'))
@@ -808,10 +809,18 @@ void main() {
       expect(rowOf('e-offer-0'), findsOneWidget);
 
       verifyNever(
-        () => repository.cacheEvents(any(), source: any(named: 'source')),
+        () => repository.cacheEvents(
+          any(),
+          source: any(named: 'source'),
+          ticket: any(named: 'ticket'),
+        ),
       );
       verifyNever(
-        () => repository.cacheEvent(any(), source: any(named: 'source')),
+        () => repository.cacheEvent(
+          any(),
+          source: any(named: 'source'),
+          ticket: any(named: 'ticket'),
+        ),
       );
     });
 

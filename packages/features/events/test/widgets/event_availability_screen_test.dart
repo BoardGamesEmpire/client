@@ -160,6 +160,7 @@ void main() {
 
   setUp(() {
     repository = _MockEventRepository();
+    when(() => repository.readTicket()).thenReturn(1);
     cache = StreamController<EventDetail?>.broadcast();
     when(() => repository.watchEvent(any())).thenAnswer((_) => cache.stream);
     when(() => repository.lastWrite(any())).thenAnswer((_) async => null);
@@ -581,7 +582,11 @@ void main() {
     /// A cache that delivers what the read writes.
     void writesThrough() {
       when(
-        () => repository.cacheEvent(any(), source: any(named: 'source')),
+        () => repository.cacheEvent(
+          any(),
+          source: any(named: 'source'),
+          ticket: any(named: 'ticket'),
+        ),
       ).thenAnswer((invocation) async {
         cache.add(
           EventDetail(
@@ -672,11 +677,16 @@ void main() {
     testWidgets("a read that withholds the roster says the viewer can't see "
         'the answers', (tester) async {
       // The cache keeps no rows for an empty roster, so it reads back as none.
-      when(() => repository.cacheEvent(any(), source: any(named: 'source')))
-          .thenAnswer((_) async {
-            cache.add(_poll(_dates));
-            return true;
-          });
+      when(
+        () => repository.cacheEvent(
+          any(),
+          source: any(named: 'source'),
+          ticket: any(named: 'ticket'),
+        ),
+      ).thenAnswer((_) async {
+        cache.add(_poll(_dates));
+        return true;
+      });
       await open(
         tester,
         _poll(_dates),

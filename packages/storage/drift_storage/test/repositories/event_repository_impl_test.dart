@@ -58,7 +58,11 @@ void main() {
       occurrencePolicies: [testOccurrencePolicy('o-2')],
     );
 
-    await repo.cacheEvent(snapshot, source: EventAccessSource.attending);
+    await repo.cacheEvent(
+      snapshot,
+      source: EventAccessSource.attending,
+      ticket: repo.readTicket(),
+    );
 
     expect(await repo.getEvent('e-1'), snapshot);
   });
@@ -74,7 +78,11 @@ void main() {
       occurrences: base.occurrences,
     );
 
-    await repo.cacheEvent(snapshot, source: EventAccessSource.attending);
+    await repo.cacheEvent(
+      snapshot,
+      source: EventAccessSource.attending,
+      ticket: repo.readTicket(),
+    );
 
     final cached = (await repo.getEvent('e-1'))!.event;
     expect(cached.cancelReason, 'Rain');
@@ -90,7 +98,11 @@ void main() {
     // the policy's lists and the dates' rules (#1009).
     final snapshot = testSnapshot('e-1', policy: listedPolicy(testPolicy()));
 
-    await repo.cacheEvent(snapshot, source: EventAccessSource.attending);
+    await repo.cacheEvent(
+      snapshot,
+      source: EventAccessSource.attending,
+      ticket: repo.readTicket(),
+    );
 
     final cached = await repo.getEvent('e-1');
     expect(cached, snapshot);
@@ -128,6 +140,7 @@ void main() {
         attendees: [later, sameMillisecond, mine],
       ),
       source: EventAccessSource.read,
+      ticket: repo.readTicket(),
     );
 
     final cached = await repo.getEvent('e-1');
@@ -155,6 +168,7 @@ void main() {
         ],
       ),
       source: EventAccessSource.read,
+      ticket: repo.readTicket(),
     );
 
     expect(
@@ -175,6 +189,7 @@ void main() {
         policy: listedPolicy(testPolicy()),
       ),
       source: EventAccessSource.attending,
+      ticket: repo.readTicket(),
     );
 
     expect(
@@ -199,11 +214,13 @@ void main() {
         ],
       ),
       source: EventAccessSource.attending,
+      ticket: repo.readTicket(),
     );
 
     await repo.cacheEvent(
       testSnapshot('e-1', occurrences: [testOccurrence('o-3')]),
       source: EventAccessSource.attending,
+      ticket: repo.readTicket(),
     );
 
     final replaced = await repo.getEvent('e-1');
@@ -215,6 +232,7 @@ void main() {
     await repo.cacheEvent(
       testSnapshot('e-1', occurrences: const []),
       source: EventAccessSource.attending,
+      ticket: repo.readTicket(),
     );
 
     expect((await repo.getEvent('e-1'))!.occurrences, isEmpty);
@@ -224,12 +242,14 @@ void main() {
     await repo.cacheEvent(
       testSnapshot('e-1', attendees: [_me, _other]),
       source: EventAccessSource.read,
+      ticket: repo.readTicket(),
     );
 
     // The list carries no roster, so it says nothing about who is on one.
     await repo.cacheEvent(
       testSnapshot('e-1'),
       source: EventAccessSource.attending,
+      ticket: repo.readTicket(),
     );
 
     final roster = (await repo.getEvent('e-1'))!.attendees;
@@ -243,6 +263,7 @@ void main() {
       await repo.cacheEvent(
         testSnapshot('e-1', attendees: [_me, _other]),
         source: EventAccessSource.read,
+        ticket: repo.readTicket(),
       );
 
       // An attendee always sees themselves, so an empty roster is one the
@@ -251,6 +272,7 @@ void main() {
       await repo.cacheEvent(
         testSnapshot('e-1', attendees: const []),
         source: EventAccessSource.read,
+        ticket: repo.readTicket(),
       );
 
       final roster = (await repo.getEvent('e-1'))!.attendees;
@@ -266,11 +288,13 @@ void main() {
     await repo.cacheEvent(
       testSnapshot('e-1', attendees: [_me]),
       source: EventAccessSource.read,
+      ticket: repo.readTicket(),
     );
 
     await repo.cacheEvent(
       testSnapshot('e-1', attendees: const []),
       source: EventAccessSource.read,
+      ticket: repo.readTicket(),
     );
 
     expect((await repo.getEvent('e-1'))!.attendees, isNull);
@@ -281,11 +305,13 @@ void main() {
     await repo.cacheEvent(
       testSnapshot('e-1', attendees: [_me, _other]),
       source: EventAccessSource.read,
+      ticket: repo.readTicket(),
     );
 
     await repo.cacheEvent(
       testSnapshot('e-1', attendees: [_me]),
       source: EventAccessSource.read,
+      ticket: repo.readTicket(),
     );
 
     final roster = (await repo.getEvent('e-1'))!.attendees;
@@ -299,6 +325,7 @@ void main() {
       await repo.cacheEvent(
         testSnapshot('e-1'),
         source: EventAccessSource.attending,
+        ticket: repo.readTicket(),
       );
       expect(
         await repo.getCurrentUserAttendance('e-1'),
@@ -313,6 +340,7 @@ void main() {
       await repo.cacheEvent(
         testSnapshot('e-1', attendees: [mine, _other]),
         source: EventAccessSource.read,
+        ticket: repo.readTicket(),
       );
 
       final attendance = await repo.getCurrentUserAttendance('e-1');
@@ -332,7 +360,11 @@ void main() {
       attendees: [guest, _me],
     );
 
-    await repo.cacheEvent(snapshot, source: EventAccessSource.read);
+    await repo.cacheEvent(
+      snapshot,
+      source: EventAccessSource.read,
+      ticket: repo.readTicket(),
+    );
 
     final cached = await repo.getEvent('e-1');
     expect(cached, snapshot);
@@ -383,7 +415,11 @@ void main() {
       ],
     );
 
-    await repo.cacheEvent(snapshot, source: EventAccessSource.attending);
+    await repo.cacheEvent(
+      snapshot,
+      source: EventAccessSource.attending,
+      ticket: repo.readTicket(),
+    );
 
     final cached = await repo.getEvent('e-1');
     expect(cached, snapshot);
@@ -419,14 +455,17 @@ void main() {
     await repo.cacheEvent(
       testSnapshot('e-old', createdAt: t),
       source: EventAccessSource.attending,
+      ticket: repo.readTicket(),
     );
     await repo.cacheEvent(
       testSnapshot('e-new', createdAt: t.add(const Duration(milliseconds: 1))),
       source: EventAccessSource.attending,
+      ticket: repo.readTicket(),
     );
     await repo.cacheEvent(
       testSnapshot('e-read', createdAt: t.add(const Duration(milliseconds: 2))),
       source: EventAccessSource.read,
+      ticket: repo.readTicket(),
     );
 
     final listed = await repo.watchAttendingEvents().first;
@@ -449,10 +488,12 @@ void main() {
     await repo.cacheEvent(
       testSnapshot('e-a', createdAt: t),
       source: EventAccessSource.attending,
+      ticket: repo.readTicket(),
     );
     await repo.cacheEvent(
       testSnapshot('e-b', createdAt: t.add(const Duration(microseconds: 1))),
       source: EventAccessSource.attending,
+      ticket: repo.readTicket(),
     );
 
     final listed = await repo.watchAttendingEvents().first;
@@ -464,11 +505,16 @@ void main() {
     await repo.cacheEvent(
       testSnapshot('e-1', policy: testPolicy()),
       source: EventAccessSource.read,
+      ticket: repo.readTicket(),
     );
 
     // The detail read serves no policy to a caller who may not read it, and
     // the server has no policy delete, so null is never news of one.
-    await repo.cacheEvent(testSnapshot('e-1'), source: EventAccessSource.read);
+    await repo.cacheEvent(
+      testSnapshot('e-1'),
+      source: EventAccessSource.read,
+      ticket: repo.readTicket(),
+    );
 
     expect((await repo.getEvent('e-1'))!.policy, testPolicy());
   });
@@ -477,6 +523,7 @@ void main() {
     await repo.cacheEvent(
       testSnapshot('e-1', policy: testPolicy()),
       source: EventAccessSource.read,
+      ticket: repo.readTicket(),
     );
     final changed = testPolicy(id: 'pol-2')
         .copyWith(maxAttendees: 10, allowGuestInvites: true);
@@ -484,6 +531,7 @@ void main() {
     await repo.cacheEvent(
       testSnapshot('e-1', policy: changed),
       source: EventAccessSource.read,
+      ticket: repo.readTicket(),
     );
 
     expect((await repo.getEvent('e-1'))!.policy, changed);
@@ -506,6 +554,7 @@ void main() {
         event: snapshot.event.copyWith(isDirty: true, isLocalOnly: true),
       ),
       source: EventAccessSource.attending,
+      ticket: repo.readTicket(),
     );
 
     final cached = (await repo.getEvent('e-1'))!.event;
@@ -532,7 +581,11 @@ void main() {
       addTearDown(watching.cancel);
       await pumpEventQueue();
 
-      await repo.cacheEvents(page, source: EventAccessSource.attending);
+      await repo.cacheEvents(
+        page,
+        source: EventAccessSource.attending,
+        ticket: repo.readTicket(),
+      );
       await pumpEventQueue();
 
       expect(listed, [0, 100]);
@@ -559,10 +612,12 @@ void main() {
           attendees: [_me, _other],
         ),
         source: EventAccessSource.read,
+        ticket: repo.readTicket(),
       );
       await repo.cacheEvent(
         testSnapshot('e-2', attendees: [mineOnTwo]),
         source: EventAccessSource.read,
+        ticket: repo.readTicket(),
       );
       final three = testSnapshot(
         'e-3',
@@ -571,13 +626,17 @@ void main() {
         occurrencePolicies: [testOccurrencePolicy('e-3-o1')],
       );
 
-      await repo.cacheEvents([
-        // As the list sends it: no roster, and here no policy.
-        testSnapshot('e-1', occurrences: [testOccurrence('o-3')]),
-        // A roster this user may not read, and no dates left.
-        testSnapshot('e-2', occurrences: const [], attendees: const []),
-        three,
-      ], source: EventAccessSource.attending);
+      await repo.cacheEvents(
+        [
+          // As the list sends it: no roster, and here no policy.
+          testSnapshot('e-1', occurrences: [testOccurrence('o-3')]),
+          // A roster this user may not read, and no dates left.
+          testSnapshot('e-2', occurrences: const [], attendees: const []),
+          three,
+        ],
+        source: EventAccessSource.attending,
+        ticket: repo.readTicket(),
+      );
 
       final one = (await repo.getEvent('e-1'))!;
       expect(one.occurrences.map((o) => o.id), ['o-3']);
@@ -603,23 +662,27 @@ void main() {
     test('an event named twice is written from its later snapshot', () async {
       // The page is one batch, so the earlier snapshot's occurrences would
       // otherwise be inserted beside the later one's, and collide.
-      await repo.cacheEvents([
-        testSnapshot(
-          'e-1',
-          title: 'Earlier',
-          occurrences: [testOccurrence('o-1')],
-          attendees: [_me],
-        ),
-        testSnapshot(
-          'e-1',
-          title: 'Later',
-          occurrences: [
-            testOccurrence('o-1'),
-            testOccurrence('o-2', sortOrder: 1),
-          ],
-          attendees: [_me, _other],
-        ),
-      ], source: EventAccessSource.attending);
+      await repo.cacheEvents(
+        [
+          testSnapshot(
+            'e-1',
+            title: 'Earlier',
+            occurrences: [testOccurrence('o-1')],
+            attendees: [_me],
+          ),
+          testSnapshot(
+            'e-1',
+            title: 'Later',
+            occurrences: [
+              testOccurrence('o-1'),
+              testOccurrence('o-2', sortOrder: 1),
+            ],
+            attendees: [_me, _other],
+          ),
+        ],
+        source: EventAccessSource.attending,
+        ticket: repo.readTicket(),
+      );
 
       final cached = (await repo.getEvent('e-1'))!;
       expect(cached.event.title, 'Later');

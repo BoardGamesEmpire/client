@@ -730,9 +730,11 @@ void main() {
     auth.authState = AuthStateAuthenticated(
       session: _session(userId: 'user-someone-else'),
     );
-    await scopeA.get<EventRepository>().cacheEvent(
+    final eventsOfA = scopeA.get<EventRepository>();
+    await eventsOfA.cacheEvent(
       testSnapshot('e-1', attendees: [testAttendee('att-1', userId: _kUserId)]),
       source: EventAccessSource.attending,
+      ticket: eventsOfA.readTicket(),
     );
 
     final eventsA = scopeA.get<EventRepository>();

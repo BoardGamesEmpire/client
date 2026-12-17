@@ -39,8 +39,11 @@ void main() {
   final mine = testAttendee('att-a', userId: _kUser, eventId: 'e1');
   final theirs = testAttendee('att-b', userId: _kOther, eventId: 'e1');
 
-  Future<void> cache(EventSnapshot snapshot) =>
-      repo.cacheEvent(snapshot, source: EventAccessSource.attending);
+  Future<void> cache(EventSnapshot snapshot) => repo.cacheEvent(
+    snapshot,
+    source: EventAccessSource.attending,
+    ticket: repo.readTicket(),
+  );
 
   Future<void> cacheWithRoster() =>
       cache(testSnapshot('e1', attendees: [mine, theirs]));
@@ -105,7 +108,11 @@ void main() {
 
   test('returns false when neither row is cached', () async {
     // Read by id, so the user has no `attending` row, and no roster.
-    await repo.cacheEvent(testSnapshot('e1'), source: EventAccessSource.read);
+    await repo.cacheEvent(
+      testSnapshot('e1'),
+      source: EventAccessSource.read,
+      ticket: repo.readTicket(),
+    );
     final before = await repo.lastWrite('e1');
 
     expect(await repo.cacheAttendee(maybe(mine)), isFalse);

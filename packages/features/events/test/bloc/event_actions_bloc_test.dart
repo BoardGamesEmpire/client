@@ -76,6 +76,7 @@ void main() {
 
   setUp(() {
     repository = _MockEventRepository();
+    when(() => repository.readTicket()).thenReturn(1);
     logger = _MockBgeLogger();
     calls = [];
     when(() => repository.removeDeletedEvent(any())).thenAnswer((_) async {
@@ -135,7 +136,11 @@ void main() {
   void verifyNoWrite() {
     verifyNever(() => repository.removeDeletedEvent(any()));
     verifyNever(
-      () => repository.forgetEvent(any(), lastWrite: any(named: 'lastWrite')),
+      () => repository.forgetEvent(
+        any(),
+        lastWrite: any(named: 'lastWrite'),
+        ticket: any(named: 'ticket'),
+      ),
     );
     verifyNever(() => repository.lastWrite(any()));
   }
@@ -197,8 +202,11 @@ void main() {
         expect(calls, ['delete', 'remove']);
         verify(() => repository.removeDeletedEvent('e-1')).called(1);
         verifyNever(
-          () =>
-              repository.forgetEvent(any(), lastWrite: any(named: 'lastWrite')),
+          () => repository.forgetEvent(
+            any(),
+            lastWrite: any(named: 'lastWrite'),
+            ticket: any(named: 'ticket'),
+          ),
         );
         expect(bloc.state.outcome!.rereads, isFalse);
       },
@@ -581,6 +589,7 @@ void main() {
         attendees: const [],
       ),
       source: EventAccessSource.read,
+      ticket: cached.readTicket(),
     );
 
     setUp(() async {
@@ -1065,6 +1074,7 @@ void main() {
             attendees: const [],
           ),
           source: EventAccessSource.read,
+          ticket: cached.readTicket(),
         ),
       );
 

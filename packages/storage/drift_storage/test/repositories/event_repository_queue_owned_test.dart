@@ -75,6 +75,7 @@ void main() {
         attendees: [testAttendee('att-me', userId: _kUserId, eventId: id)],
       ),
       source: EventAccessSource.attending,
+      ticket: repo.readTicket(),
     );
     await mark(id);
   }
@@ -93,6 +94,7 @@ void main() {
       ],
     ),
     source: EventAccessSource.attending,
+    ticket: repo.readTicket(),
   );
 
   Future<void> expectLeftAlone(
@@ -140,6 +142,7 @@ void main() {
           occurrencePolicies: rules,
         ),
         source: EventAccessSource.read,
+        ticket: repo.readTicket(),
       );
       await markDirty('e-1');
 
@@ -154,6 +157,7 @@ void main() {
           occurrencePolicies: const [],
         ),
         source: EventAccessSource.read,
+        ticket: repo.readTicket(),
       );
 
       final cached = (await repo.getEvent('e-1'))!;
@@ -168,6 +172,7 @@ void main() {
       await repo.cacheEvent(
         testSnapshot(id),
         source: EventAccessSource.attending,
+        ticket: repo.readTicket(),
       );
     }
     await markDirty('e-1');
@@ -177,6 +182,7 @@ void main() {
       await repo.cacheEvent(
         testSnapshot('e-1'),
         source: EventAccessSource.read,
+        ticket: repo.readTicket(),
       ),
       isFalse,
     );
@@ -184,6 +190,7 @@ void main() {
       await repo.cacheEvent(
         testSnapshot('e-2'),
         source: EventAccessSource.read,
+        ticket: repo.readTicket(),
       ),
       isFalse,
     );
@@ -191,6 +198,7 @@ void main() {
       await repo.cacheEvent(
         testSnapshot('e-3'),
         source: EventAccessSource.read,
+        ticket: repo.readTicket(),
       ),
       isTrue,
     );
@@ -199,6 +207,7 @@ void main() {
       await repo.cacheEvent(
         testSnapshot('e-4'),
         source: EventAccessSource.read,
+        ticket: repo.readTicket(),
       ),
       isTrue,
     );
@@ -219,10 +228,14 @@ void main() {
     final ownedBefore = await repo.getEvent('e-owned');
     final ownedRowBefore = await row('e-owned');
 
-    await repo.cacheEvents([
-      testSnapshot('e-owned', title: 'Renamed on the server'),
-      testSnapshot('e-new', title: 'From the page'),
-    ], source: EventAccessSource.attending);
+    await repo.cacheEvents(
+      [
+        testSnapshot('e-owned', title: 'Renamed on the server'),
+        testSnapshot('e-new', title: 'From the page'),
+      ],
+      source: EventAccessSource.attending,
+      ticket: repo.readTicket(),
+    );
 
     expect(await repo.getEvent('e-owned'), ownedBefore);
     expect(await row('e-owned'), ownedRowBefore);
@@ -252,9 +265,13 @@ void main() {
     await cacheOwned('e-1', markDirty);
     final counterBefore = await db.select(db.eventGenerationTable).getSingle();
 
-    await repo.cacheEvents([
-      testSnapshot('e-1', title: 'Renamed on the server'),
-    ], source: EventAccessSource.attending);
+    await repo.cacheEvents(
+      [
+        testSnapshot('e-1', title: 'Renamed on the server'),
+      ],
+      source: EventAccessSource.attending,
+      ticket: repo.readTicket(),
+    );
 
     expect(await db.select(db.eventGenerationTable).getSingle(), counterBefore);
     expect((await row('e-1')).title, 'Game night');
@@ -268,10 +285,12 @@ void main() {
       await repo.cacheEvent(
         testSnapshot('e-owned', title: 'Renamed on the server'),
         source: EventAccessSource.attending,
+        ticket: repo.readTicket(),
       );
       await repo.cacheEvent(
         testSnapshot('e-new', title: 'From inside'),
         source: EventAccessSource.attending,
+        ticket: repo.readTicket(),
       );
     });
 

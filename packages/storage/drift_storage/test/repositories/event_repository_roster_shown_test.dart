@@ -47,6 +47,7 @@ void main() {
       repo.cacheEvent(
         testSnapshot('e-1', attendees: attendees),
         source: EventAccessSource.read,
+        ticket: repo.readTicket(),
       );
 
   List<String?> users(EventSnapshot? s) => [
@@ -70,6 +71,7 @@ void main() {
     await g.cacheEvent(
       testSnapshot('e-1'),
       source: EventAccessSource.household,
+      ticket: g.readTicket(),
     );
 
     expect((await g.getEvent('e-1'))!.attendees, isEmpty);
@@ -134,7 +136,14 @@ void main() {
     await read(b, roster([_kA, _kH]));
     final event = await db.select(db.eventsTable).getSingle();
 
-    expect(await b.forgetEvent('e-1', lastWrite: event.generation), isTrue);
+    expect(
+      await b.forgetEvent(
+        'e-1',
+        lastWrite: event.generation,
+        ticket: b.readTicket(),
+      ),
+      isTrue,
+    );
     expect(await b.getEvent('e-1'), isNull);
   });
 
@@ -147,12 +156,14 @@ void main() {
     await b.cacheEvent(
       testSnapshot('e-1'),
       source: EventAccessSource.attending,
+      ticket: b.readTicket(),
     );
     expect(users(await b.getEvent('e-1')), [_kA, _kH]);
 
     final purged = await b.purgeAttendanceAbsentFrom(
       const {},
       purgeable: await b.purgeableAttendance(),
+      ticket: b.readTicket(),
     );
 
     expect(purged, {'e-1'});
@@ -168,6 +179,7 @@ void main() {
     await b.cacheEvent(
       testSnapshot('e-1'),
       source: EventAccessSource.household,
+      ticket: b.readTicket(),
     );
 
     final purged = await b.purgeHouseholdEventsAbsentFrom(
@@ -195,6 +207,7 @@ void main() {
         await b.cacheEvent(
           testSnapshot('e-1', attendees: const []),
           source: source,
+          ticket: b.readTicket(),
         );
         expect(users(await b.getEvent('e-1')), [_kA, _kH], reason: '$source');
       }

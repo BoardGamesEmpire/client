@@ -244,15 +244,25 @@ void main() {
 
   setUp(() {
     repository = _MockEventRepository();
+    when(() => repository.readTicket()).thenReturn(1);
     cache = StreamController<EventDetail?>.broadcast();
     lease = FakeSessionLease();
     heldRead = null;
     when(() => repository.watchEvent(any())).thenAnswer((_) => cache.stream);
-    when(() => repository.cacheEvent(any(), source: any(named: 'source')))
-        .thenAnswer((_) async => true);
+    when(
+      () => repository.cacheEvent(
+        any(),
+        source: any(named: 'source'),
+        ticket: any(named: 'ticket'),
+      ),
+    ).thenAnswer((_) async => true);
     when(() => repository.lastWrite(any())).thenAnswer((_) async => 7);
     when(
-      () => repository.forgetEvent(any(), lastWrite: any(named: 'lastWrite')),
+      () => repository.forgetEvent(
+        any(),
+        lastWrite: any(named: 'lastWrite'),
+        ticket: any(named: 'ticket'),
+      ),
     ).thenAnswer((_) async => true);
     when(() => repository.removeDeletedEvent(any()))
         .thenAnswer((_) async => true);
@@ -3751,7 +3761,11 @@ void main() {
       expect(toneOf(tester), BgeBannerTone.success);
       verify(() => repository.removeDeletedEvent('e-1')).called(1);
       verifyNever(
-        () => repository.forgetEvent(any(), lastWrite: any(named: 'lastWrite')),
+        () => repository.forgetEvent(
+          any(),
+          lastWrite: any(named: 'lastWrite'),
+          ticket: any(named: 'ticket'),
+        ),
       );
 
       cache.add(null);
@@ -4479,7 +4493,11 @@ void main() {
       // And the read's copy reaches the screen through the cache, as the
       // repository's watch delivers it.
       when(
-        () => repository.cacheEvent(any(), source: any(named: 'source')),
+        () => repository.cacheEvent(
+          any(),
+          source: any(named: 'source'),
+          ticket: any(named: 'ticket'),
+        ),
       ).thenAnswer((invocation) async {
         final snapshot = invocation.positionalArguments.single as EventSnapshot;
         cached = EventDetail(snapshot: snapshot, attendance: cached.attendance);
@@ -6737,7 +6755,11 @@ void main() {
       ];
       var read = 0;
       when(
-        () => repository.cacheEvent(any(), source: any(named: 'source')),
+        () => repository.cacheEvent(
+          any(),
+          source: any(named: 'source'),
+          ticket: any(named: 'ticket'),
+        ),
       ).thenAnswer((invocation) async {
         cache.add(
           EventDetail(
@@ -6786,7 +6808,11 @@ void main() {
       // date moved, so it can't be trusted to show it.
       final reads = <Completer<EventSnapshot>>[];
       when(
-        () => repository.cacheEvent(any(), source: any(named: 'source')),
+        () => repository.cacheEvent(
+          any(),
+          source: any(named: 'source'),
+          ticket: any(named: 'ticket'),
+        ),
       ).thenAnswer((invocation) async {
         cache.add(
           EventDetail(
@@ -8498,7 +8524,11 @@ void main() {
         'answer back', (tester) async {
       // The server saved Maybe, and the answer was lost.
       when(
-        () => repository.cacheEvent(any(), source: any(named: 'source')),
+        () => repository.cacheEvent(
+          any(),
+          source: any(named: 'source'),
+          ticket: any(named: 'ticket'),
+        ),
       ).thenAnswer((invocation) async {
         final snapshot = invocation.positionalArguments.first as EventSnapshot;
         final row = snapshot.attendees!.firstWhere((a) => a.id == 'att-me');
@@ -9097,15 +9127,20 @@ void main() {
     ) async {
       // Removed on another device: the read after the remove shows the
       // roster without them.
-      when(() => repository.cacheEvent(any(), source: any(named: 'source')))
-          .thenAnswer((invocation) async {
-            cached = EventDetail(
-              snapshot: invocation.positionalArguments.first as EventSnapshot,
-              attendance: cached.attendance,
-            );
-            cache.add(cached);
-            return true;
-          });
+      when(
+        () => repository.cacheEvent(
+          any(),
+          source: any(named: 'source'),
+          ticket: any(named: 'ticket'),
+        ),
+      ).thenAnswer((invocation) async {
+        cached = EventDetail(
+          snapshot: invocation.positionalArguments.first as EventSnapshot,
+          attendance: cached.attendance,
+        );
+        cache.add(cached);
+        return true;
+      });
       var served = viewed().snapshot;
       final remote = answering(
         read: (_) => served,

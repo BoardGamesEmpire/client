@@ -34,8 +34,11 @@ void main() {
 
   tearDown(() => db.close());
 
-  Future<void> cache(EventSnapshot snapshot) =>
-      repo.cacheEvent(snapshot, source: EventAccessSource.attending);
+  Future<void> cache(EventSnapshot snapshot) => repo.cacheEvent(
+    snapshot,
+    source: EventAccessSource.attending,
+    ticket: repo.readTicket(),
+  );
 
   Future<void> markLocalOnly(String id) =>
       (db.update(db.eventsTable)..where((t) => t.id.equals(id))).write(

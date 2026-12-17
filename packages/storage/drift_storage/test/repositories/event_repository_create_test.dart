@@ -415,6 +415,7 @@ void main() {
       await repo.cacheEvent(
         testSnapshot('ev-cached'),
         source: EventAccessSource.attending,
+        ticket: repo.readTicket(),
       );
       final before = await repo.lastWrite('ev-cached');
 
@@ -481,6 +482,7 @@ void main() {
       await repo.cacheEvent(
         serverCopy(title: 'From the hydrate'),
         source: EventAccessSource.attending,
+        ticket: repo.readTicket(),
       );
       expect(await repo.watchAttendingEvents().first, hasLength(2));
 
@@ -524,7 +526,11 @@ void main() {
       // The create's answer was lost, a hydrate cached the event it made,
       // and it was deleted before the retry replayed the create.
       final created = await repo.create(fixedDraft());
-      await repo.cacheEvent(serverCopy(), source: EventAccessSource.attending);
+      await repo.cacheEvent(
+        serverCopy(),
+        source: EventAccessSource.attending,
+        ticket: repo.readTicket(),
+      );
       final b = repoFor(_kUserB);
       // B's own detail read, which carries the dates' rules.
       await b.cacheEvent(
@@ -532,6 +538,7 @@ void main() {
           occurrencePolicies: [testOccurrencePolicy('ev-server-o1')],
         ),
         source: EventAccessSource.read,
+        ticket: b.readTicket(),
       );
       // So the empty inventory below is the delete's, not an unwritten
       // fixture's.
@@ -642,7 +649,11 @@ void main() {
       // was lost, and the creator left it before the retry replayed it.
       final created = await repo.create(fixedDraft());
       final server = serverCopy();
-      await repo.cacheEvent(server, source: EventAccessSource.attending);
+      await repo.cacheEvent(
+        server,
+        source: EventAccessSource.attending,
+        ticket: repo.readTicket(),
+      );
 
       await repo.reconcileCreatedEvent(
         server.copyWith(
@@ -683,6 +694,7 @@ void main() {
       await repo.cacheEvent(
         server.copyWith(attendees: named),
         source: EventAccessSource.attending,
+        ticket: repo.readTicket(),
       );
 
       await repo.reconcileCreatedEvent(
@@ -797,6 +809,7 @@ void main() {
       await repo.cacheEvent(
         testSnapshot('ev-other'),
         source: EventAccessSource.attending,
+        ticket: repo.readTicket(),
       );
       final created = await repo.create(fixedDraft());
       final emissions = <EventDetail?>[];

@@ -105,7 +105,11 @@ enum EventDetailReadOutcome {
 /// a read refused the policy carries neither. [cacheWritten] says the
 /// cache wrote what a read that succeeded carried, which it doesn't for an
 /// event the sync queue owns (`EventRepository.cacheEvent`), so that only a
-/// written read waits for the cache to answer (#1063). [eventId] is the id
+/// written read waits for the cache to answer (#1063). [cacheHolds] says
+/// the cache held the event for this user once the read's write was made,
+/// whether or not it took the read's details: a read the cache refused
+/// outright, as for an event deleted or forgotten after its request went
+/// out, waits on no answer (#589). [eventId] is the id
 /// it read, which the bloc may have followed a move off since (#499): the
 /// answer is about that id alone.
 final class EventDetailReadSettled extends EventDetailEvent {
@@ -115,6 +119,7 @@ final class EventDetailReadSettled extends EventDetailEvent {
     this.rosterWithheld = false,
     this.carriedOccurrencePolicies = false,
     this.cacheWritten = false,
+    this.cacheHolds = false,
   });
 
   final EventDetailReadOutcome outcome;
@@ -122,6 +127,7 @@ final class EventDetailReadSettled extends EventDetailEvent {
   final bool rosterWithheld;
   final bool carriedOccurrencePolicies;
   final bool cacheWritten;
+  final bool cacheHolds;
 
   @override
   List<Object?> get props => [
@@ -130,6 +136,7 @@ final class EventDetailReadSettled extends EventDetailEvent {
     rosterWithheld,
     carriedOccurrencePolicies,
     cacheWritten,
+    cacheHolds,
   ];
 }
 

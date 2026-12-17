@@ -64,13 +64,23 @@ void main() {
 
   setUp(() {
     repository = _MockEventRepository();
+    when(() => repository.readTicket()).thenReturn(1);
     cache = StreamController<EventDetail?>();
     when(() => repository.watchEvent('e-1')).thenAnswer((_) => cache.stream);
-    when(() => repository.cacheEvent(any(), source: any(named: 'source')))
-        .thenAnswer((_) async => true);
+    when(
+      () => repository.cacheEvent(
+        any(),
+        source: any(named: 'source'),
+        ticket: any(named: 'ticket'),
+      ),
+    ).thenAnswer((_) async => true);
     when(() => repository.lastWrite(any())).thenAnswer((_) async => 7);
     when(
-      () => repository.forgetEvent(any(), lastWrite: any(named: 'lastWrite')),
+      () => repository.forgetEvent(
+        any(),
+        lastWrite: any(named: 'lastWrite'),
+        ticket: any(named: 'ticket'),
+      ),
     ).thenAnswer((_) async => true);
   });
 
@@ -171,8 +181,13 @@ void main() {
       await settle();
 
       expect(remote.detailRequests, ['e-1']);
-      verify(() => repository.cacheEvent(fresh, source: EventAccessSource.read))
-          .called(1);
+      verify(
+        () => repository.cacheEvent(
+          fresh,
+          source: EventAccessSource.read,
+          ticket: any(named: 'ticket'),
+        ),
+      ).called(1);
 
       // The watch delivers what the read wrote. A second emission is not a
       // second open, so it reads nothing more.
@@ -249,14 +264,23 @@ void main() {
 
       expect(bloc.state, readyWith(refreshFailed: isTrue));
       verifyNever(
-        () => repository.forgetEvent(any(), lastWrite: any(named: 'lastWrite')),
+        () => repository.forgetEvent(
+          any(),
+          lastWrite: any(named: 'lastWrite'),
+          ticket: any(named: 'ticket'),
+        ),
       );
     });
 
     test('a write that fails after a good read is a failed read', () async {
       final logger = _MockBgeLogger();
-      when(() => repository.cacheEvent(any(), source: any(named: 'source')))
-          .thenThrow(StateError('database closed'));
+      when(
+        () => repository.cacheEvent(
+          any(),
+          source: any(named: 'source'),
+          ticket: any(named: 'ticket'),
+        ),
+      ).thenThrow(StateError('database closed'));
       final bloc = build(
         remote: FakeEventRemote.detail((_) => _snapshot()),
         logger: logger,
@@ -288,8 +312,13 @@ void main() {
       cache.add(null);
       await settle();
 
-      verify(() => repository.cacheEvent(fresh, source: EventAccessSource.read))
-          .called(1);
+      verify(
+        () => repository.cacheEvent(
+          fresh,
+          source: EventAccessSource.read,
+          ticket: any(named: 'ticket'),
+        ),
+      ).called(1);
       expect(bloc.state, const EventDetailLoading());
 
       cache.add(_detail(snapshot: fresh));
@@ -327,7 +356,11 @@ void main() {
         await settle();
 
         verify(
-          () => repository.cacheEvent(any(), source: EventAccessSource.read),
+          () => repository.cacheEvent(
+            any(),
+            source: EventAccessSource.read,
+            ticket: any(named: 'ticket'),
+          ),
         ).called(1);
       },
     );
@@ -429,16 +462,217 @@ void main() {
     });
   });
 
+  group('two reads of one event over the real cache (#589)', () {
+    // Open an event, go back and open it again while the first read is out:
+    // two blocs each send a read, and the first one's answer can land last.
+    late ServerDatabase db;
+    late EventRepositoryImpl cached;
+
+    setUp(() {
+      db = inMemoryServerDatabase();
+      cached = EventRepositoryImpl(
+        db,
+        userId: 'user-me',
+        syncQueue: SyncQueueRepositoryImpl(
+          db,
+          const LocalClockService(),
+          userId: 'user-me',
+        ),
+        clock: const LocalClockService(),
+      );
+    });
+
+    tearDown(() => db.close());
+
+    /// A detail bloc for `e-1` over the real cache, whose read is answered by
+    /// the returned completer, and that has sent it.
+    Future<
+      ({
+        EventDetailBloc bloc,
+        FakeEventRemote remote,
+        Completer<EventSnapshot> answer,
+      })
+    >
+    open() async {
+      final answer = Completer<EventSnapshot>();
+      final remote = FakeEventRemote.detail((_) => answer.future);
+      final bloc = EventDetailBloc(
+        eventId: 'e-1',
+        repository: cached,
+        remote: remote,
+      );
+      addTearDown(bloc.close);
+      while (remote.detailRequests.isEmpty) {
+        await pumpEventQueue();
+      }
+      return (bloc: bloc, remote: remote, answer: answer);
+    }
+
+    Future<void> cacheOnce() => cached.cacheEvent(
+      _snapshot(title: 'Cached'),
+      source: EventAccessSource.read,
+      ticket: cached.readTicket(),
+    );
+
+    test("the first read's 200 landing after the second's leaves the second "
+        'cached', () async {
+      final first = await open();
+      final second = await open();
+
+      second.answer.complete(_snapshot(title: 'Second'));
+      await pumpEventQueue();
+      first.answer.complete(_snapshot(title: 'First'));
+      await pumpEventQueue();
+
+      expect((await cached.getEvent('e-1'))?.event.title, 'Second');
+    });
+
+    test("the first read's 200 landing after the second's waits on no cache "
+        'answer', () async {
+      final first = await open();
+      final second = await open();
+      final policy = EventPolicy(
+        id: 'p-1',
+        eventId: 'e-1',
+        allowMemberInvites: true,
+        allowGuestInvites: false,
+        restrictToGameCategories: false,
+        requireHostApprovalToJoin: false,
+        allowSpectators: false,
+        strictCapacity: false,
+        gameAdditionMode: GameAdditionMode.direct,
+        restrictToAttendeePool: false,
+        voteThresholdType: VoteThresholdType.simpleMajority,
+        voteQuorumType: VoteQuorumType.none,
+        voteEligibility: VoteEligibility.allAttendees,
+        interestedWeight: InterestedWeight.asAbstain,
+        createdAt: DateTime.utc(2026),
+        updatedAt: DateTime.utc(2026),
+      );
+
+      second.answer.complete(_snapshot(title: 'Second'));
+      await pumpEventQueue();
+      first.answer.complete(
+        _snapshot(
+          title: 'First',
+        ).copyWith(policy: policy, occurrencePolicies: const []),
+      );
+      await pumpEventQueue();
+
+      // Its details were refused, so nothing is on its way to the cache.
+      final state = first.bloc.state as EventDetailReady;
+      expect(state.occurrencePoliciesArriving, isFalse);
+      expect(state.reading, isFalse);
+    });
+
+    test("the first read's 200 landing after the second's 404 leaves an event "
+        'nothing was cached for forgotten', () async {
+      // Opened from a link: nothing is cached when either read goes out.
+      final first = await open();
+      final second = await open();
+
+      second.answer.completeError(const EventRemoteNotFoundException('gone'));
+      await second.bloc.stream
+          .firstWhere((state) => state is EventDetailNotFound)
+          .timeout(const Duration(seconds: 5));
+
+      first.answer.complete(_snapshot(title: 'First'));
+      await pumpEventQueue();
+
+      expect(await cached.getEvent('e-1'), isNull);
+      expect(await db.select(db.eventAccessTable).get(), isEmpty);
+      // The cache refused its copy outright, so no answer is on its way:
+      // the screen it opened settles rather than spinning.
+      expect(first.bloc.state, isA<EventDetailNotFound>());
+    });
+
+    test("the first read's 200 landing after the second's 404 leaves the "
+        'event forgotten', () async {
+      await cacheOnce();
+      final first = await open();
+      final second = await open();
+
+      second.answer.completeError(
+        const EventRemoteNotFoundException('gone'),
+      );
+      await second.bloc.stream
+          .firstWhere((state) => state is EventDetailNotFound)
+          .timeout(const Duration(seconds: 5));
+      expect(await cached.getEvent('e-1'), isNull);
+
+      first.answer.complete(_snapshot(title: 'First'));
+      await pumpEventQueue();
+
+      expect(await cached.getEvent('e-1'), isNull);
+      expect(await db.select(db.eventAccessTable).get(), isEmpty);
+      // The cache refused its copy outright, so no answer is on its way:
+      // the screen it opened settles rather than spinning.
+      expect(first.bloc.state, isA<EventDetailNotFound>());
+    });
+  });
+
+  group('the ticket (#589)', () {
+    test('the detail read writes with the ticket it took before its request '
+        '(#589)', () async {
+      final order = <String>[];
+      when(() => repository.readTicket()).thenAnswer((_) {
+        order.add('ticket');
+        return 41;
+      });
+      final fresh = _snapshot(title: 'Game night, moved');
+      final bloc = build(
+        remote: FakeEventRemote.detail((_) {
+          order.add('request');
+          return fresh;
+        }),
+      );
+      addTearDown(bloc.close);
+
+      cache.add(_detail());
+      await settle();
+
+      expect(order, ['ticket', 'request']);
+      verify(
+        () => repository.cacheEvent(
+          fresh,
+          source: EventAccessSource.read,
+          ticket: 41,
+        ),
+      ).called(1);
+    });
+
+    test('the detail read forgets with the ticket it took before its request '
+        '(#589)', () async {
+      when(() => repository.readTicket()).thenReturn(42);
+      final bloc = build(
+        remote: failing(const EventRemoteNotFoundException('gone')),
+      );
+      addTearDown(bloc.close);
+
+      cache.add(_detail());
+      await settle();
+
+      verify(
+        () => repository.forgetEvent('e-1', lastWrite: 7, ticket: 42),
+      ).called(1);
+    });
+  });
+
   group('when the server answers 404', () {
     test('a 404 forgets the event and stays not found', () async {
       // An event the user attends, so the forget empties the cache under the
       // screen and takes it off the overview. The watch answers the forget's
       // write while it runs, as the repository's would.
-      when(() => repository.forgetEvent('e-1', lastWrite: 7))
-          .thenAnswer((_) async {
-            cache.add(null);
-            return true;
-          });
+      when(
+        () => repository.forgetEvent(
+          'e-1',
+          lastWrite: 7,
+          ticket: any(named: 'ticket'),
+        ),
+      ).thenAnswer((_) async {
+        cache.add(null);
+        return true;
+      });
       final bloc = build(
         remote: failing(const EventRemoteNotFoundException('gone')),
       );
@@ -448,7 +682,13 @@ void main() {
       cache.add(_detail(attendance: _attending(EventRole.participant)));
       await settle();
 
-      verify(() => repository.forgetEvent('e-1', lastWrite: 7)).called(1);
+      verify(
+        () => repository.forgetEvent(
+          'e-1',
+          lastWrite: 7,
+          ticket: any(named: 'ticket'),
+        ),
+      ).called(1);
       expect(bloc.state, const EventDetailNotFound());
 
       cache.add(null);
@@ -482,8 +722,13 @@ void main() {
 
     test('a forget that fails is logged, and the event is not found', () async {
       final logger = _MockBgeLogger();
-      when(() => repository.forgetEvent('e-1', lastWrite: 7))
-          .thenThrow(StateError('database closed'));
+      when(
+        () => repository.forgetEvent(
+          'e-1',
+          lastWrite: 7,
+          ticket: any(named: 'ticket'),
+        ),
+      ).thenThrow(StateError('database closed'));
       final bloc = build(
         remote: failing(const EventRemoteNotFoundException('gone')),
         logger: logger,
@@ -517,7 +762,13 @@ void main() {
       read.completeError(const EventRemoteNotFoundException('gone'));
       await settle();
 
-      verify(() => repository.forgetEvent('e-1', lastWrite: 7)).called(1);
+      verify(
+        () => repository.forgetEvent(
+          'e-1',
+          lastWrite: 7,
+          ticket: any(named: 'ticket'),
+        ),
+      ).called(1);
       expect(bloc.state, const EventDetailNotFound());
     });
 
@@ -534,7 +785,13 @@ void main() {
       read.completeError(const EventRemoteNotFoundException('gone'));
       await settle();
 
-      verify(() => repository.forgetEvent('e-1', lastWrite: 7)).called(1);
+      verify(
+        () => repository.forgetEvent(
+          'e-1',
+          lastWrite: 7,
+          ticket: any(named: 'ticket'),
+        ),
+      ).called(1);
     });
 
     test('a write that overtakes the 404 wins', () async {
@@ -549,8 +806,13 @@ void main() {
       await settle();
       final newer = _detail(snapshot: _snapshot(title: 'Game night, again'));
       when(() => repository.lastWrite('e-1')).thenAnswer((_) async => 8);
-      when(() => repository.forgetEvent('e-1', lastWrite: 7))
-          .thenAnswer((_) async => false);
+      when(
+        () => repository.forgetEvent(
+          'e-1',
+          lastWrite: 7,
+          ticket: any(named: 'ticket'),
+        ),
+      ).thenAnswer((_) async => false);
       cache.add(newer);
       read.completeError(const EventRemoteNotFoundException('gone'));
       await settle();
@@ -566,8 +828,13 @@ void main() {
     test('a forget the sync queue declines leaves the 404 standing', () async {
       // Declined with nothing written since: the event is dirty, say. That
       // is no newer answer than the server's.
-      when(() => repository.forgetEvent('e-1', lastWrite: 7))
-          .thenAnswer((_) async => false);
+      when(
+        () => repository.forgetEvent(
+          'e-1',
+          lastWrite: 7,
+          ticket: any(named: 'ticket'),
+        ),
+      ).thenAnswer((_) async => false);
       final bloc = build(
         remote: failing(const EventRemoteNotFoundException('gone')),
       );
@@ -591,22 +858,32 @@ void main() {
       cache.add(null);
       await settle();
       when(() => repository.lastWrite('e-1')).thenAnswer((_) async => 8);
+      // The repository finds the event cached by now and records nothing.
+      when(
+        () => repository.forgetEvent(
+          any(),
+          lastWrite: any(named: 'lastWrite'),
+          ticket: any(named: 'ticket'),
+        ),
+      ).thenAnswer((_) async => false);
       read.completeError(const EventRemoteNotFoundException('gone'));
       await settle();
       cache.add(_detail());
       await settle();
 
-      verifyNever(
-        () => repository.forgetEvent(any(), lastWrite: any(named: 'lastWrite')),
-      );
       expect(bloc.state, readyWith(detail: _detail(), refreshFailed: isFalse));
       expect(states, isNot(contains(const EventDetailError())));
     });
 
     test('a retry while the forget decides reads nothing', () async {
       final forgotten = Completer<bool>();
-      when(() => repository.forgetEvent('e-1', lastWrite: 7))
-          .thenAnswer((_) => forgotten.future);
+      when(
+        () => repository.forgetEvent(
+          'e-1',
+          lastWrite: 7,
+          ticket: any(named: 'ticket'),
+        ),
+      ).thenAnswer((_) => forgotten.future);
       final remote = failing(const EventRemoteNotFoundException('gone'));
       final bloc = build(remote: remote);
       addTearDown(bloc.close);
@@ -622,8 +899,17 @@ void main() {
       expect(bloc.state, const EventDetailNotFound());
     });
 
-    test('a 404 over nothing cached forgets nothing', () async {
+    test('a 404 over nothing cached has nothing to forget, and still keeps '
+        'the 404 (#589)', () async {
       when(() => repository.lastWrite('e-1')).thenAnswer((_) async => null);
+      when(() => repository.readTicket()).thenReturn(5);
+      when(
+        () => repository.forgetEvent(
+          any(),
+          lastWrite: any(named: 'lastWrite'),
+          ticket: any(named: 'ticket'),
+        ),
+      ).thenAnswer((_) async => false);
       final bloc = build(
         remote: failing(const EventRemoteNotFoundException('gone')),
       );
@@ -633,9 +919,11 @@ void main() {
       await settle();
 
       expect(bloc.state, const EventDetailNotFound());
-      verifyNever(
-        () => repository.forgetEvent(any(), lastWrite: any(named: 'lastWrite')),
-      );
+      // With no mark, so the repository records the removal at the ticket
+      // and deletes nothing.
+      verify(
+        () => repository.forgetEvent('e-1', lastWrite: null, ticket: 5),
+      ).called(1);
     });
 
     test('a retry in not found reads and forgets nothing more', () async {
@@ -649,7 +937,13 @@ void main() {
       await settle();
 
       expect(remote.detailRequests, ['e-1']);
-      verify(() => repository.forgetEvent('e-1', lastWrite: 7)).called(1);
+      verify(
+        () => repository.forgetEvent(
+          'e-1',
+          lastWrite: 7,
+          ticket: any(named: 'ticket'),
+        ),
+      ).called(1);
       expect(bloc.state, const EventDetailNotFound());
     });
   });
@@ -690,7 +984,11 @@ void main() {
 
         expect(remote.detailRequests, ['e-1']);
         verifyNever(
-          () => repository.cacheEvent(any(), source: any(named: 'source')),
+          () => repository.cacheEvent(
+            any(),
+            source: any(named: 'source'),
+            ticket: any(named: 'ticket'),
+          ),
         );
         expect(bloc.state, readyWith(detail: _detail(), refreshFailed: isTrue));
       },
@@ -709,7 +1007,11 @@ void main() {
       await settle();
 
       verifyNever(
-        () => repository.forgetEvent(any(), lastWrite: any(named: 'lastWrite')),
+        () => repository.forgetEvent(
+          any(),
+          lastWrite: any(named: 'lastWrite'),
+          ticket: any(named: 'ticket'),
+        ),
       );
       expect(bloc.state, readyWith(refreshFailed: isTrue, canRetry: isTrue));
     });
@@ -725,8 +1027,13 @@ void main() {
       cache.add(_detail());
       await settle();
 
-      verify(() => repository.cacheEvent(fresh, source: EventAccessSource.read))
-          .called(1);
+      verify(
+        () => repository.cacheEvent(
+          fresh,
+          source: EventAccessSource.read,
+          ticket: any(named: 'ticket'),
+        ),
+      ).called(1);
       expect(bloc.state, readyWith(refreshFailed: isFalse));
     });
 
@@ -769,7 +1076,11 @@ void main() {
 
     expect(remote.detailRequests, isEmpty);
     verifyNever(
-      () => repository.forgetEvent(any(), lastWrite: any(named: 'lastWrite')),
+      () => repository.forgetEvent(
+        any(),
+        lastWrite: any(named: 'lastWrite'),
+        ticket: any(named: 'ticket'),
+      ),
     );
     expect(
       bloc.state,
@@ -1025,6 +1336,7 @@ void main() {
         () => repository.forgetEvent(
           'ev-server',
           lastWrite: any(named: 'lastWrite'),
+          ticket: any(named: 'ticket'),
         ),
       );
       expect(
@@ -1226,16 +1538,26 @@ void main() {
     test('keeps reading until the read has been written', () async {
       // The 200 that undoes a delete is the cache write, not the response.
       final write = Completer<bool>();
-      when(() => repository.cacheEvent(any(), source: any(named: 'source')))
-          .thenAnswer((_) => write.future);
+      when(
+        () => repository.cacheEvent(
+          any(),
+          source: any(named: 'source'),
+          ticket: any(named: 'ticket'),
+        ),
+      ).thenAnswer((_) => write.future);
       final bloc = build(remote: FakeEventRemote.detail((_) => _snapshot()));
       addTearDown(bloc.close);
 
       cache.add(_detail());
       await settle();
 
-      verify(() => repository.cacheEvent(any(), source: EventAccessSource.read))
-          .called(1);
+      verify(
+        () => repository.cacheEvent(
+          any(),
+          source: EventAccessSource.read,
+          ticket: any(named: 'ticket'),
+        ),
+      ).called(1);
       expect(bloc.state, readyWith(reading: true));
 
       write.complete(true);
@@ -1383,6 +1705,32 @@ void main() {
       );
     });
 
+    test('a read whose details a newer copy had written has nothing '
+        'arriving: the cache never answers it (#589)', () async {
+      // The cache says it wrote none of it, as it does for a copy older than
+      // one it holds, and its watch is distinct, so it will not emit.
+      when(
+        () => repository.cacheEvent(
+          any(),
+          source: any(named: 'source'),
+          ticket: any(named: 'ticket'),
+        ),
+      ).thenAnswer((_) async => false);
+      final read = Completer<EventSnapshot>();
+      final bloc = build(remote: FakeEventRemote.detail((_) => read.future));
+      addTearDown(bloc.close);
+
+      cache.add(_detail());
+      await settle();
+      read.complete(withRules);
+      await settle();
+
+      expect(
+        bloc.state,
+        readyWith(reading: false, occurrencePoliciesArriving: false),
+      );
+    });
+
     test('a read refused the policy has nothing arriving: the cache may '
         'never answer', () async {
       // The server serves `occurrencePolicies: []` beside `policy: null`,
@@ -1424,7 +1772,11 @@ void main() {
     test('a read whose write the cache declined, as for an event the sync '
         'queue owns, has nothing arriving: the cache never answers', () async {
       when(
-        () => repository.cacheEvent(any(), source: any(named: 'source')),
+        () => repository.cacheEvent(
+          any(),
+          source: any(named: 'source'),
+          ticket: any(named: 'ticket'),
+        ),
       ).thenAnswer((_) async => false);
 
       final bloc = await settleOver(_detail(), withRules);
