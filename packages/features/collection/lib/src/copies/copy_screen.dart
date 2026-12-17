@@ -9,7 +9,6 @@ import 'package:game_collection/src/copies/copy_event.dart';
 import 'package:game_collection/src/copies/copy_form_sheet.dart';
 import 'package:game_collection/src/copies/copy_state.dart';
 import 'package:game_collection/src/copies/edition_label.dart';
-import 'package:game_collection/src/entry/held_button.dart';
 import 'package:game_collection/src/entry/remove_from_collection_dialog.dart';
 import 'package:game_collection/src/history/copy_corrections.dart';
 import 'package:game_collection/src/history/copy_history_cubit.dart';
@@ -54,24 +53,32 @@ import 'package:ui_tokens/ui_tokens.dart';
 ///
 /// Remove asks first, why and when too ([showRemoveFromCollectionDialog]).
 ///
-/// While an edit is on its way, its sheet dismissed, both stay in place but do
-/// nothing, and Edit says "Saving…". While a removal is, Remove says
-/// "Removing…" and keeps the focus, and Edit is unavailable.
+/// Both stay in place while an edit, a removal or a correction is on its way
+/// (STYLE_GUIDE §5), as #1191 has it. The one whose own press started it does
+/// nothing and keeps the focus: Edit says "Saving…" while its edit is on its
+/// way, its sheet dismissed, and Remove says "Removing…" while its removal is.
+/// The other is unavailable, disabled, and keeps the focus it had in its place
+/// (`BgeOnlineOnly` for Edit, a `BgeFocusPark` for Remove). While a correction
+/// is on its way both are unavailable, and say why as their hint.
 ///
 /// ## What it says
 ///
-/// Every outcome is said in a SnackBar on the messenger above the route, and
-/// none once [session] has ended (#694).
+/// A failed edit or removal is said in a banner at the page's foot, beside
+/// the one that says how a correction went, so the page says what befalls the
+/// copy in one place (#1191). Where Edit or Remove had the focus as it
+/// failed, the focus goes to the banner's Dismiss, and a Dismiss pressed with
+/// the focus on it hands it back. The rest is said in a SnackBar on the
+/// messenger above the route. Nothing is said once [session] has ended (#694).
 ///
 /// - An edit that lands is said here; one that changed nothing says nothing. A
 ///   failed edit is the open sheet's to show. One that fails after its sheet
-///   was dismissed, or after the page was left, is said here, so it is never
-///   silent.
+///   was dismissed is said in the banner, and one that fails after the page
+///   was left over the page the user went to, so it is never silent.
 /// - A removal that lands while this is the top page closes it, and the entry's
 ///   page with it where the game has left the collection ([closeWithEntry]). It
 ///   is said over the page beneath. One that lands while another page covers
 ///   this one is said over that, and this one shows the copy gone, with nothing
-///   held. A failed removal is said, and the page stays.
+///   held. A failed removal is said in the banner, and the page stays.
 ///
 /// The page holds its bloc until an edit or a removal under way has settled, as
 /// the entry's does. What settles once the user has left closes nothing.
@@ -110,7 +117,10 @@ import 'package:ui_tokens/ui_tokens.dart';
 /// restore, keeps the page on it, and one brought back is the store's again,
 /// with Edit and Remove; the correction keeps its place and its focus through
 /// both. It says what became of it, in words, under the game, and takes only
-/// the correction and the restores. A taken-back one takes only the undo.
+/// the correction and the restores. A taken-back one takes the undo, and keeps
+/// Edit and Remove, unavailable, with why as their hint, as the rating history
+/// keeps a taken-back change's Edit (#1223): the focus stays where it is as
+/// the take-back or its undo lands.
 ///
 /// What became of a copy is news only where the page found the copy by asking
 /// the server: it is said once, while it first shows uncovered, and not again
@@ -190,6 +200,11 @@ class CopyScreen extends StatefulWidget {
   /// and on its Dismiss.
   static const Key outcomeKey = Key('copy.outcome');
   static const Key outcomeDismissKey = Key('copy.outcome.dismiss');
+
+  /// Key on the message at the page's foot that says an edit or a removal
+  /// failed, and on its Dismiss (#1191).
+  static const Key failureKey = Key('copy.failure');
+  static const Key failureDismissKey = Key('copy.failure.dismiss');
 
   /// The user-session collection repository.
   ///
@@ -285,6 +300,20 @@ class _CopyScreenState extends State<CopyScreen> {
 
   final FocusNode _backFocus = FocusNode(debugLabel: 'Back to copies');
 
+  /// Edit's and Remove's, which the failure's Dismiss hands the focus back to.
+  final FocusNode _editFocus = FocusNode(debugLabel: 'Copy edit');
+  final FocusNode _removeFocus = FocusNode(debugLabel: 'Copy remove');
+
+  /// The failure's Dismiss, which takes the focus where Edit or Remove had it.
+  final FocusNode _failureDismissFocus = FocusNode(
+    debugLabel: 'Copy failure dismiss',
+  );
+
+  /// The failed edit or removal the banner at the page's foot says, until it
+  /// is dismissed or replaced, and how many it has said, so each is news.
+  _Failure? _failure;
+  int _failures = 0;
+
   /// The copy's history and its corrections, or null where there are none to
   /// offer ([CopyScreen.corrections]). Closed with the page: a late answer
   /// changes nothing here.
@@ -377,6 +406,9 @@ class _CopyScreenState extends State<CopyScreen> {
     _actionsFocus.dispose();
     _backFocus.dispose();
     _correctionFocus.dispose();
+    _editFocus.dispose();
+    _removeFocus.dispose();
+    _failureDismissFocus.dispose();
     super.dispose();
   }
 
@@ -575,6 +607,60 @@ class _CopyScreenState extends State<CopyScreen> {
     history.dismissOutcome();
   }
 
+  /// Shows [message], how the edit or the removal its control answers failed,
+  /// in the banner at the page's foot. Where that control has the focus as it
+  /// lands, hands it to the banner's Dismiss after the frame that builds it,
+  /// and after the park that holds a control the failure leaves disabled, as
+  /// a correction under way does Remove (#1191).
+  ///
+  /// Nothing once the session has ended, as with the bar: the page can still
+  /// be current then, until the shell's routing away takes it off, and its
+  /// banner would be announced as the next session's pages come up.
+  void _showFailure(String message, {required bool removal}) {
+    if (!_session.isLive) return;
+    final control = removal ? _removeFocus : _editFocus;
+    if (control.hasFocus) {
+      handFocusOnAfterFrame(
+        context,
+        untouched: FocusManager.instance.primaryFocus,
+        to: () => _failure == null ? null : _failureDismissFocus,
+      );
+    }
+    setState(() {
+      _failure = (message: message, removal: removal);
+      _failures++;
+    });
+  }
+
+  /// Puts the failure away. Pressed with the focus on it, its Dismiss hands
+  /// the focus back to the control it answered after the frame that takes the
+  /// banner away, or, while that one can't take it, to the other of Edit and
+  /// Remove, else to the correction. One of them always can on a copy the
+  /// page shows: what disables one leaves the other, or the correction, inert
+  /// or enabled. With the focus elsewhere, as a touch or a screen reader's
+  /// tap leaves it, the focus stays where it is.
+  void _dismissFailure() {
+    final failure = _failure;
+    if (failure == null) return;
+    if (_failureDismissFocus.hasPrimaryFocus) {
+      final (control, other) = failure.removal
+          ? (_removeFocus, _editFocus)
+          : (_editFocus, _removeFocus);
+      handFocusOnAfterFrame(
+        context,
+        untouched: _failureDismissFocus,
+        // A new failure can land before the frame, and the banner then
+        // stays, with the Dismiss and its focus.
+        to: () => _failure != null
+            ? null
+            : _takesFocus(control) ??
+                  _takesFocus(other) ??
+                  _correctionFocus.traversalDescendants.firstOrNull,
+      );
+    }
+    setState(() => _failure = null);
+  }
+
   String _correctionMessage(CopyHistoryOutcome outcome) {
     final l10n = _l10n;
     return switch (outcome.failure) {
@@ -732,11 +818,30 @@ class _CopyScreenState extends State<CopyScreen> {
         // Covered: it stays, so nothing may stay held. The bloc shows the copy
         // gone once it is.
         _bloc.add(const CopyActionCleared());
-      case CopyAction.saved || CopyAction.saveFailed || CopyAction.removeFailed:
-        // The edit kept a version of what the copy said before it.
-        if (state.action == CopyAction.saved && state.changed) {
-          _readVersions(changed: true);
+      case CopyAction.saveFailed || CopyAction.removeFailed:
+        // The page stays, so it says it itself (#1191). Covered, it is said
+        // over the page on top too, as it was before the banner: the user
+        // hears of it now, and finds it here when they come back. The banner
+        // answers the copy shown, and goes when it does, so where the copy
+        // isn't ready as the write fails, the bar says it alone.
+        final ready = state.view == CopyView.ready;
+        if (!ready || !(ModalRoute.isCurrentOf(context) ?? true)) {
+          _messenger.say(_outcomeOf(state));
         }
+        if (ready) {
+          _showFailure(
+            _outcomeOf(state)!,
+            removal: state.action == CopyAction.removeFailed,
+          );
+        }
+        _bloc.add(const CopyActionCleared());
+      case CopyAction.saved:
+        // An edit that lands answers a failed one: the banner would say a
+        // save failed beside the SnackBar that says it saved. A failed
+        // removal still stands.
+        if (_failure?.removal == false) _dismissFailure();
+        // The edit kept a version of what the copy said before it.
+        if (state.changed) _readVersions(changed: true);
         _messenger.say(_outcomeOf(state));
         // Each outcome is said once. Cleared, the next one is a change the
         // listener sees, even when it equals this one.
@@ -752,6 +857,12 @@ class _CopyScreenState extends State<CopyScreen> {
   /// the way back. They come back with it, as where its removal is discarded,
   /// and the way back hands it to the first of them that can take it.
   void _onViewChanged(BuildContext context, CopyState state) {
+    // A failure answers the copy as it was, so it goes with it, as on the
+    // entry page: a copy that comes back is no failure's (#1191).
+    final failureFocused = _failureDismissFocus.hasFocus;
+    if (state.view != CopyView.ready && _failure != null) {
+      setState(() => _failure = null);
+    }
     switch (state.view) {
       // The page stays on a copy the store let go of where the server's is
       // shown in its place, and so does the focus.
@@ -759,6 +870,12 @@ class _CopyScreenState extends State<CopyScreen> {
         // Where the server is asked for it first, its answer hands it on.
         if (!_lookUp(handFocus: true)) {
           handFocusOnAfterFrame(context, to: () => _backFocus);
+        }
+      // The failure's Dismiss went with it, and its focus goes where the
+      // actions' would.
+      case CopyView.gone when failureFocused:
+        if (!_lookUp(handFocus: true)) {
+          handFocusOnAfterFrame(context, to: _focusAfterGone);
         }
       case CopyView.ready when _backFocus.hasFocus:
         handFocusOnAfterFrame(
@@ -866,7 +983,9 @@ class _CopyScreenState extends State<CopyScreen> {
 
     // On every build where there can be one, empty while there is none, so
     // the page keeps one tree.
-    final footer = history == null ? null : _outcome(context, history.outcome);
+    final footer = history == null && shown == null
+        ? null
+        : _footer(context, history?.outcome);
     if (shown == null) {
       // A message is centred, on a page of its own size.
       return BgePage(
@@ -939,6 +1058,8 @@ class _CopyScreenState extends State<CopyScreen> {
                 identical(history!.lookedUpCopy, shown.copy),
             actionsFocus: _actionsFocus,
             correctionFocus: _correctionFocus,
+            editFocus: _editFocus,
+            removeFocus: _removeFocus,
             onEdit: () => unawaited(_edit()),
             onRemove: () => unawaited(_remove()),
             onTakeBack: () => unawaited(_takeBack(shown.copy)),
@@ -950,20 +1071,49 @@ class _CopyScreenState extends State<CopyScreen> {
     );
   }
 
-  /// How the last correction went, at the page's foot, or nothing.
-  Widget _outcome(BuildContext context, CopyHistoryOutcome? outcome) {
-    if (outcome == null) return const SizedBox.shrink();
-    return HistoryOutcomeBanner(
-      key: CopyScreen.outcomeKey,
-      number: outcome.number,
-      failed: outcome.failure != null,
-      message: _correctionMessage(outcome),
-      dismissKey: CopyScreen.outcomeDismissKey,
-      dismissLabel: _l10n.collectionCopyOutcomeDismiss,
-      onDismiss: _dismissOutcome,
+  /// The page's foot: how the last correction went, and the failed edit or
+  /// removal (#1191), each while there is one to say. Empty, it takes no room.
+  Widget _footer(BuildContext context, CopyHistoryOutcome? outcome) {
+    final failure = _failure;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      spacing: BgeTokens.of(context).spaceSm,
+      children: [
+        if (outcome != null)
+          HistoryOutcomeBanner(
+            key: CopyScreen.outcomeKey,
+            number: outcome.number,
+            failed: outcome.failure != null,
+            message: _correctionMessage(outcome),
+            dismissKey: CopyScreen.outcomeDismissKey,
+            dismissLabel: _l10n.collectionCopyOutcomeDismiss,
+            onDismiss: _dismissOutcome,
+          ),
+        if (failure != null)
+          HistoryOutcomeBanner(
+            key: CopyScreen.failureKey,
+            number: _failures,
+            failed: true,
+            message: failure.message,
+            dismissKey: CopyScreen.failureDismissKey,
+            dismissLabel: _l10n.collectionCopyOutcomeDismiss,
+            dismissFocus: _failureDismissFocus,
+            onDismiss: _dismissFailure,
+          ),
+      ],
     );
   }
 }
+
+/// [node], where its control is built and can take the focus, else null. A
+/// node keeps its context, and says it can take focus, after its control has
+/// gone.
+FocusNode? _takesFocus(FocusNode node) =>
+    (node.context?.mounted ?? false) && node.canRequestFocus ? node : null;
+
+/// A failed edit or removal, as the banner at the page's foot says it: its
+/// words, and whether it answers Remove rather than Edit.
+typedef _Failure = ({String message, bool removal});
 
 /// The places in the copy's actions, which keep each control's element, and
 /// its focus, as others come and go beside it.
@@ -1198,6 +1348,8 @@ class _Copy extends StatelessWidget {
     required this.lookedUp,
     required this.actionsFocus,
     required this.correctionFocus,
+    required this.editFocus,
+    required this.removeFocus,
     required this.onEdit,
     required this.onRemove,
     required this.onTakeBack,
@@ -1220,6 +1372,8 @@ class _Copy extends StatelessWidget {
 
   final FocusNode actionsFocus;
   final FocusNode correctionFocus;
+  final FocusNode editFocus;
+  final FocusNode removeFocus;
   final VoidCallback onEdit;
   final VoidCallback onRemove;
   final VoidCallback onTakeBack;
@@ -1320,11 +1474,14 @@ class _Copy extends StatelessWidget {
           includeSemantics: false,
           child: _Actions(
             held: shown.held,
+            takenBack: !shown.held && copy.retractedAt != null,
             sync: _syncStateOf(context, copy),
             saving: action == CopyAction.saving,
             removing:
                 action == CopyAction.removing || action == CopyAction.removed,
             correcting: correction?.running != null,
+            editFocus: editFocus,
+            removeFocus: removeFocus,
             onEdit: onEdit,
             onRemove: onRemove,
             correction: correction == null
@@ -1488,14 +1645,22 @@ class _Note extends StatelessWidget {
 }
 
 /// Edit, with why it is unavailable under it, and Remove, for a copy the
-/// store holds; then the correction, where there is one.
+/// store holds, or one taken back; then the correction, where there is one.
+///
+/// Each is one `BgeInertButton` in every state, so it keeps its element, its
+/// focus node and its semantics node (#1191). Inert while its own press's
+/// write runs; disabled while anything else makes it unavailable, in a park
+/// that keeps the focus it had.
 class _Actions extends StatelessWidget {
   const _Actions({
     required this.held,
+    required this.takenBack,
     required this.sync,
     required this.saving,
     required this.removing,
     required this.correcting,
+    required this.editFocus,
+    required this.removeFocus,
     required this.onEdit,
     required this.onRemove,
     this.correction,
@@ -1503,6 +1668,10 @@ class _Actions extends StatelessWidget {
 
   /// Whether the store holds the copy, which Edit and Remove need.
   final bool held;
+
+  /// Whether the copy is taken back, which keeps Edit and Remove, unavailable
+  /// until it is undone (#1223).
+  final bool takenBack;
 
   /// Where the copy stands on its way to the server, or null once it has it. It
   /// can't be edited there until then.
@@ -1517,6 +1686,9 @@ class _Actions extends StatelessWidget {
 
   /// Whether a correction is on its way, when neither is available.
   final bool correcting;
+
+  final FocusNode editFocus;
+  final FocusNode removeFocus;
 
   final VoidCallback onEdit;
   final VoidCallback onRemove;
@@ -1537,11 +1709,18 @@ class _Actions extends StatelessWidget {
       null => null,
     };
     final correction = this.correction;
+    final takenBack = this.takenBack;
+    final busy = correcting ? l10n.collectionCopyCorrectionBusy : null;
+    // Its own removal makes it inert; anything else disabled.
+    final removeLabel = removing
+        ? l10n.collectionEntryRemoving
+        : l10n.collectionCopyRemove;
+    final removeDisabled = !removing && (saving || correcting || takenBack);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        if (held) ...[
+        if (held || takenBack) ...[
           // A column of its own, so a reason that comes and goes moves neither
           // button to another place in the tree.
           Column(
@@ -1549,16 +1728,21 @@ class _Actions extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               BgeOnlineOnly(
-                enabled: !unsynced && !removing && !correcting,
+                enabled: !unsynced && !removing && !correcting && !takenBack,
                 child: Semantics(
                   hint:
                       reason ??
-                      (correcting ? l10n.collectionCopyCorrectionBusy : null),
+                      (takenBack ? l10n.collectionCopyEditTakenBack : busy),
                   child: _edit(
                     context,
-                    // Disabled by the connection, the copy, its removal or a
-                    // correction, and inert by its own press.
-                    onPressed: offline || unsynced || removing || correcting
+                    // Disabled by the connection, the copy, its removal, a
+                    // correction or its take-back, and inert by its own press.
+                    onPressed:
+                        offline ||
+                            unsynced ||
+                            removing ||
+                            correcting ||
+                            takenBack
                         ? null
                         : onEdit,
                   ),
@@ -1577,14 +1761,49 @@ class _Actions extends StatelessWidget {
             ],
           ),
           const BgeGap.sm(key: ValueKey<_Slot>(_Slot.afterEdit)),
-          HeldButton(
+          Stack(
             key: const ValueKey<_Slot>(_Slot.remove),
-            buttonKey: CopyScreen.removeKey,
-            label: l10n.collectionCopyRemove,
-            progressLabel: removing ? l10n.collectionEntryRemoving : null,
-            outlined: true,
-            hint: correcting ? l10n.collectionCopyCorrectionBusy : null,
-            onPressed: saving || removing || correcting ? null : onRemove,
+            children: [
+              MergeSemantics(
+                child: Semantics(
+                  // Disabled, the merged node says so itself, for the
+                  // text-contrast check (#1123). The hint is its own too, in
+                  // every state, as Edit's is.
+                  enabled: removeDisabled ? false : null,
+                  hint: takenBack ? l10n.collectionCopyRemoveTakenBack : busy,
+                  child: BgeFocusPark(
+                    child: BgeInertButton(
+                      inert: removing,
+                      label: removeLabel,
+                      focusNode: removeFocus,
+                      onPressed: removeDisabled ? null : onRemove,
+                      builder: (context, focusNode, onPressed) =>
+                          OutlinedButton(
+                            key: CopyScreen.removeKey,
+                            focusNode: focusNode,
+                            style: removing
+                                ? BgeInertButton.heldStyle(
+                                    context,
+                                    muted: false,
+                                    outlined: true,
+                                  )
+                                : null,
+                            onPressed: onPressed,
+                            child: Text(removeLabel),
+                          ),
+                    ),
+                  ),
+                ),
+              ),
+              // Says "Removing…" as it starts: the button's own node is no
+              // live region (#854). There only while removing, so each start
+              // is new to a screen reader. Positioned, so it takes no room.
+              Positioned(
+                left: 0,
+                top: 0,
+                child: LiveErrorRegion(message: removing ? removeLabel : null),
+              ),
+            ],
           ),
           if (correction != null)
             const BgeGap.sm(key: ValueKey<_Slot>(_Slot.afterRemove)),
@@ -1596,7 +1815,7 @@ class _Actions extends StatelessWidget {
           ),
         // Once for the group, each control having it as its hint: under Edit,
         // its own, where Edit is there, else here.
-        if (offline && !held && correction != null)
+        if (offline && !held && !takenBack && correction != null)
           const BgeOnlineOnlyNote(key: ValueKey<_Slot>(_Slot.note)),
       ],
     );
@@ -1610,12 +1829,13 @@ class _Actions extends StatelessWidget {
     return BgeInertButton(
       inert: saving,
       label: label,
+      focusNode: editFocus,
       onPressed: onPressed,
       builder: (context, focusNode, onPressed) => OutlinedButton(
         key: CopyScreen.editKey,
         focusNode: focusNode,
         style: saving
-            ? HeldButton.heldStyle(context, outlined: true, muted: false)
+            ? BgeInertButton.heldStyle(context, outlined: true, muted: false)
             : null,
         onPressed: onPressed,
         child: Text(label),

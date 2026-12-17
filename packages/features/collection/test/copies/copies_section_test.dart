@@ -599,41 +599,91 @@ void main() {
 
       expect(opened, isEmpty);
       expect(added, 0);
-      final disabled = isSemantics(
-        isButton: true,
-        hasEnabledState: true,
-        isEnabled: false,
-        isFocusable: true,
-        hasTapAction: false,
+      expect(
+        nodeOf(tester),
+        isSemantics(
+          isButton: true,
+          hasEnabledState: true,
+          isEnabled: false,
+          isFocusable: true,
+          hasTapAction: false,
+        ),
       );
-      expect(nodeOf(tester), disabled);
       expect(nodeOf(tester).label, startsWith('Copy 1 of 1, Deluxe Edition'));
-      expect(find.semantics.byLabel(_add).evaluate().single, disabled);
+      // Disabled: the removal, not its own press, holds it (#1191).
+      expect(
+        tester.getSemantics(find.byKey(CopiesSection.addKey)),
+        isSemantics(
+          label: _add,
+          isButton: true,
+          hasEnabledState: true,
+          isEnabled: false,
+          isFocusable: false,
+          hasTapAction: false,
+        ),
+      );
       semantics.dispose();
     });
 
-    for (final text in ['Copy 1', _add]) {
-      testWidgets('"$text" keeps the focus it had, and works again after', (
-        tester,
-      ) async {
-        await tester.pumpWidget(app(section([_copy('a')])));
-        final node = focusOf(tester, text)..requestFocus();
-        await tester.pump();
+    // "Add a copy" is parked rather than kept: see the test below (#1191).
+    testWidgets('"Copy 1" keeps the focus it had, and works again after', (
+      tester,
+    ) async {
+      await tester.pumpWidget(app(section([_copy('a')])));
+      final node = focusOf(tester, 'Copy 1')..requestFocus();
+      await tester.pump();
 
-        await tester.pumpWidget(app(section([_copy('a')], held: true)));
-        await tester.pump();
-        expect(node.hasPrimaryFocus, isTrue);
-        await tester.sendKeyEvent(LogicalKeyboardKey.enter);
-        expect(opened, isEmpty);
-        expect(added, 0);
+      await tester.pumpWidget(app(section([_copy('a')], held: true)));
+      await tester.pump();
+      expect(node.hasPrimaryFocus, isTrue);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      expect(opened, isEmpty);
 
-        await tester.pumpWidget(app(section([_copy('a')])));
-        await tester.pump();
-        expect(node.hasPrimaryFocus, isTrue);
-        await tester.sendKeyEvent(LogicalKeyboardKey.enter);
-        expect(opened.length + added, 1);
-      });
-    }
+      await tester.pumpWidget(app(section([_copy('a')])));
+      await tester.pump();
+      expect(node.hasPrimaryFocus, isTrue);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      expect(opened, hasLength(1));
+    });
+  });
+
+  // Disabled while a removal runs, it can't hold the focus, so the park round
+  // it holds its place (#1191).
+  testWidgets('Add a copy is disabled while a removal runs and keeps its '
+      'place', (tester) async {
+    final semantics = tester.ensureSemantics();
+    await tester.pumpWidget(app(section([_copy('a')])));
+    focusOf(tester, 'Copy 1').requestFocus();
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    await tester.pump();
+    final add = focusOf(tester, _add);
+    expect(add.hasPrimaryFocus, isTrue);
+
+    await tester.pumpWidget(app(section([_copy('a')], held: true)));
+    await tester.pump();
+    expect(add.canRequestFocus, isFalse);
+    expect(
+      tester.getSemantics(find.byKey(CopiesSection.addKey)),
+      isSemantics(
+        isButton: true,
+        hasEnabledState: true,
+        isEnabled: false,
+        isFocused: true,
+        hasTapAction: false,
+      ),
+    );
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pump();
+    expect(added, 0);
+
+    await tester.pumpWidget(app(section([_copy('a')])));
+    await tester.pump();
+    expect(add.hasPrimaryFocus, isTrue);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pump();
+    expect(added, 1);
+    semantics.dispose();
   });
 
   group('focus stays', () {

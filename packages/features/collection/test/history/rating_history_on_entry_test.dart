@@ -130,6 +130,54 @@ void main() {
     semantics.dispose();
   });
 
+  // Disabled rather than held, since no press of its own made it unavailable
+  // (#1191): it takes no focus, and is the same control once the game syncs.
+  testWidgets('Rating history while local-only is disabled with its hint and '
+      'keeps its place', (tester) async {
+    final semantics = tester.ensureSemantics();
+    await show(tester, listItem('gc_1', isLocalOnly: true));
+    final element = tester.element(button());
+
+    expect(
+      tester.getSemantics(button()),
+      isSemantics(
+        label: 'Rating history',
+        hint: _notSynced,
+        isButton: true,
+        hasEnabledState: true,
+        isEnabled: false,
+        isFocusable: false,
+        hasTapAction: false,
+      ),
+    );
+    expect(
+      Focus.of(tester.element(find.text('Rating history'))).canRequestFocus,
+      isFalse,
+    );
+
+    watch.add(listItem('gc_1'));
+    await tester.pumpAndSettle();
+    expect(tester.element(button()), same(element));
+    expect(find.text(_notSynced), findsNothing);
+    expect(
+      tester.getSemantics(button()),
+      isSemantics(
+        label: 'Rating history',
+        isButton: true,
+        hasEnabledState: true,
+        isEnabled: true,
+        isFocusable: true,
+        hasTapAction: true,
+      ),
+    );
+    await tester.ensureVisible(button());
+    await tester.pumpAndSettle();
+    await tester.tap(button());
+    await tester.pumpAndSettle();
+    expect(opened, ['gc_1']);
+    semantics.dispose();
+  });
+
   testWidgets('is not offered where there is none to open', (tester) async {
     await show(tester, listItem('gc_1'), offers: false);
 

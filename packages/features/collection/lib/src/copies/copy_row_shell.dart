@@ -9,10 +9,10 @@ import 'package:ui/ui.dart';
 /// every row's name is its own; [title] and [subtitle] are what is drawn.
 ///
 /// While [held] a press does nothing and the row reads as disabled, but its
-/// tile stays enabled underneath, so it keeps the focus it has, as a
-/// `HeldButton` does. Its node is built here for the same reason: the tile's
-/// own would say it is enabled, with a tap to offer. Its focus node is the
-/// caller's, as is where it keeps it.
+/// tile stays enabled underneath, so it keeps the focus it has, as an inert
+/// `BgeInertButton` does. Its node is built here for the same reason: the
+/// tile's own would say it is enabled, with a tap to offer. Its focus node is
+/// the caller's, as is where it keeps it.
 class CopyRowShell extends StatelessWidget {
   const CopyRowShell({
     required this.focusNode,

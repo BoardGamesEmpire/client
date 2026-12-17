@@ -1006,13 +1006,18 @@ void main() {
       );
       await tapInView(tester, find.byKey(CopyScreen.editKey));
       expectSheet(tester, open: false);
-      for (final key in [CopyScreen.editKey, CopyScreen.removeKey]) {
+      // Edit is inert, busy with its own press; Remove, unavailable
+      // because of it, is disabled (#1191).
+      for (final (key, focusable) in [
+        (CopyScreen.editKey, true),
+        (CopyScreen.removeKey, false),
+      ]) {
         expect(
           tester.getSemantics(find.byKey(key)),
           isSemantics(
             hasEnabledState: true,
             isEnabled: false,
-            isFocusable: true,
+            isFocusable: focusable,
             hasTapAction: false,
           ),
         );
@@ -1027,6 +1032,57 @@ void main() {
         findsOneWidget,
       );
       semantics.dispose();
+    });
+
+    // The page stays, so it says the failure in a banner at its foot
+    // (#1191), and the focus Edit had goes to the banner's Dismiss.
+    testWidgets("a failure moves Edit's focus to the banner's Dismiss, which "
+        'hands it back to Edit', (tester) async {
+      answer = Completer();
+      answering(() => answer.future);
+      await openPage(tester);
+      // Shift+Tab from Remove, after it.
+      Focus.of(tester.element(find.text('Remove'))).requestFocus();
+      await tester.pump();
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.pump();
+      final edit = Focus.of(tester.element(find.text('Edit')));
+      expect(edit.hasPrimaryFocus, isTrue);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      await type(tester, priceKey, '50');
+      await press(tester);
+      await dismiss(tester);
+      expect(edit.hasPrimaryFocus, isTrue);
+
+      answer.completeError(
+        const GameCollectionRemoteTransientException('off'),
+      );
+      await tester.pumpAndSettle();
+
+      expect(
+        find.descendant(
+          of: find.byKey(CopyScreen.failureKey),
+          matching: find.text(saveFailedText),
+        ),
+        findsOneWidget,
+      );
+      final dismissFocus = Focus.of(
+        tester.element(
+          find.descendant(
+            of: find.byKey(CopyScreen.failureDismissKey),
+            matching: find.text('Dismiss'),
+          ),
+        ),
+      );
+      expect(dismissFocus.hasPrimaryFocus, isTrue);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(find.byKey(CopyScreen.failureKey), findsNothing);
+      expect(edit.hasPrimaryFocus, isTrue);
     });
 
     testWidgets('Edit keeps the keyboard focus it had', (tester) async {
@@ -1066,6 +1122,127 @@ void main() {
         const GameCollectionRemoteTransientException('off'),
       );
       await tester.pumpAndSettle();
+      // In a banner at the page's foot, which stays (#1191).
+      expect(
+        find.descendant(
+          of: find.byKey(CopyScreen.failureKey),
+          matching: find.text(saveFailedText),
+        ),
+        findsOneWidget,
+      );
+      expect(find.byType(SnackBar), findsNothing);
+
+      await tapInView(tester, find.byKey(CopyScreen.editKey));
+      expectSheet(tester, open: true);
+      expect(find.byKey(CopyForm.failureKey), findsNothing);
+    });
+
+    Finder failureSaying(String text) => find.descendant(
+      of: find.byKey(CopyScreen.failureKey),
+      matching: find.text(text),
+    );
+
+    FocusNode dismissFocus(WidgetTester tester) => Focus.of(
+      tester.element(
+        find.descendant(
+          of: find.byKey(CopyScreen.failureDismissKey),
+          matching: find.text('Dismiss'),
+        ),
+      ),
+    );
+
+    Future<void> failSave(WidgetTester tester) async {
+      await leave(tester);
+      answer.completeError(
+        const GameCollectionRemoteTransientException('off'),
+      );
+      await tester.pumpAndSettle();
+      expect(failureSaying(saveFailedText), findsOneWidget);
+    }
+
+    // Beside the SnackBar that says it saved, it would say the opposite.
+    testWidgets('a save that lands puts the failed one away', (tester) async {
+      await failSave(tester);
+
+      answering(() async => fullCopy);
+      await tapInView(tester, find.byKey(CopyScreen.editKey));
+      await type(tester, priceKey, '60');
+      await press(tester);
+      await tester.pumpAndSettle();
+
+      expect(find.text(savedText), findsOneWidget);
+      expect(find.byKey(CopyScreen.failureKey), findsNothing);
+    });
+
+    // A failure answers the copy as it was, as on the entry page.
+    testWidgets('the failure goes with the copy, its focus to the way back, '
+        'and does not come back as the copy does', (tester) async {
+      await failSave(tester);
+      final dismiss = dismissFocus(tester)..requestFocus();
+      await tester.pump();
+      expect(dismiss.hasPrimaryFocus, isTrue);
+
+      copies.add(const []);
+      await tester.pumpAndSettle();
+      expect(find.byKey(CopyScreen.goneKey), findsOneWidget);
+      expect(find.byKey(CopyScreen.failureKey), findsNothing);
+      expect(
+        Focus.of(
+          tester.element(
+            find
+                .descendant(
+                  of: find.byKey(CopyScreen.backKey),
+                  matching: find.byType(Text),
+                )
+                .first,
+          ),
+        ).hasPrimaryFocus,
+        isTrue,
+      );
+
+      copies.add([fullCopy]);
+      await tester.pumpAndSettle();
+      expect(find.byKey(CopyScreen.editKey), findsOneWidget);
+      expect(find.byKey(CopyScreen.failureKey), findsNothing);
+    });
+
+    // Offline, Edit can't take it back, and the page has no correction.
+    testWidgets('Dismiss hands focus to Remove while Edit is disabled', (
+      tester,
+    ) async {
+      await failSave(tester);
+      offline.value = true;
+      await tester.pumpAndSettle();
+      final dismiss = dismissFocus(tester)..requestFocus();
+      await tester.pump();
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(dismiss.hasFocus, isFalse);
+      expect(find.byKey(CopyScreen.failureKey), findsNothing);
+      expect(
+        Focus.of(tester.element(find.text('Remove'))).hasPrimaryFocus,
+        isTrue,
+      );
+    });
+
+    // Said where the user is, as it was before the banner, and there when
+    // they come back.
+    testWidgets('a failure under a covering page is said over it, and shown '
+        'once the page is back on top', (tester) async {
+      await leave(tester);
+      Navigator.of(tester.element(find.byType(CopyScreen))).push(
+        MaterialPageRoute<void>(
+          builder: (_) => const Scaffold(body: Text('Covering')),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      answer.completeError(
+        const GameCollectionRemoteTransientException('off'),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Covering'), findsOneWidget);
       expect(
         find.descendant(
           of: find.byType(SnackBar),
@@ -1074,9 +1251,9 @@ void main() {
         findsOneWidget,
       );
 
-      await tapInView(tester, find.byKey(CopyScreen.editKey));
-      expectSheet(tester, open: true);
-      expect(find.byKey(CopyForm.failureKey), findsNothing);
+      Navigator.of(tester.element(find.text('Covering'))).pop();
+      await tester.pumpAndSettle();
+      expect(failureSaying(saveFailedText), findsOneWidget);
     });
 
     testWidgets('says nothing once the session has ended', (tester) async {

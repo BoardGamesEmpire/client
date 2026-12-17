@@ -168,6 +168,9 @@ export 'src/forms/bge_rejected_submit.dart';
 export 'src/forms/bge_search_field.dart';
 export 'src/forms/bge_switch_field.dart';
 export 'src/forms/bge_text_field.dart';
+// For a caller that says a busy button's label beside it, as
+// `BgeInertButton` asks (#854, #1191).
+export 'src/forms/live_error_announcer.dart' show LiveErrorRegion;
 export 'src/images/bge_avatar.dart';
 export 'src/images/bge_cover_expansions.dart' show BgeCoverExpansions;
 export 'src/images/bge_cover_tile.dart';

@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:game_collection/src/entry/held_button.dart';
 import 'package:ui/ui.dart';
 
 /// A failed history read's "Try again", for past copies and for a copy's
@@ -37,7 +36,7 @@ class HistoryRetry extends StatelessWidget {
         key: buttonKey,
         focusNode: focusNode,
         style: reading
-            ? HeldButton.heldStyle(context, outlined: true, muted: false)
+            ? BgeInertButton.heldStyle(context, outlined: true, muted: false)
             : null,
         onPressed: onPressed,
         child: Text(label),

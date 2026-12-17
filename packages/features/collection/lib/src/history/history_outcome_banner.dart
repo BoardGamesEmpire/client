@@ -1,9 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:ui/ui.dart';
 
-/// How a history page's last write went, at the page's foot (#1134): a copy's
-/// page, and a rating history's. STYLE_GUIDE puts the outcome of a write on a
-/// long list in the footer.
+/// How a page's last write went, at the page's foot: a history page's
+/// correction (#1134), on a copy's page and a rating history's, and a failed
+/// edit or removal on a copy's page or an entry's (#1191). STYLE_GUIDE puts
+/// the outcome of a write on a long list in the footer.
 ///
 /// Keyed by [number] within, so each outcome is news to a screen reader, even
 /// one like the last. Its Dismiss calls [onDismiss], which puts it away and
@@ -16,6 +17,7 @@ class HistoryOutcomeBanner extends StatelessWidget {
     required this.dismissKey,
     required this.dismissLabel,
     required this.onDismiss,
+    this.dismissFocus,
     super.key,
   });
 
@@ -30,6 +32,9 @@ class HistoryOutcomeBanner extends StatelessWidget {
   final String dismissLabel;
   final VoidCallback onDismiss;
 
+  /// The Dismiss's focus node, where the page moves focus to it, or null.
+  final FocusNode? dismissFocus;
+
   @override
   Widget build(BuildContext context) => BgeInlineBanner(
     key: ValueKey<int>(number),
@@ -37,6 +42,7 @@ class HistoryOutcomeBanner extends StatelessWidget {
     message: message,
     action: TextButton(
       key: dismissKey,
+      focusNode: dismissFocus,
       onPressed: onDismiss,
       child: Text(dismissLabel),
     ),
