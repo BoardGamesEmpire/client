@@ -45,6 +45,14 @@ class ShellModalGuard {
   /// over.
   final Map<Route<dynamic>, Page<Object?>> _openers = {};
 
+  /// Whether a modal the guard owns is open. What would change a page's
+  /// location in place waits while one is, as the guard would take the
+  /// changed arguments for the page leaving, and close it (#642).
+  ValueListenable<bool> get modalOpen => _modalOpen;
+  final ValueNotifier<bool> _modalOpen = ValueNotifier(false);
+
+  void _openersChanged() => _modalOpen.value = _openers.isNotEmpty;
+
   /// Wraps [shell], what the navigation shell's `ShellRoute` builds, so the
   /// guard hears it leave, as it is disposed exactly when that route leaves,
   /// and hears each change to the shell's pages, as the route builds it
@@ -54,14 +62,19 @@ class ShellModalGuard {
   void _opened(Route<dynamic> modal) {
     final page = shellObserver.navigator?.widget.pages.lastOrNull;
     if (page != null) _openers[modal] = page;
+    _openersChanged();
   }
 
-  void _closed(Route<dynamic> modal) => _openers.remove(modal);
+  void _closed(Route<dynamic> modal) {
+    _openers.remove(modal);
+    _openersChanged();
+  }
 
   /// [modal] took [old]'s place, so it belongs to [old]'s page.
   void _replaced(Route<dynamic> old, Route<dynamic> modal) {
     final page = _openers.remove(old);
     if (page != null) _openers[modal] = page;
+    _openersChanged();
   }
 
   void _pageLeft(Route<dynamic> route) {
@@ -108,6 +121,7 @@ class ShellModalGuard {
     ];
     if (modals.isEmpty) return;
     modals.forEach(_openers.remove);
+    _openersChanged();
     SchedulerBinding.instance
       ..addPostFrameCallback((_) {
         // The top one first, as they would have gone.

@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:app_shell/app_shell.dart';
+import 'package:app_shell/src/navigation/shell_modal_guard.dart';
 import 'package:bloc_test/bloc_test.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -354,5 +355,57 @@ void main() {
 
     expect(router.state.uri.path, AppRoutes.home);
     expect(dialog, findsOneWidget);
+  });
+
+  // #642: an address waits for it before it changes, as the guard would take
+  // a changed address for the page leaving.
+  testWidgets("modalOpen is true from a shell page's modal opening until it "
+      'closes, and not for one with no shell page', (tester) async {
+    final guard = ShellModalGuard();
+    final heard = <bool>[];
+    guard.modalOpen.addListener(() => heard.add(guard.modalOpen.value));
+    final router = GoRouter(
+      initialLocation: '/outside',
+      observers: [guard.rootObserver],
+      routes: [
+        GoRoute(
+          path: '/outside',
+          builder: (_, _) => const Scaffold(body: Text('Outside')),
+        ),
+        ShellRoute(
+          observers: [guard.shellObserver],
+          builder: (_, _, child) => guard.wrapShell(child),
+          routes: [
+            GoRoute(
+              path: '/inside',
+              builder: (_, _) => const Scaffold(body: Text('Inside')),
+            ),
+          ],
+        ),
+      ],
+    );
+    addTearDown(router.dispose);
+    await tester.pumpWidget(MaterialApp.router(routerConfig: router));
+
+    await openDialog(tester, find.text('Outside'));
+    expect(guard.modalOpen.value, isFalse);
+    Navigator.of(tester.element(dialog)).pop();
+    await tester.pumpAndSettle();
+
+    router.go('/inside');
+    await tester.pumpAndSettle();
+    await openDialog(tester, find.text('Inside'));
+    expect(guard.modalOpen.value, isTrue);
+    Navigator.of(tester.element(dialog)).pop();
+    await tester.pumpAndSettle();
+    expect(guard.modalOpen.value, isFalse);
+
+    // Taken down with its page.
+    await openDialog(tester, find.text('Inside'));
+    router.go('/outside');
+    await tester.pumpAndSettle();
+    expect(dialog, findsNothing);
+    expect(guard.modalOpen.value, isFalse);
+    expect(heard, [true, false, true, false]);
   });
 }
