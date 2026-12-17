@@ -188,7 +188,8 @@ void main() {
       expect(container.get<UserDataExportBundler>(), isNotNull);
     });
 
-    test('registers the collection exporter (#48)', () async {
+    test('registers the collection and profile exporters, in the order the '
+        'screen and the file list them (#48, #91)', () async {
       final container = DependencyContainerImpl();
       addTearDown(container.dispose);
 
@@ -199,7 +200,7 @@ void main() {
 
       expect(
         container.get<UserDataExportRegistry>().exporters.map((e) => e.key),
-        contains('gameCollection'),
+        ['gameCollection', 'profile'],
       );
     });
 

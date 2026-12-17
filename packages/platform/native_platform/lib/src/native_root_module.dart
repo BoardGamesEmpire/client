@@ -12,6 +12,7 @@ import 'package:native_platform/src/device_info/native_device_info_reader.dart';
 import 'package:native_platform/src/feedback/file_feedback_sink.dart';
 import 'package:network_interface/network_interface.dart';
 import 'package:observability/observability.dart';
+import 'package:profile/profile.dart';
 
 /// Registers the shared native (mobile + desktop) device-global services
 /// into the root container (#72).
@@ -53,7 +54,7 @@ import 'package:observability/observability.dart';
 /// member's factory early, and the four individual registrations stay for
 /// their other consumers. Web registers none, as it registers no
 /// [WellKnownClient]. The export pipeline (#48): the
-/// [UserDataExportRegistry] with the collection exporter, the lazy
+/// [UserDataExportRegistry] with the collection and profile exporters, the lazy
 /// [UserDataExportBundler], and the lazy [UserDataExportSink] (#92), the
 /// save dialog, which touches its plugin only on a save. The
 /// [FeedbackService] itself is composed and registered by `runBgeApp` — it
@@ -95,10 +96,11 @@ Future<void> registerNativeRootModule(
     ..registerLazySingleton<ServerOnboardingDeps>(
       () => ServerOnboardingDeps.from(container),
     );
-  // #48: after BuildInfo, which the lazy bundler reads.
+  // #48, #91: after BuildInfo, which the lazy bundler reads. The screen and
+  // the file list the categories in this order.
   registerUserDataExport(
     container,
-    exporters: const [GameCollectionExporter()],
+    exporters: const [GameCollectionExporter(), ProfileExporter()],
   );
   // #92: the save dialog; the plugin is only touched on a save.
   container.registerLazySingleton<UserDataExportSink>(

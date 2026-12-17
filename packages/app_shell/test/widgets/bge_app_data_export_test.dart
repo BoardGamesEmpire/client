@@ -17,6 +17,7 @@ import 'package:interfaces/orchestration.dart';
 import 'package:interfaces/portability.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:models/domain.dart';
+import 'package:profile/profile.dart';
 
 import '../support/active_server_fakes.dart';
 import '../support/no_later_recoveries.dart';
@@ -101,7 +102,10 @@ void main() {
   }) async {
     final root = DependencyContainerImpl();
     addTearDown(root.dispose);
-    final registry = _FakeRegistry([const GameCollectionExporter()]);
+    final registry = _FakeRegistry([
+      const GameCollectionExporter(),
+      const ProfileExporter(),
+    ]);
     // The real bundler; the wiring tests never run an export.
     bundler = UserDataExportBundler(
       registry: registry,
@@ -170,7 +174,11 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.byType(DataExportScreen), findsOneWidget);
-      expect(find.text('Game collection'), findsOneWidget);
+      // Each by its own feature's label, in the registry's order (#91).
+      expect(
+        tester.getTopLeft(find.text('Game collection')).dy,
+        lessThan(tester.getTopLeft(find.text('Profile')).dy),
+      );
       // The root's bundler is what the screen assembles with.
       expect(
         tester.widget<DataExportScreen>(find.byType(DataExportScreen)).assemble,

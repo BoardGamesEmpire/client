@@ -69,6 +69,9 @@ dependencies:
     path: ../../network/network_interface
   observability:
     path: ../../core/observability
+  # The profile's export category, which the root module registers (#91).
+  profile:
+    path: ../../features/profile
   server_settings:
     path: ../../features/server_settings
   # `SchemaDowngradeError`, which `WasmServerDatabaseReset.classify` reads a
