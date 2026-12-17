@@ -333,6 +333,10 @@ void main() {
       expect(records.single.message, contains('without the one-tab hold'));
       expect(records.single.message, contains('Web Locks'));
       expect(records.single.message, contains('another tab'));
+      // The same hold is asked for ahead of a move, before any open, so the
+      // line can't say where the tab ended up (#1111).
+      expect(records.single.message, contains('if this load was to move it'));
+      expect(records.single.message, isNot(contains('this tab is on')));
     });
 
     test(
@@ -454,6 +458,7 @@ WebWasmExecutorFactory _opensOnUnsafeIndexedDb() => WebWasmExecutorFactory(
         required databaseName,
         required sqlite3Uri,
         required driftWorkerUri,
+        required moveExistingIndexedDbToOpfs,
       }) async {
         final real = await WasmDatabase.open(
           databaseName: databaseName,

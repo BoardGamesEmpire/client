@@ -89,9 +89,10 @@ Future<ActiveServerScope> buildWebServerScope({
 /// database.
 ///
 /// Throws [LocalDataInUseError] when the database is on `unsafeIndexedDb`
-/// and another tab holds it (#686): the bootstrap's in-use screen shows it,
-/// asks to close the other tabs, and never offers the reset for it. Nothing
-/// is registered then, the [CrossTabLock] included.
+/// and another tab holds it (#686), or when this tab would move it from
+/// IndexedDB to OPFS and another tab has it open (#1111): the bootstrap's
+/// in-use screen shows it, asks to close the other tabs, and never offers the
+/// reset for it. Nothing is registered then, the [CrossTabLock] included.
 ///
 /// [installer] replaces the production [WebStorageInstaller], for a test to
 /// open a database that lands on `unsafeIndexedDb` with another tab holding
@@ -124,9 +125,11 @@ Future<void> installWebStorage(
 /// Every answer, the unavailable one included, passes through unchanged.
 ///
 /// The exclusive hold is warned about: a tab without it can share the
-/// database with another when it shouldn't. The shared hold is only noted,
-/// because a server on plain HTTP has no Web Locks and can't reach OPFS, so
-/// it would warn on every `sharedIndexedDb` load.
+/// database with another when it shouldn't, and is not moved to OPFS. It is
+/// asked for ahead of a move, before any open, and after an open on
+/// `unsafeIndexedDb`, so its line says what each comes to without it. The
+/// shared hold is only noted, because a server on plain HTTP has no Web Locks
+/// and can't reach OPFS, so it would warn on every `sharedIndexedDb` load.
 @visibleForTesting
 final class WarnedWebDatabaseExclusivity implements WebDatabaseExclusivity {
   /// Wraps [_inner], the browser's Web Locks unless a test passes another.
@@ -147,9 +150,10 @@ final class WarnedWebDatabaseExclusivity implements WebDatabaseExclusivity {
       switch (mode) {
         case WebDatabaseHoldMode.exclusive:
           _logger.warn(
-            'this tab is on $databaseName without the one-tab hold (no Web '
-            'Locks in this browser context, or the lock request failed), so '
-            'another tab can open it too',
+            'opening $databaseName without the one-tab hold (no Web Locks in '
+            'this browser context, or the lock request failed): if this load '
+            'was to move it to OPFS, it stays on IndexedDB, and on '
+            'unsafeIndexedDb another tab can open it too',
           );
         case WebDatabaseHoldMode.shared:
           _logger.info(

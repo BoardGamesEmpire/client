@@ -284,7 +284,69 @@ class Tab {
   close() {
     return this.call('close');
   }
+
+  /** The names of the IndexedDB databases this origin has. */
+  indexedDbNames() {
+    return withLimit(
+      this.page.evaluate(async () => (await indexedDB.databases()).map((info) => info.name)),
+      'indexedDB.databases()',
+    );
+  }
 }
+
+/** The IndexedDB name of the page's database (`WebWasmExecutorFactory.databaseName`). */
+const DATABASE_NAME = 'bge_server_browser_check';
+
+/** A browser without shared workers, which puts IndexedDB on `unsafeIndexedDb`. */
+const withoutSharedWorker = () => {
+  delete globalThis.SharedWorker;
+};
+
+/**
+ * Makes the first write of the file named [fileName] fail, as a full disk
+ * would, in each tab. The move writes from the page, so this is the move
+ * failing part-way. The tab remembers it failed, so its reloads write.
+ */
+const failFirstWriteOf = (fileName) => {
+  const key = `bge-failed-${fileName}`;
+  const original = FileSystemFileHandle.prototype.createWritable;
+  FileSystemFileHandle.prototype.createWritable = function (...args) {
+    if (this.name === fileName && !sessionStorage.getItem(key)) {
+      sessionStorage.setItem(key, '1');
+      return Promise.reject(new DOMException('no room', 'QuotaExceededError'));
+    }
+    return original.apply(this, args);
+  };
+};
+
+/**
+ * Makes the write of the file named `database` never finish, and says when it
+ * was asked for, so a case can end the tab while the copy is under way.
+ */
+const holdTheCopy = () => {
+  const original = FileSystemFileHandle.prototype.createWritable;
+  FileSystemFileHandle.prototype.createWritable = function (...args) {
+    if (this.name !== 'database') return original.apply(this, args);
+    globalThis.copyStarted = true;
+    return new Promise(() => {});
+  };
+};
+
+/**
+ * Makes the write of the file named `database` wait, and fail as a full disk
+ * would once the case calls `failTheCopy()`, so a case can have another tab
+ * queue for the lock before the move fails.
+ */
+const failTheCopyOnDemand = () => {
+  const original = FileSystemFileHandle.prototype.createWritable;
+  FileSystemFileHandle.prototype.createWritable = function (...args) {
+    if (this.name !== 'database') return original.apply(this, args);
+    globalThis.copyStarted = true;
+    return new Promise((_, reject) => {
+      globalThis.failTheCopy = () => reject(new DOMException('no room', 'QuotaExceededError'));
+    });
+  };
+};
 
 class CaseContext {
   constructor(server, browser) {
@@ -301,10 +363,11 @@ class CaseContext {
   }
 
   /**
-   * Opens a tab in the case's profile and loads the page.
-   * `beforeLoad` runs in the page before any of its own script.
+   * Opens a tab in the case's profile and loads the page. `beforeLoad` is a
+   * function, or a list of them, that runs in the page before any of its own
+   * script; an entry may be `[function, ...arguments]`.
    */
-  async tab({ beforeLoad } = {}) {
+  async tab({ beforeLoad = [] } = {}) {
     const page = await withLimit(this.browser.newPage(), 'opening a tab');
     page.on('pageerror', (error) => this.errors.push(String(error?.stack ?? error)));
     page.on('console', (message) => {
@@ -312,7 +375,10 @@ class CaseContext {
         this.console.push(`${message.type()}: ${message.text()}`);
       }
     });
-    if (beforeLoad) await page.evaluateOnNewDocument(beforeLoad);
+    for (const script of [beforeLoad].flat(1)) {
+      const [fn, ...args] = Array.isArray(script) ? script : [script];
+      await page.evaluateOnNewDocument(fn, ...args);
+    }
     const tab = new Tab(page, this);
     await tab.goto();
     return tab;
@@ -439,6 +505,218 @@ const CASES = {
         await first.add('a');
         const second = await c.tab();
         expectEqual(await second.open(), 'sharedIndexedDb', 'second tab storage');
+        expectEqual(await second.rows(), 'a', "the second tab's rows");
+      },
+    ],
+    // ── The move to OPFS (#1111) ────────────────────────────────────────────
+    // "Old" is a tab loaded without isolation, "new" one loaded with it, in
+    // the same profile: a deployment that has just turned the headers on.
+    ...[
+      ['the move waits for an old tab', undefined, 'sharedIndexedDb'],
+      ['the move waits for an old tab, with no SharedWorker', withoutSharedWorker, 'unsafeIndexedDb'],
+    ].map(([name, beforeLoad, oldStorage]) => [
+      name,
+      async (c) => {
+        c.isolated = false;
+        const old = await c.tab({ beforeLoad });
+        expectEqual(await old.open(), oldStorage, 'old tab storage');
+        await old.add('before');
+
+        c.isolated = true;
+        const fresh = await c.tab({ beforeLoad });
+        expectEqual(await fresh.open(), 'IN USE', 'new tab while the old one is open');
+
+        await old.add('after');
+        await old.close();
+        expectEqual(await fresh.open(), 'opfsLocks', 'new tab once the old one closed');
+        expectEqual(await fresh.rows(), 'before,after', "the new tab's rows");
+
+        const third = await c.tab({ beforeLoad });
+        expectEqual(await third.open(), 'opfsLocks', 'third tab storage');
+        expectEqual(await third.rows(), 'before,after', "the third tab's rows");
+        expectEqual(
+          (await third.indexedDbNames()).includes(DATABASE_NAME),
+          false,
+          'IndexedDB still lists the database',
+        );
+      },
+    ]),
+    [
+      'one tab reloaded onto isolation',
+      async (c) => {
+        const tab = await c.tab();
+        expectEqual(await tab.open(), 'sharedIndexedDb', 'storage before');
+        await tab.add('a');
+
+        c.isolated = true;
+        await tab.reload();
+        expectEqual(await tab.open(), 'opfsLocks', 'storage after the reload');
+        expectEqual(await tab.rows(), 'a', 'rows after the reload');
+      },
+    ],
+    [
+      'the move waits out a lock that is going away',
+      async (c) => {
+        const old = await c.tab();
+        expectEqual(await old.open(), 'sharedIndexedDb', 'old tab storage');
+        await old.add('a');
+
+        // The old tab lets go while the new one is waiting for it, as a
+        // reloaded page's lock does, and well within the wait.
+        c.isolated = true;
+        const fresh = await c.tab();
+        const opening = fresh.open();
+        opening.catch(() => {});
+        await new Promise((resolve) => setTimeout(resolve, 500));
+        await old.close();
+
+        expectEqual(await opening, 'opfsLocks', 'new tab storage');
+        expectEqual(await fresh.rows(), 'a', "the new tab's rows");
+      },
+    ],
+    // ── A move that fails or is cut short (#1111) ───────────────────────────
+    // Drift creates the OPFS file before it writes it, so a copy that stops
+    // part-way leaves one behind, and the next load must not take it for the
+    // database. The first two stay on the same footing with a SharedWorker,
+    // where drift lists the IndexedDB copy first.
+    ...[
+      ['with no SharedWorker', [withoutSharedWorker], 'unsafeIndexedDb'],
+      ['', [], 'sharedIndexedDb'],
+    ].flatMap(([suffix, base, landing]) => [
+      [
+        `a move that fails once keeps the rows${suffix && `, ${suffix}`}`,
+        async (c) => {
+          const old = await c.tab({ beforeLoad: base });
+          expectEqual(await old.open(), landing, 'old tab storage');
+          await old.add('a');
+          await old.close();
+
+          c.isolated = true;
+          const tab = await c.tab({ beforeLoad: [...base, [failFirstWriteOf, 'database']] });
+          expectEqual(await tab.open(), landing, 'storage when the move fails');
+          expectEqual(await tab.rows(), 'a', 'rows when the move fails');
+          await tab.add('b');
+
+          await tab.reload();
+          expectEqual(await tab.open(), 'opfsLocks', 'storage after the reload');
+          expectEqual(await tab.rows(), 'a,b', 'rows after the reload');
+          expectEqual(
+            (await tab.indexedDbNames()).includes(DATABASE_NAME),
+            false,
+            'IndexedDB still lists the database',
+          );
+        },
+      ],
+      [
+        `a tab closed in the middle of the copy loses nothing${suffix && `, ${suffix}`}`,
+        async (c) => {
+          const old = await c.tab({ beforeLoad: base });
+          expectEqual(await old.open(), landing, 'old tab storage');
+          await old.add('a');
+          await old.close();
+
+          c.isolated = true;
+          const mover = await c.tab({ beforeLoad: [...base, holdTheCopy] });
+          const opening = mover.open();
+          opening.catch(() => {});
+          await withLimit(
+            mover.page.waitForFunction(() => globalThis.copyStarted === true),
+            'the copy starting',
+          );
+          await mover.page.close();
+
+          const next = await c.tab({ beforeLoad: base });
+          expectEqual(await next.open(), 'opfsLocks', 'storage of the next tab');
+          expectEqual(await next.rows(), 'a', "the next tab's rows");
+        },
+      ],
+    ]),
+    [
+      'a move that fails at the meta file keeps the rows, with no SharedWorker',
+      async (c) => {
+        const old = await c.tab({ beforeLoad: [withoutSharedWorker] });
+        expectEqual(await old.open(), 'unsafeIndexedDb', 'old tab storage');
+        await old.add('a');
+        await old.close();
+
+        // `database` is copied whole by then, so the copy looks finished.
+        c.isolated = true;
+        const tab = await c.tab({
+          beforeLoad: [withoutSharedWorker, [failFirstWriteOf, 'meta']],
+        });
+        expectEqual(await tab.open(), 'unsafeIndexedDb', 'storage when the move fails');
+        await tab.add('b');
+
+        await tab.reload();
+        expectEqual(await tab.open(), 'opfsLocks', 'storage after the reload');
+        expectEqual(await tab.rows(), 'a,b', 'rows after the reload');
+      },
+    ],
+    // The failing tab gives the exclusive lock back before it asks for the
+    // shared one, and the tab queued behind it moves the database in between.
+    // IndexedDB still lists the database then: drift left the failing tab's
+    // connection to it open, which holds the delete up.
+    ...[
+      ['', false],
+      [', over an OPFS copy from before', true],
+    ].map(([suffix, opfsHadData]) => [
+      `a tab whose move fails gives way to one that moves${suffix}`,
+      async (c) => {
+        if (opfsHadData) {
+          c.isolated = true;
+          const earlier = await c.tab();
+          expectEqual(await earlier.open(), 'opfsLocks', 'earlier tab storage');
+          await earlier.add('earlier');
+          await earlier.close();
+          c.isolated = false;
+        }
+        const old = await c.tab();
+        expectEqual(await old.open(), 'sharedIndexedDb', 'old tab storage');
+        await old.add('a');
+        await old.close();
+
+        c.isolated = true;
+        const failing = await c.tab({ beforeLoad: failTheCopyOnDemand });
+        const moving = await c.tab();
+        const failed = failing.open();
+        failed.catch(() => {});
+        // Polled on a timer, not on animation frames, the default: a tab behind
+        // another has none.
+        await withLimit(
+          failing.page.waitForFunction(() => globalThis.copyStarted === true, { polling: 50 }),
+          'the copy starting',
+        );
+        const moved = moving.open();
+        moved.catch(() => {});
+        await withLimit(
+          moving.page.waitForFunction(
+            async (name) =>
+              (await navigator.locks.query()).pending.some((lock) => lock.name === name),
+            { polling: 50 },
+            `bge.database.${DATABASE_NAME}`,
+          ),
+          'the second tab queueing for the lock',
+        );
+        await failing.page.evaluate(() => globalThis.failTheCopy());
+
+        expectEqual(await moved, 'opfsLocks', 'storage of the tab that moved');
+        expectEqual(await moving.rows(), 'a', "the moving tab's rows");
+        expectEqual(await failed, 'IN USE', 'the tab whose move failed');
+      },
+    ]),
+    [
+      'two tabs move at once',
+      async (c) => {
+        const old = await c.tab();
+        expectEqual(await old.open(), 'sharedIndexedDb', 'storage before');
+        await old.add('a');
+        await old.close();
+
+        c.isolated = true;
+        const [first, second] = [await c.tab(), await c.tab()];
+        const opened = await Promise.all([first.open(), second.open()]);
+        expectEqual(opened.join(), 'opfsLocks,opfsLocks', 'both tabs');
+        expectEqual(await first.rows(), 'a', "the first tab's rows");
         expectEqual(await second.rows(), 'a', "the second tab's rows");
       },
     ],

@@ -40,18 +40,19 @@ enum WebDatabaseHoldMode {
   /// The only tab. Keeps every other tab out, shared or not.
   exclusive,
 
-  /// One of any number of tabs. Keeps out only an [exclusive] hold.
+  /// One of any number of tabs. Keeps out only an [exclusive] hold: a tab that
+  /// is about to move the database to OPFS.
   shared,
 }
 
-/// Lets one tab at a time have a database (#686), and any number of tabs have
-/// it together where that is safe (#1111).
+/// Lets one tab at a time have a database (#686), and keeps a tab that moves
+/// it to OPFS from doing so under another tab (#1111).
 ///
 /// `WebDatabaseOpener` asks for the exclusive hold before the first query of a
 /// database on `unsafeIndexedDb`, where each tab works on its own copy of the
-/// database and writes it back over the others'. It asks for the shared one
-/// on `sharedIndexedDb`, where tabs share the database, and which keeps out
-/// only an exclusive hold.
+/// database and writes it back over the others', and before a move to OPFS.
+/// It asks for the shared one on `sharedIndexedDb`, so that a tab about to
+/// move the database can tell that others have it open.
 abstract interface class WebDatabaseExclusivity {
   /// Asks to hold [databaseName] in [mode], waiting up to [wait] for another
   /// tab to let go. Answers, never throws.
@@ -77,9 +78,14 @@ abstract interface class WebDatabaseExclusivity {
 /// hold can't be dropped or stolen on a freeze, because the frozen tab keeps
 /// its copy of the database and would write it back when it resumes.
 ///
+/// A frozen tab on `sharedIndexedDb` keeps its shared hold the same way, and
+/// so keeps another tab from moving the database to OPFS until it is closed
+/// (#1111): the moving tab shows the in-use screen. Moving under it would
+/// delete the copy the frozen tab writes to when it resumes.
+///
 /// A Flutter hot restart doesn't unload the page either, so the previous
-/// run's hold is never released and the restarted app finds the database in
-/// use. Reload the page instead.
+/// run's hold, shared or exclusive, is never released and the restarted app
+/// finds the database in use, or can't move it. Reload the page instead.
 ///
 /// The wait is a timer that aborts the request through an `AbortSignal`.
 /// Aborting withdraws a request that is still queued, so a tab that gave up

@@ -16,17 +16,30 @@ any query.
 - **`WebWasmExecutorFactory`** — opens a drift/wasm database via
   `WasmDatabase.open`, letting drift pick the best storage implementation the
   browser offers (OPFS, then IndexedDB, then in-memory) and reporting which
-  one it got.
+  one it got. It moves an existing IndexedDB database to OPFS only when asked
+  to, and `wouldMoveToOpfs` says when that would happen (#1111).
 - **`WebStoragePersistence`** — classifies that choice as `durable`,
   `unsafe` or `ephemeral`, so a degraded browser is a fact the app can act on
   rather than a silent loss of persistence.
-- **`WebDatabaseExclusivity`** — the one-tab hold on a database that landed
-  on `unsafeIndexedDb`, taken through a Web Lock, so two tabs don't write
-  separate copies of it (#686). The hold is only as good as the lock: a
-  browser context without Web Locks, or one whose lock request fails, opens
-  without a hold, and two of its tabs can still write separate copies.
+- **`WebDatabaseExclusivity`** — the hold a tab takes on its database
+  through a Web Lock: exclusive on `unsafeIndexedDb`, so two tabs don't write
+  separate copies of it (#686), and shared on `sharedIndexedDb`, so that a tab
+  that would move the database to OPFS can tell another tab has it open
+  (#1111). The hold is only as good as the lock: a browser context without Web
+  Locks, or one whose lock request fails, opens without a hold, and two of its
+  tabs can still write separate copies of `unsafeIndexedDb`; it also never
+  moves a database to OPFS.
+- **`WebDatabaseOpener`** — opens the database and takes the hold its storage
+  needs. A tab that would move the database from IndexedDB to OPFS takes the
+  exclusive hold first, and gives it back after the open: the move deletes the
+  IndexedDB copy, which another tab still on it would lose its writes to
+  (#1111). Under that hold it also clears what a failed or interrupted move
+  leaves in OPFS, a zero-byte `database` that drift would open as the
+  database, with the rows still in IndexedDB. It imports drift and
+  `package:web` only, so `tool/browser_check` can run the code the app runs in
+  a real browser.
 - **`WebStorageInstaller`** — mirrors `StorageScopeInstaller`'s role on
-  native: takes that hold, opens the database and registers it into the web
+  native: opens the database through the opener and registers it into the web
   server scope.
 
 ## No at-rest encryption on web (#63)
@@ -76,7 +89,17 @@ runs on:
 
 That split is forced, not stylistic: `package:drift/wasm.dart` reaches
 `dart:js_interop`, so a VM suite cannot import anything in `lib/` — not even
-to test a pure function. Both platforms are covered by the normal CI matrix
-plus the `test-web` job.
+to test a pure function. Both are covered by the normal CI matrix plus the
+`test-web` job.
+
+`tool/browser_check/` is the third kind: real Chrome and Firefox tabs, driven
+by `puppeteer-core` over a page compiled with `dart compile js` (#323). The
+`flutter test` browser can't reach OPFS and has no second tab, so this is what
+shows which storage each browser lands on, that rows survive a reload, and that
+a tab doesn't move the database to OPFS while another has it open (#1111). Run
+it with `melos run test:web:tabs` (Chrome) and
+`melos run test:web:tabs:firefox`; both need the assets above. CI runs the
+Chrome check in the `test-web` job, and the Firefox one is for before a
+release.
 
 Part of the Board Games Empire client monorepo; not published to pub.dev.
