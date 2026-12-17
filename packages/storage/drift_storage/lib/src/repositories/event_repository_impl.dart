@@ -4,6 +4,7 @@ import 'package:cuid2/cuid2.dart';
 import 'package:drift/drift.dart';
 import 'package:drift_storage/src/databases/server_database.dart';
 import 'package:drift_storage/src/repositories/cache_tickets.dart';
+import 'package:drift_storage/src/repositories/outstanding_creates.dart';
 import 'package:drift_storage/src/repositories/queued_discard.dart';
 import 'package:drift_storage/src/repositories/stored_enum_name.dart';
 import 'package:drift_storage/src/repositories/string_list_codec.dart';
@@ -61,7 +62,9 @@ typedef _PartKey = ({String eventId, _EventCachePart part});
 /// the event to the sync queue: a read writes nothing of it, and no purge,
 /// [forgetEvent] or [removeDeletedEvent] removes it. [reconcileCreatedEvent]
 /// deletes it, writes the server's copy in its place by a read's rules, and
-/// records in `event_moves` where it went, for [reconciledEventId].
+/// records in `event_moves` where it went, for [reconciledEventId]. Where the
+/// create's answer was lost, the [cacheEvents] page that brings the server's
+/// copy does the same (#599).
 ///
 /// ## Request tickets (#589)
 ///
@@ -190,7 +193,76 @@ class EventRepositoryImpl with WatchDisposal implements EventRepository {
     required int ticket,
   }) async {
     checkNotDisposed();
-    await _writeSnapshots(snapshots, source, ticket);
+    // The server ids of the rows this user's creates made, by the key each
+    // went out with: the local event's id, where this device made it (#599).
+    // Keys are unique per creator only, so another user's row can carry the
+    // same one.
+    final keyed = {
+      for (final s in snapshots)
+        if (s.clientRequestId case final key?
+            when s.event.createdById == _userId && s.event.id != key)
+          key: s.event.id,
+    };
+    if (keyed.isEmpty) {
+      await _writeSnapshots(snapshots, source, ticket);
+      return;
+    }
+
+    final settled = await _db.transaction(() async {
+      final creates = await _outstandingCreatesOf(keyed.keys);
+      await _writeSnapshots(snapshots, source, ticket);
+      if (creates.isEmpty) return const <String, String>{};
+
+      // A removal newer than the page keeps its copy out, and the create is
+      // then left to its retry, which says what became of the event.
+      final readable = await _readableIds([
+        for (final localId in creates.keys) keyed[localId]!,
+      ]);
+      final closed = {
+        for (final localId in creates.keys)
+          if (readable.contains(keyed[localId])) localId: keyed[localId]!,
+      };
+      for (final MapEntry(key: localId, value: serverId) in closed.entries) {
+        await _closeCreate(
+          localId: localId,
+          serverId: serverId,
+          completedSyncQueueId: creates[localId],
+        );
+      }
+      return closed;
+    });
+    _moves.addAll(settled);
+  }
+
+  /// The queue entry id of each outstanding create whose local event is one
+  /// of [localIds] and still local-only (#599). The queue is read only where
+  /// there is such an event. Run inside the transaction that settles them.
+  Future<Map<String, String>> _outstandingCreatesOf(
+    Iterable<String> localIds,
+  ) async {
+    final t = _db.eventsTable;
+    final query = _db.selectOnly(t)
+      ..addColumns([t.id])
+      ..where(t.id.isIn(localIds) & t.isLocalOnly.equals(true));
+    final local = {for (final row in await query.get()) row.read(t.id)!};
+    if (local.isEmpty) return const {};
+    final creates = await outstandingCreates(
+      _syncQueue,
+      localIdOf: CreateEventOperation.localIdOf,
+    );
+    return {
+      for (final MapEntry(key: localId, value: id) in creates.entries)
+        if (local.contains(localId)) localId: id,
+    };
+  }
+
+  /// Which of [eventIds] are cached for this user, under any source.
+  Future<Set<String>> _readableIds(List<String> eventIds) async {
+    final t = _db.eventAccessTable;
+    final query = _db.selectOnly(t, distinct: true)
+      ..addColumns([t.eventId])
+      ..where(t.userId.equals(_userId) & t.eventId.isIn(eventIds));
+    return {for (final row in await query.get()) row.read(t.eventId)!};
   }
 
   /// Writes [snapshots] for this user under [source]: the steps
@@ -1109,17 +1181,30 @@ class EventRepositoryImpl with WatchDisposal implements EventRepository {
     final moved = !deleted && serverId != localId;
 
     await _db.transaction(() async {
-      // 1. The local event goes first, even where the server kept its id: a
-      //    read writes nothing of an event the queue owns, so the server's
-      //    copy could not be written over it.
-      await _deleteLocalOnly(localId);
+      // Settled already, by a hydrate or an earlier answer, in this tab or
+      // another: what is cached now may be newer than this answer, such as an
+      // edit or a delete made since (#599). A deletion is news whenever it
+      // comes.
+      if (moved && await _hasMoved(localId, to: serverId)) {
+        if (completedSyncQueueId != null) {
+          await _syncQueue.markCompleted(completedSyncQueueId);
+        }
+        return;
+      }
+
+      // 1. The create closes first, even where the server kept the local
+      //    event's id: a read writes nothing of an event the queue owns, so
+      //    the server's copy could not be written over it.
+      await _closeCreate(
+        localId: localId,
+        serverId: deleted ? null : serverId,
+        completedSyncQueueId: completedSyncQueueId,
+      );
 
       // 2. The server's copy, by a read's rules: a copy a hydrate cached
       //    first is written over, and a replay's empty roster or missing
-      //    policy says what it says there. Then where the event went,
-      //    committed with the deletion so no reader finds one without the
-      //    other, in this tab or another. A second reconcile of the same
-      //    local id replaces it. A deleted event's copy goes instead.
+      //    policy says what it says there. A deleted event's copy goes
+      //    instead.
       if (deleted) {
         await _deleteServerCopy(serverId);
         // Deleted for everyone, so a page or a detail read sent before this
@@ -1158,26 +1243,51 @@ class EventRepositoryImpl with WatchDisposal implements EventRepository {
               ))
               .go();
         }
-        if (moved) {
-          await _db
-              .into(_db.eventMovesTable)
-              .insertOnConflictUpdate(
-                EventMovesTableCompanion.insert(
-                  localId: localId,
-                  serverId: serverId,
-                ),
-              );
-        }
-      }
-
-      // 3. The queued op closes with it, when the caller knows which it was.
-      if (completedSyncQueueId != null) {
-        await _syncQueue.markCompleted(completedSyncQueueId);
       }
     });
     // So a caller here can ask at once, without waiting on an emission to
     // read the move back.
     if (moved) _moves[localId] = serverId;
+  }
+
+  /// Whether `event_moves` records that the event [localId] went to [to].
+  /// The table and not [_moves], which may not have read another tab's move
+  /// yet.
+  Future<bool> _hasMoved(String localId, {required String to}) async =>
+      await (_db.select(_db.eventMovesTable)..where(
+            (t) => t.localId.equals(localId) & t.serverId.equals(to),
+          ))
+          .getSingleOrNull() !=
+      null;
+
+  /// Ends the create of the local event [localId], which the server holds as
+  /// [serverId], or deleted since where that is null: the steps
+  /// [reconcileCreatedEvent] and a hydrate share (#599).
+  ///
+  /// The local event goes, where it went is recorded, and the queued op
+  /// closes, when the caller knows which it was. Run inside the transaction
+  /// that writes the server's copy, so no reader finds one without the other,
+  /// in this tab or another. The caller records the move in [_moves] once it
+  /// has committed. A later close onto another server id replaces the move.
+  Future<void> _closeCreate({
+    required String localId,
+    required String? serverId,
+    String? completedSyncQueueId,
+  }) async {
+    await _deleteLocalOnly(localId);
+    if (serverId != null && serverId != localId) {
+      await _db
+          .into(_db.eventMovesTable)
+          .insertOnConflictUpdate(
+            EventMovesTableCompanion.insert(
+              localId: localId,
+              serverId: serverId,
+            ),
+          );
+    }
+    if (completedSyncQueueId != null) {
+      await _syncQueue.markCompleted(completedSyncQueueId);
+    }
   }
 
   @override
@@ -1774,8 +1884,9 @@ class EventRepositoryImpl with WatchDisposal implements EventRepository {
   /// write, and records them at it (#589): none while the event is held as
   /// removed, and not a part a copy read after [ticket] has written. A write
   /// answer never clears a removal, whose ticket it would otherwise pass: only
-  /// a read taken after it, or a create's answer, brings the event back. Run
-  /// inside the transaction that writes, after the queue-owned check.
+  /// a read taken after it, or the answer that settles its create, brings the
+  /// event back. Run inside the transaction that writes, after the queue-owned
+  /// check.
   Set<_EventCachePart> _admittedWriteParts(
     String eventId,
     int ticket,

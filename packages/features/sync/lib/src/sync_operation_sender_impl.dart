@@ -887,9 +887,10 @@ class SyncOperationSenderImpl implements SyncOperationSender {
   static SyncDelivery judgeFailure(Object error) => switch (error) {
     // A success this device could not read, whichever variant carries it:
     // the server refused nothing, and most likely applied the write. Parked,
-    // a household or event create would stay local-only beside the copy the
-    // next hydrate brings. Counted, the retry replays it, as for a failed
-    // acknowledgement (see [_acknowledge]).
+    // a household or event create would stay local-only until a hydrate
+    // brought the server's copy (#599), which the event list doesn't for an
+    // event the user has left. Counted, the retry replays it, as for a
+    // failed acknowledgement (see [_acknowledge]).
     RemoteFailure(kind: RemoteFailureKind.unreadableSuccess) => SyncFailed(
       SyncFailure.localFault,
       error,
