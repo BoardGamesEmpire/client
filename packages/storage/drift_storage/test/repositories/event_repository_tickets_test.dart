@@ -509,6 +509,24 @@ void main() {
       expect(await rosterNames(), isEmpty);
     });
 
+    test("an older detail read's empty roster leaves the roster a newer "
+        'detail read showed, even after a newer RSVP', () async {
+      final olderRead = repo.readTicket();
+      await cacheDetail(detail(), repo.readTicket());
+      expect(
+        await repo.cacheAttendee(me(EventParticipationStatus.attending)),
+        isTrue,
+      );
+
+      // The server refused the roster to the older read, and showed it to
+      // the newer one: the newer read is the newer news about who may read
+      // it.
+      await cacheDetail(testSnapshot('e-1', attendees: const []), olderRead);
+
+      expect(await rosterNames(), ['att-me', 'att-other']);
+      expect(await rosterAnswer(), EventParticipationStatus.attending);
+    });
+
     test('a detail read older than a page that says the user has no answer '
         'does not put their roster row back', () async {
       final detailRead = repo.readTicket();
@@ -662,6 +680,31 @@ void main() {
       expect(await db.select(db.eventAccessTable).get(), isEmpty);
       expect(await db.select(db.eventsTable).get(), isEmpty);
     });
+
+    test(
+      'an older page of an event a purge removed leaves no event row '
+      'behind, though the last write before the purge was older still',
+      () async {
+        // The page's details admit it, as nothing newer wrote them; its answer
+        // doesn't, as the purge's is newer, and without one no access row
+        // goes on: an `events` row no read can reach.
+        await cachePage(page(), repo.readTicket());
+        final older = repo.readTicket();
+        expect(
+          await repo.purgeAttendanceAbsentFrom(
+            const {},
+            purgeable: await repo.purgeableAttendance(),
+            ticket: repo.readTicket(),
+          ),
+          {'e-1'},
+        );
+        await cachePage(page(title: 'Older'), older);
+
+        expect(await repo.getEvent('e-1'), isNull);
+        expect(await db.select(db.eventAccessTable).get(), isEmpty);
+        expect(await db.select(db.eventsTable).get(), isEmpty);
+      },
+    );
 
     test('a detail read sent before a purge puts back neither the answer nor '
         'the roster it took', () async {

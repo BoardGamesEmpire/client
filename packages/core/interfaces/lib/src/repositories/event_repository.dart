@@ -202,6 +202,9 @@ abstract class EventRepository {
   /// parts it carries: a list row carries no roster, so one that overtakes a
   /// detail read leaves the detail's roster, and the detail, landing second,
   /// still writes it. The access row and the generation go on either way.
+  /// An empty roster, the server refusing the user the roster, applies
+  /// whatever the roster's ticket, unless a read sent after [ticket] carried
+  /// a roster: a write's answer says nothing of who may read it.
   ///
   /// An event [forgetEvent] or [removeDeletedEvent] removed after [ticket] is
   /// not written at all, and a snapshot read after the removal brings it back.
@@ -529,8 +532,8 @@ abstract class EventRepository {
   /// hydrate page sent before it can't write the old answer back on the
   /// roster row or on either access row, and one sent after can. A detail
   /// read's empty roster still applies, since it says the user may not read
-  /// the roster. While the event is held as removed it writes nothing and
-  /// returns false.
+  /// the roster, unless a read sent after that one carried a roster. While
+  /// the event is held as removed it writes nothing and returns false.
   Future<bool> cacheAttendee(EventAttendee attendee);
 
   /// Removes the cached roster row [attendeeId] of [eventId], whom the server

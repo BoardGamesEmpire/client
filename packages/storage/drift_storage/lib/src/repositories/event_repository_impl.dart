@@ -131,6 +131,12 @@ class EventRepositoryImpl with WatchDisposal implements EventRepository {
   /// the event, its access row included, even once the event is back.
   final CacheTicketLedger<String> _removalFloors = CacheTicketLedger<String>();
 
+  /// The newest read of each event that carried a roster, shown or refused:
+  /// the newest news of whether the user may read it. A write's answer that
+  /// touches the roster says nothing of that, so it is kept apart from the
+  /// roster's own ticket.
+  final CacheTicketLedger<String> _rosterReads = CacheTicketLedger<String>();
+
   /// The generation each event's newest write from this repository left on
   /// it, with that write's ticket (#589). One the event no longer carries
   /// was written over since, by this repository's local writes or by another
@@ -233,6 +239,21 @@ class EventRepositoryImpl with WatchDisposal implements EventRepository {
         source,
         admitted,
       );
+      // An event this copy brought back can end with no access row: an
+      // attending page's, whose answer a newer purge has written as none,
+      // adds none. No read can reach it, and nothing else would delete it,
+      // so it goes again (#589).
+      final brought = {
+        for (final id in admitted.keys)
+          if (!cached.contains(id)) id,
+      };
+      if (brought.isNotEmpty) {
+        await _deleteUnreachable(brought);
+        final left = await _cachedIds(brought);
+        admitted.removeWhere(
+          (id, _) => brought.contains(id) && !left.contains(id),
+        );
+      }
       await _noteOwnStamps(admitted.keys, ticket);
       return {
         for (final MapEntry(key: id, value: parts) in admitted.entries)
@@ -306,11 +327,12 @@ class EventRepositoryImpl with WatchDisposal implements EventRepository {
   ///   generation still go on, so a page that lost its details to a detail
   ///   read still records the event for the user.
   /// - An empty roster is the exception: the server refuses this user the
-  ///   roster, so it applies whatever its ticket. A newer ticket may be only
-  ///   a write's answer, which says nothing of who may read the roster, and
-  ///   keeping the cached one would show other people's names and notes. In
-  ///   a rare overlap this hides a roster the user may still read, or drops
-  ///   their own newer row, until the next detail read.
+  ///   roster, so it applies whatever the roster's ticket, unless a read
+  ///   after [ticket] carried a roster, which is the newer news of whether
+  ///   they may read it. A newer roster ticket may be only a write's answer,
+  ///   which says nothing of that, and keeping the cached roster would show
+  ///   other people's names and notes. In a rare overlap this drops the
+  ///   user's own newer row until the next detail read.
   /// - Where the event is not cached and a newer copy has written its
   ///   details, nothing is there to attach a roster, an answer or an access
   ///   row to, so the copy writes nothing: the event was purged since, and
@@ -328,7 +350,10 @@ class EventRepositoryImpl with WatchDisposal implements EventRepository {
       return null;
     }
     if (_removals.isRemoved(id)) _removals.wrote(id, ticket);
-    final refusesRoster = snapshot.attendees?.isEmpty ?? false;
+    final refusesRoster =
+        (snapshot.attendees?.isEmpty ?? false) &&
+        _rosterReads.admits(id, ticket);
+    if (snapshot.attendees != null) _rosterReads.wrote(id, ticket);
     return {
       if (_partTickets.wrote(_part(id, _EventCachePart.details), ticket))
         _EventCachePart.details,
