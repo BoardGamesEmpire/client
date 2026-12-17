@@ -180,6 +180,13 @@ class ServerOrchestratorImpl implements ServerOrchestrator {
   @override
   bool get isInitialized => _isInitialized;
 
+  /// Written by [_restoreIntoMonitoring] and [_promoteFirst]; cleared when
+  /// [initialize] starts.
+  final Map<String, Object> _restoreFailures = {};
+
+  @override
+  Map<String, Object> get restoreFailures => Map.unmodifiable(_restoreFailures);
+
   DevicePreferences? _cachedPreferences;
 
   @override
@@ -193,6 +200,7 @@ class ServerOrchestratorImpl implements ServerOrchestrator {
         throw StateError('ServerOrchestrator is already initialized.');
       }
 
+      _restoreFailures.clear();
       _cachedPreferences = await _preferencesRepository.get();
 
       // Restore contexts for servers that were connected at last shutdown.
@@ -639,6 +647,7 @@ class ServerOrchestratorImpl implements ServerOrchestrator {
     } catch (e, st) {
       _logError('restore of server ${config.id} failed', e, st);
       await _disposeQuietly(context);
+      _restoreFailures[config.id] = e;
       if (e is EncryptionKeyUnavailableError) rethrow;
       await _updateStateQuietly(config.id, ConnectionState.disconnected);
       return false;
@@ -661,6 +670,7 @@ class ServerOrchestratorImpl implements ServerOrchestrator {
         await _disposeQuietly(_contexts.remove(id)!);
         _configs.remove(id);
         _lastActiveTick.remove(id);
+        _restoreFailures[id] = e;
         if (e is EncryptionKeyUnavailableError) rethrow;
         await _updateStateQuietly(id, ConnectionState.disconnected);
       }

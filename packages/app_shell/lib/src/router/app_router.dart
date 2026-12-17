@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:app_shell/src/bootstrap/app_bootstrap_cubit.dart';
 import 'package:app_shell/src/bootstrap/app_bootstrap_state.dart';
+import 'package:app_shell/src/bootstrap/failure_kind.dart';
 import 'package:app_shell/src/bootstrap/local_data_in_use_error.dart';
 import 'package:app_shell/src/deep_links/deep_link_normalizer.dart';
 import 'package:app_shell/src/deep_links/pending_deep_link_holder.dart';
@@ -2665,6 +2666,8 @@ GoRouter buildAppRouter({
                 onRetry: () => unawaited(bootstrapCubit.retry()),
                 onReset: () => unawaited(bootstrapCubit.resetAndRetry()),
                 localDataInUse: failed?.error is LocalDataInUseError,
+                localDataScope: bootstrapCubit.localDataScope,
+                failure: failed?.failure ?? const OtherFailure(),
               );
             },
           ),

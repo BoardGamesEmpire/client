@@ -12,7 +12,8 @@ library;
 
 import 'dart:async';
 
-import 'package:app_shell/app_shell.dart' show LocalDataInUseError;
+import 'package:app_shell/app_shell.dart'
+    show LocalDataInUseError, LocalDataTooNew, OtherFailure;
 import 'package:bge_test_support/domain.dart';
 import 'package:di/di.dart';
 import 'package:drift/drift.dart' show QueryExecutor;
@@ -35,6 +36,8 @@ import 'package:models/domain.dart' show ServerIdentity;
 import 'package:network_interface/network_interface.dart'
     show HouseholdRemoteDataSource;
 import 'package:observability/observability.dart';
+import 'package:storage_interface/storage_interface.dart'
+    show SchemaDowngradeError;
 import 'package:web_network/web_network.dart' show WebAuthRepositoryImpl;
 import 'package:web_platform/web.dart';
 import 'package:web_platform/web_storage_composition.dart';
@@ -43,6 +46,31 @@ import 'package:web_storage/web_storage.dart';
 import 'support/web_origin.dart';
 
 void main() {
+  group('WasmServerDatabaseReset.classify (#55)', () {
+    const reset = WasmServerDatabaseReset();
+    const downgrade = SchemaDowngradeError(onDisk: 28, supported: 27);
+    const tooNew = LocalDataTooNew(onDisk: 28, supported: 27);
+
+    test(
+      'a failed open carrying a SchemaDowngradeError is LocalDataTooNew',
+      () {
+        expect(reset.classify(const WebDatabaseOpenFailure(downgrade)), tooNew);
+      },
+    );
+
+    test('a bare SchemaDowngradeError reads the same', () {
+      expect(reset.classify(downgrade), tooNew);
+    });
+
+    test('a failed open for any other reason is OtherFailure', () {
+      expect(
+        reset.classify(WebDatabaseOpenFailure(StateError('x'))),
+        const OtherFailure(),
+      );
+      expect(reset.classify(StateError('x')), const OtherFailure());
+    });
+  });
+
   group('bgeWebPlatformBootstrap', () {
     test('is a WebPlatformBootstrap that can reset its storage', () {
       expect(bgeWebPlatformBootstrap(), isA<WebPlatformBootstrap>());

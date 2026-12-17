@@ -1,5 +1,6 @@
 import 'package:app_shell/src/bootstrap/app_bootstrap_cubit.dart';
 import 'package:app_shell/src/bootstrap/app_bootstrap_state.dart';
+import 'package:app_shell/src/bootstrap/failure_kind.dart';
 import 'package:app_shell/src/bootstrap/platform_bootstrap.dart';
 import 'package:app_shell/src/deep_links/deep_link_source.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -133,6 +134,12 @@ class _UnusedPlatformBootstrap implements PlatformBootstrap {
 
   @override
   bool countsTowardReset(Object error) => false;
+
+  @override
+  LocalDataScope get localDataScope => LocalDataScope.device;
+
+  @override
+  FailureKind classifyFailure(Object error) => const OtherFailure();
 
   @override
   Future<void> reset() => throw UnimplementedError();

@@ -5,6 +5,7 @@ import 'package:bloc_test/bloc_test.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
+import 'package:mocktail/mocktail.dart';
 
 /// Pins the page type every route builds (#465).
 ///
@@ -21,6 +22,7 @@ void main() {
 
   setUp(() {
     cubit = _MockAppBootstrapCubit();
+    when(() => cubit.localDataScope).thenReturn(LocalDataScope.device);
   });
 
   Future<GoRouter> pumpRouter(

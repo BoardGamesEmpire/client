@@ -44,6 +44,12 @@ abstract class ServerOrchestrator {
   /// Whether [initialize] has completed successfully.
   bool get isInitialized;
 
+  /// Why each server the latest [initialize] dropped was dropped, keyed by
+  /// local server id (#55): a restore or a promotion that failed. Empty
+  /// before [initialize]. The platform reads it to say why no server came
+  /// up.
+  Map<String, Object> get restoreFailures;
+
   /// Whether a new server can be connected without exceeding capacity.
   bool canConnect();
 

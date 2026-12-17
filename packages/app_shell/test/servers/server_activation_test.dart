@@ -1,4 +1,5 @@
 import 'package:app_shell/l10n/shell_localizations_en.dart';
+import 'package:app_shell/src/bootstrap/failure_kind.dart';
 import 'package:app_shell/src/servers/server_activation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:interfaces/orchestration.dart';
@@ -120,33 +121,67 @@ void main() {
     );
   });
 
-  group('serverActivationFailureText', () {
+  group('serverActivationFailure', () {
     final l10n = ShellLocalizationsEn();
+    FailureKind otherFailure(Object _) => const OtherFailure();
 
-    test('capacity failures name the limit', () {
-      final text = serverActivationFailureText(
+    test('capacity failures name the limit, in a bar that goes', () {
+      final bar = serverActivationFailure(
         l10n,
         const ServerCapacityExceededException(
           currentConnected: 3,
           maxCapacity: 5,
         ),
         fallback: 'fallback',
+        classify: otherFailure,
       );
 
       // The count differs from the limit, so naming the wrong one fails.
-      expect(text, contains('5'));
-      expect(text, isNot(contains('3')));
-      expect(text, isNot('fallback'));
+      expect(bar.message, contains('5'));
+      expect(bar.message, isNot(contains('3')));
+      expect(bar.message, isNot('fallback'));
+      expect(bar.persist, isFalse);
     });
 
-    test('other failures use the fallback', () {
+    test('a failure classified LocalDataTooNew reads as shellServerDataTooNew, '
+        'in a bar that stays until closed (#55)', () {
+      final bar = serverActivationFailure(
+        l10n,
+        StateError('x'),
+        fallback: 'fallback',
+        classify: (_) => const LocalDataTooNew(onDisk: 28, supported: 27),
+      );
+
+      expect(bar.message, contains('Install the latest version'));
+      expect(bar.message, contains('Data version 28; this app reads up to 27'));
+      expect(bar.persist, isTrue);
+    });
+
+    test('the capacity limit still wins', () {
+      final bar = serverActivationFailure(
+        l10n,
+        const ServerCapacityExceededException(
+          currentConnected: 3,
+          maxCapacity: 5,
+        ),
+        fallback: 'fallback',
+        classify: (_) => const LocalDataTooNew(onDisk: 28, supported: 27),
+      );
+
+      expect(bar.message, isNot(contains('Data version')));
+      expect(bar.message, contains('5'));
+      expect(bar.persist, isFalse);
+    });
+
+    test('an OtherFailure reads as the fallback, in a bar that goes', () {
       expect(
-        serverActivationFailureText(
+        serverActivationFailure(
           l10n,
           StateError('x'),
           fallback: 'fallback',
+          classify: otherFailure,
         ),
-        'fallback',
+        (message: 'fallback', persist: false),
       );
     });
   });

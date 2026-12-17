@@ -23,7 +23,7 @@ class _CountedInstaller implements ServerScopeInstaller {
   final Set<int> failOnCalls;
 
   /// Thrown on a failing call; a `StateError` when null.
-  final Exception? error;
+  final Object? error;
   int calls = 0;
 
   @override
@@ -34,6 +34,8 @@ class _CountedInstaller implements ServerScopeInstaller {
     calls++;
     if (failOnCalls.contains(calls)) {
       final error = this.error;
+      // Scripted to be thrown, whatever it is.
+      // ignore: only_throw_errors
       if (error != null) throw error;
       throw StateError('installer boom #$calls');
     }
@@ -169,6 +171,62 @@ void main() {
         expect(orchestrator.getContext('a'), isNull);
       },
     );
+
+    test(
+      'restoreFailures holds the error that dropped each server (#55)',
+      () async {
+        final error = StateError('b');
+        installersById['a'] = _CountedInstaller();
+        installersById['b'] = _CountedInstaller(failOnCalls: {1}, error: error);
+        when(() => serverRepository.getConnectedServers()).thenAnswer(
+          (_) async => [
+            testServerConfig(id: 'a', state: ConnectionState.active),
+            testServerConfig(id: 'b', state: ConnectionState.monitoring),
+          ],
+        );
+
+        await orchestrator.initialize();
+
+        expect(orchestrator.restoreFailures.keys, ['b']);
+        expect(orchestrator.restoreFailures['b'], same(error));
+      },
+    );
+
+    test('restoreFailures records a failed promotion too (#55)', () async {
+      final error = StateError('promotion');
+      installersById['a'] = _CountedInstaller(failOnCalls: {2}, error: error);
+      when(() => serverRepository.getConnectedServers()).thenAnswer(
+        (_) async => [testServerConfig(id: 'a', state: ConnectionState.active)],
+      );
+
+      await orchestrator.initialize();
+
+      expect(orchestrator.restoreFailures.keys, ['a']);
+      expect(orchestrator.restoreFailures['a'], same(error));
+    });
+
+    test('restoreFailures is empty after a clean initialize (#55)', () async {
+      installersById['a'] = _CountedInstaller();
+      when(() => serverRepository.getConnectedServers()).thenAnswer(
+        (_) async => [testServerConfig(id: 'a', state: ConnectionState.active)],
+      );
+
+      await orchestrator.initialize();
+
+      expect(orchestrator.restoreFailures, isEmpty);
+    });
+
+    test('restoreFailures is unmodifiable (#55)', () async {
+      when(() => serverRepository.getConnectedServers())
+          .thenAnswer((_) async => []);
+
+      await orchestrator.initialize();
+
+      expect(
+        () => orchestrator.restoreFailures['x'] = 1,
+        throwsUnsupportedError,
+      );
+    });
 
     // #428: a key that can't be read may still be intact. The boot fails
     // as a retryable error, and the server stays registered as connected

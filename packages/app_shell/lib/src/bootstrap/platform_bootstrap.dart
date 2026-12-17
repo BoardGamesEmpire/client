@@ -1,3 +1,4 @@
+import 'package:app_shell/src/bootstrap/failure_kind.dart';
 import 'package:app_shell/src/deep_links/deep_link_source.dart';
 import 'package:app_shell/src/deep_links/known_server_lookup.dart';
 import 'package:app_shell/src/servers/registered_servers.dart';
@@ -80,6 +81,18 @@ class BootstrapResult {
   /// cubit listens from the moment it takes this result. `null` on web,
   /// which keeps no encrypted database.
   final Stream<List<ServerConfig>>? laterRecoveries;
+}
+
+/// Where the local data a [PlatformBootstrap.reset] deletes lives (#953).
+///
+/// The shell words the reset by it, instead of asking which platform it is
+/// running on.
+enum LocalDataScope {
+  /// The device: native's server list and the data kept for each server.
+  device,
+
+  /// This browser: what it holds for the site.
+  browser,
 }
 
 /// Per-platform composition root consumed by the shared shell.
@@ -213,6 +226,19 @@ abstract interface class PlatformBootstrap {
   /// offers the reset for any other (#793).
   bool countsTowardReset(Object error);
 
+  /// Where the local data [reset] deletes lives (#953). The failure screen
+  /// words the reset's confirmation, and a [LocalDataTooNew] failure, by it.
+  LocalDataScope get localDataScope;
+
+  /// Sorts [error] into what the user can act on (#55), unwrapping the
+  /// wrappers this platform's own storage and orchestration put around it.
+  ///
+  /// Classifies errors from [initialize] **and** from connecting a server
+  /// later, from the server manager or a deep link. A
+  /// [LocalDataTooNew] failure gets the reset offered at once, where any
+  /// other waits for repeated failures.
+  FailureKind classifyFailure(Object error);
+
   /// Destroys the device-local state so the next [initialize] starts clean.
   ///
   /// Native: delete the meta encryption key **first**, then the meta
@@ -220,8 +246,9 @@ abstract interface class PlatformBootstrap {
   /// recovery ordering established in `StorageScopeInstaller`). Web: delete
   /// this browser's server databases (#793).
   ///
-  /// Only invoked after repeated [initialize] failures **and** explicit
-  /// user confirmation — never automatically. Implementations where
+  /// Only invoked after repeated [initialize] failures, or at once for a
+  /// [LocalDataTooNew] failure (#55), **and** explicit user confirmation —
+  /// never automatically. Implementations where
   /// [supportsReset] is `false` throw [UnsupportedError]. Throws
   /// `LocalDataInUseError` when other windows or tabs hold the data open (web).
   Future<void> reset();

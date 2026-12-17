@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:app_shell/l10n/shell_localizations.dart';
+import 'package:app_shell/src/bootstrap/failure_kind.dart';
 import 'package:app_shell/src/router/app_router.dart';
 import 'package:app_shell/src/servers/server_activation.dart';
 import 'package:app_shell/src/servers/server_list_cubit.dart';
@@ -28,10 +29,20 @@ import 'package:ui_tokens/ui_tokens.dart';
 /// page showing. Back is the only way to leave while a pick runs: **Add
 /// server** is disabled until it ends.
 class ServersScreen extends StatelessWidget {
-  const ServersScreen({required this.create, super.key});
+  const ServersScreen({
+    required this.create,
+    required this.classifyFailure,
+    super.key,
+  });
 
   /// Makes the list's cubit. The screen owns it, and closes it as it goes.
   final ServerListCubit Function() create;
+
+  /// What the platform makes of a failed pick (#55), so one that failed
+  /// because the server's data is newer than this app says so. Required, with
+  /// no default: an unwired screen would show the generic text and look
+  /// finished.
+  final FailureKind Function(Object error) classifyFailure;
 
   /// Key on the **Add server** button.
   static const Key addKey = Key('servers.add');
@@ -46,12 +57,14 @@ class ServersScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) => BlocProvider<ServerListCubit>(
     create: (_) => create(),
-    child: const _ServersView(),
+    child: _ServersView(classifyFailure: classifyFailure),
   );
 }
 
 class _ServersView extends StatelessWidget {
-  const _ServersView();
+  const _ServersView({required this.classifyFailure});
+
+  final FailureKind Function(Object error) classifyFailure;
 
   Future<void> _pick(BuildContext context, String serverId) async {
     // Read before the await: Back mid-switch, or a redirect, can take the
@@ -70,13 +83,13 @@ class _ServersView extends StatelessWidget {
         // sign-in screen.
         router.go(AppRoutes.home);
       case ServerPickFailed(:final error):
-        messenger.replaceSnackBar(
-          serverActivationFailureText(
-            l10n,
-            error,
-            fallback: l10n.shellServerSwitchFailed,
-          ),
+        final (:message, :persist) = serverActivationFailure(
+          l10n,
+          error,
+          fallback: l10n.shellServerSwitchFailed,
+          classify: classifyFailure,
         );
+        messenger.replaceSnackBar(message, persist: persist);
       case ServerPickIgnored():
         break;
     }

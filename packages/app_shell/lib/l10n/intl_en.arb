@@ -40,6 +40,34 @@
   "@shellBootstrapErrorInUseBody": {
     "description": "Body of the bootstrap failure screen after a delete of local data was blocked by other tabs or windows holding it open"
   },
+  "shellBootstrapErrorDataTooNewBody": "The Board Games Empire data on this device was saved by a newer version of the app, so this version can't open it. Install the latest version to keep using it. Deleting the local data instead loses any changes that haven't reached your server. (Data version {onDisk}; this app reads up to {supported}.)",
+  "@shellBootstrapErrorDataTooNewBody": {
+    "description": "Body of the bootstrap failure screen on a phone or computer when the local data was saved by a newer version of the app (#55). Says to install the latest version, and that deleting the local data loses changes the server hasn't received. Ends with the two local data versions, which are schema versions, not app versions.",
+    "placeholders": {
+      "onDisk": {
+        "type": "int",
+        "description": "The schema version the local data was saved at; a local data version, not an app version"
+      },
+      "supported": {
+        "type": "int",
+        "description": "The newest schema version this app reads; a local data version, not an app version"
+      }
+    }
+  },
+  "shellBootstrapErrorDataTooNewBodyWeb": "The Board Games Empire data in this browser was saved by a newer version of the app than your server now provides, so this version can't open it. It will open again once your server is updated. Deleting this browser's copy instead loses any changes that haven't reached your server. (Data version {onDisk}; this app reads up to {supported}.)",
+  "@shellBootstrapErrorDataTooNewBodyWeb": {
+    "description": "Body of the bootstrap failure screen on web when this browser's data was saved by a newer version of the app than the server now provides (#55). Says it opens again once the server is updated, and that deleting the browser's copy loses changes the server hasn't received. Ends with the two local data versions, which are schema versions, not app versions.",
+    "placeholders": {
+      "onDisk": {
+        "type": "int",
+        "description": "The schema version the local data was saved at; a local data version, not an app version"
+      },
+      "supported": {
+        "type": "int",
+        "description": "The newest schema version this app reads; a local data version, not an app version"
+      }
+    }
+  },
   "shellBootstrapErrorResetConfirmAction": "Delete and retry",
   "@shellBootstrapErrorResetConfirmAction": {
     "description": "Confirming action of the delete-local-data dialog"
@@ -456,6 +484,20 @@
       "max": {
         "type": "int",
         "description": "The most servers this device connects at once"
+      }
+    }
+  },
+  "shellServerDataTooNew": "This server's data on this device was saved by a newer version of the app. Install the latest version to open it. (Data version {onDisk}; this app reads up to {supported}.)",
+  "@shellServerDataTooNew": {
+    "description": "Shown when connecting or switching to a server fails because its data on this device was saved by a newer version of the app (#55). Says to install the latest version. Ends with the two local data versions, which are schema versions, not app versions.",
+    "placeholders": {
+      "onDisk": {
+        "type": "int",
+        "description": "The schema version the local data was saved at; a local data version, not an app version"
+      },
+      "supported": {
+        "type": "int",
+        "description": "The newest schema version this app reads; a local data version, not an app version"
       }
     }
   },

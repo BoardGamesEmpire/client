@@ -7,6 +7,9 @@ import 'package:data_gateway/data_gateway.dart';
 import 'package:di/di.dart';
 import 'package:dio_network/dio_network.dart' show RealtimeInstaller;
 import 'package:drift/drift.dart';
+// The library is @experimental for its wire protocol; this type is stable.
+// ignore: experimental_member_use
+import 'package:drift/remote.dart' show DriftRemoteException;
 import 'package:drift_storage/drift_storage.dart';
 import 'package:drift_storage/drift_storage_native.dart';
 import 'package:events/events.dart';
@@ -246,11 +249,20 @@ ServerContextFactory buildNativeServerContextFactory({
 /// boot failure instead, and a retry also tries the servers a failed
 /// restore left disconnected (#217).
 class NoServerRestoredError implements Exception {
-  /// Creates the error for a registry holding [registeredCount] servers.
-  const NoServerRestoredError({required this.registeredCount});
+  /// Creates the error for a registry holding [registeredCount] servers,
+  /// with the [causes] that dropped them.
+  const NoServerRestoredError({
+    required this.registeredCount,
+    this.causes = const [],
+  });
 
   /// How many servers are saved on the device.
   final int registeredCount;
+
+  /// The errors that dropped each server the orchestrator tried to restore
+  /// (`ServerOrchestrator.restoreFailures`, #55). The platform reads them to
+  /// tell a database saved by a newer app from any other reason.
+  final List<Object> causes;
 
   @override
   String toString() =>
@@ -386,6 +398,57 @@ class NativePlatformBootstrap implements PlatformBootstrap {
   @override
   bool countsTowardReset(Object error) => true;
 
+  @override
+  LocalDataScope get localDataScope => LocalDataScope.device;
+
+  /// Sorts [error] into what the user can act on (#55).
+  ///
+  /// A database saved by a newer app is [LocalDataTooNew]. drift's isolate
+  /// hands the error back inside [DriftRemoteException]s, so those are
+  /// unwrapped, and so is [NoServerRestoredError] when **every** one of its
+  /// [NoServerRestoredError.causes] is a downgrade. The orchestrator tries
+  /// every saved server before that error is thrown, so that means every
+  /// server's data is too new. With another cause among them a retry may
+  /// still bring that server up, and the reset offered at once for a
+  /// downgrade would delete its registration and sign-in too, so the
+  /// failure is [OtherFailure] and the reset waits for the threshold.
+  @override
+  FailureKind classifyFailure(Object error) {
+    final downgrade = switch (_unwrapRemote(error)) {
+      final SchemaDowngradeError e => e,
+      NoServerRestoredError(:final causes) => _allDowngrades(causes),
+      _ => null,
+    };
+    return downgrade == null
+        ? const OtherFailure()
+        : LocalDataTooNew(
+            onDisk: downgrade.onDisk,
+            supported: downgrade.supported,
+          );
+  }
+
+  /// The first of [causes], unwrapped, when every one of them is a
+  /// [SchemaDowngradeError]; null when any is not, or there are none.
+  static SchemaDowngradeError? _allDowngrades(List<Object> causes) {
+    final downgrades = causes
+        .map(_unwrapRemote)
+        .whereType<SchemaDowngradeError>()
+        .toList();
+    return downgrades.isNotEmpty && downgrades.length == causes.length
+        ? downgrades.first
+        : null;
+  }
+
+  /// What a chain of [DriftRemoteException]s ends in, at any depth; [error]
+  /// itself when it is not one.
+  static Object _unwrapRemote(Object error) {
+    var cause = error;
+    while (cause is DriftRemoteException) {
+      cause = cause.remoteCause;
+    }
+    return cause;
+  }
+
   /// Builds the native root container (#72): a fresh, isolated
   /// [DependencyContainerImpl] populated by the injected root module
   /// (production default: [registerNativeRootModule] — [BuildInfo] via a
@@ -518,7 +581,10 @@ class NativePlatformBootstrap implements PlatformBootstrap {
       // Saved servers with none active fail the attempt, through the
       // rollback below (#217).
       if (servers.isNotEmpty && orchestrator.activeServerId == null) {
-        throw NoServerRestoredError(registeredCount: servers.length);
+        throw NoServerRestoredError(
+          registeredCount: servers.length,
+          causes: orchestrator.restoreFailures.values.toList(),
+        );
       }
 
       // Commit state only on success (established orchestrator invariant).

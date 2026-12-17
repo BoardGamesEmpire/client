@@ -7,7 +7,13 @@ library;
 
 import 'dart:async';
 
-import 'package:app_shell/app_shell.dart' show LocalDataInUseError;
+import 'package:app_shell/app_shell.dart'
+    show
+        FailureKind,
+        LocalDataInUseError,
+        LocalDataScope,
+        LocalDataTooNew,
+        OtherFailure;
 import 'package:bge_test_support/domain.dart';
 import 'package:di/di.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -64,14 +70,19 @@ class _FakeServerScope implements ActiveServerScope {
 
 /// A [WebStorageReset] that records its calls.
 class _FakeStorageReset implements WebStorageReset {
-  _FakeStorageReset({this.answering, this.onDeleteAll});
+  _FakeStorageReset({this.answering, this.onDeleteAll, this.classifying});
 
   final bool Function(Object error)? answering;
+  final FailureKind Function(Object error)? classifying;
   final Future<void> Function()? onDeleteAll;
   int deleteAllCalls = 0;
 
   @override
   bool answers(Object error) => answering?.call(error) ?? false;
+
+  @override
+  FailureKind classify(Object error) =>
+      classifying?.call(error) ?? const OtherFailure();
 
   @override
   Future<void> deleteAll() async {
@@ -86,6 +97,28 @@ void main() {
 
     test("the browser's own Back is the way back (#611)", () {
       expect(bootstrap.browserOwnsBack, isTrue);
+    });
+
+    test('localDataScope is browser (#953)', () {
+      expect(bootstrap.localDataScope, LocalDataScope.browser);
+    });
+
+    test('classifyFailure returns what the storage reset classifies (#55)', () {
+      const tooNew = LocalDataTooNew(onDisk: 28, supported: 27);
+      final error = StateError('x');
+      final withReset = WebPlatformBootstrap(
+        storageReset: _FakeStorageReset(
+          classifying: (e) =>
+              identical(e, error) ? tooNew : const OtherFailure(),
+        ),
+      );
+
+      expect(withReset.classifyFailure(error), tooNew);
+      expect(withReset.classifyFailure(StateError('y')), const OtherFailure());
+    });
+
+    test('without a storage reset, classifyFailure is OtherFailure (#55)', () {
+      expect(bootstrap.classifyFailure(StateError('x')), const OtherFailure());
     });
 
     test('without a storage reset, it cannot reset, and reset throws '

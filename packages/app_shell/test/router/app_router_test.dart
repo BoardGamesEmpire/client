@@ -30,6 +30,7 @@ void main() {
 
   setUp(() {
     cubit = _MockAppBootstrapCubit();
+    when(() => cubit.localDataScope).thenReturn(LocalDataScope.device);
   });
 
   PendingDeepLinkHolder buildHolder() {
@@ -1041,6 +1042,35 @@ void main() {
       await tester.pumpAndSettle();
 
       verify(() => cubit.retry()).called(1);
+    });
+
+    testWidgets('the error route hands the screen the failure kind and the '
+        'platform scope (#55, #953)', (tester) async {
+      when(() => cubit.localDataScope).thenReturn(LocalDataScope.browser);
+      await pumpRouter(
+        tester,
+        initialState: AppBootstrapFailed(
+          error: Exception('boom'),
+          attemptCount: 1,
+          canOfferReset: true,
+          failure: const LocalDataTooNew(onDisk: 28, supported: 27),
+        ),
+      );
+
+      expect(
+        find.textContaining('once your server is updated'),
+        findsOneWidget,
+      );
+      expect(
+        find.textContaining('Data version 28; this app reads up to 27'),
+        findsOneWidget,
+      );
+      expect(find.byKey(BootstrapErrorScreen.resetButtonKey), findsOneWidget);
+
+      // The scope also words the confirmation.
+      await tester.tap(find.byKey(BootstrapErrorScreen.resetButtonKey));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('stored in this browser'), findsOneWidget);
     });
 
     testWidgets('confirmed reset on the routed error screen calls '
