@@ -5,6 +5,9 @@ import 'dart:js_interop_unsafe';
 import 'package:web/web.dart' as web;
 
 /// What asking to be a database's only tab came to (#686).
+///
+/// With [WebDatabaseHoldMode.shared], what asking to have it alongside the
+/// other tabs that have it shared came to (#1111).
 sealed class WebDatabaseHold {
   const WebDatabaseHold();
 }
@@ -32,23 +35,36 @@ final class WebDatabaseHoldUnavailable extends WebDatabaseHold {
   const WebDatabaseHoldUnavailable();
 }
 
-/// Lets one tab at a time have a database (#686).
+/// How a tab holds a database (#1111).
+enum WebDatabaseHoldMode {
+  /// The only tab. Keeps every other tab out, shared or not.
+  exclusive,
+
+  /// One of any number of tabs. Keeps out only an [exclusive] hold.
+  shared,
+}
+
+/// Lets one tab at a time have a database (#686), and any number of tabs have
+/// it together where that is safe (#1111).
 ///
-/// `WebStorageInstaller` asks for it before the first query of a database on
-/// `unsafeIndexedDb`, where each tab works on its own copy of the database and
-/// writes it back over the others'.
+/// `WebDatabaseOpener` asks for the exclusive hold before the first query of a
+/// database on `unsafeIndexedDb`, where each tab works on its own copy of the
+/// database and writes it back over the others'. It asks for the shared one
+/// on `sharedIndexedDb`, where tabs share the database, and which keeps out
+/// only an exclusive hold.
 abstract interface class WebDatabaseExclusivity {
-  /// Asks to be [databaseName]'s only tab, waiting up to [wait] for another
+  /// Asks to hold [databaseName] in [mode], waiting up to [wait] for another
   /// tab to let go. Answers, never throws.
   Future<WebDatabaseHold> acquire(
     String databaseName, {
     required Duration wait,
+    WebDatabaseHoldMode mode = WebDatabaseHoldMode.exclusive,
   });
 }
 
 /// A [WebDatabaseExclusivity] over the browser's Web Locks, which every tab of
-/// the origin shares: an exclusive lock named [lockName], held from the grant
-/// until the hold's `release`.
+/// the origin shares: a lock named [lockName], exclusive or shared as the mode
+/// asks, held from the grant until the hold's `release`.
 ///
 /// The browser drops a page's locks when the page goes, so a reload or a
 /// closed tab gives the hold back without a `release`. The wait is for that:
@@ -85,6 +101,7 @@ final class WebLocksDatabaseExclusivity implements WebDatabaseExclusivity {
   Future<WebDatabaseHold> acquire(
     String databaseName, {
     required Duration wait,
+    WebDatabaseHoldMode mode = WebDatabaseHoldMode.exclusive,
   }) {
     final locks = _locks ?? _navigatorLocks();
     if (locks == null) {
@@ -121,7 +138,7 @@ final class WebLocksDatabaseExclusivity implements WebDatabaseExclusivity {
       locks
           .request(
             lockName(databaseName),
-            web.LockOptions(signal: abort.signal),
+            web.LockOptions(mode: mode.name, signal: abort.signal),
             granted.toJS,
           )
           .toDart

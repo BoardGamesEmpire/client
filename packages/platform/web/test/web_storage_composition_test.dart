@@ -312,10 +312,13 @@ void main() {
       Logger.root.level = Level.INFO;
     });
 
-    Future<WebDatabaseHold> acquireThrough(WebDatabaseHold answer) {
+    Future<WebDatabaseHold> acquireThrough(
+      WebDatabaseHold answer, {
+      WebDatabaseHoldMode mode = WebDatabaseHoldMode.exclusive,
+    }) {
       return WarnedWebDatabaseExclusivity(
         _Answering(answer),
-      ).acquire('db', wait: const Duration(milliseconds: 100));
+      ).acquire('db', wait: const Duration(milliseconds: 100), mode: mode);
     }
 
     test('warns once, and passes the answer through, when no hold can be '
@@ -330,6 +333,38 @@ void main() {
       expect(records.single.message, contains('without the one-tab hold'));
       expect(records.single.message, contains('Web Locks'));
       expect(records.single.message, contains('another tab'));
+    });
+
+    test(
+      'says so at info, not as a warning, for a shared hold (#1111)',
+      () async {
+        // A plain-HTTP server has no Web Locks and can't reach OPFS, so a
+        // warning on every load there would be noise.
+        const unavailable = WebDatabaseHoldUnavailable();
+
+        final hold = await acquireThrough(
+          unavailable,
+          mode: WebDatabaseHoldMode.shared,
+        );
+
+        expect(hold, same(unavailable));
+        expect(records, hasLength(1));
+        expect(records.single.level, Level.INFO);
+        expect(records.single.message, contains('without the shared hold'));
+        expect(records.single.message, contains('Web Locks'));
+      },
+    );
+
+    test('passes the mode through to the lock it wraps (#1111)', () async {
+      final inner = _Answering(const WebDatabaseHeldElsewhere());
+
+      await WarnedWebDatabaseExclusivity(inner).acquire(
+        'db',
+        wait: const Duration(milliseconds: 100),
+        mode: WebDatabaseHoldMode.shared,
+      );
+
+      expect(inner.modes, [WebDatabaseHoldMode.shared]);
     });
 
     test('says nothing when the hold is taken', () async {
@@ -441,18 +476,26 @@ final class _HeldElsewhere implements WebDatabaseExclusivity {
   Future<WebDatabaseHold> acquire(
     String databaseName, {
     required Duration wait,
+    WebDatabaseHoldMode mode = WebDatabaseHoldMode.exclusive,
   }) async => const WebDatabaseHeldElsewhere();
 }
 
 /// Answers every request with [answer].
 final class _Answering implements WebDatabaseExclusivity {
-  const _Answering(this.answer);
+  _Answering(this.answer);
 
   final WebDatabaseHold answer;
+
+  /// The modes asked for, in order.
+  final modes = <WebDatabaseHoldMode>[];
 
   @override
   Future<WebDatabaseHold> acquire(
     String databaseName, {
     required Duration wait,
-  }) async => answer;
+    WebDatabaseHoldMode mode = WebDatabaseHoldMode.exclusive,
+  }) async {
+    modes.add(mode);
+    return answer;
+  }
 }

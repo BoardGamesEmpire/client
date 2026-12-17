@@ -1292,6 +1292,67 @@ void main() {
         (next as WebDatabaseHeld).release();
       });
 
+      test('two shared holds coexist', () async {
+        final name = WebWasmExecutorFactory.databaseName(_uniqueServerId());
+        const exclusivity = WebLocksDatabaseExclusivity();
+        const wait = Duration(milliseconds: 100);
+
+        final first = await exclusivity.acquire(
+          name,
+          wait: wait,
+          mode: WebDatabaseHoldMode.shared,
+        );
+        final second = await exclusivity.acquire(
+          name,
+          wait: wait,
+          mode: WebDatabaseHoldMode.shared,
+        );
+
+        expect(first, isA<WebDatabaseHeld>());
+        expect(second, isA<WebDatabaseHeld>());
+        (first as WebDatabaseHeld).release();
+        (second as WebDatabaseHeld).release();
+      });
+
+      test('a shared hold keeps an exclusive one out, until it is '
+          'released (#1111)', () async {
+        final name = WebWasmExecutorFactory.databaseName(_uniqueServerId());
+        const exclusivity = WebLocksDatabaseExclusivity();
+        const wait = Duration(milliseconds: 100);
+
+        final shared = await exclusivity.acquire(
+          name,
+          wait: wait,
+          mode: WebDatabaseHoldMode.shared,
+        );
+        expect(
+          await exclusivity.acquire(name, wait: wait),
+          isA<WebDatabaseHeldElsewhere>(),
+        );
+
+        (shared as WebDatabaseHeld).release();
+        final exclusive = await exclusivity.acquire(name, wait: wait);
+
+        expect(exclusive, isA<WebDatabaseHeld>());
+        (exclusive as WebDatabaseHeld).release();
+      });
+
+      test('an exclusive hold keeps a shared one out (#1111)', () async {
+        final name = WebWasmExecutorFactory.databaseName(_uniqueServerId());
+        const exclusivity = WebLocksDatabaseExclusivity();
+        const wait = Duration(milliseconds: 100);
+
+        final exclusive = await exclusivity.acquire(name, wait: wait);
+        final shared = await exclusivity.acquire(
+          name,
+          wait: wait,
+          mode: WebDatabaseHoldMode.shared,
+        );
+
+        expect(shared, isA<WebDatabaseHeldElsewhere>());
+        (exclusive as WebDatabaseHeld).release();
+      });
+
       test('a lock request that fails for another reason is unavailable, '
           'so the tab opens as before', () async {
         // Only the wait running out means another tab holds the database.
@@ -1375,7 +1436,10 @@ void main() {
         ).install(container, _identity(serverId));
 
         expect(exclusivity.acquired, [
-          WebWasmExecutorFactory.databaseName(serverId),
+          (
+            WebWasmExecutorFactory.databaseName(serverId),
+            WebDatabaseHoldMode.exclusive,
+          ),
         ]);
         expect(exclusivity.releases, 0);
 
@@ -1448,11 +1512,10 @@ void main() {
         expect(exclusivity.releases, 1);
       });
 
-      test('durable and in-memory storage take no hold', () async {
+      test('OPFS and in-memory storage take no hold', () async {
         for (final implementation in [
           WasmStorageImplementation.opfsShared,
           WasmStorageImplementation.opfsLocks,
-          WasmStorageImplementation.sharedIndexedDb,
           WasmStorageImplementation.inMemory,
         ]) {
           final exclusivity = _FakeExclusivity();
@@ -1473,6 +1536,97 @@ void main() {
           // One ServerDatabase open at a time, or drift warns of a second.
           await container.dispose();
         }
+      });
+
+      test('sharedIndexedDb takes a shared hold until the scope is '
+          'disposed (#1111)', () async {
+        final serverId = _uniqueServerId();
+        final exclusivity = _FakeExclusivity();
+        final container = DependencyContainerImpl();
+        await WebStorageInstaller(
+          factory: _opensAs(WasmStorageImplementation.sharedIndexedDb),
+          exclusivity: exclusivity,
+        ).install(container, _identity(serverId));
+
+        expect(exclusivity.acquired, [
+          (
+            WebWasmExecutorFactory.databaseName(serverId),
+            WebDatabaseHoldMode.shared,
+          ),
+        ]);
+        expect(exclusivity.releases, 0);
+
+        await container.dispose();
+
+        expect(exclusivity.releases, 1);
+      });
+
+      test('unsafeIndexedDb still takes an exclusive hold (#1111)', () async {
+        final exclusivity = _FakeExclusivity();
+        final container = DependencyContainerImpl();
+        addTearDown(container.dispose);
+
+        await WebStorageInstaller(
+          factory: _opensAs(WasmStorageImplementation.unsafeIndexedDb),
+          exclusivity: exclusivity,
+        ).install(container, _identity(_uniqueServerId()));
+
+        expect(exclusivity.acquired.map((hold) => hold.$2), [
+          WebDatabaseHoldMode.exclusive,
+        ]);
+      });
+
+      test('two installs on sharedIndexedDb both open (#1111)', () async {
+        // Two tabs, each holding the database shared: neither keeps the
+        // other out. Each tab is a database on its own executor, not the
+        // race drift warns of, as in `openTwice` below.
+        final warned = driftRuntimeOptions.dontWarnAboutMultipleDatabases;
+        driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
+        addTearDown(
+          () => driftRuntimeOptions.dontWarnAboutMultipleDatabases = warned,
+        );
+        final serverId = _uniqueServerId();
+
+        final first = DependencyContainerImpl();
+        addTearDown(first.dispose);
+        final second = DependencyContainerImpl();
+        addTearDown(second.dispose);
+        for (final container in [first, second]) {
+          await WebStorageInstaller(
+            factory: _opensAs(WasmStorageImplementation.sharedIndexedDb),
+            exclusiveWait: const Duration(milliseconds: 100),
+          ).install(container, _identity(serverId));
+        }
+
+        expect(first.isRegistered<ServerDatabase>(), isTrue);
+        expect(second.isRegistered<ServerDatabase>(), isTrue);
+      });
+
+      test('a shared hold that is held elsewhere throws WebDatabaseInUse, '
+          'and closes the connection unused (#1111)', () async {
+        final serverId = _uniqueServerId();
+        final name = WebWasmExecutorFactory.databaseName(serverId);
+        // A tab that is moving the data to OPFS holds it exclusively.
+        await _holdLock(WebLocksDatabaseExclusivity.lockName(name));
+
+        final counting = _CountingInterceptor();
+        final container = DependencyContainerImpl();
+        addTearDown(container.dispose);
+        await expectLater(
+          WebStorageInstaller(
+            factory: _opensAs(
+              WasmStorageImplementation.sharedIndexedDb,
+              interceptor: counting,
+            ),
+            exclusiveWait: const Duration(milliseconds: 100),
+          ).install(container, _identity(serverId)),
+          throwsA(isA<WebDatabaseInUse>()),
+        );
+
+        expect(counting.opens, 0);
+        expect(counting.statements, 0);
+        expect(counting.closes, 1, reason: 'the connection is closed unused');
+        expect(container.isRegistered<ServerDatabase>(), isFalse);
       });
 
       test('without Web Locks it opens as before', () async {
@@ -1760,8 +1914,8 @@ final class _FakeExclusivity implements WebDatabaseExclusivity {
   /// Called each time a hold this granted is given back.
   final void Function()? onRelease;
 
-  /// The database names asked for, in order.
-  final acquired = <String>[];
+  /// The database names and modes asked for, in order.
+  final acquired = <(String, WebDatabaseHoldMode)>[];
 
   /// How many times a hold this granted was given back.
   int releases = 0;
@@ -1770,8 +1924,9 @@ final class _FakeExclusivity implements WebDatabaseExclusivity {
   Future<WebDatabaseHold> acquire(
     String databaseName, {
     required Duration wait,
+    WebDatabaseHoldMode mode = WebDatabaseHoldMode.exclusive,
   }) async {
-    acquired.add(databaseName);
+    acquired.add((databaseName, mode));
     return available
         ? WebDatabaseHeld(() {
             releases++;

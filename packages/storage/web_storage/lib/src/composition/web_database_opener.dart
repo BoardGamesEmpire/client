@@ -1,7 +1,7 @@
+import 'package:drift/wasm.dart' show WasmStorageImplementation;
 import 'package:web_storage/src/composition/web_database_exclusivity.dart';
 import 'package:web_storage/src/composition/web_database_in_use.dart';
 import 'package:web_storage/src/databases/wasm_executor_factory.dart';
-import 'package:web_storage/src/databases/web_storage_persistence.dart';
 
 /// An open web database, and the lock it is held under (#1111).
 final class HeldWebDatabase {
@@ -45,8 +45,14 @@ final class HeldWebDatabase {
 /// second tab closes its connection, having read and written nothing, and
 /// [open] throws [WebDatabaseInUse].
 ///
-/// Durable and in-memory storage take no hold, and nor does a browser context
-/// without Web Locks: those open as before.
+/// ## A shared hold on `sharedIndexedDb` (#1111)
+///
+/// That storage is safe for many tabs, so they hold the database shared, and
+/// two ordinary tabs still open side by side. The shared hold keeps out only
+/// a tab that holds the database exclusively.
+///
+/// OPFS storage and in-memory storage take no hold, and nor does a browser
+/// context without Web Locks: those open as before.
 final class WebDatabaseOpener {
   /// Creates the opener.
   ///
@@ -77,13 +83,24 @@ final class WebDatabaseOpener {
   /// dedicated worker answered the probe (2.35.4): its in-page fallback reads
   /// the file during the open, before this hold.
   ///
-  /// Throws [WebDatabaseInUse] when the database landed on `unsafeIndexedDb`
-  /// and another tab holds it, after closing the connection.
+  /// Throws [WebDatabaseInUse] when the database landed on IndexedDB and
+  /// another tab holds it in a way that keeps this one out, after closing the
+  /// connection.
   Future<HeldWebDatabase> open(String serverId) async {
     final opening = await _factory.serverDatabase(serverId);
     final databaseName = WebWasmExecutorFactory.databaseName(serverId);
 
-    if (opening.persistence != WebStoragePersistence.unsafe) {
+    // Not from `persistence`: both OPFS modes are durable too, and they take
+    // no hold.
+    final mode = switch (opening.implementation) {
+      WasmStorageImplementation.unsafeIndexedDb =>
+        WebDatabaseHoldMode.exclusive,
+      WasmStorageImplementation.sharedIndexedDb => WebDatabaseHoldMode.shared,
+      WasmStorageImplementation.opfsShared ||
+      WasmStorageImplementation.opfsLocks ||
+      WasmStorageImplementation.inMemory => null,
+    };
+    if (mode == null) {
       return HeldWebDatabase(
         opening: opening,
         isHeld: false,
@@ -91,7 +108,7 @@ final class WebDatabaseOpener {
       );
     }
 
-    switch (await _exclusivity.acquire(databaseName, wait: _wait)) {
+    switch (await _exclusivity.acquire(databaseName, wait: _wait, mode: mode)) {
       case WebDatabaseHeld(:final release):
         return HeldWebDatabase(
           opening: opening,

@@ -67,19 +67,20 @@ typedef WebStorageReport = void Function(WebDatabaseOpening opening);
 /// that won't open throws [WebDatabaseOpenFailure]; deleting it is
 /// `deleteServerDatabases`, behind a confirmation the app layer owns (#793).
 ///
-/// ## One tab at a time on `unsafeIndexedDb` (#686)
+/// ## Holding the database (#686, #1111)
 ///
-/// Each tab of `unsafeIndexedDb` works on its own copy of the database, so a
-/// tab holds the database, before its first query, until the scope disposes
-/// it. [WebDatabaseOpener] takes the hold and carries the reasoning; a second
-/// tab that finds it held makes [install] throw [WebDatabaseInUse].
+/// A tab on IndexedDB holds the database, before its first query, until the
+/// scope disposes it: exclusively on `unsafeIndexedDb`, where each tab works
+/// on its own copy, and shared on `sharedIndexedDb`. [WebDatabaseOpener]
+/// takes the hold and carries the reasoning; a tab that finds the database
+/// held against it makes [install] throw [WebDatabaseInUse].
 class WebStorageInstaller {
   /// Creates the installer.
   ///
   /// `factory` opens the wasm database; `onReport` is the app layer's
-  /// notification hook and may be null. `exclusivity` takes the one-tab hold
-  /// on `unsafeIndexedDb`, waiting up to `exclusiveWait` for another tab to
-  /// let go (#686).
+  /// notification hook and may be null. `exclusivity` takes the hold on
+  /// IndexedDB storage, waiting up to `exclusiveWait` for another tab to let
+  /// go (#686).
   const WebStorageInstaller({
     this._factory = const WebWasmExecutorFactory(),
     this._onReport,
@@ -105,8 +106,8 @@ class WebStorageInstaller {
   /// redeployed origin (a genuinely different server behind the same URL) not
   /// silently inheriting the previous one's rows.
   ///
-  /// Throws [WebDatabaseInUse] when the database landed on `unsafeIndexedDb`
-  /// and another tab holds it (#686).
+  /// Throws [WebDatabaseInUse] when the database landed on IndexedDB and
+  /// another tab holds it against this one (#686).
   Future<void> install(
     DependencyContainer container,
     ServerIdentity identity,

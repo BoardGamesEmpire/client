@@ -1,10 +1,11 @@
-/// Another tab has the server database open, on storage where only one tab at
-/// a time may (#686).
+/// Another tab has the server database open, in a way that keeps this tab
+/// out (#686, #1111).
 ///
 /// Thrown by `WebStorageInstaller.install` when the database landed on
-/// `unsafeIndexedDb` and another tab held it for the whole wait. This tab
-/// closed its connection without reading or writing anything. Once the other
-/// tab closes, opening again reads what it wrote.
+/// IndexedDB and another tab held it against this one for the whole wait: on
+/// `unsafeIndexedDb`, any other tab; on `sharedIndexedDb`, a tab that holds it
+/// exclusively. This tab closed its connection without reading or writing
+/// anything. Once the other tab closes, opening again reads what it wrote.
 ///
 /// Typed so the app layer can show the in-use screen, and not count it as a
 /// database that won't open.

@@ -115,13 +115,18 @@ Future<void> installWebStorage(
 }
 
 /// The browser's Web Locks as a [WebDatabaseExclusivity] that says so when it
-/// cannot take the hold (#686).
+/// cannot take the hold (#686, #1111).
 ///
 /// A tab with no hold to take (no `navigator.locks`, or a lock request that
-/// failed for a reason other than the wait running out) opens the database as
-/// it did before #686, and nothing else shows it. `web_storage` has no logger,
-/// by design, so the warning is made here, on the logger [reportWebStorage]
-/// uses. Every answer, the unavailable one included, passes through unchanged.
+/// failed for a reason other than the wait running out) opens the database
+/// without it, and nothing else shows it. `web_storage` has no logger, by
+/// design, so the note is made here, on the logger [reportWebStorage] uses.
+/// Every answer, the unavailable one included, passes through unchanged.
+///
+/// The exclusive hold is warned about: a tab without it can share the
+/// database with another when it shouldn't. The shared hold is only noted,
+/// because a server on plain HTTP has no Web Locks and can't reach OPFS, so
+/// it would warn on every `sharedIndexedDb` load.
 @visibleForTesting
 final class WarnedWebDatabaseExclusivity implements WebDatabaseExclusivity {
   /// Wraps [_inner], the browser's Web Locks unless a test passes another.
@@ -135,14 +140,24 @@ final class WarnedWebDatabaseExclusivity implements WebDatabaseExclusivity {
   Future<WebDatabaseHold> acquire(
     String databaseName, {
     required Duration wait,
+    WebDatabaseHoldMode mode = WebDatabaseHoldMode.exclusive,
   }) async {
-    final hold = await _inner.acquire(databaseName, wait: wait);
+    final hold = await _inner.acquire(databaseName, wait: wait, mode: mode);
     if (hold is WebDatabaseHoldUnavailable) {
-      _logger.warn(
-        'this tab opened $databaseName without the one-tab hold (no Web '
-        'Locks in this browser context, or the lock request failed), so '
-        'another tab can open it too',
-      );
+      switch (mode) {
+        case WebDatabaseHoldMode.exclusive:
+          _logger.warn(
+            'this tab is on $databaseName without the one-tab hold (no Web '
+            'Locks in this browser context, or the lock request failed), so '
+            'another tab can open it too',
+          );
+        case WebDatabaseHoldMode.shared:
+          _logger.info(
+            'this tab is on $databaseName without the shared hold (no Web '
+            'Locks in this browser context, or the lock request failed), so '
+            'a tab that moves it to OPFS cannot tell it is open',
+          );
+      }
     }
     return hold;
   }
