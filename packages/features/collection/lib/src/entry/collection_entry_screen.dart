@@ -141,6 +141,7 @@ class CollectionEntryScreen extends StatefulWidget {
     this.corrections,
     this.onOpenPastCopy,
     this.onOpenRatingHistory,
+    this.onIdMoved,
     super.key,
   });
 
@@ -193,6 +194,10 @@ class CollectionEntryScreen extends StatefulWidget {
   final SessionLease session;
 
   /// The entry shown.
+  ///
+  /// The bloc watches the one it was made for, so the caller builds the
+  /// screen afresh for another entry, whose location go_router shows on the
+  /// same page. The id the server gave this one is not another entry.
   final String entryId;
 
   /// The collection hydrate's status, or null where the composition runs
@@ -214,6 +219,12 @@ class CollectionEntryScreen extends StatefulWidget {
   /// See [CollectionEntryDetail.onOpenRatingHistory].
   final void Function(BuildContext context, String entryId)?
   onOpenRatingHistory;
+
+  /// Told, with this screen's context, that the entry moved from the id the
+  /// screen was on to the one the server gave it, and that the screen
+  /// followed it (#1077). Its location still names the old one. A later build
+  /// with the new [entryId] changes nothing the screen shows.
+  final void Function(BuildContext context)? onIdMoved;
 
   @override
   State<CollectionEntryScreen> createState() => _CollectionEntryScreenState();
@@ -290,6 +301,9 @@ class _CollectionEntryScreenState extends State<CollectionEntryScreen> {
       sender: widget.sender,
       entryId: widget.entryId,
       hydration: widget.hydration,
+      onIdMoved: () {
+        if (mounted) widget.onIdMoved?.call(context);
+      },
     );
   }
 

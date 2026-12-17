@@ -89,9 +89,9 @@ import 'package:observability/observability.dart';
 /// reports after the move is dropped. A bloc built on the local id after
 /// the reconcile starts from the new id.
 ///
-/// Redirecting the route instead would give the right URL, which matters
-/// once web routes are addressable (#321). Until then this keeps the
-/// correction inside the one screen that holds the id.
+/// The address in the browser's bar is the route's, which this bloc doesn't
+/// know. It tells `onIdMoved` of each move it follows, once it is on the new
+/// id, so the screen's owner can correct it (#642).
 class HouseholdDetailBloc
     extends Bloc<HouseholdDetailEvent, HouseholdDetailState> {
   HouseholdDetailBloc({
@@ -99,6 +99,7 @@ class HouseholdDetailBloc
     required HouseholdRepository repository,
     Stream<Hydration>? hydration,
     this._onRetry,
+    this._onIdMoved,
     BgeLogger? logger,
   }) : _logger = logger ?? BgeLogger('bge.household.detail'),
        super(const HouseholdDetailLoading()) {
@@ -151,6 +152,9 @@ class HouseholdDetailBloc
   /// bloc's reason: only the handler that started a pass knows the user asked
   /// for it.
   final Future<void> Function()? _onRetry;
+
+  /// Told of each move [_followReconcile] follows (#642).
+  final void Function()? _onIdMoved;
 
   late final HouseholdRepository _repository;
 
@@ -343,6 +347,7 @@ class HouseholdDetailBloc
       if (state is! HouseholdDetailReady) _identityResolved = false;
       unawaited(_resolveIdentity());
     }
+    _onIdMoved?.call();
   }
 
   /// Whether a roster or identity event was read for an id this screen has

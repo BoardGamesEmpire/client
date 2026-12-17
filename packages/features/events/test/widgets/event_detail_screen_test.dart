@@ -294,6 +294,7 @@ void main() {
     DateTime Function()? clock,
     ThemeData? theme,
     void Function(BuildContext context, UserProfileSeed person)? onOpenPerson,
+    void Function(BuildContext context)? onIdMoved,
   }) => MaterialApp(
     theme: theme ?? BgeTheme.light(),
     locale: const Locale('en', 'US'),
@@ -346,6 +347,7 @@ void main() {
       confirmSession: confirmSession,
       now: clock ?? () => now,
       onOpenPerson: onOpenPerson,
+      onIdMoved: onIdMoved,
     ),
   );
 
@@ -10480,6 +10482,35 @@ void main() {
     verify(() => repository.watchEvent('e-2')).called(1);
     expect(find.byKey(EventDetailScreen.loadingKey), findsOneWidget);
     expect(find.text('Catan night'), findsNothing);
+  });
+
+  testWidgets("says it followed a move, and given the server's id it keeps "
+      'what it shows (#642)', (tester) async {
+    final server = StreamController<EventDetail?>.broadcast();
+    addTearDown(server.close);
+    when(() => repository.watchEvent('srv-1')).thenAnswer((_) => server.stream);
+    final moved = <BuildContext>[];
+    await tester.pumpWidget(harness(onIdMoved: moved.add));
+    cache.add(_detail(event: _event().copyWith(isLocalOnly: true)));
+    await settle(tester);
+    expect(moved, isEmpty);
+
+    when(() => repository.reconciledEventId('e-1')).thenReturn('srv-1');
+    cache.add(null);
+    await settle(tester);
+    server.add(_detail(event: _event().copyWith(id: 'srv-1')));
+    await settle(tester);
+    expect(moved, hasLength(1));
+    expect(moved.single.mounted, isTrue);
+
+    await tester.pumpWidget(
+      harness(eventId: 'srv-1', onIdMoved: moved.add),
+    );
+    await settle(tester);
+
+    expect(find.text('Catan night'), findsOneWidget);
+    // The one the detail followed the move with, and no second.
+    verify(() => repository.watchEvent('srv-1')).called(1);
   });
 
   testWidgets('a new id is new actions too, and the old ones close with '

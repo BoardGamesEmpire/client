@@ -224,6 +224,7 @@ class EventDetailBloc extends Bloc<EventDetailEvent, EventDetailState> {
     this._confirmSession,
     Stream<List<Household>>? households,
     this._householdRole,
+    this._onIdMoved,
     BgeLogger? logger,
   }) : _logger = logger ?? BgeLogger('bge.events.detail'),
        super(const EventDetailLoading()) {
@@ -256,6 +257,10 @@ class EventDetailBloc extends Bloc<EventDetailEvent, EventDetailState> {
   final EventRemoteDataSource? _remote;
   final Future<bool> Function()? _confirmSession;
   final Future<HouseholdRole?> Function(String householdId)? _householdRole;
+
+  /// Told of each move [_followReconcile] follows, once this detail is on the
+  /// new id, so the screen's owner can correct its address (#642).
+  final void Function()? _onIdMoved;
   final BgeLogger _logger;
 
   late StreamSubscription<EventDetail?> _cache;
@@ -437,6 +442,7 @@ class EventDetailBloc extends Bloc<EventDetailEvent, EventDetailState> {
     final left = _cache;
     _cache = _watchCache();
     unawaited(left.cancel());
+    _onIdMoved?.call();
   }
 
   void _onCacheFailed(

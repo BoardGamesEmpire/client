@@ -17,6 +17,7 @@ import 'package:household/src/settings/household_departures.dart';
 import 'package:household/src/sync/household_hydration_status.dart';
 import 'package:household/src/widgets/awaiting_approval_count.dart';
 import 'package:household/src/widgets/household_action_widgets.dart';
+import 'package:household/src/widgets/household_keyed.dart';
 import 'package:household/src/widgets/household_message_pages.dart';
 import 'package:household/src/widgets/household_reach_copy.dart';
 import 'package:household/src/widgets/household_role_label.dart';
@@ -177,6 +178,7 @@ class HouseholdDetailScreen extends StatelessWidget {
     this.members,
     this.onMembershipChanged,
     this.onOpenPerson,
+    this.onIdMoved,
     super.key,
   });
 
@@ -341,6 +343,13 @@ class HouseholdDetailScreen extends StatelessWidget {
   final void Function(BuildContext context, UserProfileSeed person)?
   onOpenPerson;
 
+  /// Told, with this screen's context, that the household moved from the id
+  /// the screen was on to the one the server gave it, and that the screen
+  /// followed it (#642). Its location still names the old one, and the
+  /// feature package doesn't know the route table. A later build with the
+  /// new [householdId] keeps the screen as it is.
+  final void Function(BuildContext context)? onIdMoved;
+
   @override
   Widget build(BuildContext context) {
     // A path that resolved `create` or `deleted` as an id means the route
@@ -350,18 +359,17 @@ class HouseholdDetailScreen extends StatelessWidget {
       return HouseholdNotFoundPage(onBack: onBack);
     }
 
-    return _HouseholdDetailBlocs(
-      // go_router keeps this page when only the id changes; the key makes a
-      // new id new blocs rather than the old household under them (#466).
-      key: ValueKey<String>(householdId),
-      screen: this,
+    return HouseholdKeyed(
+      householdId: householdId,
+      repository: repository,
+      child: _HouseholdDetailBlocs(screen: this),
     );
   }
 }
 
 /// The screen's blocs for one household (#466).
 class _HouseholdDetailBlocs extends StatelessWidget {
-  const _HouseholdDetailBlocs({required this.screen, super.key});
+  const _HouseholdDetailBlocs({required this.screen});
 
   final HouseholdDetailScreen screen;
 
@@ -381,11 +389,14 @@ class _HouseholdDetailBlocs extends StatelessWidget {
     return MultiBlocProvider(
       providers: [
         BlocProvider<HouseholdDetailBloc>(
-          create: (_) => HouseholdDetailBloc(
+          create: (context) => HouseholdDetailBloc(
             householdId: screen.householdId,
             repository: screen.repository,
             hydration: screen.hydration,
             onRetry: screen.onRetry,
+            onIdMoved: () {
+              if (context.mounted) screen.onIdMoved?.call(context);
+            },
           ),
         ),
         // None without a member client and a refresh, and then no row has a
@@ -477,7 +488,8 @@ class _HouseholdDetailView extends StatefulWidget {
     this.onOpenPerson,
   });
 
-  /// The id the screen was opened with.
+  /// The id the screen was last given: the one it was opened with, or the
+  /// server's once its location has it (#642).
   final String householdId;
 
   final void Function(BuildContext context)? onBack;
