@@ -79,6 +79,9 @@
 /// household invites, the staff households list, catalog browse, the
 /// collection list and the nominations section, at 7 call sites in `lib/`,
 /// all outside this package (#837).
+/// `BgeNoteText` is the line under `BgeFieldNote`, the staff households'
+/// search hint and the household form's game pool lines, at 4 call sites in
+/// `lib/`, one of them inside this package (#837).
 /// `BgeSpinner` is the spinner of every busy control and working line, at 28
 /// call sites in `lib/`, 3 of them inside this package, in the progress row
 /// and the two refresh controls (#750).

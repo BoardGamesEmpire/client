@@ -893,7 +893,13 @@ class _Head extends StatelessWidget {
               decoration: InputDecoration(
                 labelText: l10n.adminHouseholdsSearchLabel,
                 hintText: l10n.adminHouseholdsSearchHint,
-                helper: hint == null ? null : _SearchHint(hint),
+                // Why the search isn't sent, a live region, so a screen reader
+                // says it once as it appears, and again only if it changes.
+                // Without it, a person who types one letter hears no reason
+                // the list is unfiltered. The field's `helper` and not its
+                // `helperText`, which Flutter puts in a node with no live
+                // region.
+                helper: hint == null ? null : BgeNoteText(hint),
                 prefixIcon: const Icon(Icons.search),
                 suffixIcon: value.text.isEmpty
                     ? null
@@ -937,34 +943,6 @@ class _Head extends StatelessWidget {
           ],
         ),
       ],
-    );
-  }
-}
-
-/// Why the search isn't sent, under the field: a live region, so a screen
-/// reader says it once as it appears, and again only if it changes. Without
-/// it, a person who types one letter hears no reason the list is unfiltered.
-///
-/// The field's `helper` rather than its `helperText`, which Flutter puts in a
-/// node with no live region. A `helper` takes none of the field's styling,
-/// so it is drawn here as Flutter draws helper text, and wraps as far as it
-/// needs to at 200% text.
-class _SearchHint extends StatelessWidget {
-  const _SearchHint(this.words);
-
-  final String words;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Semantics(
-      liveRegion: true,
-      child: Text(
-        words,
-        style: theme.textTheme.bodySmall?.copyWith(
-          color: theme.colorScheme.onSurfaceVariant,
-        ),
-      ),
     );
   }
 }

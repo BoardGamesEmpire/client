@@ -12,7 +12,6 @@ import 'package:household/household.dart';
 import 'package:hydrated_bloc/hydrated_bloc.dart';
 import 'package:interfaces/orchestration.dart';
 import 'package:interfaces/repositories.dart';
-import 'package:interfaces/sync.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:models/domain.dart';
 import 'package:network_interface/network_interface.dart';
@@ -24,6 +23,7 @@ import '../support/fake_browser_history.dart';
 import '../support/fake_platform_bootstrap.dart';
 import '../support/navigation.dart';
 import '../support/stub_feedback_service.dart';
+import '../support/unused_fakes.dart';
 
 /// A collection cache holding nothing, whose watch stays open, as Drift's
 /// does.
@@ -76,13 +76,6 @@ class _Events implements EventRepository {
     String householdId,
   ) => Stream.multi((stream) => stream.add(const []));
 
-  @override
-  dynamic noSuchMethod(Invocation invocation) =>
-      throw UnimplementedError('${invocation.memberName}');
-}
-
-/// What a create sends through. Nothing here sends.
-class _Sender implements SyncOperationSender {
   @override
   dynamic noSuchMethod(Invocation invocation) =>
       throw UnimplementedError('${invocation.memberName}');
@@ -153,7 +146,7 @@ void main() {
     gamesRemoteDataSource: _Games(),
     eventRepository: _Events(),
     householdRepository: _households(),
-    syncOperationSender: _Sender(),
+    syncOperationSender: UnusedSender(),
     userRemoteDataSource: _MockUserRemote(),
   );
 

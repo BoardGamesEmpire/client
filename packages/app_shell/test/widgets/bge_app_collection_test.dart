@@ -18,12 +18,12 @@ import 'package:interfaces/sync.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:models/domain.dart';
 import 'package:network_interface/network_interface.dart';
-import 'package:sync_queue/sync_queue.dart' show SyncQueueDrain;
 
 import '../support/active_server_fakes.dart';
 import '../support/fake_platform_bootstrap.dart';
 import '../support/navigation.dart';
 import '../support/no_later_recoveries.dart';
+import '../support/unused_fakes.dart';
 
 class _MockAppBootstrapCubit extends MockCubit<AppBootstrapState>
     with NoLaterRecoveries
@@ -115,13 +115,6 @@ class _Queue implements SyncQueueRepository {
   Stream<List<SyncQueueEntry>> watchStuckEntries() =>
       Stream.multi((stream) => stream.add(stuck));
 
-  @override
-  dynamic noSuchMethod(Invocation invocation) =>
-      throw UnimplementedError('${invocation.memberName}');
-}
-
-/// What a retry of a stuck change goes through. Nothing here retries.
-class _Drain implements SyncQueueDrain {
   @override
   dynamic noSuchMethod(Invocation invocation) =>
       throw UnimplementedError('${invocation.memberName}');
@@ -1431,7 +1424,7 @@ void main() {
               syncOperationSender: _MockSyncOperationSender(),
               // What puts a sync scope around the shell.
               syncQueueRepository: queue,
-              syncQueueDrain: _Drain(),
+              syncQueueDrain: UnusedDrain(),
               householdRepository: households,
               eventRepository: _Events(),
               userSessionScope: _UserSessionScope(
