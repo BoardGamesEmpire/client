@@ -440,6 +440,46 @@ void main() {
       }
     });
 
+    test('an accept the server never processed runs no pass (#560)', () async {
+      // Throttled, or stopped by something in front of the API. The pass reads
+      // every page again, which a server that throttles has just refused.
+      for (final status in [403, 404, 407, 408, 429]) {
+        remote = FakePartyInviteRemote();
+        accepted = [];
+        listing([_received('i_1')]);
+        remote.onAccept = (_) async =>
+            throw InviteTransientException('not processed', statusCode: status);
+        final bloc = build()..add(const InviteInboxLoadRequested());
+        addTearDown(bloc.close);
+        await _settle();
+
+        bloc.add(const InviteInboxAnswerRequested(InviteAnswer.accept, 'i_1'));
+        await _settle();
+
+        expect(ready(bloc).outcome?.result, InviteAnswerResult.failed);
+        expect(accepted, isEmpty, reason: '$status');
+      }
+    });
+
+    test('an accept that may have been processed runs the pass, whatever '
+        'status says so (#560)', () async {
+      for (final status in [null, 200, 302, 409, 500, 502, 503, 504]) {
+        remote = FakePartyInviteRemote();
+        accepted = [];
+        listing([_received('i_1')]);
+        remote.onAccept = (_) async =>
+            throw InviteTransientException('no answer', statusCode: status);
+        final bloc = build()..add(const InviteInboxLoadRequested());
+        addTearDown(bloc.close);
+        await _settle();
+
+        bloc.add(const InviteInboxAnswerRequested(InviteAnswer.accept, 'i_1'));
+        await _settle();
+
+        expect(accepted, hasLength(1), reason: '$status');
+      }
+    });
+
     test('an already accepted household invite with no household id stays '
         'refused (#560)', () async {
       final noId = partyInvite('i_1', context: const HouseholdInviteContext());
