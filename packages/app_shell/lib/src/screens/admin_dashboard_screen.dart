@@ -97,31 +97,17 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
     debugLabel: 'admin entry',
   );
 
-  /// This page's route.
-  ModalRoute<Object?>? _route;
-
-  /// Whether [_route] was the navigator's top one when last built. False
-  /// while a section, or anything else, covers the dashboard.
-  bool _current = true;
-
-  /// [_route]'s secondary animation, which runs as a route above it comes in
-  /// and goes.
-  Animation<double>? _above;
-
-  /// The row whose tap opened the route above, until the page is back on
-  /// top. A screen reader's double tap moves no input focus, so the page's
-  /// focus can't tell which row that was.
-  String? _opened;
-
-  /// A hand-off owed to the page's return: the row the page would give focus
-  /// back to left while a route covered it. Then the rows to try, nearest
-  /// first, as [_handOff] tries them.
-  List<String>? _onReturn;
-
-  /// Where the pop puts focus: the page's last focus that is still attached,
-  /// read once the frame that took the row away has drawn. Null for none,
-  /// and then the pop puts it on the page itself.
-  FocusNode? _restored;
+  /// On the entry whose section covers the page. The usual way an entry
+  /// leaves: its section is refused, asks the access again, and the answer
+  /// takes the entry away underneath.
+  late final BgeOpenedRowWatch<String> _watch = BgeOpenedRowWatch(
+    page: this,
+    standingOf: (id) => _listed.any((section) => section.id == id)
+        ? BgeRowStanding.listed
+        : BgeRowStanding.gone,
+    target: _firstBuilt,
+    focusedRow: _returningRow,
+  );
 
   StreamSubscription<CallerAccess>? _changes;
 
@@ -143,29 +129,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    final route = _route = ModalRoute.of(context);
-    final above = route?.secondaryAnimation;
-    if (!identical(above, _above)) {
-      _above?.removeStatusListener(_onAboveChanged);
-      _above = above?..addStatusListener(_onAboveChanged);
-    }
-    final current = route?.isCurrent ?? true;
-    if (current == _current) return;
-    _current = current;
-    // A pop-up above runs no secondary animation, so it has gone once the
-    // page is the top route again.
-    if (current && (above?.isDismissed ?? true)) _settleReturnAfterFrame();
-  }
-
-  /// Whether a route covers the page, until a page above that is popping has
-  /// gone: the page is the top route again as soon as the pop begins, but
-  /// the return is settled only once the page above has gone.
-  bool get _covered =>
-      !(_route?.isCurrent ?? true) || !(_above?.isDismissed ?? true);
-
-  /// A page above has gone once the animation it ran here is dismissed.
-  void _onAboveChanged(AnimationStatus status) {
-    if (status.isDismissed && !_covered) _settleReturnAfterFrame();
+    _watch.didChangeDependencies();
   }
 
   @override
@@ -184,7 +148,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
   @override
   void dispose() {
     unawaited(_changes?.cancel());
-    _above?.removeStatusListener(_onAboveChanged);
+    _watch.dispose();
     _heading.dispose();
     _entries.dispose();
     super.dispose();
@@ -253,43 +217,33 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
   /// Runs before that frame, while the row still has focus. Not if the user
   /// has moved focus meanwhile, nor if the row is listed again by then.
   ///
-  /// While a route covers the page, no row has focus. One the page would give
-  /// focus back to on return is owed a hand-off then instead.
+  /// While a route covers the page, no row has focus, and a row that leaves
+  /// is [_watch]'s.
   void _handOff({required List<AdminSection> from}) {
     final listed = {for (final section in _listed) section.id};
     if (from.every((section) => listed.contains(section.id))) return;
 
+    final before = [for (final section in from) section.id];
+    _watch.listChanged(before: before);
     _entries.keepOnly(() => {for (final section in _listed) section.id});
-    final gone = from.indexWhere(
-      (section) =>
-          !listed.contains(section.id) &&
-          (_entries[section.id]?.hasFocus ?? false),
-    );
-    if (gone < 0) {
-      if (_covered) _oweReturn(from: from, listed: listed);
-      return;
-    }
+    final gone = before
+        .where((id) => !listed.contains(id))
+        .where((id) => _entries[id]?.hasFocus ?? false)
+        .firstOrNull;
+    if (gone == null) return;
 
-    final goneId = from[gone].id;
-    final candidates = _around(from, gone);
+    final candidates = rowsAround(before, gone);
     final focused = FocusManager.instance.primaryFocus;
     handFocusOnAfterFrame(
       context,
       untouched: focused,
       to: () {
         // Back before this frame, so it never went, and kept its focus.
-        if (_listed.any((section) => section.id == goneId)) return null;
+        if (_listed.any((section) => section.id == gone)) return null;
         return _firstBuilt(candidates);
       },
     );
   }
-
-  /// The ids of the rows around [from]'s row at [index]: those after it,
-  /// nearest first, then those before it.
-  static List<String> _around(List<AdminSection> from, int index) => [
-    for (var i = index + 1; i < from.length; i++) from[i].id,
-    for (var i = index - 1; i >= 0; i--) from[i].id,
-  ];
 
   /// The node of the first of [ids] that is listed and built, else the
   /// heading's. A row's node takes focus only while the row is built.
@@ -302,74 +256,18 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
         _heading;
   }
 
-  /// While a route covers the page, as a section the user opened does: when
-  /// the row in [from] that the page would give focus back to is no longer
-  /// listed, owes a hand-off for when the page is back on top.
-  ///
-  /// The usual way a row leaves: its section is refused, asks the access
-  /// again, and the answer takes the row away underneath. The pop would give
-  /// focus back to the page's focus before the row, the back button or the
-  /// page itself, which gives a screen reader nothing to say.
-  void _oweReturn({
-    required List<AdminSection> from,
-    required Set<String> listed,
-  }) {
+  /// The entry the page would give focus back to on return.
+  String? _returningRow() {
     final returning = FocusScope.of(
       context,
       createDependency: false,
     ).focusedChild;
-    // The row the page gives focus back to, else, when that is no row, the
-    // row opened: a screen reader's double tap opens it without focusing it.
-    // A row never built has no node, which a null [returning] must not match.
-    final returningRow = returning == null
-        ? -1
-        : from.indexWhere(
-            (section) => identical(_entries[section.id], returning),
-          );
-    final gone = returningRow >= 0
-        ? (listed.contains(from[returningRow].id) ? -1 : returningRow)
-        : from.indexWhere(
-            (section) => section.id == _opened && !listed.contains(section.id),
-          );
-    // The row itself first: listed again by the return, it is where the user
-    // left off. A row the page would give focus back to after that one went
-    // is not, so the first row owed stays owed.
-    if (gone >= 0) _onReturn ??= [from[gone].id, ..._around(from, gone)];
-    if (_onReturn == null) return;
-    // Read once the row's node has left the page's focus history, and again
-    // after every row that goes, which may be the one read before.
-    _afterFrame(() {
-      if (!mounted) return;
-      _restored = FocusScope.of(context, createDependency: false).focusedChild;
-    });
-  }
-
-  /// Settles a hand-off owed to the return after the next frame, by when the
-  /// pop has given focus back to the page.
-  void _settleReturnAfterFrame() {
-    _opened = null;
-    if (_onReturn != null) _afterFrame(_settleReturn);
-  }
-
-  /// Back on top, hands focus on from where the pop put it to the row owed
-  /// it, else the next row, else the one before, else the heading. Not if
-  /// the user has moved focus since.
-  void _settleReturn() {
-    final owed = _onReturn;
-    final restored = _restored;
-    _onReturn = null;
-    _restored = null;
-    if (owed == null || !mounted) return;
-    if (!focusIsFree(context, untouched: restored)) return;
-    focusAndShow(_firstBuilt(owed));
-  }
-
-  /// Runs [callback] after the next frame, and asks for one: a post-frame
-  /// callback doesn't.
-  void _afterFrame(VoidCallback callback) {
-    WidgetsBinding.instance
-      ..addPostFrameCallback((_) => callback())
-      ..ensureVisualUpdate();
+    // An entry never built has no node, which null must not match.
+    if (returning == null) return null;
+    return _listed
+        .map((section) => section.id)
+        .where((id) => identical(_entries[id], returning))
+        .firstOrNull;
   }
 
   @override
@@ -418,7 +316,10 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
               section: section,
               focusNode: _entries.of(section.id),
               onOpen: (context) {
-                _opened = section.id;
+                _watch.open(
+                  section.id,
+                  focused: _entries[section.id]?.hasFocus ?? false,
+                );
                 section.onOpen(context);
               },
             ),

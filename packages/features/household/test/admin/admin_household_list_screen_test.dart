@@ -17,6 +17,7 @@ import 'package:ui/ui.dart';
 import 'package:ui_tokens/ui_tokens.dart';
 
 import '../support/fake_admin_household_remote.dart';
+import '../support/pages_host.dart';
 
 const _onlineOnlyCopy = "Available when you're online";
 
@@ -1807,6 +1808,96 @@ void main() {
 
       expect(focusIsIn(tester, tile('Cy club')), isTrue);
     });
+
+    testWidgets('focus moved away and back onto the restored row stays there '
+        'when the opened row goes (#839)', (tester) async {
+      remote.listing([ada, bea, cy]);
+      await pumpOpening(tester);
+      await focusOn(tester, find.text("Ada's table"));
+      await openByScreenReader(tester, 'Bea games');
+      final late = Completer<_Page>();
+      remote.onFetchPage = (_) => late.future;
+      pop(tester);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(focusIsIn(tester, tile("Ada's table")), isTrue);
+
+      // The detail is still going as the user tabs on, and back.
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pump();
+      expect(focusIsIn(tester, tile('Bea games')), isTrue);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.pump();
+      expect(focusIsIn(tester, tile("Ada's table")), isTrue);
+      expect(find.text(detail), findsOneWidget);
+      await tester.pumpAndSettle();
+      late.complete(adminPageOf([ada, cy]));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Bea games'), findsNothing);
+      expect(focusIsIn(tester, tile("Ada's table")), isTrue);
+    });
+
+    testWidgets('a row a screen reader opened under a pop-up, gone on return: '
+        'focus goes to the next row (#839)', (tester) async {
+      remote.listing([ada, bea, cy]);
+      await tester.pumpWidget(
+        harness(
+          onOpen: (context, _) => showDialog<void>(
+            context: context,
+            builder: (_) => const AlertDialog(title: Text(detail)),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await focusOn(tester, find.text("Ada's table"));
+      await openByScreenReader(tester, 'Bea games');
+
+      remote.listing([ada, cy]);
+      await readUnderCover(tester);
+      await goBack(tester);
+
+      expect(find.text('Bea games'), findsNothing);
+      expect(focusIsIn(tester, tile('Cy club')), isTrue);
+    });
+
+    for (final MapEntry(key: opener, value: open) in openers.entries) {
+      testWidgets('a row opened by $opener that goes before a router takes the '
+          'detail away, as `go` does: focus goes to the next row (#1170)', (
+        tester,
+      ) async {
+        remote.listing([ada, bea, cy]);
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: BgeTheme.light(),
+            localizationsDelegates:
+                HouseholdLocalizations.localizationsDelegates,
+            supportedLocales: HouseholdLocalizations.supportedLocales,
+            home: PagesHost(
+              list: (open) => AdminHouseholdListScreen(
+                remote: remote,
+                access: access,
+                onOpen: (_, _) => open(),
+              ),
+              detail: const Scaffold(body: Text(detail)),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        await focusOn(tester, find.text("Ada's table"));
+        await open(tester, 'Bea games');
+
+        remote.listing([ada, cy]);
+        await readUnderCover(tester);
+        tester.state<PagesHostState>(find.byType(PagesHost)).leave();
+        await tester.pumpAndSettle();
+
+        expect(find.text('Bea games'), findsNothing);
+        expect(focusIsIn(tester, tile('Cy club')), isTrue);
+      });
+    }
 
     testWidgets('a row the user moved to while the detail was going, gone in '
         'the same read as the one opened: focus goes to the row after the one '

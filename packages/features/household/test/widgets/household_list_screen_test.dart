@@ -6,6 +6,7 @@ import 'package:bge_test_support/widgets.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:household/household.dart';
 import 'package:household/l10n/household_localizations.dart';
@@ -14,6 +15,8 @@ import 'package:mocktail/mocktail.dart';
 import 'package:models/domain.dart';
 import 'package:ui/ui.dart';
 import 'package:ui_tokens/ui_tokens.dart';
+
+import '../support/pages_host.dart';
 
 class _MockHouseholdRepository extends Mock implements HouseholdRepository {}
 
@@ -1017,6 +1020,13 @@ void main() {
       }
     }
 
+    HouseholdListReady listState(WidgetTester tester) =>
+        tester
+                .element(find.byKey(HouseholdListScreen.headingKey))
+                .read<HouseholdListBloc>()
+                .state
+            as HouseholdListReady;
+
     final alpha = _household('h-1', name: 'Alpha');
     final bravo = _household('h-2', name: 'Bravo');
 
@@ -1124,6 +1134,155 @@ void main() {
       expect(FocusManager.instance.primaryFocus, isA<FocusScopeNode>());
       handle.dispose();
     });
+
+    testWidgets('after a screen reader opened it, a household gone and listed '
+        'again while the detail covers it leaves focus alone, until it goes '
+        'later (#1170)', (tester) async {
+      final handle = tester.ensureSemantics();
+      await tester.pumpWidget(harness(onOpen: openDetail));
+      households.add([alpha, bravo]);
+      await tester.pump();
+      tester.semantics.tap(find.semantics.byLabel('Alpha'));
+      await tester.pumpAndSettle();
+      expect(detail(), findsOneWidget);
+
+      await dropWhileCovered(tester, [bravo]);
+      await dropWhileCovered(tester, [alpha, bravo]);
+      popDetail(tester);
+      await tester.pumpAndSettle();
+
+      expect(find.text('Alpha'), findsOneWidget);
+      expect(heading(tester).hasFocus, isFalse);
+      expect(FocusManager.instance.primaryFocus, isA<FocusScopeNode>());
+
+      households.add([bravo]);
+      await tester.pumpAndSettle();
+
+      expect(find.text('Alpha'), findsNothing);
+      expect(FocusManager.instance.primaryFocus, same(heading(tester)));
+      handle.dispose();
+    });
+
+    for (final (moment, gone) in [
+      ('while the detail is going', false),
+      ('after the detail has gone', true),
+    ]) {
+      testWidgets('after a screen reader opened it, a household gone and '
+          'listed again $moment, before the frame, leaves focus alone, until '
+          'it goes later (#1170)', (tester) async {
+        final handle = tester.ensureSemantics();
+        await tester.pumpWidget(harness(onOpen: openDetail));
+        households.add([alpha, bravo]);
+        await tester.pump();
+        tester.semantics.tap(find.semantics.byLabel('Alpha'));
+        await tester.pumpAndSettle();
+        popDetail(tester);
+        if (gone) {
+          await tester.pumpAndSettle();
+        } else {
+          await tester.pump();
+          expect(detail(), findsOneWidget);
+        }
+
+        // Each list reaches the screen, with no frame drawn between them.
+        for (final listed in [
+          [bravo],
+          [alpha, bravo],
+        ]) {
+          households.add(listed);
+          await tester.idle();
+          expect(listState(tester).households, listed);
+        }
+        await tester.pumpAndSettle();
+
+        expect(heading(tester).hasFocus, isFalse);
+        expect(FocusManager.instance.primaryFocus, isA<FocusScopeNode>());
+
+        households.add([bravo]);
+        await tester.pumpAndSettle();
+
+        expect(find.text('Alpha'), findsNothing);
+        expect(FocusManager.instance.primaryFocus, same(heading(tester)));
+        handle.dispose();
+      });
+    }
+
+    testWidgets('a household gone in one frame after the detail has gone, and '
+        'back in the next: the heading takes focus in the first, and has it '
+        'when the household goes later (#1170)', (tester) async {
+      final handle = tester.ensureSemantics();
+      await tester.pumpWidget(harness(onOpen: openDetail));
+      households.add([alpha, bravo]);
+      await tester.pump();
+      tester.semantics.tap(find.semantics.byLabel('Alpha'));
+      await tester.pumpAndSettle();
+      popDetail(tester);
+      await tester.pumpAndSettle();
+      expect(heading(tester).hasFocus, isFalse);
+
+      households.add([bravo]);
+      await tester.idle();
+      await tester.pump();
+      expect(find.text('Alpha'), findsNothing);
+      expect(FocusManager.instance.primaryFocus, same(heading(tester)));
+
+      households.add([alpha, bravo]);
+      await tester.idle();
+      await tester.pump();
+      expect(find.text('Alpha'), findsOneWidget);
+      expect(FocusManager.instance.primaryFocus, same(heading(tester)));
+
+      households.add([bravo]);
+      await tester.pumpAndSettle();
+      expect(FocusManager.instance.primaryFocus, same(heading(tester)));
+      handle.dispose();
+    });
+
+    for (final reader in [true, false]) {
+      testWidgets('when a router takes the detail away, as `go` does, and the '
+          'household ${reader ? 'a screen reader' : 'the keyboard'} opened is '
+          'gone, focus lands on the heading (#1170)', (tester) async {
+        final handle = tester.ensureSemantics();
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: BgeTheme.light(),
+            localizationsDelegates:
+                HouseholdLocalizations.localizationsDelegates,
+            supportedLocales: HouseholdLocalizations.supportedLocales,
+            home: PagesHost(
+              list: (open) => HouseholdListScreen(
+                repository: repository,
+                hydration: status.watch(),
+                onOpen: (_, _) => open(),
+              ),
+              detail: const Scaffold(body: Text('Detail')),
+            ),
+          ),
+        );
+        households.add([alpha, bravo]);
+        await tester.pumpAndSettle();
+        // Past Alpha, which the framework would go back to.
+        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+        await tester.pump();
+        if (reader) {
+          tester.semantics.tap(find.semantics.byLabel('Bravo'));
+        } else {
+          await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+          await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+        }
+        await tester.pumpAndSettle();
+        expect(find.text('Detail'), findsOneWidget);
+
+        households.add([alpha]);
+        await tester.pumpAndSettle();
+        tester.state<PagesHostState>(find.byType(PagesHost)).leave();
+        await tester.pumpAndSettle();
+
+        expect(find.text('Bravo'), findsNothing);
+        expect(FocusManager.instance.primaryFocus, same(heading(tester)));
+        handle.dispose();
+      });
+    }
 
     testWidgets('focus the user moved is left alone', (tester) async {
       await tester.pumpWidget(harness(onOpen: openDetail));

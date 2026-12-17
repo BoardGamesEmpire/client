@@ -54,6 +54,10 @@
 /// admin dashboard, the staff households list, a household's roster, its
 /// excluded games, Recently deleted, the DataGateway list and its language
 /// worklist (#875),
+/// `BgeOpenedRowWatch` by the 3 lists whose rows open a route that can take
+/// the row away: the admin dashboard, the staff households list and the
+/// household list. `rowsAround` by the first two, for a row that goes with
+/// focus in it (#1170),
 /// `BgeHeadingAnchor` by the household list, the invite inbox and the
 /// notifications page, whose headings the household screen asks for with
 /// `handFocusToHeadingBeneath` as it leaves after a Leave or a Delete (#743),
@@ -183,6 +187,7 @@ export 'src/focus/bge_focus_node_registry.dart';
 export 'src/focus/bge_focus_park.dart';
 export 'src/focus/bge_focus_ring.dart';
 export 'src/focus/bge_heading_anchor.dart';
+export 'src/focus/bge_opened_row_watch.dart';
 export 'src/focus/bge_outcome_focus.dart';
 export 'src/focus/bge_pointer_focus.dart';
 export 'src/focus/bge_row_focus_ring.dart';

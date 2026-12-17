@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 import 'package:interfaces/repositories.dart';
 import 'package:models/domain.dart';
 import 'package:ui_tokens/ui_tokens.dart';
@@ -723,6 +724,129 @@ void main() {
 
           expect(find.text(_gatewaysTitle), findsNothing);
           expectFocusOn(tester, _householdsTitle);
+        });
+
+        for (final reader in [true, false]) {
+          testWidgets(
+            'the entry ${reader ? 'a screen reader' : 'the keyboard'} '
+            'opened leaves, and the router goes back without a pop: focus is '
+            'on the next entry (#1170)',
+            (tester) async {
+              // Disposed in the test body: a handle still out at its end fails
+              // the test before any tear-down runs.
+              final semantics = tester.ensureSemantics();
+              access = FakeCallerAccessRepository(
+                _reads(
+                  gateways: AccessExtent.all,
+                  households: AccessExtent.all,
+                ),
+              );
+              final router = GoRouter(
+                routes: [
+                  GoRoute(
+                    path: '/',
+                    builder: (_, _) => AdminDashboardScreen(
+                      sections: [
+                        for (final section in pushing())
+                          AdminSection(
+                            id: section.id,
+                            icon: section.icon,
+                            title: section.title,
+                            summary: section.summary,
+                            resourceType: section.resourceType,
+                            onOpen: (context) =>
+                                unawaited(context.push('/section')),
+                          ),
+                      ],
+                      access: access,
+                      onGoHome: (_) {},
+                    ),
+                  ),
+                  GoRoute(
+                    path: '/section',
+                    // With a way out that takes time, as the app's pages have.
+                    pageBuilder: (_, _) => const MaterialPage(
+                      child: Scaffold(body: Text('Section')),
+                    ),
+                  ),
+                ],
+              );
+              addTearDown(router.dispose);
+              await tester.pumpWidget(
+                MaterialApp.router(
+                  theme: BgeTheme.light(),
+                  localizationsDelegates:
+                      ShellLocalizations.localizationsDelegates,
+                  supportedLocales: ShellLocalizations.supportedLocales,
+                  routerConfig: router,
+                ),
+              );
+              await tester.pumpAndSettle();
+              // To the last entry, which the framework would go back to.
+              for (var i = 0; i < 3; i++) {
+                await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+                await tester.pump();
+              }
+              expectFocusOn(tester, moreTitle);
+              if (reader) {
+                final entry = tester.getSemantics(find.text(_gatewaysTitle));
+                entry.owner!.performAction(entry.id, SemanticsAction.tap);
+              } else {
+                // Round to the first again.
+                await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+                await tester.pump();
+                expectFocusOn(tester, _gatewaysTitle);
+                await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+              }
+              await tester.pumpAndSettle();
+              expect(find.text('Section'), findsOneWidget);
+
+              access.current = _reads(households: AccessExtent.all);
+              await tester.pumpAndSettle();
+              router.go('/');
+              await tester.pumpAndSettle();
+
+              expect(find.text(_gatewaysTitle), findsNothing);
+              expectFocusOn(tester, _householdsTitle);
+              semantics.dispose();
+            },
+          );
+        }
+
+        testWidgets('an entry that leaves with focus, after the return from '
+            'one a screen reader opened: focus is on the next entry, not the '
+            'one focused before (#1170)', (tester) async {
+          // Disposed in the test body: a handle still out at its end fails
+          // the test before any tear-down runs.
+          final semantics = tester.ensureSemantics();
+          await pumpWith(
+            tester,
+            _reads(gateways: AccessExtent.all, households: AccessExtent.all),
+          );
+          for (var i = 0; i < 3; i++) {
+            await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+            await tester.pump();
+          }
+          expectFocusOn(tester, moreTitle);
+          // Not by Tab: going round to the first entry, it leaves the page no
+          // memory of the last, which the framework would go back to.
+          focusOn(tester, _gatewaysTitle);
+          await tester.pump();
+          expectFocusOn(tester, _gatewaysTitle);
+          final entry = tester.getSemantics(find.text(_householdsTitle));
+          entry.owner!.performAction(entry.id, SemanticsAction.tap);
+          await tester.pumpAndSettle();
+          expect(find.text('$_householdsTitle section'), findsOneWidget);
+          popSection(tester);
+          await tester.pumpAndSettle();
+          expectFocusOn(tester, _gatewaysTitle);
+
+          access.current = _reads(households: AccessExtent.all);
+          await tester.pumpAndSettle();
+
+          expect(find.text(_gatewaysTitle), findsNothing);
+          expectFocusOn(tester, _householdsTitle);
+          semantics.dispose();
         });
 
         testWidgets('the entry opened leaves after the page had other focus: '
