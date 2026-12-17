@@ -45,6 +45,12 @@ import 'package:models/domain.dart';
 ///   registration order. [UserDataExportBundle.gaps] names the ones that
 ///   may lack something the server holds, and why.
 ///
+/// ## Waiting
+///
+/// The exporters run side by side. Each may wait on the network, for a
+/// bounded time of its own, so an export takes as long as the slowest of
+/// them rather than all of them in turn (#91).
+///
 /// ## Failure semantics
 ///
 /// Every foreseeable lower-layer failure is mapped into the sealed
@@ -67,7 +73,8 @@ import 'package:models/domain.dart';
 /// Anything outside these anticipated failures (including exporter
 /// errors) propagates unchanged: a GDPR export must be complete or fail
 /// legibly, so a failing exporter fails the whole bundle fast rather
-/// than silently dropping a category.
+/// than silently dropping a category. The others are not cancelled: their
+/// answers are dropped.
 class UserDataExportBundler {
   UserDataExportBundler({
     required this._registry,
@@ -101,14 +108,18 @@ class UserDataExportBundler {
     final session = await readExportSession(server);
     if (!lease.isLive) throw const ExportNotAuthenticatedException();
 
+    // Side by side, since each may wait on the network. The results keep the
+    // registration order, and a failure after the first is dropped.
+    final exports = await Future.wait([
+      for (final exporter in _registry.exporters)
+        _export(exporter, server, refresh: refresh),
+    ], eagerError: true);
     final categories = <String, Object?>{};
     final gaps = <String, UserDataExportGap>{};
-    for (final exporter in _registry.exporters) {
-      final export = await exporter.export(server, refresh: refresh);
-      if (export != null) {
-        categories[exporter.key] = export.data;
-        if (export.gap case final gap?) gaps[exporter.key] = gap;
-      }
+    for (final (key, export) in exports) {
+      if (export == null) continue;
+      categories[key] = export.data;
+      if (export.gap case final gap?) gaps[key] = gap;
     }
 
     // An exporter that found the user's scope torn down answered null;
@@ -133,6 +144,14 @@ class UserDataExportBundler {
       gaps: Map.unmodifiable(gaps),
     );
   }
+
+  /// Runs [exporter], and names its answer with its key. `async`, so that one
+  /// that throws before its first await fails like any other.
+  static Future<(String, UserDataExport?)> _export(
+    UserDataExporter exporter,
+    ActiveServer server, {
+    required bool refresh,
+  }) async => (exporter.key, await exporter.export(server, refresh: refresh));
 
   /// The [SessionLease] of [server]'s open user session, taken when the
   /// export starts. Without one no session is open, so the lease reads as

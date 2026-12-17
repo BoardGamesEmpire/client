@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:bge_test_support/domain.dart';
 import 'package:bge_test_support/session.dart';
 import 'package:di/di.dart';
@@ -299,21 +301,76 @@ void main() {
       await expectLater(() => bundler().assemble(server), throwsStateError);
     });
 
-    test('an exporter failure fails the whole bundle fast', () async {
-      stubAuthenticated();
-      final failing = _MockUserDataExporter();
-      when(() => failing.key).thenReturn('failing');
+    /// An exporter that answers when the returned completer does.
+    (_MockUserDataExporter, Completer<UserDataExport?>) exporterWaiting(
+      String key,
+    ) {
+      final exporter = _MockUserDataExporter();
+      final answer = Completer<UserDataExport?>();
+      when(() => exporter.key).thenReturn(key);
       when(
-        () => failing.export(server, refresh: any(named: 'refresh')),
-      ).thenAnswer((_) async => throw StateError('boom'));
-      final later = exporterReturning('later', {'a': 1});
+        () => exporter.export(server, refresh: any(named: 'refresh')),
+      ).thenAnswer((_) => answer.future);
+      return (exporter, answer);
+    }
+
+    // Each may wait on the network for its own bounded time. One after the
+    // other, those waits would add up.
+    test('the exporters run side by side, and the bundle keeps their '
+        'registration order whichever answers first (#91)', () async {
+      stubAuthenticated();
+      final (first, firstAnswer) = exporterWaiting('first');
+      final (second, secondAnswer) = exporterWaiting('second');
       registry
-        ..register(failing)
-        ..register(later);
+        ..register(first)
+        ..register(second);
 
-      await expectLater(() => bundler().assemble(server), throwsStateError);
+      final assembling = bundler().assemble(server);
+      await pumpEventQueue();
+      verify(() => first.export(server)).called(1);
+      verify(() => second.export(server)).called(1);
 
-      verifyNever(() => later.export(any(), refresh: any(named: 'refresh')));
+      secondAnswer.complete(
+        const UserDataExport({
+          'b': 2,
+        }, gap: UserDataExportGap.partlyMissing),
+      );
+      await pumpEventQueue();
+      firstAnswer.complete(
+        const UserDataExport({
+          'a': 1,
+        }, gap: UserDataExportGap.maybeOutdated),
+      );
+
+      final bundle = await assembling;
+      expect(
+        (bundle.json['categories']! as Map<String, Object?>).keys,
+        ['first', 'second'],
+      );
+      expect(bundle.gaps.keys, ['first', 'second']);
+    });
+
+    test('an exporter failure fails the whole bundle at once, and one that '
+        'fails after it raises nothing', () async {
+      stubAuthenticated();
+      final (slow, slowAnswer) = exporterWaiting('slow');
+      final (failing, failingAnswer) = exporterWaiting('failing');
+      registry
+        ..register(slow)
+        ..register(failing);
+
+      final assembling = expectLater(
+        bundler().assemble(server),
+        throwsStateError,
+      );
+      await pumpEventQueue();
+      failingAnswer.completeError(StateError('boom'));
+      // While the slow one is still out.
+      await assembling;
+
+      // The test fails on an error nothing handled.
+      slowAnswer.completeError(ArgumentError('late'));
+      await pumpEventQueue();
     });
 
     // An exporter whose scope is torn down mid-export answers null, as

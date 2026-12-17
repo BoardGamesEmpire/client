@@ -62,7 +62,8 @@ abstract interface class UserDataExporter {
   /// reads. The result's [UserDataExport.gap] says why the data may lack
   /// something the server holds, and is null when the server confirmed it.
   /// An exporter may wait on the network either way, but only for a bounded
-  /// time: past that it answers with what it has, and the gap.
+  /// time: past that it answers with what it has, and the gap. Other
+  /// exporters run at the same time, so it must not depend on their order.
   ///
   /// Returns `null` when the category doesn't exist on this server (an
   /// empty category still exports, as an empty payload).
