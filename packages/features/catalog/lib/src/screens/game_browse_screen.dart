@@ -931,12 +931,12 @@ String _missingBaseNote(BuildContext context, Game game) {
       : l10n.catalogBaseGameMissing;
 }
 
-/// The end of the list: the next page's button, its progress, or its
-/// failure and a retry.
+/// The end of the list: the next page's button, and above it the failure to
+/// read the last one, with the button to try again (#874).
 ///
-/// The button keeps its place while the page loads, disabled and relabelled,
-/// rather than giving way to a bare spinner: a control that disappears
-/// mid-interaction moves focus.
+/// The button keeps its place and its focus while the page loads, saying what
+/// it is doing, rather than giving way to a bare spinner or going disabled:
+/// a control that disappears or disables mid-interaction moves focus.
 class _MoreFooter extends StatelessWidget {
   const _MoreFooter({required this.state});
 
@@ -945,40 +945,23 @@ class _MoreFooter extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = GameCatalogLocalizations.of(context);
-    final tokens = BgeTokens.of(context);
-    void more() =>
-        context.read<GameBrowseBloc>().add(const GameBrowseMoreRequested());
 
     if (!state.hasMore) return const SizedBox.shrink();
 
     return Padding(
-      padding: EdgeInsets.only(top: tokens.spaceMd),
-      child: Column(
-        children: [
-          if (state.loadMoreFailed)
-            Semantics(
-              liveRegion: true,
-              child: Text(
-                l10n.catalogBrowseMoreFailed,
-                key: GameBrowseScreen.moreFailedKey,
-                textAlign: TextAlign.center,
-              ),
-            ),
-          Semantics(
-            liveRegion: state.loadingMore,
-            child: OutlinedButton(
-              key: GameBrowseScreen.moreKey,
-              onPressed: state.loadingMore ? null : more,
-              child: Text(
-                state.loadingMore
-                    ? l10n.catalogBrowseMoreLoading
-                    : state.loadMoreFailed
-                    ? l10n.catalogRetry
-                    : l10n.catalogBrowseMore,
-              ),
-            ),
-          ),
-        ],
+      padding: EdgeInsets.only(top: BgeTokens.of(context).spaceMd),
+      child: BgeLoadMoreFooter(
+        label: state.loadMoreFailed
+            ? l10n.catalogRetry
+            : l10n.catalogBrowseMore,
+        loadingLabel: l10n.catalogBrowseMoreLoading,
+        loading: state.loadingMore,
+        failure: state.loadMoreFailed ? l10n.catalogBrowseMoreFailed : null,
+        failureKey: GameBrowseScreen.moreFailedKey,
+        buttonKey: GameBrowseScreen.moreKey,
+        onPressed: () => context.read<GameBrowseBloc>().add(
+          const GameBrowseMoreRequested(),
+        ),
       ),
     );
   }

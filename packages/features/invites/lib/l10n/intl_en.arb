@@ -80,6 +80,10 @@
   "@invitesMore": {
     "description": "Button under the list that reads the next page of invites."
   },
+  "invitesMoreLoading": "Loading more…",
+  "@invitesMoreLoading": {
+    "description": "The name of the button under the list of invites while the next page is being read. The button stays, so keyboard focus stays on it."
+  },
   "inviteInboxUnknownHousehold": "A household",
   "@inviteInboxUnknownHousehold": {
     "description": "Shown in place of a household's name on an invite whose row did not name it, in the invite inbox or the sent invites."

@@ -82,6 +82,9 @@
 /// `BgeNoteText` is the line under `BgeFieldNote`, the staff households'
 /// search hint and the household form's game pool lines, at 4 call sites in
 /// `lib/`, one of them inside this package (#837).
+/// `BgeLoadMoreFooter` is the load-more button of the four lists that dropped
+/// keyboard focus while a page was read: catalog browse, the sent invites, the
+/// invite inbox and a household's invites, at 4 call sites in `lib/` (#874).
 /// `BgeSpinner` is the spinner of every busy control and working line, at 28
 /// call sites in `lib/`, 3 of them inside this package, in the progress row
 /// and the two refresh controls (#750).
@@ -155,6 +158,7 @@ export 'src/banners/unverified_session_banner.dart';
 export 'src/buttons/bge_extended_fab.dart';
 export 'src/buttons/bge_fab_label.dart';
 export 'src/buttons/bge_inert_button.dart';
+export 'src/buttons/bge_load_more_footer.dart';
 export 'src/buttons/bge_refresh_button.dart';
 export 'src/buttons/bge_submit_button.dart';
 export 'src/connectivity/bge_connectivity_scope.dart';

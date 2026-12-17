@@ -177,14 +177,12 @@ class _SentInvitesViewState extends State<_SentInvitesView>
               SliverToBoxAdapter(
                 child: Padding(
                   padding: EdgeInsets.only(top: tokens.spaceMd),
-                  child: Center(
-                    child: OutlinedButton(
-                      key: SentInvitesScreen.moreKey,
-                      onPressed: ready.loadingMore
-                          ? null
-                          : () => bloc.add(const SentInvitesMoreRequested()),
-                      child: Text(l10n.invitesMore),
-                    ),
+                  child: BgeLoadMoreFooter(
+                    label: l10n.invitesMore,
+                    loadingLabel: l10n.invitesMoreLoading,
+                    loading: ready.loadingMore,
+                    buttonKey: SentInvitesScreen.moreKey,
+                    onPressed: () => bloc.add(const SentInvitesMoreRequested()),
                   ),
                 ),
               ),

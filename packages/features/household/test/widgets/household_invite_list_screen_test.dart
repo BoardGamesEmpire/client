@@ -830,6 +830,45 @@ void main() {
     expect(remote.calls.last, 'fetchHouseholdInvites(hh_1, null, 2, 25)');
   });
 
+  testWidgets('Load more keeps keyboard focus while its page is read, and a '
+      'second press asks nothing', (tester) async {
+    final next = Completer<PaginatedResult<HouseholdInvite>>();
+    remote.onFetchHouseholdInvites = (_, _, page, limit) => page == 1
+        ? Future.value(
+            pageOf(
+              [
+                for (var i = 0; i < 25; i++)
+                  invite('i_$i', status: HouseholdInviteStatus.accepted),
+              ],
+              limit: limit,
+              hasMore: true,
+            ),
+          )
+        : next.future;
+    await tester.pumpWidget(harness());
+    await tester.pumpAndSettle();
+
+    final more = find.byKey(HouseholdInviteListScreen.moreKey);
+    await tabUntilFocusWithin(tester, more);
+    await pressKeyAndPump(tester, LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect(remote.calls, hasLength(2), reason: 'page 2 is out');
+    expect(focusIsWithin(more), isTrue);
+    expect(
+      find.descendant(of: more, matching: find.text('Loading more…')),
+      findsOneWidget,
+    );
+
+    await pressKeyAndPump(tester, LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect(remote.calls, hasLength(2), reason: 'a second press asks nothing');
+    expect(focusIsWithin(more), isTrue);
+
+    next.complete(pageOf([invite('i_last')], page: 2));
+    await tester.pumpAndSettle();
+    expect(more, findsNothing, reason: 'the end of the list');
+  });
+
   group('the invite button', () {
     testWidgets('shows for an owner when there is somewhere to go', (
       tester,

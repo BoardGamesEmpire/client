@@ -291,6 +291,10 @@
   "@householdInvitesMore": {
     "description": "Button under the list that reads the next page of invites."
   },
+  "householdInvitesMoreLoading": "Loading more…",
+  "@householdInvitesMoreLoading": {
+    "description": "The name of the button under a household's list of invites while the next page is being read. The button stays, so keyboard focus stays on it."
+  },
   "householdInvitesInvite": "Invite someone",
   "@householdInvitesInvite": {
     "description": "Button that opens the form for sending a new invite to the household."

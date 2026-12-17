@@ -643,6 +643,41 @@ void main() {
     expect(remote.calls.length, calls);
   });
 
+  testWidgets('Load more keeps keyboard focus while its page is read, and a '
+      'second press asks nothing', (tester) async {
+    final next = Completer<PaginatedResult<PartyInvite>>();
+    remote.onFetchSent = (_, page, _) => page == 1
+        ? Future.value(
+            pageOf([
+              for (var i = 0; i < 25; i++)
+                _sent('i_$i', status: HouseholdInviteStatus.accepted),
+            ], hasMore: true),
+          )
+        : next.future;
+    await tester.pumpWidget(harness());
+    await tester.pumpAndSettle();
+
+    final more = find.byKey(SentInvitesScreen.moreKey);
+    await tabUntilFocusWithin(tester, more);
+    await pressKeyAndPump(tester, LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect(remote.calls, hasLength(2), reason: 'page 2 is out');
+    expect(focusIsWithin(more), isTrue);
+    expect(
+      find.descendant(of: more, matching: find.text('Loading more…')),
+      findsOneWidget,
+    );
+
+    await pressKeyAndPump(tester, LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect(remote.calls, hasLength(2), reason: 'a second press asks nothing');
+    expect(focusIsWithin(more), isTrue);
+
+    next.complete(pageOf([_sent('i_last')], page: 2));
+    await tester.pumpAndSettle();
+    expect(more, findsNothing, reason: 'the end of the list');
+  });
+
   testWidgets('the filter tells assistive tech whether its menu is open', (
     tester,
   ) async {

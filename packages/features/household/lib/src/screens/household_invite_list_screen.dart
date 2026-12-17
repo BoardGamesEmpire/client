@@ -236,16 +236,13 @@ class _HouseholdInviteListViewState extends State<_HouseholdInviteListView>
               SliverToBoxAdapter(
                 child: Padding(
                   padding: EdgeInsets.only(top: tokens.spaceMd),
-                  child: Center(
-                    child: OutlinedButton(
-                      key: HouseholdInviteListScreen.moreKey,
-                      onPressed: ready.loadingMore
-                          ? null
-                          : () => bloc.add(
-                              const HouseholdInviteListMoreRequested(),
-                            ),
-                      child: Text(l10n.householdInvitesMore),
-                    ),
+                  child: BgeLoadMoreFooter(
+                    label: l10n.householdInvitesMore,
+                    loadingLabel: l10n.householdInvitesMoreLoading,
+                    loading: ready.loadingMore,
+                    buttonKey: HouseholdInviteListScreen.moreKey,
+                    onPressed: () =>
+                        bloc.add(const HouseholdInviteListMoreRequested()),
                   ),
                 ),
               ),
