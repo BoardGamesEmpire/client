@@ -327,11 +327,12 @@ class _FilterMenu extends StatelessWidget {
   Widget build(BuildContext context) {
     final l10n = HouseholdLocalizations.of(context);
 
-    return InviteFilterMenu<HouseholdInviteFilter>(
+    return BgeChoiceMenu<HouseholdInviteFilter>(
       buttonKey: HouseholdInviteListScreen.filterKey,
       choices: HouseholdInviteFilter.values,
       chosen: filter,
-      choiceLabel: (choice) => switch (choice) {
+      fillsWidth: true,
+      labelOf: (choice) => switch (choice) {
         HouseholdInviteFilter.open => l10n.householdInvitesFilterOpen,
         HouseholdInviteFilter.awaitingApproval =>
           l10n.householdInvitesFilterAwaiting,

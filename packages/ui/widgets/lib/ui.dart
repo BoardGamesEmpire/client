@@ -75,6 +75,10 @@
 /// page's and the rail's (#414).
 /// `showBgeDialog` opens every dialog the app pushes, at 24 call sites in
 /// `lib/`, all outside this package (#762, #1096).
+/// `BgeChoiceMenu` is the filter and sort menu of the sent invites, the
+/// household invites, the staff households list, catalog browse, the
+/// collection list and the nominations section, at 7 call sites in `lib/`,
+/// all outside this package (#837).
 /// `BgeSpinner` is the spinner of every busy control and working line, at 28
 /// call sites in `lib/`, 3 of them inside this package, in the progress row
 /// and the two refresh controls (#750).
@@ -163,6 +167,7 @@ export 'src/focus/bge_row_focus_ring.dart';
 export 'src/focus/focus_is_free.dart';
 export 'src/focus/hand_focus_on.dart';
 export 'src/focus/keep_focus_shown.dart';
+export 'src/forms/bge_choice_menu.dart';
 export 'src/forms/bge_dropdown_field.dart';
 export 'src/forms/bge_field_note.dart';
 export 'src/forms/bge_form_actions.dart';

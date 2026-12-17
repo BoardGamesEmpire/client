@@ -86,7 +86,6 @@ class CollectionListControlsState extends State<CollectionListControls> {
   /// The sort button's, which the menu focuses as it opens and so gives focus
   /// back to as it closes.
   final _sortFocus = FocusNode(debugLabel: 'CollectionListControls sort');
-  final _sortMenu = MenuController();
 
   /// How many times the filters were cleared from outside the search field.
   /// Each builds the field afresh, empty.
@@ -212,12 +211,19 @@ class CollectionListControlsState extends State<CollectionListControls> {
                   focusNode: _filtersFocus,
                   onPressed: () => unawaited(_openFilters(context)),
                 ),
-                _SortMenu(
-                  sort: bloc.sort,
-                  onChanged: (sort) =>
-                      _send(bloc, GameCollectionListSortChanged(sort)),
-                  controller: _sortMenu,
+                // A menu, never a `DropdownMenu`, whose single-line field
+                // clips at 320dp and twice the text (#715).
+                BgeChoiceMenu<CollectionSort>(
+                  buttonKey: GameCollectionListScreen.sortButtonKey,
+                  itemKey: GameCollectionListScreen.sortKey,
                   focusNode: _sortFocus,
+                  icon: Icons.sort,
+                  choices: CollectionSort.values,
+                  chosen: bloc.sort,
+                  labelOf: (sort) => collectionSortName(l10n, sort),
+                  buttonLabel: l10n.collectionSortButton,
+                  onChosen: (sort) =>
+                      _send(bloc, GameCollectionListSortChanged(sort)),
                 ),
               ],
             ),
@@ -283,81 +289,6 @@ class CollectionListControlsState extends State<CollectionListControls> {
 /// so it counts once.
 int _games(List<GameCollectionListItem> items) =>
     items.map((item) => item.gameId).toSet().length;
-
-/// The sort button and the menu of orders it opens (#715).
-///
-/// A `MenuAnchor`, never a `DropdownMenu`, whose single-line field clips at
-/// 320dp and twice the text. The button's label names the order chosen, and
-/// wraps rather than clips. The menu's panel is held to the screen's width,
-/// so a long item wraps rather than being cut at the panel's edge.
-class _SortMenu extends StatelessWidget {
-  const _SortMenu({
-    required this.sort,
-    required this.onChanged,
-    required this.controller,
-    required this.focusNode,
-  });
-
-  /// The order chosen.
-  final CollectionSort sort;
-
-  /// Called with the order picked.
-  final ValueChanged<CollectionSort> onChanged;
-  final MenuController controller;
-  final FocusNode focusNode;
-
-  @override
-  Widget build(BuildContext context) {
-    final l10n = GameCollectionLocalizations.of(context);
-    return MenuAnchor(
-      controller: controller,
-      childFocusNode: focusNode,
-      crossAxisUnconstrained: false,
-      menuChildren: [
-        for (final order in CollectionSort.values)
-          // Merged, so the item's own node carries its selected state.
-          MergeSemantics(
-            child: Semantics(
-              selected: order == sort,
-              child: MenuItemButton(
-                key: GameCollectionListScreen.sortKey(order),
-                overflowAxis: Axis.vertical,
-                // The others keep the check's room, so the labels line up.
-                leadingIcon: order == sort
-                    ? const Icon(Icons.check)
-                    : const Visibility(
-                        visible: false,
-                        maintainSize: true,
-                        maintainAnimation: true,
-                        maintainState: true,
-                        child: Icon(Icons.check),
-                      ),
-                onPressed: () => onChanged(order),
-                child: Text(collectionSortName(l10n, order)),
-              ),
-            ),
-          ),
-      ],
-      // Wrapped as Flutter's own SubmenuButton is, so assistive tech hears
-      // whether the menu is open.
-      builder: (context, controller, _) => MergeSemantics(
-        child: Semantics(
-          expanded: controller.isOpen,
-          child: OutlinedButton.icon(
-            key: GameCollectionListScreen.sortButtonKey,
-            focusNode: focusNode,
-            onPressed: () =>
-                controller.isOpen ? controller.close() : controller.open(),
-            icon: const Icon(Icons.sort),
-            label: Text(
-              l10n.collectionSortButton(collectionSortName(l10n, sort)),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
 
 /// [sort]'s name, in the sort menu and on its button (#715).
 String collectionSortName(

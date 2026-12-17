@@ -911,17 +911,17 @@ class _Head extends StatelessWidget {
           spacing: tokens.spaceSm,
           runSpacing: tokens.spaceSm,
           children: [
-            _ChoiceMenu<AdminHouseholdStatus>(
+            BgeChoiceMenu<AdminHouseholdStatus>(
               buttonKey: AdminHouseholdListScreen.statusKey,
               choices: AdminHouseholdStatus.values,
               chosen: status,
               labelOf: (choice) => _statusLabel(l10n, choice),
-              buttonLabel: (choice) =>
-                  l10n.adminHouseholdsStatusMenu(_statusLabel(l10n, choice)),
-              onChosen: (bloc, choice) =>
-                  bloc.add(AdminHouseholdListStatusChanged(choice)),
+              buttonLabel: l10n.adminHouseholdsStatusMenu,
+              onChosen: (choice) => context.read<AdminHouseholdListBloc>().add(
+                AdminHouseholdListStatusChanged(choice),
+              ),
             ),
-            _ChoiceMenu<AdminHouseholdSort>(
+            BgeChoiceMenu<AdminHouseholdSort>(
               buttonKey: AdminHouseholdListScreen.sortKey,
               choices: [
                 for (final sort in AdminHouseholdSort.values)
@@ -929,10 +929,10 @@ class _Head extends StatelessWidget {
               ],
               chosen: query.sort,
               labelOf: (choice) => _sortLabel(l10n, choice),
-              buttonLabel: (choice) =>
-                  l10n.adminHouseholdsSortMenu(_sortLabel(l10n, choice)),
-              onChosen: (bloc, choice) =>
-                  bloc.add(AdminHouseholdListSortChanged(choice)),
+              buttonLabel: l10n.adminHouseholdsSortMenu,
+              onChosen: (choice) => context.read<AdminHouseholdListBloc>().add(
+                AdminHouseholdListSortChanged(choice),
+              ),
             ),
           ],
         ),
@@ -990,77 +990,6 @@ String _sortLabel(HouseholdLocalizations l10n, AdminHouseholdSort sort) =>
       AdminHouseholdSort.members => l10n.adminHouseholdsSortMembers,
       AdminHouseholdSort.deleted => l10n.adminHouseholdsSortDeleted,
     };
-
-/// A button naming the choice made, which opens a menu of the [choices].
-///
-/// A menu rather than a [DropdownMenu], whose single-line field cut its
-/// choice short at 320dp and 2.0 text, as on the sent invites' filter. The
-/// button's label wraps instead.
-class _ChoiceMenu<T> extends StatelessWidget {
-  const _ChoiceMenu({
-    required this.buttonKey,
-    required this.choices,
-    required this.chosen,
-    required this.labelOf,
-    required this.buttonLabel,
-    required this.onChosen,
-  });
-
-  final Key buttonKey;
-  final List<T> choices;
-  final T chosen;
-  final String Function(T choice) labelOf;
-
-  /// The button's label, naming [chosen].
-  final String Function(T choice) buttonLabel;
-  final void Function(AdminHouseholdListBloc bloc, T choice) onChosen;
-
-  @override
-  Widget build(BuildContext context) => MenuAnchor(
-    // Within the screen. Left unconstrained, the menu takes its widest
-    // entry's width and clips past the edge.
-    crossAxisUnconstrained: false,
-    menuChildren: [
-      for (final choice in choices)
-        MenuItemButton(
-          // An empty icon on the others keeps their labels in line.
-          leadingIcon: Icon(choice == chosen ? Icons.check : null),
-          overflowAxis: Axis.vertical,
-          // The chosen one only closes the menu. The press arrives after a
-          // frame, by when the screen may be gone.
-          onPressed: () {
-            if (choice == chosen || !context.mounted) return;
-            onChosen(context.read<AdminHouseholdListBloc>(), choice);
-          },
-          // The check is only drawn, so the label says it is chosen. Inside
-          // the item, where it merges into the item's own node; around it,
-          // it would stand as a node of its own.
-          child: Semantics(
-            selected: choice == chosen,
-            child: Text(labelOf(choice)),
-          ),
-        ),
-    ],
-    builder: (context, controller, _) => MergeSemantics(
-      child: Semantics(
-        expanded: controller.isOpen,
-        child: OutlinedButton(
-          key: buttonKey,
-          onPressed: controller.isOpen ? controller.close : controller.open,
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Flexible(child: Text(buttonLabel(chosen))),
-              Icon(
-                controller.isOpen ? Icons.arrow_drop_up : Icons.arrow_drop_down,
-              ),
-            ],
-          ),
-        ),
-      ),
-    ),
-  );
-}
 
 class _EmptySliver extends StatelessWidget {
   const _EmptySliver({required this.query});

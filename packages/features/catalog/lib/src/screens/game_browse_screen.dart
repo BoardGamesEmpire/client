@@ -323,7 +323,17 @@ class _GameBrowsePageState extends State<_GameBrowsePage> {
                       // that failed in one order is read in another, and a
                       // button that goes disabled drops the focus it holds
                       // (#607).
-                      _SortMenu(sort: state.sort),
+                      BgeChoiceMenu<GameSort>.icon(
+                        buttonKey: GameBrowseScreen.sortKey,
+                        choices: GameSort.values,
+                        chosen: state.sort,
+                        labelOf: (choice) => _sortLabel(l10n, choice),
+                        tooltip: l10n.catalogBrowseSort,
+                        icon: Icons.sort,
+                        onChosen: (choice) => context
+                            .read<GameBrowseBloc>()
+                            .add(GameBrowseSortChanged(choice)),
+                      ),
                       BgeLayoutToggle(
                         key: GameBrowseScreen.layoutToggleKey,
                         thumbnails: thumbnails ?? false,
@@ -553,60 +563,6 @@ bool Function(Object identity, Object? place) _isShownIn(
 /// take no focus. An expansion's row names its base game as its place.
 BgeFoldedHandoffs<_BrowseItem> _handoffs({required bool inert}) =>
     BgeFoldedHandoffs(idOf: (item) => item.game.id, boxIsStop: inert);
-
-/// Which order to list the games in.
-///
-/// A menu opened from an icon, like the sent invites' filter, rather than a
-/// [DropdownMenu], which cut its choice short at 320dp and 2.0 text. An entry
-/// wraps instead.
-class _SortMenu extends StatelessWidget {
-  const _SortMenu({required this.sort});
-
-  final GameSort sort;
-
-  @override
-  Widget build(BuildContext context) {
-    final l10n = GameCatalogLocalizations.of(context);
-
-    return MenuAnchor(
-      // Within the screen. Left unconstrained, the menu takes its widest
-      // entry's width and clips past the edge.
-      crossAxisUnconstrained: false,
-      menuChildren: [
-        for (final choice in GameSort.values)
-          MenuItemButton(
-            // An empty icon on the others keeps their labels in line.
-            leadingIcon: Icon(choice == sort ? Icons.check : null),
-            overflowAxis: Axis.vertical,
-            // The chosen one is a no-op in the bloc: it only closes the menu.
-            // The press arrives after a frame, by when the screen may be gone.
-            onPressed: () {
-              if (!context.mounted) return;
-              context.read<GameBrowseBloc>().add(GameBrowseSortChanged(choice));
-            },
-            // The check is only drawn, so the label says it is chosen.
-            // Inside the item, where it merges into the item's own node;
-            // around it, it would stand as a node of its own.
-            child: Semantics(
-              selected: choice == sort,
-              child: Text(_sortLabel(l10n, choice)),
-            ),
-          ),
-      ],
-      builder: (context, controller, _) => MergeSemantics(
-        child: Semantics(
-          expanded: controller.isOpen,
-          child: IconButton(
-            key: GameBrowseScreen.sortKey,
-            tooltip: l10n.catalogBrowseSort,
-            icon: const Icon(Icons.sort),
-            onPressed: controller.isOpen ? controller.close : controller.open,
-          ),
-        ),
-      ),
-    );
-  }
-}
 
 String _sortLabel(GameCatalogLocalizations l10n, GameSort sort) =>
     switch (sort) {

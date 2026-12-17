@@ -1541,11 +1541,10 @@ void main() {
       await tester.pump();
       expect(focus().hasPrimaryFocus, isTrue);
 
-      // From the keyboard: open the menu, step to the other entry (the
-      // first press enters the menu, at the chosen one), and pick it.
+      // From the keyboard: open the menu, which lands on the chosen entry,
+      // step to the other one, and pick it.
       await tester.sendKeyEvent(LogicalKeyboardKey.enter);
       await tester.pumpAndSettle();
-      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
       await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
       await tester.pump();
       await tester.sendKeyEvent(LogicalKeyboardKey.enter);

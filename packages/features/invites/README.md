@@ -68,9 +68,6 @@ never the reverse.
   status a settled invite shows in its place. They take the invite's status
   and expiry, so a `HouseholdInvite` row and a `PartyInvite` row word them
   alike.
-- `InviteFilterMenu<T>` — a "Show: …" button as wide as the pane, opening a
-  menu of the list's filters. Its label wraps rather than cutting the chosen
-  filter short at 320dp and 2.0 text.
 - `InviteOutcomeFocus` — a mixin for a list screen's `State`. Focus on a
   row's action that the answer takes away goes to the outcome banner's
   Dismiss, and focus on that Dismiss as it is pressed goes to the page's
