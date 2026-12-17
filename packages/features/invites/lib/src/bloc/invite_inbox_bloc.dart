@@ -25,6 +25,14 @@ import 'package:observability/observability.dart';
 /// After an accept, `onAccepted` brings what was joined onto the device. It
 /// is not awaited: the inbox has its answer, and that pass reports through
 /// its own status.
+///
+/// It runs after an accept that may have gone through too (#560): one
+/// refused 409, one that got no answer, or one answered 2xx with a body the
+/// client can't read, since its answer may have been lost or unusable. The
+/// outcome keeps its refusal or failure. The pass is safe when the user
+/// didn't join: it finds nothing new. A 409 coded as already accepted
+/// settles as a done accept instead, built from the row, since the refusal
+/// carries no acceptance. A decline never runs it.
 class InviteInboxBloc extends Bloc<InviteInboxEvent, InviteInboxState> {
   InviteInboxBloc({
     required this._remote,
@@ -102,8 +110,17 @@ class InviteInboxBloc extends Bloc<InviteInboxEvent, InviteInboxState> {
       }
       result = InviteAnswerResult.done;
     } on InviteRefusedException catch (error) {
-      result = InviteAnswerResult.refused;
-      failure = error;
+      final settled =
+          event.action == InviteAnswer.accept && _alreadyAccepted(error)
+          ? _acceptanceOf(row)
+          : null;
+      if (settled != null) {
+        accepted = settled;
+        result = InviteAnswerResult.done;
+      } else {
+        result = InviteAnswerResult.refused;
+        failure = error;
+      }
     } on Object catch (error, stackTrace) {
       _logger.warn(
         'Invite ${event.action.name} failed',
@@ -136,8 +153,13 @@ class InviteInboxBloc extends Bloc<InviteInboxEvent, InviteInboxState> {
     _emitReady(emit);
 
     final onAccepted = _onAccepted;
-    if (accepted != null && onAccepted != null) {
-      unawaited(onAccepted(accepted));
+    final joined =
+        accepted ??
+        (event.action == InviteAnswer.accept && _mayHaveGoneThrough(failure)
+            ? _acceptanceOf(row)
+            : null);
+    if (joined != null && onAccepted != null) {
+      unawaited(onAccepted(joined));
     }
 
     final outOfDate =
@@ -149,6 +171,38 @@ class InviteInboxBloc extends Bloc<InviteInboxEvent, InviteInboxState> {
     if ((_pages.reading || outOfDate || skipped) && !isClosed) {
       add(const InviteInboxLoadRequested());
     }
+  }
+
+  /// A 409 saying the invite is no longer outstanding because it was
+  /// accepted.
+  static bool _alreadyAccepted(InviteRefusedException error) =>
+      error.statusCode == 409 &&
+      error.code == InviteRefusedException.inviteNotOutstanding &&
+      error.state == 'Accepted';
+
+  /// Whether an accept that ended in [failure] may have created the
+  /// membership: any 409, no answer from the server, or a 2xx whose body
+  /// couldn't be read. A 401 is an answer.
+  static bool _mayHaveGoneThrough(Object? failure) => switch (failure) {
+    InviteRefusedException(:final statusCode) => statusCode == 409,
+    InviteTransientException(:final statusCode) => statusCode != 401,
+    InvitePermanentException(:final statusCode?) =>
+      statusCode >= 200 && statusCode < 300,
+    _ => false,
+  };
+
+  /// What accepting [row] joins, from the row alone, with the invite as an
+  /// accept leaves it. Null when the row doesn't say.
+  static InviteAcceptance? _acceptanceOf(PartyInvite row) {
+    final invite = row.copyWith(status: HouseholdInviteStatus.accepted);
+    return switch (row.context) {
+      HouseholdInviteContext(:final householdId?) => JoinedHousehold(
+        invite,
+        householdId,
+      ),
+      EventInviteContext(:final eventId) => JoinedEvent(invite, eventId),
+      _ => null,
+    };
   }
 
   void _onOutcomeDismissed(

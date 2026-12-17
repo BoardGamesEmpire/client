@@ -161,7 +161,7 @@ void main() {
         remote.calls.where((c) => c.startsWith('fetchInbox')),
         hasLength(2),
       );
-      expect(accepted, isEmpty);
+      expect(accepted, hasLength(1), reason: 'it may have gone through (#560)');
     });
 
     test('a 410 is refused and reads the inbox again', () async {
@@ -244,6 +244,199 @@ void main() {
       expect(ready(bloc).invites, [_received('i_1')]);
       expect(ready(bloc).outcome?.result, InviteAnswerResult.failed);
     });
+
+    test('an accept refused as already accepted reads as joined, for a '
+        'household and for an event (#560)', () async {
+      for (final (invite, joined) in [
+        (_received('i_1'), isA<JoinedHousehold>()),
+        (eventInvite('i_1'), isA<JoinedEvent>()),
+      ]) {
+        remote = FakePartyInviteRemote();
+        accepted = [];
+        listing([invite, _received('i_2')]);
+        remote.onAccept = (_) async => throw refused(
+          409,
+          code: 'INVITE_NOT_OUTSTANDING',
+          state: 'Accepted',
+        );
+        final bloc = build()..add(const InviteInboxLoadRequested());
+        addTearDown(bloc.close);
+        await _settle();
+
+        bloc.add(const InviteInboxAnswerRequested(InviteAnswer.accept, 'i_1'));
+        await _settle();
+
+        final outcome = ready(bloc).outcome!;
+        expect(outcome.result, InviteAnswerResult.done);
+        expect(outcome.error, isNull);
+        expect(outcome.accepted, joined);
+        expect(outcome.accepted, acceptanceOf(invite));
+        expect(ready(bloc).invites.map((i) => i.id), ['i_2']);
+        expect(accepted, [acceptanceOf(invite)]);
+      }
+    });
+
+    test('an accept that got no answer runs the pass once and still reads '
+        'as failed (#560)', () async {
+      listing([_received('i_1')]);
+      remote.onAccept = (_) async => throw offline();
+      final bloc = build()..add(const InviteInboxLoadRequested());
+      addTearDown(bloc.close);
+      await _settle();
+
+      bloc.add(const InviteInboxAnswerRequested(InviteAnswer.accept, 'i_1'));
+      await _settle();
+
+      final outcome = ready(bloc).outcome!;
+      expect(outcome.result, InviteAnswerResult.failed);
+      expect(outcome.accepted, isNull);
+      expect(ready(bloc).invites, [_received('i_1')]);
+      expect(accepted, [acceptanceOf(_received('i_1'))]);
+    });
+
+    test('any other accept 409 runs the pass, keeps its refusal and '
+        'reloads (#560)', () async {
+      for (final failure in [
+        refused(409),
+        refused(409, code: 'INVITE_NOT_OUTSTANDING', state: 'Revoked'),
+        refused(409, code: 'INVITE_NOT_OUTSTANDING', state: 'Expired'),
+      ]) {
+        remote = FakePartyInviteRemote();
+        accepted = [];
+        listing([eventInvite('i_1')]);
+        remote.onAccept = (_) async => throw failure;
+        final bloc = build()..add(const InviteInboxLoadRequested());
+        addTearDown(bloc.close);
+        await _settle();
+
+        bloc.add(const InviteInboxAnswerRequested(InviteAnswer.accept, 'i_1'));
+        await _settle();
+
+        final outcome = ready(bloc).outcome!;
+        expect(outcome.result, InviteAnswerResult.refused);
+        expect(outcome.error, same(failure));
+        expect(outcome.accepted, isNull);
+        expect(accepted, hasLength(1), reason: '${failure.state}');
+        expect(
+          remote.calls.where((c) => c.startsWith('fetchInbox')),
+          hasLength(2),
+          reason: '${failure.state}',
+        );
+      }
+    });
+
+    test('an accept answered 2xx with a body it cannot read runs the pass '
+        'once and still reads as failed (#560)', () async {
+      listing([_received('i_1')]);
+      remote.onAccept = (_) async => throw const InvitePermanentException(
+        'unreadable',
+        statusCode: 200,
+      );
+      final bloc = build()..add(const InviteInboxLoadRequested());
+      addTearDown(bloc.close);
+      await _settle();
+
+      bloc.add(const InviteInboxAnswerRequested(InviteAnswer.accept, 'i_1'));
+      await _settle();
+
+      final outcome = ready(bloc).outcome!;
+      expect(outcome.result, InviteAnswerResult.failed);
+      expect(outcome.accepted, isNull);
+      expect(ready(bloc).invites, [_received('i_1')]);
+      expect(accepted, [acceptanceOf(_received('i_1'))]);
+    });
+
+    test('an accept that failed permanently with a non-2xx status, or none, '
+        'runs no pass', () async {
+      for (final failure in [
+        const InvitePermanentException('p', statusCode: 422),
+        const InvitePermanentException('p', statusCode: 400),
+        const InvitePermanentException('p'),
+      ]) {
+        remote = FakePartyInviteRemote();
+        accepted = [];
+        listing([_received('i_1')]);
+        remote.onAccept = (_) async => throw failure;
+        final bloc = build()..add(const InviteInboxLoadRequested());
+        addTearDown(bloc.close);
+        await _settle();
+
+        bloc.add(const InviteInboxAnswerRequested(InviteAnswer.accept, 'i_1'));
+        await _settle();
+
+        expect(ready(bloc).outcome?.result, InviteAnswerResult.failed);
+        expect(accepted, isEmpty, reason: '${failure.statusCode}');
+      }
+    });
+
+    test('an accept refused 401, 402, 403 or 404 runs no pass', () async {
+      for (final failure in [
+        refused(401),
+        refused(402),
+        refused(403),
+        refused(404),
+        const InviteTransientException('expired session', statusCode: 401),
+      ]) {
+        remote = FakePartyInviteRemote();
+        accepted = [];
+        listing([_received('i_1')]);
+        remote.onAccept = (_) async => throw failure;
+        final bloc = build()..add(const InviteInboxLoadRequested());
+        addTearDown(bloc.close);
+        await _settle();
+
+        bloc.add(const InviteInboxAnswerRequested(InviteAnswer.accept, 'i_1'));
+        await _settle();
+
+        expect(accepted, isEmpty, reason: '$failure');
+      }
+    });
+
+    test('an already accepted household invite with no household id stays '
+        'refused (#560)', () async {
+      final noId = partyInvite('i_1', context: const HouseholdInviteContext());
+      listing([noId]);
+      remote.onAccept = (_) async =>
+          throw refused(409, code: 'INVITE_NOT_OUTSTANDING', state: 'Accepted');
+      final bloc = build()..add(const InviteInboxLoadRequested());
+      addTearDown(bloc.close);
+      await _settle();
+
+      bloc.add(const InviteInboxAnswerRequested(InviteAnswer.accept, 'i_1'));
+      await _settle();
+
+      expect(ready(bloc).outcome?.result, InviteAnswerResult.refused);
+      expect(ready(bloc).outcome?.accepted, isNull);
+      expect(accepted, isEmpty);
+    });
+  });
+
+  test('a decline never runs the pass, whatever it is refused with', () async {
+    for (final failure in [
+      refused(409, code: 'INVITE_NOT_OUTSTANDING', state: 'Accepted'),
+      refused(409),
+      offline(),
+      const InvitePermanentException('unreadable', statusCode: 200),
+    ]) {
+      remote = FakePartyInviteRemote();
+      accepted = [];
+      listing([_received('i_1')]);
+      remote.onDecline = (_) async => throw failure;
+      final bloc = build()..add(const InviteInboxLoadRequested());
+      addTearDown(bloc.close);
+      await _settle();
+
+      bloc.add(const InviteInboxAnswerRequested(InviteAnswer.decline, 'i_1'));
+      await _settle();
+
+      expect(
+        ready(bloc).outcome?.result,
+        failure is InviteRefusedException
+            ? InviteAnswerResult.refused
+            : InviteAnswerResult.failed,
+      );
+      expect(accepted, isEmpty, reason: '$failure');
+    }
   });
 
   test('decline removes the row, telling the remote what it was to', () async {

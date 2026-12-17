@@ -318,6 +318,26 @@ void main() {
     expect(openedEvents, isEmpty);
   });
 
+  testWidgets('an accept refused as already accepted offers Open household '
+      '(#560)', (tester) async {
+    remote
+      ..listing([_received('i_1')])
+      ..onAccept = ((_) async => throw refused(
+        409,
+        code: 'INVITE_NOT_OUTSTANDING',
+        state: 'Accepted',
+      ));
+    await tester.pumpWidget(harness());
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(InviteInboxScreen.acceptKey('i_1')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('You joined Sunday Crew.'), findsOneWidget);
+    await tester.tap(find.byKey(InviteInboxScreen.openHouseholdKey));
+    expect(opened, ['hh_9']);
+  });
+
   testWidgets('a household screen opened from here that leaves by itself '
       'hands focus to the heading, not back to Open household (#743)', (
     tester,
