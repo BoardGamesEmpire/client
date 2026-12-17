@@ -344,6 +344,20 @@ melos:
           - web_platform
           - data_export
 
+    # The web database in real browser tabs, through puppeteer-core over a page
+    # compiled with `dart compile js` (#323): the storage each browser lands on,
+    # and what a tab does while another has the database open (#1111). Chrome
+    # runs in CI's `test-web` job; Firefox before each release. Needs
+    # `melos run web:assets` first, and the browser at its standard macOS path,
+    # or in CHROME_EXECUTABLE / FIREFOX_EXECUTABLE.
+    test:web:tabs:
+      run: cd packages/storage/web_storage/tool/browser_check && npm ci --ignore-scripts --no-audit --no-fund && node check.mjs --browser chrome
+      description: Check the web database in real Chrome tabs. Run `melos run web:assets` first.
+
+    test:web:tabs:firefox:
+      run: cd packages/storage/web_storage/tool/browser_check && npm ci --ignore-scripts --no-audit --no-fund && node check.mjs --browser firefox
+      description: Check the web database in real Firefox tabs. Run `melos run web:assets` first.
+
     # ── Golden baselines (#32, #159) ───────────────────────────────
     # Only test/**/goldens/ci/ is committed (Ahem-rendered). The per-host
     # test/**/goldens/<platform>/ variant is disabled in each package's

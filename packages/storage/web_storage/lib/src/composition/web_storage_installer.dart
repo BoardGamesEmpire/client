@@ -14,8 +14,8 @@ import 'package:storage_interface/storage_interface.dart'
 import 'package:web_storage/src/composition/web_database_exclusivity.dart';
 import 'package:web_storage/src/composition/web_database_in_use.dart';
 import 'package:web_storage/src/composition/web_database_open_failure.dart';
+import 'package:web_storage/src/composition/web_database_opener.dart';
 import 'package:web_storage/src/databases/wasm_executor_factory.dart';
-import 'package:web_storage/src/databases/web_storage_persistence.dart';
 
 /// Reports how much persistence the browser gave this session (#288).
 ///
@@ -69,20 +69,10 @@ typedef WebStorageReport = void Function(WebDatabaseOpening opening);
 ///
 /// ## One tab at a time on `unsafeIndexedDb` (#686)
 ///
-/// On that storage each tab works on its own copy of the database, read once
-/// when it opens, and writes its pages back over the other tabs'. Two tabs
-/// open at once can lose one tab's writes, and the sync queue can send an op
-/// twice or out of order. So when the open lands there, the tab must hold the
-/// database (a [WebDatabaseExclusivity], Web Locks in production) before the
-/// first query, and holds it until the scope disposes the database.
-///
-/// A second tab waits up to `exclusiveWait` for the hold, long enough for a
-/// reloaded page to outlast the page it replaces. If the other tab still
-/// holds it, the second tab closes its connection, having read and written
-/// nothing, and [install] throws [WebDatabaseInUse].
-///
-/// Durable and in-memory storage take no hold, and nor does a browser context
-/// without Web Locks: those open as before.
+/// Each tab of `unsafeIndexedDb` works on its own copy of the database, so a
+/// tab holds the database, before its first query, until the scope disposes
+/// it. [WebDatabaseOpener] takes the hold and carries the reasoning; a second
+/// tab that finds it held makes [install] throw [WebDatabaseInUse].
 class WebStorageInstaller {
   /// Creates the installer.
   ///
@@ -98,10 +88,8 @@ class WebStorageInstaller {
   });
 
   /// How long a tab waits for another to let go of the database before it
-  /// reports the database in use (#686). Long enough for a reload, whose old
-  /// page may still hold it when the new one asks; short enough that a second
-  /// tab hears soon.
-  static const Duration defaultExclusiveWait = Duration(seconds: 2);
+  /// reports the database in use (#686). See [WebDatabaseOpener.defaultWait].
+  static const Duration defaultExclusiveWait = WebDatabaseOpener.defaultWait;
 
   final WebWasmExecutorFactory _factory;
   final WebStorageReport? _onReport;
@@ -123,18 +111,14 @@ class WebStorageInstaller {
     DependencyContainer container,
     ServerIdentity identity,
   ) async {
-    final opening = await _factory.serverDatabase(identity.serverId);
-
-    // Before the first query, which is where the worker reads the stored
-    // file: a tab refused here has read nothing, so it has no stale copy to
-    // write back (#686). That rests on drift offering `unsafeIndexedDb` only
-    // once its dedicated worker answered the probe (2.35.4): its in-page
-    // fallback reads the file during the open, before this hold. From here
-    // on, every way out gives the hold back.
-    final release = await _hold(
-      opening,
-      WebWasmExecutorFactory.databaseName(identity.serverId),
-    );
+    final held = await WebDatabaseOpener(
+      factory: _factory,
+      exclusivity: _exclusivity,
+      wait: _exclusiveWait,
+    ).open(identity.serverId);
+    final opening = held.opening;
+    final release = held.release;
+    // From here on, every way out gives the hold back.
 
     // WAL off (#288): sqlite3-wasm does not support it. Measured as a
     // silent no-op rather than a throw, so this is explicitness, not a
@@ -144,7 +128,7 @@ class WebStorageInstaller {
       db = ServerDatabase(opening.executor, enableWriteAheadLog: false);
     } catch (_) {
       // Nothing was queried, so the connection closes like a refused one.
-      await _closeUnused(opening);
+      await WebDatabaseOpener.closeUnused(opening);
       release();
       rethrow;
     }
@@ -195,7 +179,7 @@ class WebStorageInstaller {
           // database first settles those statements.
           dispose: (database) async {
             try {
-              if (!identical(release, _releaseNothing)) {
+              if (held.isHeld) {
                 await _settle(database);
               }
               await database.close();
@@ -230,32 +214,6 @@ class WebStorageInstaller {
     }
   }
 
-  /// Takes the one-tab hold on [databaseName] when [opening] landed on
-  /// storage that needs it (#686), and answers what gives it back: nothing,
-  /// where no hold was taken.
-  ///
-  /// Throws [WebDatabaseInUse] when another tab holds it, after closing the
-  /// connection, which nothing has queried yet.
-  Future<void Function()> _hold(
-    WebDatabaseOpening opening,
-    String databaseName,
-  ) async {
-    if (opening.persistence != WebStoragePersistence.unsafe) {
-      return _releaseNothing;
-    }
-    switch (await _exclusivity.acquire(databaseName, wait: _exclusiveWait)) {
-      case WebDatabaseHeld(:final release):
-        return release;
-      case WebDatabaseHoldUnavailable():
-        return _releaseNothing;
-      case WebDatabaseHeldElsewhere():
-        await _closeUnused(opening);
-        throw WebDatabaseInUse(databaseName);
-    }
-  }
-
-  static void _releaseNothing() {}
-
   /// How long a dispose waits for the statements already sent to settle
   /// before it closes the database anyway.
   static const Duration _settleLimit = Duration(seconds: 5);
@@ -272,16 +230,6 @@ class WebStorageInstaller {
       await database.customSelect('SELECT 1').get().timeout(_settleLimit);
     } on Object catch (_) {
       // The close below and the release after it matter more.
-    }
-  }
-
-  /// Closes the connection of an [opening] nothing has queried. Best-effort,
-  /// like [_safeClose]: the in-use error is the one that matters.
-  static Future<void> _closeUnused(WebDatabaseOpening opening) async {
-    try {
-      await opening.executor.close();
-    } on Object catch (_) {
-      // Nothing was read or written through it.
     }
   }
 
