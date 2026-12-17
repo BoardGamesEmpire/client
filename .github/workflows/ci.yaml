@@ -674,6 +674,25 @@ jobs:
         if: needs.discover-tests.outputs.skip-tests != 'true'
         working-directory: ${{ matrix.package }}
         run: flutter test --platform chrome --test-randomize-ordering-seed random
+      # The web database in real Chrome tabs (#323), on the web_storage leg
+      # only: `flutter test` can't reach OPFS and has no second tab. The
+      # script compiles its page with the Dart SDK this job already has, and
+      # drives the Chrome that "Locate Chrome" found through puppeteer-core,
+      # which `npm ci` takes from the lockfile without running an install
+      # script. The Node range is the `release` job's.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: needs.discover-tests.outputs.skip-tests != 'true' && matrix.package == 'packages/storage/web_storage'
+        with:
+          node-version: '>=26.13.0 <27'
+      - name: Install the browser check's packages
+        if: needs.discover-tests.outputs.skip-tests != 'true' && matrix.package == 'packages/storage/web_storage'
+        working-directory: packages/storage/web_storage/tool/browser_check
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Check the web database in real Chrome tabs
+        timeout-minutes: 3
+        if: needs.discover-tests.outputs.skip-tests != 'true' && matrix.package == 'packages/storage/web_storage'
+        working-directory: packages/storage/web_storage/tool/browser_check
+        run: node check.mjs --browser chrome
 
   # ── Web build (#418) ─────────────────────────────────────────────
   # Builds the web app the way #418 publishes it, on every PR. Before this
