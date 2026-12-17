@@ -10,6 +10,7 @@ export 'src/domain/api_key/api_key_scope.dart';
 export 'src/domain/api_key/created_api_key.dart';
 export 'src/domain/api_key/grantable_permission.dart';
 export 'src/domain/api_key/risk_level.dart';
+export 'src/domain/common/create_key.dart';
 export 'src/domain/common/language_tag_ref.dart';
 export 'src/domain/common/reach.dart';
 export 'src/domain/data_gateway/data_gateway.dart';

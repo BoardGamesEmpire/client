@@ -986,6 +986,7 @@ void main() {
               household: (
                 household: _household('hh_gone', name: 'Old Crew'),
                 members: [_member('u-me', householdId: 'hh_gone')],
+                createKey: null,
               ),
               restorableUntil: null,
             ),

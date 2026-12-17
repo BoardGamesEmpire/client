@@ -17,11 +17,19 @@ import 'package:models/domain.dart';
 /// No `attendees` key is read. The list serves no roster, so the snapshot
 /// says it was not asked, whatever a row carries. The caller's own
 /// `attendance` is read (#667).
-EventSnapshot mapListRow(Map<String, dynamic> json) => EventSnapshot(
+///
+/// [carriesCreateKey] is whether the read serves the event's create key by
+/// contract, as `GET /events` alone does (#599). Where it doesn't, a key on
+/// the row isn't read.
+EventSnapshot mapListRow(
+  Map<String, dynamic> json, {
+  required bool carriesCreateKey,
+}) => EventSnapshot(
   event: mapEvent(json),
   occurrences: _mapOccurrences(json['occurrences']),
   policy: mapPolicy(json['policy'], served: false),
   attendance: _mapAttendance(json['attendance']),
+  clientRequestId: carriesCreateKey ? json['clientRequestId'] as String? : null,
 );
 
 /// Maps the detail's event: the parts of a list row, and the roster.

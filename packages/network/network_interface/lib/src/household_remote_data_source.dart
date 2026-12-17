@@ -14,9 +14,16 @@ import 'package:network_interface/src/remote_failure.dart';
 /// repository caches them into separate tables through separate writers
 /// (`cacheHousehold` / `cacheMembers`), and the return shape should match that
 /// seam rather than the wire's nesting.
+///
+/// `createKey` is the key the household was created with (#599), kept off
+/// [Household] because it is only matched and never cached. Null when the
+/// household has none or its creator is gone, and from any read but
+/// [HouseholdRemoteDataSource.fetchHouseholds], the one that serves it by
+/// contract.
 typedef HouseholdWithMembers = ({
   Household household,
   List<HouseholdMember> members,
+  CreateKey? createKey,
 });
 
 /// A sample of the games in the caller's households, and how many there are

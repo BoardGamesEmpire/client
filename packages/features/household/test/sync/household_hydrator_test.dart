@@ -46,7 +46,11 @@ PaginatedResult<HouseholdWithMembers> _page({
 }) => PaginatedResult(
   items: [
     for (final id in ids)
-      (household: _household(id), members: [_member('m-$id', householdId: id)]),
+      (
+        household: _household(id),
+        members: [_member('m-$id', householdId: id)],
+        createKey: null,
+      ),
   ],
   meta: PaginationMeta(
     page: page,

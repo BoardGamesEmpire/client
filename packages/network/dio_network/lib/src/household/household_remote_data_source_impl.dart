@@ -107,7 +107,7 @@ class HouseholdRemoteDataSourceImpl implements HouseholdRemoteDataSource {
       map: (body) => PaginatedResult.fromEnvelope(
         body,
         key: 'households',
-        item: _mapHouseholdWithMembers,
+        item: (json) => _mapHouseholdWithMembers(json, carriesCreateKey: true),
       ),
     );
   }
@@ -442,7 +442,13 @@ class HouseholdRemoteDataSourceImpl implements HouseholdRemoteDataSource {
   /// throws, for the same reason the role projection does: silently reporting
   /// "no members" for a payload we failed to read would look exactly like a
   /// household the user is alone in.
-  HouseholdWithMembers _mapHouseholdWithMembers(Map<String, dynamic> json) {
+  ///
+  /// [carriesCreateKey] is whether the read serves the household's create key
+  /// by contract (#599). Where it doesn't, a key on the row isn't read.
+  HouseholdWithMembers _mapHouseholdWithMembers(
+    Map<String, dynamic> json, {
+    required bool carriesCreateKey,
+  }) {
     final members = json['members'];
     if (members != null && members is! List) {
       throw FormatException(
@@ -459,7 +465,25 @@ class HouseholdRemoteDataSourceImpl implements HouseholdRemoteDataSource {
                       mapHouseholdMember(member as Map<String, dynamic>),
                 )
                 .toList(growable: false),
+      createKey: carriesCreateKey ? _mapCreateKey(json) : null,
     );
+  }
+
+  /// Reads the key the household was created with and its creator (#599).
+  /// None when either is absent or null: a household created without a key,
+  /// or one whose creator's account is gone, whose key is no one's.
+  static CreateKey? _mapCreateKey(Map<String, dynamic> json) {
+    final clientRequestId = _optionalString(
+      json['clientRequestId'],
+      'household "clientRequestId"',
+    );
+    final createdById = _optionalString(
+      json['createdById'],
+      'household "createdById"',
+    );
+    return clientRequestId == null || createdById == null
+        ? null
+        : (clientRequestId: clientRequestId, createdById: createdById);
   }
 
   /// Maps one row of the restorable list: the list row, plus the end of the
@@ -473,7 +497,7 @@ class HouseholdRemoteDataSourceImpl implements HouseholdRemoteDataSource {
       throw const FormatException('row is missing "restorableUntil"');
     }
     return RestorableHousehold(
-      household: _mapHouseholdWithMembers(json),
+      household: _mapHouseholdWithMembers(json, carriesCreateKey: false),
       restorableUntil: dateOrNull(json['restorableUntil']),
     );
   }
