@@ -35,7 +35,8 @@ HouseholdMember _member(String id, {required String householdId}) =>
 /// One page of [ids], each household carrying a single member.
 ///
 /// [totalPages] defaults to what the server derives from [total] and
-/// [limit]; pass it only to build an envelope that contradicts itself.
+/// [limit]; pass it only to build an envelope that contradicts itself. [keys]
+/// holds the create keys of the households that have one, by id (#599).
 PaginatedResult<HouseholdWithMembers> _page({
   required List<String> ids,
   required int page,
@@ -43,13 +44,14 @@ PaginatedResult<HouseholdWithMembers> _page({
   required int total,
   required bool hasMore,
   int? totalPages,
+  Map<String, CreateKey> keys = const {},
 }) => PaginatedResult(
   items: [
     for (final id in ids)
       (
         household: _household(id),
         members: [_member('m-$id', householdId: id)],
-        createKey: null,
+        createKey: keys[id],
       ),
   ],
   meta: PaginationMeta(
@@ -81,6 +83,7 @@ void main() {
         any(),
         any(),
         ticket: any(named: 'ticket'),
+        createKey: any(named: 'createKey'),
       ),
     ).thenAnswer((_) async => HouseholdRosterWrite.replaced);
     var lastTicket = 0;
@@ -162,6 +165,37 @@ void main() {
         expect(rosters.single.single.householdId, equals('h-1'));
       },
     );
+
+    test("passes each row's key to the cache (#599)", () async {
+      const key = (clientRequestId: 'local-1', createdById: 'user-abc');
+      when(
+        () => remote.fetchHouseholds(
+          page: any(named: 'page'),
+          limit: any(named: 'limit'),
+        ),
+      ).thenAnswer(
+        (_) async => _page(
+          ids: ['h-1', 'h-2'],
+          keys: {'h-1': key},
+          page: 1,
+          limit: 100,
+          total: 2,
+          hasMore: false,
+        ),
+      );
+
+      await build().hydrate();
+
+      final written = verify(
+        () => repo.cacheHouseholdWithRoster(
+          captureAny(),
+          any(),
+          ticket: any(named: 'ticket'),
+          createKey: captureAny(named: 'createKey'),
+        ),
+      ).captured;
+      expect(written, [_household('h-1'), key, _household('h-2'), null]);
+    });
 
     test('requests page 1 at the server page-size cap', () async {
       when(
