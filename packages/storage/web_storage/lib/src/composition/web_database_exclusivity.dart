@@ -80,7 +80,7 @@ abstract interface class WebDatabaseExclusivity {
 ///
 /// A frozen tab on `sharedIndexedDb` keeps its shared hold the same way, and
 /// so keeps another tab from moving the database to OPFS until it is closed
-/// (#1111): the moving tab shows the in-use screen. Moving under it would
+/// (#1111): that tab opens on IndexedDB beside it. Moving under it would
 /// delete the copy the frozen tab writes to when it resumes.
 ///
 /// A Flutter hot restart doesn't unload the page either, so the previous

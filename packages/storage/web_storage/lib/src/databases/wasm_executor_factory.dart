@@ -69,7 +69,7 @@ typedef DriftWasmOpen = Future<WasmDatabaseResult> Function({
   required bool moveExistingIndexedDbToOpfs,
 });
 
-/// The drift entry point [WebWasmExecutorFactory.wouldMoveToOpfs] calls, as a
+/// The drift entry point [WebWasmExecutorFactory.opfsMove] calls, as a
 /// seam, for the same reason as [DriftWasmOpen] (#1111): which storages a
 /// browser offers and which databases it holds is its own business, and a
 /// test has to make them up.
@@ -80,6 +80,22 @@ typedef DriftWasmProbe = Future<WasmProbeResult> Function({
   required Uri driftWorkerUri,
   required String databaseName,
 });
+
+/// What an open allowed to move a database to OPFS would do (#1111).
+enum OpfsMove {
+  /// Move nothing.
+  none,
+
+  /// Move it. An open not allowed to would use the database where it is, on
+  /// `sharedIndexedDb`, which is safe alongside other tabs, so the move can
+  /// wait for a later load.
+  deferrable,
+
+  /// Move it, and an open not allowed to isn't safe alongside another tab: it
+  /// would land on `unsafeIndexedDb`, or take a leftover in OPFS, which may be
+  /// another tab's unfinished copy, for the database.
+  notDeferrable,
+}
 
 /// Opens drift/wasm databases for the browser (#288, #63).
 ///
@@ -126,7 +142,7 @@ typedef DriftWasmProbe = Future<WasmProbeResult> Function({
 ///
 /// The move is never on by default, because it deletes the IndexedDB copy,
 /// and a tab still on that copy would lose what it writes after (#1111). So
-/// the caller asks [wouldMoveToOpfs], takes the database's lock, and only then
+/// the caller asks [opfsMove], takes the database's lock, and only then
 /// opens with the move allowed. The check is one extra probe, about 20 ms and
 /// an idle drift worker, and only while IndexedDB still has the database and
 /// the page has OPFS: a database already on OPFS, a first run, or a server on
@@ -180,8 +196,8 @@ class WebWasmExecutorFactory {
   final DriftWasmOpen? _open;
   final DriftWasmProbe? _probe;
 
-  /// Whether an open allowed to would move [serverId]'s database to OPFS
-  /// (#1111).
+  /// Whether an open allowed to would move [serverId]'s database to OPFS, and
+  /// whether the move can wait (#1111).
   ///
   /// It follows drift's own choice, `WasmDatabase.open`'s: the first database
   /// of this name that `existingDatabases` lists, in a storage with an
@@ -191,28 +207,32 @@ class WebWasmExecutorFactory {
   /// on that copy would lose its later writes to, so the caller takes the
   /// database's lock before it allows the move.
   ///
-  /// It is also true when drift would open the OPFS copy, IndexedDB has the
+  /// It is also a move when drift would open the OPFS copy, IndexedDB has the
   /// database too, and the OPFS copy is a zero-byte file. Drift's move
   /// creates that file before it writes it, so a move that failed or was cut
   /// short leaves one, and drift would open it as an empty database, with the
   /// rows still in IndexedDB. An open that is allowed to move, with the
   /// leftover removed first, finds them. A copy that holds data answers
-  /// false, as nothing would move: which of two copies wins is not decided
-  /// here (#1362).
+  /// [OpfsMove.none], as nothing would move: which of two copies wins is not
+  /// decided here (#1362).
   ///
-  /// A page without OPFS, as on plain HTTP, answers false at once: drift
+  /// The move is [OpfsMove.deferrable] when drift would open the IndexedDB
+  /// copy and a shared worker can host it, as the same choice then puts an open
+  /// that moves nothing on `sharedIndexedDb`.
+  ///
+  /// A page without OPFS, as on plain HTTP, answers none at once: drift
   /// writes the copy from the page, so no move could succeed. Then IndexedDB
   /// is asked for the name, with `indexedDB.databases()`, and a database it
-  /// doesn't list answers false without a probe. Where the browser has no
+  /// doesn't list answers none without a probe. Where the browser has no
   /// `databases()` (Firefox before 126), or it fails, the probe decides. The
   /// probe costs about 20 ms and leaves an idle drift worker, which drift gives
   /// no way to close, and only a page with OPFS and a database still in
   /// IndexedDB pays it. A zero-byte leftover is read from OPFS besides, and
   /// only when drift would open that copy.
-  Future<bool> wouldMoveToOpfs(String serverId) async {
-    if (!hasOpfs) return false;
+  Future<OpfsMove> opfsMove(String serverId) async {
+    if (!hasOpfs) return OpfsMove.none;
     final name = databaseName(serverId);
-    if (!await _indexedDbMayHold(name)) return false;
+    if (!await _indexedDbMayHold(name)) return OpfsMove.none;
 
     final probed = await (_probe ?? WasmDatabase.probe)(
       sqlite3Uri: _sqlite3Uri ?? defaultSqlite3Uri,
@@ -223,7 +243,7 @@ class WebWasmExecutorFactory {
     // Drift's order, from `WasmDatabase.open`: the enum is ordered by
     // preference, and the first available storage is the one it opens on.
     final available = probed.availableStorages;
-    if (available.isEmpty) return false;
+    if (available.isEmpty) return OpfsMove.none;
     final best = available.reduce((a, b) => a.index <= b.index ? a : b);
 
     // And `_selectExistingDatabase`: the first copy listed with a storage
@@ -232,16 +252,21 @@ class WebWasmExecutorFactory {
       for (final (api, listed) in probed.existingDatabases)
         if (listed == name && _hasImplementation(available, api)) api,
     ];
-    if (existing.isEmpty) return false;
+    if (existing.isEmpty) return OpfsMove.none;
     if (existing.first == WebStorageApi.indexedDb) {
-      return best.storageApi == WebStorageApi.opfs;
+      if (best.storageApi != WebStorageApi.opfs) return OpfsMove.none;
+      return available.contains(WasmStorageImplementation.sharedIndexedDb)
+          ? OpfsMove.deferrable
+          : OpfsMove.notDeferrable;
     }
 
     // Drift would open OPFS. That is only a move to make when IndexedDB has
     // the database as well, in a storage drift could open it from, and the
     // OPFS copy is a leftover.
-    return existing.contains(WebStorageApi.indexedDb) &&
+    final isLeftover =
+        existing.contains(WebStorageApi.indexedDb) &&
         await opfsDatabaseSize(name) == 0;
+    return isLeftover ? OpfsMove.notDeferrable : OpfsMove.none;
   }
 
   /// The stamp of [serverId]'s copy in OPFS, or null when OPFS holds none with
@@ -277,7 +302,7 @@ class WebWasmExecutorFactory {
   ///
   ///   * Before the open, a zero-byte `database` is removed, after its size
   ///     is read again. It is what a move that failed or was cut short left
-  ///     (see [wouldMoveToOpfs]). A copy that holds data is never removed
+  ///     (see [opfsMove]). A copy that holds data is never removed
   ///     here, with or without a `meta` file: the OPFS storage never writes
   ///     one, so it says nothing of whether a copy is whole.
   ///   * Drift keeps the IndexedDB database when a move fails. If the open

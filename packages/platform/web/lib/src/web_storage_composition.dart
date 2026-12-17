@@ -89,10 +89,11 @@ Future<ActiveServerScope> buildWebServerScope({
 /// database.
 ///
 /// Throws [LocalDataInUseError] when the database is on `unsafeIndexedDb`
-/// and another tab holds it (#686), or when this tab would move it from
-/// IndexedDB to OPFS and another tab has it open (#1111): the bootstrap's
-/// in-use screen shows it, asks to close the other tabs, and never offers the
-/// reset for it. Nothing is registered then, the [CrossTabLock] included.
+/// and another tab holds it (#686), when another tab is moving it from
+/// IndexedDB to OPFS, or when this tab would move it, can't put that off, and
+/// another tab has it open (#1111): the bootstrap's in-use screen shows it,
+/// asks to close the other tabs, and never offers the reset for it. Nothing is
+/// registered then, the [CrossTabLock] included.
 ///
 /// [installer] replaces the production [WebStorageInstaller], for a test to
 /// open a database that lands on `unsafeIndexedDb` with another tab holding

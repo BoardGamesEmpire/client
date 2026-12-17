@@ -73,8 +73,9 @@ typedef WebStorageReport = void Function(WebDatabaseOpening opening);
 /// scope disposes it: exclusively on `unsafeIndexedDb`, where each tab works
 /// on its own copy, and shared on `sharedIndexedDb`. A tab that would move
 /// the database to OPFS takes it exclusively first, so no tab moves it under
-/// another. [WebDatabaseOpener] takes the hold and carries the reasoning; a
-/// tab that finds the database held against it makes [install] throw
+/// another, and puts the move off where it can when another tab has it.
+/// [WebDatabaseOpener] takes the hold and carries the reasoning; a tab that
+/// finds the database held against it makes [install] throw
 /// [WebDatabaseInUse].
 class WebStorageInstaller {
   /// Creates the installer.
@@ -110,8 +111,9 @@ class WebStorageInstaller {
   ///
   /// Throws [WebDatabaseInUse] when another tab holds the database against
   /// this one (#686): the database landed on IndexedDB and the tab holds it,
-  /// or this tab would move the database to OPFS and another has it open, in
-  /// which case it opened nothing (#1111).
+  /// or another tab is moving it to OPFS, or this tab would move it there,
+  /// can't put that off, and another has it open, in which case it opened
+  /// nothing (#1111).
   Future<void> install(
     DependencyContainer container,
     ServerIdentity identity,

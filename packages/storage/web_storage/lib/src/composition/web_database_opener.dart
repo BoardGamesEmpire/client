@@ -60,9 +60,15 @@ final class HeldWebDatabase {
 /// which copies the data and deletes the IndexedDB copy. A tab still on that
 /// copy would lose what it writes after the delete. So a tab that would move
 /// it takes the exclusive hold first, which every tab on IndexedDB holds in
-/// its own mode, and gives it back once the open is done. If another tab has
-/// the database, the moving tab waits like any other and then throws
-/// [WebDatabaseInUse]; it opens nothing and moves nothing.
+/// its own mode, and gives it back once the open is done.
+///
+/// If another tab has the database for the whole wait, the move is put off
+/// when it can be ([OpfsMove.deferrable]): the tab opens without it, on
+/// `sharedIndexedDb` under the shared hold, beside the other tab. So a move
+/// that fails on every load, on a full disk say, doesn't keep every second tab
+/// out. The move then waits for a load with no other tab open. Where it can't
+/// be put off, as without a shared worker, the tab throws [WebDatabaseInUse];
+/// it opens nothing and moves nothing.
 ///
 /// No lock, no move: where Web Locks are missing or the request fails, the
 /// open is not allowed to move, and the tab stays on IndexedDB for this load.
@@ -74,7 +80,7 @@ final class HeldWebDatabase {
 /// drift would open as the database. Under the same hold,
 /// [WebWasmExecutorFactory.serverDatabase] removes a zero-byte leftover
 /// before the open and the copy a failed move made after it, and
-/// [WebWasmExecutorFactory.wouldMoveToOpfs] counts a leftover as a move to
+/// [WebWasmExecutorFactory.opfsMove] counts a leftover as a move to
 /// make. A failed move that lands on `sharedIndexedDb` gives the exclusive
 /// hold back before it asks for the shared one, and another tab may move the
 /// database in that gap. So this tab notes what OPFS holds before it gives the
@@ -82,6 +88,8 @@ final class HeldWebDatabase {
 /// way if a copy with data has appeared or been written over. IndexedDB can't
 /// tell it: drift leaves this tab's connection to the old copy open when the
 /// move fails, which holds the other tab's delete up, so the name stays listed.
+/// A tab that put its move off looks again too, as the tab it waited for may
+/// have been moving the database; it notes what OPFS holds before it waits.
 ///
 /// OPFS storage and in-memory storage take no hold, and nor does a browser
 /// context without Web Locks: those open as before.
@@ -110,7 +118,9 @@ final class WebDatabaseOpener {
   ///
   /// A tab that would move the database to OPFS takes the exclusive hold
   /// first and gives it back after the open, unless the open lands on
-  /// IndexedDB after all, where the hold is the one that mode needs (#1111).
+  /// IndexedDB after all, where the hold is the one that mode needs (#1111). If
+  /// another tab keeps that hold from it, it opens without moving where that is
+  /// safe, waiting again for the shared hold if the other tab is moving.
   /// With no Web Locks, the tab moves nothing and stays on IndexedDB for this
   /// load, but for the case the class doc names: no lock, no move.
   ///
@@ -126,18 +136,32 @@ final class WebDatabaseOpener {
   Future<HeldWebDatabase> open(String serverId) async {
     final databaseName = WebWasmExecutorFactory.databaseName(serverId);
 
-    var moving = await _factory.wouldMoveToOpfs(serverId);
+    final move = await _factory.opfsMove(serverId);
+    var moving = move != OpfsMove.none;
+    // The move was put off, as another tab has the database.
+    var deferred = false;
+    // What OPFS held before another tab could have moved the database there
+    // without this one knowing. Read again below when this tab tried the move.
+    OpfsDatabaseStamp? opfsBefore;
     // The exclusive hold taken ahead of a move, until it is given back or
     // handed on as the database's own.
     void Function()? movingRelease;
     if (moving) {
+      // Before the wait: the tab waited for may be moving the database.
+      if (move == OpfsMove.deferrable) {
+        opfsBefore = await _factory.opfsStamp(serverId);
+      }
       switch (await _exclusivity.acquire(databaseName, wait: _wait)) {
         case WebDatabaseHeld(:final release):
           movingRelease = release;
         case WebDatabaseHoldUnavailable():
           moving = false;
         case WebDatabaseHeldElsewhere():
-          throw WebDatabaseInUse(databaseName);
+          if (move != OpfsMove.deferrable) {
+            throw WebDatabaseInUse(databaseName);
+          }
+          moving = false;
+          deferred = true;
       }
     }
 
@@ -168,9 +192,12 @@ final class WebDatabaseOpener {
     // hold still kept and this tab's own copying done, to be told from what
     // another tab moves there. `unsafeIndexedDb` keeps the exclusive hold, so
     // it has no gap.
-    final checkForMove = moving && mode == WebDatabaseHoldMode.shared;
-    OpfsDatabaseStamp? opfsBefore;
-    if (checkForMove) {
+    //
+    // A tab that put its move off has the same gap, from before its wait for
+    // the exclusive hold, and read OPFS then.
+    final checkForMove =
+        (moving || deferred) && mode == WebDatabaseHoldMode.shared;
+    if (checkForMove && moving) {
       try {
         opfsBefore = await _factory.opfsStamp(serverId);
       } catch (_) {

@@ -17,7 +17,8 @@ any query.
   `WasmDatabase.open`, letting drift pick the best storage implementation the
   browser offers (OPFS, then IndexedDB, then in-memory) and reporting which
   one it got. It moves an existing IndexedDB database to OPFS only when asked
-  to, and `wouldMoveToOpfs` says when that would happen (#1111).
+  to, and `opfsMove` says when that would happen, and whether it can wait for
+  a later load (#1111).
 - **`WebStoragePersistence`** — classifies that choice as `durable`,
   `unsafe` or `ephemeral`, so a degraded browser is a fact the app can act on
   rather than a silent loss of persistence.
@@ -33,7 +34,9 @@ any query.
   needs. A tab that would move the database from IndexedDB to OPFS takes the
   exclusive hold first, and gives it back after the open: the move deletes the
   IndexedDB copy, which another tab still on it would lose its writes to
-  (#1111). Under that hold it also clears what a failed or interrupted move
+  (#1111). When another tab has the database, the move waits for a later load
+  and the two share it on `sharedIndexedDb`; with no shared worker to host
+  that, the second tab is told the database is in use. Under that hold it also clears what a failed or interrupted move
   leaves in OPFS, a zero-byte `database` that drift would open as the
   database, with the rows still in IndexedDB. It imports drift and
   `package:web` only, so `tool/browser_check` can run the code the app runs in

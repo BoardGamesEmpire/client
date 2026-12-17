@@ -1751,7 +1751,7 @@ void main() {
   // IndexedDB holds in its own mode. The browser check (`tool/browser_check`)
   // drives the real tabs; these pin the order of the steps.
   group('moving the database to OPFS (#1111)', () {
-    group('WebWasmExecutorFactory.wouldMoveToOpfs', () {
+    group('WebWasmExecutorFactory.opfsMove', () {
       /// A factory whose probe finds [available] and [existing], and counts.
       ({WebWasmExecutorFactory factory, int Function() probes}) probing({
         required List<WasmStorageImplementation> available,
@@ -1785,8 +1785,8 @@ void main() {
         );
       }
 
-      test('is true when IndexedDB has the database and OPFS is the best '
-          'storage on offer', () async {
+      test('is deferrable when IndexedDB has the database and OPFS is the '
+          'best storage on offer, with a shared worker to stay on', () async {
         final serverId = _uniqueServerId();
         await _holdConnection(WebWasmExecutorFactory.databaseName(serverId));
         final probe = probing(
@@ -1799,11 +1799,11 @@ void main() {
           ],
         );
 
-        expect(await probe.factory.wouldMoveToOpfs(serverId), isTrue);
+        expect(await probe.factory.opfsMove(serverId), OpfsMove.deferrable);
         expect(probe.probes(), 1);
       });
 
-      test('is false when the best storage is IndexedDB', () async {
+      test('is none when the best storage is IndexedDB', () async {
         final serverId = _uniqueServerId();
         await _holdConnection(WebWasmExecutorFactory.databaseName(serverId));
         final probe = probing(
@@ -1814,10 +1814,10 @@ void main() {
           ],
         );
 
-        expect(await probe.factory.wouldMoveToOpfs(serverId), isFalse);
+        expect(await probe.factory.opfsMove(serverId), OpfsMove.none);
       });
 
-      test('is false when drift finds no database of its own in IndexedDB, '
+      test('is none when drift finds no database of its own in IndexedDB, '
           'and when no storage is on offer', () async {
         final serverId = _uniqueServerId();
         await _holdConnection(WebWasmExecutorFactory.databaseName(serverId));
@@ -1827,26 +1827,26 @@ void main() {
             serverId: serverId,
             existsInIndexedDb: false,
             available: [WasmStorageImplementation.opfsLocks],
-          ).factory.wouldMoveToOpfs(serverId),
-          isFalse,
+          ).factory.opfsMove(serverId),
+          OpfsMove.none,
         );
         expect(
           await probing(
             serverId: serverId,
             available: const [],
-          ).factory.wouldMoveToOpfs(serverId),
-          isFalse,
+          ).factory.opfsMove(serverId),
+          OpfsMove.none,
         );
       });
 
-      test('is false, and makes no probe, when IndexedDB does not list the '
+      test('is none, and makes no probe, when IndexedDB does not list the '
           'name', () async {
         final probe = probing(
           serverId: 'unlisted',
           available: [WasmStorageImplementation.opfsLocks],
         );
 
-        expect(await probe.factory.wouldMoveToOpfs(_uniqueServerId()), isFalse);
+        expect(await probe.factory.opfsMove(_uniqueServerId()), OpfsMove.none);
         expect(probe.probes(), 0);
       });
 
@@ -1868,7 +1868,7 @@ void main() {
         addTearDown(() => prototype['databases'] = databases);
         expect(web.window.indexedDB.has('databases'), isFalse);
 
-        expect(await probe.factory.wouldMoveToOpfs(serverId), isTrue);
+        expect(await probe.factory.opfsMove(serverId), OpfsMove.deferrable);
         expect(probe.probes(), 1);
       });
 
@@ -1878,7 +1878,7 @@ void main() {
         ('Navigator', 'storage'),
         ('StorageManager', 'getDirectory'),
       ]) {
-        test('is false, and makes no probe, without $owner.$property, as no '
+        test('is none, and makes no probe, without $owner.$property, as no '
             'move can reach OPFS', () async {
           final serverId = _uniqueServerId();
           await _holdConnection(WebWasmExecutorFactory.databaseName(serverId));
@@ -1891,13 +1891,13 @@ void main() {
           );
           _removeFromPrototype(owner, property);
 
-          expect(await probe.factory.wouldMoveToOpfs(serverId), isFalse);
+          expect(await probe.factory.opfsMove(serverId), OpfsMove.none);
           expect(probe.probes(), 0);
         });
       }
     });
 
-    group('WebWasmExecutorFactory.wouldMoveToOpfs, with a copy in OPFS', () {
+    group('WebWasmExecutorFactory.opfsMove, with a copy in OPFS', () {
       /// What a probe finds when OPFS and IndexedDB both have the database.
       const both = [WebStorageApi.opfs, WebStorageApi.indexedDb];
       const opfsBest = [
@@ -1929,8 +1929,8 @@ void main() {
         );
       }
 
-      test('is true when drift would open a zero-byte leftover in OPFS '
-          'ahead of the IndexedDB copy', () async {
+      test('is not deferrable when drift would open a zero-byte leftover in '
+          'OPFS ahead of the IndexedDB copy', () async {
         // Without a shared worker only the dedicated probe reports, and it
         // lists OPFS first, so drift opens the empty leftover.
         final (serverId, factory) = await listed(existingIn: both);
@@ -1940,11 +1940,29 @@ void main() {
           length: 0,
         );
 
-        expect(await factory.wouldMoveToOpfs(serverId), isTrue);
+        expect(await factory.opfsMove(serverId), OpfsMove.notDeferrable);
+      });
+
+      test('is not deferrable with a leftover listed first, though a shared '
+          'worker is there: an open without the move would take it', () async {
+        final (serverId, factory) = await listed(
+          existingIn: both,
+          available: [
+            WasmStorageImplementation.opfsLocks,
+            WasmStorageImplementation.sharedIndexedDb,
+          ],
+        );
+        await _putOpfsFile(
+          WebWasmExecutorFactory.databaseName(serverId),
+          'database',
+          length: 0,
+        );
+
+        expect(await factory.opfsMove(serverId), OpfsMove.notDeferrable);
       });
 
       for (final withMeta in [false, true]) {
-        test('is false when the OPFS copy holds data, '
+        test('is none when the OPFS copy holds data, '
             '${withMeta ? 'with' : 'without'} a meta file', () async {
           // Which copy wins is not decided here (#1362), and nothing would
           // move: drift opens the OPFS copy.
@@ -1953,25 +1971,28 @@ void main() {
           await _putOpfsFile(name, 'database', length: 4096);
           if (withMeta) await _putOpfsFile(name, 'meta', length: 2);
 
-          expect(await factory.wouldMoveToOpfs(serverId), isFalse);
+          expect(await factory.opfsMove(serverId), OpfsMove.none);
         });
       }
 
-      test('is true when IndexedDB is listed first, whatever OPFS holds, as '
-          'drift would move it', () async {
-        final (serverId, factory) = await listed(
-          existingIn: [WebStorageApi.indexedDb, WebStorageApi.opfs],
-        );
-        await _putOpfsFile(
-          WebWasmExecutorFactory.databaseName(serverId),
-          'database',
-          length: 4096,
-        );
+      test(
+        'is a move when IndexedDB is listed first, whatever OPFS holds, as '
+        'drift would move it, and not deferrable on unsafeIndexedDb',
+        () async {
+          final (serverId, factory) = await listed(
+            existingIn: [WebStorageApi.indexedDb, WebStorageApi.opfs],
+          );
+          await _putOpfsFile(
+            WebWasmExecutorFactory.databaseName(serverId),
+            'database',
+            length: 4096,
+          );
 
-        expect(await factory.wouldMoveToOpfs(serverId), isTrue);
-      });
+          expect(await factory.opfsMove(serverId), OpfsMove.notDeferrable);
+        },
+      );
 
-      test('is false when OPFS is not offered, so IndexedDB is the copy drift '
+      test('is none when OPFS is not offered, so IndexedDB is the copy drift '
           'opens', () async {
         final (serverId, factory) = await listed(
           existingIn: both,
@@ -1983,17 +2004,17 @@ void main() {
           length: 0,
         );
 
-        expect(await factory.wouldMoveToOpfs(serverId), isFalse);
+        expect(await factory.opfsMove(serverId), OpfsMove.none);
       });
 
-      test('is false when drift lists no IndexedDB copy, or none it could '
+      test('is none when drift lists no IndexedDB copy, or none it could '
           'open, for a leftover to hide', () async {
         final (serverId, listsOpfsOnly) = await listed(
           existingIn: [WebStorageApi.opfs],
         );
         final name = WebWasmExecutorFactory.databaseName(serverId);
         await _putOpfsFile(name, 'database', length: 0);
-        expect(await listsOpfsOnly.wouldMoveToOpfs(serverId), isFalse);
+        expect(await listsOpfsOnly.opfsMove(serverId), OpfsMove.none);
 
         final (otherId, noIndexedDbStorage) = await listed(
           existingIn: both,
@@ -2004,7 +2025,7 @@ void main() {
           'database',
           length: 0,
         );
-        expect(await noIndexedDbStorage.wouldMoveToOpfs(otherId), isFalse);
+        expect(await noIndexedDbStorage.opfsMove(otherId), OpfsMove.none);
       });
     });
 
@@ -2185,13 +2206,18 @@ void main() {
         );
       });
 
-      test('a move another tab blocks opens nothing', () async {
+      test('a move another tab blocks opens nothing without sharedIndexedDb to '
+          'stay on', () async {
         final events = <String>[];
         final serverId = _uniqueServerId();
         final opener = await _movingOpener(
           serverId,
           events: events,
           exclusivity: _FakeExclusivity(events: events, heldElsewhere: true),
+          available: [
+            WasmStorageImplementation.opfsLocks,
+            WasmStorageImplementation.unsafeIndexedDb,
+          ],
         );
 
         await expectLater(
@@ -2206,6 +2232,91 @@ void main() {
         );
 
         expect(events, isEmpty, reason: 'the open was never called');
+      });
+
+      for (final opfsHadData in [false, true]) {
+        test('a move another tab blocks is put off on sharedIndexedDb, where '
+            'both tabs can have the database'
+            '${opfsHadData ? ', with OPFS data from before' : ''}', () async {
+          final serverId = _uniqueServerId();
+          if (opfsHadData) {
+            await _putOpfsFile(
+              WebWasmExecutorFactory.databaseName(serverId),
+              'database',
+              length: 4096,
+            );
+          }
+          final events = <String>[];
+          final exclusivity = _FakeExclusivity(
+            events: events,
+            exclusiveHeldElsewhere: true,
+          );
+          final opener = await _movingOpener(
+            serverId,
+            events: events,
+            exclusivity: exclusivity,
+            lands: WasmStorageImplementation.sharedIndexedDb,
+          );
+
+          final held = await opener.open(serverId);
+
+          expect(events, ['open move=false', 'hold shared']);
+          expect(
+            [for (final (_, mode) in exclusivity.acquired) mode],
+            [WebDatabaseHoldMode.exclusive, WebDatabaseHoldMode.shared],
+          );
+          expect(held.isHeld, isTrue);
+        });
+      }
+
+      for (final during in WebDatabaseHoldMode.values) {
+        test('a tab that put its move off gives way when the other tab turns '
+            'out to have moved the database, done while this one waited for '
+            'the ${during.name} hold', () async {
+          final serverId = _uniqueServerId();
+          final name = WebWasmExecutorFactory.databaseName(serverId);
+          final events = <String>[];
+          final opener = await _movingOpener(
+            serverId,
+            events: events,
+            exclusivity: _FakeExclusivity(
+              events: events,
+              exclusiveHeldElsewhere: true,
+              onAcquire: (mode) async {
+                if (mode == during) {
+                  await _putOpfsFile(name, 'database', length: 4096);
+                }
+              },
+            ),
+            lands: WasmStorageImplementation.sharedIndexedDb,
+          );
+
+          await expectLater(
+            opener.open(serverId),
+            throwsA(isA<WebDatabaseInUse>()),
+          );
+
+          expect(events, ['open move=false', 'hold shared', 'release']);
+        });
+      }
+
+      test('a tab that put its move off throws WebDatabaseInUse while the '
+          'other tab is still moving', () async {
+        final events = <String>[];
+        final serverId = _uniqueServerId();
+        final opener = await _movingOpener(
+          serverId,
+          events: events,
+          exclusivity: _FakeExclusivity(events: events, heldElsewhere: true),
+          lands: WasmStorageImplementation.sharedIndexedDb,
+        );
+
+        await expectLater(
+          opener.open(serverId),
+          throwsA(isA<WebDatabaseInUse>()),
+        );
+
+        expect(events, ['open move=false']);
       });
 
       test('a move that fails keeps the database under its own hold, '
@@ -2857,6 +2968,7 @@ final class _FakeExclusivity implements WebDatabaseExclusivity {
   _FakeExclusivity({
     this.available = true,
     this.heldElsewhere = false,
+    this.exclusiveHeldElsewhere = false,
     this.onRelease,
     this.onAcquire,
     this.events,
@@ -2864,6 +2976,10 @@ final class _FakeExclusivity implements WebDatabaseExclusivity {
 
   final bool available;
   final bool heldElsewhere;
+
+  /// Whether only an exclusive request is refused, as with another tab on
+  /// `sharedIndexedDb`.
+  final bool exclusiveHeldElsewhere;
 
   /// Called each time a hold this granted is given back.
   final void Function()? onRelease;
@@ -2890,7 +3006,10 @@ final class _FakeExclusivity implements WebDatabaseExclusivity {
   }) async {
     acquired.add((databaseName, mode));
     await onAcquire?.call(mode);
-    if (heldElsewhere) return const WebDatabaseHeldElsewhere();
+    if (heldElsewhere ||
+        (exclusiveHeldElsewhere && mode == WebDatabaseHoldMode.exclusive)) {
+      return const WebDatabaseHeldElsewhere();
+    }
     if (!available) return const WebDatabaseHoldUnavailable();
     events?.add('hold ${mode.name}');
     return WebDatabaseHeld(() {
@@ -2902,7 +3021,7 @@ final class _FakeExclusivity implements WebDatabaseExclusivity {
 }
 
 /// A probe that found [availableStorages] and [existingDatabases], and nothing
-/// else `WebWasmExecutorFactory.wouldMoveToOpfs` reads.
+/// else `WebWasmExecutorFactory.opfsMove` reads.
 final class _FakeProbe implements WasmProbeResult {
   _FakeProbe({
     required this.availableStorages,
