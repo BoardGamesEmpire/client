@@ -574,6 +574,7 @@ class _BgeAppState extends State<BgeApp> {
       eventDetailBuilder: _buildEventDetailRoute,
       eventAvailabilityBuilder: _buildEventAvailabilityRoute,
       eventEditBuilder: _buildEventEditRoute,
+      eventDateRulesBuilder: _buildEventDateRulesRoute,
       eventInviteBuilder: _buildEventInviteRoute,
       eventOfferGamesBuilder: _buildEventOfferGamesRoute,
       stuckChangesBuilder: _buildStuckChangesRoute,
@@ -3369,6 +3370,11 @@ class _BgeAppState extends State<BgeApp> {
       onEdit: _eventRemote(container) == null
           ? null
           : (ctx) => ctx.push<void>(AppRoutes.eventEditOf(eventId)),
+      onEditDateRules: _eventRemote(container) == null
+          ? null
+          : (ctx, occurrenceId) => ctx.push<void>(
+              AppRoutes.eventDateRulesOf(eventId, occurrenceId),
+            ),
       inviteRemote: _eventInviteClient(container),
       partyInvites: _partyInviteClient(container),
       viewerUserId: _sessionViewer(container),
@@ -3424,6 +3430,38 @@ class _BgeAppState extends State<BgeApp> {
     final session = _sessionLease(container);
     return EditEventScreen(
       eventId: eventId,
+      repository: container.get<EventRepository>(),
+      remote: remote,
+      session: session,
+      confirmSession: _confirmSession(container),
+      householdRole: _eventHouseholdRole(container),
+      onLeave: (ctx) => leaveIfCurrent(ctx, session, () => ctx.pop()),
+    );
+  }
+
+  /// The #1010 page for editing the own rules of date [occurrenceId] of the
+  /// event [eventId]. Null (→ `NotYetAvailableScreen`) without
+  /// [_eventsContainer]'s gate or the event client the save is sent through,
+  /// as the detail's way to it is.
+  ///
+  /// Not gated on the viewer's role, as the edit page isn't: the page says
+  /// where they may not change the date's rules. Leaving after a save is a
+  /// pop: the route is the detail's child, and the detail reads the event
+  /// again as the page closes.
+  Widget? _buildEventDateRulesRoute(
+    BuildContext context,
+    String eventId,
+    String occurrenceId,
+  ) {
+    final container = _eventsContainer();
+    if (container == null) return null;
+    final remote = _eventRemote(container);
+    if (remote == null) return null;
+
+    final session = _sessionLease(container);
+    return EditDateRulesScreen(
+      eventId: eventId,
+      occurrenceId: occurrenceId,
       repository: container.get<EventRepository>(),
       remote: remote,
       session: session,

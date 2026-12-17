@@ -42,8 +42,13 @@ typedef AddToLineupChoice = ({
 ///   it, the first chosen as it opens. That is an event with no row of
 ///   dates, where the add can be for the whole event or its one date, each
 ///   where its own rules take it (#1070). Under a row the view's choice is
-///   the add's (#1042), so with one scope it asks nothing; nor where one of
-///   the two is left.
+///   the add's (#1042), so with one scope it asks nothing. Nor does it where
+///   one of the two is left, but for [namesLoneDate], which the caller sets
+///   where there is no row of dates (#1010): when the one scope left is a
+///   date, because the event's rule refused the add and the date's took it,
+///   a line says "For" and the date, named as its radio button would be, so
+///   the add isn't to a date it never named. No radio button: there is no
+///   choice to make.
 /// - **What it is played as**: Primary or Filler, Primary as it opens.
 /// - **A Filler's longest play**, shown only once Filler is chosen: a whole
 ///   number of minutes, at least one, filled in with the rules' one for the
@@ -71,6 +76,7 @@ Future<AddToLineupChoice?> showAddToLineupDialog(
   required DateTime now,
   int? Function(NominationScope scope)? fillerMaxPlayTimeOf,
   bool Function(NominationScope scope)? startedOf,
+  bool namesLoneDate = false,
 }) => showBgeDialog<AddToLineupChoice>(
   context,
   semanticLabel: EventsLocalizations.of(context).eventsLineupAddTitle(title),
@@ -80,6 +86,7 @@ Future<AddToLineupChoice?> showAddToLineupDialog(
     now: now,
     fillerMaxPlayTimeOf: fillerMaxPlayTimeOf,
     startedOf: startedOf,
+    namesLoneDate: namesLoneDate,
   ),
 );
 
@@ -90,6 +97,7 @@ class _AddToLineupDialog extends StatefulWidget {
     required this.now,
     this.fillerMaxPlayTimeOf,
     this.startedOf,
+    this.namesLoneDate = false,
   });
 
   final String title;
@@ -102,6 +110,9 @@ class _AddToLineupDialog extends StatefulWidget {
   /// Whether a game added for a scope could no longer be taken out of the
   /// lineup, as its date has started (#520). None has where it is null.
   final bool Function(NominationScope scope)? startedOf;
+
+  /// Whether a lone date among [scopes] is named (#1010).
+  final bool namesLoneDate;
 
   @override
   State<_AddToLineupDialog> createState() => _AddToLineupDialogState();
@@ -180,6 +191,11 @@ class _AddToLineupDialogState extends State<_AddToLineupDialog> {
     final title = l10n.eventsLineupAddTitle(widget.title);
     final scopes = widget.scopes;
     final scope = _scope;
+    // The date the add goes to where it is the only scope left, and the
+    // caller says to name it (#1010).
+    final loneDate = widget.namesLoneDate && scopes.length == 1
+        ? scopes.single.date
+        : null;
     // What can't then come out of the lineup (#520), said up front.
     final started = scope != null && (widget.startedOf?.call(scope) ?? false)
         ? switch (scope) {
@@ -231,6 +247,15 @@ class _AddToLineupDialogState extends State<_AddToLineupDialog> {
                       ),
                   ],
                 ),
+              ),
+              const BgeGap.md(),
+            ],
+            if (loneDate != null) ...[
+              Text(
+                l10n.eventsNominationForDate(
+                  eventDateName(context, loneDate, now: widget.now),
+                ),
+                style: theme.textTheme.bodyLarge,
               ),
               const BgeGap.md(),
             ],

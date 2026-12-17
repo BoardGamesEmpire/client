@@ -286,6 +286,8 @@ void main() {
     )?
     onInvite,
     Future<void> Function(BuildContext context)? onEdit,
+    Future<void> Function(BuildContext context, String occurrenceId)?
+    onEditDateRules,
     Future<bool> Function()? confirmSession,
     TextScaler? textScaler,
     ValueListenable<bool>? offline,
@@ -340,6 +342,7 @@ void main() {
       partyInvites: invites,
       onInvite: onInvite,
       onEdit: onEdit,
+      onEditDateRules: onEditDateRules,
       confirmSession: confirmSession,
       now: clock ?? () => now,
       onOpenPerson: onOpenPerson,
@@ -364,6 +367,8 @@ void main() {
     void Function(BuildContext context)? onBack,
     void Function(BuildContext context)? onWhoAnswered,
     Future<void> Function(BuildContext context)? onEdit,
+    Future<void> Function(BuildContext context, String occurrenceId)?
+    onEditDateRules,
     Future<bool> Function()? confirmSession,
     TextScaler? textScaler,
     ValueListenable<bool>? offline,
@@ -377,6 +382,7 @@ void main() {
         onBack: onBack,
         onWhoAnswered: onWhoAnswered,
         onEdit: onEdit,
+        onEditDateRules: onEditDateRules,
         confirmSession: confirmSession,
         textScaler: textScaler,
         offline: offline,
@@ -5487,6 +5493,207 @@ void main() {
       await submit(tester);
     }
 
+    testWidgets("the date menu's Rules for this date opens onEditDateRules "
+        "with the date's id, and the detail re-reads when it returns", (
+      tester,
+    ) async {
+      final page = Completer<void>();
+      final remote = answering();
+      final opened = <String>[];
+      await show(
+        tester,
+        hosted([date('o-1'), date('o-2', day: 13)]),
+        remote: remote,
+        onBack: back,
+        onEditDateRules: (_, occurrenceId) {
+          opened.add(occurrenceId);
+          return page.future;
+        },
+      );
+      expect(remote.detailRequests, ['e-1']);
+
+      await choose(tester, 'o-2', EventAction.editDateRules);
+
+      expect(opened, ['o-2']);
+      // A page, not a write: nothing is sent, and nothing is read while it
+      // is open.
+      expect(remote.detailRequests, ['e-1']);
+
+      page.complete();
+      await settle(tester);
+
+      expect(remote.detailRequests, ['e-1', 'e-1']);
+    });
+
+    testWidgets('no way to the page, no Rules for this date', (tester) async {
+      await show(
+        tester,
+        hosted([date('o-1')]),
+        remote: answering(),
+        onBack: back,
+      );
+
+      await toggleMenu(tester, 'o-1');
+
+      expect(itemOf('o-1', EventAction.editDateRules), findsNothing);
+      expect(itemOf('o-1', EventAction.editDate), findsOneWidget);
+    });
+
+    /// [detail] with the rules its dates set, the read having carried them.
+    EventDetail withOwnRules(
+      EventDetail detail,
+      List<EventOccurrencePolicy> own,
+    ) => EventDetail(
+      snapshot: detail.snapshot.copyWith(occurrencePolicies: own),
+      attendance: detail.attendance,
+    );
+
+    testWidgets('a date with its own rules names them', (tester) async {
+      await show(
+        tester,
+        withOwnRules(hosted([date('o-1'), date('o-2', day: 13)]), [
+          occurrencePolicyOn(
+            'o-2',
+          ).copyWith(voteQuorumValue: 40, votingWindowHours: 6),
+        ]),
+        remote: answering(),
+        onBack: back,
+      );
+
+      // On the date that sets them, and not on the other.
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('o-2')),
+          matching: find.text('Own rules: quorum, voting window'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('o-1')),
+          matching: find.textContaining('Own rules'),
+        ),
+        findsNothing,
+      );
+      expect(find.textContaining('Own rules'), findsOneWidget);
+    });
+
+    testWidgets('the rules are named in the one order', (tester) async {
+      await show(
+        tester,
+        withOwnRules(hosted([date('o-1')]), [
+          occurrencePolicyOn('o-1').copyWith(
+            votingWindowHours: 6,
+            voteThresholdType: VoteThresholdType.supermajority,
+            gameAdditionMode: GameAdditionMode.requiresVote,
+            voteQuorumType: VoteQuorumType.fixedCount,
+          ),
+        ]),
+        remote: answering(),
+        onBack: back,
+      );
+
+      expect(
+        find.text(
+          'Own rules: how games get added, votes needed, quorum, '
+          'voting window',
+        ),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('a date without any shows no line', (tester) async {
+      await show(
+        tester,
+        withOwnRules(hosted([date('o-1')]), [
+          // A row that sets none of the rules this page offers.
+          occurrencePolicyOn('o-1'),
+        ]),
+        remote: answering(),
+        onBack: back,
+      );
+
+      expect(find.textContaining('Own rules'), findsNothing);
+    });
+
+    testWidgets("no line where the dates' rules weren't read", (tester) async {
+      await show(
+        tester,
+        hosted([date('o-1')]),
+        remote: answering(),
+        onBack: back,
+      );
+
+      expect(find.textContaining('Own rules'), findsNothing);
+    });
+
+    testWidgets("the row's semantics include the line, and the menu stays "
+        'outside it', (tester) async {
+      await show(
+        tester,
+        withOwnRules(hosted([date('o-1')]), [
+          occurrencePolicyOn('o-1').copyWith(votingWindowHours: 6),
+        ]),
+        remote: answering(),
+        onBack: back,
+        onEditDateRules: (_, _) async {},
+      );
+
+      final line = find.text('Own rules: voting window');
+      expect(
+        tester.getSemantics(line).label,
+        contains('Own rules: voting window'),
+      );
+      expect(tester.getSemantics(line).label, contains('Fri, Nov 6'));
+      // A control beside the date, not part of its label.
+      expect(tester.getSemantics(line).label, isNot(contains('Actions')));
+      expect(
+        tester.getSemantics(menuOf('o-1')).label,
+        isNot(contains('Own rules')),
+      );
+    });
+
+    testWidgets('the line fits at 320dp and 2.0 text', (tester) async {
+      useViewSize(tester, const Size(320, 640));
+      await show(
+        tester,
+        withOwnRules(
+          hosted([
+            date(
+              'o-1',
+              label: 'The first and longest evening of the whole tournament',
+            ),
+          ]),
+          [
+            occurrencePolicyOn('o-1').copyWith(
+              votingWindowHours: 6,
+              voteThresholdType: VoteThresholdType.supermajority,
+              gameAdditionMode: GameAdditionMode.requiresVote,
+              voteQuorumType: VoteQuorumType.fixedCount,
+            ),
+          ],
+        ),
+        remote: answering(),
+        onBack: back,
+        onEditDateRules: (_, _) async {},
+        textScaler: const TextScaler.linear(BgeTextScale.maxScaleFactor),
+      );
+
+      expect(tester.takeException(), isNull);
+      final line = find.textContaining('Own rules');
+      await tester.ensureVisible(line);
+      await tester.pump();
+      const window = Rect.fromLTWH(0, 0, 320, 640);
+      final rect = tester.getRect(line);
+      // Wrapped within the width the date's menu leaves it.
+      expect(rect.left, greaterThanOrEqualTo(window.left));
+      expect(rect.right, lessThanOrEqualTo(window.right));
+      expect(
+        tester.getRect(menuOf('o-1')).left,
+        greaterThanOrEqualTo(rect.right),
+      );
+    });
+
     testWidgets("a host sees each date's menu with the actions its status "
         'allows', (tester) async {
       await show(
@@ -6252,6 +6459,7 @@ void main() {
         ]),
         remote: answering(),
         onBack: back,
+        onEditDateRules: (_, _) async {},
         textScaler: const TextScaler.linear(BgeTextScale.maxScaleFactor),
       );
       expect(tester.takeException(), isNull);
@@ -6264,6 +6472,7 @@ void main() {
       const window = Rect.fromLTWH(0, 0, 320, 640);
       for (final action in [
         EventAction.editDate,
+        EventAction.editDateRules,
         EventAction.cancelDate,
         EventAction.removeDate,
       ]) {

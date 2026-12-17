@@ -478,6 +478,21 @@ abstract final class AppRoutes {
   static String eventEditOf(String eventId) =>
       '${eventDetailOf(eventId)}/$_eventEditSegment';
 
+  /// The page for editing one date's own rules (#1010), beneath its event's
+  /// detail, as [eventEdit] is. Build a concrete location with
+  /// [eventDateRulesOf].
+  static const eventDateRules = '$eventDetail/$_eventDateRulesSegment';
+
+  /// The id segment of [eventDateRules].
+  static const occurrenceIdParam = 'occurrenceId';
+
+  static const _eventDateRulesSegment = 'dates/:$occurrenceIdParam/rules';
+
+  /// The location of the page for editing one date's own rules.
+  static String eventDateRulesOf(String eventId, String occurrenceId) =>
+      '${eventDetailOf(eventId)}/dates/'
+      '${Uri.encodeComponent(occurrenceId)}/rules';
+
   /// The invite page of one event (#510, #1119), beneath its detail. Build
   /// a concrete location with [eventInviteOf].
   ///
@@ -1212,6 +1227,21 @@ typedef EventEditScreenBuilder = Widget? Function(
   String eventId,
 );
 
+/// Builds the page for editing one date's own rules (#1010) for the
+/// [AppRoutes.eventDateRules] route, given the `:eventId` and the
+/// `:occurrenceId` the path carried. Same null contract as
+/// [EventEditScreenBuilder].
+///
+/// The ids reach the builder unvalidated, and the route isn't gated on the
+/// viewer's role. The page answers an event or date this device doesn't
+/// hold, or a viewer who may not change the date's rules, by saying so,
+/// with a way back.
+typedef EventDateRulesScreenBuilder = Widget? Function(
+  BuildContext context,
+  String eventId,
+  String occurrenceId,
+);
+
 /// Builds one event's invite page (#510, #1119) for the
 /// [AppRoutes.eventInvite] route, given the `:eventId` the path carried
 /// and the `extra` the detail pushed it with: what the page offers, worked
@@ -1428,6 +1458,7 @@ GoRouter buildAppRouter({
   EventDetailScreenBuilder? eventDetailBuilder,
   EventAvailabilityScreenBuilder? eventAvailabilityBuilder,
   EventEditScreenBuilder? eventEditBuilder,
+  EventDateRulesScreenBuilder? eventDateRulesBuilder,
   EventInviteScreenBuilder? eventInviteBuilder,
   EventOfferGamesScreenBuilder? eventOfferGamesBuilder,
   StuckChangesScreenBuilder? stuckChangesBuilder,
@@ -2375,6 +2406,9 @@ GoRouter buildAppRouter({
                     //
                     // #500: the edit page, nested as who answered is. A save
                     // leaves by a plain pop, as the household's edit does.
+                    //
+                    // #1010: a date's rules page, nested the same way, with
+                    // the date's id in the path.
                     routes: [
                       GoRoute(
                         path: AppRoutes._eventAvailabilitySegment,
@@ -2398,6 +2432,23 @@ GoRouter buildAppRouter({
                           return _materialPage(
                             state,
                             eventEditBuilder?.call(context, id) ??
+                                const NotYetAvailableScreen(),
+                          );
+                        },
+                      ),
+                      GoRoute(
+                        path: AppRoutes._eventDateRulesSegment,
+                        pageBuilder: (context, state) {
+                          final id =
+                              state.pathParameters[AppRoutes.eventIdParam] ??
+                              '';
+                          final dateId =
+                              state.pathParameters[AppRoutes
+                                  .occurrenceIdParam] ??
+                              '';
+                          return _materialPage(
+                            state,
+                            eventDateRulesBuilder?.call(context, id, dateId) ??
                                 const NotYetAvailableScreen(),
                           );
                         },

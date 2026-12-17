@@ -11,14 +11,20 @@ import 'package:events/src/detail/event_actions.dart';
 import 'package:models/domain.dart';
 
 /// The date actions [allowed] (from eventActionsFor) leaves for [occurrence]
-/// on [event], by status (#506): any of editDate, confirmDate, declineDate,
-/// cancelDate, removeDate. Unmodifiable.
+/// on [event], by status (#506): any of editDate, editDateRules, confirmDate,
+/// declineDate, cancelDate, removeDate. Unmodifiable.
 ///
 /// Confirm and decline are for a proposed date that hasn't passed
 /// ([proposalHasPassed]) and cancel for a confirmed one. Edit and remove fit a
 /// date of any status, and an edit to a later time reopens one that has passed.
 /// A cancelled or archived event takes no date write, and neither does an event
 /// or date of unknown status, which the client can't judge.
+///
+/// A date's own rules (#1010) are for a proposed or confirmed date that
+/// hasn't passed ([dateHasPassed]), to whoever may edit the event's rules:
+/// they steer the nominations and adds a declined or cancelled date, or one
+/// gone by, no longer takes. The role table holds no action for them, so the
+/// grant is [EventAction.editRules].
 Set<EventAction> dateActionsFor(
   Event event,
   EventOccurrence occurrence,
@@ -50,7 +56,16 @@ Set<EventAction> dateActionsFor(
     OccurrenceStatus.unknown => const <EventAction>{},
   };
 
-  return Set.unmodifiable(byStatus.intersection(allowed));
+  final offersRules =
+      allowed.contains(EventAction.editRules) &&
+      (occurrence.status == OccurrenceStatus.proposed ||
+          occurrence.status == OccurrenceStatus.confirmed) &&
+      !dateHasPassed(occurrence, now);
+
+  return Set.unmodifiable({
+    ...byStatus.intersection(allowed),
+    if (offersRules) EventAction.editDateRules,
+  });
 }
 
 /// Whether [occurrence] is a proposed date whose time has gone by, as of [now].
@@ -59,9 +74,15 @@ Set<EventAction> dateActionsFor(
 /// Proposed until a host acts on it, however long ago it was. A date ends as
 /// `groupEvents` says: at its end, or its start when it has none, and a date
 /// ending at [now] has not passed. One with no start has no time to pass.
-bool proposalHasPassed(EventOccurrence occurrence, DateTime now) {
-  if (occurrence.status != OccurrenceStatus.proposed) return false;
+bool proposalHasPassed(EventOccurrence occurrence, DateTime now) =>
+    occurrence.status == OccurrenceStatus.proposed &&
+    dateHasPassed(occurrence, now);
 
+/// Whether [occurrence], of any status, has passed as of [now]: its end, or
+/// its start when it has none, is before [now]. As [proposalHasPassed]
+/// judges, a date ending at [now] has not passed and one with no start has no
+/// time to pass.
+bool dateHasPassed(EventOccurrence occurrence, DateTime now) {
   final start = occurrence.startDate;
   if (start == null) return false;
   return (occurrence.endDate ?? start).isBefore(now);

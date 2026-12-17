@@ -555,6 +555,7 @@ class _EventGameQuickLookState extends State<EventGameQuickLook> {
       ),
       addScopes: lineupAddChoicesIn(detail, view: controller.dateView),
       now: now,
+      dateName: (date) => eventDateName(context, date, now: now),
       lineup: lineup,
     );
     final medium = switch (shown.medium) {
@@ -631,7 +632,7 @@ class _EventGameQuickLookState extends State<EventGameQuickLook> {
       // lineup alike.
       notes: [
         ...{
-          ?gates.nominate?.drawnReason,
+          ?gates.nominate?.note,
           ?gates.addToLineup?.reason,
           // What it still supplies stops Take back (#905).
           ?gates.takeBack?.blockedReason,

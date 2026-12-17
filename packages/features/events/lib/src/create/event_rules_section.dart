@@ -216,7 +216,7 @@ class _Voting extends StatelessWidget {
           formControl: threshold,
           builder: (context, control, _) =>
               switch (thresholdNumberOf(control.value)) {
-                final number? => _NumberField(
+                final number? => EventRulesNumberField(
                   key: EventRulesSection.thresholdValueKey,
                   controlName: EventCreateControls.thresholdValue,
                   label: number.percent
@@ -243,7 +243,7 @@ class _Voting extends StatelessWidget {
           formControl: quorum,
           builder: (context, control, _) =>
               switch (quorumNumberOf(control.value)) {
-                final number? => _NumberField(
+                final number? => EventRulesNumberField(
                   key: EventRulesSection.quorumValueKey,
                   controlName: EventCreateControls.quorumValue,
                   label: number.percent
@@ -255,7 +255,7 @@ class _Voting extends StatelessWidget {
                 null => const SizedBox.shrink(),
               },
         ),
-        _NumberField(
+        EventRulesNumberField(
           key: EventRulesSection.windowKey,
           controlName: EventCreateControls.windowHours,
           label: l10n.eventCreateWindow,
@@ -267,13 +267,15 @@ class _Voting extends StatelessWidget {
   }
 }
 
-/// One of the rules' numbers, with the space above it.
-class _NumberField extends StatelessWidget {
-  const _NumberField({
+/// One of the rules' numbers, with the space above it. The date rules page
+/// (#1010) shows its own with it.
+class EventRulesNumberField extends StatelessWidget {
+  const EventRulesNumberField({
     required this.controlName,
     required this.label,
     required this.readOnly,
     this.helper,
+    this.helperAsHint = false,
     super.key,
   });
 
@@ -282,36 +284,65 @@ class _NumberField extends StatelessWidget {
   final String? helper;
   final bool readOnly;
 
+  /// Whether [helper] reaches a screen reader as the field's own hint, which
+  /// it hears as the field takes focus, where the field's helper line is a
+  /// node of its own that isn't read then. The line stays visible, and is
+  /// left out of semantics so it isn't read twice. For a field whose empty
+  /// value means something, as the date rules page's does (#1010).
+  final bool helperAsHint;
+
   @override
   Widget build(BuildContext context) {
     final l10n = EventsLocalizations.of(context);
+    final hint = helperAsHint ? helper : null;
+
+    Widget field = BgeTextField(
+      formControlName: controlName,
+      label: label,
+      helper: hint == null ? helper : null,
+      keyboardType: TextInputType.number,
+      autocorrect: false,
+      enableSuggestions: false,
+      readOnly: readOnly,
+      validationMessages: {
+        EventCreateErrors.wholeNumber: (range) =>
+            eventNumberRangeMessage(l10n, range as WholeNumberRange),
+      },
+    );
+    if (hint != null) field = Semantics(hint: hint, child: field);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
       children: [
         const BgeGap.md(),
-        BgeTextField(
-          formControlName: controlName,
-          label: label,
-          helper: helper,
-          keyboardType: TextInputType.number,
-          autocorrect: false,
-          enableSuggestions: false,
-          readOnly: readOnly,
-          validationMessages: {
-            EventCreateErrors.wholeNumber: (range) =>
-                _rangeMessage(l10n, range as WholeNumberRange),
-          },
-        ),
+        field,
+        if (hint != null) ...[
+          const BgeGap.xs(),
+          ExcludeSemantics(
+            child: Padding(
+              padding: EdgeInsets.symmetric(
+                horizontal: BgeTokens.of(context).spaceMd,
+              ),
+              child: Text(
+                hint,
+                style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+                ),
+              ),
+            ),
+          ),
+        ],
       ],
     );
   }
 }
 
 /// What a number out of [range] is told to be instead.
-String _rangeMessage(EventsLocalizations l10n, WholeNumberRange range) =>
-    switch (range.max) {
-      final max? => l10n.eventCreateNumberRange(range.min, max),
-      null => l10n.eventCreateNumberMin(range.min),
-    };
+String eventNumberRangeMessage(
+  EventsLocalizations l10n,
+  WholeNumberRange range,
+) => switch (range.max) {
+  final max? => l10n.eventCreateNumberRange(range.min, max),
+  null => l10n.eventCreateNumberMin(range.min),
+};

@@ -2176,7 +2176,7 @@
   },
   "eventsNominationForDate": "For {date}",
   "@eventsNominationForDate": {
-    "description": "Line of a nominated game's quick look, the pop-up its row opens in the Nominations section of an event's Games tab: the game is nominated for one date of the event. Also a choice in the add dialog (eventsLineupAddTitle), a choice in the nominations' date filter (eventsNominationsDate), one per date, and the chip naming it while it narrows the list. {date} is the date's own label, or when it starts, for example 'Fri, Nov 6 · 7:30 PM'.",
+    "description": "Line of a nominated game's quick look, the pop-up its row opens in the Nominations section of an event's Games tab: the game is nominated for one date of the event. Also a choice in the add dialog (eventsLineupAddTitle), a choice in the nominations' date filter (eventsNominationsDate), one per date, and the chip naming it while it narrows the list. Also the line under a pool row's Nominate (eventsNominate), or in its quick look, where it nominates for the event's one date and not the whole event. {date} is the date's own label, or when it starts, for example 'Fri, Nov 6 · 7:30 PM'.",
     "placeholders": {
       "date": {
         "type": "String",
@@ -2923,6 +2923,40 @@
   "eventsDateEdit": "Edit",
   "@eventsDateEdit": {
     "description": "Item in a date's menu on an event's screen. Opens a dialog that changes the date's label, when it starts and ends, or its place."
+  },
+  "eventsDateEditRules": "Rules for this date",
+  "@eventsDateEditRules": {
+    "description": "Item in a proposed or confirmed date's menu on an event's screen. Opens a page that sets the date's own rules for adding games and voting, over the event's. Shown only to someone who may change the event's rules."
+  },
+  "eventsDateOwnRules": "Own rules: {rules}",
+  "@eventsDateOwnRules": {
+    "description": "Line on a date's row in the Dates section of an event's screen, under its other lines, naming the rules this date sets for itself over the event's (#1010). Shown only where it sets one. {rules} lists their names, joined by eventsDateOwnRulesSeparator, in this order: eventsDateRuleGameAddition, eventsDateRuleThreshold, eventsDateRuleQuorum, eventsDateRuleWindow.",
+    "placeholders": {
+      "rules": {
+        "type": "String",
+        "example": "quorum, voting window"
+      }
+    }
+  },
+  "eventsDateOwnRulesSeparator": ", ",
+  "@eventsDateOwnRulesSeparator": {
+    "description": "Joins the names of the rules a date sets for itself in eventsDateOwnRules. Keep or drop the space as your language's punctuation needs."
+  },
+  "eventsDateRuleGameAddition": "how games get added",
+  "@eventsDateRuleGameAddition": {
+    "description": "Names the rule for how games get added to an event's lineup, in the list a date's row gives of the rules it sets for itself (eventsDateOwnRules). Lower case: it follows a colon and a comma."
+  },
+  "eventsDateRuleThreshold": "votes needed",
+  "@eventsDateRuleThreshold": {
+    "description": "Names the rule for how many votes a game needs to pass, in the list a date's row gives of the rules it sets for itself (eventsDateOwnRules). Lower case: it follows a colon and a comma."
+  },
+  "eventsDateRuleQuorum": "quorum",
+  "@eventsDateRuleQuorum": {
+    "description": "Names the rule for how many people must vote for the result to count, in the list a date's row gives of the rules it sets for itself (eventsDateOwnRules). Lower case: it follows a colon and a comma."
+  },
+  "eventsDateRuleWindow": "voting window",
+  "@eventsDateRuleWindow": {
+    "description": "Names the rule for how long a vote stays open, in the list a date's row gives of the rules it sets for itself (eventsDateOwnRules). Lower case: it follows a colon and a comma."
   },
   "eventsDateConfirm": "Confirm",
   "@eventsDateConfirm": {
@@ -4052,5 +4086,97 @@
   "eventsAttendeeOpensOwnProfile": "Opens your profile",
   "@eventsAttendeeOpensOwnProfile": {
     "description": "A spoken hint on the viewer's own row on an event's roster, which opens their own profile when tapped (#540)."
+  },
+  "eventDateRulesTitle": "Rules for {date}",
+  "@eventDateRulesTitle": {
+    "description": "Title in the app bar of the page for changing the rules one date of an event sets for itself. The placeholder is the date's name as its menu shows it: its label, or when it starts.",
+    "placeholders": {
+      "date": {
+        "type": "String",
+        "example": "Sat, Nov 21 at 7:00 PM"
+      }
+    }
+  },
+  "eventDateRulesIntro": "These rules apply to the games added for this date. A rule set to the event's follows the event.",
+  "@eventDateRulesIntro": {
+    "description": "Short note at the top of the page that changes the rules one date of an event sets for itself, saying what the rules are for and what leaving a menu or number on the event's value means."
+  },
+  "eventDateRulesEvents": "Event's",
+  "@eventDateRulesEvents": {
+    "description": "First choice of each menu on the page that changes a date's own rules, when the event's own value can't be named: the date takes the event's rule."
+  },
+  "eventDateRulesEventsValue": "Event's ({value})",
+  "@eventDateRulesEventsValue": {
+    "description": "First choice of each menu on the page that changes a date's own rules. Choosing it leaves the rule to the event, and the placeholder says what the event's rule is, for instance Event's (Attendees vote).",
+    "placeholders": {
+      "value": {
+        "type": "String",
+        "example": "Attendees vote"
+      }
+    }
+  },
+  "eventDateRulesWindowHint": "Event's: {hours, plural, =1{1 hour} other{{hours} hours}}",
+  "@eventDateRulesWindowHint": {
+    "description": "Helper text under the Voting stays open for (hours) field of the page that changes a date's own rules. The field is empty while the date takes the event's window, and this says how long the event's is.",
+    "placeholders": {
+      "hours": {
+        "type": "int",
+        "example": "48"
+      }
+    }
+  },
+  "eventDateRulesNumberHint": "Event's: {number}",
+  "@eventDateRulesNumberHint": {
+    "description": "Helper text under the threshold or quorum number field of the page that changes a date's own rules, while the date sets its own threshold or quorum type but takes the event's number. The field is empty, and this says what the event's number is.",
+    "placeholders": {
+      "number": {
+        "type": "int",
+        "example": "70"
+      }
+    }
+  },
+  "eventDateRulesWindowNone": "Event's: none",
+  "@eventDateRulesWindowNone": {
+    "description": "Helper text under the Voting stays open for (hours) field of the page that changes a date's own rules when the event sets no window: voting stays open until the host closes it."
+  },
+  "eventDateRulesSaved": "Rules saved.",
+  "@eventDateRulesSaved": {
+    "description": "Message shown briefly over the event's screen after the rules of one of its dates were saved."
+  },
+  "eventDateRulesFailedTitle": "The rules weren't saved",
+  "@eventDateRulesFailedTitle": {
+    "description": "Heading of the error above the Save button of the page that changes a date's own rules when nothing was saved, and the server is known not to have it. The message under it gives the reason. Also a brief message on its own, over whatever page the user went to, when they left the page while the save was on its way and it failed."
+  },
+  "eventDateRulesUnsettledTitle": "The rules may not have been saved",
+  "@eventDateRulesUnsettledTitle": {
+    "description": "Heading of the error above the Save button of the page that changes a date's own rules when the save failed in a way that leaves it unknown whether the server has the change: there was no answer, the server had a failure of its own, or it answered with something the app couldn't read. Saving again is safe: it sends the same values. Also a brief message on its own, over whatever page the user went to, when they left the page while the save was on its way."
+  },
+  "eventDateRulesRefused": "You can't change this date's rules any more. Your role on this event may have changed.",
+  "@eventDateRulesRefused": {
+    "description": "Error under the heading of a failed save on the page that changes a date's own rules when the server refused the person the change."
+  },
+  "eventDateRulesInvalid": "The server didn't accept these rules. Check them and try again.",
+  "@eventDateRulesInvalid": {
+    "description": "Error under the heading of a failed save on the page that changes a date's own rules when the server answered that a value was not valid, such as a number under a vote type that takes none."
+  },
+  "eventDateRulesOverScope": "The event's own rules don't let a date change these.",
+  "@eventDateRulesOverScope": {
+    "description": "Error under the heading of a failed save on the page that changes a date's own rules when the server answered that the event doesn't allow its dates to override one of the rules sent."
+  },
+  "eventDateRulesUnknownReference": "These rules name something the server doesn't know. Go back, refresh the event and try again.",
+  "@eventDateRulesUnknownReference": {
+    "description": "Error under the heading of a failed save on the page that changes a date's own rules when the server answered that a rule refers to something it has no record of, such as a category or a platform that was removed."
+  },
+  "eventDateRulesNotAllowed": "You can't change this date's rules.",
+  "@eventDateRulesNotAllowed": {
+    "description": "Shown in place of the page that changes a date's own rules to someone who may not change them: they came by a link, or their role changed, or the date has passed or is no longer on offer."
+  },
+  "eventDateRulesNotCached": "This date isn't on this device yet. Open the event, then change the date's rules.",
+  "@eventDateRulesNotCached": {
+    "description": "Shown in place of the page that changes a date's own rules when the event or the date isn't stored on this device."
+  },
+  "eventDateRulesNotRead": "The rules for this event's dates haven't been read yet, so they can't be changed. Go back and refresh the event.",
+  "@eventDateRulesNotRead": {
+    "description": "Shown in place of the page that changes a date's own rules when this device holds the event but hasn't read the dates' own rules, as after the event was just created. A form built without them would be compared with nothing."
   }
 }

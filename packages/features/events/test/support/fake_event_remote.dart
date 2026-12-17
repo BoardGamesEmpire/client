@@ -36,6 +36,14 @@ typedef EventEditRequest = ({
   EventPolicyUpdate? policy,
 });
 
+/// What a date's own rules edit sent (#1010): the event, the date, and the
+/// change it carried.
+typedef OccurrencePolicyEditRequest = ({
+  String eventId,
+  String occurrenceId,
+  EventOccurrencePolicyUpdate update,
+});
+
 /// What a vote sent (#507): the event, the date, and the answer.
 typedef EventVoteRequest = ({
   String eventId,
@@ -152,6 +160,7 @@ class FakeEventRemote implements EventRemoteDataSource {
     this.statusWritten = _noStatusWrite,
     this.eventEdited = _noEventEdit,
     this.policyEdited = _noPolicyEdit,
+    this.occurrencePolicyEdited = _noOccurrencePolicyEdit,
     this.rsvp = _noRsvp,
     this.removed = _noRemove,
     this.pool = _noPool,
@@ -184,6 +193,7 @@ class FakeEventRemote implements EventRemoteDataSource {
     this.statusWritten = _noStatusWrite,
     this.eventEdited = _noEventEdit,
     this.policyEdited = _noPolicyEdit,
+    this.occurrencePolicyEdited = _noOccurrencePolicyEdit,
     this.rsvp = _noRsvp,
     this.removed = _noRemove,
     this.pool = _noPool,
@@ -220,6 +230,7 @@ class FakeEventRemote implements EventRemoteDataSource {
     this.statusWritten = _noStatusWrite,
     this.eventEdited = _noEventEdit,
     this.policyEdited = _noPolicyEdit,
+    this.occurrencePolicyEdited = _noOccurrencePolicyEdit,
     this.rsvp = _noRsvp,
     this.removed = _noRemove,
     this.pool = _noPool,
@@ -255,6 +266,9 @@ class FakeEventRemote implements EventRemoteDataSource {
 
   static Never _noPolicyEdit(EventEditRequest request) =>
       throw UnimplementedError('the policy edit is not faked');
+
+  static Never _noOccurrencePolicyEdit(OccurrencePolicyEditRequest request) =>
+      throw UnimplementedError('the date rules edit is not faked');
 
   static Never _noRsvp(RsvpRequest request) =>
       throw UnimplementedError('updateAttendeeStatus is not faked');
@@ -355,6 +369,14 @@ class FakeEventRemote implements EventRemoteDataSource {
   /// null for a caller who may not read it, or throws what a test supplies.
   /// It throws unless a test supplies one (#500).
   final FutureOr<EventPolicy?> Function(EventEditRequest request) policyEdited;
+
+  /// Answers each date's own rules edit with the rules as the server holds
+  /// them after, null for a caller who may not read them, or throws what a
+  /// test supplies. It throws unless a test supplies one (#1010).
+  final FutureOr<EventOccurrencePolicy?> Function(
+    OccurrencePolicyEditRequest request,
+  )
+  occurrencePolicyEdited;
 
   /// Answers each RSVP with the attendee as the server holds it after, which
   /// throws unless a test supplies one (#508).
@@ -483,6 +505,10 @@ class FakeEventRemote implements EventRemoteDataSource {
   /// Each event edit and rules edit, in order, recorded before it is answered
   /// (#500).
   final List<EventEditRequest> eventEdits = [];
+
+  /// Each date's own rules edit, in order, recorded before it is answered
+  /// (#1010).
+  final List<OccurrencePolicyEditRequest> occurrencePolicyEdits = [];
 
   /// Answers each browse read, which throws unless a test supplies one (#613).
   FutureOr<PaginatedResult<EventSnapshot>> Function(EventListRequest request)?
@@ -624,6 +650,21 @@ class FakeEventRemote implements EventRemoteDataSource {
     final request = (call: 'policy', id: id, update: null, policy: update);
     eventEdits.add(request);
     return policyEdited(request);
+  }
+
+  @override
+  Future<EventOccurrencePolicy?> updateOccurrencePolicy(
+    String eventId,
+    String occurrenceId,
+    EventOccurrencePolicyUpdate update,
+  ) async {
+    final request = (
+      eventId: eventId,
+      occurrenceId: occurrenceId,
+      update: update,
+    );
+    occurrencePolicyEdits.add(request);
+    return occurrencePolicyEdited(request);
   }
 
   /// Records one event status write, then answers it from [statusWritten].

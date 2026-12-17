@@ -11,10 +11,14 @@ typedef NominateScope = ({NominationScope scope, EventOccurrence? date});
 /// of dates' choice (#1042), from which a nomination takes its scope: under
 /// one date, that date, while a game can still be nominated for it
 /// ([nominatableDates]), and nothing once it can't; under Every date, the
-/// whole event. With no view, as on an event with no row, the whole event
-/// (#1062): the row is there on every event of more than one date, so a
-/// choice of dates is never left to ask. Nominate nominates for the one
-/// choice; with none, it isn't offered.
+/// whole event. With no view, as on an event with no row of dates, the whole
+/// event, then its one date where a game can still be nominated for it
+/// (#1010). An event of more than one date has a row, so no view there means
+/// the row hasn't settled yet, and offers the whole event alone. Each is
+/// checked under its own scope's mode
+/// ([openChoicesIn]), and Nominate nominates for the first that is left,
+/// never asking, the whole event where its rule allows it, else the lone
+/// date; with none, it isn't offered.
 List<NominateScope> nominateScopes(
   EventDetail detail, {
   required DateTime now,
@@ -24,7 +28,13 @@ List<NominateScope> nominateScopes(
     for (final date in nominatableDates(detail, now: now))
       if (date.id == occurrenceId) (scope: DateScope(date.id), date: date),
   ],
-  EveryDateView() || null => const [(scope: WholeEventScope(), date: null)],
+  EveryDateView() => const [(scope: WholeEventScope(), date: null)],
+  null => [
+    (scope: const WholeEventScope(), date: null),
+    if (!showsDateRow(detail.snapshot))
+      for (final date in nominatableDates(detail, now: now))
+        (scope: DateScope(date.id), date: date),
+  ],
 };
 
 /// The date a [NominationScope] names.

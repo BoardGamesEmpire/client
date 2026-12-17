@@ -18,6 +18,8 @@ Key _detailKey(String eventId) => Key('events_route.detail_$eventId');
 Key _availabilityKey(String eventId) =>
     Key('events_route.availability_$eventId');
 Key _editKey(String eventId) => Key('events_route.edit_$eventId');
+Key _dateRulesKey(String eventId, String occurrenceId) =>
+    Key('events_route.date_rules_${eventId}_$occurrenceId');
 
 /// The create form's marker, naming the household its builder was handed,
 /// if any.
@@ -47,6 +49,7 @@ void main() {
     bool withDetailBuilder = true,
     bool withAvailabilityBuilder = true,
     bool withEditBuilder = true,
+    bool withDateRulesBuilder = true,
   }) async {
     whenListen(
       cubit,
@@ -79,6 +82,11 @@ void main() {
           : null,
       eventEditBuilder: withBuilders && withEditBuilder
           ? (_, eventId) => Scaffold(body: SizedBox(key: _editKey(eventId)))
+          : null,
+      eventDateRulesBuilder: withBuilders && withDateRulesBuilder
+          ? (_, eventId, occurrenceId) => Scaffold(
+              body: SizedBox(key: _dateRulesKey(eventId, occurrenceId)),
+            )
           : null,
     );
     addTearDown(() {
@@ -456,6 +464,45 @@ void main() {
 
       expect(find.byType(NotYetAvailableScreen), findsOneWidget);
       expect(find.byKey(_editKey('e1')), findsNothing);
+    });
+
+    testWidgets('/events/e1/dates/o1/rules builds the date rules page', (
+      tester,
+    ) async {
+      final router = await pumpRouter(tester);
+
+      router.go(AppRoutes.eventDateRulesOf('e1', 'o1'));
+      await tester.pumpAndSettle();
+
+      expect(
+        AppRoutes.eventDateRulesOf('e1', 'o1'),
+        '/events/e1/dates/o1/rules',
+      );
+      expect(find.byKey(_dateRulesKey('e1', 'o1')), findsOneWidget);
+
+      // A go straight here builds the event beneath, which a save's pop and
+      // back return to.
+      router.pop();
+      await tester.pumpAndSettle();
+      expect(find.byKey(_detailKey('e1')), findsOneWidget);
+      expect(find.byKey(_dateRulesKey('e1', 'o1')), findsNothing);
+
+      // An id with a slash stays one id.
+      router.go(AppRoutes.eventDateRulesOf('a/b', 'c/d'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(_dateRulesKey('a/b', 'c/d')), findsOneWidget);
+    });
+
+    testWidgets('the date rules page falls back without a builder', (
+      tester,
+    ) async {
+      final router = await pumpRouter(tester, withDateRulesBuilder: false);
+
+      router.go(AppRoutes.eventDateRulesOf('e1', 'o1'));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(NotYetAvailableScreen), findsOneWidget);
+      expect(find.byKey(_dateRulesKey('e1', 'o1')), findsNothing);
     });
 
     test('the segments are the EventGroup names', () {

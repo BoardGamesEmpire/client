@@ -116,6 +116,8 @@ enum EventAccessSource {
 ///   one that brings a date the cache doesn't hold, as a list read may, or
 ///   [cacheOccurrence] with a new date, makes them not known again until the
 ///   next detail read: no read has carried that date's rules.
+///   [cacheOccurrencePolicy] writes one date's rules and keeps that flag as it
+///   found it (#1010).
 /// - **The user's own answer** is kept on their `attending` and `household`
 ///   access and on their row of a cached roster, and each read writes all
 ///   three where it can, so a later read of any kind replaces it (#667, #589,
@@ -589,6 +591,28 @@ abstract class EventRepository {
   /// can't write the old rules over it. While the event is held as removed it
   /// writes nothing and returns false.
   Future<bool> cacheEventPolicy(EventPolicy policy);
+
+  /// Writes [policy], the rules a date's own-rules edit returned, over the
+  /// cached ones of the date `policy.occurrenceId` of [eventId] (#1010).
+  ///
+  /// It writes that date's row alone, replacing the earlier one or adding it
+  /// when the date had no rules, and leaves the event row, its policy, the
+  /// other dates' rules, roster and access alone. It keeps the read flag as
+  /// it found it: the edit's answer carries one date's rules, so it can't say
+  /// that every date's are known (a list read's cache stays unread), and it
+  /// can't make known rules unknown (a detail read's stay read).
+  ///
+  /// Returns false, writing nothing, when the event isn't cached, is
+  /// `isDirty` or `isLocalOnly` (the sync queue owns those, as
+  /// [cacheEventPolicy] leaves them), or doesn't hold the date. Stamps the
+  /// event's generation, and [watchEvent] emits.
+  ///
+  /// Like the other writes of a server answer, this is last-write-wins
+  /// (#589): a detail read in flight may still write the rules over it.
+  Future<bool> cacheOccurrencePolicy({
+    required String eventId,
+    required EventOccurrencePolicy policy,
+  });
 
   /// Removes the cached date [occurrenceId] of [eventId], which the server
   /// removed (#506), with its own rules (#1009).

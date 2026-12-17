@@ -137,8 +137,10 @@ Future<bool> takeBackGame(
 /// ([viewMode]): null where it offers no Nominate, or while it is unknown,
 /// its date's rules still to come from a read (#1063); otherwise the view's
 /// choice, none where its date can no longer be nominated for, which leaves
-/// Nominate offered but with nothing to nominate. With no view the one
-/// choice is the whole event (#1062), checked against the event's mode.
+/// Nominate offered but with nothing to nominate. With no view, the whole
+/// event, checked against the event's mode, then the one date there is,
+/// checked against its own (#1010): Nominate is offered for the date alone
+/// where only the date's rule allows it ([nominateScopeIn]).
 /// The check per choice is the add's ([openChoicesIn]). One rule for the
 /// pool's rows, their quick looks, a press's re-check ([nominateGame]) and
 /// the Nominations sub-tab's pointer to the Pool.
@@ -152,6 +154,17 @@ List<NominateScope>? nominateChoicesIn(
   scopes: nominateScopes(detail.detail, now: now, view: view),
   open: (mode) => nominateGate(detail, mode: mode) == NominateGate.open,
 );
+
+/// The one choice a Nominate press sends for in [view] on [detail] as of
+/// [now] (#1010): the first of [nominateChoicesIn], so the whole event where
+/// its rule allows Nominate, else, on an event of one date with no row of
+/// dates, that date, where only its own rule does. Null where Nominate isn't
+/// offered, or the view's date takes none now.
+NominateScope? nominateScopeIn(
+  EventDetailReady detail, {
+  required GamesDateView? view,
+  required DateTime now,
+}) => nominateChoicesIn(detail, view: view, now: now)?.firstOrNull;
 
 /// Whether the nominations [state] holds say what a pool row supplies
 /// (#517): there are some, or the last read to end, as [controller] draws
@@ -188,7 +201,8 @@ String? alreadyTaken(
 /// What Nominate on a pool row is built with (#517): [NominateButton]'s
 /// [NominateButton.closed], [NominateButton.unread],
 /// [NominateButton.notGoing], [NominateButton.already],
-/// [NominateButton.enabled] and [NominateButton.runOver].
+/// [NominateButton.enabled], [NominateButton.runOver] and
+/// [NominateButton.forDate].
 typedef NominateGates = ({
   String? closed,
   String? unread,
@@ -196,6 +210,7 @@ typedef NominateGates = ({
   String? already,
   bool enabled,
   bool runOver,
+  String? forDate,
 });
 
 /// Why Nominate on a pool row can't be pressed, where anything says so, in
@@ -229,6 +244,10 @@ extension NominateGatesReason on NominateGates {
     final reason = this.reason;
     return reason == already ? null : reason;
   }
+
+  /// The line under Nominate: why it can't be pressed, else the date it
+  /// nominates for where nothing else on the page names it (#1010).
+  String? get note => drawnReason ?? forDate;
 }
 
 /// What Take back on a pool row is built with (#516): [TakeBackButton]'s
@@ -308,6 +327,7 @@ PoolRowGates poolRowGates(
   required List<NominateScope>? scopes,
   required List<NominateScope>? addScopes,
   required DateTime now,
+  required String Function(EventOccurrence date) dateName,
   EventLineupState? lineup,
 }) {
   final viewerId = detail.detail.attendance?.id;
@@ -320,7 +340,8 @@ PoolRowGates poolRowGates(
   final already = choices == null
       ? null
       : alreadyTaken(l10n, [
-          for (final each in choices)
+          // Only the choice a press sends for (nominateScopeIn), the first.
+          for (final each in choices.take(1))
             nominateTaken(
               game,
               nominated,
@@ -328,6 +349,11 @@ PoolRowGates poolRowGates(
               lineup: lineupGames,
             ),
         ]);
+  // With no view, a date is chosen only where it is the event's one date
+  // and the event's rule refuses the whole event: nothing else names it.
+  final loneDate = controller.dateView == null
+      ? choices?.firstOrNull?.date
+      : null;
   final takesBack = own
       ? offerGamesGate(detail) != OfferGamesGate.hidden
       : canTakeBackAnyGame(detail);
@@ -391,6 +417,9 @@ PoolRowGates poolRowGates(
                 !nominations.busy &&
                 nominationsKnown(nominations, controller),
             runOver: !nominations.busy,
+            forDate: loneDate == null
+                ? null
+                : l10n.eventsNominationForDate(dateName(loneDate)),
           ),
     addToLineup: lineup == null || addScopes == null
         ? null
@@ -472,6 +501,7 @@ poolRowButtons(
             already: nominate.already,
             enabled: nominate.enabled,
             runOver: nominate.runOver,
+            forDate: nominate.forDate,
             onPressed: () => nominateGame(context, game, clock: clock),
           ),
     addToLineup: add == null
@@ -535,7 +565,7 @@ String? _nominateUnread(
 }
 
 /// Nominates [game] (#517): for the one choice the date view in use as it
-/// is pressed offers ([nominateScopes], #1042), its date or the whole event.
+/// is pressed offers ([nominateScopeIn], #1042), its date or the whole event.
 /// The nomination's outcome and a drop name the game as the row does, with
 /// its subtitle ([gameName], #851). Completes true when the nomination was
 /// sent, and false when nothing was, as below.
@@ -544,7 +574,7 @@ String? _nominateUnread(
 /// event as the detail shows it then, whose id a reconcile can have moved
 /// (#499). Nothing is sent if, by then, the viewer isn't offered Nominate
 /// for the choice under its own scope's mode, as the read left it
-/// ([nominateChoicesIn], #519, #1070), the game has left the pool,
+/// ([nominateScopeIn], #519, #1070), the game has left the pool,
 /// the choice is no longer offered, as a date cancelled meanwhile isn't, or
 /// one that started meanwhile isn't, or the row supplies a live nomination
 /// for it, or its game is in the lineup for it: the page already shows
@@ -578,25 +608,19 @@ Future<bool> nominateGame(
     ),
   );
 
-  final now = clock();
-  final choices = nominateScopes(shown.detail, now: now, view: view);
-  if (choices.isEmpty) {
+  final scope = nominateScopeIn(shown, view: view, now: clock())?.scope;
+  if (scope == null) {
     dropped();
     return false;
   }
-  final scope = choices.single.scope;
 
   final state = await readEnded(detail);
   if (state is! EventDetailReady || nominations.isClosed) return false;
   final inPool = pool.state.games.any((shown) => shown.id == game.id);
-  // Offered still, for the choice made, under its own scope's mode.
+  // Offered still, for the choice made, under its own scope's mode: the
+  // choice a press sends for as the read left it.
   final offered =
-      nominateChoicesIn(
-        state,
-        view: view,
-        now: clock(),
-      )?.any((each) => each.scope == scope) ??
-      false;
+      nominateScopeIn(state, view: view, now: clock())?.scope == scope;
   if (!nominationsKnown(nominations.state, controller) ||
       !inPool ||
       !offered ||
@@ -660,11 +684,16 @@ class NominateButton extends StatefulWidget {
     required this.enabled,
     required this.runOver,
     required this.onPressed,
+    this.forDate,
     this.buttonKey,
     super.key,
   });
 
   final OfferedGame game;
+
+  /// The date it nominates for, as "For" and the date, where nothing else on
+  /// the page names it (#1010): its hint while no reason is. Null otherwise.
+  final String? forDate;
 
   /// Key on the button itself: the row's ([EventDetailScreen.poolNominateKey])
   /// where null, or the quick look's (#957).
@@ -786,7 +815,7 @@ class NominateButtonState extends State<NominateButton>
         enabled: available || inert,
         showNote: false,
         child: Semantics(
-          hint: reason,
+          hint: offline ? null : reason ?? widget.forDate,
           child: BgeInertButton(
             inert: inert,
             label: already == null

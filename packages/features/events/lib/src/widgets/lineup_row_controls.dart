@@ -49,8 +49,9 @@ List<EventOccurrence> lineupAddDates(EventDetail detail) {
 /// is called off; under Every date, the whole event. With no view, as on an
 /// event of one date or none, the whole event, then the one date where it
 /// is live: the add dialog asks which (#519), of those whose own rules take
-/// the add ([lineupAddChoicesIn], #1070), where Nominate, on such an event,
-/// nominates for the whole event alone ([nominateScopes]).
+/// the add ([lineupAddChoicesIn], #1070). Nominate, on such an event, never
+/// asks: it nominates for the whole event where its rule allows it, else the
+/// lone date while it takes nominations ([nominateScopes], #1010).
 List<NominateScope> lineupAddScopes(
   EventDetail detail, {
   GamesDateView? view,
@@ -210,6 +211,9 @@ Future<bool> _addToLineup(
     title: title,
     scopes: choices,
     now: clock(),
+    // With no row of dates a lone date is the event's one, which the event's
+    // rule left to the add (#1010): said, not added to unnamed.
+    namesLoneDate: view == null,
     fillerMaxPlayTimeOf: (scope) =>
         fillerMaxPlayTimeFor(snapshot, scope.occurrenceId),
     startedOf: (scope) {

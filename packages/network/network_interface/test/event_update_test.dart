@@ -129,4 +129,125 @@ void main() {
       );
     });
   });
+
+  group('EventOccurrencePolicyUpdate', () {
+    test('is equal by its fields', () {
+      expect(
+        EventOccurrencePolicyUpdate(
+          voteThresholdValue: 75,
+          clearVotingWindowHours: true,
+        ),
+        EventOccurrencePolicyUpdate(
+          voteThresholdValue: 75,
+          clearVotingWindowHours: true,
+        ),
+      );
+      expect(
+        EventOccurrencePolicyUpdate(voteQuorumValue: 2).hashCode,
+        EventOccurrencePolicyUpdate(voteQuorumValue: 2).hashCode,
+      );
+      expect(
+        EventOccurrencePolicyUpdate(voteQuorumValue: 2),
+        isNot(EventOccurrencePolicyUpdate(clearVoteQuorumValue: true)),
+      );
+    });
+
+    test('throws for a value with its clear flag', () {
+      expect(
+        () => EventOccurrencePolicyUpdate(
+          gameAdditionMode: GameAdditionMode.hostOnly,
+          clearGameAdditionMode: true,
+        ),
+        throwsArgumentError,
+      );
+      expect(
+        () => EventOccurrencePolicyUpdate(
+          voteThresholdType: VoteThresholdType.simpleMajority,
+          clearVoteThresholdType: true,
+        ),
+        throwsArgumentError,
+      );
+      expect(
+        () => EventOccurrencePolicyUpdate(
+          voteThresholdValue: 2,
+          clearVoteThresholdValue: true,
+        ),
+        throwsArgumentError,
+      );
+      expect(
+        () => EventOccurrencePolicyUpdate(
+          voteQuorumType: VoteQuorumType.fixedCount,
+          clearVoteQuorumType: true,
+        ),
+        throwsArgumentError,
+      );
+      expect(
+        () => EventOccurrencePolicyUpdate(
+          voteQuorumValue: 2,
+          clearVoteQuorumValue: true,
+        ),
+        throwsArgumentError,
+      );
+      expect(
+        () => EventOccurrencePolicyUpdate(
+          votingWindowHours: 4,
+          clearVotingWindowHours: true,
+        ),
+        throwsArgumentError,
+      );
+    });
+
+    test('throws for unknown', () {
+      expect(
+        () => EventOccurrencePolicyUpdate(
+          gameAdditionMode: GameAdditionMode.unknown,
+        ),
+        throwsArgumentError,
+      );
+      expect(
+        () => EventOccurrencePolicyUpdate(
+          voteThresholdType: VoteThresholdType.unknown,
+        ),
+        throwsArgumentError,
+      );
+      expect(
+        () =>
+            EventOccurrencePolicyUpdate(voteQuorumType: VoteQuorumType.unknown),
+        throwsArgumentError,
+      );
+    });
+
+    test('throws for 0', () {
+      expect(
+        () => EventOccurrencePolicyUpdate(voteThresholdValue: 0),
+        throwsArgumentError,
+      );
+      expect(
+        () => EventOccurrencePolicyUpdate(voteQuorumValue: 0),
+        throwsArgumentError,
+      );
+      expect(
+        () => EventOccurrencePolicyUpdate(votingWindowHours: 0),
+        throwsArgumentError,
+      );
+    });
+
+    test('isEmpty is true only with nothing set', () {
+      expect(EventOccurrencePolicyUpdate().isEmpty, isTrue);
+      expect(
+        EventOccurrencePolicyUpdate(clearGameAdditionMode: true).isEmpty,
+        isFalse,
+      );
+      expect(
+        EventOccurrencePolicyUpdate(
+          voteThresholdType: VoteThresholdType.simpleMajority,
+        ).isEmpty,
+        isFalse,
+      );
+      expect(
+        EventOccurrencePolicyUpdate(votingWindowHours: 1).isEmpty,
+        isFalse,
+      );
+    });
+  });
 }

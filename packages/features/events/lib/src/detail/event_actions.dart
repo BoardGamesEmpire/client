@@ -70,6 +70,12 @@ enum EventAction {
   /// Change a date's time, label or place (#506).
   editDate,
 
+  /// Change the rules a date sets for itself (#1010). Held by whoever holds
+  /// [editRules], and offered by `dateActionsFor` rather than the role
+  /// tables below, which say nothing of dates' rules: the grant is the
+  /// event's.
+  editDateRules,
+
   /// Settle on a proposed date (#506).
   confirmDate,
 

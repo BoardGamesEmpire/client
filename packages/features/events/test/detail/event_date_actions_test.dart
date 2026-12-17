@@ -164,6 +164,123 @@ void main() {
     });
   });
 
+  group('a date\u{2019}s own rules (#1010)', () {
+    final event = eventWith();
+    const holder = {EventAction.editRules};
+    const organizer = {EventAction.editDate, EventAction.addDate};
+
+    Set<EventAction> actions(
+      EventOccurrence occurrence, {
+      Set<EventAction> allowed = holder,
+      Event? on,
+    }) => dateActionsFor(on ?? event, occurrence, allowed, now: now);
+
+    EventOccurrence at(
+      OccurrenceStatus status,
+      DateTime? start, {
+      DateTime? end,
+    }) => date(status).copyWith(startDate: start, endDate: end);
+
+    final tomorrow = now.add(const Duration(days: 1));
+    final yesterday = now.subtract(const Duration(days: 1));
+
+    test('offers editDateRules on a live proposed or confirmed date to an '
+        'editRules holder', () {
+      expect(
+        actions(at(OccurrenceStatus.proposed, tomorrow)),
+        {EventAction.editDateRules},
+      );
+      expect(
+        actions(at(OccurrenceStatus.confirmed, tomorrow)),
+        {EventAction.editDateRules},
+      );
+      expect(
+        actions(
+          at(OccurrenceStatus.confirmed, tomorrow),
+          allowed: all.union(holder),
+        ),
+        contains(EventAction.editDateRules),
+      );
+    });
+
+    test('a date with no start has no time to pass', () {
+      expect(
+        actions(at(OccurrenceStatus.proposed, null)),
+        contains(EventAction.editDateRules),
+      );
+    });
+
+    test('a date ending now has not passed', () {
+      expect(
+        actions(at(OccurrenceStatus.confirmed, yesterday, end: now)),
+        contains(EventAction.editDateRules),
+      );
+    });
+
+    test('not on a date that has passed, of either status', () {
+      for (final status in [
+        OccurrenceStatus.proposed,
+        OccurrenceStatus.confirmed,
+      ]) {
+        expect(actions(at(status, yesterday)), isEmpty);
+        expect(
+          actions(at(status, yesterday, end: tomorrow)),
+          contains(EventAction.editDateRules),
+        );
+      }
+    });
+
+    test('not on a declined, cancelled or unknown date', () {
+      for (final status in [
+        OccurrenceStatus.declined,
+        OccurrenceStatus.cancelled,
+        OccurrenceStatus.unknown,
+      ]) {
+        expect(
+          actions(at(status, tomorrow), allowed: all.union(holder)),
+          isNot(contains(EventAction.editDateRules)),
+        );
+      }
+    });
+
+    test('not without editRules, which an organizer lacks', () {
+      expect(
+        actions(at(OccurrenceStatus.confirmed, tomorrow), allowed: organizer),
+        {EventAction.editDate},
+      );
+      expect(
+        actions(at(OccurrenceStatus.confirmed, tomorrow), allowed: all),
+        isNot(contains(EventAction.editDateRules)),
+      );
+    });
+
+    test('not on an event that takes no date write', () {
+      expect(
+        actions(
+          at(OccurrenceStatus.confirmed, tomorrow),
+          on: eventWith(status: EventStatus.cancelled),
+        ),
+        isEmpty,
+      );
+    });
+
+    test(
+      'dateHasPassed judges any status by the date\u{2019}s end or start',
+      () {
+        for (final status in OccurrenceStatus.values) {
+          expect(dateHasPassed(at(status, yesterday), now), isTrue);
+          expect(dateHasPassed(at(status, tomorrow), now), isFalse);
+          expect(dateHasPassed(at(status, now), now), isFalse);
+          expect(dateHasPassed(at(status, null), now), isFalse);
+          expect(
+            dateHasPassed(at(status, yesterday, end: tomorrow), now),
+            isFalse,
+          );
+        }
+      },
+    );
+  });
+
   group('canAddDate', () {
     const allowed = {EventAction.addDate};
 

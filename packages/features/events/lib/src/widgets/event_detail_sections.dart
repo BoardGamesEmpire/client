@@ -1,5 +1,6 @@
 import 'package:events/l10n/events_localizations.dart';
 import 'package:events/src/bloc/event_poll_state.dart';
+import 'package:events/src/date_rules/date_rules_controls.dart';
 import 'package:events/src/detail/event_actions.dart';
 import 'package:events/src/detail/event_date_actions.dart';
 import 'package:events/src/detail/event_status_now.dart';
@@ -165,6 +166,10 @@ class EventDetailHeader extends StatelessWidget {
 ///
 /// Where there is a [poll] (#507), each Proposed date shows it under the
 /// date, and what it says of the whole poll sits above the dates.
+///
+/// Where [ownRulesOf] is given (#1010), a date that sets rules of its own
+/// names them in a line under its others. The line is part of the date's one
+/// semantics node, and none of its menu's.
 class EventDatesSection extends StatelessWidget {
   const EventDatesSection({
     required this.occurrences,
@@ -174,6 +179,7 @@ class EventDatesSection extends StatelessWidget {
     this.onAdd,
     this.onAction,
     this.poll,
+    this.ownRulesOf,
     this.enabled = true,
     super.key,
   });
@@ -200,6 +206,11 @@ class EventDatesSection extends StatelessWidget {
 
   /// The availability poll on the Proposed dates (#507). Null shows none.
   final DatesPollView? poll;
+
+  /// The rules a date sets for itself (#1010), among the ones its rules page
+  /// offers. Null where the dates' rules weren't read, which shows no line
+  /// on any date; a date with none shows none.
+  final Set<DateRule> Function(EventOccurrence occurrence)? ownRulesOf;
 
   /// Whether the controls may be pressed now. While they may not, they stay
   /// in place, disabled, as Delete does in the app bar's menu.
@@ -254,6 +265,7 @@ class EventDatesSection extends StatelessWidget {
       key: ValueKey(occurrence.id),
       occurrence: occurrence,
       now: now,
+      ownRules: ownRulesOf?.call(occurrence) ?? const <DateRule>{},
       menu: onAction == null || actions.isEmpty
           ? null
           : _DateMenu(
@@ -376,6 +388,7 @@ class _DateMenu extends StatelessWidget {
     final items = {
       EventAction.confirmDate: l10n.eventsDateConfirm,
       EventAction.editDate: l10n.eventsDateEdit,
+      EventAction.editDateRules: l10n.eventsDateEditRules,
       EventAction.declineDate: l10n.eventsDateDecline,
       EventAction.cancelDate: l10n.eventsDateCancel,
       EventAction.removeDate: l10n.eventsDateRemove,
@@ -430,6 +443,7 @@ class _OccurrenceEntry extends StatelessWidget {
   const _OccurrenceEntry({
     required this.occurrence,
     required this.now,
+    this.ownRules = const <DateRule>{},
     this.menu,
     this.poll,
     super.key,
@@ -437,6 +451,9 @@ class _OccurrenceEntry extends StatelessWidget {
 
   final EventOccurrence occurrence;
   final DateTime now;
+
+  /// The rules the date sets for itself (#1010), which a line names.
+  final Set<DateRule> ownRules;
 
   /// The date's menu, or null for none.
   final Widget? menu;
@@ -478,6 +495,16 @@ class _OccurrenceEntry extends StatelessWidget {
         if (reason != null)
           Text(l10n.eventsDateCancelReason(reason), style: quiet),
         if (location != null) Text(location, style: quiet),
+        if (ownRules.isNotEmpty)
+          Text(
+            l10n.eventsDateOwnRules(
+              [
+                for (final rule in DateRule.values)
+                  if (ownRules.contains(rule)) dateRuleLabel(l10n, rule),
+              ].join(l10n.eventsDateOwnRulesSeparator),
+            ),
+            style: quiet,
+          ),
       ],
     );
 

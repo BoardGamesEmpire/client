@@ -334,6 +334,145 @@ void main() {
     });
   });
 
+  group('cacheOccurrencePolicy', () {
+    // A detail read of an event with one date, `e1-o1`, that has no rules of
+    // its own yet.
+    final detail = testSnapshot(
+      'e1',
+      policy: testPolicy(eventId: 'e1'),
+      occurrencePolicies: const [],
+    );
+    final rules = testOccurrencePolicy('e1-o1');
+
+    Future<bool> write([EventOccurrencePolicy? policy]) =>
+        repo.cacheOccurrencePolicy(eventId: 'e1', policy: policy ?? rules);
+
+    Future<bool?> readFlag() async =>
+        (await (db.select(
+              db.eventPoliciesTable,
+            )..where((t) => t.eventId.equals('e1'))).getSingleOrNull())
+            ?.occurrencePoliciesRead;
+
+    test("writes the date's rules, and getEvent serves them", () async {
+      await cache(detail);
+      expect((await repo.getEvent('e1'))!.occurrencePolicies, isEmpty);
+
+      expect(await write(), isTrue);
+
+      expect((await repo.getEvent('e1'))!.occurrencePolicies, [rules]);
+    });
+
+    test("replaces the date's earlier rules", () async {
+      await cache(
+        testSnapshot(
+          'e1',
+          policy: testPolicy(eventId: 'e1'),
+          occurrencePolicies: [rules],
+        ),
+      );
+      final edited = rules.copyWith(
+        votingWindowHours: null,
+        gameAdditionMode: GameAdditionMode.hostOnly,
+        updatedAt: rules.updatedAt.add(const Duration(hours: 1)),
+      );
+
+      expect(await write(edited), isTrue);
+
+      expect((await repo.getEvent('e1'))!.occurrencePolicies, [edited]);
+      expect(
+        await db.select(db.eventOccurrencePoliciesTable).get(),
+        hasLength(1),
+      );
+    });
+
+    test('keeps occurrence_policies_read as it found it', () async {
+      // Cached from a list read: no read has carried the dates' rules.
+      await cache(testSnapshot('e1', policy: testPolicy(eventId: 'e1')));
+      expect(await readFlag(), isFalse);
+
+      expect(await write(), isTrue);
+
+      expect(await readFlag(), isFalse);
+      expect((await repo.getEvent('e1'))!.occurrencePolicies, isNull);
+
+      // Cached from a detail read: known, and it stays known.
+      await cache(detail);
+      expect(await readFlag(), isTrue);
+
+      expect(await write(), isTrue);
+
+      expect(await readFlag(), isTrue);
+      expect((await repo.getEvent('e1'))!.occurrencePolicies, [rules]);
+    });
+
+    test('declines an event the sync queue owns', () async {
+      await cache(detail);
+      await markLocalOnly('e1');
+
+      expect(await write(), isFalse);
+
+      expect(await db.select(db.eventOccurrencePoliciesTable).get(), isEmpty);
+
+      await (db.update(db.eventsTable)..where((t) => t.id.equals('e1'))).write(
+        const EventsTableCompanion(
+          isLocalOnly: Value(false),
+          isDirty: Value(true),
+        ),
+      );
+
+      expect(await write(), isFalse);
+
+      expect(await db.select(db.eventOccurrencePoliciesTable).get(), isEmpty);
+    });
+
+    test('declines an event that is not cached', () async {
+      expect(await write(), isFalse);
+
+      expect(await db.select(db.eventOccurrencePoliciesTable).get(), isEmpty);
+    });
+
+    test("declines a date the event doesn't hold", () async {
+      await cache(detail);
+
+      expect(await write(testOccurrencePolicy('o-9')), isFalse);
+
+      expect(await db.select(db.eventOccurrencePoliciesTable).get(), isEmpty);
+    });
+
+    test('declines a date that another event holds', () async {
+      await cache(detail);
+      await cache(testSnapshot('e2', policy: testPolicy(eventId: 'e2')));
+
+      expect(
+        await repo.cacheOccurrencePolicy(
+          eventId: 'e1',
+          policy: testOccurrencePolicy('e2-o1'),
+        ),
+        isFalse,
+      );
+
+      expect(await db.select(db.eventOccurrencePoliciesTable).get(), isEmpty);
+    });
+
+    test("stamps the event's generation, and watchEvent emits", () async {
+      await cache(detail);
+      final emitted = <List<EventOccurrencePolicy>?>[];
+      final sub = repo
+          .watchEvent('e1')
+          .listen((d) => emitted.add(d!.snapshot.occurrencePolicies));
+      addTearDown(sub.cancel);
+      await pumpEventQueue();
+      emitted.clear();
+      final before = await repo.lastWrite('e1');
+
+      expect(await write(), isTrue);
+      await pumpEventQueue();
+
+      expect(emitted.last, [rules]);
+      expect(await repo.lastWrite('e1'), greaterThan(before!));
+    });
+  });
+
   group('removeCachedOccurrence', () {
     test('removes it and keeps the others', () async {
       await cache(
