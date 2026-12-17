@@ -26,10 +26,15 @@ import 'package:interfaces/src/portability/user_data_export.dart';
 ///
 /// ## Offline
 ///
-/// Exporters read the local cache and must work offline. Returning
-/// `null` means the category doesn't exist on this server and omits it
-/// from the bundle entirely; an empty category still exports, as an
-/// empty payload.
+/// An export must work offline. Exporters read the local cache. One whose
+/// data isn't cached, as the user's profile is not (#91), may read the
+/// server, for a bounded time. When that read fails it exports what it has,
+/// says in its payload what is left out, and reports
+/// [UserDataExportGap.partlyMissing].
+///
+/// Returning `null` means the category doesn't exist on this server and
+/// omits it from the bundle entirely; an empty category still exports, as
+/// an empty payload.
 abstract interface class UserDataExporter {
   /// Stable identifier used as this category's key under the bundle's
   /// top-level `categories` object. camelCase, no spaces — e.g.
@@ -53,10 +58,10 @@ abstract interface class UserDataExporter {
   /// admin is the data controller for that server's data).
   ///
   /// [refresh] asks the exporter to bring its cache up to date before it
-  /// reads. The result's [UserDataExport.confirmed] is `false` when the
-  /// data is this device's copy and the server hasn't confirmed it is
-  /// current. An exporter may wait on the network either way, but only for
-  /// a bounded time: past that it answers with its copy, unconfirmed.
+  /// reads. The result's [UserDataExport.gap] says why the data may lack
+  /// something the server holds, and is null when the server confirmed it.
+  /// An exporter may wait on the network either way, but only for a bounded
+  /// time: past that it answers with what it has, and the gap.
   ///
   /// Returns `null` when the category doesn't exist on this server (an
   /// empty category still exports, as an empty payload).

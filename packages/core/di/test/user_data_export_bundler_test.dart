@@ -93,16 +93,14 @@ void main() {
     _MockUserDataExporter exporterReturning(
       String key,
       Map<String, Object?>? payload, {
-      bool confirmed = true,
+      UserDataExportGap? gap,
     }) {
       final exporter = _MockUserDataExporter();
       when(() => exporter.key).thenReturn(key);
       when(
         () => exporter.export(server, refresh: any(named: 'refresh')),
       ).thenAnswer(
-        (_) async => payload == null
-            ? null
-            : UserDataExport(payload, confirmed: confirmed),
+        (_) async => payload == null ? null : UserDataExport(payload, gap: gap),
       );
       return exporter;
     }
@@ -129,7 +127,7 @@ void main() {
           'gameCollection': {'entries': <Object?>[]},
         },
       });
-      expect(bundle.unconfirmedKeys, isEmpty);
+      expect(bundle.gaps, isEmpty);
     });
 
     test(
@@ -170,7 +168,7 @@ void main() {
       expect(categories, hasLength(1));
       expect(categories, isNot(contains('empty')));
       expect(categories, contains('profile'));
-      expect(bundle.unconfirmedKeys, isEmpty);
+      expect(bundle.gaps, isEmpty);
     });
 
     test('an empty registry yields an empty categories object', () async {
@@ -181,22 +179,40 @@ void main() {
       expect(bundle.json['categories'], equals(<String, Object?>{}));
     });
 
-    test('unconfirmedKeys lists the categories whose export is not '
-        'confirmed, in registration order', () async {
+    test('gaps names each category with a gap, with its reason, in '
+        'registration order, and cannot be changed (#91)', () async {
       stubAuthenticated();
       registry
         ..register(exporterReturning('a', {'a': 1}))
-        ..register(exporterReturning('b', {'b': 2}, confirmed: false))
-        ..register(exporterReturning('c', {'c': 3}, confirmed: false));
+        ..register(
+          exporterReturning(
+            'b',
+            {'b': 2},
+            gap: UserDataExportGap.maybeOutdated,
+          ),
+        )
+        ..register(
+          exporterReturning(
+            'c',
+            {'c': 3},
+            gap: UserDataExportGap.partlyMissing,
+          ),
+        );
 
       final bundle = await bundler().assemble(server);
 
-      expect(bundle.unconfirmedKeys, ['b', 'c']);
+      expect(bundle.gaps.entries.map((e) => (e.key, e.value)), [
+        ('b', UserDataExportGap.maybeOutdated),
+        ('c', UserDataExportGap.partlyMissing),
+      ]);
       expect(
         (bundle.json['categories']! as Map<String, Object?>).keys,
         ['a', 'b', 'c'],
       );
-      expect(() => bundle.unconfirmedKeys.add('d'), throwsUnsupportedError);
+      expect(
+        () => bundle.gaps['d'] = UserDataExportGap.maybeOutdated,
+        throwsUnsupportedError,
+      );
     });
 
     test('refresh is passed to every exporter', () async {

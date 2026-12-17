@@ -15,7 +15,7 @@ UserDataExportBundle _bundle({
       'profile': {'username': 'alice'},
     },
   },
-  unconfirmedKeys: const [],
+  gaps: const {},
 );
 
 void main() {

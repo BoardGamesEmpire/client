@@ -1,4 +1,5 @@
 import 'package:equatable/equatable.dart';
+import 'package:interfaces/portability.dart';
 
 /// Where an export stands (#93).
 enum DataExportPhase {
@@ -8,7 +9,7 @@ enum DataExportPhase {
   /// The bundle is being assembled.
   assembling,
 
-  /// The bundle holds data the server didn't confirm, and waits for the user
+  /// The bundle may lack something the server holds, and waits for the user
   /// to refresh or to save it as it is.
   unconfirmed,
 
@@ -62,7 +63,7 @@ enum DataExportFailure {
 final class DataExportState extends Equatable {
   const DataExportState({
     this.phase = DataExportPhase.ready,
-    this.unconfirmedKeys = const [],
+    this.gaps = const {},
     this.run,
     this.runUnderWarning = false,
     this.failure,
@@ -71,13 +72,13 @@ final class DataExportState extends Equatable {
 
   final DataExportPhase phase;
 
-  /// The keys of the categories the warning's banner names, in the bundle's
-  /// order.
+  /// The categories the warning's banner names, each with its reason, in the
+  /// bundle's order.
   ///
   /// Not empty exactly while the banner is up: [DataExportPhase.unconfirmed],
   /// and a run started from there until a newer bundle comes back, the run
   /// fails, or, for "Save this copy", that copy's save lands.
-  final List<String> unconfirmedKeys;
+  final Map<String, UserDataExportGap> gaps;
 
   /// Which control's run is in flight, through [DataExportPhase.assembling]
   /// and [DataExportPhase.saving]; null whenever none is.
@@ -100,7 +101,7 @@ final class DataExportState extends Equatable {
   final int answers;
 
   /// Whether the warning's banner is up.
-  bool get showsWarningBanner => unconfirmedKeys.isNotEmpty;
+  bool get showsWarningBanner => gaps.isNotEmpty;
 
   /// Whether the warning's two buttons are up.
   bool get showsWarningButtons =>
@@ -113,7 +114,7 @@ final class DataExportState extends Equatable {
   @override
   List<Object?> get props => [
     phase,
-    unconfirmedKeys,
+    gaps,
     run,
     runUnderWarning,
     failure,

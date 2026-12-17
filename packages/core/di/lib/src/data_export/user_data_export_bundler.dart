@@ -43,8 +43,8 @@ import 'package:models/dto.dart';
 ///   session ([AuthRepository.getCachedSession]). Export requires an
 ///   authenticated session.
 /// - Only exporters returning non-null appear under `categories`, in
-///   registration order. [UserDataExportBundle.unconfirmedKeys] names
-///   the ones whose data the server hasn't confirmed.
+///   registration order. [UserDataExportBundle.gaps] names the ones that
+///   may lack something the server holds, and why.
 ///
 /// ## Failure semantics
 ///
@@ -106,14 +106,12 @@ class UserDataExportBundler {
     }
 
     final categories = <String, Object?>{};
-    final unconfirmedKeys = <String>[];
+    final gaps = <String, UserDataExportGap>{};
     for (final exporter in _registry.exporters) {
       final export = await exporter.export(server, refresh: refresh);
       if (export != null) {
         categories[exporter.key] = export.data;
-        if (!export.confirmed) {
-          unconfirmedKeys.add(exporter.key);
-        }
+        if (export.gap case final gap?) gaps[exporter.key] = gap;
       }
     }
 
@@ -138,7 +136,7 @@ class UserDataExportBundler {
         'userId': session.user.id,
         'categories': categories,
       },
-      unconfirmedKeys: List.unmodifiable(unconfirmedKeys),
+      gaps: Map.unmodifiable(gaps),
     );
   }
 
