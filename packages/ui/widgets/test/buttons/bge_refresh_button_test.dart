@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ui/src/banners/refresh_spinner.dart';
 import 'package:ui/ui.dart';
 import 'package:ui_tokens/ui_tokens.dart';
 
@@ -55,7 +54,7 @@ void main() {
     final handle = tester.ensureSemantics();
     await tester.pumpWidget(_host(refreshing: true, onPressed: () {}));
 
-    expect(find.byType(RefreshSpinner), findsOneWidget);
+    expect(find.byType(BgeSpinner), findsOneWidget);
     expect(find.byIcon(Icons.refresh), findsNothing);
     expect(
       tester.getSemantics(find.byType(BgeRefreshButton)),
@@ -131,7 +130,7 @@ void main() {
       final icon = tester.getSize(find.byIcon(Icons.refresh));
 
       await tester.pumpWidget(scaled(refreshing: true));
-      expect(tester.getSize(find.byType(RefreshSpinner)), icon);
+      expect(tester.getSize(find.byType(BgeSpinner)), icon);
       expect(tester.getSize(find.byKey(_key)), button);
     });
   }

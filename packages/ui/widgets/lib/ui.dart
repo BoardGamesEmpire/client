@@ -75,6 +75,9 @@
 /// page's and the rail's (#414).
 /// `showBgeDialog` opens every dialog the app pushes, at 24 call sites in
 /// `lib/`, all outside this package (#762, #1096).
+/// `BgeSpinner` is the spinner of every busy control and working line, at 28
+/// call sites in `lib/`, 3 of them inside this package, in the progress row
+/// and the two refresh controls (#750).
 /// `replaceSnackBar`'s 8 uses are 7 method calls and the filter sheet's one
 /// tear-off. One of the calls is inside this package, in `SessionMessenger`,
 /// which every screen that saves and then leaves says its bars through, and
@@ -201,6 +204,7 @@ export 'src/routes/session_messenger.dart';
 export 'src/states/bge_empty_state.dart';
 export 'src/states/bge_error_state.dart';
 export 'src/states/bge_loading_state.dart';
+export 'src/states/bge_spinner.dart';
 export 'src/states/bge_state_sliver.dart';
 export 'src/sync/bge_sync_badge.dart';
 export 'src/sync/bge_sync_status_relay.dart';

@@ -24,7 +24,6 @@ import 'package:events/src/widgets/event_games_footer.dart';
 import 'package:events/src/widgets/event_games_tab_scope.dart';
 import 'package:events/src/widgets/game_name.dart';
 import 'package:events/src/widgets/held_press.dart';
-import 'package:events/src/widgets/held_spinner.dart';
 import 'package:events/src/widgets/lineup_row_controls.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -836,7 +835,7 @@ class NominateButtonState extends State<NominateButton>
               onPressed: onPressed,
               style: kept ? BgeInertButton.heldStyle(context) : null,
               icon: held
-                  ? const HeldSpinner()
+                  ? const BgeSpinner()
                   : Icon(already == null ? Icons.playlist_add : Icons.check),
               label: Text(
                 already == null
@@ -994,7 +993,7 @@ class TakeBackButtonState extends State<TakeBackButton>
               onPressed: onPressed,
               style: kept ? BgeInertButton.heldStyle(context) : null,
               icon: held
-                  ? const HeldSpinner()
+                  ? const BgeSpinner()
                   : const Icon(Icons.remove_circle_outline),
               label: Text(l10n.eventsGamesTakeBack),
             ),

@@ -1,5 +1,4 @@
 import 'package:auth/l10n/auth_localizations.dart';
-import 'package:auth/src/widgets/busy_button_look.dart';
 import 'package:flutter/material.dart';
 import 'package:models/domain.dart';
 import 'package:ui/ui.dart';
@@ -130,9 +129,7 @@ class _OidcButton extends StatelessWidget {
               outlined: true,
             ).merge(style)
           : style,
-      icon: busy
-          ? const BusyButtonSpinner()
-          : const Icon(Icons.login, size: 20),
+      icon: busy ? const BgeSpinner() : const Icon(Icons.login, size: 20),
       // OutlinedButton.icon puts the label in a Flexible, so it wraps.
       label: Text(label),
     );

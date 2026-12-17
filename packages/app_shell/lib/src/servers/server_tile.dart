@@ -85,7 +85,7 @@ class ServerTile extends StatelessWidget {
             trailing: inUse
                 ? const Icon(Icons.check)
                 : switching
-                ? const _Spinner()
+                ? const BgeSpinner.icon()
                 : null,
           ),
         );
@@ -124,21 +124,6 @@ class _StateLine extends StatelessWidget {
         // Flexible, so the words wrap within the row at large text.
         Flexible(child: Text(text)),
       ],
-    );
-  }
-}
-
-/// The trailing spinner while the row's server is being switched to, the
-/// size of the check it stands in for.
-class _Spinner extends StatelessWidget {
-  const _Spinner();
-
-  @override
-  Widget build(BuildContext context) {
-    final icon = IconTheme.of(context);
-    return SizedBox.square(
-      dimension: icon.size,
-      child: CircularProgressIndicator(strokeWidth: 2, color: icon.color),
     );
   }
 }

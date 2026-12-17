@@ -15,7 +15,6 @@ import 'package:events/src/widgets/confirm_dialog.dart';
 import 'package:events/src/widgets/event_labels.dart';
 import 'package:events/src/widgets/game_name.dart';
 import 'package:events/src/widgets/held_press.dart';
-import 'package:events/src/widgets/held_spinner.dart';
 import 'package:events/src/widgets/nomination_filters_sheet.dart';
 import 'package:events/src/widgets/nomination_vote_control.dart';
 import 'package:events/src/widgets/nomination_voters_sheet.dart';
@@ -509,7 +508,7 @@ class NominationWriteButtonState extends State<NominationWriteButton>
               key: widget.buttonKey,
               focusNode: focusNode,
               onPressed: onPressed,
-              icon: inert ? const HeldSpinner() : Icon(widget.icon),
+              icon: inert ? const BgeSpinner() : Icon(widget.icon),
               label: Text(widget.label),
             ),
           ),

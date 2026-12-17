@@ -31,7 +31,6 @@ import 'package:events/src/widgets/event_nominations_section.dart';
 import 'package:events/src/widgets/event_pool_people_sheet.dart';
 import 'package:events/src/widgets/game_name.dart';
 import 'package:events/src/widgets/held_press.dart';
-import 'package:events/src/widgets/held_spinner.dart';
 import 'package:events/src/widgets/lineup_row_controls.dart';
 import 'package:events/src/widgets/pool_row_controls.dart';
 import 'package:flutter/material.dart';
@@ -1208,7 +1207,7 @@ class _OfferGamesButtonState extends State<_OfferGamesButton>
                   key: EventDetailScreen.offerGamesKey,
                   focusNode: focusNode,
                   onPressed: onPressed,
-                  icon: inert ? const HeldSpinner() : const Icon(Icons.add),
+                  icon: inert ? const BgeSpinner() : const Icon(Icons.add),
                   label: Text(label),
                 ),
               ),

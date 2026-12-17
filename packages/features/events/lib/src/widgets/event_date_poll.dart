@@ -399,25 +399,9 @@ class PollRetryButton extends StatelessWidget {
       builder: (context, focusNode, onPressed) => TextButton.icon(
         focusNode: focusNode,
         onPressed: onPressed,
-        icon: busy ? const _RetrySpinner() : const Icon(Icons.refresh),
+        icon: busy ? const BgeSpinner() : const Icon(Icons.refresh),
         label: Text(label),
       ),
     );
   }
-}
-
-/// The retry's icon while its read runs, scaled with the label beside it,
-/// in the button's icon colour, which a banner sets for its tone.
-class _RetrySpinner extends StatelessWidget {
-  const _RetrySpinner();
-
-  @override
-  Widget build(BuildContext context) => SizedBox.square(
-    dimension: BgeTextScale.clampedOf(context)
-        .scale(BgeTokens.of(context).spaceMd),
-    child: CircularProgressIndicator(
-      strokeWidth: 2,
-      color: IconTheme.of(context).color,
-    ),
-  );
 }

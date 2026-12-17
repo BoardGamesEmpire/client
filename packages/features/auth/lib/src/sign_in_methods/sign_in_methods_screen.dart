@@ -6,7 +6,6 @@ import 'package:auth/src/sign_in_methods/sign_in_method_rows.dart';
 import 'package:auth/src/sign_in_methods/sign_in_methods_bloc.dart';
 import 'package:auth/src/sign_in_methods/sign_in_methods_event.dart';
 import 'package:auth/src/sign_in_methods/sign_in_methods_state.dart';
-import 'package:auth/src/widgets/busy_button_look.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:interfaces/repositories.dart';
@@ -484,7 +483,7 @@ class _MethodRow extends StatelessWidget {
                       ).merge(_wrappingShape(context))
                     : _wrappingShape(context),
                 icon: unlinking
-                    ? const BusyButtonSpinner()
+                    ? const BgeSpinner()
                     : const Icon(Icons.link_off),
                 // TextButton.icon puts the label in a Flexible, so it wraps.
                 label: Text(label),
@@ -545,7 +544,7 @@ class _LinkButton extends StatelessWidget {
           style: linking
               ? BgeInertButton.heldStyle(context, muted: false).merge(size)
               : size,
-          icon: linking ? const BusyButtonSpinner() : const Icon(Icons.link),
+          icon: linking ? const BgeSpinner() : const Icon(Icons.link),
           // OutlinedButton.icon puts the label in a Flexible, so it wraps.
           label: Text(label),
         ),

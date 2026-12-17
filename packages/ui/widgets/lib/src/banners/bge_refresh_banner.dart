@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:ui/src/banners/bge_inline_banner.dart';
-import 'package:ui/src/banners/refresh_spinner.dart';
 import 'package:ui/src/buttons/bge_inert_button.dart';
+import 'package:ui/src/states/bge_spinner.dart';
 
 /// The stale-data banner and the retry that shares it (#269, #300, #573).
 ///
@@ -135,7 +135,9 @@ class _Retry extends StatelessWidget {
         key: retryKey,
         focusNode: focusNode,
         onPressed: onPressed,
-        icon: refreshing ? const RefreshSpinner() : const Icon(Icons.refresh),
+        icon: refreshing
+            ? const BgeSpinner(tint: BgeSpinnerTint.theme)
+            : const Icon(Icons.refresh),
         label: Text(label),
       ),
     );

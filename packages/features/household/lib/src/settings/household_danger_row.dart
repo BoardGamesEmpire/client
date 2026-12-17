@@ -6,7 +6,6 @@ import 'package:flutter/services.dart' show KeyRepeatEvent, LogicalKeyboardKey;
 import 'package:household/l10n/household_localizations.dart';
 import 'package:household/src/bloc/household_member_actions_state.dart';
 import 'package:household/src/members/send_member_request.dart';
-import 'package:household/src/widgets/household_action_widgets.dart';
 import 'package:ui/ui.dart';
 import 'package:ui_tokens/ui_tokens.dart';
 
@@ -321,7 +320,9 @@ class _HouseholdDangerRowState extends State<HouseholdDangerRow> {
                         color: theme.colorScheme.onSurfaceVariant,
                       ),
                     ),
-              trailing: busy ? const HouseholdBusyIconSpinner() : null,
+              trailing: busy
+                  ? const BgeSpinner.icon(tint: BgeSpinnerTint.theme)
+                  : null,
               onTap: row.onTap(press),
             ),
           ),

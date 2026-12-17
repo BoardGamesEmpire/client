@@ -1271,7 +1271,7 @@ class _RestoreButton extends StatelessWidget {
             children: [
               // The busy cue for a sighted user; the node says not available.
               if (restoring) ...[
-                const _Spinner(),
+                const BgeSpinner(tint: BgeSpinnerTint.label),
                 const BgeGap.sm(axis: Axis.horizontal),
               ],
               Flexible(child: Text(l10n.adminHouseholdRestore)),
@@ -1281,22 +1281,6 @@ class _RestoreButton extends StatelessWidget {
       ),
     );
   }
-}
-
-/// A held control's spinner: scaled with the label beside it, in the
-/// control's colour.
-class _Spinner extends StatelessWidget {
-  const _Spinner();
-
-  @override
-  Widget build(BuildContext context) => SizedBox.square(
-    dimension: BgeTextScale.clampedOf(context)
-        .scale(BgeTokens.of(context).spaceMd),
-    child: CircularProgressIndicator(
-      strokeWidth: 2,
-      color: DefaultTextStyle.of(context).style.color,
-    ),
-  );
 }
 
 /// The end of the list while the server has more: the next page's button,

@@ -14,7 +14,6 @@ import 'package:events/src/widgets/event_games_tab_scope.dart';
 import 'package:events/src/widgets/event_labels.dart';
 import 'package:events/src/widgets/game_name.dart';
 import 'package:events/src/widgets/held_press.dart';
-import 'package:events/src/widgets/held_spinner.dart';
 import 'package:events/src/widgets/lineup_row_controls.dart';
 import 'package:flutter/material.dart';
 import 'package:models/domain.dart';
@@ -542,7 +541,7 @@ class _AddGameButtonState extends State<_AddGameButton>
                   key: EventDetailScreen.lineupAddKey,
                   focusNode: focusNode,
                   onPressed: onPressed,
-                  icon: held ? const HeldSpinner() : const Icon(Icons.add),
+                  icon: held ? const BgeSpinner() : const Icon(Icons.add),
                   label: Text(l10n.eventsLineupAdd),
                 ),
               ),

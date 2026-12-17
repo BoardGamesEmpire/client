@@ -263,7 +263,7 @@ class _NominationVoteControlState extends State<NominationVoteControl> {
                               if (voted == type)
                                 const Icon(Icons.check)
                               else if (inert(type))
-                                const _SegmentSpinner(),
+                                const BgeSpinner.icon(),
                               Text(
                                 key: EventDetailScreen.nominationVoteKey(
                                   id,
@@ -352,45 +352,12 @@ class _NoteButton extends StatelessWidget {
           key: EventDetailScreen.nominationNoteKey(nomination.id),
           focusNode: focusNode,
           onPressed: onPressed,
-          icon: inert ? const _Spinner() : const Icon(Icons.edit_note),
+          icon: inert ? const BgeSpinner() : const Icon(Icons.edit_note),
           label: Text(label),
         ),
       ),
     );
   }
-}
-
-/// A held choice's mark while the vote its press sent is out: the size of
-/// the check that takes its place, in the segment's icon colour.
-class _SegmentSpinner extends StatelessWidget {
-  const _SegmentSpinner();
-
-  @override
-  Widget build(BuildContext context) {
-    final icons = IconTheme.of(context);
-
-    return SizedBox.square(
-      dimension: icons.size,
-      child: CircularProgressIndicator(strokeWidth: 2, color: icons.color),
-    );
-  }
-}
-
-/// A held control's icon while the work its press started runs: scaled with
-/// the label beside it, in the control's icon colour.
-class _Spinner extends StatelessWidget {
-  const _Spinner();
-
-  @override
-  Widget build(BuildContext context) => SizedBox.square(
-    dimension: BgeTextScale.clampedOf(
-      context,
-    ).scale(BgeTokens.of(context).spaceMd),
-    child: CircularProgressIndicator(
-      strokeWidth: 2,
-      color: IconTheme.of(context).color,
-    ),
-  );
 }
 
 /// Asks for the note that goes with the viewer's vote on the game titled
