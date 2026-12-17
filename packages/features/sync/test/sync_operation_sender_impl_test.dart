@@ -1,6 +1,9 @@
 import 'dart:async';
 
+import 'package:di/di.dart' show LocalClockService;
+import 'package:drift_storage/drift_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:interfaces/repositories.dart' show EventAccessSource;
 import 'package:interfaces/sync.dart';
 import 'package:models/domain.dart';
 import 'package:network_interface/network_interface.dart';
@@ -409,6 +412,130 @@ void main() {
         throwsStateError,
       );
       expect(h.householdRemote.creates, isEmpty);
+    });
+  });
+
+  group('a create a hydrate settled while its request was out (#599)', () {
+    /// What the request can still come to: no answer, a counted failure, a
+    /// refused session, a success this device can't read, and a refusal.
+    const householdFailures = <Exception>[
+      HouseholdRemoteTransientException('no answer'),
+      HouseholdRemoteTransientException('failed', statusCode: 500),
+      HouseholdRemoteTransientException('signed out', statusCode: 401),
+      HouseholdRemotePermanentException('unreadable', statusCode: 201),
+      HouseholdRemotePermanentException('refused', statusCode: 400),
+    ];
+    const eventFailures = <Exception>[
+      EventRemoteTransientException('no answer'),
+      EventRemoteTransientException('failed', statusCode: 500),
+      EventRemoteTransientException('signed out', statusCode: 401),
+      EventRemotePermanentException('unreadable', statusCode: 201),
+      EventCreateRefusedException('refused', statusCode: 403),
+    ];
+
+    Future<void> settleHousehold(
+      HouseholdRepositoryImpl households,
+      String localId,
+    ) => households.cacheHouseholdWithRoster(
+      serverHousehold(),
+      [serverMember(householdId: 'hh-server')],
+      ticket: households.readTicket(),
+      createKey: (clientRequestId: localId, createdById: kUserId),
+    );
+
+    Future<void> settleEvent(EventRepositoryImpl events, String localId) =>
+        events.cacheEvents(
+          [serverEvent().copyWith(clientRequestId: localId)],
+          source: EventAccessSource.attending,
+          ticket: events.readTicket(),
+        );
+
+    for (final failure in householdFailures) {
+      test('a household is delivered, though the request ended in '
+          '$failure', () async {
+        final queued = await h.queuedCreate();
+        h.householdRemote.respond = (create) async {
+          await settleHousehold(h.households, create.clientRequestId);
+          throw failure;
+        };
+
+        final delivery = await h.sender.deliver(queued.id, queued.op);
+
+        expect(
+          delivery,
+          isA<SyncDelivered>()
+              .having((d) => d.householdId, 'householdId', 'hh-server')
+              .having((d) => d.eventId, 'eventId', isNull),
+        );
+        final entry = await h.entry(queued.id);
+        expect(entry.status, SyncStatus.completed);
+        expect(entry.retryCount, 0);
+      });
+    }
+
+    for (final failure in eventFailures) {
+      test('an event is delivered, though the request ended in '
+          '$failure', () async {
+        final created = await h.events.create(eventDraft());
+        h.eventRemote.respond = (create) async {
+          await settleEvent(h.events, create.clientRequestId);
+          throw failure;
+        };
+
+        final delivery = await h.sender.deliver(
+          created.syncQueueId,
+          created.operation,
+        );
+
+        expect(
+          delivery,
+          isA<SyncDelivered>()
+              .having((d) => d.eventId, 'eventId', 'ev-server')
+              .having((d) => d.householdId, 'householdId', isNull),
+        );
+        final entry = await h.entry(created.syncQueueId);
+        expect(entry.status, SyncStatus.completed);
+        expect(entry.retryCount, 0);
+      });
+    }
+
+    test("another tab's hydrate counts too: its move is read from "
+        'storage', () async {
+      final queued = await h.queuedCreate();
+      final created = await h.events.create(eventDraft());
+      final otherHouseholds = HouseholdRepositoryImpl(
+        db: h.db,
+        currentUserId: () => kUserId,
+        syncQueue: h.queue,
+        clock: const LocalClockService(),
+      );
+      final otherEvents = EventRepositoryImpl(
+        h.db,
+        userId: kUserId,
+        syncQueue: h.queue,
+        clock: const LocalClockService(),
+      );
+      h.householdRemote.respond = (create) async {
+        await settleHousehold(otherHouseholds, create.clientRequestId);
+        throw const HouseholdRemoteTransientException('no answer');
+      };
+      h.eventRemote.respond = (create) async {
+        await settleEvent(otherEvents, create.clientRequestId);
+        throw const EventRemoteTransientException('no answer');
+      };
+
+      expect(
+        await h.sender.deliver(queued.id, queued.op),
+        isA<SyncDelivered>().having(
+          (d) => d.householdId,
+          'householdId',
+          'hh-server',
+        ),
+      );
+      expect(
+        await h.sender.deliver(created.syncQueueId, created.operation),
+        isA<SyncDelivered>().having((d) => d.eventId, 'eventId', 'ev-server'),
+      );
     });
   });
 
