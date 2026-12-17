@@ -558,6 +558,10 @@
   "@eventsInvitesMore": {
     "description": "Button at the foot of the Invites section (eventsInvitesTitle) of an event's screen when the server has more invites than the ones listed. Reads the next ones and adds them below."
   },
+  "eventsInvitesMoreLoading": "Loading more\u2026",
+  "@eventsInvitesMoreLoading": {
+    "description": "Name of the Load more button (eventsInvitesMore) at the foot of the Invites section of an event's screen while the next invites are being read from the server. A press meanwhile does nothing."
+  },
   "eventsInviteFrom": "Invited by {name}",
   "@eventsInviteFrom": {
     "description": "Line of an invite's row in the Invites section (eventsInvitesTitle) of an event's screen: who sent the invite. {name} is the sender's name, the user's own included.",

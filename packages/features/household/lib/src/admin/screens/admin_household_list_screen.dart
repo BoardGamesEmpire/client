@@ -1191,11 +1191,7 @@ class _RestoreButton extends StatelessWidget {
 }
 
 /// The end of the list while the server has more: the next page's button,
-/// and when that failed, saying so.
-///
-/// The button keeps its place and its focus while the page loads, ignoring
-/// presses and saying what it is doing, rather than giving way to a spinner
-/// or going disabled, which would drop focus (#607).
+/// and when that failed, saying so (#874).
 class _MoreFooter extends StatelessWidget {
   const _MoreFooter({required this.state, required this.focusNode});
 
@@ -1207,46 +1203,23 @@ class _MoreFooter extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = HouseholdLocalizations.of(context);
-    final loading = state.loadingMore;
-    final failed = state.loadMoreFailed;
-    final label = loading
-        ? l10n.adminHouseholdsMoreLoading
-        : failed
-        ? l10n.adminHouseholdsRetry
-        : l10n.adminHouseholdsMore;
-
     return Padding(
       padding: EdgeInsets.only(top: BgeTokens.of(context).spaceMd),
-      child: Column(
-        children: [
-          if (failed) ...[
-            Semantics(
-              liveRegion: true,
-              child: Text(
-                l10n.adminHouseholdsMoreFailed,
-                textAlign: TextAlign.center,
-              ),
-            ),
-            const BgeGap.sm(),
-          ],
-          Focus(
-            focusNode: focusNode,
-            includeSemantics: false,
-            child: BgeInertButton(
-              inert: loading,
-              label: label,
-              onPressed: () => context.read<AdminHouseholdListBloc>().add(
-                const AdminHouseholdListMoreRequested(),
-              ),
-              builder: (context, node, onPressed) => OutlinedButton(
-                key: AdminHouseholdListScreen.moreKey,
-                focusNode: node,
-                onPressed: onPressed,
-                child: Text(label),
-              ),
-            ),
+      child: Focus(
+        focusNode: focusNode,
+        includeSemantics: false,
+        child: BgeLoadMoreFooter(
+          label: state.loadMoreFailed
+              ? l10n.adminHouseholdsRetry
+              : l10n.adminHouseholdsMore,
+          loadingLabel: l10n.adminHouseholdsMoreLoading,
+          loading: state.loadingMore,
+          failure: state.loadMoreFailed ? l10n.adminHouseholdsMoreFailed : null,
+          buttonKey: AdminHouseholdListScreen.moreKey,
+          onPressed: () => context.read<AdminHouseholdListBloc>().add(
+            const AdminHouseholdListMoreRequested(),
           ),
-        ],
+        ),
       ),
     );
   }

@@ -1416,7 +1416,9 @@ void main() {
       return next;
     }
 
-    testWidgets('more loads the next page and is announced', (tester) async {
+    testWidgets('more loads the next page, and its name says so', (
+      tester,
+    ) async {
       final next = holdNextPage();
       await pumpScreen(tester);
       await bringIntoView(tester, moreButton);
@@ -1432,7 +1434,12 @@ void main() {
       expect(textIn(moreButton, 'Show more'), findsNothing);
       expect(
         tester.getSemantics(textIn(moreButton, 'Loading more…')),
-        isSemantics(isButton: true, isLiveRegion: true, label: 'Loading more…'),
+        // Its name is read while focus is on it; it is not a live region too.
+        isSemantics(
+          isButton: true,
+          isLiveRegion: false,
+          label: 'Loading more…',
+        ),
       );
 
       next.complete(
@@ -1494,6 +1501,63 @@ void main() {
       // The failure line arrives above it, and it keeps its place in the tree.
       expect(textIn(moreButton, 'Try again'), findsOneWidget);
       expect(focusIsIn(tester, moreButton), isTrue);
+    });
+
+    testWidgets('a press while the next page is read asks nothing, and the '
+        'button says it is not available', (tester) async {
+      final handle = tester.ensureSemantics();
+      final next = holdNextPage();
+      await pumpScreen(tester);
+      await bringIntoView(tester, moreButton);
+      // Reached as a keyboard user does: Tab from the row before it.
+      await focusOn(tester, iconOf(menu('r50')));
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pump();
+      expect(focusIsIn(tester, moreButton), isTrue);
+
+      await pressKey(tester);
+      await pressKey(tester);
+
+      expect(linkReads(), [readCall(), 'fetchLanguageLinks(dg_1, null, 2)']);
+      expect(focusIsIn(tester, moreButton), isTrue);
+      expect(
+        tester.getSemantics(moreButton),
+        isSemantics(
+          label: 'Loading more\u2026',
+          isButton: true,
+          isFocusable: true,
+          isFocused: true,
+          hasEnabledState: true,
+          isEnabled: false,
+          hasFocusAction: true,
+        ),
+      );
+
+      next.complete(linkPageOf([languageLink('r51')], page: 2));
+      await tester.pumpAndSettle();
+      handle.dispose();
+    });
+
+    testWidgets('a failed next page shows its banner above the button', (
+      tester,
+    ) async {
+      final next = holdNextPage();
+      await pumpScreen(tester);
+      await bringIntoView(tester, moreButton);
+
+      await press(tester, moreButton);
+      next.completeError(unreachable());
+      await tester.pumpAndSettle();
+
+      final banner = find.ancestor(
+        of: find.text("Couldn't load more language names."),
+        matching: find.byType(BgeInlineBanner),
+      );
+      expect(banner, findsOneWidget);
+      expect(
+        tester.getRect(banner).bottom,
+        lessThanOrEqualTo(tester.getRect(moreButton).top),
+      );
     });
 
     testWidgets('when the last page takes more away, focus goes back to the '

@@ -360,19 +360,7 @@ class _ApiKeyListView extends StatelessWidget {
           SliverToBoxAdapter(
             child: Padding(
               padding: EdgeInsets.only(top: tokens.spaceMd),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                spacing: tokens.spaceMd,
-                children: [
-                  if (state.moreFailed)
-                    BgeInlineBanner(
-                      key: ApiKeyListScreen.moreFailedKey,
-                      tone: BgeBannerTone.error,
-                      message: l10n.apiKeysMoreFailed,
-                    ),
-                  Center(child: _MoreButton(state: state)),
-                ],
-              ),
+              child: _MoreButton(state: state),
             ),
           ),
       ],
@@ -382,7 +370,7 @@ class _ApiKeyListView extends StatelessWidget {
 
 /// Loads the next page. Busy, it stays enabled and keeps focus, and its
 /// name says it is loading, so a keyboard or screen reader user who pressed
-/// it stays where they were (STYLE_GUIDE §5).
+/// it stays where they were (STYLE_GUIDE §5, #874).
 class _MoreButton extends StatelessWidget {
   const _MoreButton({required this.state});
 
@@ -391,21 +379,17 @@ class _MoreButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = ApiKeysLocalizations.of(context);
-    final label = state.loadingMore
-        ? l10n.apiKeysLoadingMore
-        : l10n.apiKeysMore;
 
-    return BgeInertButton(
-      key: ApiKeyListScreen.moreKey,
-      inert: state.loadingMore || state.refreshing,
-      label: label,
+    return BgeLoadMoreFooter(
+      label: l10n.apiKeysMore,
+      loadingLabel: l10n.apiKeysLoadingMore,
+      loading: state.loadingMore,
+      held: state.refreshing,
+      failure: state.moreFailed ? l10n.apiKeysMoreFailed : null,
+      failureKey: ApiKeyListScreen.moreFailedKey,
+      buttonKey: ApiKeyListScreen.moreKey,
       onPressed: () =>
           context.read<ApiKeyListBloc>().add(const ApiKeyListMoreRequested()),
-      builder: (context, focusNode, onPressed) => OutlinedButton(
-        focusNode: focusNode,
-        onPressed: onPressed,
-        child: Text(label),
-      ),
     );
   }
 }

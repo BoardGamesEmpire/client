@@ -1199,12 +1199,7 @@ void main() {
           find.byKey(ApiKeyListScreen.moreKey),
           mustScroll: false,
         );
-        await tester.tap(
-          find.descendant(
-            of: find.byKey(ApiKeyListScreen.moreKey),
-            matching: find.byType(OutlinedButton),
-          ),
-        );
+        await tester.tap(find.byKey(ApiKeyListScreen.moreKey));
         await tester.pumpAndSettle();
         expect(find.byKey(ApiKeyListScreen.moreFailedKey), findsOneWidget);
       },

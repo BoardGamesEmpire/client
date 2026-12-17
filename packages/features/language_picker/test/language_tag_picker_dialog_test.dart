@@ -516,8 +516,47 @@ void main() {
       expect(row(t3), findsOneWidget);
     });
 
-    testSemantics('a next page is announced through a live region, and its '
-        'button keeps its place and its focus', (tester) async {
+    testSemantics('a press while the next page is read asks nothing, and the '
+        'button says it is not available', (tester) async {
+      final held = Completer<PaginatedResult<LanguageTagRef>>();
+      languages.onFetchLanguageTags = (_, page, _) => page == 1
+          ? Future.value(tagPageOf([t1], hasMore: true))
+          : held.future;
+      await open(tester);
+      await tester.pumpAndSettle();
+
+      // Reached as a keyboard user does: Tab from the field, past the row.
+      await tabUntilFocusWithin(tester, moreButton);
+      final focus = FocusManager.instance.primaryFocus!;
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pump();
+
+      expect(languages.calls, [
+        'fetchLanguageTags(null, 1)',
+        'fetchLanguageTags(null, 2)',
+      ]);
+      expect(focus.hasPrimaryFocus, isTrue);
+      expect(
+        tester.getSemantics(moreButton),
+        isSemantics(
+          label: loadingText,
+          isButton: true,
+          isFocusable: true,
+          isFocused: true,
+          hasEnabledState: true,
+          isEnabled: false,
+          hasFocusAction: true,
+        ),
+      );
+
+      held.complete(tagPageOf([t2], page: 2));
+      await tester.pumpAndSettle();
+    });
+
+    testSemantics("a next page is said in its button's name, and the button "
+        'keeps its place and its focus', (tester) async {
       final held = Completer<PaginatedResult<LanguageTagRef>>();
       languages.onFetchLanguageTags = (_, page, _) => page == 1
           ? Future.value(tagPageOf([t1], hasMore: true))
@@ -535,7 +574,9 @@ void main() {
       await tester.pump();
       await tester.pump();
 
-      expect(liveRegionsSaying(tester, loadingText), [loadingText]);
+      // Read while focus is on it, so it is not a live region as well.
+      expect(tester.getSemantics(moreButton).label, loadingText);
+      expect(liveRegionsSaying(tester, loadingText), isEmpty);
       expect(row(t1), findsOneWidget, reason: 'the rows stay while it loads');
       expect(moreButton, findsOneWidget);
       expect(
@@ -676,6 +717,31 @@ void main() {
         'fetchLanguageTags(null, 2)',
         'fetchLanguageTags(null, 2)',
       ]);
+    });
+
+    testSemantics('a failed next page shows its banner above the button', (
+      tester,
+    ) async {
+      languages.onFetchLanguageTags = (_, page, _) async {
+        if (page == 1) return tagPageOf([t1], hasMore: true);
+        throw languageUnreachable();
+      };
+      await open(tester);
+      await tester.pumpAndSettle();
+
+      await tester.tap(moreButton);
+      await tester.pumpAndSettle();
+
+      final banner = find.byKey(LanguageTagPickerDialog.errorKey);
+      expect(
+        find.descendant(of: banner, matching: find.text(failedText)),
+        findsOneWidget,
+      );
+      expect(tester.widget(banner), isA<BgeInlineBanner>());
+      expect(
+        tester.getRect(banner).bottom,
+        lessThanOrEqualTo(tester.getRect(moreButton).top),
+      );
     });
 
     testWidgets('a next page that fails after a page with no tags still '

@@ -2111,6 +2111,7 @@ void main() {
               invitePageOf(firstPage(), limit: limit, hasMore: true),
             )
           : next.future;
+      final handle = tester.ensureSemantics();
       await show(tester, _viewed());
       final more = find.byKey(EventDetailScreen.invitesMoreKey);
 
@@ -2121,9 +2122,21 @@ void main() {
       await tester.sendKeyEvent(LogicalKeyboardKey.enter);
       await settle(tester);
 
-      // Reading: the button waits where it is, and the place is kept.
-      expect(tester.widget<OutlinedButton>(more).onPressed, isNull);
-      expect(FocusManager.instance.primaryFocus?.debugLabel, 'BgeFocusPark');
+      // Reading: the button itself keeps the focus, and says it is not
+      // available.
+      expect(focusIsWithin(more), isTrue);
+      expect(
+        tester.getSemantics(more),
+        isSemantics(
+          label: 'Loading more\u2026',
+          isButton: true,
+          isFocusable: true,
+          isFocused: true,
+          hasEnabledState: true,
+          isEnabled: false,
+          hasFocusAction: true,
+        ),
+      );
 
       next.complete(
         invitePageOf([eventInviteRow('b', inviterId: 'user-bo')], page: 2),
@@ -2143,6 +2156,7 @@ void main() {
         ),
         findsOneWidget,
       );
+      handle.dispose();
     });
   });
 

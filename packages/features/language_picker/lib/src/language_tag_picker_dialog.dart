@@ -55,14 +55,16 @@ Future<LanguageTagRef?> showLanguageTagPicker(
 ///
 /// - The field has focus when the dialog opens, and its label is its name.
 /// - A row is one button, naming the language and then its tag.
-/// - The first page loading, a next page loading, a failure and an empty
-///   result are each a live region, so assistive tech says them as they
-///   appear.
-/// - Show more stays in place and stays enabled while its page loads, and
-///   the cubit drops a press made meanwhile. A disabled button gives up
-///   keyboard focus (#607), and a button that went mid-press would take the
-///   focus with it. After a failed next page the same button reads Try again,
-///   so one control retries.
+/// - The first page loading, a failure and an empty result are each a live
+///   region, so assistive tech says them as they appear. A next page loading
+///   is not: it is in the name of Show more, which has focus (#874).
+/// - Show more is a `BgeLoadMoreFooter`. It stays in place and stays enabled
+///   while its page loads, and it is inert meanwhile, so the button is what
+///   drops a second press first, and the cubit drops one too. A disabled
+///   button gives up keyboard focus (#607), and a button that went mid-press
+///   would take the focus with it. After a failed next page the same button
+///   reads Try again, so one control retries, and the failure is a banner
+///   above it.
 class LanguageTagPickerDialog extends StatelessWidget {
   const LanguageTagPickerDialog({required this.title, super.key});
 
@@ -223,7 +225,8 @@ class _TagRow extends StatelessWidget {
   );
 }
 
-/// The end of the list: the next page's button, its progress, or its failure.
+/// The end of the list: the next page's button, its progress, or its failure
+/// (#874).
 class _MoreFooter extends StatelessWidget {
   const _MoreFooter({required this.state, super.key});
 
@@ -235,28 +238,17 @@ class _MoreFooter extends StatelessWidget {
 
     return Padding(
       padding: EdgeInsets.only(top: BgeTokens.of(context).spaceSm),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          if (state.moreFailed) ...[
-            const _Failure(key: LanguageTagPickerDialog.errorKey),
-            const BgeGap.sm(),
-          ],
-          if (state.loadingMore) ...[
-            const _Loading(key: LanguageTagPickerDialog.loadingKey),
-            const BgeGap.sm(),
-          ],
-          // Enabled through its own page: see the dialog's doc.
-          OutlinedButton(
-            key: LanguageTagPickerDialog.moreKey,
-            onPressed: () => context.read<LanguageTagSearchCubit>().more(),
-            child: Text(
-              state.moreFailed
-                  ? l10n.languagePickerRetry
-                  : l10n.languagePickerMore,
-            ),
-          ),
-        ],
+      // Enabled through its own page: see the dialog's doc.
+      child: BgeLoadMoreFooter(
+        label: state.moreFailed
+            ? l10n.languagePickerRetry
+            : l10n.languagePickerMore,
+        loadingLabel: l10n.languagePickerLoading,
+        loading: state.loadingMore,
+        failure: state.moreFailed ? l10n.languagePickerFailed : null,
+        failureKey: LanguageTagPickerDialog.errorKey,
+        buttonKey: LanguageTagPickerDialog.moreKey,
+        onPressed: () => context.read<LanguageTagSearchCubit>().more(),
       ),
     );
   }

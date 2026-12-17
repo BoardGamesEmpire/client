@@ -67,16 +67,20 @@ import 'package:ui_tokens/ui_tokens.dart';
 ///   refresh. When the page takes the whole worklist down, its focus is the
 ///   page's to hand on.
 ///
-/// Show more stays enabled while its page loads, and the bloc drops a press
-/// made meanwhile, because a disabled button gives up keyboard focus (#607).
+/// Show more is a `BgeLoadMoreFooter`: it stays enabled while its page loads
+/// and is inert meanwhile, so the button is what drops a second press first,
+/// and the bloc drops one too. A disabled button gives up keyboard focus
+/// (#607).
 ///
 /// ## Reading it
 ///
 /// A row's words read as one node, and its menu is a button of its own, named
 /// for the row by its value and how that is spelled, since a value can be
 /// listed once per format. What is loading, what failed and an empty list are
-/// each a live region, so assistive tech says them as they appear. A status is
-/// an icon and words, never color alone.
+/// each a live region, so assistive tech says them as they appear. A next page
+/// loading is the exception: it is in the name of Show more, which has focus,
+/// and not a live region (#874). A status is an icon and words, never color
+/// alone.
 class LanguageLinkWorklist extends StatefulWidget {
   const LanguageLinkWorklist({
     required this.languages,
@@ -636,7 +640,7 @@ class _LinkRow extends StatelessWidget {
   }
 }
 
-/// The end of the list: the next page's button, and its failure.
+/// The end of the list: the next page's button, and its failure (#874).
 ///
 /// Enabled through its own page, and relabelled: see the worklist's doc.
 class _MoreFooter extends StatelessWidget {
@@ -651,33 +655,15 @@ class _MoreFooter extends StatelessWidget {
 
     return Padding(
       padding: EdgeInsets.only(top: BgeTokens.of(context).spaceMd),
-      child: Column(
-        children: [
-          if (failed) ...[
-            _Notice(
-              icon: Icons.error_outline,
-              color: Theme.of(context).colorScheme.error,
-              words: l10n.dataGatewayWorklistMoreFailed,
-            ),
-            const BgeGap.sm(),
-          ],
-          OutlinedButton(
-            key: LanguageLinkWorklist.moreKey,
-            onPressed: () => context.read<LanguageLinkListBloc>().add(
-              const LanguageLinkListMoreRequested(),
-            ),
-            child: Semantics(
-              liveRegion: loading,
-              child: Text(
-                loading
-                    ? l10n.dataGatewayWorklistMoreLoading
-                    : failed
-                    ? l10n.dataGatewayRetry
-                    : l10n.dataGatewayWorklistMore,
-              ),
-            ),
-          ),
-        ],
+      child: BgeLoadMoreFooter(
+        label: failed ? l10n.dataGatewayRetry : l10n.dataGatewayWorklistMore,
+        loadingLabel: l10n.dataGatewayWorklistMoreLoading,
+        loading: loading,
+        failure: failed ? l10n.dataGatewayWorklistMoreFailed : null,
+        buttonKey: LanguageLinkWorklist.moreKey,
+        onPressed: () => context.read<LanguageLinkListBloc>().add(
+          const LanguageLinkListMoreRequested(),
+        ),
       ),
     );
   }

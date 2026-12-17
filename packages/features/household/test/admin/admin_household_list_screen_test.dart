@@ -613,6 +613,31 @@ void main() {
       expect(find.text("Couldn't load more households."), findsNothing);
     });
 
+    testWidgets('a failed next page shows its banner above the button', (
+      tester,
+    ) async {
+      remote.onFetchPage = (request) async {
+        if (request.page == 1) return adminPageOf([ada], hasMore: true);
+        throw _transient;
+      };
+      await pumpScreen(tester);
+
+      await tester.tap(find.byKey(AdminHouseholdListScreen.moreKey));
+      await tester.pumpAndSettle();
+
+      final banner = find.ancestor(
+        of: find.text("Couldn't load more households."),
+        matching: find.byType(BgeInlineBanner),
+      );
+      expect(banner, findsOneWidget);
+      expect(
+        tester.getRect(banner).bottom,
+        lessThanOrEqualTo(
+          tester.getRect(find.byKey(AdminHouseholdListScreen.moreKey)).top,
+        ),
+      );
+    });
+
     testWidgets('load more is inert while its page is read, and keeps focus', (
       tester,
     ) async {

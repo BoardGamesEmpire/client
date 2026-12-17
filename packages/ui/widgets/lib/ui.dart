@@ -50,7 +50,7 @@
 /// action: the household and collection lists, which a pull refreshes too,
 /// and the API key list, which takes no pull, at 3 call sites in `lib/`
 /// (#314, #717, #1028), `BgeInertButton` by buttons that keep focus while
-/// they can do nothing, at 30 call sites in `lib/` (#607, #807),
+/// they can do nothing, at 48 call sites in `lib/` (#607, #807),
 /// `BgeExtendedFab` by all 7 extended floating buttons, which it rings
 /// inside their edge on keyboard focus (#760) and whose label, a
 /// `BgeFabLabel`, it keeps on screen at large text (#50), `replaceSnackBar`
@@ -68,7 +68,7 @@
 /// `BgeOnlineOnlyNote`, `BgeOnlineOnlyMenu` and `BgeOnlineOnlyPopupMenuItem`
 /// are on the controls that write straight to the server, at 38, 13, 10, 4
 /// and 4 call sites in `lib/` (#49, #807). Each `lib/` count is of
-/// constructor calls in every package, this one included: 3 of
+/// constructor calls in every package, this one included: 5 of
 /// `BgeInertButton`'s, 1 of `BgeOnlineOnlyLabel`'s and 1 of
 /// `BgeOnlineOnlyNote`'s are inside this package's own widgets.
 /// `BgeMenuButton` is both of the navigation shell's menu buttons, a first
@@ -82,9 +82,9 @@
 /// `BgeNoteText` is the line under `BgeFieldNote`, the staff households'
 /// search hint and the household form's game pool lines, at 4 call sites in
 /// `lib/`, one of them inside this package (#837).
-/// `BgeLoadMoreFooter` is the load-more button of the four lists that dropped
-/// keyboard focus while a page was read: catalog browse, the sent invites, the
-/// invite inbox and a household's invites, at 4 call sites in `lib/` (#874).
+/// `BgeLoadMoreFooter` is the load-more button of every list that reads a page
+/// at a time, at 12 call sites in `lib/`, all outside this package. Four of
+/// the 12 had dropped keyboard focus while a page was read (#874).
 /// `BgeSpinner` is the spinner of every busy control and working line, at 28
 /// call sites in `lib/`, 3 of them inside this package, in the progress row
 /// and the two refresh controls (#750).
