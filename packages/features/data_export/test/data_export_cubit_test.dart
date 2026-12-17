@@ -584,12 +584,12 @@ void main() {
       });
     });
 
-    test('a session that cannot be read fails as sessionUnavailable', () {
+    test('a session that cannot be read fails as sessionUnavailable, and its '
+        'cause is logged', () {
       run((async, cubit, states) {
+        final cause = Exception('secure store');
         assembles(
-          () async => throw ExportSessionUnavailableException(
-            cause: Exception('secure store'),
-          ),
+          () async => throw ExportSessionUnavailableException(cause: cause),
         );
 
         cubit.export();
@@ -603,6 +603,13 @@ void main() {
             answers: 1,
           ),
         );
+        verify(
+          () => logger.warn(
+            any(),
+            error: cause,
+            stackTrace: any(named: 'stackTrace'),
+          ),
+        ).called(1);
       });
     });
 

@@ -122,7 +122,12 @@ class DataExportCubit extends Cubit<DataExportState> {
       bundle = await _assemble(_server, refresh: refresh);
     } on ExportNotAuthenticatedException {
       return _fail(DataExportFailure.notAuthenticated);
-    } on ExportSessionUnavailableException {
+    } on ExportSessionUnavailableException catch (error, stackTrace) {
+      _logger.warn(
+        'Reading the session for the export failed',
+        error: error.cause,
+        stackTrace: stackTrace,
+      );
       return _fail(DataExportFailure.sessionUnavailable);
     } on Object catch (error, stackTrace) {
       _logger.error(

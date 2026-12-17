@@ -2,10 +2,10 @@
 /// (#11).
 ///
 /// Sealed so the export-confirmation UI (#93) can switch exhaustively
-/// and localize each failure. The bundler is responsible for mapping
-/// every foreseeable lower-layer failure (the session read) into this
-/// hierarchy — an untyped exception escaping here would break the UI's
-/// exhaustive handling.
+/// and localize each failure. `readExportSession` maps every foreseeable
+/// failure of the session read into this hierarchy, for the bundler and the
+/// exporters alike — an untyped exception escaping here would break the
+/// UI's exhaustive handling.
 sealed class UserDataExportException implements Exception {
   const UserDataExportException({required this.message, this.cause});
 
@@ -40,10 +40,10 @@ final class ExportNotAuthenticatedException extends UserDataExportException {
 /// The session state could not be determined, so export cannot safely
 /// proceed.
 ///
-/// The per-server `AuthRepository.getCachedSession` raised an
-/// `AuthException` (for example an unreadable secure store); the
-/// bundler wraps it here rather than letting it escape the sealed
-/// hierarchy. [cause] is the originating `AuthException`.
+/// The per-server `AuthRepository.getCachedSession` raised an exception,
+/// such as the `PlatformException` of a locked keychain;
+/// `readExportSession` wraps it here rather than letting it escape the
+/// sealed hierarchy. [cause] is the originating exception.
 final class ExportSessionUnavailableException extends UserDataExportException {
   const ExportSessionUnavailableException({
     required Object super.cause,

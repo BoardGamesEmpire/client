@@ -1,6 +1,7 @@
 import 'package:bge_test_support/domain.dart';
 import 'package:bge_test_support/session.dart';
 import 'package:di/di.dart';
+import 'package:flutter/services.dart' show PlatformException;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:interfaces/orchestration.dart';
 import 'package:interfaces/portability.dart';
@@ -257,30 +258,45 @@ void main() {
       );
     });
 
-    test('a session-read AuthException is wrapped as '
-        'ExportSessionUnavailableException with the cause preserved and no '
-        'exporter runs', () async {
-      const authFailure = AuthNetworkException(message: 'No connection.');
+    // Native reads the session from the keychain, and a locked one throws a
+    // raw PlatformException, not an AuthException.
+    for (final failure in <Exception>[
+      const AuthNetworkException(message: 'No connection.'),
+      PlatformException(code: 'keychain_locked'),
+    ]) {
+      test('a session read that throws ${failure.runtimeType} is wrapped as '
+          'ExportSessionUnavailableException with the cause preserved and no '
+          'exporter runs', () async {
+        when(
+          () => authRepository.getCachedSession(),
+        ).thenAnswer((_) async => throw failure);
+        final exporter = exporterReturning('profile', {'a': 1});
+        registry.register(exporter);
+
+        await expectLater(
+          () => bundler().assemble(server),
+          throwsA(
+            isA<ExportSessionUnavailableException>().having(
+              (e) => e.cause,
+              'cause',
+              same(failure),
+            ),
+          ),
+        );
+
+        verifyNever(
+          () => exporter.export(any(), refresh: any(named: 'refresh')),
+        );
+      });
+    }
+
+    test('a bug in the session read is not reported as an unreadable '
+        'session', () async {
       when(
         () => authRepository.getCachedSession(),
-      ).thenAnswer((_) async => throw authFailure);
-      final exporter = exporterReturning('profile', {'a': 1});
-      registry.register(exporter);
+      ).thenAnswer((_) async => throw StateError('boom'));
 
-      await expectLater(
-        () => bundler().assemble(server),
-        throwsA(
-          isA<ExportSessionUnavailableException>().having(
-            (e) => e.cause,
-            'cause',
-            same(authFailure),
-          ),
-        ),
-      );
-
-      verifyNever(
-        () => exporter.export(any(), refresh: any(named: 'refresh')),
-      );
+      await expectLater(() => bundler().assemble(server), throwsStateError);
     });
 
     test('an exporter failure fails the whole bundle fast', () async {
@@ -417,11 +433,11 @@ void main() {
     test(
       'a failing second session read is a session-unavailable failure',
       () async {
-        const authFailure = AuthNetworkException(message: 'No connection.');
+        final failure = PlatformException(code: 'keychain_locked');
         var reads = 0;
         when(() => authRepository.getCachedSession()).thenAnswer((_) async {
           reads += 1;
-          if (reads > 1) throw authFailure;
+          if (reads > 1) throw failure;
           return _session;
         });
         registry.register(exporterReturning('profile', {'a': 1}));
@@ -432,7 +448,7 @@ void main() {
             isA<ExportSessionUnavailableException>().having(
               (e) => e.cause,
               'cause',
-              same(authFailure),
+              same(failure),
             ),
           ),
         );

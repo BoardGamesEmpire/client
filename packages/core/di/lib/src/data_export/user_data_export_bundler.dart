@@ -2,7 +2,6 @@ import 'package:interfaces/orchestration.dart';
 import 'package:interfaces/portability.dart';
 import 'package:interfaces/repositories.dart';
 import 'package:models/domain.dart';
-import 'package:models/dto.dart';
 
 /// Assembles the per-server user-data export bundle (GDPR Article 20,
 /// #11).
@@ -61,10 +60,9 @@ import 'package:models/dto.dart';
 ///   finds the user's scope already torn down answers `null`, which would
 ///   otherwise leave its category silently out of a bundle the screen
 ///   reports as saved.
-/// - Either session read itself fails (an `AuthException`) →
+/// - Either session read itself fails, as on a locked keychain →
 ///   [ExportSessionUnavailableException], wrapping the originating
-///   failure with its stack trace preserved
-///   ([Error.throwWithStackTrace]).
+///   failure with its stack trace preserved ([readExportSession]).
 ///
 /// Anything outside these anticipated failures (including exporter
 /// errors) propagates unchanged: a GDPR export must be complete or fail
@@ -100,10 +98,8 @@ class UserDataExportBundler {
     bool refresh = false,
   }) async {
     final lease = _sessionLease(server);
-    final session = await _readCachedSession(server);
-    if (session == null || !lease.isLive) {
-      throw const ExportNotAuthenticatedException();
-    }
+    final session = await readExportSession(server);
+    if (!lease.isLive) throw const ExportNotAuthenticatedException();
 
     final categories = <String, Object?>{};
     final gaps = <String, UserDataExportGap>{};
@@ -119,10 +115,8 @@ class UserDataExportBundler {
     // only the session the export started in, still held by the same user,
     // vouches for the bundle. The lease catches a session that ended while
     // its cached session survives, as a server switch leaves it.
-    final sessionAfter = await _readCachedSession(server);
-    if (!lease.isLive ||
-        sessionAfter == null ||
-        sessionAfter.user.id != session.user.id) {
+    final sessionAfter = await readExportSession(server);
+    if (!lease.isLive || sessionAfter.user.id != session.user.id) {
       throw const ExportNotAuthenticatedException();
     }
 
@@ -148,22 +142,6 @@ class UserDataExportBundler {
     return container.isRegistered<SessionLease>()
         ? container.get<SessionLease>()
         : const _EndedSessionLease();
-  }
-
-  /// Reads the cached session, mapping any `AuthException` into
-  /// [ExportSessionUnavailableException] while preserving the original
-  /// stack trace. A `null` return is a settled "unauthenticated" answer
-  /// and is handled by the caller.
-  Future<AuthResponse?> _readCachedSession(ActiveServer server) async {
-    final authRepository = server.container.get<AuthRepository>();
-    try {
-      return await authRepository.getCachedSession();
-    } on AuthException catch (error, stackTrace) {
-      Error.throwWithStackTrace(
-        ExportSessionUnavailableException(cause: error),
-        stackTrace,
-      );
-    }
   }
 }
 

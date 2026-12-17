@@ -34,7 +34,8 @@ import 'package:interfaces/src/portability/user_data_export.dart';
 ///
 /// Returning `null` means the category doesn't exist on this server and
 /// omits it from the bundle entirely; an empty category still exports, as
-/// an empty payload.
+/// an empty payload. An exporter that needs the session reads it with
+/// `readExportSession`, which ends the export when there is none.
 abstract interface class UserDataExporter {
   /// Stable identifier used as this category's key under the bundle's
   /// top-level `categories` object. camelCase, no spaces — e.g.
