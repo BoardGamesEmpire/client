@@ -16,6 +16,7 @@ import 'package:network_interface/network_interface.dart';
 import 'package:ui/ui.dart' show BgeLoadingState;
 
 import '../support/active_server_fakes.dart';
+import '../support/fake_browser_history.dart';
 import '../support/no_later_recoveries.dart';
 
 class _MockAppBootstrapCubit extends MockCubit<AppBootstrapState>
@@ -115,8 +116,9 @@ void main() {
     HouseholdRemoteDataSource? householdRemote,
     HouseholdRestorer? restorer,
     Future<void> Function()? onCacheWrite,
+    _MockHouseholdRepository? store,
   }) async {
-    final repository = _MockHouseholdRepository();
+    final repository = store ?? _MockHouseholdRepository();
     when(repository.watchHouseholds).thenAnswer((_) async* {
       yield households ?? [_household(_id)];
       if (laterCache != null) yield* laterCache;
@@ -303,6 +305,116 @@ void main() {
       expect(find.text('2 members'), findsOneWidget);
       expect(_inYourRole('Member'), findsOneWidget);
       expect(_inYourRole('Owner'), findsNothing);
+    });
+
+    testWidgets('a household created offline takes the server id in the '
+        'address once it syncs (#642)', (tester) async {
+      final history = FakeBrowserHistory.install(tester);
+      final cache = StreamController<List<Household>>.broadcast();
+      addTearDown(cache.close);
+      final store = _MockHouseholdRepository();
+      await pumpHome(tester, laterCache: cache.stream, store: store);
+      await openDetailFromTheList(tester);
+      expect(history.locations.last, AppRoutes.householdDetailOf(_id));
+      final entries = history.allLocations.length;
+      final screen = tester.state(
+        find.byWidgetPredicate(
+          (widget) => '${widget.runtimeType}' == '_HouseholdDetailView',
+        ),
+      );
+
+      // Its create syncs: the local row goes, and the server's comes.
+      when(() => store.reconciledHouseholdId(_id)).thenReturn('hh_server');
+      cache.add([_household('hh_server')]);
+      await tester.pump();
+      expect(find.text('Sunday Crew'), findsOneWidget);
+      await tester.pumpAndSettle();
+
+      // In the same history entry, on the same screen.
+      expect(
+        history.locations.last,
+        AppRoutes.householdDetailOf('hh_server'),
+      );
+      expect(history.allLocations, hasLength(entries));
+      expect(find.text('Sunday Crew'), findsOneWidget);
+      expect(screen.mounted, isTrue);
+
+      await history.back();
+      expect(find.byType(HouseholdListScreen), findsOneWidget);
+    });
+
+    testWidgets('a household that syncs with its settings open changes both '
+        'addresses: theirs at once, its own on Back (#642)', (tester) async {
+      final history = FakeBrowserHistory.install(tester);
+      final cache = StreamController<List<Household>>.broadcast();
+      addTearDown(cache.close);
+      final store = _MockHouseholdRepository();
+      await pumpHome(tester, laterCache: cache.stream, store: store);
+      await openDetailFromTheList(tester);
+      await tester.tap(find.byKey(HouseholdDetailScreen.settingsKey));
+      await tester.pumpAndSettle();
+      expect(history.locations.last, AppRoutes.householdSettingsOf(_id));
+
+      when(() => store.reconciledHouseholdId(_id)).thenReturn('hh_server');
+      cache.add([_household('hh_server')]);
+      await tester.pumpAndSettle();
+      expect(
+        history.locations.last,
+        AppRoutes.householdSettingsOf('hh_server'),
+      );
+
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      expect(
+        history.locations.last,
+        AppRoutes.householdDetailOf('hh_server'),
+      );
+      expect(find.text('Sunday Crew'), findsOneWidget);
+    });
+
+    testWidgets("a household's invites loaded at their local address take the "
+        'server id once the move is known (#642)', (tester) async {
+      // Where a create had synced went is read with the cache, after the
+      // page is built. The invites don't follow a move themselves: the
+      // household beneath them does.
+      final history = FakeBrowserHistory.install(tester);
+      final cache = StreamController<List<Household>>.broadcast();
+      addTearDown(cache.close);
+      final store = _MockHouseholdRepository();
+      await pumpHome(
+        tester,
+        laterCache: cache.stream,
+        store: store,
+        inviteRemote: _MockInviteRemote(),
+      );
+      (tester.widget<MaterialApp>(find.byType(MaterialApp)).routerConfig!
+              as GoRouter)
+          .go(AppRoutes.householdInvitesOf(_id, awaitingApproval: true));
+      await tester.pumpAndSettle();
+      expect(find.byType(HouseholdInviteListScreen), findsOneWidget);
+      expect(
+        history.locations.last,
+        AppRoutes.householdInvitesOf(_id, awaitingApproval: true),
+      );
+      final entries = history.allLocations.length;
+
+      when(() => store.reconciledHouseholdId(_id)).thenReturn('hh_server');
+      cache.add([_household('hh_server')]);
+      await tester.pumpAndSettle();
+
+      expect(
+        history.locations.last,
+        AppRoutes.householdInvitesOf('hh_server', awaitingApproval: true),
+      );
+      expect(history.allLocations, hasLength(entries));
+      expect(
+        tester
+            .widget<HouseholdInviteListScreen>(
+              find.byType(HouseholdInviteListScreen),
+            )
+            .householdId,
+        'hh_server',
+      );
     });
 
     testWidgets('an owner sees member menus when the server has a member '

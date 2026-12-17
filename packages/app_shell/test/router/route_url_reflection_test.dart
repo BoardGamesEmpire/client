@@ -182,6 +182,172 @@ void main() {
     expect(pages(), hasLength(depth));
   });
 
+  testWidgets('every route with a movable id shows the server id (#642, '
+      '#1077)', (tester) async {
+    reflectPushedRoutesInUrl();
+    whenListen(
+      cubit,
+      const Stream<AppBootstrapState>.empty(),
+      initialState: const AppBootstrapReady(),
+    );
+    final listenable = BootstrapStreamListenable(cubit.stream);
+    Widget page(String name) => Scaffold(body: Text(name));
+    final router = buildAppRouter(
+      bootstrapCubit: cubit,
+      refreshListenable: listenable,
+      homeBuilder: (_) => page('home'),
+      householdDetailBuilder: (_, id) => page('household $id'),
+      householdInvitesBuilder: (
+        _,
+        id, {
+        awaitingApproval = false,
+        declined = false,
+      }) => page('invites $id'),
+      sendHouseholdInviteBuilder: (_, id) => page('send $id'),
+      editHouseholdBuilder: (_, id) => page('edit $id'),
+      householdSettingsBuilder: (_, id) => page('settings $id'),
+      householdGamesBuilder: (_, id) => page('games $id'),
+      householdExcludeGamesBuilder: (_, id) => page('exclude $id'),
+      collectionEntryBuilder: (_, id) => page('entry $id'),
+      collectionCopyBuilder: (_, id, copyId, {extra}) =>
+          page('copy $copyId of $id, $extra'),
+      collectionRatingsBuilder: (_, id) => page('ratings $id'),
+      eventDetailBuilder: (_, id, tab, date) => page('event $id $tab $date'),
+      eventAvailabilityBuilder: (_, id) => page('availability $id'),
+      eventEditBuilder: (_, id) => page('edit event $id'),
+      eventDateRulesBuilder: (_, id, dateId) => page('rules $dateId of $id'),
+      eventInviteBuilder: (_, id, args) => page('invite to $id, $args'),
+      eventOfferGamesBuilder: (_, id, args) => page('offer to $id, $args'),
+      // Each kind's own, so a route asking for another's is found.
+      movedId: (kind, id) => id == 'local' ? '${kind.name} 1' : null,
+    );
+    addTearDown(() {
+      router.dispose();
+      listenable.dispose();
+    });
+    await tester.pumpWidget(
+      MaterialApp.router(
+        routerConfig: router,
+        localizationsDelegates: ShellLocalizations.localizationsDelegates,
+        supportedLocales: ShellLocalizations.supportedLocales,
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    const household = 'household 1';
+    const entry = 'collectionEntry 1';
+    const event = 'event 1';
+    final cases = <(String, String, String, Object?)>[
+      (
+        AppRoutes.householdDetailOf('local'),
+        AppRoutes.householdDetailOf(household),
+        'household $household',
+        null,
+      ),
+      (
+        AppRoutes.householdInvitesOf('local', awaitingApproval: true),
+        AppRoutes.householdInvitesOf(household, awaitingApproval: true),
+        'invites $household',
+        null,
+      ),
+      (
+        AppRoutes.householdInviteSendOf('local'),
+        AppRoutes.householdInviteSendOf(household),
+        'send $household',
+        null,
+      ),
+      (
+        AppRoutes.householdEditOf('local'),
+        AppRoutes.householdEditOf(household),
+        'edit $household',
+        null,
+      ),
+      (
+        AppRoutes.householdSettingsOf('local'),
+        AppRoutes.householdSettingsOf(household),
+        'settings $household',
+        null,
+      ),
+      (
+        AppRoutes.householdGamesOf('local'),
+        AppRoutes.householdGamesOf(household),
+        'games $household',
+        null,
+      ),
+      (
+        AppRoutes.householdExcludeGamesOf('local'),
+        AppRoutes.householdExcludeGamesOf(household),
+        'exclude $household',
+        null,
+      ),
+      (
+        AppRoutes.collectionEntryOf('local'),
+        AppRoutes.collectionEntryOf(entry),
+        'entry $entry',
+        null,
+      ),
+      (
+        AppRoutes.collectionCopyOf('local', 'copy/1'),
+        AppRoutes.collectionCopyOf(entry, 'copy/1'),
+        'copy copy/1 of $entry, past',
+        'past',
+      ),
+      (
+        AppRoutes.collectionRatingsOf('local'),
+        AppRoutes.collectionRatingsOf(entry),
+        'ratings $entry',
+        null,
+      ),
+      (
+        AppRoutes.eventDetailOf('local', tab: 'lineup', date: 'o 1'),
+        AppRoutes.eventDetailOf(event, tab: 'lineup', date: 'o 1'),
+        'event $event lineup o 1',
+        null,
+      ),
+      (
+        AppRoutes.eventAvailabilityOf('local'),
+        AppRoutes.eventAvailabilityOf(event),
+        'availability $event',
+        null,
+      ),
+      (
+        AppRoutes.eventEditOf('local'),
+        AppRoutes.eventEditOf(event),
+        'edit event $event',
+        null,
+      ),
+      (
+        AppRoutes.eventDateRulesOf('local', 'o 1'),
+        AppRoutes.eventDateRulesOf(event, 'o 1'),
+        'rules o 1 of $event',
+        null,
+      ),
+      (
+        AppRoutes.eventInviteOf('local'),
+        AppRoutes.eventInviteOf(event),
+        'invite to $event, args',
+        'args',
+      ),
+      (
+        AppRoutes.eventOfferGamesOf('local', date: 'o 1'),
+        AppRoutes.eventOfferGamesOf(event, date: 'o 1'),
+        'offer to $event, args',
+        'args',
+      ),
+    ];
+    for (final (local, server, text, extra) in cases) {
+      unawaited(router.push<void>(local, extra: extra));
+      await tester.pumpAndSettle();
+
+      expect(reportedLocation(router), server);
+      expect(find.text(text), findsOneWidget, reason: server);
+
+      router.pop();
+      await tester.pumpAndSettle();
+      expect(reportedLocation(router), '/home', reason: 'after $server');
+    }
+  });
+
   testWidgets('without the call, a push still reports /home', (tester) async {
     final router = await pumpRouter(tester);
 

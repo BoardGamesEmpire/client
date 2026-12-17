@@ -5,7 +5,7 @@ import 'package:bge_test_support/domain.dart';
 import 'package:bge_test_support/session.dart';
 import 'package:bloc_test/bloc_test.dart';
 import 'package:flutter/material.dart'
-    show BottomSheet, Dialog, ListTile, OutlinedButton, Scrollable;
+    show BottomSheet, Dialog, ListTile, Navigator, OutlinedButton, Scrollable;
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:game_catalog/game_catalog.dart';
@@ -21,6 +21,7 @@ import 'package:network_interface/network_interface.dart';
 import 'package:sync_queue/sync_queue.dart' show SyncQueueDrain;
 
 import '../support/active_server_fakes.dart';
+import '../support/fake_browser_history.dart';
 import '../support/fake_platform_bootstrap.dart';
 import '../support/navigation.dart';
 import '../support/no_later_recoveries.dart';
@@ -693,6 +694,132 @@ void main() {
         find.byKey(CollectionEntryScreen.gameDetailsKey, skipOffstage: false),
         findsNothing,
       );
+    });
+  });
+
+  group('the address of an entry added here', () {
+    late _MockGameCollectionRepository store;
+    late StreamController<GameCollectionListItem?> local;
+
+    /// The app with the entry `e-1` on screen, added on this device and not
+    /// on the server yet, and the browser's history from then on.
+    Future<FakeBrowserHistory> openLocal(WidgetTester tester) async {
+      final history = FakeBrowserHistory.install(tester);
+      store = _MockGameCollectionRepository();
+      local = StreamController<GameCollectionListItem?>.broadcast();
+      addTearDown(local.close);
+      await pumpHome(
+        tester,
+        withSender: true,
+        remote: _MockRemote(),
+        copies: const [
+          CollectionCopy(id: 'c-1'),
+          CollectionCopy(id: 'c-2'),
+        ],
+        collection: store,
+      );
+      when(() => store.watchCollectionListItem('e-1')).thenAnswer(
+        (_) => Stream.multi((watch) {
+          watch.add(_item('e-1'));
+          final later = local.stream.listen(watch.add);
+          watch.onCancel = later.cancel;
+        }),
+      );
+      await openTheList(tester);
+      await tester.tap(find.byKey(GameCollectionListScreen.rowKey('e-1')));
+      await tester.pumpAndSettle();
+      expect(history.locations.last, AppRoutes.collectionEntryOf('e-1'));
+      return history;
+    }
+
+    /// The add reaches the server, which has the entry as `e-srv`.
+    Future<void> sync(WidgetTester tester) async {
+      when(() => store.reconciledCollectionEntryId('e-1')).thenReturn('e-srv');
+      local.add(null);
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('an add that syncs while its entry is open changes the '
+        'address and keeps the screen (#1077)', (tester) async {
+      final history = await openLocal(tester);
+      final entries = history.allLocations.length;
+      // A removal that failed, which the screen says itself.
+      when(() => store.today()).thenReturn(PartialDate.day(2026, 11, 30));
+      when(
+        () => store.removeUnconfirmedEntry(
+          'e-1',
+          reason: any(named: 'reason'),
+          removedOn: any(named: 'removedOn'),
+        ),
+      ).thenThrow(StateError('disposed'));
+      await tester.tap(find.byKey(CollectionEntryScreen.removeKey));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(RemoveFromCollectionDialog.confirmKey));
+      await tester.pumpAndSettle();
+      final outcome = find.byKey(CollectionEntryScreen.outcomeKey);
+      expect(outcome, findsOneWidget);
+      final screen = tester.state(find.byType(CollectionEntryScreen));
+
+      await sync(tester);
+
+      expect(history.locations.last, AppRoutes.collectionEntryOf('e-srv'));
+      expect(history.allLocations, hasLength(entries));
+      expect(tester.state(find.byType(CollectionEntryScreen)), same(screen));
+      expect(outcome, findsOneWidget);
+
+      // Back leaves it, with no entry of the old id in between.
+      await history.back();
+      expect(find.byType(CollectionEntryScreen), findsNothing);
+      expect(find.byType(GameCollectionListScreen), findsOneWidget);
+    });
+
+    testWidgets('an add that syncs while its copy is open: the copy at once, '
+        'the entry on Back (#1077)', (tester) async {
+      final history = await openLocal(tester);
+      GoRouter.of(tester.element(find.byType(CollectionEntryScreen)))
+          .push<void>(AppRoutes.collectionCopyOf('e-1', 'c-1'))
+          .ignore();
+      await tester.pumpAndSettle();
+      final screen = tester.state(find.byType(CopyScreen));
+
+      await sync(tester);
+
+      expect(
+        history.locations.last,
+        AppRoutes.collectionCopyOf('e-srv', 'c-1'),
+      );
+      expect(tester.state(find.byType(CopyScreen)), same(screen));
+
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      expect(history.locations.last, AppRoutes.collectionEntryOf('e-srv'));
+      expect(find.byType(CollectionEntryScreen), findsOneWidget);
+    });
+
+    testWidgets('an add that syncs while its edit sheet is open leaves the '
+        'sheet and what was typed, and the address follows as it closes '
+        '(#1077)', (tester) async {
+      final history = await openLocal(tester);
+      await tester.tap(find.byKey(CollectionEntryScreen.editKey));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(EditCollectionEntrySheet.commentKey),
+        'Long, but good',
+      );
+      await tester.pumpAndSettle();
+
+      await sync(tester);
+
+      expect(find.text('Long, but good'), findsOneWidget);
+      expect(history.locations.last, AppRoutes.collectionEntryOf('e-1'));
+
+      Navigator.of(
+        tester.element(find.byKey(EditCollectionEntrySheet.sheetKey)),
+      ).pop();
+      await tester.pumpAndSettle();
+      expect(find.byKey(EditCollectionEntrySheet.sheetKey), findsNothing);
+      expect(history.locations.last, AppRoutes.collectionEntryOf('e-srv'));
+      expect(find.byType(CollectionEntryScreen), findsOneWidget);
     });
   });
 

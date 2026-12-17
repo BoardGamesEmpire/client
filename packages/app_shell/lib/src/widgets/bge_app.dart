@@ -19,6 +19,7 @@ import 'package:app_shell/src/notifications/shell_notifications_bell.dart';
 import 'package:app_shell/src/observability/feedback_uncaught_error_reporter.dart';
 import 'package:app_shell/src/observability/shell_observability.dart';
 import 'package:app_shell/src/router/app_router.dart';
+import 'package:app_shell/src/router/moved_id_location.dart';
 import 'package:app_shell/src/screens/admin_dashboard_screen.dart';
 import 'package:app_shell/src/screens/feedback_flow_screen.dart';
 import 'package:app_shell/src/screens/home_menu_entry.dart';
@@ -587,6 +588,7 @@ class _BgeAppState extends State<BgeApp> {
       adminHouseholdDetailBuilder: _buildAdminHouseholdDetailRoute,
       // #83: a web cold load's location waits here for the consumer below.
       pendingDeepLinkHolder: widget.pendingDeepLinkHolder,
+      movedId: _movedId,
     );
     // #82: the lookup and the orchestrator exist only once bootstrap has
     // succeeded, so they are read when a drain runs, not captured now.
@@ -1700,6 +1702,31 @@ class _BgeAppState extends State<BgeApp> {
     );
   }
 
+  /// The id the server gave the record this device named [id], or null where
+  /// it hasn't moved, for the router to put in the location (#642, #1077).
+  ///
+  /// The active server's repository of that [kind] says so, read at each call:
+  /// one held across a session change is disposed. Without one nothing has
+  /// moved.
+  String? _movedId(MovableId kind, String id) {
+    final container =
+        widget.bootstrapCubit.activeServerScope?.active?.container;
+    if (container == null) return null;
+
+    return switch (kind) {
+      MovableId.household when container.isRegistered<HouseholdRepository>() =>
+        container.get<HouseholdRepository>().reconciledHouseholdId(id),
+      MovableId.event when container.isRegistered<EventRepository>() =>
+        container.get<EventRepository>().reconciledEventId(id),
+      MovableId.collectionEntry
+          when container.isRegistered<GameCollectionRepository>() =>
+        container.get<GameCollectionRepository>().reconciledCollectionEntryId(
+          id,
+        ),
+      _ => null,
+    };
+  }
+
   /// The #270 household-detail wiring. Resolves the same user-session
   /// [HouseholdRepository] and optional [HouseholdHydrationStatus] as
   /// [_buildHouseholdListRoute], and guards on the repository alone for the
@@ -1780,6 +1807,8 @@ class _BgeAppState extends State<BgeApp> {
       gamesEntry: _householdGamesEntry(container),
       // #540: a member's row opens their profile.
       onOpenPerson: _openPerson,
+      // #642: the address follows the household to the server's id.
+      onIdMoved: MovedIdLocation.recheck,
     );
   }
 
@@ -1835,6 +1864,8 @@ class _BgeAppState extends State<BgeApp> {
       onBackToHouseholds: (ctx) => GoRouter.of(ctx)
         ..pop()
         ..pop(),
+      // #642: the address follows the household to the server's id.
+      onIdMoved: MovedIdLocation.recheck,
       departures: departures,
       // #455, #489: the invites entry with its awaiting-approval count. The
       // screen itself hides it from a viewer who may not manage invites and
@@ -2604,16 +2635,18 @@ class _BgeAppState extends State<BgeApp> {
   /// a reference held across a session change is disposed and throws
   /// `StateError`. "Game details" is offered only where [_catalogContainer]
   /// has a catalog to open it in.
+  ///
+  /// The screen's bloc watches and writes the entry it was made for, so a
+  /// `go` to another entry needs a new screen, where go_router keeps the
+  /// page. [MovedIdLocation], which wraps the page, sees to that. It keeps
+  /// the screen for the id the server gave this entry (#1077), so the screen
+  /// has no key by the id here.
   Widget? _buildCollectionEntryRoute(BuildContext context, String entryId) {
     final container =
         widget.bootstrapCubit.activeServerScope?.active?.container;
     if (container == null || !_canWriteCollection(container)) return null;
 
     return CollectionEntryScreen(
-      // A new entry is a new bloc, which watches and writes the entry it was
-      // made for. Without the key, a `go` between two entries keeps the
-      // first one's screen, still showing, editing and removing it.
-      key: ValueKey<String>(entryId),
       repository: container.get<GameCollectionRepository>(),
       sender: container.get<SyncOperationSender>(),
       session: _sessionLease(container),
@@ -2622,8 +2655,8 @@ class _BgeAppState extends State<BgeApp> {
           ? container.get<GameCollectionHydrationStatus>().watch()
           : null,
       onOpenGame: _catalogContainer() == null ? null : _openGame,
-      // Named by the id the entry was opened on. The copy's page finds an
-      // entry that has moved since, as this one does.
+      // Named by the id in this page's address. Where the entry has moved
+      // since, the copy's page finds it, as this one does.
       onOpenCopy: !_canOpenCopy(container)
           ? null
           : (ctx, copyId) => unawaited(
@@ -2646,13 +2679,15 @@ class _BgeAppState extends State<BgeApp> {
           : (ctx, id) => unawaited(
               ctx.push<void>(AppRoutes.collectionRatingsOf(id)),
             ),
+      onIdMoved: MovedIdLocation.recheck,
     );
   }
 
   /// The history of an entry's rating (#1134): the session's collection
   /// repository, which it only watches, and the history on the server
   /// ([_ratingCorrections]). Null (→ `NotYetAvailableScreen`) where the active
-  /// container lacks either, or the entry's own route isn't available.
+  /// container lacks either, or the entry's own route isn't available. A new
+  /// entry is a new screen, as on the entry's own page.
   Widget? _buildCollectionRatingsRoute(BuildContext context, String entryId) {
     final container =
         widget.bootstrapCubit.activeServerScope?.active?.container;
@@ -2661,11 +2696,10 @@ class _BgeAppState extends State<BgeApp> {
     if (corrections == null) return null;
 
     return RatingHistoryScreen(
-      // A new entry is a new bloc, as on the entry's own page.
-      key: ValueKey<String>(entryId),
       repository: container.get<GameCollectionRepository>(),
       corrections: corrections,
       entryId: entryId,
+      onIdMoved: MovedIdLocation.recheck,
     );
   }
 
@@ -2698,8 +2732,9 @@ class _BgeAppState extends State<BgeApp> {
     if (container == null || !_canOpenCopy(container)) return null;
 
     return CopyScreen(
-      // A new copy is a new bloc, as a new entry is.
-      key: ValueKey<(String, String)>((entryId, copyId)),
+      // A new copy is a new bloc. A new entry is a new page, as the entry's
+      // own is, and the id the server gave this one keeps it (#1077).
+      key: ValueKey<String>(copyId),
       repository: container.get<GameCollectionRepository>(),
       remote: container.get<GameCollectionRemoteDataSource>(),
       sender: container.get<SyncOperationSender>(),
@@ -2715,6 +2750,7 @@ class _BgeAppState extends State<BgeApp> {
       corrections: _copyCorrections(container),
       // A copy opened from "Past copies", which a reload doesn't carry.
       past: extra is PastCopy ? extra : null,
+      onIdMoved: MovedIdLocation.recheck,
     );
   }
 
@@ -3361,6 +3397,9 @@ class _BgeAppState extends State<BgeApp> {
       date: date,
       onLocationChanged: (ctx, chosen, chosenDate) =>
           _replaceEventLocation(ctx, eventId, chosen, chosenDate),
+      // #642: the address follows the event to the server's id, with the tab
+      // and the date it names.
+      onIdMoved: MovedIdLocation.recheck,
       repository: container.get<EventRepository>(),
       session: _sessionLease(container),
       remote: _eventRemote(container),
