@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show RenderBox, ScrollDirection;
 import 'package:ui/src/banners/bge_inline_banner.dart';
 import 'package:ui/src/buttons/bge_inert_button.dart';
+import 'package:ui/src/layout/reveal_watch.dart';
 import 'package:ui_tokens/ui_tokens.dart';
 
 /// The end of a list the server has more of: the button that reads the next
@@ -44,6 +45,11 @@ import 'package:ui_tokens/ui_tokens.dart';
 ///
 /// A failure that follows a retry counts as arriving again. The scroll acts
 /// on the nearest vertical scroll view, and without one nothing moves.
+///
+/// A tap, a long press or a programmatic scroll that cuts the move short
+/// does not leave the button below the view: once it ends, the footer is
+/// brought into view again. A drag, a wheel or a key that cuts it short is
+/// the user going elsewhere, and the page stays where they take it (#233).
 ///
 /// It adds no padding round itself. Each list keeps its own.
 class BgeLoadMoreFooter extends StatefulWidget {
@@ -100,11 +106,25 @@ class _BgeLoadMoreFooterState extends State<BgeLoadMoreFooter> {
 
   bool _revealQueued = false;
 
+  /// Watches the move's animation, and makes it again when anything but the
+  /// user scrolling cut it short.
+  late final RevealWatch _revealWatch = RevealWatch(
+    stillOwns: (position) =>
+        mounted && widget.failure != null && _scrollable?.position == position,
+    // A failure that arrived again in this frame has a move queued
+    // already, and it measures everything the retry would.
+    retry: () {
+      if (!_revealQueued) _reveal();
+    },
+  );
+
   @override
   void didUpdateWidget(BgeLoadMoreFooter oldWidget) {
     super.didUpdateWidget(oldWidget);
 
     final failure = widget.failure;
+    // Gone: a move it had begun, or a retry of one, is not wanted.
+    if (failure == null) _revealWatch.stop();
     final arrives =
         failure != null &&
         (oldWidget.failure != failure ||
@@ -136,8 +156,16 @@ class _BgeLoadMoreFooterState extends State<BgeLoadMoreFooter> {
     return top < viewport.size.height && top + box.size.height > 0;
   }
 
+  @override
+  void dispose() {
+    _revealWatch.stop();
+    super.dispose();
+  }
+
   /// Scrolls the footer into the view, by the least that shows the button.
   void _reveal() {
+    // A move before this one is replaced, whether or not this one moves.
+    _revealWatch.stop();
     final scrollable = _scrollable;
     final self = context.findRenderObject();
     final viewport = scrollable?.context.findRenderObject();
@@ -183,7 +211,12 @@ class _BgeLoadMoreFooterState extends State<BgeLoadMoreFooter> {
     if (duration == Duration.zero) {
       position.jumpTo(target);
     } else {
-      position.animateTo(target, duration: duration, curve: BgeMotion.enter);
+      _revealWatch.animate(
+        position,
+        target,
+        duration: duration,
+        curve: BgeMotion.enter,
+      );
     }
   }
 

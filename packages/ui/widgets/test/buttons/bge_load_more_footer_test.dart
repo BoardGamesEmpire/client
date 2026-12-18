@@ -439,6 +439,74 @@ void main() {
       });
     }
 
+    /// The button focused at the end of a page, and a failure arriving that
+    /// pushes it below the view, with the reveal [elapsed] into its run.
+    Future<ScrollPosition> startReveal(
+      WidgetTester tester, {
+      Duration elapsed = const Duration(milliseconds: 4),
+    }) async {
+      final loading = ValueNotifier(false);
+      final failure = await pumpPage(
+        tester,
+        loading: loading,
+        rows: 14,
+        rowHeight: 90,
+      );
+      await tabUntilFocusWithin(tester, find.byKey(_buttonKey));
+      await tester.pumpAndSettle();
+      final position = positionOf(tester);
+      position.jumpTo(position.maxScrollExtent);
+      await tester.pumpAndSettle();
+      expectButtonWhole(tester);
+
+      failure.value = "Couldn't load more.";
+      await tester.pump();
+      await tester.pump(elapsed);
+      expect(
+        tester.getRect(find.byKey(_buttonKey)).bottom,
+        greaterThan(viewportOf(tester).bottom),
+        reason: 'sanity: the reveal has not yet brought the button back',
+      );
+      return position;
+    }
+
+    testWidgets('a tap early in the reveal does not leave the button off '
+        'screen', (tester) async {
+      // A bare tap in the scroll view holds the position on pointer-down,
+      // and the hold ends the reveal's animation where it stands: the
+      // focused button below the view, with nothing left to bring it back.
+      await startReveal(tester);
+
+      await tester.tapAt(const Offset(195, 300));
+      await tester.pumpAndSettle();
+
+      expectButtonWhole(tester);
+      expect(focusIsWithin(find.byKey(_buttonKey)), isTrue);
+    });
+
+    testWidgets('a drag during the reveal is left where the user takes it', (
+      tester,
+    ) async {
+      final position = await startReveal(tester);
+
+      final drag = await tester.startGesture(const Offset(195, 300));
+      await drag.moveBy(const Offset(0, 120));
+      await tester.pump();
+      await drag.moveBy(const Offset(0, 120));
+      await tester.pump();
+      await drag.up();
+      await tester.pumpAndSettle();
+      final left = position.pixels;
+      expect(
+        left,
+        lessThan(position.maxScrollExtent - 200),
+        reason: 'sanity: the drag took the page up, away from the end',
+      );
+
+      await tester.pump(const Duration(seconds: 1));
+      expect(position.pixels, left);
+    });
+
     testWidgets('with the whole footer fitting, the banner is shown whole', (
       tester,
     ) async {
