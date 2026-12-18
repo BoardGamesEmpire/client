@@ -63,17 +63,37 @@ class HomeLayoutRepositoryImpl
 
   /// [layout]'s entries as the stored JSON array. `settings` goes in as the
   /// value its text encodes, so it stays nested. Throws [ArgumentError],
-  /// naming the entry, for settings that wouldn't read back as written,
-  /// before anything is written: see [_settingsValue].
-  static String _encode(HomeLayout layout) => jsonEncode([
-    for (final entry in layout.entries)
-      {
-        'id': entry.id,
-        'hidden': entry.hidden,
-        if (entry.settings case final settings?)
-          'settings': _settingsValue(entry.id, settings),
-      },
-  ]);
+  /// naming the entry, for an entry that wouldn't read back as written,
+  /// before anything is written: a blank id or one already used, which
+  /// [_decode] drops, or settings [_settingsValue] refuses.
+  static String _encode(HomeLayout layout) {
+    final seen = <String>{};
+    for (final entry in layout.entries) {
+      if (entry.id.trim().isEmpty) {
+        throw ArgumentError.value(
+          entry.id,
+          'id',
+          'A home layout entry has a blank id',
+        );
+      }
+      if (!seen.add(entry.id)) {
+        throw ArgumentError.value(
+          entry.id,
+          'id',
+          'The home layout has more than one entry "${entry.id}"',
+        );
+      }
+    }
+    return jsonEncode([
+      for (final entry in layout.entries)
+        {
+          'id': entry.id,
+          'hidden': entry.hidden,
+          if (entry.settings case final settings?)
+            'settings': _settingsValue(entry.id, settings),
+        },
+    ]);
+  }
 
   /// The value [settings] encodes. Reading gives back `jsonEncode` of what
   /// is stored, and none for a stored null, so only that text reads back
@@ -100,7 +120,7 @@ class HomeLayoutRepositoryImpl
             'an entry with no settings has none',
       );
     }
-    if (jsonEncode(value) != settings) {
+    if (_encodable(value) != settings) {
       throw ArgumentError.value(
         settings,
         'settings',
@@ -111,16 +131,32 @@ class HomeLayoutRepositoryImpl
     return value;
   }
 
+  /// `jsonEncode` of [value], a value `jsonDecode` gave, or null for one it
+  /// can't encode: see [_finite].
+  static String? _encodable(Object? value) =>
+      _finite(value) ? jsonEncode(value) : null;
+
+  /// Whether [value], as `jsonDecode` gives it, holds no infinite number.
+  /// `jsonDecode` reads a number too large for a double, such as `1e401`, as
+  /// infinity, which `jsonEncode` refuses; nothing else it gives is refused.
+  static bool _finite(Object? value) => switch (value) {
+    final double number => number.isFinite,
+    final List<Object?> list => list.every(_finite),
+    final Map<String, Object?> map => map.values.every(_finite),
+    _ => true,
+  };
+
   /// The layout [stored] holds, or null when it holds none that make sense.
   ///
   /// Text that isn't JSON, JSON that isn't an array, and an array with no
   /// valid entry all read as no layout, so Home follows the default. Within an
   /// array, an entry is dropped when it isn't a map, its `id` isn't a
-  /// non-blank string, or its `hidden` is present but not a bool, and a later
-  /// entry with the id of one already kept is dropped for the first. An absent
-  /// `hidden` reads as false, and `settings` may be any JSON value: absent or
-  /// null means none. Each field is tested with `is`, never cast, so nothing
-  /// stored can throw.
+  /// non-blank string, its `hidden` is present but not a bool, or its
+  /// `settings` can't be encoded again (see [_encodable]), and a later entry
+  /// with the id of one already kept is dropped for the first. An absent
+  /// `hidden` reads as false, and `settings` may be any other JSON value:
+  /// absent or null means none. Each field is tested with `is`, never cast,
+  /// so nothing stored can throw.
   static HomeLayout? _decode(String stored) {
     final Object? decoded;
     try {
@@ -139,17 +175,18 @@ class HomeLayoutRepositoryImpl
       // like any other non-bool; only an absent key reads as false.
       final hidden = raw.containsKey('hidden') ? raw['hidden'] : false;
       if (hidden is! bool) continue;
+      final settings = raw['settings'];
+      final String? text;
+      if (settings == null) {
+        text = null;
+      } else {
+        text = _encodable(settings);
+        if (text == null) continue;
+      }
       // Only an entry kept claims its id, so a dropped one can't shadow a
       // valid entry of the same id after it.
       seen.add(id);
-      final settings = raw['settings'];
-      entries.add(
-        HomeLayoutEntry(
-          id,
-          hidden: hidden,
-          settings: settings == null ? null : jsonEncode(settings),
-        ),
-      );
+      entries.add(HomeLayoutEntry(id, hidden: hidden, settings: text));
     }
     return entries.isEmpty ? null : HomeLayout(entries);
   }

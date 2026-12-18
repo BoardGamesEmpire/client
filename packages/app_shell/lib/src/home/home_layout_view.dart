@@ -15,9 +15,11 @@ import 'package:observability/observability.dart';
 /// place would see the previous user's layout. A new repository starts from
 /// "not known" again, and until it has said what it holds Home draws no
 /// sections and no welcome line, so a user who customized never sees the
-/// default first. A read that fails is logged and shown as no layout: the
-/// default, never a blank page, and never rethrown, which would open the
-/// crash report.
+/// default first. A read that fails before the first layout arrives is
+/// logged and shown as no layout: the default, never a blank page. One that
+/// fails later is logged and keeps the layout already shown, rather than
+/// swapping a customized Home for the default. Neither is rethrown, which
+/// would open the crash report.
 ///
 /// With no [repository], as for a session that keeps no layouts, Home shows
 /// the default order at once and offers no Customize.
@@ -113,7 +115,9 @@ class _HomeLayoutViewState extends State<HomeLayoutView> {
       },
       onError: (Object error, StackTrace stackTrace) {
         _log.warn(
-          "Couldn't read the home layout; showing the default",
+          _known
+              ? "Couldn't read the home layout; keeping the one shown"
+              : "Couldn't read the home layout; showing the default",
           error: error,
           stackTrace: stackTrace,
         );

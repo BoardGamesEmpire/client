@@ -275,6 +275,9 @@ class _HomeLayouts implements HomeLayoutRepository {
   @override
   Future<void> clear() async => answer(null);
 
+  /// Fails every watch's read, once.
+  void fail(Object error) => _changes.addError(error);
+
   /// Ends every watch, as the real store does when its user scope pops.
   Future<void> close() => _changes.close();
 }
@@ -1893,6 +1896,63 @@ void main() {
       expect(find.byType(HomeCustomizeScreen), findsOneWidget);
     });
 
+    // A hydrate's watch is a single-subscription stream. A section hidden
+    // and shown again is a new mount whose readers listen afresh, so each
+    // mount needs a watch of its own: one kept from the first mount throws
+    // "Stream has already been listened to".
+    testWidgets('a section hidden and shown again reads its hydrate afresh', (
+      tester,
+    ) async {
+      final eventHydration = EventHydrationStatus()..started();
+      final collectionHydration = GameCollectionHydrationStatus()..started();
+      final householdHydration = HouseholdHydrationStatus()..started();
+      addTearDown(eventHydration.close);
+      addTearDown(collectionHydration.close);
+      addTearDown(householdHydration.close);
+      Future<void> pumpFrames(WidgetTester tester) async {
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+
+      HomeLayout layout({required bool hidden}) => HomeLayout([
+        HomeLayoutEntry(events, hidden: hidden),
+        HomeLayoutEntry(stats, hidden: hidden),
+      ]);
+      final layouts = _HomeLayouts(layout(hidden: false));
+      await pumpHome(
+        tester,
+        collection: _Collection(['a']),
+        collectionHydration: collectionHydration,
+        households: _Households(['h']),
+        householdHydration: householdHydration,
+        events: _Events(),
+        homeLayouts: layouts,
+        arrange: (server) => server.container
+            .registerSingleton<EventHydrationStatus>(eventHydration),
+        // A running hydrate's spinner never settles.
+        settle: false,
+      );
+      expect(find.byType(UpcomingEventsSection), findsOneWidget);
+      expect(find.byType(StatsCard), findsOneWidget);
+
+      layouts.answer(layout(hidden: true));
+      await pumpFrames(tester);
+      expect(find.byType(UpcomingEventsSection), findsNothing);
+      expect(find.byType(StatsCard), findsNothing);
+
+      layouts.answer(layout(hidden: false));
+      await pumpFrames(tester);
+      expect(tester.takeException(), isNull);
+      expect(find.byType(UpcomingEventsSection), findsOneWidget);
+      expect(find.byType(StatsCard), findsOneWidget);
+
+      // The new mounts follow the hydrates: a count once its pass lands.
+      expect(find.byKey(StatsCard.ownedKey), findsNothing);
+      collectionHydration.finished(CollectionHydrateOutcome.complete);
+      await pumpFrames(tester);
+      expect(find.byKey(StatsCard.ownedKey), findsOneWidget);
+    });
+
     group('the Settings entry', () {
       /// Settings, in an app whose settings controllers were made as the
       /// app became ready, for a session with [layouts] that can draw the
@@ -2074,6 +2134,44 @@ void main() {
             (record) =>
                 record.loggerName == 'bge.shell.home' &&
                 record.level == Level.WARNING,
+          ),
+          isNotEmpty,
+        );
+      });
+
+      testWidgets('a read that fails after a layout keeps that layout, raises '
+          'nothing, and is logged', (tester) async {
+        final records = <LogRecord>[];
+        final previousLevel = Logger.root.level;
+        Logger.root.level = Level.ALL;
+        final subscription = Logger.root.onRecord.listen(records.add);
+        addTearDown(() async {
+          await subscription.cancel();
+          Logger.root.level = previousLevel;
+        });
+        final layouts = _HomeLayouts(
+          HomeLayout(const [
+            HomeLayoutEntry(toPlay),
+            HomeLayoutEntry(stats, hidden: true),
+          ]),
+        );
+
+        await pumpView(tester, layouts);
+        final shown = drawn(tester);
+        expect(shown.first, toPlay);
+        expect(shown, isNot(contains(stats)));
+
+        layouts.fail(StateError('the layout could not be read'));
+        await tester.pump();
+
+        expect(drawn(tester), shown);
+        expect(tester.takeException(), isNull);
+        expect(
+          records.where(
+            (record) =>
+                record.loggerName == 'bge.shell.home' &&
+                record.level == Level.WARNING &&
+                record.message.contains('keeping the one shown'),
           ),
           isNotEmpty,
         );

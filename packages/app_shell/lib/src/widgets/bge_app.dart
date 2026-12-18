@@ -1387,8 +1387,11 @@ class _BgeAppState extends State<BgeApp> {
     //
     // A section is the exception, by #1369: it is resolved the first time
     // the user's layout draws it, so a hidden one never starts its readers,
-    // and then kept, so a rebuild after the pop resolves nothing again. Its
-    // first draw can still come after the pop: the layout's first word, or
+    // and then kept, so a rebuild after the pop resolves nothing again. What
+    // is kept is what the section reads, not the widget: a section hidden and
+    // shown again is a new mount, and a hydrate's watch, which a mount's
+    // readers listen to, can be listened to once. Its first draw can still
+    // come after the pop: the layout's first word, or
     // one that shows a hidden section, can mark home to draw in the same
     // turn that sign-out pops the scope. So a section not yet resolved is
     // drawn as nothing once the session's lease has ended, which it does
@@ -1404,8 +1407,8 @@ class _BgeAppState extends State<BgeApp> {
           )
         : null;
     final lease = _sessionLease(container);
-    Widget? upcomingEvents;
-    Widget? stats;
+    Widget Function()? upcomingEvents;
+    Widget Function()? stats;
     Widget Function({required bool canConnect})? newestGames;
     Widget? somethingToPlay;
 
@@ -1425,11 +1428,11 @@ class _BgeAppState extends State<BgeApp> {
               (upcomingEvents = once(
                 upcomingEvents,
                 () => _buildUpcomingEvents(container),
-              )) ??
+              ))?.call() ??
               const SizedBox.shrink(),
         if (sectionIds.contains(HomeSectionIds.stats))
           HomeSectionIds.stats: () =>
-              (stats = once(stats, () => _buildStats(container))) ??
+              (stats = once(stats, () => _buildStats(container)))?.call() ??
               const SizedBox.shrink(),
         if (sectionIds.contains(HomeSectionIds.newestGames))
           HomeSectionIds.newestGames: () =>
@@ -1495,18 +1498,28 @@ class _BgeAppState extends State<BgeApp> {
   ///
   /// The remote is optional, as the detail's is: with none, the section shows
   /// the user's own events and its empty text.
-  Widget _buildUpcomingEvents(DependencyContainer container) {
+  ///
+  /// Resolves what the section reads now, and returns it as a builder, which
+  /// gives each section a hydrate watch of its own: a section hidden and
+  /// shown again (#1369) is a new mount, whose readers listen again.
+  Widget Function() _buildUpcomingEvents(DependencyContainer container) {
     final repository = container.get<EventRepository>();
-    return UpcomingEventsSection(
+    final hydration = container.isRegistered<EventHydrationStatus>()
+        ? container.get<EventHydrationStatus>()
+        : null;
+    final onRetry = _eventsRetry(container);
+    final remote = container.isRegistered<EventRemoteDataSource>()
+        ? container.get<EventRemoteDataSource>()
+        : null;
+    final connectivity = _rootConnectivity();
+    return () => UpcomingEventsSection(
       key: ObjectKey(repository),
       repository: repository,
       households: () => _eventHouseholds(container),
-      hydration: _eventHydration(container),
-      onRetry: _eventsRetry(container),
-      remote: container.isRegistered<EventRemoteDataSource>()
-          ? container.get<EventRemoteDataSource>()
-          : null,
-      connectivity: _rootConnectivity(),
+      hydration: hydration?.watch(),
+      onRetry: onRetry,
+      remote: remote,
+      connectivity: connectivity,
       onOpen: _openEvent,
       onOpenEvents: (ctx) => unawaited(ctx.push<void>(AppRoutes.events)),
     );
@@ -1519,21 +1532,29 @@ class _BgeAppState extends State<BgeApp> {
   /// Both hydrates' statuses go in wherever they are registered. With none the
   /// card reads the cache as settled, and a "0 games" or the household prompt
   /// would show before the first hydrate had landed.
-  Widget _buildStats(DependencyContainer container) {
+  ///
+  /// A builder, with a watch of each hydrate for each card, for the reason
+  /// [_buildUpcomingEvents] gives.
+  Widget Function() _buildStats(DependencyContainer container) {
     final collection = container.get<GameCollectionRepository>();
-    return StatsCard(
+    final collectionHydration =
+        container.isRegistered<GameCollectionHydrationStatus>()
+        ? container.get<GameCollectionHydrationStatus>()
+        : null;
+    final householdHydration =
+        container.isRegistered<HouseholdHydrationStatus>()
+        ? container.get<HouseholdHydrationStatus>()
+        : null;
+    final pool = _householdRemote(container);
+    final connectivity = _rootConnectivity();
+    return () => StatsCard(
       key: ObjectKey(collection),
       collection: collection,
-      collectionHydration:
-          container.isRegistered<GameCollectionHydrationStatus>()
-          ? container.get<GameCollectionHydrationStatus>().watch()
-          : null,
+      collectionHydration: collectionHydration?.watch(),
       households: () => _eventHouseholds(container),
-      householdHydration: container.isRegistered<HouseholdHydrationStatus>()
-          ? container.get<HouseholdHydrationStatus>().watch()
-          : null,
-      pool: _householdRemote(container),
-      connectivity: _rootConnectivity(),
+      householdHydration: householdHydration?.watch(),
+      pool: pool,
+      connectivity: connectivity,
       onOpenHouseholds: (ctx) => unawaited(ctx.push<void>(AppRoutes.household)),
     );
   }

@@ -189,9 +189,10 @@ void main() {
     final before = await storedEntries();
 
     // JSON null reads back as none; the others read back in jsonEncode's
-    // form. Accepting any of them would leave a layout that reads back
-    // unequal to the one written.
-    for (final settings in ['null', '{ "a": 1 }', ' 7', '1e2']) {
+    // form, or, for a number too large for a double, which jsonDecode reads
+    // as infinity, not at all. Accepting any of them would leave a layout
+    // that reads back unequal to the one written.
+    for (final settings in ['null', '{ "a": 1 }', ' 7', '1e2', '[1e401]']) {
       await expectLater(
         layouts.write(
           HomeLayout([HomeLayoutEntry('plugin.x.news', settings: settings)]),
@@ -211,6 +212,43 @@ void main() {
     expect(await first(), HomeLayout(const [stats]));
   });
 
+  test("ids that wouldn't read back are refused, naming the entry, and what "
+      'was saved stays', () async {
+    await layouts.write(HomeLayout(const [stats]));
+    final before = await storedEntries();
+
+    // Reading drops a blank id and every entry after the first of an id, so
+    // either would leave a layout that reads back short.
+    final refused = <(HomeLayout, String)>[
+      (HomeLayout(const [newest, HomeLayoutEntry('  ')]), 'blank'),
+      (HomeLayout(const [HomeLayoutEntry('')]), 'blank'),
+      (
+        HomeLayout(const [
+          HomeLayoutEntry('core.stats'),
+          newest,
+          HomeLayoutEntry('core.stats', hidden: true),
+        ]),
+        'core.stats',
+      ),
+    ];
+    for (final (layout, named) in refused) {
+      await expectLater(
+        layouts.write(layout),
+        throwsA(
+          isA<ArgumentError>().having(
+            (error) => error.message.toString(),
+            'message',
+            contains(named),
+          ),
+        ),
+        reason: '$layout',
+      );
+    }
+
+    expect(await storedEntries(), before);
+    expect(await first(), HomeLayout(const [stats]));
+  });
+
   test('an entry without settings stores no settings key', () async {
     await layouts.write(HomeLayout(const [stats]));
 
@@ -221,19 +259,15 @@ void main() {
     ]);
   });
 
-  test("a row that isn't a JSON array reads as null", () async {
-    await insertRaw('{oops');
-    expect(await first(), isNull);
-
-    await db.customStatement("UPDATE home_layouts SET entries = '{\"id\":1}'");
-    expect(await first(), isNull);
-
-    await db.customStatement("UPDATE home_layouts SET entries = '\"text\"'");
-    expect(await first(), isNull);
-
-    await db.customStatement("UPDATE home_layouts SET entries = ''");
-    expect(await first(), isNull);
-  });
+  // One row per test: a raw write invalidates no watch, and drift briefly
+  // keeps a query's last result, so a second read in the same test could see
+  // the first row again.
+  for (final stored in ['{oops', '{"id":1}', '"text"', '']) {
+    test("a row that isn't a JSON array reads as null: '$stored'", () async {
+      await insertRaw(stored);
+      expect(await first(), isNull);
+    });
+  }
 
   test('bad entries are dropped', () async {
     await insertRaw(
@@ -324,6 +358,22 @@ void main() {
     await insertRaw('[]');
 
     expect(await first(), isNull);
+  });
+
+  test('an entry whose settings can not be encoded again is dropped, and '
+      'claims no id', () async {
+    // Written by hand: jsonDecode reads 1e401 as infinity, which jsonEncode
+    // refuses, so no encoder writes it.
+    await insertRaw(
+      '[{"id":"core.stats","settings":[1e401]},'
+      '{"id":"core.newest_games"},'
+      '{"id":"core.stats","hidden":true}]',
+    );
+
+    expect((await first())!.entries, [
+      const HomeLayoutEntry('core.newest_games'),
+      const HomeLayoutEntry('core.stats', hidden: true),
+    ]);
   });
 
   test('a duplicate id keeps its first entry', () async {
