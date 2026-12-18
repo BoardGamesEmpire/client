@@ -6,6 +6,7 @@ import 'package:events/events.dart';
 import 'package:events/l10n/events_localizations.dart';
 import 'package:events/src/widgets/event_games_footer.dart';
 import 'package:events/src/widgets/event_games_tab_scope.dart';
+import 'package:events/src/widgets/nomination_vote_groups.dart';
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
@@ -169,11 +170,11 @@ void main() {
   late FutureOr<LineupGame> Function(LineupRemoveRequest request)
   lineupRemoveAnswer;
 
-  /// What a quick look's View game asked to open (#957): the route it was
+  /// What a quick look's title asked to open (#957): the route it was
   /// asked from, and the game's id.
   final openedGames = <(Route<Object?>?, String)>[];
 
-  /// What View game does once it has been recorded: nothing, unless a test
+  /// What the title does once it has been recorded: nothing, unless a test
   /// opens a page.
   late void Function(BuildContext context, String gameId) openGameAnswer;
 
@@ -1713,9 +1714,9 @@ void main() {
       await tester.pump();
 
       for (final (game, who) in [
-        (catanMine, "You're bringing this"),
-        (catanAdas, 'Ada is bringing this'),
-        (root, 'Bo is bringing this'),
+        (catanMine, 'You offered this'),
+        (catanAdas, 'Offered by Ada'),
+        (root, 'Offered by Bo'),
       ]) {
         final reason = game.id;
         // The name once, and one line under it: who brings it (#946).
@@ -1751,7 +1752,7 @@ void main() {
           find.descendant(of: row(catanAdas.id), matching: find.text('Catan')),
         ),
         matchesSemantics(
-          label: 'Catan\nAda is bringing this',
+          label: 'Catan\nOffered by Ada',
           isButton: true,
           isFocusable: true,
           hasFocusAction: true,
@@ -1779,7 +1780,7 @@ void main() {
         detail: detailOf(roster: [me, _row('att-nn')]),
       );
 
-      expect(find.text('This person is bringing this'), findsOneWidget);
+      expect(find.text('Offered by this person'), findsOneWidget);
     });
 
     testWidgets('a pool row where Nominate is not offered ends with Take '
@@ -1805,7 +1806,7 @@ void main() {
         expect(nominateOn(catanMine.id), findsNothing);
         expect(takeBack(catanMine.id), findsOneWidget);
         expect(
-          under(catanMine.id, find.text("You're bringing this")),
+          under(catanMine.id, find.text('You offered this')),
           findsOneWidget,
         );
         // Anyone else's has nothing to press but its head.
@@ -1842,7 +1843,7 @@ void main() {
       await showGames(tester, detail: detailOf(viewer: spectator));
 
       expect(row(catanMine.id), findsOneWidget);
-      expect(find.text("You're bringing this"), findsOneWidget);
+      expect(find.text('You offered this'), findsOneWidget);
       expect(takeBack(catanMine.id), findsNothing);
     });
   });
@@ -2517,7 +2518,7 @@ void main() {
       expect(
         tester.getSemantics(name),
         matchesSemantics(
-          label: "Catan: Seafarers\nYou're bringing this",
+          label: 'Catan: Seafarers\nYou offered this',
           isButton: true,
           isFocusable: true,
           hasFocusAction: true,
@@ -4888,7 +4889,7 @@ void main() {
           await settle(tester);
           await animate(tester);
 
-          expect(find.text('Adaline is bringing this'), findsWidgets);
+          expect(find.text('Offered by Adaline'), findsWidgets);
           expect(says(landed), findsOneWidget);
         });
 
@@ -6750,11 +6751,11 @@ void main() {
       // of its own says Nominated.
       expect(
         tester.widget<Text>(nominated(azul.id)).data,
-        'Ada is bringing this · Nominated',
+        'Offered by Ada · Nominated',
       );
       expect(
         tester.widget<Text>(nominated(catanMine.id)).data,
-        "You're bringing this · Nominated",
+        'You offered this · Nominated',
       );
       expect(
         find.descendant(of: row(azul.id), matching: find.text('Nominated')),
@@ -6766,7 +6767,7 @@ void main() {
           find.descendant(of: row(azul.id), matching: find.text('Azul')),
         ),
         matchesSemantics(
-          label: 'Azul\nAda is bringing this, nominated',
+          label: 'Azul\nOffered by Ada, nominated',
           isButton: true,
           isFocusable: true,
           hasFocusAction: true,
@@ -6778,7 +6779,7 @@ void main() {
       expect(
         find.descendant(
           of: row(catanAdas.id),
-          matching: find.text('Ada is bringing this', skipOffstage: false),
+          matching: find.text('Offered by Ada', skipOffstage: false),
           skipOffstage: false,
         ),
         findsOneWidget,
@@ -6801,7 +6802,7 @@ void main() {
       expect(nominate(azul.id), findsNothing);
       expect(
         tester.widget<Text>(nominated(azul.id)).data,
-        'Ada is bringing this · Nominated',
+        'Offered by Ada · Nominated',
       );
       handle.dispose();
     });
@@ -7193,12 +7194,12 @@ void main() {
               .widget<Text>(
                 find.descendant(
                   of: row(catanMine.id),
-                  matching: find.text("You're bringing this"),
+                  matching: find.text('You offered this'),
                   skipOffstage: false,
                 ),
               )
               .data,
-          "You're bringing this",
+          'You offered this',
         );
       });
 
@@ -7245,7 +7246,7 @@ void main() {
           await chooseDate(tester, id);
           expect(
             tester.widget<Text>(nominated(catanMine.id)).data,
-            "You're bringing this · Nominated",
+            'You offered this · Nominated',
             reason: id,
           );
           expect(onPressed(tester, catanMine.id), isNotNull, reason: id);
@@ -7677,7 +7678,7 @@ void main() {
     final gone = find.byKey(EventDetailScreen.quickLookGoneKey);
     final nominate = find.byKey(EventDetailScreen.quickLookNominateKey);
     final takeBackIn = find.byKey(EventDetailScreen.quickLookTakeBackKey);
-    final openGame = find.byKey(EventDetailScreen.quickLookOpenGameKey);
+    final openGame = find.byKey(EventDetailScreen.quickLookTitleLinkKey);
     final anyButton = find.byWidgetPredicate(
       (widget) => widget is ButtonStyleButton,
       description: 'a button',
@@ -7765,7 +7766,7 @@ void main() {
 
     testWidgets('the quick look of an offered copy holds its name, platform '
         'and medium, who brings it, what it supplies, Nominate, Take back and '
-        'View game', (tester) async {
+        'a title that opens the game', (tester) async {
       final handle = tester.ensureSemantics();
       final seafarers = _game('o-1', 'att-me', 'Catan', subtitle: 'Seafarers');
       served = [seafarers, azul];
@@ -7778,7 +7779,7 @@ void main() {
       expect(
         tester.getSemantics(head(seafarers.id)),
         isSemantics(
-          label: "Catan: Seafarers\nYou're bringing this",
+          label: 'Catan: Seafarers\nYou offered this',
           isButton: true,
           isFocusable: true,
           hasTapAction: true,
@@ -7805,7 +7806,7 @@ void main() {
         tester.getSemantics(where).getSemanticsData().label,
         contains('Tabletop, Physical'),
       );
-      expect(inQuickLook(find.text("You're bringing this")), findsOneWidget);
+      expect(inQuickLook(find.text('You offered this')), findsOneWidget);
       expect(
         inQuickLook(find.text('Supplies a nomination: For the whole event')),
         findsOneWidget,
@@ -7813,11 +7814,72 @@ void main() {
       expect(inQuickLook(nominate), findsOneWidget);
       expect(inQuickLook(takeBackIn), findsOneWidget);
       expect(inQuickLook(openGame), findsOneWidget);
+      expect(find.text('View game'), findsNothing);
       expect(
         tester.getSemantics(openGame),
-        isSemantics(label: 'View game: Catan: Seafarers', isButton: true),
+        isSemantics(
+          label: 'Catan: Seafarers',
+          hint: "Opens the game's page",
+          isLink: true,
+          hasTapAction: true,
+        ),
       );
       handle.dispose();
+    });
+
+    testWidgets("an offered copy's quick look says its players and play "
+        'time (#1280)', (tester) async {
+      final handle = tester.ensureSemantics();
+      served = [
+        catanMine.copyWith(
+          minPlayers: 2,
+          maxPlayers: 4,
+          minPlayTime: 30,
+          maxPlayTime: 45,
+        ),
+        azul.copyWith(maxPlayTime: 120),
+      ];
+      await showGames(tester);
+
+      await openQuickLook(tester, catanMine.id);
+      final line = inQuickLook(
+        find.text('2–4 players · Play time 30–45 min'),
+      );
+      expect(line, findsOneWidget);
+      // Under the platform, and over who brings it.
+      expect(
+        tester.getTopLeft(line).dy,
+        allOf(
+          greaterThan(
+            tester.getTopLeft(inQuickLook(find.text('Tabletop · Physical'))).dy,
+          ),
+          lessThan(
+            tester.getTopLeft(inQuickLook(find.text('You offered this'))).dy,
+          ),
+        ),
+      );
+      expect(
+        tester.getSemantics(line).getSemanticsData().label,
+        contains('2 to 4 players, Play time, 30 to 45 minutes'),
+      );
+      await closeQuickLook(tester);
+
+      // Only its longest play time known.
+      await openQuickLook(tester, azul.id);
+      expect(
+        inQuickLook(find.text('Play time up to 2 hr')),
+        findsOneWidget,
+      );
+      handle.dispose();
+    });
+
+    testWidgets("an offered copy's quick look with neither players nor play "
+        'time known says nothing of them (#1280)', (tester) async {
+      await showGames(tester);
+      await openQuickLook(tester, catanMine.id);
+
+      expect(inQuickLook(find.textContaining('players')), findsNothing);
+      expect(inQuickLook(find.textContaining('Play time')), findsNothing);
     });
 
     testWidgets("Take back beside Nominate says in the quick look why it's "
@@ -8220,7 +8282,7 @@ void main() {
       );
     });
 
-    testWidgets('View game opens the page once, however often it is pressed '
+    testWidgets('the title opens the page once, however often it is pressed '
         'while the page arrives', (tester) async {
       await showGames(tester);
       await openQuickLook(tester, catanMine.id);
@@ -8233,7 +8295,20 @@ void main() {
       expect(openedGames, hasLength(1));
     });
 
-    testWidgets('View game opens the page again once the one it opened left '
+    testWidgets('two presses on the title in one frame open one page', (
+      tester,
+    ) async {
+      await showGames(tester);
+      await openQuickLook(tester, catanMine.id);
+
+      await tester.tap(openGame);
+      await tester.tap(openGame);
+      await tester.pump();
+
+      expect(openedGames, hasLength(1));
+    });
+
+    testWidgets('the title opens the page again once the one it opened left '
         'before it arrived (#1102)', (tester) async {
       openGameAnswer = (context, _) => Navigator.of(context).push(
         MaterialPageRoute<void>(builder: (_) => const Scaffold()),
@@ -8307,7 +8382,7 @@ void main() {
       await tester.ensureVisible(head(catanMine.id));
       await tester.pump();
 
-      const label = "Catan\nYou're bringing this";
+      const label = 'Catan\nYou offered this';
       tester.semantics.tap(
         find.semantics.byPredicate(
           (node) =>
@@ -8416,7 +8491,7 @@ void main() {
       expect(remote.takeBacks, hasLength(1));
     });
 
-    testWidgets("View game opens the game's page, and the quick look goes "
+    testWidgets("the title opens the game's page, and the quick look goes "
         'once the page has arrived', (tester) async {
       const page = Key('game page');
       openGameAnswer = (context, _) => Navigator.of(context).push(
@@ -10305,6 +10380,68 @@ void main() {
         await tester.ensureVisible(row(catanMine.id));
         await tester.pumpAndSettle();
         expect(row(catanMine.id), findsOneWidget);
+      },
+    );
+
+    auditScreen(
+      "EventDetailScreen, an offered copy's quick look, whose title opens the "
+      "game's page (#1279)",
+      build: (theme) => harness(detail: detailOf(), theme: theme),
+      arrange: (tester) async {
+        await arrangeGames(tester);
+        await tester.ensureVisible(head(catanMine.id));
+        await tester.pumpAndSettle();
+        await tester.tap(head(catanMine.id));
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(EventDetailScreen.quickLookTitleLinkKey),
+          findsOneWidget,
+        );
+      },
+    );
+
+    auditScreen(
+      "EventDetailScreen, a nomination's quick look, with who voted by vote "
+      'and View all (#1283)',
+      build: (theme) => harness(detail: detailOf(), theme: theme),
+      arrange: (tester) async {
+        nominationsAnswer = (_) => [
+          nominationOf('n-1', azul).copyWith(
+            votes: const [
+              EventNominationVote(
+                id: 'v-1',
+                attendeeId: 'att-ada',
+                voteType: VoteType.forGame,
+                eligible: true,
+                comment: 'A classic',
+              ),
+              EventNominationVote(
+                id: 'v-2',
+                attendeeId: 'att-me',
+                voteType: VoteType.against,
+                eligible: false,
+              ),
+            ],
+          ),
+        ];
+        await arrangeGames(tester);
+        await chooseSection(tester, EventGamesSection.nominations);
+        await tester.pumpAndSettle();
+        final head = find.byKey(EventDetailScreen.nominationRowHeadKey('n-1'));
+        await tester.ensureVisible(head);
+        await tester.pumpAndSettle();
+        await tester.tap(head);
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(
+            EventDetailScreen.quickLookVoteGroupKey(VoteGroupKind.forGame),
+          ),
+          findsOneWidget,
+        );
+        await tester.ensureVisible(
+          find.byKey(EventDetailScreen.quickLookVotersKey),
+        );
+        await tester.pumpAndSettle();
       },
     );
 

@@ -545,7 +545,7 @@ class _LineupGamePicker extends StatelessWidget {
               who: game.attendeeId == viewerId
                   ? l10n.eventsGamesYours
                   : l10n.eventsGamesTheirs(
-                      names[game.attendeeId] ?? l10n.eventsAttendeeSomeoneStart,
+                      names[game.attendeeId] ?? l10n.eventsAttendeeSomeone,
                     ),
               // In the second person on the viewer's own, as the pool's
               // rows say it.

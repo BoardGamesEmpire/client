@@ -2465,7 +2465,7 @@ void main() {
           tester.widget<MaterialApp>(find.byType(MaterialApp)).routerConfig!
               as GoRouter;
 
-      testWidgets("a quick look's View game pushes /games/:id", (
+      testWidgets("a quick look's title link pushes /games/:id", (
         tester,
       ) async {
         final remote = _MockEventRemote();
@@ -2503,7 +2503,7 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.byKey(EventDetailScreen.quickLookKey), findsOneWidget);
 
-        await tester.tap(find.byKey(EventDetailScreen.quickLookOpenGameKey));
+        await tester.tap(find.byKey(EventDetailScreen.quickLookTitleLinkKey));
         await tester.pumpAndSettle();
 
         expect(find.byType(GameDetailScreen), findsOneWidget);
@@ -2525,7 +2525,7 @@ void main() {
         expect(find.byType(EventDetailScreen), findsOneWidget);
       });
 
-      testWidgets('without a games server the quick look offers no View game', (
+      testWidgets("without a games server the quick look's title is no link", (
         tester,
       ) async {
         final remote = _MockEventRemote();
@@ -2563,7 +2563,7 @@ void main() {
 
         expect(find.byKey(EventDetailScreen.quickLookKey), findsOneWidget);
         expect(
-          find.byKey(EventDetailScreen.quickLookOpenGameKey),
+          find.byKey(EventDetailScreen.quickLookTitleLinkKey),
           findsNothing,
         );
       });

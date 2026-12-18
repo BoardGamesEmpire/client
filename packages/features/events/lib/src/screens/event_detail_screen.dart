@@ -49,6 +49,7 @@ import 'package:events/src/widgets/event_invites_section.dart';
 import 'package:events/src/widgets/event_labels.dart';
 import 'package:events/src/widgets/event_rsvp_controls.dart';
 import 'package:events/src/widgets/held_press.dart';
+import 'package:events/src/widgets/nomination_vote_groups.dart';
 import 'package:events/src/widgets/rsvp_note_dialog.dart';
 import 'package:flutter/foundation.dart' show setEquals;
 import 'package:flutter/material.dart';
@@ -176,7 +177,8 @@ typedef OpenEventGame = void Function(BuildContext context, String gameId);
 /// ([EventGamesTab], #516). The pool isn't cached: the [EventGamesBloc] holds
 /// what was read last, and the tab filters it on the device. A pool row's
 /// cover and lines open its quick look (#957), a pop-up of the copy's place in
-/// this event, with its writes and, through [onOpenGame], View game.
+/// this event, with its writes and, through [onOpenGame], a title that
+/// opens the game's page (#1279).
 ///
 /// On an event of two or more dates, a row of them above the sub-tabs
 /// chooses which the tab shows (#1042): every date, or one. Lineup and
@@ -747,9 +749,10 @@ class EventDetailScreen extends StatelessWidget {
   /// Key on the quick look's line saying its entry has left (#957).
   static const Key quickLookGoneKey = Key('event_detail.quick_look_gone');
 
-  /// Key on the quick look's View game (#957).
-  static const Key quickLookOpenGameKey = Key(
-    'event_detail.quick_look_open_game',
+  /// Key on the quick look's title, where it is the link to the game's page
+  /// (#957, #1279).
+  static const Key quickLookTitleLinkKey = Key(
+    'event_detail.quick_look_title_link',
   );
 
   /// Key on the Nominate in an offered copy's quick look (#957).
@@ -789,8 +792,14 @@ class EventDetailScreen extends StatelessWidget {
     'event_detail.quick_look_close_vote',
   );
 
-  /// Key on *Who voted* in a nomination's quick look (#957).
+  /// Key on *View all*, which opens who voted, in a nomination's quick look
+  /// (#957, #1283).
   static const Key quickLookVotersKey = Key('event_detail.quick_look_voters');
+
+  /// Key on one group of who voted in a nomination's quick look, by its
+  /// [kind] (#1283).
+  static Key quickLookVoteGroupKey(VoteGroupKind kind) =>
+      ValueKey<String>('event_detail.quick_look_vote_group.${kind.name}');
 
   /// Key on *See in lineup* in the quick look of a nomination that put its
   /// game in the lineup (#519).
@@ -1226,11 +1235,11 @@ class EventDetailScreen extends StatelessWidget {
   )?
   onOfferGames;
 
-  /// Opens a game's page from a Games tab quick look's View game (#957),
+  /// Opens a game's page from a Games tab quick look's title (#957, #1279),
   /// with the quick look's own context, which outlives the row it was
   /// opened from, and the game's id: the feature package doesn't know the
   /// route table. The quick look stays until the page has arrived over it
-  /// (`showBgePopup`). Null offers no View game.
+  /// (`showBgePopup`). Null leaves the title plain text.
   final OpenEventGame? onOpenGame;
 
   /// Opens the profile of a person on the roster, with the row's context and

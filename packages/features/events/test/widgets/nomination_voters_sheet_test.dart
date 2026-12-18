@@ -61,9 +61,10 @@ EventNomination _nomination(
   createdAt: kItemInstant,
 );
 
-/// Who voted on a nomination (#517): each vote, its voter and its note, the
-/// votes that don't count struck through, and counts alone where the roster
-/// is withheld (#462).
+/// Who voted on a nomination (#517): each vote, its voter and its note, and
+/// the votes that don't count struck through (#462). Opened from View all,
+/// under the vote groups in the quick look (#1283), which the groups' own
+/// tests cover.
 void main() {
   final now = DateTime(2026, 10, 23, 18);
 
@@ -150,8 +151,8 @@ void main() {
     await tester.pump(const Duration(seconds: 1));
   }
 
-  /// Opens `n-1`'s quick look from its row, where *Who voted* is (#946,
-  /// #957).
+  /// Opens `n-1`'s quick look from its row, where View all is (#946, #957,
+  /// #1283).
   Future<void> openQuickLook(WidgetTester tester) async {
     final head = find.byKey(EventDetailScreen.nominationRowHeadKey('n-1'));
     await tester.ensureVisible(head);
@@ -166,7 +167,8 @@ void main() {
 
   /// Shows [detail] (the viewer's, by default) on the Games tab in a
   /// phone's window, where the pop-ups are sheets, and opens who voted on
-  /// `n-1` from its quick look.
+  /// `n-1` from its quick look's View all, which shows for a note or for a
+  /// group that leaves names out.
   Future<void> openVoters(
     WidgetTester tester, {
     EventDetail? detail,
@@ -204,8 +206,9 @@ void main() {
   TextStyle? styleOf(WidgetTester tester, Finder text) =>
       tester.widget<Text>(text).style;
 
-  testWidgets('who voted counts every vote, and lists each with its voter '
-      'and its note', (tester) async {
+  testWidgets('who voted lists every vote, with its voter and its note', (
+    tester,
+  ) async {
     nominations = [
       _nomination(
         'n-1',
@@ -221,8 +224,8 @@ void main() {
 
     await openVoters(tester);
 
-    // The button counted them all, the one that doesn't count included.
-    expect(find.text('Who voted (4)'), findsOneWidget);
+    // Ada's note brings View all.
+    expect(find.text('View all'), findsOneWidget);
     expect(inSheet('Who voted on Catan'), findsOneWidget);
     expect(inSheet('1 for · 1 against · 1 interested'), findsOneWidget);
     for (final line in [
@@ -254,7 +257,8 @@ void main() {
         'n-1',
         votes: [
           _vote('att-me', VoteType.forGame, eligible: false),
-          _vote('att-ada', VoteType.against),
+          // A note, so that View all shows.
+          _vote('att-ada', VoteType.against, comment: 'Too long'),
         ],
       ),
     ];
@@ -293,7 +297,10 @@ void main() {
     tester,
   ) async {
     nominations = [
-      _nomination('n-1', votes: [_vote('att-ada', VoteType.forGame)]),
+      _nomination(
+        'n-1',
+        votes: [_vote('att-ada', VoteType.forGame, comment: 'A classic')],
+      ),
     ];
 
     await openVoters(tester);
@@ -302,63 +309,7 @@ void main() {
     expect(find.textContaining('Struck-through'), findsNothing);
   });
 
-  testWidgets('who voted shows counts only where the roster is withheld', (
-    tester,
-  ) async {
-    nominations = [
-      _nomination(
-        'n-1',
-        votes: [
-          _vote('att-ada', VoteType.forGame, comment: 'A classic'),
-          _vote('att-me', VoteType.against),
-          _vote('att-bo', VoteType.interested, eligible: false),
-        ],
-      ),
-    ];
-
-    // Read and withheld: the server sends no roster to this viewer.
-    await openVoters(tester, detail: detailOf(roster: const []));
-
-    expect(find.text('Who voted (3)'), findsOneWidget);
-    expect(inSheet('1 for · 1 against · 0 interested'), findsOneWidget);
-    expect(inSheet("Who voted isn't shown to you."), findsOneWidget);
-    for (final line in [
-      'This person: For',
-      'You: Against',
-      'A classic',
-      'This person: Interested',
-    ]) {
-      expect(inSheet(line), findsNothing, reason: line);
-    }
-    // Who voted (3) beside a tally of 2 is explained, in words that draw on
-    // no struck-through line, since none is drawn.
-    final note = inSheet(
-      "Some votes don't count: their voter has left, or this event doesn't "
-      'count them yet.',
-    );
-    expect(note, findsOneWidget);
-    expect(
-      tester.getRect(note).bottom,
-      lessThanOrEqualTo(
-        tester.getRect(inSheet("Who voted isn't shown to you.")).top,
-      ),
-    );
-    expect(find.textContaining('Struck-through'), findsNothing);
-  });
-
-  testWidgets('where the roster is withheld and every vote counts, no note '
-      'is shown', (tester) async {
-    nominations = [
-      _nomination('n-1', votes: [_vote('att-ada', VoteType.forGame)]),
-    ];
-
-    await openVoters(tester, detail: detailOf(roster: const []));
-
-    expect(inSheet("Who voted isn't shown to you."), findsOneWidget);
-    expect(find.textContaining("don't count"), findsNothing);
-  });
-
-  testWidgets('who voted is not offered on a nomination with no votes', (
+  testWidgets('View all is not offered on a nomination with no votes', (
     tester,
   ) async {
     nominations = [_nomination('n-1', votes: const [])];
@@ -454,17 +405,20 @@ void main() {
     });
 
     testWidgets('who voted is named for its game, and hands focus back to '
-        'its button as it closes', (tester) async {
+        'View all as it closes', (tester) async {
       final handle = tester.ensureSemantics();
       nominations = [
-        _nomination('n-1', votes: [_vote('att-ada', VoteType.forGame)]),
+        _nomination(
+          'n-1',
+          votes: [_vote('att-ada', VoteType.forGame, comment: 'A classic')],
+        ),
       ];
 
       await openVoters(tester);
 
       expect(
         tester.getSemantics(find.byKey(EventDetailScreen.quickLookVotersKey)),
-        isSemantics(label: 'Who voted on Catan: 1 vote', isButton: true),
+        isSemantics(label: 'View all votes on Catan', isButton: true),
       );
       expect(
         tester.getSemantics(inSheet('Who voted on Catan')),

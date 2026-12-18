@@ -61,11 +61,13 @@ EventNominationVote _vote(
   String attendeeId,
   VoteType type, {
   bool eligible = true,
+  String? comment,
 }) => EventNominationVote(
   id: 'v-$attendeeId',
   attendeeId: attendeeId,
   voteType: type,
   eligible: eligible,
+  comment: comment,
 );
 
 /// A nomination of `e-1`, by Bo from Ada's Catan (`o-1`), for the whole
@@ -192,7 +194,7 @@ void main() {
   /// A detail read held until a test completes it, while set.
   Completer<EventSnapshot>? heldRead;
 
-  /// Each game page a quick look's View game asked for (#957): the route it
+  /// Each game page a quick look's title asked for (#957): the route it
   /// was asked from, and the game's id.
   final openedGames = <(Route<Object?>?, String)>[];
 
@@ -200,7 +202,7 @@ void main() {
   /// shell's cover observer (#1072), as the app's shell has.
   final shell = GlobalKey<NavigatorState>();
 
-  /// What View game does once it has been recorded: nothing, unless a test
+  /// What the title does once it has been recorded: nothing, unless a test
   /// opens a page.
   late void Function(BuildContext context, String gameId) openGameAnswer;
 
@@ -1530,8 +1532,8 @@ void main() {
         final elsewhere = Focus.of(
           tester.element(
             find.descendant(
-              of: find.byKey(EventDetailScreen.quickLookOpenGameKey),
-              matching: find.text('View game'),
+              of: find.byKey(EventDetailScreen.quickLookTitleLinkKey),
+              matching: find.byType(Text),
             ),
           ),
         )..requestFocus();
@@ -1853,7 +1855,7 @@ void main() {
 
       await showGames(tester, detail: as(host));
       await openQuickLook(tester, 'n-1');
-      await tester.tap(closeVoteIn);
+      await press(tester, closeVoteIn);
       await animate(tester);
 
       expect(remote.resolutions, isEmpty);
@@ -1923,13 +1925,16 @@ void main() {
         // The quick look's line, where there is one.
         expect(
           line == null
-              ? inQuickLook(find.textContaining('Interested '))
+              // Not the Interested group's heading (#1283).
+              ? inQuickLook(
+                  find.textContaining(RegExp("^Interested (counts|isn't)")),
+                )
               : textIn(line),
           line == null ? findsNothing : findsOneWidget,
           reason: weight.name,
         );
 
-        await tester.tap(closeVoteIn);
+        await press(tester, closeVoteIn);
         await animate(tester);
 
         expect(
@@ -3976,7 +3981,7 @@ void main() {
 
     final gone = find.byKey(EventDetailScreen.quickLookGoneKey);
     final lines = quickLookLines;
-    final openGame = find.byKey(EventDetailScreen.quickLookOpenGameKey);
+    final openGame = find.byKey(EventDetailScreen.quickLookTitleLinkKey);
     final voteIn = inQuickLook(find.byType(SegmentedButton<VoteType>));
     Finder confirmDecision() =>
         find.byKey(EventDetailScreen.hostDecisionConfirmKey);
@@ -4108,7 +4113,7 @@ void main() {
         });
       }
 
-      testWidgets('the lineup quick look opened from it offers View game, and '
+      testWidgets('the lineup quick look opened from it links its title, and '
           'the page it opens shows with no pop-up over it (#1072)', (
         tester,
       ) async {
@@ -4151,7 +4156,7 @@ void main() {
         );
       });
 
-      testWidgets('at 320×640 and 200% text, it lays out beside Who voted '
+      testWidgets('at 320×640 and 200% text, it lays out beside View all '
           'with no overflow', (tester) async {
         useViewSize(tester, const Size(320, 640));
         tester.platformDispatcher.textScaleFactorTestValue =
@@ -4164,7 +4169,8 @@ void main() {
             title: _longTitle,
             status: NominationStatus.passed,
             elevatedTo: (id: 'l-1', occurrenceId: null),
-            votes: [_vote('att-ada', VoteType.forGame)],
+            // A note, so that View all shows.
+            votes: [_vote('att-ada', VoteType.forGame, comment: 'A classic')],
           ),
         ];
         lineupAnswer = (_) => [_lineupGame('l-1', nominationId: 'n-1')];
@@ -4311,13 +4317,16 @@ void main() {
               'n-1',
               status: NominationStatus.passed,
               elevatedTo: (id: 'l-1', occurrenceId: null),
-              votes: [_vote('att-ada', VoteType.forGame)],
+              // A note, so that View all shows.
+              votes: [
+                _vote('att-ada', VoteType.forGame, comment: 'A classic'),
+              ],
             ),
           ];
           final handle = tester.ensureSemantics();
           await showGames(tester);
           await openQuickLook(tester, 'n-1');
-          // Who voted, then See in lineup, as Tab reaches them.
+          // View all, then See in lineup, as Tab reaches them.
           final voters = focusOf(tester, votersIn)..requestFocus();
           await tester.pump();
           focusOf(tester, lineupIn).requestFocus();
@@ -4330,7 +4339,7 @@ void main() {
           await tester.sendKeyEvent(LogicalKeyboardKey.escape);
           await animate(tester);
 
-          // Not Who voted, where the closing put it back.
+          // Not View all, where the closing put it back.
           expect(voters.hasFocus, isFalse);
           expectOnLines(tester);
           handle.dispose();
@@ -4415,7 +4424,7 @@ void main() {
     testWidgets("a nomination's quick look holds who nominated it, whose "
         'copy, its scope, status, tally spoken without symbols, how '
         "Interested counts, the viewer's vote, when voting closes, a pause, "
-        'Who voted, Withdraw and View game', (tester) async {
+        'who voted by vote, Withdraw and the title link', (tester) async {
       final handle = tester.ensureSemantics();
       nominationsAnswer = (_) => [
         // The viewer's own, of Ada's Catan, open, with their vote on it.
@@ -4425,7 +4434,7 @@ void main() {
           deadline: DateTime(2026, 10, 25, 20),
           votes: [
             _vote('att-me', VoteType.forGame),
-            _vote('att-ada', VoteType.against),
+            _vote('att-ada', VoteType.against, comment: 'Too long'),
             _vote('att-nn', VoteType.interested),
           ],
         ),
@@ -4480,9 +4489,20 @@ void main() {
       expect(tester.widget<SegmentedButton<VoteType>>(voteIn).selected, {
         VoteType.forGame,
       });
+      // Who voted, by vote, and View all for Ada's note.
+      for (final line in [
+        'For (1)',
+        'You',
+        'Interested (1)',
+        'This person',
+        'Against (1)',
+        'Ada',
+      ]) {
+        expect(textIn(line), findsOneWidget, reason: line);
+      }
       expect(
         tester.getSemantics(votersIn),
-        isSemantics(label: 'Who voted on Catan: 3 votes', isButton: true),
+        isSemantics(label: 'View all votes on Catan', isButton: true),
       );
       expect(
         tester.getSemantics(withdrawIn),
@@ -4490,7 +4510,12 @@ void main() {
       );
       expect(
         tester.getSemantics(openGame),
-        isSemantics(label: 'View game: Catan', isButton: true),
+        isSemantics(
+          label: 'Catan',
+          hint: "Opens the game's page",
+          isLink: true,
+          hasTapAction: true,
+        ),
       );
       await tester.tap(openGame);
       await tester.pump();
@@ -4513,7 +4538,9 @@ void main() {
       }
       expect(voteIn, findsNothing);
       expect(withdrawIn, findsNothing);
-      expect(inQuickLook(votersIn), findsOneWidget);
+      // One voter and no note: the group says it all, with no View all.
+      expect(textIn('For (1)'), findsOneWidget);
+      expect(inQuickLook(votersIn), findsNothing);
       handle.dispose();
     });
 
@@ -4753,18 +4780,49 @@ void main() {
       handle.dispose();
     });
 
-    testWidgets('Who voted, opened from the quick look, hands focus back to it '
-        'on close', (tester) async {
+    testWidgets("a nomination's quick look says its copy's players and play "
+        'time, where the pool holds the copy (#1280)', (tester) async {
+      pool = [
+        catanAdas.copyWith(
+          minPlayers: 3,
+          maxPlayers: 3,
+          minPlayTime: 60,
+          maxPlayTime: 120,
+        ),
+        azulMine,
+      ];
+      nominationsAnswer = (_) => [
+        _nomination('n-1'),
+        // Supplied from a copy the pool doesn't hold.
+        _nomination('n-2', title: 'Root', from: 'o-gone'),
+      ];
+      await showGames(tester);
+
+      await openQuickLook(tester, 'n-1');
+      expect(textIn('3 players · Play time 1–2 hr'), findsOneWidget);
+      await closeQuickLook(tester);
+
+      await openQuickLook(tester, 'n-2');
+      expect(tester.takeException(), isNull);
+      expect(inQuickLook(find.textContaining('players')), findsNothing);
+      expect(inQuickLook(find.textContaining('Play time')), findsNothing);
+    });
+
+    testWidgets('who voted, opened from View all in the quick look, hands '
+        'focus back to it on close', (tester) async {
       final handle = tester.ensureSemantics();
       nominationsAnswer = (_) => [
-        _nomination('n-1', votes: [_vote('att-ada', VoteType.forGame)]),
+        _nomination(
+          'n-1',
+          votes: [_vote('att-ada', VoteType.forGame, comment: 'A classic')],
+        ),
       ];
       await showGames(tester);
       await openQuickLook(tester, 'n-1');
       final voters = find.text('Who voted on Catan');
 
       // By a pointer.
-      await tester.tap(votersIn);
+      await press(tester, votersIn);
       await animate(tester);
       expect(voters, findsOneWidget);
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
@@ -4776,12 +4834,12 @@ void main() {
       // By a screen reader's activation, with focus left elsewhere.
       final elsewhere = Focus.of(
         tester.element(
-          find.descendant(of: openGame, matching: find.text('View game')),
+          find.descendant(of: openGame, matching: find.byType(Text)),
         ),
       )..requestFocus();
       await tester.pump();
       expect(elsewhere.hasPrimaryFocus, isTrue);
-      screenReaderTap(tester, 'Who voted on Catan: 1 vote');
+      screenReaderTap(tester, 'View all votes on Catan');
       await animate(tester);
       expect(voters, findsOneWidget);
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
@@ -4790,6 +4848,81 @@ void main() {
       expect(quickLook, findsOneWidget);
       expect(focusOf(tester, votersIn).hasPrimaryFocus, isTrue);
       handle.dispose();
+    });
+
+    // View all goes as soon as the groups say everything, as when a read
+    // drops the only note: the lines take its focus, as they take See in
+    // lineup's (#1073).
+    group('View all leaving under focus (#1283)', () {
+      setUp(() {
+        nominationsAnswer = (_) => [
+          _nomination(
+            'n-1',
+            votes: [_vote('att-ada', VoteType.forGame, comment: 'A classic')],
+          ),
+        ];
+      });
+
+      /// A nominations read with the note gone, so View all goes.
+      Future<void> dropTheNote(WidgetTester tester) async {
+        nominationsAnswer = (_) => [
+          _nomination('n-1', votes: [_vote('att-ada', VoteType.forGame)]),
+        ];
+        blocOf<EventNominationsBloc>(
+          tester,
+        ).add(const EventNominationsRequested('e-1'));
+        await animate(tester);
+        expect(votersIn, findsNothing);
+      }
+
+      void expectOnLines(WidgetTester tester) {
+        expect(
+          FocusManager.instance.primaryFocus?.debugLabel,
+          'Quick look nomination',
+        );
+        expect(
+          linesNode(tester),
+          isSemantics(isFocusable: true, isFocused: true),
+        );
+      }
+
+      testWidgets('View all leaving while focused hands focus to the lines', (
+        tester,
+      ) async {
+        final handle = tester.ensureSemantics();
+        await showGames(tester);
+        await openQuickLook(tester, 'n-1');
+        final focus = focusOf(tester, votersIn)..requestFocus();
+        await tester.pump();
+        expect(focus.hasPrimaryFocus, isTrue);
+
+        await dropTheNote(tester);
+
+        expect(quickLook, findsOneWidget);
+        expectOnLines(tester);
+        expect(headFocus(tester, 'n-1').hasFocus, isFalse);
+        handle.dispose();
+      });
+
+      testWidgets('View all leaving while its list is open hands focus to '
+          'the lines on close', (tester) async {
+        final handle = tester.ensureSemantics();
+        await showGames(tester);
+        await openQuickLook(tester, 'n-1');
+        screenReaderTap(tester, 'View all votes on Catan');
+        await animate(tester);
+        expect(find.text('Who voted on Catan'), findsOneWidget);
+
+        await dropTheNote(tester);
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await animate(tester);
+
+        expect(find.text('Who voted on Catan'), findsNothing);
+        expect(quickLook, findsOneWidget);
+        expectOnLines(tester);
+        expect(headFocus(tester, 'n-1').hasFocus, isFalse);
+        handle.dispose();
+      });
     });
 
     testWidgets("a decision's outcome is said inside the pop-up", (
@@ -4876,12 +5009,13 @@ void main() {
       addTearDown(offline.dispose);
       pool = [_game('o-1', 'att-ada', _longTitle), azulMine];
       final votes = [
-        _vote('att-ada', VoteType.forGame),
+        // A note, so that View all shows.
+        _vote('att-ada', VoteType.forGame, comment: 'A classic'),
         _vote('att-me', VoteType.interested),
       ];
       nominationsAnswer = (_) => [
-        // The host's own, open, past its deadline: the vote control, Who
-        // voted, Withdraw and Close vote.
+        // The host's own, open, past its deadline: the vote control, View
+        // all, Withdraw and Close vote.
         _nomination(
           'n-1',
           title: _longTitle,
@@ -4890,7 +5024,7 @@ void main() {
           deadline: DateTime(2026, 10, 22, 20),
           votes: votes,
         ),
-        // The host's own, awaiting approval: Who voted, Withdraw, Approve
+        // The host's own, awaiting approval: View all, Withdraw, Approve
         // and Reject.
         _nomination(
           'n-2',
@@ -5113,7 +5247,7 @@ void main() {
       }
     });
 
-    testWidgets('Withdraw, beside who voted in the quick look, and its '
+    testWidgets('Withdraw, under who voted in the quick look, and its '
         'dialog fit at 320dp and 200% text', (tester) async {
       useViewSize(tester, const Size(320, 640));
       tester.platformDispatcher.textScaleFactorTestValue =
@@ -5126,7 +5260,8 @@ void main() {
           title: _longTitle,
           by: 'att-me',
           from: 'o-2',
-          votes: [_vote('att-ada', VoteType.forGame)],
+          // A note, so that View all shows.
+          votes: [_vote('att-ada', VoteType.forGame, comment: 'A classic')],
         ),
       ];
 
@@ -5140,7 +5275,7 @@ void main() {
         expect(tester.getRect(control).right, lessThanOrEqualTo(320));
       }
 
-      await tester.tap(withdrawIn);
+      await press(tester, withdrawIn);
       await animate(tester);
 
       expect(tester.takeException(), isNull);

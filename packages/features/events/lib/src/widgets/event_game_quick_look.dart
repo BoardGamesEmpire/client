@@ -21,12 +21,15 @@ import 'package:events/src/widgets/event_games_tab_scope.dart';
 import 'package:events/src/widgets/event_labels.dart';
 import 'package:events/src/widgets/event_lineup_section.dart';
 import 'package:events/src/widgets/game_name.dart';
+import 'package:events/src/widgets/game_play_facts.dart';
 import 'package:events/src/widgets/lineup_row_controls.dart';
 import 'package:events/src/widgets/nomination_filters_sheet.dart';
 import 'package:events/src/widgets/nomination_row_controls.dart';
+import 'package:events/src/widgets/nomination_vote_groups.dart';
 import 'package:events/src/widgets/pool_row_controls.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:game_filters/game_filters.dart' show GameFiltersLocalizations;
 import 'package:models/domain.dart';
 import 'package:ui/ui.dart';
 import 'package:ui_tokens/ui_tokens.dart';
@@ -92,7 +95,7 @@ final class LineupEntry extends EventGameEntry {
 /// The tab knows a quick look is open until it closes
 /// ([EventGamesTabController.quickLookOpened]), and its lists hand no focus
 /// on meanwhile. Completes once it has closed, or has gone under a page
-/// View game opened.
+/// its title opened.
 Future<void> showEventGameQuickLook(
   BuildContext context, {
   required EventGameEntry entry,
@@ -136,66 +139,68 @@ Future<void> showEventGameQuickLook(
 ///
 /// Every form shares one frame: the cover and the name as its heading, the
 /// form's lines as one node and its controls, one online-only note for its
-/// writes while offline, the outcome banners, then View game, which opens
-/// the game's page ([EventGamesTabController.openGame]) from the quick
-/// look's own context, as Home's does: the row it was opened from can leave
-/// while it is open. The quick look stays until the page has arrived over it
-/// (`showBgePopup`), so View game opens one page while it arrives
+/// writes while offline, then the outcome banners. The name is the link to
+/// the game's page ([BgeTitleLink], #1279), which it opens
+/// ([EventGamesTabController.openGame]) from the quick look's own context,
+/// as Home's does: the row it was opened from can leave while it is open.
+/// The quick look stays until the page has arrived over it (`showBgePopup`),
+/// so the title opens one page while it arrives
 /// ([BgeRemoveWhenCovered.openPage]): a second press then would open it
 /// again, and Back would land on the first. A page that leaves before it has
 /// arrived lets the next press open one again (#1102). Without a way to the
-/// page there is no View game.
+/// page the name is plain text.
 ///
 /// ## An offered copy
 ///
-/// The name with its subtitle ([gameName]), the platform and the medium,
-/// who brings it, and the live nominations it supplies ([suppliesLive]),
-/// named for what each is for as the Nominations filters name them
-/// ([nominationScopeLabel]): the whole event, then each date, then once for
-/// any the event no longer has. Or that it supplies none, where the
-/// nominations are known ([nominationsKnown]). What follows the clock,
-/// Nominate's choices and the dates' names, moves on as the page does.
-/// Then Nominate where the viewer is offered it, Add to lineup wherever they
-/// are offered a direct add (#519), and Take back where they may take it
-/// back, each, where the row has room for only one (#946), under the row's
-/// rules ([poolRowGates]): under a host-only view Add to lineup is the row's
-/// own main action too, and under any other mode that takes a direct add it
-/// is here alone, beside the row's Nominate. Each is disabled offline,
-/// saying why, with one [BgeOnlineOnlyNote] under them, held through its own
-/// press, and sent only once a running detail read has ended
-/// ([nominateGame], [addToLineup], [takeBackGame]).
-/// Take back arms the tab's hand-off as the row's does
-/// ([EventGamesTabController.armTakeBack]). Where a read says the copy
-/// still supplies a live nomination or a lineup game still ahead, Take back
-/// is disabled, and says why under the controls, as a row whose main action
-/// it is says it under it (#905).
+/// The name with its subtitle ([gameName]), the platform and the medium, its
+/// players and play time where its row carries them ([playFactsLine], #1280),
+/// who brings it, and the live nominations it supplies ([suppliesLive]), named
+/// for what each is for as the Nominations filters name them
+/// ([nominationScopeLabel]): the whole event, then each date, then once for any
+/// the event no longer has. Or that it supplies none, where the nominations are
+/// known ([nominationsKnown]). What follows the clock, Nominate's choices and
+/// the dates' names, moves on as the page does. Then Nominate where the viewer
+/// is offered it, Add to lineup wherever they are offered a direct add (#519),
+/// and Take back where they may take it back, each, where the row has room for
+/// only one (#946), under the row's rules ([poolRowGates]): under a host-only
+/// view Add to lineup is the row's own main action too, and under any other
+/// mode that takes a direct add it is here alone, beside the row's Nominate.
+/// Each is disabled offline, saying why, with one [BgeOnlineOnlyNote] under
+/// them, held through its own press, and sent only once a running detail read
+/// has ended ([nominateGame], [addToLineup], [takeBackGame]). Take back arms
+/// the tab's hand-off as the row's does
+/// ([EventGamesTabController.armTakeBack]). Where a read says the copy still
+/// supplies a live nomination or a lineup game still ahead, Take back is
+/// disabled, and says why under the controls, as a row whose main action it is
+/// says it under it (#905).
 ///
 /// ## A nomination
 ///
 /// The game's name; then, as one node, every line a nomination says
-/// ([nominationLines]), where its row says only its status and tally
-/// (#946): its platform, who nominated it, whose copy
-/// it is, whether it is for the whole event or one date, where it stands,
-/// its tally, spoken without the symbols between the counts, how the event
-/// counts Interested, the viewer's vote where no vote control shows it, when
-/// voting closes, and why it is paused. Under them, at full width, the
-/// viewer's vote while it is open ([nominationVoteControl]); then *Who
-/// voted*, Withdraw and a host's decisions, which the row doesn't have, from
-/// the inputs its vote is built from ([nominationRowInputs]): each write
-/// disabled offline, saying why, with one [BgeOnlineOnlyNote] under them
-/// where the vote's own doesn't say it, held through its own press, and sent
-/// only once a running detail read has ended ([withdrawNomination],
-/// [decideNomination], [sendVote]). *Who voted* opens its list over the
-/// quick look and takes focus back as it closes. Where the nomination put
-/// its game in the lineup (`elevatedTo`, a nomination that passed or was
-/// approved), *See in lineup* opens that lineup game's quick look over this
-/// one, as *Who voted* opens its list, and takes focus back as it closes
-/// (#519). It is offered only while the lineup, as read, holds the game, so
-/// the quick look over this one never says the game has gone for a lineup
-/// that wasn't read. That quick look offers View game too, and the page it
-/// opens takes both pop-ups with it as it arrives (#1072). What follows the
-/// clock, the deadline's line and the dates' names, moves on as the page
-/// does.
+/// ([nominationLines]), where its row says only its status and tally (#946):
+/// its platform, its players and play time from the copy it is supplied from,
+/// where the pool as read holds it (#1280), who nominated it, whose copy it is,
+/// whether it is for the whole event or one date, where it stands, its tally,
+/// spoken without the symbols between the counts, how the event counts
+/// Interested, the viewer's vote where no vote control shows it, when voting
+/// closes, and why it is paused. Under them, at full width, the viewer's vote
+/// while it is open ([nominationVoteControl]); then who voted, grouped by vote,
+/// with View all where the full list has more to show ([NominationVoteGroups],
+/// #1283); then Withdraw and a host's decisions, which the row doesn't have,
+/// from the inputs its vote is built from ([nominationRowInputs]): each write
+/// disabled offline, saying why, with one [BgeOnlineOnlyNote] under them where
+/// the vote's own doesn't say it, held through its own press, and sent only
+/// once a running detail read has ended ([withdrawNomination],
+/// [decideNomination], [sendVote]). View all opens the full list over the quick
+/// look and takes focus back as it closes. Where the nomination put its game in
+/// the lineup (`elevatedTo`, a nomination that passed or was approved), *See in
+/// lineup* opens that lineup game's quick look over this one, as View all opens
+/// its list, and takes focus back as it closes (#519). It is offered only while
+/// the lineup, as read, holds the game, so the quick look over this one never
+/// says the game has gone for a lineup that wasn't read. That quick look's
+/// title opens the game too, and the page it opens takes both pop-ups with it
+/// as it arrives (#1072). What follows the clock, the deadline's line and the
+/// dates' names, moves on as the page does.
 ///
 /// A write's answer takes the nomination's place, so the quick look stays,
 /// as Withdrawn or as decided, and the button whose write it was goes with
@@ -214,7 +219,9 @@ Future<void> showEventGameQuickLook(
 /// went while the lineup game's quick look was open over this one, the
 /// lines take focus as that closes, once the frame has ended, from where
 /// the closing put it back here: on the quick look, or on the control here
-/// that had it before.
+/// that had it before. View all does the same (#1283): it goes once a read
+/// leaves the vote groups saying every vote and note, and the lines take
+/// its focus, at once or as its list closes.
 ///
 /// ## A lineup game
 ///
@@ -467,7 +474,7 @@ class _EventGameQuickLookState extends State<EventGameQuickLook> {
     });
   }
 
-  /// View game's press, for [gameId], or null where there is no way to the
+  /// The title link's press, for [gameId], or null where there is no way to the
   /// game's page. It opens one page while it arrives (#957): the page
   /// arrives beneath the quick look, which stays over it until then. A page
   /// that leaves before it has arrived lets the next press open one again
@@ -621,6 +628,9 @@ class _EventGameQuickLookState extends State<EventGameQuickLook> {
             ),
             style: quiet,
           ),
+        if (playFactsLine(l10n, GameFiltersLocalizations.of(context), shown)
+            case final facts?)
+          Text(facts.shown, semanticsLabel: facts.spoken, style: quiet),
         Text(gates.who, style: quiet),
         if (supplies != null) Text(supplies, style: quiet),
       ],
@@ -883,8 +893,9 @@ class _NominationLook extends StatefulWidget {
 class _NominationLookState extends State<_NominationLook>
     with BgePointerFocus<_NominationLook> {
   /// The lines, as one node: where focus goes once the button whose write
-  /// just ended has gone with it, or once See in lineup has gone from under
-  /// it (#1073). They take focus only then, and are no stop of their own.
+  /// just ended has gone with it, or once See in lineup (#1073) or View all
+  /// (#1283) has gone from under it. They take focus only then, and are no
+  /// stop of their own.
   final FocusNode _lines = FocusNode(
     debugLabel: 'Quick look nomination',
     canRequestFocus: false,
@@ -913,6 +924,14 @@ class _NominationLookState extends State<_NominationLook>
     skipTraversal: true,
   );
 
+  /// Holds View all, so the quick look can tell whether it holds focus as
+  /// a read leaves the vote groups nothing more to show (#1283).
+  final FocusNode _viewAllArea = FocusNode(
+    debugLabel: 'Quick look view all votes',
+    canRequestFocus: false,
+    skipTraversal: true,
+  );
+
   /// The write a button's press sent, which hasn't ended yet.
   NominationWrite? _sent;
 
@@ -924,6 +943,11 @@ class _NominationLookState extends State<_NominationLook>
     if (oldWidget.onOpenLineupGame != null &&
         widget.onOpenLineupGame == null &&
         _openLineupArea.hasFocus) {
+      _toLines(FocusManager.instance.primaryFocus);
+    }
+    // Built again with the groups saying every vote and note: View all is
+    // still built, and goes with this frame (#1283).
+    if (_viewAllArea.hasFocus && !_offersViewAll) {
       _toLines(FocusManager.instance.primaryFocus);
     }
     // Built again with no nominations write out: the write the press sent
@@ -946,6 +970,7 @@ class _NominationLookState extends State<_NominationLook>
   void dispose() {
     _lines.dispose();
     _openLineupArea.dispose();
+    _viewAllArea.dispose();
     for (final area in _areas.values) {
       area.dispose();
     }
@@ -965,16 +990,23 @@ class _NominationLookState extends State<_NominationLook>
     });
   }
 
-  /// The lineup game's quick look, opened by See in lineup, has closed with
-  /// that See in lineup gone meanwhile: the lines take the focus it would
-  /// have taken back (#1073), whether a read took the game out or one put
-  /// it back since under a new See in lineup.
-  void _lineupLookClosed() {
+  /// Whether the nomination's vote groups offer View all, as
+  /// [NominationVoteGroups] builds them.
+  bool get _offersViewAll =>
+      widget.inputs.rosterShown &&
+      offersViewAll(widget.nomination, voteGroupsOf(widget.nomination));
+
+  /// A pop-up opened from here has closed with the button that opened it
+  /// gone meanwhile: the lines take the focus it would have taken back.
+  /// The lineup game's quick look, from See in lineup (#1073), whether a
+  /// read took the game out or one put it back since under a new See in
+  /// lineup; or who voted, from View all (#1283).
+  void _popUpClosed() {
     if (!mounted) return;
     // Its route, closing, has handed focus back to this one's, which puts
     // it, before the frame, on the control here that last had it, or with
-    // none on the quick look itself. No move of the user's: the upper look
-    // is modal, so the user can't have moved focus in this one while it was
+    // none on the quick look itself. No move of the user's: the pop-up is
+    // modal, so the user can't have moved focus in this one while it was
     // open, and focus still there is free.
     _toLines(FocusScope.of(context, createDependency: false).focusedChild);
   }
@@ -1066,15 +1098,6 @@ class _NominationLookState extends State<_NominationLook>
           ),
         ),
     ];
-    final whoVoted = nomination.votes.isEmpty
-        ? null
-        : WhoVotedButton(
-            buttonKey: EventDetailScreen.quickLookVotersKey,
-            nomination: nomination,
-            names: widget.names,
-            rosterShown: inputs.rosterShown,
-            viewerId: viewerId,
-          );
     final onOpenLineupGame = widget.onOpenLineupGame;
     final inLineup = onOpenLineupGame == null
         ? null
@@ -1084,7 +1107,7 @@ class _NominationLookState extends State<_NominationLook>
             child: _OpenLineupButton(
               title: title,
               onPressed: onOpenLineupGame,
-              onClosed: _lineupLookClosed,
+              onClosed: _popUpClosed,
             ),
           );
 
@@ -1120,7 +1143,15 @@ class _NominationLookState extends State<_NominationLook>
         ),
       ),
       vote: control,
-      controls: [?whoVoted, ?inLineup, ...buttons],
+      votes: NominationVoteGroups(
+        nomination: nomination,
+        names: widget.names,
+        rosterShown: inputs.rosterShown,
+        viewerId: viewerId,
+        viewAllArea: _viewAllArea,
+        onViewAllClosed: _popUpClosed,
+      ),
+      controls: [?inLineup, ...buttons],
       // Once for its writes: the vote's says it where it is built.
       offlineNote: buttons.isNotEmpty && control == null,
       outcomes: widget.outcomes,
@@ -1131,7 +1162,7 @@ class _NominationLookState extends State<_NominationLook>
 
 /// *See in lineup* in a nomination's quick look (#519): opens, over it, the
 /// quick look of the lineup game the nomination became ([onPressed]), and
-/// takes focus back once that has closed, as *Who voted* does, however it
+/// takes focus back once that has closed, as View all does, however it
 /// was pressed: a screen reader's activation moves no focus by itself.
 /// Gone by then, it tells the nomination's quick look ([onClosed]), whose
 /// lines take focus in its place (#1073).
@@ -1198,8 +1229,9 @@ class _OpenLineupButtonState extends State<_OpenLineupButton> {
 /// the name, as its heading; then, while the entry is there, [lines] as one
 /// node, [vote] under them at full width, [controls] in a row that wraps,
 /// [notes] under them, drawn only, as their hints say it, and one online-only
-/// note while offline where [offlineNote] asks for it, then [outcomes], then
-/// View game where [onOpenGame] is given. Where the entry has gone, [gone]
+/// note while offline where [offlineNote] asks for it, then [outcomes]. The
+/// name is the link to the game's page where [onOpenGame] is given, else a
+/// plain heading. Where the entry has gone, [gone]
 /// in a live region in place of all but [outcomes], so nothing is left to
 /// press but their Dismiss.
 class _QuickLookFrame extends StatelessWidget {
@@ -1210,6 +1242,7 @@ class _QuickLookFrame extends StatelessWidget {
     this.lines = const [],
     this.wrapLines,
     this.vote,
+    this.votes,
     this.controls = const [],
     this.notes = const [],
     this.offlineNote = false,
@@ -1231,6 +1264,9 @@ class _QuickLookFrame extends StatelessWidget {
 
   /// A nomination's vote, under the lines at full width.
   final Widget? vote;
+
+  /// Who voted on a nomination, grouped by vote, under its vote (#1283).
+  final Widget? votes;
 
   /// The entry's other controls, each a node of its own.
   final List<Widget> controls;
@@ -1257,6 +1293,7 @@ class _QuickLookFrame extends StatelessWidget {
     final tokens = BgeTokens.of(context);
     final gone = this.gone;
     final vote = this.vote;
+    final votes = this.votes;
     final onOpenGame = this.onOpenGame;
     final offline = BgeConnectivityScope.offlineOf(context);
     final column = Column(
@@ -1283,11 +1320,19 @@ class _QuickLookFrame extends StatelessWidget {
               BgeThumbnail(url: thumbnail),
               const BgeGap.md(axis: Axis.horizontal),
               Expanded(
-                child: BgeHeading(
-                  name,
-                  headingLevel: 1,
-                  style: theme.textTheme.titleLarge,
-                ),
+                child: onOpenGame == null
+                    ? BgeHeading(
+                        name,
+                        headingLevel: 1,
+                        style: theme.textTheme.titleLarge,
+                      )
+                    : BgeTitleLink(
+                        title: name,
+                        style: theme.textTheme.titleLarge,
+                        onOpen: onOpenGame,
+                        linkKey: EventDetailScreen.quickLookTitleLinkKey,
+                        semanticsHint: l10n.eventsQuickLookTitleLinkHint,
+                      ),
               ),
             ],
           ),
@@ -1302,6 +1347,7 @@ class _QuickLookFrame extends StatelessWidget {
             if (lines.isNotEmpty)
               MergeSemantics(child: wrapLines?.call(column) ?? column),
             ?vote,
+            ?votes,
             if (controls.isNotEmpty)
               Wrap(
                 spacing: tokens.spaceSm,
@@ -1321,18 +1367,6 @@ class _QuickLookFrame extends StatelessWidget {
             // Once for its writes, which each carry it as their hint.
             if (offline && offlineNote) const BgeOnlineOnlyNote(),
             ...outcomes,
-            if (onOpenGame != null)
-              Align(
-                alignment: AlignmentDirectional.centerEnd,
-                child: FilledButton.tonal(
-                  key: EventDetailScreen.quickLookOpenGameKey,
-                  onPressed: onOpenGame,
-                  child: Text(
-                    l10n.eventsQuickLookOpenGame,
-                    semanticsLabel: l10n.eventsQuickLookOpenGameNamed(name),
-                  ),
-                ),
-              ),
           ],
         ],
       ),
