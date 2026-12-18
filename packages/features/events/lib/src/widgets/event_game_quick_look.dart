@@ -21,6 +21,7 @@ import 'package:events/src/widgets/event_games_tab_scope.dart';
 import 'package:events/src/widgets/event_labels.dart';
 import 'package:events/src/widgets/event_lineup_section.dart';
 import 'package:events/src/widgets/game_name.dart';
+import 'package:events/src/widgets/game_play_facts.dart';
 import 'package:events/src/widgets/lineup_row_controls.dart';
 import 'package:events/src/widgets/nomination_filters_sheet.dart';
 import 'package:events/src/widgets/nomination_row_controls.dart';
@@ -28,6 +29,7 @@ import 'package:events/src/widgets/nomination_vote_groups.dart';
 import 'package:events/src/widgets/pool_row_controls.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:game_filters/game_filters.dart' show GameFiltersLocalizations;
 import 'package:models/domain.dart';
 import 'package:ui/ui.dart';
 import 'package:ui_tokens/ui_tokens.dart';
@@ -150,56 +152,55 @@ Future<void> showEventGameQuickLook(
 ///
 /// ## An offered copy
 ///
-/// The name with its subtitle ([gameName]), the platform and the medium,
-/// who brings it, and the live nominations it supplies ([suppliesLive]),
-/// named for what each is for as the Nominations filters name them
-/// ([nominationScopeLabel]): the whole event, then each date, then once for
-/// any the event no longer has. Or that it supplies none, where the
-/// nominations are known ([nominationsKnown]). What follows the clock,
-/// Nominate's choices and the dates' names, moves on as the page does.
-/// Then Nominate where the viewer is offered it, Add to lineup wherever they
-/// are offered a direct add (#519), and Take back where they may take it
-/// back, each, where the row has room for only one (#946), under the row's
-/// rules ([poolRowGates]): under a host-only view Add to lineup is the row's
-/// own main action too, and under any other mode that takes a direct add it
-/// is here alone, beside the row's Nominate. Each is disabled offline,
-/// saying why, with one [BgeOnlineOnlyNote] under them, held through its own
-/// press, and sent only once a running detail read has ended
-/// ([nominateGame], [addToLineup], [takeBackGame]).
-/// Take back arms the tab's hand-off as the row's does
-/// ([EventGamesTabController.armTakeBack]). Where a read says the copy
-/// still supplies a live nomination or a lineup game still ahead, Take back
-/// is disabled, and says why under the controls, as a row whose main action
-/// it is says it under it (#905).
+/// The name with its subtitle ([gameName]), the platform and the medium, its
+/// players and play time where its row carries them ([playFactsLine], #1280),
+/// who brings it, and the live nominations it supplies ([suppliesLive]), named
+/// for what each is for as the Nominations filters name them
+/// ([nominationScopeLabel]): the whole event, then each date, then once for any
+/// the event no longer has. Or that it supplies none, where the nominations are
+/// known ([nominationsKnown]). What follows the clock, Nominate's choices and
+/// the dates' names, moves on as the page does. Then Nominate where the viewer
+/// is offered it, Add to lineup wherever they are offered a direct add (#519),
+/// and Take back where they may take it back, each, where the row has room for
+/// only one (#946), under the row's rules ([poolRowGates]): under a host-only
+/// view Add to lineup is the row's own main action too, and under any other
+/// mode that takes a direct add it is here alone, beside the row's Nominate.
+/// Each is disabled offline, saying why, with one [BgeOnlineOnlyNote] under
+/// them, held through its own press, and sent only once a running detail read
+/// has ended ([nominateGame], [addToLineup], [takeBackGame]). Take back arms
+/// the tab's hand-off as the row's does
+/// ([EventGamesTabController.armTakeBack]). Where a read says the copy still
+/// supplies a live nomination or a lineup game still ahead, Take back is
+/// disabled, and says why under the controls, as a row whose main action it is
+/// says it under it (#905).
 ///
 /// ## A nomination
 ///
 /// The game's name; then, as one node, every line a nomination says
-/// ([nominationLines]), where its row says only its status and tally
-/// (#946): its platform, who nominated it, whose copy
-/// it is, whether it is for the whole event or one date, where it stands,
-/// its tally, spoken without the symbols between the counts, how the event
-/// counts Interested, the viewer's vote where no vote control shows it, when
-/// voting closes, and why it is paused. Under them, at full width, the
-/// viewer's vote while it is open ([nominationVoteControl]); then who voted,
-/// grouped by vote, with View all where the full list has more to show
-/// ([NominationVoteGroups], #1283); then Withdraw and a host's decisions,
-/// which the row doesn't have, from
-/// the inputs its vote is built from ([nominationRowInputs]): each write
-/// disabled offline, saying why, with one [BgeOnlineOnlyNote] under them
-/// where the vote's own doesn't say it, held through its own press, and sent
-/// only once a running detail read has ended ([withdrawNomination],
-/// [decideNomination], [sendVote]). View all opens the full list over the
-/// quick look and takes focus back as it closes. Where the nomination put
-/// its game in the lineup (`elevatedTo`, a nomination that passed or was
-/// approved), *See in lineup* opens that lineup game's quick look over this
-/// one, as View all opens its list, and takes focus back as it closes
-/// (#519). It is offered only while the lineup, as read, holds the game, so
-/// the quick look over this one never says the game has gone for a lineup
-/// that wasn't read. That quick look's title opens the game too, and the
-/// page it opens takes both pop-ups with it as it arrives (#1072). What
-/// follows the clock, the deadline's line and the dates' names, moves on as
-/// the page does.
+/// ([nominationLines]), where its row says only its status and tally (#946):
+/// its platform, its players and play time from the copy it is supplied from,
+/// where the pool as read holds it (#1280), who nominated it, whose copy it is,
+/// whether it is for the whole event or one date, where it stands, its tally,
+/// spoken without the symbols between the counts, how the event counts
+/// Interested, the viewer's vote where no vote control shows it, when voting
+/// closes, and why it is paused. Under them, at full width, the viewer's vote
+/// while it is open ([nominationVoteControl]); then who voted, grouped by vote,
+/// with View all where the full list has more to show ([NominationVoteGroups],
+/// #1283); then Withdraw and a host's decisions, which the row doesn't have,
+/// from the inputs its vote is built from ([nominationRowInputs]): each write
+/// disabled offline, saying why, with one [BgeOnlineOnlyNote] under them where
+/// the vote's own doesn't say it, held through its own press, and sent only
+/// once a running detail read has ended ([withdrawNomination],
+/// [decideNomination], [sendVote]). View all opens the full list over the quick
+/// look and takes focus back as it closes. Where the nomination put its game in
+/// the lineup (`elevatedTo`, a nomination that passed or was approved), *See in
+/// lineup* opens that lineup game's quick look over this one, as View all opens
+/// its list, and takes focus back as it closes (#519). It is offered only while
+/// the lineup, as read, holds the game, so the quick look over this one never
+/// says the game has gone for a lineup that wasn't read. That quick look's
+/// title opens the game too, and the page it opens takes both pop-ups with it
+/// as it arrives (#1072). What follows the clock, the deadline's line and the
+/// dates' names, moves on as the page does.
 ///
 /// A write's answer takes the nomination's place, so the quick look stays,
 /// as Withdrawn or as decided, and the button whose write it was goes with
@@ -627,6 +628,9 @@ class _EventGameQuickLookState extends State<EventGameQuickLook> {
             ),
             style: quiet,
           ),
+        if (playFactsLine(l10n, GameFiltersLocalizations.of(context), shown)
+            case final facts?)
+          Text(facts.shown, semanticsLabel: facts.spoken, style: quiet),
         Text(gates.who, style: quiet),
         if (supplies != null) Text(supplies, style: quiet),
       ],

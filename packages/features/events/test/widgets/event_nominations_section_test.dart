@@ -4780,6 +4780,34 @@ void main() {
       handle.dispose();
     });
 
+    testWidgets("a nomination's quick look says its copy's players and play "
+        'time, where the pool holds the copy (#1280)', (tester) async {
+      pool = [
+        catanAdas.copyWith(
+          minPlayers: 3,
+          maxPlayers: 3,
+          minPlayTime: 60,
+          maxPlayTime: 120,
+        ),
+        azulMine,
+      ];
+      nominationsAnswer = (_) => [
+        _nomination('n-1'),
+        // Supplied from a copy the pool doesn't hold.
+        _nomination('n-2', title: 'Root', from: 'o-gone'),
+      ];
+      await showGames(tester);
+
+      await openQuickLook(tester, 'n-1');
+      expect(textIn('3 players · Play time 1–2 hr'), findsOneWidget);
+      await closeQuickLook(tester);
+
+      await openQuickLook(tester, 'n-2');
+      expect(tester.takeException(), isNull);
+      expect(inQuickLook(find.textContaining('players')), findsNothing);
+      expect(inQuickLook(find.textContaining('Play time')), findsNothing);
+    });
+
     testWidgets('who voted, opened from View all in the quick look, hands '
         'focus back to it on close', (tester) async {
       final handle = tester.ensureSemantics();

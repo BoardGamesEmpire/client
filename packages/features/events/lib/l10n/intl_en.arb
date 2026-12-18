@@ -1522,6 +1522,36 @@
       }
     }
   },
+  "eventsQuickLookPlayTime": "Play time {duration}",
+  "@eventsQuickLookPlayTime": {
+    "description": "The play time in a line of the quick look, the pop-up a game's row opens on the Games tab of an event's screen, after the players, so a reader knows what the duration is (#1280). The duration is already a play time, abbreviated, for example '30–45 min', which gives 'Play time 30–45 min', or a lower bound such as '30 min+'; an upper bound has its own string, eventsQuickLookPlayTimeUpTo. Matches the catalog quick look's catalogPlayTimeFact. Screen readers hear eventsQuickLookPlayTimeSpoken instead.",
+    "placeholders": {
+      "duration": {
+        "type": "String",
+        "example": "30–45 min"
+      }
+    }
+  },
+  "eventsQuickLookPlayTimeUpTo": "Play time up to {duration}",
+  "@eventsQuickLookPlayTimeUpTo": {
+    "description": "eventsQuickLookPlayTime for a game with only its longest play time known, as in 'Play time up to 2 hr'. Its own string, so the bound reads as part of the phrase rather than as the start of a new one. The duration is already a play time, abbreviated.",
+    "placeholders": {
+      "duration": {
+        "type": "String",
+        "example": "2 hr"
+      }
+    }
+  },
+  "eventsQuickLookPlayTimeSpoken": "Play time, {duration}",
+  "@eventsQuickLookPlayTimeSpoken": {
+    "description": "eventsQuickLookPlayTime and eventsQuickLookPlayTimeUpTo as a screen reader reads them: the label, a pause, then the play time in words, for example 'Play time, 30 to 45 minutes' or 'Play time, up to 2 hours'.",
+    "placeholders": {
+      "duration": {
+        "type": "String",
+        "example": "30 to 45 minutes"
+      }
+    }
+  },
   "eventsQuickLookTitleLinkHint": "Opens the game's page",
   "@eventsQuickLookTitleLinkHint": {
     "description": "What a screen reader says after a game's title at the top of its quick look, the pop-up a game's row opens on the Games tab of an event's screen, where the title is a link: pressing it opens the game's own page, about the game rather than its place in this event (#1279)."

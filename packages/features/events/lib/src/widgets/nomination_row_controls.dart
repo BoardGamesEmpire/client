@@ -14,6 +14,7 @@ import 'package:events/src/screens/event_detail_screen.dart';
 import 'package:events/src/widgets/confirm_dialog.dart';
 import 'package:events/src/widgets/event_labels.dart';
 import 'package:events/src/widgets/game_name.dart';
+import 'package:events/src/widgets/game_play_facts.dart';
 import 'package:events/src/widgets/held_press.dart';
 import 'package:events/src/widgets/held_spinner.dart';
 import 'package:events/src/widgets/nomination_filters_sheet.dart';
@@ -22,6 +23,7 @@ import 'package:events/src/widgets/nomination_voters_sheet.dart';
 import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:game_filters/game_filters.dart' show GameFiltersLocalizations;
 import 'package:models/domain.dart';
 import 'package:ui/ui.dart';
 
@@ -289,7 +291,9 @@ NominationVoteControl? nominationVoteControl(
 
 /// What [nomination]'s lines say, top to bottom, under its title (#517), in
 /// its quick look (#957), where its row's status line sends the rest of what
-/// it says (#946): its platform; who nominated it; whose copy it is;
+/// it says (#946): its platform; its players and play time, from the copy
+/// it is supplied from where the pool as read holds it ([playFactsLine],
+/// #1280); who nominated it; whose copy it is;
 /// whether it is for the whole event or one date, or a date the event no
 /// longer has, as the filters name it ([nominationScopeLabel]); where it
 /// stands; its tally of the votes that count, with how the event counts
@@ -383,8 +387,16 @@ List<Widget> nominationLines(
               l10n.eventsAttendeeSomeone,
         );
 
+  final copy = inputs.copy;
+  final facts = copy == null
+      ? null
+      : playFactsLine(l10n, GameFiltersLocalizations.of(context), copy);
   return [
     Text(nomination.platformName, style: quiet),
+    // From the copy it is supplied from: a nomination carries no facts of
+    // its own (#1280).
+    if (facts != null)
+      Text(facts.shown, semanticsLabel: facts.spoken, style: quiet),
     Text(nominatedBy, style: quiet),
     Text(switch (supplier) {
       NobodyNamedSupplier() => l10n.eventsNominationFromUnknown,

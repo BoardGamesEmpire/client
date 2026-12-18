@@ -7827,6 +7827,61 @@ void main() {
       handle.dispose();
     });
 
+    testWidgets("an offered copy's quick look says its players and play "
+        'time (#1280)', (tester) async {
+      final handle = tester.ensureSemantics();
+      served = [
+        catanMine.copyWith(
+          minPlayers: 2,
+          maxPlayers: 4,
+          minPlayTime: 30,
+          maxPlayTime: 45,
+        ),
+        azul.copyWith(maxPlayTime: 120),
+      ];
+      await showGames(tester);
+
+      await openQuickLook(tester, catanMine.id);
+      final line = inQuickLook(
+        find.text('2–4 players · Play time 30–45 min'),
+      );
+      expect(line, findsOneWidget);
+      // Under the platform, and over who brings it.
+      expect(
+        tester.getTopLeft(line).dy,
+        allOf(
+          greaterThan(
+            tester.getTopLeft(inQuickLook(find.text('Tabletop · Physical'))).dy,
+          ),
+          lessThan(
+            tester.getTopLeft(inQuickLook(find.text('You offered this'))).dy,
+          ),
+        ),
+      );
+      expect(
+        tester.getSemantics(line).getSemanticsData().label,
+        contains('2 to 4 players, Play time, 30 to 45 minutes'),
+      );
+      await closeQuickLook(tester);
+
+      // Only its longest play time known.
+      await openQuickLook(tester, azul.id);
+      expect(
+        inQuickLook(find.text('Play time up to 2 hr')),
+        findsOneWidget,
+      );
+      handle.dispose();
+    });
+
+    testWidgets("an offered copy's quick look with neither players nor play "
+        'time known says nothing of them (#1280)', (tester) async {
+      await showGames(tester);
+      await openQuickLook(tester, catanMine.id);
+
+      expect(inQuickLook(find.textContaining('players')), findsNothing);
+      expect(inQuickLook(find.textContaining('Play time')), findsNothing);
+    });
+
     testWidgets("Take back beside Nominate says in the quick look why it's "
         'disabled, under it (#905)', (tester) async {
       final handle = tester.ensureSemantics();
