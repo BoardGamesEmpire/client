@@ -1595,7 +1595,7 @@ class _MemberMenu extends StatelessWidget {
             key: HouseholdDetailScreen.memberActionsKey(member.userId),
             focusNode: focusNode,
             icon: busy
-                ? const HouseholdBusyIconSpinner()
+                ? const BgeSpinner.icon(tint: BgeSpinnerTint.theme)
                 : const Icon(Icons.more_vert),
             // Every row has one, so the name says whose it is to a pointer
             // user hovering one after another.

@@ -645,12 +645,10 @@ class _NotificationsViewState extends State<_NotificationsView> {
           SliverToBoxAdapter(
             child: Padding(
               padding: EdgeInsets.only(top: tokens.spaceMd, bottom: inset),
-              child: Center(
-                child: Focus(
-                  focusNode: _loadMore,
-                  includeSemantics: false,
-                  child: _LoadMore(state: state),
-                ),
+              child: Focus(
+                focusNode: _loadMore,
+                includeSemantics: false,
+                child: _LoadMore(state: state),
               ),
             ),
           ),
@@ -660,7 +658,8 @@ class _NotificationsViewState extends State<_NotificationsView> {
 }
 
 /// Loads the next page. Busy, it stays enabled and keeps focus, and its
-/// name says it is loading (STYLE_GUIDE §5).
+/// name says it is loading (STYLE_GUIDE §5). Its failure is in the page's
+/// footer, not here (#874).
 class _LoadMore extends StatelessWidget {
   const _LoadMore({required this.state});
 
@@ -669,21 +668,15 @@ class _LoadMore extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = NotificationsLocalizations.of(context);
-    final label = state.loadingMore
-        ? l10n.notificationsLoadingMore
-        : l10n.notificationsLoadMore;
 
-    return BgeInertButton(
-      key: NotificationsScreen.loadMoreKey,
-      inert: state.loadingMore || state.refreshing,
-      label: label,
+    return BgeLoadMoreFooter(
+      label: l10n.notificationsLoadMore,
+      loadingLabel: l10n.notificationsLoadingMore,
+      loading: state.loadingMore,
+      held: state.refreshing,
+      buttonKey: NotificationsScreen.loadMoreKey,
       onPressed: () => context.read<NotificationListBloc>().add(
         const NotificationListMoreRequested(),
-      ),
-      builder: (context, focusNode, onPressed) => OutlinedButton(
-        focusNode: focusNode,
-        onPressed: onPressed,
-        child: Text(label),
       ),
     );
   }

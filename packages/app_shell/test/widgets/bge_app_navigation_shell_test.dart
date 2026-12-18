@@ -37,6 +37,7 @@ import '../support/navigation.dart';
 import '../support/server_list_fakes.dart';
 import '../support/settings_storage.dart';
 import '../support/stub_feedback_service.dart';
+import '../support/unused_fakes.dart';
 
 /// A collection cache holding nothing, whose watch stays open, as Drift's
 /// does.
@@ -128,21 +129,6 @@ class _Events implements EventRepository {
       throw UnimplementedError('${invocation.memberName}');
 }
 
-/// The server's DataGateway client, which offers the admin dashboard its
-/// DataGateway section (#684). Nothing here reads through it.
-class _DataGateways implements DataGatewayRemoteDataSource {
-  @override
-  dynamic noSuchMethod(Invocation invocation) =>
-      throw UnimplementedError('${invocation.memberName}');
-}
-
-/// What a create sends through. Nothing here sends.
-class _Sender implements SyncOperationSender {
-  @override
-  dynamic noSuchMethod(Invocation invocation) =>
-      throw UnimplementedError('${invocation.memberName}');
-}
-
 /// The session's sync queue, holding [waiting] changes waiting and [stuck]
 /// stuck, whose watches stay open, as Drift's do (#47). A watch reads them as
 /// it starts, and the read before a sign-out as it is asked for (#459).
@@ -188,13 +174,6 @@ class _Queue implements SyncQueueRepository {
   Stream<List<SyncQueueEntry>> watchStuckEntries() =>
       Stream.multi((stream) => stream.add(_stuckEntries));
 
-  @override
-  dynamic noSuchMethod(Invocation invocation) =>
-      throw UnimplementedError('${invocation.memberName}');
-}
-
-/// What a retry of a stuck change goes through. Nothing here retries.
-class _Drain implements SyncQueueDrain {
   @override
   dynamic noSuchMethod(Invocation invocation) =>
       throw UnimplementedError('${invocation.memberName}');
@@ -603,7 +582,11 @@ void main() {
       final auth = countingAuth();
       await pumpApp(
         tester,
-        unsentSession(auth: auth, queue: _Queue(waiting: 2), drain: _Drain()),
+        unsentSession(
+          auth: auth,
+          queue: _Queue(waiting: 2),
+          drain: UnusedDrain(),
+        ),
       );
 
       await openMenuEntry(tester, 'sign_out');
@@ -661,7 +644,7 @@ void main() {
       final built = unsentSession(
         auth: auth,
         queue: _Queue(waiting: 1),
-        drain: _Drain(),
+        drain: UnusedDrain(),
       );
       final container = _QueueRefusingContainer(built.container);
       await pumpApp(
@@ -693,7 +676,7 @@ void main() {
       final built = unsentSession(
         auth: auth,
         queue: _Queue(waiting: 1),
-        drain: _Drain(),
+        drain: UnusedDrain(),
       );
       built.container.registerSingleton<NotificationRemoteDataSource>(
         _Notifications(),
@@ -728,7 +711,7 @@ void main() {
     ) async {
       await pumpApp(
         tester,
-        unsentSession(queue: _Queue(waiting: 1), drain: _Drain()),
+        unsentSession(queue: _Queue(waiting: 1), drain: UnusedDrain()),
       );
       await openMenuEntry(tester, 'sign_out');
 
@@ -749,7 +732,11 @@ void main() {
       final auth = countingAuth();
       await pumpApp(
         tester,
-        unsentSession(auth: auth, queue: _Queue(stuck: 1), drain: _Drain()),
+        unsentSession(
+          auth: auth,
+          queue: _Queue(stuck: 1),
+          drain: UnusedDrain(),
+        ),
       );
       await goToDestination(tester, 'collection');
       await openMenuEntry(tester, 'sign_out');
@@ -777,7 +764,7 @@ void main() {
         'opened', (tester) async {
       await pumpApp(
         tester,
-        unsentSession(queue: _Queue(waiting: 1), drain: _Drain()),
+        unsentSession(queue: _Queue(waiting: 1), drain: UnusedDrain()),
       );
       // By keyboard, all the way.
       final menu = find.byIcon(Icons.menu);
@@ -817,7 +804,7 @@ void main() {
       final first = unsentSession(
         auth: auth,
         queue: _Queue(waiting: 1),
-        drain: _Drain(),
+        drain: UnusedDrain(),
       );
       final scope = SwitchableActiveServerScope(first);
       await pumpApp(tester, first, scope: scope);
@@ -847,7 +834,7 @@ void main() {
         unsentSession(
           auth: auth,
           queue: _Queue(waiting: 1),
-          drain: _Drain(),
+          drain: UnusedDrain(),
           userSessionScope: _UserSessionScope(),
         ),
       );
@@ -875,7 +862,7 @@ void main() {
         unsentSession(
           auth: auth,
           queue: queue,
-          drain: _Drain(),
+          drain: UnusedDrain(),
           userSessionScope: _FailingUserSessionScope(),
         ),
       );
@@ -899,7 +886,11 @@ void main() {
         'empty queue', (tester) async {
       await pumpApp(
         tester,
-        session(queue: _Queue(), drain: _Drain(), households: noHouseholds()),
+        session(
+          queue: _Queue(),
+          drain: UnusedDrain(),
+          households: noHouseholds(),
+        ),
       );
       await goToDestination(tester, 'collection');
       await openMenu(tester);
@@ -916,7 +907,7 @@ void main() {
         tester,
         session(
           queue: _Queue(waiting: 2),
-          drain: _Drain(),
+          drain: UnusedDrain(),
           households: noHouseholds(),
         ),
       );
@@ -965,7 +956,7 @@ void main() {
         tester,
         session(
           queue: _Queue(waiting: 2),
-          drain: _Drain(),
+          drain: UnusedDrain(),
           households: noHouseholds(),
         ),
         rootContainer: DependencyContainerImpl()
@@ -1004,7 +995,7 @@ void main() {
         session(
           auth: auth,
           queue: queue,
-          drain: _Drain(),
+          drain: UnusedDrain(),
           households: noHouseholds(),
           userSessionScope: _UserSessionScope(
             hold: (userId) => userId == 'u2' ? starting.future : null,
@@ -1040,7 +1031,7 @@ void main() {
     );
     await pumpApp(
       tester,
-      session(access: access, dataGateways: _DataGateways()),
+      session(access: access, dataGateways: UnusedDataGateways()),
     );
     // Any signed-in screen's menu, not home's alone.
     await goToDestination(tester, 'collection');
@@ -1076,7 +1067,7 @@ void main() {
         access: FakeCallerAccessRepository(
           FakeCallerAccessRepository.dataGateway(read: AccessExtent.all),
         ),
-        dataGateways: _DataGateways(),
+        dataGateways: UnusedDataGateways(),
       ),
     );
     await goToDestination(tester, 'collection');
@@ -1132,7 +1123,7 @@ void main() {
       tester,
       session(
         households: households,
-        sender: _Sender(),
+        sender: UnusedSender(),
         users: _MockUserRemote(),
       ),
     );

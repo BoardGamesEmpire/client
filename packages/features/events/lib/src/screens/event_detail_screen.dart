@@ -3366,30 +3366,13 @@ class _InviteButtonState extends State<_InviteButton>
           focusNode: focusNode,
           onPressed: onPressed,
           icon: inert
-              ? const _HeldSpinner()
+              ? const BgeSpinner()
               : const Icon(Icons.person_add_alt_1_outlined),
           label: Text(label),
         ),
       ),
     );
   }
-}
-
-/// The held button's icon while the invite its press sent runs: scaled with
-/// the label beside it, in the button's icon colour, as the RSVP note
-/// button's is.
-class _HeldSpinner extends StatelessWidget {
-  const _HeldSpinner();
-
-  @override
-  Widget build(BuildContext context) => SizedBox.square(
-    dimension: BgeTextScale.clampedOf(context)
-        .scale(BgeTokens.of(context).spaceMd),
-    child: CircularProgressIndicator(
-      strokeWidth: 2,
-      color: IconTheme.of(context).color,
-    ),
-  );
 }
 
 /// How the screen opens the invite page: [EventDetailScreen.onInvite].

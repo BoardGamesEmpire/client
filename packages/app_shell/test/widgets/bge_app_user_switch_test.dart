@@ -25,6 +25,7 @@ import 'package:ui_tokens/ui_tokens.dart';
 import '../support/active_server_fakes.dart';
 import '../support/fake_platform_bootstrap.dart';
 import '../support/tiered_container.dart';
+import '../support/unused_fakes.dart';
 
 /// Records the shell's calls in order, serialized like every real
 /// [UserSessionScope].
@@ -77,14 +78,6 @@ class _EmptyEventRepository implements EventRepository {
     return Stream.value(const []);
   }
 
-  @override
-  Object? noSuchMethod(Invocation invocation) =>
-      throw UnimplementedError('${invocation.memberName} is not faked');
-}
-
-/// The server's DataGateway client, which offers the admin dashboard its
-/// DataGateway section (#684). Nothing here reads through it.
-class _DataGateways implements DataGatewayRemoteDataSource {
   @override
   Object? noSuchMethod(Invocation invocation) =>
       throw UnimplementedError('${invocation.memberName} is not faked');
@@ -312,7 +305,7 @@ void main() {
     var current = first;
     await signedInAsFirstUser(
       tester,
-      dataGateways: _DataGateways(),
+      dataGateways: UnusedDataGateways(),
       onActivate: (container, userId) {
         if (userId == 'u1') {
           container.registerFactory<CallerAccessRepository>(() => current);

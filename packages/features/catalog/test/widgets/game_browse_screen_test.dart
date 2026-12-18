@@ -215,6 +215,86 @@ void main() {
     expect(find.byKey(GameBrowseScreen.moreKey), findsNothing);
   });
 
+  testWidgets('Load more keeps keyboard focus while its page is read, and a '
+      'second press asks nothing', (tester) async {
+    final handle = tester.ensureSemantics();
+    final next = Completer<PaginatedResult<Game>>();
+    remote.onFetchPage = (page, _) =>
+        page == 1 ? Future.value(pageOf([azul], hasMore: true)) : next.future;
+    await show(tester);
+
+    final more = find.byKey(GameBrowseScreen.moreKey);
+    await tabUntilFocusWithin(tester, more);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pump();
+
+    expect(remote.calls, hasLength(2), reason: 'page 2 is out');
+    expect(focusIsWithin(more), isTrue);
+    expect(
+      tester.getSemantics(more),
+      isSemantics(
+        label: 'Loading more games…',
+        isButton: true,
+        isFocusable: true,
+        isFocused: true,
+        hasEnabledState: true,
+        isEnabled: false,
+        hasFocusAction: true,
+      ),
+    );
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pump();
+    expect(remote.calls, hasLength(2), reason: 'a second press asks nothing');
+    expect(focusIsWithin(more), isTrue);
+
+    next.complete(pageOf([seafarers], page: 2));
+    await tester.pumpAndSettle();
+    expect(find.text('Catan: Seafarers'), findsOneWidget);
+    handle.dispose();
+  });
+
+  testWidgets('a failed next page shows its banner above the button, which '
+      'tries again', (tester) async {
+    var failing = true;
+    remote.onFetchPage = (page, _) async {
+      if (page == 1) return pageOf([azul], hasMore: true);
+      if (failing) throw unreachable();
+      return pageOf([seafarers], page: 2);
+    };
+    await show(tester);
+
+    final more = find.byKey(GameBrowseScreen.moreKey);
+    await tabUntilFocusWithin(tester, more);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+
+    final banner = find.byKey(GameBrowseScreen.moreFailedKey);
+    expect(banner, findsOneWidget);
+    expect(find.text("Couldn't load more games."), findsOneWidget);
+    expect(
+      tester.getRect(banner).bottom,
+      lessThan(tester.getRect(more).top),
+      reason: 'the banner is above the button',
+    );
+    expect(
+      find.descendant(of: more, matching: find.text('Try again')),
+      findsOneWidget,
+    );
+    expect(
+      focusIsWithin(more),
+      isTrue,
+      reason: 'the button kept its focus through the failure',
+    );
+
+    failing = false;
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+
+    expect(find.text('Catan: Seafarers'), findsOneWidget);
+    expect(banner, findsNothing);
+  });
+
   testWidgets('counts the loaded rows for a screen reader', (tester) async {
     remote.onFetchPage = (_, _) async =>
         pageOf([azul, seafarers], hasMore: true);
@@ -1541,11 +1621,10 @@ void main() {
       await tester.pump();
       expect(focus().hasPrimaryFocus, isTrue);
 
-      // From the keyboard: open the menu, step to the other entry (the
-      // first press enters the menu, at the chosen one), and pick it.
+      // From the keyboard: open the menu, which lands on the chosen entry,
+      // step to the other one, and pick it.
       await tester.sendKeyEvent(LogicalKeyboardKey.enter);
       await tester.pumpAndSettle();
-      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
       await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
       await tester.pump();
       await tester.sendKeyEvent(LogicalKeyboardKey.enter);

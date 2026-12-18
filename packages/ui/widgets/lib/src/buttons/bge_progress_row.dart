@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:ui/src/states/bge_spinner.dart';
 import 'package:ui_tokens/ui_tokens.dart';
 
 /// A busy button's content: a spinner, then the label that says what it is
@@ -30,23 +31,11 @@ class BgeProgressRow extends StatelessWidget {
     mainAxisAlignment: MainAxisAlignment.center,
     mainAxisSize: MainAxisSize.min,
     children: [
-      ExcludeSemantics(
-        child: SizedBox.square(
-          // Scaled by the ambient text scaler, not a fixed 16. The spinner
-          // sits inline with the label and reads as part of it, so a fixed
-          // size shrinks to a speck beside doubled text at the 200% scale
-          // the app guarantees. Clamped so it cannot outgrow the button on
-          // its own.
-          dimension: MediaQuery.textScalerOf(context)
-              .clamp(maxScaleFactor: BgeTextScale.maxScaleFactor)
-              .scale(BgeTokens.of(context).spaceMd),
-          child: CircularProgressIndicator(
-            strokeWidth: 2,
-            color: spinnerInLabelColor
-                ? DefaultTextStyle.of(context).style.color
-                : null,
-          ),
-        ),
+      // Scaled by the ambient text scaler, not a fixed 16, and clamped so it
+      // cannot outgrow the button on its own: it sits inline with the label
+      // and reads as part of it (#750).
+      BgeSpinner(
+        tint: spinnerInLabelColor ? BgeSpinnerTint.label : BgeSpinnerTint.theme,
       ),
       // 8dp: an intra-control gap, deliberately tighter than the 16dp
       // inter-control rhythm. Resolves the "there is no 12 in the scale"

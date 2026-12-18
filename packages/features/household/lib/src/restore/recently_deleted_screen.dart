@@ -422,39 +422,21 @@ class _RecentlyDeletedScreenState extends State<RecentlyDeletedScreen>
           SliverToBoxAdapter(
             child: Padding(
               padding: EdgeInsets.only(top: tokens.spaceMd),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                spacing: tokens.spaceMd,
-                children: [
-                  if (ready.moreFailed)
-                    BgeInlineBanner(
-                      key: RecentlyDeletedScreen.moreFailedKey,
-                      tone: BgeBannerTone.error,
-                      message: l10n.householdRecentlyDeletedMoreFailed,
-                    ),
-                  Center(
-                    child: Focus(
-                      focusNode: _more,
-                      includeSemantics: false,
-                      // Keeps its place and its focus while the page loads,
-                      // ignoring presses and saying what it is doing (#607).
-                      child: BgeInertButton(
-                        inert: ready.loadingMore,
-                        label: ready.loadingMore
-                            ? l10n.householdRecentlyDeletedMoreLoading
-                            : l10n.householdRecentlyDeletedMore,
-                        onPressed: () =>
-                            _bloc.add(const RecentlyDeletedMoreRequested()),
-                        builder: (context, node, onPressed) => OutlinedButton(
-                          key: RecentlyDeletedScreen.showMoreKey,
-                          focusNode: node,
-                          onPressed: onPressed,
-                          child: Text(l10n.householdRecentlyDeletedMore),
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
+              child: Focus(
+                focusNode: _more,
+                includeSemantics: false,
+                child: BgeLoadMoreFooter(
+                  label: l10n.householdRecentlyDeletedMore,
+                  loadingLabel: l10n.householdRecentlyDeletedMoreLoading,
+                  loading: ready.loadingMore,
+                  failure: ready.moreFailed
+                      ? l10n.householdRecentlyDeletedMoreFailed
+                      : null,
+                  failureKey: RecentlyDeletedScreen.moreFailedKey,
+                  buttonKey: RecentlyDeletedScreen.showMoreKey,
+                  onPressed: () =>
+                      _bloc.add(const RecentlyDeletedMoreRequested()),
+                ),
               ),
             ),
           ),
@@ -587,7 +569,7 @@ class _RestoreButton extends StatelessWidget {
             children: [
               // The busy cue for a sighted user; the node says not available.
               if (busy) ...[
-                const _Spinner(),
+                const BgeSpinner(tint: BgeSpinnerTint.label),
                 const BgeGap.sm(axis: Axis.horizontal),
               ],
               Flexible(child: Text(l10n.householdRecentlyDeletedRestore)),
@@ -597,21 +579,4 @@ class _RestoreButton extends StatelessWidget {
       ),
     );
   }
-}
-
-/// A busy Restore's spinner: scaled with the label beside it, in the
-/// button's colour.
-class _Spinner extends StatelessWidget {
-  const _Spinner();
-
-  @override
-  Widget build(BuildContext context) => SizedBox.square(
-    dimension: BgeTextScale.clampedOf(
-      context,
-    ).scale(BgeTokens.of(context).spaceMd),
-    child: CircularProgressIndicator(
-      strokeWidth: 2,
-      color: DefaultTextStyle.of(context).style.color,
-    ),
-  );
 }

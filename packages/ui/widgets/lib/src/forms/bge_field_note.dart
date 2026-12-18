@@ -9,10 +9,10 @@ import 'package:ui_tokens/ui_tokens.dart';
 /// its value, or null for none, and then nothing is drawn, the gap above it
 /// included.
 ///
-/// The line is a live region, so a screen reader says it as it changes. A
-/// menu's items carry a label only, and the menu that takes focus back after
-/// a pick doesn't say the line, so without the live region a pick would
-/// change it unheard.
+/// The line is a [BgeNoteText], and a live region, so a screen reader says
+/// it as it changes. A menu's items carry a label only, and the menu that
+/// takes focus back after a pick doesn't say the line, so without the live
+/// region a pick would change it unheard.
 class BgeFieldNote<T> extends StatelessWidget {
   /// Creates the note [noteFor] gives for [formControlName]'s value.
   const BgeFieldNote({
@@ -37,25 +37,55 @@ class BgeFieldNote<T> extends StatelessWidget {
     builder: (context, control, _) {
       final note = noteFor(control.value);
       if (note == null) return const SizedBox.shrink();
-      final theme = Theme.of(context);
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
         children: [
           const BgeGap.sm(),
-          Semantics(
-            container: true,
-            liveRegion: true,
-            child: Text(
-              note,
-              key: textKey,
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
-              ),
-            ),
-          ),
+          BgeNoteText(note, textKey: textKey),
         ],
       );
     },
   );
+}
+
+/// A line of quiet text under a field: `bodySmall` in `onSurfaceVariant`,
+/// in a semantics node of its own, which [live] makes a live region (#837).
+///
+/// [BgeFieldNote] is this under a reach menu. It stands alone where the line
+/// is not about a form control's value: a field's helper, which Flutter
+/// draws in a node with no live region, and the lines under the household
+/// form's game pool options, which are not always live. A `helper` takes
+/// none of the field's styling, so the text is drawn here as Flutter draws
+/// helper text, and wraps as far as it needs to at 200% text.
+class BgeNoteText extends StatelessWidget {
+  const BgeNoteText(this.words, {this.live = true, this.textKey, super.key});
+
+  /// The line. Already localized.
+  final String words;
+
+  /// Whether a screen reader says the line as it appears or changes. A line
+  /// that is there from the start, or that its own control's change doesn't
+  /// answer, is quiet.
+  final bool live;
+
+  /// Key on the line's text, so a test can find it.
+  final Key? textKey;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+
+    return Semantics(
+      container: true,
+      liveRegion: live,
+      child: Text(
+        words,
+        key: textKey,
+        style: theme.textTheme.bodySmall?.copyWith(
+          color: theme.colorScheme.onSurfaceVariant,
+        ),
+      ),
+    );
+  }
 }

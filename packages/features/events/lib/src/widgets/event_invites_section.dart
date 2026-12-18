@@ -288,21 +288,16 @@ class _EventInvitesSectionState extends State<EventInvitesSection> {
         ),
       if (state.hasMore) ...[
         const BgeGap.sm(),
-        Align(
-          alignment: AlignmentDirectional.centerStart,
-          child: Focus(
-            focusNode: _moreArea,
-            includeSemantics: false,
-            // Disabled while the page is read, it keeps the focus it had.
-            child: MergeSemantics(
-              child: BgeFocusPark(
-                child: OutlinedButton(
-                  key: EventDetailScreen.invitesMoreKey,
-                  onPressed: state.loadingMore ? null : widget.onMore,
-                  child: Text(l10n.eventsInvitesMore),
-                ),
-              ),
-            ),
+        Focus(
+          focusNode: _moreArea,
+          includeSemantics: false,
+          child: BgeLoadMoreFooter(
+            label: l10n.eventsInvitesMore,
+            loadingLabel: l10n.eventsInvitesMoreLoading,
+            loading: state.loadingMore,
+            alignment: AlignmentDirectional.centerStart,
+            buttonKey: EventDetailScreen.invitesMoreKey,
+            onPressed: widget.onMore,
           ),
         ),
       ],

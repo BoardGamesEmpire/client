@@ -18,7 +18,6 @@ import 'package:events/src/widgets/confirm_dialog.dart';
 import 'package:events/src/widgets/event_games_tab_scope.dart';
 import 'package:events/src/widgets/game_name.dart';
 import 'package:events/src/widgets/held_press.dart';
-import 'package:events/src/widgets/held_spinner.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:models/domain.dart';
@@ -470,7 +469,7 @@ class AddToLineupButtonState extends State<AddToLineupButton>
             onPressed: onPressed,
             // The Lineup sub-tab's Add a game's, the same write: apart from
             // Nominate's, beside it in a quick look.
-            icon: held ? const HeldSpinner() : const Icon(Icons.add),
+            icon: held ? const BgeSpinner() : const Icon(Icons.add),
             label: Text(l10n.eventsLineupAddToLineup),
           ),
         ),
@@ -665,7 +664,7 @@ class RemoveFromLineupButtonState extends State<RemoveFromLineupButton>
             focusNode: focusNode,
             onPressed: onPressed,
             icon: inert
-                ? const HeldSpinner()
+                ? const BgeSpinner()
                 : const Icon(Icons.remove_circle_outline),
             label: Text(l10n.eventsLineupRemove),
           ),

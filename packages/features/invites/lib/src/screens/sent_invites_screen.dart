@@ -13,7 +13,6 @@ import 'package:invites/src/invites/sent_invite_filter.dart';
 import 'package:invites/src/sent_invite_actions.dart';
 import 'package:invites/src/widgets/invite_awaiting_badge.dart';
 import 'package:invites/src/widgets/invite_busy_indicator.dart';
-import 'package:invites/src/widgets/invite_filter_menu.dart';
 import 'package:invites/src/widgets/invite_outcome_focus.dart';
 import 'package:models/domain.dart';
 import 'package:network_interface/network_interface.dart';
@@ -178,14 +177,12 @@ class _SentInvitesViewState extends State<_SentInvitesView>
               SliverToBoxAdapter(
                 child: Padding(
                   padding: EdgeInsets.only(top: tokens.spaceMd),
-                  child: Center(
-                    child: OutlinedButton(
-                      key: SentInvitesScreen.moreKey,
-                      onPressed: ready.loadingMore
-                          ? null
-                          : () => bloc.add(const SentInvitesMoreRequested()),
-                      child: Text(l10n.invitesMore),
-                    ),
+                  child: BgeLoadMoreFooter(
+                    label: l10n.invitesMore,
+                    loadingLabel: l10n.invitesMoreLoading,
+                    loading: ready.loadingMore,
+                    buttonKey: SentInvitesScreen.moreKey,
+                    onPressed: () => bloc.add(const SentInvitesMoreRequested()),
                   ),
                 ),
               ),
@@ -206,12 +203,13 @@ class _FilterMenu extends StatelessWidget {
   Widget build(BuildContext context) {
     final l10n = InvitesLocalizations.of(context);
 
-    return InviteFilterMenu<SentInviteFilter>(
+    return BgeChoiceMenu<SentInviteFilter>(
       buttonKey: SentInvitesScreen.filterKey,
       choices: SentInviteFilter.values,
       chosen: filter,
-      choiceLabel: (choice) => _filterLabel(l10n, choice),
+      labelOf: (choice) => _filterLabel(l10n, choice),
       buttonLabel: l10n.sentInvitesFilterLabel,
+      fillsWidth: true,
       onChosen: (choice) =>
           context.read<SentInvitesBloc>().add(SentInvitesFilterChanged(choice)),
     );

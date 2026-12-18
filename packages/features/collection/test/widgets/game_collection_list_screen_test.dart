@@ -2070,9 +2070,8 @@ void main() {
             ),
           ),
         );
-        // Down to Title, the first, then on to Recently added.
-        await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
-        await tester.pump();
+        // Opening lands on the order chosen, Title, and the arrow moves one
+        // on, to Recently added.
         expect(itemFocus(CollectionSort.title).hasPrimaryFocus, isTrue);
         await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
         await tester.pump();
@@ -2090,10 +2089,15 @@ void main() {
         );
         expect(button.hasPrimaryFocus, isTrue);
 
-        // Open again, into the menu, and leave it with Escape.
+        // Open again, into the menu, on Recently added now, and leave it with
+        // Escape.
         await tester.sendKeyEvent(LogicalKeyboardKey.enter);
         await tester.pumpAndSettle();
-        await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+        expect(
+          itemFocus(CollectionSort.recentlyAdded).hasPrimaryFocus,
+          isTrue,
+        );
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
         await tester.pump();
         expect(itemFocus(CollectionSort.title).hasPrimaryFocus, isTrue);
         await tester.sendKeyEvent(LogicalKeyboardKey.escape);

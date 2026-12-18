@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
-import 'package:ui/src/banners/refresh_spinner.dart';
 import 'package:ui/src/buttons/bge_inert_button.dart';
+import 'package:ui/src/states/bge_spinner.dart';
 
 /// A list's refresh icon button, for the app bar's `BgePage.actions`, beside
 /// a page's `onRefresh` gesture (#314, #717).
@@ -58,7 +58,7 @@ class BgeRefreshButton extends StatelessWidget {
         onPressed: onPressed,
         tooltip: current,
         icon: refreshing
-            ? const RefreshSpinner.icon()
+            ? const BgeSpinner.icon(tint: BgeSpinnerTint.theme)
             : const Icon(Icons.refresh),
       ),
     );

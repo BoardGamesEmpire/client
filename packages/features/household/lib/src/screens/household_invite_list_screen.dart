@@ -236,16 +236,13 @@ class _HouseholdInviteListViewState extends State<_HouseholdInviteListView>
               SliverToBoxAdapter(
                 child: Padding(
                   padding: EdgeInsets.only(top: tokens.spaceMd),
-                  child: Center(
-                    child: OutlinedButton(
-                      key: HouseholdInviteListScreen.moreKey,
-                      onPressed: ready.loadingMore
-                          ? null
-                          : () => bloc.add(
-                              const HouseholdInviteListMoreRequested(),
-                            ),
-                      child: Text(l10n.householdInvitesMore),
-                    ),
+                  child: BgeLoadMoreFooter(
+                    label: l10n.householdInvitesMore,
+                    loadingLabel: l10n.householdInvitesMoreLoading,
+                    loading: ready.loadingMore,
+                    buttonKey: HouseholdInviteListScreen.moreKey,
+                    onPressed: () =>
+                        bloc.add(const HouseholdInviteListMoreRequested()),
                   ),
                 ),
               ),
@@ -327,11 +324,12 @@ class _FilterMenu extends StatelessWidget {
   Widget build(BuildContext context) {
     final l10n = HouseholdLocalizations.of(context);
 
-    return InviteFilterMenu<HouseholdInviteFilter>(
+    return BgeChoiceMenu<HouseholdInviteFilter>(
       buttonKey: HouseholdInviteListScreen.filterKey,
       choices: HouseholdInviteFilter.values,
       chosen: filter,
-      choiceLabel: (choice) => switch (choice) {
+      fillsWidth: true,
+      labelOf: (choice) => switch (choice) {
         HouseholdInviteFilter.open => l10n.householdInvitesFilterOpen,
         HouseholdInviteFilter.awaitingApproval =>
           l10n.householdInvitesFilterAwaiting,

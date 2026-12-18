@@ -280,7 +280,9 @@ Use these. They exist because the hand-rolled versions drifted.
 | `BgeTextField` | 3 divergent field implementations | Visible label; live-region error announcement; 48dp password toggle; theme border |
 | `BgeSearchField` | nothing: a list narrowed as the user types had no shared field to do it with. The game search keeps its own field, because it submits a query rather than narrowing a list | A visible label, never a hint; a clear button shown only while there is text, which keeps focus on the field when pressed, with its name as tooltip and accessible name, and a 48dp target; `onChanged` on every edit and `''` on clear, not debounced; it owns its text, so `initial` seeds once (#715, #516) |
 | `BgeDropdownField` | reactive_forms' `ReactiveDropdownField` in 4 form menus, whose menu covered the field (#649, #648) | Visible label; the menu opens under the field, as wide as it, and above it near the bottom of the screen; a long choice wraps, closed and open; a button with an expanded state that Enter or Space opens, the arrows move through and Escape closes, with focus back on the field after; read-only stays focusable, and covers a field with nothing to choose (one option, #797); opening the menu doesn't touch the field, so the error shows after the menu closes with nothing chosen, or on submit (#775); `onPicked` reports every pick, including a re-pick of the held value, which reactive_forms drops from `valueChanges` (#776); live-region error announcement |
+| `BgeChoiceMenu` | five private menus of choices, each wiring focus its own way: the sent invites' and the household invites' `InviteFilterMenu`, the staff households' `_ChoiceMenu`, and a `_SortMenu` in catalog browse, the collection list and the nominations section, one with its own `_IntoMenu` to make the arrows go where they should (#837) | A text or an icon button that opens a menu, with its label wrapping at 320dp and 2.0 text, as wide as its pane on request. Opened from the keyboard, focus is on the chosen choice, or the first when it isn't offered, so the arrows move within the menu, and Escape or a pick, by keyboard or pointer, gives focus back to the button. A menu needs its button's node **and** an autofocused item for that: without both, the arrows skip the open menu for the page behind it. The chosen choice is read as selected and the button as expanded while open; a pick calls back once, only for another choice, and only while the menu is still mounted |
 | `BgeFieldNote` | a private copy of the line under the reach menu on each form that offers a reach (#547) | Says something about the value its control holds, and nothing, gap included, when there is nothing to say; one live region, because a menu that takes focus back after a pick doesn't say the line |
+| `BgeNoteText` | the style of a line of quiet text under a field written out by hand in three places: the staff households' search hint, the household form's game pool lines, and `BgeFieldNote` (#837) | `bodySmall` in `onSurfaceVariant`, in a semantics node of its own, which `live` makes a live region. For a line that is not about a form control's value, such as a field's `helper`, which Flutter draws in a node with no live region; `BgeFieldNote` is this line under a reach menu |
 | `BgeFormActions` | a submit's failure placed by hand: above the button on server-add, at the top of the page on auth and create-household (#227) | The failure sits directly above the action it answers, one step away and exactly as wide; its title is a decision each call site writes down; a focused action that the failure pushes down is brought back into view for a keyboard user (#741) |
 | `rejectSubmit()` on a `FormGroup` | `markAllAsTouched()` alone, which renders every error and leaves the first one wherever it is (#230) | Every error shown; focus on the first invalid control, and the whole field on screen, label and error included — which focus alone does not do |
 | `replaceSnackBar` on a `ScaffoldMessengerState` | `showSnackBar`, which queued each bar behind the one showing, so a stale outcome replayed for its full window (#341, #343) | The newest outcome shows within a second and nothing replays: the whole queue is cleared, not just the current bar, which would only promote the next stale one; one live region, Flutter's own, with no `Semantics(liveRegion:)` and no announce added (#191) |
@@ -292,7 +294,9 @@ Use these. They exist because the hand-rolled versions drifted.
 | `BgeFabLabel` | an extended FAB's plain `Text` label, which at 200% text on a narrow window made the button wider than the window and pushed its start edge off screen (#50) | Held to what the window leaves it after the button's margins, padding and icon, and scaled down to fit on one line, never cut; a label with room keeps its size. `BgeExtendedFab` builds it from the string it is given, so a screen passes the words, not this widget |
 | `BgeRefreshBanner` | the stale-data banner and its retry, hand-built per cached list and detail screen, and the catalog's from-cache banner, with copies that had drifted (#269, #300) | Warning tone at rest, info while refreshing; the failed copy names no cause; the retry stays enabled and focused while busy — a press does nothing, the label swaps to the in-progress string, and a held Enter or Space starts one pass (#573, #607); one semantics node, the same at rest and busy |
 | `BgeRefreshButton` | nothing: a refreshable list had only the banner's retry, which shows after a failure, so a mouse, a keyboard or a screen reader had no way to ask for a pass (#314, #717) | The banner's retry rules in an icon button for `BgePage.actions`, beside a page's `onRefresh` gesture: enabled and focused while a pass runs, a press does nothing, and the name and tooltip switch to the in-progress string; one semantics node, the same at rest and busy; the icon is `Icons.refresh`, because "sync" already means the offline write queue (#47), and the spinner that takes its place while busy is the icon's size, so the button keeps its look. A screen with no refresh seam leaves it out |
+| `BgeLoadMoreFooter` | twelve load-more buttons that drifted apart: four disabled while loading and dropped keyboard focus, one disabled inside a `BgeFocusPark`, two stayed enabled with no sign to a screen reader that a press did nothing, and five were inert as they should be (#874) | The button is a `BgeInertButton` round an `OutlinedButton`: while a page is read, or `held` for another read, it keeps its focus and its place, reads as not enabled, and a press sends nothing. Its text and its name are one string, the loading words while it reads. It is not a live region. A `failure` is an error `BgeInlineBanner` directly above it, and the button tries again; the button keeps its element and its focus as the banner comes and goes. The banner does not reveal itself: the footer brings itself into view, and only when the button was on screen as the failure arrived (a failure after a retry arrives again), by the least that shows the button whole, in no time under reduced motion; scrolled away, nothing moves (#874). It adds no padding round itself |
 | `BgeLoadingState` | a bare `CircularProgressIndicator` on each screen that waited | A spinner with no skeleton; its label is one live region read once on appearance; the spinner itself says nothing; content, not a page (#49) |
+| `BgeSpinner` | the spinner of a busy control, written out per control: a sized box round a `CircularProgressIndicator`, tinted and silenced by hand, in 15 places that drifted apart (#750) | Scaled with the label beside it, up to the largest text scale the app supports, or with `.icon` the size of the icon it stands in for; drawn in the control's icon colour, the label's or the theme's, as `tint` says; always mute to a screen reader, since the control's name says it is busy and a spinner's role on a button's node makes the web engine replace its element (#964). A spinner with words of its own in a row's trailing slot, such as the invite inbox's, is not this one |
 | `BgeEmptyState` | ad hoc "nothing here" text, which drew and announced differently per screen | An optional icon, a title, an optional body and an optional action; title and body are one live region; the icon says nothing; the action is not autofocused, because an empty list is an answer, not a failure (#49). `announce: false` keeps them one node and no live region, for what a screen reader has heard already: a pop-up's barrier hides a live region, which is read again as the pop-up closes (#1134) |
 | `BgeStateSliver` | a hand-wrapped `SliverFillRemaining` around a state on a sliver page | Fills the rest of the page and centres the state; `hasScrollBody: false`, so a state taller than the room, at 200% text, scrolls with the page instead of overflowing it (#49) |
 | `BgeOfflineStrip` | nothing: the app showed no sign that it was offline, and an offline banner per page would have scrolled away and been rebuilt on every route | One strip at the top of the window, hosted by the shell, so it reaches every route; it takes the status-bar inset while it shows and no height while hidden; one merged live region whose label change announces; not focusable; motion through `BgeMotion.durationOf` (#49); `detail`, a second line outside the live region, read but not announced: the shell fills it, while offline, with how many of the session's changes are waiting, which the session reports up from below the Navigator, where the strip can't reach it (#47) |
@@ -655,7 +659,8 @@ The reasoning, and the measurements behind it, are on `BgePage.footer`:
 - a short form does not, because its button already scrolls into reach;
 - an outcome on a long list does, because the list moves on: inside it a banner
   is built only near the view, so one that lands after the user has scrolled
-  away is neither seen nor announced (see Error and outcome surfaces).
+  away is neither seen nor announced (see Error and outcome surfaces); a failed
+  next page is the one exception (see Error and outcome surfaces).
 
 Two steps that hand over to each other also build their insets the same way:
 from the page's `padding`, not from insets inside each row. Review once put its
@@ -802,7 +807,7 @@ question it turns on is **does the screen survive the outcome?**
 
 | Situation | Surface |
 | --- | --- |
-| Outcome on a screen that stays | `BgeInlineBanner` (`announce: true`) — through `BgeFormActions` when it answers a form's submit, in `BgePage.footer` when it answers an action on a long list |
+| Outcome on a screen that stays | `BgeInlineBanner` (`announce: true`) — through `BgeFormActions` when it answers a form's submit, in `BgePage.footer` when it answers an action on a long list, or directly above the button for a failed next page (below) |
 | Outcome whose screen pops, or a notice belonging to no screen | bare `SnackBar`, through `replaceSnackBar` |
 
 A failure that leaves the screen nothing else to show — the app could not
@@ -834,6 +839,15 @@ to a banner living inside the page's scroll view, and so to having no height
 cap (#228): the footer holds at most half the body and scrolls, so even a tall
 banner there stays reachable. A banner there reveals itself within the
 footer's own scroll view, so the page doesn't move.
+
+**One outcome may sit in the list instead: the failure to read its next page
+(#874).** Only when all of these hold: the banner is directly above the button
+that asked for the page, at the end of the list; that button tries again; and
+nothing is lost if it goes unseen, since the rows stay and the banner is still
+there when the user comes back to the end. `BgeLoadMoreFooter` is built that
+way. A page whose footer already says this failure keeps it there, as
+Notifications (#475) and another person's collection (#540) do. Every other
+outcome on a long list is still the footer's.
 
 On a screen with tabs, a banner that answers the whole screen rather than a
 list is not this footer's: it stays above the tab bar, in the page's
@@ -906,6 +920,14 @@ bar, reading as clipped. Four consequences worth knowing:
   scrolling itself into view would fight the others and the user's own scroll.
   The pinned summary in its footer is the outcome signal, and the only live
   region there.
+- **`BgeLoadMoreFooter` passes `reveal: false` and reveals itself** (#874). Its
+  banner is in a list, built however far from the view, so a failure can land
+  while the user has scrolled up to read; the banner's own reveal would pull the
+  page down to the end, where they are not. The footer asks where its button is
+  as the failure arrives. On screen, it brings the banner and the button into
+  view after the frame, because the banner pushes a focused button down: the
+  button's bottom to the view's bottom, and no time at all under reduced motion.
+  Off screen, nothing moves, and the banner is there when the user comes back.
 - **It needs a vertical scroll view to work.** Unlike `announce`, which always
   annotates the semantics node, reveal acts on the nearest enclosing vertical
   scroll view and is a silent no-op without one — it does not walk outward
@@ -1169,8 +1191,9 @@ legible body text on every surface role.
       constructor otherwise
 - [ ] The primary action is inline at the end of the form, unless the page is
       a flow step, a long review surface or a long picker, which pin it with
-      `footer:`, as does an outcome on a long list; a page that pins is
-      listed in "Where the primary action goes"
+      `footer:`, as does an outcome on a long list (a failed next page may sit
+      on its button); a page that pins is listed in "Where the primary action
+      goes"
 - [ ] Measure: `width: BgePageWidth.pane` for rows that are a label plus a
       trailing control; `BgePageWidth.wide` for rows set side by side at
       `expanded`; the default 480 for prose, and for a surface mixing prose
@@ -1228,7 +1251,9 @@ legible body text on every surface role.
 - [ ] A banner is retired when its failure stops applying (edit, mode switch)
 - [ ] Arriving outcome banners are left to reveal themselves; `reveal: false`
       only for a persistent one, or in a host that shows several outcomes at
-      once under a pinned summary (#595)
+      once under a pinned summary (#595), or for a banner in a list that
+      reveals itself only when its button is on screen, as
+      `BgeLoadMoreFooter` does (#874)
 - [ ] Status uses `BgeStatusColors` **with its icon**
 - [ ] Rows the sync queue owns show `BgeSyncBadge` from
       `BgeSyncStatusScope.stateOf`

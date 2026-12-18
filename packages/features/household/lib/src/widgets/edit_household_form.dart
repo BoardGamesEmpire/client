@@ -362,10 +362,6 @@ class _EditHouseholdFormState extends State<EditHouseholdForm> {
     final note = theme.textTheme.bodyMedium?.copyWith(
       color: theme.colorScheme.onSurfaceVariant,
     );
-    // The look of `BgeFieldNote`, for the lines under the game pool options.
-    final fieldNote = theme.textTheme.bodySmall?.copyWith(
-      color: theme.colorScheme.onSurfaceVariant,
-    );
 
     final language = _language;
     final gamePoolReach = _gamePoolReach;
@@ -502,15 +498,15 @@ class _EditHouseholdFormState extends State<EditHouseholdForm> {
           // the picker.
           if (gamePoolCapped) ...[
             const BgeGap.sm(),
-            Text(l10n.editHouseholdGamePoolCapped, style: fieldNote),
+            BgeNoteText(l10n.editHouseholdGamePoolCapped, live: false),
           ],
           if (_gamePoolNarrowedFrom != null) ...[
             const BgeGap.sm(),
-            // A live region: it answers a choice made on another control.
-            Semantics(
-              container: true,
-              liveRegion: _narrowingIsNews,
-              child: Text(l10n.editHouseholdGamePoolNarrowed, style: fieldNote),
+            // A live region while it answers a choice made on another
+            // control.
+            BgeNoteText(
+              l10n.editHouseholdGamePoolNarrowed,
+              live: _narrowingIsNews,
             ),
           ],
           const BgeGap.lg(),

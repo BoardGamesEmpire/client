@@ -241,7 +241,7 @@ class _AnswerChip extends StatelessWidget {
           key: EventDetailScreen.rsvpAnswerKey(status),
           chipAnimationStyle: BgeMotion.chipAnimationStyleOf(context),
           focusNode: focusNode,
-          avatar: saving ? const _Spinner() : null,
+          avatar: saving ? const Center(child: BgeSpinner()) : null,
           // A chip can't wrap its label, so one too long for the width at
           // large text scales down instead.
           label: FittedBox(
@@ -297,28 +297,12 @@ class _NoteButton extends StatelessWidget {
           key: EventDetailScreen.rsvpNoteKey,
           focusNode: focusNode,
           onPressed: onPressed,
-          icon: inert ? const _Spinner() : const Icon(Icons.edit_note),
+          icon: inert
+              ? const Center(child: BgeSpinner())
+              : const Icon(Icons.edit_note),
           label: Text(label),
         ),
       ),
     );
   }
-}
-
-/// A held control's icon while the work its press started runs: scaled with
-/// the label beside it, in the control's icon colour.
-class _Spinner extends StatelessWidget {
-  const _Spinner();
-
-  @override
-  Widget build(BuildContext context) => Center(
-    child: SizedBox.square(
-      dimension: BgeTextScale.clampedOf(context)
-          .scale(BgeTokens.of(context).spaceMd),
-      child: CircularProgressIndicator(
-        strokeWidth: 2,
-        color: IconTheme.of(context).color,
-      ),
-    ),
-  );
 }

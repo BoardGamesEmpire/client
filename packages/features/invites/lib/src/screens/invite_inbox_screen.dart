@@ -226,14 +226,12 @@ class _InviteInboxViewState extends State<_InviteInboxView>
               SliverToBoxAdapter(
                 child: Padding(
                   padding: EdgeInsets.only(top: tokens.spaceMd),
-                  child: Center(
-                    child: OutlinedButton(
-                      key: InviteInboxScreen.moreKey,
-                      onPressed: ready.loadingMore
-                          ? null
-                          : () => bloc.add(const InviteInboxMoreRequested()),
-                      child: Text(l10n.invitesMore),
-                    ),
+                  child: BgeLoadMoreFooter(
+                    label: l10n.invitesMore,
+                    loadingLabel: l10n.invitesMoreLoading,
+                    loading: ready.loadingMore,
+                    buttonKey: InviteInboxScreen.moreKey,
+                    onPressed: () => bloc.add(const InviteInboxMoreRequested()),
                   ),
                 ),
               ),

@@ -98,17 +98,8 @@ class _Busy extends StatelessWidget {
     mainAxisAlignment: MainAxisAlignment.center,
     mainAxisSize: MainAxisSize.min,
     children: [
-      SizedBox.square(
-        // Scaled with the label it sits beside.
-        dimension: BgeTextScale.clampedOf(
-          context,
-        ).scale(BgeTokens.of(context).spaceMd),
-        child: CircularProgressIndicator(
-          strokeWidth: 2,
-          // The button's own foreground: it is drawn enabled.
-          color: IconTheme.of(context).color,
-        ),
-      ),
+      // The button's own foreground: it is drawn enabled.
+      const BgeSpinner(),
       const BgeGap.sm(axis: Axis.horizontal),
       Flexible(child: Text(label, overflow: TextOverflow.ellipsis)),
     ],

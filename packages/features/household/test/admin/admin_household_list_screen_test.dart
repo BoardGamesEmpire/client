@@ -613,6 +613,31 @@ void main() {
       expect(find.text("Couldn't load more households."), findsNothing);
     });
 
+    testWidgets('a failed next page shows its banner above the button', (
+      tester,
+    ) async {
+      remote.onFetchPage = (request) async {
+        if (request.page == 1) return adminPageOf([ada], hasMore: true);
+        throw _transient;
+      };
+      await pumpScreen(tester);
+
+      await tester.tap(find.byKey(AdminHouseholdListScreen.moreKey));
+      await tester.pumpAndSettle();
+
+      final banner = find.ancestor(
+        of: find.text("Couldn't load more households."),
+        matching: find.byType(BgeInlineBanner),
+      );
+      expect(banner, findsOneWidget);
+      expect(
+        tester.getRect(banner).bottom,
+        lessThanOrEqualTo(
+          tester.getRect(find.byKey(AdminHouseholdListScreen.moreKey)).top,
+        ),
+      );
+    });
+
     testWidgets('load more is inert while its page is read, and keeps focus', (
       tester,
     ) async {
@@ -985,6 +1010,52 @@ void main() {
         describeFetchPage(sort: AdminHouseholdSort.members),
       );
       expect(find.text('Sort: Most members'), findsOneWidget);
+    });
+
+    testWidgets('Sort, from the keyboard, opens into its menu and takes focus '
+        'back after a pick', (tester) async {
+      remote.listing([ada, bea]);
+      await pumpScreen(tester);
+      FocusNode focusOf(Finder finder) => Focus.of(tester.element(finder));
+      final sortButton = find.descendant(
+        of: find.byKey(AdminHouseholdListScreen.sortKey),
+        matching: find.text('Sort: Name'),
+      );
+      Finder entry(String label) => find.descendant(
+        of: find.widgetWithText(MenuItemButton, label),
+        matching: find.text(label),
+      );
+
+      await activateByKeyboard(
+        tester,
+        find.byKey(AdminHouseholdListScreen.sortKey),
+      );
+
+      // Focus is in the menu, on the order chosen, not on a row behind it.
+      expect(focusOf(entry('Name')).hasPrimaryFocus, isTrue);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pump();
+      expect(focusOf(entry('Newest')).hasPrimaryFocus, isTrue);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      // A menu item's press lands after the frame its key ends in.
+      await tester.pump();
+      await tester.pumpAndSettle();
+
+      expect(
+        remote.calls.last,
+        describeFetchPage(sort: AdminHouseholdSort.newest),
+      );
+      expect(
+        focusOf(
+          find.descendant(
+            of: find.byKey(AdminHouseholdListScreen.sortKey),
+            matching: find.text('Sort: Newest'),
+          ),
+        ).hasPrimaryFocus,
+        isTrue,
+      );
+      expect(sortButton, findsNothing, reason: 'it names the new order');
     });
 
     testWidgets('back to Live from Recently deleted, the sort is Name', (

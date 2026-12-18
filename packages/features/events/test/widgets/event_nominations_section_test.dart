@@ -2893,9 +2893,8 @@ void main() {
           ),
         ),
       );
-      // Down to Newest, the first, then on to Most support.
-      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
-      await tester.pump();
+      // Opening lands on the order chosen, Newest, and the arrow moves one
+      // on, to Most support.
       expect(itemFocus(NominationSort.newest).hasPrimaryFocus, isTrue);
       await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
       await tester.pump();
@@ -2908,12 +2907,14 @@ void main() {
       expect(rowsShown(tester), ['n-2', 'n-5', 'n-1', 'n-3', 'n-4']);
       expect(focus.hasPrimaryFocus, isTrue);
 
-      // Open again, up to the last order, and leave with Escape.
+      // Open again, on Most support now, one up to Newest, and leave with
+      // Escape.
       await tester.sendKeyEvent(LogicalKeyboardKey.enter);
       await animate(tester);
+      expect(itemFocus(NominationSort.mostSupport).hasPrimaryFocus, isTrue);
       await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
       await tester.pump();
-      expect(itemFocus(NominationSort.soonestDeadline).hasPrimaryFocus, isTrue);
+      expect(itemFocus(NominationSort.newest).hasPrimaryFocus, isTrue);
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await animate(tester);
 

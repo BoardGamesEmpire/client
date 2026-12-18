@@ -20,6 +20,7 @@ import '../support/fake_platform_bootstrap.dart';
 import '../support/navigation.dart';
 import '../support/settings_storage.dart';
 import '../support/stub_feedback_service.dart';
+import '../support/unused_fakes.dart';
 
 /// A household cache holding nothing, for the list beneath the create form.
 class _Households implements HouseholdRepository {
@@ -27,13 +28,6 @@ class _Households implements HouseholdRepository {
   Stream<List<Household>> watchHouseholds() =>
       Stream.multi((stream) => stream.add(const []));
 
-  @override
-  dynamic noSuchMethod(Invocation invocation) =>
-      throw UnimplementedError('${invocation.memberName}');
-}
-
-/// What a create sends through. Nothing here sends.
-class _Sender implements SyncOperationSender {
   @override
   dynamic noSuchMethod(Invocation invocation) =>
       throw UnimplementedError('${invocation.memberName}');
@@ -339,7 +333,7 @@ void main() {
         unverified(),
         feedback: StubFeedbackService(),
         households: _Households(),
-        sender: _Sender(),
+        sender: UnusedSender(),
       );
       expect(find.text(bannerMessage), findsOneWidget);
 

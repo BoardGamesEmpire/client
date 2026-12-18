@@ -4,7 +4,6 @@ import 'package:bge_test_support/session.dart';
 import 'package:bge_test_support/widgets.dart';
 import 'package:events/events.dart';
 import 'package:events/l10n/events_localizations.dart';
-import 'package:events/src/widgets/held_spinner.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -1905,7 +1904,7 @@ void main() {
       expect(removeFocus(tester, 'l-1').hasPrimaryFocus, isTrue);
       expect(enabled(tester, remove('l-1')), isTrue);
       expect(
-        find.descendant(of: remove('l-1'), matching: find.byType(HeldSpinner)),
+        find.descendant(of: remove('l-1'), matching: find.byType(BgeSpinner)),
         findsOneWidget,
       );
       // A press meanwhile sends nothing more.

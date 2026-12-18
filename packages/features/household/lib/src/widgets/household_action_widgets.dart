@@ -50,19 +50,3 @@ Future<bool> confirmHouseholdAction(
   );
   return confirmed ?? false;
 }
-
-/// A busy control's icon: a spinner the size of the icon it replaces, silent
-/// to a screen reader because the control's label says what is running
-/// (#607). The member menu's (#480), and the Leave (#479) and Delete (#477)
-/// rows'.
-class HouseholdBusyIconSpinner extends StatelessWidget {
-  const HouseholdBusyIconSpinner({super.key});
-
-  @override
-  Widget build(BuildContext context) => ExcludeSemantics(
-    child: SizedBox.square(
-      dimension: IconTheme.of(context).size,
-      child: const CircularProgressIndicator(strokeWidth: 2),
-    ),
-  );
-}

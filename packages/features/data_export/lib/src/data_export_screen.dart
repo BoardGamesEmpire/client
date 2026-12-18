@@ -488,27 +488,8 @@ class _WarningButton extends StatelessWidget {
         alignment: Alignment.center,
         children: [
           Visibility.maintain(visible: !inert, child: Text(label)),
-          if (inert) const _BusySpinner(),
+          if (inert) const BgeSpinner(),
         ],
-      ),
-    ),
-  );
-}
-
-/// A busy warning button's spinner: scaled with the label it stands in for,
-/// in the button's icon colour, and mute to a screen reader, since the
-/// button's name says it is busy.
-class _BusySpinner extends StatelessWidget {
-  const _BusySpinner();
-
-  @override
-  Widget build(BuildContext context) => ExcludeSemantics(
-    child: SizedBox.square(
-      dimension: BgeTextScale.clampedOf(context)
-          .scale(BgeTokens.of(context).spaceMd),
-      child: CircularProgressIndicator(
-        strokeWidth: 2,
-        color: IconTheme.of(context).color,
       ),
     ),
   );

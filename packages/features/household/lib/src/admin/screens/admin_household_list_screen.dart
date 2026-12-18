@@ -893,7 +893,13 @@ class _Head extends StatelessWidget {
               decoration: InputDecoration(
                 labelText: l10n.adminHouseholdsSearchLabel,
                 hintText: l10n.adminHouseholdsSearchHint,
-                helper: hint == null ? null : _SearchHint(hint),
+                // Why the search isn't sent, a live region, so a screen reader
+                // says it once as it appears, and again only if it changes.
+                // Without it, a person who types one letter hears no reason
+                // the list is unfiltered. The field's `helper` and not its
+                // `helperText`, which Flutter puts in a node with no live
+                // region.
+                helper: hint == null ? null : BgeNoteText(hint),
                 prefixIcon: const Icon(Icons.search),
                 suffixIcon: value.text.isEmpty
                     ? null
@@ -911,17 +917,17 @@ class _Head extends StatelessWidget {
           spacing: tokens.spaceSm,
           runSpacing: tokens.spaceSm,
           children: [
-            _ChoiceMenu<AdminHouseholdStatus>(
+            BgeChoiceMenu<AdminHouseholdStatus>(
               buttonKey: AdminHouseholdListScreen.statusKey,
               choices: AdminHouseholdStatus.values,
               chosen: status,
               labelOf: (choice) => _statusLabel(l10n, choice),
-              buttonLabel: (choice) =>
-                  l10n.adminHouseholdsStatusMenu(_statusLabel(l10n, choice)),
-              onChosen: (bloc, choice) =>
-                  bloc.add(AdminHouseholdListStatusChanged(choice)),
+              buttonLabel: l10n.adminHouseholdsStatusMenu,
+              onChosen: (choice) => context.read<AdminHouseholdListBloc>().add(
+                AdminHouseholdListStatusChanged(choice),
+              ),
             ),
-            _ChoiceMenu<AdminHouseholdSort>(
+            BgeChoiceMenu<AdminHouseholdSort>(
               buttonKey: AdminHouseholdListScreen.sortKey,
               choices: [
                 for (final sort in AdminHouseholdSort.values)
@@ -929,42 +935,14 @@ class _Head extends StatelessWidget {
               ],
               chosen: query.sort,
               labelOf: (choice) => _sortLabel(l10n, choice),
-              buttonLabel: (choice) =>
-                  l10n.adminHouseholdsSortMenu(_sortLabel(l10n, choice)),
-              onChosen: (bloc, choice) =>
-                  bloc.add(AdminHouseholdListSortChanged(choice)),
+              buttonLabel: l10n.adminHouseholdsSortMenu,
+              onChosen: (choice) => context.read<AdminHouseholdListBloc>().add(
+                AdminHouseholdListSortChanged(choice),
+              ),
             ),
           ],
         ),
       ],
-    );
-  }
-}
-
-/// Why the search isn't sent, under the field: a live region, so a screen
-/// reader says it once as it appears, and again only if it changes. Without
-/// it, a person who types one letter hears no reason the list is unfiltered.
-///
-/// The field's `helper` rather than its `helperText`, which Flutter puts in a
-/// node with no live region. A `helper` takes none of the field's styling,
-/// so it is drawn here as Flutter draws helper text, and wraps as far as it
-/// needs to at 200% text.
-class _SearchHint extends StatelessWidget {
-  const _SearchHint(this.words);
-
-  final String words;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Semantics(
-      liveRegion: true,
-      child: Text(
-        words,
-        style: theme.textTheme.bodySmall?.copyWith(
-          color: theme.colorScheme.onSurfaceVariant,
-        ),
-      ),
     );
   }
 }
@@ -990,77 +968,6 @@ String _sortLabel(HouseholdLocalizations l10n, AdminHouseholdSort sort) =>
       AdminHouseholdSort.members => l10n.adminHouseholdsSortMembers,
       AdminHouseholdSort.deleted => l10n.adminHouseholdsSortDeleted,
     };
-
-/// A button naming the choice made, which opens a menu of the [choices].
-///
-/// A menu rather than a [DropdownMenu], whose single-line field cut its
-/// choice short at 320dp and 2.0 text, as on the sent invites' filter. The
-/// button's label wraps instead.
-class _ChoiceMenu<T> extends StatelessWidget {
-  const _ChoiceMenu({
-    required this.buttonKey,
-    required this.choices,
-    required this.chosen,
-    required this.labelOf,
-    required this.buttonLabel,
-    required this.onChosen,
-  });
-
-  final Key buttonKey;
-  final List<T> choices;
-  final T chosen;
-  final String Function(T choice) labelOf;
-
-  /// The button's label, naming [chosen].
-  final String Function(T choice) buttonLabel;
-  final void Function(AdminHouseholdListBloc bloc, T choice) onChosen;
-
-  @override
-  Widget build(BuildContext context) => MenuAnchor(
-    // Within the screen. Left unconstrained, the menu takes its widest
-    // entry's width and clips past the edge.
-    crossAxisUnconstrained: false,
-    menuChildren: [
-      for (final choice in choices)
-        MenuItemButton(
-          // An empty icon on the others keeps their labels in line.
-          leadingIcon: Icon(choice == chosen ? Icons.check : null),
-          overflowAxis: Axis.vertical,
-          // The chosen one only closes the menu. The press arrives after a
-          // frame, by when the screen may be gone.
-          onPressed: () {
-            if (choice == chosen || !context.mounted) return;
-            onChosen(context.read<AdminHouseholdListBloc>(), choice);
-          },
-          // The check is only drawn, so the label says it is chosen. Inside
-          // the item, where it merges into the item's own node; around it,
-          // it would stand as a node of its own.
-          child: Semantics(
-            selected: choice == chosen,
-            child: Text(labelOf(choice)),
-          ),
-        ),
-    ],
-    builder: (context, controller, _) => MergeSemantics(
-      child: Semantics(
-        expanded: controller.isOpen,
-        child: OutlinedButton(
-          key: buttonKey,
-          onPressed: controller.isOpen ? controller.close : controller.open,
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Flexible(child: Text(buttonLabel(chosen))),
-              Icon(
-                controller.isOpen ? Icons.arrow_drop_up : Icons.arrow_drop_down,
-              ),
-            ],
-          ),
-        ),
-      ),
-    ),
-  );
-}
 
 class _EmptySliver extends StatelessWidget {
   const _EmptySliver({required this.query});
@@ -1271,7 +1178,7 @@ class _RestoreButton extends StatelessWidget {
             children: [
               // The busy cue for a sighted user; the node says not available.
               if (restoring) ...[
-                const _Spinner(),
+                const BgeSpinner(tint: BgeSpinnerTint.label),
                 const BgeGap.sm(axis: Axis.horizontal),
               ],
               Flexible(child: Text(l10n.adminHouseholdRestore)),
@@ -1283,28 +1190,8 @@ class _RestoreButton extends StatelessWidget {
   }
 }
 
-/// A held control's spinner: scaled with the label beside it, in the
-/// control's colour.
-class _Spinner extends StatelessWidget {
-  const _Spinner();
-
-  @override
-  Widget build(BuildContext context) => SizedBox.square(
-    dimension: BgeTextScale.clampedOf(context)
-        .scale(BgeTokens.of(context).spaceMd),
-    child: CircularProgressIndicator(
-      strokeWidth: 2,
-      color: DefaultTextStyle.of(context).style.color,
-    ),
-  );
-}
-
 /// The end of the list while the server has more: the next page's button,
-/// and when that failed, saying so.
-///
-/// The button keeps its place and its focus while the page loads, ignoring
-/// presses and saying what it is doing, rather than giving way to a spinner
-/// or going disabled, which would drop focus (#607).
+/// and when that failed, saying so (#874).
 class _MoreFooter extends StatelessWidget {
   const _MoreFooter({required this.state, required this.focusNode});
 
@@ -1316,46 +1203,23 @@ class _MoreFooter extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = HouseholdLocalizations.of(context);
-    final loading = state.loadingMore;
-    final failed = state.loadMoreFailed;
-    final label = loading
-        ? l10n.adminHouseholdsMoreLoading
-        : failed
-        ? l10n.adminHouseholdsRetry
-        : l10n.adminHouseholdsMore;
-
     return Padding(
       padding: EdgeInsets.only(top: BgeTokens.of(context).spaceMd),
-      child: Column(
-        children: [
-          if (failed) ...[
-            Semantics(
-              liveRegion: true,
-              child: Text(
-                l10n.adminHouseholdsMoreFailed,
-                textAlign: TextAlign.center,
-              ),
-            ),
-            const BgeGap.sm(),
-          ],
-          Focus(
-            focusNode: focusNode,
-            includeSemantics: false,
-            child: BgeInertButton(
-              inert: loading,
-              label: label,
-              onPressed: () => context.read<AdminHouseholdListBloc>().add(
-                const AdminHouseholdListMoreRequested(),
-              ),
-              builder: (context, node, onPressed) => OutlinedButton(
-                key: AdminHouseholdListScreen.moreKey,
-                focusNode: node,
-                onPressed: onPressed,
-                child: Text(label),
-              ),
-            ),
+      child: Focus(
+        focusNode: focusNode,
+        includeSemantics: false,
+        child: BgeLoadMoreFooter(
+          label: state.loadMoreFailed
+              ? l10n.adminHouseholdsRetry
+              : l10n.adminHouseholdsMore,
+          loadingLabel: l10n.adminHouseholdsMoreLoading,
+          loading: state.loadingMore,
+          failure: state.loadMoreFailed ? l10n.adminHouseholdsMoreFailed : null,
+          buttonKey: AdminHouseholdListScreen.moreKey,
+          onPressed: () => context.read<AdminHouseholdListBloc>().add(
+            const AdminHouseholdListMoreRequested(),
           ),
-        ],
+        ),
       ),
     );
   }

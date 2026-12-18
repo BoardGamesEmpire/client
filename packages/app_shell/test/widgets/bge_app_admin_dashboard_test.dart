@@ -16,19 +16,13 @@ import 'package:server_settings/server_settings.dart';
 
 import '../support/active_server_fakes.dart';
 import '../support/no_later_recoveries.dart';
+import '../support/unused_fakes.dart';
 
 class _MockAppBootstrapCubit extends MockCubit<AppBootstrapState>
     with NoLaterRecoveries
     implements AppBootstrapCubit {}
 
 class _MockStorage extends Mock implements Storage {}
-
-/// Registered so the DataGateway section is offered; nothing here reads it.
-class _DataGateways implements DataGatewayRemoteDataSource {
-  @override
-  dynamic noSuchMethod(Invocation invocation) =>
-      throw UnimplementedError('${invocation.memberName}');
-}
 
 /// Registered so the Server settings section is offered. Its reads never
 /// answer: the tests here only look at which screen opens.
@@ -152,7 +146,7 @@ void main() {
       FakeActiveServerScope(
         buildActiveServer(
           FakeAuthRepository(initialSession: testAuthResponse()),
-          dataGatewayRemoteDataSource: _DataGateways(),
+          dataGatewayRemoteDataSource: UnusedDataGateways(),
           adminHouseholdRemoteDataSource: withHouseholdsClient
               ? households
               : null,

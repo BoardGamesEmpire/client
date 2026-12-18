@@ -25,3 +25,7 @@
   its kind, and `inviteWithdrawMessage` words a refused withdraw. The
   "Awaiting approval" badge moves with it, as `InviteAwaitingBadge`
   (`HouseholdInviteAwaitingBadge` before).
+* `InviteFilterMenu` is removed (#837). The lists' filters use
+  `BgeChoiceMenu` from `ui`, which every choice menu in the app now shares,
+  with `fillsWidth: true` for the button as wide as the pane. Opening it from
+  the keyboard puts focus on the chosen filter, as it did here.

@@ -385,10 +385,20 @@ class _NominationsHeader extends StatelessWidget {
                 semanticsLabel: l10n.eventsNominationsFiltersNamed,
               ),
             ),
-            _SortMenu(
-              sort: controller.nominationSort,
+            // Sort, and the menu of orders it opens (#517): a menu, never a
+            // `DropdownMenu`, whose single-line field clips at 320dp and
+            // twice the text. The order chosen is named on the button, "Sort:
+            // Newest".
+            BgeChoiceMenu<NominationSort>(
+              buttonKey: EventDetailScreen.nominationsSortKey,
+              itemKey: EventDetailScreen.nominationsSortItemKey,
               focusNode: controller.nominationsSortFocus,
-              onChanged: controller.setNominationSort,
+              icon: Icons.sort,
+              choices: NominationSort.values,
+              chosen: controller.nominationSort,
+              labelOf: (order) => _sortName(l10n, order),
+              buttonLabel: l10n.eventsNominationsSort,
+              onChosen: controller.setNominationSort,
             ),
           ],
         ),
@@ -459,146 +469,6 @@ class _NominationsHeader extends StatelessWidget {
     // Only where it is still built: a node asked while it isn't would take
     // focus whenever it is built again.
     if (focus.context?.mounted ?? false) focus.requestFocus();
-  }
-}
-
-/// Sort, and the menu of orders it opens (#517).
-///
-/// A `MenuAnchor`, never a `DropdownMenu`, whose single-line field clips at
-/// 320dp and twice the text, as Collection's sort is. The order chosen is
-/// marked in the menu, read as selected, and named on the button, "Sort:
-/// Newest", as Collection's is, whose label wraps rather than clips. The
-/// menu's panel is held to the screen's width, so a long item wraps rather
-/// than being cut at the panel's edge. A pick, or Escape, hands focus back to
-/// the button.
-///
-/// While the menu is open, the down arrow on the button moves into it, to
-/// its first order, and the up arrow to its last ([_IntoMenu]).
-class _SortMenu extends StatefulWidget {
-  const _SortMenu({
-    required this.sort,
-    required this.focusNode,
-    required this.onChanged,
-  });
-
-  /// The order chosen.
-  final NominationSort sort;
-  final FocusNode focusNode;
-
-  /// Called with the order picked.
-  final ValueChanged<NominationSort> onChanged;
-
-  @override
-  State<_SortMenu> createState() => _SortMenuState();
-}
-
-class _SortMenuState extends State<_SortMenu> {
-  /// Each order's item in the menu.
-  final Map<NominationSort, FocusNode> _items = {
-    for (final order in NominationSort.values)
-      order: FocusNode(debugLabel: 'Sort by ${order.name}'),
-  };
-
-  @override
-  void dispose() {
-    for (final node in _items.values) {
-      node.dispose();
-    }
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final l10n = EventsLocalizations.of(context);
-    final sort = widget.sort;
-
-    return MenuAnchor(
-      childFocusNode: widget.focusNode,
-      crossAxisUnconstrained: false,
-      menuChildren: [
-        for (final order in NominationSort.values)
-          // Merged, so the item's own node carries its selected state.
-          MergeSemantics(
-            child: Semantics(
-              selected: order == sort,
-              child: MenuItemButton(
-                key: EventDetailScreen.nominationsSortItemKey(order),
-                focusNode: _items[order],
-                overflowAxis: Axis.vertical,
-                // The others keep the check's room, so the labels line up.
-                leadingIcon: order == sort
-                    ? const Icon(Icons.check)
-                    : const Visibility(
-                        visible: false,
-                        maintainSize: true,
-                        maintainAnimation: true,
-                        maintainState: true,
-                        child: Icon(Icons.check),
-                      ),
-                onPressed: () => widget.onChanged(order),
-                child: Text(_sortName(l10n, order)),
-              ),
-            ),
-          ),
-      ],
-      builder: (context, menu, _) => Actions(
-        actions: {
-          DirectionalFocusIntent: _IntoMenu(
-            menu: menu,
-            first: _items[NominationSort.values.first]!,
-            last: _items[NominationSort.values.last]!,
-          ),
-        },
-        // Wrapped as Flutter's own SubmenuButton is, so assistive tech hears
-        // whether the menu is open. The order is in the label, and not a
-        // value too, which would say it twice.
-        child: MergeSemantics(
-          child: Semantics(
-            expanded: menu.isOpen,
-            child: OutlinedButton.icon(
-              key: EventDetailScreen.nominationsSortKey,
-              focusNode: widget.focusNode,
-              onPressed: menu.isOpen ? menu.close : menu.open,
-              icon: const Icon(Icons.sort),
-              label: Text(l10n.eventsNominationsSort(_sortName(l10n, sort))),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// An arrow key on Sort: into the menu while it is open, down to its [first]
-/// item and up to its [last]; otherwise, and for left and right, focus moves
-/// as an arrow moves it anywhere.
-///
-/// Flutter moves focus by an arrow among the controls of the scroll view the
-/// focused one is in, while it has any that way, and the menu is drawn over
-/// the page, outside it. So with rows under the header, the down arrow on
-/// Sort would skip its own open menu for the first control of a row.
-class _IntoMenu extends Action<DirectionalFocusIntent> {
-  _IntoMenu({required this.menu, required this.first, required this.last});
-
-  final MenuController menu;
-  final FocusNode first;
-  final FocusNode last;
-
-  @override
-  void invoke(DirectionalFocusIntent intent) {
-    if (menu.isOpen) {
-      switch (intent.direction) {
-        case TraversalDirection.down:
-          first.requestFocus();
-          return;
-        case TraversalDirection.up:
-          last.requestFocus();
-          return;
-        case TraversalDirection.left || TraversalDirection.right:
-          break;
-      }
-    }
-    primaryFocus?.focusInDirection(intent.direction);
   }
 }
 

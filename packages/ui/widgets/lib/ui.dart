@@ -50,7 +50,7 @@
 /// action: the household and collection lists, which a pull refreshes too,
 /// and the API key list, which takes no pull, at 3 call sites in `lib/`
 /// (#314, #717, #1028), `BgeInertButton` by buttons that keep focus while
-/// they can do nothing, at 30 call sites in `lib/` (#607, #807),
+/// they can do nothing, at 48 call sites in `lib/` (#607, #807),
 /// `BgeExtendedFab` by all 7 extended floating buttons, which it rings
 /// inside their edge on keyboard focus (#760) and whose label, a
 /// `BgeFabLabel`, it keeps on screen at large text (#50), `replaceSnackBar`
@@ -68,13 +68,26 @@
 /// `BgeOnlineOnlyNote`, `BgeOnlineOnlyMenu` and `BgeOnlineOnlyPopupMenuItem`
 /// are on the controls that write straight to the server, at 38, 13, 10, 4
 /// and 4 call sites in `lib/` (#49, #807). Each `lib/` count is of
-/// constructor calls in every package, this one included: 3 of
+/// constructor calls in every package, this one included: 5 of
 /// `BgeInertButton`'s, 1 of `BgeOnlineOnlyLabel`'s and 1 of
 /// `BgeOnlineOnlyNote`'s are inside this package's own widgets.
 /// `BgeMenuButton` is both of the navigation shell's menu buttons, a first
 /// page's and the rail's (#414).
 /// `showBgeDialog` opens every dialog the app pushes, at 24 call sites in
 /// `lib/`, all outside this package (#762, #1096).
+/// `BgeChoiceMenu` is the filter and sort menu of the sent invites, the
+/// household invites, the staff households list, catalog browse, the
+/// collection list and the nominations section, at 7 call sites in `lib/`,
+/// all outside this package (#837).
+/// `BgeNoteText` is the line under `BgeFieldNote`, the staff households'
+/// search hint and the household form's game pool lines, at 4 call sites in
+/// `lib/`, one of them inside this package (#837).
+/// `BgeLoadMoreFooter` is the load-more button of every list that reads a page
+/// at a time, at 12 call sites in `lib/`, all outside this package. Four of
+/// the 12 had dropped keyboard focus while a page was read (#874).
+/// `BgeSpinner` is the spinner of every busy control and working line, at 28
+/// call sites in `lib/`, 3 of them inside this package, in the progress row
+/// and the two refresh controls (#750).
 /// `replaceSnackBar`'s 8 uses are 7 method calls and the filter sheet's one
 /// tear-off. One of the calls is inside this package, in `SessionMessenger`,
 /// which every screen that saves and then leaves says its bars through, and
@@ -145,6 +158,7 @@ export 'src/banners/unverified_session_banner.dart';
 export 'src/buttons/bge_extended_fab.dart';
 export 'src/buttons/bge_fab_label.dart';
 export 'src/buttons/bge_inert_button.dart';
+export 'src/buttons/bge_load_more_footer.dart';
 export 'src/buttons/bge_refresh_button.dart';
 export 'src/buttons/bge_submit_button.dart';
 export 'src/connectivity/bge_connectivity_scope.dart';
@@ -160,6 +174,7 @@ export 'src/focus/bge_row_focus_ring.dart';
 export 'src/focus/focus_is_free.dart';
 export 'src/focus/hand_focus_on.dart';
 export 'src/focus/keep_focus_shown.dart';
+export 'src/forms/bge_choice_menu.dart';
 export 'src/forms/bge_dropdown_field.dart';
 export 'src/forms/bge_field_note.dart';
 export 'src/forms/bge_form_actions.dart';
@@ -201,6 +216,7 @@ export 'src/routes/session_messenger.dart';
 export 'src/states/bge_empty_state.dart';
 export 'src/states/bge_error_state.dart';
 export 'src/states/bge_loading_state.dart';
+export 'src/states/bge_spinner.dart';
 export 'src/states/bge_state_sliver.dart';
 export 'src/sync/bge_sync_badge.dart';
 export 'src/sync/bge_sync_status_relay.dart';

@@ -250,7 +250,7 @@ class _MediumFilter extends StatelessWidget {
 /// *Show more* under the rows.
 ///
 /// One button throughout, so that it keeps its focus: it reads *Try again*
-/// after a failed page, and is inert while a page is read.
+/// after a failed page, and is inert while a page is read (#874).
 class _More extends StatelessWidget {
   const _More({required this.state, required this.onPressed});
 
@@ -260,26 +260,15 @@ class _More extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = GameCollectionLocalizations.of(context);
-    final loading = state.moreStatus == UserCollectionMore.loading;
-    final label = loading
-        ? l10n.userCollectionShowingMore
-        : state.moreStatus == UserCollectionMore.failed
-        ? l10n.userCollectionRetry
-        : l10n.userCollectionShowMore;
+    final failed = state.moreStatus == UserCollectionMore.failed;
 
-    return Align(
+    return BgeLoadMoreFooter(
+      label: failed ? l10n.userCollectionRetry : l10n.userCollectionShowMore,
+      loadingLabel: l10n.userCollectionShowingMore,
+      loading: state.moreStatus == UserCollectionMore.loading,
       alignment: AlignmentDirectional.centerStart,
-      child: BgeInertButton(
-        inert: loading,
-        label: label,
-        onPressed: () => unawaited(onPressed()),
-        builder: (context, focusNode, onPressed) => OutlinedButton(
-          key: UserCollectionScreen.showMoreKey,
-          focusNode: focusNode,
-          onPressed: onPressed,
-          child: Text(label),
-        ),
-      ),
+      buttonKey: UserCollectionScreen.showMoreKey,
+      onPressed: () => unawaited(onPressed()),
     );
   }
 }

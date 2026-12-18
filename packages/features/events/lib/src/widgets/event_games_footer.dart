@@ -837,7 +837,6 @@ class _OfferProgress extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final tokens = BgeTokens.of(context);
 
     return Semantics(
       container: true,
@@ -846,12 +845,7 @@ class _OfferProgress extends StatelessWidget {
       child: ExcludeSemantics(
         child: Row(
           children: [
-            SizedBox.square(
-              dimension: BgeTextScale.clampedOf(
-                context,
-              ).scale(tokens.spaceMd),
-              child: const CircularProgressIndicator(strokeWidth: 2),
-            ),
+            const BgeSpinner(tint: BgeSpinnerTint.theme),
             const BgeGap.sm(axis: Axis.horizontal),
             Expanded(child: Text(text, style: theme.textTheme.bodyMedium)),
           ],

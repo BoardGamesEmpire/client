@@ -1266,22 +1266,12 @@ class _StillSearchingRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = GameCatalogLocalizations.of(context);
-    final tokens = BgeTokens.of(context);
     return Semantics(
       liveRegion: announces && !noneYet,
       child: Row(
         children: [
           // The line beside it says what it means.
-          ExcludeSemantics(
-            child: SizedBox.square(
-              // Scaled with the line beside it, which it reads as part of,
-              // rather than a speck beside 200% text.
-              dimension: BgeTextScale.clampedOf(
-                context,
-              ).scale(tokens.spaceMd),
-              child: const CircularProgressIndicator(strokeWidth: 2),
-            ),
-          ),
+          const BgeSpinner(tint: BgeSpinnerTint.theme),
           const BgeGap.sm(axis: Axis.horizontal),
           Expanded(
             child: Text(
