@@ -807,7 +807,7 @@ question it turns on is **does the screen survive the outcome?**
 
 | Situation | Surface |
 | --- | --- |
-| Outcome on a screen that stays | `BgeInlineBanner` (`announce: true`) — through `BgeFormActions` when it answers a form's submit, in `BgePage.footer` when it answers an action on a long list, save a failed next page (below) |
+| Outcome on a screen that stays | `BgeInlineBanner` (`announce: true`) — through `BgeFormActions` when it answers a form's submit, in `BgePage.footer` when it answers an action on a long list, or directly above the button for a failed next page (below) |
 | Outcome whose screen pops, or a notice belonging to no screen | bare `SnackBar`, through `replaceSnackBar` |
 
 A failure that leaves the screen nothing else to show — the app could not
