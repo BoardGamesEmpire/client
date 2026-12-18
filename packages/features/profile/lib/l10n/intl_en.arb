@@ -277,5 +277,13 @@
         "example": "York"
       }
     }
+  },
+  "profileExportName": "Profile",
+  "@profileExportName": {
+    "description": "Name of the user's account and profile in the export screen's list of the categories a data export includes (#91)."
+  },
+  "profileExportDescription": "Your account details and your profile, including any dietary restrictions and accessibility needs you've added.",
+  "@profileExportDescription": {
+    "description": "One-line description under the profile's name in the export screen's list of the categories a data export includes (#91). It names the dietary restrictions and accessibility needs because the file holds them and only the user sees them in the app."
   }
 }

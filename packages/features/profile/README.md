@@ -33,3 +33,19 @@ disabled and says why, and the fields are read-only.
   the server measures them, by `serverStringLength`.
 
 The remote is `UserProfileRemoteDataSource` in `network_interface`.
+
+## Export
+
+`ProfileExporter` is the `profile` category of "Export your data" (#91). It
+holds the account, from the cached session, and the profile, read from the
+server each time, owner-only fields included. No credential is in it, nor the
+account's ban, anonymous or two-factor state.
+
+The profile isn't cached, so an export made offline, or one whose read takes
+over 20 seconds, has the account alone. The file says so
+(`"detailsStatus": "unavailable"`), and the export screen warns before it is
+saved.
+
+The account is as this device last received it. While the session is one
+restored offline that the server has yet to confirm, the export screen warns
+that the profile may be out of date.

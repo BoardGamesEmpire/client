@@ -24,7 +24,8 @@
 //
 // One test also runs the root module's export bundler over the signed-in
 // scope (#48): its exporter tests use a bare container, so only this one
-// would see the collection go missing from the file if the scope changed.
+// would see the collection or the profile go missing from the file if the
+// scope changed.
 //
 // Needs `sqlite3.wasm` and `drift_worker.js` beside this file — fetch them
 // with `melos run web:assets` (gitignored; #288). Run with
@@ -41,6 +42,7 @@ import 'package:interfaces/repositories.dart';
 import 'package:interfaces/services.dart';
 import 'package:models/domain.dart';
 import 'package:models/dto.dart';
+import 'package:network_interface/network_interface.dart';
 import 'package:web_network/web_network.dart';
 import 'package:web_platform/web.dart';
 import 'package:web_storage/web_storage.dart';
@@ -137,6 +139,33 @@ AuthState _authenticated(String userId) => AuthStateAuthenticated(
         email: '$userId@example.com',
       ),
 );
+
+/// Answers the own-profile read. This suite composes no network.
+class _FakeProfileRemote implements UserProfileRemoteDataSource {
+  const _FakeProfileRemote(this.userId);
+
+  final String userId;
+
+  @override
+  Future<UserProfile> fetchOwn() async => UserProfile(
+    userId: userId,
+    username: 'tester-$userId',
+    displayName: 'Exported Name',
+    willingToTeach: true,
+    openToNewPlayers: false,
+    hostingCapability: false,
+    reach: Reach.friends,
+    isSearchable: true,
+  );
+
+  @override
+  Future<UserProfile> fetchById(String userId) =>
+      throw UnimplementedError('the export reads only the own profile');
+
+  @override
+  Future<UserProfile> updateOwn(ProfilePatch patch) =>
+      throw UnimplementedError('the export never writes');
+}
 
 class _StubBuildInfoReader implements BuildInfoReader {
   const _StubBuildInfoReader();
@@ -344,7 +373,10 @@ void main() {
   });
 
   test("the root module's bundler exports the signed-in user's collection "
-      '(#48)', () async {
+      'and profile (#48, #91)', () async {
+    origin.registerSingleton<UserProfileRemoteDataSource>(
+      const _FakeProfileRemote(_kUserA),
+    );
     final root = DependencyContainerImpl();
     addTearDown(root.dispose);
     await registerWebRootModule(
@@ -403,6 +435,11 @@ void main() {
         ],
       ),
     );
+    final profile = categories['profile']! as Map<String, Object?>;
+    expect(profile['detailsStatus'], 'included');
+    expect(profile['account'], containsPair('email', '$_kUserA@example.com'));
+    expect(profile['details'], containsPair('displayName', 'Exported Name'));
+    expect(bundle.gaps, isNot(contains('profile')));
     expect(bundle.json['userId'], _kUserA);
   });
 }

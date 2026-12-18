@@ -7,6 +7,7 @@ import 'package:interfaces/portability.dart';
 import 'package:interfaces/services.dart';
 import 'package:models/domain.dart';
 import 'package:observability/observability.dart';
+import 'package:profile/profile.dart';
 
 /// Registers the web device-global services into the root container
 /// (#72).
@@ -55,9 +56,9 @@ import 'package:observability/observability.dart';
 /// registered by `runBgeApp`.
 ///
 /// The export pipeline (#48): the [UserDataExportRegistry] with the
-/// collection exporter, the lazy [UserDataExportBundler], and, when
-/// [userDataExportSink] supplies one, the [UserDataExportSink] (#92) that
-/// saves a finished bundle. The sink is a composition seam like
+/// collection and profile exporters, the lazy [UserDataExportBundler], and,
+/// when [userDataExportSink] supplies one, the [UserDataExportSink] (#92)
+/// that saves a finished bundle. The sink is a composition seam like
 /// [feedbackSink]: the browser's download sink reaches `package:web`. A caller
 /// that passes none, as every VM test does, registers none.
 ///
@@ -116,10 +117,11 @@ Future<void> registerWebRootModule(
   if (deviceInfoReader != null) {
     container.registerSingleton<DeviceInfoReader>(deviceInfoReader);
   }
-  // #48: after BuildInfo, which the lazy bundler reads.
+  // #48, #91: after BuildInfo, which the lazy bundler reads. The screen and
+  // the file list the categories in this order.
   registerUserDataExport(
     container,
-    exporters: const [GameCollectionExporter()],
+    exporters: const [GameCollectionExporter(), ProfileExporter()],
   );
   // #92: a download sink reaches `package:web`, which this library cannot name.
   if (userDataExportSink != null) {

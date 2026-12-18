@@ -301,8 +301,20 @@ void main() {
     // module over one of its own: the bundler and exporter list the app
     // ships, over the real server and user scopes, as the shell reads them.
     test("the root module's bundler exports the signed-in user's collection "
-        '(#48)', () async {
+        'and profile (#48, #91)', () async {
       await activated();
+      harness.server.json('GET', '/api/users/me/profile', {
+        'profile': {
+          'userId': NativeRootHarness.userId,
+          'username': 'testuser',
+          'displayName': 'Exported Name',
+          'willingToTeach': true,
+          'openToNewPlayers': false,
+          'hostingCapability': false,
+          'reach': 'Friends',
+          'isSearchable': true,
+        },
+      });
       final root = DependencyContainerImpl();
       addTearDown(root.dispose);
       await registerNativeRootModule(
@@ -362,6 +374,11 @@ void main() {
           ],
         ),
       );
+      final profile = categories['profile']! as Map<String, Object?>;
+      expect(profile['detailsStatus'], 'included');
+      expect(profile['account'], containsPair('email', 'test@example.com'));
+      expect(profile['details'], containsPair('displayName', 'Exported Name'));
+      expect(bundle.gaps, isNot(contains('profile')));
       expect(bundle.json['userId'], NativeRootHarness.userId);
     });
   });

@@ -29,8 +29,13 @@ class _MockLogger extends Mock implements BgeLogger {}
 const Duration _dwell = DataExportCubit.answerDwell;
 const _ms = Duration(milliseconds: 1);
 
+/// The collection's copy on this device, which the server didn't confirm.
+const Map<String, UserDataExportGap> _outdated = {
+  'gameCollection': UserDataExportGap.maybeOutdated,
+};
+
 UserDataExportBundle _bundle({
-  List<String> unconfirmed = const [],
+  Map<String, UserDataExportGap> gaps = const {},
   String exportedAt = '2026-11-15T12:00:00.000Z',
 }) => UserDataExportBundle(
   json: {
@@ -39,19 +44,19 @@ UserDataExportBundle _bundle({
     'serverName': 'Test BGE Server',
     'categories': <String, Object?>{},
   },
-  unconfirmedKeys: unconfirmed,
+  gaps: gaps,
 );
 
 DataExportState _state(
   DataExportPhase phase, {
-  List<String> keys = const [],
+  Map<String, UserDataExportGap> gaps = const {},
   DataExportRun? run,
   bool underWarning = false,
   DataExportFailure? failure,
   int answers = 0,
 }) => DataExportState(
   phase: phase,
-  unconfirmedKeys: keys,
+  gaps: gaps,
   run: run,
   runUnderWarning: underWarning,
   failure: failure,
@@ -131,14 +136,14 @@ void main() {
     DataExportCubit cubit,
     List<DataExportState> states,
   ) {
-    assembles(() async => _bundle(unconfirmed: ['gameCollection']));
+    assembles(() async => _bundle(gaps: _outdated));
     cubit.export();
     async.elapse(_dwell);
     expect(
       cubit.state,
       _state(
         DataExportPhase.unconfirmed,
-        keys: ['gameCollection'],
+        gaps: _outdated,
         answers: 1,
       ),
     );
@@ -209,7 +214,7 @@ void main() {
 
   test('an unconfirmed bundle waits for a choice', () {
     run((async, cubit, states) {
-      assembles(() async => _bundle(unconfirmed: ['gameCollection']));
+      assembles(() async => _bundle(gaps: _outdated));
 
       cubit.export();
       async.elapse(_dwell);
@@ -218,7 +223,7 @@ void main() {
         _state(DataExportPhase.assembling, run: DataExportRun.export),
         _state(
           DataExportPhase.unconfirmed,
-          keys: ['gameCollection'],
+          gaps: _outdated,
           answers: 1,
         ),
       ]);
@@ -234,7 +239,7 @@ void main() {
   test('saveAnyway saves the held bundle', () {
     run((async, cubit, states) {
       toWarning(async, cubit, states);
-      final held = _bundle(unconfirmed: ['gameCollection']);
+      final held = _bundle(gaps: _outdated);
       saves(() async => UserDataExportSaveResult.saved);
 
       cubit.saveAnyway();
@@ -245,7 +250,7 @@ void main() {
         // is the one being saved.
         _state(
           DataExportPhase.saving,
-          keys: ['gameCollection'],
+          gaps: _outdated,
           run: DataExportRun.saveAnyway,
           underWarning: true,
           answers: 1,
@@ -273,14 +278,14 @@ void main() {
       expect(states, [
         _state(
           DataExportPhase.saving,
-          keys: ['gameCollection'],
+          gaps: _outdated,
           run: DataExportRun.saveAnyway,
           underWarning: true,
           answers: 1,
         ),
         _state(
           DataExportPhase.unconfirmed,
-          keys: ['gameCollection'],
+          gaps: _outdated,
           answers: 1,
         ),
       ]);
@@ -348,7 +353,7 @@ void main() {
       expect(states, [
         _state(
           DataExportPhase.assembling,
-          keys: ['gameCollection'],
+          gaps: _outdated,
           run: DataExportRun.refreshAndExport,
           underWarning: true,
           answers: 1,
@@ -403,7 +408,7 @@ void main() {
       expect(states, [
         _state(
           DataExportPhase.assembling,
-          keys: ['gameCollection'],
+          gaps: _outdated,
           run: DataExportRun.refreshAndExport,
           underWarning: true,
           answers: 1,
@@ -422,7 +427,7 @@ void main() {
       expect(states, [
         _state(
           DataExportPhase.assembling,
-          keys: ['gameCollection'],
+          gaps: _outdated,
           run: DataExportRun.refreshAndExport,
           underWarning: true,
           answers: 1,
@@ -430,7 +435,7 @@ void main() {
         // The same warning, as a new answer.
         _state(
           DataExportPhase.unconfirmed,
-          keys: ['gameCollection'],
+          gaps: _outdated,
           answers: 2,
         ),
       ]);
@@ -443,7 +448,7 @@ void main() {
     run((async, cubit, states) {
       toWarning(async, cubit, states);
       final refreshed = _bundle(
-        unconfirmed: ['gameCollection'],
+        gaps: _outdated,
         exportedAt: '2026-11-15T13:30:00.000Z',
       );
       assembles(() async => refreshed);
@@ -458,7 +463,7 @@ void main() {
       expect(states, [
         _state(
           DataExportPhase.saving,
-          keys: ['gameCollection'],
+          gaps: _outdated,
           run: DataExportRun.saveAnyway,
           underWarning: true,
           answers: 2,
@@ -506,7 +511,7 @@ void main() {
   test('export from the warning keeps it up while it runs', () {
     run((async, cubit, states) {
       toWarning(async, cubit, states);
-      assembles(() async => _bundle(unconfirmed: ['gameCollection']));
+      assembles(() async => _bundle(gaps: _outdated));
 
       cubit.export();
       async.elapse(_dwell);
@@ -516,14 +521,14 @@ void main() {
         // the warning.
         _state(
           DataExportPhase.assembling,
-          keys: ['gameCollection'],
+          gaps: _outdated,
           run: DataExportRun.export,
           underWarning: true,
           answers: 1,
         ),
         _state(
           DataExportPhase.unconfirmed,
-          keys: ['gameCollection'],
+          gaps: _outdated,
           answers: 2,
         ),
       ]);
@@ -544,7 +549,7 @@ void main() {
       expect(states, [
         _state(
           DataExportPhase.assembling,
-          keys: ['gameCollection'],
+          gaps: _outdated,
           run: DataExportRun.export,
           underWarning: true,
           answers: 1,
@@ -579,12 +584,12 @@ void main() {
       });
     });
 
-    test('a session that cannot be read fails as sessionUnavailable', () {
+    test('a session that cannot be read fails as sessionUnavailable, and its '
+        'cause is logged', () {
       run((async, cubit, states) {
+        final cause = Exception('secure store');
         assembles(
-          () async => throw ExportSessionUnavailableException(
-            cause: Exception('secure store'),
-          ),
+          () async => throw ExportSessionUnavailableException(cause: cause),
         );
 
         cubit.export();
@@ -598,6 +603,13 @@ void main() {
             answers: 1,
           ),
         );
+        verify(
+          () => logger.warn(
+            any(),
+            error: cause,
+            stackTrace: any(named: 'stackTrace'),
+          ),
+        ).called(1);
       });
     });
 
@@ -829,7 +841,10 @@ void main() {
     test('the buttons are up on the warning and through a run begun under '
         'it; the banner while it has keys', () {
       expect(
-        _state(DataExportPhase.unconfirmed, keys: ['a']).showsWarningButtons,
+        _state(
+          DataExportPhase.unconfirmed,
+          gaps: _outdated,
+        ).showsWarningButtons,
         isTrue,
       );
       expect(
@@ -849,7 +864,7 @@ void main() {
       );
       expect(_state(DataExportPhase.ready).showsWarningBanner, isFalse);
       expect(
-        _state(DataExportPhase.assembling, keys: ['a']).showsWarningBanner,
+        _state(DataExportPhase.assembling, gaps: _outdated).showsWarningBanner,
         isTrue,
       );
     });
@@ -859,7 +874,7 @@ void main() {
     test('an answer that comes at once still leaves the busy state up for '
         'the dwell', () {
       run((async, cubit, states) {
-        assembles(() async => _bundle(unconfirmed: ['gameCollection']));
+        assembles(() async => _bundle(gaps: _outdated));
 
         cubit.export();
         async.elapse(_dwell - _ms);
@@ -872,7 +887,7 @@ void main() {
           _state(DataExportPhase.assembling, run: DataExportRun.export),
           _state(
             DataExportPhase.unconfirmed,
-            keys: ['gameCollection'],
+            gaps: _outdated,
             answers: 1,
           ),
         ]);
@@ -925,7 +940,7 @@ void main() {
           _state(DataExportPhase.assembling, run: DataExportRun.export),
         ]);
 
-        assembled.complete(_bundle(unconfirmed: ['gameCollection']));
+        assembled.complete(_bundle(gaps: _outdated));
         async.flushMicrotasks();
 
         expect(states.last.phase, DataExportPhase.unconfirmed);
@@ -934,7 +949,7 @@ void main() {
 
     test('closing during the dwell emits nothing more', () {
       run((async, cubit, states) {
-        assembles(() async => _bundle(unconfirmed: ['gameCollection']));
+        assembles(() async => _bundle(gaps: _outdated));
         cubit.export();
         async.flushMicrotasks();
 

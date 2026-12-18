@@ -1,6 +1,8 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:interfaces/src/portability/user_data_export.dart';
+
 /// An assembled user-data export, ready to be written out (#48).
 ///
 /// Holds the envelope `UserDataExportBundler` (in `package:di`) built and
@@ -13,7 +15,7 @@ import 'dart:typed_data';
 final class UserDataExportBundle {
   const UserDataExportBundle({
     required this.json,
-    required this.unconfirmedKeys,
+    required this.gaps,
   });
 
   // Keeps the slug, and so the file name, well inside the 255-byte limit
@@ -23,9 +25,13 @@ final class UserDataExportBundle {
   /// The envelope, as documented on `UserDataExportBundler`.
   final Map<String, Object?> json;
 
-  /// The keys of the categories whose data is this device's copy, not
-  /// confirmed by the server, in registration order.
-  final List<String> unconfirmedKeys;
+  /// The categories that may lack something the server holds, by their key
+  /// and with the reason, in registration order. Empty when the server
+  /// confirmed all of them.
+  ///
+  /// Not in the file: a category that leaves part of itself out says so in
+  /// its own payload.
+  final Map<String, UserDataExportGap> gaps;
 
   /// The file's bytes: UTF-8 JSON indented by two spaces, ending in a
   /// newline.

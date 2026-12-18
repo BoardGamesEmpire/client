@@ -14,6 +14,9 @@ part 'user_profile.freezed.dart';
 /// leaves them out for anyone else, so they are null on another user's
 /// profile (#540 reads them that way). On the owner's own profile a null text
 /// field means "not set"; [reach] and [isSearchable] are then always present.
+///
+/// The data export names each field (#91), so a field added here goes in the
+/// profile feature's `ProfileExporter` too.
 @freezed
 abstract class UserProfile with _$UserProfile {
   const factory UserProfile({

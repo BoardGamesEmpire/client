@@ -86,7 +86,7 @@ class DataExportCubit extends Cubit<DataExportState> {
       DataExportState(
         phase: DataExportPhase.saving,
         // The copy the banner describes is the one being saved.
-        unconfirmedKeys: state.unconfirmedKeys,
+        gaps: state.gaps,
         run: DataExportRun.saveAnyway,
         runUnderWarning: true,
         answers: state.answers,
@@ -107,7 +107,7 @@ class DataExportCubit extends Cubit<DataExportState> {
       DataExportState(
         phase: DataExportPhase.assembling,
         // The held copy is still the newest known until the new one comes.
-        unconfirmedKeys: state.unconfirmedKeys,
+        gaps: state.gaps,
         run: run,
         runUnderWarning: state.showsWarningButtons,
         answers: state.answers,
@@ -122,7 +122,12 @@ class DataExportCubit extends Cubit<DataExportState> {
       bundle = await _assemble(_server, refresh: refresh);
     } on ExportNotAuthenticatedException {
       return _fail(DataExportFailure.notAuthenticated);
-    } on ExportSessionUnavailableException {
+    } on ExportSessionUnavailableException catch (error, stackTrace) {
+      _logger.warn(
+        'Reading the session for the export failed',
+        error: error.cause,
+        stackTrace: stackTrace,
+      );
       return _fail(DataExportFailure.sessionUnavailable);
     } on Object catch (error, stackTrace) {
       _logger.error(
@@ -134,11 +139,11 @@ class DataExportCubit extends Cubit<DataExportState> {
     }
     if (isClosed) return;
 
-    if (bundle.unconfirmedKeys.isNotEmpty) {
+    if (bundle.gaps.isNotEmpty) {
       _held = bundle;
       return _land(
         DataExportPhase.unconfirmed,
-        unconfirmedKeys: List.unmodifiable(bundle.unconfirmedKeys),
+        gaps: Map.unmodifiable(bundle.gaps),
       );
     }
     _held = null;
@@ -185,7 +190,7 @@ class DataExportCubit extends Cubit<DataExportState> {
           state.run == DataExportRun.saveAnyway
               ? DataExportState(
                   phase: DataExportPhase.unconfirmed,
-                  unconfirmedKeys: state.unconfirmedKeys,
+                  gaps: state.gaps,
                   answers: state.answers,
                 )
               : DataExportState(answers: state.answers),
@@ -201,7 +206,7 @@ class DataExportCubit extends Cubit<DataExportState> {
   /// Emits a run's answer once its busy state has had its dwell.
   Future<void> _land(
     DataExportPhase phase, {
-    List<String> unconfirmedKeys = const [],
+    Map<String, UserDataExportGap> gaps = const {},
     DataExportFailure? failure,
   }) async {
     await _dwell.future;
@@ -209,7 +214,7 @@ class DataExportCubit extends Cubit<DataExportState> {
     emit(
       DataExportState(
         phase: phase,
-        unconfirmedKeys: unconfirmedKeys,
+        gaps: gaps,
         failure: failure,
         answers: state.answers + 1,
       ),

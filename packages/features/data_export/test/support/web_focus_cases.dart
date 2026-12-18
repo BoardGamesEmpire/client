@@ -115,14 +115,15 @@ void webFocusCases({required bool semantics}) {
     ),
   ).thenAnswer((_) => answer());
 
-  UserDataExportBundle bundle({List<String> unconfirmed = const []}) =>
-      UserDataExportBundle(
-        json: const {
-          'exportedAt': '2026-11-15T12:00:00.000Z',
-          'serverName': 'Test BGE Server',
-        },
-        unconfirmedKeys: unconfirmed,
-      );
+  UserDataExportBundle bundle({
+    Map<String, UserDataExportGap> gaps = const {},
+  }) => UserDataExportBundle(
+    json: const {
+      'exportedAt': '2026-11-15T12:00:00.000Z',
+      'serverName': 'Test BGE Server',
+    },
+    gaps: gaps,
+  );
 
   /// The screen under the app's selection region; [overAnotherPage] gives
   /// it a page to go back to, and so a back button before its content.
@@ -260,7 +261,11 @@ void webFocusCases({required bool semantics}) {
 
   /// Lands the warning, from a pointer press on Export.
   Future<void> toWarning(WidgetTester tester) async {
-    assembles(() async => bundle(unconfirmed: ['gameCollection']));
+    assembles(
+      () async => bundle(
+        gaps: {'gameCollection': UserDataExportGap.maybeOutdated},
+      ),
+    );
     await tester.tap(find.byKey(DataExportScreen.exportKey));
     await tester.pump();
     await land(tester);
@@ -307,7 +312,11 @@ void webFocusCases({required bool semantics}) {
   focusTest('focus returns to Export when its run lands on the warning', (
     tester,
   ) async {
-    assembles(() async => bundle(unconfirmed: ['gameCollection']));
+    assembles(
+      () async => bundle(
+        gaps: {'gameCollection': UserDataExportGap.maybeOutdated},
+      ),
+    );
 
     await tabTo(tester, () => exportNode(tester));
     await enter(tester);

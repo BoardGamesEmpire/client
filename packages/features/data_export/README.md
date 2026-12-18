@@ -10,10 +10,12 @@ the active server as a JSON file (GDPR Article 20, #11).
   Export. It owns its cubit.
 - `DataExportCubit`: assembles the bundle through an
   `AssembleUserDataExport`, the export bundler's `assemble`, and saves it
-  through `UserDataExportSink`. A bundle with data the server
-  didn't confirm waits for the user to refresh and export, or to save this
-  device's copy as it is. A press while a run is out does nothing, and an
-  answer lands no sooner than `answerDwell` after its run went busy.
+  through `UserDataExportSink`. A bundle that may lack something the server
+  holds waits for the user to refresh and export, or to save it as it is. The
+  warning has a line for each such category, with its reason
+  (`UserDataExportGap`): it may be out of date, or part of it is missing. A
+  press while a run is out does nothing, and an answer lands no sooner than
+  `answerDwell` after its run went busy.
 - `resolveExportCategoryLabels`: a row's name and description, from the
   resolvers each exporting feature provides. A key none of them knows shows
   as the key, so a row is never blank.

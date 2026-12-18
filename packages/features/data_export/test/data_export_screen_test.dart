@@ -4,6 +4,7 @@ import 'package:bge_test_support/domain.dart';
 import 'package:bge_test_support/widgets.dart';
 import 'package:data_export/data_export.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:interfaces/orchestration.dart';
@@ -75,21 +76,30 @@ const _serverName = 'Test BGE Server';
 const Duration _dwell = DataExportCubit.answerDwell;
 
 const _preparing = 'Preparing your export…';
-const _warningTitle = "This device's copy";
+const _warningTitle = 'This file may be incomplete';
 const _warning =
-    "Game collection couldn't be checked with Test BGE Server, so it may be "
-    'missing changes made on other devices.';
+    "Game collection: couldn't be checked with Test BGE Server, so changes "
+    'made on other devices may be missing.';
+const _partlyMissing =
+    "Profile: part of it couldn't be read from Test BGE Server, so that part "
+    "isn't in this file.";
 const _saved = 'Your data was saved.';
 const _downloaded = 'Your download has started.';
 
-UserDataExportBundle _bundle({List<String> unconfirmed = const []}) =>
-    UserDataExportBundle(
-      json: const {
-        'exportedAt': '2026-11-15T12:00:00.000Z',
-        'serverName': _serverName,
-      },
-      unconfirmedKeys: unconfirmed,
-    );
+/// The collection's copy on this device, which the server didn't confirm.
+const Map<String, UserDataExportGap> _outdated = {
+  'gameCollection': UserDataExportGap.maybeOutdated,
+};
+
+UserDataExportBundle _bundle({
+  Map<String, UserDataExportGap> gaps = const {},
+}) => UserDataExportBundle(
+  json: const {
+    'exportedAt': '2026-11-15T12:00:00.000Z',
+    'serverName': _serverName,
+  },
+  gaps: gaps,
+);
 
 void main() {
   late _MockAssemble assemble;
@@ -213,7 +223,7 @@ void main() {
   /// Presses Export on a bundle whose collection is unconfirmed, and lets
   /// the answer land.
   Future<void> toWarning(WidgetTester tester) async {
-    assembles(() async => _bundle(unconfirmed: ['gameCollection']));
+    assembles(() async => _bundle(gaps: _outdated));
     await press(tester, exportButton());
     await tester.pump(_dwell);
   }
@@ -314,9 +324,8 @@ void main() {
     expect(tester.widget<OutlinedButton>(saveAnyway()).onPressed, isNotNull);
   });
 
-  testWidgets('the warning names each unconfirmed category, in order', (
-    tester,
-  ) async {
+  testWidgets('the warning has one line per category, each with its own '
+      'reason (#91)', (tester) async {
     await tester.pumpWidget(
       app(
         exporters: const [_collection, _profile],
@@ -324,7 +333,13 @@ void main() {
       ),
     );
     assembles(
-      () async => _bundle(unconfirmed: ['gameCollection', 'profile', 'other']),
+      () async => _bundle(
+        gaps: {
+          ..._outdated,
+          'profile': UserDataExportGap.partlyMissing,
+          'other': UserDataExportGap.maybeOutdated,
+        },
+      ),
     );
 
     await press(tester, exportButton());
@@ -332,7 +347,10 @@ void main() {
 
     expect(
       tester.widget<BgeInlineBanner>(bannerOf(BgeBannerTone.warning)).message,
-      startsWith('Game collection, Profile, other couldn'),
+      '$_warning\n'
+      '$_partlyMissing\n'
+      "other: couldn't be checked with Test BGE Server, so changes made on "
+      'other devices may be missing.',
     );
   });
 
@@ -507,7 +525,7 @@ void main() {
     expect(tester.widget<OutlinedButton>(saveAnyway()).onPressed, isNull);
 
     // Still unconfirmed: a new warning, announced again.
-    assembled.complete(_bundle(unconfirmed: ['gameCollection']));
+    assembled.complete(_bundle(gaps: _outdated));
     await land(tester);
     expect(
       tester.state(bannerOf(BgeBannerTone.warning)),
@@ -549,7 +567,7 @@ void main() {
     // The other is disabled, not busy: it keeps its own name.
     expect(tester.getSemantics(saveAnyway()).label, 'Save this copy');
 
-    refreshed.complete(_bundle(unconfirmed: ['gameCollection']));
+    refreshed.complete(_bundle(gaps: _outdated));
     await land(tester);
     expect(tester.getSemantics(refresh()).label, 'Refresh and export');
     handle.dispose();
@@ -576,7 +594,7 @@ void main() {
       tester,
     ) async {
       await tester.pumpWidget(app());
-      assembles(() async => _bundle(unconfirmed: ['gameCollection']));
+      assembles(() async => _bundle(gaps: _outdated));
 
       await exportFromKeyboard(tester);
       await land(tester);
@@ -733,7 +751,7 @@ void main() {
       tester,
     ) async {
       await tester.pumpWidget(app());
-      assembles(() async => _bundle(unconfirmed: ['gameCollection']));
+      assembles(() async => _bundle(gaps: _outdated));
 
       await press(tester, exportButton());
       await land(tester);
@@ -982,12 +1000,22 @@ void main() {
     const longName =
         'The Riverside Board Game Club and Friends of Greater Example';
 
-    Future<void> atNarrowLarge(WidgetTester tester) async {
+    Future<void> atNarrowLarge(
+      WidgetTester tester, {
+      List<UserDataExporter> exporters = const [_collection],
+      List<ExportCategoryLabelResolver> resolvers = const [_collectionResolver],
+    }) async {
       expect(longName, hasLength(60));
       useViewSize(tester, const Size(320, 640));
       tester.platformDispatcher.textScaleFactorTestValue = 2;
       addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
-      await tester.pumpWidget(app(serverName: longName));
+      await tester.pumpWidget(
+        app(
+          serverName: longName,
+          exporters: exporters,
+          resolvers: resolvers,
+        ),
+      );
       // The scale reaches the screen, not only the test's dispatcher.
       expect(
         MediaQuery.textScalerOf(tester.element(find.text('Included')))
@@ -1014,7 +1042,7 @@ void main() {
 
     testWidgets('unconfirmed, with both buttons', (tester) async {
       await atNarrowLarge(tester);
-      assembles(() async => _bundle(unconfirmed: ['gameCollection']));
+      assembles(() async => _bundle(gaps: _outdated));
 
       await press(tester, exportButton());
       await tester.pump(_dwell);
@@ -1029,9 +1057,43 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
+    testWidgets('unconfirmed, two categories with different gaps (#91)', (
+      tester,
+    ) async {
+      await atNarrowLarge(
+        tester,
+        exporters: const [_collection, _profile],
+        resolvers: const [_collectionResolver, _profileResolver],
+      );
+      assembles(
+        () async => _bundle(
+          gaps: {..._outdated, 'profile': UserDataExportGap.partlyMissing},
+        ),
+      );
+
+      await press(tester, exportButton());
+      await tester.pump(_dwell);
+      await tester.pumpAndSettle();
+
+      final message = find.text(
+        "Game collection: couldn't be checked with $longName, so changes made "
+        'on other devices may be missing.\n'
+        "Profile: part of it couldn't be read from $longName, so that part "
+        "isn't in this file.",
+      );
+      expect(message, findsOneWidget);
+      // Every line is drawn: nothing is cut off.
+      final paragraph = tester.renderObject<RenderParagraph>(
+        find.descendant(of: message, matching: find.byType(RichText)),
+      );
+      expect(paragraph.didExceedMaxLines, isFalse);
+      expect(tester.getSize(message).width, lessThanOrEqualTo(320));
+      expect(tester.takeException(), isNull);
+    });
+
     testWidgets('refreshing, with its button busy', (tester) async {
       await atNarrowLarge(tester);
-      assembles(() async => _bundle(unconfirmed: ['gameCollection']));
+      assembles(() async => _bundle(gaps: _outdated));
       await press(tester, exportButton());
       await tester.pump(_dwell);
       assembles(() => Completer<UserDataExportBundle>().future);
@@ -1099,7 +1161,7 @@ void main() {
     auditScreen(
       'unconfirmed, with both buttons',
       pump: (tester, theme) {
-        assembles(() async => _bundle(unconfirmed: ['gameCollection']));
+        assembles(() async => _bundle(gaps: _outdated));
         return exported()(tester, theme);
       },
       arrange: (tester) async {
@@ -1111,7 +1173,7 @@ void main() {
     auditScreen(
       'saving, with the warning up',
       pump: (tester, theme) async {
-        assembles(() async => _bundle(unconfirmed: ['gameCollection']));
+        assembles(() async => _bundle(gaps: _outdated));
         saves(() => Completer<UserDataExportSaveResult>().future);
         await exported()(tester, theme);
         await press(tester, saveAnyway());
@@ -1126,7 +1188,7 @@ void main() {
     auditScreen(
       'refreshing, with its button busy',
       pump: (tester, theme) async {
-        assembles(() async => _bundle(unconfirmed: ['gameCollection']));
+        assembles(() async => _bundle(gaps: _outdated));
         await exported()(tester, theme);
         assembles(() => Completer<UserDataExportBundle>().future);
         await press(tester, refresh());
@@ -1141,7 +1203,7 @@ void main() {
     auditScreen(
       'exporting from the warning, both of its buttons disabled',
       pump: (tester, theme) async {
-        assembles(() async => _bundle(unconfirmed: ['gameCollection']));
+        assembles(() async => _bundle(gaps: _outdated));
         await exported()(tester, theme);
         assembles(() => Completer<UserDataExportBundle>().future);
         await press(tester, exportButton());
@@ -1157,7 +1219,7 @@ void main() {
     auditScreen(
       'saving a confirmed refresh, the buttons up without the banner',
       pump: (tester, theme) async {
-        assembles(() async => _bundle(unconfirmed: ['gameCollection']));
+        assembles(() async => _bundle(gaps: _outdated));
         await exported()(tester, theme);
         assembles(() async => _bundle());
         saves(() => Completer<UserDataExportSaveResult>().future);

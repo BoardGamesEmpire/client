@@ -10,10 +10,11 @@ import 'package:models/domain.dart';
 /// Exports the signed-in user's game collection as a data-export category
 /// (#48).
 ///
-/// Reads the local cache, so it works offline. [UserDataExport.confirmed]
-/// says whether a hydrate pass inside the collection's staleness window
+/// Reads the local cache, so it works offline. [UserDataExport.gap] is null
+/// only when a hydrate pass inside the collection's staleness window
 /// ([GameCollectionHydrateInstaller.staleAfter]) reached the server: without
-/// one the entries are this device's copy.
+/// one the entries are this device's copy, and may be outdated
+/// ([UserDataExportGap.maybeOutdated]).
 ///
 /// ## What an entry holds
 ///
@@ -144,7 +145,7 @@ class GameCollectionExporter implements UserDataExporter {
     }
     return UserDataExport(
       {'entries': entries},
-      confirmed: confirmed && complete,
+      gap: confirmed && complete ? null : UserDataExportGap.maybeOutdated,
     );
   }
 

@@ -1,6 +1,9 @@
+import 'dart:async';
+
 import 'package:bge_test_support/domain.dart';
 import 'package:bge_test_support/session.dart';
 import 'package:di/di.dart';
+import 'package:flutter/services.dart' show PlatformException;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:interfaces/orchestration.dart';
 import 'package:interfaces/portability.dart';
@@ -93,16 +96,14 @@ void main() {
     _MockUserDataExporter exporterReturning(
       String key,
       Map<String, Object?>? payload, {
-      bool confirmed = true,
+      UserDataExportGap? gap,
     }) {
       final exporter = _MockUserDataExporter();
       when(() => exporter.key).thenReturn(key);
       when(
         () => exporter.export(server, refresh: any(named: 'refresh')),
       ).thenAnswer(
-        (_) async => payload == null
-            ? null
-            : UserDataExport(payload, confirmed: confirmed),
+        (_) async => payload == null ? null : UserDataExport(payload, gap: gap),
       );
       return exporter;
     }
@@ -129,7 +130,7 @@ void main() {
           'gameCollection': {'entries': <Object?>[]},
         },
       });
-      expect(bundle.unconfirmedKeys, isEmpty);
+      expect(bundle.gaps, isEmpty);
     });
 
     test(
@@ -170,7 +171,7 @@ void main() {
       expect(categories, hasLength(1));
       expect(categories, isNot(contains('empty')));
       expect(categories, contains('profile'));
-      expect(bundle.unconfirmedKeys, isEmpty);
+      expect(bundle.gaps, isEmpty);
     });
 
     test('an empty registry yields an empty categories object', () async {
@@ -181,22 +182,40 @@ void main() {
       expect(bundle.json['categories'], equals(<String, Object?>{}));
     });
 
-    test('unconfirmedKeys lists the categories whose export is not '
-        'confirmed, in registration order', () async {
+    test('gaps names each category with a gap, with its reason, in '
+        'registration order, and cannot be changed (#91)', () async {
       stubAuthenticated();
       registry
         ..register(exporterReturning('a', {'a': 1}))
-        ..register(exporterReturning('b', {'b': 2}, confirmed: false))
-        ..register(exporterReturning('c', {'c': 3}, confirmed: false));
+        ..register(
+          exporterReturning(
+            'b',
+            {'b': 2},
+            gap: UserDataExportGap.maybeOutdated,
+          ),
+        )
+        ..register(
+          exporterReturning(
+            'c',
+            {'c': 3},
+            gap: UserDataExportGap.partlyMissing,
+          ),
+        );
 
       final bundle = await bundler().assemble(server);
 
-      expect(bundle.unconfirmedKeys, ['b', 'c']);
+      expect(bundle.gaps.entries.map((e) => (e.key, e.value)), [
+        ('b', UserDataExportGap.maybeOutdated),
+        ('c', UserDataExportGap.partlyMissing),
+      ]);
       expect(
         (bundle.json['categories']! as Map<String, Object?>).keys,
         ['a', 'b', 'c'],
       );
-      expect(() => bundle.unconfirmedKeys.add('d'), throwsUnsupportedError);
+      expect(
+        () => bundle.gaps['d'] = UserDataExportGap.maybeOutdated,
+        throwsUnsupportedError,
+      );
     });
 
     test('refresh is passed to every exporter', () async {
@@ -241,47 +260,117 @@ void main() {
       );
     });
 
-    test('a session-read AuthException is wrapped as '
-        'ExportSessionUnavailableException with the cause preserved and no '
-        'exporter runs', () async {
-      const authFailure = AuthNetworkException(message: 'No connection.');
+    // Native reads the session from the keychain, and a locked one throws a
+    // raw PlatformException, not an AuthException.
+    for (final failure in <Exception>[
+      const AuthNetworkException(message: 'No connection.'),
+      PlatformException(code: 'keychain_locked'),
+    ]) {
+      test('a session read that throws ${failure.runtimeType} is wrapped as '
+          'ExportSessionUnavailableException with the cause preserved and no '
+          'exporter runs', () async {
+        when(
+          () => authRepository.getCachedSession(),
+        ).thenAnswer((_) async => throw failure);
+        final exporter = exporterReturning('profile', {'a': 1});
+        registry.register(exporter);
+
+        await expectLater(
+          () => bundler().assemble(server),
+          throwsA(
+            isA<ExportSessionUnavailableException>().having(
+              (e) => e.cause,
+              'cause',
+              same(failure),
+            ),
+          ),
+        );
+
+        verifyNever(
+          () => exporter.export(any(), refresh: any(named: 'refresh')),
+        );
+      });
+    }
+
+    test('a bug in the session read is not reported as an unreadable '
+        'session', () async {
       when(
         () => authRepository.getCachedSession(),
-      ).thenAnswer((_) async => throw authFailure);
-      final exporter = exporterReturning('profile', {'a': 1});
-      registry.register(exporter);
-
-      await expectLater(
-        () => bundler().assemble(server),
-        throwsA(
-          isA<ExportSessionUnavailableException>().having(
-            (e) => e.cause,
-            'cause',
-            same(authFailure),
-          ),
-        ),
-      );
-
-      verifyNever(
-        () => exporter.export(any(), refresh: any(named: 'refresh')),
-      );
-    });
-
-    test('an exporter failure fails the whole bundle fast', () async {
-      stubAuthenticated();
-      final failing = _MockUserDataExporter();
-      when(() => failing.key).thenReturn('failing');
-      when(
-        () => failing.export(server, refresh: any(named: 'refresh')),
       ).thenAnswer((_) async => throw StateError('boom'));
-      final later = exporterReturning('later', {'a': 1});
-      registry
-        ..register(failing)
-        ..register(later);
 
       await expectLater(() => bundler().assemble(server), throwsStateError);
+    });
 
-      verifyNever(() => later.export(any(), refresh: any(named: 'refresh')));
+    /// An exporter that answers when the returned completer does.
+    (_MockUserDataExporter, Completer<UserDataExport?>) exporterWaiting(
+      String key,
+    ) {
+      final exporter = _MockUserDataExporter();
+      final answer = Completer<UserDataExport?>();
+      when(() => exporter.key).thenReturn(key);
+      when(
+        () => exporter.export(server, refresh: any(named: 'refresh')),
+      ).thenAnswer((_) => answer.future);
+      return (exporter, answer);
+    }
+
+    // Each may wait on the network for its own bounded time. One after the
+    // other, those waits would add up.
+    test('the exporters run side by side, and the bundle keeps their '
+        'registration order whichever answers first (#91)', () async {
+      stubAuthenticated();
+      final (first, firstAnswer) = exporterWaiting('first');
+      final (second, secondAnswer) = exporterWaiting('second');
+      registry
+        ..register(first)
+        ..register(second);
+
+      final assembling = bundler().assemble(server);
+      await pumpEventQueue();
+      verify(() => first.export(server)).called(1);
+      verify(() => second.export(server)).called(1);
+
+      secondAnswer.complete(
+        const UserDataExport({
+          'b': 2,
+        }, gap: UserDataExportGap.partlyMissing),
+      );
+      await pumpEventQueue();
+      firstAnswer.complete(
+        const UserDataExport({
+          'a': 1,
+        }, gap: UserDataExportGap.maybeOutdated),
+      );
+
+      final bundle = await assembling;
+      expect(
+        (bundle.json['categories']! as Map<String, Object?>).keys,
+        ['first', 'second'],
+      );
+      expect(bundle.gaps.keys, ['first', 'second']);
+    });
+
+    test('an exporter failure fails the whole bundle at once, and one that '
+        'fails after it raises nothing', () async {
+      stubAuthenticated();
+      final (slow, slowAnswer) = exporterWaiting('slow');
+      final (failing, failingAnswer) = exporterWaiting('failing');
+      registry
+        ..register(slow)
+        ..register(failing);
+
+      final assembling = expectLater(
+        bundler().assemble(server),
+        throwsStateError,
+      );
+      await pumpEventQueue();
+      failingAnswer.completeError(StateError('boom'));
+      // While the slow one is still out.
+      await assembling;
+
+      // The test fails on an error nothing handled.
+      slowAnswer.completeError(ArgumentError('late'));
+      await pumpEventQueue();
     });
 
     // An exporter whose scope is torn down mid-export answers null, as
@@ -401,11 +490,11 @@ void main() {
     test(
       'a failing second session read is a session-unavailable failure',
       () async {
-        const authFailure = AuthNetworkException(message: 'No connection.');
+        final failure = PlatformException(code: 'keychain_locked');
         var reads = 0;
         when(() => authRepository.getCachedSession()).thenAnswer((_) async {
           reads += 1;
-          if (reads > 1) throw authFailure;
+          if (reads > 1) throw failure;
           return _session;
         });
         registry.register(exporterReturning('profile', {'a': 1}));
@@ -416,7 +505,7 @@ void main() {
             isA<ExportSessionUnavailableException>().having(
               (e) => e.cause,
               'cause',
-              same(authFailure),
+              same(failure),
             ),
           ),
         );

@@ -21,11 +21,12 @@ import 'package:ui_tokens/ui_tokens.dart';
 /// [DataExportState.answers]: the same answer twice is a new banner,
 /// announced and revealed again.
 ///
-/// - **The warning**, while the bundle holds data the server didn't confirm:
-///   a banner, with "Refresh and export" and "Save this copy" under it. The
-///   buttons sit under the banner rather than in its action slot, so a new
-///   banner never remounts them, and they stay up, whichever control started
-///   a run from the warning, until that run lands
+/// - **The warning**, while the bundle may lack something the server holds:
+///   a banner, with a line for each such category and its reason, and
+///   "Refresh and export" and "Save this copy" under it. The buttons sit
+///   under the banner rather than in its action slot, so a new banner never
+///   remounts them, and they stay up, whichever control started a run from
+///   the warning, until that run lands
 ///   ([DataExportState.showsWarningButtons]). A pressed one stays enabled and
 ///   inert so it keeps focus ([BgeInertButton]), named and drawn as busy;
 ///   the other is disabled, as is each while a run Export started is out.
@@ -298,10 +299,7 @@ class _DataExportViewState extends State<_DataExportView> {
           key: ValueKey(state.answers),
           tone: BgeBannerTone.warning,
           title: l10n.dataExportUnconfirmedTitle,
-          message: l10n.dataExportUnconfirmedMessage(
-            _categoryNames(context, state.unconfirmedKeys),
-            _screen.server.identity.name,
-          ),
+          message: _gapLines(context, l10n, state.gaps),
         ),
         const BgeGap.sm(),
       ],
@@ -376,17 +374,38 @@ class _DataExportViewState extends State<_DataExportView> {
     ];
   }
 
-  /// The names of the categories [keys] name, in order. A key with no
-  /// exporter here is shown as it is.
-  String _categoryNames(BuildContext context, List<String> keys) => [
-    for (final key in keys)
-      switch (_screen.exporters
-          .where((exporter) => exporter.key == key)
-          .firstOrNull) {
-        final exporter? => _labelsOf(context, exporter).name,
-        null => key,
-      },
-  ].join(', ');
+  /// One line for each of [gaps], in order: the category's name and what its
+  /// data may lack.
+  String _gapLines(
+    BuildContext context,
+    DataExportLocalizations l10n,
+    Map<String, UserDataExportGap> gaps,
+  ) {
+    final serverName = _screen.server.identity.name;
+    return [
+      for (final MapEntry(:key, value: gap) in gaps.entries)
+        switch (gap) {
+          UserDataExportGap.maybeOutdated => l10n.dataExportMaybeOutdatedLine(
+            _categoryName(context, key),
+            serverName,
+          ),
+          UserDataExportGap.partlyMissing => l10n.dataExportPartlyMissingLine(
+            _categoryName(context, key),
+            serverName,
+          ),
+        },
+    ].join('\n');
+  }
+
+  /// The name of the category [key] names. A key with no exporter here is
+  /// shown as it is.
+  String _categoryName(BuildContext context, String key) => switch (_screen
+      .exporters
+      .where((exporter) => exporter.key == key)
+      .firstOrNull) {
+    final exporter? => _labelsOf(context, exporter).name,
+    null => key,
+  };
 
   static String _failureMessage(
     DataExportLocalizations l10n,

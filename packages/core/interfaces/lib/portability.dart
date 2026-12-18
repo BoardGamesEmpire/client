@@ -1,3 +1,4 @@
+export 'src/portability/read_export_session.dart';
 export 'src/portability/user_data_export.dart';
 export 'src/portability/user_data_export_bundle.dart';
 export 'src/portability/user_data_export_exception.dart';
