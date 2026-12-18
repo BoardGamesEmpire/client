@@ -11,6 +11,7 @@ import 'package:app_shell/src/deep_links/deep_link_failure.dart';
 import 'package:app_shell/src/deep_links/deep_link_handler.dart';
 import 'package:app_shell/src/deep_links/deep_link_normalizer.dart';
 import 'package:app_shell/src/deep_links/pending_deep_link_holder.dart';
+import 'package:app_shell/src/home/home_section_ids.dart';
 import 'package:app_shell/src/i18n/active_locale.dart';
 import 'package:app_shell/src/navigation/nav_destination.dart';
 import 'package:app_shell/src/navigation/navigation_shell.dart';
@@ -23,6 +24,7 @@ import 'package:app_shell/src/screens/admin_dashboard_screen.dart';
 import 'package:app_shell/src/screens/feedback_flow_screen.dart';
 import 'package:app_shell/src/screens/home_menu_entry.dart';
 import 'package:app_shell/src/screens/home_screen.dart';
+import 'package:app_shell/src/screens/home_sections.dart';
 import 'package:app_shell/src/screens/settings_screen.dart';
 import 'package:app_shell/src/screens/splash_screen.dart';
 import 'package:app_shell/src/servers/server_activation.dart';
@@ -1405,10 +1407,24 @@ class _BgeAppState extends State<BgeApp> {
 
     HomeScreen home({bool canConnect = false}) => HomeScreen(
       notice: notice,
-      upcomingEvents: upcomingEvents,
-      stats: stats,
-      newestGames: newestGames?.call(canConnect: canConnect),
-      somethingToPlay: somethingToPlay,
+      sections: [
+        if (upcomingEvents != null)
+          HomeSection(
+            id: HomeSectionIds.upcomingEvents,
+            child: upcomingEvents,
+          ),
+        if (stats != null) HomeSection(id: HomeSectionIds.stats, child: stats),
+        if (newestGames != null)
+          HomeSection(
+            id: HomeSectionIds.newestGames,
+            child: newestGames(canConnect: canConnect),
+          ),
+        if (somethingToPlay != null)
+          HomeSection(
+            id: HomeSectionIds.somethingToPlay,
+            child: somethingToPlay,
+          ),
+      ],
       headerAction: bell,
     );
 

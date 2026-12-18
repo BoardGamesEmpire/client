@@ -17,21 +17,27 @@ import 'package:ui_tokens/ui_tokens.dart';
 /// two or more destinations, and otherwise this page's, in its app bar.
 ///
 /// The page's content is the sections (#613), each built in its own feature
-/// package and handed in through a slot. [HomeSections] decides their order
-/// and which two pair up. With every slot null, which means a composition that
-/// can offer none of them, the page shows a welcome line rather than nothing.
-/// With slots filled but every section drawing nothing, such as a refused
-/// shelf beside nothing to play, the welcome line takes their place (#1107).
-/// Whether a section draws is known only at layout, so that line sits at the
-/// top of the sections' measure rather than centred, and goes in the same
-/// frame a section starts drawing.
+/// package and handed in already built, in the order the user's layout puts
+/// them (#1369). What shows in their place:
+///
+/// - **[sections] null:** nothing. The layout isn't known yet, and drawing
+///   the default order or the welcome line first would flash something the
+///   user's layout then takes away.
+/// - **[everySectionHidden]:** a line saying the user hid every section, with
+///   a button to customize the page when [onCustomize] is given.
+/// - **No sections, not every one hidden:** a welcome line, for a composition
+///   that can offer none of them.
+/// - **Sections that all draw nothing,** such as a refused shelf beside
+///   nothing to play: the welcome line takes their place (#1107). Whether a
+///   section draws is known only at layout, so that line sits at the top of
+///   the sections' measure rather than centred, and goes in the same frame a
+///   section starts drawing.
 class HomeScreen extends StatelessWidget {
   const HomeScreen({
     this.notice,
-    this.upcomingEvents,
-    this.stats,
-    this.newestGames,
-    this.somethingToPlay,
+    this.sections = const [],
+    this.everySectionHidden = false,
+    this.onCustomize,
     this.headerAction,
     super.key,
   });
@@ -41,61 +47,122 @@ class HomeScreen extends StatelessWidget {
   /// are stuck.
   final Widget? notice;
 
-  /// The upcoming events section.
-  final Widget? upcomingEvents;
+  /// The sections, top to bottom, each id once. Null while the user's layout
+  /// isn't known yet, which draws no sections and no welcome line.
+  final List<HomeSection>? sections;
 
-  /// The caller's stats section.
-  final Widget? stats;
+  /// Whether the user has hidden every section they could see (#1369). Only
+  /// read when [sections] is empty.
+  final bool everySectionHidden;
 
-  /// The shelf of newly added games.
-  final Widget? newestGames;
-
-  /// The "something to play" shelf.
-  final Widget? somethingToPlay;
+  /// Opens the Customize home page screen (#1369). When given, the header has
+  /// an action for it, and so does the line a page with every section hidden
+  /// shows.
+  final VoidCallback? onCustomize;
 
   /// A control the app adds at the end of the header, such as the
   /// notifications bell (#475). Last, after the screen's own actions.
   final Widget? headerAction;
 
-  /// Key on the sections' column, which is absent with every slot null.
+  /// Key on the sections' column, which is absent with no sections.
   static const Key sectionsKey = Key('home_sections');
+
+  /// Key on the header's Customize home page action.
+  static const Key customizeButtonKey = Key('home.customize');
+
+  /// Key on the Customize button under the line a page with every section
+  /// hidden shows.
+  static const Key emptiedCustomizeKey = Key('home.emptied.customize');
+
+  @override
+  Widget build(BuildContext context) {
+    final sections = this.sections;
+    final onCustomize = this.onCustomize;
+    final hasSections = sections != null && sections.isNotEmpty;
+    // While the layout isn't known, the page is laid out as for sections,
+    // so that the notice stays where it is when they arrive.
+    final sectionMeasure = sections == null || hasSections;
+
+    final Widget? content;
+    if (sections == null) {
+      content = null;
+    } else if (hasSections) {
+      content = _OrWhenBlank(
+        fallback: const _WelcomeLine(),
+        child: HomeSections(key: sectionsKey, sections: sections),
+      );
+    } else if (everySectionHidden) {
+      content = _EmptiedLine(onCustomize: onCustomize);
+    } else {
+      content = const _WelcomeLine();
+    }
+
+    return BgePage(
+      width: sectionMeasure ? BgePageWidth.pane : BgePageWidth.form,
+      centerVertically: !sectionMeasure,
+      title: Text(ShellLocalizations.of(context).homeTitle),
+      actions: [
+        if (onCustomize != null) _CustomizeAction(onPressed: onCustomize),
+        ?headerAction,
+      ],
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: sectionMeasure
+            ? CrossAxisAlignment.stretch
+            : CrossAxisAlignment.center,
+        children: [?notice, ?content],
+      ),
+    );
+  }
+}
+
+/// The header's way to the Customize home page screen (#1369).
+///
+/// Named by its icon's label, with the tooltip kept out of the semantics
+/// tree, so a screen reader reads the name once, as the bell beside it does.
+class _CustomizeAction extends StatelessWidget {
+  const _CustomizeAction({required this.onPressed});
+
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final label = ShellLocalizations.of(context).homeCustomizeAction;
+    return Tooltip(
+      message: label,
+      excludeFromSemantics: true,
+      child: IconButton(
+        key: HomeScreen.customizeButtonKey,
+        onPressed: onPressed,
+        icon: Icon(Icons.dashboard_customize_outlined, semanticLabel: label),
+      ),
+    );
+  }
+}
+
+/// What the page shows when the user has hidden every section (#1369): not
+/// the welcome line, which is for a page with nothing to offer, but a way
+/// back to the sections.
+class _EmptiedLine extends StatelessWidget {
+  const _EmptiedLine({required this.onCustomize});
+
+  final VoidCallback? onCustomize;
 
   @override
   Widget build(BuildContext context) {
     final l10n = ShellLocalizations.of(context);
-    final hasSections =
-        upcomingEvents != null ||
-        stats != null ||
-        newestGames != null ||
-        somethingToPlay != null;
-
-    return BgePage(
-      width: hasSections ? BgePageWidth.pane : BgePageWidth.form,
-      centerVertically: !hasSections,
-      title: Text(l10n.homeTitle),
-      actions: [?headerAction],
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: hasSections
-            ? CrossAxisAlignment.stretch
-            : CrossAxisAlignment.center,
-        children: [
-          ?notice,
-          if (hasSections)
-            _OrWhenBlank(
-              fallback: const _WelcomeLine(),
-              child: HomeSections(
-                key: sectionsKey,
-                upcomingEvents: upcomingEvents,
-                stats: stats,
-                newestGames: newestGames,
-                somethingToPlay: somethingToPlay,
-              ),
-            )
-          else
-            const _WelcomeLine(),
-        ],
-      ),
+    final onCustomize = this.onCustomize;
+    return BgeEmptyState(
+      icon: Icons.visibility_off_outlined,
+      title: l10n.homeEmptiedTitle,
+      body: l10n.homeEmptiedBody,
+      action: onCustomize == null
+          ? null
+          : FilledButton(
+              key: HomeScreen.emptiedCustomizeKey,
+              onPressed: onCustomize,
+              child: Text(l10n.homeEmptiedAction),
+            ),
     );
   }
 }

@@ -19,17 +19,22 @@ const _stats = Key('stats_section');
 const _newest = Key('newest_section');
 const _toPlay = Key('to_play_section');
 
+const String _eventsId = HomeSectionIds.upcomingEvents;
+const String _statsId = HomeSectionIds.stats;
+const String _newestId = HomeSectionIds.newestGames;
+const String _toPlayId = HomeSectionIds.somethingToPlay;
+
 /// A section of a fixed height, which the layout gives its width.
 Widget _section(Key key) => SizedBox(key: key, height: 100);
 
-/// Home at [width], with whichever sections it's given (#613).
+/// Home at [width], with whichever sections it's given, in the order given
+/// (#613, #1369).
 Future<void> _pumpSections(
   WidgetTester tester, {
   double width = 400,
-  Widget? upcomingEvents,
-  Widget? stats,
-  Widget? newestGames,
-  Widget? somethingToPlay,
+  List<HomeSection>? sections = const [],
+  bool everySectionHidden = false,
+  VoidCallback? onCustomize,
   Widget? notice,
   double textScale = 1,
 }) {
@@ -46,10 +51,9 @@ Future<void> _pumpSections(
       ),
       home: HomeScreen(
         notice: notice,
-        upcomingEvents: upcomingEvents,
-        stats: stats,
-        newestGames: newestGames,
-        somethingToPlay: somethingToPlay,
+        sections: sections,
+        everySectionHidden: everySectionHidden,
+        onCustomize: onCustomize,
       ),
     ),
   );
@@ -102,21 +106,24 @@ class _CountsMountsState extends State<_CountsMounts> {
 
 void main() {
   group('sections (#613)', () {
-    testWidgets('orders the sections: events, stats, newest games, something '
-        'to play', (tester) async {
+    testWidgets('draws the sections in the order given (#1369)', (
+      tester,
+    ) async {
       await _pumpSections(
         tester,
-        upcomingEvents: _section(_events),
-        stats: _section(_stats),
-        newestGames: _section(_newest),
-        somethingToPlay: _section(_toPlay),
+        sections: [
+          HomeSection(id: _toPlayId, child: _section(_toPlay)),
+          HomeSection(id: _eventsId, child: _section(_events)),
+          HomeSection(id: _newestId, child: _section(_newest)),
+          HomeSection(id: _statsId, child: _section(_stats)),
+        ],
       );
 
       final tops = [
-        _events,
-        _stats,
-        _newest,
         _toPlay,
+        _events,
+        _newest,
+        _stats,
       ].map((key) => tester.getTopLeft(find.byKey(key)).dy).toList();
 
       expect(tops, orderedEquals(tops.toList()..sort()));
@@ -128,9 +135,11 @@ void main() {
       await _pumpSections(
         tester,
         width: 1200,
-        upcomingEvents: _section(_events),
-        stats: _section(_stats),
-        newestGames: _section(_newest),
+        sections: [
+          HomeSection(id: _eventsId, child: _section(_events)),
+          HomeSection(id: _statsId, child: _section(_stats)),
+          HomeSection(id: _newestId, child: _section(_newest)),
+        ],
       );
 
       final events = tester.getRect(find.byKey(_events));
@@ -143,8 +152,13 @@ void main() {
       }
     });
 
-    testWidgets('null slots draw nothing and leave no gap', (tester) async {
-      await _pumpSections(tester, newestGames: _section(_newest));
+    testWidgets('sections not given draw nothing and leave no gap', (
+      tester,
+    ) async {
+      await _pumpSections(
+        tester,
+        sections: [HomeSection(id: _newestId, child: _section(_newest))],
+      );
 
       final newest = tester.getRect(find.byKey(_newest));
       final sections = tester.getRect(find.byKey(HomeScreen.sectionsKey));
@@ -157,7 +171,9 @@ void main() {
       await _pumpSections(
         tester,
         notice: const SizedBox(key: notice, height: 40),
-        upcomingEvents: _section(_events),
+        sections: [
+          HomeSection(id: _eventsId, child: _section(_events)),
+        ],
       );
 
       expect(
@@ -169,7 +185,10 @@ void main() {
     testWidgets('sections start at the top of the page, not its middle', (
       tester,
     ) async {
-      await _pumpSections(tester, upcomingEvents: _section(_events));
+      await _pumpSections(
+        tester,
+        sections: [HomeSection(id: _eventsId, child: _section(_events))],
+      );
 
       // The app bar plus the page's padding, not half of a tall window.
       expect(tester.getTopLeft(find.byKey(_events)).dy, lessThan(200));
@@ -181,7 +200,9 @@ void main() {
       await _pumpSections(
         tester,
         width: 2000,
-        upcomingEvents: _section(_events),
+        sections: [
+          HomeSection(id: _eventsId, child: _section(_events)),
+        ],
       );
 
       final context = tester.element(find.byKey(_events));
@@ -191,14 +212,18 @@ void main() {
       );
     });
 
-    testWidgets('with every slot null, shows the welcome line and no '
-        'sections', (tester) async {
+    testWidgets('with no sections, shows the welcome line and no sections', (
+      tester,
+    ) async {
       final semantics = tester.ensureSemantics();
       await _pumpSections(tester);
       expect(_welcomeShown(tester), isTrue);
       expect(find.byKey(HomeScreen.sectionsKey), findsNothing);
 
-      await _pumpSections(tester, somethingToPlay: _section(_toPlay));
+      await _pumpSections(
+        tester,
+        sections: [HomeSection(id: _toPlayId, child: _section(_toPlay))],
+      );
       expect(_welcomeShown(tester), isFalse);
       expect(find.byKey(HomeScreen.sectionsKey), findsOneWidget);
       semantics.dispose();
@@ -211,10 +236,24 @@ void main() {
       Future<void> pumpAt(double width) => _pumpSections(
         tester,
         width: width,
-        upcomingEvents: _CountsMounts(onMount: () => count('events')),
-        stats: _CountsMounts(onMount: () => count('stats')),
-        newestGames: _CountsMounts(onMount: () => count('newest')),
-        somethingToPlay: _CountsMounts(onMount: () => count('toPlay')),
+        sections: [
+          HomeSection(
+            id: _eventsId,
+            child: _CountsMounts(onMount: () => count('events')),
+          ),
+          HomeSection(
+            id: _statsId,
+            child: _CountsMounts(onMount: () => count('stats')),
+          ),
+          HomeSection(
+            id: _newestId,
+            child: _CountsMounts(onMount: () => count('newest')),
+          ),
+          HomeSection(
+            id: _toPlayId,
+            child: _CountsMounts(onMount: () => count('toPlay')),
+          ),
+        ],
       );
 
       await pumpAt(1000);
@@ -228,8 +267,13 @@ void main() {
       Future<void> pumpAt(double width) => _pumpSections(
         tester,
         width: width,
-        upcomingEvents: _CountsMounts(onMount: () {}, autofocus: true),
-        stats: _section(_stats),
+        sections: [
+          HomeSection(
+            id: _eventsId,
+            child: _CountsMounts(onMount: () {}, autofocus: true),
+          ),
+          HomeSection(id: _statsId, child: _section(_stats)),
+        ],
       );
 
       await pumpAt(1000);
@@ -251,7 +295,7 @@ void main() {
 
     for (final (emptied, kept) in [('stats', 'events'), ('events', 'stats')]) {
       testWidgets(
-        "the $emptied slot emptying keeps the $kept section's state",
+        "the $emptied section leaving keeps the $kept section's state",
         (tester) async {
           final mounts = <String, int>{};
           void count(String name) => mounts[name] = (mounts[name] ?? 0) + 1;
@@ -260,17 +304,23 @@ void main() {
 
           await _pumpSections(
             tester,
-            upcomingEvents: probe('events'),
-            stats: probe('stats'),
-            newestGames: probe('newest'),
-            somethingToPlay: probe('toPlay'),
+            sections: [
+              HomeSection(id: _eventsId, child: probe('events')),
+              HomeSection(id: _statsId, child: probe('stats')),
+              HomeSection(id: _newestId, child: probe('newest')),
+              HomeSection(id: _toPlayId, child: probe('toPlay')),
+            ],
           );
           await _pumpSections(
             tester,
-            upcomingEvents: emptied == 'events' ? null : probe('events'),
-            stats: emptied == 'stats' ? null : probe('stats'),
-            newestGames: probe('newest'),
-            somethingToPlay: probe('toPlay'),
+            sections: [
+              if (emptied != 'events')
+                HomeSection(id: _eventsId, child: probe('events')),
+              if (emptied != 'stats')
+                HomeSection(id: _statsId, child: probe('stats')),
+              HomeSection(id: _newestId, child: probe('newest')),
+              HomeSection(id: _toPlayId, child: probe('toPlay')),
+            ],
           );
 
           // Mounted once each: none was given another's element, nor a new one.
@@ -280,18 +330,31 @@ void main() {
       );
     }
 
-    testWidgets("a shelf emptying can't give its state to the other, of the "
+    testWidgets("a shelf leaving can't give its state to the other, of the "
         'same type', (tester) async {
       await _pumpSections(
         tester,
-        newestGames: _CountsMounts(onMount: () {}),
-        somethingToPlay: _CountsMounts(onMount: () {}),
+        sections: [
+          HomeSection(
+            id: _newestId,
+            child: _CountsMounts(onMount: () {}),
+          ),
+          HomeSection(
+            id: _toPlayId,
+            child: _CountsMounts(onMount: () {}),
+          ),
+        ],
       );
       final toPlay = tester.state(find.byType(_CountsMounts).last);
 
       await _pumpSections(
         tester,
-        somethingToPlay: _CountsMounts(onMount: () {}),
+        sections: [
+          HomeSection(
+            id: _toPlayId,
+            child: _CountsMounts(onMount: () {}),
+          ),
+        ],
       );
 
       expect(tester.state(find.byType(_CountsMounts)), same(toPlay));
@@ -306,10 +369,12 @@ void main() {
           tester,
           width: width,
           textScale: 2,
-          upcomingEvents: text('Events'),
-          stats: text('Stats'),
-          newestGames: text('Newest'),
-          somethingToPlay: text('Something'),
+          sections: [
+            HomeSection(id: _eventsId, child: text('Events')),
+            HomeSection(id: _statsId, child: text('Stats')),
+            HomeSection(id: _newestId, child: text('Newest')),
+            HomeSection(id: _toPlayId, child: text('Something')),
+          ],
         );
 
         expect(tester.takeException(), isNull);
@@ -330,10 +395,12 @@ void main() {
     testWidgets('drawn sections are one xl gap apart', (tester) async {
       await _pumpSections(
         tester,
-        upcomingEvents: _section(_events),
-        stats: _section(_stats),
-        newestGames: _section(_newest),
-        somethingToPlay: _section(_toPlay),
+        sections: [
+          HomeSection(id: _eventsId, child: _section(_events)),
+          HomeSection(id: _statsId, child: _section(_stats)),
+          HomeSection(id: _newestId, child: _section(_newest)),
+          HomeSection(id: _toPlayId, child: _section(_toPlay)),
+        ],
       );
 
       final pairs = [(_events, _stats), (_stats, _newest), (_newest, _toPlay)];
@@ -350,10 +417,12 @@ void main() {
         'shelf', (tester) async {
       await _pumpSections(
         tester,
-        upcomingEvents: _section(_events),
-        stats: nothing,
-        newestGames: _section(_newest),
-        somethingToPlay: _section(_toPlay),
+        sections: [
+          HomeSection(id: _eventsId, child: _section(_events)),
+          const HomeSection(id: _statsId, child: nothing),
+          HomeSection(id: _newestId, child: _section(_newest)),
+          HomeSection(id: _toPlayId, child: _section(_toPlay)),
+        ],
       );
 
       expect(gap(tester, _events, _newest), xl(tester));
@@ -363,10 +432,12 @@ void main() {
         'to play', (tester) async {
       await _pumpSections(
         tester,
-        upcomingEvents: _section(_events),
-        stats: _section(_stats),
-        newestGames: nothing,
-        somethingToPlay: _section(_toPlay),
+        sections: [
+          HomeSection(id: _eventsId, child: _section(_events)),
+          HomeSection(id: _statsId, child: _section(_stats)),
+          const HomeSection(id: _newestId, child: nothing),
+          HomeSection(id: _toPlayId, child: _section(_toPlay)),
+        ],
       );
 
       expect(gap(tester, _stats, _toPlay), xl(tester));
@@ -377,10 +448,12 @@ void main() {
     ) async {
       await _pumpSections(
         tester,
-        upcomingEvents: _section(_events),
-        stats: _section(_stats),
-        newestGames: _section(_newest),
-        somethingToPlay: nothing,
+        sections: [
+          HomeSection(id: _eventsId, child: _section(_events)),
+          HomeSection(id: _statsId, child: _section(_stats)),
+          HomeSection(id: _newestId, child: _section(_newest)),
+          const HomeSection(id: _toPlayId, child: nothing),
+        ],
       );
 
       expect(
@@ -394,9 +467,11 @@ void main() {
     ) async {
       await _pumpSections(
         tester,
-        upcomingEvents: nothing,
-        stats: _section(_stats),
-        newestGames: _section(_newest),
+        sections: [
+          const HomeSection(id: _eventsId, child: nothing),
+          HomeSection(id: _statsId, child: _section(_stats)),
+          HomeSection(id: _newestId, child: _section(_newest)),
+        ],
       );
 
       expect(
@@ -413,15 +488,21 @@ void main() {
 
       await _pumpSections(
         tester,
-        upcomingEvents: _section(_events),
-        stats: _CountsMounts(
-          onMount: () => mounts++,
-          child: ValueListenableBuilder(
-            valueListenable: drawing,
-            builder: (context, drawn, _) => drawn ? _section(_stats) : nothing,
+        sections: [
+          HomeSection(id: _eventsId, child: _section(_events)),
+          HomeSection(
+            id: _statsId,
+            child: _CountsMounts(
+              onMount: () => mounts++,
+              child: ValueListenableBuilder(
+                valueListenable: drawing,
+                builder: (context, drawn, _) =>
+                    drawn ? _section(_stats) : nothing,
+              ),
+            ),
           ),
-        ),
-        newestGames: _section(_newest),
+          HomeSection(id: _newestId, child: _section(_newest)),
+        ],
       );
       expect(gap(tester, _events, _newest), xl(tester));
 
@@ -440,12 +521,17 @@ void main() {
       const colour = Color(0xFF00FF00);
       await _pumpSections(
         tester,
-        upcomingEvents: _section(_events),
-        stats: nothing,
-        newestGames: const ColoredBox(
-          color: colour,
-          child: SizedBox(height: 100),
-        ),
+        sections: [
+          HomeSection(id: _eventsId, child: _section(_events)),
+          const HomeSection(id: _statsId, child: nothing),
+          const HomeSection(
+            id: _newestId,
+            child: ColoredBox(
+              color: colour,
+              child: SizedBox(height: 100),
+            ),
+          ),
+        ],
       );
 
       expect(
@@ -458,12 +544,17 @@ void main() {
       var tapped = 0;
       await _pumpSections(
         tester,
-        upcomingEvents: _section(_events),
-        stats: nothing,
-        newestGames: TextButton(
-          onPressed: () => tapped++,
-          child: const Text('See all'),
-        ),
+        sections: [
+          HomeSection(id: _eventsId, child: _section(_events)),
+          const HomeSection(id: _statsId, child: nothing),
+          HomeSection(
+            id: _newestId,
+            child: TextButton(
+              onPressed: () => tapped++,
+              child: const Text('See all'),
+            ),
+          ),
+        ],
       );
 
       await tester.tap(find.text('See all'));
@@ -473,9 +564,11 @@ void main() {
     testWidgets('intrinsic and dry layout agree with layout', (tester) async {
       await _pumpSections(
         tester,
-        upcomingEvents: _section(_events),
-        stats: nothing,
-        newestGames: _section(_newest),
+        sections: [
+          HomeSection(id: _eventsId, child: _section(_events)),
+          const HomeSection(id: _statsId, child: nothing),
+          HomeSection(id: _newestId, child: _section(_newest)),
+        ],
       );
 
       final box = tester.renderObject<RenderBox>(
@@ -494,14 +587,19 @@ void main() {
     testWidgets('dry and laid-out baselines agree', (tester) async {
       await _pumpSections(
         tester,
-        upcomingEvents: _section(_events),
-        stats: nothing,
-        newestGames: const Text('Recently added'),
         // A section that can't be dry laid out, as the shelves can't: the
         // dry baseline must stop at the text and never ask it.
-        somethingToPlay: LayoutBuilder(
-          builder: (context, constraints) => const SizedBox(height: 100),
-        ),
+        sections: [
+          HomeSection(id: _eventsId, child: _section(_events)),
+          const HomeSection(id: _statsId, child: nothing),
+          const HomeSection(id: _newestId, child: Text('Recently added')),
+          HomeSection(
+            id: _toPlayId,
+            child: LayoutBuilder(
+              builder: (context, constraints) => const SizedBox(height: 100),
+            ),
+          ),
+        ],
       );
 
       final box = tester.renderObject<RenderBox>(
@@ -545,9 +643,11 @@ void main() {
       final semantics = tester.ensureSemantics();
       await _pumpSections(
         tester,
-        stats: nothing,
-        newestGames: nothing,
-        somethingToPlay: nothing,
+        sections: [
+          const HomeSection(id: _statsId, child: nothing),
+          const HomeSection(id: _newestId, child: nothing),
+          const HomeSection(id: _toPlayId, child: nothing),
+        ],
       );
 
       expect(_welcomeShown(tester), isTrue);
@@ -573,9 +673,11 @@ void main() {
       final semantics = tester.ensureSemantics();
       await _pumpSections(
         tester,
-        stats: nothing,
-        newestGames: _section(_newest),
-        somethingToPlay: nothing,
+        sections: [
+          const HomeSection(id: _statsId, child: nothing),
+          HomeSection(id: _newestId, child: _section(_newest)),
+          const HomeSection(id: _toPlayId, child: nothing),
+        ],
       );
 
       expect(_welcomeShown(tester), isFalse);
@@ -593,14 +695,20 @@ void main() {
 
       await _pumpSections(
         tester,
-        stats: _CountsMounts(
-          onMount: () => mounts++,
-          child: ValueListenableBuilder(
-            valueListenable: drawing,
-            builder: (context, drawn, _) => drawn ? _section(_stats) : nothing,
+        sections: [
+          HomeSection(
+            id: _statsId,
+            child: _CountsMounts(
+              onMount: () => mounts++,
+              child: ValueListenableBuilder(
+                valueListenable: drawing,
+                builder: (context, drawn, _) =>
+                    drawn ? _section(_stats) : nothing,
+              ),
+            ),
           ),
-        ),
-        newestGames: nothing,
+          const HomeSection(id: _newestId, child: nothing),
+        ],
       );
       expect(_welcomeShown(tester), isTrue);
 
@@ -625,11 +733,16 @@ void main() {
       var tapped = 0;
       await _pumpSections(
         tester,
-        stats: nothing,
-        newestGames: TextButton(
-          onPressed: () => tapped++,
-          child: const Text('See all'),
-        ),
+        sections: [
+          const HomeSection(id: _statsId, child: nothing),
+          HomeSection(
+            id: _newestId,
+            child: TextButton(
+              onPressed: () => tapped++,
+              child: const Text('See all'),
+            ),
+          ),
+        ],
       );
 
       await tester.tap(find.text('See all'));
@@ -641,8 +754,13 @@ void main() {
           '${blank ? 'showing' : 'hiding'} the welcome line', (tester) async {
         await _pumpSections(
           tester,
-          stats: nothing,
-          newestGames: blank ? nothing : _section(_newest),
+          sections: [
+            const HomeSection(id: _statsId, child: nothing),
+            HomeSection(
+              id: _newestId,
+              child: blank ? nothing : _section(_newest),
+            ),
+          ],
         );
 
         final box = content(tester);
@@ -660,8 +778,13 @@ void main() {
           '${blank ? 'showing' : 'hiding'} the welcome line', (tester) async {
         await _pumpSections(
           tester,
-          stats: nothing,
-          newestGames: blank ? nothing : const Text('Recently added'),
+          sections: [
+            const HomeSection(id: _statsId, child: nothing),
+            HomeSection(
+              id: _newestId,
+              child: blank ? nothing : const Text('Recently added'),
+            ),
+          ],
         );
 
         final box = content(tester);
@@ -687,12 +810,176 @@ void main() {
     }
   });
 
+  group('customizable layout (#1369)', () {
+    const emptiedTitle = 'Your home page is empty';
+    const emptiedBody = "You've hidden every section.";
+    const welcomeTitle = 'Welcome to Board Games Empire';
+
+    testWidgets('sections null draws neither sections nor the welcome line', (
+      tester,
+    ) async {
+      final semantics = tester.ensureSemantics();
+      await _pumpSections(tester, sections: null);
+
+      expect(find.byKey(HomeScreen.sectionsKey), findsNothing);
+      expect(find.text(welcomeTitle, skipOffstage: false), findsNothing);
+      expect(find.text(emptiedTitle, skipOffstage: false), findsNothing);
+      expect(find.text('Home'), findsOneWidget);
+      semantics.dispose();
+    });
+
+    testWidgets('sections null still shows the notice', (tester) async {
+      const notice = Key('notice');
+      await _pumpSections(
+        tester,
+        sections: null,
+        notice: const SizedBox(key: notice, height: 40),
+      );
+
+      expect(find.byKey(notice), findsOneWidget);
+    });
+
+    testWidgets('every section hidden shows the emptied line and its '
+        'Customize button, which calls onCustomize', (tester) async {
+      final semantics = tester.ensureSemantics();
+      var customized = 0;
+      await _pumpSections(
+        tester,
+        everySectionHidden: true,
+        onCustomize: () => customized++,
+      );
+
+      expect(find.text(emptiedTitle), findsOneWidget);
+      expect(find.text(emptiedBody), findsOneWidget);
+      expect(_welcomeShown(tester), isFalse);
+      expect(find.text(welcomeTitle, skipOffstage: false), findsNothing);
+      expect(find.byKey(HomeScreen.sectionsKey), findsNothing);
+
+      await tester.tap(find.byKey(HomeScreen.emptiedCustomizeKey));
+      expect(customized, 1);
+      expect(
+        find.descendant(
+          of: find.byKey(HomeScreen.emptiedCustomizeKey),
+          matching: find.text('Customize'),
+        ),
+        findsOneWidget,
+      );
+      semantics.dispose();
+    });
+
+    testWidgets('every section hidden and no onCustomize shows the emptied '
+        'line without a button', (tester) async {
+      await _pumpSections(tester, everySectionHidden: true);
+
+      expect(find.text(emptiedTitle), findsOneWidget);
+      expect(find.byKey(HomeScreen.emptiedCustomizeKey), findsNothing);
+      expect(find.byType(FilledButton), findsNothing);
+    });
+
+    testWidgets('no sections and not every one hidden shows the welcome line', (
+      tester,
+    ) async {
+      final semantics = tester.ensureSemantics();
+      await _pumpSections(tester, onCustomize: () {});
+
+      expect(_welcomeShown(tester), isTrue);
+      expect(find.text(emptiedTitle), findsNothing);
+      semantics.dispose();
+    });
+
+    testWidgets("reordering keeps each section's state", (tester) async {
+      final mounts = <String, int>{};
+      void count(String name) => mounts[name] = (mounts[name] ?? 0) + 1;
+      HomeSection probe(String id) => HomeSection(
+        id: id,
+        child: _CountsMounts(
+          onMount: () => count(id),
+          child: SizedBox(key: ValueKey('probe.$id'), height: 100),
+        ),
+      );
+
+      await _pumpSections(
+        tester,
+        sections: [probe(_eventsId), probe(_statsId), probe(_newestId)],
+      );
+      final stats = tester.state(
+        find.ancestor(
+          of: find.byKey(const ValueKey('probe.$_statsId')),
+          matching: find.byType(_CountsMounts),
+        ),
+      );
+
+      await _pumpSections(
+        tester,
+        sections: [probe(_newestId), probe(_statsId), probe(_eventsId)],
+      );
+
+      expect(mounts, {_eventsId: 1, _statsId: 1, _newestId: 1});
+      expect(
+        tester.state(
+          find.ancestor(
+            of: find.byKey(const ValueKey('probe.$_statsId')),
+            matching: find.byType(_CountsMounts),
+          ),
+        ),
+        same(stats),
+      );
+      final tops = [
+        _newestId,
+        _statsId,
+        _eventsId,
+      ].map((id) => tester.getTopLeft(find.byKey(ValueKey('probe.$id'))).dy);
+      expect(tops, orderedEquals(tops.toList()..sort()));
+    });
+
+    testWidgets('onCustomize puts a Customize home page action before the '
+        'header action', (tester) async {
+      const action = Key('header_action');
+      var customized = 0;
+      useViewSize(tester, const Size(400, 800));
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: BgeTheme.light(),
+          localizationsDelegates: ShellLocalizations.localizationsDelegates,
+          supportedLocales: ShellLocalizations.supportedLocales,
+          home: HomeScreen(
+            onCustomize: () => customized++,
+            headerAction: const SizedBox(key: action, width: 48, height: 48),
+          ),
+        ),
+      );
+      final semantics = tester.ensureSemantics();
+
+      final customize = find.descendant(
+        of: find.byType(AppBar),
+        matching: find.byKey(HomeScreen.customizeButtonKey),
+      );
+      expect(customize, findsOneWidget);
+      expect(
+        tester.getRect(customize).right,
+        lessThanOrEqualTo(tester.getRect(find.byKey(action)).left),
+      );
+      expect(find.bySemanticsLabel('Customize home page'), findsOneWidget);
+      expect(find.byTooltip('Customize home page'), findsOneWidget);
+
+      await tester.tap(customize);
+      expect(customized, 1);
+      semantics.dispose();
+    });
+
+    testWidgets('no Customize action without onCustomize', (tester) async {
+      await tester.pumpWidget(_app());
+
+      expect(find.byKey(HomeScreen.customizeButtonKey), findsNothing);
+    });
+  });
+
   // The sections themselves are composed in `BgeApp`, and each is audited in
   // its own package, beside its tests (`test/home/` in events, collection and
   // catalog); this group audits the page round them (#50). The menu has its
   // own audit, in `menu_drawer_test.dart`.
   group('accessibility audit', () {
-    // Every section slot null: the welcome line.
+    // No sections: the welcome line.
     auditScreen('empty', build: (theme) => _app(theme: theme));
     // Every section given draws nothing: the welcome line in their place
     // (#1107).
@@ -703,8 +990,24 @@ void main() {
         localizationsDelegates: ShellLocalizations.localizationsDelegates,
         supportedLocales: ShellLocalizations.supportedLocales,
         home: const HomeScreen(
-          newestGames: SizedBox.shrink(),
-          somethingToPlay: SizedBox.shrink(),
+          sections: [
+            HomeSection(id: _newestId, child: SizedBox.shrink()),
+            HomeSection(id: _toPlayId, child: SizedBox.shrink()),
+          ],
+        ),
+      ),
+    );
+    // Every section hidden: the emptied line and its Customize button
+    // (#1369), with the header's Customize action.
+    auditScreen(
+      'every section hidden',
+      build: (theme) => MaterialApp(
+        theme: theme,
+        localizationsDelegates: ShellLocalizations.localizationsDelegates,
+        supportedLocales: ShellLocalizations.supportedLocales,
+        home: HomeScreen(
+          everySectionHidden: true,
+          onCustomize: () {},
         ),
       ),
     );
@@ -754,13 +1057,18 @@ void main() {
         context: context,
         delegates: ShellLocalizations.localizationsDelegates,
         child: HomeScreen(
-          stats: ValueListenableBuilder(
-            valueListenable: height,
-            builder: (context, height, _) => SizedBox(
-              height: height,
-              child: height > 0 ? const Text('Stats here') : null,
+          sections: [
+            HomeSection(
+              id: _statsId,
+              child: ValueListenableBuilder(
+                valueListenable: height,
+                builder: (context, height, _) => SizedBox(
+                  height: height,
+                  child: height > 0 ? const Text('Stats here') : null,
+                ),
+              ),
             ),
-          ),
+          ],
         ),
       ),
     );

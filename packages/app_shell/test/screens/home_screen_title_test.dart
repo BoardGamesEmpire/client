@@ -6,8 +6,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ui/ui.dart';
 import 'package:ui_tokens/ui_tokens.dart';
 
-/// The Home title on the smallest phone, beside the menu button and the
-/// control the app adds at the end of the header (#475).
+/// The Home title on the smallest phone, beside the menu button, the
+/// Customize home page action (#1369) and the control the app adds at the end
+/// of the header (#475).
 ///
 /// A file of its own because it loads the display typeface, which then draws
 /// every title in the file: measured in the test font, whose letters are each
@@ -17,7 +18,7 @@ void main() {
 
   for (final scale in [1.0, 2.0]) {
     testWidgets('on a 320dp screen at text scale $scale, the title is whole '
-        'beside the header action', (tester) async {
+        'beside the Customize action and the header action', (tester) async {
       useViewSize(tester, const Size(320, 640));
       tester.platformDispatcher.textScaleFactorTestValue = scale;
       addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
@@ -32,8 +33,9 @@ void main() {
           supportedLocales: ShellLocalizations.supportedLocales,
           home: BgeNavigationMenu(
             onOpen: () {},
-            child: const HomeScreen(
-              headerAction: SizedBox(key: action, width: 48, height: 48),
+            child: HomeScreen(
+              onCustomize: () {},
+              headerAction: const SizedBox(key: action, width: 48, height: 48),
             ),
           ),
         ),
@@ -41,6 +43,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byKey(BgePage.menuButtonKey), findsOneWidget);
       expect(find.byKey(action), findsOneWidget);
+      expect(find.byKey(HomeScreen.customizeButtonKey), findsOneWidget);
 
       final title = tester.renderObject<RenderParagraph>(
         find.descendant(of: find.byType(AppBar), matching: find.text('Home')),

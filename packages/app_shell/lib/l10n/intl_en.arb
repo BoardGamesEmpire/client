@@ -198,6 +198,22 @@
   "@homeEmptyStateBody": {
     "description": "Body text of the home screen's empty state, pointing at the navigation drawer (#129). Deliberately does not enumerate the drawer's actions: the entry set is composed per platform and per session state (create-household appears only where the per-user household scope is installed, #135/#137), so naming actions here would promise unavailable ones and go stale as entries are added."
   },
+  "homeCustomizeAction": "Customize home page",
+  "@homeCustomizeAction": {
+    "description": "Tooltip and screen-reader name of the Home header's button that opens the Customize home page screen, where the user chooses and arranges Home's sections (#1369)."
+  },
+  "homeEmptiedTitle": "Your home page is empty",
+  "@homeEmptiedTitle": {
+    "description": "Title of the line Home shows when the user has hidden every section they could see (#1369). Not the welcome line, which is for a page with no sections to offer."
+  },
+  "homeEmptiedBody": "You've hidden every section.",
+  "@homeEmptiedBody": {
+    "description": "Body under homeEmptiedTitle, saying why Home is empty (#1369)."
+  },
+  "homeEmptiedAction": "Customize",
+  "@homeEmptiedAction": {
+    "description": "Button under homeEmptiedTitle that opens the Customize home page screen, where hidden sections can be added back (#1369)."
+  },
   "shellPlaceholderBody": "This screen is under construction and arrives with an upcoming update.",
   "@shellPlaceholderBody": {
     "description": "Shared body text for placeholder route screens"

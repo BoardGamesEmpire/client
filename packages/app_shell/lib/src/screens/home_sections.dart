@@ -4,50 +4,49 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:ui_tokens/ui_tokens.dart';
 
-/// The home page's sections, in their fixed order (#613): upcoming events,
-/// stats, then the two shelves. One column at every width (#669): the events
-/// row moves side to side, and beside stats it would show a card and a half. A
-/// null slot draws nothing and takes no gap, so each section ships on its own.
-/// A slot whose section draws nothing, such as a blank stats card or a refused
-/// shelf, takes no gap either (#674): the gap goes only between sections with
-/// height, and comes or goes in the same frame as the section does.
-///
-/// Each slot is keyed, so that a slot filling or emptying can't hand its state
-/// to the section after it, which the next position would otherwise give that
-/// section's element. Events and stats come from different packages, and the
-/// two shelves share a type, so without a key a section could take on its
-/// neighbour's blocs, scroll offset and focus.
-class HomeSections extends StatelessWidget {
-  const HomeSections({
-    this.upcomingEvents,
-    this.stats,
-    this.newestGames,
-    this.somethingToPlay,
-    super.key,
-  });
+/// One of Home's sections, already built, and the id that names it in a
+/// layout (#1369), such as `core.stats`.
+@immutable
+class HomeSection {
+  const HomeSection({required this.id, required this.child});
 
-  final Widget? upcomingEvents;
-  final Widget? stats;
-  final Widget? newestGames;
-  final Widget? somethingToPlay;
+  /// The section's id, unique among the sections Home is given.
+  final String id;
+
+  /// The section.
+  final Widget child;
+}
+
+/// The home page's sections, in the order given (#613, #1369). One column at
+/// every width (#669): the events row moves side to side, and beside stats it
+/// would show a card and a half. A section whose child draws nothing, such as
+/// a blank stats card or a refused shelf, takes no gap (#674): the gap goes
+/// only between sections with height, and comes or goes in the same frame as
+/// the section does.
+///
+/// Each section is keyed by its id, so that it keeps its state when it moves,
+/// and so that a section leaving can't hand its state to the one after it,
+/// which that position would otherwise give it. Events and stats come from
+/// different packages, and the two shelves share a type, so without a key a
+/// section could take on its neighbour's blocs, scroll offset and focus.
+class HomeSections extends StatelessWidget {
+  HomeSections({required this.sections, super.key})
+    : assert(
+        sections.map((section) => section.id).toSet().length == sections.length,
+        'Each section id is given once.',
+      );
+
+  /// The sections, top to bottom.
+  final List<HomeSection> sections;
 
   @override
-  Widget build(BuildContext context) {
-    final sections = <Widget>[
-      ?_keyed(const ValueKey('home_upcoming_events'), upcomingEvents),
-      ?_keyed(const ValueKey('home_stats'), stats),
-      ?_keyed(const ValueKey('home_newest_games'), newestGames),
-      ?_keyed(const ValueKey('home_something_to_play'), somethingToPlay),
-    ];
-
-    return _SectionColumn(
-      gap: BgeTokens.of(context).spaceXl,
-      children: sections,
-    );
-  }
-
-  static Widget? _keyed(Key key, Widget? section) =>
-      section == null ? null : KeyedSubtree(key: key, child: section);
+  Widget build(BuildContext context) => _SectionColumn(
+    gap: BgeTokens.of(context).spaceXl,
+    children: [
+      for (final section in sections)
+        KeyedSubtree(key: ValueKey(section.id), child: section.child),
+    ],
+  );
 }
 
 /// The sections top to bottom at full width, with [gap] only between two that
