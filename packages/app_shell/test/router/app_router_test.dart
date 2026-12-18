@@ -49,6 +49,7 @@ void main() {
     String? coldLoad,
     ServersScreenBuilder? serversBuilder,
     ManagerServerAddScreenBuilder? managerServerAddBuilder,
+    SettingsScreenBuilder? settingsBuilder,
   }) async {
     whenListen(
       cubit,
@@ -76,6 +77,7 @@ void main() {
       navigationShellBuilder: navigationShellBuilder,
       serversBuilder: serversBuilder,
       managerServerAddBuilder: managerServerAddBuilder,
+      settingsBuilder: settingsBuilder,
     );
     // go_router does not own the listenable; dispose the router first (it
     // removes its listener during dispose) then the listenable.
@@ -1369,6 +1371,77 @@ void main() {
       ]) {
         expect(AppRoutes.isServerManager(location), isFalse, reason: location);
       }
+    });
+  });
+
+  group('buildAppRouter — Customize home page (#1369)', () {
+    test('lives under home', () {
+      expect(AppRoutes.homeCustomize, '/home/customize');
+    });
+
+    testWidgets('with no builder, falls back to NotYetAvailableScreen', (
+      tester,
+    ) async {
+      final router = await pumpRouter(
+        tester,
+        initialState: const AppBootstrapReady(),
+      );
+      router.go(AppRoutes.homeCustomize);
+      await tester.pumpAndSettle();
+
+      expect(find.byType(NotYetAvailableScreen), findsOneWidget);
+    });
+
+    testWidgets('pushed from home, Back returns home', (tester) async {
+      final router = await pumpRouter(
+        tester,
+        initialState: const AppBootstrapReady(),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Home'), findsOneWidget);
+
+      unawaited(router.push<void>(AppRoutes.homeCustomize));
+      await tester.pumpAndSettle();
+      expect(find.byType(NotYetAvailableScreen), findsOneWidget);
+
+      router.pop();
+      await tester.pumpAndSettle();
+      expect(find.byType(NotYetAvailableScreen), findsNothing);
+      expect(find.text('Home'), findsOneWidget);
+    });
+
+    test("Settings' copy lives under settings", () {
+      expect(AppRoutes.settingsHomePage, '/settings/home-page');
+    });
+
+    testWidgets("Settings' copy, with no builder, falls back to "
+        'NotYetAvailableScreen', (tester) async {
+      final router = await pumpRouter(
+        tester,
+        initialState: const AppBootstrapReady(),
+      );
+      router.go(AppRoutes.settingsHomePage);
+      await tester.pumpAndSettle();
+
+      expect(find.byType(NotYetAvailableScreen), findsOneWidget);
+    });
+
+    testWidgets("Settings' copy reached directly, as by a reload, has "
+        'settings beneath it', (tester) async {
+      final router = await pumpRouter(
+        tester,
+        initialState: const AppBootstrapReady(),
+        settingsBuilder: (_) =>
+            const Scaffold(body: Center(child: Text('Settings stub'))),
+      );
+      router.go(AppRoutes.settingsHomePage);
+      await tester.pumpAndSettle();
+      expect(find.byType(NotYetAvailableScreen), findsOneWidget);
+
+      router.pop();
+      await tester.pumpAndSettle();
+      expect(router.state.uri.path, AppRoutes.settings);
+      expect(find.text('Settings stub'), findsOneWidget);
     });
   });
 }

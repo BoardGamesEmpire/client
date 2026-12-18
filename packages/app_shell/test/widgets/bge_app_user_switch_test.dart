@@ -5,6 +5,7 @@ import 'package:app_shell/app_shell.dart';
 import 'package:auth/auth.dart';
 import 'package:bge_test_support/access.dart';
 import 'package:bge_test_support/domain.dart';
+import 'package:bge_test_support/session.dart';
 import 'package:bge_test_support/widgets.dart';
 import 'package:di/di.dart'
     show ContainerUserSessionScope, DependencyContainerImpl, UserScopeHost;
@@ -341,13 +342,20 @@ void main() {
     final first = _EmptyEventRepository();
     final second = _EmptyEventRepository();
     var current = first;
+    // Each session's lease, as a real user scope holds one: home draws a
+    // section only while its session lasts (#1369).
+    var lease = FakeSessionLease();
     await signedInAsFirstUser(
       tester,
       onActivate: (container, userId) {
         if (userId == 'u1') {
-          container.registerFactory<EventRepository>(() => current);
+          container
+            ..registerFactory<EventRepository>(() => current)
+            ..registerFactory<SessionLease>(() => lease);
         } else {
           current = second;
+          lease.isLive = false;
+          lease = FakeSessionLease();
         }
       },
     );

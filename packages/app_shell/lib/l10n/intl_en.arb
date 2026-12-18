@@ -392,6 +392,14 @@
   "@homeCustomizeRetry": {
     "description": "Button that reads the user's home page layout again after a read that failed (#1369)."
   },
+  "homeLayoutSettingsTitle": "Home page",
+  "@homeLayoutSettingsTitle": {
+    "description": "Title of the per-server Settings row that opens the Customize home page screen (#1369)."
+  },
+  "homeLayoutSettingsSubtitle": "Choose and arrange what your home page shows",
+  "@homeLayoutSettingsSubtitle": {
+    "description": "Subtitle of the per-server Settings row that opens the Customize home page screen (#1369)."
+  },
   "shellPlaceholderBody": "This screen is under construction and arrives with an upcoming update.",
   "@shellPlaceholderBody": {
     "description": "Shared body text for placeholder route screens"

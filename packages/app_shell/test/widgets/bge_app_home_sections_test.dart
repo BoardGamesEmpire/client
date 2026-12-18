@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:app_shell/app_shell.dart';
 import 'package:bge_test_support/access.dart';
 import 'package:bge_test_support/domain.dart';
+import 'package:bge_test_support/session.dart';
 import 'package:bge_test_support/widgets.dart';
 import 'package:bloc_test/bloc_test.dart';
 import 'package:data_gateway/data_gateway.dart';
@@ -21,6 +22,7 @@ import 'package:interfaces/orchestration.dart';
 import 'package:interfaces/repositories.dart';
 import 'package:interfaces/services.dart';
 import 'package:interfaces/sync.dart';
+import 'package:logging/logging.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:models/domain.dart';
 import 'package:network_interface/network_interface.dart';
@@ -237,6 +239,59 @@ class _Events implements EventRepository {
       throw UnimplementedError('${invocation.memberName}');
 }
 
+/// A user's saved Home layout (#1369). Each watcher hears what is stored,
+/// unless it hasn't answered yet, then each change; [answer] says it for the
+/// first time or anew. `write` and `clear` store at once.
+class _HomeLayouts implements HomeLayoutRepository {
+  _HomeLayouts([this._stored]) : _answered = true;
+
+  /// A store that hasn't said what it holds yet.
+  _HomeLayouts.unanswered() : _stored = null, _answered = false;
+
+  HomeLayout? _stored;
+  bool _answered;
+  final _changes = StreamController<HomeLayout?>.broadcast();
+  int watches = 0;
+
+  HomeLayout? get stored => _stored;
+
+  void answer(HomeLayout? layout) {
+    _stored = layout;
+    _answered = true;
+    _changes.add(layout);
+  }
+
+  @override
+  Stream<HomeLayout?> watch() async* {
+    watches++;
+    if (_answered) yield _stored;
+    yield* _changes.stream;
+  }
+
+  @override
+  Future<void> write(HomeLayout layout) async =>
+      answer(layout.entries.isEmpty ? null : layout);
+
+  @override
+  Future<void> clear() async => answer(null);
+
+  /// Ends every watch, as the real store does when its user scope pops.
+  Future<void> close() => _changes.close();
+}
+
+/// A layout store whose read fails.
+class _FailingHomeLayouts implements HomeLayoutRepository {
+  @override
+  Stream<HomeLayout?> watch() =>
+      Stream.error(StateError('the layout could not be read'));
+
+  @override
+  Future<void> write(HomeLayout layout) async {}
+
+  @override
+  Future<void> clear() async {}
+}
+
 /// A games cache with nothing saved in it, standing for one user's session.
 class _GameCache implements GameRepository {
   @override
@@ -392,8 +447,15 @@ class _Session {
     required this.owned,
     required this.households,
     required this.poolCount,
+    this.layouts,
     GameRepository? cache,
   }) : cache = cache ?? _GameCache();
+
+  /// This user's Home layout (#1369), or null for a session keeping none.
+  final HomeLayoutRepository? layouts;
+
+  /// This session's lease, which a real user scope holds.
+  final FakeSessionLease lease = FakeSessionLease();
 
   final GameRepository cache;
 
@@ -437,27 +499,30 @@ void main() {
     EventRepository? events,
     FakeCallerAccessRepository? access,
     ConnectivityService? connectivity,
+    HomeLayoutRepository? homeLayouts,
+    void Function(ActiveServer server)? arrange,
     bool settle = true,
   }) async {
     useViewSize(tester, const Size(800, 2000));
-    when(() => cubit.activeServerScope).thenReturn(
-      FakeActiveServerScope(
-        buildActiveServer(
-          FakeAuthRepository(initialSession: testAuthResponse()),
-          gamesRemoteDataSource: games,
-          gameRepository: gameCache,
-          householdRemoteDataSource: pool,
-          gameCollectionRepository: collection,
-          gameCollectionHydrationStatus: collectionHydration,
-          syncOperationSender: sender,
-          householdRepository: households,
-          householdHydrationStatus: householdHydration,
-          eventRepository: events,
-          dataGatewayRemoteDataSource: access == null ? null : _DataGateways(),
-          callerAccess: access,
-        ),
-      ),
+    final server = buildActiveServer(
+      FakeAuthRepository(initialSession: testAuthResponse()),
+      gamesRemoteDataSource: games,
+      gameRepository: gameCache,
+      householdRemoteDataSource: pool,
+      gameCollectionRepository: collection,
+      gameCollectionHydrationStatus: collectionHydration,
+      syncOperationSender: sender,
+      householdRepository: households,
+      householdHydrationStatus: householdHydration,
+      eventRepository: events,
+      dataGatewayRemoteDataSource: access == null ? null : _DataGateways(),
+      callerAccess: access,
+      homeLayoutRepository: homeLayouts,
     );
+    arrange?.call(server);
+    when(
+      () => cubit.activeServerScope,
+    ).thenReturn(FakeActiveServerScope(server));
     whenListen(
       cubit,
       const Stream<AppBootstrapState>.empty(),
@@ -1078,34 +1143,111 @@ void main() {
   // only the keys on the session's own caches make the sections new.
   // The user scope pops while home is still on its way out, and the
   // session's access closes its changes as it goes.
-  testWidgets('signing out resolves nothing from the popped scope as the '
-      "session's access closes (#456)", (tester) async {
+  for (final withLayouts in [false, true]) {
+    testWidgets('signing out resolves nothing from the popped scope as the '
+        "session's access closes (#456)"
+        '${withLayouts ? ', with a home layout (#1369)' : ''}', (tester) async {
+      useViewSize(tester, const Size(800, 2000));
+      final access = FakeCallerAccessRepository(
+        FakeCallerAccessRepository.dataGateway(
+          create: AccessExtent.all,
+          read: AccessExtent.all,
+        ),
+      );
+      late final _TieredContainer container;
+      final lease = FakeSessionLease();
+      final scope = _UserSessionScope(
+        (userId) {
+          container.registerSingleton<SessionLease>(lease);
+          if (withLayouts) {
+            container.registerSingleton<HomeLayoutRepository>(
+              _HomeLayouts(),
+              dispose: (layouts) => (layouts as _HomeLayouts).close(),
+            );
+          }
+          container
+            ..registerSingleton<GameCollectionRepository>(_Collection())
+            ..registerSingleton<HouseholdRepository>(_Households())
+            ..registerSingleton<GameRepository>(_GameCache())
+            ..registerSingleton<CallerAccessRepository>(
+              access,
+              dispose: (_) => access.dispose(),
+            );
+        },
+        onDeactivate: () {
+          // As the real lease does: it ends before the user's services go.
+          lease.isLive = false;
+          return container.popUser();
+        },
+      );
+      final server = buildActiveServer(
+        FakeAuthRepository(initialSession: testAuthResponse()),
+        userSessionScope: scope,
+        gamesRemoteDataSource: _GamesRemote(const []),
+        householdRemoteDataSource: _Pool(),
+        dataGatewayRemoteDataSource: _DataGateways(),
+      );
+      container = _TieredContainer(server.container);
+      final app = AppBootstrapCubit(
+        platformBootstrap: FakePlatformBootstrap(
+          activeServerScope: FakeActiveServerScope(
+            ActiveServer(
+              serverId: server.serverId,
+              displayName: server.displayName,
+              identity: server.identity,
+              container: container,
+            ),
+          ),
+        ),
+        hydratedStorageInitializer: (_) async {},
+      );
+      addTearDown(app.close);
+      await tester.pumpWidget(BgeApp(bootstrapCubit: app));
+      await app.initialize();
+      await tester.pumpAndSettle();
+      // Home is built from the session's access.
+      expect(find.byKey(NewestGamesSection.emptyActionKey), findsOneWidget);
+
+      await tester.tap(find.byIcon(Icons.menu));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(MenuDrawer.entryKey('sign_out')));
+      await tester.pumpAndSettle();
+
+      expect(tester.takeException(), isNull);
+      expect(find.byType(HomeScreen), findsNothing);
+    });
+  }
+
+  testWidgets("the layout's first word, landing as the user signs out, "
+      'resolves nothing from the popped scope (#456, #1369)', (tester) async {
     useViewSize(tester, const Size(800, 2000));
-    final access = FakeCallerAccessRepository(
-      FakeCallerAccessRepository.dataGateway(
-        create: AccessExtent.all,
-        read: AccessExtent.all,
-      ),
-    );
+    final layouts = _HomeLayouts.unanswered();
+    final lease = FakeSessionLease();
     late final _TieredContainer container;
     final scope = _UserSessionScope(
-      (userId) => container
-        ..registerSingleton<EventRepository>(_Events())
-        ..registerSingleton<GameCollectionRepository>(_Collection())
-        ..registerSingleton<HouseholdRepository>(_Households())
-        ..registerSingleton<GameRepository>(_GameCache())
-        ..registerSingleton<CallerAccessRepository>(
-          access,
-          dispose: (_) => access.dispose(),
-        ),
-      onDeactivate: () => container.popUser(),
+      (userId) {
+        container
+          ..registerSingleton<SessionLease>(lease)
+          ..registerSingleton<HomeLayoutRepository>(
+            layouts,
+            dispose: (layouts) => (layouts as _HomeLayouts).close(),
+          )
+          ..registerSingleton<GameCollectionRepository>(_Collection())
+          ..registerSingleton<HouseholdRepository>(_Households())
+          ..registerSingleton<GameRepository>(_GameCache());
+      },
+      onDeactivate: () {
+        // As the real lease does: it ends as deactivate starts, before the
+        // user's services go.
+        lease.isLive = false;
+        return container.popUser();
+      },
     );
     final server = buildActiveServer(
       FakeAuthRepository(initialSession: testAuthResponse()),
       userSessionScope: scope,
       gamesRemoteDataSource: _GamesRemote(const []),
       householdRemoteDataSource: _Pool(),
-      dataGatewayRemoteDataSource: _DataGateways(),
     );
     container = _TieredContainer(server.container);
     final app = AppBootstrapCubit(
@@ -1125,11 +1267,14 @@ void main() {
     await tester.pumpWidget(BgeApp(bootstrapCubit: app));
     await app.initialize();
     await tester.pumpAndSettle();
-    // Home is built from the session's access.
-    expect(find.byKey(NewestGamesSection.emptyActionKey), findsOneWidget);
+    expect(find.byType(HomeScreen), findsOneWidget);
+    expect(find.byKey(StatsCard.headingKey), findsNothing);
 
     await tester.tap(find.byIcon(Icons.menu));
     await tester.pumpAndSettle();
+    // The same turn: the layout's word marks home to draw its sections, and
+    // the sign-out pops the scope before that frame.
+    layouts.answer(null);
     await tester.tap(find.byKey(MenuDrawer.entryKey('sign_out')));
     await tester.pumpAndSettle();
 
@@ -1153,6 +1298,9 @@ void main() {
       WidgetTester tester, {
       Future<void>? Function(String userId)? holdActivation,
       bool sharedGamesCache = false,
+      HomeLayout? firstLayout,
+      HomeLayout? secondLayout,
+      bool withLayouts = false,
     }) async {
       useViewSize(tester, const Size(800, 2000));
       first = _Session(
@@ -1160,12 +1308,14 @@ void main() {
         owned: _Collection(['first', 'first-too']),
         households: _Households(['first-h']),
         poolCount: 3,
+        layouts: withLayouts ? _HomeLayouts(firstLayout) : null,
       );
       second = _Session(
         games: [_game('second')],
         owned: _Collection(['second']),
         households: _Households(['second-h']),
         poolCount: 5,
+        layouts: withLayouts ? _HomeLayouts(secondLayout) : null,
         cache: sharedGamesCache ? first.cache : null,
       );
       server = _GamesRemote(const []);
@@ -1183,9 +1333,14 @@ void main() {
           // and registers anew: what the shell resolves is the current
           // user's instance.
           (active.container as DependencyContainerImpl)
+            ..registerFactory<SessionLease>(() => current.lease)
             ..registerFactory<GameRepository>(() => current.cache)
             ..registerFactory<GameCollectionRepository>(() => current.owned)
             ..registerFactory<HouseholdRepository>(() => current.households);
+          if (withLayouts) {
+            (active.container as DependencyContainerImpl)
+                .registerFactory<HomeLayoutRepository>(() => current.layouts!);
+          }
         }
       }, holdActivation: holdActivation);
       active = buildActiveServer(
@@ -1396,6 +1551,564 @@ void main() {
       await tester.pumpAndSettle();
 
       expectOnlySecondUser(tester);
+    });
+
+    testWidgets('another user on the same server reads their own home layout '
+        '(#1369)', (tester) async {
+      await signedInAsFirstUser(
+        tester,
+        withLayouts: true,
+        firstLayout: HomeLayout(const [
+          HomeLayoutEntry(HomeSectionIds.somethingToPlay),
+          HomeLayoutEntry(HomeSectionIds.stats, hidden: true),
+        ]),
+        secondLayout: HomeLayout(const [
+          HomeLayoutEntry(HomeSectionIds.stats),
+          HomeLayoutEntry(HomeSectionIds.somethingToPlay, hidden: true),
+        ]),
+      );
+      double topOf(Type section) => tester.getTopLeft(find.byType(section)).dy;
+      expect(find.byType(StatsCard), findsNothing);
+      expect(
+        topOf(SomethingToPlaySection),
+        lessThan(topOf(NewestGamesSection)),
+      );
+
+      switchToSecondUser();
+      await tester.pumpAndSettle();
+      await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+
+      expect(find.byType(SomethingToPlaySection), findsNothing);
+      expect(topOf(StatsCard), lessThan(topOf(NewestGamesSection)));
+      expect((second.layouts! as _HomeLayouts).watches, greaterThan(0));
+    });
+
+    testWidgets("an open Customize screen never keeps the last user's "
+        'layout (#1369)', (tester) async {
+      await signedInAsFirstUser(
+        tester,
+        withLayouts: true,
+        firstLayout: HomeLayout(const [
+          HomeLayoutEntry(HomeSectionIds.somethingToPlay),
+        ]),
+        secondLayout: HomeLayout(const [
+          HomeLayoutEntry(HomeSectionIds.stats),
+        ]),
+      );
+      unawaited(routerOf(tester).push<void>(AppRoutes.homeCustomize));
+      await tester.pumpAndSettle();
+      final editor = find.byType(HomeCustomizeScreen);
+      expect(editor, findsOneWidget);
+      double rowTop(String id) =>
+          tester.getTopLeft(find.byKey(HomeCustomizeScreen.rowKey(id))).dy;
+      expect(
+        rowTop(HomeSectionIds.somethingToPlay),
+        lessThan(rowTop(HomeSectionIds.stats)),
+      );
+
+      switchToSecondUser();
+      await tester.pumpAndSettle();
+      await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+      await tester.pumpAndSettle();
+
+      // The switch takes the user home, so the editor goes with the last
+      // user's session, and Home follows the new user's layout.
+      expect(editor, findsNothing);
+      expect(routerOf(tester).state.uri.path, AppRoutes.home);
+      expect(find.byType(SomethingToPlaySection), findsOneWidget);
+      expect(
+        tester.getTopLeft(find.byType(StatsCard)).dy,
+        lessThan(tester.getTopLeft(find.byType(SomethingToPlaySection)).dy),
+      );
+    });
+  });
+
+  group('customizable layout (#1369)', () {
+    const events = HomeSectionIds.upcomingEvents;
+    const stats = HomeSectionIds.stats;
+    const newest = HomeSectionIds.newestGames;
+    const toPlay = HomeSectionIds.somethingToPlay;
+    const welcome = 'Welcome to Board Games Empire';
+
+    double topOf(WidgetTester tester, Type section) =>
+        tester.getTopLeft(find.byType(section)).dy;
+
+    /// Home for a full session, with [layouts].
+    Future<_Events> pumpFullHome(
+      WidgetTester tester,
+      HomeLayoutRepository? layouts,
+    ) async {
+      final readEvents = _Events();
+      await pumpHome(
+        tester,
+        games: _GamesRemote([_game('a')]),
+        pool: _Pool(gameCount: 3),
+        collection: _Collection(['a']),
+        households: _Households(['h']),
+        events: readEvents,
+        homeLayouts: layouts,
+      );
+      return readEvents;
+    }
+
+    /// Focuses [finder]'s control from the keyboard and presses Enter.
+    Future<void> press(WidgetTester tester, Finder finder) async {
+      Focus.of(
+        tester.element(
+          find.descendant(of: finder, matching: find.byType(Icon)),
+        ),
+      ).requestFocus();
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+    }
+
+    bool customizeHasFocus(WidgetTester tester) {
+      final focused = FocusManager.instance.primaryFocus?.context;
+      if (focused == null) return false;
+      final button = tester.element(find.byKey(HomeScreen.customizeButtonKey));
+      var found = identical(focused, button);
+      focused.visitAncestorElements((element) {
+        if (identical(element, button)) found = true;
+        return !found;
+      });
+      return found;
+    }
+
+    testWidgets('no saved layout: the four sections in the default order', (
+      tester,
+    ) async {
+      await pumpFullHome(tester, _HomeLayouts());
+
+      expect(
+        topOf(tester, UpcomingEventsSection),
+        lessThan(topOf(tester, StatsCard)),
+      );
+      expect(
+        topOf(tester, StatsCard),
+        lessThan(topOf(tester, NewestGamesSection)),
+      );
+      expect(
+        topOf(tester, NewestGamesSection),
+        lessThan(topOf(tester, SomethingToPlaySection)),
+      );
+      expect(find.byKey(HomeScreen.customizeButtonKey), findsOneWidget);
+    });
+
+    testWidgets('no layout repository: the default order, and no Customize', (
+      tester,
+    ) async {
+      await pumpFullHome(tester, null);
+
+      expect(
+        topOf(tester, UpcomingEventsSection),
+        lessThan(topOf(tester, SomethingToPlaySection)),
+      );
+      expect(find.byKey(HomeScreen.customizeButtonKey), findsNothing);
+    });
+
+    testWidgets('a session that can draw no section: no Customize', (
+      tester,
+    ) async {
+      await pumpHome(tester, homeLayouts: _HomeLayouts());
+
+      expect(find.text(welcome), findsOneWidget);
+      expect(find.byKey(HomeScreen.customizeButtonKey), findsNothing);
+    });
+
+    testWidgets("a saved layout's order is honoured", (tester) async {
+      await pumpFullHome(
+        tester,
+        _HomeLayouts(
+          HomeLayout(const [
+            HomeLayoutEntry(toPlay),
+            HomeLayoutEntry(newest),
+            HomeLayoutEntry(stats),
+            HomeLayoutEntry(events),
+          ]),
+        ),
+      );
+
+      expect(
+        topOf(tester, SomethingToPlaySection),
+        lessThan(topOf(tester, NewestGamesSection)),
+      );
+      expect(
+        topOf(tester, NewestGamesSection),
+        lessThan(topOf(tester, StatsCard)),
+      );
+      expect(
+        topOf(tester, StatsCard),
+        lessThan(topOf(tester, UpcomingEventsSection)),
+      );
+    });
+
+    for (final hidden in [true, false]) {
+      testWidgets(
+        hidden
+            ? 'a hidden section is not built: nothing it reads is resolved, '
+                  'and its readers never start'
+            : 'a shown section resolves what it reads once',
+        (tester) async {
+          final readEvents = _Events();
+          var resolved = 0;
+          await pumpHome(
+            tester,
+            games: _GamesRemote([_game('a')]),
+            collection: _Collection(['a']),
+            households: _Households(['h']),
+            homeLayouts: _HomeLayouts(
+              HomeLayout([HomeLayoutEntry(events, hidden: hidden)]),
+            ),
+            arrange: (server) =>
+                server.container.registerFactory<EventRepository>(() {
+                  resolved++;
+                  return readEvents;
+                }),
+          );
+
+          if (hidden) {
+            expect(find.byType(UpcomingEventsSection), findsNothing);
+            expect(resolved, 0);
+            expect(readEvents.watches, 0);
+          } else {
+            expect(find.byType(UpcomingEventsSection), findsOneWidget);
+            expect(resolved, 1);
+            expect(readEvents.watches, greaterThan(0));
+          }
+          expect(find.byType(StatsCard), findsOneWidget);
+          expect(find.byType(SomethingToPlaySection), findsOneWidget);
+        },
+      );
+    }
+
+    testWidgets("a saved section the session can't read is not built", (
+      tester,
+    ) async {
+      await pumpHome(
+        tester,
+        games: _GamesRemote([_game('a')]),
+        events: _Events(),
+        homeLayouts: _HomeLayouts(
+          HomeLayout(const [HomeLayoutEntry(stats), HomeLayoutEntry(events)]),
+        ),
+      );
+
+      expect(find.byType(StatsCard), findsNothing);
+      expect(
+        topOf(tester, UpcomingEventsSection),
+        lessThan(topOf(tester, NewestGamesSection)),
+      );
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('cold start with a saved layout shows no default-order frame', (
+      tester,
+    ) async {
+      final layouts = _HomeLayouts.unanswered();
+      final readEvents = await pumpFullHome(tester, layouts);
+
+      expect(find.byType(HomeScreen), findsOneWidget);
+      expect(find.byKey(HomeScreen.sectionsKey), findsNothing);
+      expect(find.byType(UpcomingEventsSection), findsNothing);
+      expect(find.byType(StatsCard), findsNothing);
+      expect(find.text(welcome, skipOffstage: false), findsNothing);
+      expect(readEvents.watches, 0);
+
+      layouts.answer(
+        HomeLayout(const [HomeLayoutEntry(stats), HomeLayoutEntry(events)]),
+      );
+      await tester.pumpAndSettle();
+
+      expect(
+        topOf(tester, StatsCard),
+        lessThan(topOf(tester, UpcomingEventsSection)),
+      );
+      expect(
+        topOf(tester, UpcomingEventsSection),
+        lessThan(topOf(tester, NewestGamesSection)),
+      );
+    });
+
+    for (final byRouter in [false, true]) {
+      testWidgets("the header's Customize opens /home/customize, and "
+          '${byRouter ? 'going' : 'popping'} back returns home with the new '
+          'order and focus on Customize', (tester) async {
+        final layouts = _HomeLayouts();
+        await pumpFullHome(tester, layouts);
+
+        await press(tester, find.byKey(HomeScreen.customizeButtonKey));
+        expect(find.byType(HomeCustomizeScreen), findsOneWidget);
+        expect(
+          routerOf(tester).state.uri.path,
+          AppRoutes.homeCustomize,
+        );
+        // The rows are named by the sections' own headings.
+        expect(find.text('Upcoming events'), findsOneWidget);
+
+        await press(
+          tester,
+          find.byKey(
+            HomeCustomizeScreen.buttonKey(events, HomeCustomizeButton.moveDown),
+          ),
+        );
+        expect(layouts.stored?.entries.map((entry) => entry.id), [
+          stats,
+          events,
+          newest,
+          toPlay,
+        ]);
+
+        if (byRouter) {
+          routerOf(tester).go(AppRoutes.home);
+        } else {
+          routerOf(tester).pop();
+        }
+        await tester.pumpAndSettle();
+
+        expect(find.byType(HomeCustomizeScreen), findsNothing);
+        expect(
+          topOf(tester, StatsCard),
+          lessThan(topOf(tester, UpcomingEventsSection)),
+        );
+        expect(customizeHasFocus(tester), isTrue);
+      });
+    }
+
+    testWidgets('every section hidden: the emptied line, whose Customize '
+        'opens the screen', (tester) async {
+      await pumpFullHome(
+        tester,
+        _HomeLayouts(
+          HomeLayout([
+            for (final id in HomeSectionIds.defaultOrder)
+              HomeLayoutEntry(id, hidden: true),
+          ]),
+        ),
+      );
+
+      expect(find.text('Your home page is empty'), findsOneWidget);
+      await tester.tap(find.byKey(HomeScreen.emptiedCustomizeKey));
+      await tester.pumpAndSettle();
+      expect(find.byType(HomeCustomizeScreen), findsOneWidget);
+    });
+
+    group('the Settings entry', () {
+      /// Settings, in an app whose settings controllers were made as the
+      /// app became ready, for a session with [layouts] that can draw the
+      /// upcoming events section, or none without [events].
+      Future<void> pumpSettings(
+        WidgetTester tester,
+        HomeLayoutRepository? layouts, {
+        bool events = true,
+      }) async {
+        useViewSize(tester, const Size(800, 1600));
+        final states = StreamController<AppBootstrapState>();
+        addTearDown(states.close);
+        when(() => cubit.activeServerScope).thenReturn(
+          FakeActiveServerScope(
+            buildActiveServer(
+              FakeAuthRepository(initialSession: testAuthResponse()),
+              homeLayoutRepository: layouts,
+              eventRepository: events ? _Events() : null,
+            ),
+          ),
+        );
+        whenListen(
+          cubit,
+          states.stream,
+          initialState: const AppBootstrapInitializing(),
+        );
+        await tester.pumpWidget(BgeApp(bootstrapCubit: cubit));
+        await tester.pump();
+        states.add(const AppBootstrapReady());
+        await tester.pumpAndSettle();
+        routerOf(tester).go(AppRoutes.settings);
+        await tester.pumpAndSettle();
+        expect(find.byType(SettingsScreen), findsOneWidget);
+      }
+
+      testWidgets('Settings shows Home page, which opens the screen beneath '
+          'Settings, and Back returns to Settings', (tester) async {
+        await pumpSettings(tester, _HomeLayouts());
+        // Settings is no destination, so the shell shows no rail there.
+        expect(find.byType(NavigationRail), findsNothing);
+
+        expect(find.text('Home page'), findsOneWidget);
+        await tester.tap(find.byKey(HomeLayoutSettingsEntry.rowKey));
+        await tester.pumpAndSettle();
+        expect(find.byType(HomeCustomizeScreen), findsOneWidget);
+        expect(routerOf(tester).state.uri.path, AppRoutes.settingsHomePage);
+        // Nor here: under Home's location the rail would appear, marking
+        // Home, while Back leads to Settings.
+        expect(find.byType(NavigationRail), findsNothing);
+
+        routerOf(tester).pop();
+        await tester.pumpAndSettle();
+        expect(find.byType(HomeCustomizeScreen), findsNothing);
+        expect(find.byType(SettingsScreen), findsOneWidget);
+        expect(routerOf(tester).state.uri.path, AppRoutes.settings);
+      });
+
+      testWidgets('a session keeping no layout has no Home page entry', (
+        tester,
+      ) async {
+        await pumpSettings(tester, null);
+
+        expect(find.byKey(HomeLayoutSettingsEntry.rowKey), findsNothing);
+      });
+
+      testWidgets('a session that can draw no section has no Home page '
+          'entry', (tester) async {
+        await pumpSettings(tester, _HomeLayouts(), events: false);
+
+        expect(find.byKey(HomeLayoutSettingsEntry.rowKey), findsNothing);
+      });
+    });
+
+    group('HomeLayoutView', () {
+      Map<String, Widget Function()> sections([Map<String, int>? builds]) => {
+        for (final id in HomeSectionIds.defaultOrder)
+          id: () {
+            builds?.update(id, (count) => count + 1, ifAbsent: () => 1);
+            return SizedBox(key: ValueKey('section.$id'), height: 50);
+          },
+      };
+
+      Future<void> pumpView(
+        WidgetTester tester,
+        HomeLayoutRepository? repository, {
+        Map<String, int>? builds,
+      }) async {
+        useViewSize(tester, const Size(400, 1200));
+        await tester.pumpWidget(
+          MaterialApp(
+            localizationsDelegates: ShellLocalizations.localizationsDelegates,
+            supportedLocales: ShellLocalizations.supportedLocales,
+            home: HomeLayoutView(
+              repository: repository,
+              available: sections(builds),
+              known: HomeSectionIds.defaultOrder,
+              onCustomize: () {},
+            ),
+          ),
+        );
+        await tester.pump();
+      }
+
+      List<String> drawn(WidgetTester tester) {
+        final tops = <(double, String)>[
+          for (final id in HomeSectionIds.defaultOrder)
+            if (find.byKey(ValueKey('section.$id')).evaluate().isNotEmpty)
+              (tester.getTopLeft(find.byKey(ValueKey('section.$id'))).dy, id),
+        ]..sort((a, b) => a.$1.compareTo(b.$1));
+        return [for (final (_, id) in tops) id];
+      }
+
+      testWidgets('swapping repositories shows nothing until the new one '
+          "answers, then its order, never the old one's", (tester) async {
+        final a = _HomeLayouts(HomeLayout(const [HomeLayoutEntry(toPlay)]));
+        await pumpView(tester, a);
+        expect(drawn(tester).first, toPlay);
+
+        final b = _HomeLayouts.unanswered();
+        await pumpView(tester, b);
+        expect(drawn(tester), isEmpty);
+        expect(find.byKey(HomeScreen.sectionsKey), findsNothing);
+        expect(find.text(welcome, skipOffstage: false), findsNothing);
+
+        // Each word takes a turn to reach the view, and a frame to draw.
+        a.answer(HomeLayout(const [HomeLayoutEntry(newest)]));
+        await tester.pump();
+        await tester.pump();
+        expect(drawn(tester), isEmpty);
+
+        b.answer(HomeLayout(const [HomeLayoutEntry(stats)]));
+        await tester.pump();
+        await tester.pump();
+        expect(drawn(tester), [stats, events, newest, toPlay]);
+      });
+
+      testWidgets('swapping a repository for none shows the default order at '
+          'once', (tester) async {
+        await pumpView(
+          tester,
+          _HomeLayouts(HomeLayout(const [HomeLayoutEntry(toPlay)])),
+        );
+        expect(drawn(tester).first, toPlay);
+
+        await tester.pumpWidget(
+          MaterialApp(
+            localizationsDelegates: ShellLocalizations.localizationsDelegates,
+            supportedLocales: ShellLocalizations.supportedLocales,
+            home: HomeLayoutView(
+              repository: null,
+              available: sections(),
+              known: HomeSectionIds.defaultOrder,
+              onCustomize: () {},
+            ),
+          ),
+        );
+        expect(drawn(tester), HomeSectionIds.defaultOrder);
+        expect(find.byKey(HomeScreen.customizeButtonKey), findsNothing);
+      });
+
+      testWidgets('a read that fails shows the default order, raises '
+          'nothing, and is logged', (tester) async {
+        final records = <LogRecord>[];
+        final previousLevel = Logger.root.level;
+        Logger.root.level = Level.ALL;
+        final subscription = Logger.root.onRecord.listen(records.add);
+        addTearDown(() async {
+          await subscription.cancel();
+          Logger.root.level = previousLevel;
+        });
+
+        await pumpView(tester, _FailingHomeLayouts());
+        await tester.pump();
+
+        expect(drawn(tester), HomeSectionIds.defaultOrder);
+        expect(tester.takeException(), isNull);
+        expect(
+          records.where(
+            (record) =>
+                record.loggerName == 'bge.shell.home' &&
+                record.level == Level.WARNING,
+          ),
+          isNotEmpty,
+        );
+      });
+
+      testWidgets("a hidden section's builder is never called", (
+        tester,
+      ) async {
+        final builds = <String, int>{};
+        final layouts = _HomeLayouts(
+          HomeLayout(const [HomeLayoutEntry(stats, hidden: true)]),
+        );
+        await pumpView(tester, layouts, builds: builds);
+        layouts.answer(
+          HomeLayout(const [
+            HomeLayoutEntry(stats, hidden: true),
+            HomeLayoutEntry(toPlay),
+          ]),
+        );
+        await tester.pump();
+        await tester.pump();
+
+        expect(builds.containsKey(stats), isFalse);
+        expect(builds[events], greaterThan(0));
+        expect(drawn(tester), [toPlay, events, newest]);
+      });
+
+      testWidgets('no builder is called before the layout is known', (
+        tester,
+      ) async {
+        final builds = <String, int>{};
+        await pumpView(tester, _HomeLayouts.unanswered(), builds: builds);
+
+        expect(builds, isEmpty);
+      });
     });
   });
 }
