@@ -32,7 +32,9 @@ import 'package:observability/observability.dart';
 /// outcome keeps its refusal or failure. The pass is safe when the user
 /// didn't join: it finds nothing new. A 409 coded as already accepted
 /// settles as a done accept instead, built from the row, since the refusal
-/// carries no acceptance. A decline never runs it.
+/// carries no acceptance. It still reads the inbox again, as any 409 does:
+/// the server dropped the row before the inbox knew, so a More read since
+/// may have skipped one. A decline never runs it.
 class InviteInboxBloc extends Bloc<InviteInboxEvent, InviteInboxState> {
   InviteInboxBloc({
     required this._remote,
@@ -101,6 +103,7 @@ class InviteInboxBloc extends Bloc<InviteInboxEvent, InviteInboxState> {
     InviteAcceptance? accepted;
     InviteAnswerResult result;
     Object? failure;
+    var settledUnseen = false;
     try {
       switch (event.action) {
         case InviteAnswer.accept:
@@ -117,6 +120,7 @@ class InviteInboxBloc extends Bloc<InviteInboxEvent, InviteInboxState> {
       if (settled != null) {
         accepted = settled;
         result = InviteAnswerResult.done;
+        settledUnseen = true;
       } else {
         result = InviteAnswerResult.refused;
         failure = error;
@@ -162,9 +166,12 @@ class InviteInboxBloc extends Bloc<InviteInboxEvent, InviteInboxState> {
       unawaited(onAccepted(joined));
     }
 
+    // An invite already accepted left the server's inbox at some earlier
+    // point the inbox never saw, so any More since may have skipped a row.
     final outOfDate =
+        settledUnseen ||
         failure is InviteRefusedException &&
-        const {404, 409, 410}.contains(failure.statusCode);
+            const {404, 409, 410}.contains(failure.statusCode);
     // An answered invite leaves the server's inbox too, so a More out
     // meanwhile may have skipped a row.
     final skipped = result == InviteAnswerResult.done && _pages.moreSince(more);

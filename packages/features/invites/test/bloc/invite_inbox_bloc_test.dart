@@ -262,6 +262,8 @@ void main() {
         final bloc = build()..add(const InviteInboxLoadRequested());
         addTearDown(bloc.close);
         await _settle();
+        // Accepted on the server since the inbox was read.
+        listing([_received('i_2')]);
 
         bloc.add(const InviteInboxAnswerRequested(InviteAnswer.accept, 'i_1'));
         await _settle();
@@ -272,8 +274,54 @@ void main() {
         expect(outcome.accepted, joined);
         expect(outcome.accepted, acceptanceOf(invite));
         expect(ready(bloc).invites.map((i) => i.id), ['i_2']);
+        expect(
+          remote.calls.where((c) => c.startsWith('fetchInbox')),
+          hasLength(2),
+        );
         expect(accepted, [acceptanceOf(invite)]);
       }
+    });
+
+    test('an accept refused as already accepted reads the inbox again, so a '
+        'More since the server took it skips no row (#560)', () async {
+      // The server holds a, b, c, d. The first accept of a goes through but
+      // its answer is lost, so a stays shown while the server drops it, and
+      // the More then reads b, c, d's page 2: d alone, skipping c.
+      var reads = 0;
+      var accepts = 0;
+      remote
+        ..onFetchInbox = ((page, limit) async => switch (++reads) {
+          1 => pageOf(
+            [_received('i_a'), _received('i_b')],
+            limit: limit,
+            hasMore: true,
+          ),
+          2 => pageOf([_received('i_d')], page: 2, limit: limit),
+          _ => pageOf(
+            [_received('i_b'), _received('i_c')],
+            limit: limit,
+            hasMore: true,
+          ),
+        })
+        ..onAccept = (_) async => throw ++accepts == 1
+            ? offline()
+            : refused(409, code: 'INVITE_NOT_OUTSTANDING', state: 'Accepted');
+      final bloc = build(pageSize: 2)..add(const InviteInboxLoadRequested());
+      addTearDown(bloc.close);
+      await _settle();
+      bloc.add(const InviteInboxAnswerRequested(InviteAnswer.accept, 'i_a'));
+      await _settle();
+      bloc.add(const InviteInboxMoreRequested());
+      await _settle();
+      expect(ready(bloc).invites.map((i) => i.id), ['i_a', 'i_b', 'i_d']);
+
+      bloc.add(const InviteInboxAnswerRequested(InviteAnswer.accept, 'i_a'));
+      await _settle();
+
+      expect(ready(bloc).outcome?.result, InviteAnswerResult.done);
+      expect(remote.calls.last, 'fetchInbox(1, 2)');
+      expect(ready(bloc).invites.map((i) => i.id), ['i_b', 'i_c']);
+      expect(ready(bloc).hasMore, isTrue);
     });
 
     test('an accept that got no answer runs the pass once and still reads '
