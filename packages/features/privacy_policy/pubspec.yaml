@@ -1,0 +1,39 @@
+name: privacy_policy
+description: "The active server's privacy policy (#593): read it in the language the server has it in, switch language where there is more than one, signed in or not"
+publish_to: none
+
+environment:
+  sdk: ^3.13.0
+  flutter: ">=3.47.1"
+resolution: workspace
+
+dependencies:
+  equatable: ^2.1.0
+  flutter:
+    sdk: flutter
+  flutter_bloc: ^9.1.1
+  flutter_localizations:
+    sdk: flutter
+  intl: ^0.20.2
+  models:
+    path: ../../core/models
+  # The remote comes in as a parameter. Nothing under `lib/` names `di`.
+  network_interface:
+    path: ../../network/network_interface
+  ui:
+    path: ../../ui/widgets
+  ui_tokens:
+    path: ../../ui/tokens
+
+dev_dependencies:
+  bge_test_support:
+    path: ../../testing/support
+  bloc_test: ^10.0.0
+  flutter_test:
+    sdk: flutter
+  l10n_test_support:
+    path: ../../testing/l10n
+
+flutter:
+  generate: true
+  uses-material-design: true

@@ -1,5 +1,6 @@
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ui/ui.dart';
 import 'package:ui_tokens/ui_tokens.dart';
@@ -13,6 +14,7 @@ void main() {
     WidgetTester tester,
     String markdown, {
     bool loadsImages = true,
+    int? headingBaseLevel,
   }) => tester.pumpWidget(
     MaterialApp(
       theme: BgeTheme.light(),
@@ -22,6 +24,7 @@ void main() {
           onOpenLink: opened.add,
           imageAltLabel: (alt) => 'Picture: $alt',
           loadsImages: loadsImages,
+          headingBaseLevel: headingBaseLevel,
         ),
       ),
     ),
@@ -123,6 +126,133 @@ void main() {
 
       expect(find.text('Hi'), findsOneWidget);
       expect(find.textContaining('one'), findsOneWidget);
+    });
+  });
+
+  group('BgeMarkdown headings', () {
+    const outline =
+        '# One\n\n## Two\n\n### Three\n\n#### Four\n\n##### Five\n\n'
+        '###### Six\n\nBody.';
+
+    /// The heading level of the node that says [label], or null when it is
+    /// no heading.
+    int? levelOf(WidgetTester tester, String label) {
+      final data = tester.getSemantics(find.text(label)).getSemanticsData();
+      return data.flagsCollection.isHeader ? data.headingLevel : null;
+    }
+
+    testWidgets('are plain text when no base level is given', (tester) async {
+      final handle = tester.ensureSemantics();
+      await show(tester, outline);
+
+      for (final label in ['One', 'Two', 'Three', 'Four', 'Five', 'Six']) {
+        expect(levelOf(tester, label), isNull, reason: label);
+      }
+      expect(find.text('One'), findsOneWidget);
+      handle.dispose();
+    });
+
+    testWidgets('read at the base level counted up, to level 6 at most', (
+      tester,
+    ) async {
+      final handle = tester.ensureSemantics();
+      await show(tester, outline, headingBaseLevel: 2);
+
+      expect(
+        [
+          for (final label in ['One', 'Two', 'Three', 'Four', 'Five', 'Six'])
+            levelOf(tester, label),
+        ],
+        [2, 3, 4, 5, 6, 6],
+      );
+      expect(levelOf(tester, 'Body.'), isNull);
+      handle.dispose();
+    });
+
+    testWidgets('keep the style they have with no base level', (tester) async {
+      await show(tester, outline);
+      final plain = [
+        for (final label in ['One', 'Three', 'Six'])
+          tester.widget<Text>(find.text(label)).textSpan!.style,
+      ];
+
+      await show(tester, outline, headingBaseLevel: 2);
+
+      expect([
+        for (final label in ['One', 'Three', 'Six'])
+          tester.widget<Text>(find.text(label)).textSpan!.style,
+      ], plain);
+    });
+
+    testWidgets('keep their emphasis and code', (tester) async {
+      await show(
+        tester,
+        '## A *soft* **loud** `mono` end',
+        headingBaseLevel: 2,
+      );
+
+      expect(rendered(tester), 'A soft loud mono end');
+    });
+
+    testWidgets('keep a link tappable, on a node of its own', (tester) async {
+      final handle = tester.ensureSemantics();
+      await show(
+        tester,
+        '## Read [the terms](https://example.com/terms) first',
+        headingBaseLevel: 2,
+      );
+
+      tapLink(tester, 'the terms');
+      expect(opened, [Uri.parse('https://example.com/terms')]);
+
+      // The heading and the link are two nodes: a web page cannot give one
+      // node both roles.
+      final heading = tester.getSemantics(
+        find.byWidgetPredicate(
+          (widget) => widget is Semantics && widget.properties.header == true,
+        ),
+      );
+      final data = heading.getSemanticsData();
+      expect(data.flagsCollection.isHeader, isTrue);
+      expect(data.headingLevel, 3);
+      expect(data.flagsCollection.isLink, isFalse);
+      final links = <SemanticsData>[];
+      void walk(SemanticsNode node) {
+        node.visitChildren((child) {
+          final childData = child.getSemanticsData();
+          if (childData.flagsCollection.isLink) links.add(childData);
+          walk(child);
+          return true;
+        });
+      }
+
+      walk(heading);
+      expect(links, hasLength(1));
+      expect(links.single.label, 'the terms');
+      expect(links.single.flagsCollection.isHeader, isFalse);
+      handle.dispose();
+    });
+
+    testWidgets('never open a link that is not http, https or mailto', (
+      tester,
+    ) async {
+      await show(tester, '## [bad](javascript:alert(1))', headingBaseLevel: 2);
+
+      tapLink(tester, 'bad');
+
+      expect(opened, isEmpty);
+    });
+
+    testWidgets('rejects a base level outside 1 to 6', (tester) async {
+      expect(
+        () => BgeMarkdown(
+          markdown: '#',
+          onOpenLink: (_) {},
+          imageAltLabel: (alt) => alt,
+          headingBaseLevel: 0,
+        ),
+        throwsAssertionError,
+      );
     });
   });
 }

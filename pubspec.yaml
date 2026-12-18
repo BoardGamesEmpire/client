@@ -122,6 +122,7 @@ workspace:
   - packages/features/invites
   - packages/features/language_picker
   - packages/features/notifications
+  - packages/features/privacy_policy
   - packages/features/profile
   - packages/features/server_onboarding
   - packages/features/server_settings

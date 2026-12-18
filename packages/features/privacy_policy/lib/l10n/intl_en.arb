@@ -1,0 +1,91 @@
+{
+  "@@locale": "en",
+  "privacyPolicyTitle": "Privacy policy",
+  "@privacyPolicyTitle": {
+    "description": "Title of the screen that shows the server's privacy policy, and of the row in Settings that opens it."
+  },
+  "privacyPolicySettingsSubtitle": "What {serverName} keeps about you, and why",
+  "@privacyPolicySettingsSubtitle": {
+    "description": "Second line of the privacy policy row in Settings, in the section for the server the user is signed in to. {serverName} is the name the server gives itself. The row opens the server's privacy policy.",
+    "placeholders": {
+      "serverName": {
+        "type": "String",
+        "example": "Board Game Night"
+      }
+    }
+  },
+  "privacyPolicyServer": "Privacy policy of {serverName}",
+  "@privacyPolicyServer": {
+    "description": "Line at the top of the privacy policy screen that says which server the policy belongs to. {serverName} is the name the server gives itself.",
+    "placeholders": {
+      "serverName": {
+        "type": "String",
+        "example": "Board Game Night"
+      }
+    }
+  },
+  "privacyPolicyUpdated": "Last changed {date}",
+  "@privacyPolicyUpdated": {
+    "description": "Line under the server's name on the privacy policy screen, saying on which day the text being shown last changed. {date} is the day, written out in full in the app's language, such as November 18, 2026.",
+    "placeholders": {
+      "date": {
+        "type": "DateTime",
+        "format": "yMMMMd"
+      }
+    }
+  },
+  "privacyPolicyLanguage": "Language: {tag}",
+  "@privacyPolicyLanguage": {
+    "description": "Label of the button on the privacy policy screen that opens the list of languages the policy can be read in. {tag} is the language tag the policy is shown in now, such as de or pt-BR. The button is shown only when the policy is available in more than one language.",
+    "placeholders": {
+      "tag": {
+        "type": "String",
+        "example": "pt-BR"
+      }
+    }
+  },
+  "privacyPolicyChooseLanguage": "Choose a language",
+  "@privacyPolicyChooseLanguage": {
+    "description": "Heading of the pop-up that lists the languages the privacy policy can be read in, and the name a screen reader gives the pop-up."
+  },
+  "privacyPolicyLoading": "Loading the privacy policy",
+  "@privacyPolicyLoading": {
+    "description": "Read out by screen readers, beside a spinner, while the privacy policy is being read from the server."
+  },
+  "privacyPolicyLoadFailed": "Couldn't load the privacy policy.",
+  "@privacyPolicyLoadFailed": {
+    "description": "Title of the message shown in place of the privacy policy when it could not be read from the server."
+  },
+  "privacyPolicyLoadFailedBody": "Something went wrong reading it. Try again in a moment.",
+  "@privacyPolicyLoadFailedBody": {
+    "description": "Body under the title when the privacy policy could not be read from the server. It is shown for every kind of failure, a lost connection or an answer the app cannot read, so it blames neither."
+  },
+  "privacyPolicyRetry": "Try again",
+  "@privacyPolicyRetry": {
+    "description": "Button that reads the privacy policy from the server again after it failed."
+  },
+  "privacyPolicyRetrying": "Trying again…",
+  "@privacyPolicyRetrying": {
+    "description": "Label of the Try again button on the privacy policy screen while it reads the policy again, and what a screen reader says as that starts."
+  },
+  "privacyPolicySwitching": "Loading {tag}…",
+  "@privacyPolicySwitching": {
+    "description": "Label of the language button on the privacy policy screen while the policy is being read in the language the reader chose. {tag} is that language's tag, such as de or pt-BR. The policy they were reading stays on screen until the new text arrives.",
+    "placeholders": {
+      "tag": {
+        "type": "String",
+        "example": "pt-BR"
+      }
+    }
+  },
+  "privacyPolicyImageAlt": "Image: {alt}",
+  "@privacyPolicyImageAlt": {
+    "description": "Shown in place of a picture in the privacy policy, which the app never fetches. {alt} is the description the policy's author gave the picture.",
+    "placeholders": {
+      "alt": {
+        "type": "String",
+        "example": "Our logo"
+      }
+    }
+  }
+}
