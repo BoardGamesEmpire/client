@@ -36,9 +36,10 @@ any query.
   IndexedDB copy, which another tab still on it would lose its writes to
   (#1111). When another tab has the database, the move waits for a later load
   and the two share it on `sharedIndexedDb`; with no shared worker to host
-  that, the second tab is told the database is in use. Under that hold it also clears what a failed or interrupted move
-  leaves in OPFS, a zero-byte `database` that drift would open as the
-  database, with the rows still in IndexedDB. It imports drift and
+  that, the second tab is told the database is in use. Under that hold it also
+  clears what a failed or interrupted move leaves in OPFS, a zero-byte
+  `database` that drift would open as the database, with the rows still in
+  IndexedDB. It imports drift and
   `package:web` only, so `tool/browser_check` can run the code the app runs in
   a real browser.
 - **`WebStorageInstaller`** — mirrors `StorageScopeInstaller`'s role on
@@ -100,9 +101,11 @@ by `puppeteer-core` over a page compiled with `dart compile js` (#323). The
 `flutter test` browser can't reach OPFS and has no second tab, so this is what
 shows which storage each browser lands on, that rows survive a reload, and that
 a tab doesn't move the database to OPFS while another has it open (#1111). Run
-it with `melos run test:web:tabs` (Chrome) and
-`melos run test:web:tabs:firefox`; both need the assets above. CI runs the
-Chrome check in the `test-web` job, and the Firefox one is for before a
+it with `melos run test:web:tabs` (Chrome),
+`melos run test:web:tabs:firefox` and `melos run test:web:tabs:android` (the
+Chrome on a connected Android device or emulator, through `adb`; it has no
+SharedWorker, so it has cases of its own); all need the assets above. CI runs
+the Chrome check in the `test-web` job, and the other two are for before a
 release.
 
 Part of the Board Games Empire client monorepo; not published to pub.dev.

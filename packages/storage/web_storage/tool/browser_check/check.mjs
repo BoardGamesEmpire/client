@@ -7,12 +7,20 @@
 // switch them between tabs of one profile, as a deployment that turns them on
 // does.
 //
-// Usage: node check.mjs --browser chrome|firefox [--only <text in a case name>]
+// Usage: node check.mjs --browser chrome|firefox|android [--only <text in a case name>]
 //
 // Needs `melos run web:assets` first (`sqlite3.wasm` and `drift_worker.js`
 // beside the package's browser tests) and the Dart SDK on the PATH. The
 // browser comes from CHROME_EXECUTABLE / FIREFOX_EXECUTABLE, else the macOS
 // app. Exits 1 when a case fails.
+//
+// `android` drives the Chrome that is already running on an Android device or
+// emulator, through `adb` (ANDROID_SERIAL picks the device). It forwards the
+// browser's DevTools socket to this machine and reverses each case's server
+// port to the device, so the page loads from `localhost` there, and it runs
+// the cases one at a time. A case's tabs and its origin's data are removed
+// from the device when it ends; nothing else on the device is touched. That
+// Chrome has no SharedWorker, so it has cases of its own (#1111).
 
 import { execFile } from 'node:child_process';
 import { createServer } from 'node:http';
@@ -44,13 +52,15 @@ const BROWSERS = {
     env: 'FIREFOX_EXECUTABLE',
     macos: '/Applications/Firefox.app/Contents/MacOS/firefox',
   },
+  // Not launched: the Chrome already on the device, through adb.
+  android: {},
 };
 
 // ── Arguments ───────────────────────────────────────────────────────────────
 
 function parseArguments(argv) {
   const options = { browser: undefined, only: undefined };
-  const usage = 'usage: node check.mjs --browser chrome|firefox [--only <text>]';
+  const usage = 'usage: node check.mjs --browser chrome|firefox|android [--only <text>]';
   for (let i = 0; i < argv.length; i++) {
     const value = argv[i + 1];
     if (argv[i] === '--browser') options.browser = value;
@@ -403,6 +413,8 @@ class CaseContext {
     /** Page errors and console warnings, for the failure report. */
     this.errors = [];
     this.console = [];
+    /** The tabs this case opened, so a shared browser can give them back. */
+    this.pages = [];
   }
 
   /** Whether pages loaded from now on are served with the isolation headers. */
@@ -417,6 +429,7 @@ class CaseContext {
    */
   async tab({ beforeLoad = [] } = {}) {
     const page = await withLimit(this.browser.newPage(), 'opening a tab');
+    this.pages.push(page);
     page.on('pageerror', (error) => this.errors.push(String(error?.stack ?? error)));
     page.on('console', (message) => {
       if (['error', 'warn', 'warning'].includes(message.type())) {
@@ -441,6 +454,7 @@ function executablePath(browser) {
 }
 
 async function launch(browser, userDataDir) {
+  if (browser === 'android') return connectToAndroid();
   const options = {
     executablePath: executablePath(browser),
     userDataDir,
@@ -479,6 +493,91 @@ async function launch(browser, userDataDir) {
   return { browser: launched, close };
 }
 
+// ── Chrome on an Android device, through adb ──────────────────────────────
+
+const adb = (...args) => run('adb', args, { signal: interrupted.signal });
+
+const adbMessage = (error) => String(error.stderr ?? error.stdout ?? error.message).trim();
+
+/**
+ * Connects to the Chrome running on the device, opening it first when its
+ * DevTools socket isn't there. The forward and the connection are given back
+ * with the case; the Chrome itself is left running.
+ */
+async function connectToAndroid() {
+  let port;
+  try {
+    port = (await adb('forward', 'tcp:0', 'localabstract:chrome_devtools_remote')).stdout.trim();
+  } catch (error) {
+    fail(`adb forward failed (is a device or emulator connected?): ${adbMessage(error)}`);
+  }
+  const removeForward = own(() => adb('forward', '--remove', `tcp:${port}`), 'the adb forward');
+
+  let connecting;
+  for (let attempt = 0; attempt < 4; attempt++) {
+    try {
+      connecting = await puppeteer.connect({
+        browserURL: `http://127.0.0.1:${port}`,
+        defaultViewport: null,
+        protocolTimeout: CALL_LIMIT_MS * 2,
+      });
+      break;
+    } catch (error) {
+      if (attempt === 3) {
+        fail(`no Chrome to connect to on the device: ${error.message}`);
+      }
+      // Chrome isn't running, so it has no DevTools socket yet.
+      await adb(
+        'shell', 'am', 'start', '-a', 'android.intent.action.VIEW',
+        '-d', 'about:blank', 'com.android.chrome',
+      );
+      await new Promise((resolve) => setTimeout(resolve, 3000));
+    }
+  }
+  const browser = connecting;
+  const close = own(async () => {
+    try {
+      await browser.disconnect();
+    } finally {
+      await removeForward();
+    }
+  }, 'the connection to Chrome on the device');
+  return { browser, close };
+}
+
+/** Makes the case's server's port reachable as `localhost` on the device. */
+async function reverseToDevice(port) {
+  try {
+    await adb('reverse', `tcp:${port}`, `tcp:${port}`);
+  } catch (error) {
+    fail(`adb reverse failed: ${adbMessage(error)}`);
+  }
+  return own(() => adb('reverse', '--remove', `tcp:${port}`), 'the adb reverse');
+}
+
+/**
+ * Closes the tabs the case opened and clears its origin's data, as a profile
+ * folder that is removed would on the other browsers. The origin is the case's
+ * own, a port nothing else used, so nothing else on the device is cleared.
+ */
+function cleanUpDevice(context) {
+  return own(async () => {
+    for (const page of context.pages) await page.close().catch(() => {});
+    // Chrome for Android answers `Storage.clearDataForOrigin` on a page's
+    // session, not on the browser's, so a blank tab of our own sends it.
+    const blank = await context.browser.newPage();
+    try {
+      const session = await blank.createCDPSession();
+      await session.send('Storage.clearDataForOrigin', {
+        origin: new URL(context.server.origin).origin,
+        storageTypes: 'all',
+      });
+    } finally {
+      await blank.close().catch(() => {});
+    }
+  }, "the case's tabs and data on the device");
+}
+
 /**
  * Runs [body] in a fresh server, profile and browser, and gives them all back
  * however it ends. Answers `{ ok, ms, message }`.
@@ -491,6 +590,7 @@ async function runCase(files, browser, body) {
     stopIfInterrupted();
     const server = await startServer(files);
     closers.push(server.close);
+    if (browser === 'android') closers.push(await reverseToDevice(server.port));
     stopIfInterrupted();
     const userDataDir = await mkdtemp(join(tmpdir(), `bge-browser-check-${browser}-`));
     closers.push(own(() => removeFolder(userDataDir), `the profile folder ${userDataDir}`));
@@ -498,6 +598,7 @@ async function runCase(files, browser, body) {
     const launched = await launch(browser, userDataDir);
     closers.push(launched.close);
     context = new CaseContext(server, launched.browser);
+    if (browser === 'android') closers.push(cleanUpDevice(context));
 
     const finished = body(context);
     // The limit's rejection ends the case; the body is torn down below.
@@ -859,6 +960,74 @@ const CASES = {
       },
     ],
   ],
+  // Chrome for Android has no SharedWorker, so there is no `sharedIndexedDb`
+  // and a tab that can't move the database has nowhere to wait (#1111 D4).
+  android: [
+    [
+      'not isolated, add a, reload',
+      async (c) => {
+        const tab = await c.tab();
+        expectEqual(await tab.open(), 'unsafeIndexedDb', 'storage');
+        await tab.add('a');
+        await tab.reload();
+        expectEqual(await tab.open(), 'unsafeIndexedDb', 'storage after the reload');
+        expectEqual(await tab.rows(), 'a', 'rows after the reload');
+      },
+    ],
+    [
+      'isolated, fresh profile, add a, reload',
+      async (c) => {
+        c.isolated = true;
+        const tab = await c.tab();
+        expectEqual(await tab.open(), 'opfsLocks', 'storage');
+        await tab.add('a');
+        await tab.reload();
+        expectEqual(await tab.open(), 'opfsLocks', 'storage after the reload');
+        expectEqual(await tab.rows(), 'a', 'rows after the reload');
+      },
+    ],
+    [
+      'not isolated, a second tab is kept out while the first has the database',
+      async (c) => {
+        const first = await c.tab();
+        expectEqual(await first.open(), 'unsafeIndexedDb', 'first tab storage');
+        await first.add('a');
+        const second = await c.tab();
+        expectEqual(await second.open(), 'IN USE', 'second tab while the first is open');
+        await first.close();
+        expectEqual(await second.open(), 'unsafeIndexedDb', 'second tab once the first closed');
+        expectEqual(await second.rows(), 'a', "the second tab's rows");
+      },
+    ],
+    // The isolation headers go on between two tabs of one profile, as when a
+    // deployment turns them on: the check #1111 asks for by hand on Android.
+    [
+      'the move keeps a new tab out while an old one is open',
+      async (c) => {
+        const old = await c.tab();
+        expectEqual(await old.open(), 'unsafeIndexedDb', 'old tab storage');
+        await old.add('before');
+
+        c.isolated = true;
+        const fresh = await c.tab();
+        expectEqual(await fresh.open(), 'IN USE', 'new tab while the old one is open');
+
+        await old.add('after');
+        await old.close();
+        expectEqual(await fresh.open(), 'opfsLocks', 'new tab once the old one closed');
+        expectEqual(await fresh.rows(), 'before,after', "the new tab's rows");
+
+        const third = await c.tab();
+        expectEqual(await third.open(), 'opfsLocks', 'third tab storage');
+        expectEqual(await third.rows(), 'before,after', "the third tab's rows");
+        expectEqual(
+          (await third.indexedDbNames()).includes(DATABASE_NAME),
+          false,
+          'IndexedDB still lists the database',
+        );
+      },
+    ],
+  ],
   firefox: [
     [
       'not isolated, add a, reload',
@@ -936,7 +1105,9 @@ async function main() {
       }
     }
   }
-  await Promise.all(Array.from({ length: Math.min(MAX_BROWSERS, cases.length) }, worker));
+  // One Chrome and one profile on a device, so one case at a time.
+  const browsers = options.browser === 'android' ? 1 : MAX_BROWSERS;
+  await Promise.all(Array.from({ length: Math.min(browsers, cases.length) }, worker));
 
   console.log(`${cases.length - failed} of ${cases.length} cases passed`);
   return failed === 0 ? 0 : 1;
