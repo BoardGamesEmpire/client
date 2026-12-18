@@ -614,6 +614,13 @@ abstract final class AppRoutes {
 
   static const error = '/error';
 
+  /// The active server's privacy policy (#593). It is for reading before a
+  /// reader has an account as well as after, so it sits outside both shells,
+  /// and the bootstrap redirect lets it through while the app waits for
+  /// sign-in. Not in [bootstrapLocations]: a ready app is not bounced off it.
+  /// The sign-in screen and Settings push it, and Back returns there.
+  static const privacyPolicy = '/privacy-policy';
+
   /// The server manager (#134): every server added on this device, and the
   /// one in use. It belongs to the device, not to a server's session, so it
   /// sits outside both shells.
@@ -727,6 +734,16 @@ const publicDeepLinkPathPatterns = <String>{
 /// no `WellKnownClient` implementation exists, and the orchestrator is
 /// null by design.
 typedef ServerAddScreenBuilder = Widget? Function(BuildContext context);
+
+/// Builds the privacy policy page (#593) for the [AppRoutes.privacyPolicy]
+/// route. Supplied by `BgeApp`; returns null when there is no active server,
+/// its identity names no usable policy endpoint, or its container lacks the
+/// `PrivacyPolicyRemoteDataSource`, in which case the route shows the
+/// not-found page.
+///
+/// The links that open it are offered under the same conditions, so a link is
+/// never shown for a route that would fall back.
+typedef PrivacyPolicyScreenBuilder = Widget? Function(BuildContext context);
 
 /// Builds the server manager (#134) for the [AppRoutes.servers] route.
 /// Always supplied by `BgeApp`; returns null at navigation time when there
@@ -1426,6 +1443,7 @@ GoRouter buildAppRouter({
   ServerAddScreenBuilder? serverAddBuilder,
   ServersScreenBuilder? serversBuilder,
   ManagerServerAddScreenBuilder? managerServerAddBuilder,
+  PrivacyPolicyScreenBuilder? privacyPolicyBuilder,
   AuthScreenBuilder? authBuilder,
   HomeScreenBuilder? homeBuilder,
   HomeCustomizeScreenBuilder? homeCustomizeBuilder,
@@ -1494,6 +1512,12 @@ GoRouter buildAppRouter({
   // from it. Per router, so each router built starts fresh.
   var coldLoadSeen = false;
   Uri? coldLoad;
+  // Whether the page was loaded at the privacy policy and a redirect has
+  // taken the app off it, to splash (#593). It is not held as a deep link:
+  // that opens only once Ready, and the policy is readable while the app
+  // waits for sign-in. The first redirect off a bootstrap screen into
+  // sign-in or Ready returns to it instead, once.
+  var policyColdLoad = false;
   // The bootstrap state the previous redirect saw. A redirect that sees
   // another runs for a bootstrap change, not for the visitor's own
   // navigation (#916).
@@ -1540,7 +1564,7 @@ GoRouter buildAppRouter({
       // bootstrap composes, so it opens while the app starts and while it
       // waits for sign-in (#83).
       final public = publicDeepLinkPathPatterns.contains(routerState.fullPath);
-      final target = switch (state) {
+      var target = switch (state) {
         AppBootstrapInitializing() =>
           location == AppRoutes.splash || public ? null : AppRoutes.splash,
         AppBootstrapFailed() =>
@@ -1549,8 +1573,11 @@ GoRouter buildAppRouter({
           location == AppRoutes.serverAdd ? null : AppRoutes.serverAdd,
         // #134: the server manager needs no session either. Native only:
         // web has no orchestrator, and no manager.
+        // #593: the privacy policy is readable before signing in, so it opens
+        // while the app waits for sign-in.
         AppBootstrapNeedsAuth() =>
           location == AppRoutes.auth ||
+                  location == AppRoutes.privacyPolicy ||
                   public ||
                   (AppRoutes.isServerManager(location) &&
                       bootstrapCubit.orchestrator != null)
@@ -1571,7 +1598,21 @@ GoRouter buildAppRouter({
         coldLoad = null;
       } else if (target != null) {
         coldLoad = null;
-        _holdColdLoad(routerState, pendingDeepLinkHolder);
+        if (routerState.uri.path == AppRoutes.privacyPolicy) {
+          policyColdLoad = true;
+        } else {
+          _holdColdLoad(routerState, pendingDeepLinkHolder);
+        }
+      }
+      if (policyColdLoad) {
+        if (state is AppBootstrapNeedsAuth || state is AppBootstrapReady) {
+          policyColdLoad = false;
+          if (target != null) target = AppRoutes.privacyPolicy;
+        } else if (state is AppBootstrapNeedsServer) {
+          // A server comes first, and the policy is not offered until one is
+          // added: a sign-in after that opens on sign-in.
+          policyColdLoad = false;
+        }
       }
       // A bootstrap move: one a bootstrap change makes, one made while a
       // bootstrap screen shows, or one off a bootstrap location, such as a
@@ -1644,6 +1685,19 @@ GoRouter buildAppRouter({
             ),
           ),
         ],
+      ),
+      // #593: the active server's privacy policy. A page of its own, pushed
+      // over the sign-in screen or Settings, so Back returns there, and
+      // outside both shells: it needs no session and no AuthBloc. Not a
+      // [BgeTopLevelRoute]: it is a page to read and come back from, not a
+      // destination of the navigation shell. Without a screen from the
+      // builder the location shows the not-found page, as an unknown one does.
+      GoRoute(
+        path: AppRoutes.privacyPolicy,
+        pageBuilder: (context, state) => _materialPage(
+          state,
+          privacyPolicyBuilder?.call(context) ?? const RouteNotFoundScreen(),
+        ),
       ),
       // #37: the auth route and the navigation shell (#414) share ONE AuthBloc,
       // provided by [authScopeBuilder] inside the router subtree — go_router

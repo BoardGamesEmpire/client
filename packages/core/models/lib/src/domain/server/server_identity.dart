@@ -115,11 +115,33 @@ abstract class ServerIdentity with _$ServerIdentity {
     @ProviderLinkingPolicyConverter()
     @Default(ProviderLinkingPolicy.unknown)
     ProviderLinkingPolicy providerLinkingPolicy,
+
+    /// Where this server serves its privacy policy (#593): a root-relative
+    /// path such as `/api/privacy-policy`, resolved against the server base
+    /// URL. Null when the server does not say. Also null on native for a
+    /// server saved before it said so: its discovery document is stored as
+    /// JSON when the server is added and re-parsed on each read, and nothing
+    /// fetches it again yet (#796). Read it through
+    /// [privacyPolicyEndpointOrNull].
+    @JsonKey(name: 'bge_privacy_policy_endpoint') String? privacyPolicyEndpoint,
   }) = _ServerIdentity;
   const ServerIdentity._();
 
   factory ServerIdentity.fromJson(Map<String, dynamic> json) =>
       _$ServerIdentityFromJson(json);
+
+  /// [privacyPolicyEndpoint] when it is a root-relative path (starts with `/`,
+  /// not `//`), otherwise null. A document that names another host would send
+  /// the request away from the server, so no link is shown for it (#593).
+  String? get privacyPolicyEndpointOrNull {
+    final endpoint = privacyPolicyEndpoint;
+    if (endpoint == null ||
+        !endpoint.startsWith('/') ||
+        endpoint.startsWith('//')) {
+      return null;
+    }
+    return endpoint;
+  }
 
   /// Whether email/password authentication is advertised by this server.
   bool get hasEmailAndPassword =>

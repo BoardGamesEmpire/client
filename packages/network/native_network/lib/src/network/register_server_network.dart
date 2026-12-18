@@ -32,6 +32,7 @@ import 'package:network_interface/network_interface.dart'
         LanguageRemoteDataSource,
         NotificationRemoteDataSource,
         PartyInviteRemoteDataSource,
+        PrivacyPolicyRemoteDataSource,
         SystemSettingsRemoteDataSource,
         UserProfileRemoteDataSource,
         UserRemoteDataSource;
@@ -281,6 +282,13 @@ void registerServerNetwork({
     // convention as the DataGateway remote, which it was split from.
     ..registerSingleton<LanguageRemoteDataSource>(
       LanguageRemoteDataSourceImpl(dio),
+    )
+    // #593: the per-server privacy policy remote, read by the policy page.
+    // The route answers anyone, so it needs no session: the per-server Dio
+    // sends none while signed out, and the page opens from the sign-in screen.
+    // Const and stateless; the container owns the Dio.
+    ..registerSingleton<PrivacyPolicyRemoteDataSource>(
+      PrivacyPolicyRemoteDataSourceImpl(dio),
     )
     // #684: the per-server staff households remote, for the admin households
     // section. Same convention and placement as the DataGateway remote: the

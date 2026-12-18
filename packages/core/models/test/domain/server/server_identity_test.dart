@@ -328,5 +328,36 @@ void main() {
         );
       });
     });
+
+    group('privacyPolicyEndpoint (#593)', () {
+      test('a saved identity without the endpoint still loads', () {
+        final identity = ServerIdentity.fromJson(_fullIdentityJson());
+
+        expect(identity.privacyPolicyEndpoint, isNull);
+        expect(identity.privacyPolicyEndpointOrNull, isNull);
+      });
+
+      test('reads bge_privacy_policy_endpoint', () {
+        final identity = ServerIdentity.fromJson({
+          ..._fullIdentityJson(),
+          'bge_privacy_policy_endpoint': '/api/privacy-policy',
+        });
+
+        expect(identity.privacyPolicyEndpoint, '/api/privacy-policy');
+      });
+
+      test('privacyPolicyEndpointOrNull keeps only root-relative paths', () {
+        String? orNull(String endpoint) => ServerIdentity.fromJson({
+          ..._fullIdentityJson(),
+          'bge_privacy_policy_endpoint': endpoint,
+        }).privacyPolicyEndpointOrNull;
+
+        expect(orNull('/api/privacy-policy'), '/api/privacy-policy');
+        expect(orNull('https://x.test/p'), isNull);
+        expect(orNull('//x.test/p'), isNull);
+        expect(orNull('api/p'), isNull);
+        expect(orNull(''), isNull);
+      });
+    });
   });
 }

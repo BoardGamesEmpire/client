@@ -119,10 +119,17 @@ final Map<String, Future<Object?> Function(DependencyContainer)> _calls = {
   'EventRemoteDataSource': (c) => c.get<EventRemoteDataSource>().fetchEvents(),
 };
 
-/// The names of the remote data source types registered in [container].
+/// The remotes that need no session and stay on the server scope's own Dio,
+/// so a signed-out page can reach them (#593). A user scope has no copy.
+const _sessionFreeRemotes = {'PrivacyPolicyRemoteDataSource'};
+
+/// The names of the remote data source types registered in [container], not
+/// counting [_sessionFreeRemotes].
 Set<String> _remoteTypesIn(RecordingContainer container) => {
   for (final type in container.registered)
-    if ('$type'.endsWith('RemoteDataSource')) '$type',
+    if ('$type'.endsWith('RemoteDataSource') &&
+        !_sessionFreeRemotes.contains('$type'))
+      '$type',
 };
 
 /// A failure a refusal by the gate became in a remote's own family: the

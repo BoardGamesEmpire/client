@@ -1,5 +1,6 @@
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ui/ui.dart';
 import 'package:ui_tokens/ui_tokens.dart';
@@ -13,6 +14,7 @@ void main() {
     WidgetTester tester,
     String markdown, {
     bool loadsImages = true,
+    int? headingBaseLevel,
   }) => tester.pumpWidget(
     MaterialApp(
       theme: BgeTheme.light(),
@@ -22,6 +24,7 @@ void main() {
           onOpenLink: opened.add,
           imageAltLabel: (alt) => 'Picture: $alt',
           loadsImages: loadsImages,
+          headingBaseLevel: headingBaseLevel,
         ),
       ),
     ),
@@ -123,6 +126,219 @@ void main() {
 
       expect(find.text('Hi'), findsOneWidget);
       expect(find.textContaining('one'), findsOneWidget);
+    });
+  });
+
+  group('BgeMarkdown headings', () {
+    const outline =
+        '# One\n\n## Two\n\n### Three\n\n#### Four\n\n##### Five\n\n'
+        '###### Six\n\nBody.';
+
+    /// The heading level of the node that says [label], or null when it is
+    /// no heading.
+    int? levelOf(WidgetTester tester, String label) {
+      final data = tester.getSemantics(find.text(label)).getSemanticsData();
+      return data.flagsCollection.isHeader ? data.headingLevel : null;
+    }
+
+    testWidgets('are plain text when no base level is given', (tester) async {
+      final handle = tester.ensureSemantics();
+      await show(tester, outline);
+
+      for (final label in ['One', 'Two', 'Three', 'Four', 'Five', 'Six']) {
+        expect(levelOf(tester, label), isNull, reason: label);
+      }
+      expect(find.text('One'), findsOneWidget);
+      handle.dispose();
+    });
+
+    testWidgets('read at the base level counted up, to level 6 at most', (
+      tester,
+    ) async {
+      final handle = tester.ensureSemantics();
+      await show(tester, outline, headingBaseLevel: 2);
+
+      expect(
+        [
+          for (final label in ['One', 'Two', 'Three', 'Four', 'Five', 'Six'])
+            levelOf(tester, label),
+        ],
+        [2, 3, 4, 5, 6, 6],
+      );
+      expect(levelOf(tester, 'Body.'), isNull);
+      handle.dispose();
+    });
+
+    testWidgets('keep the style they have with no base level', (tester) async {
+      await show(tester, outline);
+      final plain = [
+        for (final label in ['One', 'Three', 'Six'])
+          tester.widget<Text>(find.text(label)).textSpan!.style,
+      ];
+
+      await show(tester, outline, headingBaseLevel: 2);
+
+      expect([
+        for (final label in ['One', 'Three', 'Six'])
+          tester.widget<Text>(find.text(label)).textSpan!.style,
+      ], plain);
+    });
+
+    testWidgets('keep their emphasis and code', (tester) async {
+      await show(
+        tester,
+        '## A *soft* **loud** `mono` end',
+        headingBaseLevel: 2,
+      );
+
+      expect(rendered(tester), 'A soft loud mono end');
+    });
+
+    testWidgets('keep a link tappable, on a node of its own', (tester) async {
+      final handle = tester.ensureSemantics();
+      await show(
+        tester,
+        '## Read [the terms](https://example.com/terms) first',
+        headingBaseLevel: 2,
+      );
+
+      tapLink(tester, 'the terms');
+      expect(opened, [Uri.parse('https://example.com/terms')]);
+
+      // The heading and the link are two nodes: a web page cannot give one
+      // node both roles.
+      final heading = tester.getSemantics(
+        find.byWidgetPredicate(
+          (widget) => widget is Semantics && widget.properties.header == true,
+        ),
+      );
+      final data = heading.getSemanticsData();
+      expect(data.flagsCollection.isHeader, isTrue);
+      expect(data.headingLevel, 3);
+      expect(data.flagsCollection.isLink, isFalse);
+      final links = <SemanticsData>[];
+      void walk(SemanticsNode node) {
+        node.visitChildren((child) {
+          final childData = child.getSemanticsData();
+          if (childData.flagsCollection.isLink) links.add(childData);
+          walk(child);
+          return true;
+        });
+      }
+
+      walk(heading);
+      expect(links, hasLength(1));
+      expect(links.single.label, 'the terms');
+      expect(links.single.flagsCollection.isHeader, isFalse);
+      handle.dispose();
+    });
+
+    testWidgets('never open a link that is not http, https or mailto', (
+      tester,
+    ) async {
+      await show(tester, '## [bad](javascript:alert(1))', headingBaseLevel: 2);
+
+      tapLink(tester, 'bad');
+
+      expect(opened, isEmpty);
+    });
+
+    testWidgets('show an image they may not fetch as its description', (
+      tester,
+    ) async {
+      await show(
+        tester,
+        '## ![Logo](https://example.com/logo.png) Terms\n\n'
+        '## ![Mark](ftp://example.com/mark.png) Rules',
+        headingBaseLevel: 2,
+        loadsImages: false,
+      );
+
+      expect(find.byType(Image), findsNothing);
+      expect(rendered(tester), 'Picture: Logo Terms\nPicture: Mark Rules');
+    });
+
+    testWidgets('fetch an https image when images load', (tester) async {
+      final handle = tester.ensureSemantics();
+      await show(
+        tester,
+        '## ![Logo](https://example.com/logo.png#40x20) Terms',
+        headingBaseLevel: 2,
+      );
+
+      final image = tester.widget<Image>(find.byType(Image));
+      expect(
+        ((image.image as ResizeImage).imageProvider as NetworkImage).url,
+        'https://example.com/logo.png',
+      );
+      expect(find.text('Picture: Logo', findRichText: true), findsNothing);
+      final data = tester
+          .getSemantics(find.textContaining('Terms', findRichText: true))
+          .getSemanticsData();
+      expect(data.flagsCollection.isHeader, isTrue);
+      expect(data.headingLevel, 3);
+      handle.dispose();
+    });
+
+    testWidgets('scale an image with the text once, not twice', (
+      tester,
+    ) async {
+      tester.platformDispatcher.textScaleFactorTestValue = 2;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await show(
+        tester,
+        '## ![Logo](https://example.com/logo.png)',
+        headingBaseLevel: 2,
+      );
+
+      // The line scales what it holds; the image's own description, shown if
+      // the fetch fails, must not scale again inside it.
+      expect(
+        MediaQuery.textScalerOf(tester.element(find.byType(Image))),
+        TextScaler.noScaling,
+      );
+    });
+
+    testWidgets('open the link an image is in', (tester) async {
+      await show(
+        tester,
+        '## [![Logo](https://example.com/logo.png)](https://example.com/a)',
+        headingBaseLevel: 2,
+      );
+      // An image not yet drawn has no size to tap, so its handler is called.
+      tester
+          .widget<GestureDetector>(
+            find.ancestor(
+              of: find.byType(Image),
+              matching: find.byType(GestureDetector),
+            ),
+          )
+          .onTap!();
+
+      await show(
+        tester,
+        '## [![Logo](https://example.com/logo.png)](https://example.com/b)',
+        headingBaseLevel: 2,
+        loadsImages: false,
+      );
+      tapLink(tester, 'Picture: Logo');
+
+      expect(opened, [
+        Uri.parse('https://example.com/a'),
+        Uri.parse('https://example.com/b'),
+      ]);
+    });
+
+    testWidgets('rejects a base level outside 1 to 6', (tester) async {
+      expect(
+        () => BgeMarkdown(
+          markdown: '#',
+          onOpenLink: (_) {},
+          imageAltLabel: (alt) => alt,
+          headingBaseLevel: 0,
+        ),
+        throwsAssertionError,
+      );
     });
   });
 }

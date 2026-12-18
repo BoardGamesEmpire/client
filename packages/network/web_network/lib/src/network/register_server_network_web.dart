@@ -9,6 +9,7 @@ import 'package:dio_network/dio_network.dart'
         FeedbackDioTransport,
         MergedSessionRevalidation,
         NetworkLogInterceptor,
+        PrivacyPolicyRemoteDataSourceImpl,
         RealtimeEndpoint,
         SessionRejectionInterceptor,
         sessionAuthBase;
@@ -17,6 +18,8 @@ import 'package:interfaces/repositories.dart';
 import 'package:interfaces/services.dart'
     show ClockService, SessionRejectionSignal;
 import 'package:models/domain.dart';
+import 'package:network_interface/network_interface.dart'
+    show PrivacyPolicyRemoteDataSource;
 import 'package:observability/observability.dart' show FeedbackTransport;
 
 import 'package:web_network/src/auth/provider_sign_in_bindings.dart';
@@ -191,7 +194,16 @@ void registerServerNetworkWeb({
   // the browser attaches the httpOnly session cookie the feedback
   // endpoint requires, so `FeedbackDioTransport` needs nothing
   // web-specific. Same installer-placement rationale as the native leg.
-  container.registerSingleton<FeedbackTransport>(FeedbackDioTransport(dio));
+  container
+    ..registerSingleton<FeedbackTransport>(FeedbackDioTransport(dio))
+    // #593: the per-server privacy policy remote, on this origin's Dio. It
+    // sits outside `registerSessionRemotes` on purpose: the route needs no
+    // session, and a signed-out page has to reach it, while the session
+    // remotes below read through a copy of this Dio that sends nothing when no
+    // user session is live.
+    ..registerSingleton<PrivacyPolicyRemoteDataSource>(
+      PrivacyPolicyRemoteDataSourceImpl(dio),
+    );
 
   // #587: each user session registers its own remotes over these, so these
   // are only ever reached with no session live, and where there is a guard to

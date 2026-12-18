@@ -33,6 +33,7 @@ import 'package:app_shell/src/servers/servers_screen.dart';
 import 'package:app_shell/src/settings/entries/api_keys_settings_entry.dart';
 import 'package:app_shell/src/settings/entries/data_export_settings_entry.dart';
 import 'package:app_shell/src/settings/entries/home_layout_settings_entry.dart';
+import 'package:app_shell/src/settings/entries/privacy_policy_settings_entry.dart';
 import 'package:app_shell/src/settings/entries/sign_in_methods_settings_entry.dart';
 import 'package:app_shell/src/settings/locale_cubit.dart';
 import 'package:app_shell/src/settings/settings_sections_builder.dart';
@@ -88,6 +89,7 @@ import 'package:notifications/notifications.dart'
         NotificationsLocalizations,
         NotificationsScreen;
 import 'package:observability/observability.dart';
+import 'package:privacy_policy/privacy_policy.dart';
 import 'package:profile/profile.dart';
 import 'package:server_onboarding/server_onboarding.dart';
 import 'package:server_settings/server_settings.dart';
@@ -126,6 +128,7 @@ const List<LocalizationsDelegate<dynamic>> bgeFeatureLocalizationsDelegates = [
   LanguagePickerLocalizations.delegate,
   DataExportLocalizations.delegate,
   ApiKeysLocalizations.delegate,
+  PrivacyPolicyLocalizations.delegate,
   NotificationsLocalizations.delegate,
   FriendsLocalizations.delegate,
 ];
@@ -532,6 +535,7 @@ class _BgeAppState extends State<BgeApp> {
       serverAddBuilder: _buildServerAddRoute,
       serversBuilder: _buildServersRoute,
       managerServerAddBuilder: _buildManagerServerAddRoute,
+      privacyPolicyBuilder: _buildPrivacyPolicyRoute,
       authBuilder: _buildAuthRoute,
       homeBuilder: _buildHomeRoute,
       homeCustomizeBuilder: _buildHomeCustomizeRoute,
@@ -887,6 +891,10 @@ class _BgeAppState extends State<BgeApp> {
       onManageServers: widget.bootstrapCubit.orchestrator == null
           ? null
           : () => unawaited(GoRouter.of(context).push<void>(AppRoutes.servers)),
+      // #593: offered by the host for a server that names a policy.
+      onOpenPrivacyPolicy: () => unawaited(
+        GoRouter.of(context).push<void>(AppRoutes.privacyPolicy),
+      ),
     );
   }
 
@@ -4505,8 +4513,9 @@ class _BgeAppState extends State<BgeApp> {
   /// section holds the sign-in methods entry (#582) while
   /// [_signInMethodsDeps] answers, the API keys entry (#1028) while
   /// [_apiKeysDeps] does, the export entry (#93) while [_dataExportDeps]
-  /// does, and the home page entry (#1369) while [_homeCustomizeDeps] does,
-  /// and is otherwise empty and omitted by [SettingsScreen].
+  /// does, the home page entry (#1369) while [_homeCustomizeDeps] does, and the
+  /// privacy policy entry (#593) while [_privacyPolicyDeps] does, and is
+  /// otherwise empty and omitted by [SettingsScreen].
   Widget? _buildSettingsRoute(BuildContext context) {
     final themeModeCubit = _themeModeCubit;
     final localeCubit = _localeCubit;
@@ -4514,6 +4523,7 @@ class _BgeAppState extends State<BgeApp> {
     final signInMethods = _signInMethodsDeps();
     final apiKeys = _apiKeysDeps();
     final export = _dataExportDeps();
+    final privacyPolicy = _privacyPolicyDeps();
     return SettingsScreen(
       sections: buildSettingsSections(
         themeModeCubit: themeModeCubit,
@@ -4529,6 +4539,10 @@ class _BgeAppState extends State<BgeApp> {
           if (export != null)
             DataExportSettingsEntry(serverName: export.active.identity.name),
           if (_homeCustomizeDeps() != null) const HomeLayoutSettingsEntry(),
+          if (privacyPolicy != null)
+            PrivacyPolicySettingsEntry(
+              serverName: privacyPolicy.active.identity.name,
+            ),
         ],
       ),
       activeServerAlias:
@@ -4644,6 +4658,73 @@ class _BgeAppState extends State<BgeApp> {
           deps.active.identity.emailAndPasswordStrategy != null,
       returnPath: AppRoutes.settingsSignInMethods,
       confirmSession: _confirmSession(deps.active.container),
+    );
+  }
+
+  /// What the privacy policy page (#593) needs, or null when it cannot be
+  /// offered: no active server, an identity that names no usable endpoint (a
+  /// path on the server itself, see
+  /// [ServerIdentity.privacyPolicyEndpointOrNull]), or a container without
+  /// the [PrivacyPolicyRemoteDataSource]. One check for
+  /// the Settings entry and the route, so the entry is never offered for a
+  /// route that would fall back. The sign-in screen's link makes the same two
+  /// checks, on the active server it is built for (see `AuthRouteHost`).
+  ({
+    ActiveServer active,
+    String endpoint,
+    PrivacyPolicyRemoteDataSource remote,
+  })?
+  _privacyPolicyDeps() {
+    final active = widget.bootstrapCubit.activeServerScope?.active;
+    if (active == null) return null;
+    final endpoint = active.identity.privacyPolicyEndpointOrNull;
+    if (endpoint == null) return null;
+    final container = active.container;
+    if (!container.isRegistered<PrivacyPolicyRemoteDataSource>()) return null;
+    return (
+      active: active,
+      endpoint: endpoint,
+      remote: container.get<PrivacyPolicyRemoteDataSource>(),
+    );
+  }
+
+  /// The privacy policy page (#593), over a cubit of its own that reads the
+  /// policy once the page is built. Keyed by the server and the app's
+  /// language, so another server, a newer snapshot of this one, or another
+  /// language of the app is a fresh page and a fresh read, never one server's
+  /// policy under another's name.
+  ///
+  /// It needs no session: the remote is the server scope's own, which sends
+  /// signed out as well. Each read asks with the app's locale as
+  /// `Accept-Language`, so a signed-out reader gets the app's language. The
+  /// locale is read here, as the route builds, and not by the cubit when it
+  /// loads: a provider's `create` may not listen to an inherited widget. A
+  /// link in the policy opens outside the app.
+  Widget? _buildPrivacyPolicyRoute(BuildContext context) {
+    final deps = _privacyPolicyDeps();
+    if (deps == null) return null;
+    final locale = Localizations.localeOf(context).toLanguageTag();
+    // Taken now: Back runs later, from a tap.
+    final router = GoRouter.of(context);
+    return BlocProvider<PrivacyPolicyCubit>(
+      key: ValueKey((deps.active, locale)),
+      create: (_) {
+        final cubit = PrivacyPolicyCubit(
+          remote: deps.remote,
+          endpoint: deps.endpoint,
+          acceptLanguage: () => locale,
+        );
+        unawaited(cubit.load());
+        return cubit;
+      },
+      child: PrivacyPolicyScreen(
+        serverName: deps.active.identity.name,
+        onOpenLink: (uri) =>
+            unawaited(GameDetailScreen.openLinkExternally(uri)),
+        // A page opened at its address has nothing to pop to. Home is where
+        // the redirect sends a visitor who must sign in, to sign-in.
+        onLeave: () => router.go(AppRoutes.home),
+      ),
     );
   }
 

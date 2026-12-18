@@ -50,6 +50,7 @@ void main() {
     ServersScreenBuilder? serversBuilder,
     ManagerServerAddScreenBuilder? managerServerAddBuilder,
     SettingsScreenBuilder? settingsBuilder,
+    PrivacyPolicyScreenBuilder? privacyPolicyBuilder,
   }) async {
     whenListen(
       cubit,
@@ -78,6 +79,7 @@ void main() {
       serversBuilder: serversBuilder,
       managerServerAddBuilder: managerServerAddBuilder,
       settingsBuilder: settingsBuilder,
+      privacyPolicyBuilder: privacyPolicyBuilder,
     );
     // go_router does not own the listenable; dispose the router first (it
     // removes its listener during dispose) then the listenable.
@@ -1324,6 +1326,314 @@ void main() {
         expect(router.state.uri.path, AppRoutes.serverAdd, reason: location);
         expect(find.text('Add a server'), findsOneWidget, reason: location);
       }
+    });
+  });
+
+  // #593: the privacy policy is for reading before a reader has any account,
+  // so it opens while the app waits for sign-in, and once signed in. Before a
+  // server is chosen there is no policy to read.
+  group('buildAppRouter — the privacy policy (#593)', () {
+    Widget policy(BuildContext context) =>
+        const Scaffold(body: Text('The policy'));
+
+    testWidgets('opens while waiting for sign-in, and Back returns', (
+      tester,
+    ) async {
+      final router = await pumpRouter(
+        tester,
+        initialState: const AppBootstrapNeedsAuth(),
+        privacyPolicyBuilder: policy,
+      );
+      expect(find.text('Sign in'), findsOneWidget);
+
+      unawaited(router.push<void>(AppRoutes.privacyPolicy));
+      await tester.pumpAndSettle();
+      expect(router.state.uri.path, AppRoutes.privacyPolicy);
+      expect(find.text('The policy'), findsOneWidget);
+
+      router.pop();
+      await tester.pumpAndSettle();
+      expect(router.state.uri.path, AppRoutes.auth);
+      expect(find.text('Sign in'), findsOneWidget);
+    });
+
+    // A refresh redirects the location under a pushed page and replaces the
+    // whole stack, so a sign-in or sign-out never leaves a stale page under
+    // the open policy for Back to reveal.
+    testWidgets('a sign-in under the open policy lands home with nothing '
+        'beneath', (tester) async {
+      final states = StreamController<AppBootstrapState>();
+      addTearDown(states.close);
+      final router = await pumpRouter(
+        tester,
+        initialState: const AppBootstrapNeedsAuth(),
+        stream: states.stream,
+        privacyPolicyBuilder: policy,
+      );
+      unawaited(router.push<void>(AppRoutes.privacyPolicy));
+      await tester.pumpAndSettle();
+      expect(router.state.uri.path, AppRoutes.privacyPolicy);
+
+      states.add(const AppBootstrapReady());
+      await tester.pumpAndSettle();
+
+      expect(router.state.uri.path, AppRoutes.home);
+      expect(find.text('The policy'), findsNothing);
+      expect(router.canPop(), isFalse);
+    });
+
+    testWidgets('a session ending under the open policy lands on sign-in '
+        'with nothing beneath', (tester) async {
+      final states = StreamController<AppBootstrapState>();
+      addTearDown(states.close);
+      final router = await pumpRouter(
+        tester,
+        initialState: const AppBootstrapReady(),
+        stream: states.stream,
+        privacyPolicyBuilder: policy,
+      );
+      unawaited(router.push<void>(AppRoutes.privacyPolicy));
+      await tester.pumpAndSettle();
+      expect(router.state.uri.path, AppRoutes.privacyPolicy);
+
+      states.add(const AppBootstrapNeedsAuth());
+      await tester.pumpAndSettle();
+
+      expect(router.state.uri.path, AppRoutes.auth);
+      expect(find.text('The policy'), findsNothing);
+      expect(router.canPop(), isFalse);
+    });
+
+    testWidgets('a visitor going straight to it while waiting for sign-in '
+        'stays', (tester) async {
+      final router = await pumpRouter(
+        tester,
+        initialState: const AppBootstrapNeedsAuth(),
+        privacyPolicyBuilder: policy,
+      );
+
+      router.go(AppRoutes.privacyPolicy);
+      await tester.pumpAndSettle();
+
+      expect(router.state.uri.path, AppRoutes.privacyPolicy);
+      expect(find.text('The policy'), findsOneWidget);
+    });
+
+    testWidgets('stays once signed in', (tester) async {
+      final router = await pumpRouter(
+        tester,
+        initialState: const AppBootstrapReady(),
+        privacyPolicyBuilder: policy,
+      );
+
+      router.go(AppRoutes.privacyPolicy);
+      await tester.pumpAndSettle();
+
+      expect(router.state.uri.path, AppRoutes.privacyPolicy);
+      expect(find.text('The policy'), findsOneWidget);
+    });
+
+    testWidgets('is outside both shells', (tester) async {
+      const scopeKey = Key('auth-scope');
+      const shellKey = Key('nav-shell');
+      final router = await pumpRouter(
+        tester,
+        initialState: const AppBootstrapReady(),
+        authScopeBuilder: (context, child) =>
+            KeyedSubtree(key: scopeKey, child: child),
+        navigationShellBuilder: (context, location, child) =>
+            KeyedSubtree(key: shellKey, child: child),
+        privacyPolicyBuilder: policy,
+      );
+
+      unawaited(router.push<void>(AppRoutes.privacyPolicy));
+      await tester.pumpAndSettle();
+
+      for (final shell in [scopeKey, shellKey]) {
+        expect(
+          find.ancestor(
+            of: find.text('The policy'),
+            matching: find.byKey(shell),
+          ),
+          findsNothing,
+        );
+      }
+    });
+
+    testWidgets('is not offered before a server is added', (tester) async {
+      final router = await pumpRouter(
+        tester,
+        initialState: const AppBootstrapNeedsServer(),
+        privacyPolicyBuilder: policy,
+      );
+
+      router.go(AppRoutes.privacyPolicy);
+      await tester.pumpAndSettle();
+
+      expect(router.state.uri.path, AppRoutes.serverAdd);
+      expect(find.text('The policy'), findsNothing);
+    });
+
+    testWidgets('waits for the app to start', (tester) async {
+      final router = await pumpRouter(
+        tester,
+        initialState: const AppBootstrapInitializing(),
+        privacyPolicyBuilder: policy,
+      );
+
+      router.go(AppRoutes.privacyPolicy);
+      await tester.pump();
+
+      expect(router.state.uri.path, AppRoutes.splash);
+      expect(find.text('The policy'), findsNothing);
+    });
+
+    testWidgets('a failed start shows the error, not the policy', (
+      tester,
+    ) async {
+      final router = await pumpRouter(
+        tester,
+        initialState: AppBootstrapFailed(
+          error: Exception('boom'),
+          attemptCount: 1,
+          canOfferReset: false,
+        ),
+        privacyPolicyBuilder: policy,
+      );
+
+      router.go(AppRoutes.privacyPolicy);
+      await tester.pumpAndSettle();
+
+      expect(router.state.uri.path, AppRoutes.error);
+      expect(find.text('The policy'), findsNothing);
+    });
+
+    testWidgets('shows the not-found page when the composition cannot back '
+        'it', (tester) async {
+      final router = await pumpRouter(
+        tester,
+        initialState: const AppBootstrapReady(),
+        privacyPolicyBuilder: (_) => null,
+      );
+
+      router.go(AppRoutes.privacyPolicy);
+      await tester.pumpAndSettle();
+
+      expect(router.state.uri.path, AppRoutes.privacyPolicy);
+      expect(find.byType(RouteNotFoundScreen), findsOneWidget);
+    });
+
+    group('a web cold load at the policy', () {
+      Future<GoRouter> coldLoadAt(
+        WidgetTester tester,
+        PendingDeepLinkHolder holder,
+        AppBootstrapState next,
+      ) async {
+        // A controller, so the first redirect sees Initializing and the
+        // change arrives after it, as a real start does.
+        final states = StreamController<AppBootstrapState>();
+        addTearDown(states.close);
+        final router = await pumpRouter(
+          tester,
+          initialState: const AppBootstrapInitializing(),
+          stream: states.stream,
+          pendingDeepLinkHolder: holder,
+          coldLoad: AppRoutes.privacyPolicy,
+          privacyPolicyBuilder: policy,
+        );
+        expect(router.state.uri.path, AppRoutes.splash);
+        states.add(next);
+        await tester.pumpAndSettle();
+        return router;
+      }
+
+      testWidgets('lands on it once sign-in is asked for, holding nothing', (
+        tester,
+      ) async {
+        final holder = buildHolder();
+
+        final router = await coldLoadAt(
+          tester,
+          holder,
+          const AppBootstrapNeedsAuth(),
+        );
+
+        expect(router.state.uri.path, AppRoutes.privacyPolicy);
+        expect(find.text('The policy'), findsOneWidget);
+        expect(holder.peek, isNull);
+      });
+
+      testWidgets('lands on it once ready, holding nothing', (tester) async {
+        final holder = buildHolder();
+
+        final router = await coldLoadAt(
+          tester,
+          holder,
+          const AppBootstrapReady(),
+        );
+
+        expect(router.state.uri.path, AppRoutes.privacyPolicy);
+        expect(find.text('The policy'), findsOneWidget);
+        expect(holder.peek, isNull);
+      });
+
+      testWidgets('is shown once: a later visit elsewhere is not pulled back', (
+        tester,
+      ) async {
+        final holder = buildHolder();
+        final router = await coldLoadAt(
+          tester,
+          holder,
+          const AppBootstrapNeedsAuth(),
+        );
+
+        router.go(AppRoutes.auth);
+        await tester.pumpAndSettle();
+
+        expect(router.state.uri.path, AppRoutes.auth);
+        expect(find.text('Sign in'), findsOneWidget);
+      });
+
+      testWidgets('with no server still goes to add one, and a later sign-in '
+          'does not jump to it', (tester) async {
+        final holder = buildHolder();
+        final states = StreamController<AppBootstrapState>();
+        addTearDown(states.close);
+        final router = await pumpRouter(
+          tester,
+          initialState: const AppBootstrapInitializing(),
+          stream: states.stream,
+          pendingDeepLinkHolder: holder,
+          coldLoad: AppRoutes.privacyPolicy,
+          privacyPolicyBuilder: policy,
+        );
+
+        states.add(const AppBootstrapNeedsServer());
+        await tester.pumpAndSettle();
+        expect(router.state.uri.path, AppRoutes.serverAdd);
+
+        states.add(const AppBootstrapNeedsAuth());
+        await tester.pumpAndSettle();
+        expect(router.state.uri.path, AppRoutes.auth);
+        expect(holder.peek, isNull);
+      });
+
+      testWidgets('a failed start still shows the error', (tester) async {
+        final holder = buildHolder();
+
+        final router = await coldLoadAt(
+          tester,
+          holder,
+          AppBootstrapFailed(
+            error: Exception('boom'),
+            attemptCount: 1,
+            canOfferReset: false,
+          ),
+        );
+
+        expect(router.state.uri.path, AppRoutes.error);
+        expect(find.text('The policy'), findsNothing);
+      });
     });
   });
 

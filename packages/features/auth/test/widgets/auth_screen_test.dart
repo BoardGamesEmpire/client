@@ -316,6 +316,151 @@ void main() {
       });
     });
 
+    group('Privacy policy link (#593)', () {
+      final policyLink = find.widgetWithText(TextButton, 'Privacy policy');
+      final manageServers = find.widgetWithText(TextButton, 'Manage servers');
+
+      Widget screenWith(
+        ServerIdentity identity, {
+        VoidCallback? onOpenPrivacyPolicy,
+        VoidCallback? onManageServers,
+      }) => _wrap(
+        AuthScreen(
+          identity: identity,
+          serverDisplayName: 'Test BGE Server',
+          onOpenPrivacyPolicy: onOpenPrivacyPolicy,
+          onManageServers: onManageServers,
+        ),
+        mockBloc,
+      );
+
+      testWidgets('no link without a callback', (tester) async {
+        await tester.pumpWidget(screenWith(testServerIdentity()));
+
+        expect(find.text('Privacy policy'), findsNothing);
+      });
+
+      testWidgets('shows the link when given a callback, below the way in, '
+          'in sign-in mode', (tester) async {
+        await tester.pumpWidget(
+          screenWith(testIdentityWithOidc(), onOpenPrivacyPolicy: () {}),
+        );
+
+        expect(policyLink, findsOneWidget);
+        expect(find.byType(LoginForm), findsOneWidget);
+        expect(
+          tester.getTopLeft(policyLink).dy,
+          greaterThan(tester.getBottomLeft(find.byType(OidcStrategyButton)).dy),
+        );
+      });
+
+      testWidgets('shows the link in register mode too', (tester) async {
+        await tester.pumpWidget(
+          screenWith(testServerIdentity(), onOpenPrivacyPolicy: () {}),
+        );
+        await tester.tap(find.text("Don't have an account? Register"));
+        await tester.pump();
+
+        expect(find.byType(RegisterForm), findsOneWidget);
+        expect(policyLink, findsOneWidget);
+        expect(
+          tester.getTopLeft(policyLink).dy,
+          greaterThan(tester.getBottomLeft(find.byType(RegisterForm)).dy),
+        );
+      });
+
+      testWidgets('shows the link on a server that offers no way in', (
+        tester,
+      ) async {
+        await tester.pumpWidget(
+          screenWith(
+            testServerIdentity().copyWith(strategies: const []),
+            onOpenPrivacyPolicy: () {},
+          ),
+        );
+
+        expect(policyLink, findsOneWidget);
+      });
+
+      testWidgets('tapping it calls back', (tester) async {
+        var calls = 0;
+        await tester.pumpWidget(
+          screenWith(
+            testServerIdentity(),
+            onOpenPrivacyPolicy: () => calls++,
+          ),
+        );
+
+        await tester.ensureVisible(policyLink);
+        await tester.pumpAndSettle();
+        await tester.tap(policyLink);
+        await tester.pump();
+
+        expect(calls, 1);
+      });
+
+      testWidgets('it stays available while a sign-in runs', (tester) async {
+        whenListen(
+          mockBloc,
+          const Stream<AuthBlocState>.empty(),
+          initialState: const AuthLoading(),
+        );
+        var calls = 0;
+        await tester.pumpWidget(
+          screenWith(
+            testServerIdentity(),
+            onOpenPrivacyPolicy: () => calls++,
+          ),
+        );
+        await tester.pump();
+
+        await tester.ensureVisible(policyLink);
+        await tester.pump();
+        await tester.tap(policyLink);
+        await tester.pump();
+
+        expect(calls, 1);
+      });
+
+      testWidgets('Tab reaches it before Manage servers, at 320dp and 2.0', (
+        tester,
+      ) async {
+        useViewSize(tester, const Size(320, 800));
+        tester.platformDispatcher.textScaleFactorTestValue = 2;
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        await tester.pumpWidget(
+          screenWith(
+            testIdentityWithOidc(),
+            onOpenPrivacyPolicy: () {},
+            onManageServers: () {},
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        bool onPolicy() => Focus.of(
+          tester.element(find.text('Privacy policy')),
+        ).hasPrimaryFocus;
+        bool onManage() => Focus.of(
+          tester.element(find.text('Manage servers')),
+        ).hasPrimaryFocus;
+
+        var reachedPolicy = false;
+        for (var i = 0; i < 20 && !onManage(); i++) {
+          await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+          await tester.pump();
+          reachedPolicy = reachedPolicy || onPolicy();
+        }
+
+        expect(onManage(), isTrue, reason: 'Manage servers is reached');
+        expect(reachedPolicy, isTrue, reason: 'the link came first');
+        expect(tester.takeException(), isNull);
+        expect(
+          tester.getTopLeft(policyLink).dy,
+          lessThan(tester.getTopLeft(manageServers).dy),
+        );
+      });
+    });
+
     group('Manage servers (#134)', () {
       final manageServers = find.widgetWithText(TextButton, 'Manage servers');
 
@@ -1413,6 +1558,7 @@ void main() {
         ServerIdentity? identity,
         Future<int> Function()? unsentChangesCount,
         VoidCallback? onManageServers,
+        VoidCallback? onOpenPrivacyPolicy,
       }) => (theme) {
         whenListen(
           mockBloc,
@@ -1425,6 +1571,7 @@ void main() {
             serverDisplayName: 'Test BGE Server',
             unsentChangesCount: unsentChangesCount,
             onManageServers: onManageServers,
+            onOpenPrivacyPolicy: onOpenPrivacyPolicy,
           ),
           mockBloc,
           theme: theme,
@@ -1636,6 +1783,29 @@ void main() {
           onManageServers: () {},
         ),
         arrange: settleThenScrollToEnd,
+      );
+
+      // #593: the link above Manage servers, at the end of either mode.
+      final withPrivacyPolicy = screenIn(
+        const AuthInitial(),
+        onManageServers: () {},
+        onOpenPrivacyPolicy: () {},
+      );
+
+      auditScreen(
+        'sign-in, with the privacy policy, scrolled to the end',
+        build: withPrivacyPolicy,
+        arrange: settleThenScrollToEnd,
+      );
+
+      auditScreen(
+        'register, with the privacy policy, scrolled to the end',
+        build: withPrivacyPolicy,
+        arrange: (tester) async {
+          await toRegister(tester);
+          await scrollToEnd(tester);
+          await tester.pumpAndSettle();
+        },
       );
 
       auditScreen('no strategies', build: noStrategies);

@@ -18,6 +18,7 @@ export 'src/live_topics.dart';
 export 'src/notification_remote_data_source.dart';
 export 'src/paginated_result.dart';
 export 'src/party_invite_remote_data_source.dart';
+export 'src/privacy_policy_remote_data_source.dart';
 export 'src/realtime_connection.dart';
 export 'src/remote_failure.dart';
 export 'src/server_onboarding_deps.dart';

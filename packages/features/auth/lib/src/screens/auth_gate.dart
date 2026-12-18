@@ -39,6 +39,7 @@ class AuthGate extends StatelessWidget {
     super.key,
     this.unsentChangesCount,
     this.onManageServers,
+    this.onOpenPrivacyPolicy,
   });
 
   /// The active server's identity — drives which strategies [AuthScreen]
@@ -66,6 +67,10 @@ class AuthGate extends StatelessWidget {
   /// where a list of servers exists; this feature never learns of servers.
   final VoidCallback? onManageServers;
 
+  /// Passed to [AuthScreen.onOpenPrivacyPolicy] (#593). The shell decides
+  /// where the policy is read; this feature never learns of routes.
+  final VoidCallback? onOpenPrivacyPolicy;
+
   @override
   Widget build(BuildContext context) {
     return BlocBuilder<AuthBloc, AuthBlocState>(
@@ -88,6 +93,7 @@ class AuthGate extends StatelessWidget {
           unsentChangesCount: unsentChangesCount,
           splash: splash,
           onManageServers: onManageServers,
+          onOpenPrivacyPolicy: onOpenPrivacyPolicy,
         ),
       },
     );
