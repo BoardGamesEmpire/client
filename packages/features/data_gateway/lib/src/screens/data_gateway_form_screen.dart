@@ -219,7 +219,8 @@ class _DataGatewayFormOwnerState extends State<_DataGatewayFormOwner> {
 /// form. An add that fails once access no longer allows it settles as
 /// [DataGatewayFormDenied], not as a failure: the form would have shown
 /// access-denied in its place. Said late, it is that refusal too, since
-/// trying again would fail the same way.
+/// trying again would fail the same way. An add that couldn't be confirmed
+/// is said as unconfirmed whatever access does, since it may have happened.
 String? _outcomeOf(DataGatewayLocalizations l10n, DataGatewayFormState state) =>
     switch (state) {
       DataGatewayFormSaved() => _savedMessage(l10n, state),

@@ -635,11 +635,13 @@ void main() {
     // can leave while it runs (#566).
     group('a save with no answer, read again (#566)', () {
       /// With [found], the re-read finds that row: the add's, or the edit's
-      /// row as saved.
+      /// row as saved. With [fallTo], access falls to it while the re-read
+      /// is out.
       Future<void> leaveWhileReading(
         WidgetTester tester, {
         String? editingId,
         DataGateway? found,
+        CallerAccess? fallTo,
       }) async {
         await submitHeld(tester, editingId: editingId);
         final reread = Completer<void>();
@@ -667,6 +669,10 @@ void main() {
         expect(find.byType(DataGatewayFormScreen), findsNothing);
         expect(find.byType(SnackBar), findsNothing);
 
+        if (fallTo != null) {
+          access.current = fallTo;
+          await tester.pump();
+        }
         reread.complete();
         await tester.pumpAndSettle();
       }
@@ -677,6 +683,26 @@ void main() {
 
         expect(inSnackBar(_addUnconfirmedLateCopy), findsOneWidget);
         expect(inSnackBar(_addFailedLateCopy), findsNothing);
+        expect(doneCount, 0);
+        expect(await closed(tester), isTrue);
+      });
+
+      // Not the role's refusal, as other adds that fail once access falls
+      // are: the add may be on the server.
+      testWidgets('an add that could not be confirmed once access fell is '
+          'still said as unconfirmed', (tester) async {
+        await leaveWhileReading(
+          tester,
+          fallTo: FakeCallerAccessRepository.dataGateway(
+            read: AccessExtent.all,
+          ),
+        );
+
+        expect(inSnackBar(_addUnconfirmedLateCopy), findsOneWidget);
+        expect(
+          inSnackBar("Your role can't change data gateways."),
+          findsNothing,
+        );
         expect(doneCount, 0);
         expect(await closed(tester), isTrue);
       });

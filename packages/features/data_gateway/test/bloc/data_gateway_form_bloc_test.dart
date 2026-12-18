@@ -447,6 +447,25 @@ void main() {
       );
     });
 
+    test("a page walk stops at the list read's page bound", () async {
+      remote
+        ..onCreate = ((_) async => throw noAnswer())
+        ..onFetchPage = (page, _) async => pageOf(
+          [gateway('dg_$page')],
+          page: page,
+          hasMore: true,
+          totalPages: 1000,
+        );
+
+      final states = await add();
+
+      expect(states.last, unsaved(DataGatewayFormFailure.unconfirmed));
+      expect(
+        remote.calls.where((c) => c.startsWith('fetchPage')),
+        hasLength(dataGatewayListMaxPages),
+      );
+    });
+
     test('a 500 is an answer: failed, and nothing is read again', () async {
       remote.onCreate = (_) async => throw noAnswer(500);
 
@@ -590,15 +609,42 @@ void main() {
         return states;
       }
 
-      test('an add that is not found shows access-denied, as any failed add '
-          'does', () async {
+      // Not access-denied, as other failed adds are: the add may be on the
+      // server, and the user is still sent to the list to check.
+      test('an add that is not found stays unconfirmed, with the save '
+          'withdrawn', () async {
         final states = await fallDuringReread(
           editingRow: false,
           reread: Completer<void>(),
           found: [],
         );
 
-        expect(states.last, const DataGatewayFormDenied());
+        expect(
+          states.last,
+          const DataGatewayFormEditing(
+            accessKnown: true,
+            failure: DataGatewayFormFailure.unconfirmed,
+          ),
+        );
+      });
+
+      test('a later change of access that still refuses create keeps an '
+          "unconfirmed add's message", () async {
+        final states = await fallDuringReread(
+          editingRow: false,
+          reread: Completer<void>(),
+          found: [],
+        );
+        access.current = FakeCallerAccessRepository.dataGateway();
+        await pumpEventQueue();
+
+        expect(
+          states.last,
+          const DataGatewayFormEditing(
+            accessKnown: true,
+            failure: DataGatewayFormFailure.unconfirmed,
+          ),
+        );
       });
 
       test('an add that is found is still saved: a save in flight answers for '
