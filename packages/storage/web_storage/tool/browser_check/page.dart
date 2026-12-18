@@ -3,8 +3,11 @@
 // It runs `WebDatabaseOpener`, the code the app runs to open its database
 // (#1111), and shows it through `globalThis.bge`:
 //
-//   * `open()` answers the storage mode's name, or `'IN USE'` when another
-//     tab holds the database;
+//   * `open()` answers the storage mode's name; `'IN USE'` when another tab
+//     held the database for the whole wait; or `'GAVE WAY'` when this tab got
+//     its hold and the opener refused the database anyway, as it does when
+//     another tab moved it to OPFS meanwhile. Two answers, so a case can't
+//     pass on a wait that ran out when it means the move check;
 //   * `add(text)` inserts a row;
 //   * `rows()` answers every row's text, comma-joined, in insertion order;
 //   * `close()` settles, closes and gives the lock back, as the app does when
@@ -18,6 +21,7 @@ import 'dart:js_interop';
 import 'dart:js_interop_unsafe';
 
 import 'package:drift/drift.dart';
+import 'package:web_storage/src/composition/web_database_exclusivity.dart';
 import 'package:web_storage/src/composition/web_database_in_use.dart';
 import 'package:web_storage/src/composition/web_database_opener.dart';
 
@@ -47,12 +51,34 @@ final class _CheckDatabase extends GeneratedDatabase {
   );
 }
 
+/// The browser's Web Locks, noting whether the last request was granted.
+final class _NotingExclusivity implements WebDatabaseExclusivity {
+  final _locks = const WebLocksDatabaseExclusivity();
+
+  /// Whether the last hold asked for was granted.
+  bool lastGranted = false;
+
+  @override
+  Future<WebDatabaseHold> acquire(
+    String databaseName, {
+    required Duration wait,
+    WebDatabaseHoldMode mode = WebDatabaseHoldMode.exclusive,
+  }) async {
+    final hold = await _locks.acquire(databaseName, wait: wait, mode: mode);
+    lastGranted = hold is WebDatabaseHeld;
+    return hold;
+  }
+}
+
 HeldWebDatabase? _held;
 _CheckDatabase? _database;
 
 Future<String> _open() async {
+  final exclusivity = _NotingExclusivity();
   try {
-    final held = await const WebDatabaseOpener().open(_serverId);
+    final held = await WebDatabaseOpener(
+      exclusivity: exclusivity,
+    ).open(_serverId);
     final database = _CheckDatabase(held.opening.executor);
     try {
       // The first query, which runs `onCreate` and the migrations, as the
@@ -69,7 +95,7 @@ Future<String> _open() async {
     _database = database;
     return held.opening.implementation.name;
   } on WebDatabaseInUse {
-    return 'IN USE';
+    return exclusivity.lastGranted ? 'GAVE WAY' : 'IN USE';
   }
 }
 

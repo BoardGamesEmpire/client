@@ -288,7 +288,7 @@ class Tab {
     );
   }
 
-  /** The storage mode's name, or `'IN USE'`. */
+  /** The storage mode's name, `'IN USE'` or `'GAVE WAY'`: see `page.dart`. */
   open() {
     return this.call('open');
   }
@@ -762,7 +762,7 @@ const CASES = {
 
         expectEqual(await moved, 'opfsLocks', 'storage of the tab that moved');
         expectEqual(await moving.rows(), 'a', "the moving tab's rows");
-        expectEqual(await failed, 'IN USE', 'the tab whose move failed');
+        expectEqual(await failed, 'GAVE WAY', 'the tab whose move failed');
       },
     ]),
     [
@@ -807,7 +807,7 @@ const CASES = {
         await moving.page.evaluate(() => globalThis.finishTheCopy());
 
         expectEqual(await moved, 'opfsLocks', 'storage of the tab that moved');
-        expectEqual(await waited, 'IN USE', 'the tab that waited');
+        expectEqual(await waited, 'GAVE WAY', 'the tab that waited');
         expectEqual(await waiting.open(), 'opfsLocks', 'its retry');
         expectEqual(await waiting.rows(), 'a', "the retry's rows");
       },
@@ -836,7 +836,7 @@ const CASES = {
         await plain.queuedFor('shared');
         await moving.page.evaluate(() => globalThis.finishTheCopy());
 
-        expectEqual(await opened, 'IN USE', 'the tab that moves nothing');
+        expectEqual(await opened, 'GAVE WAY', 'the tab that moves nothing');
         // Not checked: the moving tab's open doesn't settle in this case,
         // with or without the check above, even once both tabs without
         // isolation are closed.
