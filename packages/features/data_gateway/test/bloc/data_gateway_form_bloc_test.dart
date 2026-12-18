@@ -408,6 +408,10 @@ void main() {
         bgg.copyWith(id: 'dg_2', connectionPort: 50052),
         bgg.copyWith(id: 'dg_2', description: "Someone else's"),
         bgg.copyWith(id: 'dg_2', description: null),
+        // An add sends the None auth type, so a row with credentials
+        // was there before it.
+        bgg.copyWith(id: 'dg_2', authType: DataGatewayAuthType.bearer),
+        bgg.copyWith(id: 'dg_2', authType: DataGatewayAuthType.mutualTls),
       ];
       for (final other in others) {
         remote

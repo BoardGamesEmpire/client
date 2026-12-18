@@ -258,6 +258,9 @@ class DataGatewayFormBloc
 
   /// The row an add made, or null if none holds every value [input] sent.
   ///
+  /// An add also sends the None auth type (see [DataGatewayInput]), so a row
+  /// with credentials was already there.
+  ///
   /// Reads every page, as the row may be past the first. The walk ends at the
   /// envelope's last page, so one that never says it is done can't hold the
   /// form.
@@ -267,6 +270,7 @@ class DataGatewayFormBloc
       final result = await _remote.fetchPage(page: page);
       for (final row in result.items) {
         if (row.name.trim() == input.name &&
+            row.authType == DataGatewayAuthType.none &&
             DataGatewayChanges.between(row, input).isEmpty) {
           return row;
         }
