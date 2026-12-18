@@ -314,11 +314,29 @@
   },
   "dataGatewayFormFailed": "We couldn't save this data gateway. Try again.",
   "@dataGatewayFormFailed": {
-    "description": "Shown on the form when a save failed for any other reason: the server was unreachable, refused the values, or answered with an error. Deliberately names no cause."
+    "description": "Shown on the form when a save failed for any other reason: the server refused the values, or answered with an error. A save that got no answer at all is not this: it says dataGatewayFormUnconfirmed. Deliberately names no cause."
+  },
+  "dataGatewayFormUnconfirmed": "We couldn't confirm the save. Check the data gateways list before trying again.",
+  "@dataGatewayFormUnconfirmed": {
+    "description": "Shown on the form when a save got no answer (a timeout, a dropped connection or a proxy's 502, 503 or 504) and reading the server again did not show it either (#566). The server may have saved it, so it names no failure and sends the user to the list before they send it twice."
   },
   "dataGatewayAddFailedLate": "We couldn't add the data gateway.",
   "@dataGatewayAddFailedLate": {
     "description": "SnackBar over whatever page the user went to, when they left the add form while the add was in flight and it failed for any reason but the user's role (#464). Read away from the form, so it names no field and doesn't ask the user to try again: the form and what they typed are gone."
+  },
+  "dataGatewayAddUnconfirmedLate": "We couldn't confirm the data gateway was added. Check the list.",
+  "@dataGatewayAddUnconfirmedLate": {
+    "description": "SnackBar over whatever page the user went to, when they left the add form while the add was in flight, it got no answer, and reading the server again did not show it (#566). The server may have saved it, so it names no failure. Read away from the form, so it points at the list instead of asking the user to try again."
+  },
+  "dataGatewaySaveUnconfirmedLate": "We couldn't confirm your changes to {name}. Check the list.",
+  "@dataGatewaySaveUnconfirmedLate": {
+    "description": "SnackBar over whatever page the user went to, when they left the edit form while the save was in flight, it got no answer, and reading the server again did not show it (#566). {name} is the data gateway's name as the form opened on it. The server may have saved it, so it names no failure. Read away from the form, so it points at the list instead of asking the user to try again.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "BGG"
+      }
+    }
   },
   "dataGatewaySaveFailedLate": "We couldn't save your changes to {name}.",
   "@dataGatewaySaveFailedLate": {
@@ -368,7 +386,7 @@
   },
   "dataGatewayAdded": "Added {name}.",
   "@dataGatewayAdded": {
-    "description": "Message after a data gateway was added and the server did not try to connect to it. Also shown over whatever page the user went to, when they left the form while the add was in flight (#464).",
+    "description": "Message after a data gateway was added and the server did not try to connect to it. Also shown when the add got no answer and reading the server again found it (#566): then it isn't known whether it connected, so the message must not say it wasn't connected. Also shown over whatever page the user went to, when they left the form while the add was in flight (#464).",
     "placeholders": {
       "name": {
         "type": "String",

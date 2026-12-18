@@ -16,8 +16,9 @@ import 'package:ui/ui.dart';
 ///
 /// Decoupled from DI like the list screen. A save confirms itself in a
 /// SnackBar and then calls [onDone], because the confirmation has to outlive
-/// the route the way the household create flow's does (#191). Every failure
-/// stays on the form, above the submit it answers.
+/// the route the way the household create flow's does (#191). Every failure,
+/// and a save that can't be confirmed (#566), stays on the form, above the
+/// submit it answers.
 ///
 /// ## A save that outlives the form
 ///
@@ -25,12 +26,13 @@ import 'package:ui/ui.dart';
 /// away from still ends (#464). Left while one is under way, by the back
 /// button or by a `go` to another row, the bloc is kept until the save
 /// settles. Then a SnackBar over whatever page is showing says it was saved,
-/// or, since the form's banner went with it, that it failed, and the bloc
-/// closes, through `closeWhenSettled`. One that settles while the route is
-/// still on its way out is said the same way. That late outcome never calls
-/// [onDone]: the user has already gone somewhere. No outcome is said once
-/// [session] has ended, whether the form is gone or still leaving: it is no
-/// news to whoever signs in next (#694). The bloc closes either way.
+/// or, since the form's banner went with it, that it failed or couldn't be
+/// confirmed (#566), and the bloc closes, through `closeWhenSettled`. One
+/// that settles while the route is still on its way out is said the same
+/// way. That late outcome never calls [onDone]: the user has already gone
+/// somewhere. No outcome is said once [session] has ended, whether the form
+/// is gone or still leaving: it is no news to whoever signs in next (#694).
+/// The bloc closes either way.
 ///
 /// ## Access
 ///
@@ -207,20 +209,30 @@ class _DataGatewayFormOwnerState extends State<_DataGatewayFormOwner> {
 
 /// What is said of a save that settled once the user had left the form,
 /// after it went or while it was going (#464), or null for a state that is
-/// no outcome: a save as the listener says it, and a failure, whose banner
-/// went with the form, as a bar that names what wasn't saved and asks
-/// nothing of a form that is gone.
+/// no outcome: a save as the listener says it, and a failure or a save that
+/// couldn't be confirmed (#566), whose banner went with the form, as a bar
+/// that names what wasn't saved, or what couldn't be confirmed, and asks
+/// nothing of a form that is gone. An unconfirmed save points at the list
+/// rather than saying it failed, since the server may have kept it.
 ///
 /// A refusal for the user's role is said as the role's refusal, as on the
 /// form. An add that fails once access no longer allows it settles as
 /// [DataGatewayFormDenied], not as a failure: the form would have shown
 /// access-denied in its place. Said late, it is that refusal too, since
-/// trying again would fail the same way.
+/// trying again would fail the same way. An add that couldn't be confirmed
+/// is said as unconfirmed whatever access does, since it may have happened.
 String? _outcomeOf(DataGatewayLocalizations l10n, DataGatewayFormState state) =>
     switch (state) {
       DataGatewayFormSaved() => _savedMessage(l10n, state),
       DataGatewayFormEditing(failure: DataGatewayFormFailure.refused) ||
       DataGatewayFormDenied() => l10n.dataGatewayChangeRefused,
+      DataGatewayFormEditing(
+        failure: DataGatewayFormFailure.unconfirmed,
+        :final original?,
+      ) =>
+        l10n.dataGatewaySaveUnconfirmedLate(original.name),
+      DataGatewayFormEditing(failure: DataGatewayFormFailure.unconfirmed) =>
+        l10n.dataGatewayAddUnconfirmedLate,
       DataGatewayFormEditing(failure: != null, :final original?) =>
         l10n.dataGatewaySaveFailedLate(original.name),
       DataGatewayFormEditing(failure: != null) => l10n.dataGatewayAddFailedLate,
@@ -313,6 +325,7 @@ class _DataGatewayFormViewState extends State<_DataGatewayFormView> {
     DataGatewayFormFailure.nameInUse => l10n.dataGatewayFormNameInUse,
     DataGatewayFormFailure.gone => l10n.dataGatewayFormGone,
     DataGatewayFormFailure.refused => l10n.dataGatewayChangeRefused,
+    DataGatewayFormFailure.unconfirmed => l10n.dataGatewayFormUnconfirmed,
     DataGatewayFormFailure.failed => l10n.dataGatewayFormFailed,
   };
 

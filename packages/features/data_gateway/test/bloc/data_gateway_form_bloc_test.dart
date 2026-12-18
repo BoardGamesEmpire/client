@@ -105,7 +105,7 @@ void main() {
 
     blocTest<DataGatewayFormBloc, DataGatewayFormState>(
       'any other failure keeps the form and says the save failed',
-      setUp: () => remote.onCreate = (_) async => throw unreachable(),
+      setUp: () => remote.onCreate = (_) async => throw serverError(),
       build: creating,
       act: (bloc) => bloc
         ..add(const DataGatewayFormStarted())
@@ -139,7 +139,7 @@ void main() {
 
     blocTest<DataGatewayFormBloc, DataGatewayFormState>(
       'editing the form retires a failure it showed',
-      setUp: () => remote.onCreate = (_) async => throw unreachable(),
+      setUp: () => remote.onCreate = (_) async => throw serverError(),
       build: creating,
       act: (bloc) async {
         bloc
@@ -293,6 +293,411 @@ void main() {
         const DataGatewayFormLoadFailed(),
       ],
     );
+  });
+
+  group('a save with no answer (#566)', () {
+    const noAnswers = <int?>[null, 502, 503, 504];
+
+    DataGatewayTransientException noAnswer([int? status]) =>
+        DataGatewayTransientException('no answer', statusCode: status);
+
+    /// Opens an add and submits [input], returning the states after the
+    /// form opened.
+    Future<List<DataGatewayFormState>> add() async {
+      final bloc = creating();
+      addTearDown(bloc.close);
+      final states = <DataGatewayFormState>[];
+      final sub = bloc.stream.listen(states.add);
+      addTearDown(sub.cancel);
+      bloc.add(const DataGatewayFormStarted());
+      await pumpEventQueue();
+      states.clear();
+      bloc.add(const DataGatewayFormSubmitted(input));
+      await pumpEventQueue();
+      return states;
+    }
+
+    /// Opens an edit of [bgg] whose first read answers [bgg] and whose
+    /// second, after the save, runs [reread]; then submits a new port.
+    Future<List<DataGatewayFormState>> edit(
+      Future<DataGateway> Function() reread,
+    ) async {
+      var reads = 0;
+      remote.onFetchOne = (_) => reads++ == 0 ? Future.value(bgg) : reread();
+      final bloc = editing('dg_1');
+      addTearDown(bloc.close);
+      final states = <DataGatewayFormState>[];
+      final sub = bloc.stream.listen(states.add);
+      addTearDown(sub.cancel);
+      bloc.add(const DataGatewayFormStarted());
+      await pumpEventQueue();
+      states.clear();
+      bloc.add(DataGatewayFormSubmitted(input.copyWith(connectionPort: 50060)));
+      await pumpEventQueue();
+      return states;
+    }
+
+    DataGatewayFormEditing unsaved(
+      DataGatewayFormFailure failure, {
+      DataGateway? original,
+    }) => DataGatewayFormEditing(
+      original: original,
+      maySave: true,
+      accessKnown: true,
+      failure: failure,
+    );
+
+    test(
+      'an add with no answer that the server kept reads as saved (#566)',
+      () async {
+        for (final status in noAnswers) {
+          remote
+            ..calls.clear()
+            ..onCreate = ((_) async => throw noAnswer(status))
+            ..listing([bgg]);
+
+          final states = await add();
+
+          expect(states.last, isA<DataGatewayFormSaved>(), reason: '$status');
+          final saved = states.last as DataGatewayFormSaved;
+          expect(saved.created, isTrue, reason: '$status');
+          expect(saved.result.dataGateway, bgg, reason: '$status');
+          expect(saved.result.connectionAttempt, isNull, reason: '$status');
+          expect(
+            states.whereType<DataGatewayFormEditing>().every(
+              (s) => s.submitting,
+            ),
+            isTrue,
+            reason: 'stays submitting while it reads again: $status',
+          );
+          expect(remote.calls, ['create(BGG)', 'fetchPage(1, 100)']);
+        }
+      },
+    );
+
+    test('an add with no answer is found past the first page', () async {
+      remote
+        ..onCreate = ((_) async => throw noAnswer(504))
+        ..onFetchPage = (page, _) async => page == 1
+            ? pageOf(
+                [gateway('dg_9', name: 'Other')],
+                hasMore: true,
+                totalPages: 2,
+              )
+            : pageOf([bgg], page: 2, totalPages: 2);
+
+      final states = await add();
+
+      expect(
+        states.last,
+        DataGatewayFormSaved(
+          result: DataGatewayChangeResult(dataGateway: bgg),
+          created: true,
+        ),
+      );
+      expect(remote.calls, [
+        'create(BGG)',
+        'fetchPage(1, 100)',
+        'fetchPage(2, 100)',
+      ]);
+    });
+
+    test('another data gateway with the name is not this add', () async {
+      final others = [
+        bgg.copyWith(id: 'dg_2', connectionUrl: 'other.internal'),
+        bgg.copyWith(id: 'dg_2', connectionPort: 50052),
+        bgg.copyWith(id: 'dg_2', description: "Someone else's"),
+        bgg.copyWith(id: 'dg_2', description: null),
+        // An add sends the None auth type, so a row with credentials
+        // was there before it.
+        bgg.copyWith(id: 'dg_2', authType: DataGatewayAuthType.bearer),
+        bgg.copyWith(id: 'dg_2', authType: DataGatewayAuthType.mutualTls),
+      ];
+      for (final other in others) {
+        remote
+          ..onCreate = ((_) async => throw noAnswer())
+          ..listing([other]);
+
+        final states = await add();
+
+        expect(
+          states.last,
+          unsaved(DataGatewayFormFailure.unconfirmed),
+          reason: '$other',
+        );
+      }
+    });
+
+    test("a page walk stops after the envelope's last page", () async {
+      remote
+        ..onCreate = ((_) async => throw noAnswer())
+        ..onFetchPage = (page, _) async => pageOf(
+          [gateway('dg_$page')],
+          page: page,
+          hasMore: true,
+          totalPages: 3,
+        );
+
+      final states = await add();
+
+      expect(states.last, unsaved(DataGatewayFormFailure.unconfirmed));
+      expect(
+        remote.calls.where((c) => c.startsWith('fetchPage')),
+        hasLength(3),
+      );
+    });
+
+    test("a page walk stops at the list read's page bound", () async {
+      remote
+        ..onCreate = ((_) async => throw noAnswer())
+        ..onFetchPage = (page, _) async => pageOf(
+          [gateway('dg_$page')],
+          page: page,
+          hasMore: true,
+          totalPages: 1000,
+        );
+
+      final states = await add();
+
+      expect(states.last, unsaved(DataGatewayFormFailure.unconfirmed));
+      expect(
+        remote.calls.where((c) => c.startsWith('fetchPage')),
+        hasLength(dataGatewayListMaxPages),
+      );
+    });
+
+    test('a 500 is an answer: failed, and nothing is read again', () async {
+      remote.onCreate = (_) async => throw noAnswer(500);
+
+      final states = await add();
+
+      expect(states.last, unsaved(DataGatewayFormFailure.failed));
+      expect(remote.calls, ['create(BGG)']);
+    });
+
+    test('an edit with no answer reads as saved when the row holds what was '
+        'sent', () async {
+      for (final status in noAnswers) {
+        remote.onUpdate = (_, _) async => throw noAnswer(status);
+
+        final row = bgg.copyWith(
+          connectionPort: 50060,
+          description: 'Changed by someone else',
+        );
+        final states = await edit(() async => row);
+
+        expect(
+          states.last,
+          DataGatewayFormSaved(
+            result: DataGatewayChangeResult(dataGateway: row),
+            created: false,
+          ),
+          reason: '$status',
+        );
+      }
+    });
+
+    test('an edit with no answer is unconfirmed when the row holds the old '
+        'value', () async {
+      remote.onUpdate = (_, _) async => throw noAnswer(503);
+
+      final states = await edit(() async => bgg);
+
+      expect(
+        states.last,
+        unsaved(DataGatewayFormFailure.unconfirmed, original: bgg),
+      );
+    });
+
+    test('an edit with no answer is gone when the row is', () async {
+      remote.onUpdate = (_, _) async => throw noAnswer();
+
+      final states = await edit(
+        () async =>
+            throw const DataGatewayNotFoundException('gone', statusCode: 404),
+      );
+
+      expect(states.last, unsaved(DataGatewayFormFailure.gone, original: bgg));
+    });
+
+    test('a re-read that fails leaves the save unconfirmed, and it can be '
+        'sent again', () async {
+      remote
+        ..onCreate = ((_) async => throw noAnswer(502))
+        ..onFetchPage = ((_, _) async => throw unreachable());
+
+      final states = await add();
+
+      final last = states.last as DataGatewayFormEditing;
+      expect(last.failure, DataGatewayFormFailure.unconfirmed);
+      expect(last.submitting, isFalse);
+      expect(last.maySave, isTrue);
+    });
+
+    test('a refused re-read of an add asks access again, and the save stays '
+        'unconfirmed', () async {
+      remote
+        ..onCreate = ((_) async => throw noAnswer())
+        ..onFetchPage = ((_, _) async => throw forbidden());
+
+      final states = await add();
+
+      expect(states.last, unsaved(DataGatewayFormFailure.unconfirmed));
+      expect(access.refreshCount, 1);
+    });
+
+    test('a refused re-read of an edit asks access again, and the save stays '
+        'unconfirmed', () async {
+      remote.onUpdate = (_, _) async => throw noAnswer();
+
+      final states = await edit(() async => throw forbidden());
+
+      expect(
+        states.last,
+        unsaved(DataGatewayFormFailure.unconfirmed, original: bgg),
+      );
+      expect(access.refreshCount, 1);
+    });
+
+    group('access falls while the re-read is out', () {
+      /// Opens the form, submits, and holds the re-read on [reread] until
+      /// access has fallen to read only. Returns the states after the submit.
+      Future<List<DataGatewayFormState>> fallDuringReread({
+        required bool editingRow,
+        required Completer<void> reread,
+        required List<DataGateway> found,
+      }) async {
+        final readOnly = FakeCallerAccessRepository.dataGateway(
+          read: AccessExtent.all,
+        );
+        remote.calls.clear();
+        if (editingRow) {
+          var reads = 0;
+          remote
+            ..onUpdate = ((_, _) async => throw noAnswer())
+            ..onFetchOne = ((_) async {
+              if (reads++ == 0) return bgg;
+              await reread.future;
+              return found.isEmpty ? bgg : found.single;
+            });
+        } else {
+          remote
+            ..onCreate = ((_) async => throw noAnswer())
+            ..onFetchPage = ((_, _) async {
+              await reread.future;
+              return pageOf(found);
+            });
+        }
+        final bloc = editingRow ? editing('dg_1') : creating();
+        addTearDown(bloc.close);
+        final states = <DataGatewayFormState>[];
+        final sub = bloc.stream.listen(states.add);
+        addTearDown(sub.cancel);
+        bloc.add(const DataGatewayFormStarted());
+        await pumpEventQueue();
+        states.clear();
+        bloc.add(
+          DataGatewayFormSubmitted(
+            editingRow ? input.copyWith(connectionPort: 50060) : input,
+          ),
+        );
+        await pumpEventQueue();
+        access.current = readOnly;
+        await pumpEventQueue();
+        reread.complete();
+        await pumpEventQueue();
+        return states;
+      }
+
+      // Not access-denied, as other failed adds are: the add may be on the
+      // server, and the user is still sent to the list to check.
+      test('an add that is not found stays unconfirmed, with the save '
+          'withdrawn', () async {
+        final states = await fallDuringReread(
+          editingRow: false,
+          reread: Completer<void>(),
+          found: [],
+        );
+
+        expect(
+          states.last,
+          const DataGatewayFormEditing(
+            accessKnown: true,
+            failure: DataGatewayFormFailure.unconfirmed,
+          ),
+        );
+      });
+
+      test('a later change of access that still refuses create keeps an '
+          "unconfirmed add's message", () async {
+        final states = await fallDuringReread(
+          editingRow: false,
+          reread: Completer<void>(),
+          found: [],
+        );
+        access.current = FakeCallerAccessRepository.dataGateway();
+        await pumpEventQueue();
+
+        expect(
+          states.last,
+          const DataGatewayFormEditing(
+            accessKnown: true,
+            failure: DataGatewayFormFailure.unconfirmed,
+          ),
+        );
+      });
+
+      test('an add that is found is still saved: a save in flight answers for '
+          'itself', () async {
+        final states = await fallDuringReread(
+          editingRow: false,
+          reread: Completer<void>(),
+          found: [bgg],
+        );
+
+        expect(
+          states.last,
+          DataGatewayFormSaved(
+            result: DataGatewayChangeResult(dataGateway: bgg),
+            created: true,
+          ),
+        );
+      });
+
+      test('an edit that is not confirmed no longer offers the save', () async {
+        final states = await fallDuringReread(
+          editingRow: true,
+          reread: Completer<void>(),
+          found: [],
+        );
+
+        expect(
+          states.last,
+          DataGatewayFormEditing(
+            original: bgg,
+            accessKnown: true,
+            failure: DataGatewayFormFailure.unconfirmed,
+          ),
+        );
+      });
+
+      test('an edit that is found is still saved', () async {
+        final row = bgg.copyWith(connectionPort: 50060);
+        final states = await fallDuringReread(
+          editingRow: true,
+          reread: Completer<void>(),
+          found: [row],
+        );
+
+        expect(
+          states.last,
+          DataGatewayFormSaved(
+            result: DataGatewayChangeResult(dataGateway: row),
+            created: false,
+          ),
+        );
+      });
+    });
   });
 
   group('what the caller may do (#456)', () {
@@ -663,7 +1068,7 @@ void main() {
           read: AccessExtent.all,
         );
         await pumpEventQueue();
-        pending.completeError(unreachable());
+        pending.completeError(serverError());
         await pumpEventQueue();
       },
       skip: 3,
@@ -689,7 +1094,7 @@ void main() {
           read: AccessExtent.all,
         );
         await pumpEventQueue();
-        pending.completeError(unreachable());
+        pending.completeError(serverError());
         await pumpEventQueue();
       },
       skip: 3,

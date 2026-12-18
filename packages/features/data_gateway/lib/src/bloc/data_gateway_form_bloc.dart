@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:data_gateway/src/access/data_gateway_directory.dart';
 import 'package:data_gateway/src/access/read_allowed_since.dart';
 import 'package:data_gateway/src/bloc/data_gateway_form_event.dart';
 import 'package:data_gateway/src/bloc/data_gateway_form_state.dart';
@@ -46,6 +47,23 @@ import 'package:observability/observability.dart';
 /// 502 from a proxy, and nothing else asks again until a rehydrate trigger.
 /// The server has just answered this caller, so an ask now is likely to be
 /// answered too.
+///
+/// ## A save with no answer
+///
+/// A save whose answer never arrives (a timeout, a dropped connection, a
+/// proxy's 502, 503 or 504) has an unknown outcome: the server may have kept
+/// it (#566). The form stays submitting while it reads the server again, as
+/// the DataGateway page does after an interview with no answer (#457). An add
+/// is saved if some row holds every value that was sent, the name alone being
+/// no proof: another DataGateway may have it. An edit is saved if its row
+/// holds every changed value. Anything else, the read failing included, is
+/// [DataGatewayFormFailure.unconfirmed]. A 500 is an answer, not this: until
+/// backend#754 it is how a name already in use arrives.
+///
+/// An unconfirmed add stays one when access no longer allows create, rather
+/// than closing as [DataGatewayFormDenied] as other failed adds do: the add
+/// may be on the server, and the user is still sent to the list. The save
+/// is withdrawn all the same.
 class DataGatewayFormBloc
     extends Bloc<DataGatewayFormEvent, DataGatewayFormState> {
   DataGatewayFormBloc({
@@ -180,17 +198,103 @@ class DataGatewayFormBloc
         error: error,
         stackTrace: stackTrace,
       );
-      emit(_unsaved(editing, DataGatewayFormFailure.failed));
+      emit(
+        _gotNoAnswer(error)
+            ? await _readAgain(editing, event.input, changes)
+            : _unsaved(editing, DataGatewayFormFailure.failed),
+      );
     }
   }
 
-  /// [editing] after a save that did not happen. It offers the save again
-  /// only if the caller's access still allows it: access that fell while
-  /// the save was in flight has withdrawn it, and has closed an add.
+  /// Whether [error] says the request got no answer from the API (#566): no
+  /// status, or a proxy's 502, 503 or 504. A 500 is an answer.
+  static bool _gotNoAnswer(Object error) =>
+      error is DataGatewayTransientException &&
+      switch (error.statusCode) {
+        null || 502 || 503 || 504 => true,
+        _ => false,
+      };
+
+  /// What a save with no answer came to, from reading the server again
+  /// (#566). Never throws.
+  Future<DataGatewayFormState> _readAgain(
+    DataGatewayFormEditing editing,
+    DataGatewayInput input,
+    DataGatewayChanges? changes,
+  ) async {
+    final original = editing.original;
+    try {
+      if (original == null) {
+        final row = await _findAdded(input);
+        if (row != null) {
+          return DataGatewayFormSaved(
+            result: DataGatewayChangeResult(dataGateway: row),
+            created: true,
+          );
+        }
+      } else {
+        final row = await _remote.fetchOne(original.id);
+        if (changes!.heldBy(row)) {
+          return DataGatewayFormSaved(
+            result: DataGatewayChangeResult(dataGateway: row),
+            created: false,
+          );
+        }
+      }
+    } on DataGatewayNotFoundException {
+      return _unsaved(editing, DataGatewayFormFailure.gone);
+    } on DataGatewayForbiddenException catch (error, stackTrace) {
+      // The refusal is the server's word that the access answer here may be
+      // out of date: see Access in the class doc. The save stays unconfirmed.
+      unawaited(_access?.refresh());
+      _logger.warn(
+        'DataGateway read after a save with no answer was refused',
+        error: error,
+        stackTrace: stackTrace,
+      );
+    } on Object catch (error, stackTrace) {
+      _logger.warn(
+        'DataGateway read after a save with no answer failed',
+        error: error,
+        stackTrace: stackTrace,
+      );
+    }
+    return _unsaved(editing, DataGatewayFormFailure.unconfirmed);
+  }
+
+  /// The row an add made, or null if none holds every value [input] sent.
+  ///
+  /// An add also sends the None auth type (see [DataGatewayInput]), so a row
+  /// with credentials was already there.
+  ///
+  /// Reads every page, as the row may be past the first. The walk ends at the
+  /// envelope's last page, and at [dataGatewayListMaxPages] as the list does,
+  /// so one that never says it is done can't hold the form.
+  Future<DataGateway?> _findAdded(DataGatewayInput input) async {
+    for (var page = 1; page <= dataGatewayListMaxPages; page++) {
+      // The page size is the largest the server allows.
+      final result = await _remote.fetchPage(page: page);
+      for (final row in result.items) {
+        if (row.name.trim() == input.name &&
+            row.authType == DataGatewayAuthType.none &&
+            DataGatewayChanges.between(row, input).isEmpty) {
+          return row;
+        }
+      }
+      if (!result.meta.hasMore || page >= result.meta.totalPages) return null;
+    }
+    return null;
+  }
+
+  /// [editing] after a save that did not happen, or that can't be confirmed
+  /// (#566). It offers the save again only if the caller's access still
+  /// allows it: access that fell while the save was in flight has withdrawn
+  /// it, and has closed an add, unless the add is unconfirmed (see the class
+  /// doc).
   DataGatewayFormState _unsaved(
     DataGatewayFormEditing editing,
     DataGatewayFormFailure failure,
-  ) => _addDenied
+  ) => _addDenied && failure != DataGatewayFormFailure.unconfirmed
       ? const DataGatewayFormDenied()
       : editing.next(
           maySave: _maySave,
@@ -210,7 +314,8 @@ class DataGatewayFormBloc
   /// Keeps the open form in step with the caller's access (#456).
   ///
   /// An add shows access-denied once its answer is known not to allow
-  /// create, and opens again once it does. Any form offers the save as its
+  /// create, and opens again once it does; an unconfirmed add keeps saying
+  /// so (see the class doc). Any form offers the save as its
   /// answer rises and withdraws it as it falls, and says why it has none once
   /// the answer is known. A save already in flight runs on and answers for
   /// itself.
@@ -235,6 +340,7 @@ class DataGatewayFormBloc
       }
       if (editing is DataGatewayFormEditing &&
           !editing.submitting &&
+          editing.failure != DataGatewayFormFailure.unconfirmed &&
           _addDenied) {
         return emit(const DataGatewayFormDenied());
       }

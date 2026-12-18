@@ -55,7 +55,8 @@ final class DataGatewayFormEditing extends DataGatewayFormState {
   /// (#456).
   final bool accessKnown;
 
-  /// Why the last save did not happen, until the user edits the form.
+  /// Why the last save did not happen, or can't be confirmed (#566), until
+  /// the user edits the form.
   final DataGatewayFormFailure? failure;
 
   /// The form after one step of a save. The row, and what access says,
@@ -84,7 +85,7 @@ final class DataGatewayFormEditing extends DataGatewayFormState {
   ];
 }
 
-/// Why a save did not happen.
+/// Why a save did not happen, or can't be confirmed to have.
 enum DataGatewayFormFailure {
   /// An edit changed nothing. Nothing was sent: the server refuses an empty
   /// update.
@@ -105,8 +106,15 @@ enum DataGatewayFormFailure {
   /// here, above it, or the user would get no answer at all.
   refused,
 
-  /// The request got no answer that says anything, or the server refused the
-  /// values.
+  /// The save got no answer, and reading again didn't show it (#566): the
+  /// server may or may not have it, or the read failed too. The user is sent
+  /// to the list rather than told it failed, since it may not have.
+  unconfirmed,
+
+  /// Any other failure: the server refused the values or answered with an
+  /// error, a 500 included, or answered 2xx with a body this device could
+  /// not read, in which case the save did happen. A save that got no answer
+  /// at all is [unconfirmed], not this.
   failed,
 }
 

@@ -176,13 +176,14 @@ PaginatedResult<DataGateway> pageOf(
   List<DataGateway> rows, {
   int page = 1,
   bool hasMore = false,
+  int totalPages = 1,
 }) => PaginatedResult(
   items: rows,
   meta: PaginationMeta(
     page: page,
     limit: DataGatewayRemoteDataSource.maxPageSize,
     total: rows.length,
-    totalPages: 1,
+    totalPages: totalPages,
     hasMore: hasMore,
   ),
 );
@@ -240,3 +241,10 @@ DataGatewayForbiddenException forbidden() =>
 
 DataGatewayTransientException unreachable() =>
     const DataGatewayTransientException('unreachable');
+
+/// The server answered, and said the save failed: not "no answer" (#566).
+DataGatewayTransientException serverError() =>
+    const DataGatewayTransientException(
+      'server error',
+      statusCode: 500,
+    );
