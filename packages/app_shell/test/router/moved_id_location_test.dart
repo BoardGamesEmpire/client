@@ -372,7 +372,10 @@ void main() {
   });
 
   // Until the next frame the navigator still has the page the push made, so
-  // the first pop answers the push itself.
+  // the first pop answers the push itself. It can't take the replacement page
+  // away, whose completer is not the push's: that one waits for a second pop.
+  // Back needing a second press in that one frame is the cost of the replace,
+  // as the pull request says; this pins it, and that the push is answered once.
   testWidgets('pops in the frame the address changes in answer once', (
     tester,
   ) async {
@@ -387,12 +390,16 @@ void main() {
     expect(router.state.uri.path, '/c/server');
     router.pop('first');
     await tester.pumpAndSettle();
-    if (router.canPop()) router.pop('second');
+    expect(answers, ['first']);
+    expect(router.state.uri.path, '/c/server');
+
+    router.pop('second');
     await tester.pumpAndSettle();
 
     expect(tester.takeException(), isNull);
     expect(answers, ['first']);
     expect(router.state.uri.path, '/c');
+    expect(router.canPop(), isFalse);
   });
 
   testWidgets('moves that loop settle', (tester) async {
