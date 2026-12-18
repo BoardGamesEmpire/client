@@ -22,6 +22,7 @@ library;
 export 'src/composition/web_database_exclusivity.dart';
 export 'src/composition/web_database_in_use.dart';
 export 'src/composition/web_database_open_failure.dart';
+export 'src/composition/web_database_opener.dart';
 export 'src/composition/web_storage_installer.dart';
 
 export 'src/databases/wasm_executor_factory.dart';

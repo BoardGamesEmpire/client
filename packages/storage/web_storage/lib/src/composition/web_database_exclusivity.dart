@@ -5,6 +5,9 @@ import 'dart:js_interop_unsafe';
 import 'package:web/web.dart' as web;
 
 /// What asking to be a database's only tab came to (#686).
+///
+/// With [WebDatabaseHoldMode.shared], what asking to have it alongside the
+/// other tabs that have it shared came to (#1111).
 sealed class WebDatabaseHold {
   const WebDatabaseHold();
 }
@@ -32,23 +35,37 @@ final class WebDatabaseHoldUnavailable extends WebDatabaseHold {
   const WebDatabaseHoldUnavailable();
 }
 
-/// Lets one tab at a time have a database (#686).
+/// How a tab holds a database (#1111).
+enum WebDatabaseHoldMode {
+  /// The only tab. Keeps every other tab out, shared or not.
+  exclusive,
+
+  /// One of any number of tabs. Keeps out only an [exclusive] hold: a tab that
+  /// is about to move the database to OPFS.
+  shared,
+}
+
+/// Lets one tab at a time have a database (#686), and keeps a tab that moves
+/// it to OPFS from doing so under another tab (#1111).
 ///
-/// `WebStorageInstaller` asks for it before the first query of a database on
-/// `unsafeIndexedDb`, where each tab works on its own copy of the database and
-/// writes it back over the others'.
+/// `WebDatabaseOpener` asks for the exclusive hold before the first query of a
+/// database on `unsafeIndexedDb`, where each tab works on its own copy of the
+/// database and writes it back over the others', and before a move to OPFS.
+/// It asks for the shared one on `sharedIndexedDb`, so that a tab about to
+/// move the database can tell that others have it open.
 abstract interface class WebDatabaseExclusivity {
-  /// Asks to be [databaseName]'s only tab, waiting up to [wait] for another
+  /// Asks to hold [databaseName] in [mode], waiting up to [wait] for another
   /// tab to let go. Answers, never throws.
   Future<WebDatabaseHold> acquire(
     String databaseName, {
     required Duration wait,
+    WebDatabaseHoldMode mode = WebDatabaseHoldMode.exclusive,
   });
 }
 
 /// A [WebDatabaseExclusivity] over the browser's Web Locks, which every tab of
-/// the origin shares: an exclusive lock named [lockName], held from the grant
-/// until the hold's `release`.
+/// the origin shares: a lock named [lockName], exclusive or shared as the mode
+/// asks, held from the grant until the hold's `release`.
 ///
 /// The browser drops a page's locks when the page goes, so a reload or a
 /// closed tab gives the hold back without a `release`. The wait is for that:
@@ -61,9 +78,14 @@ abstract interface class WebDatabaseExclusivity {
 /// hold can't be dropped or stolen on a freeze, because the frozen tab keeps
 /// its copy of the database and would write it back when it resumes.
 ///
+/// A frozen tab on `sharedIndexedDb` keeps its shared hold the same way, and
+/// so keeps another tab from moving the database to OPFS until it is closed
+/// (#1111): that tab opens on IndexedDB beside it. Moving under it would
+/// delete the copy the frozen tab writes to when it resumes.
+///
 /// A Flutter hot restart doesn't unload the page either, so the previous
-/// run's hold is never released and the restarted app finds the database in
-/// use. Reload the page instead.
+/// run's hold, shared or exclusive, is never released and the restarted app
+/// finds the database in use, or can't move it. Reload the page instead.
 ///
 /// The wait is a timer that aborts the request through an `AbortSignal`.
 /// Aborting withdraws a request that is still queued, so a tab that gave up
@@ -85,6 +107,7 @@ final class WebLocksDatabaseExclusivity implements WebDatabaseExclusivity {
   Future<WebDatabaseHold> acquire(
     String databaseName, {
     required Duration wait,
+    WebDatabaseHoldMode mode = WebDatabaseHoldMode.exclusive,
   }) {
     final locks = _locks ?? _navigatorLocks();
     if (locks == null) {
@@ -121,7 +144,7 @@ final class WebLocksDatabaseExclusivity implements WebDatabaseExclusivity {
       locks
           .request(
             lockName(databaseName),
-            web.LockOptions(signal: abort.signal),
+            web.LockOptions(mode: mode.name, signal: abort.signal),
             granted.toJS,
           )
           .toDart

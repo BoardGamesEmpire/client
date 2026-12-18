@@ -16,7 +16,9 @@ enum WebStoragePersistence {
   ///
   /// Both OPFS modes and the shared-worker IndexedDB mode: writes are
   /// serialized through one owner, so concurrent tabs cannot corrupt the
-  /// database.
+  /// database. A tab on the shared-worker IndexedDB mode also holds the
+  /// database's lock, shared, so that a tab moving it to OPFS can tell that
+  /// it is open (#1111).
   ///
   /// **Not a promise about eviction.** All three of these live in the
   /// origin's storage bucket, which a browser may clear under storage

@@ -89,9 +89,11 @@ Future<ActiveServerScope> buildWebServerScope({
 /// database.
 ///
 /// Throws [LocalDataInUseError] when the database is on `unsafeIndexedDb`
-/// and another tab holds it (#686): the bootstrap's in-use screen shows it,
-/// asks to close the other tabs, and never offers the reset for it. Nothing
-/// is registered then, the [CrossTabLock] included.
+/// and another tab holds it (#686), when another tab is moving it from
+/// IndexedDB to OPFS, or when this tab would move it, can't put that off, and
+/// another tab has it open (#1111): the bootstrap's in-use screen shows it,
+/// asks to close the other tabs, and never offers the reset for it. Nothing is
+/// registered then, the [CrossTabLock] included.
 ///
 /// [installer] replaces the production [WebStorageInstaller], for a test to
 /// open a database that lands on `unsafeIndexedDb` with another tab holding
@@ -115,13 +117,20 @@ Future<void> installWebStorage(
 }
 
 /// The browser's Web Locks as a [WebDatabaseExclusivity] that says so when it
-/// cannot take the hold (#686).
+/// cannot take the hold (#686, #1111).
 ///
 /// A tab with no hold to take (no `navigator.locks`, or a lock request that
-/// failed for a reason other than the wait running out) opens the database as
-/// it did before #686, and nothing else shows it. `web_storage` has no logger,
-/// by design, so the warning is made here, on the logger [reportWebStorage]
-/// uses. Every answer, the unavailable one included, passes through unchanged.
+/// failed for a reason other than the wait running out) opens the database
+/// without it, and nothing else shows it. `web_storage` has no logger, by
+/// design, so the note is made here, on the logger [reportWebStorage] uses.
+/// Every answer, the unavailable one included, passes through unchanged.
+///
+/// The exclusive hold is warned about: a tab without it can share the
+/// database with another when it shouldn't, and is not moved to OPFS. It is
+/// asked for ahead of a move, before any open, and after an open on
+/// `unsafeIndexedDb`, so its line says what each comes to without it. The
+/// shared hold is only noted, because a server on plain HTTP has no Web Locks
+/// and can't reach OPFS, so it would warn on every `sharedIndexedDb` load.
 @visibleForTesting
 final class WarnedWebDatabaseExclusivity implements WebDatabaseExclusivity {
   /// Wraps [_inner], the browser's Web Locks unless a test passes another.
@@ -135,14 +144,25 @@ final class WarnedWebDatabaseExclusivity implements WebDatabaseExclusivity {
   Future<WebDatabaseHold> acquire(
     String databaseName, {
     required Duration wait,
+    WebDatabaseHoldMode mode = WebDatabaseHoldMode.exclusive,
   }) async {
-    final hold = await _inner.acquire(databaseName, wait: wait);
+    final hold = await _inner.acquire(databaseName, wait: wait, mode: mode);
     if (hold is WebDatabaseHoldUnavailable) {
-      _logger.warn(
-        'this tab opened $databaseName without the one-tab hold (no Web '
-        'Locks in this browser context, or the lock request failed), so '
-        'another tab can open it too',
-      );
+      switch (mode) {
+        case WebDatabaseHoldMode.exclusive:
+          _logger.warn(
+            'opening $databaseName without the one-tab hold (no Web Locks in '
+            'this browser context, or the lock request failed): if this load '
+            'was to move it to OPFS, it stays on IndexedDB, and on '
+            'unsafeIndexedDb another tab can open it too',
+          );
+        case WebDatabaseHoldMode.shared:
+          _logger.info(
+            'this tab is on $databaseName without the shared hold (no Web '
+            'Locks in this browser context, or the lock request failed), so '
+            'a tab that moves it to OPFS cannot tell it is open',
+          );
+      }
     }
     return hold;
   }

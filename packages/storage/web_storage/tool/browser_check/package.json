@@ -1,0 +1,9 @@
+{
+  "name": "bge-web-storage-browser-check",
+  "version": "0.0.0",
+  "private": true,
+  "description": "What `check.mjs` needs to drive real Chrome and Firefox tabs over the web database (#323). Not a package: it only holds the pin and, in package-lock.json, every transitive version.",
+  "dependencies": {
+    "puppeteer-core": "24.43.1"
+  }
+}

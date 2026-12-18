@@ -1,10 +1,14 @@
-/// Another tab has the server database open, on storage where only one tab at
-/// a time may (#686).
+/// Another tab has the server database open, in a way that keeps this tab
+/// out (#686, #1111).
 ///
-/// Thrown by `WebStorageInstaller.install` when the database landed on
-/// `unsafeIndexedDb` and another tab held it for the whole wait. This tab
-/// closed its connection without reading or writing anything. Once the other
-/// tab closes, opening again reads what it wrote.
+/// Thrown by `WebStorageInstaller.install` when another tab held the database
+/// against this one for the whole wait: any other tab, when this tab is on
+/// `unsafeIndexedDb`; any tab on IndexedDB, when this tab would move the
+/// database to OPFS and can't put that off (`OpfsMove.notDeferrable`); and a
+/// tab that is moving it, or moved it while this one waited, when this one
+/// opens on IndexedDB. This tab closed its connection, if it had one, without
+/// reading or writing anything. Once the other tab closes, opening again reads
+/// what it wrote.
 ///
 /// Typed so the app layer can show the in-use screen, and not count it as a
 /// database that won't open.
