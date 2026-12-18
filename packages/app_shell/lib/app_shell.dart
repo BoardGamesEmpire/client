@@ -48,6 +48,7 @@ export 'src/router/app_router.dart';
 export 'src/screens/admin_dashboard_screen.dart';
 export 'src/screens/bootstrap_error_screen.dart';
 export 'src/screens/feedback_flow_screen.dart';
+export 'src/screens/home_customize_screen.dart';
 export 'src/screens/home_menu_entry.dart';
 export 'src/screens/home_screen.dart';
 export 'src/screens/home_sections.dart' show HomeSection;
