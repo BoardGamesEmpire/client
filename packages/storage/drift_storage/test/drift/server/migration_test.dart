@@ -28,6 +28,7 @@ import 'generated/schema_v24.dart' as v24;
 import 'generated/schema_v25.dart' as v25;
 import 'generated/schema_v26.dart' as v26;
 import 'generated/schema_v27.dart' as v27;
+import 'generated/schema_v28.dart' as v28;
 import 'generated/schema_v3.dart' as v3;
 import 'generated/schema_v4.dart' as v4;
 import 'generated/schema_v5.dart' as v5;
@@ -2552,6 +2553,41 @@ void main() {
             ),
           ],
         );
+      },
+    );
+  });
+
+  // Data-integrity coverage for v27 → v28 (#1369): the step creates
+  // `home_layouts`. It starts empty, so every user follows the default Home,
+  // and the table next to it that is also per user is untouched.
+  test('v27 to v28 creates home_layouts empty', () async {
+    void createItems(Batch batch, v27.DatabaseAtV27 oldDb) {
+      batch.insert(
+        oldDb.listLayouts,
+        const v27.ListLayoutsData(
+          userId: 'user_v27_1',
+          screen: 'games',
+          layout: 'thumbnails',
+        ),
+      );
+    }
+
+    await verifier.testWithDataIntegrity(
+      oldVersion: 27,
+      newVersion: 28,
+      createOld: v27.DatabaseAtV27.new,
+      createNew: v28.DatabaseAtV28.new,
+      openTestedDatabase: ServerDatabase.new,
+      createItems: createItems,
+      validateItems: (newDb) async {
+        expect(await newDb.select(newDb.homeLayouts).get(), isEmpty);
+        expect(await newDb.select(newDb.listLayouts).get(), const [
+          v28.ListLayoutsData(
+            userId: 'user_v27_1',
+            screen: 'games',
+            layout: 'thumbnails',
+          ),
+        ]);
       },
     );
   });

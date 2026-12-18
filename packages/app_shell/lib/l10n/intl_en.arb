@@ -198,6 +198,208 @@
   "@homeEmptyStateBody": {
     "description": "Body text of the home screen's empty state, pointing at the navigation drawer (#129). Deliberately does not enumerate the drawer's actions: the entry set is composed per platform and per session state (create-household appears only where the per-user household scope is installed, #135/#137), so naming actions here would promise unavailable ones and go stale as entries are added."
   },
+  "homeCustomizeAction": "Customize home page",
+  "@homeCustomizeAction": {
+    "description": "Tooltip and screen-reader name of the Home header's button that opens the Customize home page screen, where the user chooses and arranges Home's sections (#1369)."
+  },
+  "homeEmptiedTitle": "Your home page is empty",
+  "@homeEmptiedTitle": {
+    "description": "Title of the line Home shows when the user has hidden every section they could see (#1369). Not the welcome line, which is for a page with no sections to offer."
+  },
+  "homeEmptiedBody": "You've hidden every section.",
+  "@homeEmptiedBody": {
+    "description": "Body under homeEmptiedTitle, saying why Home is empty (#1369)."
+  },
+  "homeEmptiedAction": "Customize",
+  "@homeEmptiedAction": {
+    "description": "Button under homeEmptiedTitle that opens the Customize home page screen, where hidden sections can be added back (#1369)."
+  },
+  "homeCustomizeTitle": "Customize home page",
+  "@homeCustomizeTitle": {
+    "description": "App bar title of the Customize home page screen, where the user chooses and arranges Home's sections (#1369)."
+  },
+  "homeCustomizeLoading": "Loading your home page",
+  "@homeCustomizeLoading": {
+    "description": "What a screen reader hears while the Customize home page screen reads the user's saved layout (#1369). Nothing can be changed until it has."
+  },
+  "homeCustomizeUsingDefault": "Using the default home page",
+  "@homeCustomizeUsingDefault": {
+    "description": "On the Customize home page screen (#1369): the user has no layout of their own and sees the default. Also said when Use the default has just put them back on it."
+  },
+  "homeCustomizeCustomized": "You've customized your home page",
+  "@homeCustomizeCustomized": {
+    "description": "On the Customize home page screen (#1369): the user has a layout of their own."
+  },
+  "homeCustomizeUseDefault": "Use the default",
+  "@homeCustomizeUseDefault": {
+    "description": "Button on the Customize home page screen that deletes the user's own layout, so Home follows the default again (#1369)."
+  },
+  "homeCustomizeAlreadyDefault": "Already using the default home page",
+  "@homeCustomizeAlreadyDefault": {
+    "description": "Said when Use the default is pressed while the user has no layout of their own, so nothing changes (#1369)."
+  },
+  "homeCustomizeShownHeading": "On your home page",
+  "@homeCustomizeShownHeading": {
+    "description": "Heading of the Customize home page screen's group of sections Home shows, in Home's order (#1369)."
+  },
+  "homeCustomizeHiddenHeading": "Hidden",
+  "@homeCustomizeHiddenHeading": {
+    "description": "Heading of the Customize home page screen's group of sections the user hid, each with a button to add it back (#1369)."
+  },
+  "homeCustomizeUnavailableHeading": "Not available",
+  "@homeCustomizeUnavailableHeading": {
+    "description": "Heading of the Customize home page screen's group of saved sections this app can't show: one this version doesn't know, one whose plugin is off, or one the user may not read. Each has a button to remove it from the layout (#1369)."
+  },
+  "homeCustomizeUnknownSection": "Unknown section ({id})",
+  "@homeCustomizeUnknownSection": {
+    "description": "Name of a saved section this version of the app doesn't know, such as one from a newer version or a removed plugin, on the Customize home page screen (#1369). The id tells two of them apart.",
+    "placeholders": {
+      "id": {
+        "type": "String",
+        "example": "plugin.news.latest"
+      }
+    }
+  },
+  "homeCustomizeMoveUp": "Move {name} up",
+  "@homeCustomizeMoveUp": {
+    "description": "Tooltip and screen-reader name of the button that moves a section one place up on Home (#1369).",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "Your stats"
+      }
+    }
+  },
+  "homeCustomizeMoveDown": "Move {name} down",
+  "@homeCustomizeMoveDown": {
+    "description": "Tooltip and screen-reader name of the button that moves a section one place down on Home (#1369).",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "Your stats"
+      }
+    }
+  },
+  "homeCustomizeHide": "Hide {name}",
+  "@homeCustomizeHide": {
+    "description": "Tooltip and screen-reader name of the button that hides a section from Home, keeping its place (#1369).",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "Your stats"
+      }
+    }
+  },
+  "homeCustomizeAdd": "Add {name}",
+  "@homeCustomizeAdd": {
+    "description": "Tooltip and screen-reader name of the button that adds a hidden section back to Home, in the place it held (#1369).",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "Your stats"
+      }
+    }
+  },
+  "homeCustomizeRemove": "Remove {name}",
+  "@homeCustomizeRemove": {
+    "description": "Tooltip and screen-reader name of the button that removes a section the app can't show from the user's layout (#1369).",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "Your stats"
+      }
+    }
+  },
+  "homeCustomizeMoved": "{name} moved to {position} of {total}",
+  "@homeCustomizeMoved": {
+    "description": "Said after a section moves on the Customize home page screen (#1369): its new place among the sections Home shows.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "Your stats"
+      },
+      "position": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "homeCustomizeAlreadyFirst": "{name} is already first",
+  "@homeCustomizeAlreadyFirst": {
+    "description": "Said when Move up is pressed on the first section Home shows, so nothing moves (#1369).",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "Your stats"
+      }
+    }
+  },
+  "homeCustomizeAlreadyLast": "{name} is already last",
+  "@homeCustomizeAlreadyLast": {
+    "description": "Said when Move down is pressed on the last section Home shows, so nothing moves (#1369).",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "Your stats"
+      }
+    }
+  },
+  "homeCustomizeHidden": "{name} hidden",
+  "@homeCustomizeHidden": {
+    "description": "Said after a section is hidden on the Customize home page screen (#1369).",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "Your stats"
+      }
+    }
+  },
+  "homeCustomizeAdded": "{name} added back",
+  "@homeCustomizeAdded": {
+    "description": "Said after a hidden section is added back to Home (#1369).",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "Your stats"
+      }
+    }
+  },
+  "homeCustomizeRemoved": "{name} removed",
+  "@homeCustomizeRemoved": {
+    "description": "Said after a section the app can't show is removed from the user's layout (#1369).",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "Your stats"
+      }
+    }
+  },
+  "homeCustomizeNotSaved": "That change wasn't saved.",
+  "@homeCustomizeNotSaved": {
+    "description": "Said when the Customize home page screen couldn't save a change, and has put the sections back as they were stored (#1369)."
+  },
+  "homeCustomizeReadFailedTitle": "Couldn't read your home page layout",
+  "@homeCustomizeReadFailedTitle": {
+    "description": "Title shown on the Customize home page screen when the user's saved layout couldn't be read; nothing can be changed until it is (#1369). A Try again button follows."
+  },
+  "homeCustomizeReadFailedBody": "Nothing has been changed. Try again in a moment.",
+  "@homeCustomizeReadFailedBody": {
+    "description": "Body under homeCustomizeReadFailedTitle (#1369)."
+  },
+  "homeCustomizeRetry": "Try again",
+  "@homeCustomizeRetry": {
+    "description": "Button that reads the user's home page layout again after a read that failed (#1369)."
+  },
+  "homeLayoutSettingsTitle": "Home page",
+  "@homeLayoutSettingsTitle": {
+    "description": "Title of the per-server Settings row that opens the Customize home page screen (#1369)."
+  },
+  "homeLayoutSettingsSubtitle": "Choose and arrange what your home page shows",
+  "@homeLayoutSettingsSubtitle": {
+    "description": "Subtitle of the per-server Settings row that opens the Customize home page screen (#1369)."
+  },
   "shellPlaceholderBody": "This screen is under construction and arrives with an upcoming update.",
   "@shellPlaceholderBody": {
     "description": "Shared body text for placeholder route screens"

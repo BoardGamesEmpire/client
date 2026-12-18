@@ -28,8 +28,20 @@ abstract final class AppRoutes {
   static const serverAdd = '/server-add';
   static const auth = '/auth';
   static const home = '/home';
+
+  /// Customize home page (#1369), as Home opens it: a child of [home], so
+  /// Back returns there. Settings opens the same screen at
+  /// [settingsHomePage], so that the page beneath it, and the destination
+  /// the shell marks, are always the opener's, after a reload too.
+  static const homeCustomize = '$home/$_homeCustomizeSegment';
+  static const _homeCustomizeSegment = 'customize';
   static const feedback = '/feedback';
   static const settings = '/settings';
+
+  /// Customize home page (#1369), as Settings opens it: a child of
+  /// [settings], so Back returns there. See [homeCustomize].
+  static const settingsHomePage = '$settings/$_settingsHomePageSegment';
+  static const _settingsHomePageSegment = 'home-page';
 
   /// Export your data (#93): a child of [settings], so Back returns there.
   static const settingsExport = '$settings/$_settingsExportSegment';
@@ -1416,6 +1428,7 @@ GoRouter buildAppRouter({
   ManagerServerAddScreenBuilder? managerServerAddBuilder,
   AuthScreenBuilder? authBuilder,
   HomeScreenBuilder? homeBuilder,
+  HomeCustomizeScreenBuilder? homeCustomizeBuilder,
   AuthScopeBuilder? authScopeBuilder,
   NavigationShellBuilder? navigationShellBuilder,
   FeedbackScreenBuilder? feedbackBuilder,
@@ -1720,6 +1733,19 @@ GoRouter buildAppRouter({
                         const NotYetAvailableScreen(),
                   ),
                 ),
+                routes: [
+                  // #1369: Customize home page, as Home opens it. Not a
+                  // top-level destination, so no [BgeTopLevelRoute]: Back
+                  // pops to Home. Settings opens it under settings.
+                  GoRoute(
+                    path: AppRoutes._homeCustomizeSegment,
+                    pageBuilder: (context, state) => _materialPage(
+                      state,
+                      homeCustomizeBuilder?.call(context) ??
+                          const NotYetAvailableScreen(),
+                    ),
+                  ),
+                ],
               ),
               // #107: user-initiated feedback. Inside the navigation shell
               // (#414) and the auth scope (see [FeedbackScreenBuilder]);
@@ -1751,6 +1777,17 @@ GoRouter buildAppRouter({
                   ),
                 ),
                 routes: [
+                  // #1369: Customize home page, as Settings opens it, so
+                  // Back pops to settings and the shell marks what it marks
+                  // for settings, not Home.
+                  GoRoute(
+                    path: AppRoutes._settingsHomePageSegment,
+                    pageBuilder: (context, state) => _materialPage(
+                      state,
+                      homeCustomizeBuilder?.call(context) ??
+                          const NotYetAvailableScreen(),
+                    ),
+                  ),
                   // #93: export your data. Not a top-level destination, so no
                   // [BgeTopLevelRoute]: Back pops to settings.
                   GoRoute(
@@ -2944,6 +2981,15 @@ Page<void> _page(
 /// resolvable (a transient pre-active state), in which case the route falls
 /// back to [NotYetAvailableScreen], like the other optional-builder routes.
 typedef HomeScreenBuilder = Widget? Function(BuildContext context);
+
+/// Builds the Customize home page screen (#1369) for the
+/// [AppRoutes.homeCustomize] and [AppRoutes.settingsHomePage] routes.
+/// Supplied by `BgeApp`; returns null when there is no active server, its
+/// session keeps no home layout, or it can draw no section, in which case
+/// the route falls back to [NotYetAvailableScreen]. Home's Customize
+/// action and the Settings entry are offered under the same condition, so
+/// neither opens the fallback.
+typedef HomeCustomizeScreenBuilder = Widget? Function(BuildContext context);
 
 /// Wraps the auth [ShellRoute] child (the auth route and the navigation
 /// shell, #414) with the active server's `AuthBloc` provider and the

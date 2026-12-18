@@ -11,6 +11,8 @@ import 'package:app_shell/src/deep_links/deep_link_failure.dart';
 import 'package:app_shell/src/deep_links/deep_link_handler.dart';
 import 'package:app_shell/src/deep_links/deep_link_normalizer.dart';
 import 'package:app_shell/src/deep_links/pending_deep_link_holder.dart';
+import 'package:app_shell/src/home/home_layout_view.dart';
+import 'package:app_shell/src/home/home_section_ids.dart';
 import 'package:app_shell/src/i18n/active_locale.dart';
 import 'package:app_shell/src/navigation/nav_destination.dart';
 import 'package:app_shell/src/navigation/navigation_shell.dart';
@@ -21,8 +23,8 @@ import 'package:app_shell/src/observability/shell_observability.dart';
 import 'package:app_shell/src/router/app_router.dart';
 import 'package:app_shell/src/screens/admin_dashboard_screen.dart';
 import 'package:app_shell/src/screens/feedback_flow_screen.dart';
+import 'package:app_shell/src/screens/home_customize_screen.dart';
 import 'package:app_shell/src/screens/home_menu_entry.dart';
-import 'package:app_shell/src/screens/home_screen.dart';
 import 'package:app_shell/src/screens/settings_screen.dart';
 import 'package:app_shell/src/screens/splash_screen.dart';
 import 'package:app_shell/src/servers/server_activation.dart';
@@ -30,6 +32,7 @@ import 'package:app_shell/src/servers/server_list_cubit.dart';
 import 'package:app_shell/src/servers/servers_screen.dart';
 import 'package:app_shell/src/settings/entries/api_keys_settings_entry.dart';
 import 'package:app_shell/src/settings/entries/data_export_settings_entry.dart';
+import 'package:app_shell/src/settings/entries/home_layout_settings_entry.dart';
 import 'package:app_shell/src/settings/entries/sign_in_methods_settings_entry.dart';
 import 'package:app_shell/src/settings/locale_cubit.dart';
 import 'package:app_shell/src/settings/settings_sections_builder.dart';
@@ -531,6 +534,7 @@ class _BgeAppState extends State<BgeApp> {
       managerServerAddBuilder: _buildManagerServerAddRoute,
       authBuilder: _buildAuthRoute,
       homeBuilder: _buildHomeRoute,
+      homeCustomizeBuilder: _buildHomeCustomizeRoute,
       authScopeBuilder: _buildAuthScope,
       navigationShellBuilder: _buildNavigationShell,
       feedbackBuilder: _buildFeedbackRoute,
@@ -1371,9 +1375,7 @@ class _BgeAppState extends State<BgeApp> {
 
   Widget _buildHome(BuildContext context, ActiveServer active) {
     final container = active.container;
-    final canReadCollection = _canReadCollection(container);
-    final canBrowseGames = _canBrowseGames(container);
-    final canReadEvents = _canReadEvents(container);
+    final sectionIds = _homeSectionsAvailable(container);
 
     // Everything home shows is resolved here, once, and not in the access
     // builder below (#456). The session's access closes its changes when the
@@ -1382,6 +1384,18 @@ class _BgeAppState extends State<BgeApp> {
     // that resolved them threw on every sign-out. Ignoring the close alone
     // would leave an answer that lands in the frame before the pop, which
     // rebuilds after it.
+    //
+    // A section is the exception, by #1369: it is resolved the first time
+    // the user's layout draws it, so a hidden one never starts its readers,
+    // and then kept, so a rebuild after the pop resolves nothing again. What
+    // is kept is what the section reads, not the widget: a section hidden and
+    // shown again is a new mount, and a hydrate's watch, which a mount's
+    // readers listen to, can be listened to once. Its first draw can still
+    // come after the pop: the layout's first word, or
+    // one that shows a hidden section, can mark home to draw in the same
+    // turn that sign-out pops the scope. So a section not yet resolved is
+    // drawn as nothing once the session's lease has ended, which it does
+    // before the scope pops.
     //
     // #190: shown while anything is stuck, under the same gate as the screen
     // it opens, so it never leads to one that can't appear.
@@ -1392,23 +1406,56 @@ class _BgeAppState extends State<BgeApp> {
             onReview: (ctx) => ctx.push(AppRoutes.stuckChanges),
           )
         : null;
-    final upcomingEvents = canReadEvents
-        ? _buildUpcomingEvents(container)
-        : null;
-    final stats = canReadCollection ? _buildStats(container) : null;
-    final newestGames = canBrowseGames ? _buildNewestGames(container) : null;
-    final somethingToPlay = canBrowseGames
-        ? _buildSomethingToPlay(container)
-        : null;
+    final lease = _sessionLease(container);
+    Widget Function()? upcomingEvents;
+    Widget Function()? stats;
+    Widget Function({required bool canConnect})? newestGames;
+    Widget? somethingToPlay;
+
+    /// [built], or what [build] makes while the session lasts.
+    T? once<T>(T? built, T Function() build) =>
+        built ?? (lease.isLive ? build() : null);
 
     final bell = _notificationsBell(container);
+    final layouts = _homeLayouts(container);
 
-    HomeScreen home({bool canConnect = false}) => HomeScreen(
+    HomeLayoutView home({bool canConnect = false}) => HomeLayoutView(
+      repository: layouts,
+      known: HomeSectionIds.defaultOrder,
+      available: {
+        if (sectionIds.contains(HomeSectionIds.upcomingEvents))
+          HomeSectionIds.upcomingEvents: () =>
+              (upcomingEvents = once(
+                upcomingEvents,
+                () => _buildUpcomingEvents(container),
+              ))?.call() ??
+              const SizedBox.shrink(),
+        if (sectionIds.contains(HomeSectionIds.stats))
+          HomeSectionIds.stats: () =>
+              (stats = once(stats, () => _buildStats(container)))?.call() ??
+              const SizedBox.shrink(),
+        if (sectionIds.contains(HomeSectionIds.newestGames))
+          HomeSectionIds.newestGames: () =>
+              (newestGames = once(
+                newestGames,
+                () => _buildNewestGames(container),
+              ))?.call(canConnect: canConnect) ??
+              const SizedBox.shrink(),
+        if (sectionIds.contains(HomeSectionIds.somethingToPlay))
+          HomeSectionIds.somethingToPlay: () =>
+              (somethingToPlay = once(
+                somethingToPlay,
+                () => _buildSomethingToPlay(container),
+              )) ??
+              const SizedBox.shrink(),
+      },
       notice: notice,
-      upcomingEvents: upcomingEvents,
-      stats: stats,
-      newestGames: newestGames?.call(canConnect: canConnect),
-      somethingToPlay: somethingToPlay,
+      // A push, so Back returns to Home. Offered, as the route and the
+      // Settings entry are ([_homeCustomizeDeps]), only when there is a
+      // section to arrange.
+      onCustomize: sectionIds.isEmpty
+          ? null
+          : () => unawaited(context.push<void>(AppRoutes.homeCustomize)),
       headerAction: bell,
     );
 
@@ -1451,18 +1498,28 @@ class _BgeAppState extends State<BgeApp> {
   ///
   /// The remote is optional, as the detail's is: with none, the section shows
   /// the user's own events and its empty text.
-  Widget _buildUpcomingEvents(DependencyContainer container) {
+  ///
+  /// Resolves what the section reads now, and returns it as a builder, which
+  /// gives each section a hydrate watch of its own: a section hidden and
+  /// shown again (#1369) is a new mount, whose readers listen again.
+  Widget Function() _buildUpcomingEvents(DependencyContainer container) {
     final repository = container.get<EventRepository>();
-    return UpcomingEventsSection(
+    final hydration = container.isRegistered<EventHydrationStatus>()
+        ? container.get<EventHydrationStatus>()
+        : null;
+    final onRetry = _eventsRetry(container);
+    final remote = container.isRegistered<EventRemoteDataSource>()
+        ? container.get<EventRemoteDataSource>()
+        : null;
+    final connectivity = _rootConnectivity();
+    return () => UpcomingEventsSection(
       key: ObjectKey(repository),
       repository: repository,
       households: () => _eventHouseholds(container),
-      hydration: _eventHydration(container),
-      onRetry: _eventsRetry(container),
-      remote: container.isRegistered<EventRemoteDataSource>()
-          ? container.get<EventRemoteDataSource>()
-          : null,
-      connectivity: _rootConnectivity(),
+      hydration: hydration?.watch(),
+      onRetry: onRetry,
+      remote: remote,
+      connectivity: connectivity,
       onOpen: _openEvent,
       onOpenEvents: (ctx) => unawaited(ctx.push<void>(AppRoutes.events)),
     );
@@ -1475,21 +1532,29 @@ class _BgeAppState extends State<BgeApp> {
   /// Both hydrates' statuses go in wherever they are registered. With none the
   /// card reads the cache as settled, and a "0 games" or the household prompt
   /// would show before the first hydrate had landed.
-  Widget _buildStats(DependencyContainer container) {
+  ///
+  /// A builder, with a watch of each hydrate for each card, for the reason
+  /// [_buildUpcomingEvents] gives.
+  Widget Function() _buildStats(DependencyContainer container) {
     final collection = container.get<GameCollectionRepository>();
-    return StatsCard(
+    final collectionHydration =
+        container.isRegistered<GameCollectionHydrationStatus>()
+        ? container.get<GameCollectionHydrationStatus>()
+        : null;
+    final householdHydration =
+        container.isRegistered<HouseholdHydrationStatus>()
+        ? container.get<HouseholdHydrationStatus>()
+        : null;
+    final pool = _householdRemote(container);
+    final connectivity = _rootConnectivity();
+    return () => StatsCard(
       key: ObjectKey(collection),
       collection: collection,
-      collectionHydration:
-          container.isRegistered<GameCollectionHydrationStatus>()
-          ? container.get<GameCollectionHydrationStatus>().watch()
-          : null,
+      collectionHydration: collectionHydration?.watch(),
       households: () => _eventHouseholds(container),
-      householdHydration: container.isRegistered<HouseholdHydrationStatus>()
-          ? container.get<HouseholdHydrationStatus>().watch()
-          : null,
-      pool: _householdRemote(container),
-      connectivity: _rootConnectivity(),
+      householdHydration: householdHydration?.watch(),
+      pool: pool,
+      connectivity: connectivity,
       onOpenHouseholds: (ctx) => unawaited(ctx.push<void>(AppRoutes.household)),
     );
   }
@@ -2883,6 +2948,45 @@ class _BgeAppState extends State<BgeApp> {
       container.isRegistered<ListLayoutRepository>()
       ? container.get<ListLayoutRepository>()
       : null;
+
+  /// The signed-in user's Home layout (#1369): per user, so null when no
+  /// user session is active, and Home then follows the default and offers no
+  /// Customize.
+  static HomeLayoutRepository? _homeLayouts(DependencyContainer container) =>
+      container.isRegistered<HomeLayoutRepository>()
+      ? container.get<HomeLayoutRepository>()
+      : null;
+
+  /// The Home sections [container]'s session may draw (#1369), each under
+  /// the gate it has always stood on. Home and the Customize screen both
+  /// read it, so the screen offers what Home can draw.
+  static Set<String> _homeSectionsAvailable(DependencyContainer container) => {
+    if (_canReadEvents(container)) HomeSectionIds.upcomingEvents,
+    if (_canReadCollection(container)) HomeSectionIds.stats,
+    if (_canBrowseGames(container)) ...[
+      HomeSectionIds.newestGames,
+      HomeSectionIds.somethingToPlay,
+    ],
+  };
+
+  /// A Home section's name on the Customize screen (#1369): the heading
+  /// the section itself shows. Null for an id this app doesn't know.
+  static String? _homeSectionLabel(BuildContext context, String id) =>
+      switch (id) {
+        HomeSectionIds.upcomingEvents => EventsLocalizations.of(
+          context,
+        ).eventsHomeHeading,
+        HomeSectionIds.stats => GameCollectionLocalizations.of(
+          context,
+        ).collectionStatsHeading,
+        HomeSectionIds.newestGames => GameCatalogLocalizations.of(
+          context,
+        ).catalogNewestHeading,
+        HomeSectionIds.somethingToPlay => GameCatalogLocalizations.of(
+          context,
+        ).catalogSomethingToPlayHeading,
+        _ => null,
+      };
 
   /// Opens one game from a catalog screen (#42). A push, so leaving the
   /// detail returns to the list or the search the user came from.
@@ -4400,8 +4504,9 @@ class _BgeAppState extends State<BgeApp> {
   /// so the per-server section is shown/omitted correctly. The per-server
   /// section holds the sign-in methods entry (#582) while
   /// [_signInMethodsDeps] answers, the API keys entry (#1028) while
-  /// [_apiKeysDeps] does, and the export entry (#93) while [_dataExportDeps]
-  /// does, and is otherwise empty and omitted by [SettingsScreen].
+  /// [_apiKeysDeps] does, the export entry (#93) while [_dataExportDeps]
+  /// does, and the home page entry (#1369) while [_homeCustomizeDeps] does,
+  /// and is otherwise empty and omitted by [SettingsScreen].
   Widget? _buildSettingsRoute(BuildContext context) {
     final themeModeCubit = _themeModeCubit;
     final localeCubit = _localeCubit;
@@ -4423,6 +4528,7 @@ class _BgeAppState extends State<BgeApp> {
             ApiKeysSettingsEntry(serverName: apiKeys.active.identity.name),
           if (export != null)
             DataExportSettingsEntry(serverName: export.active.identity.name),
+          if (_homeCustomizeDeps() != null) const HomeLayoutSettingsEntry(),
         ],
       ),
       activeServerAlias:
@@ -4472,6 +4578,40 @@ class _BgeAppState extends State<BgeApp> {
       assemble: deps.bundler.assemble,
       sink: deps.sink,
       labelResolvers: bgeExportCategoryLabelResolvers,
+    );
+  }
+
+  /// What the Customize home page screen (#1369) needs, or null when it
+  /// cannot be offered: no active server, no user session keeping a home
+  /// layout, or no section the session can draw, which would leave the
+  /// screen nothing to arrange. One check for the Settings entry and the
+  /// route, so the entry is never offered for a route that would fall back.
+  /// Home's Customize stands on the same two session checks.
+  ({ActiveServer active, HomeLayoutRepository layouts})? _homeCustomizeDeps() {
+    final active = widget.bootstrapCubit.activeServerScope?.active;
+    if (active == null) return null;
+    final container = active.container;
+    final layouts = _homeLayouts(container);
+    if (layouts == null || _homeSectionsAvailable(container).isEmpty) {
+      return null;
+    }
+    return (active: active, layouts: layouts);
+  }
+
+  /// The Customize home page screen (#1369), offering the sections Home can
+  /// draw for this session. Keyed by the server and the user session's lease
+  /// ([_sessionLease]) for [_buildDataExportRoute]'s reasons: another user's
+  /// session is a fresh screen, holding nothing of the last one's layout.
+  Widget? _buildHomeCustomizeRoute(BuildContext context) {
+    final deps = _homeCustomizeDeps();
+    if (deps == null) return null;
+    final container = deps.active.container;
+    return HomeCustomizeScreen(
+      key: ValueKey((deps.active, _sessionLease(container))),
+      repository: deps.layouts,
+      known: HomeSectionIds.defaultOrder,
+      available: _homeSectionsAvailable(container),
+      labelOf: _homeSectionLabel,
     );
   }
 

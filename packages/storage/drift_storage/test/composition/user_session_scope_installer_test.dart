@@ -251,6 +251,7 @@ void main() {
       GameRepository,
       EventRepository,
       ListLayoutRepository,
+      HomeLayoutRepository,
       HouseholdGamePoolRepository,
       CollectionSharingRepository,
     });
@@ -279,6 +280,7 @@ void main() {
       GameRepository,
       EventRepository,
       ListLayoutRepository,
+      HomeLayoutRepository,
       HouseholdGamePoolRepository,
       CollectionSharingRepository,
       GameImageCache,
