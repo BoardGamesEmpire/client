@@ -4,6 +4,7 @@ import 'package:app_shell/l10n/shell_localizations.dart';
 import 'package:app_shell/src/screens/home_sections.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:ui/ui.dart';
 import 'package:ui_tokens/ui_tokens.dart';
 
@@ -142,20 +143,157 @@ class _WelcomeLine extends StatelessWidget {
 /// onstage for finders only while it shows, as an `IndexedStack`'s other
 /// children are. The choice is made at layout, in the same frame a section
 /// starts or stops drawing.
-class _OrWhenBlank extends MultiChildRenderObjectWidget {
-  _OrWhenBlank({required Widget child, required Widget fallback})
-    : super(children: [child, fallback]);
+///
+/// **`fallback` is in text selection only while it shows (#1156).** A
+/// selection container sorts its text into screen order by position, and
+/// `fallback`'s text, mounted but not laid out while the sections draw, has
+/// none: the sort threw `RenderBox was not laid out` on every Home with a
+/// section that drew. So `fallback` registers its text with a gate rather
+/// than with the selection container above, and the gate passes it on only
+/// while `fallback` shows. Layout closes the gate in the same pass that
+/// finds the sections have height, and opens it only once `fallback` is laid
+/// out. Closing also clears any selection on `fallback`, just after the
+/// frame, so none comes back with it. The gate's scope is there whether or
+/// not a selection container is above, so `fallback`'s widget tree doesn't
+/// change shape when one comes or goes, as `BgeSelectionPage` keeps a page's.
+class _OrWhenBlank extends StatefulWidget {
+  const _OrWhenBlank({required this.child, required this.fallback});
+
+  /// What shows while it has height.
+  final Widget child;
+
+  /// What shows in [child]'s place while it has none.
+  final Widget fallback;
+
+  @override
+  State<_OrWhenBlank> createState() => _OrWhenBlankState();
+}
+
+class _OrWhenBlankState extends State<_OrWhenBlank> {
+  final _gate = _GatedRegistrar();
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _gate.parent = SelectionContainer.maybeOf(context);
+  }
+
+  @override
+  void dispose() {
+    _gate.open = false;
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => _OrWhenBlankLayout(
+    gate: _gate,
+    fallback: SelectionRegistrarScope(
+      registrar: _gate,
+      child: widget.fallback,
+    ),
+    child: widget.child,
+  );
+}
+
+/// Where [_OrWhenBlank]'s fallback registers its text: with [parent] while
+/// [open], and nowhere otherwise (#1156).
+///
+/// Keeps every [Selectable] registered with it whether open or not, so that
+/// opening, closing or a new [parent] moves them all at once.
+class _GatedRegistrar implements SelectionRegistrar {
+  final Set<Selectable> _selectables = {};
+
+  /// The selection container above, if any.
+  SelectionRegistrar? get parent => _parent;
+  SelectionRegistrar? _parent;
+  set parent(SelectionRegistrar? value) {
+    if (identical(value, _parent)) return;
+    if (_open) _pass(to: false);
+    _parent = value;
+    if (_open) _pass(to: true);
+  }
+
+  /// Whether the text registered here is passed on to [parent].
+  bool get open => _open;
+  bool _open = false;
+  set open(bool value) {
+    if (value == _open) return;
+    _open = value;
+    _pass(to: value);
+  }
+
+  /// Adds everything registered here to [parent], or removes it from there.
+  void _pass({required bool to}) {
+    final parent = _parent;
+    if (parent == null) return;
+    final selected = <Selectable>[];
+    for (final selectable in _selectables) {
+      if (to) {
+        parent.add(selectable);
+      } else {
+        parent.remove(selectable);
+        if (selectable.value.status != SelectionStatus.none) {
+          selected.add(selectable);
+        }
+      }
+    }
+    if (selected.isNotEmpty) _clearAfterFrame(selected);
+  }
+
+  /// Clears the selection on [selected], which has just left [parent].
+  ///
+  /// [parent] clears only what it holds, so a selection kept here would show
+  /// again, stale, when the fallback came back. Not at once: the gate closes
+  /// during layout, where clearing a text's selection reads a size that
+  /// only the text's parent may read then. After the frame, and before the
+  /// fallback can next paint, for whatever is still registered here.
+  void _clearAfterFrame(List<Selectable> selected) {
+    SchedulerBinding.instance.addPostFrameCallback((_) {
+      for (final selectable in selected) {
+        if (_selectables.contains(selectable)) {
+          selectable.dispatchSelectionEvent(const ClearSelectionEvent());
+        }
+      }
+    }, debugLabel: '_GatedRegistrar.clear');
+  }
+
+  @override
+  void add(Selectable selectable) {
+    if (_selectables.add(selectable) && _open) _parent?.add(selectable);
+  }
+
+  @override
+  void remove(Selectable selectable) {
+    if (_selectables.remove(selectable) && _open) _parent?.remove(selectable);
+  }
+}
+
+class _OrWhenBlankLayout extends MultiChildRenderObjectWidget {
+  _OrWhenBlankLayout({
+    required this.gate,
+    required Widget fallback,
+    required Widget child,
+  }) : super(children: [child, fallback]);
+
+  /// Opened while the fallback shows, and closed otherwise.
+  final _GatedRegistrar gate;
 
   @override
   MultiChildRenderObjectElement createElement() => _OrWhenBlankElement(this);
 
   @override
   _RenderOrWhenBlank createRenderObject(BuildContext context) =>
-      _RenderOrWhenBlank();
+      _RenderOrWhenBlank(gate);
+
+  @override
+  void updateRenderObject(
+    BuildContext context,
+    _RenderOrWhenBlank renderObject,
+  ) => renderObject.gate = gate;
 }
 
 class _OrWhenBlankElement extends MultiChildRenderObjectElement {
-  _OrWhenBlankElement(_OrWhenBlank super.widget);
+  _OrWhenBlankElement(_OrWhenBlankLayout super.widget);
 
   @override
   void debugVisitOnstageChildren(ElementVisitor visitor) {
@@ -170,6 +308,11 @@ class _RenderOrWhenBlank extends RenderBox
     with
         ContainerRenderObjectMixin<RenderBox, _OrWhenBlankParentData>,
         RenderBoxContainerDefaultsMixin<RenderBox, _OrWhenBlankParentData> {
+  _RenderOrWhenBlank(this.gate);
+
+  /// What the fallback's text registers with: open while the fallback shows.
+  _GatedRegistrar gate;
+
   RenderBox get _child => firstChild!;
   RenderBox get _fallback => lastChild!;
 
@@ -189,6 +332,10 @@ class _RenderOrWhenBlank extends RenderBox
     final blank = laidOut.height == 0;
     if (blank) {
       laidOut = ChildLayoutHelper.layoutChild(_fallback, constraints);
+      // Only now that the fallback's text has a position (#1156).
+      gate.open = true;
+    } else {
+      gate.open = false;
     }
     if (blank != _blank) {
       _blank = blank;

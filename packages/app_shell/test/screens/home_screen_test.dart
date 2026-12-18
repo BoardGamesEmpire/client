@@ -1,6 +1,8 @@
 import 'package:app_shell/app_shell.dart';
 import 'package:bge_test_support/widgets.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ui_tokens/ui_tokens.dart';
 
@@ -738,6 +740,199 @@ void main() {
       await tester.pumpWidget(_app());
 
       expect(find.byKey(action), findsNothing);
+    });
+  });
+
+  group('the welcome line and text selection (#1156)', () {
+    const title = 'Welcome to Board Games Empire';
+    const body = 'Open the menu to get started.';
+
+    /// Home under the app's selection region on macOS, with a stats section
+    /// [height] tall, and Home's own strings.
+    Widget home(ValueListenable<double> height) => Builder(
+      builder: (context) => Localizations.override(
+        context: context,
+        delegates: ShellLocalizations.localizationsDelegates,
+        child: HomeScreen(
+          stats: ValueListenableBuilder(
+            valueListenable: height,
+            builder: (context, height, _) => SizedBox(
+              height: height,
+              child: height > 0 ? const Text('Stats here') : null,
+            ),
+          ),
+        ),
+      ),
+    );
+
+    ValueNotifier<double> heightOf(double height) {
+      final notifier = ValueNotifier(height);
+      addTearDown(notifier.dispose);
+      return notifier;
+    }
+
+    Future<void> selectAcrossTitle(WidgetTester tester) {
+      final rect = tester.getRect(find.text(title));
+      return mouseDrag(
+        tester,
+        rect.centerLeft + const Offset(1, 0),
+        rect.centerRight - const Offset(1, 0),
+      );
+    }
+
+    testWidgets('a section that draws throws nothing under the region', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        hostUnderSelectionRegion(tester, home(heightOf(100))),
+      );
+      await tester.pump();
+      await tester.pump();
+
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a section going blank and back throws nothing', (
+      tester,
+    ) async {
+      final height = heightOf(100);
+      await tester.pumpWidget(hostUnderSelectionRegion(tester, home(height)));
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+
+      height.value = 0;
+      await tester.pump();
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+      expect(find.text(title), findsOneWidget);
+
+      height.value = 100;
+      await tester.pump();
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('copying the page while a section draws leaves the welcome '
+        'line out', (tester) async {
+      final copies = captureClipboardCopies();
+      await tester.pumpWidget(
+        hostUnderSelectionRegion(tester, home(heightOf(100))),
+      );
+      await tester.pump();
+
+      final page = tester.getRect(find.byType(HomeScreen));
+      await mouseDrag(
+        tester,
+        page.topLeft + const Offset(1, 1),
+        page.bottomRight - const Offset(1, 1),
+      );
+      await sendCopyShortcut(tester);
+
+      expect(copies.single, contains('Stats here'));
+      expect(copies.single, isNot(contains(title)));
+      expect(copies.single, isNot(contains(body)));
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('the welcome line is selectable while it shows', (
+      tester,
+    ) async {
+      final copies = captureClipboardCopies();
+      await tester.pumpWidget(
+        hostUnderSelectionRegion(tester, home(heightOf(0))),
+      );
+      await tester.pump();
+
+      await selectAcrossTitle(tester);
+      await sendCopyShortcut(tester);
+
+      expect(copies.single, isNotEmpty);
+      expect(title, contains(copies.single));
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a section starting to draw while the welcome line is '
+        'selected throws nothing', (tester) async {
+      final copies = captureClipboardCopies();
+      final height = heightOf(0);
+      await tester.pumpWidget(hostUnderSelectionRegion(tester, home(height)));
+      await tester.pump();
+      await selectAcrossTitle(tester);
+
+      height.value = 100;
+      await tester.pump();
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+
+      await sendCopyShortcut(tester);
+      expect(copies.join(), isNot(contains('Welcome')));
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a selection on the welcome line is cleared when a section '
+        'draws, and is not back when the line returns', (tester) async {
+      final height = heightOf(0);
+      await tester.pumpWidget(hostUnderSelectionRegion(tester, home(height)));
+      await tester.pump();
+      // The title's paragraph, found whether or not the line shows.
+      RenderParagraph titleParagraph() => tester.renderObject(
+        find.byWidgetPredicate(
+          (widget) => widget is RichText && widget.text.toPlainText() == title,
+          skipOffstage: false,
+        ),
+      );
+
+      await selectAcrossTitle(tester);
+      expect(titleParagraph().selections, isNotEmpty);
+
+      height.value = 100;
+      await tester.pump();
+      final stats = tester.getRect(find.text('Stats here'));
+      await mouseDrag(
+        tester,
+        stats.centerLeft + const Offset(1, 0),
+        stats.centerRight - const Offset(1, 0),
+      );
+
+      height.value = 0;
+      await tester.pump();
+      await tester.pump();
+
+      expect(titleParagraph().selections, isEmpty);
+      expect(tester.takeException(), isNull);
+    });
+
+    // Passes without the gate too: it guards the gate's dispose, which must
+    // leave the region working once Home goes.
+    testWidgets('Home leaving while the welcome line shows leaves the region '
+        'working', (tester) async {
+      final copies = captureClipboardCopies();
+      await tester.pumpWidget(
+        hostUnderSelectionRegion(tester, home(heightOf(0))),
+      );
+      await tester.pump();
+      expect(find.text(title), findsOneWidget);
+
+      // Centred: a bare Text is stretched over the whole screen, with its
+      // line at the top, where a drag across the middle misses it.
+      await tester.pumpWidget(
+        hostUnderSelectionRegion(
+          tester,
+          const Center(child: Text('Elsewhere')),
+        ),
+      );
+      await tester.pump();
+
+      final rect = tester.getRect(find.text('Elsewhere'));
+      await mouseDrag(
+        tester,
+        rect.centerLeft + const Offset(1, 0),
+        rect.centerRight - const Offset(1, 0),
+      );
+      await sendCopyShortcut(tester);
+
+      expect(copies.single, contains('Elsewhere'));
+      expect(tester.takeException(), isNull);
     });
   });
 }
