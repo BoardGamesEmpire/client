@@ -470,4 +470,55 @@ void main() {
     expect(fillsMenu, 400 - 16);
     expect(hugsMenu, lessThan(fillsMenu));
   });
+
+  testWidgets('fillsWidth gives a button with a leading icon the width of the '
+      'pane too', (tester) async {
+    Future<double> width({required bool fills}) async {
+      await _pump(
+        tester,
+        Align(
+          alignment: Alignment.centerLeft,
+          child: BgeChoiceMenu<Pick>(
+            choices: Pick.values,
+            chosen: Pick.bravo,
+            labelOf: _wordsOf,
+            buttonLabel: (chosenLabel) => 'Sort: $chosenLabel',
+            onChosen: (_) {},
+            icon: Icons.sort,
+            fillsWidth: fills,
+            buttonKey: _buttonKey,
+          ),
+        ),
+      );
+      final button = tester.getSize(find.byKey(_buttonKey)).width;
+      await tester.pumpWidget(const SizedBox());
+      return button;
+    }
+
+    expect(await width(fills: true), 400);
+    expect(await width(fills: false), lessThan(400));
+  });
+
+  testWidgets('with a null choice chosen, opening lands on it and not on the '
+      'first', (tester) async {
+    // Null is a choice here, and not "nothing chosen".
+    const anyKey = ValueKey('item-any');
+    await _pump(
+      tester,
+      BgeChoiceMenu<String?>(
+        choices: const ['Alpha', null],
+        chosen: null,
+        labelOf: (choice) => choice ?? 'Any',
+        buttonLabel: (chosenLabel) => 'Show: $chosenLabel',
+        onChosen: (_) {},
+        buttonKey: _buttonKey,
+        itemKey: (choice) => choice == null ? anyKey : ValueKey('item-$choice'),
+      ),
+    );
+
+    await _tabToButton(tester);
+    await _key(tester, LogicalKeyboardKey.enter);
+
+    expect(_focused(tester, find.byKey(anyKey)), isTrue);
+  });
 }

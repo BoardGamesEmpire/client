@@ -111,8 +111,10 @@ class _BgeChoiceMenuState<T> extends State<BgeChoiceMenu<T>> {
   Widget _menu(double? width) {
     final chosen = widget.chosen;
     // Opening puts focus on the choice made, or, when it isn't offered, on
-    // the first, so the arrows always start inside the menu.
-    final landing = widget.choices.contains(chosen) ? chosen : null;
+    // the first, so the arrows always start inside the menu. Asked as
+    // whether it is offered, and not by a null for "not found": null can be
+    // a choice.
+    final offered = widget.choices.contains(chosen);
     final itemKey = widget.itemKey;
 
     return MenuAnchor(
@@ -136,7 +138,7 @@ class _BgeChoiceMenuState<T> extends State<BgeChoiceMenu<T>> {
             // An empty icon on the others keeps their labels in line.
             leadingIcon: Icon(choice == chosen ? Icons.check : null),
             overflowAxis: Axis.vertical,
-            autofocus: landing == null ? index == 0 : choice == landing,
+            autofocus: offered ? choice == chosen : index == 0,
             // The chosen one only closes the menu: asking for it again would
             // read a list over, losing the pages shown. The press arrives
             // after a frame, by when the menu may be gone.
@@ -188,7 +190,11 @@ class _BgeChoiceMenuState<T> extends State<BgeChoiceMenu<T>> {
         focusNode: _button,
         onPressed: toggle,
         icon: Icon(icon),
-        label: label,
+        // The button holds its content at its least width, and the label is
+        // what takes the rest when it fills the pane.
+        label: widget.fillsWidth
+            ? Align(alignment: AlignmentDirectional.centerStart, child: label)
+            : label,
       );
     }
 
