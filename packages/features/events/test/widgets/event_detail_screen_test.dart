@@ -93,7 +93,7 @@ const _statusFailedCopy =
 const _statusFailedUnexpectedCopy =
     "Something went wrong. Check the event's status before trying again.";
 const _rsvpNotGoingBodyCopy =
-    "Nominations of games you're bringing will be paused, and those games "
+    'Nominations of games you offered will be paused, and those games '
     'will come off every date still to come. Your votes stop counting. '
     "Saying you're coming later brings the nominations back, but not the "
     'games.';
@@ -108,12 +108,12 @@ const _rsvpFailedCopy =
 const _rsvpFailedUnexpectedCopy =
     'Something went wrong. Check your answer below before trying again.';
 const _removeAdaBodyCopy =
-    'Nominations of games Ada is bringing will be paused, and those games '
+    'Nominations of games Ada offered will be paused, and those games '
     'will come off every date still to come. Their votes stop counting. '
     'Inviting them back brings the nominations back once they accept, but '
     'not the games.';
 const _notGoingForAdaBodyCopy =
-    'Nominations of games Ada is bringing will be paused, and those games '
+    'Nominations of games Ada offered will be paused, and those games '
     'will come off every date still to come. Their votes stop counting. '
     'Changing the answer back brings the nominations back, but not the games.';
 const _rosterChangedCopy =

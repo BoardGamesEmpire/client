@@ -1713,9 +1713,9 @@ void main() {
       await tester.pump();
 
       for (final (game, who) in [
-        (catanMine, "You're bringing this"),
-        (catanAdas, 'Ada is bringing this'),
-        (root, 'Bo is bringing this'),
+        (catanMine, 'You offered this'),
+        (catanAdas, 'Offered by Ada'),
+        (root, 'Offered by Bo'),
       ]) {
         final reason = game.id;
         // The name once, and one line under it: who brings it (#946).
@@ -1751,7 +1751,7 @@ void main() {
           find.descendant(of: row(catanAdas.id), matching: find.text('Catan')),
         ),
         matchesSemantics(
-          label: 'Catan\nAda is bringing this',
+          label: 'Catan\nOffered by Ada',
           isButton: true,
           isFocusable: true,
           hasFocusAction: true,
@@ -1779,7 +1779,7 @@ void main() {
         detail: detailOf(roster: [me, _row('att-nn')]),
       );
 
-      expect(find.text('This person is bringing this'), findsOneWidget);
+      expect(find.text('Offered by this person'), findsOneWidget);
     });
 
     testWidgets('a pool row where Nominate is not offered ends with Take '
@@ -1805,7 +1805,7 @@ void main() {
         expect(nominateOn(catanMine.id), findsNothing);
         expect(takeBack(catanMine.id), findsOneWidget);
         expect(
-          under(catanMine.id, find.text("You're bringing this")),
+          under(catanMine.id, find.text('You offered this')),
           findsOneWidget,
         );
         // Anyone else's has nothing to press but its head.
@@ -1842,7 +1842,7 @@ void main() {
       await showGames(tester, detail: detailOf(viewer: spectator));
 
       expect(row(catanMine.id), findsOneWidget);
-      expect(find.text("You're bringing this"), findsOneWidget);
+      expect(find.text('You offered this'), findsOneWidget);
       expect(takeBack(catanMine.id), findsNothing);
     });
   });
@@ -2517,7 +2517,7 @@ void main() {
       expect(
         tester.getSemantics(name),
         matchesSemantics(
-          label: "Catan: Seafarers\nYou're bringing this",
+          label: 'Catan: Seafarers\nYou offered this',
           isButton: true,
           isFocusable: true,
           hasFocusAction: true,
@@ -4888,7 +4888,7 @@ void main() {
           await settle(tester);
           await animate(tester);
 
-          expect(find.text('Adaline is bringing this'), findsWidgets);
+          expect(find.text('Offered by Adaline'), findsWidgets);
           expect(says(landed), findsOneWidget);
         });
 
@@ -6750,11 +6750,11 @@ void main() {
       // of its own says Nominated.
       expect(
         tester.widget<Text>(nominated(azul.id)).data,
-        'Ada is bringing this · Nominated',
+        'Offered by Ada · Nominated',
       );
       expect(
         tester.widget<Text>(nominated(catanMine.id)).data,
-        "You're bringing this · Nominated",
+        'You offered this · Nominated',
       );
       expect(
         find.descendant(of: row(azul.id), matching: find.text('Nominated')),
@@ -6766,7 +6766,7 @@ void main() {
           find.descendant(of: row(azul.id), matching: find.text('Azul')),
         ),
         matchesSemantics(
-          label: 'Azul\nAda is bringing this, nominated',
+          label: 'Azul\nOffered by Ada, nominated',
           isButton: true,
           isFocusable: true,
           hasFocusAction: true,
@@ -6778,7 +6778,7 @@ void main() {
       expect(
         find.descendant(
           of: row(catanAdas.id),
-          matching: find.text('Ada is bringing this', skipOffstage: false),
+          matching: find.text('Offered by Ada', skipOffstage: false),
           skipOffstage: false,
         ),
         findsOneWidget,
@@ -6801,7 +6801,7 @@ void main() {
       expect(nominate(azul.id), findsNothing);
       expect(
         tester.widget<Text>(nominated(azul.id)).data,
-        'Ada is bringing this · Nominated',
+        'Offered by Ada · Nominated',
       );
       handle.dispose();
     });
@@ -7193,12 +7193,12 @@ void main() {
               .widget<Text>(
                 find.descendant(
                   of: row(catanMine.id),
-                  matching: find.text("You're bringing this"),
+                  matching: find.text('You offered this'),
                   skipOffstage: false,
                 ),
               )
               .data,
-          "You're bringing this",
+          'You offered this',
         );
       });
 
@@ -7245,7 +7245,7 @@ void main() {
           await chooseDate(tester, id);
           expect(
             tester.widget<Text>(nominated(catanMine.id)).data,
-            "You're bringing this · Nominated",
+            'You offered this · Nominated',
             reason: id,
           );
           expect(onPressed(tester, catanMine.id), isNotNull, reason: id);
@@ -7778,7 +7778,7 @@ void main() {
       expect(
         tester.getSemantics(head(seafarers.id)),
         isSemantics(
-          label: "Catan: Seafarers\nYou're bringing this",
+          label: 'Catan: Seafarers\nYou offered this',
           isButton: true,
           isFocusable: true,
           hasTapAction: true,
@@ -7805,7 +7805,7 @@ void main() {
         tester.getSemantics(where).getSemanticsData().label,
         contains('Tabletop, Physical'),
       );
-      expect(inQuickLook(find.text("You're bringing this")), findsOneWidget);
+      expect(inQuickLook(find.text('You offered this')), findsOneWidget);
       expect(
         inQuickLook(find.text('Supplies a nomination: For the whole event')),
         findsOneWidget,
@@ -8307,7 +8307,7 @@ void main() {
       await tester.ensureVisible(head(catanMine.id));
       await tester.pump();
 
-      const label = "Catan\nYou're bringing this";
+      const label = 'Catan\nYou offered this';
       tester.semantics.tap(
         find.semantics.byPredicate(
           (node) =>

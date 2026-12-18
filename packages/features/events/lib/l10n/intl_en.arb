@@ -284,9 +284,9 @@
   "@eventsRsvpNotGoingTitle": {
     "description": "Title of the dialog that opens when the user taps Not going among their own answer chips on an event's screen, asking them to confirm that answer before it is sent."
   },
-  "eventsRsvpNotGoingBody": "Nominations of games you're bringing will be paused, and those games will come off every date still to come. Your votes stop counting. Saying you're coming later brings the nominations back, but not the games.",
+  "eventsRsvpNotGoingBody": "Nominations of games you offered will be paused, and those games will come off every date still to come. Your votes stop counting. Saying you're coming later brings the nominations back, but not the games.",
   "@eventsRsvpNotGoingBody": {
-    "description": "Body of the Not going dialog on an event's screen. Says four things, and a translation must keep all four: nominations of the games the user is bringing are paused, whoever made them; those games are taken off each of the event's dates that hasn't happened yet; the user's votes no longer count; and answering Going or Maybe later brings the nominations back, but does not put the games back on those dates."
+    "description": "Body of the Not going dialog on an event's screen. Says four things, and a translation must keep all four: nominations of the games the user offered are paused, whoever made them; those games are taken off each of the event's dates that hasn't happened yet; the user's votes no longer count; and answering Going or Maybe later brings the nominations back, but does not put the games back on those dates."
   },
   "eventsRsvpNotGoingKeep": "Keep my answer",
   "@eventsRsvpNotGoingKeep": {
@@ -342,11 +342,11 @@
   },
   "eventsAttendeeSomeone": "this person",
   "@eventsAttendeeSomeone": {
-    "description": "Stands in for a person's name, inside another sentence, in the who's-coming section's menus, dialogs and banners on an event's screen, when the person has no name the app can show. It goes in place of {name} in the other eventsAttendee… strings where the name falls mid-sentence, so it is lower case where the language allows, on the Games tab in eventsGamesPersonLeftOut, eventsTakeBackTheirsConfirmTitle and the eventsGamesTheirs… banners (eventsGamesTheirsTakenBack and the eventsGamesTheirsStillSupplies… ones), and in its Nominations section in eventsNominatedBy, eventsNominationFrom and eventsNominationPaused. It also names the person an invite is to, in the banner eventsInviteSent and in the Invites section's eventsInviteRevokeFor, eventsInviteWithdrawFor, eventsInviteRevokeTitle and eventsInviteWithdrawTitle. Where a sentence starts with the person, eventsAttendeeSomeoneStart is used instead."
+    "description": "Stands in for a person's name, inside another sentence, in the who's-coming section's menus, dialogs and banners on an event's screen, when the person has no name the app can show. It goes in place of {name} in the other eventsAttendee… strings where the name falls mid-sentence, so it is lower case where the language allows, on the Games tab in eventsGamesTheirs, eventsGamesPersonLeftOut, eventsTakeBackTheirsConfirmTitle and the eventsGamesTheirs… banners (eventsGamesTheirsTakenBack and the eventsGamesTheirsStillSupplies… ones), and in its Nominations section in eventsNominatedBy, eventsNominationFrom and eventsNominationPaused. It also names the person an invite is to, in the banner eventsInviteSent and in the Invites section's eventsInviteRevokeFor, eventsInviteWithdrawFor, eventsInviteRevokeTitle and eventsInviteWithdrawTitle. Where a sentence starts with the person, eventsAttendeeSomeoneStart is used instead."
   },
   "eventsAttendeeSomeoneStart": "This person",
   "@eventsAttendeeSomeoneStart": {
-    "description": "Stands in for a person's name where a sentence on an event's screen starts with them, when the person has no name the app can show: the same as eventsAttendeeSomeone, written as a sentence's first words. It goes in place of {name} in eventsAttendeeRemoveGone and eventsAttendeeAnswerGone, and names the person an invite is to on its row in the Invites section (eventsInvitesTitle). On the Games tab it goes in place of {name} in eventsGamesTheirs and eventsLineupBrings, and names that person on their chip in the Whose games list (eventsGamesPeopleTitle) and under the search field while their games are kept. In the who-voted list of a nominated game it goes in place of {name} in eventsVoterLine and eventsVoterLineNotCounting."
+    "description": "Stands in for a person's name where a sentence on an event's screen starts with them, when the person has no name the app can show: the same as eventsAttendeeSomeone, written as a sentence's first words. It goes in place of {name} in eventsAttendeeRemoveGone and eventsAttendeeAnswerGone, and names the person an invite is to on its row in the Invites section (eventsInvitesTitle). On the Games tab it goes in place of {name} in eventsLineupBrings, and names that person on their chip in the Whose games list (eventsGamesPeopleTitle) and under the search field while their games are kept. In the who-voted list of a nominated game it goes in place of {name} in eventsVoterLine and eventsVoterLineNotCounting."
   },
   "eventsAttendeeActions": "Actions for {name}",
   "@eventsAttendeeActions": {
@@ -372,9 +372,9 @@
       }
     }
   },
-  "eventsAttendeeRemoveBody": "Nominations of games {name} is bringing will be paused, and those games will come off every date still to come. Their votes stop counting. Inviting them back brings the nominations back once they accept, but not the games.",
+  "eventsAttendeeRemoveBody": "Nominations of games {name} offered will be paused, and those games will come off every date still to come. Their votes stop counting. Inviting them back brings the nominations back once they accept, but not the games.",
   "@eventsAttendeeRemoveBody": {
-    "description": "Body of the remove dialog on an event's screen. Says four things, and a translation must keep all four: nominations of the games the person is bringing are paused, whoever made them; those games are taken off each of the event's dates that hasn't happened yet; the person's votes no longer count; and inviting them to the event again brings the nominations back once they accept the invite, but does not put the games back on those dates. Nominations the person made of games other people are bringing stay open, so it doesn't mention them.",
+    "description": "Body of the remove dialog on an event's screen. Says four things, and a translation must keep all four: nominations of the games the person offered are paused, whoever made them; those games are taken off each of the event's dates that hasn't happened yet; the person's votes no longer count; and inviting them to the event again brings the nominations back once they accept the invite, but does not put the games back on those dates. Nominations the person made of games other people offered stay open, so it doesn't mention them.",
     "placeholders": {
       "name": {
         "type": "String",
@@ -400,9 +400,9 @@
       }
     }
   },
-  "eventsAttendeeNotGoingBody": "Nominations of games {name} is bringing will be paused, and those games will come off every date still to come. Their votes stop counting. Changing the answer back brings the nominations back, but not the games.",
+  "eventsAttendeeNotGoingBody": "Nominations of games {name} offered will be paused, and those games will come off every date still to come. Their votes stop counting. Changing the answer back brings the nominations back, but not the games.",
   "@eventsAttendeeNotGoingBody": {
-    "description": "Body of that Not going dialog. Says four things, and a translation must keep all four: nominations of the games the person is bringing are paused, whoever made them; those games are taken off each of the event's dates that hasn't happened yet; the person's votes no longer count; and changing their answer to Going or Maybe later brings the nominations back, but does not put the games back on those dates.",
+    "description": "Body of that Not going dialog. Says four things, and a translation must keep all four: nominations of the games the person offered are paused, whoever made them; those games are taken off each of the event's dates that hasn't happened yet; the person's votes no longer count; and changing their answer to Going or Maybe later brings the nominations back, but does not put the games back on those dates.",
     "placeholders": {
       "name": {
         "type": "String",
@@ -818,13 +818,13 @@
       }
     }
   },
-  "eventsGamesYours": "You're bringing this",
+  "eventsGamesYours": "You offered this",
   "@eventsGamesYours": {
     "description": "The status line of a game's row in the games pool on the Games tab of an event's screen, and a line of its quick look, the pop-up the row opens: the user offered to bring it. Where the row also says the game is nominated, eventsPoolStatusNominated takes its place. Also under the game's name in the list Add a game opens on the Lineup sub-tab (eventsLineupPickTitle)."
   },
-  "eventsGamesTheirs": "{name} is bringing this",
+  "eventsGamesTheirs": "Offered by {name}",
   "@eventsGamesTheirs": {
-    "description": "The status line of a game's row in the games pool on the Games tab of an event's screen, and a line of its quick look, the pop-up the row opens: someone else offered to bring it. Where the row also says the game is nominated, eventsPoolStatusNominated takes its place. Also under the game's name in the list Add a game opens on the Lineup sub-tab (eventsLineupPickTitle). {name} is the person's name, or eventsAttendeeSomeoneStart for someone with none.",
+    "description": "The status line of a game's row in the games pool on the Games tab of an event's screen, and a line of its quick look, the pop-up the row opens: someone else offered to bring it. Where the row also says the game is nominated, eventsPoolStatusNominated takes its place. Also under the game's name in the list Add a game opens on the Lineup sub-tab (eventsLineupPickTitle). {name} is the person's name, or eventsAttendeeSomeone for someone with none, as it falls mid-sentence.",
     "placeholders": {
       "name": {
         "type": "String",
@@ -1508,7 +1508,7 @@
     "placeholders": {
       "who": {
         "type": "String",
-        "example": "Ada is bringing this"
+        "example": "Offered by Ada"
       }
     }
   },
@@ -1518,7 +1518,7 @@
     "placeholders": {
       "who": {
         "type": "String",
-        "example": "Ada is bringing this"
+        "example": "Offered by Ada"
       }
     }
   },

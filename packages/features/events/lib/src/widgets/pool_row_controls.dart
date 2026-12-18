@@ -386,7 +386,7 @@ PoolRowGates poolRowGates(
     who: own
         ? l10n.eventsGamesYours
         : l10n.eventsGamesTheirs(
-            names[game.attendeeId] ?? l10n.eventsAttendeeSomeoneStart,
+            names[game.attendeeId] ?? l10n.eventsAttendeeSomeone,
           ),
     // Nominate says it where it can't be pressed for any choice; otherwise
     // the row's status line does (#947). Only the nominations the date view

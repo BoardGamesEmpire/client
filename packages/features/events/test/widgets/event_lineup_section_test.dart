@@ -998,10 +998,10 @@ void main() {
       // Every copy in the pool, named with who brings it.
       expect(picker, findsOneWidget);
       expect(inPick('o-1', 'Catan'), findsOneWidget);
-      expect(inPick('o-1', "You're bringing this"), findsOneWidget);
+      expect(inPick('o-1', 'You offered this'), findsOneWidget);
       expect(inPick('o-2', 'Azul'), findsOneWidget);
-      expect(inPick('o-2', 'Ada is bringing this'), findsOneWidget);
-      expect(inPick('o-3', 'This person is bringing this'), findsOneWidget);
+      expect(inPick('o-2', 'Offered by Ada'), findsOneWidget);
+      expect(inPick('o-3', 'Offered by this person'), findsOneWidget);
 
       await tester.tap(pick('o-2'));
       await animate(tester);
@@ -1068,7 +1068,7 @@ void main() {
       final spoken = tester.getSemantics(pick('o-2'));
       expect(spoken, isSemantics(isEnabled: false));
       expect(spoken.label, contains('Azul'));
-      expect(spoken.label, contains('Ada is bringing this'));
+      expect(spoken.label, contains('Offered by Ada'));
       expect(spoken.label, contains("Whoever brings it isn't going"));
       expect(tester.widget<ListTile>(pick('o-1')).enabled, isTrue);
 
