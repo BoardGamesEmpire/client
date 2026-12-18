@@ -6,6 +6,7 @@ export 'src/repositories/event_repository.dart';
 export 'src/repositories/game_collection_repository.dart';
 export 'src/repositories/game_image_cache.dart';
 export 'src/repositories/game_repository.dart';
+export 'src/repositories/home_layout_repository.dart';
 export 'src/repositories/household_game_pool_repository.dart';
 export 'src/repositories/household_repository.dart';
 export 'src/repositories/list_layout_repository.dart';
