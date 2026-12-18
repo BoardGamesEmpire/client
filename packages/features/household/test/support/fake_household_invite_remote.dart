@@ -100,12 +100,18 @@ PaginatedResult<T> pageOf<T>(
 );
 
 /// The API's refusal with [status].
-HouseholdInviteRefusedException refused(int status, {InviteQuota? quota}) =>
-    HouseholdInviteRefusedException(
-      'refused',
-      statusCode: status,
-      quota: quota,
-    );
+HouseholdInviteRefusedException refused(
+  int status, {
+  String? code,
+  String? state,
+  InviteQuota? quota,
+}) => HouseholdInviteRefusedException(
+  'refused',
+  statusCode: status,
+  code: code,
+  state: state,
+  quota: quota,
+);
 
 /// No usable answer from the API.
 HouseholdInviteTransientException offline() =>

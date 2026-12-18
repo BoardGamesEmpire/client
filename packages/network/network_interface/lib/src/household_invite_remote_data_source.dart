@@ -167,8 +167,9 @@ final class InviteQuota {
 ///   carrying it from a route naming one invite, or from [send]. A 404 on
 ///   [send] means the household is gone or the user picked has no account;
 ///   the server reads both before it answers, so it is a refusal there too,
-///   though a server without the route would answer the same way. A 402
-///   also carries the [InviteQuota] it hit.
+///   though a server without the route would answer the same way. It keeps
+///   the body's `code` and `state` when there are any, and a 402's
+///   [InviteQuota].
 /// - [HouseholdInviteTransientException]: no response at all, 401, 407, 408,
 ///   429, every 5xx, a 409 saying `retryable: true`, a 403 or 404 without the
 ///   envelope (a proxy answered, not the API), and a 404 with the envelope
@@ -180,10 +181,8 @@ final class InviteQuota {
 /// - [HouseholdInvitePermanentException]: any other 4xx, and a 2xx whose body
 ///   cannot be read as the contract above.
 ///
-/// The server's error bodies carry no stable code yet
-/// (BoardGamesEmpire/board-games-empire-backend#822), so one status can mean
-/// several things. A caller words a refusal from its status, and from a
-/// 402's [InviteQuota]; it never shows the body's `message`, which the
+/// A caller words a refusal from its status, its `code` and `state`, and a
+/// 402's [InviteQuota], and never shows the body's `message`, which the
 /// server translates.
 ///
 /// A call that cannot produce a valid request throws [ArgumentError]
@@ -259,9 +258,23 @@ final class HouseholdInviteRefusedException
   const HouseholdInviteRefusedException(
     super.message, {
     required int super.statusCode,
+    this.code,
+    this.state,
     this.quota,
     super.cause,
   });
+
+  /// The body's `code`, such as `INVITE_NOT_OUTSTANDING`, when it carries
+  /// one.
+  final String? code;
+
+  /// The body's `state`, when it carries one: the invite's status, such as
+  /// `Expired`, beside a 409's `INVITE_NOT_OUTSTANDING`.
+  final String? state;
+
+  /// A 409 saying the invite is no longer outstanding: it was answered,
+  /// withdrawn, revoked or has expired (#1246).
+  static const String inviteNotOutstanding = 'INVITE_NOT_OUTSTANDING';
 
   /// Which limit a 402 hit.
   final InviteQuota? quota;

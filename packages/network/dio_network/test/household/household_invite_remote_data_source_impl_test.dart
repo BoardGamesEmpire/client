@@ -364,6 +364,48 @@ void main() {
       });
     }
 
+    test('a 409 keeps its code and state (#1246)', () {
+      final body = _envelope(409, {
+        'code': 'INVITE_NOT_OUTSTANDING',
+        'state': 'Expired',
+      });
+      final calls = {
+        'withdraw': (HouseholdInviteRemoteDataSource r) => r.withdraw('i_1'),
+        'revoke': (HouseholdInviteRemoteDataSource r) =>
+            r.revoke('hh_1', 'i_1'),
+        'approve': (HouseholdInviteRemoteDataSource r) =>
+            r.approve('hh_1', 'i_1'),
+      };
+
+      for (final MapEntry(:key, :value) in calls.entries) {
+        expect(
+          value(answering(body, status: 409)),
+          throwsA(
+            isA<HouseholdInviteRefusedException>()
+                .having((e) => e.statusCode, 'statusCode', 409)
+                .having(
+                  (e) => e.code,
+                  'code',
+                  HouseholdInviteRefusedException.inviteNotOutstanding,
+                )
+                .having((e) => e.state, 'state', 'Expired'),
+          ),
+          reason: key,
+        );
+      }
+    });
+
+    test('a refusal without a code or state has neither', () {
+      expect(
+        answering(_envelope(409), status: 409).withdraw('i_1'),
+        throwsA(
+          isA<HouseholdInviteRefusedException>()
+              .having((e) => e.code, 'code', isNull)
+              .having((e) => e.state, 'state', isNull),
+        ),
+      );
+    });
+
     test('an enveloped 404 from a route naming an invite is a refusal', () {
       expect(
         answering(_envelope(404), status: 404).revoke('hh_1', 'i_1'),
