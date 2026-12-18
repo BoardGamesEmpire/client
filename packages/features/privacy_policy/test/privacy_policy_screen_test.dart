@@ -663,6 +663,69 @@ void main() {
     expect(find.text('Image: Our logo'), findsOneWidget);
   });
 
+  testWidgets('an image in a heading is never fetched either', (tester) async {
+    await open(tester);
+    await answer(
+      tester,
+      policyFixture(markdown: '# ![Our logo](https://example.test/logo.png)'),
+    );
+
+    expect(find.byType(Image), findsNothing);
+    expect(find.text('Image: Our logo', findRichText: true), findsOneWidget);
+  });
+
+  testWidgets("the text is in its own language's direction and voice, the "
+      "page around it in the app's", (tester) async {
+    final handle = tester.ensureSemantics();
+    await open(tester);
+    await answer(tester, policyFixture(availableLanguages: ['ar', 'en']));
+
+    TextDirection direction(Finder finder) =>
+        Directionality.of(tester.element(finder));
+    Locale? voice(String text) => tester
+        .getSemantics(find.textContaining(text, findRichText: true))
+        .getSemanticsData()
+        .locale;
+    final policyText = find.byKey(PrivacyPolicyScreen.textKey);
+
+    expect(direction(policyText), TextDirection.ltr);
+    expect(voice('Our policy'), const Locale('en'));
+
+    await tester.tap(languageButton());
+    await tester.pumpAndSettle();
+    await choose(tester, 'ar');
+    await answer(
+      tester,
+      policyFixture(
+        language: 'ar',
+        markdown: '# سياستنا\n\n- حسابك',
+        availableLanguages: ['ar', 'en'],
+      ),
+    );
+
+    expect(direction(policyText), TextDirection.rtl);
+    expect(voice('سياستنا'), const Locale('ar'));
+    // The page around the text stays in the app's language.
+    expect(direction(languageButton()), TextDirection.ltr);
+    expect(voice('Test Server'), isNot(const Locale('ar')));
+    handle.dispose();
+  });
+
+  testWidgets('a policy in a tag that is no language keeps the app direction', (
+    tester,
+  ) async {
+    await open(tester);
+    await answer(tester, policyFixture(language: '*'));
+
+    expect(
+      Directionality.of(
+        tester.element(find.byKey(PrivacyPolicyScreen.textKey)),
+      ),
+      TextDirection.ltr,
+    );
+    expect(find.text('Our policy', findRichText: true), findsOneWidget);
+  });
+
   testWidgets('the loading state is named for a screen reader', (
     tester,
   ) async {

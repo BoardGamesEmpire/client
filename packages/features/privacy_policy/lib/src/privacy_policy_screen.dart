@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:intl/intl.dart' show Bidi;
 import 'package:models/domain.dart';
 import 'package:network_interface/network_interface.dart';
 import 'package:privacy_policy/l10n/privacy_policy_localizations.dart';
@@ -31,7 +32,10 @@ import 'package:ui_tokens/ui_tokens.dart';
 /// [onOpenLink].
 ///
 /// The language shown is the one the server served, which can differ from the
-/// one asked for. The switcher marks that one.
+/// one asked for. The switcher marks that one. The text runs in that
+/// language's direction and a screen reader reads it in that language, while
+/// the page around it stays in the app's: an Arabic policy in an English app
+/// is drawn right to left under left-to-right controls.
 ///
 /// ## States
 ///
@@ -190,16 +194,19 @@ class _PrivacyPolicyScreenState extends State<PrivacyPolicyScreen> {
                       onPressed: () => unawaited(_chooseLanguage(policy)),
                     ),
                   ),
-                BgeMarkdown(
-                  key: PrivacyPolicyScreen.textKey,
-                  markdown: policy.markdown,
-                  onOpenLink: widget.onOpenLink,
-                  imageAltLabel: l10n.privacyPolicyImageAlt,
-                  // The app bar's title is level 1.
-                  headingBaseLevel: 2,
-                  // A fetched image would tell its host who read the policy,
-                  // and when.
-                  loadsImages: false,
+                _InItsLanguage(
+                  tag: policy.language,
+                  child: BgeMarkdown(
+                    key: PrivacyPolicyScreen.textKey,
+                    markdown: policy.markdown,
+                    onOpenLink: widget.onOpenLink,
+                    imageAltLabel: l10n.privacyPolicyImageAlt,
+                    // The app bar's title is level 1.
+                    headingBaseLevel: 2,
+                    // A fetched image would tell its host who read the
+                    // policy, and when.
+                    loadsImages: false,
+                  ),
                 ),
               ],
             ),
@@ -283,6 +290,53 @@ class _SwitchSpinner extends StatelessWidget {
         color: IconTheme.of(context).color,
       ),
     ),
+  );
+}
+
+/// [child], text in the language [tag], in that language's direction and
+/// read by a screen reader in that language. A tag that names no language
+/// leaves [child] in the app's.
+class _InItsLanguage extends StatelessWidget {
+  const _InItsLanguage({required this.tag, required this.child});
+
+  final String tag;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final locale = _localeOf(tag);
+    if (locale == null) return child;
+    return Semantics(
+      localeForSubtree: locale,
+      child: Directionality(
+        textDirection: Bidi.isRtlLanguage(tag)
+            ? TextDirection.rtl
+            : TextDirection.ltr,
+        child: child,
+      ),
+    );
+  }
+}
+
+/// [tag] as a locale: its language, and its script and region where it has
+/// them. Null when it starts with no language, as `*` does.
+Locale? _localeOf(String tag) {
+  final parts = tag.split(RegExp('[-_]'));
+  final language = parts.first.toLowerCase();
+  if (!RegExp(r'^[a-z]{2,3}$').hasMatch(language)) return null;
+  String? script;
+  String? region;
+  for (final part in parts.skip(1)) {
+    if (RegExp(r'^[A-Za-z]{4}$').hasMatch(part)) {
+      script = part[0].toUpperCase() + part.substring(1).toLowerCase();
+    } else if (RegExp(r'^([A-Za-z]{2}|[0-9]{3})$').hasMatch(part)) {
+      region = part.toUpperCase();
+    }
+  }
+  return Locale.fromSubtags(
+    languageCode: language,
+    scriptCode: script,
+    countryCode: region,
   );
 }
 

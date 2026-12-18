@@ -57,7 +57,8 @@ import 'package:markdown/markdown.dart' as md;
 /// The heading's text is drawn here, from the parsed heading, in the style
 /// the sheet gives it: emphasis, code and a link are kept, and a link is a
 /// node of its own inside the heading's, so the two roles are never one node
-/// (a web page can give a node only one).
+/// (a web page can give a node only one). An image in a heading is fetched
+/// or shown as its description just as one in the text is, on the line.
 class BgeMarkdown extends StatelessWidget {
   const BgeMarkdown({
     required this.markdown,
@@ -134,6 +135,8 @@ class BgeMarkdown extends StatelessWidget {
               level: math.min(level + base - 1, 6),
               styleSheet: styleSheet,
               onOpenLink: openLink,
+              imageAltLabel: imageAltLabel,
+              loadsImages: loadsImages,
             ),
       },
       onTapLink: (text, href, title) => openLink(href),
@@ -157,11 +160,15 @@ class _HeadingBuilder extends MarkdownElementBuilder {
     required this.level,
     required this.styleSheet,
     required this.onOpenLink,
+    required this.imageAltLabel,
+    required this.loadsImages,
   });
 
   final int level;
   final MarkdownStyleSheet styleSheet;
   final void Function(String? href) onOpenLink;
+  final String Function(String alt) imageAltLabel;
+  final bool loadsImages;
 
   @override
   Widget? visitElementAfterWithContext(
@@ -177,24 +184,30 @@ class _HeadingBuilder extends MarkdownElementBuilder {
       style: preferredStyle ?? parentStyle,
       styleSheet: styleSheet,
       onOpenLink: onOpenLink,
+      imageAltLabel: imageAltLabel,
+      loadsImages: loadsImages,
     ),
   );
 }
 
-/// The text of a heading: its emphasis, code and links, as the sheet styles
-/// them. Stateful for the recognizers its links hold.
+/// The text of a heading: its emphasis, code, links and images, as the sheet
+/// styles them. Stateful for the recognizers its links hold.
 class _HeadingText extends StatefulWidget {
   const _HeadingText({
     required this.element,
     required this.style,
     required this.styleSheet,
     required this.onOpenLink,
+    required this.imageAltLabel,
+    required this.loadsImages,
   });
 
   final md.Element element;
   final TextStyle? style;
   final MarkdownStyleSheet styleSheet;
   final void Function(String? href) onOpenLink;
+  final String Function(String alt) imageAltLabel;
+  final bool loadsImages;
 
   @override
   State<_HeadingText> createState() => _HeadingTextState();
@@ -236,7 +249,7 @@ class _HeadingTextState extends State<_HeadingText> {
           children: _spans(node.children, link: recognizer),
         );
       case 'img':
-        return TextSpan(text: node.attributes['alt'], recognizer: link);
+        return _image(node, link);
       case 'br':
         return const TextSpan(text: '\n');
       default:
@@ -251,6 +264,42 @@ class _HeadingTextState extends State<_HeadingText> {
           children: _spans(node.children, link: link),
         );
     }
+  }
+
+  /// An image in the heading, as [BgeMarkdown] draws one in the text: an
+  /// image it may not fetch is its description, as text of the heading, and
+  /// one it fetches sits on the line, opening the link it is in.
+  InlineSpan _image(md.Element node, TapGestureRecognizer? link) {
+    final alt = node.attributes['alt'];
+    // The address as the renderer reads it, less any `#WxH` size.
+    final uri = Uri.tryParse(node.attributes['src']?.split('#').first ?? '');
+    if (uri == null ||
+        !_MarkdownImage.fetchable(uri, fetches: widget.loadsImages)) {
+      return TextSpan(
+        text: alt == null || alt.isEmpty ? null : widget.imageAltLabel(alt),
+        recognizer: link,
+      );
+    }
+
+    final Widget image = _MarkdownImage(
+      uri: uri,
+      alt: alt,
+      altLabel: widget.imageAltLabel,
+      fetches: true,
+    );
+    return WidgetSpan(
+      alignment: PlaceholderAlignment.middle,
+      // The line already scales what it holds with the text, so the
+      // description shown if the fetch fails must not scale again.
+      child: MediaQuery.withNoTextScaling(
+        child: DefaultTextStyle.merge(
+          style: widget.style,
+          child: link == null
+              ? image
+              : GestureDetector(onTap: link.onTap, child: image),
+        ),
+      ),
+    );
   }
 
   @override
@@ -291,6 +340,11 @@ class _MarkdownImage extends StatelessWidget {
   final String Function(String alt) altLabel;
   final bool fetches;
 
+  /// Whether [uri] is fetched, given whether images are fetched at all.
+  static bool fetchable(Uri uri, {required bool fetches}) =>
+      fetches &&
+      BgeMarkdown.fetchableSchemes.contains(uri.scheme.toLowerCase());
+
   @override
   Widget build(BuildContext context) {
     final alt = this.alt;
@@ -298,10 +352,7 @@ class _MarkdownImage extends StatelessWidget {
         ? const SizedBox.shrink()
         : Text(altLabel(alt));
 
-    if (!fetches ||
-        !BgeMarkdown.fetchableSchemes.contains(uri.scheme.toLowerCase())) {
-      return fallback;
-    }
+    if (!fetchable(uri, fetches: fetches)) return fallback;
 
     return Image(
       image: ResizeImage(

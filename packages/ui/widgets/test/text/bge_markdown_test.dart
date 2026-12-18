@@ -243,6 +243,92 @@ void main() {
       expect(opened, isEmpty);
     });
 
+    testWidgets('show an image they may not fetch as its description', (
+      tester,
+    ) async {
+      await show(
+        tester,
+        '## ![Logo](https://example.com/logo.png) Terms\n\n'
+        '## ![Mark](ftp://example.com/mark.png) Rules',
+        headingBaseLevel: 2,
+        loadsImages: false,
+      );
+
+      expect(find.byType(Image), findsNothing);
+      expect(rendered(tester), 'Picture: Logo Terms\nPicture: Mark Rules');
+    });
+
+    testWidgets('fetch an https image when images load', (tester) async {
+      final handle = tester.ensureSemantics();
+      await show(
+        tester,
+        '## ![Logo](https://example.com/logo.png#40x20) Terms',
+        headingBaseLevel: 2,
+      );
+
+      final image = tester.widget<Image>(find.byType(Image));
+      expect(
+        ((image.image as ResizeImage).imageProvider as NetworkImage).url,
+        'https://example.com/logo.png',
+      );
+      expect(find.text('Picture: Logo', findRichText: true), findsNothing);
+      final data = tester
+          .getSemantics(find.textContaining('Terms', findRichText: true))
+          .getSemanticsData();
+      expect(data.flagsCollection.isHeader, isTrue);
+      expect(data.headingLevel, 3);
+      handle.dispose();
+    });
+
+    testWidgets('scale an image with the text once, not twice', (
+      tester,
+    ) async {
+      tester.platformDispatcher.textScaleFactorTestValue = 2;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await show(
+        tester,
+        '## ![Logo](https://example.com/logo.png)',
+        headingBaseLevel: 2,
+      );
+
+      // The line scales what it holds; the image's own description, shown if
+      // the fetch fails, must not scale again inside it.
+      expect(
+        MediaQuery.textScalerOf(tester.element(find.byType(Image))),
+        TextScaler.noScaling,
+      );
+    });
+
+    testWidgets('open the link an image is in', (tester) async {
+      await show(
+        tester,
+        '## [![Logo](https://example.com/logo.png)](https://example.com/a)',
+        headingBaseLevel: 2,
+      );
+      // An image not yet drawn has no size to tap, so its handler is called.
+      tester
+          .widget<GestureDetector>(
+            find.ancestor(
+              of: find.byType(Image),
+              matching: find.byType(GestureDetector),
+            ),
+          )
+          .onTap!();
+
+      await show(
+        tester,
+        '## [![Logo](https://example.com/logo.png)](https://example.com/b)',
+        headingBaseLevel: 2,
+        loadsImages: false,
+      );
+      tapLink(tester, 'Picture: Logo');
+
+      expect(opened, [
+        Uri.parse('https://example.com/a'),
+        Uri.parse('https://example.com/b'),
+      ]);
+    });
+
     testWidgets('rejects a base level outside 1 to 6', (tester) async {
       expect(
         () => BgeMarkdown(
