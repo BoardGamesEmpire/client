@@ -103,10 +103,15 @@ Future<void> _close() async {
   _database = null;
   _held = null;
   try {
-    // Closing only hangs up on the worker, which goes on to run what it was
-    // sent, so the last query settles first.
-    await database.customSelect('SELECT 1').get();
-    await database.close();
+    try {
+      // Closing only hangs up on the worker, which goes on to run what it was
+      // sent, so the last query settles first.
+      await database.customSelect('SELECT 1').get();
+    } finally {
+      // Even when that failed: the hold goes back next, and no other tab may
+      // get the database while this one is still connected to it.
+      await database.close();
+    }
   } finally {
     held.release();
   }

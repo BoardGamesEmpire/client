@@ -50,14 +50,19 @@ const BROWSERS = {
 
 function parseArguments(argv) {
   const options = { browser: undefined, only: undefined };
+  const usage = 'usage: node check.mjs --browser chrome|firefox [--only <text>]';
   for (let i = 0; i < argv.length; i++) {
-    if (argv[i] === '--browser') options.browser = argv[++i];
-    else if (argv[i] === '--only') options.only = argv[++i];
+    const value = argv[i + 1];
+    if (argv[i] === '--browser') options.browser = value;
+    else if (argv[i] === '--only') options.only = value;
     else fail(`unknown argument ${argv[i]}`);
+    // A flag at the end has no value, and an `--only` without one would run
+    // every case.
+    if (value === undefined) fail(usage);
+    i++;
   }
-  if (!(options.browser in BROWSERS)) {
-    fail('usage: node check.mjs --browser chrome|firefox [--only <text>]');
-  }
+  // Own keys only: `in` would take `constructor` for a browser.
+  if (!Object.hasOwn(BROWSERS, options.browser ?? '')) fail(usage);
   return options;
 }
 
@@ -139,9 +144,24 @@ for (const [signal, code] of [
     interrupted.abort();
     closeEverything().finally(() => {
       for (const failure of cleanupFailures) console.error(`cleanup failed: ${failure}`);
-      process.exit(code);
+      exitOnceWritten(code);
     });
   });
+}
+
+/**
+ * Exits with [code] once what was written to stdout and stderr has gone out.
+ * A pipe takes its writes asynchronously on macOS, and `process.exit` drops
+ * what is still queued; a write's callback runs once it and every write
+ * before it are out.
+ */
+function exitOnceWritten(code) {
+  let open = 2;
+  const done = () => {
+    if (--open === 0) process.exit(code);
+  };
+  process.stdout.write('', done);
+  process.stderr.write('', done);
 }
 
 // ── The page ────────────────────────────────────────────────────────────────
@@ -621,7 +641,7 @@ const CASES = {
         const fresh = await c.tab();
         const opening = fresh.open();
         opening.catch(() => {});
-        await new Promise((resolve) => setTimeout(resolve, 500));
+        await fresh.queuedFor('exclusive');
         await old.close();
 
         expectEqual(await opening, 'opfsLocks', 'new tab storage');
@@ -793,6 +813,36 @@ const CASES = {
       },
     ],
     [
+      'a tab that moves nothing gives way when another moves the database '
+        + 'as it opens',
+      async (c) => {
+        const old = await c.tab();
+        expectEqual(await old.open(), 'sharedIndexedDb', 'old tab storage');
+        await old.add('a');
+        await old.close();
+
+        c.isolated = true;
+        const moving = await c.tab({ beforeLoad: holdTheCopyUntilTold });
+        const moved = moving.open();
+        moved.catch(() => {});
+        await moving.copyStarted();
+        // A tab without isolation can't use OPFS, so it has no move to make,
+        // opens on IndexedDB, and asks for the shared lock. The move lands
+        // then.
+        c.isolated = false;
+        const plain = await c.tab();
+        const opened = plain.open();
+        opened.catch(() => {});
+        await plain.queuedFor('shared');
+        await moving.page.evaluate(() => globalThis.finishTheCopy());
+
+        expectEqual(await opened, 'IN USE', 'the tab that moves nothing');
+        // Not checked: the moving tab's open doesn't settle in this case,
+        // with or without the check above, even once both tabs without
+        // isolation are closed.
+      },
+    ],
+    [
       'two tabs move at once',
       async (c) => {
         const old = await c.tab();
@@ -908,4 +958,4 @@ try {
   await closeEverything();
 }
 for (const failure of cleanupFailures) console.error(`cleanup failed: ${failure}`);
-process.exit(exitForSignal ?? (cleanupFailures.length > 0 ? 1 : code));
+exitOnceWritten(exitForSignal ?? (cleanupFailures.length > 0 ? 1 : code));

@@ -2391,6 +2391,97 @@ void main() {
         expect(held.isHeld, isTrue);
       });
 
+      for (final (lands, mode) in [
+        (
+          WasmStorageImplementation.sharedIndexedDb,
+          WebDatabaseHoldMode.shared,
+        ),
+        (
+          WasmStorageImplementation.unsafeIndexedDb,
+          WebDatabaseHoldMode.exclusive,
+        ),
+      ]) {
+        test('a tab with no move to make gives way when another tab moves the '
+            'database before its hold is granted, on ${lands.name}', () async {
+          final serverId = _uniqueServerId();
+          final name = WebWasmExecutorFactory.databaseName(serverId);
+          final events = <String>[];
+          final opener = await _movingOpener(
+            serverId,
+            events: events,
+            exclusivity: _FakeExclusivity(
+              events: events,
+              // A cross-origin isolated tab took the exclusive hold while
+              // this one opened, and moved the database.
+              onAcquire: (_) => _putOpfsFile(name, 'database', length: 4096),
+            ),
+            lands: lands,
+            wouldMove: false,
+          );
+
+          await expectLater(
+            opener.open(serverId),
+            throwsA(isA<WebDatabaseInUse>()),
+          );
+
+          expect(events, ['open move=false', 'hold ${mode.name}', 'release']);
+        });
+      }
+
+      test('a tab with no move to make opens beside OPFS data that stays as '
+          'it was', () async {
+        final serverId = _uniqueServerId();
+        await _putOpfsFile(
+          WebWasmExecutorFactory.databaseName(serverId),
+          'database',
+          length: 4096,
+        );
+        final events = <String>[];
+        final opener = await _movingOpener(
+          serverId,
+          events: events,
+          exclusivity: _FakeExclusivity(events: events),
+          lands: WasmStorageImplementation.sharedIndexedDb,
+          wouldMove: false,
+        );
+
+        final held = await opener.open(serverId);
+
+        expect(events, ['open move=false', 'hold shared']);
+        expect(held.isHeld, isTrue);
+      });
+
+      test('a tab with no move to make opens as before when OPFS cannot be '
+          'read', () async {
+        final serverId = _uniqueServerId();
+        final name = WebWasmExecutorFactory.databaseName(serverId);
+        // A folder where the file belongs fails the read with
+        // TypeMismatchError.
+        await _putOpfsFile(name, 'meta', length: 2);
+        final folder = await (await _opfsDriftDirectory())
+            .getDirectoryHandle(name)
+            .toDart;
+        await folder
+            .getDirectoryHandle(
+              'database',
+              web.FileSystemGetDirectoryOptions(create: true),
+            )
+            .toDart;
+        final events = <String>[];
+        final opener = await _movingOpener(
+          serverId,
+          events: events,
+          exclusivity: _FakeExclusivity(events: events),
+          lands: WasmStorageImplementation.sharedIndexedDb,
+          wouldMove: false,
+        );
+
+        final held = await opener.open(serverId);
+
+        expect(events, ['open move=false', 'hold shared']);
+        expect(held.isHeld, isTrue);
+      });
+
       test('without Web Locks it opens without moving', () async {
         final events = <String>[];
         final serverId = _uniqueServerId();
