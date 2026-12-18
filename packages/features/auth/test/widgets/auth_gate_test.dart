@@ -24,6 +24,7 @@ Widget _wrap(
   MockAuthBloc bloc, {
   String serverDisplayName = 'My Server',
   VoidCallback? onManageServers,
+  VoidCallback? onOpenPrivacyPolicy,
 }) => MaterialApp(
   localizationsDelegates: AuthLocalizations.localizationsDelegates,
   supportedLocales: AuthLocalizations.supportedLocales,
@@ -34,6 +35,7 @@ Widget _wrap(
       serverDisplayName: serverDisplayName,
       splash: const SizedBox(key: _kSplashKey),
       onManageServers: onManageServers,
+      onOpenPrivacyPolicy: onOpenPrivacyPolicy,
     ),
   ),
 );
@@ -302,6 +304,30 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(find.text(registerSwitch), findsOneWidget);
+      });
+    });
+
+    group('Privacy policy link (#593)', () {
+      testWidgets('is passed to the sign-in screen', (tester) async {
+        when(() => mockBloc.state).thenReturn(const AuthUnauthenticated());
+        var calls = 0;
+
+        await tester.pumpWidget(
+          _wrap(mockBloc, onOpenPrivacyPolicy: () => calls++),
+        );
+        await tester.ensureVisible(find.text('Privacy policy'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Privacy policy'));
+
+        expect(calls, 1);
+      });
+
+      testWidgets('is not offered without a callback', (tester) async {
+        when(() => mockBloc.state).thenReturn(const AuthUnauthenticated());
+
+        await tester.pumpWidget(_wrap(mockBloc));
+
+        expect(find.text('Privacy policy'), findsNothing);
       });
     });
 

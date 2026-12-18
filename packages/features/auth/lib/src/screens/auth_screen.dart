@@ -64,6 +64,7 @@ class AuthScreen extends StatefulWidget {
     this.unsentChangesCount,
     this.splash,
     this.onManageServers,
+    this.onOpenPrivacyPolicy,
   });
 
   /// Key on the operation-failure banner, for tests.
@@ -107,6 +108,12 @@ class AuthScreen extends StatefulWidget {
   /// wrong server has a way off it. Null where there is no such list: the
   /// web, which has one server.
   final VoidCallback? onManageServers;
+
+  /// Opens the server's privacy policy (#593). Given, a **Privacy policy**
+  /// link sits after every way in, in sign-in and register mode alike, so
+  /// someone can read what the server keeps before they give it anything.
+  /// Null where the server names no policy.
+  final VoidCallback? onOpenPrivacyPolicy;
 
   @override
   State<AuthScreen> createState() => _AuthScreenState();
@@ -262,6 +269,19 @@ class _AuthScreenState extends State<AuthScreen> {
                   when _isProviderSectionFailure(failure))
                 ..._buildProviderFailure(context, failure),
               _buildNoStrategiesMessage(context),
+            ],
+            // After every way in, and before the link that leaves the
+            // server: a reader may want the policy before giving the server
+            // anything, in sign-in and register mode alike (#593). Enabled
+            // while a sign-in runs or has failed, as Manage servers is.
+            if (widget.onOpenPrivacyPolicy case final onOpenPrivacyPolicy?) ...[
+              const BgeGap.lg(),
+              TextButton(
+                onPressed: onOpenPrivacyPolicy,
+                child: Text(
+                  AuthLocalizations.of(context).authPrivacyPolicyLink,
+                ),
+              ),
             ],
             // Last on the page, and so last in the focus order: it leaves
             // the server, so every way in comes first. Enabled while a

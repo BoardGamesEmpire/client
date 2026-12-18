@@ -61,6 +61,8 @@ dependencies:
     path: ../features/notifications
   observability:
     path: ../core/observability
+  privacy_policy:
+    path: ../features/privacy_policy
   profile:
     path: ../features/profile
   server_onboarding:

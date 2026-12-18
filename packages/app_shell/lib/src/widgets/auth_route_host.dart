@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:auth/auth.dart';
 import 'package:flutter/material.dart';
 import 'package:interfaces/orchestration.dart';
+import 'package:network_interface/network_interface.dart';
 import 'package:observability/observability.dart';
 
 /// The `/auth` page: an [AuthGate] for the server active now, rebuilt
@@ -26,6 +27,7 @@ class AuthRouteHost extends StatefulWidget {
     required this.unsentChangesCountOf,
     super.key,
     this.onManageServers,
+    this.onOpenPrivacyPolicy,
   });
 
   /// Says which server is active, and when that changes.
@@ -41,6 +43,13 @@ class AuthRouteHost extends StatefulWidget {
 
   /// Passed to [AuthGate.onManageServers].
   final VoidCallback? onManageServers;
+
+  /// Opens the privacy policy (#593). Passed to [AuthGate.onOpenPrivacyPolicy]
+  /// only for a server whose identity names a usable policy endpoint and
+  /// whose container holds the [PrivacyPolicyRemoteDataSource], so the link is
+  /// never shown for a server with no policy to read, nor for a page the shell
+  /// could only answer with not-found. The same two checks as Settings' row.
+  final VoidCallback? onOpenPrivacyPolicy;
 
   @override
   State<AuthRouteHost> createState() => _AuthRouteHostState();
@@ -108,6 +117,11 @@ class _AuthRouteHostState extends State<AuthRouteHost> {
       splash: widget.splash,
       unsentChangesCount: widget.unsentChangesCountOf(active),
       onManageServers: widget.onManageServers,
+      onOpenPrivacyPolicy:
+          active.identity.privacyPolicyEndpointOrNull == null ||
+              !active.container.isRegistered<PrivacyPolicyRemoteDataSource>()
+          ? null
+          : widget.onOpenPrivacyPolicy,
     );
   }
 }
