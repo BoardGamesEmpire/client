@@ -14,6 +14,7 @@ import 'package:drift_storage/src/tables/event_table.dart';
 import 'package:drift_storage/src/tables/game_access_table.dart';
 import 'package:drift_storage/src/tables/game_collection_table.dart';
 import 'package:drift_storage/src/tables/game_table.dart';
+import 'package:drift_storage/src/tables/home_layouts_table.dart';
 import 'package:drift_storage/src/tables/household_excluded_games_table.dart';
 import 'package:drift_storage/src/tables/household_game_pool_tables.dart';
 import 'package:drift_storage/src/tables/household_members_table.dart';
@@ -54,7 +55,7 @@ part 'server_database.g.dart';
 /// event_moves, list_layouts, event_occurrence_policies, collection_moves,
 /// collection_refresh_markers, collection_copies, household_game_pool_reads,
 /// household_game_pool_games, household_game_pool_owners,
-/// household_excluded_games.
+/// household_excluded_games, home_layouts.
 ///
 /// `game_collections` enforces uniqueness on
 /// `(user_id, platform_game_id, medium) WHERE deleted_at IS NULL` via
@@ -64,7 +65,7 @@ part 'server_database.g.dart';
 ///
 /// ## Migrations
 ///
-/// `schemaVersion` is **27**.
+/// `schemaVersion` is **28**.
 ///
 /// - **v1 → v2 (#39):** adds `households.is_dirty` and
 ///   `households.is_local_only`, the optimistic-write flags the household
@@ -240,6 +241,10 @@ part 'server_database.g.dart';
 ///   `addColumn`, so no table is rebuilt. Nothing is backfilled: no earlier
 ///   version read it, so every entry reads with an unknown reach until a
 ///   server read writes it.
+/// - **v27 → v28 (#1369):** adds `home_layouts`, the Home layout each user
+///   customized: one row per user holding a JSON array of the layout's
+///   entries. A new table with no foreign keys, created empty, so a user
+///   with no row follows the default Home and nothing is backfilled.
 ///
 /// The [migration] strategy is built by `bgeMigrationStrategy()` (see
 /// `migration_policy.dart`), which refuses schema *downgrades* by throwing a
@@ -257,7 +262,7 @@ part 'server_database.g.dart';
 /// closure below for the generated `stepByStep(...)` dispatcher. Either
 /// way, the committed schema snapshot must be refreshed:
 /// `melos run schema:dump` writes
-/// `drift_schemas/server/drift_schema_v27.json`, and
+/// `drift_schemas/server/drift_schema_v28.json`, and
 /// `melos run schema:migrations` regenerates `server_database.steps.dart`
 /// plus the `test/drift/` scaffold; the CI schema freshness job
 /// byte-compares the snapshot against a fresh dump.
@@ -289,6 +294,7 @@ part 'server_database.g.dart';
     HouseholdGamePoolGamesTable,
     HouseholdGamePoolOwnersTable,
     HouseholdExcludedGamesTable,
+    HomeLayoutsTable,
   ],
 )
 class ServerDatabase extends _$ServerDatabase {
@@ -312,7 +318,7 @@ class ServerDatabase extends _$ServerDatabase {
   // `web_storage` (#288).
 
   @override
-  int get schemaVersion => 27;
+  int get schemaVersion => 28;
 
   @override
   MigrationStrategy get migration => bgeMigrationStrategy(
@@ -701,6 +707,13 @@ class ServerDatabase extends _$ServerDatabase {
         // and v20 → v21 drops `release_id` by name, so none needs to drop the
         // column again.
         await m.addColumn(gameCollectionsTable, gameCollectionsTable.reach);
+      }
+      if (from < 28 && to >= 28) {
+        // v27 → v28 (#1369): the Home layout each user customized. A new
+        // table with no foreign keys, created empty: no earlier step touches
+        // `home_layouts`, so nothing is there already, and a user with no row
+        // follows the default.
+        await m.createTable(homeLayoutsTable);
       }
     },
   );

@@ -289,6 +289,7 @@ ActiveServer buildActiveServer(
   GamesRemoteDataSource? gamesRemoteDataSource,
   GameRepository? gameRepository,
   ListLayoutRepository? listLayoutRepository,
+  HomeLayoutRepository? homeLayoutRepository,
   DataGatewaySearchGrant? dataGatewaySearchGrant,
   GameSearchStreamSource? gameSearchStreamSource,
   SessionLease? sessionLease,
@@ -454,6 +455,9 @@ ActiveServer buildActiveServer(
   }
   if (listLayoutRepository != null) {
     container.registerSingleton<ListLayoutRepository>(listLayoutRepository);
+  }
+  if (homeLayoutRepository != null) {
+    container.registerSingleton<HomeLayoutRepository>(homeLayoutRepository);
   }
   if (dataGatewaySearchGrant != null) {
     container.registerSingleton<DataGatewaySearchGrant>(

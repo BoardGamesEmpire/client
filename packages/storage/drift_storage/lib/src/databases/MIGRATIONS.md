@@ -9,7 +9,7 @@ than migrated (see below).
 
 ## Current state
 
-`ServerDatabase` is at `schemaVersion == 27`; `MetaDatabase` is at
+`ServerDatabase` is at `schemaVersion == 28`; `MetaDatabase` is at
 `schemaVersion == 2`. Both databases have real forward migrations, so each has
 a generated `<name>_database.steps.dart` and a `test/drift/<name>/**` scaffold
 (schema helpers + migration tests), all **committed** — regenerate them with
@@ -257,6 +257,13 @@ Server schema history:
   own column alone: v5 → v6 backfills with literal SQL, v10 → v11 creates an
   index by its columns and v20 → v21 drops `release_id` by name, so none
   needs to drop the column again.
+- **v27 → v28 (#1369):** adds `home_layouts`, the Home layout each user
+  customized, by `createTable`: one row per user, `user_id` the primary key
+  and `entries` a JSON array of `{id, hidden, settings?}` in Home's order,
+  with `settings` kept as the nested JSON value it encodes. A new table with
+  no foreign keys, created empty, so a user with no row follows the default
+  Home and nothing is backfilled. No earlier step touches it, so none needs to
+  drop it again. Additive (one new table, no rebuild), so #54 stays deferred.
 
 Meta schema history:
 
@@ -267,7 +274,7 @@ Meta schema history:
 
 Committed, generated artefacts (never hand-edited):
 
-- `drift_schemas/server/drift_schema_v1.json` … `drift_schema_v27.json`
+- `drift_schemas/server/drift_schema_v1.json` … `drift_schema_v28.json`
 - `drift_schemas/meta/drift_schema_v1.json`, `drift_schema_v2.json`
 
 CI fails if the latest snapshot of either database drifts from the live

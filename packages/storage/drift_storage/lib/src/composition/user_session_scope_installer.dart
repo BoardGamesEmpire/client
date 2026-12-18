@@ -5,6 +5,7 @@ import 'package:drift_storage/src/repositories/event_repository_impl.dart';
 import 'package:drift_storage/src/repositories/game_collection_repository_impl.dart';
 import 'package:drift_storage/src/repositories/game_image_cache_impl.dart';
 import 'package:drift_storage/src/repositories/game_repository_impl.dart';
+import 'package:drift_storage/src/repositories/home_layout_repository_impl.dart';
 import 'package:drift_storage/src/repositories/household_game_pool_repository_impl.dart';
 import 'package:drift_storage/src/repositories/household_repository_impl.dart';
 import 'package:drift_storage/src/repositories/list_layout_repository_impl.dart';
@@ -18,10 +19,11 @@ import 'package:models/domain.dart';
 ///
 /// Registers the per-user [SyncQueueRepository], [HouseholdRepository],
 /// [GameCollectionRepository], [GameRepository], [EventRepository],
-/// [ListLayoutRepository], [HouseholdGamePoolRepository] and
-/// [CollectionSharingRepository] into the **user-session scope** — the
-/// per-user child of the per-server scope, pushed on sign-in and popped on any
-/// transition out of the authenticated state (#135). All eight are keyed to
+/// [ListLayoutRepository], [HomeLayoutRepository],
+/// [HouseholdGamePoolRepository] and [CollectionSharingRepository] into the
+/// **user-session scope** — the per-user child of the per-server scope,
+/// pushed on sign-in and popped on any transition out of the authenticated
+/// state (#135). All nine are keyed to
 /// the current user, so scoping them to the session guarantees a live query
 /// can never outlive a user change:
 /// popping the scope disposes them, and each closes every vended `watch*`
@@ -222,6 +224,14 @@ class UserSessionScopeInstaller implements UserScopeInstaller {
       // closes it without a callback.
       ..registerSingleton<ListLayoutRepository>(
         ListLayoutRepositoryImpl(db, userId: userId),
+      )
+      // Data-scoped like the list layouts (#1369): `home_layouts` keeps a row
+      // per user, and this instance reads and writes only this user's. Its
+      // watch stream is tied to the per-server database, which outlives this
+      // scope, so it is Disposable (WatchDisposal) and the container closes
+      // it without a callback.
+      ..registerSingleton<HomeLayoutRepository>(
+        HomeLayoutRepositoryImpl(db, userId: userId),
       )
       // Data-scoped like the layouts (#492): each household's game pool is
       // stored per user, as the server answered that user, and this instance
