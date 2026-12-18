@@ -372,10 +372,14 @@ The same flows as the keyboard tests, plus the screens they don't reach:
    and that the footer then reads "Your vote on Catan is in." Where your
    vote won't count yet, check the line above the choices ("Your vote
    counts once you say you're going.") is read before them. Check "Add a
-   note" names the game, and its dialog. Open Who voted: the pop-up is
-   read as "Who voted on Catan", a struck-through vote says it doesn't
-   count, and closing it puts you back on Who voted. On your own live
-   nomination, Withdraw reads "Withdraw Azul" and asks first; after it,
+   note" names the game, and its dialog. In the nomination's quick look,
+   who voted is a group per vote, each read as one item: its vote, how
+   many, and the names ("For, 2 votes: You and Ada"), with the votes that
+   don't count last, each name with its vote. Where a group holds five or
+   more, or a vote has a note, View all reads "View all votes on Catan":
+   its pop-up is read as "Who voted on Catan", a struck-through vote says
+   it doesn't count, and closing it puts you back on View all. On your
+   own live nomination, Withdraw reads "Withdraw Azul" and asks first; after it,
    the footer reads "You withdrew Azul." and the reader lands on the row,
    which now reads "Withdrawn". On a pool row, Nominate reads "Nominate
    Catan"; on an event with more than one date it asks which, a date
@@ -785,7 +789,9 @@ it came arms it, the reader's double-tap included.
   under Not voted yet does, or a row that leaves the filter while it holds
   focus: the first control of the next row shown, else of the row before
   it, else Filters.
-- Who voted, closed: Who voted.
+- View all, in a nomination's quick look, closed: View all. Gone by then,
+  or gone while it holds focus, as when a read drops the only note: the
+  quick look's lines, as one node (#1283).
 - Filters, closed: Filters. Sort, an order picked or the menu closed:
   Sort.
 - A filter chip removed: the chip that takes its place, else the one
@@ -900,8 +906,8 @@ section was checked only in Flutter's semantics tree under `flutter test`,
 at 320dp and 200% text.
 
 - Flow 7, from "Then the Nominations section (#517)": the rows read as one
-  item each, the vote choices and their in-progress label, Who voted and
-  its pop-up, Withdraw and its dialog, Nominate, Filters, Sort and the
+  item each, the vote choices and their in-progress label, the quick
+  look's vote groups, View all and its pop-up, Withdraw and its dialog, Nominate, Filters, Sort and the
   count, and the offline hints.
 - "Focus hand-offs from #517": whether the reader's cursor lands where
   input focus is handed, the next row's vote after a vote under Not voted

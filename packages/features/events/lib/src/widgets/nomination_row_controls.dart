@@ -817,26 +817,32 @@ Future<bool> sendVote(
   return true;
 }
 
-/// *Who voted ({count})* in the quick look of a nomination with votes (#517,
-/// #957): opens [showNominationVoters], and puts focus back on itself once
-/// it has closed, however it was opened, since a screen reader's tap moves
-/// no focus. Named for its game to a screen reader.
+/// *View all* under the vote groups in the quick look of a nomination
+/// (#517, #957, #1283): opens the full list of who voted
+/// ([showNominationVoters]), and puts focus back on itself once it has
+/// closed, however it was opened, since a screen reader's tap moves no
+/// focus. Gone by then, as when a read leaves the groups nothing more to
+/// show, it tells [onClosed] instead. Named for its game to a screen
+/// reader, so several read apart.
 class WhoVotedButton extends StatefulWidget {
   const WhoVotedButton({
     required this.nomination,
     required this.names,
-    required this.rosterShown,
     required this.viewerId,
     required this.buttonKey,
+    this.onClosed,
     super.key,
   });
+
+  /// Told once the list has closed with this button gone meanwhile, so
+  /// there is nothing here to take focus back.
+  final VoidCallback? onClosed;
 
   /// Key on the button itself.
   final Key buttonKey;
 
   final EventNomination nomination;
   final Map<String, String?> names;
-  final bool rosterShown;
   final String? viewerId;
 
   @override
@@ -844,7 +850,7 @@ class WhoVotedButton extends StatefulWidget {
 }
 
 class WhoVotedButtonState extends State<WhoVotedButton> {
-  final FocusNode _focus = FocusNode(debugLabel: 'Who voted');
+  final FocusNode _focus = FocusNode(debugLabel: 'View all votes');
 
   @override
   void dispose() {
@@ -853,22 +859,25 @@ class WhoVotedButtonState extends State<WhoVotedButton> {
   }
 
   Future<void> _open() async {
+    // Read now: this button can be gone by the time the list has closed.
+    final onClosed = widget.onClosed;
     await showNominationVoters(
       context,
       widget.nomination,
       names: widget.names,
-      rosterShown: widget.rosterShown,
       viewerId: widget.viewerId,
     );
-    if (mounted && _focus.context != null) _focus.requestFocus();
+    if (mounted && _focus.context != null) {
+      _focus.requestFocus();
+    } else {
+      onClosed?.call();
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     final l10n = EventsLocalizations.of(context);
     final nomination = widget.nomination;
-    // Every vote, those that don't count included: the list marks them.
-    final count = nomination.votes.length;
 
     return TextButton.icon(
       key: widget.buttonKey,
@@ -876,9 +885,8 @@ class WhoVotedButtonState extends State<WhoVotedButton> {
       onPressed: () => unawaited(_open()),
       icon: const Icon(Icons.how_to_vote_outlined),
       label: Text(
-        l10n.eventsVotersOpen(count),
-        semanticsLabel: l10n.eventsVotersOpenNamed(
-          count,
+        l10n.eventsVotesViewAll,
+        semanticsLabel: l10n.eventsVotesViewAllNamed(
           gameName(l10n, nomination.title, nomination.subtitle),
         ),
       ),

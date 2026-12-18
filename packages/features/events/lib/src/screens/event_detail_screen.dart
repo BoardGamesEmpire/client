@@ -49,6 +49,7 @@ import 'package:events/src/widgets/event_invites_section.dart';
 import 'package:events/src/widgets/event_labels.dart';
 import 'package:events/src/widgets/event_rsvp_controls.dart';
 import 'package:events/src/widgets/held_press.dart';
+import 'package:events/src/widgets/nomination_vote_groups.dart';
 import 'package:events/src/widgets/rsvp_note_dialog.dart';
 import 'package:flutter/foundation.dart' show setEquals;
 import 'package:flutter/material.dart';
@@ -791,8 +792,14 @@ class EventDetailScreen extends StatelessWidget {
     'event_detail.quick_look_close_vote',
   );
 
-  /// Key on *Who voted* in a nomination's quick look (#957).
+  /// Key on *View all*, which opens who voted, in a nomination's quick look
+  /// (#957, #1283).
   static const Key quickLookVotersKey = Key('event_detail.quick_look_voters');
+
+  /// Key on one group of who voted in a nomination's quick look, by its
+  /// [kind] (#1283).
+  static Key quickLookVoteGroupKey(VoteGroupKind kind) =>
+      ValueKey<String>('event_detail.quick_look_vote_group.${kind.name}');
 
   /// Key on *See in lineup* in the quick look of a nomination that put its
   /// game in the lineup (#519).

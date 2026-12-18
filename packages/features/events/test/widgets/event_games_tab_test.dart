@@ -6,6 +6,7 @@ import 'package:events/events.dart';
 import 'package:events/l10n/events_localizations.dart';
 import 'package:events/src/widgets/event_games_footer.dart';
 import 'package:events/src/widgets/event_games_tab_scope.dart';
+import 'package:events/src/widgets/nomination_vote_groups.dart';
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
@@ -10341,6 +10342,51 @@ void main() {
           find.byKey(EventDetailScreen.quickLookTitleLinkKey),
           findsOneWidget,
         );
+      },
+    );
+
+    auditScreen(
+      "EventDetailScreen, a nomination's quick look, with who voted by vote "
+      'and View all (#1283)',
+      build: (theme) => harness(detail: detailOf(), theme: theme),
+      arrange: (tester) async {
+        nominationsAnswer = (_) => [
+          nominationOf('n-1', azul).copyWith(
+            votes: const [
+              EventNominationVote(
+                id: 'v-1',
+                attendeeId: 'att-ada',
+                voteType: VoteType.forGame,
+                eligible: true,
+                comment: 'A classic',
+              ),
+              EventNominationVote(
+                id: 'v-2',
+                attendeeId: 'att-me',
+                voteType: VoteType.against,
+                eligible: false,
+              ),
+            ],
+          ),
+        ];
+        await arrangeGames(tester);
+        await chooseSection(tester, EventGamesSection.nominations);
+        await tester.pumpAndSettle();
+        final head = find.byKey(EventDetailScreen.nominationRowHeadKey('n-1'));
+        await tester.ensureVisible(head);
+        await tester.pumpAndSettle();
+        await tester.tap(head);
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(
+            EventDetailScreen.quickLookVoteGroupKey(VoteGroupKind.forGame),
+          ),
+          findsOneWidget,
+        );
+        await tester.ensureVisible(
+          find.byKey(EventDetailScreen.quickLookVotersKey),
+        );
+        await tester.pumpAndSettle();
       },
     );
 

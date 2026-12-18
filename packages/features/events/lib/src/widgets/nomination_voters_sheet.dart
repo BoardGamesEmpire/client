@@ -17,11 +17,9 @@ import 'package:ui_tokens/ui_tokens.dart';
 /// roster's names by row id, else as "This person"; the viewer, by
 /// [viewerId], as "You", as the section names them.
 ///
-/// Where [rosterShown] is false, as when the server withholds the roster from
-/// this viewer, it shows the tally alone and says who voted isn't shown
-/// (#517). Where a vote doesn't count, a line above says some don't, so the
-/// count on *Who voted*, which counts every vote, is explained beside a
-/// smaller tally.
+/// It is opened only where the roster is shown: where the server withholds
+/// it, the quick look says who voted isn't shown and offers no way here
+/// (#1283).
 ///
 /// A pop-up ([showBgePopup]), named by its heading. Completes once it has
 /// closed. The caller puts focus back on the button that opened it.
@@ -29,7 +27,6 @@ Future<void> showNominationVoters(
   BuildContext context,
   EventNomination nomination, {
   required Map<String, String?> names,
-  required bool rosterShown,
   String? viewerId,
 }) => showBgePopup<void>(
   context,
@@ -37,7 +34,6 @@ Future<void> showNominationVoters(
   builder: (_) => _VotersSheet(
     nomination: nomination,
     names: names,
-    rosterShown: rosterShown,
     viewerId: viewerId,
   ),
 );
@@ -53,13 +49,11 @@ class _VotersSheet extends StatelessWidget {
   const _VotersSheet({
     required this.nomination,
     required this.names,
-    required this.rosterShown,
     required this.viewerId,
   });
 
   final EventNomination nomination;
   final Map<String, String?> names;
-  final bool rosterShown;
   final String? viewerId;
 
   @override
@@ -107,22 +101,12 @@ class _VotersSheet extends StatelessWidget {
               style: quiet,
             ),
             const BgeGap.md(),
-            if (!rosterShown) ...[
-              // The button counted every vote, so a count above the tally's
-              // total is explained, though no vote is drawn to strike.
-              if (struck) ...[
-                Text(l10n.eventsVotersNotCountingCountsOnly, style: quiet),
-                const BgeGap.md(),
-              ],
-              Text(l10n.eventsVotersHidden, style: theme.textTheme.bodyMedium),
-            ] else ...[
-              if (struck) ...[
-                Text(l10n.eventsVotersNotCountingNote, style: quiet),
-                const BgeGap.md(),
-              ],
-              for (final vote in votes)
-                _VoteLine(vote: vote, name: _nameOf(l10n, vote.attendeeId)),
+            if (struck) ...[
+              Text(l10n.eventsVotersNotCountingNote, style: quiet),
+              const BgeGap.md(),
             ],
+            for (final vote in votes)
+              _VoteLine(vote: vote, name: _nameOf(l10n, vote.attendeeId)),
           ],
         ),
       ),

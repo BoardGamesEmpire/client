@@ -111,8 +111,9 @@ enum EventNominationsBody {
 /// look's ([EventGameQuickLook]): every line a nomination says
 /// ([nominationLines]), who nominated it, whose copy it is, what it is for,
 /// how the event counts Interested, the viewer's vote where no vote control
-/// shows it, when voting closes and why it is paused; then *Who voted*,
-/// Withdraw and a host's decisions. The row and its quick look build their
+/// shows it, when voting closes and why it is paused; then who voted,
+/// grouped by vote, with View all (#1283), and Withdraw and a host's
+/// decisions. The row and its quick look build their
 /// controls from the same inputs, under the same rules
 /// ([nominationRowInputs]).
 ///
@@ -618,7 +619,7 @@ String _sortName(EventsLocalizations l10n, NominationSort sort) =>
 /// [EventGameRowHead]). Under both, outside that node and at the row's full
 /// width, the viewer's vote while it is open and they may vote ([voting],
 /// [nominationVoteControl]); otherwise nothing. The rest of what it says,
-/// *Who voted*, Withdraw and a host's decisions are its quick look's.
+/// who voted, Withdraw and a host's decisions are its quick look's.
 class _NominationRow extends StatelessWidget {
   const _NominationRow({
     required this.area,

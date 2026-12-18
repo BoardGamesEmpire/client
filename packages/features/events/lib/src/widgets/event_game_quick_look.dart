@@ -24,6 +24,7 @@ import 'package:events/src/widgets/game_name.dart';
 import 'package:events/src/widgets/lineup_row_controls.dart';
 import 'package:events/src/widgets/nomination_filters_sheet.dart';
 import 'package:events/src/widgets/nomination_row_controls.dart';
+import 'package:events/src/widgets/nomination_vote_groups.dart';
 import 'package:events/src/widgets/pool_row_controls.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -180,17 +181,19 @@ Future<void> showEventGameQuickLook(
 /// its tally, spoken without the symbols between the counts, how the event
 /// counts Interested, the viewer's vote where no vote control shows it, when
 /// voting closes, and why it is paused. Under them, at full width, the
-/// viewer's vote while it is open ([nominationVoteControl]); then *Who
-/// voted*, Withdraw and a host's decisions, which the row doesn't have, from
+/// viewer's vote while it is open ([nominationVoteControl]); then who voted,
+/// grouped by vote, with View all where the full list has more to show
+/// ([NominationVoteGroups], #1283); then Withdraw and a host's decisions,
+/// which the row doesn't have, from
 /// the inputs its vote is built from ([nominationRowInputs]): each write
 /// disabled offline, saying why, with one [BgeOnlineOnlyNote] under them
 /// where the vote's own doesn't say it, held through its own press, and sent
 /// only once a running detail read has ended ([withdrawNomination],
-/// [decideNomination], [sendVote]). *Who voted* opens its list over the
+/// [decideNomination], [sendVote]). View all opens the full list over the
 /// quick look and takes focus back as it closes. Where the nomination put
 /// its game in the lineup (`elevatedTo`, a nomination that passed or was
 /// approved), *See in lineup* opens that lineup game's quick look over this
-/// one, as *Who voted* opens its list, and takes focus back as it closes
+/// one, as View all opens its list, and takes focus back as it closes
 /// (#519). It is offered only while the lineup, as read, holds the game, so
 /// the quick look over this one never says the game has gone for a lineup
 /// that wasn't read. That quick look's title opens the game too, and the
@@ -215,7 +218,9 @@ Future<void> showEventGameQuickLook(
 /// went while the lineup game's quick look was open over this one, the
 /// lines take focus as that closes, once the frame has ended, from where
 /// the closing put it back here: on the quick look, or on the control here
-/// that had it before.
+/// that had it before. View all does the same (#1283): it goes once a read
+/// leaves the vote groups saying every vote and note, and the lines take
+/// its focus, at once or as its list closes.
 ///
 /// ## A lineup game
 ///
@@ -884,8 +889,9 @@ class _NominationLook extends StatefulWidget {
 class _NominationLookState extends State<_NominationLook>
     with BgePointerFocus<_NominationLook> {
   /// The lines, as one node: where focus goes once the button whose write
-  /// just ended has gone with it, or once See in lineup has gone from under
-  /// it (#1073). They take focus only then, and are no stop of their own.
+  /// just ended has gone with it, or once See in lineup (#1073) or View all
+  /// (#1283) has gone from under it. They take focus only then, and are no
+  /// stop of their own.
   final FocusNode _lines = FocusNode(
     debugLabel: 'Quick look nomination',
     canRequestFocus: false,
@@ -914,6 +920,14 @@ class _NominationLookState extends State<_NominationLook>
     skipTraversal: true,
   );
 
+  /// Holds View all, so the quick look can tell whether it holds focus as
+  /// a read leaves the vote groups nothing more to show (#1283).
+  final FocusNode _viewAllArea = FocusNode(
+    debugLabel: 'Quick look view all votes',
+    canRequestFocus: false,
+    skipTraversal: true,
+  );
+
   /// The write a button's press sent, which hasn't ended yet.
   NominationWrite? _sent;
 
@@ -925,6 +939,11 @@ class _NominationLookState extends State<_NominationLook>
     if (oldWidget.onOpenLineupGame != null &&
         widget.onOpenLineupGame == null &&
         _openLineupArea.hasFocus) {
+      _toLines(FocusManager.instance.primaryFocus);
+    }
+    // Built again with the groups saying every vote and note: View all is
+    // still built, and goes with this frame (#1283).
+    if (_viewAllArea.hasFocus && !_offersViewAll) {
       _toLines(FocusManager.instance.primaryFocus);
     }
     // Built again with no nominations write out: the write the press sent
@@ -947,6 +966,7 @@ class _NominationLookState extends State<_NominationLook>
   void dispose() {
     _lines.dispose();
     _openLineupArea.dispose();
+    _viewAllArea.dispose();
     for (final area in _areas.values) {
       area.dispose();
     }
@@ -966,16 +986,23 @@ class _NominationLookState extends State<_NominationLook>
     });
   }
 
-  /// The lineup game's quick look, opened by See in lineup, has closed with
-  /// that See in lineup gone meanwhile: the lines take the focus it would
-  /// have taken back (#1073), whether a read took the game out or one put
-  /// it back since under a new See in lineup.
-  void _lineupLookClosed() {
+  /// Whether the nomination's vote groups offer View all, as
+  /// [NominationVoteGroups] builds them.
+  bool get _offersViewAll =>
+      widget.inputs.rosterShown &&
+      offersViewAll(widget.nomination, voteGroupsOf(widget.nomination));
+
+  /// A pop-up opened from here has closed with the button that opened it
+  /// gone meanwhile: the lines take the focus it would have taken back.
+  /// The lineup game's quick look, from See in lineup (#1073), whether a
+  /// read took the game out or one put it back since under a new See in
+  /// lineup; or who voted, from View all (#1283).
+  void _popUpClosed() {
     if (!mounted) return;
     // Its route, closing, has handed focus back to this one's, which puts
     // it, before the frame, on the control here that last had it, or with
-    // none on the quick look itself. No move of the user's: the upper look
-    // is modal, so the user can't have moved focus in this one while it was
+    // none on the quick look itself. No move of the user's: the pop-up is
+    // modal, so the user can't have moved focus in this one while it was
     // open, and focus still there is free.
     _toLines(FocusScope.of(context, createDependency: false).focusedChild);
   }
@@ -1067,15 +1094,6 @@ class _NominationLookState extends State<_NominationLook>
           ),
         ),
     ];
-    final whoVoted = nomination.votes.isEmpty
-        ? null
-        : WhoVotedButton(
-            buttonKey: EventDetailScreen.quickLookVotersKey,
-            nomination: nomination,
-            names: widget.names,
-            rosterShown: inputs.rosterShown,
-            viewerId: viewerId,
-          );
     final onOpenLineupGame = widget.onOpenLineupGame;
     final inLineup = onOpenLineupGame == null
         ? null
@@ -1085,7 +1103,7 @@ class _NominationLookState extends State<_NominationLook>
             child: _OpenLineupButton(
               title: title,
               onPressed: onOpenLineupGame,
-              onClosed: _lineupLookClosed,
+              onClosed: _popUpClosed,
             ),
           );
 
@@ -1121,7 +1139,15 @@ class _NominationLookState extends State<_NominationLook>
         ),
       ),
       vote: control,
-      controls: [?whoVoted, ?inLineup, ...buttons],
+      votes: NominationVoteGroups(
+        nomination: nomination,
+        names: widget.names,
+        rosterShown: inputs.rosterShown,
+        viewerId: viewerId,
+        viewAllArea: _viewAllArea,
+        onViewAllClosed: _popUpClosed,
+      ),
+      controls: [?inLineup, ...buttons],
       // Once for its writes: the vote's says it where it is built.
       offlineNote: buttons.isNotEmpty && control == null,
       outcomes: widget.outcomes,
@@ -1132,7 +1158,7 @@ class _NominationLookState extends State<_NominationLook>
 
 /// *See in lineup* in a nomination's quick look (#519): opens, over it, the
 /// quick look of the lineup game the nomination became ([onPressed]), and
-/// takes focus back once that has closed, as *Who voted* does, however it
+/// takes focus back once that has closed, as View all does, however it
 /// was pressed: a screen reader's activation moves no focus by itself.
 /// Gone by then, it tells the nomination's quick look ([onClosed]), whose
 /// lines take focus in its place (#1073).
@@ -1212,6 +1238,7 @@ class _QuickLookFrame extends StatelessWidget {
     this.lines = const [],
     this.wrapLines,
     this.vote,
+    this.votes,
     this.controls = const [],
     this.notes = const [],
     this.offlineNote = false,
@@ -1233,6 +1260,9 @@ class _QuickLookFrame extends StatelessWidget {
 
   /// A nomination's vote, under the lines at full width.
   final Widget? vote;
+
+  /// Who voted on a nomination, grouped by vote, under its vote (#1283).
+  final Widget? votes;
 
   /// The entry's other controls, each a node of its own.
   final List<Widget> controls;
@@ -1259,6 +1289,7 @@ class _QuickLookFrame extends StatelessWidget {
     final tokens = BgeTokens.of(context);
     final gone = this.gone;
     final vote = this.vote;
+    final votes = this.votes;
     final onOpenGame = this.onOpenGame;
     final offline = BgeConnectivityScope.offlineOf(context);
     final column = Column(
@@ -1312,6 +1343,7 @@ class _QuickLookFrame extends StatelessWidget {
             if (lines.isNotEmpty)
               MergeSemantics(child: wrapLines?.call(column) ?? column),
             ?vote,
+            ?votes,
             if (controls.isNotEmpty)
               Wrap(
                 spacing: tokens.spaceSm,

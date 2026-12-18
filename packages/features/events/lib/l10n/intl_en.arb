@@ -2502,24 +2502,168 @@
   "@eventsVoteNoteSave": {
     "description": "Button in the vote's note dialog (eventsVoteNoteTitle) that sends the note, with the user's vote as it stands, to the server. An empty field removes the note."
   },
-  "eventsVotersOpen": "Who voted ({count})",
-  "@eventsVotersOpen": {
-    "description": "Button in the quick look of a nominated game, the pop-up its row opens in the Nominations section of an event's Games tab, once anyone has voted on it. Opens a list of who voted and how (eventsVotersTitle). {count} is how many votes it has, those that don't count included. Screen readers hear eventsVotersOpenNamed instead.",
+  "eventsVoteGroupHeading": "{vote} ({count})",
+  "@eventsVoteGroupHeading": {
+    "description": "Who voted on a nominated game is shown in the quick look of a nominated game, the pop-up its row opens in the Nominations section of an event's Games tab, grouped by vote: the heading of one group, the votes for one choice that count. {vote} is eventsVoteFor, eventsVoteInterested, eventsVoteAgainst or eventsVoteUnknown; {count} how many votes the group holds. The voters' names are under it (eventsVoteNames2 and the rest). Screen readers hear eventsVoteGroupSpoken instead.",
     "placeholders": {
+      "vote": {
+        "type": "String",
+        "example": "For"
+      },
       "count": {
         "type": "int",
         "example": "3"
       }
     }
   },
-  "eventsVotersOpenNamed": "{count, plural, =1{Who voted on {title}: 1 vote} other{Who voted on {title}: {count} votes}}",
-  "@eventsVotersOpenNamed": {
-    "description": "eventsVotersOpen as a screen reader reads it, naming the game, since every nominated game with votes has its own, and saying the count in words rather than in brackets.",
+  "eventsVoteGroupSpoken": "{count, plural, =1{{vote}, 1 vote: {names}} other{{vote}, {count} votes: {names}}}",
+  "@eventsVoteGroupSpoken": {
+    "description": "eventsVoteGroupHeading as a screen reader reads it, with the names under it, as one item: the choice, how many voted for it, and who. {names} is the names line (eventsVoteNames2 and the rest).",
     "placeholders": {
       "count": {
         "type": "int",
         "example": "3"
       },
+      "vote": {
+        "type": "String",
+        "example": "For"
+      },
+      "names": {
+        "type": "String",
+        "example": "You, Ada and Bo"
+      }
+    }
+  },
+  "eventsVoteGroupNotCounting": "Don't count ({count})",
+  "@eventsVoteGroupNotCounting": {
+    "description": "Who voted on a nominated game is shown in the quick look of a nominated game, the pop-up its row opens in the Nominations section of an event's Games tab, grouped by vote: the heading of the last group, the votes that don't count, whatever their choice, so that each other group's count matches the tally. {count} is how many. Each name under it says the vote (eventsVoteNameWithVote), and eventsVoteGroupNotCountingReason says why. Screen readers hear eventsVoteGroupNotCountingSpoken instead.",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "1"
+      }
+    }
+  },
+  "eventsVoteGroupNotCountingSpoken": "{count, plural, =1{1 vote doesn't count: {names}} other{{count} votes don't count: {names}}}",
+  "@eventsVoteGroupNotCountingSpoken": {
+    "description": "eventsVoteGroupNotCounting as a screen reader reads it, with the names under it, as one item. {names} is the names line, each name with its vote (eventsVoteNameWithVote).",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "1"
+      },
+      "names": {
+        "type": "String",
+        "example": "Cara (For)"
+      }
+    }
+  },
+  "eventsVoteGroupNotCountingReason": "Their voter has left, or this event doesn't count them yet.",
+  "@eventsVoteGroupNotCountingReason": {
+    "description": "Under the names of the group of votes that don't count (eventsVoteGroupNotCounting), saying why: the person who cast a vote is no longer on the event, or the event's rules don't count it yet, for example until they say they're coming or offer a game."
+  },
+  "eventsVoteNameWithVote": "{name} ({vote})",
+  "@eventsVoteNameWithVote": {
+    "description": "One voter in the group of votes that don't count (eventsVoteGroupNotCounting), with the choice they made, since that group holds every choice. {name} is the voter's name, eventsVoterYou for the user, or eventsAttendeeSomeoneStart or eventsAttendeeSomeone for someone with no name the app can show. {vote} is eventsVoteFor, eventsVoteAgainst, eventsVoteInterested or eventsVoteUnknown.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "Cara"
+      },
+      "vote": {
+        "type": "String",
+        "example": "For"
+      }
+    }
+  },
+  "eventsVoteNames2": "{a} and {b}",
+  "@eventsVoteNames2": {
+    "description": "The names under a vote group's heading (eventsVoteGroupHeading), when it holds two votes. Each name is the voter's, eventsVoterYou for the user, eventsAttendeeSomeoneStart for someone with no name the app can show where the line starts with them, else eventsAttendeeSomeone.",
+    "placeholders": {
+      "a": {
+        "type": "String",
+        "example": "You"
+      },
+      "b": {
+        "type": "String",
+        "example": "Ada"
+      }
+    }
+  },
+  "eventsVoteNames3": "{a}, {b} and {c}",
+  "@eventsVoteNames3": {
+    "description": "eventsVoteNames2 for a group of three votes.",
+    "placeholders": {
+      "a": {
+        "type": "String",
+        "example": "You"
+      },
+      "b": {
+        "type": "String",
+        "example": "Ada"
+      },
+      "c": {
+        "type": "String",
+        "example": "Bo"
+      }
+    }
+  },
+  "eventsVoteNames4": "{a}, {b}, {c} and {d}",
+  "@eventsVoteNames4": {
+    "description": "eventsVoteNames2 for a group of four votes, all named, since a fourth name takes no more room than saying there is one more.",
+    "placeholders": {
+      "a": {
+        "type": "String",
+        "example": "You"
+      },
+      "b": {
+        "type": "String",
+        "example": "Ada"
+      },
+      "c": {
+        "type": "String",
+        "example": "Bo"
+      },
+      "d": {
+        "type": "String",
+        "example": "Cara"
+      }
+    }
+  },
+  "eventsVoteNamesMore": "{count, plural, other{{a}, {b}, {c} and {count} more}}",
+  "@eventsVoteNamesMore": {
+    "description": "eventsVoteNames2 for a group of five or more votes: three names, and how many more voted the same way. {count} is at least 2, so English needs only the other form; a plural so that languages whose words change with the number can say it. View all (eventsVotesViewAll) lists every name.",
+    "placeholders": {
+      "a": {
+        "type": "String",
+        "example": "You"
+      },
+      "b": {
+        "type": "String",
+        "example": "Ada"
+      },
+      "c": {
+        "type": "String",
+        "example": "Bo"
+      },
+      "count": {
+        "type": "int",
+        "example": "4"
+      }
+    }
+  },
+  "eventsVotesNone": "No votes yet.",
+  "@eventsVotesNone": {
+    "description": "In the quick look of a nominated game, the pop-up its row opens in the Nominations section of an event's Games tab, in place of who voted, while nobody has voted on it."
+  },
+  "eventsVotesViewAll": "View all",
+  "@eventsVotesViewAll": {
+    "description": "Button under who voted, grouped by vote, in the quick look of a nominated game, the pop-up its row opens in the Nominations section of an event's Games tab. Opens the full list of who voted and how, with the notes they left (eventsVotersTitle). Shown only where the groups leave names out or a vote has a note. Screen readers hear eventsVotesViewAllNamed instead."
+  },
+  "eventsVotesViewAllNamed": "View all votes on {title}",
+  "@eventsVotesViewAllNamed": {
+    "description": "eventsVotesViewAll as a screen reader reads it, naming the game, so that several read apart. {title} is the game's title, with its subtitle where it has one (#920). It starts with the button's visible text.",
+    "placeholders": {
       "title": {
         "type": "String",
         "example": "Catan"
@@ -2528,7 +2672,7 @@
   },
   "eventsVotersTitle": "Who voted on {title}",
   "@eventsVotersTitle": {
-    "description": "Heading of the list, opened from eventsVotersOpen, of each vote on a nominated game: who cast it and how, with the note they left under it. Also the list's name to a screen reader as it opens. {title} is the game's title, with its subtitle where it has one (#920).",
+    "description": "Heading of the list, opened from eventsVotesViewAll, of each vote on a nominated game: who cast it and how, with the note they left under it. Also the list's name to a screen reader as it opens. {title} is the game's title, with its subtitle where it has one (#920).",
     "placeholders": {
       "title": {
         "type": "String",
@@ -2574,11 +2718,11 @@
   },
   "eventsVotersNotCountingCountsOnly": "Some votes don't count: their voter has left, or this event doesn't count them yet.",
   "@eventsVotersNotCountingCountsOnly": {
-    "description": "eventsVotersNotCountingNote for the who-voted list (eventsVotersTitle) when it shows only how many votes are for, against and interested, because who voted isn't shown to this user (eventsVotersHidden): no vote is drawn, so none is crossed out. Shown only when a vote doesn't count, so that the count on the button that opened the list (eventsVotersOpen), which includes those votes, is explained beside a smaller total. A vote doesn't count when the person who cast it is no longer on the event, or when the event's rules don't count it yet: for example, until they say they're coming or offer a game."
+    "description": "In the quick look of a nominated game, the pop-up its row opens in the Nominations section of an event's Games tab, above eventsVotersHidden, where who voted isn't shown to this user: some votes cast on it don't count, so the tally above counts fewer votes than were cast. Shown only when a vote doesn't count. A vote doesn't count when the person who cast it is no longer on the event, or when the event's rules don't count it yet: for example, until they say they're coming or offer a game."
   },
   "eventsVotersHidden": "Who voted isn't shown to you.",
   "@eventsVotersHidden": {
-    "description": "In the who-voted list (eventsVotersTitle) in place of the votes, under how many votes are for, against and interested, when the server won't show this user who is on the event, and so who voted."
+    "description": "In the quick look of a nominated game, the pop-up its row opens in the Nominations section of an event's Games tab, in place of who voted, under the tally of how many votes are for, against and interested, when the server won't show this user who is on the event, and so who voted (#1283)."
   },
   "eventsOfferTitle": "Offer games",
   "@eventsOfferTitle": {
