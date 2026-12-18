@@ -508,6 +508,9 @@ The same flows as the keyboard tests, plus the screens they don't reach:
    page; a mouse click on it draws no ring. With the system's high contrast
    on, its words are the body text's colour, still underlined. Back from the
    page lands on home with no quick look, focus on the cover (#798).
+   Check the title the same way in an event's quick look, a lineup game's
+   or a nomination's on the Games tab (#1279), and that a press beside a
+   short title, on the empty part of the header, opens nothing.
 9. Collection: the list in both layouts, a stack's picker, and an entry with
    its edit sheet and remove dialog. Then the header: type in the search and
    check the count under the filters ("1 game of 3") is read as it changes;

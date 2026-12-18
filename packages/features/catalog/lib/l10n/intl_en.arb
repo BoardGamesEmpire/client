@@ -652,6 +652,10 @@
   "@catalogQuickLookPartial": {
     "description": "Banner in a game's quick look when the server's copy of the game could not be loaded, for any reason. What the list already knew about the game stays shown, or the copy saved on this device. Names no cause. Beside it, catalogRetry asks the server again."
   },
+  "catalogQuickLookTitleLinkHint": "Opens the game's page",
+  "@catalogQuickLookTitleLinkHint": {
+    "description": "What a screen reader says after a game's title at the top of its quick look, the pop-up a game's cover or search result opens, where the title is a link: pressing it opens the game's own page (#1279)."
+  },
   "catalogDetailAvailableOn": "Available on",
   "@catalogDetailAvailableOn": {
     "description": "Heading over the list of platforms a game can be played on, such as Tabletop or Steam."

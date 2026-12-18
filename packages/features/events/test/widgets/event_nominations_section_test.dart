@@ -192,7 +192,7 @@ void main() {
   /// A detail read held until a test completes it, while set.
   Completer<EventSnapshot>? heldRead;
 
-  /// Each game page a quick look's View game asked for (#957): the route it
+  /// Each game page a quick look's title asked for (#957): the route it
   /// was asked from, and the game's id.
   final openedGames = <(Route<Object?>?, String)>[];
 
@@ -200,7 +200,7 @@ void main() {
   /// shell's cover observer (#1072), as the app's shell has.
   final shell = GlobalKey<NavigatorState>();
 
-  /// What View game does once it has been recorded: nothing, unless a test
+  /// What the title does once it has been recorded: nothing, unless a test
   /// opens a page.
   late void Function(BuildContext context, String gameId) openGameAnswer;
 
@@ -1530,8 +1530,8 @@ void main() {
         final elsewhere = Focus.of(
           tester.element(
             find.descendant(
-              of: find.byKey(EventDetailScreen.quickLookOpenGameKey),
-              matching: find.text('View game'),
+              of: find.byKey(EventDetailScreen.quickLookTitleLinkKey),
+              matching: find.byType(Text),
             ),
           ),
         )..requestFocus();
@@ -3976,7 +3976,7 @@ void main() {
 
     final gone = find.byKey(EventDetailScreen.quickLookGoneKey);
     final lines = quickLookLines;
-    final openGame = find.byKey(EventDetailScreen.quickLookOpenGameKey);
+    final openGame = find.byKey(EventDetailScreen.quickLookTitleLinkKey);
     final voteIn = inQuickLook(find.byType(SegmentedButton<VoteType>));
     Finder confirmDecision() =>
         find.byKey(EventDetailScreen.hostDecisionConfirmKey);
@@ -4108,7 +4108,7 @@ void main() {
         });
       }
 
-      testWidgets('the lineup quick look opened from it offers View game, and '
+      testWidgets('the lineup quick look opened from it links its title, and '
           'the page it opens shows with no pop-up over it (#1072)', (
         tester,
       ) async {
@@ -4415,7 +4415,7 @@ void main() {
     testWidgets("a nomination's quick look holds who nominated it, whose "
         'copy, its scope, status, tally spoken without symbols, how '
         "Interested counts, the viewer's vote, when voting closes, a pause, "
-        'Who voted, Withdraw and View game', (tester) async {
+        'Who voted, Withdraw and the title link', (tester) async {
       final handle = tester.ensureSemantics();
       nominationsAnswer = (_) => [
         // The viewer's own, of Ada's Catan, open, with their vote on it.
@@ -4490,7 +4490,12 @@ void main() {
       );
       expect(
         tester.getSemantics(openGame),
-        isSemantics(label: 'View game: Catan', isButton: true),
+        isSemantics(
+          label: 'Catan',
+          hint: "Opens the game's page",
+          isLink: true,
+          hasTapAction: true,
+        ),
       );
       await tester.tap(openGame);
       await tester.pump();
@@ -4776,7 +4781,7 @@ void main() {
       // By a screen reader's activation, with focus left elsewhere.
       final elsewhere = Focus.of(
         tester.element(
-          find.descendant(of: openGame, matching: find.text('View game')),
+          find.descendant(of: openGame, matching: find.byType(Text)),
         ),
       )..requestFocus();
       await tester.pump();

@@ -92,7 +92,7 @@ final class LineupEntry extends EventGameEntry {
 /// The tab knows a quick look is open until it closes
 /// ([EventGamesTabController.quickLookOpened]), and its lists hand no focus
 /// on meanwhile. Completes once it has closed, or has gone under a page
-/// View game opened.
+/// its title opened.
 Future<void> showEventGameQuickLook(
   BuildContext context, {
   required EventGameEntry entry,
@@ -136,15 +136,16 @@ Future<void> showEventGameQuickLook(
 ///
 /// Every form shares one frame: the cover and the name as its heading, the
 /// form's lines as one node and its controls, one online-only note for its
-/// writes while offline, the outcome banners, then View game, which opens
-/// the game's page ([EventGamesTabController.openGame]) from the quick
-/// look's own context, as Home's does: the row it was opened from can leave
-/// while it is open. The quick look stays until the page has arrived over it
-/// (`showBgePopup`), so View game opens one page while it arrives
+/// writes while offline, then the outcome banners. The name is the link to
+/// the game's page ([BgeTitleLink], #1279), which it opens
+/// ([EventGamesTabController.openGame]) from the quick look's own context,
+/// as Home's does: the row it was opened from can leave while it is open.
+/// The quick look stays until the page has arrived over it (`showBgePopup`),
+/// so the title opens one page while it arrives
 /// ([BgeRemoveWhenCovered.openPage]): a second press then would open it
 /// again, and Back would land on the first. A page that leaves before it has
 /// arrived lets the next press open one again (#1102). Without a way to the
-/// page there is no View game.
+/// page the name is plain text.
 ///
 /// ## An offered copy
 ///
@@ -192,10 +193,10 @@ Future<void> showEventGameQuickLook(
 /// one, as *Who voted* opens its list, and takes focus back as it closes
 /// (#519). It is offered only while the lineup, as read, holds the game, so
 /// the quick look over this one never says the game has gone for a lineup
-/// that wasn't read. That quick look offers View game too, and the page it
-/// opens takes both pop-ups with it as it arrives (#1072). What follows the
-/// clock, the deadline's line and the dates' names, moves on as the page
-/// does.
+/// that wasn't read. That quick look's title opens the game too, and the
+/// page it opens takes both pop-ups with it as it arrives (#1072). What
+/// follows the clock, the deadline's line and the dates' names, moves on as
+/// the page does.
 ///
 /// A write's answer takes the nomination's place, so the quick look stays,
 /// as Withdrawn or as decided, and the button whose write it was goes with
@@ -467,7 +468,7 @@ class _EventGameQuickLookState extends State<EventGameQuickLook> {
     });
   }
 
-  /// View game's press, for [gameId], or null where there is no way to the
+  /// The title link's press, for [gameId], or null where there is no way to the
   /// game's page. It opens one page while it arrives (#957): the page
   /// arrives beneath the quick look, which stays over it until then. A page
   /// that leaves before it has arrived lets the next press open one again
@@ -1198,8 +1199,9 @@ class _OpenLineupButtonState extends State<_OpenLineupButton> {
 /// the name, as its heading; then, while the entry is there, [lines] as one
 /// node, [vote] under them at full width, [controls] in a row that wraps,
 /// [notes] under them, drawn only, as their hints say it, and one online-only
-/// note while offline where [offlineNote] asks for it, then [outcomes], then
-/// View game where [onOpenGame] is given. Where the entry has gone, [gone]
+/// note while offline where [offlineNote] asks for it, then [outcomes]. The
+/// name is the link to the game's page where [onOpenGame] is given, else a
+/// plain heading. Where the entry has gone, [gone]
 /// in a live region in place of all but [outcomes], so nothing is left to
 /// press but their Dismiss.
 class _QuickLookFrame extends StatelessWidget {
@@ -1283,11 +1285,19 @@ class _QuickLookFrame extends StatelessWidget {
               BgeThumbnail(url: thumbnail),
               const BgeGap.md(axis: Axis.horizontal),
               Expanded(
-                child: BgeHeading(
-                  name,
-                  headingLevel: 1,
-                  style: theme.textTheme.titleLarge,
-                ),
+                child: onOpenGame == null
+                    ? BgeHeading(
+                        name,
+                        headingLevel: 1,
+                        style: theme.textTheme.titleLarge,
+                      )
+                    : BgeTitleLink(
+                        title: name,
+                        style: theme.textTheme.titleLarge,
+                        onOpen: onOpenGame,
+                        linkKey: EventDetailScreen.quickLookTitleLinkKey,
+                        semanticsHint: l10n.eventsQuickLookTitleLinkHint,
+                      ),
               ),
             ],
           ),
@@ -1321,18 +1331,6 @@ class _QuickLookFrame extends StatelessWidget {
             // Once for its writes, which each carry it as their hint.
             if (offline && offlineNote) const BgeOnlineOnlyNote(),
             ...outcomes,
-            if (onOpenGame != null)
-              Align(
-                alignment: AlignmentDirectional.centerEnd,
-                child: FilledButton.tonal(
-                  key: EventDetailScreen.quickLookOpenGameKey,
-                  onPressed: onOpenGame,
-                  child: Text(
-                    l10n.eventsQuickLookOpenGame,
-                    semanticsLabel: l10n.eventsQuickLookOpenGameNamed(name),
-                  ),
-                ),
-              ),
           ],
         ],
       ),

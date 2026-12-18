@@ -135,6 +135,9 @@
 /// screen, by that issue's decision: it is the shared section that every
 /// settings screen's destructive actions go in, last on the page, so each
 /// screen that gains one outlines and heads it the same way.
+/// `BgeTitleLink` came out of the catalog's quick look with #1279, for its
+/// second call site: the event game quick look, whose title opens the
+/// game's page in place of a View game button, as Home's does (#798).
 library;
 
 export 'src/banners/bge_inline_banner.dart';
@@ -206,3 +209,4 @@ export 'src/sync/bge_sync_badge.dart';
 export 'src/sync/bge_sync_status_relay.dart';
 export 'src/sync/bge_sync_status_scope.dart';
 export 'src/text/bge_markdown.dart';
+export 'src/text/bge_title_link.dart';

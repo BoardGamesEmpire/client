@@ -137,7 +137,7 @@ void main() {
   /// What each lineup removal throws, while set (#520).
   Object? removeFailure;
 
-  /// Each game page a quick look's View game asked for, by the game's id.
+  /// Each game page a quick look's title asked for, by the game's id.
   final openedGames = <String>[];
 
   // The viewer, Ada, and someone with no name, in the roster's order.
@@ -2011,8 +2011,8 @@ void main() {
       // No write is offered on the lineup.
       expect(find.byKey(EventDetailScreen.quickLookNominateKey), findsNothing);
 
-      // View game opens the game's page.
-      final openGame = find.byKey(EventDetailScreen.quickLookOpenGameKey);
+      // The title opens the game's page.
+      final openGame = find.byKey(EventDetailScreen.quickLookTitleLinkKey);
       await tester.ensureVisible(openGame);
       await tester.pump();
       expect(openGame, findsOneWidget);
@@ -2036,12 +2036,12 @@ void main() {
       expect(find.textContaining('Note:'), findsNothing);
     });
 
-    testWidgets("View game opens the game's page", (tester) async {
+    testWidgets("the title opens the game's page", (tester) async {
       lineupAnswer = (_) => [_lineupGame('l-1')];
 
       await showLineup(tester);
       await openQuickLook(tester, 'l-1');
-      final openGame = find.byKey(EventDetailScreen.quickLookOpenGameKey);
+      final openGame = find.byKey(EventDetailScreen.quickLookTitleLinkKey);
       await tester.ensureVisible(openGame);
       await tester.pump();
       await tester.tap(openGame);
@@ -2073,7 +2073,7 @@ void main() {
       expect(textIn('This game is no longer in the lineup.'), findsOneWidget);
       // Still named as it was.
       expect(textIn('Catan'), findsOneWidget);
-      expect(find.byKey(EventDetailScreen.quickLookOpenGameKey), findsNothing);
+      expect(find.byKey(EventDetailScreen.quickLookTitleLinkKey), findsNothing);
 
       await closeQuickLook(tester);
 
@@ -2489,7 +2489,7 @@ void main() {
       await openQuickLook(tester, 'l-1');
 
       expect(tester.takeException(), isNull);
-      final openGame = find.byKey(EventDetailScreen.quickLookOpenGameKey);
+      final openGame = find.byKey(EventDetailScreen.quickLookTitleLinkKey);
       await tester.ensureVisible(openGame);
       await tester.pump();
       expect(tester.takeException(), isNull);

@@ -80,8 +80,8 @@ class EventGamesTabController extends ChangeNotifier {
   /// For the page's clock to call.
   void clockTicked() => _clockTicks.tick();
 
-  /// Opens a game's page from a quick look's View game (#957):
-  /// [EventDetailScreen.onOpenGame]. Null offers no View game.
+  /// Opens a game's page from a quick look's title (#957, #1279):
+  /// [EventDetailScreen.onOpenGame]. Null leaves the title plain text.
   OpenEventGame? get openGame => _openGame;
   OpenEventGame? _openGame;
 
@@ -644,7 +644,7 @@ class EventGamesTabController extends ChangeNotifier {
   /// the close hands focus back to it. Where it isn't, focus waits on the
   /// page meanwhile, not on an older control the page's focus history still
   /// holds, such as the search field, whose keyboard would open. Nothing
-  /// while another page covers the tab's, as one View game opened does: that
+  /// while another page covers the tab's, as one the title opened does: that
   /// page has the focus.
   void focusAfterQuickLook(BuildContext context, EventGameEntry entry) {
     final order = _leftFrom.remove(entry) ?? const <EventGameEntry>[];
@@ -1522,7 +1522,7 @@ class EventGamesTabScope extends StatefulWidget {
   /// [EventGamesTabController.clock].
   final DateTime Function() now;
 
-  /// Opens a game's page from a quick look's View game (#957):
+  /// Opens a game's page from a quick look's title (#957, #1279):
   /// [EventGamesTabController.openGame].
   final OpenEventGame? onOpenGame;
 

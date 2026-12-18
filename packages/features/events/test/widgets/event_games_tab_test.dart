@@ -169,11 +169,11 @@ void main() {
   late FutureOr<LineupGame> Function(LineupRemoveRequest request)
   lineupRemoveAnswer;
 
-  /// What a quick look's View game asked to open (#957): the route it was
+  /// What a quick look's title asked to open (#957): the route it was
   /// asked from, and the game's id.
   final openedGames = <(Route<Object?>?, String)>[];
 
-  /// What View game does once it has been recorded: nothing, unless a test
+  /// What the title does once it has been recorded: nothing, unless a test
   /// opens a page.
   late void Function(BuildContext context, String gameId) openGameAnswer;
 
@@ -7677,7 +7677,7 @@ void main() {
     final gone = find.byKey(EventDetailScreen.quickLookGoneKey);
     final nominate = find.byKey(EventDetailScreen.quickLookNominateKey);
     final takeBackIn = find.byKey(EventDetailScreen.quickLookTakeBackKey);
-    final openGame = find.byKey(EventDetailScreen.quickLookOpenGameKey);
+    final openGame = find.byKey(EventDetailScreen.quickLookTitleLinkKey);
     final anyButton = find.byWidgetPredicate(
       (widget) => widget is ButtonStyleButton,
       description: 'a button',
@@ -7765,7 +7765,7 @@ void main() {
 
     testWidgets('the quick look of an offered copy holds its name, platform '
         'and medium, who brings it, what it supplies, Nominate, Take back and '
-        'View game', (tester) async {
+        'a title that opens the game', (tester) async {
       final handle = tester.ensureSemantics();
       final seafarers = _game('o-1', 'att-me', 'Catan', subtitle: 'Seafarers');
       served = [seafarers, azul];
@@ -7813,9 +7813,15 @@ void main() {
       expect(inQuickLook(nominate), findsOneWidget);
       expect(inQuickLook(takeBackIn), findsOneWidget);
       expect(inQuickLook(openGame), findsOneWidget);
+      expect(find.text('View game'), findsNothing);
       expect(
         tester.getSemantics(openGame),
-        isSemantics(label: 'View game: Catan: Seafarers', isButton: true),
+        isSemantics(
+          label: 'Catan: Seafarers',
+          hint: "Opens the game's page",
+          isLink: true,
+          hasTapAction: true,
+        ),
       );
       handle.dispose();
     });
@@ -8220,7 +8226,7 @@ void main() {
       );
     });
 
-    testWidgets('View game opens the page once, however often it is pressed '
+    testWidgets('the title opens the page once, however often it is pressed '
         'while the page arrives', (tester) async {
       await showGames(tester);
       await openQuickLook(tester, catanMine.id);
@@ -8233,7 +8239,20 @@ void main() {
       expect(openedGames, hasLength(1));
     });
 
-    testWidgets('View game opens the page again once the one it opened left '
+    testWidgets('two presses on the title in one frame open one page', (
+      tester,
+    ) async {
+      await showGames(tester);
+      await openQuickLook(tester, catanMine.id);
+
+      await tester.tap(openGame);
+      await tester.tap(openGame);
+      await tester.pump();
+
+      expect(openedGames, hasLength(1));
+    });
+
+    testWidgets('the title opens the page again once the one it opened left '
         'before it arrived (#1102)', (tester) async {
       openGameAnswer = (context, _) => Navigator.of(context).push(
         MaterialPageRoute<void>(builder: (_) => const Scaffold()),
@@ -8416,7 +8435,7 @@ void main() {
       expect(remote.takeBacks, hasLength(1));
     });
 
-    testWidgets("View game opens the game's page, and the quick look goes "
+    testWidgets("the title opens the game's page, and the quick look goes "
         'once the page has arrived', (tester) async {
       const page = Key('game page');
       openGameAnswer = (context, _) => Navigator.of(context).push(
@@ -10305,6 +10324,23 @@ void main() {
         await tester.ensureVisible(row(catanMine.id));
         await tester.pumpAndSettle();
         expect(row(catanMine.id), findsOneWidget);
+      },
+    );
+
+    auditScreen(
+      "EventDetailScreen, an offered copy's quick look, whose title opens the "
+      "game's page (#1279)",
+      build: (theme) => harness(detail: detailOf(), theme: theme),
+      arrange: (tester) async {
+        await arrangeGames(tester);
+        await tester.ensureVisible(head(catanMine.id));
+        await tester.pumpAndSettle();
+        await tester.tap(head(catanMine.id));
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(EventDetailScreen.quickLookTitleLinkKey),
+          findsOneWidget,
+        );
       },
     );
 

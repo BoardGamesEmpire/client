@@ -1522,19 +1522,9 @@
       }
     }
   },
-  "eventsQuickLookOpenGame": "View game",
-  "@eventsQuickLookOpenGame": {
-    "description": "Button at the foot of the quick look, the pop-up a game's row opens on the Games tab of an event's screen: it opens the game's own page, about the game rather than its place in this event. Screen readers hear eventsQuickLookOpenGameNamed instead."
-  },
-  "eventsQuickLookOpenGameNamed": "View game: {title}",
-  "@eventsQuickLookOpenGameNamed": {
-    "description": "eventsQuickLookOpenGame as a screen reader reads it, naming the game whose page it opens. It starts with the button's visible text.",
-    "placeholders": {
-      "title": {
-        "type": "String",
-        "example": "Catan"
-      }
-    }
+  "eventsQuickLookTitleLinkHint": "Opens the game's page",
+  "@eventsQuickLookTitleLinkHint": {
+    "description": "What a screen reader says after a game's title at the top of its quick look, the pop-up a game's row opens on the Games tab of an event's screen, where the title is a link: pressing it opens the game's own page, about the game rather than its place in this event (#1279)."
   },
   "eventsQuickLookOpenLineupGame": "See in lineup",
   "@eventsQuickLookOpenLineupGame": {
