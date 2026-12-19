@@ -10,7 +10,6 @@ import 'package:household/src/invites/invite_refusal_message.dart';
 import 'package:household/src/permissions/household_actions.dart';
 import 'package:household/src/widgets/household_invite_tile.dart';
 import 'package:interfaces/repositories.dart';
-import 'package:invites/invites.dart';
 import 'package:models/domain.dart';
 import 'package:network_interface/network_interface.dart';
 import 'package:ui/ui.dart';
@@ -105,7 +104,7 @@ class _HouseholdInviteListView extends StatefulWidget {
 }
 
 class _HouseholdInviteListViewState extends State<_HouseholdInviteListView>
-    with InviteOutcomeFocus {
+    with BgeOutcomeFocus {
   @override
   String get focusLabel => 'HouseholdInviteListScreen';
 

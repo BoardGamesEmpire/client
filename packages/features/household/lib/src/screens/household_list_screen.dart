@@ -289,28 +289,28 @@ class _HouseholdListViewState extends State<_HouseholdListView> {
     skipTraversal: true,
   );
 
-  /// The household whose row opened the route above this one, until that
-  /// route has gone and the hand-off it may call for is settled.
-  String? _opened;
-
-  /// Whether the route [_opened] opened has gone while the list still names
-  /// the household, so the hand-off waits for the list to let it go.
-  bool _routeGone = false;
-
-  /// This route's secondary animation, which runs as a route above it comes
-  /// in and goes.
-  Animation<double>? _above;
-
-  /// Where the framework has put focus on this page since the route above
-  /// started to leave, while [_onFocusChanged] follows it.
-  FocusNode? _handedBack;
-
-  /// Whether focus has moved some other way since the route above started
-  /// to leave, such as by the user's Tab. Once it has, the heading doesn't
-  /// take focus, wherever focus goes next.
-  bool _userMoved = false;
-
-  bool _following = false;
+  /// On the household whose row opened the route above, which can take the
+  /// household away: leaving one pops its detail back here, and the list's
+  /// read of the cache answers after that (#479).
+  ///
+  /// Focus then goes to the heading, wherever the framework has handed it
+  /// back. That is whatever this page focused last, such as the row above or
+  /// the back button, which depends on how the user got to the row. The data
+  /// gateway list does the same when a control is taken away (#456).
+  late final BgeOpenedRowWatch<String> _watch = BgeOpenedRowWatch(
+    page: this,
+    standingOf: (id) {
+      final state = context.read<HouseholdListBloc>().state;
+      return state is HouseholdListReady &&
+              state.households.any((household) => household.id == id)
+          ? BgeRowStanding.listed
+          : BgeRowStanding.gone;
+    },
+    target: (_) {
+      focusAndShow(_heading, reveal: FocusReveal.never);
+      return null;
+    },
+  );
 
   /// On the Recently deleted row, which moves between a state's sliver and
   /// its own under the rows: a key that moves it keeps its focus (#461).
@@ -321,152 +321,17 @@ class _HouseholdListViewState extends State<_HouseholdListView> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    final above = ModalRoute.of(context)?.secondaryAnimation;
-    if (identical(above, _above)) return;
-    _above?.removeStatusListener(_onAboveChanged);
-    _above = above?..addStatusListener(_onAboveChanged);
+    _watch.didChangeDependencies();
   }
 
   void _open(BuildContext context, String householdId) {
-    _opened = householdId;
-    _routeGone = false;
+    _watch.open(householdId);
     widget.onOpen!(context, householdId);
-  }
-
-  /// Once the route a row opened has gone, hands focus to the heading if the
-  /// household has left the list, unless the user has moved focus on this
-  /// page meanwhile (#479).
-  ///
-  /// When the route has gone, not when it starts to leave. Leaving pops the
-  /// detail as soon as its cache write resolves, and the list's read of the
-  /// cache answers after that, so the row can still be listed as the route
-  /// starts to leave.
-  ///
-  /// A household still listed once the route has gone may go later, so the
-  /// hand-off waits for the list to let it go. The leave's answer lands
-  /// after the route has gone when the user pressed Back while it was on its
-  /// way, and the household goes only with the refresh when its cache write
-  /// failed. The wait ends when focus moves some other way, or when a route
-  /// opens over the list.
-  ///
-  /// The heading takes focus from wherever the framework has handed it back,
-  /// too. That is whatever this page focused last, such as the row above or
-  /// the back button, which depends on how the user got to the row. The data
-  /// gateway list does the same when a control is taken away (#456).
-  ///
-  /// A route above that settles back instead, as when a back gesture is let
-  /// go of, never gets this far, and the row is still the one to come back
-  /// from.
-  void _onAboveChanged(AnimationStatus status) {
-    final opened = _opened;
-    if (opened == null) return;
-    switch (status) {
-      case AnimationStatus.reverse:
-        _followFocus();
-      case AnimationStatus.forward || AnimationStatus.completed:
-        // A route that opens while the hand-off waits on the list is no
-        // row's, since [_open] starts a new one, so the wait ends. Otherwise
-        // the route has settled back, and the row is still the one to come
-        // back from.
-        if (_routeGone) {
-          _endHandOff();
-        } else {
-          _forgetFocus();
-        }
-      case AnimationStatus.dismissed:
-        _routeGone = true;
-        _checkGoneAfterFrame();
-    }
-  }
-
-  /// Runs [_checkGone] after the next frame, which builds the list the
-  /// check reads.
-  void _checkGoneAfterFrame() {
-    WidgetsBinding.instance
-      ..addPostFrameCallback((_) => _checkGone())
-      // A post-frame callback does not ask for a frame.
-      ..ensureVisualUpdate();
-  }
-
-  /// Once the route [_opened] opened has gone: hands focus to the heading if
-  /// the household has left the list, waits for the next list if it hasn't,
-  /// and ends the hand-off if the user has moved focus.
-  void _checkGone() {
-    final opened = _opened;
-    if (!mounted || opened == null || !_routeGone) return;
-    // Before the check below: focus the user has moved back onto the node
-    // the framework chose is still theirs.
-    if (_userMoved) {
-      _endHandOff();
-      return;
-    }
-    final state = context.read<HouseholdListBloc>().state;
-    final listed =
-        state is HouseholdListReady &&
-        state.households.any((household) => household.id == opened);
-    if (listed) return;
-    final handedBack = _handedBack;
-    _endHandOff();
-    // Focus on nothing, as it is when the row went in this frame and the
-    // framework has yet to hand focus on, counts as free.
-    if (!focusIsFree(context, untouched: handedBack)) return;
-    focusAndShow(_heading, reveal: FocusReveal.never);
-  }
-
-  void _endHandOff() {
-    _opened = null;
-    _routeGone = false;
-    _forgetFocus();
-  }
-
-  /// Starts following focus as the route above starts to leave.
-  ///
-  /// The pop has not handed focus back yet: the framework does that from a
-  /// microtask the pop queues. The first change after this is that hand-back.
-  void _followFocus() {
-    _handedBack = null;
-    _userMoved = false;
-    if (_following) return;
-    _following = true;
-    FocusManager.instance.addListener(_onFocusChanged);
-  }
-
-  void _stopFollowingFocus() {
-    if (!_following) return;
-    _following = false;
-    FocusManager.instance.removeListener(_onFocusChanged);
-  }
-
-  void _forgetFocus() {
-    _stopFollowingFocus();
-    _handedBack = null;
-    _userMoved = false;
-  }
-
-  /// Records where the framework puts focus: the hand-back after the pop,
-  /// and the hand-on when the node it chose goes while it has focus, as the
-  /// opened row does when its household leaves the list during the exit.
-  ///
-  /// A change away from that node while it is still built moved focus some
-  /// other way, such as the user's Tab. That marks [_userMoved], and nothing
-  /// after it is followed: a node the framework chose that goes once focus
-  /// has left it hands nothing on, so the next change is the user's too.
-  void _onFocusChanged() {
-    final handedBack = _handedBack;
-    if (handedBack != null && handedBack.parent != null) {
-      _userMoved = true;
-      _stopFollowingFocus();
-      // Nothing is left to wait for once the route has gone.
-      if (_routeGone) _endHandOff();
-      return;
-    }
-    _handedBack = FocusManager.instance.primaryFocus;
   }
 
   @override
   void dispose() {
-    _above?.removeStatusListener(_onAboveChanged);
-    _forgetFocus();
+    _watch.dispose();
     _heading.dispose();
     super.dispose();
   }
@@ -491,10 +356,7 @@ class _HouseholdListViewState extends State<_HouseholdListView> {
     final canRetry = widget.canRetry;
 
     return BlocListener<HouseholdListBloc, HouseholdListState>(
-      // Each list the cache answers while the hand-off waits for the
-      // household to go (#479).
-      listenWhen: (_, _) => _routeGone,
-      listener: (_, _) => _checkGoneAfterFrame(),
+      listener: (_, _) => _watch.listChanged(),
       child: BlocBuilder<HouseholdListBloc, HouseholdListState>(
         builder: (context, state) {
           final households = switch (state) {

@@ -8,7 +8,6 @@ import 'package:household/src/restore/recently_deleted_event.dart';
 import 'package:household/src/restore/recently_deleted_state.dart';
 import 'package:household/src/settings/household_restorer.dart';
 import 'package:interfaces/orchestration.dart';
-import 'package:invites/invites.dart';
 import 'package:network_interface/network_interface.dart';
 import 'package:ui/ui.dart';
 import 'package:ui_tokens/ui_tokens.dart';
@@ -109,7 +108,7 @@ class RecentlyDeletedScreen extends StatefulWidget {
 }
 
 class _RecentlyDeletedScreenState extends State<RecentlyDeletedScreen>
-    with InviteOutcomeFocus {
+    with BgeOutcomeFocus {
   @override
   String get focusLabel => 'RecentlyDeletedScreen';
 
@@ -152,18 +151,13 @@ class _RecentlyDeletedScreenState extends State<RecentlyDeletedScreen>
 
   /// Around each row's Restore, by household id. They take no focus
   /// themselves.
-  final Map<String, FocusNode> _restores = {};
+  final BgeFocusNodeRegistry<String> _restores = BgeFocusNodeRegistry(
+    debugLabel: 'RecentlyDeletedScreen.restore',
+    canRequestFocus: false,
+  );
 
   /// The ids of the rows the page last showed.
   Set<String> _listed = const {};
-
-  FocusNode _restoreNode(String id) => _restores.putIfAbsent(
-    id,
-    () => FocusNode(
-      debugLabel: 'RecentlyDeletedScreen.restore $id',
-      canRequestFocus: false,
-    ),
-  );
 
   @override
   void didChangeDependencies() {
@@ -209,9 +203,7 @@ class _RecentlyDeletedScreenState extends State<RecentlyDeletedScreen>
       unawaited(bloc.close());
     }
     _more.dispose();
-    for (final node in _restores.values) {
-      node.dispose();
-    }
+    _restores.dispose();
     super.dispose();
   }
 
@@ -233,7 +225,7 @@ class _RecentlyDeletedScreenState extends State<RecentlyDeletedScreen>
     }
     if (ready == null) return;
     _handOnFromMore(ready);
-    _forgetRowsGone();
+    _restores.keepOnly(() => _listed);
   }
 
   /// Reads again, once, when the connection came back while a read was on
@@ -264,27 +256,11 @@ class _RecentlyDeletedScreenState extends State<RecentlyDeletedScreen>
         .firstOrNull;
     handFocusOnAfterFrame(
       context,
-      to: () =>
-          _restores[firstNew]?.traversalDescendants.firstOrNull ?? headingFocus,
+      to: () {
+        final row = firstNew == null ? null : _restores[firstNew];
+        return row?.traversalDescendants.firstOrNull ?? headingFocus;
+      },
     );
-  }
-
-  /// Disposes the nodes of rows the page no longer shows, after the frame
-  /// that takes them down: a [Focus] holds its node until then.
-  void _forgetRowsGone() {
-    final gone = [
-      for (final id in _restores.keys)
-        if (!_listed.contains(id)) id,
-    ];
-    if (gone.isEmpty) return;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      // Gone meanwhile: [dispose] has disposed every node.
-      if (!mounted) return;
-      for (final id in gone) {
-        if (_listed.contains(id)) continue;
-        _restores.remove(id)?.dispose();
-      }
-    });
   }
 
   void _dismissOutcome() {
@@ -412,7 +388,7 @@ class _RecentlyDeletedScreenState extends State<RecentlyDeletedScreen>
               itemBuilder: (context, row) => _RestorableRow(
                 row: row,
                 busy: ready.busy.contains(_idOf(row)),
-                restoreFocus: _restoreNode(_idOf(row)),
+                restoreFocus: _restores.of(_idOf(row)),
                 onRestore: () =>
                     _bloc.add(RecentlyDeletedRestoreRequested(_idOf(row))),
               ),

@@ -164,7 +164,11 @@ class _CollectionSharingSectionState extends State<CollectionSharingSection> {
   /// The node of the [Focus] around each excluded game's menu, by
   /// collection entry id, for as long as the game is listed. It can't take
   /// focus itself, and has it while the button inside does.
-  final Map<String, FocusNode> _menus = {};
+  final BgeFocusNodeRegistry<String> _menus = BgeFocusNodeRegistry(
+    debugLabel: 'excluded game menu',
+    canRequestFocus: false,
+    skipTraversal: true,
+  );
 
   @override
   void initState() {
@@ -193,20 +197,9 @@ class _CollectionSharingSectionState extends State<CollectionSharingSection> {
     _heading.dispose();
     _banner.dispose();
     _excludeGames.dispose();
-    for (final node in _menus.values) {
-      node.dispose();
-    }
+    _menus.dispose();
     super.dispose();
   }
-
-  FocusNode _menuNode(String collectionEntryId) => _menus.putIfAbsent(
-    collectionEntryId,
-    () => FocusNode(
-      debugLabel: 'excluded game menu $collectionEntryId',
-      canRequestFocus: false,
-      skipTraversal: true,
-    ),
-  );
 
   /// The menu button of [collectionEntryId]'s row, where it is built.
   FocusNode? _menuButton(String collectionEntryId) => _menus[collectionEntryId]
@@ -236,15 +229,13 @@ class _CollectionSharingSectionState extends State<CollectionSharingSection> {
       for (final game in current.excluded ?? const <ExcludedGame>[])
         game.collectionEntryId,
     };
-    final focused = _menus.entries
-        .where((entry) => entry.value.hasFocus)
-        .firstOrNull
-        ?.key;
-    if (focused != null && !listed.contains(focused)) {
-      final index = math.max(
-        0,
-        before.indexWhere((game) => game.collectionEntryId == focused),
-      );
+    final focused = _menus.focused;
+    final index = before.indexWhere(
+      (game) => game.collectionEntryId == focused,
+    );
+    // Once, by the state that takes the row: a later one before the same
+    // frame finds it focused still, and not where it was.
+    if (index >= 0 && !listed.contains(focused)) {
       handFocusOnAfterFrame(
         context,
         untouched: FocusManager.instance.primaryFocus,
@@ -261,21 +252,12 @@ class _CollectionSharingSectionState extends State<CollectionSharingSection> {
       );
     }
 
-    // After the frame that takes them down: a [Focus] holds its node until
-    // then.
-    final gone = [
-      for (final id in _menus.keys)
-        if (!listed.contains(id)) id,
-    ];
-    if (gone.isEmpty) return;
-    final nodes = [for (final id in gone) ?_menus.remove(id)];
-    WidgetsBinding.instance
-      ..addPostFrameCallback((_) {
-        for (final node in nodes) {
-          node.dispose();
-        }
-      })
-      ..ensureVisualUpdate();
+    _menus.keepOnly(
+      () => {
+        for (final game in _bloc.state.excluded ?? const <ExcludedGame>[])
+          game.collectionEntryId,
+      },
+    );
   }
 
   Future<void> _editReason(BuildContext context, ExcludedGame game) async {
@@ -394,7 +376,7 @@ class _CollectionSharingSectionState extends State<CollectionSharingSection> {
                   householdId: widget.householdId,
                   game: game,
                   menu: Focus(
-                    focusNode: _menuNode(game.collectionEntryId),
+                    focusNode: _menus.of(game.collectionEntryId),
                     canRequestFocus: false,
                     skipTraversal: true,
                     includeSemantics: false,

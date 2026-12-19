@@ -1129,16 +1129,13 @@ class _RosterState extends State<_Roster> {
   ///
   /// The handle on a member's menu: the button inside has its own node. This
   /// one can't take focus itself, and has it while the button does.
-  final Map<String, FocusNode> _menus = {};
+  final BgeFocusNodeRegistry<String> _menus = BgeFocusNodeRegistry(
+    debugLabel: 'household member menu',
+  );
 
   /// The member whose menu went, with focus on it, while a request for them
   /// was still on its way. Focus waits for that request's outcome.
   String? _pendingHandOff;
-
-  FocusNode _menuNode(String memberId) => _menus.putIfAbsent(
-    memberId,
-    () => FocusNode(debugLabel: 'household member menu $memberId'),
-  );
 
   static bool _offersMenu(HouseholdDetailReady state, String memberId) {
     final member = state.members.where((m) => m.id == memberId).firstOrNull;
@@ -1176,10 +1173,7 @@ class _RosterState extends State<_Roster> {
   /// focus on, as the class doc says.
   void _onRosterChanged(HouseholdDetailState state) {
     if (state is! HouseholdDetailReady) return;
-    final memberId = _menus.entries
-        .where((entry) => entry.value.hasFocus)
-        .firstOrNull
-        ?.key;
+    final memberId = _menus.focused;
     if (memberId == null || _offersMenu(state, memberId)) return;
 
     final focused = FocusManager.instance.primaryFocus;
@@ -1243,35 +1237,25 @@ class _RosterState extends State<_Roster> {
     actions.add(const HouseholdMemberOutcomeDismissed());
   }
 
-  /// Disposes the nodes of members no longer listed, after the frame that
-  /// takes them down: a [Focus] holds its node until then.
+  /// Drops the nodes of members no longer listed once the frame that takes
+  /// them down has ended.
   void _forgetMembersGone(HouseholdDetailState state) {
     // Only a roster says who has gone. Any other state replaces this page,
     // which disposes every node with it.
     if (state is! HouseholdDetailReady) return;
-    final listed = {for (final member in state.members) member.id};
-    final gone = [
-      for (final id in _menus.keys)
-        if (!listed.contains(id)) id,
-    ];
-    if (gone.isEmpty) return;
-    final nodes = [for (final id in gone) ?_menus.remove(id)];
-    WidgetsBinding.instance
-      ..addPostFrameCallback((_) {
-        for (final node in nodes) {
-          node.dispose();
-        }
-      })
-      ..ensureVisualUpdate();
+    final drawn = widget.drawn;
+    _menus.keepOnly(() {
+      final now = drawn.value;
+      final roster = now is HouseholdDetailReady ? now : state;
+      return {for (final member in roster.members) member.id};
+    });
   }
 
   @override
   void dispose() {
     widget.drawn.removeListener(_onDrawn);
     _dismiss.dispose();
-    for (final node in _menus.values) {
-      node.dispose();
-    }
+    _menus.dispose();
     super.dispose();
   }
 
@@ -1351,7 +1335,7 @@ class _RosterState extends State<_Roster> {
     if (offered.isEmpty) return null;
 
     return Focus(
-      focusNode: _menuNode(member.id),
+      focusNode: _menus.of(member.id),
       canRequestFocus: false,
       skipTraversal: true,
       includeSemantics: false,

@@ -101,7 +101,8 @@ import 'package:ui/ui.dart'
         BgeImageLoader,
         BgeImageSource,
         BgeSnackBars,
-        UnverifiedSessionBanner;
+        UnverifiedSessionBanner,
+        nodeTakesFocus;
 import 'package:ui_tokens/ui_tokens.dart';
 import 'package:user_search/l10n/user_search_localizations.dart';
 
@@ -691,11 +692,7 @@ class _BgeAppState extends State<BgeApp> {
       // Gone (a node keeps its context after its widget is), or shut out
       // (the notice's button, say): focus given there leaves Tab nothing
       // to move through.
-      final canReturn =
-          before != null &&
-          (before.context?.mounted ?? false) &&
-          before.canRequestFocus;
-      final target = canReturn
+      final target = nodeTakesFocus(before)
           ? before
           : _router.routerDelegate.navigatorKey.currentState?.focusNode;
       target?.requestFocus();

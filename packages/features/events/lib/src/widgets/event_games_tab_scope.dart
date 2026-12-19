@@ -651,7 +651,7 @@ class EventGamesTabController extends ChangeNotifier {
     if (_quickLooks == 0) _leftFrom.clear();
     if (!context.mounted || !(ModalRoute.isCurrentOf(context) ?? true)) return;
     final own = _rowHeads[entry];
-    final back = own != null && _built(own) ? own : null;
+    final back = nodeIsBuilt(own) ? own : null;
     if (back == null) {
       FocusScope.of(context, createDependency: false).requestScopeFocus();
     }
@@ -660,7 +660,7 @@ class EventGamesTabController extends ChangeNotifier {
         if (!context.mounted || !focusIsFree(context, untouched: back)) return;
         for (final each in [entry, ...order]) {
           final head = _rowHeads[each];
-          if (head != null && _built(head)) {
+          if (head != null && nodeIsBuilt(head)) {
             head.requestFocus();
             return;
           }
@@ -678,9 +678,6 @@ class EventGamesTabController extends ChangeNotifier {
       // A post-frame callback asks for no frame of its own.
       ..ensureVisualUpdate();
   }
-
-  /// Whether [node]'s control is built.
-  static bool _built(FocusNode node) => node.context?.mounted ?? false;
 
   /// [rows] in the order a hand-off from the place [at] among them tries
   /// them: the one there first, on to the last, then back from the one

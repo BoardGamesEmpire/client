@@ -12,7 +12,6 @@ import 'package:invites/src/invite_context_name.dart';
 import 'package:invites/src/invite_role_label.dart';
 import 'package:invites/src/invites/invite_expiry_line.dart';
 import 'package:invites/src/widgets/invite_busy_indicator.dart';
-import 'package:invites/src/widgets/invite_outcome_focus.dart';
 import 'package:models/domain.dart';
 import 'package:network_interface/network_interface.dart';
 import 'package:ui/ui.dart';
@@ -114,7 +113,7 @@ class _InviteInboxView extends StatefulWidget {
 }
 
 class _InviteInboxViewState extends State<_InviteInboxView>
-    with InviteOutcomeFocus {
+    with BgeOutcomeFocus {
   @override
   String get focusLabel => 'InviteInboxScreen';
 

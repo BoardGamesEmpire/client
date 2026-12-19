@@ -501,6 +501,26 @@ void main() {
 
         expect(actionsFocus(tester, 'e-catan').hasPrimaryFocus, isTrue);
       });
+
+      testWidgets('a row one change takes, with another change before the '
+          'frame, does the same (#875)', (tester) async {
+        final azul = excludedGame(_household, 'e-azul', 'Azul');
+        await show(tester, excluded: [_brass, _catan, _root]);
+        await focusActions(tester, 'e-brass');
+        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+        await tester.pump();
+        expect(actionsFocus(tester, 'e-catan').hasPrimaryFocus, isTrue);
+
+        repository.store(_household, [_brass, _root]);
+        await tester.idle();
+        repository.store(_household, [_brass, _root, azul]);
+        await tester.idle();
+        await tester.pumpAndSettle();
+
+        expect(rowsShown(tester), ['e-brass', 'e-root']);
+        expect(row('e-azul'), findsOneWidget);
+        expect(actionsFocus(tester, 'e-root').hasPrimaryFocus, isTrue);
+      });
     });
   });
 

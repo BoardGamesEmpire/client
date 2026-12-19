@@ -41,6 +41,23 @@
 /// (#745, #741),
 /// `keepFocusShownAfterFrame` by `BgeFormActions`, the profile form and the
 /// settings groups, whose notices arrive above a focused Save (#741),
+/// `nodeTakesFocus` by the hand-offs that pick among controls that may have
+/// gone, at 8 call sites in `lib/`, and `nodeIsBuilt` by those that ask only
+/// whether a control is still in its place, at 7, one of them in
+/// `BgeOutcomeFocus` (#1170),
+/// `BgeOutcomeFocus` by the 8 surfaces whose rows' actions ask nothing: the
+/// sent invites, the invite inbox, a household's and an event's invites,
+/// Recently deleted, Friends, Find people and a person's profile (#741,
+/// #1170),
+/// `BgeFocusNodeRegistry` by the 7 screens that hand focus on from a row that
+/// goes, at 9 constructor calls in `lib/`, all outside this package: the
+/// admin dashboard, the staff households list, a household's roster, its
+/// excluded games, Recently deleted, the DataGateway list and its language
+/// worklist (#875),
+/// `BgeOpenedRowWatch` by the 3 lists whose rows open a route that can take
+/// the row away: the admin dashboard, the staff households list and the
+/// household list. `rowsAround` by the first two, for a row that goes with
+/// focus in it (#1170),
 /// `BgeHeadingAnchor` by the household list, the invite inbox and the
 /// notifications page, whose headings the household screen asks for with
 /// `handFocusToHeadingBeneath` as it leaves after a Leave or a Delete (#743),
@@ -166,14 +183,18 @@ export 'src/connectivity/bge_online_only.dart';
 export 'src/connectivity/bge_online_only_menu.dart';
 export 'src/connectivity/bge_online_only_popup_menu_item.dart';
 export 'src/focus/bge_focus_handoff.dart';
+export 'src/focus/bge_focus_node_registry.dart';
 export 'src/focus/bge_focus_park.dart';
 export 'src/focus/bge_focus_ring.dart';
 export 'src/focus/bge_heading_anchor.dart';
+export 'src/focus/bge_opened_row_watch.dart';
+export 'src/focus/bge_outcome_focus.dart';
 export 'src/focus/bge_pointer_focus.dart';
 export 'src/focus/bge_row_focus_ring.dart';
 export 'src/focus/focus_is_free.dart';
 export 'src/focus/hand_focus_on.dart';
 export 'src/focus/keep_focus_shown.dart';
+export 'src/focus/node_takes_focus.dart';
 export 'src/forms/bge_choice_menu.dart';
 export 'src/forms/bge_dropdown_field.dart';
 export 'src/forms/bge_field_note.dart';
