@@ -77,6 +77,7 @@ class RatingHistoryScreen extends StatefulWidget {
     required this.corrections,
     required this.entryId,
     this.newKey = uuidV4,
+    this.onIdMoved,
     super.key,
   });
 
@@ -116,11 +117,16 @@ class RatingHistoryScreen extends StatefulWidget {
   /// The rating history on the server, and its corrections.
   final RatingCorrections corrections;
 
-  /// The entry whose rating it is.
+  /// The entry whose rating it is. The caller builds the page afresh for
+  /// another, as it does the entry's own screen.
   final String entryId;
 
   /// Mints an add sheet's key, once per sheet.
   final String Function() newKey;
+
+  /// Told, with this page's context, that the entry moved to the id the
+  /// server gave it, as the entry's own screen is (#1077).
+  final void Function(BuildContext context)? onIdMoved;
 
   @override
   State<RatingHistoryScreen> createState() => _RatingHistoryScreenState();
@@ -131,6 +137,9 @@ class _RatingHistoryScreenState extends State<RatingHistoryScreen> {
     repository: widget.repository,
     corrections: widget.corrections,
     entryId: widget.entryId,
+    onIdMoved: () {
+      if (mounted) widget.onIdMoved?.call(context);
+    },
   );
 
   /// Round each control a Dismiss can hand the focus back to, which keep their

@@ -95,6 +95,7 @@ class RatingHistoryBloc extends Bloc<RatingHistoryEvent, RatingHistoryState> {
     required this._repository,
     required this._corrections,
     required String entryId,
+    this._onIdMoved,
     BgeLogger? logger,
   }) : _logger = logger ?? BgeLogger('bge.collection.history'),
        super(RatingHistoryState(entryId: entryId)) {
@@ -114,6 +115,10 @@ class RatingHistoryBloc extends Bloc<RatingHistoryEvent, RatingHistoryState> {
 
   final GameCollectionRepository _repository;
   final RatingCorrections _corrections;
+
+  /// Told of each move of the entry that is followed, once the state has the
+  /// new id, so the page's owner can correct its address (#1077).
+  final void Function()? _onIdMoved;
   final BgeLogger _logger;
 
   StreamSubscription<GameCollectionListItem?>? _entry;
@@ -167,6 +172,7 @@ class RatingHistoryBloc extends Bloc<RatingHistoryEvent, RatingHistoryState> {
           ),
         );
         _watch(moved);
+        _onIdMoved?.call();
         return;
       }
       // Not in the store: the server knows whether it has the entry.

@@ -126,6 +126,35 @@ void main() {
       verifyNever(() => corrections.changesOf('gc_1'));
     });
 
+    test('following a move says so once (#1077)', () async {
+      when(
+        () => repository.watchCollectionListItem('gc_server'),
+      ).thenAnswer((_) => Stream.value(listItem('gc_server')));
+      when(
+        () => corrections.changesOf('gc_server'),
+      ).thenAnswer((_) async => [_change('rc_1')]);
+      final said = <String>[];
+      late final RatingHistoryBloc bloc;
+      bloc = RatingHistoryBloc(
+        repository: repository,
+        corrections: corrections,
+        entryId: 'gc_1',
+        onIdMoved: () => said.add(bloc.state.entryId),
+      );
+      addTearDown(bloc.close);
+      watch.add(listItem('gc_1', isLocalOnly: true));
+      await pumpEventQueue();
+      expect(said, isEmpty);
+
+      when(
+        () => repository.reconciledCollectionEntryId('gc_1'),
+      ).thenReturn('gc_server');
+      watch.add(null);
+      await pumpEventQueue();
+
+      expect(said, ['gc_server']);
+    });
+
     test('one that moves once read is read afresh under its new id, and a '
         'read under the old one still out says nothing', () async {
       when(

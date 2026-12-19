@@ -2256,6 +2256,51 @@ void main() {
       ).called(1),
     );
 
+    test('following a move says so once (#1077)', () async {
+      watchServer();
+      final said = <String>[];
+      late final CollectionEntryBloc bloc;
+      bloc = CollectionEntryBloc(
+        repository: repository,
+        sender: sender,
+        entryId: 'gc_1',
+        logger: logger,
+        onIdMoved: () => said.add(bloc.entryId),
+      );
+      addTearDown(bloc.close);
+      await show(bloc, row());
+      expect(said, isEmpty);
+
+      await reconcile(bloc);
+      serverWatch.add(serverRow());
+      await pumpEventQueue();
+      serverWatch.add(null);
+      await pumpEventQueue();
+
+      // Once its own id had changed.
+      expect(said, ['gc_server']);
+    });
+
+    test('an open on an id that already moved says nothing', () async {
+      recordMove();
+      when(
+        () => repository.watchCollectionListItem('gc_server'),
+      ).thenAnswer((_) => watch.stream);
+      var said = 0;
+      final bloc = CollectionEntryBloc(
+        repository: repository,
+        sender: sender,
+        entryId: 'gc_1',
+        logger: logger,
+        onIdMoved: () => said++,
+      );
+      addTearDown(bloc.close);
+      await show(bloc, serverRow());
+
+      expect(bloc.entryId, 'gc_server');
+      expect(said, 0);
+    });
+
     blocTest<CollectionEntryBloc, CollectionEntryState>(
       'a move back to an id it has been on is not followed: the null is '
       'gone, and the local id is watched once',

@@ -4,6 +4,7 @@ import 'package:bge_test_support/session.dart';
 import 'package:bge_test_support/widgets.dart';
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:household/household.dart';
 import 'package:household/l10n/household_localizations.dart';
@@ -99,6 +100,7 @@ void main() {
     HouseholdMemberRemoteDataSource? members,
     Future<void> Function()? onMembershipChanged,
     ValueListenable<bool>? offline,
+    void Function(BuildContext context)? onIdMoved,
   }) => MaterialApp(
     theme: theme ?? BgeTheme.light(),
     localizationsDelegates: HouseholdLocalizations.localizationsDelegates,
@@ -133,6 +135,7 @@ void main() {
       sharingSection: sharingSection,
       members: members,
       onMembershipChanged: onMembershipChanged,
+      onIdMoved: onIdMoved,
     ),
   );
 
@@ -836,6 +839,38 @@ void main() {
         findsOneWidget,
       );
     });
+  });
+
+  testWidgets("says it followed a move, once, and given the server's id it "
+      'keeps what it shows (#642)', (tester) async {
+    String? reconciledTo;
+    when(() => repository.reconciledHouseholdId(_id))
+        .thenAnswer((_) => reconciledTo);
+    status.finished(HydrateOutcome.complete);
+    final moved = <BuildContext>[];
+    await tester.pumpWidget(harness(onIdMoved: moved.add));
+    await settleWith(tester);
+    expect(moved, isEmpty);
+    HouseholdDetailBloc bloc() =>
+        BlocProvider.of(tester.element(find.byType(BgePage)));
+    final before = bloc();
+
+    reconciledTo = 'h-srv';
+    members.add(const []);
+    households.add([_household('h-srv')]);
+    await tester.pump();
+    members.add([_member('u-me')]);
+    await tester.pumpAndSettle();
+
+    expect(moved, hasLength(1));
+    expect(moved.single.mounted, isTrue);
+
+    await tester.pumpWidget(
+      harness(householdId: 'h-srv', onIdMoved: moved.add),
+    );
+    await tester.pump();
+    expect(bloc(), same(before));
+    expect(moved, hasLength(1));
   });
 
   group('its own reads', () {

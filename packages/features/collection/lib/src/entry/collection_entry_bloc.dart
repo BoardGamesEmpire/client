@@ -145,6 +145,7 @@ class CollectionEntryBloc
     required this._sender,
     required String entryId,
     Stream<Hydration>? hydration,
+    this._onIdMoved,
     BgeLogger? logger,
   }) : _logger = logger ?? BgeLogger('bge.collection.entry'),
        super(const CollectionEntryState()) {
@@ -186,6 +187,10 @@ class CollectionEntryBloc
 
   final GameCollectionRepository _repository;
   final SyncOperationSender _sender;
+
+  /// Told of each move [_followReconcile] follows, once [entryId] is the new
+  /// id, so the screen's owner can correct its address (#1077).
+  final void Function()? _onIdMoved;
   final BgeLogger _logger;
 
   /// The current watch: the constructor's, or the last retry's.
@@ -310,6 +315,7 @@ class CollectionEntryBloc
       unawaited(_watch.cancel());
       _watch = _watchEntry();
     }
+    _onIdMoved?.call();
     return true;
   }
 

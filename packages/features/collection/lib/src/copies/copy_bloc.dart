@@ -112,6 +112,7 @@ class CopyBloc extends Bloc<CopyEvent, CopyState> {
     Stream<Hydration>? hydration,
     this._confirmSession,
     this._refresh,
+    this._onIdMoved,
     BgeLogger? logger,
   }) : _logger = logger ?? BgeLogger('bge.collection.copy'),
        super(const CopyState()) {
@@ -166,6 +167,11 @@ class CopyBloc extends Bloc<CopyEvent, CopyState> {
   /// Reads the collection again, in a pass that starts after the call. Null
   /// where the composition runs none.
   final Future<void> Function()? _refresh;
+
+  /// Told of each move of the entry [_followEntry] follows, once [entryId] is
+  /// the new id, so the page's owner can correct its address (#1077). Not of
+  /// the copy's own.
+  final void Function()? _onIdMoved;
   final BgeLogger _logger;
 
   /// The current watches: the constructor's, or the last retry's, and for the
@@ -279,6 +285,7 @@ class CopyBloc extends Bloc<CopyEvent, CopyState> {
       unawaited(_entryWatch.cancel());
       _entryWatch = _watchEntry();
     }
+    _onIdMoved?.call();
     return true;
   }
 

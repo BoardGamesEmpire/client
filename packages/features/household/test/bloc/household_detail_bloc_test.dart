@@ -73,10 +73,14 @@ void main() {
   /// replayed on subscribe. Made after, it lands a turn later than a cache
   /// event added beside it, and the replayed `idle` answers first, which
   /// here also counts as the status's first word.
-  HouseholdDetailBloc build({bool withHydration = true}) => HouseholdDetailBloc(
+  HouseholdDetailBloc build({
+    bool withHydration = true,
+    void Function()? onIdMoved,
+  }) => HouseholdDetailBloc(
     householdId: _id,
     repository: repository,
     hydration: withHydration ? status.watch() : null,
+    onIdMoved: onIdMoved,
   );
 
   /// Built on the raw [hydration] stream rather than a status.
@@ -1452,6 +1456,37 @@ void main() {
         );
       },
     );
+
+    test('following a move says so once (#642)', () async {
+      var said = 0;
+      final bloc = build(withHydration: false, onIdMoved: () => said++);
+      addTearDown(bloc.close);
+      await openAndRender(bloc);
+      expect(said, 0);
+
+      reconciledTo = serverId;
+      members.add(const []);
+      households.add([_household(serverId)]);
+      await settle();
+      households.add([_household(serverId, name: 'Renamed')]);
+      await settle();
+
+      expect(said, 1);
+    });
+
+    test('an open on an id that already moved says nothing', () async {
+      reconciledTo = serverId;
+      var said = 0;
+      final bloc = build(withHydration: false, onIdMoved: () => said++);
+      addTearDown(bloc.close);
+
+      households.add([_household(serverId)]);
+      serverMembers.add([_member('u-me', householdId: serverId)]);
+      await settle();
+
+      expect(bloc.state, isA<HouseholdDetailReady>());
+      expect(said, 0);
+    });
 
     test('recovers on the household emission that follows the record, if '
         'both streams answered before it existed', () async {

@@ -1248,6 +1248,34 @@ void main() {
       expect(remote.detailRequests, ['ev-server']);
     });
 
+    test('following a move says so once (#642)', () async {
+      final created = await createHere();
+      var said = 0;
+      final bloc = EventDetailBloc(
+        eventId: created.localId,
+        repository: cached,
+        onIdMoved: () => said++,
+      );
+      addTearDown(bloc.close);
+      await bloc.stream
+          .firstWhere((state) => state is EventDetailReady)
+          .timeout(const Duration(seconds: 5));
+      expect(said, 0);
+
+      await reconcile(created);
+      await pumpEventQueue();
+      // The server's id answers again, which moves nothing.
+      await cached.cacheEvent(
+        server(named: true),
+        source: EventAccessSource.read,
+        ticket: cached.readTicket(),
+      );
+      await pumpEventQueue();
+
+      expect(bloc.state, namedOnServerId);
+      expect(said, 1);
+    });
+
     test('a deleted replay leaves the detail not found', () async {
       // The event was deleted before the create was answered: the local
       // event goes, and no move is recorded.

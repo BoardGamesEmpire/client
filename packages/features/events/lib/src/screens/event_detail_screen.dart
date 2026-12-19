@@ -521,7 +521,7 @@ typedef OpenEventGame = void Function(BuildContext context, String gameId);
 /// The server answers 404 for an event that was deleted and for one this
 /// user may no longer read, and does not say which, so neither does the
 /// screen.
-class EventDetailScreen extends StatelessWidget {
+class EventDetailScreen extends StatefulWidget {
   const EventDetailScreen({
     required this.eventId,
     required this.repository,
@@ -545,6 +545,7 @@ class EventDetailScreen extends StatelessWidget {
     this.date,
     this.onLocationChanged,
     this.onOpenPerson,
+    this.onIdMoved,
     super.key,
   });
 
@@ -1261,16 +1262,40 @@ class EventDetailScreen extends StatelessWidget {
   /// and the location still moves the bars and the date.
   final EventLocationChanged? onLocationChanged;
 
+  /// Told, with this screen's context, that the event moved from the id the
+  /// screen was on to the one the server gave it, and that the screen
+  /// followed it (#642). Its location still names the old one. A later build
+  /// with the new [eventId] keeps the screen as it is.
+  final void Function(BuildContext context)? onIdMoved;
+
   @override
-  Widget build(BuildContext context) {
-    return _EventDetailBlocs(
-      // go_router keeps this page when only the id changes; the key makes a
-      // new id new blocs rather than the old event under them, as the
-      // household detail's does (#466).
-      key: ValueKey<String>(eventId),
-      screen: this,
-    );
+  State<EventDetailScreen> createState() => _EventDetailScreenState();
+}
+
+class _EventDetailScreenState extends State<EventDetailScreen> {
+  /// The id the blocs were built on.
+  late String _builtOn = widget.eventId;
+
+  @override
+  void didUpdateWidget(EventDetailScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final id = widget.eventId;
+    final before = oldWidget.eventId;
+    // The id the server gave this event is the same event, which the
+    // detail's bloc follows there by itself (#642): its blocs stay.
+    if (id != before && widget.repository.reconciledEventId(before) != id) {
+      _builtOn = id;
+    }
   }
+
+  @override
+  Widget build(BuildContext context) => _EventDetailBlocs(
+    // go_router keeps this page when only the id changes; the key makes
+    // another event's id new blocs rather than the old event under them, as
+    // the household detail's does (#466).
+    key: ValueKey<String>(_builtOn),
+    screen: widget,
+  );
 }
 
 /// The screen's blocs for one event (#466), and what is said of a delete
@@ -1421,13 +1446,16 @@ class _EventDetailBlocsState extends State<_EventDetailBlocs> {
     return MultiBlocProvider(
       providers: [
         BlocProvider<EventDetailBloc>(
-          create: (_) => EventDetailBloc(
+          create: (context) => EventDetailBloc(
             eventId: screen.eventId,
             repository: screen.repository,
             remote: remote,
             confirmSession: screen.confirmSession,
             households: screen.households,
             householdRole: screen.householdRole,
+            onIdMoved: () {
+              if (context.mounted) screen.onIdMoved?.call(context);
+            },
           ),
         ),
         // None without a server or a way back, and then nothing offers

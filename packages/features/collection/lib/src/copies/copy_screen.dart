@@ -161,6 +161,7 @@ class CopyScreen extends StatefulWidget {
     this.refresh,
     this.corrections,
     this.past,
+    this.onIdMoved,
     super.key,
   });
 
@@ -263,6 +264,10 @@ class CopyScreen extends StatefulWidget {
   /// the screen is first built.
   final PastCopy? past;
 
+  /// Told, with this page's context, that the copy's entry moved to the id
+  /// the server gave it, as the entry's own screen is (#1077).
+  final void Function(BuildContext context)? onIdMoved;
+
   @override
   State<CopyScreen> createState() => _CopyScreenState();
 }
@@ -358,6 +363,9 @@ class _CopyScreenState extends State<CopyScreen> {
       hydration: widget.hydration,
       confirmSession: widget.confirmSession,
       refresh: widget.refresh,
+      onIdMoved: () {
+        if (mounted) widget.onIdMoved?.call(context);
+      },
     );
     final corrections = widget.corrections;
     if (corrections != null) {

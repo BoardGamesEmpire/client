@@ -73,6 +73,7 @@ void main() {
     Stream<Hydration>? hydration,
     Future<bool> Function()? confirmSession,
     Future<void> Function()? refresh,
+    void Function()? onIdMoved,
   }) => CopyBloc(
     repository: repository,
     remote: remote,
@@ -83,6 +84,7 @@ void main() {
     confirmSession: confirmSession,
     refresh: refresh,
     logger: logger,
+    onIdMoved: onIdMoved,
   );
 
   Future<void> entry(GameCollectionListItem? item) {
@@ -361,6 +363,43 @@ void main() {
       expect: () => [ready(_c1, listItem('gc_server', title: 'Wingspan'))],
       verify: (bloc) => expect(bloc.entryId, 'gc_server'),
     );
+
+    test("following a move says so once (#1077), and the copy's own id "
+        'moving says nothing', () async {
+      final said = <String>[];
+      late final CopyBloc bloc;
+      bloc = build(copyId: 'local', onIdMoved: () => said.add(bloc.entryId));
+      addTearDown(bloc.close);
+      await entry(item);
+      await list(const [_local]);
+      when(() => repository.reconciledCopyId('local')).thenReturn('server');
+      await list(const [_server]);
+      expect(bloc.copyId, 'server');
+      expect(said, isEmpty);
+
+      when(() => repository.reconciledCollectionEntryId('gc_1'))
+          .thenReturn('gc_server');
+      await entry(null);
+      moved.add(listItem('gc_server', title: 'Wingspan'));
+      await pumpEventQueue();
+
+      expect(said, ['gc_server']);
+    });
+
+    test('an open on an id that already moved says nothing', () async {
+      when(() => repository.reconciledCollectionEntryId('gc_1'))
+          .thenReturn('gc_server');
+      when(() => repository.watchCopies('gc_server'))
+          .thenAnswer((_) => copies.watch());
+      var said = 0;
+      final bloc = build(onIdMoved: () => said++);
+      addTearDown(bloc.close);
+      moved.add(listItem('gc_server', title: 'Wingspan'));
+      await list(const [_c1]);
+
+      expect(bloc.state.view, CopyView.ready);
+      expect(said, 0);
+    });
 
     blocTest<CopyBloc, CopyState>(
       'and then goes is gone',

@@ -21,6 +21,7 @@ import 'package:household/src/settings/household_exit_outcome.dart';
 import 'package:household/src/settings/household_invites_entry.dart';
 import 'package:household/src/settings/household_leave_row.dart';
 import 'package:household/src/settings/household_restorer.dart';
+import 'package:household/src/widgets/household_keyed.dart';
 import 'package:household/src/widgets/household_message_pages.dart';
 import 'package:hydration/hydration.dart';
 import 'package:interfaces/orchestration.dart';
@@ -188,6 +189,7 @@ class HouseholdSettingsScreen extends StatelessWidget {
     this.households,
     this.restorer,
     this.isOnline,
+    this.onIdMoved,
     super.key,
   });
 
@@ -327,6 +329,10 @@ class HouseholdSettingsScreen extends StatelessWidget {
   /// online.
   final bool Function()? isOnline;
 
+  /// Told, with this screen's context, that the household moved to the id
+  /// the server gave it, as the household screen's is (#642).
+  final void Function(BuildContext context)? onIdMoved;
+
   @override
   Widget build(BuildContext context) {
     // A path that resolved `create` or `deleted` as an id, as the household
@@ -336,11 +342,10 @@ class HouseholdSettingsScreen extends StatelessWidget {
       return HouseholdNotFoundPage(onBack: _notFoundBack);
     }
 
-    return _HouseholdSettingsBlocs(
-      // go_router keeps this page when only the id changes; the key makes a
-      // new id new blocs rather than the old household under them (#466).
-      key: ValueKey<String>(householdId),
-      screen: this,
+    return HouseholdKeyed(
+      householdId: householdId,
+      repository: repository,
+      child: _HouseholdSettingsBlocs(screen: this),
     );
   }
 }
@@ -354,7 +359,7 @@ class HouseholdSettingsScreen extends StatelessWidget {
 /// lands while the screen is up and one that lands after it has gone are
 /// worded in one place.
 class _HouseholdSettingsBlocs extends StatefulWidget {
-  const _HouseholdSettingsBlocs({required this.screen, super.key});
+  const _HouseholdSettingsBlocs({required this.screen});
 
   final HouseholdSettingsScreen screen;
 
@@ -682,11 +687,14 @@ class _HouseholdSettingsBlocsState extends State<_HouseholdSettingsBlocs> {
     return MultiBlocProvider(
       providers: [
         BlocProvider<HouseholdDetailBloc>(
-          create: (_) => HouseholdDetailBloc(
+          create: (context) => HouseholdDetailBloc(
             householdId: screen.householdId,
             repository: screen.repository,
             hydration: screen.hydration,
             onRetry: screen.onRetry,
+            onIdMoved: () {
+              if (context.mounted) screen.onIdMoved?.call(context);
+            },
           ),
         ),
         if (leave != null) BlocProvider<LeaveHouseholdBloc>.value(value: leave),

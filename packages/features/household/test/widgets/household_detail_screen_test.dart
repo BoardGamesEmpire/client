@@ -6,6 +6,7 @@ import 'package:bge_test_support/widgets.dart';
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:household/household.dart';
 import 'package:household/l10n/household_localizations.dart';
@@ -128,6 +129,7 @@ void main() {
     Future<void> Function()? onMembershipChanged,
     void Function(BuildContext context, UserProfileSeed person)? onOpenPerson,
     ValueListenable<bool>? offline,
+    void Function(BuildContext context)? onIdMoved,
     bool pushed = false,
     WidgetBuilder? beneath,
   }) {
@@ -146,6 +148,7 @@ void main() {
       members: members,
       onMembershipChanged: onMembershipChanged,
       onOpenPerson: onOpenPerson,
+      onIdMoved: onIdMoved,
     );
     return MaterialApp(
       theme: theme ?? BgeTheme.light(),
@@ -730,6 +733,45 @@ void main() {
     members.add([_member('u-me')]);
     await tester.pumpAndSettle();
     expectStillShown();
+  });
+
+  testWidgets("says it followed a move, and given the server's id it keeps "
+      'what it shows (#642)', (tester) async {
+    String? reconciledTo;
+    when(() => repository.reconciledHouseholdId(_id))
+        .thenAnswer((_) => reconciledTo);
+    when(() => repository.reconciledHouseholdId('hh_server')).thenReturn(null);
+    status.finished(HydrateOutcome.complete);
+    final moved = <BuildContext>[];
+    await tester.pumpWidget(harness(onIdMoved: moved.add));
+    await settleWith(tester);
+    expect(moved, isEmpty);
+    HouseholdDetailBloc bloc() => BlocProvider.of(
+      tester.element(find.byKey(HouseholdDetailScreen.memberCountKey)),
+    );
+    final before = bloc();
+
+    reconciledTo = 'hh_server';
+    members.add(const []);
+    households.add([_household('hh_server')]);
+    await tester.pump();
+    members.add([_member('u-me')]);
+    await tester.pumpAndSettle();
+    expect(moved, hasLength(1));
+    expect(moved.single.mounted, isTrue);
+
+    await tester.pumpWidget(
+      harness(householdId: 'hh_server', onIdMoved: moved.add),
+    );
+    await tester.pump();
+    expect(find.text('Sunday Crew'), findsOneWidget);
+    expect(bloc(), same(before));
+
+    // Another household is another screen's worth of blocs (#466).
+    await tester.pumpWidget(harness(householdId: 'h-2'));
+    await tester.pump();
+    expect(find.text('Sunday Crew'), findsNothing);
+    expect(find.byKey(HouseholdDetailScreen.loadingKey), findsOneWidget);
   });
 
   group("opening a member's profile (#540)", () {

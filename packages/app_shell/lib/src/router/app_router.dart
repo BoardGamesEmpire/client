@@ -8,6 +8,7 @@ import 'package:app_shell/src/deep_links/deep_link_normalizer.dart';
 import 'package:app_shell/src/deep_links/pending_deep_link_holder.dart';
 import 'package:app_shell/src/deep_links/server_link_address.dart';
 import 'package:app_shell/src/navigation/shell_modal_guard.dart';
+import 'package:app_shell/src/router/moved_id_location.dart';
 import 'package:app_shell/src/screens/bootstrap_error_screen.dart';
 import 'package:app_shell/src/screens/not_yet_available_screen.dart';
 import 'package:app_shell/src/screens/route_not_found_screen.dart';
@@ -1437,6 +1438,11 @@ void reflectPushedRoutesInUrl() =>
 /// event link to the event's detail, the others to [NotYetAvailableScreen]
 /// until real features land). #37 feeds authenticated-session state into
 /// this same seam by emitting [AppBootstrapReady] / [AppBootstrapNeedsAuth].
+///
+/// [movedId] says where a household, an event or a collection entry created on
+/// this device went once its create synced. Each route that names one puts the
+/// server's id in its location from then on (see [MovedIdLocation]). Without
+/// it, a location keeps the id it was opened on.
 GoRouter buildAppRouter({
   required AppBootstrapCubit bootstrapCubit,
   required BootstrapStreamListenable refreshListenable,
@@ -1502,10 +1508,38 @@ GoRouter buildAppRouter({
   AdminHouseholdDetailScreenBuilder? adminHouseholdDetailBuilder,
   ServerSettingsScreenBuilder? serverSettingsBuilder,
   PendingDeepLinkHolder? pendingDeepLinkHolder,
+  MovedIdLookup? movedId,
 }) {
   // #414: a modal on the root navigator leaves with the navigation shell
   // page it was opened over. One per router.
   final modalGuard = ShellModalGuard();
+  // #642: a screen that followed its record's move has the page on top ask
+  // too, which may be another. One per router.
+  final rechecks = MovedIdRechecks();
+
+  // The page of a route that names a [kind] of record by [id], whose address
+  // follows the record to the server's id (#642, #1077).
+  Page<void> movablePage(
+    GoRouterState state,
+    MovableId kind,
+    String id,
+    Widget? screen,
+  ) => _materialPage(
+    state,
+    MovedIdLocation(
+      id: id,
+      param: switch (kind) {
+        MovableId.household => AppRoutes.householdIdParam,
+        MovableId.event => AppRoutes.eventIdParam,
+        MovableId.collectionEntry => AppRoutes.collectionEntryIdParam,
+      },
+      movedTo: (id) => movedId?.call(kind, id),
+      modals: modalGuard,
+      rechecks: rechecks,
+      child: screen ?? const NotYetAvailableScreen(),
+    ),
+  );
+
   // The first redirect is handed the location the router starts from: on
   // web, the address the page was loaded at (#83). It is remembered while
   // the page still shows it, and held once a redirect takes the app away
@@ -1983,10 +2017,11 @@ GoRouter buildAppRouter({
                       final id =
                           state.pathParameters[AppRoutes.householdIdParam] ??
                           '';
-                      return _materialPage(
+                      return movablePage(
                         state,
-                        householdDetailBuilder?.call(context, id) ??
-                            const NotYetAvailableScreen(),
+                        MovableId.household,
+                        id,
+                        householdDetailBuilder?.call(context, id),
                       );
                     },
                     // #455: the household's invites, its send form (#569), its
@@ -2007,19 +2042,20 @@ GoRouter buildAppRouter({
                           final filter =
                               state.uri.queryParameters[AppRoutes
                                   .householdInvitesFilterParam];
-                          return _materialPage(
+                          return movablePage(
                             state,
+                            MovableId.household,
+                            id,
                             householdInvitesBuilder?.call(
-                                  context,
-                                  id,
-                                  awaitingApproval:
-                                      filter ==
-                                      AppRoutes.householdInvitesAwaitingValue,
-                                  declined:
-                                      filter ==
-                                      AppRoutes.householdInvitesDeclinedValue,
-                                ) ??
-                                const NotYetAvailableScreen(),
+                              context,
+                              id,
+                              awaitingApproval:
+                                  filter ==
+                                  AppRoutes.householdInvitesAwaitingValue,
+                              declined:
+                                  filter ==
+                                  AppRoutes.householdInvitesDeclinedValue,
+                            ),
                           );
                         },
                       ),
@@ -2036,10 +2072,11 @@ GoRouter buildAppRouter({
                               state.pathParameters[AppRoutes
                                   .householdIdParam] ??
                               '';
-                          return _materialPage(
+                          return movablePage(
                             state,
-                            sendHouseholdInviteBuilder?.call(context, id) ??
-                                const NotYetAvailableScreen(),
+                            MovableId.household,
+                            id,
+                            sendHouseholdInviteBuilder?.call(context, id),
                           );
                         },
                       ),
@@ -2052,10 +2089,11 @@ GoRouter buildAppRouter({
                               state.pathParameters[AppRoutes
                                   .householdIdParam] ??
                               '';
-                          return _materialPage(
+                          return movablePage(
                             state,
-                            editHouseholdBuilder?.call(context, id) ??
-                                const NotYetAvailableScreen(),
+                            MovableId.household,
+                            id,
+                            editHouseholdBuilder?.call(context, id),
                           );
                         },
                       ),
@@ -2073,10 +2111,11 @@ GoRouter buildAppRouter({
                               state.pathParameters[AppRoutes
                                   .householdIdParam] ??
                               '';
-                          return _materialPage(
+                          return movablePage(
                             state,
-                            householdSettingsBuilder?.call(context, id) ??
-                                const NotYetAvailableScreen(),
+                            MovableId.household,
+                            id,
+                            householdSettingsBuilder?.call(context, id),
                           );
                         },
                       ),
@@ -2089,10 +2128,11 @@ GoRouter buildAppRouter({
                               state.pathParameters[AppRoutes
                                   .householdIdParam] ??
                               '';
-                          return _materialPage(
+                          return movablePage(
                             state,
-                            householdGamesBuilder?.call(context, id) ??
-                                const NotYetAvailableScreen(),
+                            MovableId.household,
+                            id,
+                            householdGamesBuilder?.call(context, id),
                           );
                         },
                       ),
@@ -2106,10 +2146,11 @@ GoRouter buildAppRouter({
                               state.pathParameters[AppRoutes
                                   .householdIdParam] ??
                               '';
-                          return _materialPage(
+                          return movablePage(
                             state,
-                            householdExcludeGamesBuilder?.call(context, id) ??
-                                const NotYetAvailableScreen(),
+                            MovableId.household,
+                            id,
+                            householdExcludeGamesBuilder?.call(context, id),
                           );
                         },
                       ),
@@ -2274,10 +2315,11 @@ GoRouter buildAppRouter({
                           state.pathParameters[AppRoutes
                               .collectionEntryIdParam] ??
                           '';
-                      return _materialPage(
+                      return movablePage(
                         state,
-                        collectionEntryBuilder?.call(context, id) ??
-                            const NotYetAvailableScreen(),
+                        MovableId.collectionEntry,
+                        id,
+                        collectionEntryBuilder?.call(context, id),
                       );
                     },
                     routes: [
@@ -2294,15 +2336,16 @@ GoRouter buildAppRouter({
                               state.pathParameters[AppRoutes
                                   .collectionCopyIdParam] ??
                               '';
-                          return _materialPage(
+                          return movablePage(
                             state,
+                            MovableId.collectionEntry,
+                            entryId,
                             collectionCopyBuilder?.call(
-                                  context,
-                                  entryId,
-                                  copyId,
-                                  extra: state.extra,
-                                ) ??
-                                const NotYetAvailableScreen(),
+                              context,
+                              entryId,
+                              copyId,
+                              extra: state.extra,
+                            ),
                           );
                         },
                       ),
@@ -2316,10 +2359,11 @@ GoRouter buildAppRouter({
                               state.pathParameters[AppRoutes
                                   .collectionEntryIdParam] ??
                               '';
-                          return _materialPage(
+                          return movablePage(
                             state,
-                            collectionRatingsBuilder?.call(context, entryId) ??
-                                const NotYetAvailableScreen(),
+                            MovableId.collectionEntry,
+                            entryId,
+                            collectionRatingsBuilder?.call(context, entryId),
                           );
                         },
                       ),
@@ -2475,10 +2519,11 @@ GoRouter buildAppRouter({
                       final query = state.uri.queryParameters;
                       final tab = query[AppRoutes.eventTabParam];
                       final date = query[AppRoutes.eventDateParam];
-                      return _materialPage(
+                      return movablePage(
                         state,
-                        eventDetailBuilder?.call(context, id, tab, date) ??
-                            const NotYetAvailableScreen(),
+                        MovableId.event,
+                        id,
+                        eventDetailBuilder?.call(context, id, tab, date),
                       );
                     },
                     // #507: who answered the event's poll, nested for the
@@ -2508,10 +2553,11 @@ GoRouter buildAppRouter({
                           final id =
                               state.pathParameters[AppRoutes.eventIdParam] ??
                               '';
-                          return _materialPage(
+                          return movablePage(
                             state,
-                            eventAvailabilityBuilder?.call(context, id) ??
-                                const NotYetAvailableScreen(),
+                            MovableId.event,
+                            id,
+                            eventAvailabilityBuilder?.call(context, id),
                           );
                         },
                       ),
@@ -2521,10 +2567,11 @@ GoRouter buildAppRouter({
                           final id =
                               state.pathParameters[AppRoutes.eventIdParam] ??
                               '';
-                          return _materialPage(
+                          return movablePage(
                             state,
-                            eventEditBuilder?.call(context, id) ??
-                                const NotYetAvailableScreen(),
+                            MovableId.event,
+                            id,
+                            eventEditBuilder?.call(context, id),
                           );
                         },
                       ),
@@ -2538,10 +2585,11 @@ GoRouter buildAppRouter({
                               state.pathParameters[AppRoutes
                                   .occurrenceIdParam] ??
                               '';
-                          return _materialPage(
+                          return movablePage(
                             state,
-                            eventDateRulesBuilder?.call(context, id, dateId) ??
-                                const NotYetAvailableScreen(),
+                            MovableId.event,
+                            id,
+                            eventDateRulesBuilder?.call(context, id, dateId),
                           );
                         },
                       ),
@@ -2566,10 +2614,11 @@ GoRouter buildAppRouter({
                               _LeaveForEvent(eventId: id),
                             );
                           }
-                          return _materialPage(
+                          return movablePage(
                             state,
-                            eventInviteBuilder?.call(context, id, args) ??
-                                const NotYetAvailableScreen(),
+                            MovableId.event,
+                            id,
+                            eventInviteBuilder?.call(context, id, args),
                           );
                         },
                       ),
@@ -2608,10 +2657,11 @@ GoRouter buildAppRouter({
                               ),
                             );
                           }
-                          return _materialPage(
+                          return movablePage(
                             state,
-                            eventOfferGamesBuilder?.call(context, id, args) ??
-                                const NotYetAvailableScreen(),
+                            MovableId.event,
+                            id,
+                            eventOfferGamesBuilder?.call(context, id, args),
                           );
                         },
                       ),

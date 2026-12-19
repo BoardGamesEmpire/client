@@ -2998,6 +2998,112 @@ void main() {
         );
       });
 
+      testWidgets('an event created offline takes the server id in the '
+          'address once it syncs, on the tab and the date it is on (#642)', (
+        tester,
+      ) async {
+        final history = FakeBrowserHistory.install(tester);
+        await pumpHosted(tester, secondDate: true);
+        EventDetail hosted(String id) {
+          final first = _upcoming('e-0').occurrences.single;
+          return EventDetail(
+            snapshot: EventSnapshot(
+              event: _upcoming(id).event,
+              occurrences: [
+                first.copyWith(eventId: id),
+                first.copyWith(
+                  id: 'o-e-0-2',
+                  eventId: id,
+                  startDate: first.startDate!.add(const Duration(days: 7)),
+                  sortOrder: 1,
+                ),
+              ],
+              attendees: [_hosting(id)],
+            ),
+            attendance: _hosting(id),
+          );
+        }
+
+        final local = StreamController<EventDetail?>.broadcast();
+        addTearDown(local.close);
+        when(() => repository.watchEvent('e-0')).thenAnswer(
+          (_) => Stream.multi((cache) {
+            cache.add(hosted('e-0'));
+            final later = local.stream.listen(cache.add);
+            cache.onCancel = later.cancel;
+          }),
+        );
+        when(() => repository.watchEvent('e-srv')).thenAnswer(
+          (_) => Stream.multi((cache) => cache.add(hosted('e-srv'))),
+        );
+        unawaited(
+          routerOf(tester).push<void>(
+            AppRoutes.eventDetailOf('e-0', tab: 'lineup', date: 'o-e-0-2'),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(
+          history.locations.last,
+          AppRoutes.eventDetailOf('e-0', tab: 'lineup', date: 'o-e-0-2'),
+        );
+        final entries = history.allLocations.length;
+
+        when(() => repository.reconciledEventId('e-0')).thenReturn('e-srv');
+        local.add(null);
+        await tester.pumpAndSettle();
+
+        expect(
+          history.locations.last,
+          AppRoutes.eventDetailOf('e-srv', tab: 'lineup', date: 'o-e-0-2'),
+        );
+        // In the same history entry, on the same screen: its own watch, and
+        // no second one's.
+        expect(history.allLocations, hasLength(entries));
+        expect(find.byType(EventDetailScreen), findsOneWidget);
+        verify(() => repository.watchEvent('e-srv')).called(1);
+
+        await history.back();
+        expect(find.byType(EventDetailScreen), findsNothing);
+      });
+
+      testWidgets("who answered an event's poll, loaded at its local "
+          'address, takes the server id once the move is known (#642)', (
+        tester,
+      ) async {
+        // The page doesn't follow a move itself: the event beneath it does.
+        final history = FakeBrowserHistory.install(tester);
+        await pumpHome(tester);
+        final local = StreamController<EventDetail?>.broadcast();
+        addTearDown(local.close);
+        when(() => repository.watchEvent('e-0')).thenAnswer(
+          (_) => Stream.multi((cache) {
+            cache.add(_detail('e-0'));
+            final later = local.stream.listen(cache.add);
+            cache.onCancel = later.cancel;
+          }),
+        );
+        routerOf(tester).go(AppRoutes.eventAvailabilityOf('e-0'));
+        await tester.pumpAndSettle();
+        expect(find.byType(EventAvailabilityScreen), findsOneWidget);
+        expect(history.locations.last, AppRoutes.eventAvailabilityOf('e-0'));
+        final entries = history.allLocations.length;
+
+        when(() => repository.reconciledEventId('e-0')).thenReturn('e-srv');
+        local.add(null);
+        await tester.pumpAndSettle();
+
+        expect(history.locations.last, AppRoutes.eventAvailabilityOf('e-srv'));
+        expect(history.allLocations, hasLength(entries));
+        expect(
+          tester
+              .widget<EventAvailabilityScreen>(
+                find.byType(EventAvailabilityScreen),
+              )
+              .eventId,
+          'e-srv',
+        );
+      });
+
       test("AppRoutes.eventPoolTab is the screen's own value", () {
         expect(AppRoutes.eventPoolTab, EventScreenTab.pool.query);
       });
