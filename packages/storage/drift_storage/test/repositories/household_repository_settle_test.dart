@@ -426,7 +426,10 @@ void main() {
       // An older roster write still inserts the household and its members,
       // because the rolled-back settle did not leave tickets advanced.
       await hydrate(null, ticket: olderRosterTicket);
-      expect(await cachedIds(), unorderedEquals([created.household.id, _kServerId]));
+      expect(
+        await cachedIds(),
+        unorderedEquals([created.household.id, _kServerId]),
+      );
     });
 
     test('the roster written after it', () async {
