@@ -64,6 +64,15 @@ enum EventHydrateOutcome {
 /// ordered by creation, not by date, so an old event with an upcoming date
 /// can sit on page 3, and a screen that sorts by date needs it cached.
 ///
+/// ## A create whose answer was lost (#599)
+///
+/// The server can list an event this device still has a queued create for,
+/// when the create's answer never arrived. Each row carries the key it was
+/// created with, and the repository settles the create it matches: the local
+/// event goes and the op closes, so the event is listed once. The list holds
+/// only events the user attends, so a create whose event they have left
+/// settles on its retry instead.
+///
 /// ## What a pass removes (#268)
 ///
 /// Only the current user's `attending` access, through

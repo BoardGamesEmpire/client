@@ -266,6 +266,79 @@ void main() {
     });
   });
 
+  group('fetchHouseholds — the key a household was created with (#599)', () {
+    test('a list row keeps the key it was created with (#599)', () async {
+      stubGet(
+        _resp(
+          _envelope([
+            {..._householdRow(), 'clientRequestId': 'local-1'},
+          ]),
+        ),
+      );
+
+      final page = await remote.fetchHouseholds();
+
+      expect(page.items.single.createKey, (
+        clientRequestId: 'local-1',
+        createdById: 'user-abc',
+      ));
+    });
+
+    test('a null or missing key is none', () async {
+      stubGet(
+        _resp(
+          _envelope([
+            {..._householdRow(), 'clientRequestId': null},
+            _householdRow(id: 'hh_2'),
+          ]),
+        ),
+      );
+
+      final page = await remote.fetchHouseholds();
+
+      expect(page.items.map((item) => item.createKey), [null, null]);
+    });
+
+    test('a key with no creator is none', () async {
+      // The creator's account was deleted, so the key is no one's.
+      stubGet(
+        _resp(
+          _envelope([
+            {
+              ..._householdRow(),
+              'clientRequestId': 'local-1',
+              'createdById': null,
+            },
+            _householdRow(id: 'hh_2')
+              ..['clientRequestId'] = 'local-2'
+              ..remove('createdById'),
+          ]),
+        ),
+      );
+
+      final page = await remote.fetchHouseholds();
+
+      expect(page.items.map((item) => item.createKey), [null, null]);
+    });
+
+    for (final field in ['clientRequestId', 'createdById']) {
+      test('a key that is not a string is a contract breach: $field', () {
+        stubGet(
+          _resp(
+            _envelope([
+              {..._householdRow(), 'clientRequestId': 'local-1', field: 7},
+            ]),
+          ),
+        );
+
+        expect(
+          () => remote.fetchHouseholds(),
+          throwsA(isA<HouseholdRemotePermanentException>()),
+        );
+      });
+    }
+  });
+
   group('fetchHouseholds — the embedded members', () {
     test('resolves the nested role projection to a real role', () async {
       // The regression this whole mapper exists for: handed to
@@ -1034,6 +1107,20 @@ void main() {
 
       expect(page.items, isEmpty);
       expect(page.meta.total, 0);
+    });
+
+    test('a row carries no key, whatever it says (#599)', () async {
+      stubRestorableGet(
+        _resp(
+          _envelope([
+            {...restorableRow(), 'clientRequestId': 'local-1'},
+          ]),
+        ),
+      );
+
+      final page = await remote.fetchRestorableHouseholds();
+
+      expect(page.items.single.household.createKey, isNull);
     });
 
     test('rows are server-confirmed: both sync flags false', () async {

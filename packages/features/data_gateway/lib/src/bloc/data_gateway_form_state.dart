@@ -106,15 +106,15 @@ enum DataGatewayFormFailure {
   /// here, above it, or the user would get no answer at all.
   refused,
 
-  /// The save got no answer, and reading again didn't show it (#566): the
-  /// server may or may not have it, or the read failed too. The user is sent
-  /// to the list rather than told it failed, since it may not have.
+  /// The save got no answer, or a 2xx whose body this device could not read,
+  /// and reading again didn't show it (#566): the server may or may not have
+  /// it, or the read failed too. The user is sent to the list rather than told
+  /// it failed, since it may not have.
   unconfirmed,
 
   /// Any other failure: the server refused the values or answered with an
-  /// error, a 500 included, or answered 2xx with a body this device could
-  /// not read, in which case the save did happen. A save that got no answer
-  /// at all is [unconfirmed], not this.
+  /// error, a 500 included. A save the server may have kept is [unconfirmed],
+  /// not this.
   failed,
 }
 

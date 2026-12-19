@@ -238,15 +238,31 @@ abstract class HouseholdRepository {
   /// a server membership row already cached under the canonical id (a
   /// hydrate ran first): that row is kept, and the synthesized row for the
   /// same user is dropped rather than re-pointed onto it.
+  ///
+  /// The create may have settled already, by a hydrate when its answer was
+  /// slow, or by an earlier answer (#599). Once [localId]'s move onto
+  /// [serverHousehold]'s id is stored, by whichever tab, this completes the
+  /// queue entry and writes nothing else, so a change made since stands. A
+  /// [serverHousehold] with a `deletedAt` is still written.
+  ///
+  /// The user may also have left the household before its create settled, by a
+  /// copy a hydrate cached beside the local one ([removeCachedMember]). The
+  /// local household then goes and its create closes as above, but its owner
+  /// row goes with it, so the household does not return to their list.
+  ///
+  /// Throws [StateError], changing nothing, when a newer write of the
+  /// household kept [serverHousehold] out and none is cached: there is then
+  /// nothing to move the local household onto, and its create stays queued.
   Future<void> reconcileCreatedHousehold(
     Household serverHousehold, {
     required String localId,
     String? completedSyncQueueId,
   });
 
-  /// The canonical id [reconcileCreatedHousehold] moved [localId] onto, or
-  /// null if it has not — including when the server kept the local id, and
-  /// when a reconcile rolled back.
+  /// The canonical id [reconcileCreatedHousehold], or a
+  /// [cacheHouseholdWithRoster] that settled the create, moved [localId]
+  /// onto, or null if neither has — including when the server kept the local
+  /// id, and when a reconcile rolled back.
   ///
   /// For a screen that holds a household by id when the id changes under
   /// it (#306): one open during the reconcile, or one rebuilt on the local
@@ -394,6 +410,18 @@ abstract class HouseholdRepository {
   /// ticket got to it first: the household's own fields, and each member by
   /// household and user. A skipped row does not stop the others.
   ///
+  /// [createKey] is the key the server says [household] was created with
+  /// (#599). Where it is the current user's, and names a household [create]
+  /// wrote here that is still local-only with its create still queued, stuck
+  /// ones included, [household] is that create's result and its answer was
+  /// lost. The create is then settled as [reconcileCreatedHousehold] settles
+  /// it, in the same transaction and at [ticket]: the local copy goes, the
+  /// move is recorded for [reconciledHouseholdId] and the op is completed.
+  /// The household and roster are then written as above. Nothing is settled
+  /// where the user was removed from [household] after the read went out:
+  /// the local copy and its op stay for the create's retry. The key itself
+  /// isn't stored.
+  ///
   /// Two cases write less, and the result says which:
   ///
   /// - A cached household that is `isDirty` or `isLocalOnly` is left
@@ -410,6 +438,7 @@ abstract class HouseholdRepository {
     Household household,
     List<HouseholdMember> roster, {
     required int ticket,
+    CreateKey? createKey,
   });
 
   /// The memberships [purgeHouseholdsAbsentFrom] could remove right now, as

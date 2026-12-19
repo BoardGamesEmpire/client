@@ -915,6 +915,30 @@ void main() {
       expect(page.items.map((snapshot) => snapshot.attendees), [null, null]);
     });
 
+    test('a list row keeps the key it was created with (#599)', () async {
+      final remote = answering(
+        _listBody([_eventRow()..['clientRequestId'] = 'local-1']),
+      );
+
+      final snapshot = (await remote.fetchEvents()).items.single;
+
+      expect(snapshot.clientRequestId, 'local-1');
+      expect(snapshot.event.createdById, 'user_ada');
+    });
+
+    test('a null or missing key is none', () async {
+      final remote = answering(
+        _listBody([
+          _eventRow()..['clientRequestId'] = null,
+          _eventRow(id: 'ev_2'),
+        ]),
+      );
+
+      final page = await remote.fetchEvents();
+
+      expect(page.items.map((s) => s.clientRequestId), [null, null]);
+    });
+
     test('an empty page is a page, not a failure', () async {
       final remote = answering(_listBody([]));
 
@@ -1039,6 +1063,19 @@ void main() {
       expect(adapter.sent.single.query, {'page': 1, 'limit': 100});
     });
 
+    test(
+      'a browsed event carries no key, whatever the row says (#599)',
+      () async {
+        final remote = answering(
+          _listBody([_eventRow()..['clientRequestId'] = 'local-1']),
+        );
+
+        final snapshot = (await remote.browseEvents()).items.single;
+
+        expect(snapshot.clientRequestId, isNull);
+      },
+    );
+
     test('parses rows as the list does', () async {
       final remote = answering(_listBody([_eventRow()]));
 
@@ -1126,6 +1163,20 @@ void main() {
       expect(adapter.sent.single.method, 'GET');
       expect(adapter.sent.single.path, '/api/households/h%2F1/events');
       expect(adapter.sent.single.query, {'page': 2, 'limit': 50});
+    });
+
+    test("a household's event list carries no key, whatever the row says "
+        '(#599)', () async {
+      final remote = answering(
+        _listBody([
+          _eventRow()..['clientRequestId'] = 'local-1',
+          _eventRow(id: 'ev_2')..['clientRequestId'] = 7,
+        ]),
+      );
+
+      final page = await remote.fetchHouseholdEvents('h1');
+
+      expect(page.items.map((s) => s.clientRequestId), [null, null]);
     });
 
     test('reads rows as list rows', () async {
@@ -1624,6 +1675,14 @@ void main() {
     test('a list row whose occurrences are not a list', () async {
       final remote = answering(
         _listBody([_eventRow()..['occurrences'] = 'Saturday']),
+      );
+
+      await expectPermanent(remote.fetchEvents());
+    });
+
+    test('a key that is not a string (#599)', () async {
+      final remote = answering(
+        _listBody([_eventRow()..['clientRequestId'] = 7]),
       );
 
       await expectPermanent(remote.fetchEvents());

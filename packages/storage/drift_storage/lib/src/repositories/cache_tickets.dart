@@ -43,6 +43,18 @@ final class CacheTicketLedger<K> {
   /// Whether the newest entry for [key] is a removal.
   bool isRemoved(K key) => _entries[key]?.removed ?? false;
 
+  /// A copy of the current entries, to restore if the surrounding transaction
+  /// rolls back.
+  Map<K, ({int ticket, bool removed})> snapshot() => Map.of(_entries);
+
+  /// Restores entries to a prior [snapshot] taken before a rolled-back
+  /// transaction.
+  void restore(Map<K, ({int ticket, bool removed})> snapshot) {
+    _entries
+      ..clear()
+      ..addAll(snapshot);
+  }
+
   bool _record(K key, int ticket, {required bool removed}) {
     if (!admits(key, ticket)) return false;
     _entries[key] = (ticket: ticket, removed: removed);
