@@ -415,12 +415,18 @@ void main() {
   group('a write that fails rolls all of it back', () {
     test('the op that will not close', () async {
       final created = await repo.create(name: 'HQ');
+      final olderRosterTicket = repo.readTicket();
       queue.failsToComplete = true;
 
       await expectLater(hydrate(keyOf(created)), throwsStateError);
 
       await expectUnsettled(created);
       expect(await cachedIds(), [created.household.id]);
+
+      // An older roster write still inserts the household and its members,
+      // because the rolled-back settle did not leave tickets advanced.
+      await hydrate(null, ticket: olderRosterTicket);
+      expect(await cachedIds(), unorderedEquals([created.household.id, _kServerId]));
     });
 
     test('the roster written after it', () async {
@@ -446,6 +452,20 @@ void main() {
       expect(await cachedIds(), [_kServerId]);
       expect(repo.reconciledHouseholdId(created.household.id), _kServerId);
     });
+  });
+
+  test('a keyed page whose roster omits the caller does not settle the '
+      'create', () async {
+    final created = await repo.create(name: 'HQ');
+
+    await hydrate(keyOf(created), roster: const []);
+
+    await expectUnsettled(created);
+    expect(await repo.getMembers(_kServerId), isEmpty);
+    expect(
+      (await repo.getHouseholds()).map((h) => h.id),
+      [created.household.id],
+    );
   });
 
   test("a page older than an edit of the server's copy settles the create "

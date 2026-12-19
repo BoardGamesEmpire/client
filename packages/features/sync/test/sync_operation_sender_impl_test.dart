@@ -537,6 +537,61 @@ void main() {
         isA<SyncDelivered>().having((d) => d.eventId, 'eventId', 'ev-server'),
       );
     });
+
+    test('a purged completed entry still reads as delivered from its stored '
+        'move', () async {
+      final queued = await h.queuedCreate();
+      final created = await h.events.create(eventDraft());
+      h.householdRemote.respond = (create) async {
+        await settleHousehold(h.households, create.clientRequestId);
+        await h.queue.purgeCompleted();
+        throw const HouseholdRemoteTransientException('no answer');
+      };
+      h.eventRemote.respond = (create) async {
+        await settleEvent(h.events, create.clientRequestId);
+        await h.queue.purgeCompleted();
+        throw const EventRemoteTransientException('no answer');
+      };
+
+      expect(
+        await h.sender.deliver(queued.id, queued.op),
+        isA<SyncDelivered>().having(
+          (d) => d.householdId,
+          'householdId',
+          'hh-server',
+        ),
+      );
+      expect(
+        await h.sender.deliver(created.syncQueueId, created.operation),
+        isA<SyncDelivered>().having((d) => d.eventId, 'eventId', 'ev-server'),
+      );
+    });
+
+    test('a discarded entry with no move still reads as failed', () async {
+      final queued = await h.queuedCreate();
+      final created = await h.events.create(eventDraft());
+      h.householdRemote.respond = (_) async {
+        await h.db.customStatement('DELETE FROM sync_queue WHERE id = ?', [
+          queued.id,
+        ]);
+        throw const HouseholdRemoteTransientException('no answer');
+      };
+      h.eventRemote.respond = (_) async {
+        await h.db.customStatement('DELETE FROM sync_queue WHERE id = ?', [
+          created.syncQueueId,
+        ]);
+        throw const EventRemoteTransientException('no answer');
+      };
+
+      expect(
+        await h.sender.deliver(queued.id, queued.op),
+        isA<SyncFailed>(),
+      );
+      expect(
+        await h.sender.deliver(created.syncQueueId, created.operation),
+        isA<SyncFailed>(),
+      );
+    });
   });
 
   group('sendNow', () {

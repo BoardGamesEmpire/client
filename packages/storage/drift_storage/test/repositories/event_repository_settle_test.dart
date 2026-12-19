@@ -412,12 +412,25 @@ void main() {
 
   test('a write that fails rolls all of it back', () async {
     final created = await create();
+    final olderDetailTicket = repo.readTicket();
     queue.failsToComplete = true;
 
     await expectLater(hydrate([row(created.event.id)]), throwsStateError);
 
     await expectUnsettled(created);
     expect(await cachedIds(), [created.event.id]);
+
+    // An older detail response still writes, because the rolled-back settle
+    // did not leave tickets advanced.
+    expect(
+      await repo.cacheEvent(
+        withRoster(row(null, title: 'From older detail')),
+        source: EventAccessSource.read,
+        ticket: olderDetailTicket,
+      ),
+      isTrue,
+    );
+    expect((await repo.getEvent(_kServerId))!.event.title, 'From older detail');
 
     // And the next page settles it.
     queue.failsToComplete = false;

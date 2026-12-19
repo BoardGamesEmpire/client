@@ -412,8 +412,10 @@ class SyncOperationSenderImpl implements SyncOperationSender {
   /// sent, or was refused, of one that is here under the server's id.
   ///
   /// Read after the failure is recorded, which leaves a completed op alone, so
-  /// a hydrate that lands between the two is not missed. If the read fails,
-  /// the failure stands.
+  /// a hydrate that lands between the two is not missed. When the queue row is
+  /// gone (purged past the completed-history retention), the persisted move
+  /// still tells whether a hydrate settled it; an absent row with no move
+  /// keeps the failure. If the read fails, the failure stands.
   Future<SyncDelivery> _failedCreate(
     String entryId,
     Object error, {
@@ -422,8 +424,13 @@ class SyncOperationSenderImpl implements SyncOperationSender {
     final failed = await _failedRequest(entryId, error);
     try {
       final entry = await _queue.getEntry(entryId);
-      if (entry?.status != SyncStatus.completed) return failed;
+      if (entry != null && entry.status != SyncStatus.completed) return failed;
       final delivered = await settled();
+      if (entry == null &&
+          delivered.householdId == null &&
+          delivered.eventId == null) {
+        return failed;
+      }
       _log.debug(
         'A create whose request failed had already settled from a hydrate',
         context: {'entryId': entryId, 'error': '${error.runtimeType}'},

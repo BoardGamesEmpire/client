@@ -209,27 +209,41 @@ class EventRepositoryImpl with WatchDisposal implements EventRepository {
     }
 
     final settled = await _db.transaction(() async {
-      final creates = await _outstandingCreatesOf(keyed.keys);
-      await _writeSnapshots(snapshots, source, ticket);
-      if (creates.isEmpty) return const <String, String>{};
+      final partTickets = _partTickets.snapshot();
+      final removals = _removals.snapshot();
+      final rosterReads = _rosterReads.snapshot();
+      final ownStamps = Map.of(_ownStamps);
+      try {
+        final creates = await _outstandingCreatesOf(keyed.keys);
+        await _writeSnapshots(snapshots, source, ticket);
+        if (creates.isEmpty) return const <String, String>{};
 
-      // A removal newer than the page keeps its copy out, and the create is
-      // then left to its retry, which says what became of the event.
-      final readable = await _readableIds([
-        for (final localId in creates.keys) keyed[localId]!,
-      ]);
-      final closed = {
-        for (final localId in creates.keys)
-          if (readable.contains(keyed[localId])) localId: keyed[localId]!,
-      };
-      for (final MapEntry(key: localId, value: serverId) in closed.entries) {
-        await _closeCreate(
-          localId: localId,
-          serverId: serverId,
-          completedSyncQueueId: creates[localId],
-        );
+        // A removal newer than the page keeps its copy out, and the create is
+        // then left to its retry, which says what became of the event.
+        final readable = await _readableIds([
+          for (final localId in creates.keys) keyed[localId]!,
+        ]);
+        final closed = {
+          for (final localId in creates.keys)
+            if (readable.contains(keyed[localId])) localId: keyed[localId]!,
+        };
+        for (final MapEntry(key: localId, value: serverId) in closed.entries) {
+          await _closeCreate(
+            localId: localId,
+            serverId: serverId,
+            completedSyncQueueId: creates[localId],
+          );
+        }
+        return closed;
+      } on Object {
+        _partTickets.restore(partTickets);
+        _removals.restore(removals);
+        _rosterReads.restore(rosterReads);
+        _ownStamps
+          ..clear()
+          ..addAll(ownStamps);
+        rethrow;
       }
-      return closed;
     });
     _moves.addAll(settled);
   }
