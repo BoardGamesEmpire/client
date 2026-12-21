@@ -545,91 +545,99 @@ class HouseholdRepositoryImpl
   }) async {
     checkNotDisposed();
     String? settledLocalId;
-    final write = await _db.transaction(() async {
-      final householdTickets = _householdTickets.snapshot();
-      final memberTickets = _memberTickets.snapshot();
-      try {
-        final userId = _currentUserId();
-        final includesCaller = roster.any((m) => m.userId == userId);
-        // The server's copy of a create this device still has queued: the
-        // answer was lost, and this settles it as the answer would (#599).
-        // Before the write below, whose roster then replaces the owner row the
-        // settle moves here. Only when the roster shows this user is still in
-        // the household: a partial page omitting them must not commit the
-        // handoff on the strength of the provisional owner row.
-        final create = includesCaller
-            ? await _outstandingCreateOf(household, createKey, ticket)
-            : null;
-        if (create != null &&
-            await _settleCreated(
-              household,
-              localId: create.localId,
-              ticket: ticket,
-              completedSyncQueueId: create.syncQueueId,
-            )) {
-          settledLocalId = create.localId;
-        }
-
-        // Read here rather than left to [_writeServerHousehold]'s guarded
-        // upsert: that guard spares the household row, and a queue-owned
-        // household's roster has to be spared with it.
-        final cached = await (_db.select(
-          _db.householdsTable,
-        )..where((t) => t.id.equals(household.id))).getSingleOrNull();
-        if (cached != null && _isQueueOwned(cached)) {
-          await _refreshMemberNames(household.id, roster);
-          return HouseholdRosterWrite.held;
-        }
-
-        await _writeServerHousehold(household, ticket);
-        if (!includesCaller) {
-          await _upsertMembers(_admittedMembers(roster, ticket));
-          return HouseholdRosterWrite.merged;
-        }
-
-        final listed = roster.map((m) => m.userId);
-        // A member the roster drops is deleted only if no newer write or
-        // removal has been to their row since the read (#577), and the deletion
-        // is recorded at its ticket. A refused row stays as cached.
-        final cachedAbsent =
-            await (_db.select(_db.householdMembersTable)..where(
-                  (t) =>
-                      t.householdId.equals(household.id) &
-                      t.userId.isNotIn(listed),
-                ))
-                .get();
-        final dropped = [
-          for (final row in cachedAbsent)
-            if (_memberTickets.removed(
-              _memberKey(household.id, row.userId),
-              ticket,
-            ))
-              row.userId,
-        ];
-        // Each member the roster drops takes the game pool they read as a
-        // member with them (#492). Only theirs: a copy of a user with no member
-        // row here is not this roster's to judge.
-        await deleteCachedGamePools(
-          _db,
-          (column) => column.equals(household.id),
-          users: (column) => column.isIn(dropped),
-        );
-        await (_db.delete(_db.householdMembersTable)..where(
-              (t) =>
-                  t.householdId.equals(household.id) & t.userId.isIn(dropped),
-            ))
-            .go();
-        await _upsertMembers(_admittedMembers(roster, ticket));
-        return HouseholdRosterWrite.replaced;
-      } on Object {
-        _householdTickets.restore(householdTickets);
-        _memberTickets.restore(memberTickets);
-        rethrow;
+    final write = await _ticketedTransaction(ticket, () async {
+      final userId = _currentUserId();
+      final includesCaller = roster.any((m) => m.userId == userId);
+      // The server's copy of a create this device still has queued: the
+      // answer was lost, and this settles it as the answer would (#599).
+      // Before the write below, whose roster then replaces the owner row the
+      // settle moves here. Only when the roster shows this user is still in
+      // the household: a partial page omitting them must not commit the
+      // handoff on the strength of the provisional owner row.
+      final create = includesCaller
+          ? await _outstandingCreateOf(household, createKey, ticket)
+          : null;
+      if (create != null &&
+          await _settleCreated(
+            household,
+            localId: create.localId,
+            ticket: ticket,
+            completedSyncQueueId: create.syncQueueId,
+          )) {
+        settledLocalId = create.localId;
       }
+
+      // Read here rather than left to [_writeServerHousehold]'s guarded
+      // upsert: that guard spares the household row, and a queue-owned
+      // household's roster has to be spared with it.
+      final cached = await (_db.select(
+        _db.householdsTable,
+      )..where((t) => t.id.equals(household.id))).getSingleOrNull();
+      if (cached != null && _isQueueOwned(cached)) {
+        await _refreshMemberNames(household.id, roster);
+        return HouseholdRosterWrite.held;
+      }
+
+      await _writeServerHousehold(household, ticket);
+      if (!includesCaller) {
+        await _upsertMembers(_admittedMembers(roster, ticket));
+        return HouseholdRosterWrite.merged;
+      }
+
+      final listed = roster.map((m) => m.userId);
+      // A member the roster drops is deleted only if no newer write or
+      // removal has been to their row since the read (#577), and the deletion
+      // is recorded at its ticket. A refused row stays as cached.
+      final cachedAbsent =
+          await (_db.select(_db.householdMembersTable)..where(
+                (t) =>
+                    t.householdId.equals(household.id) &
+                    t.userId.isNotIn(listed),
+              ))
+              .get();
+      final dropped = [
+        for (final row in cachedAbsent)
+          if (_memberTickets.removed(
+            _memberKey(household.id, row.userId),
+            ticket,
+          ))
+            row.userId,
+      ];
+      // Each member the roster drops takes the game pool they read as a
+      // member with them (#492). Only theirs: a copy of a user with no member
+      // row here is not this roster's to judge.
+      await deleteCachedGamePools(
+        _db,
+        (column) => column.equals(household.id),
+        users: (column) => column.isIn(dropped),
+      );
+      await (_db.delete(_db.householdMembersTable)..where(
+            (t) => t.householdId.equals(household.id) & t.userId.isIn(dropped),
+          ))
+          .go();
+      await _upsertMembers(_admittedMembers(roster, ticket));
+      return HouseholdRosterWrite.replaced;
     });
     if (settledLocalId case final localId?) _moves[localId] = household.id;
     return write;
   }
+
+  /// Runs [body] in a transaction, and undoes what it recorded in the ticket
+  /// ledgers at [ticket] if it throws: they are in memory, so the rollback
+  /// doesn't reach them, and a copy the cache no longer holds would keep older
+  /// ones out.
+  Future<T> _ticketedTransaction<T>(int ticket, Future<T> Function() body) =>
+      _db.transaction(() async {
+        final householdTickets = _householdTickets.snapshot();
+        final memberTickets = _memberTickets.snapshot();
+        try {
+          return await body();
+        } on Object {
+          _householdTickets.restore(householdTickets, ticket: ticket);
+          _memberTickets.restore(memberTickets, ticket: ticket);
+          rethrow;
+        }
+      });
 
   /// The create of this device that [household], a hydrate's copy created
   /// with [key] and read at [ticket], is the server's copy of, or null
@@ -872,45 +880,37 @@ class HouseholdRepositoryImpl
     checkNotDisposed();
     // The answer to the create has arrived: ticketed now (#577).
     final ticket = _tickets.take();
-    await _db.transaction(() async {
-      final householdTickets = _householdTickets.snapshot();
-      final memberTickets = _memberTickets.snapshot();
-      try {
-        // Settled already, by a hydrate or an earlier answer, in this tab or
-        // another: what is cached now may be newer than this answer, such as a
-        // rename made since (#599). A deletion is news whenever it comes.
-        if (serverHousehold.deletedAt == null &&
-            await _hasMoved(localId, to: serverHousehold.id)) {
-          if (completedSyncQueueId != null) {
-            await _syncQueue.markCompleted(completedSyncQueueId);
-          }
-          return;
+    await _ticketedTransaction(ticket, () async {
+      // Settled already, by a hydrate or an earlier answer, in this tab or
+      // another: what is cached now may be newer than this answer, such as a
+      // rename made since (#599). A deletion is news whenever it comes.
+      if (serverHousehold.deletedAt == null &&
+          await _hasMoved(localId, to: serverHousehold.id)) {
+        if (completedSyncQueueId != null) {
+          await _syncQueue.markCompleted(completedSyncQueueId);
         }
-        final settled = await _settleCreated(
-          serverHousehold,
-          localId: localId,
-          ticket: ticket,
-          // The server answers a repeat of a create with the household it made,
-          // and says nothing of who is in it now. The user left it, by its
-          // copy a hydrate cached beside the local one (#1308).
-          left:
-              serverHousehold.deletedAt == null &&
-              _memberTickets.isRemoved(
-                _memberKey(serverHousehold.id, _currentUserId()),
-              ),
-          completedSyncQueueId: completedSyncQueueId,
+        return;
+      }
+      final settled = await _settleCreated(
+        serverHousehold,
+        localId: localId,
+        ticket: ticket,
+        // The server answers a repeat of a create with the household it made,
+        // and says nothing of who is in it now. The user left it, by its
+        // copy a hydrate cached beside the local one (#1308).
+        left:
+            serverHousehold.deletedAt == null &&
+            _memberTickets.isRemoved(
+              _memberKey(serverHousehold.id, _currentUserId()),
+            ),
+        completedSyncQueueId: completedSyncQueueId,
+      );
+      // Thrown, since the op is still open: returning would tell the sender
+      // it was delivered. Thrown, it is counted and retried.
+      if (!settled) {
+        throw StateError(
+          "a create's answer left no household to move the local one onto",
         );
-        // Thrown, since the op is still open: returning would tell the sender
-        // it was delivered. Thrown, it is counted and retried.
-        if (!settled) {
-          throw StateError(
-            "a create's answer left no household to move the local one onto",
-          );
-        }
-      } on Object {
-        _householdTickets.restore(householdTickets);
-        _memberTickets.restore(memberTickets);
-        rethrow;
       }
     });
     // So a caller here can ask at once, without waiting on a household

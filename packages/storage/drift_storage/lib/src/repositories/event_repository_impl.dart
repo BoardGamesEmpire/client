@@ -236,9 +236,11 @@ class EventRepositoryImpl with WatchDisposal implements EventRepository {
         }
         return closed;
       } on Object {
-        _partTickets.restore(partTickets);
-        _removals.restore(removals);
-        _rosterReads.restore(rosterReads);
+        _partTickets.restore(partTickets, ticket: ticket);
+        _removals.restore(removals, ticket: ticket);
+        _rosterReads.restore(rosterReads, ticket: ticket);
+        // Whole, unlike the ledgers: only transactions note stamps, and no
+        // other one runs during this.
         _ownStamps
           ..clear()
           ..addAll(ownStamps);

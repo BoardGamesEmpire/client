@@ -457,6 +457,39 @@ void main() {
     });
   });
 
+  test('a settle that fails keeps a leave recorded while it ran', () async {
+    // The leave is recorded as it is called, not in the settle's transaction,
+    // so that transaction rolling back must not take it along.
+    final created = await repo.create(name: 'HQ');
+    await hydrate(null);
+    final ticket = repo.readTicket();
+    final hold = (reached: Completer<void>(), release: Completer<void>());
+    queue
+      ..failsToComplete = true
+      ..hold = hold;
+    final settling = expectLater(
+      hydrate(keyOf(created), ticket: ticket),
+      throwsStateError,
+    );
+    await hold.reached.future;
+    final leaving = repo.removeCachedMember(_kServerId, _kUserId);
+    hold.release.complete();
+    await settling;
+    await leaving;
+    queue
+      ..failsToComplete = false
+      ..hold = null;
+
+    // A page read before the leave does not bring the household back.
+    await hydrate(keyOf(created), ticket: ticket);
+
+    expect(
+      (await repo.getHouseholds()).map((h) => h.id),
+      [created.household.id],
+    );
+    await expectUnsettled(created);
+  });
+
   test('a keyed page whose roster omits the caller does not settle the '
       'create', () async {
     final created = await repo.create(name: 'HQ');
@@ -561,8 +594,16 @@ class _Queue extends SyncQueueRepositoryImpl {
 
   bool failsToComplete = false;
 
+  /// Holds the close open: `reached` completes once the settle gets there,
+  /// and it goes on when `release` does.
+  ({Completer<void> reached, Completer<void> release})? hold;
+
   @override
-  Future<void> markCompleted(String id) {
+  Future<void> markCompleted(String id) async {
+    if (hold case (:final reached, :final release)) {
+      reached.complete();
+      await release.future;
+    }
     if (failsToComplete) throw StateError('cannot complete $id');
     return super.markCompleted(id);
   }

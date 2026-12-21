@@ -44,4 +44,25 @@ void main() {
     expect(ledger.admits('b', 1), isTrue);
     expect(ledger.isRemoved('b'), isFalse);
   });
+
+  test('a restore undoes only what was recorded at its ticket (#599)', () {
+    final ledger = CacheTicketLedger<String>()
+      ..wrote('rewritten', 1)
+      ..wrote('untouched', 2);
+    final snapshot = ledger.snapshot();
+    ledger
+      ..wrote('rewritten', 5)
+      ..wrote('new', 5)
+      ..wrote('removed since', 5)
+      ..removed('removed since', 6)
+      ..wrote('written since', 7)
+      ..restore(snapshot, ticket: 5);
+
+    expect(ledger.snapshot(), {
+      'rewritten': (ticket: 1, removed: false),
+      'untouched': (ticket: 2, removed: false),
+      'removed since': (ticket: 6, removed: true),
+      'written since': (ticket: 7, removed: false),
+    });
+  });
 }

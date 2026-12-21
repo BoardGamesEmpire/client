@@ -357,7 +357,7 @@ class SyncOperationSenderImpl implements SyncOperationSender {
         entryId,
         error,
         settled: () async =>
-            SyncDelivered(householdId: await _householdIdFor(op.localId)),
+            SyncDelivered(householdId: await _loadHouseholdId(op.localId)),
       );
     }
     return _acknowledge(entryId, () async {
@@ -388,7 +388,7 @@ class SyncOperationSenderImpl implements SyncOperationSender {
         entryId,
         error,
         settled: () async =>
-            SyncDelivered(eventId: await _eventIdFor(op.localId)),
+            SyncDelivered(eventId: await _loadEventId(op.localId)),
       );
     }
     // A replay of a create whose event was deleted since: the local event
@@ -452,14 +452,14 @@ class SyncOperationSenderImpl implements SyncOperationSender {
   ///
   /// Another tab's settle is only in storage until the repository reads it,
   /// which it does before each emission of its watch.
-  Future<String?> _householdIdFor(String localId) async {
+  Future<String?> _loadHouseholdId(String localId) async {
     if (_households.reconciledHouseholdId(localId) case final id?) return id;
     await _households.watchHouseholds().first;
     return _households.reconciledHouseholdId(localId);
   }
 
-  /// [_householdIdFor], for the event created as [localId].
-  Future<String?> _eventIdFor(String localId) async {
+  /// [_loadHouseholdId], for the event created as [localId].
+  Future<String?> _loadEventId(String localId) async {
     if (_events.reconciledEventId(localId) case final id?) return id;
     await _events.watchEvent(localId).first;
     return _events.reconciledEventId(localId);
