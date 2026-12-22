@@ -194,6 +194,9 @@ void main() {
   setUpAll(() {
     registerFallbackValue(PartialDate.day(2026, 11, 30));
     registerFallbackValue(GameMedium.physical);
+    registerFallbackValue(
+      const RemoveFromCollectionOperation(collectionId: 'fallback'),
+    );
   });
 
   setUp(() {
@@ -248,10 +251,13 @@ void main() {
       addTearDown(status.close);
     }
 
+    final sender = _MockSyncOperationSender();
+    when(() => sender.deliver(any(), any()))
+        .thenAnswer((_) async => const SyncDelivered());
     final active = buildActiveServer(
       FakeAuthRepository(initialSession: testAuthResponse()),
       gameCollectionRepository: withRepository ? repository : null,
-      syncOperationSender: withSender ? _MockSyncOperationSender() : null,
+      syncOperationSender: withSender ? sender : null,
       gameCollectionHydrationStatus: status,
       gameCollectionRefresher: refresher,
       sessionRehydrator: rehydrator,
@@ -771,6 +777,40 @@ void main() {
       await history.back();
       expect(find.byType(CollectionEntryScreen), findsNothing);
       expect(find.byType(GameCollectionListScreen), findsOneWidget);
+    });
+
+    // The app can't tell whose removal it was, so it doesn't guess (#1221).
+    testWidgets("an entry removed here, reached again by the browser's Back, "
+        'says only that it is gone', (tester) async {
+      final history = await openLocal(tester);
+      const removal = RemoveFromCollectionOperation(collectionId: 'e-1');
+      when(() => store.today()).thenReturn(PartialDate.day(2026, 11, 30));
+      when(
+        () => store.removeUnconfirmedEntry(
+          'e-1',
+          reason: any(named: 'reason'),
+          removedOn: any(named: 'removedOn'),
+        ),
+      ).thenAnswer((_) async => null);
+      when(() => store.removeFromCollection('e-1')).thenAnswer((_) async {
+        local.add(null);
+        return (syncQueueId: 'sq-1', operation: removal);
+      });
+      await tester.tap(find.byKey(CollectionEntryScreen.removeKey));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(RemoveFromCollectionDialog.confirmKey));
+      await tester.pumpAndSettle();
+      expect(find.byType(CollectionEntryScreen), findsNothing);
+      expect(find.byType(GameCollectionListScreen), findsOneWidget);
+
+      when(() => store.watchCollectionListItem('e-1'))
+          .thenAnswer((_) => Stream.value(null));
+      await history.back();
+
+      expect(history.locations.last, AppRoutes.collectionEntryOf('e-1'));
+      expect(find.byKey(CollectionEntryScreen.goneKey), findsOneWidget);
+      expect(find.text('No longer in your collection'), findsOneWidget);
+      expect(find.textContaining('another device'), findsNothing);
     });
 
     testWidgets('an add that syncs while its copy is open: the copy at once, '

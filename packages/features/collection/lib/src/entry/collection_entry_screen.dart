@@ -113,7 +113,8 @@ import 'package:ui_tokens/ui_tokens.dart';
 ///
 /// An entry removed on another device, which arrives with a hydrate, shows
 /// the gone state with nothing to edit or remove. The screen doesn't leave on
-/// its own: it says why the entry went. An entry the cache doesn't hold yet
+/// its own: it says that the entry went, and not where it was removed, which
+/// it can't tell (#1221). An entry the cache doesn't hold yet
 /// is loading while [hydration] says the hydrate could still bring it (see
 /// [CollectionEntryBloc]).
 ///
@@ -840,12 +841,9 @@ class _Gone extends StatelessWidget {
           ),
           const BgeGap.md(),
         ],
-        // One announcement, heard as it appears, rather than a heading and
-        // then a fragment.
-        BgeEmptyState(
-          title: l10n.collectionEntryGoneTitle,
-          body: l10n.collectionEntryGoneBody,
-        ),
+        // Heard as it appears. Nothing says where it was removed: the app
+        // can't tell, and it may have been here (#1221).
+        BgeEmptyState(title: l10n.collectionEntryGoneTitle),
         ?past,
       ],
     );

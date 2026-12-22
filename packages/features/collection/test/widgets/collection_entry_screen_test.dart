@@ -512,14 +512,12 @@ void main() {
       // Named, from the row the bloc keeps, so the user knows what went.
       expect(find.text('Wingspan'), findsOneWidget);
       expect(find.text('No longer in your collection'), findsOneWidget);
-      expect(
-        find.text('It was removed, perhaps on another device.'),
-        findsOneWidget,
-      );
+      // The app can't tell where it was removed, so it doesn't guess (#1221).
+      expect(find.textContaining('another device'), findsNothing);
       expect(find.byKey(CollectionEntryScreen.editKey), findsNothing);
       expect(find.byKey(CollectionEntryScreen.removeKey), findsNothing);
       expect(find.byKey(CollectionEntryScreen.loadingKey), findsNothing);
-      // Not popped: the user reads why it went.
+      // Not popped: the user reads that it went.
       expect(find.byType(CollectionEntryScreen), findsOneWidget);
       expect(find.byType(SnackBar), findsNothing);
     });

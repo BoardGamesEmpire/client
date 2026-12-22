@@ -39,9 +39,7 @@ const _stuckReason =
     "This copy couldn't sync, so you can't edit it yet. See changes that "
     "couldn't sync.";
 const _goneTitle = 'This copy is no longer here';
-const _goneBody =
-    'It may have been removed, perhaps on another device, or listed again '
-    'once it synced.';
+const _goneBody = 'It may have been removed, or listed again once it synced.';
 const _back = 'Back to your copies';
 
 /// A note as its owner wrote it: Markdown, spaces and lines of its own.
