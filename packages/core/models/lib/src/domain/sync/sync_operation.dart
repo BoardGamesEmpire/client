@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:models/src/domain/common/reach.dart';
+import 'package:models/src/domain/event/event_chat_access.dart';
 import 'package:models/src/domain/event/event_draft.dart';
 import 'package:models/src/domain/event/event_scheduling_mode.dart';
 import 'package:models/src/domain/event/event_type.dart';
@@ -869,6 +870,10 @@ final class CreateEventOperation extends SyncOperation {
         'vote_quorum_type': ?policy.voteQuorumType?.toWire(),
         'vote_quorum_value': ?policy.voteQuorumValue,
         'voting_window_hours': ?policy.votingWindowHours,
+        'chat_enabled': ?policy.chatEnabled,
+        'chat_read_access': ?policy.chatReadAccess?.toWire(),
+        'chat_post_access': ?policy.chatPostAccess?.toWire(),
+        'chat_spectators_may_post': ?policy.chatSpectatorsMayPost,
       },
     'invite_user_ids': draft.inviteUserIds,
   };
@@ -902,6 +907,18 @@ final class CreateEventOperation extends SyncOperation {
         ),
         voteQuorumValue: json['vote_quorum_value'] as int?,
         votingWindowHours: json['voting_window_hours'] as int?,
+        chatEnabled: json['chat_enabled'] as bool?,
+        chatReadAccess: _enumFromWireOrNull(
+          json['chat_read_access'],
+          EventChatAccess.fromWire,
+          EventChatAccess.unknown,
+        ),
+        chatPostAccess: _enumFromWireOrNull(
+          json['chat_post_access'],
+          EventChatAccess.fromWire,
+          EventChatAccess.unknown,
+        ),
+        chatSpectatorsMayPost: json['chat_spectators_may_post'] as bool?,
       );
 
   /// The value [name] stands for, or a [FormatException] for a name this

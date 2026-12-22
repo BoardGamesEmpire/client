@@ -12,7 +12,7 @@ import 'package:drift_storage/src/tables/event_table.dart';
 /// policy, kept as data.
 ///
 /// The rest of the columns are `EventPolicy`'s fields, one each, and the model
-/// says what each means. The six enum columns hold the backend's enum names
+/// says what each means. The eight enum columns hold the backend's enum names
 /// as text, with 'Unknown' for a name this client can't read, as
 /// [EventsTable.type] does.
 ///
@@ -65,6 +65,15 @@ class EventPoliciesTable extends Table {
   TextColumn get allowedPlatformTypesJson => text().nullable()();
   TextColumn get allowedPlatformIdsJson => text().nullable()();
   TextColumn get allowedCategoryIdsJson => text().nullable()();
+
+  /// The event's chat settings (#1179), the two levels as `EventChatAccess`
+  /// names. Null means the server didn't send it, as from one without event
+  /// chat, or the policy was cached before v30. There is no default: the
+  /// server's own would claim a chat it may not have.
+  BoolColumn get chatEnabled => boolean().nullable()();
+  TextColumn get chatReadAccess => text().nullable()();
+  TextColumn get chatPostAccess => text().nullable()();
+  BoolColumn get chatSpectatorsMayPost => boolean().nullable()();
 
   /// Whether a read has carried the event's dates' own rules (#1009), so the
   /// rows `EventOccurrencePoliciesTable` holds for the event are all it has,

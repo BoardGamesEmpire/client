@@ -249,6 +249,40 @@ void main() {
     toWire: (type) => type.toWire(),
   );
 
+  _wireContract<EventChatAccess>(
+    wireNames: const [
+      'AllAttendees',
+      'Responded',
+      'MaybeOrAttending',
+      'Attending',
+    ],
+    values: EventChatAccess.values,
+    unknown: EventChatAccess.unknown,
+    fromWire: EventChatAccess.fromWire,
+    toWire: (level) => level.toWire(),
+  );
+
+  test('a chat level is wider than each one that admits fewer answers, and '
+      'an unknown one is never compared as wider', () {
+    const widestFirst = [
+      EventChatAccess.allAttendees,
+      EventChatAccess.responded,
+      EventChatAccess.maybeOrAttending,
+      EventChatAccess.attending,
+    ];
+    for (final (i, level) in widestFirst.indexed) {
+      for (final (j, other) in widestFirst.indexed) {
+        expect(
+          level.isWiderThan(other),
+          i < j,
+          reason: '${level.name} against ${other.name}',
+        );
+      }
+      expect(level.isWiderThan(EventChatAccess.unknown), isFalse);
+      expect(EventChatAccess.unknown.isWiderThan(level), isFalse);
+    }
+  });
+
   _wireContract<VoteEligibility>(
     wireNames: const ['AllAttendees', 'ConfirmedOnly', 'PoolParticipants'],
     values: VoteEligibility.values,

@@ -1,6 +1,7 @@
 import 'package:freezed_annotation/freezed_annotation.dart';
 
 import 'package:models/src/domain/common/reach.dart';
+import 'package:models/src/domain/event/event_chat_access.dart';
 import 'package:models/src/domain/event/event_scheduling_mode.dart';
 import 'package:models/src/domain/event/event_type.dart';
 import 'package:models/src/domain/event/game_addition_mode.dart';
@@ -99,6 +100,16 @@ abstract class EventDraft with _$EventDraft {
         'draft.policy.gameAdditionMode',
       );
       known(
+        policy.chatReadAccess,
+        EventChatAccess.unknown,
+        'draft.policy.chatReadAccess',
+      );
+      known(
+        policy.chatPostAccess,
+        EventChatAccess.unknown,
+        'draft.policy.chatPostAccess',
+      );
+      known(
         policy.voteThresholdType,
         VoteThresholdType.unknown,
         'draft.policy.voteThresholdType',
@@ -188,5 +199,14 @@ abstract class EventPolicyDraft with _$EventPolicyDraft {
     /// [VoteQuorumType.fixedCount].
     int? voteQuorumValue,
     int? votingWindowHours,
+
+    /// The event's chat (#1179). Each null is untouched, so the server's
+    /// default applies: on, everyone on the list reads and posts, and
+    /// spectators don't post. The server compares the two levels as sent over
+    /// those defaults, so narrowing who reads means sending both.
+    bool? chatEnabled,
+    EventChatAccess? chatReadAccess,
+    EventChatAccess? chatPostAccess,
+    bool? chatSpectatorsMayPost,
   }) = _EventPolicyDraft;
 }

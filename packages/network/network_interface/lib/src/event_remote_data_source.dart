@@ -1155,6 +1155,10 @@ final class EventPolicyUpdate {
     this.voteQuorumValue,
     this.votingWindowHours,
     this.clearVotingWindowHours = false,
+    this.chatEnabled,
+    this.chatReadAccess,
+    this.chatPostAccess,
+    this.chatSpectatorsMayPost,
   }) {
     if (gameAdditionMode == GameAdditionMode.unknown) {
       throw ArgumentError.value(
@@ -1174,6 +1178,20 @@ final class EventPolicyUpdate {
       throw ArgumentError.value(
         voteQuorumType,
         'voteQuorumType',
+        'has no wire name',
+      );
+    }
+    if (chatReadAccess == EventChatAccess.unknown) {
+      throw ArgumentError.value(
+        chatReadAccess,
+        'chatReadAccess',
+        'has no wire name',
+      );
+    }
+    if (chatPostAccess == EventChatAccess.unknown) {
+      throw ArgumentError.value(
+        chatPostAccess,
+        'chatPostAccess',
         'has no wire name',
       );
     }
@@ -1200,6 +1218,14 @@ final class EventPolicyUpdate {
   final int? votingWindowHours;
   final bool clearVotingWindowHours;
 
+  /// The event's chat (#1179). Each is sent either way, on or off. The
+  /// server judges the two levels as the write leaves them, so a change that
+  /// narrows who reads past who posts sends both.
+  final bool? chatEnabled;
+  final EventChatAccess? chatReadAccess;
+  final EventChatAccess? chatPostAccess;
+  final bool? chatSpectatorsMayPost;
+
   @override
   bool operator ==(Object other) =>
       other is EventPolicyUpdate &&
@@ -1210,7 +1236,11 @@ final class EventPolicyUpdate {
       other.voteQuorumType == voteQuorumType &&
       other.voteQuorumValue == voteQuorumValue &&
       other.votingWindowHours == votingWindowHours &&
-      other.clearVotingWindowHours == clearVotingWindowHours;
+      other.clearVotingWindowHours == clearVotingWindowHours &&
+      other.chatEnabled == chatEnabled &&
+      other.chatReadAccess == chatReadAccess &&
+      other.chatPostAccess == chatPostAccess &&
+      other.chatSpectatorsMayPost == chatSpectatorsMayPost;
 
   @override
   int get hashCode => Object.hash(
@@ -1222,6 +1252,10 @@ final class EventPolicyUpdate {
     voteQuorumValue,
     votingWindowHours,
     clearVotingWindowHours,
+    chatEnabled,
+    chatReadAccess,
+    chatPostAccess,
+    chatSpectatorsMayPost,
   );
 
   /// Whether this changes nothing, which the remote refuses to send.
@@ -1233,7 +1267,11 @@ final class EventPolicyUpdate {
       voteQuorumType == null &&
       voteQuorumValue == null &&
       votingWindowHours == null &&
-      !clearVotingWindowHours;
+      !clearVotingWindowHours &&
+      chatEnabled == null &&
+      chatReadAccess == null &&
+      chatPostAccess == null &&
+      chatSpectatorsMayPost == null;
 
   static void _checkAtLeastOne(int? value, String name) {
     if (value != null && value < 1) {

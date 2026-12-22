@@ -643,6 +643,41 @@ void main() {
       },
     );
 
+    test('a policy with no chat fields reads them as null', () async {
+      final remote = answering(
+        _listBody([_eventRow()..['policy'] = _policyRow()]),
+      );
+
+      final policy = (await remote.fetchEvents()).items.single.policy!;
+
+      expect(policy.chatEnabled, isNull);
+      expect(policy.chatReadAccess, isNull);
+      expect(policy.chatPostAccess, isNull);
+      expect(policy.chatSpectatorsMayPost, isNull);
+    });
+
+    test("a list row's chat settings are read, and a level this app does "
+        'not know as unknown', () async {
+      final remote = answering(
+        _listBody([
+          _eventRow()
+            ..['policy'] = _policyRow({
+              'chatEnabled': false,
+              'chatReadAccess': 'MaybeOrAttending',
+              'chatPostAccess': 'SomeFutureLevel',
+              'chatSpectatorsMayPost': true,
+            }),
+        ]),
+      );
+
+      final policy = (await remote.fetchEvents()).items.single.policy!;
+
+      expect(policy.chatEnabled, isFalse);
+      expect(policy.chatReadAccess, EventChatAccess.maybeOrAttending);
+      expect(policy.chatPostAccess, EventChatAccess.unknown);
+      expect(policy.chatSpectatorsMayPost, isTrue);
+    });
+
     test(
       'maps every field of the event, its occurrences and its policy',
       () async {
@@ -1989,6 +2024,31 @@ void main() {
       });
     });
 
+    test('create sends the chat settings the draft sets', () async {
+      final remote = answering(_createdBody(created()), status: 201);
+
+      await remote.createEvent(
+        const EventDraft(
+          title: 'Game night',
+          policy: EventPolicyDraft(
+            chatEnabled: false,
+            chatReadAccess: EventChatAccess.responded,
+            chatPostAccess: EventChatAccess.attending,
+            chatSpectatorsMayPost: true,
+          ),
+        ),
+        clientRequestId: 'local-1',
+      );
+
+      final body = adapter.sent.single.body! as Map<String, dynamic>;
+      expect(body['policy'], {
+        'chatEnabled': false,
+        'chatReadAccess': 'Responded',
+        'chatPostAccess': 'Attending',
+        'chatSpectatorsMayPost': true,
+      });
+    });
+
     test('a created event has lists but no date rules', () async {
       final remote = answering(
         _createdBody(
@@ -2807,6 +2867,40 @@ void main() {
         'allowMemberInvites': true,
         'gameAdditionMode': 'HostOnly',
       });
+    });
+
+    test('updateEventPolicy sends the chat settings, and reads them back '
+        'from the answer', () async {
+      final remote = answering(
+        jsonEncode({
+          'message': 'Done',
+          'policy': _policyView({
+            'chatEnabled': true,
+            'chatReadAccess': 'Attending',
+            'chatPostAccess': 'Attending',
+            'chatSpectatorsMayPost': false,
+          }),
+        }),
+      );
+
+      final policy = await remote.updateEventPolicy(
+        'e1',
+        EventPolicyUpdate(
+          chatEnabled: true,
+          chatReadAccess: EventChatAccess.attending,
+          chatPostAccess: EventChatAccess.attending,
+          chatSpectatorsMayPost: false,
+        ),
+      );
+
+      expect(adapter.sent.single.body, {
+        'chatEnabled': true,
+        'chatReadAccess': 'Attending',
+        'chatPostAccess': 'Attending',
+        'chatSpectatorsMayPost': false,
+      });
+      expect(policy?.chatReadAccess, EventChatAccess.attending);
+      expect(policy?.chatSpectatorsMayPost, isFalse);
     });
 
     test('updateEventPolicy: a coded 400 carries its code', () async {

@@ -397,6 +397,8 @@ void main() {
         voteEligibility: VoteEligibility.unknown,
         interestedWeight: InterestedWeight.unknown,
         occurrenceOverrideScope: OccurrenceOverrideScope.unknown,
+        chatReadAccess: EventChatAccess.unknown,
+        chatPostAccess: EventChatAccess.unknown,
         allowedPlatformTypes: const [PlatformType.unknown, PlatformType.pc],
       ),
       occurrencePolicies: [
@@ -444,6 +446,8 @@ void main() {
     expect(roleNames, {'att-me': 'Unknown', 'att-other': null});
     final policyRow = await db.select(db.eventPoliciesTable).getSingle();
     expect(policyRow.occurrenceOverrideScope, 'Unknown');
+    expect(policyRow.chatReadAccess, 'Unknown');
+    expect(policyRow.chatPostAccess, 'Unknown');
     expect(policyRow.allowedPlatformTypesJson, '["Unknown","PC"]');
     final rulesRow = await db
         .select(db.eventOccurrencePoliciesTable)

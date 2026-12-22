@@ -2819,6 +2819,16 @@ class EventRepositoryImpl with WatchDisposal implements EventRepository {
     occurrenceOverrideScope: OccurrenceOverrideScope.fromWire(
       row.occurrenceOverrideScope,
     ),
+    chatEnabled: row.chatEnabled,
+    chatReadAccess: _fromStoredName(
+      row.chatReadAccess,
+      EventChatAccess.fromWire,
+    ),
+    chatPostAccess: _fromStoredName(
+      row.chatPostAccess,
+      EventChatAccess.fromWire,
+    ),
+    chatSpectatorsMayPost: row.chatSpectatorsMayPost,
     allowedPlatformTypes: _decodeRuleList(
       row.allowedPlatformTypesJson,
     )?.map(PlatformType.fromWire).toList(),
@@ -2831,7 +2841,9 @@ class EventRepositoryImpl with WatchDisposal implements EventRepository {
   /// [p]'s columns. A rule list [p] doesn't carry is left absent, so the
   /// upsert keeps the cached one: null is a read that didn't carry it, not
   /// an empty list (#1009). The scope is always written: every read that
-  /// carries a policy carries it, as a column of the row.
+  /// carries a policy carries it, as a column of the row. So are the chat
+  /// settings, null included: a server that sends none has no event chat
+  /// (#1179).
   EventPoliciesTableCompanion _policyToCompanion(EventPolicy p) =>
       EventPoliciesTableCompanion.insert(
         id: p.id,
@@ -2881,6 +2893,22 @@ class EventRepositoryImpl with WatchDisposal implements EventRepository {
             (v) => v.toWire(),
           ),
         ),
+        chatEnabled: Value(p.chatEnabled),
+        chatReadAccess: Value(
+          _storedNameOrNull(
+            p.chatReadAccess,
+            EventChatAccess.unknown,
+            (v) => v.toWire(),
+          ),
+        ),
+        chatPostAccess: Value(
+          _storedNameOrNull(
+            p.chatPostAccess,
+            EventChatAccess.unknown,
+            (v) => v.toWire(),
+          ),
+        ),
+        chatSpectatorsMayPost: Value(p.chatSpectatorsMayPost),
         allowedPlatformTypesJson: switch (p.allowedPlatformTypes) {
           final types? => Value(
             jsonEncode(types.map(_platformTypeName).toList()),

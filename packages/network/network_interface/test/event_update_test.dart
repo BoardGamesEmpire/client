@@ -128,6 +128,42 @@ void main() {
         isNot(EventPolicyUpdate(allowMemberInvites: true)),
       );
     });
+
+    test('each chat setting alone is a change, compared by value', () {
+      final updates = <String, EventPolicyUpdate Function()>{
+        'chatEnabled': () => EventPolicyUpdate(chatEnabled: false),
+        'chatReadAccess': () => EventPolicyUpdate(
+          chatReadAccess: EventChatAccess.attending,
+        ),
+        'chatPostAccess': () => EventPolicyUpdate(
+          chatPostAccess: EventChatAccess.attending,
+        ),
+        'chatSpectatorsMayPost': () =>
+            EventPolicyUpdate(chatSpectatorsMayPost: true),
+      };
+
+      for (final MapEntry(key: field, value: update) in updates.entries) {
+        expect(update().isEmpty, isFalse, reason: field);
+        expect(update(), update(), reason: field);
+        expect(update().hashCode, update().hashCode, reason: field);
+        expect(update(), isNot(EventPolicyUpdate()), reason: field);
+      }
+    });
+
+    test('an unknown level reads as unknown, and an update refuses to send '
+        'it', () {
+      final unknown = EventChatAccess.fromWire('SomeFutureLevel');
+
+      expect(unknown, EventChatAccess.unknown);
+      expect(
+        () => EventPolicyUpdate(chatReadAccess: unknown),
+        throwsArgumentError,
+      );
+      expect(
+        () => EventPolicyUpdate(chatPostAccess: unknown),
+        throwsArgumentError,
+      );
+    });
   });
 
   group('EventOccurrencePolicyUpdate', () {

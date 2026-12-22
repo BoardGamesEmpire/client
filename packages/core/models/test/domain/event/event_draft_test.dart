@@ -167,6 +167,26 @@ void main() {
 
         expect(draft.checkSendable, _refusing('draft.policy.voteQuorumType'));
       });
+
+      test('policy.chatReadAccess', () {
+        final draft = _draft.copyWith(
+          policy: const EventPolicyDraft(
+            chatReadAccess: EventChatAccess.unknown,
+          ),
+        );
+
+        expect(draft.checkSendable, _refusing('draft.policy.chatReadAccess'));
+      });
+
+      test('policy.chatPostAccess', () {
+        final draft = _draft.copyWith(
+          policy: const EventPolicyDraft(
+            chatPostAccess: EventChatAccess.unknown,
+          ),
+        );
+
+        expect(draft.checkSendable, _refusing('draft.policy.chatPostAccess'));
+      });
     });
 
     test('refuses an empty household id, and accepts none', () {
