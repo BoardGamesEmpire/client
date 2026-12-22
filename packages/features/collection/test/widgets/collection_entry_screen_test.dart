@@ -145,8 +145,8 @@ void main() {
         playAgain: true,
         playCount: 12,
         reach: Reach.friends,
-        // Midday, so the local date is the 14th in any test time zone.
-        lastPlayed: DateTime.utc(2026, 3, 14, 12),
+        // Local midday, so it shows as the 14th in any time zone (#1188).
+        lastPlayed: DateTime(2026, 3, 14, 12),
         comment: comment,
       ),
       gameId: 'g-wingspan',

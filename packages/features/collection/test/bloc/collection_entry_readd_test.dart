@@ -13,7 +13,7 @@ class _MockSyncOperationSender extends Mock implements SyncOperationSender {}
 
 const _userId = 'user-abc';
 
-/// Midday, so the date is the same in any test time zone.
+/// Compared as a moment, not as a day, so the time zone plays no part.
 final _lastPlayed = DateTime.utc(2026, 3, 14, 12);
 
 /// Remove then re-add keeps play history (#46's re-scope), through the
