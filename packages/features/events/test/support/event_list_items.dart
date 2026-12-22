@@ -55,6 +55,14 @@ EventOccurrence confirmed(
   updatedAt: kItemInstant,
 );
 
+/// [date] while it is live, until [until] (#1302).
+EventOccurrence liveUntil(EventOccurrence date, DateTime until) =>
+    date.copyWith(liveState: OccurrenceLiveState.live, endsAt: until);
+
+/// [date] once a host, or the clock, ended it at [at] (#1302).
+EventOccurrence endedAt(EventOccurrence date, DateTime at) =>
+    date.copyWith(liveState: OccurrenceLiveState.ended, endsAt: at);
+
 /// The current user's row on an event's roster, answered [status].
 EventAttendee attendance(EventParticipationStatus status) => EventAttendee(
   id: 'att-me',

@@ -656,4 +656,177 @@ void main() {
       );
     });
   });
+
+  group('a live date (#1302)', () {
+    const microsecond = Duration(microseconds: 1);
+
+    test('an event whose date runs late, or was reopened, stays upcoming '
+        'until it ends', () {
+      final until = at(23, 23);
+      final items = [
+        item(
+          'e-1',
+          occurrences: [
+            // Over since yesterday by its times, and live until tonight.
+            liveUntil(confirmed('o-1', at(22, 19), end: at(22, 23)), until),
+          ],
+        ),
+      ];
+
+      final live = groupEvents(items, now: now);
+      expect(live.upcoming.single.date?.id, 'o-1');
+      expect(live.past, isEmpty);
+      expect(
+        groupEvents(items, now: until.subtract(microsecond)).upcoming,
+        hasLength(1),
+      );
+      expect(groupEvents(items, now: until).past, hasLength(1));
+    });
+
+    test('a date ended early keeps its event upcoming until its times have '
+        'gone by', () {
+      final items = [
+        item(
+          'e-1',
+          occurrences: [
+            endedAt(confirmed('o-1', at(23, 17), end: at(23, 21)), at(23, 17)),
+          ],
+        ),
+      ];
+
+      expect(groupEvents(items, now: now).upcoming, hasLength(1));
+      expect(groupEvents(items, now: at(23, 22)).past, hasLength(1));
+    });
+
+    test('a live date with no start puts its event in upcoming, not '
+        'planning', () {
+      final until = at(23, 23);
+      final items = [
+        item(
+          'e-1',
+          occurrences: [
+            liveUntil(
+              confirmed('o-1', at(23)).copyWith(startDate: null),
+              until,
+            ),
+          ],
+        ),
+        item('e-2', occurrences: [confirmed('o-2', at(23, 17), end: at(24))]),
+        item('e-3', occurrences: [confirmed('o-3', at(25))]),
+      ];
+
+      final live = groupEvents(items, now: now);
+      // It sorts as starting now: after what has started, before what hasn't.
+      expect(live.upcoming.map((r) => r.event.id), ['e-2', 'e-1', 'e-3']);
+      expect(live.upcoming[1].date?.id, 'o-1');
+      expect(live.planning, isEmpty);
+
+      // Ended, it has nothing to be placed by again.
+      final over = groupEvents(items, now: until);
+      expect(over.planning.single.event.id, 'e-1');
+      expect(over.planning.single.date, isNull);
+    });
+
+    test('a row shows its live date before its other dates', () {
+      final row = only([
+        item(
+          'e-1',
+          schedulingMode: EventSchedulingMode.multiDay,
+          occurrences: [
+            confirmed('o-soon', at(23, 19), end: at(23, 22)),
+            liveUntil(confirmed('o-live', at(24, 5)), at(24, 9)),
+          ],
+        ),
+      ]);
+
+      expect(row.date?.id, 'o-live');
+    });
+
+    test('the soonest of two live dates is the one a row shows', () {
+      final row = only([
+        item(
+          'e-1',
+          schedulingMode: EventSchedulingMode.multiDay,
+          occurrences: [
+            liveUntil(confirmed('o-b', at(23, 16), end: at(23, 20)), at(24)),
+            liveUntil(confirmed('o-a', at(23, 12), end: at(23, 14)), at(24)),
+          ],
+        ),
+      ]);
+
+      expect(row.date?.id, 'o-a');
+    });
+
+    test('a cancelled event keeps its place by its times, live or not', () {
+      final dated = item(
+        'e-1',
+        occurrences: [
+          // Still cached as confirmed and live: the cancel's answer carries
+          // the event alone.
+          liveUntil(confirmed('o-1', at(22), end: at(22, 2)), at(24)),
+        ],
+      );
+      final items = [
+        dated.copyWith(
+          event: dated.event.copyWith(
+            status: EventStatus.cancelled,
+            cancelledAt: at(23),
+          ),
+        ),
+      ];
+
+      expect(groupEvents(items, now: now).past, hasLength(1));
+    });
+
+    test("the overview wakes at a live date's end", () {
+      // Past its scheduled end, so the end a host's open gave it is what
+      // moves it.
+      final late = [
+        item(
+          'e-1',
+          occurrences: [
+            liveUntil(
+              confirmed('o-1', at(22, 19), end: at(22, 23)),
+              at(23, 23),
+            ),
+          ],
+        ),
+      ];
+      expect(nextRegroupAt(late, now: now), at(23, 23));
+      expect(nextRegroupAt(late, now: at(23, 23)), isNull);
+
+      // With its scheduled end still ahead, the next wake after the live end
+      // is that one.
+      final early = [
+        item(
+          'e-1',
+          occurrences: [
+            liveUntil(
+              confirmed('o-1', at(23, 17), end: at(23, 22)),
+              at(23, 19),
+            ),
+          ],
+        ),
+      ];
+      expect(nextRegroupAt(early, now: now), at(23, 19));
+      expect(
+        nextRegroupAt(early, now: at(23, 19)),
+        at(23, 22).add(microsecond),
+      );
+
+      // And with no start at all.
+      final undated = [
+        item(
+          'e-1',
+          occurrences: [
+            liveUntil(
+              confirmed('o-1', at(23)).copyWith(startDate: null),
+              at(24),
+            ),
+          ],
+        ),
+      ];
+      expect(nextRegroupAt(undated, now: now), at(24));
+    });
+  });
 }

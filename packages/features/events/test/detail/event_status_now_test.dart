@@ -107,6 +107,105 @@ void main() {
     });
   });
 
+  group('with live dates (#1302)', () {
+    const microsecond = Duration(microseconds: 1);
+    final muchLater = end.add(const Duration(days: 3));
+
+    EventStatus at(
+      List<EventOccurrence> dates,
+      DateTime now, [
+      EventStatus cached = EventStatus.planning,
+    ]) => eventStatusAt(eventWith(cached), dates, now: now);
+
+    test('an event with a live date is ongoing, before its start and past '
+        'its end', () {
+      final early = [liveUntil(date(start, end: end), end)];
+      expect(
+        at(early, start.subtract(const Duration(hours: 6))),
+        EventStatus.ongoing,
+      );
+      final late = [liveUntil(date(start, end: end), muchLater)];
+      expect(
+        at(late, end.add(const Duration(days: 1))),
+        EventStatus.ongoing,
+      );
+      expect(at(late, muchLater), EventStatus.completed);
+
+      // A live date with no start is all an event needs.
+      final undated = [
+        liveUntil(date(start).copyWith(startDate: null), end),
+      ];
+      expect(at(undated, start), EventStatus.ongoing);
+      expect(at(undated, end), EventStatus.planning);
+
+      // Cancelled, archived and unknown still come from the cached status.
+      for (final cached in [
+        EventStatus.cancelled,
+        EventStatus.archived,
+        EventStatus.unknown,
+      ]) {
+        expect(at(late, end, cached), cached);
+      }
+    });
+
+    test("a date a host ended early leaves the event's status to its "
+        'times', () {
+      final closed = [
+        endedAt(date(start, end: end), start.add(const Duration(hours: 1))),
+      ];
+
+      expect(
+        at(closed, end.subtract(microsecond)),
+        EventStatus.ongoing,
+      );
+      expect(at(closed, end), EventStatus.completed);
+    });
+
+    test("the page wakes at a live date's end", () {
+      final live = [liveUntil(date(start, end: end), muchLater)];
+
+      expect(
+        nextDetailBoundary(eventWith(), live, now: end),
+        muchLater,
+      );
+      expect(
+        nextDetailBoundary(eventWith(), live, now: muchLater),
+        isNull,
+      );
+      // The end comes first where a host's open set it before the end.
+      final short = [liveUntil(date(start, end: end), start)];
+      expect(
+        nextDetailBoundary(
+          eventWith(),
+          short,
+          now: start.subtract(microsecond),
+        ),
+        start,
+      );
+    });
+
+    test('the page wakes at both edges of the window a date opens in', () {
+      const halfDay = Duration(hours: 12);
+      final waiting = [
+        date(start, end: end).copyWith(liveState: OccurrenceLiveState.notOpen),
+      ];
+      DateTime? next(
+        DateTime now, [
+        EventStatus cached = EventStatus.planning,
+      ]) => nextDetailBoundary(eventWith(cached), waiting, now: now);
+
+      final opensAt = start.subtract(halfDay);
+      final closesAt = end.add(halfDay);
+      expect(next(opensAt.subtract(const Duration(days: 1))), opensAt);
+      expect(next(opensAt), start);
+      expect(next(start), end);
+      expect(next(end), closesAt);
+      expect(next(closesAt), isNull);
+      // A cancelled event offers no Open, so it waits for neither edge.
+      expect(next(opensAt, EventStatus.cancelled), isNull);
+    });
+  });
+
   group('wasCancelled', () {
     final at = DateTime.utc(2026, 11);
 

@@ -4449,6 +4449,29 @@ void main() {
       expect(offered(tester), ['Cancel event', 'Archive event']);
     });
 
+    testWidgets('an event with a live date is happening now and offers no '
+        'Archive (#1302)', (tester) async {
+      // Over by its times, and still live.
+      final over = viewed(EventStatus.completed);
+      await showStatus(
+        tester,
+        _detail(
+          event: over.snapshot.event,
+          occurrences: [
+            liveUntil(
+              over.snapshot.occurrences.single,
+              now.add(const Duration(hours: 2)),
+            ),
+          ],
+          attendance: _attending(EventRole.host),
+        ),
+      );
+
+      expect(find.text('Strategy night · Happening now'), findsOneWidget);
+      await toggleMenu(tester);
+      expect(offered(tester), ['Cancel event', 'Delete event']);
+    });
+
     testWidgets("a household admin who doesn't attend sees Cancel and no "
         'Archive', (tester) async {
       await showStatus(

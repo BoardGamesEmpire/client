@@ -1,4 +1,5 @@
 import 'package:equatable/equatable.dart';
+import 'package:events/src/detail/event_live_date.dart';
 import 'package:events/src/detail/event_status_now.dart';
 import 'package:models/domain.dart';
 
@@ -26,12 +27,12 @@ final class EventRow extends Equatable {
   final Event event;
   final EventGroup group;
 
-  /// The date the row shows, out of the dates its event counts: the soonest
-  /// that hasn't ended for an upcoming event, the latest for a past or
-  /// archived one. Those are its confirmed dates, or for a cancelled event the
-  /// dates its cancel took away, so a cancelled row shows a cancelled date
-  /// (#502). Null in planning, where the event has none, and for an archived
-  /// event with none.
+  /// The date the row shows, out of the dates its event counts: for an
+  /// upcoming event a live date (#1302), else the soonest that hasn't ended.
+  /// For a past or archived one, the latest. Those are its confirmed dates,
+  /// or for a cancelled event the dates its cancel took away, so a cancelled
+  /// row shows a cancelled date (#502). Null in planning, where the event has
+  /// none, and for an archived event with none.
   final EventOccurrence? date;
 
   /// Whether a planning row's date is being chosen, which is true of a Poll
@@ -117,10 +118,15 @@ final class EventGroups extends Equatable {
 
 /// Groups [items], the list's events in its order, against [now] (#497).
 ///
-/// Only a date with a start counts. An event with one that hasn't
-/// ended is upcoming; one whose every such date has ended is past; one with
-/// none is planning. A date has ended once its end, or its start when it has
-/// no end, is before [now], so a date ending at [now] is still upcoming.
+/// Only a date with a start counts, or one that is live. An event with one
+/// that hasn't ended is upcoming; one whose every such date has ended is
+/// past; one with none is planning. A date has ended once its end, or its
+/// start when it has no end, is before [now], so a date ending at [now] is
+/// still upcoming.
+///
+/// A live date (#1302, [isLiveAt]) hasn't ended whatever its times, and one
+/// with no start counts only while it is live, as starting at [now]. A
+/// cancelled or archived event's dates are placed by their times alone.
 ///
 /// Status decides only for an archived event, which is in the archived group
 /// and no other (#502). Otherwise the dates decide: a Poll event is created
@@ -167,7 +173,7 @@ EventGroups groupEvents(
       },
     );
 
-    final dates = _datesOf(item);
+    final dates = _datesOf(item, now: now);
     if (event.status == EventStatus.archived) {
       final latest = dates.isEmpty
           ? null
@@ -184,10 +190,12 @@ EventGroups groupEvents(
       continue;
     }
 
-    final notEnded = dates.where((d) => !d.end.isBefore(now)).toList();
+    final notEnded = dates
+        .where((d) => d.live || !d.end.isBefore(now))
+        .toList();
     if (notEnded.isNotEmpty) {
       final soonest = notEnded.reduce(
-        (a, b) => _soonestFirst(a, b) <= 0 ? a : b,
+        (a, b) => _liveFirst(a, b) <= 0 ? a : b,
       );
       upcoming.add((
         soonest,
@@ -231,27 +239,44 @@ EventGroups groupEvents(
 
 /// The first instant after [now] at which [groupEvents] over [items] answers
 /// differently (#497): just past the earliest end among the dates that
-/// haven't ended. At that instant an event moves to past, or shows its next
-/// date. Null when no date's end lies ahead, so nothing will move.
+/// haven't ended, or a live date's `endsAt` (#1302). At that instant an event
+/// moves to past or back to planning, or shows its next date. Null when no
+/// date's end lies ahead, so nothing will move.
 DateTime? nextRegroupAt(List<EventListItem> items, {required DateTime now}) {
   DateTime? earliest;
   for (final item in items) {
     // An archived event's place never moves with time.
     if (item.event.status == EventStatus.archived) continue;
-    for (final date in _datesOf(item)) {
-      if (date.end.isBefore(now)) continue;
-      if (earliest == null || date.end.isBefore(earliest)) earliest = date.end;
+    for (final date in _datesOf(item, now: now)) {
+      final DateTime moves;
+      if (date.live) {
+        // It is over at its `endsAt` itself, and nothing about it moves
+        // before then.
+        final endsAt = date.occurrence.endsAt;
+        if (endsAt == null) continue;
+        moves = endsAt;
+      } else {
+        if (date.end.isBefore(now)) continue;
+        // A date ending at an instant has not ended at it.
+        moves = date.end.add(const Duration(microseconds: 1));
+      }
+      if (earliest == null || moves.isBefore(earliest)) earliest = moves;
     }
   }
-  // A date ending at an instant has not ended at it.
-  return earliest?.add(const Duration(microseconds: 1));
+  return earliest;
 }
 
-/// A date that counts: an occurrence, its start, and when it is over, which
-/// is its end, or its start when it has none.
-typedef _Date = ({EventOccurrence occurrence, DateTime start, DateTime end});
+/// A date that counts: an occurrence, its start, its end by its times (its
+/// end, or its start when it has none), and whether it is live, which keeps it
+/// from having ended whatever those times say.
+typedef _Date = ({
+  EventOccurrence occurrence,
+  DateTime start,
+  DateTime end,
+  bool live,
+});
 
-/// [item]'s dates that count, in the occurrences' order (#502).
+/// [item]'s dates that count as of [now], in the occurrences' order (#502).
 ///
 /// An event with a `cancelledAt` counts the cancelled dates whose own
 /// `cancelledAt` is that same moment: the dates its cancel took away. A date
@@ -265,29 +290,57 @@ typedef _Date = ({EventOccurrence occurrence, DateTime start, DateTime end});
 /// cancel: its answer carries the event alone, and the dates stay as they
 /// were until the re-read lands, or for good if that read fails. Counting
 /// nothing would move the event to planning meanwhile.
-List<_Date> _datesOf(EventListItem item) {
+List<_Date> _datesOf(EventListItem item, {required DateTime now}) {
   if (item.event.cancelledAt case final lostAt?) {
     final lost = _datesWhere(
       item,
       (o) =>
           o.status == OccurrenceStatus.cancelled &&
           (o.cancelledAt?.isAtSameMomentAs(lostAt) ?? false),
+      now: now,
     );
     if (lost.isNotEmpty) return lost;
   }
-  return _datesWhere(item, (o) => o.status == OccurrenceStatus.confirmed);
+  return _datesWhere(
+    item,
+    (o) => o.status == OccurrenceStatus.confirmed,
+    now: now,
+  );
 }
 
-/// [item]'s occurrences that [counts] takes and that have a start, in their
-/// order.
+/// [item]'s occurrences that [counts] takes and that have a start or are live
+/// as of [now], in their order.
 List<_Date> _datesWhere(
   EventListItem item,
-  bool Function(EventOccurrence) counts,
-) => [
-  for (final o in item.occurrences)
-    if (o.startDate case final start? when counts(o))
-      (occurrence: o, start: start, end: o.endDate ?? start),
-];
+  bool Function(EventOccurrence) counts, {
+  required DateTime now,
+}) {
+  // Cached dates can still read live after the event was cancelled, and a
+  // cancelled event stays where it was.
+  final takesLive =
+      item.event.cancelledAt == null &&
+      item.event.status != EventStatus.cancelled &&
+      item.event.status != EventStatus.archived;
+
+  final dates = <_Date>[];
+  for (final o in item.occurrences) {
+    if (!counts(o)) continue;
+    final live = takesLive && isLiveAt(o, now);
+    final start = o.startDate ?? (live ? now : null);
+    if (start == null) continue;
+
+    final end = o.endDate ?? start;
+    dates.add((occurrence: o, start: start, end: end, live: live));
+  }
+  return dates;
+}
+
+/// Orders dates a row could show: a live one first (#1302), then as
+/// [_soonestFirst] orders them.
+int _liveFirst(_Date a, _Date b) {
+  if (a.live != b.live) return a.live ? -1 : 1;
+  return _soonestFirst(a, b);
+}
 
 /// Orders dates by start, earliest first. Two that start at the same instant
 /// keep the server's order, sortOrder then id, as [_latestFirst]'s do.
