@@ -1,0 +1,281 @@
+{
+  "@@locale": "en",
+  "linkedAccountsTitle": "Linked accounts",
+  "@linkedAccountsTitle": {
+    "description": "Title of the page listing the user's accounts at other services, such as BoardGameGeek, and the Settings entry that opens it."
+  },
+  "linkedAccountsSettingsSubtitle": "Your accounts at other sites, linked on {serverName}",
+  "@linkedAccountsSettingsSubtitle": {
+    "description": "Subtitle of the Settings entry. {serverName} is the server the accounts are linked on.",
+    "placeholders": {
+      "serverName": {
+        "type": "String",
+        "example": "Family games"
+      }
+    }
+  },
+  "linkedAccountsLoading": "Loading your linked accounts",
+  "@linkedAccountsLoading": {
+    "description": "Read by screen readers while the list loads."
+  },
+  "linkedAccountsLoadFailed": "Couldn't load your linked accounts",
+  "@linkedAccountsLoadFailed": {
+    "description": "Title shown when the list can't be read."
+  },
+  "linkedAccountsLoadFailedBody": "Check your connection and try again.",
+  "@linkedAccountsLoadFailedBody": {
+    "description": "What to do when the list can't be read."
+  },
+  "linkedAccountsRetry": "Try again",
+  "@linkedAccountsRetry": {
+    "description": "Button that reads the list again."
+  },
+  "linkedAccountsYours": "Your accounts",
+  "@linkedAccountsYours": {
+    "description": "Heading over the accounts the user has linked."
+  },
+  "linkedAccountsNone": "You haven't linked any accounts.",
+  "@linkedAccountsNone": {
+    "description": "Shown under the heading when the user has linked no account."
+  },
+  "linkedAccountsNotOffered": "This server can't link accounts right now. A server admin has to turn on a DataGateway that can.",
+  "@linkedAccountsNotOffered": {
+    "description": "Shown when the user has no linked account and the server offers none to link. DataGateway is the app's name for a source of game data a server admin turns on."
+  },
+  "linkedAccountsLinkedOn": "Linked {date}",
+  "@linkedAccountsLinkedOn": {
+    "description": "On an account's row: the day it was linked.",
+    "placeholders": {
+      "date": {
+        "type": "DateTime",
+        "format": "yMMMMd"
+      }
+    }
+  },
+  "linkedAccountsUnverified": "Unverified: {upstream} can't confirm this account is yours.",
+  "@linkedAccountsUnverified": {
+    "description": "On an account's row when nothing proves the account is the user's. {upstream} is the service's name.",
+    "placeholders": {
+      "upstream": {
+        "type": "String",
+        "example": "BoardGameGeek"
+      }
+    }
+  },
+  "linkedAccountsViewProfile": "View profile",
+  "@linkedAccountsViewProfile": {
+    "description": "Button on an account's row that opens its public page at the other service."
+  },
+  "linkedAccountsViewProfileSemantics": "View profile of {name} at {upstream}",
+  "@linkedAccountsViewProfileSemantics": {
+    "description": "Screen reader name of the View profile button. It starts with the button's visible words.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "BGFan"
+      },
+      "upstream": {
+        "type": "String",
+        "example": "BoardGameGeek"
+      }
+    }
+  },
+  "linkedAccountsUnlink": "Unlink",
+  "@linkedAccountsUnlink": {
+    "description": "Button on an account's row that removes the link."
+  },
+  "linkedAccountsUnlinkSemantics": "Unlink {upstream}",
+  "@linkedAccountsUnlinkSemantics": {
+    "description": "Screen reader name of an Unlink button. It starts with the button's visible word.",
+    "placeholders": {
+      "upstream": {
+        "type": "String",
+        "example": "BoardGameGeek"
+      }
+    }
+  },
+  "linkedAccountsUnlinking": "Unlinking…",
+  "@linkedAccountsUnlinking": {
+    "description": "The Unlink button while the link is being removed."
+  },
+  "linkedAccountsUnlinkTitle": "Unlink your {upstream} account?",
+  "@linkedAccountsUnlinkTitle": {
+    "description": "Title of the dialog that confirms an unlink.",
+    "placeholders": {
+      "upstream": {
+        "type": "String",
+        "example": "BoardGameGeek"
+      }
+    }
+  },
+  "linkedAccountsUnlinkTitleUnknown": "Unlink your account at another site?",
+  "@linkedAccountsUnlinkTitleUnknown": {
+    "description": "Title of the dialog that confirms an unlink, for a service this app has no name for."
+  },
+  "linkedAccountsUnlinkBody": "This deletes the link and its sync history from this server. Games already in your collection stay, and nothing changes at {upstream}.",
+  "@linkedAccountsUnlinkBody": {
+    "description": "Body of the dialog that confirms an unlink. {upstream} is the service's name.",
+    "placeholders": {
+      "upstream": {
+        "type": "String",
+        "example": "BoardGameGeek"
+      }
+    }
+  },
+  "linkedAccountsCancel": "Cancel",
+  "@linkedAccountsCancel": {
+    "description": "Closes the unlink dialog without unlinking."
+  },
+  "linkedAccountsLinkHeading": "Link a BoardGameGeek account",
+  "@linkedAccountsLinkHeading": {
+    "description": "Heading over the form that links a BoardGameGeek account."
+  },
+  "linkedAccountsLinkUnverifiedNote": "BoardGameGeek has no way to confirm an account is yours, so the link is marked unverified.",
+  "@linkedAccountsLinkUnverifiedNote": {
+    "description": "Note above the BoardGameGeek username field."
+  },
+  "linkedAccountsLinkPasswordNote": "This server never asks for your BoardGameGeek password.",
+  "@linkedAccountsLinkPasswordNote": {
+    "description": "Note above the BoardGameGeek username field."
+  },
+  "linkedAccountsLinkPrivateNote": "Details BoardGameGeek keeps private, such as the price you paid, when you got a game and where you keep it, are entered here instead.",
+  "@linkedAccountsLinkPrivateNote": {
+    "description": "Note above the BoardGameGeek username field: details that can't be brought over from BoardGameGeek are typed into this app."
+  },
+  "linkedAccountsUsername": "BoardGameGeek username",
+  "@linkedAccountsUsername": {
+    "description": "Label of the field for the user's BoardGameGeek username."
+  },
+  "linkedAccountsUsernameRequired": "Enter your BoardGameGeek username.",
+  "@linkedAccountsUsernameRequired": {
+    "description": "Field error when the username is empty."
+  },
+  "linkedAccountsUsernameTooLong": "Use 64 characters or fewer.",
+  "@linkedAccountsUsernameTooLong": {
+    "description": "Field error when the username is too long."
+  },
+  "linkedAccountsUsernameInvalid": "Remove the hidden character from the username.",
+  "@linkedAccountsUsernameInvalid": {
+    "description": "Field error when the username holds an invisible character, usually from pasting."
+  },
+  "linkedAccountsPolicy": "Privacy policy",
+  "@linkedAccountsPolicy": {
+    "description": "Link to the server's privacy policy, above the Link account button."
+  },
+  "linkedAccountsPolicyUpdated": "Last changed {date}",
+  "@linkedAccountsPolicyUpdated": {
+    "description": "Under the privacy policy link: the day the policy last changed.",
+    "placeholders": {
+      "date": {
+        "type": "DateTime",
+        "format": "yMMMMd"
+      }
+    }
+  },
+  "linkedAccountsLink": "Link account",
+  "@linkedAccountsLink": {
+    "description": "Button that links the BoardGameGeek account typed in the field."
+  },
+  "linkedAccountsLinkWaitNote": "Linking can take up to a minute.",
+  "@linkedAccountsLinkWaitNote": {
+    "description": "Note just above the Link account button, shown before and during a link."
+  },
+  "linkedAccountsLinking": "Linking…",
+  "@linkedAccountsLinking": {
+    "description": "The Link account button while the link is being made. Keep it short: a busy button's label is one line."
+  },
+  "linkedAccountsLinked": "Linked {name} at {upstream}.",
+  "@linkedAccountsLinked": {
+    "description": "Banner after an account is linked. {name} is the account's name as the service spells it.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "BGFan"
+      },
+      "upstream": {
+        "type": "String",
+        "example": "BoardGameGeek"
+      }
+    }
+  },
+  "linkedAccountsUnlinked": "Unlinked your {upstream} account.",
+  "@linkedAccountsUnlinked": {
+    "description": "Banner after an account is unlinked.",
+    "placeholders": {
+      "upstream": {
+        "type": "String",
+        "example": "BoardGameGeek"
+      }
+    }
+  },
+  "linkedAccountsUnlinkedUnknown": "Unlinked your account at another site.",
+  "@linkedAccountsUnlinkedUnknown": {
+    "description": "Banner after an account is unlinked, for a service this app has no name for."
+  },
+  "linkedAccountsLinkFailedTitle": "The account wasn't linked",
+  "@linkedAccountsLinkFailedTitle": {
+    "description": "Title of the banner when a link fails."
+  },
+  "linkedAccountsUnlinkFailedTitle": "The account wasn't unlinked",
+  "@linkedAccountsUnlinkFailedTitle": {
+    "description": "Title of the banner when an unlink fails."
+  },
+  "linkedAccountsUnconfirmedTitle": "Couldn't confirm the change",
+  "@linkedAccountsUnconfirmedTitle": {
+    "description": "Title of the banner when nothing says whether a link or unlink happened."
+  },
+  "linkedAccountsUnconfirmed": "The server didn't answer. Check your connection, then open this page again to see your linked accounts.",
+  "@linkedAccountsUnconfirmed": {
+    "description": "Banner when nothing says whether a link or unlink happened."
+  },
+  "linkedAccountsErrorUnknownUsername": "BoardGameGeek has no user with that name. Check the spelling.",
+  "@linkedAccountsErrorUnknownUsername": {
+    "description": "Why a link failed: BoardGameGeek knows no such username."
+  },
+  "linkedAccountsErrorThrottled": "BoardGameGeek is getting too many requests. Try again in {seconds, plural, =1{1 second} other{{seconds} seconds}}.",
+  "@linkedAccountsErrorThrottled": {
+    "description": "Why a link failed, with how long to wait.",
+    "placeholders": {
+      "seconds": {
+        "type": "int",
+        "example": "30"
+      }
+    }
+  },
+  "linkedAccountsErrorThrottledNoWait": "BoardGameGeek is getting too many requests. Try again later.",
+  "@linkedAccountsErrorThrottledNoWait": {
+    "description": "Why a link failed, when no wait is known."
+  },
+  "linkedAccountsErrorUnreachable": "BoardGameGeek couldn't be reached, or took too long to answer. Try again later.",
+  "@linkedAccountsErrorUnreachable": {
+    "description": "Why a link failed."
+  },
+  "linkedAccountsErrorNotLinkable": "No DataGateway on this server can look up BoardGameGeek accounts. A server admin has to turn one on.",
+  "@linkedAccountsErrorNotLinkable": {
+    "description": "Why a link failed: the server can't link BoardGameGeek accounts at present. DataGateway is the app's name for a source of game data."
+  },
+  "linkedAccountsErrorAlreadyLinked": "You already have a BoardGameGeek account linked. Unlink it first.",
+  "@linkedAccountsErrorAlreadyLinked": {
+    "description": "Why a link failed: the user already has one."
+  },
+  "linkedAccountsErrorForbidden": "Only a registered user who is signed in can link an account.",
+  "@linkedAccountsErrorForbidden": {
+    "description": "Why a link failed: a guest, or a signed-out user, can't link one."
+  },
+  "linkedAccountsErrorGeneric": "Something went wrong. Try again.",
+  "@linkedAccountsErrorGeneric": {
+    "description": "Why a link or unlink failed, when nothing more is known."
+  },
+  "linkedAccountsDismiss": "Dismiss",
+  "@linkedAccountsDismiss": {
+    "description": "Closes a banner."
+  },
+  "linkedAccountsUnknownUpstream": "another site",
+  "@linkedAccountsUnknownUpstream": {
+    "description": "Stands in for a service this app has no name for, inside a sentence."
+  },
+  "linkedAccountsUnknownUpstreamTitle": "Another site",
+  "@linkedAccountsUnknownUpstreamTitle": {
+    "description": "Stands in for a service this app has no name for, as an account row's title."
+  }
+}

@@ -1,6 +1,7 @@
 import 'package:freezed_annotation/freezed_annotation.dart';
 
 import 'package:models/src/domain/server/provider_linking_policy_converter.dart';
+import 'package:models/src/domain/server/root_relative_path.dart';
 import 'package:models/src/domain/server/server_auth_strategy.dart';
 import 'package:models/src/domain/system_settings/system_settings.dart';
 
@@ -133,15 +134,8 @@ abstract class ServerIdentity with _$ServerIdentity {
   /// [privacyPolicyEndpoint] when it is a root-relative path (starts with `/`,
   /// not `//`), otherwise null. A document that names another host would send
   /// the request away from the server, so no link is shown for it (#593).
-  String? get privacyPolicyEndpointOrNull {
-    final endpoint = privacyPolicyEndpoint;
-    if (endpoint == null ||
-        !endpoint.startsWith('/') ||
-        endpoint.startsWith('//')) {
-      return null;
-    }
-    return endpoint;
-  }
+  String? get privacyPolicyEndpointOrNull =>
+      rootRelativePathOrNull(privacyPolicyEndpoint);
 
   /// Whether email/password authentication is advertised by this server.
   bool get hasEmailAndPassword =>

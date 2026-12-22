@@ -51,6 +51,7 @@ void main() {
     ManagerServerAddScreenBuilder? managerServerAddBuilder,
     SettingsScreenBuilder? settingsBuilder,
     PrivacyPolicyScreenBuilder? privacyPolicyBuilder,
+    LinkedAccountsScreenBuilder? linkedAccountsBuilder,
   }) async {
     whenListen(
       cubit,
@@ -80,6 +81,7 @@ void main() {
       managerServerAddBuilder: managerServerAddBuilder,
       settingsBuilder: settingsBuilder,
       privacyPolicyBuilder: privacyPolicyBuilder,
+      linkedAccountsBuilder: linkedAccountsBuilder,
     );
     // go_router does not own the listenable; dispose the router first (it
     // removes its listener during dispose) then the listenable.
@@ -1329,11 +1331,46 @@ void main() {
     });
   });
 
+  group('buildAppRouter — linked accounts (#1051)', () {
+    testWidgets('is under Settings, so Back returns there', (tester) async {
+      final router = await pumpRouter(
+        tester,
+        initialState: const AppBootstrapReady(),
+        settingsBuilder: (_) => const Scaffold(body: Text('The settings')),
+        linkedAccountsBuilder: (_) =>
+            const Scaffold(body: Text('The accounts')),
+      );
+
+      router.go(AppRoutes.settingsLinkedAccounts);
+      await tester.pumpAndSettle();
+      expect(find.text('The accounts'), findsOneWidget);
+
+      router.pop();
+      await tester.pumpAndSettle();
+      expect(router.state.uri.path, AppRoutes.settings);
+      expect(find.text('The settings'), findsOneWidget);
+    });
+
+    testWidgets('falls back to the placeholder when the composition cannot '
+        'back it', (tester) async {
+      final router = await pumpRouter(
+        tester,
+        initialState: const AppBootstrapReady(),
+        linkedAccountsBuilder: (_) => null,
+      );
+
+      router.go(AppRoutes.settingsLinkedAccounts);
+      await tester.pumpAndSettle();
+
+      expect(find.byType(NotYetAvailableScreen), findsOneWidget);
+    });
+  });
+
   // #593: the privacy policy is for reading before a reader has any account,
   // so it opens while the app waits for sign-in, and once signed in. Before a
   // server is chosen there is no policy to read.
   group('buildAppRouter — the privacy policy (#593)', () {
-    Widget policy(BuildContext context) =>
+    Widget policy(BuildContext context, {String? fallbackEndpoint}) =>
         const Scaffold(body: Text('The policy'));
 
     testWidgets('opens while waiting for sign-in, and Back returns', (
@@ -1513,7 +1550,7 @@ void main() {
       final router = await pumpRouter(
         tester,
         initialState: const AppBootstrapReady(),
-        privacyPolicyBuilder: (_) => null,
+        privacyPolicyBuilder: (_, {fallbackEndpoint}) => null,
       );
 
       router.go(AppRoutes.privacyPolicy);
@@ -1522,6 +1559,36 @@ void main() {
       expect(router.state.uri.path, AppRoutes.privacyPolicy);
       expect(find.byType(RouteNotFoundScreen), findsOneWidget);
     });
+
+    // #1051: Linked accounts hands the address its list named to a server
+    // whose identity names none.
+    for (final (name, extra, handed) in <(String, Object?, String?)>[
+      ('a String extra', '/api/privacy-policy', '/api/privacy-policy'),
+      ('no extra', null, null),
+      ('an extra that is not a String', 42, null),
+    ]) {
+      testWidgets('hands the builder $name as the fallback endpoint', (
+        tester,
+      ) async {
+        final fallbacks = <String?>[];
+        final router = await pumpRouter(
+          tester,
+          initialState: const AppBootstrapReady(),
+          privacyPolicyBuilder: (context, {fallbackEndpoint}) {
+            fallbacks.add(fallbackEndpoint);
+            return const Scaffold(body: Text('The policy'));
+          },
+        );
+
+        unawaited(
+          router.push<void>(AppRoutes.privacyPolicy, extra: extra),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text('The policy'), findsOneWidget);
+        expect(fallbacks.toSet(), {handed});
+      });
+    }
 
     group('a web cold load at the policy', () {
       Future<GoRouter> coldLoadAt(
