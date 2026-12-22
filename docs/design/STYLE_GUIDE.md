@@ -763,7 +763,8 @@ A link opens a page in the app from words that are content as well, where a
 button beside them would only repeat them. The quick looks' titles are the
 first: Home's and an event's each open the game's page (#798, #1279), and so
 does a collection entry's title (#1207). A link out of the app, in a
-description's Markdown, is a span in body text, and not this.
+description's Markdown, is a span in body text: it takes this look and none
+of the rest (#1390).
 
 - **A game's name is the way to its page.** Wherever a screen or pop-up
   names a game and could offer a button to open the game's page, the title

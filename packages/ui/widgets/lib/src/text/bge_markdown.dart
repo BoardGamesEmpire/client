@@ -27,6 +27,14 @@ import 'package:markdown/markdown.dart' as md;
 /// probe confirmed. Only `http`, `https` and `mailto` are passed on to
 /// [onOpenLink]; any other tap does nothing.
 ///
+/// A link is drawn as an in-app one is (`STYLE_GUIDE.md` §4, *Links*): in
+/// `primary` and underlined in it, or `onSurface` in high contrast (#1390).
+///
+/// ## Task boxes
+///
+/// A task's box is drawn in `onSurface` and says whether it is checked. It
+/// has no label: the item's text follows it.
+///
 /// ## Images
 ///
 /// An `http` or `https` image is fetched, falling back to an HTML element on
@@ -117,7 +125,20 @@ class BgeMarkdown extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final styleSheet = MarkdownStyleSheet.fromTheme(Theme.of(context));
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    // `primary` falls short of 7:1 on a container, as it does for a title's
+    // link.
+    final linkColour = MediaQuery.highContrastOf(context)
+        ? scheme.onSurface
+        : scheme.primary;
+    final styleSheet = MarkdownStyleSheet.fromTheme(theme).copyWith(
+      a: TextStyle(
+        color: linkColour,
+        decoration: TextDecoration.underline,
+        decorationColor: linkColour,
+      ),
+    );
     final base = headingBaseLevel;
     void openLink(String? href) {
       final uri = openableLink(href);
@@ -140,6 +161,19 @@ class BgeMarkdown extends StatelessWidget {
             ),
       },
       onTapLink: (text, href, title) => openLink(href),
+      checkboxBuilder: (checked) => Semantics(
+        // A node of its own, or the item's text would become its label.
+        container: true,
+        checked: checked,
+        child: Padding(
+          padding: styleSheet.listBulletPadding!,
+          child: Icon(
+            checked ? Icons.check_box : Icons.check_box_outline_blank,
+            size: styleSheet.checkbox!.fontSize,
+            color: scheme.onSurface,
+          ),
+        ),
+      ),
       imageBuilder: (uri, title, alt) => _MarkdownImage(
         uri: uri,
         alt: alt,

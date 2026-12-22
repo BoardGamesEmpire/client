@@ -1,3 +1,5 @@
+import 'dart:ui' show CheckedState;
+
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart';
@@ -15,16 +17,25 @@ void main() {
     String markdown, {
     bool loadsImages = true,
     int? headingBaseLevel,
+    ThemeData? theme,
+    bool highContrast = false,
   }) => tester.pumpWidget(
     MaterialApp(
-      theme: BgeTheme.light(),
-      home: Scaffold(
-        body: BgeMarkdown(
-          markdown: markdown,
-          onOpenLink: opened.add,
-          imageAltLabel: (alt) => 'Picture: $alt',
-          loadsImages: loadsImages,
-          headingBaseLevel: headingBaseLevel,
+      // Two themes in one test would be animated between.
+      key: ValueKey((theme, highContrast)),
+      theme: theme ?? BgeTheme.light(),
+      home: Builder(
+        builder: (context) => MediaQuery(
+          data: MediaQuery.of(context).copyWith(highContrast: highContrast),
+          child: Scaffold(
+            body: BgeMarkdown(
+              markdown: markdown,
+              onOpenLink: opened.add,
+              imageAltLabel: (alt) => 'Picture: $alt',
+              loadsImages: loadsImages,
+              headingBaseLevel: headingBaseLevel,
+            ),
+          ),
         ),
       ),
     ),
@@ -47,6 +58,126 @@ void main() {
         return true;
       });
     }
+  }
+
+  /// The style the text [text] is drawn in, as the paragraph resolves it.
+  TextStyle drawnStyle(WidgetTester tester, String text) {
+    TextStyle? found;
+    void walk(InlineSpan span, TextStyle inherited) {
+      final style = inherited.merge(span.style);
+      if (span is! TextSpan) return;
+      if (span.text == text) found = style;
+      for (final child in span.children ?? const <InlineSpan>[]) {
+        walk(child, style);
+      }
+    }
+
+    for (final element in find.byType(RichText).evaluate()) {
+      walk((element.widget as RichText).text, const TextStyle());
+    }
+    return found!;
+  }
+
+  final themes = <String, ({ThemeData theme, bool highContrast})>{
+    'light': (theme: BgeTheme.light(), highContrast: false),
+    'dark': (theme: BgeTheme.dark(), highContrast: false),
+    'high-contrast light': (
+      theme: BgeTheme.highContrastLight(),
+      highContrast: true,
+    ),
+    'high-contrast dark': (
+      theme: BgeTheme.highContrastDark(),
+      highContrast: true,
+    ),
+  };
+
+  for (final MapEntry(key: name, value: (:theme, :highContrast))
+      in themes.entries) {
+    group('BgeMarkdown in $name', () {
+      final scheme = theme.colorScheme;
+
+      testWidgets('a link holds its contrast on every surface it sits on', (
+        tester,
+      ) async {
+        await show(
+          tester,
+          '[a](https://example.com)',
+          theme: theme,
+          highContrast: highContrast,
+        );
+
+        final colour = drawnStyle(tester, 'a').color!;
+        for (final surface in [
+          scheme.surface,
+          scheme.surfaceContainerLow,
+          scheme.surfaceContainerHigh,
+        ]) {
+          expect(
+            Wcag.contrastRatio(colour, surface),
+            greaterThanOrEqualTo(highContrast ? 7 : 4.5),
+          );
+        }
+      });
+
+      testWidgets('a link is underlined in its own colour', (tester) async {
+        await show(
+          tester,
+          'A [body](https://example.com)\n\n'
+          '# A [heading](https://example.com)\n\n'
+          '> A [quote](https://example.com)',
+          theme: theme,
+          highContrast: highContrast,
+          headingBaseLevel: 2,
+        );
+
+        for (final text in ['body', 'heading', 'quote']) {
+          final style = drawnStyle(tester, text);
+          expect(style.decoration, TextDecoration.underline, reason: text);
+          expect(style.decorationColor, style.color, reason: text);
+        }
+        for (final text in ['body', 'heading']) {
+          expect(
+            drawnStyle(tester, text).color,
+            highContrast ? scheme.onSurface : scheme.primary,
+            reason: text,
+          );
+        }
+      });
+
+      testWidgets('a task box holds 3:1 and says its state', (tester) async {
+        final handle = tester.ensureSemantics();
+        await show(
+          tester,
+          '- [x] a\n- [ ] b',
+          theme: theme,
+          highContrast: highContrast,
+        );
+
+        for (final (icon, checked) in [
+          (Icons.check_box, CheckedState.isTrue),
+          (Icons.check_box_outline_blank, CheckedState.isFalse),
+        ]) {
+          final colour = tester.widget<Icon>(find.byIcon(icon)).color!;
+          for (final surface in [
+            scheme.surface,
+            scheme.surfaceContainerLow,
+            scheme.surfaceContainerHigh,
+            scheme.surfaceContainerHighest,
+          ]) {
+            expect(
+              Wcag.contrastRatio(colour, surface),
+              greaterThanOrEqualTo(3),
+            );
+          }
+          final data = tester
+              .getSemantics(find.byIcon(icon))
+              .getSemanticsData();
+          expect(data.flagsCollection.isChecked, checked);
+          expect(data.label, isEmpty);
+        }
+        handle.dispose();
+      });
+    });
   }
 
   group('BgeMarkdown', () {
