@@ -121,6 +121,7 @@ workspace:
   - packages/features/household
   - packages/features/invites
   - packages/features/language_picker
+  - packages/features/linked_accounts
   - packages/features/notifications
   - packages/features/privacy_policy
   - packages/features/profile
