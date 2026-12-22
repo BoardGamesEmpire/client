@@ -26,6 +26,7 @@ import '../support/event_list_items.dart';
 import '../support/fake_event_invite_server.dart';
 import '../support/fake_event_remote.dart';
 import '../support/held_through_read.dart';
+import '../support/holding_cache.dart';
 
 class _MockEventRepository extends Mock implements EventRepository {}
 
@@ -252,13 +253,7 @@ void main() {
     analytics = RecordedAnalytics();
     heldRead = null;
     when(() => repository.watchEvent(any())).thenAnswer((_) => cache.stream);
-    when(
-      () => repository.cacheEvent(
-        any(),
-        source: any(named: 'source'),
-        ticket: any(named: 'ticket'),
-      ),
-    ).thenAnswer((_) async => true);
+    holdsWhatItCaches(repository);
     when(() => repository.lastWrite(any())).thenAnswer((_) async => 7);
     when(
       () => repository.forgetEvent(

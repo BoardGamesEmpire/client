@@ -101,11 +101,12 @@ enum EventDetailReadOutcome {
 /// [rosterWithheld] says a read that succeeded carried an empty roster, one
 /// the viewer may not see, which the cache can't keep (`EventDetailBloc`
 /// has why). [carriedOccurrencePolicies] says it carried the event's policy
-/// and its dates' own policies, which the cache then holds as read (#1063);
-/// a read refused the policy carries neither. [cacheWritten] says the
-/// cache wrote what a read that succeeded carried, which it doesn't for an
-/// event the sync queue owns (`EventRepository.cacheEvent`), so that only a
-/// written read waits for the cache to answer (#1063). [cacheHolds] says
+/// and its dates' own policies (#1063); a read refused the policy
+/// carries neither. [cacheHoldsOccurrencePolicies] says the cache held the
+/// dates' policies as read once that read's write was made, so that only then
+/// does the bloc wait for the cache to answer with them (#1063). It doesn't
+/// for an event the sync queue owns, or where a date's rules were saved since
+/// the read went out (#1359). [cacheHolds] says
 /// the cache held the event for this user once the read's write was made,
 /// whether or not it took the read's details: a read the cache refused
 /// outright, as for an event deleted or forgotten after its request went
@@ -118,7 +119,7 @@ final class EventDetailReadSettled extends EventDetailEvent {
     required this.eventId,
     this.rosterWithheld = false,
     this.carriedOccurrencePolicies = false,
-    this.cacheWritten = false,
+    this.cacheHoldsOccurrencePolicies = false,
     this.cacheHolds = false,
   });
 
@@ -126,7 +127,7 @@ final class EventDetailReadSettled extends EventDetailEvent {
   final String eventId;
   final bool rosterWithheld;
   final bool carriedOccurrencePolicies;
-  final bool cacheWritten;
+  final bool cacheHoldsOccurrencePolicies;
   final bool cacheHolds;
 
   @override
@@ -135,7 +136,7 @@ final class EventDetailReadSettled extends EventDetailEvent {
     eventId,
     rosterWithheld,
     carriedOccurrencePolicies,
-    cacheWritten,
+    cacheHoldsOccurrencePolicies,
     cacheHolds,
   ];
 }

@@ -15,7 +15,8 @@ import '../support/fixed_clock.dart';
 // its ticket as its request goes out, a write's answer takes one when it
 // arrives, and a copy older than the newest one that touched the same part of
 // the event is skipped, whatever order the copies reach the cache in. An
-// event has three parts: its details, its roster and the viewer's own answer.
+// event has four parts: its details, the rules only a detail read carries, its
+// roster and the viewer's own answer.
 // A forget or a delete is a removal kept for the session: an older copy no
 // longer brings the event back.
 
@@ -61,11 +62,13 @@ void main() {
     EventAttendee? otherRow,
     List<EventOccurrence>? occurrences,
     EventPolicy? policy,
+    List<EventOccurrencePolicy>? occurrencePolicies,
   }) => testSnapshot(
     'e-1',
     title: title,
     occurrences: occurrences,
     policy: policy,
+    occurrencePolicies: occurrencePolicies,
     attendees: [me(answer), otherRow ?? other()],
     attendance: EventAttendance.fromAttendee(me(answer)),
   );
@@ -83,6 +86,10 @@ void main() {
     policy: policy,
     attendance: EventAttendance.fromAttendee(me(answer)),
   );
+
+  /// `e-1`'s date's own rules, seating [seats].
+  EventOccurrencePolicy rule(int seats) =>
+      testOccurrencePolicy('e-1-o1').copyWith(maxAttendees: seats);
 
   Future<bool> cacheDetail(
     EventSnapshot snapshot,
@@ -889,6 +896,198 @@ void main() {
         expect(await title(), 'Cached');
       },
     );
+  });
+
+  group('the rules only a detail read carries (#1359)', () {
+    test('a detail read a newer page overtakes still caches the rule lists and '
+        "the dates' rules (#1359)", () async {
+      final read = repo.readTicket();
+      final listed = listedPolicy(testPolicy()).copyWith(maxAttendees: 20);
+      await cachePage(page(title: 'Newer', policy: listed), repo.readTicket());
+
+      final wrote = await cacheDetail(
+        detail(policy: testPolicy(), occurrencePolicies: [rule(6)]),
+        read,
+      );
+
+      final cached = (await repo.getEvent('e-1'))!;
+      expect(wrote, isFalse, reason: "the details are the newer page's");
+      expect(cached.event.title, 'Newer');
+      expect(cached.policy!.maxAttendees, 20);
+      expect(
+        cached.policy!.allowedCategoryIds,
+        testPolicy().allowedCategoryIds,
+      );
+      expect(cached.occurrencePolicies, [rule(6)]);
+    });
+
+    test(
+      'it inserts its own policy where the newer page carried none',
+      () async {
+        final read = repo.readTicket();
+        await cachePage(page(), repo.readTicket());
+        await cacheDetail(
+          detail(policy: testPolicy(), occurrencePolicies: const []),
+          read,
+        );
+        expect((await repo.getEvent('e-1'))!.policy, testPolicy());
+        expect((await repo.getEvent('e-1'))!.occurrencePolicies, isEmpty);
+      },
+    );
+
+    test(
+      "the dates' rules are not known where a newer page added a date",
+      () async {
+        final read = repo.readTicket();
+        await cachePage(
+          page(
+            policy: listedPolicy(testPolicy()),
+            occurrences: [
+              testOccurrence('e-1-o1'),
+              testOccurrence('e-1-o2', sortOrder: 1),
+            ],
+          ),
+          repo.readTicket(),
+        );
+        await cacheDetail(
+          detail(policy: testPolicy(), occurrencePolicies: [rule(6)]),
+          read,
+        );
+        final cached = (await repo.getEvent('e-1'))!;
+        expect(cached.occurrencePolicies, isNull);
+        // The event's own rule lists are the read's all the same.
+        expect(
+          cached.policy!.allowedCategoryIds,
+          testPolicy().allowedCategoryIds,
+        );
+      },
+    );
+
+    test(
+      "an older detail read does not overwrite a newer one's rules",
+      () async {
+        final older = repo.readTicket();
+        await cacheDetail(
+          detail(policy: testPolicy(), occurrencePolicies: [rule(9)]),
+          repo.readTicket(),
+        );
+        await cacheDetail(
+          detail(policy: testPolicy(), occurrencePolicies: [rule(6)]),
+          older,
+        );
+        expect((await repo.getEvent('e-1'))!.occurrencePolicies, [rule(9)]);
+      },
+    );
+
+    test(
+      'a saved date rule is not rolled back by a detail read sent before it, '
+      'whose details still land',
+      () async {
+        await cacheDetail(
+          detail(policy: testPolicy(), occurrencePolicies: [rule(6)]),
+          repo.readTicket(),
+        );
+        final read = repo.readTicket();
+        expect(
+          await repo.cacheOccurrencePolicy(eventId: 'e-1', policy: rule(3)),
+          isTrue,
+        );
+        await cacheDetail(
+          detail(
+            title: 'Renamed',
+            policy: testPolicy().copyWith(allowedCategoryIds: const ['old']),
+            occurrencePolicies: [rule(6)],
+          ),
+          read,
+        );
+        final cached = (await repo.getEvent('e-1'))!;
+        expect(cached.event.title, 'Renamed');
+        expect(cached.occurrencePolicies, [rule(3)]);
+        expect(
+          cached.policy!.allowedCategoryIds,
+          testPolicy().allowedCategoryIds,
+        );
+      },
+    );
+
+    test("the dates' rules land over a newer page's policy where the read "
+        'carries no rule lists', () async {
+      final read = repo.readTicket();
+      final listed = listedPolicy(testPolicy());
+      await cachePage(page(policy: listed), repo.readTicket());
+      await cacheDetail(
+        detail(policy: listed, occurrencePolicies: [rule(6)]),
+        read,
+      );
+      final cached = (await repo.getEvent('e-1'))!;
+      expect(cached.occurrencePolicies, [rule(6)]);
+      expect(cached.policy, listed);
+    });
+
+    test("a create's answer that carries no rules leaves them to an older "
+        'detail read', () async {
+      // Its `allParts` admits a roster the snapshot has none of, never rules.
+      final read = repo.readTicket();
+      await repo.reconcileCreatedEvent(
+        page(policy: listedPolicy(testPolicy())),
+        localId: 'e-1',
+        deleted: false,
+      );
+      await cacheDetail(
+        detail(policy: testPolicy(), occurrencePolicies: [rule(6)]),
+        read,
+      );
+      expect((await repo.getEvent('e-1'))!.occurrencePolicies, [rule(6)]);
+    });
+
+    test("a policy edit's answer a newer page refuses records neither "
+        'part', () async {
+      // A detail read still out, sent before the edit.
+      final read = repo.readTicket();
+      // A page ticketed past the edit's own, as one that went out and landed
+      // while the edit's write waited for the database.
+      await cachePage(page(policy: listedPolicy(testPolicy())), 1000);
+
+      expect(
+        await repo.cacheEventPolicy(testPolicy().copyWith(maxAttendees: 3)),
+        isFalse,
+      );
+      expect((await repo.getEvent('e-1'))!.policy!.maxAttendees, 8);
+
+      // Had the refused edit recorded `rules`, this older read would lose them.
+      await cacheDetail(
+        detail(policy: testPolicy(), occurrencePolicies: [rule(6)]),
+        read,
+      );
+      expect((await repo.getEvent('e-1'))!.occurrencePolicies, [rule(6)]);
+    });
+
+    test(
+      'a saved date rule writes nothing over an event held as removed',
+      () async {
+        await cacheDetail(detail(policy: testPolicy()), repo.readTicket());
+        await repo.removeDeletedEvent('e-1');
+        expect(
+          await repo.cacheOccurrencePolicy(eventId: 'e-1', policy: rule(3)),
+          isFalse,
+        );
+      },
+    );
+
+    test('a 404 forgets an event whose only write since was a date rule read '
+        'before it', () async {
+      await cacheDetail(detail(policy: testPolicy()), repo.readTicket());
+      final mark = await repo.lastWrite('e-1');
+      await repo.cacheOccurrencePolicy(eventId: 'e-1', policy: rule(3));
+      expect(
+        await repo.forgetEvent(
+          'e-1',
+          lastWrite: mark,
+          ticket: repo.readTicket(),
+        ),
+        isTrue,
+      );
+    });
   });
 
   group('a forget or a delete is kept for the session (#589)', () {

@@ -341,6 +341,11 @@ void main() {
         ticket: any(named: 'ticket'),
       ),
     ).thenAnswer((_) async => true);
+    // A detail read asks for what it wrote (#1359).
+    when(() => repository.getEvent(any())).thenAnswer(
+      (call) async =>
+          _detail(call.positionalArguments.first as String).snapshot,
+    );
     when(() => repository.lastWrite(any())).thenAnswer((_) async => 7);
     when(
       () => repository.forgetEvent(

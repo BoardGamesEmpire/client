@@ -197,14 +197,17 @@ abstract class EventRepository {
   /// snapshot says. A read after the flags clear writes it as any other.
   ///
   /// [ticket] is the [readTicket] taken before the request that returned
-  /// [snapshot] went out (#589). An event has three parts, each ordered by its
-  /// own ticket: its details (the row, dates, policy and the dates' rules), its
-  /// roster, and the user's own answer, wherever it is copied. A part is
-  /// written only if no copy read after [ticket] has written it, so an earlier
-  /// answer landing later leaves the later one cached. A snapshot writes the
-  /// parts it carries: a list row carries no roster, so one that overtakes a
-  /// detail read leaves the detail's roster, and the detail, landing second,
-  /// still writes it. The access row and the generation go on either way.
+  /// [snapshot] went out (#589). An event has four parts, each ordered by its
+  /// own ticket: its details (the row, dates and policy), the rules only a
+  /// detail read carries (the policy's three rule lists and the dates' own
+  /// rules, #1359), its roster, and the user's own answer, wherever it is
+  /// copied. A part is written only if no copy read after [ticket] has written
+  /// it, so an earlier answer landing later leaves the later one cached. A
+  /// snapshot writes the parts it carries: a list row carries no roster, nor
+  /// those rules, so one that overtakes a detail read leaves both to the
+  /// detail, which, landing second, still writes them. Where the newer copy
+  /// holds a date the detail didn't serve, the dates' rules are then not
+  /// known. The access row and the generation go on either way.
   /// An empty roster, the server refusing the user the roster, applies
   /// whatever the roster's ticket, unless a read sent after [ticket] carried
   /// a roster: a write's answer says nothing of who may read it.
@@ -217,10 +220,14 @@ abstract class EventRepository {
   /// Returns whether it wrote the snapshot's details: false for an event it
   /// left alone as queue-owned, or as removed after [ticket], and for one
   /// whose details a copy read after [ticket] has written, judged in the
-  /// write's own transaction. The last may still write the roster or the
-  /// answer. A caller waiting for [watchEvent] to answer with what it wrote
-  /// waits only on true (#1063), for what only the details hold, as the
-  /// policy and the dates' rules.
+  /// write's own transaction. The last may still write the rules, the
+  /// roster or the answer, and [watchEvent] answers with them.
+  ///
+  /// It doesn't say whether the dates' rules the snapshot carried were
+  /// written: true may come without them, where one was saved since [ticket],
+  /// and false with them. A caller waiting for [watchEvent] to answer with
+  /// them reads [getEvent] after this, and waits only where that holds them
+  /// (#1063, #1359): otherwise nothing may change, and no answer come.
   Future<bool> cacheEvent(
     EventSnapshot snapshot, {
     required EventAccessSource source,
@@ -599,9 +606,9 @@ abstract class EventRepository {
   /// [watchEvent] emits.
   ///
   /// Like the other writes of a server answer, it takes a ticket when it is
-  /// called (#589), for the event's details: a detail read sent before it
-  /// can't write the old rules over it. While the event is held as removed it
-  /// writes nothing and returns false.
+  /// called (#589), for the event's details and its rules: a detail read sent
+  /// before it can't write the old policy over it. While the event is held as
+  /// removed it writes nothing and returns false.
   Future<bool> cacheEventPolicy(EventPolicy policy);
 
   /// Writes [policy], the rules a date's own-rules edit returned, over the
@@ -619,8 +626,10 @@ abstract class EventRepository {
   /// [cacheEventPolicy] leaves them), or doesn't hold the date. Stamps the
   /// event's generation, and [watchEvent] emits.
   ///
-  /// Like the other writes of a server answer, this is last-write-wins
-  /// (#589): a detail read in flight may still write the rules over it.
+  /// Like the other writes of a server answer, it takes a ticket when it is
+  /// called (#589), for the event's rules (#1359): a detail read sent before
+  /// it can't write the old rules over it, and still writes its details. While
+  /// the event is held as removed it writes nothing and returns false.
   Future<bool> cacheOccurrencePolicy({
     required String eventId,
     required EventOccurrencePolicy policy,
@@ -732,8 +741,8 @@ abstract class EventRepository {
   /// entry is completed in the same transaction. If any step throws, all of
   /// it rolls back.
   ///
-  /// The answer takes a ticket when it is called (#589), for all three parts
-  /// of the event, so a page or a detail read sent before it can't write its
+  /// The answer takes a ticket when it is called (#589), for every part
+  /// it carries, so a page or a detail read sent before it can't write its
   /// older copy over [server]'s.
   ///
   /// The create may have settled already, by a hydrate when its answer was

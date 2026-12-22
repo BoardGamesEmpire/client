@@ -18,8 +18,15 @@ import 'package:models/domain.dart';
 /// (#589). A copy of an event that reaches the cache writes only the parts it
 /// carries, and only those no newer copy has written.
 enum _EventCachePart {
-  /// The event row, its occurrences, its policy and its dates' own rules.
+  /// The event row, its occurrences and its policy, less the policy's three
+  /// rule lists.
   details,
+
+  /// What only a detail read or a rules edit carries: the policy's three rule
+  /// lists, the dates' own rules, and whether those are known. A list page
+  /// carries the rest of the policy and none of these, so one that overtakes
+  /// a detail read leaves them to it (#1359).
+  rules,
 
   /// The roster rows, other users' answers copied from them, and the
   /// viewer's own row when a roster the server refuses them removes it.
@@ -72,10 +79,11 @@ typedef _PartKey = ({String eventId, _EventCachePart part});
 /// outlives its screen, a hydrate page written after a read of the same
 /// event, an RSVP's answer landing beside either. Each read takes a ticket
 /// when its request goes out ([readTicket]), and each write answer takes one
-/// when it arrives. An event has three parts, each with its own ticket (see
+/// when it arrives. An event has four parts, each with its own ticket (see
 /// [_EventCachePart]), and a copy writes only the parts it carries and no
-/// newer copy has written. So a list page that overtakes a detail read takes
-/// the page's fields and leaves the detail's roster, which it carries none of.
+/// newer copy has written. So where a list page overtakes a detail read, the
+/// page's fields stay, and the detail still writes its roster and its rules,
+/// which the page carries none of.
 ///
 /// A forget or a delete is a removal kept for the session: a copy read before
 /// it writes nothing of that event, and the first copy read after it brings
@@ -406,8 +414,9 @@ class EventRepositoryImpl with WatchDisposal implements EventRepository {
   ///   no copy, even once a newer copy has brought it back: the copy is older
   ///   news than the removal, its access row included. A copy read after the
   ///   removal clears it.
-  /// - A copy carries the parts it has: the details always, the roster only
-  ///   when [snapshot] has one (null is not asked), and the answer always.
+  /// - A copy carries the parts it has: the details always, the rules only
+  ///   when [_carriesRules], the roster only when [snapshot] has one (null is
+  ///   not asked), and the answer always.
   ///   [allParts] has it carry the roster too, for an answer that says what
   ///   the roster is even where it holds none.
   /// - A part a newer copy has written stays as it is. The access row and the
@@ -458,6 +467,9 @@ class EventRepositoryImpl with WatchDisposal implements EventRepository {
     return {
       if (_partTickets.wrote(_part(id, _EventCachePart.details), ticket))
         _EventCachePart.details,
+      if (_carriesRules(snapshot) &&
+          _partTickets.wrote(_part(id, _EventCachePart.rules), ticket))
+        _EventCachePart.rules,
       if ((allParts || snapshot.attendees != null) &&
           (_partTickets.wrote(_part(id, _EventCachePart.roster), ticket) ||
               refusesRoster))
@@ -466,6 +478,21 @@ class EventRepositoryImpl with WatchDisposal implements EventRepository {
         _EventCachePart.answer,
     };
   }
+
+  /// Whether [snapshot] carries any of the rules a list page doesn't: a rule
+  /// list of its policy, or its dates' own rules beside one. The dates' rules
+  /// without a policy are a refusal's empty list, not news (#1009).
+  static bool _carriesRules(EventSnapshot snapshot) =>
+      switch (snapshot.policy) {
+        null => false,
+        final policy =>
+          snapshot.occurrencePolicies != null || _hasRuleLists(policy),
+      };
+
+  static bool _hasRuleLists(EventPolicy policy) =>
+      policy.allowedPlatformTypes != null ||
+      policy.allowedPlatformIds != null ||
+      policy.allowedCategoryIds != null;
 
   /// Whether every write event [id] has had since a read at [ticket] went
   /// out was a copy read before it: the newest write, at [generation], was
@@ -605,17 +632,7 @@ class EventRepositoryImpl with WatchDisposal implements EventRepository {
     };
     if (read.isEmpty) return const {};
 
-    final dates = _db.eventOccurrencesTable;
-    final cached = <String, Set<String>>{};
-    for (final row
-        in await (_db.selectOnly(dates)
-              ..addColumns([dates.eventId, dates.id])
-              ..where(dates.eventId.isIn(read)))
-            .get()) {
-      cached
-          .putIfAbsent(row.read(dates.eventId)!, () => <String>{})
-          .add(row.read(dates.id)!);
-    }
+    final cached = await _cachedDateIds(read);
     return {
       for (final eventId in read)
         if (byEvent[eventId]!.any(
@@ -623,6 +640,40 @@ class EventRepositoryImpl with WatchDisposal implements EventRepository {
         ))
           eventId,
     };
+  }
+
+  /// Which of [byEvent]'s events the cache holds a date of that isn't among
+  /// these [EventOccurrence]s (#1359): one whose rules a read that served
+  /// only these can't have carried.
+  Future<Set<String>> _holdingUncoveredDates(
+    Map<String, List<EventOccurrence>> byEvent,
+  ) async {
+    if (byEvent.isEmpty) return const {};
+    final cached = await _cachedDateIds(byEvent.keys);
+    return {
+      for (final MapEntry(key: eventId, value: served) in byEvent.entries)
+        if ((cached[eventId] ?? const <String>{}).difference({
+          for (final date in served) date.id,
+        }).isNotEmpty)
+          eventId,
+    };
+  }
+
+  /// The ids of the dates cached for each of [eventIds] that has any.
+  Future<Map<String, Set<String>>> _cachedDateIds(
+    Iterable<String> eventIds,
+  ) async {
+    final dates = _db.eventOccurrencesTable;
+    final query = _db.selectOnly(dates)
+      ..addColumns([dates.eventId, dates.id])
+      ..where(dates.eventId.isIn(eventIds));
+    final cached = <String, Set<String>>{};
+    for (final row in await query.get()) {
+      cached
+          .putIfAbsent(row.read(dates.eventId)!, () => <String>{})
+          .add(row.read(dates.id)!);
+    }
+    return cached;
   }
 
   /// Which of [eventIds] are cached with local changes the server has not
@@ -654,6 +705,13 @@ class EventRepositoryImpl with WatchDisposal implements EventRepository {
     ];
     final detailed = withPart(_EventCachePart.details);
     final detailedIds = [for (final s in detailed) s.event.id];
+    final ruled = withPart(_EventCachePart.rules);
+    // The rules of a detail read whose details a newer copy has written: they
+    // go on beside that copy's policy (#1359).
+    final rulesOnly = [
+      for (final s in ruled)
+        if (!admitted[s.event.id]!.contains(_EventCachePart.details)) s,
+    ];
     final rostered = withPart(_EventCachePart.roster);
     final answered = withPart(_EventCachePart.answer);
 
@@ -713,17 +771,25 @@ class EventRepositoryImpl with WatchDisposal implements EventRepository {
     // empty list says no more about the dates' rules than the null does
     // about the policy (#1009).
     final dateRules = {
-      for (final s in detailed)
+      for (final s in ruled)
         if (s.policy != null) s.event.id: ?s.occurrencePolicies,
     };
     // A snapshot without them may still bring a date the cache doesn't hold,
     // whose rules no read has carried. The cached rules then no longer cover
     // every date, so they read as not known until the next detail read. One
     // that only keeps or drops dates leaves them known.
-    final unreadDates = await _gainingUncoveredDates({
-      for (final s in detailed)
-        if (!dateRules.containsKey(s.event.id)) s.event.id: s.occurrences,
-    });
+    final unreadDates = {
+      ...await _gainingUncoveredDates({
+        for (final s in detailed)
+          if (!dateRules.containsKey(s.event.id)) s.event.id: s.occurrences,
+      }),
+      // A newer copy's dates stay beside rules older than it, which cover
+      // only the dates their own read served (#1359).
+      ...await _holdingUncoveredDates({
+        for (final s in rulesOnly)
+          if (dateRules.containsKey(s.event.id)) s.event.id: s.occurrences,
+      }),
+    };
 
     await _db.batch((b) {
       // The events first, since the other tables reference them and foreign
@@ -743,7 +809,17 @@ class EventRepositoryImpl with WatchDisposal implements EventRepository {
       b
         ..insertAllOnConflictUpdate(_db.eventPoliciesTable, [
           for (final s in detailed)
-            if (s.policy case final policy?) _policyToCompanion(policy),
+            if (s.policy case final policy?)
+              // Rule lists a newer copy has written stay as they are (#1359).
+              _policyToCompanion(
+                admitted[s.event.id]!.contains(_EventCachePart.rules)
+                    ? policy
+                    : policy.copyWith(
+                        allowedPlatformTypes: null,
+                        allowedPlatformIds: null,
+                        allowedCategoryIds: null,
+                      ),
+              ),
         ])
         // Every read, list, detail or household, carries all of an event's
         // occurrences, and the server hard-deletes one, so an empty list
@@ -757,6 +833,31 @@ class EventRepositoryImpl with WatchDisposal implements EventRepository {
             ...s.occurrences.map(_occurrenceToCompanion),
         ]);
 
+      // Rules whose details a newer copy has written: that copy's policy stays
+      // where it carried one, and takes these lists; where it carried none,
+      // this one's goes in. Two statements, not an upsert of the lists: with
+      // none to write its update would be empty, which isn't SQL (#1359).
+      for (final s in rulesOnly) {
+        final policy = s.policy!;
+        final companion = _policyToCompanion(policy);
+        b.insert(
+          _db.eventPoliciesTable,
+          companion,
+          mode: InsertMode.insertOrIgnore,
+        );
+        if (_hasRuleLists(policy)) {
+          b.update(
+            _db.eventPoliciesTable,
+            EventPoliciesTableCompanion(
+              allowedPlatformTypesJson: companion.allowedPlatformTypesJson,
+              allowedPlatformIdsJson: companion.allowedPlatformIdsJson,
+              allowedCategoryIdsJson: companion.allowedCategoryIdsJson,
+            ),
+            where: (t) => t.eventId.equals(s.event.id),
+          );
+        }
+      }
+
       if (dateRules.isNotEmpty) {
         b
           ..deleteWhere(
@@ -769,7 +870,7 @@ class EventRepositoryImpl with WatchDisposal implements EventRepository {
               for (final rule in rules)
                 _occurrencePolicyToCompanion(rule, eventId: eventId),
           ])
-          // Each of these events' policy rows was upserted above. A policy
+          // Each of these events' policy rows was written above. A policy
           // written any other way leaves the flag as it is, so it holds
           // false until a read like this one.
           ..update(
@@ -781,7 +882,8 @@ class EventRepositoryImpl with WatchDisposal implements EventRepository {
           );
       }
       if (unreadDates.isNotEmpty) {
-        // After the policy upsert above, which leaves the flag alone.
+        // After the policy writes above, which leave the flag alone, and
+        // over the dates' rules' own true.
         b.update(
           _db.eventPoliciesTable,
           const EventPoliciesTableCompanion(
@@ -1821,13 +1923,18 @@ class EventRepositoryImpl with WatchDisposal implements EventRepository {
       // Checked inside the transaction, which starts after the lock, so the
       // guards hold for the write.
       if (!await _isCachedAndServerOwned(id)) return false;
-      if (!_admitsWriteAnswer(id, ticket, [_EventCachePart.details])) {
-        return false;
-      }
+      // The answer carries the whole policy, its rule lists too, so it is
+      // written only where both parts admit it, and recorded only then
+      // (#1359).
+      const parts = [_EventCachePart.details, _EventCachePart.rules];
+      if (_admitsWrite(id, ticket, parts).length < parts.length) return false;
 
       await _db
           .into(_db.eventPoliciesTable)
           .insertOnConflictUpdate(_policyToCompanion(policy));
+      for (final part in parts) {
+        _partTickets.wrote(_part(id, part), ticket);
+      }
       await _stampOwn([id], ticket);
       return true;
     });
@@ -1839,6 +1946,8 @@ class EventRepositoryImpl with WatchDisposal implements EventRepository {
     required EventOccurrencePolicy policy,
   }) async {
     checkNotDisposed();
+    // A write's answer: ticketed now, when it has arrived (#589).
+    final ticket = _tickets.take();
     return _db.transaction(() async {
       // Checked inside the transaction, which starts after the lock, so the
       // guards hold for the write.
@@ -1851,6 +1960,9 @@ class EventRepositoryImpl with WatchDisposal implements EventRepository {
               _db.eventOccurrencesTable.eventId.equals(eventId),
         );
       if (await dates.getSingleOrNull() == null) return false;
+      if (!_admitsWriteAnswer(eventId, ticket, [_EventCachePart.rules])) {
+        return false;
+      }
 
       // The date's row alone: the policy row's `occurrence_policies_read`
       // stays as it is, since this answer says nothing of the other dates.
@@ -1859,7 +1971,7 @@ class EventRepositoryImpl with WatchDisposal implements EventRepository {
           .insertOnConflictUpdate(
             _occurrencePolicyToCompanion(policy, eventId: eventId),
           );
-      await _db.batch((b) => _stampGeneration(b, [eventId]));
+      await _stampOwn([eventId], ticket);
       return true;
     });
   }
