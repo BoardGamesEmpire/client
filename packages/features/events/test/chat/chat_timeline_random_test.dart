@@ -352,7 +352,11 @@ void main() {
 
       expect(timeline.messages, run.expected, reason: 'seed $seed');
       expect(timeline.hasOlder, run.expectedHasOlder, reason: 'seed $seed');
-      expect(timeline.firstGapAfter, isNull, reason: 'seed $seed');
+      expect(
+        timeline.firstGapAfter((timeline.oldest ?? 1) - 1),
+        isNull,
+        reason: 'seed $seed',
+      );
     }
   });
 }

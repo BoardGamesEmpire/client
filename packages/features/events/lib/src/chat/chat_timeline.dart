@@ -1,6 +1,16 @@
 import 'package:equatable/equatable.dart';
 import 'package:models/domain.dart';
 
+/// [message] as a reply to it quotes it (#1128).
+ChatQuote chatQuoteOf(ChatMessage message) => ChatQuote(
+  id: message.id,
+  sequence: message.sequence,
+  revision: message.revision,
+  body: message.body,
+  author: message.author,
+  deletedAt: message.deletedAt,
+);
+
 /// The messages of one event chat that are held, in order (#1128).
 ///
 /// Copies of a message arrive from pages, live frames and writes, in any order,
@@ -50,12 +60,17 @@ final class ChatTimeline extends Equatable {
   /// came from a frame or a write, and the history hasn't been read.
   bool get hasRead => _hasOlder != null;
 
-  /// The last sequence before a hole, or null. Meaningless under a date filter,
-  /// which leaves holes of its own.
-  int? get firstGapAfter {
-    for (var i = 1; i < messages.length; i++) {
-      final before = messages[i - 1].sequence;
-      if (messages[i].sequence > before + 1) return before;
+  /// The last sequence before the first hole above the sequence [from], or
+  /// null. Meaningless under a date filter, which leaves holes of its own.
+  ///
+  /// A hole at or below [from] is the server's: it withholds a message from
+  /// this reader, and reading it again would leave it.
+  int? firstGapAfter(int from) {
+    var last = from;
+    for (final message in messages) {
+      if (message.sequence <= from) continue;
+      if (message.sequence > last + 1) return last;
+      last = message.sequence;
     }
     return null;
   }
@@ -152,17 +167,7 @@ class _Draft {
     if (message.replyTo case final quote?) _learn(quote, atTie: wins);
     if (!wins) return;
     copies[message.id] = message;
-    _learn(
-      ChatQuote(
-        id: message.id,
-        sequence: message.sequence,
-        revision: message.revision,
-        body: message.body,
-        author: message.author,
-        deletedAt: message.deletedAt,
-      ),
-      atTie: true,
-    );
+    _learn(chatQuoteOf(message), atTie: true);
   }
 
   void _learn(ChatQuote quote, {required bool atTie}) {

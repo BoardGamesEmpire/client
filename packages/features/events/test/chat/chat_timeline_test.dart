@@ -64,7 +64,7 @@ void main() {
     expect(empty.newest, isNull);
     expect(empty.hasOlder, isFalse);
     expect(empty.hasRead, isFalse);
-    expect(empty.firstGapAfter, isNull);
+    expect(empty.firstGapAfter(0), isNull);
   });
 
   test('holds messages by sequence, oldest first', () {
@@ -321,8 +321,28 @@ void main() {
         _message(4),
       ], hasOlder: false);
 
-      expect(timeline.firstGapAfter, 2);
-      expect(timeline.withMessage(_message(3)).firstGapAfter, isNull);
+      expect(timeline.firstGapAfter(1), 2);
+      expect(timeline.withMessage(_message(3)).firstGapAfter(1), isNull);
+    });
+
+    test('a hole the history was read past is not a gap', () {
+      final timeline = empty.withPage([
+        _message(1),
+        _message(3),
+      ], hasOlder: false);
+
+      expect(timeline.firstGapAfter(3), isNull);
+      expect(timeline.withMessage(_message(5)).firstGapAfter(3), 3);
+    });
+
+    test('a first message above the history read has a gap before it', () {
+      expect(
+        empty
+            .withPage([], hasOlder: false)
+            .withMessage(_message(3))
+            .firstGapAfter(0),
+        0,
+      );
     });
 
     test('a forward page leaves hasOlder as it was', () {
