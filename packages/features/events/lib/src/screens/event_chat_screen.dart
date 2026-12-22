@@ -6,6 +6,9 @@ import 'package:events/src/bloc/event_chat_event.dart';
 import 'package:events/src/bloc/event_chat_state.dart';
 import 'package:events/src/chat/chat_composer.dart';
 import 'package:events/src/chat/chat_date_choice.dart';
+import 'package:events/src/chat/chat_draft.dart';
+import 'package:events/src/chat/chat_draft_controller.dart';
+import 'package:events/src/chat/chat_mention_suggestions.dart';
 import 'package:events/src/chat/chat_message_row.dart';
 import 'package:events/src/chat/chat_modal_guard.dart';
 import 'package:events/src/chat/chat_names.dart';
@@ -172,7 +175,7 @@ class _ChatPage extends StatefulWidget {
 
 class _ChatPageState extends State<_ChatPage> {
   final ScrollController _scroll = ScrollController();
-  final TextEditingController _text = TextEditingController();
+  final ChatDraftController _text = ChatDraftController();
   final FocusNode _field = FocusNode(debugLabel: 'EventChatScreen.field');
   final FocusNode _newMessages = FocusNode(
     debugLabel: 'EventChatScreen.newMessages',
@@ -274,6 +277,7 @@ class _ChatPageState extends State<_ChatPage> {
     unawaited(_bloc.close());
     _scroll.dispose();
     _text.dispose();
+    _editing?.text.dispose();
     _field.dispose();
     _newMessages.dispose();
     _dismiss.dispose();
@@ -368,15 +372,23 @@ class _ChatPageState extends State<_ChatPage> {
     _bloc.add(const EventChatRefreshed());
   }
 
-  void _send(String text) {
+  void _send(ChatDraft draft) {
     if (_editing case final edit?) {
-      if (text == edit.body.trim()) return _endEdit();
-      _bloc.add(EventChatEdited(edit.id, text));
+      // Once one was asked for, only a save says what the message now holds.
+      if (edit.asked == null && draft == edit.began.trimmed()) {
+        return _endEdit();
+      }
+      final body = draft.toBody();
+      edit.asked = (
+        since: _held(_bloc.state.timeline, edit.id)?.revision ?? 0,
+        body: body,
+      );
+      _bloc.add(EventChatEdited(edit.id, body));
       return;
     }
     _bloc.add(
       EventChatSent(
-        text,
+        draft,
         replyTo: _answered(_bloc.state.timeline),
         occurrenceId: _takenDate,
       ),
@@ -402,20 +414,17 @@ class _ChatPageState extends State<_ChatPage> {
     ..ensureVisualUpdate();
 
   void _startEdit(ChatMessage message) {
-    final body = message.body;
-    if (body == null) return;
+    if (message.isDeleted) return;
+    final draft = ChatDraft.fromMessage(
+      message,
+      _names(_bloc.state).mention,
+    );
     // From one edit to another, what was begun before the first.
     _endEdit();
     setState(() {
-      _editing = _Edit(
-        message.id,
-        body: body,
-        typed: _text.value,
-        replyToId: _replyToId,
-      );
+      _editing = _Edit(message.id, began: draft, replyToId: _replyToId);
       _replyToId = null;
     });
-    _write(body);
     _focusFieldAfterMenu();
   }
 
@@ -427,11 +436,16 @@ class _ChatPageState extends State<_ChatPage> {
       _editing = null;
       _replyToId = edit.replyToId;
     });
-    _text.value = edit.typed.copyWith(composing: TextRange.empty);
+    // The field has it until this frame is built.
+    WidgetsBinding.instance.addPostFrameCallback((_) => edit.text.dispose());
     if (_bloc.state.writeFailure?.messageId == edit.id) {
       _bloc.add(const EventChatWriteFailureDismissed());
     }
   }
+
+  /// Whether an edit is on its way. The field is its until the answer: should
+  /// it fail, the text is still there to send again.
+  bool _isSaving(EventChatState state) => state.writing.contains(_editing?.id);
 
   void _cancelEdit() {
     final id = _editing?.id;
@@ -439,11 +453,6 @@ class _ChatPageState extends State<_ChatPage> {
     final menu = id == null ? null : _menus[id];
     focusAndShow(nodeTakesFocus(menu) ? menu! : _field);
   }
-
-  void _write(String text) => _text.value = TextEditingValue(
-    text: text,
-    selection: TextSelection.collapsed(offset: text.length),
-  );
 
   Future<void> _delete(ChatMessage message) async {
     final l10n = EventsLocalizations.of(context);
@@ -502,11 +511,10 @@ class _ChatPageState extends State<_ChatPage> {
   /// date or reply stays, and the composer shows both before it is sent.
   void _takeBack(PendingChatMessage message) {
     _endEdit();
-    final typed = _text.text;
-    final text = typed.trim().isEmpty
-        ? message.body
-        : '${message.body}\n$typed';
-    _write(text);
+    final typed = _text.draft;
+    _text.write(
+      typed.trimmed().isEmpty ? message.draft : message.draft.followedBy(typed),
+    );
     setState(() {
       _takenDate = message.occurrenceId ?? _takenDate;
       if (message.replyTo case final quote?) {
@@ -520,7 +528,7 @@ class _ChatPageState extends State<_ChatPage> {
 
   /// What is typed in an emptied field is a new message, for the date shown.
   void _onText() {
-    if (_editing == null && _takenDate != null && _text.text.trim().isEmpty) {
+    if (_takenDate != null && _text.text.trim().isEmpty) {
       setState(() => _takenDate = null);
     }
   }
@@ -553,7 +561,7 @@ class _ChatPageState extends State<_ChatPage> {
           !state.writing.contains(id) &&
           state.writeFailure?.messageId != id &&
           !(_held(state.timeline, id)?.isDeleted ?? false);
-      if (state.access.isClosed || made) _endEdit();
+      if (state.access.isClosed || made || _isShown(state)) _endEdit();
     }
     _writing = state.writing;
     _keepMenus(state);
@@ -565,6 +573,17 @@ class _ChatPageState extends State<_ChatPage> {
     // it mustn't come back with the date.
     if (_answered(state.timeline) == null) _replyToId = null;
     if (!state.reading && _refreshing) setState(() => _refreshing = false);
+  }
+
+  /// Whether the chat shows the edit as it was last asked for, though its
+  /// answer was lost, and nothing has been typed since.
+  bool _isShown(EventChatState state) {
+    final edit = _editing!;
+    final asked = edit.asked;
+    return asked != null &&
+        !_isSaving(state) &&
+        edit.text.draft.trimmed().toBody() == asked.body &&
+        state.timeline.showsEdit(edit.id, since: asked.since, body: asked.body);
   }
 
   /// Lets go of the menus of messages that have left the page, and hands on
@@ -592,16 +611,18 @@ class _ChatPageState extends State<_ChatPage> {
     );
   }
 
+  ChatNames _names(EventChatState state) => ChatNames(
+    timeline: state.timeline,
+    roster: _roster,
+    dates: _dates,
+    now: _now(),
+  );
+
   Widget _page(BuildContext context, EventChatState state) {
     final l10n = EventsLocalizations.of(context);
     final closed = state.access.isClosed;
     final title = _event?.snapshot.event.title;
-    final names = ChatNames(
-      timeline: state.timeline,
-      roster: _roster,
-      dates: _dates,
-      now: _now(),
-    );
+    final names = _names(state);
     final rows = closed ? const <_Row>[] : _rowsOf(state);
 
     return NotificationListener<Notification>(
@@ -814,10 +835,14 @@ class _ChatPageState extends State<_ChatPage> {
             l10n.eventsChatShowing(names.date(context, state.occurrenceId!)),
           ),
         ChatComposer(
-          controller: _text,
+          controller: editing?.text ?? _text,
           focusNode: _field,
           permission: editing == null ? state.post : state.edit,
           names: names,
+          people: mentionablePeople(
+            _roster,
+            viewerUserId: _screen.viewerUserId(),
+          ),
           edit: editing == null
               ? null
               : (
@@ -982,6 +1007,7 @@ class _ChatPageState extends State<_ChatPage> {
         key: ChatMessageRow.replyKey(message.id),
         icon: Icons.reply,
         label: l10n.eventsChatReply,
+        enabled: !_isSaving(state),
         onPressed: () => _reply(message),
       ),
       if (own && state.edit.allowed)
@@ -989,6 +1015,7 @@ class _ChatPageState extends State<_ChatPage> {
           key: ChatMessageRow.editKey(message.id),
           icon: Icons.edit_outlined,
           label: l10n.eventsChatEdit,
+          enabled: !_isSaving(state),
           onPressed: () => _startEdit(message),
         ),
       if (state.moderates || (own && (state.topicState?.mayDeleteOwn ?? true)))
@@ -1048,7 +1075,7 @@ class _ChatPageState extends State<_ChatPage> {
           names: names,
           onRetry: () => _bloc.add(EventChatSendRetried(message.key)),
           onDiscard: () => _bloc.add(EventChatSendDiscarded(message.key)),
-          onEdit: () => _takeBack(message),
+          onEdit: _isSaving(state) ? null : () => _takeBack(message),
           onFocusLost: _field.requestFocus,
         ),
       ),
@@ -1060,21 +1087,24 @@ class _ChatPageState extends State<_ChatPage> {
 ///
 /// It prints nothing it holds.
 final class _Edit {
-  const _Edit(
-    this.id, {
-    required this.body,
-    required this.typed,
-    required this.replyToId,
-  });
+  _Edit(this.id, {required this.began, required this.replyToId})
+    : text = ChatDraftController()..write(began);
 
   final String id;
 
-  /// The message's text as the edit began.
-  final String body;
+  /// The message as the edit began.
+  final ChatDraft began;
 
-  /// What the field held, and the message that was being answered.
-  final TextEditingValue typed;
+  /// What the field holds during the edit. Its own, so that undo can't bring
+  /// what was typed for a new message into it, or take it to one.
+  final ChatDraftController text;
+
+  /// The message that was being answered.
   final String? replyToId;
+
+  /// The last save asked for: the text, and the message's revision as it was
+  /// asked. Null until there is one.
+  ({int since, String body})? asked;
 }
 
 sealed class _Row {

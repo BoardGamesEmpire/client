@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:events/l10n/events_localizations.dart';
 import 'package:events/src/bloc/event_chat_state.dart';
 import 'package:events/src/chat/chat_names.dart';
@@ -18,6 +20,7 @@ final class ChatRowAction {
     required this.label,
     required this.onPressed,
     this.onlineOnly = false,
+    this.enabled = true,
   });
 
   /// Key on the menu's item.
@@ -28,6 +31,9 @@ final class ChatRowAction {
 
   /// Whether it asks the server at once, and so waits for a connection.
   final bool onlineOnly;
+
+  /// False while something else that is under way has to end first.
+  final bool enabled;
 }
 
 /// One message in an event's chat (#1128).
@@ -231,7 +237,7 @@ class _Part extends StatelessWidget {
 /// A message the viewer sent that isn't in the chat yet: on its way, or not
 /// sent, with what to do about it (#1128).
 ///
-/// It draws what was typed, not the Markdown it stands for. The server hasn't
+/// It draws what was typed, not the Markdown it is sent as. The server hasn't
 /// read it, and Markdown can draw nothing at all, as for a line of HTML.
 class PendingMessageRow extends StatefulWidget {
   const PendingMessageRow({
@@ -253,8 +259,9 @@ class PendingMessageRow extends StatefulWidget {
   final VoidCallback onRetry;
   final VoidCallback onDiscard;
 
-  /// Puts the text back in the field, and gives this message up.
-  final VoidCallback onEdit;
+  /// Puts the text back in the field, and gives this message up. Null while
+  /// the field is busy.
+  final VoidCallback? onEdit;
 
   /// Called when a press takes away the button that had keyboard focus.
   final VoidCallback onFocusLost;
@@ -346,7 +353,7 @@ class _PendingMessageRowState extends State<PendingMessageRow> {
               if (message.replyTo case final quote?)
                 ChatQuoteBlock(quote: quote, names: widget.names),
               const BgeGap.xs(),
-              Text(message.body, style: theme.textTheme.bodyMedium),
+              Text(message.draft.text, style: theme.textTheme.bodyMedium),
             ],
           ),
         ),
@@ -359,7 +366,10 @@ class _PendingMessageRowState extends State<PendingMessageRow> {
                 if (_isFinal(failure))
                   TextButton(
                     key: PendingMessageRow.editKey(message.key),
-                    onPressed: () => _press(widget.onEdit),
+                    onPressed: switch (widget.onEdit) {
+                      null => null,
+                      final onEdit => () => _press(onEdit),
+                    },
                     child: Text(l10n.eventsChatEdit),
                   )
                 else
@@ -609,6 +619,9 @@ class _MessageMenu extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final offline = BgeConnectivityScope.offlineOf(context);
+    bool pressable(ChatRowAction action) =>
+        action.enabled && !(action.onlineOnly && offline);
+    final first = actions.indexWhere(pressable);
     return BgeOnlineOnlyMenu(
       controller: controller,
       builder: (context, controller) => MenuAnchor(
@@ -619,9 +632,9 @@ class _MessageMenu extends StatelessWidget {
           for (final (index, action) in actions.indexed)
             MenuItemButton(
               key: action.key,
-              autofocus: index == 0,
+              autofocus: index == math.max(0, first),
               leadingIcon: Icon(action.icon),
-              onPressed: action.onlineOnly && offline ? null : action.onPressed,
+              onPressed: pressable(action) ? action.onPressed : null,
               child: action.onlineOnly
                   ? BgeOnlineOnlyLabel(action.label)
                   : Text(action.label),

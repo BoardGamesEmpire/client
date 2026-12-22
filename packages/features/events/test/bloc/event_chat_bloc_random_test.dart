@@ -4,6 +4,7 @@ import 'dart:math';
 import 'package:events/src/bloc/event_chat_bloc.dart';
 import 'package:events/src/bloc/event_chat_event.dart';
 import 'package:events/src/bloc/event_chat_state.dart';
+import 'package:events/src/chat/chat_draft.dart';
 import 'package:events/src/chat/chat_timeline.dart';
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -91,7 +92,7 @@ class _Run {
         final held = bloc.state.timeline.messages;
         bloc.add(
           EventChatSent(
-            text(),
+            ChatDraft(text()),
             replyTo: held.isEmpty || chance(0.5)
                 ? null
                 : chatQuoteOf(held[random.nextInt(held.length)]),

@@ -40,6 +40,9 @@ class FakeEventChatServer implements EventChatRemoteDataSource {
 
   void Function(LiveTopicFrame frame)? onFrame;
 
+  /// What the server makes of the text of an edit, or null for as it is.
+  String Function(String body)? onStore;
+
   /// Told of a message as it was before each edit and delete.
   void Function(ChatMessage before)? onChange;
 
@@ -174,7 +177,8 @@ class FakeEventChatServer implements EventChatRemoteDataSource {
       return _refuse(403, 'EVENT_CHAT_NOT_AUTHOR');
     }
     if (row.isDeleted) return _refuse(409, 'EVENT_CHAT_MESSAGE_DELETED');
-    return _written(row.body == body ? row : rewrite(row.sequence, body));
+    final stored = onStore?.call(body) ?? body;
+    return _written(row.body == stored ? row : rewrite(row.sequence, stored));
   }
 
   @override

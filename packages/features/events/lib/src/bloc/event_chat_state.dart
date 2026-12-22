@@ -1,4 +1,5 @@
 import 'package:equatable/equatable.dart';
+import 'package:events/src/chat/chat_draft.dart';
 import 'package:events/src/chat/chat_timeline.dart';
 import 'package:events/src/chat/chat_topic.dart';
 import 'package:models/domain.dart';
@@ -43,7 +44,7 @@ enum ChatLive {
 final class PendingChatMessage extends Equatable {
   const PendingChatMessage({
     required this.key,
-    required this.body,
+    required this.draft,
     required this.startedAt,
     this.replyTo,
     this.occurrenceId,
@@ -55,7 +56,7 @@ final class PendingChatMessage extends Equatable {
   final String key;
 
   /// What was typed.
-  final String body;
+  final ChatDraft draft;
 
   /// The message it answers, as that message now reads. It holds no text and
   /// no author while the message isn't among those held, as its text may have
@@ -80,7 +81,7 @@ final class PendingChatMessage extends Equatable {
     bool? mayBeSent,
   }) => PendingChatMessage(
     key: key,
-    body: body,
+    draft: draft,
     startedAt: startedAt,
     replyTo: replyTo == null ? this.replyTo : replyTo(),
     occurrenceId: occurrenceId == null ? this.occurrenceId : occurrenceId(),
@@ -91,7 +92,7 @@ final class PendingChatMessage extends Equatable {
   @override
   List<Object?> get props => [
     key,
-    body,
+    draft,
     replyTo,
     occurrenceId,
     startedAt,

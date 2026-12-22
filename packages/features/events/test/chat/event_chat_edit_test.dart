@@ -9,6 +9,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:models/domain.dart';
 import 'package:network_interface/network_interface.dart';
+import 'package:ui_tokens/ui_tokens.dart';
 
 import '../support/chat_harness.dart';
 import '../support/fake_event_chat_server.dart';
@@ -292,7 +293,7 @@ void main() {
     });
 
     testWidgets('one whose answer was lost can be saved again', (tester) async {
-      final chat = two();
+      final chat = two()..server.onFrame = null;
       await chat.open(tester);
       await edit(tester, 'm1');
       chat.server.lostAnswers = 1;
@@ -304,6 +305,185 @@ void main() {
       expect(failed, findsNothing);
       expect(find.text('Editing your message'), findsNothing);
       expect(chat.server.rows.first.revision, 2);
+      await chat.close(tester);
+    });
+
+    testWidgets('one whose answer was lost can be put back as it was', (
+      tester,
+    ) async {
+      final chat = two()..server.onFrame = null;
+      await chat.open(tester);
+      await edit(tester, 'm1');
+      chat.server.lostAnswers = 1;
+      await save(tester, 'oops SECRET');
+      expect(chat.server.rows.first.body, 'oops SECRET');
+
+      await save(tester, 'mine');
+      expect(chat.server.rows.first.body, 'mine');
+      expect(find.text('Editing your message'), findsNothing);
+      await chat.close(tester);
+    });
+
+    testWidgets('one whose answer was lost is over once the chat shows it', (
+      tester,
+    ) async {
+      for (final typesOn in [false, true]) {
+        final chat = two();
+        await chat.open(tester);
+        final follow = chat.server.onFrame;
+        chat.server
+          ..onFrame = null
+          ..lostAnswers = 1;
+        await edit(tester, 'm1');
+        await save(tester, 'other');
+        expect(failed, findsOneWidget);
+        if (typesOn) await tester.enterText(field, 'other still');
+        await tester.pump();
+
+        follow!(chatFrame('chat:message_edited', chat.server.rows.first));
+        await tester.pumpAndSettle();
+        expect(failed, findsNothing);
+        expect(typed(tester), typesOn ? 'other still' : '');
+        expect(
+          find.text('Editing your message'),
+          typesOn ? findsOneWidget : findsNothing,
+        );
+        await chat.close(tester);
+      }
+    });
+
+    testWidgets('undo stays within what the field is for', (tester) async {
+      Future<void> undo() async {
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+        await tester.sendKeyEvent(LogicalKeyboardKey.keyZ);
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+        await tester.pump(const Duration(seconds: 1));
+      }
+
+      for (final wait in [Duration.zero, const Duration(seconds: 1)]) {
+        final chat = two();
+        await chat.open(tester);
+        await tester.enterText(field, 'half a thought');
+        await tester.pump(wait);
+        await edit(tester, 'm1');
+        await tester.pump(wait);
+        await undo();
+        expect(typed(tester), 'mine', reason: '$wait');
+
+        await tester.enterText(field, 'mine, changed');
+        await tester.pump(const Duration(seconds: 1));
+        await undo();
+        expect(typed(tester), 'mine', reason: '$wait');
+        await undo();
+        expect(typed(tester), 'mine', reason: '$wait');
+
+        await tester.enterText(field, 'SECRET');
+        await tester.pump(wait);
+        await tester.tap(cancelEdit);
+        await tester.pumpAndSettle();
+        await tester.tap(field);
+        await tester.pump(wait);
+        await undo();
+        expect(typed(tester), 'half a thought', reason: '$wait');
+        await tester.enterText(field, 'half a thought more');
+        await tester.pump(const Duration(seconds: 1));
+        await undo();
+        expect(typed(tester), 'half a thought', reason: '$wait');
+        await chat.close(tester);
+      }
+    });
+
+    testWidgets('the keyboard stays up as an edit ends', (tester) async {
+      final chat = two();
+      await chat.open(tester);
+      await edit(tester, 'm1');
+      expect(tester.testTextInput.isVisible, isTrue);
+      await tester.enterText(field, 'other');
+      await tester.pump();
+      tester.testTextInput.log.clear();
+      await pressKeyAndSettle(tester, LogicalKeyboardKey.enter);
+
+      expect(find.text('Editing your message'), findsNothing);
+      expect(focusIsWithin(field), isTrue);
+      expect(tester.testTextInput.isVisible, isTrue);
+      expect(
+        [for (final call in tester.testTextInput.log) call.method],
+        isNot(anyElement(anyOf('TextInput.hide', 'TextInput.clearClient'))),
+      );
+      expect(tester.testTextInput.editingState!['text'], isEmpty);
+      await chat.close(tester);
+    });
+
+    testWidgets('while it saves, nothing else can take the field', (
+      tester,
+    ) async {
+      final chat = two()..server.post('mine too', by: _me);
+      await chat.open(tester);
+      await tester.enterText(field, '<!-- x -->');
+      chat.server.sendErrors.add(
+        const EventChatRefusedException(
+          'x',
+          statusCode: 400,
+          code: EventChatRefusedException.messageEmpty,
+        ),
+      );
+      await tester.pump();
+      await tester.tap(send);
+      await tester.pumpAndSettle();
+      final takeBack = find.byKey(
+        PendingMessageRow.editKey(chat.server.sends.single.key),
+      );
+
+      await edit(tester, 'm1');
+      final held = Completer<void>();
+      chat.server
+        ..hold = (() => held.future)
+        ..changeErrors.add(const EventChatTransientException('x'));
+      await tester.enterText(field, 'a long careful rewrite');
+      await tester.pump();
+      await tester.tap(send);
+      await tester.pump(const Duration(milliseconds: 400));
+
+      MenuItemButton item(Key key) =>
+          tester.widget<MenuItemButton>(find.byKey(key));
+      await tester.ensureVisible(menu('m3'));
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.tap(menu('m3'));
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(item(ChatMessageRow.replyKey('m3')).onPressed, isNull);
+      expect(item(ChatMessageRow.editKey('m3')).onPressed, isNull);
+      expect(item(ChatMessageRow.deleteKey('m3')).onPressed, isNotNull);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(tester.widget<TextButton>(takeBack).onPressed, isNull);
+
+      held.complete();
+      await tester.pumpAndSettle();
+      expect(failed, findsOneWidget);
+      expect(typed(tester), 'a long careful rewrite');
+      await tester.tap(find.byKey(EventChatScreen.newMessagesKey));
+      await tester.pumpAndSettle();
+      expect(tester.widget<TextButton>(takeBack).onPressed, isNotNull);
+      await openMenu(tester, 'm3');
+      expect(item(ChatMessageRow.replyKey('m3')).onPressed, isNotNull);
+      await pressKeyAndSettle(tester, LogicalKeyboardKey.escape);
+      await chat.close(tester);
+    });
+
+    testWidgets("its heading stays clear of the field's label", (tester) async {
+      useViewSize(tester, const Size(320, 640));
+      tester.platformDispatcher.textScaleFactorTestValue = 2;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      final chat = two();
+      await chat.open(tester);
+      await edit(tester, 'm1');
+
+      final heading = tester.getRect(find.text('Editing your message'));
+      final label = tester.getRect(
+        find.descendant(of: field, matching: find.text('Message')),
+      );
+      final space = BgeTokens.of(tester.element(field)).spaceSm;
+      expect(label.top - heading.bottom, greaterThanOrEqualTo(space));
       await chat.close(tester);
     });
 
@@ -394,6 +574,29 @@ void main() {
       expect(find.text('Editing your message'), findsNothing);
       expect(find.text('Replying to Ada'), findsOneWidget);
       expect(typed(tester), isEmpty);
+
+      chat.server.sendErrors.add(
+        const EventChatRefusedException(
+          'x',
+          statusCode: 400,
+          code: EventChatRefusedException.messageEmpty,
+        ),
+      );
+      await tester.enterText(field, '<!-- x -->');
+      await tester.pump();
+      await tester.tap(send);
+      await tester.pumpAndSettle();
+      await tester.enterText(field, 'half a thought');
+      await edit(tester, 'm1');
+      final takeBack = find.byKey(
+        PendingMessageRow.editKey(chat.server.sends.single.key),
+      );
+      await tester.ensureVisible(takeBack);
+      await tester.tap(takeBack);
+      await tester.pumpAndSettle();
+      expect(find.text('Editing your message'), findsNothing);
+      expect(typed(tester), '<!-- x -->\nhalf a thought');
+      expect(focusIsWithin(field), isTrue);
       await chat.close(tester);
     });
   });

@@ -321,6 +321,9 @@ chat works without them.
   also edits one, and gives back what was half written. When the chat closes
   to the viewer, everyone's words leave the page, and any dialog about a
   message with them.
+- **`ChatDraft`** is a message as it is typed: the field shows `@Ada`, and the
+  server is sent `<@id\|Ada>`, or `@Ada` again where Markdown has code. The
+  length limit is of what is sent.
 
 `offersChat` decides who is offered the chat, from the viewer's row on the
 event and the event's rules, and the server decides who may read and post.

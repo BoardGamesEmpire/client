@@ -1,4 +1,5 @@
 import 'package:equatable/equatable.dart';
+import 'package:events/src/chat/chat_draft.dart';
 import 'package:models/domain.dart';
 
 /// [message] as a reply to it quotes it (#1128).
@@ -59,6 +60,18 @@ final class ChatTimeline extends Equatable {
   /// True once a page read backwards has arrived. Until then, any message held
   /// came from a frame or a write, and the history hasn't been read.
   bool get hasRead => _hasOlder != null;
+
+  /// Whether it shows the edit of the message [id] to [body] as made, though
+  /// its answer was lost: a newer revision than [since], the one edited, with
+  /// that text. A no can be wrong, as the server may write the text its own
+  /// way.
+  bool showsEdit(String id, {required int since, required String body}) =>
+      messages.any(
+        (message) =>
+            message.id == id &&
+            message.revision > since &&
+            message.body == ChatDraft.asStored(body),
+      );
 
   /// The last sequence before the first hole above the sequence [from], or
   /// null. Meaningless under a date filter, which leaves holes of its own.

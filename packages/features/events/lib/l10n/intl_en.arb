@@ -5298,5 +5298,43 @@
   "eventsChatDeleteKeep": "Keep it",
   "@eventsChatDeleteKeep": {
     "description": "Button in that dialog that closes it and deletes nothing. Deliberately not 'Cancel'."
+  },
+  "eventsChatMentions": "People to mention",
+  "@eventsChatMentions": {
+    "description": "Name, for a screen reader, of the list of people that opens over the field in an event's chat as someone types an @."
+  },
+  "eventsChatMentionMatches": "{count, plural, =1{1 person matches} other{{count} people match}}",
+  "@eventsChatMentionMatches": {
+    "description": "Read by a screen reader as that list opens, and as typing changes it. The first person is the one Enter picks.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "eventsChatMentionAt": "{name}, {index} of {count}",
+  "@eventsChatMentionAt": {
+    "description": "Read by a screen reader as the arrow keys move to a person in that list.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "Ada"
+      },
+      "index": {
+        "type": "int"
+      },
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "eventsChatTooManyPeople": "You can mention up to {max} people.",
+  "@eventsChatTooManyPeople": {
+    "description": "Error under the field for a message in an event's chat that mentions more people than it may.",
+    "placeholders": {
+      "max": {
+        "type": "int"
+      }
+    }
   }
 }

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:events/src/bloc/event_chat_bloc.dart';
 import 'package:events/src/bloc/event_chat_event.dart';
 import 'package:events/src/bloc/event_chat_state.dart';
+import 'package:events/src/chat/chat_draft.dart';
 import 'package:events/src/chat/chat_timeline.dart';
 import 'package:events/src/chat/chat_topic.dart';
 import 'package:fake_async/fake_async.dart';
@@ -93,7 +94,7 @@ class _Chat {
 
   void send(String body, {ChatMessage? replyTo, String? date}) => add(
     EventChatSent(
-      body,
+      ChatDraft(body),
       replyTo: replyTo == null ? null : chatQuoteOf(replyTo),
       occurrenceId: date,
     ),
@@ -913,7 +914,7 @@ void main() {
         chat.open();
         final release = chat.hold();
         chat.send('hi');
-        expect(chat.state.pending.single.body, 'hi');
+        expect(chat.state.pending.single.draft.text, 'hi');
         expect(chat.state.pending.single.failure, isNull);
 
         release();
@@ -1027,6 +1028,22 @@ void main() {
       build: (async) => _Chat(async)..server.onFrame = null,
     );
 
+    _chatTest('that mentions someone is retried with the same text', (chat) {
+      chat.open();
+      chat.server.sendErrors.add(_offline);
+      final draft = const ChatDraft(
+        'hi @',
+      ).withMention(at: 3, end: 4, userId: 'ada', name: '*Ada*');
+      chat.add(EventChatSent(draft));
+      expect(chat.state.pending.single.draft, draft);
+
+      chat.add(const EventChatSendRetried('key-1'));
+      expect(chat.server.sends.map((send) => (send.key, send.body)), [
+        ('key-1', r'hi <@ada\|\*Ada\*>'),
+        ('key-1', r'hi <@ada\|\*Ada\*>'),
+      ]);
+    });
+
     _chatTest('goes one at a time, in the order pressed', (chat) {
       chat.server.onFrame = null;
       chat.open();
@@ -1058,7 +1075,7 @@ void main() {
       release();
 
       expect(chat.server.rows.single.body, 'two');
-      expect(chat.state.pending.single.body, 'one');
+      expect(chat.state.pending.single.draft.text, 'one');
       expect(chat.state.pending.single.failure, _offline);
 
       chat.add(const EventChatSendDiscarded('key-1'));
@@ -1202,6 +1219,25 @@ void main() {
       ('before the failure', true),
       ('after the failure', false),
     ]) {
+      _chatTest('an edit whose answer was lost has not failed where the chat '
+          'shows it $moment', (chat) {
+        chat.server.post('one', by: FakeEventChatServer.me);
+        chat.open();
+        if (!frame) chat.server.onFrame = null;
+        // The server drops a mention's label.
+        chat.server.onStore = (body) => body.replaceAll(r'\|Ada>', '>');
+        chat.server.lostAnswers = 1;
+        chat.add(const EventChatEdited('m1', r'two <@ada\|Ada>'));
+        if (!frame) {
+          expect(chat.state.writeFailure!.write, ChatWrite.edit);
+          chat.add(const EventChatRefreshed());
+        }
+
+        expect(chat.state.timeline.messages.single.body, 'two <@ada>');
+        expect(chat.state.writing, isEmpty);
+        expect(chat.state.writeFailure, isNull);
+      });
+
       _chatTest('a delete whose answer was lost has not failed where the chat '
           'says so $moment', (chat) {
         chat.server.post('one', by: FakeEventChatServer.me);
@@ -1238,6 +1274,36 @@ void main() {
       expect(chat.state.writing, isEmpty);
       expect(chat.state.timeline.messages.first.body, 'x');
       expect(chat.state.timeline.messages.last.isDeleted, isTrue);
+    });
+
+    for (final (why, body) in [
+      ('the text it had', 'one'),
+      ('other text', 'three'),
+    ]) {
+      _chatTest('an edit has failed while the chat shows $why', (chat) {
+        chat.server.post('one', by: FakeEventChatServer.me);
+        chat.open();
+        chat.server.changeErrors.add(_offline);
+        chat.add(const EventChatEdited('m1', 'two'));
+        if (body != 'one') chat.server.rewrite(1, body);
+        chat.add(const EventChatRefreshed());
+
+        expect(chat.state.timeline.messages.single.body, body);
+        expect(chat.state.writeFailure!.exception, _offline);
+      });
+    }
+
+    _chatTest('an edit back to the text the chat still shows has failed', (
+      chat,
+    ) {
+      chat.server.post('one', by: FakeEventChatServer.me);
+      chat.open();
+      chat.server.changeErrors.add(_offline);
+      chat
+        ..add(const EventChatEdited('m1', 'one'))
+        ..add(const EventChatRefreshed());
+
+      expect(chat.state.writeFailure!.exception, _offline);
     });
 
     _chatTest('a failure stays until it is dismissed', (chat) {
@@ -1652,7 +1718,7 @@ void main() {
             chat.state.post,
             ChatPermission(allowed: false, refusal: code),
           );
-          expect(chat.state.pending.single.body, 'hi');
+          expect(chat.state.pending.single.draft.text, 'hi');
 
           chat.add(const EventChatRefreshed());
           expect(chat.state.post.allowed, isTrue);
@@ -1882,7 +1948,7 @@ void main() {
       for (final object in [
         chat.state,
         chat.state.pending.single,
-        EventChatSent('SECRET', replyTo: chatQuoteOf(parent)),
+        EventChatSent(const ChatDraft('SECRET'), replyTo: chatQuoteOf(parent)),
         const EventChatEdited('m1', 'SECRET'),
         EventChatLiveHeard(
           chatFrame('chat:message_created', parent),

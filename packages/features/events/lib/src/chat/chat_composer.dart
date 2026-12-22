@@ -1,6 +1,9 @@
 import 'dart:async';
 
 import 'package:events/l10n/events_localizations.dart';
+import 'package:events/src/chat/chat_draft.dart';
+import 'package:events/src/chat/chat_draft_controller.dart';
+import 'package:events/src/chat/chat_mention_suggestions.dart';
 import 'package:events/src/chat/chat_message_row.dart';
 import 'package:events/src/chat/chat_names.dart';
 import 'package:events/src/chat/chat_refusal_copy.dart';
@@ -19,6 +22,9 @@ typedef ComposerEdit = ({bool saving, bool deleted});
 
 /// Writes a message in an event's chat, or with [edit] changes one (#1128).
 ///
+/// Typing '@' suggests [people] to mention. While they show, the arrows move
+/// among them, Enter and Tab pick, and Escape closes them.
+///
 /// Enter sends and Shift+Enter starts a line, on a keyboard with keys. While
 /// an input method is composing, Enter is its own: it picks a word. An
 /// on-screen keyboard's Enter starts a line, and the button sends. The browser
@@ -36,6 +42,7 @@ class ChatComposer extends StatefulWidget {
     required this.onSend,
     required this.onCancelReply,
     required this.onCancelEdit,
+    this.people = const [],
     this.replyTo,
     this.edit,
     this.occurrenceId,
@@ -51,13 +58,16 @@ class ChatComposer extends StatefulWidget {
   static const Key counterKey = Key('event_chat.counter');
   static const Key noteKey = Key('event_chat.composer_note');
 
+  /// The most people one message may mention.
+  static const int maxMentions = 20;
+
   /// How long a message is when the counter first shows.
   static const int countsFrom = 3800;
 
   /// The most lines the field shows at once.
   static const int maxLines = 5;
 
-  final TextEditingController controller;
+  final ChatDraftController controller;
   final FocusNode focusNode;
 
   /// Whether the viewer may do what the composer is for: post, or edit.
@@ -65,9 +75,12 @@ class ChatComposer extends StatefulWidget {
 
   final ChatNames names;
 
+  /// Whom a message can mention.
+  final List<MentionablePerson> people;
+
   /// Sends the text, trimmed, or with [edit] saves it. The field is emptied
   /// after it for a message, and keeps an edit until it is made.
-  final ValueChanged<String> onSend;
+  final ValueChanged<ChatDraft> onSend;
 
   final VoidCallback onCancelReply;
 
@@ -107,19 +120,106 @@ class _ChatComposerState extends State<ChatComposer> {
   /// Runs for [_composedLately] after a composition ends.
   Timer? _composed;
 
+  /// Whom to suggest for the mention being typed. While there are any, the
+  /// list of them is open.
+  List<MentionablePerson> _suggested = const [];
+  int _highlighted = 0;
+
+  /// Whether the arrows have moved [_highlighted] since the list last changed.
+  bool _moved = false;
+
+  /// The mention being typed as [_suggested] answers it.
+  ({int at, String query})? _query;
+
+  /// Where the '@' is whose suggestions were closed.
+  int? _closedAt;
+
   @override
   void initState() {
     super.initState();
-    widget.controller.addListener(_watchComposing);
+    _listen(widget);
   }
 
   @override
   void didUpdateWidget(ChatComposer oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.controller == widget.controller) return;
-    oldWidget.controller.removeListener(_watchComposing);
-    widget.controller.addListener(_watchComposing);
+    if (oldWidget.controller != widget.controller ||
+        oldWidget.focusNode != widget.focusNode) {
+      _stopListening(oldWidget);
+      _listen(widget);
+    }
+    if (oldWidget.controller != widget.controller) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) widget.controller.retell();
+      });
+    }
+    // Whether the field takes text, or the roster, can have changed.
+    _suggest();
   }
+
+  void _listen(ChatComposer to) {
+    to.controller.addListener(_onTyped);
+    to.focusNode.addListener(_onTyped);
+  }
+
+  void _stopListening(ChatComposer to) {
+    to.controller.removeListener(_onTyped);
+    to.focusNode.removeListener(_onTyped);
+  }
+
+  /// The text, the caret or the focus has changed.
+  void _onTyped() => setState(() {
+    _watchComposing();
+    _suggest();
+  });
+
+  bool get _readOnly =>
+      !widget.permission.allowed ||
+      (widget.edit?.saving ?? false) ||
+      (widget.edit?.deleted ?? false);
+
+  void _suggest() {
+    final controller = widget.controller;
+    final query = widget.focusNode.hasFocus && !_readOnly
+        ? mentionQuery(controller.draft, controller.selection)
+        : null;
+    if (query?.at != _closedAt) _closedAt = null;
+    final suggested = query == null || _closedAt != null
+        ? const <MentionablePerson>[]
+        : matchingPeople(widget.people, query.query);
+    if (query != _query || !listEquals(suggested, _suggested)) {
+      _highlighted = 0;
+      _moved = false;
+    }
+    _query = query;
+    _suggested = suggested;
+  }
+
+  void _pick(MentionablePerson person) {
+    final controller = widget.controller;
+    final query = _query;
+    if (query == null) return;
+    final draft = controller.draft.withMention(
+      at: query.at,
+      end: controller.selection.baseOffset,
+      userId: person.userId,
+      name: person.name,
+    );
+    // Past a space, where the next word goes.
+    final end = query.at + 1 + person.name.length;
+    final spaced = draft.text.startsWith(RegExp(r'\s'), end)
+        ? draft
+        : draft.withText(
+            draft.text.replaceRange(end, end, ' '),
+            caret: end + 1,
+          );
+    controller.write(spaced, caret: end + 1);
+  }
+
+  void _closeSuggestions() => setState(() {
+    _closedAt = _query?.at;
+    _suggest();
+  });
 
   void _watchComposing() {
     final composing = widget.controller.value.composing.isValid;
@@ -132,7 +232,7 @@ class _ChatComposerState extends State<ChatComposer> {
 
   @override
   void dispose() {
-    widget.controller.removeListener(_watchComposing);
+    _stopListening(widget);
     _composed?.cancel();
     _send.dispose();
     _cancel.dispose();
@@ -140,24 +240,26 @@ class _ChatComposerState extends State<ChatComposer> {
   }
 
   /// What would be sent.
-  String get _text => widget.controller.text.trim();
+  ChatDraft get _draft => widget.controller.draft.trimmed();
 
-  bool get _maySend =>
-      widget.permission.allowed &&
-      widget.edit?.saving != true &&
-      widget.edit?.deleted != true &&
-      !BgeConnectivityScope.offlineOf(context) &&
-      _text.isNotEmpty &&
-      serverStringLength(_text) <= EventChatRemoteDataSource.maxBodyLength;
+  bool get _maySend {
+    final draft = _draft;
+    return !_readOnly &&
+        !BgeConnectivityScope.offlineOf(context) &&
+        !draft.isEmpty &&
+        draft.people <= ChatComposer.maxMentions &&
+        serverStringLength(draft.toBody()) <=
+            EventChatRemoteDataSource.maxBodyLength;
+  }
 
   void _submit() {
     if (!_maySend) return;
-    final text = _text;
+    final draft = _draft;
     // Before the button is disabled for an empty field.
     if (_send.hasFocus) widget.focusNode.requestFocus();
     // What is done with it may have the field hold something else.
     final editing = widget.edit != null;
-    widget.onSend(text);
+    widget.onSend(draft);
     if (!editing) widget.controller.clear();
   }
 
@@ -198,20 +300,55 @@ class _ChatComposerState extends State<ChatComposer> {
     if (widget.edit?.saving != true) widget.onCancelEdit();
   }
 
+  /// The keys in the field: the input method's first, then those of an open
+  /// list of suggestions, then Enter.
   KeyEventResult _onKey(FocusNode node, KeyEvent event) {
     final isEnter =
         event.logicalKey == LogicalKeyboardKey.enter ||
         event.logicalKey == LogicalKeyboardKey.numpadEnter;
-    if (event is KeyUpEvent || !isEnter || !_isFromKeys(event)) {
-      return KeyEventResult.ignored;
+    if (isEnter && !_isFromKeys(event)) return KeyEventResult.ignored;
+    if (event is! KeyUpEvent &&
+        _suggested.isNotEmpty &&
+        !HardwareKeyboard.instance.isShiftPressed &&
+        !_inputMethodHasKeys &&
+        _onSuggestionKey(event)) {
+      return KeyEventResult.handled;
     }
-    if (HardwareKeyboard.instance.isShiftPressed || _inputMethodHasKeys) {
+    if (event is KeyUpEvent ||
+        !isEnter ||
+        HardwareKeyboard.instance.isShiftPressed ||
+        _inputMethodHasKeys) {
       return KeyEventResult.ignored;
     }
     // A held key sends once, and starts no lines either.
     if (event is KeyDownEvent) _submit();
     return KeyEventResult.handled;
   }
+
+  /// Whether [event] was for the list of suggestions, and is done.
+  bool _onSuggestionKey(KeyEvent event) {
+    switch (event.logicalKey) {
+      case LogicalKeyboardKey.arrowDown:
+        _highlight(_highlighted + 1);
+      case LogicalKeyboardKey.arrowUp:
+        _highlight(_highlighted - 1);
+      case LogicalKeyboardKey.enter ||
+          LogicalKeyboardKey.numpadEnter ||
+          LogicalKeyboardKey.tab:
+        // Not again for a key that is held.
+        if (event is KeyDownEvent) _pick(_suggested[_highlighted]);
+      case LogicalKeyboardKey.escape:
+        _closeSuggestions();
+      default:
+        return false;
+    }
+    return true;
+  }
+
+  void _highlight(int index) => setState(() {
+    _highlighted = index % _suggested.length;
+    _moved = true;
+  });
 
   void _cancelReply() {
     if (_cancel.hasFocus) widget.focusNode.requestFocus();
@@ -234,8 +371,7 @@ class _ChatComposerState extends State<ChatComposer> {
         children: [
           if (edit != null) ...[
             _editing(context, l10n, saving: edit.saving),
-            // The field's label is drawn over its border.
-            const BgeGap.sm(),
+            const _LabelRoom(),
           ],
           if (replyTo != null)
             Row(
@@ -259,12 +395,8 @@ class _ChatComposerState extends State<ChatComposer> {
                 ),
               ],
             ),
-          if (replyTo != null) const BgeGap.sm(),
-          ListenableBuilder(
-            listenable: widget.controller,
-            builder: (context, _) =>
-                _field(context, l10n, _note(context, l10n)),
-          ),
+          if (replyTo != null) const _LabelRoom(),
+          _field(context, l10n, _note(context, l10n)),
         ],
       ),
     );
@@ -326,7 +458,8 @@ class _ChatComposerState extends State<ChatComposer> {
 
   Widget _field(BuildContext context, EventsLocalizations l10n, String? note) {
     const max = EventChatRemoteDataSource.maxBodyLength;
-    final length = serverStringLength(_text);
+    final draft = _draft;
+    final length = serverStringLength(draft.toBody());
     final maySend = _maySend;
     final edit = widget.edit;
     final saving = edit?.saving ?? false;
@@ -349,26 +482,42 @@ class _ChatComposerState extends State<ChatComposer> {
                 canRequestFocus: false,
                 skipTraversal: true,
                 onKeyEvent: _onKey,
+                // Two nodes, or the suggestions would be the field's children.
                 child: Semantics(
-                  // A line under a field isn't read as it takes focus.
-                  hint: hint.isEmpty ? null : hint,
-                  child: TextField(
-                    key: ChatComposer.fieldKey,
-                    controller: widget.controller,
-                    focusNode: widget.focusNode,
-                    readOnly:
-                        !widget.permission.allowed ||
-                        saving ||
-                        (edit?.deleted ?? false),
-                    minLines: 1,
-                    maxLines: ChatComposer.maxLines,
-                    keyboardType: TextInputType.multiline,
-                    textCapitalization: TextCapitalization.sentences,
-                    decoration: InputDecoration(
-                      labelText: l10n.eventsChatField,
-                      errorText: length > max
-                          ? l10n.eventsChatTooLong(max)
-                          : null,
+                  container: true,
+                  explicitChildNodes: true,
+                  child: ChatMentionOverlay(
+                    suggestions: _suggested.isEmpty
+                        ? null
+                        : ChatMentionSuggestions(
+                            people: _suggested,
+                            highlighted: _highlighted,
+                            onPicked: _pick,
+                          ),
+                    field: Semantics(
+                      container: true,
+                      // A line under a field isn't read as it takes focus.
+                      hint: hint.isEmpty ? null : hint,
+                      child: TextField(
+                        key: ChatComposer.fieldKey,
+                        controller: widget.controller,
+                        focusNode: widget.focusNode,
+                        readOnly: _readOnly,
+                        minLines: 1,
+                        maxLines: ChatComposer.maxLines,
+                        keyboardType: TextInputType.multiline,
+                        textCapitalization: TextCapitalization.sentences,
+                        decoration: InputDecoration(
+                          labelText: l10n.eventsChatField,
+                          errorText: length > max
+                              ? l10n.eventsChatTooLong(max)
+                              : draft.people > ChatComposer.maxMentions
+                              ? l10n.eventsChatTooManyPeople(
+                                  ChatComposer.maxMentions,
+                                )
+                              : null,
+                        ),
+                      ),
                     ),
                   ),
                 ),
@@ -396,6 +545,21 @@ class _ChatComposerState extends State<ChatComposer> {
             ),
           ],
         ),
+        // The list itself never has focus.
+        Semantics(
+          container: true,
+          child: LiveErrorRegion(
+            message: _suggested.isEmpty
+                ? null
+                : _moved
+                ? l10n.eventsChatMentionAt(
+                    _suggested[_highlighted].name,
+                    _highlighted + 1,
+                    _suggested.length,
+                  )
+                : l10n.eventsChatMentionMatches(_suggested.length),
+          ),
+        ),
         if (BgeConnectivityScope.offlineOf(context)) const BgeOnlineOnlyNote(),
         if (length >= ChatComposer.countsFrom)
           BgeNoteText(
@@ -408,6 +572,22 @@ class _ChatComposerState extends State<ChatComposer> {
           // Heard as it changes, such as when a host mutes the viewer.
           BgeNoteText(note, textKey: ChatComposer.noteKey),
       ],
+    );
+  }
+}
+
+/// The room over the field for its label, half of which is drawn over its
+/// edge, and a gap above that.
+class _LabelRoom extends StatelessWidget {
+  const _LabelRoom();
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = BgeTokens.of(context);
+    return SizedBox(
+      height:
+          tokens.spaceSm +
+          MediaQuery.textScalerOf(context).scale(tokens.spaceSm),
     );
   }
 }

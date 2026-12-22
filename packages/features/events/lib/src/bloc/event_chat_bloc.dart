@@ -150,6 +150,10 @@ class EventChatBloc extends Bloc<EventChatEvent, EventChatState> {
   /// Names the subscription followed, for [EventChatLiveHeard.follow].
   Object? _follow;
 
+  /// The edits asked for and not known to be made: each message's revision as
+  /// it was asked, and the text asked for.
+  final Map<String, ({int since, String body})> _edits = {};
+
   bool _sending = false;
   bool _closing = false;
   Timer? _gapTimer;
@@ -185,6 +189,7 @@ class EventChatBloc extends Bloc<EventChatEvent, EventChatState> {
     _stopFollowing();
     _changeView(state.occurrenceId);
     _muteTimer?.cancel();
+    _edits.clear();
     emit(
       EventChatState(
         access: access,
@@ -745,13 +750,25 @@ class EventChatBloc extends Bloc<EventChatEvent, EventChatState> {
     );
   }
 
-  /// Whether [failure] is about a delete that [timeline] says was made after
-  /// all: its answer was lost, or someone else deleted the message too.
-  static bool _isDone(ChatWriteFailure? failure, ChatTimeline timeline) =>
-      failure?.write == ChatWrite.delete &&
-      timeline.messages.any(
-        (message) => message.id == failure!.messageId && message.isDeleted,
-      );
+  /// Whether [timeline] says that what [failure] is about was made after all.
+  /// Its answer was lost, or someone else deleted the message too.
+  bool _isDone(ChatWriteFailure? failure, ChatTimeline timeline) {
+    if (failure == null) return false;
+    final id = failure.messageId;
+    return switch (failure.write) {
+      ChatWrite.delete => timeline.messages.any(
+        (message) => message.id == id && message.isDeleted,
+      ),
+      ChatWrite.edit => switch (_edits[id]) {
+        (:final since, :final body) => timeline.showsEdit(
+          id,
+          since: since,
+          body: body,
+        ),
+        null => false,
+      },
+    };
+  }
 
   /// [pending], each quoting the message it answers as [timeline] holds it.
   static List<PendingChatMessage> _requoted(
@@ -783,7 +800,7 @@ class EventChatBloc extends Bloc<EventChatEvent, EventChatState> {
     if (_closing || state.access.isClosed) return;
     final message = PendingChatMessage(
       key: _newKey(),
-      body: event.body,
+      draft: event.draft,
       replyTo: event.replyTo,
       occurrenceId: event.occurrenceId ?? state.occurrenceId,
       startedAt: _now(),
@@ -871,7 +888,7 @@ class EventChatBloc extends Bloc<EventChatEvent, EventChatState> {
       if (_closing || opening != _opening) return;
       final answer = await _remote.send(
         _eventId,
-        body: message.body,
+        body: message.draft.toBody(),
         clientRequestId: message.key,
         replyToId: message.replyTo?.id,
         occurrenceId: message.occurrenceId,
@@ -959,13 +976,20 @@ class EventChatBloc extends Bloc<EventChatEvent, EventChatState> {
 
   // ── Edits and deletes ────────────────────────────────────────────────
 
-  Future<void> _onEdited(EventChatEdited event, Emitter<EventChatState> emit) =>
-      _write(
-        event.id,
-        ChatWrite.edit,
-        () => _remote.edit(_eventId, event.id, body: event.body),
-        emit,
-      );
+  Future<void> _onEdited(EventChatEdited event, Emitter<EventChatState> emit) {
+    final held = state.timeline.messages
+        .where((message) => message.id == event.id)
+        .firstOrNull;
+    if (held != null && !state.writing.contains(event.id)) {
+      _edits[event.id] = (since: held.revision, body: event.body);
+    }
+    return _write(
+      event.id,
+      ChatWrite.edit,
+      () => _remote.edit(_eventId, event.id, body: event.body),
+      emit,
+    );
+  }
 
   Future<void> _onDeleted(
     EventChatDeleted event,
@@ -1017,6 +1041,7 @@ class EventChatBloc extends Bloc<EventChatEvent, EventChatState> {
     if (_closing || opening != _opening) return;
 
     if (written != null) {
+      _edits.remove(id);
       _takeOne(written, emit);
     } else if (_shutBy(failure, emit)) {
       return;
