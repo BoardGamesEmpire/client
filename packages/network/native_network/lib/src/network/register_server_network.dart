@@ -34,6 +34,7 @@ import 'package:network_interface/network_interface.dart'
         PartyInviteRemoteDataSource,
         PrivacyPolicyRemoteDataSource,
         SystemSettingsRemoteDataSource,
+        UpstreamAccountRemoteDataSource,
         UserProfileRemoteDataSource,
         UserRemoteDataSource;
 import 'package:observability/observability.dart' show FeedbackTransport;
@@ -219,6 +220,13 @@ void registerServerNetwork({
     // and adds no auth of its own. Const and stateless; the container owns the
     // Dio.
     ..registerSingleton<ApiKeyRemoteDataSource>(ApiKeyRemoteDataSourceImpl(dio))
+    // #1051: the per-server upstream account remote, for listing, linking and
+    // unlinking the user's upstream accounts. Same convention and placement as
+    // the API key remote above: it shares the per-server Dio and adds no auth
+    // of its own. Const and stateless; the container owns the Dio.
+    ..registerSingleton<UpstreamAccountRemoteDataSource>(
+      UpstreamAccountRemoteDataSourceImpl(dio),
+    )
     // #480: the per-server household member remote, for changing a member's
     // role and removing a member. Same convention and placement as the
     // remotes above: it shares the per-server Dio and adds no auth of its own.

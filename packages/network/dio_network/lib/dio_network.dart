@@ -52,6 +52,8 @@ export 'src/realtime/socket_manager.dart' hide socketIoOptions;
 
 export 'src/system_settings/system_settings_remote_data_source_impl.dart';
 
+export 'src/upstream_account/upstream_account_remote_data_source_impl.dart';
+
 export 'src/user/user_profile_remote_data_source_impl.dart';
 export 'src/user/user_remote_data_source_impl.dart';
 
