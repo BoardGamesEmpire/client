@@ -62,6 +62,12 @@ import 'package:ui_tokens/ui_tokens.dart';
 /// the copies' own rows do (`CopiesSection`). Focus anywhere else on the page
 /// is left alone.
 ///
+/// It keeps its own watch on that row, rather than [BgeOpenedRowWatch], which
+/// ends as the user moves focus (#1361). Here the read that takes the row away
+/// can be one the user asks for with "Try again", after the read made as the
+/// page closed failed. The button takes the focus as it is pressed from the
+/// keyboard, and goes as the read lands, so the focus would have no place.
+///
 /// ## Behind the server
 ///
 /// A copy the server has removed or taken back that this device's store still

@@ -448,6 +448,61 @@ void main() {
       semantics.dispose();
     });
 
+    // The user moved focus to the button, and its press is what takes the row
+    // away: the button goes too, so focus would have no place (#1361).
+    testWidgets('to the row of the copy owned again, once Try again pressed '
+        'from the keyboard takes the row away', (tester) async {
+      final semantics = tester.ensureSemantics();
+      await open(tester, [taken]);
+      tester.semantics.tap(find.semantics.byLabel(RegExp('^Past copy 1 of 1')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(back), findsOneWidget);
+      when(
+        () => corrections.copiesOf('gc_1'),
+      ).thenThrow(const GameCollectionRemoteTransientException('down'));
+      copies.add(const [CollectionCopy(id: 'owned'), owned]);
+      await tester.pump();
+      await tester.tap(find.byKey(back));
+      await tester.pumpAndSettle();
+      expect(find.byKey(PastCopiesSection.rowKey('taken')), findsOneWidget);
+
+      serverHas = [owned];
+      when(
+        () => corrections.copiesOf('gc_1'),
+      ).thenAnswer((_) async => serverHas);
+      final retry = find.byKey(PastCopiesSection.retryKey);
+      await tester.ensureVisible(retry);
+      await tester.pumpAndSettle();
+      bool onRetry() {
+        final focused = FocusManager.instance.primaryFocus?.context;
+        return focused != null &&
+            find
+                .descendant(
+                  of: retry,
+                  matching: find.byElementPredicate(
+                    (element) => identical(element, focused),
+                  ),
+                )
+                .evaluate()
+                .isNotEmpty;
+      }
+
+      for (var i = 0; i < 20 && !onRetry(); i++) {
+        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+        await tester.pump();
+      }
+      expect(onRetry(), isTrue);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(PastCopiesSection.rowKey('taken')), findsNothing);
+      expect(
+        focusOf(tester, CopiesSection.rowKey('taken')).hasPrimaryFocus,
+        isTrue,
+      );
+      semantics.dispose();
+    });
+
     group("on a removed game's page, revived on the copy's page", () {
       final deletedAt = DateTime.utc(2026, 5, 1, 10);
       final withGame = owned.copyWith(

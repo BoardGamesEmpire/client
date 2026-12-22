@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
 import 'package:game_collection/l10n/game_collection_localizations.dart';
 import 'package:game_collection/src/copies/condition_label.dart';
@@ -55,9 +56,11 @@ import 'package:ui_tokens/ui_tokens.dart';
 ///
 /// A row whose copy goes hands the focus it has to the next row still there,
 /// else to the one before it, else to "Add a copy", so a user stays among the
-/// copies. So does the row whose copy's page has just closed, its copy removed
-/// from there, whether or not it had the focus: a screen reader's tap gives it
-/// none. Focus anywhere else on the page is left alone.
+/// copies. So does the row whose copy's page has closed, its copy removed from
+/// there, whether or not it had the focus: a screen reader's tap gives it
+/// none. The removal may land after the return, and counts until the user
+/// moves on ([BgeOpenedRowWatch], #1361). Focus anywhere else on the page is
+/// left alone.
 ///
 /// While the rows are [held], the focus is with the `BgeFocusPark` round the
 /// row, and goes on to the one round the next control (#1354).
@@ -130,9 +133,16 @@ class _CopiesSectionState extends State<CopiesSection> {
 
   final FocusNode _addFocus = FocusNode(debugLabel: 'Add a copy');
 
-  /// The row whose copy's page was opened from here, until the page with this
-  /// section on it is the top one again.
-  String? _opened;
+  /// On the row whose copy's page was opened from here.
+  late final BgeOpenedRowWatch<String> _watch = BgeOpenedRowWatch(
+    page: this,
+    standingOf: (rowId) => widget.copies == null
+        ? BgeRowStanding.unknown
+        : _rowIds.contains(rowId)
+        ? BgeRowStanding.listed
+        : BgeRowStanding.gone,
+    target: _firstLeft,
+  );
 
   /// Whether a row was pressed in this frame.
   bool _opening = false;
@@ -153,8 +163,7 @@ class _CopiesSectionState extends State<CopiesSection> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    // After [didUpdateWidget], in a frame that does both.
-    if (ModalRoute.isCurrentOf(context) ?? true) _opened = null;
+    _watch.didChangeDependencies();
   }
 
   @override
@@ -165,28 +174,36 @@ class _CopiesSectionState extends State<CopiesSection> {
       widget.focus?._section = this;
     }
     final before = _rowIdsOf(oldWidget);
-    final left = before.toSet().difference(_rowIds.toSet());
-    final from = before.indexWhere(
-      (rowId) =>
-          left.contains(rowId) &&
-          (rowId == _opened || BgeFocusPark.hasFocusOf(_rowFocus[rowId])),
-    );
-    if (from == -1) return;
+    final now = _rowIds;
+    if (listEquals(before, now)) return;
+    _watch.listChanged(before: before);
+    final left = before
+        .where(
+          (rowId) =>
+              !now.contains(rowId) && BgeFocusPark.hasFocusOf(_rowFocus[rowId]),
+        )
+        .firstOrNull;
+    if (left == null) return;
     handFocusOnAfterFrame(
       context,
-      to: () => BgeFocusPark.orParked(_inPlaceOf(before, from)),
+      to: () => _firstLeft(rowsAround(before, left)),
     );
   }
 
-  /// What takes the focus of the row that was at [from] in [before].
-  FocusNode? _inPlaceOf(List<String> before, int from) {
+  /// The first of [candidates] still listed, else any row, else "Add a copy":
+  /// what takes the focus of a row that has gone. Null where there is none of
+  /// them, and where it is held: the park round it has then taken the focus.
+  FocusNode? _firstLeft(List<String> candidates) {
     final rowIds = _rowIds;
     final rowId =
-        before.skip(from + 1).where(rowIds.contains).firstOrNull ??
-        before.take(from).where(rowIds.contains).lastOrNull ??
-        rowIds.firstOrNull;
-    if (rowId != null) return _rowFocus[rowId];
-    return widget.onAddCopy == null ? null : _addFocus;
+        candidates.where(rowIds.contains).firstOrNull ?? rowIds.firstOrNull;
+    return BgeFocusPark.orParked(
+      rowId != null
+          ? _rowFocus[rowId]
+          : widget.onAddCopy == null
+          ? null
+          : _addFocus,
+    );
   }
 
   /// See [CopiesSectionFocus.rowOrAdd]. A row that opens nothing takes no
@@ -203,6 +220,7 @@ class _CopiesSectionState extends State<CopiesSection> {
   @override
   void dispose() {
     if (widget.focus?._section == this) widget.focus?._section = null;
+    _watch.dispose();
     _addFocus.dispose();
     super.dispose();
   }
@@ -219,7 +237,10 @@ class _CopiesSectionState extends State<CopiesSection> {
     WidgetsBinding.instance
       ..addPostFrameCallback((_) => _opening = false)
       ..ensureVisualUpdate();
-    _opened = row.rowId;
+    _watch.open(
+      row.rowId,
+      focused: _rowFocus[row.rowId]?.hasFocus ?? false,
+    );
     widget.onOpenCopy!(context, row.copy.id);
   }
 
