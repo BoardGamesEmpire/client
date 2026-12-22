@@ -139,7 +139,8 @@ class InviteInboxBloc extends Bloc<InviteInboxEvent, InviteInboxState> {
     }
 
     // Not one the server had already accepted (#976): that may have been
-    // counted on the device that accepted it.
+    // counted on the device that accepted it. Where that was this one, and the
+    // answer was lost, it goes uncounted rather than risk counting it twice.
     if (accepted case final JoinedHousehold joined when !settledUnseen) {
       _analytics.record(
         () => HouseholdInviteAccepted(role: _joinedAs(joined, row)),
