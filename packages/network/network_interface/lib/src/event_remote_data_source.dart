@@ -1627,13 +1627,16 @@ final class EventWriteConflictException extends EventRemoteException {
     this.state,
   });
 
-  /// The [code] of the one coded refusal an edit of an event's rules can meet
-  /// (#500): a vote threshold or quorum the edit would leave without the
-  /// number its type needs. An edit of a date's own rules can meet it the
-  /// same way. The policy's other codes ([overrideNotAllowed],
-  /// [unknownReference]) are about a date's lists and capacity, which no
-  /// edit sends yet (#515).
+  /// The [code] of an edit of an event's rules that would leave a vote
+  /// threshold or quorum without the number its type needs (#500). An edit of
+  /// a date's own rules can meet it the same way. The policy's other codes
+  /// ([overrideNotAllowed], [unknownReference]) are about a date's lists and
+  /// capacity, which no edit sends yet (#515).
   static const String policyInvalid = 'EVENT_POLICY_INVALID';
+
+  /// The [code] of an edit of an event's rules that would leave who posts in
+  /// its chat wider than who reads it (#1179).
+  static const String chatPostWider = 'EVENT_POLICY_CHAT_POST_WIDER';
 
   /// The [code] of a change to a date's own rules that goes past the event's
   /// `occurrenceOverrideScope` (#1010).
@@ -1680,9 +1683,10 @@ final class EventWriteConflictException extends EventRemoteException {
 
   /// The `code` of the API's error envelope, when it carries one, which names
   /// why the server refused a coded write such as an edit of an event's rules
-  /// (#500, #1010): see [policyInvalid], [overrideNotAllowed] and
-  /// [unknownReference], and a live route's codes, from [eventArchived] on
-  /// (#1302). Null for the plain conflicts that have none.
+  /// (#500, #1010): see [policyInvalid], [chatPostWider],
+  /// [overrideNotAllowed] and [unknownReference], and a live route's codes,
+  /// from [eventArchived] on (#1302). Null for the plain conflicts that have
+  /// none.
   final String? code;
 
   /// When the date's window to open begins, beside [occurrenceOpenTooEarly].

@@ -18,6 +18,9 @@ enum EditEventFailure {
   /// The server did not accept the rules' values.
   rulesInvalid,
 
+  /// The server refused a chat that more may post in than may read (#1179).
+  chatPostWider,
+
   /// Anything else.
   unexpected,
 }

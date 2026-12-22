@@ -44,6 +44,15 @@ void main() {
     });
   });
 
+  test('names each chat level, in words that stand without the list', () {
+    names(EventChatAccess.values, chatAccessLabel, {
+      EventChatAccess.allAttendees: 'Everyone on the list',
+      EventChatAccess.responded: 'Anyone who has answered',
+      EventChatAccess.maybeOrAttending: 'Going or maybe',
+      EventChatAccess.attending: 'Going only',
+    });
+  });
+
   test('names each quorum', () {
     names(VoteQuorumType.values, voteQuorumLabel, {
       VoteQuorumType.none: 'None',

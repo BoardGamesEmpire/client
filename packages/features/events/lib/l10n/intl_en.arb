@@ -3982,6 +3982,54 @@
       }
     }
   },
+  "eventChatSettingsTitle": "Event chat",
+  "@eventChatSettingsTitle": {
+    "description": "Heading over the event chat's settings, within the rules on the new-event form and the Edit event page."
+  },
+  "eventChatSettingsEnabled": "People can chat about this event",
+  "@eventChatSettingsEnabled": {
+    "description": "Switch on the new-event form and the Edit event page that turns the event chat on or off."
+  },
+  "eventChatSettingsRead": "Who can read",
+  "@eventChatSettingsRead": {
+    "description": "Label of the menu that picks which invitees can read the event chat, by how they answered the invite."
+  },
+  "eventChatSettingsPost": "Who can post",
+  "@eventChatSettingsPost": {
+    "description": "Label of the menu that picks which invitees can post messages in the event chat, by how they answered the invite."
+  },
+  "chatAccessAllAttendees": "Everyone on the list",
+  "@chatAccessAllAttendees": {
+    "description": "Choice in the event chat's read and post menus: everyone on the event's list, whether or not they have answered."
+  },
+  "chatAccessResponded": "Anyone who has answered",
+  "@chatAccessResponded": {
+    "description": "Choice in the event chat's read and post menus: everyone who has answered the invite, whatever they answered."
+  },
+  "chatAccessMaybeOrAttending": "Going or maybe",
+  "@chatAccessMaybeOrAttending": {
+    "description": "Choice in the event chat's read and post menus: everyone who answered going or maybe."
+  },
+  "chatAccessAttending": "Going only",
+  "@chatAccessAttending": {
+    "description": "Choice in the event chat's read and post menus: only those who answered going."
+  },
+  "eventChatSettingsSpectators": "Spectators can post",
+  "@eventChatSettingsSpectators": {
+    "description": "Switch that lets spectators, who watch an event without playing, post in its chat."
+  },
+  "eventChatSettingsStaffNote": "Hosts, co-hosts and moderators can always read and post.",
+  "@eventChatSettingsStaffNote": {
+    "description": "Note under the menu that picks who can read the event chat: the choice never limits these roles."
+  },
+  "eventChatSettingsPostMatched": "Changed to match who can read",
+  "@eventChatSettingsPostMatched": {
+    "description": "Line under the Who can post menu after the form narrowed its choice, because Who can read was narrowed past it."
+  },
+  "eventChatSettingsPostWider": "Who can post can't include people who can't read. Someone may have changed this since you opened it.",
+  "@eventChatSettingsPostWider": {
+    "description": "Error on the event chat's read and post menus, and under the heading of a failed save on the Edit event page, when the server refused the two choices together."
+  },
   "eventCreateRulesTitle": "Advanced: rules",
   "@eventCreateRulesTitle": {
     "description": "Title of the collapsed section at the end of the new-event form and the Edit event page that sets the event's rules, such as how games get added to it. Tapping it opens the section. On the Edit event page it is also the heading over a note, when the rules can't be shown there."

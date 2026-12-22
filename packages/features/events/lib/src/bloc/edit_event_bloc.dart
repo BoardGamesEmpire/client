@@ -16,7 +16,9 @@ import 'package:session_check/session_check.dart';
 /// changed, one carrying only what changed on them. Sending a field that did
 /// not change would overwrite whatever another device wrote since, as the
 /// server holds no version to check. Nothing is retried on its own, and a
-/// failure leaves the form as typed.
+/// failure leaves the form as typed. One refusal has the next save send an
+/// unchanged field: who reads the chat, sent alone and refused as narrower
+/// than who posts, takes who posts with it (#1179).
 ///
 /// A submit that changes nothing is saved without asking the session: there
 /// is nothing to send. It says the event was updated only when an earlier
@@ -79,6 +81,11 @@ class EditEventBloc extends Bloc<EditEventEvent, EditEventState> {
   /// value. One set spans the event's request and the rules'.
   final Set<EventEditField> _maybeSaved = {};
 
+  /// Fields to send on every later submit though no send may have written
+  /// them, so unlike [_maybeSaved]'s they leave no failure unsettled. A save
+  /// of the rules ends the edit, so none is ever taken out.
+  final Set<EventEditField> _owed = {};
+
   /// Whether an earlier send saved the event's own changes. They are then
   /// the starting point, so a later failure of the rules still says the
   /// details were saved, though this round sent none.
@@ -91,7 +98,7 @@ class EditEventBloc extends Bloc<EditEventEvent, EditEventState> {
     if (state is EditEventSaved) return;
 
     final values = event.values;
-    final resend = Set<EventEditField>.of(_maybeSaved);
+    final resend = {..._maybeSaved, ..._owed};
     final eventUpdate = eventUpdateOf(_event, values, resend: resend);
     final rules = values.rules;
     final policy = _policy;
@@ -290,6 +297,19 @@ class EditEventBloc extends Bloc<EditEventEvent, EditEventState> {
         code: EventWriteConflictException.policyInvalid,
       ):
         return EditEventFailure.rulesInvalid;
+      case EventWriteConflictException(
+        code: EventWriteConflictException.chatPostWider,
+      ):
+        // Who reads went alone, so another device has widened who posts past
+        // it. Sending who posts as the form shows it can only narrow that.
+        // Not the other way round: who posts, sent alone and refused, must
+        // not take the old read level, which would undo another device's
+        // narrowing.
+        if (sent.contains(EventEditField.chatReadAccess) &&
+            !sent.contains(EventEditField.chatPostAccess)) {
+          _owed.add(EventEditField.chatPostAccess);
+        }
+        return EditEventFailure.chatPostWider;
       case EventWriteConflictException():
       case EventRemotePermanentException(statusCode: 400):
         return EditEventFailure.invalid;

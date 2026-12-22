@@ -1,3 +1,4 @@
+import 'package:events/src/create/event_chat_rules.dart';
 import 'package:events/src/create/event_link.dart';
 import 'package:models/domain.dart';
 import 'package:reactive_forms/reactive_forms.dart';
@@ -22,11 +23,17 @@ abstract final class EventCreateControls {
   static const quorum = 'quorum';
   static const quorumValue = 'quorumValue';
   static const windowHours = 'windowHours';
+  static const chatEnabled = 'chatEnabled';
+  static const chatRead = 'chatRead';
+  static const chatPost = 'chatPost';
+  static const chatSpectators = 'chatSpectators';
 
   /// The rules' controls, the ones [buildEventRulesControls] builds, in the
   /// order the rules section shows them. The one list for every reader of
   /// them all: the section, for one with an error, and the edit form (#500),
-  /// for rules the viewer may only read.
+  /// for rules the viewer may only read. The edit form has no chat controls
+  /// where it can't show the chat settings, so each reader asks the form for a
+  /// name before reading it.
   static const List<String> rules = [
     memberInvites,
     gameAddition,
@@ -35,6 +42,10 @@ abstract final class EventCreateControls {
     quorum,
     quorumValue,
     windowHours,
+    chatEnabled,
+    chatRead,
+    chatPost,
+    chatSpectators,
   ];
 
   // Each row of [dates] is a group of these, built by [buildEventDateRow].
@@ -66,6 +77,10 @@ abstract final class EventCreateErrors {
   /// On the link when it isn't a full one: an http or https link the
   /// server's own check takes. See [isFullLink].
   static const fullLink = 'fullLink';
+
+  /// On both chat levels while the server's answer to the last save is that
+  /// who posts is wider than who reads (#1179). The edit form sets it.
+  static const chatPostWider = 'chatPostWider';
 }
 
 /// The whole numbers one of the rules' numbers takes (#499): from `min`, up
@@ -203,21 +218,24 @@ List<String> inviteeIdsOf(FormGroup form) {
 ///
 /// - Members' invites go only once turned off (#1119). On is the server's
 ///   own default, so it is left out.
-/// - Null while that leaves nothing to send: members may invite, and how
-///   games get added is untouched or *Direct*, the server's own default.
-/// - Otherwise the rules go as [rulesOf] reads them, members' invites left
-///   out while on: what [EventDraft.checkSendable] expects of a draft.
+/// - A chat setting at the server's own default is left out too (#1179):
+///   see [withoutChatDefaults].
+/// - Null while that leaves nothing to send: members may invite, the chat is
+///   untouched, and how games get added is untouched or *Direct*, the
+///   server's own default.
+/// - Otherwise the rules go as [rulesOf] reads them, less what is left out:
+///   what [EventDraft.checkSendable] expects of a draft.
 ///
 /// Read it from a valid form, as [rulesOf] is.
 EventPolicyDraft? policyOf(FormGroup form) {
-  final read = rulesOf(form);
+  final read = withoutChatDefaults(rulesOf(form));
   final rules = read.allowMemberInvites == false
       ? read
       : read.copyWith(allowMemberInvites: null);
   final mode = rules.gameAdditionMode;
   final defaults =
       (mode == null || mode == GameAdditionMode.direct) &&
-      rules.allowMemberInvites == null;
+      rules == EventPolicyDraft(gameAdditionMode: mode);
   return defaults ? null : rules;
 }
 
@@ -232,6 +250,7 @@ EventPolicyDraft? policyOf(FormGroup form) {
 /// - Under a vote, and only then, its threshold and quorum types, with a
 ///   number for each type that takes one ([thresholdNumberOf],
 ///   [quorumNumberOf]), and the voting window, null when none is set.
+/// - The chat settings as they stand, where the form has them (#1179).
 ///
 /// Read it from a valid form, where each number is one its type takes. The
 /// controls are read directly, since a disabled one is left out of the
@@ -246,9 +265,12 @@ EventPolicyDraft rulesOf(FormGroup form) {
     EventCreateControls.gameAddition,
   ).value;
   if (mode != GameAdditionMode.requiresVote) {
-    return EventPolicyDraft(
-      allowMemberInvites: memberInvites,
-      gameAdditionMode: mode,
+    return withChatRules(
+      form,
+      EventPolicyDraft(
+        allowMemberInvites: memberInvites,
+        gameAdditionMode: mode,
+      ),
     );
   }
 
@@ -263,18 +285,21 @@ EventPolicyDraft rulesOf(FormGroup form) {
   int? numberIn(String name) =>
       wholeNumberOf(controlOf<String>(form, name).value);
 
-  return EventPolicyDraft(
-    allowMemberInvites: memberInvites,
-    gameAdditionMode: mode,
-    voteThresholdType: threshold,
-    voteThresholdValue: thresholdNumberOf(threshold) == null
-        ? null
-        : numberIn(EventCreateControls.thresholdValue),
-    voteQuorumType: quorum,
-    voteQuorumValue: quorumNumberOf(quorum) == null
-        ? null
-        : numberIn(EventCreateControls.quorumValue),
-    votingWindowHours: numberIn(EventCreateControls.windowHours),
+  return withChatRules(
+    form,
+    EventPolicyDraft(
+      allowMemberInvites: memberInvites,
+      gameAdditionMode: mode,
+      voteThresholdType: threshold,
+      voteThresholdValue: thresholdNumberOf(threshold) == null
+          ? null
+          : numberIn(EventCreateControls.thresholdValue),
+      voteQuorumType: quorum,
+      voteQuorumValue: quorumNumberOf(quorum) == null
+          ? null
+          : numberIn(EventCreateControls.quorumValue),
+      votingWindowHours: numberIn(EventCreateControls.windowHours),
+    ),
   );
 }
 
@@ -391,9 +416,9 @@ Map<String, dynamic>? _checkLink(AbstractControl<dynamic> control) {
 
 /// The rules' controls under [EventCreateControls]' names: whether members
 /// may invite (#1119), on, as the server's default is; how games get added,
-/// untouched; and the voting settings that follow it, at their types'
-/// defaults. The create form and the edit form (#500) both build theirs
-/// here.
+/// untouched; the voting settings that follow it, at their types'
+/// defaults; and, with [chat], the event chat's ([buildEventChatControls]).
+/// The create form and the edit form (#500) both build theirs here.
 ///
 /// The rules follow how games get added, the moment it changes:
 ///
@@ -409,7 +434,9 @@ Map<String, dynamic>? _checkLink(AbstractControl<dynamic> control) {
 /// - Each number is a whole number in its type's range, or carries
 ///   [EventCreateErrors.wholeNumber]. The window may be left empty, for
 ///   voting the host closes.
-Map<String, AbstractControl<dynamic>> buildEventRulesControls() {
+Map<String, AbstractControl<dynamic>> buildEventRulesControls({
+  bool chat = true,
+}) {
   final gameAddition = ChoiceControl<GameAdditionMode>();
   final threshold = ChoiceControl<VoteThresholdType>(
     value: VoteThresholdType.simpleMajority,
@@ -480,6 +507,7 @@ Map<String, AbstractControl<dynamic>> buildEventRulesControls() {
     EventCreateControls.quorum: quorum,
     EventCreateControls.quorumValue: quorumValue,
     EventCreateControls.windowHours: windowHours,
+    if (chat) ...buildEventChatControls(),
   };
 }
 

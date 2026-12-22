@@ -813,9 +813,12 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(memberInvitesOf(form).value, isTrue);
+      // Members' invites, and the chat's two.
       expect(
-        tester.widget<BgeSwitchField>(find.byType(BgeSwitchField)).readOnly,
-        isTrue,
+        tester
+            .widgetList<BgeSwitchField>(find.byType(BgeSwitchField))
+            .map((field) => field.readOnly),
+        allOf(hasLength(3), everyElement(isTrue)),
       );
       // Locked by readOnly, not by disabling: no control was disabled.
       expect(thresholdValueOf(form).enabled, isTrue);

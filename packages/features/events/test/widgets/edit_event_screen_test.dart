@@ -7,6 +7,7 @@ import 'package:events/l10n/events_localizations.dart';
 import 'package:events/src/bloc/edit_event_bloc.dart';
 import 'package:events/src/bloc/edit_event_state.dart';
 import 'package:events/src/create/event_basics_section.dart';
+import 'package:events/src/create/event_chat_rules.dart';
 import 'package:events/src/create/event_rules_section.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
@@ -52,6 +53,9 @@ const _notCachedCopy =
     "This event isn't on this device yet. Open it from your events, then "
     'edit it.';
 const _rangeCopy = 'Enter a whole number from 51 to 100.';
+const _postWiderCopy =
+    "Who can post can't include people who can't read. Someone may have "
+    'changed this since you opened it.';
 
 final _at = DateTime.utc(2026, 11, 18);
 
@@ -99,6 +103,15 @@ EventPolicy _policy({
   interestedWeight: InterestedWeight.asAbstain,
   createdAt: _at,
   updatedAt: _at,
+);
+
+/// [_policy] on a server with event chat: everyone on the list reads and
+/// posts.
+EventPolicy _chatPolicy() => _policy().copyWith(
+  chatEnabled: true,
+  chatReadAccess: EventChatAccess.allAttendees,
+  chatPostAccess: EventChatAccess.allAttendees,
+  chatSpectatorsMayPost: false,
 );
 
 /// `ev_1` as the cache holds it, seen by a viewer holding [role] on it.
@@ -976,6 +989,60 @@ void main() {
     expect(find.byKey(EditEventScreen.failureKey), findsNothing);
   });
 
+  testWidgets('rules with no chat settings show none', (tester) async {
+    cache(_detail(policy: _policy()));
+    await open(tester);
+    await toggleRules(tester);
+
+    expect(find.text('Event chat'), findsNothing);
+    expect(find.byKey(EventChatRules.enabledKey), findsNothing);
+  });
+
+  testWidgets('EVENT_POLICY_CHAT_POST_WIDER shows on both menus, until the '
+      'form changes', (tester) async {
+    cache(_detail(policy: _chatPolicy()));
+    final sent = <EventPolicyUpdate>[];
+    await open(
+      tester,
+      remote: serving(
+        policy: (request) {
+          sent.add(request.policy!);
+          throw const EventWriteConflictException(
+            "the server's own words",
+            statusCode: 400,
+            code: EventWriteConflictException.chatPostWider,
+          );
+        },
+      ),
+    );
+    await toggleRules(tester);
+    // Another host has narrowed both levels since the page opened.
+    await choose(tester, EventChatRules.postKey, 'Anyone who has answered');
+    await save(tester);
+    await tester.pumpAndSettle();
+
+    expect(sent, [
+      EventPolicyUpdate(chatPostAccess: EventChatAccess.responded),
+    ]);
+    for (final key in [EventChatRules.readKey, EventChatRules.postKey]) {
+      expect(shows(key, _postWiderCopy), findsOneWidget, reason: '$key');
+    }
+    expect(inFailure(_failedTitle), findsOneWidget);
+    expect(inFailure(_postWiderCopy), findsOneWidget);
+    expect(find.text("the server's own words"), findsNothing);
+
+    // Sent again as it stands: what the server said of the last send
+    // doesn't hold a new one back.
+    await save(tester);
+    await tester.pumpAndSettle();
+    expect(sent, hasLength(2));
+    expect(shows(EventChatRules.postKey, _postWiderCopy), findsOneWidget);
+
+    await enterText(tester, EventBasicsSection.titleKey, 'Board night');
+
+    expect(find.text(_postWiderCopy), findsNothing);
+  });
+
   testWidgets('a partial save keeps the page with the rules-not-saved title', (
     tester,
   ) async {
@@ -1234,6 +1301,34 @@ void main() {
     expect(find.text(_onlineOnlyCopy), findsOneWidget);
   });
 
+  testWidgets('the chat settings and their refusal fit at 320dp wide at 2.0 '
+      'text', (tester) async {
+    useViewSize(tester, const Size(320, 568));
+    cache(_detail(policy: _chatPolicy()));
+    await open(
+      tester,
+      remote: serving(
+        policy: (_) => throw const EventWriteConflictException(
+          'bad',
+          statusCode: 400,
+          code: EventWriteConflictException.chatPostWider,
+        ),
+      ),
+      textScaler: const TextScaler.linear(BgeTextScale.maxScaleFactor),
+    );
+    await toggleRules(tester);
+    await choose(tester, EventChatRules.postKey, 'Going only');
+    await save(tester);
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+
+    for (final key in [EventChatRules.readKey, EventChatRules.postKey]) {
+      await reveal(tester, find.byKey(key));
+      expect(shows(key, _postWiderCopy), findsOneWidget, reason: '$key');
+    }
+    expect(tester.takeException(), isNull);
+  });
+
   group('accessibility audit', () {
     Widget Function(ThemeData theme) build({
       Future<HouseholdRole?> Function(String householdId)? householdRole,
@@ -1335,6 +1430,36 @@ void main() {
           await save(tester);
           await tester.pumpAndSettle();
           expect(find.text(_rangeCopy), findsOneWidget);
+        }),
+      );
+    });
+
+    group('a host with event chat', () {
+      setUp(() => cache(_detail(policy: _chatPolicy())));
+
+      auditScreen(
+        'rules open, whole page',
+        build: build(),
+        arrange: (tester) => wholePage(tester, openRules),
+      );
+
+      auditScreen(
+        'levels refused, whole page',
+        build: build(
+          remote: serving(
+            policy: (_) => throw const EventWriteConflictException(
+              'bad',
+              statusCode: 400,
+              code: EventWriteConflictException.chatPostWider,
+            ),
+          ),
+        ),
+        arrange: (tester) => wholePage(tester, (tester) async {
+          await openRules(tester);
+          await choose(tester, EventChatRules.postKey, 'Going only');
+          await save(tester);
+          await tester.pumpAndSettle();
+          expect(find.text(_postWiderCopy), findsWidgets);
         }),
       );
     });
