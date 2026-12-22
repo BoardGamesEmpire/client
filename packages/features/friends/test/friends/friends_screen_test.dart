@@ -1320,6 +1320,75 @@ void main() {
       expect(FocusManager.instance.primaryFocus, same(frank));
     });
 
+    /// Dave accepted, as an answer on his profile has it.
+    Friendship accepted() => _incomingFrom(_dave).copyWith(
+      status: FriendshipStatus.accepted,
+      respondedAt: DateTime.utc(2026, 12),
+    );
+
+    // Its tap moves no focus of its own, so the row takes it. With nothing
+    // focused before that, focus would be left on no control once the row has
+    // gone (#1361).
+    testWidgets('a row opened by a screen reader that leaves hands focus to '
+        'the heading', (tester) async {
+      final semantics = tester.ensureSemantics();
+      useViewSize(tester, const Size(800, 1400));
+      remote
+        ..listing([..._everyone, _incomingFrom(_frank, day: 2)])
+        ..onAccept = (_) async => accepted();
+      await tester.pumpWidget(harness(onOpenPerson: openAndPush));
+      await tester.pumpAndSettle();
+      await openTab(tester, FriendsTab.incoming);
+
+      final dave = tester.getSemantics(
+        find
+            .ancestor(
+              of: find.text('Dave'),
+              matching: find.byType(MergeSemantics),
+            )
+            .last,
+      );
+      dave.owner!.performAction(dave.id, SemanticsAction.tap);
+      await tester.pumpAndSettle();
+      expect(find.text('Their profile'), findsOneWidget);
+      await store.accept('i_dave');
+      await tester.pumpAndSettle();
+      tester.state<NavigatorState>(find.byType(Navigator)).pop();
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(FriendsScreen.rowKey('i_dave')), findsNothing);
+      expect(
+        FocusManager.instance.primaryFocus?.debugLabel,
+        'FriendsScreen.heading',
+      );
+      semantics.dispose();
+    });
+
+    testWidgets("a row the user's own change of tab takes away pulls no focus "
+        'to the heading', (tester) async {
+      useViewSize(tester, const Size(800, 1400));
+      remote.onAccept = (_) async => accepted();
+      await tester.pumpWidget(harness(onOpenPerson: openAndPush));
+      await tester.pumpAndSettle();
+      await openTab(tester, FriendsTab.incoming);
+      await tester.tap(find.text('Dave'));
+      await tester.pumpAndSettle();
+      tester.state<NavigatorState>(find.byType(Navigator)).pop();
+      await tester.pumpAndSettle();
+
+      await openTab(tester, FriendsTab.friends);
+      expect(
+        FocusManager.instance.primaryFocus?.debugLabel,
+        isNot('FriendsScreen.heading'),
+      );
+      await store.accept('i_dave');
+      await tester.pumpAndSettle();
+      expect(
+        FocusManager.instance.primaryFocus?.debugLabel,
+        isNot('FriendsScreen.heading'),
+      );
+    });
+
     testWidgets('a row still there keeps the focus it gets back', (
       tester,
     ) async {
