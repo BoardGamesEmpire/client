@@ -4,6 +4,6 @@
   "private": true,
   "description": "What `check.mjs` needs to drive real Chrome and Firefox tabs over the web database (#323). Not a package: it only holds the pin and, in package-lock.json, every transitive version.",
   "dependencies": {
-    "puppeteer-core": "26.2.0"
+    "puppeteer-core": "26.3.0"
   }
 }
