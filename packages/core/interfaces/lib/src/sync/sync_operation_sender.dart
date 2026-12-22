@@ -21,6 +21,10 @@ import 'package:models/domain.dart';
 /// - **Never processed**, or refused for the session: handed back uncounted
 ///   with `SyncQueueRepository.release`.
 ///
+/// A household or event create that a hydrate settled while its request was
+/// out is a delivery, however the request then failed (#599): the cache holds
+/// the server's copy, and the entry is completed.
+///
 /// A removal the server reports as already done is a delivery: the entry's
 /// tombstone is purged and the op completed together
 /// (`GameCollectionRepository.confirmRemoved`).

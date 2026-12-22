@@ -43,5 +43,12 @@ abstract class EventSnapshot with _$EventSnapshot {
     /// did not carry them, as with [attendees], so it says nothing about
     /// whether a date overrides the event. An empty list means none do.
     List<EventOccurrencePolicy>? occurrencePolicies,
+
+    /// The key the event's create was sent with, which is unique per creator
+    /// only: it names a create together with `event.createdById` (#599).
+    ///
+    /// Null when the create had none, or the read doesn't serve it: only
+    /// `GET /events` does by contract.
+    String? clientRequestId,
   }) = _EventSnapshot;
 }

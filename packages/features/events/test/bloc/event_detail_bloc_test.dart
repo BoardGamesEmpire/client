@@ -1225,6 +1225,47 @@ void main() {
       expect(remote.detailRequests, ['ev-server']);
     });
 
+    test('a detail open on a local event whose create a hydrate settles '
+        'reads the roster, and a late answer leaves it (#599)', () async {
+      // The page's row carries no roster, and the create's own answer writes
+      // nothing once the hydrate has settled it, so the read is what brings
+      // one.
+      final created = await createHere();
+      final remote = serverOnly();
+      final bloc = EventDetailBloc(
+        eventId: created.localId,
+        repository: cached,
+        remote: remote,
+      );
+      addTearDown(bloc.close);
+      final states = record(bloc);
+      await bloc.stream
+          .firstWhere((state) => state is EventDetailReady)
+          .timeout(const Duration(seconds: 5));
+
+      await cached.cacheEvents(
+        [
+          server().copyWith(
+            attendees: null,
+            clientRequestId: created.localId,
+          ),
+        ],
+        source: EventAccessSource.attending,
+        ticket: cached.readTicket(),
+      );
+      await pumpEventQueue();
+
+      expect(bloc.state, namedOnServerId);
+      expect(states, everyElement(isA<EventDetailReady>()));
+      expect(remote.detailRequests, ['ev-server']);
+
+      await reconcile(created);
+      await pumpEventQueue();
+
+      expect(bloc.state, namedOnServerId);
+      expect(remote.detailRequests, ['ev-server']);
+    });
+
     test("a detail built on a local id after its move opens the server's "
         'event', () async {
       final created = await createHere();

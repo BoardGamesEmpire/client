@@ -40,6 +40,7 @@ RestorableHousehold restorable(
       for (final (i, member) in members.indexed)
         restorableMember(id, 'u_${id}_$i', name: member),
     ],
+    createKey: null,
   ),
   restorableUntil: until,
 );

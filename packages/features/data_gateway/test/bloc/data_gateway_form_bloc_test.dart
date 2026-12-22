@@ -497,6 +497,81 @@ void main() {
       }
     });
 
+    group('a save answered 2xx with a body it cannot read', () {
+      // Permanent where the body doesn't parse, transient where decoding it
+      // never ran.
+      const unreadable = <DataGatewayRemoteException>[
+        DataGatewayPermanentException('unreadable', statusCode: 201),
+        DataGatewayPermanentException('unreadable', statusCode: 200),
+        DataGatewayTransientException('not decoded', statusCode: 200),
+      ];
+
+      test('is saved when the server has the add', () async {
+        for (final failure in unreadable) {
+          remote
+            ..calls.clear()
+            ..onCreate = ((_) async => throw failure)
+            ..listing([bgg]);
+
+          final states = await add();
+
+          expect(
+            states.last,
+            DataGatewayFormSaved(
+              result: DataGatewayChangeResult(dataGateway: bgg),
+              created: true,
+            ),
+            reason: '$failure',
+          );
+          expect(remote.calls, ['create(BGG)', 'fetchPage(1, 100)']);
+        }
+      });
+
+      test('is saved when the row holds the edit', () async {
+        final row = bgg.copyWith(connectionPort: 50060);
+        for (final failure in unreadable) {
+          remote.onUpdate = (_, _) async => throw failure;
+
+          final states = await edit(() async => row);
+
+          expect(
+            states.last,
+            DataGatewayFormSaved(
+              result: DataGatewayChangeResult(dataGateway: row),
+              created: false,
+            ),
+            reason: '$failure',
+          );
+        }
+      });
+
+      test('is unconfirmed, not failed, when reading again fails', () async {
+        for (final failure in unreadable) {
+          remote
+            ..onCreate = ((_) async => throw failure)
+            ..onFetchPage = ((_, _) async => throw unreachable());
+
+          final states = await add();
+
+          expect(
+            states.last,
+            unsaved(DataGatewayFormFailure.unconfirmed),
+            reason: '$failure',
+          );
+        }
+      });
+    });
+
+    test('a refusal is an answer: failed, and nothing is read again', () async {
+      remote.onCreate = (_) async =>
+          throw const DataGatewayPermanentException('refused', statusCode: 422);
+
+      final states = await add();
+
+      expect(states.last, unsaved(DataGatewayFormFailure.failed));
+      expect(remote.calls, ['create(BGG)']);
+    });
+
     test('an edit with no answer is unconfirmed when the row holds the old '
         'value', () async {
       remote.onUpdate = (_, _) async => throw noAnswer(503);

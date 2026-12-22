@@ -78,3 +78,5 @@ app.*.map.json
 # path and before each run, but a signal kills it mid-transfer without
 # running anything, and `flutter build web` copies all of `web/`.
 **/*.part
+# Widget Preview related
+.widget_preview/

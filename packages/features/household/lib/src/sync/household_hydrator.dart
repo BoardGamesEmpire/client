@@ -69,6 +69,14 @@ enum HydrateOutcome {
 /// `total` means exactly that and nothing else; there is no longer a
 /// role-widened response to guess at and stop early for.
 ///
+/// ## A create whose answer was lost (#599)
+///
+/// The server can hold a household this device still has a queued create
+/// for, when the create's answer never arrived. Each row is written with the
+/// key it was created with, and the repository settles the create it
+/// matches: the local copy goes and the op closes, so the household is
+/// listed once. This class only passes the key on.
+///
 /// ## What a pass removes (#268)
 ///
 /// The cache is otherwise add-only, so without this a household the user
@@ -304,13 +312,15 @@ class HouseholdHydrator {
   );
 
   /// Writes one page, each household with the roster the list embedded, at
-  /// the [ticket] taken before the page was requested (#577).
+  /// the [ticket] taken before the page was requested (#577), and with the
+  /// key it was created with (#599).
   Future<void> _cache(List<HouseholdWithMembers> items, int ticket) async {
     for (final item in items) {
       final write = await _repo.cacheHouseholdWithRoster(
         item.household,
         item.members,
         ticket: ticket,
+        createKey: item.createKey,
       );
       if (write == HouseholdRosterWrite.merged) {
         // Every household in a membership-scoped list has the caller on its

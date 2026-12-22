@@ -314,11 +314,11 @@
   },
   "dataGatewayFormFailed": "We couldn't save this data gateway. Try again.",
   "@dataGatewayFormFailed": {
-    "description": "Shown on the form when a save failed for any other reason: the server refused the values, or answered with an error. A save that got no answer at all is not this: it says dataGatewayFormUnconfirmed. Deliberately names no cause."
+    "description": "Shown on the form when a save failed for any other reason: the server refused the values, or answered with an error. A save that got no answer at all, or a success the app could not read, is not this: it says dataGatewayFormUnconfirmed. Deliberately names no cause."
   },
   "dataGatewayFormUnconfirmed": "We couldn't confirm the save. Check the data gateways list before trying again.",
   "@dataGatewayFormUnconfirmed": {
-    "description": "Shown on the form when a save got no answer (a timeout, a dropped connection or a proxy's 502, 503 or 504) and reading the server again did not show it either (#566). The server may have saved it, so it names no failure and sends the user to the list before they send it twice."
+    "description": "Shown on the form when a save got no answer (a timeout, a dropped connection or a proxy's 502, 503 or 504), or a success whose body the app could not read, and reading the server again did not show it either (#566). The server may have saved it, so it names no failure and sends the user to the list before they send it twice."
   },
   "dataGatewayAddFailedLate": "We couldn't add the data gateway.",
   "@dataGatewayAddFailedLate": {

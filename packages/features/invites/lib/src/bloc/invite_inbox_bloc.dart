@@ -28,7 +28,9 @@ import 'package:observability/observability.dart';
 ///
 /// It runs after an accept that may have gone through too (#560): one
 /// refused 409, one that got no answer, or one answered 2xx with a body the
-/// client can't read, since its answer may have been lost or unusable. The
+/// client can't read, since its answer may have been lost or unusable. One
+/// the server never processed, such as a throttled one or one a proxy
+/// stopped, doesn't run it: the pass reads every page of a list again. The
 /// outcome keeps its refusal or failure. The pass is safe when the user
 /// didn't join: it finds nothing new. A 409 coded as already accepted
 /// settles as a done accept instead, built from the row, since the refusal
@@ -188,11 +190,24 @@ class InviteInboxBloc extends Bloc<InviteInboxEvent, InviteInboxState> {
       error.state == 'Accepted';
 
   /// Whether an accept that ended in [failure] may have created the
-  /// membership: any 409, no answer from the server, or a 2xx whose body
-  /// couldn't be read. A 401 is an answer.
+  /// membership: any 409, no answer from the server, a 5xx, or a 2xx whose
+  /// body couldn't be read. A refused session, a throttle and an answer from
+  /// something in front of the API each say the accept was not processed.
   static bool _mayHaveGoneThrough(Object? failure) => switch (failure) {
     InviteRefusedException(:final statusCode) => statusCode == 409,
-    InviteTransientException(:final statusCode) => statusCode != 401,
+    InviteTransientException(:final statusCode) => switch (remoteFailureKind(
+      statusCode: statusCode,
+      transient: true,
+    )) {
+      RemoteFailureKind.sessionRejected ||
+      RemoteFailureKind.throttled ||
+      RemoteFailureKind.notTheApi ||
+      RemoteFailureKind.refused => false,
+      RemoteFailureKind.noAnswer ||
+      RemoteFailureKind.serverError ||
+      RemoteFailureKind.retryableConflict ||
+      RemoteFailureKind.unreadableSuccess => true,
+    },
     InvitePermanentException(:final statusCode?) =>
       statusCode >= 200 && statusCode < 300,
     _ => false,

@@ -43,6 +43,7 @@ class EventRemoteDataSourceImpl implements EventRemoteDataSource {
     action: 'Event list',
     route: _Route.list,
     includeArchived: includeArchived,
+    carriesCreateKey: true,
   );
 
   @override
@@ -73,7 +74,8 @@ class EventRemoteDataSourceImpl implements EventRemoteDataSource {
     );
   }
 
-  /// One page of event rows from the list route at [path].
+  /// One page of event rows from the list route at [path]. Their create keys
+  /// are read only with [carriesCreateKey] (see [mapListRow]).
   Future<PaginatedResult<EventSnapshot>> _fetchList(
     String path, {
     required int page,
@@ -81,6 +83,7 @@ class EventRemoteDataSourceImpl implements EventRemoteDataSource {
     required String action,
     required _Route route,
     bool includeArchived = false,
+    bool carriesCreateKey = false,
   }) async {
     checkPage(
       page: page,
@@ -110,7 +113,7 @@ class EventRemoteDataSourceImpl implements EventRemoteDataSource {
       map: (body) => PaginatedResult.fromEnvelope(
         body,
         key: 'events',
-        item: mapListRow,
+        item: (json) => mapListRow(json, carriesCreateKey: carriesCreateKey),
       ),
     );
   }

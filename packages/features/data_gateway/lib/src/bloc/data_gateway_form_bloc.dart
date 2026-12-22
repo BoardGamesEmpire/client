@@ -52,13 +52,14 @@ import 'package:observability/observability.dart';
 ///
 /// A save whose answer never arrives (a timeout, a dropped connection, a
 /// proxy's 502, 503 or 504) has an unknown outcome: the server may have kept
-/// it (#566). The form stays submitting while it reads the server again, as
-/// the DataGateway page does after an interview with no answer (#457). An add
-/// is saved if some row holds every value that was sent, the name alone being
-/// no proof: another DataGateway may have it. An edit is saved if its row
-/// holds every changed value. Anything else, the read failing included, is
-/// [DataGatewayFormFailure.unconfirmed]. A 500 is an answer, not this: until
-/// backend#754 it is how a name already in use arrives.
+/// it (#566). One answered 2xx with a body this device can't read most likely
+/// was kept, and is treated the same. The form stays submitting while it reads
+/// the server again, as the DataGateway page does after an interview with no
+/// answer (#457). An add is saved if some row holds every value that was sent,
+/// the name alone being no proof: another DataGateway may have it. An edit is
+/// saved if its row holds every changed value. Anything else, the read failing
+/// included, is [DataGatewayFormFailure.unconfirmed]. A 500 is an answer, not
+/// this: until backend#754 it is how a name already in use arrives.
 ///
 /// An unconfirmed add stays one when access no longer allows create, rather
 /// than closing as [DataGatewayFormDenied] as other failed adds do: the add
@@ -199,24 +200,28 @@ class DataGatewayFormBloc
         stackTrace: stackTrace,
       );
       emit(
-        _gotNoAnswer(error)
+        _mayHaveSaved(error)
             ? await _readAgain(editing, event.input, changes)
             : _unsaved(editing, DataGatewayFormFailure.failed),
       );
     }
   }
 
-  /// Whether [error] says the request got no answer from the API (#566): no
-  /// status, or a proxy's 502, 503 or 504. A 500 is an answer.
-  static bool _gotNoAnswer(Object error) =>
-      error is DataGatewayTransientException &&
-      switch (error.statusCode) {
-        null || 502 || 503 || 504 => true,
-        _ => false,
-      };
+  /// Whether the server may have kept a save that ended in [error] (#566): it
+  /// got no answer from the API, which is no status or a proxy's 502, 503 or
+  /// 504, or a 2xx this device couldn't read, whichever variant carries it. A
+  /// 500 is an answer.
+  static bool _mayHaveSaved(Object error) => switch (error) {
+    DataGatewayRemoteException(statusCode: final status?)
+        when status >= 200 && status < 300 =>
+      true,
+    DataGatewayTransientException(statusCode: null || 502 || 503 || 504) =>
+      true,
+    _ => false,
+  };
 
-  /// What a save with no answer came to, from reading the server again
-  /// (#566). Never throws.
+  /// What a save the server may have kept came to, from reading the server
+  /// again (#566). Never throws.
   Future<DataGatewayFormState> _readAgain(
     DataGatewayFormEditing editing,
     DataGatewayInput input,

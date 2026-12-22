@@ -46,6 +46,7 @@ PaginatedResult<HouseholdWithMembers> _snapshot(
       (
         household: _household(id),
         members: [for (final user in users) _member(id, user)],
+        createKey: null,
       ),
   ],
   meta: PaginationMeta(
@@ -177,6 +178,7 @@ void main() {
           (
             household: _household('h-kept'),
             members: [_member('h-kept', _kUserId)],
+            createKey: null,
           ),
         ],
         meta: const PaginationMeta(
@@ -210,6 +212,7 @@ void main() {
               _member('h-left', _kUserId),
               _member('h-left', _kOtherUserId),
             ],
+            createKey: null,
           ),
         ],
         meta: const PaginationMeta(

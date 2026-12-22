@@ -32,8 +32,9 @@ enum EventAccessSource {
 /// (`GET /households/:householdId/events`), and serves reads from that.
 /// [create] is its one local write: it writes a local-only event and
 /// queues its create, and the sync queue owns that event until
-/// [reconcileCreatedEvent] replaces it with the server's. Answering an
-/// invitation or voting is #527, and editing an event #500.
+/// [reconcileCreatedEvent], or the hydrate page that brings the server's copy
+/// of it (#599), replaces it with the server's. Answering an invitation or
+/// voting is #527, and editing an event #500.
 ///
 /// ## Per user
 ///
@@ -238,6 +239,17 @@ abstract class EventRepository {
   /// on every pass, and show the page half written in between: a 300-event
   /// list gave a subscriber 300 lists per pass. In one transaction it emits
   /// once a page.
+  ///
+  /// A row can be the result of a [create] whose answer was lost (#599): its
+  /// `clientRequestId` names an event this device wrote for the current user,
+  /// who created the row too, still local-only with its create still queued,
+  /// stuck ones included. The create then settles in the page's transaction,
+  /// at [ticket]: the local event goes, the move is recorded for
+  /// [reconciledEventId] and the op is completed. The row is written as any
+  /// other, so a list row says nothing of the roster. Nothing is settled
+  /// where the row left nothing cached for the user, such as an event
+  /// forgotten or deleted after the page was requested: the local event and
+  /// its op stay for the create's retry. The key itself isn't stored.
   Future<void> cacheEvents(
     List<EventSnapshot> snapshots, {
     required EventAccessSource source,
@@ -722,15 +734,23 @@ abstract class EventRepository {
   ///
   /// The answer takes a ticket when it is called (#589), for all three parts
   /// of the event, so a page or a detail read sent before it can't write its
-  /// older copy over [server]'s, and it brings back an event a forget or a
-  /// delete removed.
+  /// older copy over [server]'s.
   ///
-  /// So a copy of [server] a hydrate cached first is written over, and the
-  /// cache holds one event, under the server's id. A repeat of the create
-  /// answers with the event as its creator may read it now, so one who has
-  /// left it since is not listed as attending it, even where a hydrate
-  /// cached it as attended first, and one who has lost read
-  /// on it gets an empty roster and no policy, which mean what they mean to
+  /// The create may have settled already, by a hydrate when its answer was
+  /// slow ([cacheEvents]), or by an earlier answer (#599). Once [localId]'s
+  /// move onto [server]'s id is stored, by whichever tab, this completes the
+  /// queue entry and writes nothing else: an edit or an RSVP made since
+  /// stands, and an event forgotten or deleted since stays gone. The roster
+  /// this answer carries is then left to the next detail read. A [deleted]
+  /// one still removes the event.
+  ///
+  /// Where the create had not settled, a copy of [server] a hydrate cached
+  /// beside the local event is written over, and one forgotten or deleted is
+  /// brought back. The cache holds one event, under the server's id. A repeat
+  /// of the create answers with the event as its creator may read it now, so
+  /// one who has left it since is not listed as attending it, even where a
+  /// hydrate cached it as attended first, and one who has lost read on it
+  /// gets an empty roster and no policy, which mean what they mean to
   /// [cacheEvent]. The create's answer embeds each attendee's role and not
   /// their user, so it names no one: an attendee keeps the name a cached
   /// roster already gave them, and the rest come with the next detail read.
@@ -747,10 +767,11 @@ abstract class EventRepository {
     String? completedSyncQueueId,
   });
 
-  /// The id of the event [reconcileCreatedEvent] replaced [localId] with, or
-  /// null if it has not: before the reconcile, when the server kept the
-  /// local id, when the event was deleted before the create was answered,
-  /// and when a reconcile rolled back.
+  /// The id of the event [reconcileCreatedEvent], or a [cacheEvents] page that
+  /// settled the create, replaced [localId] with, or null if neither has:
+  /// before the reconcile, when the server kept the local id, when the event
+  /// was deleted before the create was answered, and when a reconcile rolled
+  /// back.
   ///
   /// For a screen that holds an event by its local id when the id changes
   /// under it: one open during the reconcile, or one opened on the local id

@@ -91,6 +91,7 @@ PaginatedResult<HouseholdWithMembers> _page(List<String> ids) =>
               updatedAt: DateTime.utc(2024),
             ),
             members: const <HouseholdMember>[],
+            createKey: null,
           ),
       ],
       meta: PaginationMeta(

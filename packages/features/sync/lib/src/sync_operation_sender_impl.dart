@@ -353,7 +353,12 @@ class SyncOperationSenderImpl implements SyncOperationSender {
         reach: op.reach,
       );
     } on Object catch (error) {
-      return _failedRequest(entryId, error);
+      return _failedCreate(
+        entryId,
+        error,
+        settled: () async =>
+            SyncDelivered(householdId: await _loadHouseholdId(op.localId)),
+      );
     }
     return _acknowledge(entryId, () async {
       await _households.reconcileCreatedHousehold(
@@ -379,7 +384,12 @@ class SyncOperationSenderImpl implements SyncOperationSender {
         clientRequestId: op.localId,
       );
     } on Object catch (error) {
-      return _failedRequest(entryId, error);
+      return _failedCreate(
+        entryId,
+        error,
+        settled: () async =>
+            SyncDelivered(eventId: await _loadEventId(op.localId)),
+      );
     }
     // A replay of a create whose event was deleted since: the local event
     // goes, and nothing takes its place.
@@ -393,6 +403,66 @@ class SyncOperationSenderImpl implements SyncOperationSender {
       );
       return SyncDelivered(eventId: deleted ? null : created.snapshot.event.id);
     });
+  }
+
+  /// Records a create whose request failed with [error], and returns what
+  /// became of it: [settled] where a hydrate brought the server's copy while
+  /// the request was out, and so closed the op (#599). The failure is then
+  /// news of nothing: whoever sent it would say the create still waits to be
+  /// sent, or was refused, of one that is here under the server's id.
+  ///
+  /// Read after the failure is recorded, which leaves a completed op alone, so
+  /// a hydrate that lands between the two is not missed. When the queue row is
+  /// gone (purged past the completed-history retention), the persisted move
+  /// still tells whether a hydrate settled it; an absent row with no move
+  /// keeps the failure. If the read fails, the failure stands.
+  Future<SyncDelivery> _failedCreate(
+    String entryId,
+    Object error, {
+    required Future<SyncDelivered> Function() settled,
+  }) async {
+    final failed = await _failedRequest(entryId, error);
+    try {
+      final entry = await _queue.getEntry(entryId);
+      if (entry != null && entry.status != SyncStatus.completed) return failed;
+      final delivered = await settled();
+      if (entry == null &&
+          delivered.householdId == null &&
+          delivered.eventId == null) {
+        return failed;
+      }
+      _log.debug(
+        'A create whose request failed had already settled from a hydrate',
+        context: {'entryId': entryId, 'error': '${error.runtimeType}'},
+      );
+      return delivered;
+    } on Object catch (thrown, stackTrace) {
+      _log.warn(
+        'Could not read whether a create whose request failed had settled',
+        error: thrown,
+        stackTrace: stackTrace,
+        context: {'entryId': entryId},
+      );
+      return failed;
+    }
+  }
+
+  /// The server's id for the household created as [localId], which has
+  /// settled, or null if it kept the local one.
+  ///
+  /// Another tab's settle is only in storage until the repository reads it,
+  /// which it does before each emission of its watch.
+  Future<String?> _loadHouseholdId(String localId) async {
+    if (_households.reconciledHouseholdId(localId) case final id?) return id;
+    await _households.watchHouseholds().first;
+    return _households.reconciledHouseholdId(localId);
+  }
+
+  /// [_loadHouseholdId], for the event created as [localId].
+  Future<String?> _loadEventId(String localId) async {
+    if (_events.reconciledEventId(localId) case final id?) return id;
+    await _events.watchEvent(localId).first;
+    return _events.reconciledEventId(localId);
   }
 
   Future<SyncDelivery> _addToCollection(
@@ -887,9 +957,10 @@ class SyncOperationSenderImpl implements SyncOperationSender {
   static SyncDelivery judgeFailure(Object error) => switch (error) {
     // A success this device could not read, whichever variant carries it:
     // the server refused nothing, and most likely applied the write. Parked,
-    // a household or event create would stay local-only beside the copy the
-    // next hydrate brings. Counted, the retry replays it, as for a failed
-    // acknowledgement (see [_acknowledge]).
+    // a household or event create would stay local-only until a hydrate
+    // brought the server's copy (#599), which the event list doesn't for an
+    // event the user has left. Counted, the retry replays it, as for a
+    // failed acknowledgement (see [_acknowledge]).
     RemoteFailure(kind: RemoteFailureKind.unreadableSuccess) => SyncFailed(
       SyncFailure.localFault,
       error,
