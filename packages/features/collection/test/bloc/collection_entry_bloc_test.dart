@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:bge_test_support/analytics.dart';
 import 'package:bloc_test/bloc_test.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:game_collection/game_collection.dart';
@@ -38,6 +39,7 @@ void main() {
   late _MockGameCollectionRepository repository;
   late _MockSyncOperationSender sender;
   late _MockLogger logger;
+  late RecordedAnalytics analytics;
   late StreamController<GameCollectionListItem?> watch;
   late FakeCopies copies;
 
@@ -51,6 +53,7 @@ void main() {
     repository = _MockGameCollectionRepository();
     sender = _MockSyncOperationSender();
     logger = _MockLogger();
+    analytics = RecordedAnalytics();
     watch = StreamController<GameCollectionListItem?>();
     addTearDown(watch.close);
     when(() => repository.watchCollectionListItem('gc_1'))
@@ -75,6 +78,7 @@ void main() {
     sender: sender,
     entryId: 'gc_1',
     logger: logger,
+    analytics: analytics.recorder,
   );
 
   /// The entry the edit tests start from: quantity 2, rating 7, comment 'ok',
@@ -1238,6 +1242,65 @@ void main() {
     );
   });
 
+  group('analytics (#976):', () {
+    const id = 'tz4a98xxat96iws9zmbrgj3a';
+
+    GameCollectionListItem owned() {
+      final base = row();
+      return GameCollectionListItem(
+        entry: base.entry.copyWith(platformGameId: id),
+        gameId: base.gameId,
+        title: base.title,
+        subtitle: base.subtitle,
+        platformName: base.platformName,
+        thumbnail: base.thumbnail,
+      );
+    }
+
+    /// Removes the entry shown, [removal] being what the repository queues.
+    Future<CollectionEntryState> remove(
+      ({String syncQueueId, RemoveFromCollectionOperation operation})? removal,
+    ) async {
+      when(() => repository.removeFromCollection('gc_1'))
+          .thenAnswer((_) async => removal);
+      final bloc = build();
+      addTearDown(bloc.close);
+      await show(bloc, owned());
+      bloc.add(const CollectionEntryRemoveConfirmed());
+      await pumpEventQueue();
+      expect(bloc.state.action, CollectionEntryAction.removed);
+      return bloc.state;
+    }
+
+    const queued = (syncQueueId: 'sq_2', operation: _removeOp);
+
+    test('removing the entry is recorded', () async {
+      await remove(queued);
+
+      expect(analytics.recorded, [
+        {
+          'name': 'collection.game_removed',
+          'platformGameId': id,
+          'medium': 'physical',
+        },
+      ]);
+    });
+
+    test('a refused removal is not recorded', () async {
+      when(() => sender.deliver(any(), any()))
+          .thenAnswer((_) async => const SyncParked('400'));
+      await remove(queued);
+
+      expect(analytics.recorded, isEmpty);
+    });
+
+    test('a removal of an entry already removed is not recorded', () async {
+      await remove(null);
+
+      expect(analytics.recorded, isEmpty);
+    });
+  });
+
   group("the watch's null during the bloc's own removal", () {
     blocTest<CollectionEntryBloc, CollectionEntryState>(
       'leaves view ready while removing',
@@ -1579,6 +1642,7 @@ void main() {
       entryId: 'gc_1',
       hydration: hydration.stream,
       logger: logger,
+      analytics: noAnalytics,
     );
 
     Future<void> say(Hydration reading) async {
@@ -2207,6 +2271,7 @@ void main() {
           entryId: 'gc_1',
           hydration: hydration.stream,
           logger: logger,
+          analytics: noAnalytics,
         ),
         act: (bloc) async {
           // Settled: a pass this session landed rows, so a null with no move
@@ -2266,6 +2331,7 @@ void main() {
         entryId: 'gc_1',
         logger: logger,
         onIdMoved: () => said.add(bloc.entryId),
+        analytics: noAnalytics,
       );
       addTearDown(bloc.close);
       await show(bloc, row());
@@ -2293,6 +2359,7 @@ void main() {
         entryId: 'gc_1',
         logger: logger,
         onIdMoved: () => said++,
+        analytics: noAnalytics,
       );
       addTearDown(bloc.close);
       await show(bloc, serverRow());

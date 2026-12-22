@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:ui' show PointerDeviceKind, Tristate;
 
+import 'package:bge_test_support/analytics.dart';
 import 'package:bge_test_support/session.dart';
 import 'package:bge_test_support/widgets.dart';
 import 'package:events/events.dart';
@@ -232,6 +233,7 @@ void main() {
                 householdId: householdId,
                 now: () => now,
                 onCreated: (_, eventId) => created.add(eventId),
+                analytics: noAnalytics,
               ),
             ),
           ),
@@ -723,6 +725,7 @@ void main() {
           session: session,
           now: () => now,
           onCreated: (_, eventId) => onCreated(eventId),
+          analytics: noAnalytics,
         ),
       );
       await tester.pumpWidget(screen(lease, created.add));

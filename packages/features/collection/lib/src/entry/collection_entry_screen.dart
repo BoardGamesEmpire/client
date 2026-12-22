@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:analytics/analytics.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -134,6 +135,7 @@ class CollectionEntryScreen extends StatefulWidget {
     required this.repository,
     required this.sender,
     required this.session,
+    required this.analytics,
     required this.entryId,
     this.hydration,
     this.onOpenGame,
@@ -192,6 +194,10 @@ class CollectionEntryScreen extends StatefulWidget {
   /// [repository] and [sender]. An outcome that settles after the screen is
   /// gone is said only while it is live (#694).
   final SessionLease session;
+
+  /// Records what the user did, for the session [session] is the lease of
+  /// (#976).
+  final AnalyticsRecorder analytics;
 
   /// The entry shown.
   ///
@@ -299,6 +305,7 @@ class _CollectionEntryScreenState extends State<CollectionEntryScreen> {
     _bloc = CollectionEntryBloc(
       repository: widget.repository,
       sender: widget.sender,
+      analytics: widget.analytics,
       entryId: widget.entryId,
       hydration: widget.hydration,
       onIdMoved: () {

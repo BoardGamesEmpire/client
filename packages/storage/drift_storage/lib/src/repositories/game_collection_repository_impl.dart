@@ -672,7 +672,7 @@ class GameCollectionRepositoryImpl
   }
 
   @override
-  Future<QueuedCollectionOp?> removeCopy({
+  Future<QueuedCopyRemoval?> removeCopy({
     required String collectionId,
     required String copyId,
     PartialDate? removedOn,
@@ -711,12 +711,17 @@ class GameCollectionRepositoryImpl
         ),
         at: now,
       );
-      return _removeStoredCopy(
+      final (:syncQueueId, :operation) = await _removeStoredCopy(
         target,
         copyId,
         at: now,
         removedOn: removedOn,
         reason: reason,
+      );
+      return (
+        syncQueueId: syncQueueId,
+        operation: operation,
+        tookEntry: isLast,
       );
     });
   }

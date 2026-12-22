@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:bge_test_support/analytics.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:game_collection/game_collection.dart';
 import 'package:game_collection/src/copies/copy_bloc.dart';
@@ -43,6 +44,7 @@ void main() {
   late _MockRemote remote;
   late _MockSender sender;
   late _MockBgeLogger logger;
+  late RecordedAnalytics analytics;
   late StreamController<GameCollectionListItem?> entries;
   late FakeCopies copies;
 
@@ -59,14 +61,14 @@ void main() {
     registerFallbackValue(_c1);
   });
 
-  Future<QueuedCollectionOp?> anyRemoval() => repository.removeCopy(
+  Future<QueuedCopyRemoval?> anyRemoval() => repository.removeCopy(
     collectionId: any(named: 'collectionId'),
     copyId: any(named: 'copyId'),
     removedOn: any(named: 'removedOn'),
     reason: any(named: 'reason'),
   );
 
-  void answering(Future<QueuedCollectionOp?> Function() answer) =>
+  void answering(Future<QueuedCopyRemoval?> Function() answer) =>
       when(anyRemoval).thenAnswer((_) => answer());
 
   /// Whether the game is still in the collection, as it is read at the end.
@@ -83,6 +85,7 @@ void main() {
     remote = _MockRemote();
     sender = _MockSender();
     logger = _MockBgeLogger();
+    analytics = RecordedAnalytics();
     entries = StreamController<GameCollectionListItem?>.broadcast();
     copies = FakeCopies();
     logged = [];
@@ -91,7 +94,7 @@ void main() {
     when(() => repository.watchCopies(any())).thenAnswer((_) => copies.watch());
     when(() => sender.deliver(any(), any()))
         .thenAnswer((_) async => const SyncDelivered());
-    answering(() async => (syncQueueId: 'sq', operation: _op));
+    answering(() async => (syncQueueId: 'sq', operation: _op, tookEntry: true));
     entryLeft(yes: true);
     void log(Invocation call) => logged.add(
       '${call.positionalArguments} ${call.namedArguments[#error]} '
@@ -142,6 +145,7 @@ void main() {
       entryId: 'gc_1',
       copyId: copy.id,
       logger: logger,
+      analytics: analytics.recorder,
     );
     addTearDown(bloc.close);
     await entry(item);
@@ -287,7 +291,7 @@ void main() {
         answering(() async {
           if (gone) entries.add(null);
           await delivered();
-          return (syncQueueId: 'sq', operation: _op);
+          return (syncQueueId: 'sq', operation: _op, tookEntry: true);
         });
         await remove(bloc);
 
@@ -296,6 +300,91 @@ void main() {
         expect(logged.single, isNot(contains('2019')));
       });
     }
+  });
+
+  group('analytics (#976):', () {
+    const id = 'tz4a98xxat96iws9zmbrgj3a';
+
+    /// Removes the copy of a game [left] says is still in the collection.
+    Future<void> removeOne({required bool left}) async {
+      final owned = GameCollectionListItem(
+        entry: item.entry.copyWith(platformGameId: id),
+        gameId: item.gameId,
+        title: item.title,
+        platformName: item.platformName,
+      );
+      when(
+        () => repository.getCollectionEntry(
+          platformGameId: id,
+          medium: GameMedium.physical,
+        ),
+      ).thenAnswer((_) async => left ? owned.entry : null);
+      final bloc = await opened();
+      await entry(owned);
+      await remove(bloc);
+      expect(bloc.state.action, CopyAction.removed);
+      expect(bloc.state.leftCollection, !left);
+    }
+
+    test('removing the last copy is recorded', () async {
+      await removeOne(left: false);
+
+      expect(analytics.recorded, [
+        {
+          'name': 'collection.game_removed',
+          'platformGameId': id,
+          'medium': 'physical',
+        },
+      ]);
+    });
+
+    test('removing one of several is not recorded', () async {
+      await removeOne(left: true);
+
+      expect(analytics.recorded, isEmpty);
+    });
+
+    // Its answer can come once a later removal has taken the rest (#976).
+    test('removing one of several is not recorded where the game has left by '
+        'the time it is sent', () async {
+      answering(
+        () async => (syncQueueId: 'sq', operation: _op, tookEntry: false),
+      );
+      await removeOne(left: false);
+
+      expect(analytics.recorded, isEmpty);
+    });
+
+    test('a refused removal of the last copy is not recorded', () async {
+      when(() => sender.deliver(any(), any()))
+          .thenAnswer((_) async => SyncParked(Exception('no')));
+      await removeOne(left: false);
+
+      expect(analytics.recorded, isEmpty);
+    });
+
+    test('a copy already removed is not recorded', () async {
+      answering(() async => null);
+      await removeOne(left: false);
+
+      expect(analytics.recorded, isEmpty);
+      expect(analytics.errors, isEmpty);
+    });
+
+    test(
+      'a removal that fails on a copy already gone is not recorded',
+      () async {
+        answering(() async {
+          copies.add(const [_c2]);
+          await delivered();
+          throw StateError('not found');
+        });
+        await removeOne(left: false);
+
+        expect(analytics.recorded, isEmpty);
+        expect(analytics.errors, isEmpty);
+      },
+    );
   });
 
   group('its own copy going', () {
@@ -324,7 +413,7 @@ void main() {
       answering(() async {
         copies.add(const [_c2]);
         await delivered();
-        return (syncQueueId: 'sq', operation: _op);
+        return (syncQueueId: 'sq', operation: _op, tookEntry: true);
       });
       await remove(bloc);
       expect(bloc.state.view, CopyView.ready);
@@ -439,7 +528,7 @@ void main() {
     bloc.add(const CopyActionCleared());
     await pumpEventQueue();
     expect(bloc.state.action, CopyAction.idle);
-    answering(() async => (syncQueueId: 'sq', operation: _op));
+    answering(() async => (syncQueueId: 'sq', operation: _op, tookEntry: true));
     await remove(bloc);
     expect(bloc.state.action, CopyAction.removed);
   });
@@ -495,6 +584,7 @@ void main() {
         entryId: 'gc_1',
         copyId: 'c1',
         logger: logger,
+        analytics: noAnalytics,
       );
       addTearDown(bloc.close);
       await remove(bloc);
@@ -526,12 +616,12 @@ void main() {
     });
 
     test('more than once', () async {
-      final writing = Completer<QueuedCollectionOp?>();
+      final writing = Completer<QueuedCopyRemoval?>();
       answering(() => writing.future);
       final bloc = await opened();
       await remove(bloc);
       await remove(bloc);
-      writing.complete((syncQueueId: 'sq', operation: _op));
+      writing.complete((syncQueueId: 'sq', operation: _op, tookEntry: true));
       await pumpEventQueue();
       await remove(bloc);
 
@@ -543,7 +633,7 @@ void main() {
   for (final landed in [false, true]) {
     test('an edit ${landed ? 'after it' : 'while it is under way'} sends '
         'nothing', () async {
-      final writing = Completer<QueuedCollectionOp?>();
+      final writing = Completer<QueuedCopyRemoval?>();
       if (!landed) answering(() => writing.future);
       final bloc = await opened();
       await remove(bloc);
@@ -572,7 +662,7 @@ void main() {
   }
 
   test('is not cleared while it is under way', () async {
-    final writing = Completer<QueuedCollectionOp?>();
+    final writing = Completer<QueuedCopyRemoval?>();
     answering(() => writing.future);
     final bloc = await opened();
     await remove(bloc);
@@ -584,7 +674,7 @@ void main() {
   });
 
   test('keeps showing the copy as it changes, still removing', () async {
-    final writing = Completer<QueuedCollectionOp?>();
+    final writing = Completer<QueuedCopyRemoval?>();
     answering(() => writing.future);
     final bloc = await opened();
     await remove(bloc);

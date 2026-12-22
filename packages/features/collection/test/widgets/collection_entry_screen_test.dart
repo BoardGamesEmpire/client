@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:bge_test_support/analytics.dart';
 import 'package:bge_test_support/session.dart';
 import 'package:bge_test_support/widgets.dart';
 import 'package:flutter/material.dart';
@@ -192,6 +193,7 @@ void main() {
     entryId: 'gc_1',
     onOpenGame: onOpenGame,
     onOpenCopy: onOpenCopy,
+    analytics: noAnalytics,
   );
 
   /// The screen as the app's home, over [item] (Wingspan, fully set, by
@@ -528,6 +530,7 @@ void main() {
             session: lease,
             entryId: 'gc_1',
             hydration: hydration.stream,
+            analytics: noAnalytics,
           ),
         ),
       );
@@ -2254,6 +2257,7 @@ void main() {
         repository: repository,
         sender: sender,
         entryId: 'gc_1',
+        analytics: noAnalytics,
       );
       addTearDown(bloc.close);
       copies.add([edition('a', 'A')]);

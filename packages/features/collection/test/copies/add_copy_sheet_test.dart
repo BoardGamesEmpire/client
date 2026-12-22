@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:bge_test_support/analytics.dart';
 import 'package:bge_test_support/session.dart';
 import 'package:bge_test_support/widgets.dart';
 import 'package:flutter/material.dart';
@@ -85,6 +86,7 @@ void main() {
     sender: sender,
     session: lease,
     entryId: 'gc_1',
+    analytics: noAnalytics,
   );
 
   Future<void> openPage(
@@ -988,6 +990,7 @@ void main() {
           sender: sender,
           session: lease,
           entryId: 'gc_1',
+          analytics: noAnalytics,
         ),
       );
       await stored.settle(tester);
@@ -1031,6 +1034,7 @@ void main() {
           sender: sender,
           session: lease,
           entryId: 'gc_1',
+          analytics: noAnalytics,
         ),
       );
       await stored.settle(tester);
@@ -1067,6 +1071,7 @@ void main() {
           sender: sender,
           session: lease,
           entryId: 'gc_1',
+          analytics: noAnalytics,
         ),
       );
       await stored.settle(tester);

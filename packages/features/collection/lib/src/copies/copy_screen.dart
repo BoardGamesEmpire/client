@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:analytics/analytics.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:game_collection/l10n/game_collection_localizations.dart';
@@ -153,6 +154,7 @@ class CopyScreen extends StatefulWidget {
     required this.remote,
     required this.sender,
     required this.session,
+    required this.analytics,
     required this.entryId,
     required this.copyId,
     required this.closeWithEntry,
@@ -225,6 +227,10 @@ class CopyScreen extends StatefulWidget {
   /// is said only while it is live, whether the page is there still or gone
   /// (#694).
   final SessionLease session;
+
+  /// Records what the user did, for the session [session] is the lease of
+  /// (#976).
+  final AnalyticsRecorder analytics;
 
   /// The entry the copy is of.
   final String entryId;
@@ -358,6 +364,7 @@ class _CopyScreenState extends State<CopyScreen> {
       repository: widget.repository,
       remote: widget.remote,
       sender: widget.sender,
+      analytics: widget.analytics,
       entryId: widget.entryId,
       copyId: widget.copyId,
       hydration: widget.hydration,

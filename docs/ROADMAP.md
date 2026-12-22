@@ -105,10 +105,12 @@ retrofit-hard infrastructure.
 - #10 Deep-link URL scheme + manifests — **interface/manifest-only**
 - #11 UserDataExporter interface — **interface-only**
 - #15 Push notification interface — **interface-only**
-- #17 Analytics interface — **interface-only**: the `analytics` package
-  (closed event catalog, typed values, `DisabledAnalyticsService`). Routing is
-  backend-mediated (backend #49, decided 2026-11-16); everything past the
-  interface waits on backend #49's ingest route and recipient field.
+- #17 Analytics interface — **nothing is sent yet**: the `analytics` package
+  (closed event catalog, typed values, `DisabledAnalyticsService`). Features
+  record the catalog's seven events through a session-bound
+  `AnalyticsRecorder` (#976), and the disabled service discards them. Routing
+  is backend-mediated (backend #49, decided 2026-11-16); sending them (#972,
+  #973, #975) waits on backend #49's ingest route and recipient field.
 
 ### P1 — Server discovery & add flow (#24)
 
@@ -240,7 +242,8 @@ In rough order:
 - **Push notification implementations** (FCM/APNs/web-push; interface stub only in P0).
 - **Media handling** (profile images, condition photos, event/session media,
   banners). Still needs a focused design pass — see below.
-- **Analytics implementations** + event catalog rollout (interface only in P0).
+- **Analytics implementations** (interface only in P0; the catalog's events are
+  recorded at their call sites since #976, and discarded until one ships).
 - **Account deletion flow UI**; **admin features** (audit log, feedback triage).
 
 ## Design discussions still pending (not yet issues)

@@ -1,3 +1,4 @@
+import 'package:bge_test_support/analytics.dart';
 import 'package:di/di.dart' show LocalClockService;
 import 'package:drift_storage/drift_storage.dart';
 import 'package:drift_storage/drift_storage_native.dart'
@@ -57,7 +58,11 @@ void main() {
         ),
       ],
     );
-    bloc = AddToCollectionBloc(repository: collection, sender: sender);
+    bloc = AddToCollectionBloc(
+      repository: collection,
+      sender: sender,
+      analytics: noAnalytics,
+    );
   });
 
   tearDown(() async {

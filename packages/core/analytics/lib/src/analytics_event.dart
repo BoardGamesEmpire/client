@@ -11,6 +11,20 @@ import 'package:models/domain.dart';
 /// sign-in, so an event from before it could only be delivered by buffering
 /// it first, and that is collecting before consent (#17). Play sessions are
 /// left out until they ship.
+///
+/// ## What a count means
+///
+/// Features record an event once its action has been sent (#976), so the
+/// counts are close, not exact. A collection change, or the creation of a
+/// household or an event, is queued on the device first. It counts after its
+/// first send, unless the server refused it there:
+///
+/// - One left queued, as offline, counts at once, and stays counted if the
+///   server refuses it later.
+/// - One refused at its first send doesn't count, even if the user retries
+///   it later from the changes that couldn't sync.
+///
+/// The other events count only once the server has confirmed them.
 sealed class AnalyticsEvent {
   const AnalyticsEvent();
 
@@ -23,6 +37,10 @@ sealed class AnalyticsEvent {
 }
 
 /// The user added a game to their collection.
+///
+/// Copies added to a game already in it don't count. A new game added with
+/// several copies doesn't either if the server refuses any part of the add,
+/// even where the game itself went through.
 final class CollectionGameAdded extends AnalyticsEvent {
   /// Throws [ArgumentError] when [platformGameId] isn't an opaque id.
   CollectionGameAdded({required this.platformGameId, required this.medium})
@@ -44,7 +62,11 @@ final class CollectionGameAdded extends AnalyticsEvent {
   final Map<String, AnalyticsValue> properties;
 }
 
-/// The user removed a game from their collection.
+/// The user removed a game from their collection, or the last copy of one.
+///
+/// Removals can outnumber adds. Removing a game whose add was refused counts,
+/// though the add didn't: the removal waits behind that add, so it is queued,
+/// not refused.
 final class CollectionGameRemoved extends AnalyticsEvent {
   /// Throws [ArgumentError] when [platformGameId] isn't an opaque id.
   CollectionGameRemoved({required this.platformGameId, required this.medium})
@@ -78,6 +100,10 @@ final class HouseholdCreated extends AnalyticsEvent {
 }
 
 /// The user accepted an invitation to a household.
+///
+/// An accept the server answers as already accepted doesn't count, since the
+/// device that accepted it may have counted it. So one whose answer was lost
+/// is never counted, even when the user accepts again.
 final class HouseholdInviteAccepted extends AnalyticsEvent {
   HouseholdInviteAccepted({required this.role})
     : properties = Map.unmodifiable(<String, AnalyticsValue>{
@@ -119,6 +145,9 @@ final class EventCreated extends AnalyticsEvent {
 }
 
 /// The user changed their answer to an event invitation.
+///
+/// Neither a change to the note alone nor a host's answer for someone else
+/// counts.
 final class EventRsvpChanged extends AnalyticsEvent {
   EventRsvpChanged({required this.status})
     : properties = Map.unmodifiable(<String, AnalyticsValue>{

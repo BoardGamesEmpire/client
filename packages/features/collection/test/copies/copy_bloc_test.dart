@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:bge_test_support/analytics.dart';
 import 'package:bloc_test/bloc_test.dart';
 import 'package:di/di.dart' show LocalClockService;
 import 'package:drift_storage/drift_storage.dart';
@@ -85,6 +86,7 @@ void main() {
     refresh: refresh,
     logger: logger,
     onIdMoved: onIdMoved,
+    analytics: noAnalytics,
   );
 
   Future<void> entry(GameCollectionListItem? item) {
@@ -1434,6 +1436,7 @@ void main() {
         entryId: entryId,
         copyId: localId,
         logger: logger,
+        analytics: noAnalytics,
       );
       addTearDown(bloc.close);
       final shown = <CopyState>[];

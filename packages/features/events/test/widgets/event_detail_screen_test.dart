@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:ui' show Tristate;
 
+import 'package:bge_test_support/analytics.dart';
 import 'package:bge_test_support/session.dart';
 import 'package:bge_test_support/widgets.dart';
 import 'package:events/events.dart';
@@ -232,6 +233,7 @@ void main() {
 
   /// The session the screen was opened in (#694).
   late FakeSessionLease lease;
+  late RecordedAnalytics analytics;
 
   /// Holds the detail reads of a test that answers them from it, while it
   /// sets it.
@@ -247,6 +249,7 @@ void main() {
     when(() => repository.readTicket()).thenReturn(1);
     cache = StreamController<EventDetail?>.broadcast();
     lease = FakeSessionLease();
+    analytics = RecordedAnalytics();
     heldRead = null;
     when(() => repository.watchEvent(any())).thenAnswer((_) => cache.stream);
     when(
@@ -348,6 +351,7 @@ void main() {
       now: clock ?? () => now,
       onOpenPerson: onOpenPerson,
       onIdMoved: onIdMoved,
+      analytics: analytics.recorder,
     ),
   );
 
@@ -3555,6 +3559,7 @@ void main() {
               Navigator.of(context).pop();
             },
             now: () => now,
+            analytics: noAnalytics,
           ),
         ),
       );
@@ -4005,6 +4010,7 @@ void main() {
                 Navigator.of(context).pop();
               },
               now: () => now,
+              analytics: noAnalytics,
             ),
           ),
         );
@@ -8348,6 +8354,28 @@ void main() {
       expect(inGroup(maybe, 'Me'), findsOneWidget);
     });
 
+    testWidgets('answering counts as a changed answer (#976)', (tester) async {
+      await showRsvp(tester, viewed(me()), answering());
+
+      await press(tester, chip(going));
+
+      expect(analytics.recorded, [
+        {'name': 'event.rsvp_changed', 'status': 'attending'},
+      ]);
+    });
+
+    testWidgets('saving the note does not count as a changed answer '
+        '(#976)', (tester) async {
+      final remote = answering();
+      await showRsvp(tester, viewed(me(status: maybe)), remote);
+
+      await press(tester, note());
+      await saveNote(tester, 'Running late');
+
+      expect(remote.rsvps, hasLength(1));
+      expect(analytics.recorded, isEmpty);
+    });
+
     testWidgets('Not going asks first, and Keep sends nothing', (tester) async {
       final remote = answering();
       await showRsvp(tester, viewed(me(status: going)), remote);
@@ -10474,6 +10502,7 @@ void main() {
           repository: repository,
           session: lease,
           now: () => now,
+          analytics: noAnalytics,
         ),
       ),
     );

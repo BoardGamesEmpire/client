@@ -1,8 +1,10 @@
 import 'dart:async';
 
+import 'package:analytics/analytics.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:game_collection/src/add/add_to_collection_event.dart';
 import 'package:game_collection/src/add/add_to_collection_state.dart';
+import 'package:game_collection/src/sync/collection_sync.dart';
 import 'package:game_collection/src/sync/send_queued_ops.dart';
 import 'package:interfaces/repositories.dart';
 import 'package:interfaces/sync.dart';
@@ -77,6 +79,7 @@ class AddToCollectionBloc
   AddToCollectionBloc({
     required this._repository,
     required this._sender,
+    required this._analytics,
     BgeLogger? logger,
   }) : _logger = logger ?? BgeLogger('bge.collection.add'),
        super(const AddToCollectionState()) {
@@ -88,6 +91,7 @@ class AddToCollectionBloc
 
   final GameCollectionRepository _repository;
   final SyncOperationSender _sender;
+  final AnalyticsRecorder _analytics;
   final BgeLogger _logger;
 
   /// The watch of the entries on the platform chosen, or null while there is
@@ -225,12 +229,24 @@ class AddToCollectionBloc
         stackTrace: stackTrace,
       ),
     );
+    final copiesAdded = _copiesAdded(added.queued);
+    // A new entry, not copies of a game already owned (#976). `sync` is the
+    // worst of the sends, so a new entry with one copy refused isn't counted
+    // either.
+    if (copiesAdded == null && sync != CollectionSync.refused) {
+      _analytics.record(
+        () => CollectionGameAdded(
+          platformGameId: added.entry.platformGameId,
+          medium: added.entry.medium,
+        ),
+      );
+    }
     emit(
       state.withStatus(
         AddToCollectionStatus.added,
         sync: sync,
         changes: added.queued.length,
-        copiesAdded: _copiesAdded(added.queued),
+        copiesAdded: copiesAdded,
       ),
     );
   }

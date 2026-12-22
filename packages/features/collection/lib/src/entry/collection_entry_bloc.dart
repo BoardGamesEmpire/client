@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:analytics/analytics.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:game_collection/src/entry/collection_entry_event.dart';
 import 'package:game_collection/src/entry/collection_entry_state.dart';
@@ -143,6 +144,7 @@ class CollectionEntryBloc
   CollectionEntryBloc({
     required this._repository,
     required this._sender,
+    required this._analytics,
     required String entryId,
     Stream<Hydration>? hydration,
     this._onIdMoved,
@@ -187,6 +189,7 @@ class CollectionEntryBloc
 
   final GameCollectionRepository _repository;
   final SyncOperationSender _sender;
+  final AnalyticsRecorder _analytics;
 
   /// Told of each move [_followReconcile] follows, once [entryId] is the new
   /// id, so the screen's owner can correct its address (#1077).
@@ -519,6 +522,7 @@ class CollectionEntryBloc
     Emitter<CollectionEntryState> emit,
   ) async {
     if (_busy) return;
+    final entry = state.item?.entry;
     emit(state.withAction(CollectionEntryAction.removing));
 
     final List<QueuedCollectionOp> removed;
@@ -558,6 +562,14 @@ class CollectionEntryBloc
         context: {'error': '${error.runtimeType}'},
       ),
     );
+    if (entry != null && sync != CollectionSync.refused) {
+      _analytics.record(
+        () => CollectionGameRemoved(
+          platformGameId: entry.platformGameId,
+          medium: entry.medium,
+        ),
+      );
+    }
     emit(state.withAction(CollectionEntryAction.removed, sync: sync));
   }
 

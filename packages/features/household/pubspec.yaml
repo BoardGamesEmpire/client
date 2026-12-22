@@ -8,6 +8,8 @@ environment:
 resolution: workspace
 
 dependencies:
+  analytics:
+    path: ../../core/analytics
   # droppable() for the invite send (#455), the household edit (#476) and
   # the create (#196): a submit while one is on its way is dropped, so a
   # double tap sends once.

@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:bge_test_support/analytics.dart';
 import 'package:bloc_test/bloc_test.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:game_collection/game_collection.dart';
@@ -26,6 +27,7 @@ const _queuedOp = AddToCollectionOperation(
 void main() {
   late _MockGameCollectionRepository repository;
   late _MockSyncOperationSender sender;
+  late RecordedAnalytics analytics;
 
   setUpAll(() {
     registerFallbackValue(GameMedium.physical);
@@ -36,14 +38,18 @@ void main() {
   setUp(() {
     repository = _MockGameCollectionRepository();
     sender = _MockSyncOperationSender();
+    analytics = RecordedAnalytics();
     when(() => sender.deliver(any(), any()))
         .thenAnswer((_) async => const SyncDelivered());
     when(() => repository.watchEntriesForPlatformGames(any()))
         .thenAnswer((_) => Stream.value(const []));
   });
 
-  AddToCollectionBloc build() =>
-      AddToCollectionBloc(repository: repository, sender: sender);
+  AddToCollectionBloc build() => AddToCollectionBloc(
+    repository: repository,
+    sender: sender,
+    analytics: analytics.recorder,
+  );
 
   GameCollection entry({
     String platformGameId = 'pg_1',
@@ -876,6 +882,136 @@ void main() {
     ],
   );
 
+  group('analytics (#976):', () {
+    const id = 'tz4a98xxat96iws9zmbrgj3a';
+    const newEntry = AddToCollectionOperation(
+      localId: 'gc_1',
+      platformGameId: id,
+      medium: 'Physical',
+    );
+    const copy = AddCopyOperation(
+      collectionId: 'gc_1',
+      clientRequestId: 'copy_2',
+      draft: CopyDraft.empty,
+    );
+    const gameAdded = {
+      'name': 'collection.game_added',
+      'platformGameId': id,
+      'medium': 'physical',
+    };
+
+    /// Adds a game, queueing [ops], whose sends end in [deliveries].
+    Future<AddToCollectionState> add(
+      List<SyncOperation> ops,
+      List<SyncDelivery> deliveries, {
+      String platformGameId = id,
+    }) async {
+      when(
+        () => repository.addToCollection(
+          platformGameId: any(named: 'platformGameId'),
+          medium: any(named: 'medium'),
+          quantity: any(named: 'quantity'),
+          rating: any(named: 'rating'),
+          comment: any(named: 'comment'),
+          reach: any(named: 'reach'),
+        ),
+      ).thenAnswer(
+        (_) async => (
+          entry: entry(platformGameId: platformGameId),
+          queued: [
+            for (final (index, op) in ops.indexed)
+              (syncQueueId: 'sq_$index', operation: op),
+          ],
+        ),
+      );
+      final left = [...deliveries];
+      when(() => sender.deliver(any(), any()))
+          .thenAnswer((_) async => left.removeAt(0));
+      final bloc = build();
+      addTearDown(bloc.close);
+      bloc.add(
+        AddToCollectionSubmitted(
+          platformGameId: platformGameId,
+          medium: GameMedium.physical,
+          quantity: 1,
+        ),
+      );
+      await pumpEventQueue();
+      return bloc.state;
+    }
+
+    test('a new entry is recorded', () async {
+      await add([newEntry], [const SyncDelivered()]);
+
+      expect(analytics.recorded, [gameAdded]);
+    });
+
+    test('one left queued is recorded', () async {
+      await add([newEntry], [const SyncNotClaimed()]);
+
+      expect(analytics.recorded, [gameAdded]);
+    });
+
+    test('a new entry of several copies is recorded once', () async {
+      await add(
+        [newEntry, copy],
+        [const SyncDelivered(), const SyncDelivered()],
+      );
+
+      expect(analytics.recorded, [gameAdded]);
+    });
+
+    test('a refused add is not recorded', () async {
+      await add([newEntry], [const SyncParked('400')]);
+
+      expect(analytics.recorded, isEmpty);
+    });
+
+    test('an add with one copy refused is not recorded', () async {
+      await add(
+        [newEntry, copy],
+        [const SyncDelivered(), const SyncParked('400')],
+      );
+
+      expect(analytics.recorded, isEmpty);
+    });
+
+    test('copies added to an owned entry are not recorded', () async {
+      await add([copy], [const SyncDelivered()]);
+
+      expect(analytics.recorded, isEmpty);
+    });
+
+    test('a write that fails is not recorded', () async {
+      answerAdd(() async => throw StateError('disposed'));
+      final bloc = build();
+      addTearDown(bloc.close);
+      bloc.add(
+        const AddToCollectionSubmitted(
+          platformGameId: id,
+          medium: GameMedium.physical,
+          quantity: 1,
+        ),
+      );
+      await pumpEventQueue();
+
+      expect(bloc.state.status, AddToCollectionStatus.failed);
+      expect(analytics.recorded, isEmpty);
+    });
+
+    test('an id analytics cannot take leaves the add done', () async {
+      final state = await add(
+        [newEntry],
+        [const SyncDelivered()],
+        platformGameId: 'pg_1',
+      );
+
+      expect(state.status, AddToCollectionStatus.added);
+      expect(analytics.recorded, isEmpty);
+      expect(analytics.errors, [isA<ArgumentError>()]);
+    });
+  });
+
   group('an add that queues several changes (#1134)', () {
     const add = AddToCollectionOperation(
       localId: 'gc_1',
@@ -1031,6 +1167,7 @@ void main() {
         repository: repository,
         sender: sender,
         logger: logger,
+        analytics: noAnalytics,
       );
       addTearDown(bloc.close);
 

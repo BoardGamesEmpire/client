@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:analytics/analytics.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:invites/l10n/invites_localizations.dart';
@@ -34,6 +35,7 @@ import 'package:ui_tokens/ui_tokens.dart';
 class InviteInboxScreen extends StatelessWidget {
   const InviteInboxScreen({
     required this.remote,
+    required this.analytics,
     this.onAccepted,
     this.onOpenHousehold,
     this.onOpenEvent,
@@ -67,6 +69,9 @@ class InviteInboxScreen extends StatelessWidget {
 
   final PartyInviteRemoteDataSource remote;
 
+  /// Records what the user did, for the session [remote] is from (#976).
+  final AnalyticsRecorder analytics;
+
   /// Brings what an accept joined onto the device: the household, or the
   /// event. Null where this composition runs no such pass; it then arrives
   /// with the next pass that does.
@@ -85,9 +90,11 @@ class InviteInboxScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => BlocProvider<InviteInboxBloc>(
-    create: (_) =>
-        InviteInboxBloc(remote: remote, onAccepted: onAccepted)
-          ..add(const InviteInboxLoadRequested()),
+    create: (_) => InviteInboxBloc(
+      remote: remote,
+      analytics: analytics,
+      onAccepted: onAccepted,
+    )..add(const InviteInboxLoadRequested()),
     child: _InviteInboxView(
       onOpenHousehold: onOpenHousehold,
       onOpenEvent: onOpenEvent,

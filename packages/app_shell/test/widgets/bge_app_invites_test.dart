@@ -1,14 +1,19 @@
 import 'dart:async';
 
+import 'package:analytics/analytics.dart';
 import 'package:app_shell/app_shell.dart';
+import 'package:bge_test_support/analytics.dart';
 import 'package:bge_test_support/domain.dart';
+import 'package:bge_test_support/session.dart';
 import 'package:bloc_test/bloc_test.dart';
+import 'package:di/di.dart';
 import 'package:events/events.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:household/household.dart';
 import 'package:hydrated_bloc/hydrated_bloc.dart';
+import 'package:interfaces/orchestration.dart';
 import 'package:interfaces/repositories.dart';
 import 'package:invites/invites.dart';
 import 'package:mocktail/mocktail.dart';
@@ -216,6 +221,8 @@ void main() {
     WidgetTester tester, {
     bool withInvites = true,
     bool withUsers = true,
+    SessionLease? session,
+    AnalyticsService? analytics,
     void Function(HouseholdRepository repository)? stub,
   }) async {
     final repository = _MockHouseholdRepository();
@@ -244,6 +251,7 @@ void main() {
       householdInviteRemoteDataSource: withInvites ? remote : null,
       partyInviteRemoteDataSource: withInvites ? party : null,
       userRemoteDataSource: withUsers ? users : null,
+      sessionLease: session,
       householdRefresher: HouseholdRefresher(() async => refreshes++),
       eventRefresher: EventRefresher(
         () async => eventRetries++,
@@ -251,6 +259,9 @@ void main() {
       ),
     );
     endSession = server.container.dispose;
+    final root = DependencyContainerImpl();
+    addTearDown(root.dispose);
+    if (analytics != null) root.registerSingleton<AnalyticsService>(analytics);
     when(() => cubit.activeServerScope)
         .thenReturn(FakeActiveServerScope(server));
     whenListen(
@@ -258,7 +269,7 @@ void main() {
       const Stream<AppBootstrapState>.empty(),
       initialState: const AppBootstrapReady(),
     );
-    await tester.pumpWidget(BgeApp(bootstrapCubit: cubit));
+    await tester.pumpWidget(BgeApp(bootstrapCubit: cubit, rootContainer: root));
     await tester.pumpAndSettle();
     return tester.widget<MaterialApp>(find.byType(MaterialApp)).routerConfig!
         as GoRouter;
@@ -371,6 +382,53 @@ void main() {
     expect(eventRefreshes, 0);
     expect(eventRetries, 0);
     expect(find.text('You joined Sunday Crew.'), findsOneWidget);
+  });
+
+  testWidgets('accepting in the inbox reaches the analytics service (#976)', (
+    tester,
+  ) async {
+    when(() => party.accept('i_9')).thenAnswer((_) async => _joined('i_9'));
+    final analytics = RecordedAnalytics();
+    final router = await pumpApp(
+      tester,
+      session: FakeSessionLease(),
+      analytics: analytics,
+    );
+    router.go(AppRoutes.invites);
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(InviteInboxScreen.acceptKey('i_9')));
+    await tester.pumpAndSettle();
+
+    expect(analytics.recorded, [
+      {'name': 'household.invite_accepted', 'role': 'householdMember'},
+    ]);
+  });
+
+  // The service is the device's: by now it would count this for whichever
+  // server the user went to.
+  testWidgets('an accept that lands after the session ended is not recorded '
+      '(#976)', (tester) async {
+    final accepted = Completer<InviteAcceptance>();
+    when(() => party.accept('i_9')).thenAnswer((_) => accepted.future);
+    final session = FakeSessionLease();
+    final analytics = RecordedAnalytics();
+    final router = await pumpApp(
+      tester,
+      session: session,
+      analytics: analytics,
+    );
+    router.go(AppRoutes.invites);
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(InviteInboxScreen.acceptKey('i_9')));
+    await tester.pump();
+    session.isLive = false;
+    accepted.complete(_joined('i_9'));
+    await tester.pumpAndSettle();
+
+    expect(refreshes, 1);
+    expect(analytics.recorded, isEmpty);
   });
 
   testWidgets('accepting an event invite refreshes events and Open event '

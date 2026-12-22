@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:analytics/analytics.dart';
 import 'package:bloc_concurrency/bloc_concurrency.dart';
 import 'package:events/src/bloc/create_event_event.dart';
 import 'package:events/src/bloc/create_event_state.dart';
@@ -82,6 +83,7 @@ class CreateEventBloc extends Bloc<CreateEventEvent, CreateEventState> {
   CreateEventBloc({
     required this._repository,
     required this._sender,
+    required this._analytics,
     this._onRefresh,
     BgeLogger? logger,
   }) : _logger = logger ?? BgeLogger('bge.events.create'),
@@ -92,6 +94,7 @@ class CreateEventBloc extends Bloc<CreateEventEvent, CreateEventState> {
 
   final EventRepository _repository;
   final SyncOperationSender _sender;
+  final AnalyticsRecorder _analytics;
 
   /// Reads the user's households again. Started, never awaited, after a
   /// 403 for a create in a household.
@@ -198,6 +201,17 @@ class CreateEventBloc extends Bloc<CreateEventEvent, CreateEventState> {
         stackTrace: stackTrace,
       ),
     );
+
+    // Not a refused one (#976): the form keeps it to be corrected and sent
+    // again, which would count it twice.
+    if (delivery is! SyncParked) {
+      _analytics.record(
+        () => EventCreated(
+          type: created.event.type,
+          schedulingMode: created.event.schedulingMode,
+        ),
+      );
+    }
 
     switch (delivery) {
       case SyncDelivered(:final eventId):

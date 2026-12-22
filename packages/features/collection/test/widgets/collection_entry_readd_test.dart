@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:bge_test_support/analytics.dart';
 import 'package:bge_test_support/session.dart';
 import 'package:di/di.dart' show LocalClockService;
 import 'package:drift_storage/drift_storage.dart';
@@ -111,6 +112,7 @@ void main() {
                     sender: sender,
                     session: FakeSessionLease(),
                     entryId: 'gc-1',
+                    analytics: noAnalytics,
                   ),
                 ),
               ),

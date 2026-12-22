@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:bge_test_support/analytics.dart';
 import 'package:bloc_test/bloc_test.dart';
 import 'package:events/events.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -150,12 +151,14 @@ const _resolution = NominationResolution(
 /// the host's approve, reject and resolve (#518).
 void main() {
   late _MockBgeLogger logger;
+  late RecordedAnalytics analytics;
 
   /// What the bloc called, in order.
   late List<String> calls;
 
   setUp(() {
     logger = _MockBgeLogger();
+    analytics = RecordedAnalytics();
     calls = [];
   });
 
@@ -227,6 +230,7 @@ void main() {
     remote: remote,
     confirmSession: confirmSession,
     logger: logger,
+    analytics: analytics.recorder,
   );
 
   /// A guard that answers each of [answers] in turn, then the last again.
@@ -501,6 +505,69 @@ void main() {
         ),
         loaded(two),
       ]);
+    });
+  });
+
+  group('analytics (#976):', () {
+    const gameNominated = {'name': 'event.game_nominated'};
+
+    Future<EventNominationsBloc> nominate(
+      FutureOr<EventNomination> Function(NominateRequest request) answer, {
+      Future<bool> Function()? confirmSession,
+    }) async {
+      final bloc = build(
+        serving(nominated: answer),
+        confirmSession: confirmSession,
+      );
+      addTearDown(bloc.close);
+      bloc.add(_nominate(2));
+      await pumpEventQueue();
+      return bloc;
+    }
+
+    test('a nomination is recorded', () async {
+      await nominate((_) => _nomination(2));
+
+      expect(analytics.recorded, [gameNominated]);
+    });
+
+    test('one awaiting approval is recorded', () async {
+      await nominate(
+        (_) => _nomination(2, status: NominationStatus.awaitingApproval),
+      );
+
+      expect(analytics.recorded, [gameNominated]);
+    });
+
+    test('a refused nomination is not recorded', () async {
+      await nominate((_) => throw _refused);
+
+      expect(analytics.recorded, isEmpty);
+    });
+
+    test('an answer dropped for another session is not recorded', () async {
+      await nominate(
+        (_) => _nomination(2),
+        confirmSession: answering([true, false]),
+      );
+
+      expect(calls, contains('nominate'));
+      expect(analytics.recorded, isEmpty);
+    });
+
+    test('a nomination that lands after the screen is left is '
+        'recorded', () async {
+      final release = Completer<EventNomination>();
+      final bloc = await nominate((_) => release.future);
+      final closed = bloc.close();
+      await pumpEventQueue();
+      expect(analytics.recorded, isEmpty);
+
+      release.complete(_nomination(2));
+      await closed;
+      await pumpEventQueue();
+
+      expect(analytics.recorded, [gameNominated]);
     });
   });
 

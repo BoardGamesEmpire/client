@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:bge_test_support/analytics.dart';
 import 'package:bge_test_support/session.dart';
 import 'package:bge_test_support/widgets.dart';
 import 'package:flutter/material.dart';
@@ -155,6 +156,7 @@ void main() {
     closeWithEntry: (_) => fail('nothing is removed here'),
     corrections: corrections,
     past: past,
+    analytics: noAnalytics,
   );
 
   /// A view tall enough to build every version a test gives: they are built
@@ -651,7 +653,7 @@ void main() {
         answered: any(named: 'answered'),
       ),
     ).thenAnswer((_) => takingBack.future);
-    final removing = Completer<QueuedCollectionOp?>();
+    final removing = Completer<QueuedCopyRemoval?>();
     when(
       () => repository.removeCopy(
         collectionId: any(named: 'collectionId'),

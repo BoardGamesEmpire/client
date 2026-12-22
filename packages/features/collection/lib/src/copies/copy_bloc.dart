@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:analytics/analytics.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:game_collection/src/copies/copy_event.dart';
 import 'package:game_collection/src/copies/copy_state.dart';
@@ -107,6 +108,7 @@ class CopyBloc extends Bloc<CopyEvent, CopyState> {
     required this._repository,
     required this._remote,
     required this._sender,
+    required this._analytics,
     required String entryId,
     required this._copyId,
     Stream<Hydration>? hydration,
@@ -162,6 +164,7 @@ class CopyBloc extends Bloc<CopyEvent, CopyState> {
   final GameCollectionRepository _repository;
   final GameCollectionRemoteDataSource _remote;
   final SyncOperationSender _sender;
+  final AnalyticsRecorder _analytics;
   final Future<bool> Function()? _confirmSession;
 
   /// Reads the collection again, in a pass that starts after the call. Null
@@ -554,7 +557,7 @@ class CopyBloc extends Bloc<CopyEvent, CopyState> {
     if (_busy || item == null || state.view == CopyView.gone) return;
     emit(state.withAction(CopyAction.removing));
 
-    final QueuedCollectionOp? removed;
+    final QueuedCopyRemoval? removed;
     try {
       removed = await _remove(event);
     } on Object catch (error, stackTrace) {
@@ -574,12 +577,17 @@ class CopyBloc extends Bloc<CopyEvent, CopyState> {
         context: {'error': '${error.runtimeType}'},
       ),
     );
-    await _emitRemoved(emit, item, sync: CollectionSync.of(delivery));
+    await _emitRemoved(
+      emit,
+      item,
+      sync: CollectionSync.of(delivery),
+      tookEntry: removed.tookEntry,
+    );
   }
 
   /// Queues the removal of the copy the page shows.
-  Future<QueuedCollectionOp?> _remove(CopyRemoveConfirmed event) async {
-    Future<QueuedCollectionOp?> remove(String copyId) => _repository.removeCopy(
+  Future<QueuedCopyRemoval?> _remove(CopyRemoveConfirmed event) async {
+    Future<QueuedCopyRemoval?> remove(String copyId) => _repository.removeCopy(
       collectionId: _entryId,
       copyId: copyId,
       removedOn: event.removedOn,
@@ -600,8 +608,20 @@ class CopyBloc extends Bloc<CopyEvent, CopyState> {
     Emitter<CopyState> emit,
     GameCollectionListItem item, {
     CollectionSync? sync,
+    bool tookEntry = false,
   }) async {
     final left = await _hasLeft(item.entry);
+    // The game left with this copy, its last (#976). `left` alone doesn't say
+    // so: another removal, made while this one was being sent, can have taken
+    // the rest, and counts it itself.
+    if (tookEntry && left && sync != CollectionSync.refused) {
+      _analytics.record(
+        () => CollectionGameRemoved(
+          platformGameId: item.entry.platformGameId,
+          medium: item.entry.medium,
+        ),
+      );
+    }
     emit(
       state.withAction(CopyAction.removed, sync: sync, leftCollection: left),
     );

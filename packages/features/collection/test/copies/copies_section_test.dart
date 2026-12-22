@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:bge_test_support/analytics.dart';
 import 'package:bge_test_support/session.dart';
 import 'package:bge_test_support/widgets.dart';
 import 'package:di/di.dart' show LocalClockService;
@@ -963,6 +964,7 @@ void main() {
             session: FakeSessionLease(),
             entryId: entryId,
             onOpenCopy: (_, copyId) => opened.add(copyId),
+            analytics: noAnalytics,
           ),
         ),
       );

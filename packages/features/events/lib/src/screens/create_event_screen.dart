@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:analytics/analytics.dart';
 import 'package:events/l10n/events_localizations.dart';
 import 'package:events/src/bloc/create_event_bloc.dart';
 import 'package:events/src/bloc/create_event_event.dart';
@@ -57,6 +58,7 @@ class CreateEventScreen extends StatefulWidget {
     required this.sender,
     required this.users,
     required this.session,
+    required this.analytics,
     required this.onCreated,
     this.households,
     this.householdId,
@@ -99,6 +101,10 @@ class CreateEventScreen extends StatefulWidget {
   /// [repository] and [sender]. A create that settles after the screen is
   /// gone is said only while it is live (#694).
   final SessionLease session;
+
+  /// Records what the user did, for the session [session] is the lease of
+  /// (#976).
+  final AnalyticsRecorder analytics;
 
   /// Where the created event is shown. Called once, with the event's id:
   /// the server's when the send was delivered, the local one when it stayed
@@ -172,6 +178,7 @@ class _CreateEventScreenState extends State<CreateEventScreen> {
     _bloc = CreateEventBloc(
       repository: widget.repository,
       sender: widget.sender,
+      analytics: widget.analytics,
       onRefresh: widget.onRefresh,
     );
   }
