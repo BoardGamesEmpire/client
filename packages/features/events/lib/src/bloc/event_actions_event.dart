@@ -186,6 +186,7 @@ final class EventRsvpRequested extends EventActionsEvent {
     this.eventId,
     this.attendeeId,
     this.status, {
+    required this.changesAnswer,
     this.notes,
   });
 
@@ -193,11 +194,21 @@ final class EventRsvpRequested extends EventActionsEvent {
   final String attendeeId;
   final EventParticipationStatus status;
 
+  /// Whether [status] is a new answer. False where the note alone is changed,
+  /// which sends the answer the viewer had given again.
+  final bool changesAnswer;
+
   /// Null leaves the note as it is; '' clears it (#508).
   final String? notes;
 
   @override
-  List<Object?> get props => [eventId, attendeeId, status, notes];
+  List<Object?> get props => [
+    eventId,
+    attendeeId,
+    status,
+    changesAnswer,
+    notes,
+  ];
 }
 
 /// Remove the roster row [attendeeId] from [eventId] (#510). [name] is the

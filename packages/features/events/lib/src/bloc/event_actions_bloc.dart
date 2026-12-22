@@ -1,3 +1,4 @@
+import 'package:analytics/analytics.dart';
 import 'package:events/src/bloc/event_actions_event.dart';
 import 'package:events/src/bloc/event_actions_state.dart';
 import 'package:events/src/detail/event_actions.dart';
@@ -219,6 +220,7 @@ class EventActionsBloc extends Bloc<EventActionsEvent, EventActionsState> {
   EventActionsBloc({
     required this._repository,
     required this._remote,
+    required this._analytics,
     this._confirmSession,
     BgeLogger? logger,
   }) : _logger = logger ?? BgeLogger('bge.events.actions'),
@@ -245,6 +247,7 @@ class EventActionsBloc extends Bloc<EventActionsEvent, EventActionsState> {
 
   final EventRepository _repository;
   final EventRemoteDataSource _remote;
+  final AnalyticsRecorder _analytics;
   final Future<bool> Function()? _confirmSession;
   final BgeLogger _logger;
 
@@ -404,9 +407,8 @@ class EventActionsBloc extends Bloc<EventActionsEvent, EventActionsState> {
   Future<void> _onRsvpRequested(
     EventRsvpRequested event,
     Emitter<EventActionsState> emit,
-  ) => _runWrite(
-    emit,
-    () => _sendWrite(
+  ) => _runWrite(emit, () async {
+    final outcome = await _sendWrite(
       EventAction.rsvp,
       'RSVP',
       () => _remote.updateAttendeeStatus(
@@ -416,8 +418,14 @@ class EventActionsBloc extends Bloc<EventActionsEvent, EventActionsState> {
         notes: event.notes,
       ),
       _repository.cacheAttendee,
-    ),
-  );
+    );
+    // Here, so an answer that lands once the screen is left counts too
+    // (#976): nothing is emitted for it.
+    if (outcome.result == EventActionResult.done && event.changesAnswer) {
+      _analytics.record(() => EventRsvpChanged(status: event.status));
+    }
+    return outcome;
+  });
 
   Future<void> _onAttendeeRemoveRequested(
     EventAttendeeRemoveRequested event,

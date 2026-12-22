@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:ui' show Tristate;
 
+import 'package:bge_test_support/analytics.dart';
 import 'package:bge_test_support/session.dart';
 import 'package:bge_test_support/widgets.dart';
 import 'package:events/events.dart';
@@ -333,6 +334,7 @@ void main() {
         openGameAnswer(context, gameId);
       },
       now: () => now,
+      analytics: noAnalytics,
     ),
   );
 

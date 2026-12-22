@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:bge_test_support/analytics.dart';
 import 'package:bge_test_support/session.dart';
 import 'package:bge_test_support/widgets.dart';
 import 'package:events/events.dart';
@@ -253,6 +254,7 @@ void main() {
       onBack: (_) {},
       onInvite: onInvite,
       now: () => now,
+      analytics: noAnalytics,
     ),
   );
 

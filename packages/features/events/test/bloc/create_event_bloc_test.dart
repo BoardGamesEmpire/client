@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:bge_test_support/analytics.dart';
 import 'package:bloc_test/bloc_test.dart';
 import 'package:events/events.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -66,6 +67,7 @@ void main() {
   late _MockEventRepository repo;
   late _MockSyncOperationSender sender;
   late _MockBgeLogger logger;
+  late RecordedAnalytics analytics;
 
   /// Every create the repository answered, in order.
   late List<_Created> created;
@@ -98,6 +100,7 @@ void main() {
     repo = _MockEventRepository();
     sender = _MockSyncOperationSender();
     logger = _MockBgeLogger();
+    analytics = RecordedAnalytics();
     created = [];
 
     when(() => repo.create(any()))
@@ -110,8 +113,12 @@ void main() {
         .thenAnswer((_) async => const SyncDelivered(eventId: 'ev_server'));
   });
 
-  CreateEventBloc build() =>
-      CreateEventBloc(repository: repo, sender: sender, logger: logger);
+  CreateEventBloc build() => CreateEventBloc(
+    repository: repo,
+    sender: sender,
+    logger: logger,
+    analytics: analytics.recorder,
+  );
 
   /// Answers each send with the next of [deliveries], in order.
   void stubDeliveries(List<SyncDelivery> deliveries) {
@@ -126,6 +133,72 @@ void main() {
     bloc.add(CreateEventSubmitted(draft));
     await bloc.stream.firstWhere((s) => s is CreateEventRefused);
   }
+
+  group('analytics (#976):', () {
+    const eventCreated = {
+      'name': 'event.created',
+      'type': 'strategyNight',
+      'schedulingMode': 'poll',
+    };
+
+    setUp(() {
+      when(() => repo.create(any())).thenAnswer((invocation) async {
+        final (:event, :syncQueueId, :operation) = answerCreate(invocation);
+        return (
+          event: event.copyWith(
+            type: EventType.strategyNight,
+            schedulingMode: EventSchedulingMode.poll,
+          ),
+          syncQueueId: syncQueueId,
+          operation: operation,
+        );
+      });
+    });
+
+    Future<CreateEventBloc> create() async {
+      final bloc = build();
+      addTearDown(bloc.close);
+      bloc.add(const CreateEventSubmitted(_draft));
+      await pumpEventQueue();
+      return bloc;
+    }
+
+    test('an event created is recorded', () async {
+      await create();
+
+      expect(analytics.recorded, [eventCreated]);
+    });
+
+    test('one left queued is recorded', () async {
+      stubDeliveries([const SyncNotClaimed()]);
+      await create();
+
+      expect(analytics.recorded, [eventCreated]);
+    });
+
+    test('a refused create, sent again, is recorded once', () async {
+      stubDeliveries([
+        _unknownInvitee('u2'),
+        const SyncDelivered(eventId: 'ev_server'),
+      ]);
+      final bloc = await create();
+      expect(analytics.recorded, isEmpty);
+
+      bloc.add(const CreateEventSubmitted(_edited));
+      await pumpEventQueue();
+
+      expect(bloc.state, isA<CreateEventSuccess>());
+      expect(analytics.recorded, [eventCreated]);
+    });
+
+    test('a failed local write is not recorded', () async {
+      when(() => repo.create(any())).thenThrow(StateError('disposed'));
+      final bloc = await create();
+
+      expect(bloc.state, isA<CreateEventFailure>());
+      expect(analytics.recorded, isEmpty);
+    });
+  });
 
   group('CreateEventBloc', () {
     group('CreateEventFailureCleared', () {
@@ -365,6 +438,7 @@ void main() {
         sender: sender,
         onRefresh: () async => refreshes++,
         logger: logger,
+        analytics: noAnalytics,
       );
 
       // The user's role there may have changed on another device, and the
@@ -404,6 +478,7 @@ void main() {
           sender: sender,
           onRefresh: () async => throw StateError('offline'),
           logger: logger,
+          analytics: noAnalytics,
         ),
         act: (bloc) => bloc.add(const CreateEventSubmitted(inHousehold)),
         expect: () => const [CreateEventSubmitting(), CreateEventRefused()],

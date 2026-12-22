@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:bge_test_support/analytics.dart';
 import 'package:bge_test_support/session.dart';
 import 'package:bge_test_support/widgets.dart';
 import 'package:events/events.dart';
@@ -239,6 +240,7 @@ void main() {
         remote: remote,
         onBack: (_) {},
         now: () => now,
+        analytics: noAnalytics,
       ),
     );
   }

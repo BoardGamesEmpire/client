@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:bge_test_support/analytics.dart';
 import 'package:bloc_test/bloc_test.dart';
 import 'package:di/di.dart' show LocalClockService;
 import 'package:drift_storage/drift_storage.dart';
@@ -70,6 +71,7 @@ const _conflict = EventWriteConflictException('moved', statusCode: 400);
 void main() {
   late _MockEventRepository repository;
   late _MockBgeLogger logger;
+  late RecordedAnalytics analytics;
 
   /// What the bloc called, in order, where a test records it.
   late List<String> calls;
@@ -78,6 +80,7 @@ void main() {
     repository = _MockEventRepository();
     when(() => repository.readTicket()).thenReturn(1);
     logger = _MockBgeLogger();
+    analytics = RecordedAnalytics();
     calls = [];
     when(() => repository.removeDeletedEvent(any())).thenAnswer((_) async {
       calls.add('remove');
@@ -103,6 +106,7 @@ void main() {
     remote: remote,
     confirmSession: confirmSession,
     logger: logger,
+    analytics: analytics.recorder,
   );
 
   /// A guard that answers each of [answers] in turn, then the last again.
@@ -633,6 +637,7 @@ void main() {
       remote: remote,
       confirmSession: confirmSession,
       logger: logger,
+      analytics: noAnalytics,
     );
 
     /// [bloc]'s next outcome. Listens at once, so call it before the
@@ -1837,6 +1842,7 @@ void main() {
       'e-1',
       'att-me',
       EventParticipationStatus.notAttending,
+      changesAnswer: true,
     );
 
     test('is sent once the session says yes, cached, and ends done', () async {
@@ -1863,6 +1869,63 @@ void main() {
       expect(state.outcome!.rereads, isTrue);
     });
 
+    test('an answer changed is recorded (#976)', () async {
+      final bloc = build(rsvping((_) async => answered));
+      addTearDown(bloc.close);
+
+      bloc.add(request);
+      await bloc.stream.firstWhere((s) => s.outcome != null);
+
+      expect(analytics.recorded, [
+        {'name': 'event.rsvp_changed', 'status': 'notAttending'},
+      ]);
+    });
+
+    test('a note saved is not recorded (#976)', () async {
+      final bloc = build(rsvping((_) async => answered));
+      addTearDown(bloc.close);
+
+      bloc.add(
+        const EventRsvpRequested(
+          'e-1',
+          'att-me',
+          EventParticipationStatus.notAttending,
+          changesAnswer: false,
+          notes: 'Away',
+        ),
+      );
+      final state = await bloc.stream.firstWhere((s) => s.outcome != null);
+
+      expect(state.outcome!.result, EventActionResult.done);
+      expect(analytics.recorded, isEmpty);
+    });
+
+    test('a refused answer is not recorded (#976)', () async {
+      final bloc = build(rsvping((_) async => throw _refused));
+      addTearDown(bloc.close);
+
+      bloc.add(request);
+      await bloc.stream.firstWhere((s) => s.outcome != null);
+
+      expect(analytics.recorded, isEmpty);
+    });
+
+    test('an answer that lands after the screen is left is recorded '
+        '(#976)', () async {
+      final release = Completer<EventAttendee>();
+      final bloc = build(rsvping((_) => release.future))..add(request);
+      await pumpEventQueue();
+      final closed = bloc.close();
+      await pumpEventQueue();
+      expect(analytics.recorded, isEmpty);
+
+      release.complete(answered);
+      await closed;
+      await pumpEventQueue();
+
+      expect(analytics.recorded, hasLength(1));
+    });
+
     test('a note goes out with the answer', () async {
       final remote = rsvping((_) async => answered);
       final bloc = build(remote);
@@ -1873,6 +1936,7 @@ void main() {
           'e-1',
           'att-me',
           EventParticipationStatus.maybe,
+          changesAnswer: false,
           notes: '',
         ),
       );
@@ -1942,6 +2006,7 @@ void main() {
             'e-1',
             'att-me',
             EventParticipationStatus.attending,
+            changesAnswer: true,
           ),
         );
       await pumpEventQueue();
@@ -2048,6 +2113,17 @@ void main() {
         state,
         ended(EventAttendeeWrite.remove, EventActionResult.done, name: 'Sam'),
       );
+    });
+
+    test('an answer given for someone else is not recorded (#976)', () async {
+      final bloc = build(serverAnswering(() async => row));
+      addTearDown(bloc.close);
+
+      bloc.add(answer);
+      final state = await bloc.stream.firstWhere((s) => s.outcome != null);
+
+      expect(state.outcome!.result, EventActionResult.done);
+      expect(analytics.recorded, isEmpty);
     });
 
     test('an answer is sent, cached, and ends done', () async {

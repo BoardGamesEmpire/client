@@ -8,6 +8,8 @@ environment:
 resolution: workspace
 
 dependencies:
+  analytics:
+    path: ../../core/analytics
   # droppable() for the create submit (#196) and an invite's send (#1119): a
   # submit while one is on its way is dropped, so a double tap sends once.
   # sequential() for an invite's revoke and withdraw.

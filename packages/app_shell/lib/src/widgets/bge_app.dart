@@ -3455,6 +3455,7 @@ class _BgeAppState extends State<BgeApp> {
       sender: container.get<SyncOperationSender>(),
       users: container.get<UserRemoteDataSource>(),
       session: session,
+      analytics: _analytics(container),
       households: households == null || roleOf == null
           ? null
           : eventCreateHouseholds(households, roleOf),
@@ -3536,6 +3537,7 @@ class _BgeAppState extends State<BgeApp> {
       onIdMoved: MovedIdLocation.recheck,
       repository: container.get<EventRepository>(),
       session: _sessionLease(container),
+      analytics: _analytics(container),
       remote: _eventRemote(container),
       confirmSession: _confirmSession(container),
       households: _eventHouseholds(container),

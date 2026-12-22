@@ -1,3 +1,4 @@
+import 'package:analytics/analytics.dart';
 import 'package:events/src/bloc/event_nominations_event.dart';
 import 'package:events/src/bloc/event_nominations_state.dart';
 import 'package:events/src/bloc/session_checked_reads.dart';
@@ -240,6 +241,7 @@ class EventNominationsBloc
     extends Bloc<EventNominationsEvent, EventNominationsState> {
   EventNominationsBloc({
     required this._remote,
+    required this._analytics,
     this._confirmSession,
     BgeLogger? logger,
   }) : _logger = logger ?? BgeLogger('bge.events.nominations'),
@@ -260,6 +262,7 @@ class EventNominationsBloc
   }
 
   final EventRemoteDataSource _remote;
+  final AnalyticsRecorder _analytics;
   final Future<bool> Function()? _confirmSession;
   final BgeLogger _logger;
 
@@ -372,6 +375,8 @@ class EventNominationsBloc
       return failed;
     }
     if (!await _reads.confirmed('Nominate answer dropped')) return failed;
+    // Here, so one that lands once the screen is left counts too (#976).
+    _analytics.record(EventGameNominated.new);
     return (result: _nominated(answer.status), answer: answer, sent: true);
   }
 

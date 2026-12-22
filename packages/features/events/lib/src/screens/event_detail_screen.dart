@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:analytics/analytics.dart';
 import 'package:events/l10n/events_localizations.dart';
 import 'package:events/src/bloc/event_actions_bloc.dart';
 import 'package:events/src/bloc/event_actions_event.dart';
@@ -526,6 +527,7 @@ class EventDetailScreen extends StatefulWidget {
     required this.eventId,
     required this.repository,
     required this.session,
+    required this.analytics,
     this.remote,
     this.confirmSession,
     this.households,
@@ -1142,6 +1144,10 @@ class EventDetailScreen extends StatefulWidget {
   /// is said only while it is live (#694).
   final SessionLease session;
 
+  /// Records what the user did, for the session [session] is the lease of
+  /// (#976).
+  final AnalyticsRecorder analytics;
+
   /// The per-server event client, for the read every open makes, the retry
   /// and the delete (#501). Null reads nothing and offers neither a retry nor
   /// Delete: the screen shows the cache alone.
@@ -1392,6 +1398,7 @@ class _EventDetailBlocsState extends State<_EventDetailBlocs> {
         : EventActionsBloc(
             repository: screen.repository,
             remote: remote,
+            analytics: screen.analytics,
             confirmSession: screen.confirmSession,
           );
   }
@@ -1478,6 +1485,7 @@ class _EventDetailBlocsState extends State<_EventDetailBlocs> {
           BlocProvider<EventNominationsBloc>(
             create: (_) => EventNominationsBloc(
               remote: provided.remote,
+              analytics: screen.analytics,
               confirmSession: screen.confirmSession,
             ),
           ),
@@ -4208,7 +4216,13 @@ Future<bool> _sendRsvp(
         return const DropWrite(EventWriteDropped(EventAction.rsvp));
       }
       return SendWrite(
-        EventRsvpRequested(event.id, attendance.id, answer, notes: notes),
+        EventRsvpRequested(
+          event.id,
+          attendance.id,
+          answer,
+          changesAnswer: status != null,
+          notes: notes,
+        ),
       );
     },
   );
