@@ -5,6 +5,11 @@ username: list them, unlink any, and link a BoardGameGeek account by username.
 
 ## Shape
 
+- `LinkedAccountsScreen`: the page Settings opens. It makes its own bloc, and
+  is given the remote, the locale, and what opens the server's privacy policy
+  and an account's page.
+- `linkUsernameControl`: the BoardGameGeek username field's checks, the
+  server's own.
 - `LinkedAccountsBloc`: the list and its two writes. Reads are dropped while
   one is out, and so is a second write. A write settles without a second
   request where the answer is certain. Where it isn't, such as a link whose
