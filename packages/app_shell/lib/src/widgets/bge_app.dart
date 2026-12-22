@@ -2446,6 +2446,7 @@ class _BgeAppState extends State<BgeApp> {
 
     return InviteInboxScreen(
       remote: invites,
+      analytics: _analytics(container),
       onAccepted: afterJoin == null && afterAttend == null
           ? null
           : (accepted) => switch (accepted) {
@@ -2572,6 +2573,7 @@ class _BgeAppState extends State<BgeApp> {
       repository: container.get<HouseholdRepository>(),
       sender: container.get<SyncOperationSender>(),
       session: session,
+      analytics: _analytics(container),
       // #271: the new household's own screen takes the place of the spent
       // form, so back can never land on it again (#162).
       //

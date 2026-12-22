@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:bge_test_support/analytics.dart';
 import 'package:bloc_test/bloc_test.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:invites/invites.dart';
@@ -22,16 +23,19 @@ Future<void> _settle() async {
 void main() {
   late FakePartyInviteRemote remote;
   late List<InviteAcceptance> accepted;
+  late RecordedAnalytics analytics;
 
   setUp(() {
     remote = FakePartyInviteRemote();
     accepted = [];
+    analytics = RecordedAnalytics();
   });
 
   InviteInboxBloc build({int pageSize = 25}) => InviteInboxBloc(
     remote: remote,
     onAccepted: (acceptance) async => accepted.add(acceptance),
     pageSize: pageSize,
+    analytics: analytics.recorder,
   );
 
   InviteInboxReady ready(InviteInboxBloc bloc) =>
@@ -74,6 +78,111 @@ void main() {
       const InviteInboxReady(invites: [], hasMore: false, loadingMore: false),
     ],
   );
+
+  group('analytics (#976):', () {
+    /// Gives [answer] to [invite], once the inbox lists it.
+    Future<InviteInboxBloc> answered(
+      PartyInvite invite, {
+      InviteAnswer answer = InviteAnswer.accept,
+    }) async {
+      listing([invite]);
+      final bloc = build()..add(const InviteInboxLoadRequested());
+      addTearDown(bloc.close);
+      await _settle();
+      bloc.add(InviteInboxAnswerRequested(answer, invite.id));
+      await _settle();
+      return bloc;
+    }
+
+    PartyInvite withRole(HouseholdRole? role) => partyInvite(
+      'i_1',
+      context: HouseholdInviteContext(householdId: 'hh_9', role: role),
+    );
+
+    test('accepting a household invite is recorded with its role', () async {
+      remote.onAccept = (id) async => acceptanceOf(_received(id));
+      await answered(_received('i_1'));
+
+      expect(analytics.recorded, [
+        {'name': 'household.invite_accepted', 'role': 'householdMember'},
+      ]);
+    });
+
+    test('the role is the one the answer names, or else the inbox', () async {
+      remote.onAccept = (_) async =>
+          acceptanceOf(withRole(HouseholdRole.householdAdmin));
+      await answered(_received('i_1'));
+      remote.onAccept = (_) async => acceptanceOf(withRole(null));
+      await answered(_received('i_1'));
+
+      expect(analytics.recorded.map((event) => event['role']), [
+        'householdAdmin',
+        'householdMember',
+      ]);
+    });
+
+    test('a role the server left out is recorded as unknown', () async {
+      remote.onAccept = (_) async => acceptanceOf(withRole(null));
+      await answered(withRole(null));
+
+      expect(analytics.recorded, [
+        {'name': 'household.invite_accepted', 'role': 'unknown'},
+      ]);
+    });
+
+    test('an event invite is not recorded', () async {
+      remote.onAccept = (id) async => acceptanceOf(eventInvite(id));
+      final bloc = await answered(eventInvite('i_1'));
+
+      expect(ready(bloc).outcome!.result, InviteAnswerResult.done);
+      expect(analytics.recorded, isEmpty);
+    });
+
+    test('an invite already accepted is not recorded', () async {
+      remote.onAccept = (_) async => throw refused(
+        409,
+        code: 'INVITE_NOT_OUTSTANDING',
+        state: 'Accepted',
+      );
+      await answered(_received('i_1'));
+
+      expect(accepted, hasLength(1));
+      expect(analytics.recorded, isEmpty);
+    });
+
+    test('an accept with no answer is not recorded', () async {
+      remote.onAccept = (_) async => throw offline();
+      await answered(_received('i_1'));
+
+      expect(analytics.recorded, isEmpty);
+    });
+
+    test('a decline is not recorded', () async {
+      remote.onDecline = (id) async => _received(id);
+      final bloc = await answered(
+        _received('i_1'),
+        answer: InviteAnswer.decline,
+      );
+
+      expect(ready(bloc).outcome!.result, InviteAnswerResult.done);
+      expect(analytics.recorded, isEmpty);
+    });
+
+    test('an accept that lands after the inbox is left is recorded', () async {
+      final accept = Completer<InviteAcceptance>();
+      remote.onAccept = (_) => accept.future;
+      final bloc = await answered(_received('i_1'));
+      final closed = bloc.close();
+      await _settle();
+      expect(analytics.recorded, isEmpty);
+
+      accept.complete(acceptanceOf(_received('i_1')));
+      await closed;
+      await _settle();
+
+      expect(analytics.recorded, hasLength(1));
+    });
+  });
 
   group('accept', () {
     test('joins, removes the row, and reports the household joined', () async {

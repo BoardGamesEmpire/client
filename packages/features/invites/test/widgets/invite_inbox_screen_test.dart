@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:ui' show Tristate;
 
+import 'package:bge_test_support/analytics.dart';
 import 'package:bge_test_support/widgets.dart';
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
@@ -69,6 +70,7 @@ void main() {
           onOpenHousehold ?? (_, householdId) => opened.add(householdId),
       onOpenEvent: (_, eventId) => openedEvents.add(eventId),
       onOpenSent: onOpenSent,
+      analytics: noAnalytics,
     ),
   );
 

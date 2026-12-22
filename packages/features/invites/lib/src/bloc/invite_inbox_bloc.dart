@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:analytics/analytics.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:invites/src/bloc/invite_inbox_event.dart';
 import 'package:invites/src/bloc/invite_inbox_state.dart';
@@ -38,6 +39,7 @@ import 'package:observability/observability.dart';
 class InviteInboxBloc extends Bloc<InviteInboxEvent, InviteInboxState> {
   InviteInboxBloc({
     required this._remote,
+    required this._analytics,
     this._onAccepted,
     this._pageSize = PartyInviteRemoteDataSource.defaultPageSize,
     BgeLogger? logger,
@@ -56,6 +58,7 @@ class InviteInboxBloc extends Bloc<InviteInboxEvent, InviteInboxState> {
   }
 
   final PartyInviteRemoteDataSource _remote;
+  final AnalyticsRecorder _analytics;
   final Future<void> Function(InviteAcceptance accepted)? _onAccepted;
   final int _pageSize;
   final BgeLogger _logger;
@@ -135,6 +138,14 @@ class InviteInboxBloc extends Bloc<InviteInboxEvent, InviteInboxState> {
       failure = error;
     }
 
+    // Not one the server had already accepted (#976): that may have been
+    // counted on the device that accepted it.
+    if (accepted case final JoinedHousehold joined when !settledUnseen) {
+      _analytics.record(
+        () => HouseholdInviteAccepted(role: _joinedAs(joined, row)),
+      );
+    }
+
     _busy.remove(id);
     // An answered invite leaves the inbox whatever its new status: the
     // inbox lists only open invites. A refused one stays until the inbox is
@@ -178,6 +189,15 @@ class InviteInboxBloc extends Bloc<InviteInboxEvent, InviteInboxState> {
     if ((_pages.reading || outOfDate || skipped) && !isClosed) {
       add(const InviteInboxLoadRequested());
     }
+  }
+
+  /// The role [joined] gave: the one its invite names, or else [row]'s, the
+  /// invite as the inbox read it.
+  static HouseholdRole _joinedAs(JoinedHousehold joined, PartyInvite row) {
+    for (final context in [joined.invite.context, row.context]) {
+      if (context case HouseholdInviteContext(:final role?)) return role;
+    }
+    return HouseholdRole.unknown;
   }
 
   /// A 409 saying the invite is no longer outstanding because it was

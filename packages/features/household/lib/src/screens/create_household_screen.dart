@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:analytics/analytics.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:household/l10n/household_localizations.dart';
@@ -47,6 +48,7 @@ class CreateHouseholdScreen extends StatefulWidget {
     required this.repository,
     required this.sender,
     required this.session,
+    required this.analytics,
     required this.onCreated,
     this.onLanded,
     super.key,
@@ -66,6 +68,10 @@ class CreateHouseholdScreen extends StatefulWidget {
   /// [repository] and [sender]. A create that settles after the screen is
   /// gone is said only while it is live (#694).
   final SessionLease session;
+
+  /// Records what the user did, for the session [session] is the lease of
+  /// (#976).
+  final AnalyticsRecorder analytics;
 
   /// Where the created household is shown (#271). Called once, with the id
   /// the household now has: the canonical one when the inline sync
@@ -132,6 +138,7 @@ class _CreateHouseholdScreenState extends State<CreateHouseholdScreen> {
     _bloc = CreateHouseholdBloc(
       repository: widget.repository,
       sender: widget.sender,
+      analytics: widget.analytics,
     );
     // On the bloc, not on the form's listener, which goes with the route: a
     // create the user walked away from lands all the same (#929). Not

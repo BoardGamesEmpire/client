@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:bge_test_support/analytics.dart';
 import 'package:bloc_test/bloc_test.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:household/household.dart';
@@ -47,6 +48,7 @@ CreateHouseholdOperation _sentOp(
 void main() {
   late MockHouseholdRepository repo;
   late MockSyncOperationSender sender;
+  late RecordedAnalytics analytics;
 
   setUpAll(() {
     registerFallbackValue(
@@ -57,6 +59,7 @@ void main() {
   setUp(() {
     repo = MockHouseholdRepository();
     sender = MockSyncOperationSender();
+    analytics = RecordedAnalytics();
 
     when(
       () => repo.create(
@@ -72,12 +75,67 @@ void main() {
         .thenAnswer((_) async => const SyncDelivered(householdId: 'hh_server'));
   });
 
-  CreateHouseholdBloc build() =>
-      CreateHouseholdBloc(repository: repo, sender: sender);
+  CreateHouseholdBloc build() => CreateHouseholdBloc(
+    repository: repo,
+    sender: sender,
+    analytics: analytics.recorder,
+  );
 
   void stubDelivery(SyncDelivery delivery) {
     when(() => sender.deliver(any(), any())).thenAnswer((_) async => delivery);
   }
+
+  group('analytics (#976):', () {
+    Future<CreateHouseholdState> create() async {
+      final bloc = build();
+      addTearDown(bloc.close);
+      bloc.add(const CreateHouseholdSubmitted(name: 'HQ'));
+      await pumpEventQueue();
+      return bloc.state;
+    }
+
+    test('a household created is recorded', () async {
+      await create();
+
+      expect(analytics.recorded, [
+        {'name': 'household.created'},
+      ]);
+    });
+
+    for (final (name, delivery) in <(String, SyncDelivery)>[
+      ('not claimed', const SyncNotClaimed()),
+      ('failed', SyncFailed(SyncFailure.unreachable, Exception('offline'))),
+    ]) {
+      test('one left queued, its send $name, is recorded', () async {
+        stubDelivery(delivery);
+        await create();
+
+        expect(analytics.recorded, [
+          {'name': 'household.created'},
+        ]);
+      });
+    }
+
+    test('a refused create is not recorded', () async {
+      stubDelivery(SyncParked(Exception('rejected')));
+
+      expect(await create(), isA<CreateHouseholdSuccess>());
+      expect(analytics.recorded, isEmpty);
+    });
+
+    test('a failed local write is not recorded', () async {
+      when(
+        () => repo.create(
+          name: any(named: 'name'),
+          description: any(named: 'description'),
+          reach: any(named: 'reach'),
+        ),
+      ).thenThrow(StateError('disposed'));
+
+      expect(await create(), isA<CreateHouseholdFailure>());
+      expect(analytics.recorded, isEmpty);
+    });
+  });
 
   group('CreateHouseholdBloc', () {
     group('CreateHouseholdFailureCleared', () {

@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:bge_test_support/analytics.dart';
 import 'package:bge_test_support/session.dart';
 import 'package:bge_test_support/widgets.dart';
 import 'package:flutter/material.dart';
@@ -125,6 +126,7 @@ void main() {
                 session: lease,
                 onCreated: (_, householdId) => onCreated(householdId),
                 onLanded: onLanded,
+                analytics: noAnalytics,
               ),
             ),
           ),
@@ -640,6 +642,7 @@ void main() {
           sender: sender,
           session: session,
           onCreated: (_, householdId) => onCreated(householdId),
+          analytics: noAnalytics,
         ),
       );
       await tester.pumpWidget(screen(lease, (id) => first = id));
@@ -751,6 +754,7 @@ void main() {
             sender: sender,
             session: lease,
             onCreated: (_, householdId) => created = householdId,
+            analytics: noAnalytics,
           ),
         ),
       );

@@ -1,3 +1,4 @@
+import 'package:analytics/analytics.dart';
 import 'package:bloc_concurrency/bloc_concurrency.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:household/src/bloc/create_household_event.dart';
@@ -36,6 +37,7 @@ class CreateHouseholdBloc
   CreateHouseholdBloc({
     required HouseholdRepository repository,
     required this._sender,
+    required this._analytics,
     BgeLogger? logger,
   }) : _repo = repository,
        _logger = logger ?? BgeLogger('bge.household.create'),
@@ -46,6 +48,7 @@ class CreateHouseholdBloc
 
   final HouseholdRepository _repo;
   final SyncOperationSender _sender;
+  final AnalyticsRecorder _analytics;
   final BgeLogger _logger;
 
   /// Drops a spent failure back to initial so its banner stops rendering.
@@ -104,6 +107,10 @@ class CreateHouseholdBloc
         stackTrace: stackTrace,
       ),
     );
+
+    // A refused one is shown as created, but the server doesn't have it unless
+    // the user retries it (#976).
+    if (delivery is! SyncParked) _analytics.record(HouseholdCreated.new);
 
     switch (delivery) {
       case SyncDelivered(:final householdId):
