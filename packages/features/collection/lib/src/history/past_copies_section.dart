@@ -109,8 +109,9 @@ class PastCopiesSection extends StatefulWidget {
   /// Whether this is a removed entry's page. See the class doc.
   final bool removedEntry;
 
-  /// Whether the rows do nothing for now, as a removal of the game runs: they
-  /// stay in place, keep the focus they have, and read as disabled.
+  /// Whether the rows are disabled for now, as a removal of the game runs:
+  /// they stay in place, and each keeps its place for the focus it had
+  /// (#1354).
   final bool held;
 
   /// The ids of the copies this device's store holds as owned. See "Behind the
@@ -425,8 +426,8 @@ class _PastCopiesSectionState extends State<PastCopiesSection> {
 /// One past copy, as an outlined row (#647) that opens its page, in the shell a
 /// copy's own row has ([CopyRowShell]).
 ///
-/// Held, a press does nothing and the row reads as disabled, but it keeps the
-/// focus it has, as a copy's own row does.
+/// Held, it is disabled, and its place is kept for the focus it had, as a
+/// copy's own row's is.
 class _PastCopyRow extends StatefulWidget {
   const _PastCopyRow({
     required this.focusNodes,
@@ -466,8 +467,8 @@ class _PastCopyRow extends StatefulWidget {
 }
 
 class _PastCopyRowState extends State<_PastCopyRow> {
-  // Owned here to say whether the row has focus, which its node has to report
-  // now that the one the tile builds is excluded.
+  // Owned here so that the section can hand the row focus, and tell whether it
+  // has it.
   final FocusNode _focusNode = FocusNode(debugLabel: 'Past copy');
 
   @override

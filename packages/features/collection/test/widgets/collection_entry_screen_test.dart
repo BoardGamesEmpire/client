@@ -719,8 +719,8 @@ void main() {
       expect(find.byKey(EditCollectionEntrySheet.sheetKey), findsOneWidget);
     });
 
-    testWidgets('while a removal is under way it is held as Edit is, shown '
-        'and read as disabled, and opens nothing', (tester) async {
+    testWidgets('while a removal is under way it is disabled as Edit is, and '
+        'opens nothing', (tester) async {
       final semantics = tester.ensureSemantics();
       final removal = holdRemoval();
       await showPushed(tester);
@@ -736,7 +736,7 @@ void main() {
           isButton: true,
           hasEnabledState: true,
           isEnabled: false,
-          isFocusable: true,
+          isFocusable: false,
           hasTapAction: false,
         ),
       );
@@ -788,6 +788,120 @@ void main() {
         operation: _updateOp,
       ));
       await tester.pumpAndSettle();
+      semantics.dispose();
+    });
+
+    /// The line's own focus node.
+    FocusNode lineFocus(WidgetTester tester) => tester
+        .widget<InkWell>(
+          find.descendant(of: line(), matching: find.byType(InkWell)),
+        )
+        .focusNode!;
+
+    /// Focus on the line, by Tab.
+    Future<void> tabToLine(WidgetTester tester) async {
+      await tester.ensureVisible(line());
+      await tester.pumpAndSettle();
+      for (var i = 0; i < 10 && !lineFocus(tester).hasPrimaryFocus; i++) {
+        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+        await tester.pump();
+      }
+      expect(lineFocus(tester).hasPrimaryFocus, isTrue);
+    }
+
+    final sheet = find.byKey(EditCollectionEntrySheet.sheetKey);
+
+    // The removal, not the line's own press, holds it, so it is disabled and
+    // parked (#1354).
+    testWidgets('a removal that fails gives the line its focus back', (
+      tester,
+    ) async {
+      final semantics = tester.ensureSemantics();
+      final removal = holdRemoval();
+      await show(tester);
+      await tabToLine(tester);
+      blocOf(tester).add(const CollectionEntryRemoveConfirmed());
+      await tester.pump();
+      await tester.pump();
+      expect(blocOf(tester).state.action, CollectionEntryAction.removing);
+
+      expect(lineFocus(tester).canRequestFocus, isFalse);
+      expect(
+        find.semantics.byLabel(friendsLine).evaluate().single,
+        isSemantics(isFocused: true, isEnabled: false, hasTapAction: false),
+      );
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pump();
+      expect(sheet, findsNothing);
+
+      removal.completeError(StateError('disposed'));
+      await tester.pumpAndSettle();
+      expect(lineFocus(tester).hasPrimaryFocus, isTrue);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(sheet, findsOneWidget);
+      semantics.dispose();
+    });
+
+    // The save comes from the sheet the line opens, so the line is inert, as
+    // Edit is: focus comes back to it with the sheet gone (#1354).
+    testWidgets('the sheet dismissed mid-save gives focus back to the line', (
+      tester,
+    ) async {
+      final held = Completer<_Updated>();
+      when(callUpdate).thenAnswer((_) => held.future);
+      await show(tester);
+      await tabToLine(tester);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      await type(tester, EditCollectionEntrySheet.commentKey, 'better');
+      await tester.ensureVisible(
+        find.byKey(EditCollectionEntrySheet.submitKey),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(EditCollectionEntrySheet.submitKey));
+      await tester.pump();
+      await tester.pump();
+      await tester.tapAt(const Offset(10, 10));
+      await tester.pumpAndSettle();
+      expect(sheet, findsNothing);
+      expect(blocOf(tester).state.action, CollectionEntryAction.saving);
+
+      expect(lineFocus(tester).hasPrimaryFocus, isTrue);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(sheet, findsNothing);
+
+      held.complete((
+        entry: listItem('gc_1').entry,
+        syncQueueId: 'sq_1',
+        operation: _updateOp,
+      ));
+      await tester.pumpAndSettle();
+      expect(lineFocus(tester).hasPrimaryFocus, isTrue);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(sheet, findsOneWidget);
+    });
+
+    testWidgets('an edit mark says the line can be pressed, and is silent', (
+      tester,
+    ) async {
+      final semantics = tester.ensureSemantics();
+      await show(tester);
+
+      expect(
+        find.descendant(
+          of: line(),
+          matching: find.byIcon(Icons.edit_outlined),
+        ),
+        findsOneWidget,
+      );
+      expect(find.semantics.byLabel(friendsLine), findsOne);
+      expect(
+        tester.getSize(line()).height,
+        greaterThanOrEqualTo(BgeTokens.standard.minTapTarget),
+      );
       semantics.dispose();
     });
 
@@ -1419,7 +1533,7 @@ void main() {
           isButton: true,
           hasEnabledState: true,
           isEnabled: false,
-          isFocusable: true,
+          isFocusable: false,
           hasTapAction: false,
         ),
       );
@@ -3023,7 +3137,22 @@ void main() {
       },
     );
 
-    // Remove says so, and Edit, the title's link and the copies wait.
+    auditScreen(
+      'saving, whole page',
+      pump: pushed(gameLink: true, held: twoCopies),
+      arrange: (tester) async {
+        await useWholePage(tester);
+        expectWholePage(tester);
+        await submitHeld(tester);
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+        expect(sheet, findsNothing);
+        expect(blocOf(tester).state.action, CollectionEntryAction.saving);
+      },
+    );
+
+    // Remove says so, and Edit, the title's link, the reach line and the
+    // copies wait.
     auditScreen(
       'removing',
       pump: pushed(gameLink: true, held: twoCopies),

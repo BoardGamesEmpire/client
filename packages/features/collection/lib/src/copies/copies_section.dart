@@ -89,10 +89,9 @@ class CopiesSection extends StatefulWidget {
   final List<CollectionEntryCopy>? copies;
 
   /// Whether the rows and "Add a copy" do nothing for now, as while the
-  /// entry's removal runs. They stay in place and read as disabled. A row
-  /// keeps the focus it has. "Add a copy" is disabled, and a `BgeFocusPark`
-  /// keeps the focus it had in its place until it is available again, since
-  /// no press of its own made it unavailable (STYLE_GUIDE §5, #1191).
+  /// entry's removal runs. They stay in place, disabled, and a `BgeFocusPark`
+  /// round each keeps the focus it had until it is available again, since no
+  /// press of its own made it unavailable (STYLE_GUIDE §5, #1191, #1354).
   final bool held;
 
   /// Opens a copy's own page, called with a context in the section and the
@@ -298,8 +297,8 @@ class _CopiesSectionState extends State<CopiesSection> {
 /// One copy, as an outlined row (#647) that opens its page, in the shell a
 /// past copy's row shares ([CopyRowShell]).
 ///
-/// While [held] a press does nothing and the row reads as disabled, but it
-/// keeps the focus it has, as an inert `BgeInertButton` does.
+/// While [held] the row is disabled, and its place is kept for the focus it
+/// had (#1354).
 class _CopyRow extends StatefulWidget {
   const _CopyRow({
     required this.rowId,
@@ -339,8 +338,8 @@ class _CopyRow extends StatefulWidget {
 }
 
 class _CopyRowState extends State<_CopyRow> {
-  // Owned here to say whether the row has focus, which its node has to report
-  // now that the one the tile builds is excluded.
+  // Owned here so that the section can hand the row focus, and tell whether it
+  // has it.
   final FocusNode _focusNode = FocusNode(debugLabel: 'Collection copy');
 
   @override

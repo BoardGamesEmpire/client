@@ -606,7 +606,7 @@ void main() {
           isButton: true,
           hasEnabledState: true,
           isEnabled: false,
-          isFocusable: true,
+          isFocusable: false,
           hasTapAction: false,
         ),
       );
@@ -626,17 +626,25 @@ void main() {
       semantics.dispose();
     });
 
-    // "Add a copy" is parked rather than kept: see the test below (#1191).
-    testWidgets('"Copy 1" keeps the focus it had, and works again after', (
+    // Disabled, since the removal, not its own press, holds it: the park round
+    // it keeps its place (#1354).
+    testWidgets('"Copy 1" keeps its place, and works again after', (
       tester,
     ) async {
+      final semantics = tester.ensureSemantics();
       await tester.pumpWidget(app(section([_copy('a')])));
-      final node = focusOf(tester, 'Copy 1')..requestFocus();
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
       await tester.pump();
+      final node = focusOf(tester, 'Copy 1');
+      expect(node.hasPrimaryFocus, isTrue);
 
       await tester.pumpWidget(app(section([_copy('a')], held: true)));
       await tester.pump();
-      expect(node.hasPrimaryFocus, isTrue);
+      expect(node.canRequestFocus, isFalse);
+      expect(
+        nodeOf(tester),
+        isSemantics(isFocused: true, isEnabled: false, hasTapAction: false),
+      );
       await tester.sendKeyEvent(LogicalKeyboardKey.enter);
       expect(opened, isEmpty);
 
@@ -645,6 +653,7 @@ void main() {
       expect(node.hasPrimaryFocus, isTrue);
       await tester.sendKeyEvent(LogicalKeyboardKey.enter);
       expect(opened, hasLength(1));
+      semantics.dispose();
     });
   });
 
@@ -818,15 +827,23 @@ void main() {
       );
     });
 
-    testWidgets('its place though the rows are held', (tester) async {
+    // A page's copies stay as they are while a removal runs, so this is the
+    // section's own rule: a held row can take no focus (#1354).
+    testWidgets('no held row, as nothing held can take it', (tester) async {
+      await tester.pumpWidget(app(section([a, b])));
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pump();
+      expect(focusOf(tester, 'First').hasPrimaryFocus, isTrue);
       await tester.pumpWidget(app(section([a, b], held: true)));
-      focusOf(tester, 'First').requestFocus();
       await tester.pump();
 
       await tester.pumpWidget(app(section([b], held: true)));
       await tester.pumpAndSettle();
 
-      expect(focusOf(tester, 'Second').hasPrimaryFocus, isTrue);
+      expect(tester.takeException(), isNull);
+      expect(focusOf(tester, 'Second').hasPrimaryFocus, isFalse);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      expect(opened, isEmpty);
     });
 
     testWidgets('the row as its copy moves at the same time', (tester) async {

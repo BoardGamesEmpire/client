@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:analytics/analytics.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:game_collection/l10n/game_collection_localizations.dart';
@@ -905,16 +904,29 @@ class _Entry extends StatefulWidget {
     builder: (context, held) => builder(context, held: held),
   );
 
-  /// [builder] with whether Edit is held: a save or a removal is under way,
-  /// as the app bar's Edit is (STYLE_GUIDE §5, "Disable, don't hide").
-  static Widget _heldByEdit(
-    Widget Function(BuildContext context, {required bool held}) builder,
-  ) => BlocSelector<CollectionEntryBloc, CollectionEntryState, bool>(
-    selector: (state) =>
-        _removalBegun(state.action) ||
-        state.action == CollectionEntryAction.saving,
-    builder: (context, held) => builder(context, held: held),
-  );
+  /// [builder] with what holds a control that edits the entry, as it holds
+  /// the app bar's Edit: a save, the edit's own, or a removal, which isn't
+  /// (STYLE_GUIDE §5).
+  static Widget _heldAsEdit(
+    Widget Function(
+      BuildContext context, {
+      required bool saving,
+      required bool removing,
+    })
+    builder,
+  ) =>
+      BlocSelector<
+        CollectionEntryBloc,
+        CollectionEntryState,
+        ({bool saving, bool removing})
+      >(
+        selector: (state) => (
+          saving: state.action == CollectionEntryAction.saving,
+          removing: _removalBegun(state.action),
+        ),
+        builder: (context, held) =>
+            builder(context, saving: held.saving, removing: held.removing),
+      );
 
   @override
   State<_Entry> createState() => _EntryState();
@@ -1118,10 +1130,11 @@ class _EntryState extends State<_Entry> {
         ),
         // Last of the fields, as it is the one that is a control: it opens
         // the edit sheet, which the app bar's Edit does too (#264).
-        _Entry._heldByEdit(
-          (context, {required held}) => _ReachLine(
+        _Entry._heldAsEdit(
+          (context, {required saving, required removing}) => _ReachLine(
             reach: entry.reach,
-            held: held,
+            saving: saving,
+            removing: removing,
             onOpen: onEdit,
           ),
         ),
@@ -1210,38 +1223,31 @@ class _Field extends StatelessWidget {
 /// the reach is changed; without, it is only text.
 ///
 /// The line is one node, a button named by the whole line with a hint that
-/// says what it does. Its icon and text are decorative. While [held], a save
-/// or a removal is under way and Edit is held too: the row stays in place,
-/// drawn as a disabled row is and read as disabled, but its tile stays enabled
-/// underneath so that it keeps the focus it has, and a press does nothing
-/// (STYLE_GUIDE §5, "Disable, don't hide"), as `CopyRowShell`'s does.
-class _ReachLine extends StatefulWidget {
+/// says what it does. Its icons and text are decorative: the edit mark at the
+/// end is what shows that the line can be pressed (#1354).
+///
+/// It is held as the app bar's Edit is (STYLE_GUIDE §5), and drawn as a
+/// disabled row is either way:
+///
+/// - While [saving], the edit it opened the sheet for is on its way. It does
+///   nothing and reads as disabled, but keeps the focus it has, and takes it
+///   back from the sheet.
+/// - While [removing], the removal holds it, so it is disabled. A
+///   `BgeFocusPark` keeps its place.
+class _ReachLine extends StatelessWidget {
   const _ReachLine({
     required this.reach,
-    required this.held,
+    required this.saving,
+    required this.removing,
     required this.onOpen,
   });
 
   final Reach reach;
-  final bool held;
+  final bool saving;
+  final bool removing;
   final VoidCallback? onOpen;
 
-  @override
-  State<_ReachLine> createState() => _ReachLineState();
-}
-
-class _ReachLineState extends State<_ReachLine> {
-  /// The row's focus node, which says whether the row has the focus now that
-  /// the one its ink builds is excluded.
-  final FocusNode _focusNode = FocusNode(debugLabel: 'Collection entry reach');
-
   static void _ignore() {}
-
-  @override
-  void dispose() {
-    _focusNode.dispose();
-    super.dispose();
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -1249,10 +1255,10 @@ class _ReachLineState extends State<_ReachLine> {
     final theme = Theme.of(context);
     final tokens = BgeTokens.of(context);
     final text = l10n.collectionEntryReach(
-      collectionReachCopy(l10n, widget.reach)?.label ??
+      collectionReachCopy(l10n, reach)?.label ??
           l10n.collectionEntryReachUnknown,
     );
-    final open = widget.onOpen;
+    final open = onOpen;
     if (open == null) {
       return _Field(
         key: CollectionEntryScreen.reachKey,
@@ -1260,70 +1266,64 @@ class _ReachLineState extends State<_ReachLine> {
         text: text,
       );
     }
-    final held = widget.held;
+    final held = saving || removing;
     final disabledColor = theme.disabledColor;
     final clear = disabledColor.withValues(alpha: 0);
+    final iconColor = held ? disabledColor : theme.colorScheme.onSurfaceVariant;
 
-    return ListenableBuilder(
-      listenable: _focusNode,
-      builder: (context, row) => Semantics(
-        container: true,
+    return MergeSemantics(
+      child: Semantics(
         button: true,
         enabled: !held,
-        focusable: true,
-        focused: _focusNode.hasPrimaryFocus,
         label: text,
         hint: l10n.collectionEntryReachHint,
-        onTap: held ? null : open,
-        // As `Focus` has it: withheld on iOS (flutter/flutter#150030).
-        onFocus: defaultTargetPlatform == TargetPlatform.iOS
-            ? null
-            : _focusNode.requestFocus,
-        excludeSemantics: true,
-        child: row,
-      ),
-      child: BgeRowFocusRing(
-        key: CollectionEntryScreen.reachKey,
-        focusNode: _focusNode,
-        focusOnTap: true,
-        builder: (context, row) => InkWell(
-          focusNode: row.focusNode,
-          onFocusChange: row.onFocusChange,
-          focusColor: row.focusColor,
-          borderRadius: BgeOutlinedRow.borderRadiusOf(context),
-          onTap: row.onTap(held ? _ignore : open),
-          // Drawn as a disabled row is, and with no answer to a press or a
-          // hover. The focus ring and tint stay, since they are how a
-          // keyboard user sees where they are.
-          hoverColor: held ? clear : null,
-          splashColor: held ? clear : null,
-          mouseCursor: held ? SystemMouseCursors.basic : null,
-          enableFeedback: !held,
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(
-              minHeight: kMinInteractiveDimension,
-            ),
-            child: Padding(
-              padding: EdgeInsets.symmetric(vertical: tokens.spaceXs),
-              child: Row(
-                children: [
-                  // Unlabelled, so silent: the row's node says it all.
-                  Icon(
-                    Icons.visibility_outlined,
-                    color: held
-                        ? disabledColor
-                        : theme.colorScheme.onSurfaceVariant,
-                  ),
-                  const BgeGap.sm(axis: Axis.horizontal),
-                  Expanded(
-                    child: Text(
-                      text,
-                      style: theme.textTheme.bodyLarge?.copyWith(
-                        color: held ? disabledColor : null,
-                      ),
+        child: BgeFocusPark(
+          child: BgeRowFocusRing(
+            key: CollectionEntryScreen.reachKey,
+            focusOnTap: true,
+            builder: (context, row) => InkWell(
+              focusNode: row.focusNode,
+              onFocusChange: row.onFocusChange,
+              focusColor: row.focusColor,
+              borderRadius: BgeOutlinedRow.borderRadiusOf(context),
+              onTap: row.onTap(
+                removing
+                    ? null
+                    : saving
+                    ? _ignore
+                    : open,
+              ),
+              // Inert, it has a tap that does nothing, which is not offered.
+              excludeFromSemantics: held,
+              // And no answer to a press or a hover. The focus ring and tint
+              // stay, since they are how a keyboard user sees where they are.
+              hoverColor: held ? clear : null,
+              splashColor: held ? clear : null,
+              mouseCursor: held ? SystemMouseCursors.basic : null,
+              enableFeedback: !held,
+              child: ExcludeSemantics(
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(minHeight: tokens.minTapTarget),
+                  child: Padding(
+                    padding: EdgeInsets.symmetric(vertical: tokens.spaceXs),
+                    child: Row(
+                      children: [
+                        Icon(Icons.visibility_outlined, color: iconColor),
+                        const BgeGap.sm(axis: Axis.horizontal),
+                        Expanded(
+                          child: Text(
+                            text,
+                            style: theme.textTheme.bodyLarge?.copyWith(
+                              color: held ? disabledColor : null,
+                            ),
+                          ),
+                        ),
+                        const BgeGap.sm(axis: Axis.horizontal),
+                        Icon(Icons.edit_outlined, color: iconColor),
+                      ],
                     ),
                   ),
-                ],
+                ),
               ),
             ),
           ),
