@@ -970,6 +970,39 @@ void main() {
     });
   });
 
+  test('a date that opened says the event is on, and opens the event '
+      '(#1302)', () {
+    const payload = <String, Object?>{
+      'eventId': 'e1',
+      'eventTitle': 'Friday Night Games',
+      'occurrenceId': 'o1',
+      'occurrenceLabel': 'Saturday Evening',
+    };
+
+    final presentation = present('EventOccurrenceOpened', payload);
+
+    expect(presentation.title, 'Friday Night Games is open');
+    expect(presentation.detail, 'Date: Saturday Evening');
+    // No tab is the event's Details, where the date is said to be live.
+    expect(presentation.target, const EventTarget('e1'));
+
+    for (final label in <Object?>[null, '', '  ', 5]) {
+      final unlabelled = present('EventOccurrenceOpened', {
+        ...payload,
+        'occurrenceLabel': label,
+      });
+      expect(unlabelled.title, presentation.title, reason: '$label');
+      expect(unlabelled.detail, isNull, reason: '$label');
+    }
+    for (final missing in ['eventId', 'eventTitle', 'occurrenceId']) {
+      expect(
+        present('EventOccurrenceOpened', {...payload}..remove(missing)),
+        plain,
+        reason: missing,
+      );
+    }
+  });
+
   group('nomination notifications', () {
     const eventPayload = <String, Object?>{
       'eventId': 'e1',

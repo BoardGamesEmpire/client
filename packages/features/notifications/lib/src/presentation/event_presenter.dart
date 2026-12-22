@@ -237,6 +237,29 @@ NotificationPresentation? presentEventDateChange(
   );
 }
 
+/// `EventOccurrenceOpened`, sent to the attendees who are coming when a date
+/// goes live: opens the event on its details, which say which date is (#1302).
+/// Apart from [presentEventDateChange], whose rows open the lineup. The detail
+/// names the date as theirs does.
+NotificationPresentation? presentEventDateOpened(
+  NotificationsLocalizations l10n,
+  Map<String, Object?> payload,
+) {
+  final event = _event(payload);
+  if (event == null || nonBlankString(payload, 'occurrenceId') == null) {
+    return null;
+  }
+  final label = nonBlankString(payload, 'occurrenceLabel');
+  return NotificationPresentation(
+    icon: Icons.play_circle_outline,
+    title: l10n.notificationEventOccurrenceOpenedTitle(event.title),
+    detail: label == null
+        ? null
+        : l10n.notificationEventOccurrenceDetail(label),
+    target: EventTarget(event.id),
+  );
+}
+
 /// `GameNominated`, sent to the event's attendees: opens the event on its
 /// nominations, where the game can be voted on.
 NotificationPresentation? presentGameNominated(
