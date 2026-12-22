@@ -1,0 +1,161 @@
+import 'package:dio/dio.dart';
+import 'package:dio_network/src/network/api_error_envelope.dart';
+import 'package:dio_network/src/network/json_reads.dart';
+import 'package:dio_network/src/network/remote_failure.dart';
+import 'package:dio_network/src/network/request_guards.dart';
+import 'package:models/domain.dart';
+import 'package:network_interface/network_interface.dart';
+
+/// [EventChatRemoteDataSource] over a **per-server** Dio instance (#1128),
+/// built as `EventInviteRemoteDataSourceImpl` is. It does not build or own its
+/// Dio.
+///
+/// Failure taxonomy per the [EventChatRemoteDataSource] contract.
+class EventChatRemoteDataSourceImpl implements EventChatRemoteDataSource {
+  const EventChatRemoteDataSourceImpl(this._dio);
+
+  final Dio _dio;
+
+  /// The server's bound on `clientRequestId`.
+  static const int _maxClientRequestIdLength = 128;
+
+  /// See `DataGatewayRemoteDataSourceImpl._plainBody`.
+  static Options get _plainBody => Options(responseType: ResponseType.plain);
+
+  static const _failures = _ChatFailures();
+
+  @override
+  Future<ChatPage> fetchMessages(
+    String eventId, {
+    int? before,
+    int? after,
+    String? occurrenceId,
+    int limit = 50,
+  }) {
+    checkPathId(eventId, name: 'eventId');
+    if (occurrenceId != null) {
+      checkIdNotEmpty(occurrenceId, name: 'occurrenceId');
+    }
+    if (before != null && after != null) {
+      throw ArgumentError.value(after, 'after', 'not together with before');
+    }
+    if (before != null && before < 1) {
+      throw ArgumentError.value(before, 'before', 'must be at least 1');
+    }
+    if (after != null && after < 0) {
+      throw ArgumentError.value(after, 'after', 'must not be negative');
+    }
+    if (limit < 1 || limit > EventChatRemoteDataSource.maxPageSize) {
+      throw ArgumentError.value(
+        limit,
+        'limit',
+        'must be between 1 and ${EventChatRemoteDataSource.maxPageSize}',
+      );
+    }
+    return sendForParsed(
+      () => _dio.get<String>(
+        _messages(eventId),
+        options: _plainBody,
+        queryParameters: {
+          'before': ?before,
+          'after': ?after,
+          'occurrenceId': ?occurrenceId,
+          'limit': limit,
+        },
+      ),
+      action: 'Event chat messages',
+      family: _failures,
+      map: _page,
+    );
+  }
+
+  @override
+  Future<ChatMessage> send(
+    String eventId, {
+    required String body,
+    required String clientRequestId,
+    String? replyToId,
+    String? occurrenceId,
+  }) {
+    checkPathId(eventId, name: 'eventId');
+    checkClientRequestId(clientRequestId, maxLength: _maxClientRequestIdLength);
+    if (replyToId != null) checkIdNotEmpty(replyToId, name: 'replyToId');
+    if (occurrenceId != null) {
+      checkIdNotEmpty(occurrenceId, name: 'occurrenceId');
+    }
+    final length = serverStringLength(body);
+    if (length > EventChatRemoteDataSource.maxBodyLength) {
+      // The length, never the text: the error prints its value.
+      throw ArgumentError.value(
+        length,
+        'body',
+        'longer than ${EventChatRemoteDataSource.maxBodyLength} characters',
+      );
+    }
+    return sendForParsed(
+      () => _dio.post<String>(
+        _messages(eventId),
+        options: _plainBody,
+        data: {
+          'body': body,
+          'clientRequestId': clientRequestId,
+          'replyToId': ?replyToId,
+          'occurrenceId': ?occurrenceId,
+        },
+      ),
+      action: 'Event chat send',
+      family: _failures,
+      map: (json) => mapChatMessage(json['chatMessage']),
+    );
+  }
+
+  static String _messages(String eventId) =>
+      '/api/events/${Uri.encodeComponent(eventId)}/chat/messages';
+
+  static ChatPage _page(Map<String, dynamic> body) {
+    final messages = body['messages'];
+    if (messages is! List) {
+      throw const FormatException('"messages" is not a list');
+    }
+    final hasMore = requireObject(body['pagination'], 'pagination')['hasMore'];
+    if (hasMore is! bool) {
+      throw const FormatException('"pagination.hasMore" is not a boolean');
+    }
+    return (
+      messages: [for (final message in messages) mapChatMessage(message)],
+      hasMore: hasMore,
+    );
+  }
+}
+
+/// A refusal is one the chat coded: an envelope with a `code` of its own. A
+/// 404 without one is left to the shared reading, which keeps it transient, as
+/// a server without these routes answers it.
+class _ChatFailures extends RemoteFailureFamily<EventChatException> {
+  const _ChatFailures()
+    : super(
+        transient: EventChatTransientException.new,
+        permanent: EventChatPermanentException.new,
+      );
+
+  @override
+  EventChatException? refused(RemoteRefusal refusal) {
+    final code = apiErrorField(refusal.body, 'code');
+    if (!refusal.fromApi || code == null || !code.startsWith('EVENT_CHAT_')) {
+      return null;
+    }
+    // The refusal's own fields sit beside `code`, at the top of the body.
+    final body = probeJsonBody(refusal.body);
+    final max = body is Map ? body['max'] : null;
+    return EventChatRefusedException(
+      refusal.message,
+      statusCode: refusal.status,
+      code: code,
+      mutedUntil: DateTime.tryParse(
+        apiErrorField(refusal.body, 'mutedUntil') ?? '',
+      ),
+      max: max is int ? max : null,
+      cause: refusal.cause,
+    );
+  }
+}

@@ -56,6 +56,7 @@ final Map<String, Object Function(DependencyContainer)> _remotes = {
   'PartyInviteRemoteDataSource': (c) => c.get<PartyInviteRemoteDataSource>(),
   'EventCheckInRemoteDataSource': (c) => c.get<EventCheckInRemoteDataSource>(),
   'EventInviteRemoteDataSource': (c) => c.get<EventInviteRemoteDataSource>(),
+  'EventChatRemoteDataSource': (c) => c.get<EventChatRemoteDataSource>(),
   'ApiKeyRemoteDataSource': (c) => c.get<ApiKeyRemoteDataSource>(),
   'UpstreamAccountRemoteDataSource': (c) =>
       c.get<UpstreamAccountRemoteDataSource>(),
@@ -97,6 +98,8 @@ final Map<String, Future<Object?> Function(DependencyContainer)> _calls = {
       .fetchCheckIns('event-1', 'occurrence-1'),
   'EventInviteRemoteDataSource': (c) =>
       c.get<EventInviteRemoteDataSource>().fetchEventInvites('event-1'),
+  'EventChatRemoteDataSource': (c) =>
+      c.get<EventChatRemoteDataSource>().fetchMessages('event-1'),
   'ApiKeyRemoteDataSource': (c) =>
       c.get<ApiKeyRemoteDataSource>().fetchGrantable(),
   'UpstreamAccountRemoteDataSource': (c) =>
