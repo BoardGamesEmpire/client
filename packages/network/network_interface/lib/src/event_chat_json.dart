@@ -28,6 +28,18 @@ ChatMessage mapChatMessage(Object? raw) {
   );
 }
 
+/// A host mute as the chat's REST routes serve it (#1128). Throws as
+/// [mapChatMessage] does.
+ChatMute mapChatMute(Object? raw) {
+  final json = _object(raw, 'mute');
+  return ChatMute(
+    attendeeId: _string(json, 'attendeeId'),
+    mutedAt: _date(json, 'mutedAt'),
+    mutedUntil: _dateOrNull(json, 'mutedUntil'),
+    user: _author(json['user']),
+  );
+}
+
 ChatAuthor _author(Object? raw) {
   final json = _object(raw, 'author');
   return ChatAuthor(

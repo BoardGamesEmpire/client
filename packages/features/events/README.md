@@ -316,11 +316,16 @@ chat works without them.
   class, as are the readers of the live topic's frames in `chat_topic.dart`.
 - **`EventChatBloc`** reads, follows, sends, and edits and deletes messages.
   Its class doc says when it reads and what each refusal does.
+- **`ChatMutesCubit`** reads, sets and lifts the host mutes, for one dialog or
+  one opening of *Muted people*. Only the muted person is told live, so that
+  list is read each time it opens. `mutableAttendee` decides whom a moderator
+  is offered to mute. *Muted people* is in the app bar's *More actions*, which
+  a moderator has in place of the refresh button, with the refresh in it too.
 - **The page** reads from the foot up. A message that arrives while the reader
   has scrolled up is held back and counted. The field that writes a message
   also edits one, and gives back what was half written. When the chat closes
   to the viewer, everyone's words leave the page, and any dialog about a
-  message with them.
+  message with them, and *Muted people*.
 - **`ChatDraft`** is a message as it is typed: the field shows `@Ada`, and the
   server is sent `<@id\|Ada>`, or `@Ada` again where Markdown has code. The
   length limit is of what is sent.

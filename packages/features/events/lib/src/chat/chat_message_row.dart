@@ -69,6 +69,7 @@ class ChatMessageRow extends StatefulWidget {
   static Key replyKey(String id) => Key('event_chat.reply_$id');
   static Key editKey(String id) => Key('event_chat.edit_message_$id');
   static Key deleteKey(String id) => Key('event_chat.delete_$id');
+  static Key muteKey(String id) => Key('event_chat.mute_author_$id');
 
   final ChatMessage message;
   final ChatNames names;

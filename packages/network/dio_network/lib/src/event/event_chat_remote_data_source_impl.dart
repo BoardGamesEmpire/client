@@ -137,6 +137,53 @@ class EventChatRemoteDataSourceImpl implements EventChatRemoteDataSource {
     );
   }
 
+  @override
+  Future<List<ChatMute>> fetchMutes(String eventId) {
+    checkPathId(eventId, name: 'eventId');
+    return sendForParsed(
+      () => _dio.get<String>(_mutes(eventId), options: _plainBody),
+      action: 'Event chat mutes',
+      family: _failures,
+      map: (body) => switch (body['mutes']) {
+        final List<Object?> mutes => [
+          for (final mute in mutes) mapChatMute(mute),
+        ],
+        _ => throw const FormatException('"mutes" is not a list'),
+      },
+    );
+  }
+
+  @override
+  Future<ChatMute> mute(String eventId, String attendeeId, {DateTime? until}) {
+    checkPathId(eventId, name: 'eventId');
+    checkPathId(attendeeId, name: 'attendeeId');
+    return sendForParsed(
+      () => _dio.put<String>(
+        _muteOf(eventId, attendeeId),
+        options: _plainBody,
+        data: {'until': ?until?.toUtc().toIso8601String()},
+      ),
+      action: 'Event chat mute',
+      family: _failures,
+      map: (body) => mapChatMute(body['mute']),
+    );
+  }
+
+  @override
+  Future<void> unmute(String eventId, String attendeeId) {
+    checkPathId(eventId, name: 'eventId');
+    checkPathId(attendeeId, name: 'attendeeId');
+    return sendForJson(
+      () => _dio.delete<String>(
+        _muteOf(eventId, attendeeId),
+        options: _plainBody,
+      ),
+      action: 'Event chat unmute',
+      family: _failures,
+      readBody: false,
+    );
+  }
+
   static void _checkBody(String body) {
     final length = serverStringLength(body);
     if (length > EventChatRemoteDataSource.maxBodyLength) {
@@ -156,8 +203,15 @@ class EventChatRemoteDataSourceImpl implements EventChatRemoteDataSource {
   static String _message(String eventId, String messageId) =>
       '${_messages(eventId)}/${Uri.encodeComponent(messageId)}';
 
-  static String _messages(String eventId) =>
-      '/api/events/${Uri.encodeComponent(eventId)}/chat/messages';
+  static String _messages(String eventId) => '${_chat(eventId)}/messages';
+
+  static String _muteOf(String eventId, String attendeeId) =>
+      '${_mutes(eventId)}/${Uri.encodeComponent(attendeeId)}';
+
+  static String _mutes(String eventId) => '${_chat(eventId)}/mutes';
+
+  static String _chat(String eventId) =>
+      '/api/events/${Uri.encodeComponent(eventId)}/chat';
 
   static ChatPage _page(Map<String, dynamic> body) {
     final messages = body['messages'];

@@ -26,6 +26,26 @@ bool offersChat(EventDetail detail, {required String? viewerUserId}) {
 bool moderatesChat(EventDetail? detail, {required String? viewerUserId}) =>
     detail != null && _runsChat(_viewerOn(detail, viewerUserId)?.role);
 
+/// The author of [message], for the viewer, who moderates the chat, to mute
+/// (#1128). A mute is set on their row on the event, so there is none for
+/// someone the [roster] doesn't name.
+///
+/// Null too for the viewer, and for those who run the event, whom the server
+/// lets nobody mute.
+EventAttendee? mutableAttendee(
+  ChatMessage message,
+  List<EventAttendee> roster, {
+  required String? viewerUserId,
+}) {
+  final author = message.author?.id;
+  if (author == null || viewerUserId == null || author == viewerUserId) {
+    return null;
+  }
+  return roster
+      .where((row) => row.userId == author && !_runsChat(row.role))
+      .firstOrNull;
+}
+
 bool _runsChat(EventRole? role) => switch (role) {
   EventRole.host || EventRole.coHost || EventRole.moderator => true,
   _ => false,

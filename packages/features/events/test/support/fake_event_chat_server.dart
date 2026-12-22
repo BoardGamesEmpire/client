@@ -17,6 +17,9 @@ typedef ChatSend = ({
 /// One edit, or with a null body one delete, as it was asked for.
 typedef ChatChange = ({String id, String? body});
 
+/// One mute, as it was asked for.
+typedef ChatMuteAsked = ({String attendeeId, DateTime? until});
+
 /// The server's side of one event's chat (#1128). It holds the messages, and
 /// answers as the backend does.
 ///
@@ -61,6 +64,17 @@ class FakeEventChatServer implements EventChatRemoteDataSource {
   final List<Object?> readErrors = [];
   final List<Object?> sendErrors = [];
   final List<Object?> changeErrors = [];
+
+  /// The host mutes that hold, newest first.
+  final List<ChatMute> mutes = [];
+
+  /// How often the mutes were read, and the mutes and unmutes asked for.
+  int muteReads = 0;
+  final List<ChatMuteAsked> muted = [];
+  final List<String> unmuted = [];
+
+  /// What the next requests about mutes throw instead of answering.
+  final List<Object?> muteErrors = [];
 
   /// What every read, and every send, throws until it is null again.
   Object? readsRefused;
@@ -193,6 +207,46 @@ class FakeEventChatServer implements EventChatRemoteDataSource {
       return _refuse(403, 'EVENT_CHAT_DELETE_NOT_ALLOWED');
     }
     return _written(row.isDeleted ? row : remove(row.sequence));
+  }
+
+  @override
+  Future<List<ChatMute>> fetchMutes(String eventId) {
+    muteReads++;
+    return _aboutMutes(() => List.of(mutes));
+  }
+
+  @override
+  Future<ChatMute> mute(String eventId, String attendeeId, {DateTime? until}) {
+    muted.add((attendeeId: attendeeId, until: until));
+    return _aboutMutes(() => muteOf(attendeeId, until: until));
+  }
+
+  @override
+  Future<void> unmute(String eventId, String attendeeId) {
+    unmuted.add(attendeeId);
+    return _aboutMutes(
+      () => mutes.removeWhere((mute) => mute.attendeeId == attendeeId),
+    );
+  }
+
+  Future<T> _aboutMutes<T>(T Function() answer) {
+    final error = muteErrors.isEmpty ? null : muteErrors.removeAt(0);
+    return error == null ? _answer(answer()) : _fail(error);
+  }
+
+  /// Mutes the attendee `att-<user id>`, and answers the mute.
+  ChatMute muteOf(String attendeeId, {DateTime? until}) {
+    final id = attendeeId.substring('att-'.length);
+    final mute = ChatMute(
+      attendeeId: attendeeId,
+      mutedAt: start,
+      mutedUntil: until,
+      user: ChatAuthor(id: id, username: id),
+    );
+    mutes
+      ..removeWhere((each) => each.attendeeId == attendeeId)
+      ..insert(0, mute);
+    return mute;
   }
 
   Future<Never> _refuse(int status, String code) => _fail(

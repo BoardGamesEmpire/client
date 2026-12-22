@@ -3,7 +3,7 @@ import 'package:network_interface/network_interface.dart';
 
 /// What was asked of the server (#1128). One code can mean something else to
 /// the reader of one than to the sender of another.
-enum ChatRequest { read, send, edit, delete }
+enum ChatRequest { read, send, edit, delete, mute }
 
 /// Why the [request] that ended in [e] was refused, or failed, as a sentence
 /// (#1128): the one place a code of the event chat's becomes words.
@@ -39,6 +39,13 @@ String chatRefusalCopy(
             l10n.eventsChatMessageNotFound,
           EventChatRefusedException.messageDeleted =>
             l10n.eventsChatMessageDeleted,
+          EventChatRefusedException.muteNotAllowed =>
+            l10n.eventsChatMuteNotAllowed,
+          EventChatRefusedException.attendeeNotFound =>
+            l10n.eventsChatAttendeeNotFound,
+          EventChatRefusedException.attendeeNotMutable =>
+            l10n.eventsChatAttendeeNotMutable,
+          EventChatRefusedException.muteEndPast => l10n.eventsChatMuteEndPast,
           _ => l10n.eventsChatFailed,
         },
 };

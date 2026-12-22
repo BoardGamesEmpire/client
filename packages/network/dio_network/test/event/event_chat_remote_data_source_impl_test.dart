@@ -487,6 +487,127 @@ void main() {
     });
   });
 
+  group('the host mutes', () {
+    Map<String, dynamic> mute({String? until}) => {
+      'attendeeId': 'att_1',
+      'mutedAt': '2026-12-20T10:00:00.000Z',
+      'mutedUntil': until,
+      'user': {
+        'id': 'u_1',
+        'username': 'bo',
+        'displayName': 'Bo B',
+        'avatarUrl': null,
+      },
+    };
+
+    test('are read as they are served', () async {
+      final remote = answering(
+        jsonEncode({
+          'mutes': [mute(), mute(until: '2026-12-20T11:00:00.000Z')],
+        }),
+      );
+
+      final mutes = await remote.fetchMutes('a/b');
+
+      expect(adapter.sent.single.method, 'GET');
+      expect(adapter.sent.single.path, '/api/events/a%2Fb/chat/mutes');
+      expect(mutes, [
+        ChatMute(
+          attendeeId: 'att_1',
+          mutedAt: DateTime.utc(2026, 12, 20, 10),
+          user: const ChatAuthor(
+            id: 'u_1',
+            username: 'bo',
+            displayName: 'Bo B',
+          ),
+        ),
+        mutes.first.copyWith(mutedUntil: DateTime.utc(2026, 12, 20, 11)),
+      ]);
+    });
+
+    test('that do not read are a permanent failure', () async {
+      for (final body in [
+        <String, dynamic>{},
+        {
+          'mutes': [mute()..['user'] = null],
+        },
+      ]) {
+        expect(
+          await failureOf(answering(jsonEncode(body)).fetchMutes('e1')),
+          isA<EventChatPermanentException>(),
+        );
+      }
+    });
+
+    test('the end goes as UTC', () async {
+      final remote = answering(
+        jsonEncode({
+          'message': 'translated',
+          'mute': mute(until: '2026-12-20T11:00:00.000Z'),
+        }),
+      );
+      final end = DateTime.utc(2026, 12, 20, 11);
+
+      final made = await remote.mute('a/b', 'att/1', until: end.toLocal());
+
+      expect(adapter.sent.single.method, 'PUT');
+      expect(
+        adapter.sent.single.path,
+        '/api/events/a%2Fb/chat/mutes/att%2F1',
+      );
+      expect(adapter.sent.single.data, {'until': '2026-12-20T11:00:00.000Z'});
+      expect(made.mutedUntil, end);
+    });
+
+    test('with no end it says none', () async {
+      final remote = answering(
+        jsonEncode({'message': 'translated', 'mute': mute()}),
+      );
+
+      expect((await remote.mute('e1', 'att_1')).mutedUntil, isNull);
+      expect(adapter.sent.single.data, <String, dynamic>{});
+    });
+
+    test('one is lifted', () async {
+      await answering(
+        jsonEncode({'message': 'translated'}),
+      ).unmute('a/b', 'att/1');
+
+      expect(adapter.sent.single.method, 'DELETE');
+      expect(
+        adapter.sent.single.path,
+        '/api/events/a%2Fb/chat/mutes/att%2F1',
+      );
+    });
+
+    test('refuse an id that would name another route', () {
+      final remote = answering('{}');
+
+      expect(() => remote.fetchMutes('..'), throwsArgumentError);
+      expect(() => remote.mute('e1', ''), throwsArgumentError);
+      expect(() => remote.unmute('e1', '.'), throwsArgumentError);
+      expect(adapter.sent, isEmpty);
+    });
+
+    test('keep the code of a refusal', () async {
+      for (final (code, status) in [
+        (EventChatRefusedException.muteNotAllowed, 403),
+        (EventChatRefusedException.attendeeNotFound, 404),
+        (EventChatRefusedException.attendeeNotMutable, 409),
+        (EventChatRefusedException.muteEndPast, 400),
+      ]) {
+        final body = _refusal(status, code);
+        for (final error in [
+          await failureOf(answering(body, status: status).mute('e1', 'a')),
+          await failureOf(answering(body, status: status).unmute('e1', 'a')),
+          await failureOf(answering(body, status: status).fetchMutes('e1')),
+        ]) {
+          expect((error! as EventChatRefusedException).code, code);
+        }
+      }
+    });
+  });
+
   group('failures', () {
     Future<Object?> sending(String body, int status) => failureOf(
       answering(

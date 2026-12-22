@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:events/src/bloc/event_chat_event.dart';
+import 'package:events/src/bloc/event_chat_failure.dart';
 import 'package:events/src/bloc/event_chat_state.dart';
 import 'package:events/src/bloc/session_checked_reads.dart';
 import 'package:events/src/chat/chat_timeline.dart';
@@ -123,10 +124,6 @@ class EventChatBloc extends Bloc<EventChatEvent, EventChatState> {
 
   /// The live topic's code for a chat this reader can't find.
   static const String _topicNotFound = 'LIVE_TOPIC_NOT_FOUND';
-
-  static const _notConfirmed = EventChatTransientException(
-    'The session could not be confirmed',
-  );
 
   final String _eventId;
   final EventChatRemoteDataSource _remote;
@@ -649,7 +646,7 @@ class EventChatBloc extends Bloc<EventChatEvent, EventChatState> {
     int? after,
   }) async {
     if (!await _confirmed('Chat messages not read')) {
-      return view.reads.closing ? null : throw _notConfirmed;
+      return view.reads.closing ? null : throw chatSessionNotConfirmed;
     }
     if (view.reads.closing) return null;
 
@@ -665,7 +662,9 @@ class EventChatBloc extends Bloc<EventChatEvent, EventChatState> {
       // Once the page or the chat has closed, nobody's words are kept.
       bool ended() => _closing || opening != _opening;
       if (ended()) return null;
-      if (!await _confirmed('Chat messages dropped')) throw _notConfirmed;
+      if (!await _confirmed('Chat messages dropped')) {
+        throw chatSessionNotConfirmed;
+      }
       if (!view.reads.closing) return page;
       if (!ended()) _learn(page.messages, emit);
       return null;
@@ -884,7 +883,9 @@ class EventChatBloc extends Bloc<EventChatEvent, EventChatState> {
     ChatMessage? sent;
     late final EventChatException failure;
     try {
-      if (!await _confirmed('Chat message not sent')) throw _notConfirmed;
+      if (!await _confirmed('Chat message not sent')) {
+        throw chatSessionNotConfirmed;
+      }
       if (_closing || opening != _opening) return;
       final answer = await _remote.send(
         _eventId,
@@ -893,7 +894,9 @@ class EventChatBloc extends Bloc<EventChatEvent, EventChatState> {
         replyToId: message.replyTo?.id,
         occurrenceId: message.occurrenceId,
       );
-      if (!await _confirmed('Chat answer dropped')) throw _notConfirmed;
+      if (!await _confirmed('Chat answer dropped')) {
+        throw chatSessionNotConfirmed;
+      }
       sent = answer;
     } on Object catch (error, stackTrace) {
       failure = _asFailure(error, stackTrace, 'Chat message not sent');
@@ -1030,10 +1033,12 @@ class EventChatBloc extends Bloc<EventChatEvent, EventChatState> {
     ChatMessage? written;
     late final EventChatException failure;
     try {
-      if (!await _confirmed(what)) throw _notConfirmed;
+      if (!await _confirmed(what)) throw chatSessionNotConfirmed;
       if (_closing || opening != _opening) return;
       final answer = await request();
-      if (!await _confirmed('Chat answer dropped')) throw _notConfirmed;
+      if (!await _confirmed('Chat answer dropped')) {
+        throw chatSessionNotConfirmed;
+      }
       written = answer;
     } on Object catch (error, stackTrace) {
       failure = _asFailure(error, stackTrace, what);
@@ -1077,20 +1082,7 @@ class EventChatBloc extends Bloc<EventChatEvent, EventChatState> {
     Object error,
     StackTrace stackTrace,
     String what,
-  ) {
-    if (identical(error, _notConfirmed)) return _notConfirmed;
-    if (error is EventChatRefusedException) {
-      _logger.info(what, error: error, context: {'code': error.code});
-      return error;
-    }
-    if (error is EventChatException) {
-      _logger.warn(what, error: error, stackTrace: stackTrace);
-      return error;
-    }
-    // Not the error: one the source doesn't document could print a message.
-    _logger.warn('$what: an unexpected error', stackTrace: stackTrace);
-    return EventChatPermanentException(what);
-  }
+  ) => chatFailureOf(error, stackTrace, logger: _logger, what: what);
 
   @override
   Future<void> close() {

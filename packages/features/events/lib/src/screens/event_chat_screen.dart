@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:events/l10n/events_localizations.dart';
+import 'package:events/src/bloc/chat_mutes_cubit.dart';
 import 'package:events/src/bloc/event_chat_bloc.dart';
 import 'package:events/src/bloc/event_chat_event.dart';
 import 'package:events/src/bloc/event_chat_state.dart';
@@ -11,6 +12,10 @@ import 'package:events/src/chat/chat_draft_controller.dart';
 import 'package:events/src/chat/chat_mention_suggestions.dart';
 import 'package:events/src/chat/chat_message_row.dart';
 import 'package:events/src/chat/chat_modal_guard.dart';
+import 'package:events/src/chat/chat_more_actions.dart';
+import 'package:events/src/chat/chat_mute_dialog.dart';
+import 'package:events/src/chat/chat_muted_banner.dart';
+import 'package:events/src/chat/chat_mutes_popup.dart';
 import 'package:events/src/chat/chat_names.dart';
 import 'package:events/src/chat/chat_offer.dart';
 import 'package:events/src/chat/chat_refusal_copy.dart';
@@ -51,7 +56,8 @@ import 'package:ui_tokens/ui_tokens.dart';
 /// ## When the chat closes
 ///
 /// A refusal, or a host turning the chat off, takes everyone's words off the
-/// page: the messages, the quote in the field, and a dialog about a message.
+/// page: the messages, the quote in the field, a dialog about a message, and
+/// the people who are muted.
 /// An edit goes too, since its text is a message's. What the viewer had typed
 /// of a new message is kept, for if the chat opens again.
 class EventChatScreen extends StatelessWidget {
@@ -95,6 +101,17 @@ class EventChatScreen extends StatelessWidget {
   /// Keys on the buttons of the dialog that asks before a delete.
   static const Key deleteKeepKey = Key('event_chat.delete_keep');
   static const Key deleteConfirmKey = Key('event_chat.delete_confirm');
+
+  /// Key on the button of the menu that someone who moderates has, with
+  /// [refreshKey] and [mutedPeopleKey] in it.
+  static const Key moreActionsKey = Key('event_chat.more_actions');
+
+  /// Key on what opens the people who are muted.
+  static const Key mutedPeopleKey = Key('event_chat.muted_people');
+
+  /// Keys on the banner that says someone is now muted.
+  static const Key mutedKey = Key('event_chat.muted');
+  static const Key mutedDismissKey = Key('event_chat.muted_dismiss');
 
   /// Key on the button that counts the messages held back.
   static const Key newMessagesKey = Key('event_chat.new_messages');
@@ -181,12 +198,26 @@ class _ChatPageState extends State<_ChatPage> {
     debugLabel: 'EventChatScreen.newMessages',
   );
   final FocusNode _dismiss = FocusNode(debugLabel: 'EventChatScreen.dismiss');
+  final FocusNode _dismissMuted = FocusNode(
+    debugLabel: 'EventChatScreen.dismissMuted',
+  );
+
+  final FocusNode _more = FocusNode(debugLabel: 'EventChatScreen.more');
+
+  /// Around the refresh button, or the menu that takes its place.
+  final FocusNode _corner = FocusNode(
+    debugLabel: 'EventChatScreen.corner',
+    canRequestFocus: false,
+    skipTraversal: true,
+  );
 
   /// The buttons of the messages' menus, by the message's id.
   final BgeFocusNodeRegistry<String> _menus = BgeFocusNodeRegistry(
     debugLabel: 'EventChatScreen.menu',
   );
 
+  /// The event's id, as the server knows it.
+  late final String _eventId;
   late final EventChatBloc _bloc;
   late final StreamSubscription<EventDetail?> _watching;
 
@@ -218,8 +249,14 @@ class _ChatPageState extends State<_ChatPage> {
   /// The edit the field is for, or null while it is for a new message.
   _Edit? _editing;
 
+  /// The mute the viewer has just set, until they have seen it or gone on.
+  ChatMute? _muted;
+
   /// The state's `writing` as the page last saw it.
   Set<String> _writing = const {};
+
+  /// Whether the page last offered the menu of someone who moderates.
+  bool _moderated = false;
 
   /// Whether the reader asked for the read that is running.
   bool _refreshing = false;
@@ -233,12 +270,11 @@ class _ChatPageState extends State<_ChatPage> {
     final repository = _screen.repository;
     // Opened from a detail that followed a reconcile, the route still
     // carries the old id (#499).
-    final eventId =
-        repository.reconciledEventId(_screen.eventId) ?? _screen.eventId;
+    _eventId = repository.reconciledEventId(_screen.eventId) ?? _screen.eventId;
     _dateShown = _screen.date;
     _text.addListener(_onText);
     _bloc = EventChatBloc(
-      eventId: eventId,
+      eventId: _eventId,
       remote: widget.remote,
       liveTopics: _screen.liveTopics,
       confirmSession: _screen.confirmSession,
@@ -248,7 +284,7 @@ class _ChatPageState extends State<_ChatPage> {
       now: _now,
     )..add(const EventChatOpened());
     _watching = repository
-        .watchEvent(eventId)
+        .watchEvent(_eventId)
         .listen(
           _onEvent,
           // The page only goes without names.
@@ -281,6 +317,9 @@ class _ChatPageState extends State<_ChatPage> {
     _field.dispose();
     _newMessages.dispose();
     _dismiss.dispose();
+    _dismissMuted.dispose();
+    _more.dispose();
+    _corner.dispose();
     _menus.dispose();
     super.dispose();
   }
@@ -396,6 +435,7 @@ class _ChatPageState extends State<_ChatPage> {
     setState(() {
       _replyToId = null;
       _takenDate = null;
+      _muted = null;
     });
     _toNewest();
   }
@@ -487,6 +527,77 @@ class _ChatPageState extends State<_ChatPage> {
     _handOnFrom(message.sequence);
   }
 
+  /// The host mutes of this chat, for one dialog or pop-up, which closes them.
+  ChatMutesCubit _mutes() => ChatMutesCubit(
+    eventId: _eventId,
+    remote: widget.remote,
+    confirmSession: _screen.confirmSession,
+    onRefused: (refusal) {
+      switch (refusal.code) {
+        case EventChatRefusedException.off ||
+            EventChatRefusedException.readNotAllowed ||
+            EventChatRefusedException.userRequired ||
+            EventChatRefusedException.notFound:
+          // About the chat itself, so the page hears it from the chat.
+          if (mounted) _bloc.add(const EventChatRefreshed());
+      }
+    },
+  );
+
+  /// Whether the chat is open and the viewer moderates it.
+  static bool _moderates(EventChatState state) =>
+      state.moderates && !state.access.isClosed;
+
+  Widget _whileModerating(Widget modal) => ChatModalGuard(
+    bloc: _bloc,
+    isOver: (state) => !_moderates(state),
+    child: modal,
+  );
+
+  Future<void> _mute(ChatMessage message, EventAttendee attendee) async {
+    final name = ChatNames.author(
+      EventsLocalizations.of(context),
+      message.author,
+    );
+    setState(() => _muted = null);
+    final mutes = _mutes();
+    final muted = await showChatMuteDialog(
+      context,
+      attendeeId: attendee.id,
+      name: name,
+      mutes: mutes,
+      now: _now,
+      wrap: _whileModerating,
+    );
+    unawaited(mutes.close());
+    if (!mounted) return;
+    if (_moderates(_bloc.state)) setState(() => _muted = muted);
+    _handOnFrom(message.sequence);
+  }
+
+  Future<void> _showMuted() async {
+    // Its list says who is muted, and can change it.
+    setState(() => _muted = null);
+    final mutes = _mutes();
+    await showChatMutes(
+      context,
+      mutes: mutes,
+      when: (context, instant) => _names(_bloc.state).when(context, instant),
+      wrap: _whileModerating,
+    );
+    unawaited(mutes.close());
+    if (!mounted) return;
+    // The button that opened it has focus again, or went with the role.
+    handFocusOnAfterFrame(
+      context,
+      to: () {
+        final state = _bloc.state;
+        if (state.access.isClosed) return null;
+        return state.moderates ? _more : _field;
+      },
+    );
+  }
+
   /// After the frame, unless something has focus by then, focuses the menu of
   /// the message at [sequence], or of the first after it that has one, or else
   /// the field.
@@ -564,6 +675,17 @@ class _ChatPageState extends State<_ChatPage> {
       if (state.access.isClosed || made || _isShown(state)) _endEdit();
     }
     _writing = state.writing;
+    final moderates = _moderates(state);
+    if (!moderates) _muted = null;
+    if (moderates != _moderated) {
+      _moderated = moderates;
+      if (_corner.hasFocus) {
+        handFocusOnAfterFrame(
+          context,
+          to: () => _corner.traversalDescendants.firstOrNull,
+        );
+      }
+    }
     _keepMenus(state);
     final otherDate = state.occurrenceId != _dateShown;
     _dateShown = state.occurrenceId;
@@ -648,12 +770,22 @@ class _ChatPageState extends State<_ChatPage> {
               occurrenceId: state.occurrenceId,
               onChosen: _choose,
             ),
-          BgeRefreshButton(
-            buttonKey: EventChatScreen.refreshKey,
-            label: l10n.eventsChatRefresh,
-            inProgressLabel: l10n.eventsRefreshInProgress,
-            refreshing: _refreshing && state.reading,
-            onPressed: _refresh,
+          Focus(
+            focusNode: _corner,
+            child: _moderates(state)
+                ? ChatMoreActions(
+                    focusNode: _more,
+                    refreshing: _refreshing && state.reading,
+                    onRefresh: _refresh,
+                    onMutedPeople: () => unawaited(_showMuted()),
+                  )
+                : BgeRefreshButton(
+                    buttonKey: EventChatScreen.refreshKey,
+                    label: l10n.eventsChatRefresh,
+                    inProgressLabel: l10n.eventsRefreshInProgress,
+                    refreshing: _refreshing && state.reading,
+                    onPressed: _refresh,
+                  ),
           ),
         ],
         slivers: rows.isEmpty
@@ -829,6 +961,7 @@ class _ChatPageState extends State<_ChatPage> {
               },
             ),
           ),
+        ?_mutedNow(context, l10n, names),
         ?_writeFailed(context, l10n, state),
         if (!state.post.allowed && state.occurrenceId != null)
           BgeNoteText(
@@ -887,6 +1020,36 @@ class _ChatPageState extends State<_ChatPage> {
           messageId == id,
         _ => false,
       };
+
+  /// That the viewer has just muted someone, and until when.
+  Widget? _mutedNow(
+    BuildContext context,
+    EventsLocalizations l10n,
+    ChatNames names,
+  ) {
+    final muted = _muted;
+    if (muted == null) return null;
+    final name = muted.user.name;
+    return ChatMutedBanner(
+      key: EventChatScreen.mutedKey,
+      message: switch (muted.mutedUntil) {
+        null => l10n.eventsChatMutedNow(name),
+        final end => l10n.eventsChatMutedNowUntil(
+          name,
+          names.when(context, end),
+        ),
+      },
+      action: TextButton(
+        key: EventChatScreen.mutedDismissKey,
+        focusNode: _dismissMuted,
+        onPressed: () {
+          if (_dismissMuted.hasFocus) _field.requestFocus();
+          setState(() => _muted = null);
+        },
+        child: Text(l10n.eventsActionDismiss),
+      ),
+    );
+  }
 
   /// Why the last edit or delete to fail did.
   Widget? _writeFailed(
@@ -1002,6 +1165,13 @@ class _ChatPageState extends State<_ChatPage> {
     if (message.isDeleted) return const [];
     final l10n = EventsLocalizations.of(context);
     final own = _isViewers(message);
+    final mutable = state.moderates
+        ? mutableAttendee(
+            message,
+            _roster,
+            viewerUserId: _screen.viewerUserId(),
+          )
+        : null;
     return [
       ChatRowAction(
         key: ChatMessageRow.replyKey(message.id),
@@ -1017,6 +1187,14 @@ class _ChatPageState extends State<_ChatPage> {
           label: l10n.eventsChatEdit,
           enabled: !_isSaving(state),
           onPressed: () => _startEdit(message),
+        ),
+      if (mutable != null)
+        ChatRowAction(
+          key: ChatMessageRow.muteKey(message.id),
+          icon: Icons.voice_over_off_outlined,
+          label: l10n.eventsChatMute,
+          onlineOnly: true,
+          onPressed: () => unawaited(_mute(message, mutable)),
         ),
       if (state.moderates || (own && (state.topicState?.mayDeleteOwn ?? true)))
         ChatRowAction(

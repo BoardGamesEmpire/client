@@ -39,11 +39,15 @@ void main() {
         EventChatRefusedException.deleteNotAllowed,
         EventChatRefusedException.messageNotFound,
         EventChatRefusedException.messageDeleted,
+        EventChatRefusedException.muteNotAllowed,
+        EventChatRefusedException.attendeeNotFound,
+        EventChatRefusedException.attendeeNotMutable,
+        EventChatRefusedException.muteEndPast,
       ])
         copy(code),
     };
 
-    expect(said, hasLength(15));
+    expect(said, hasLength(19));
     expect(said, isNot(contains(l10n.eventsChatFailed)));
   });
 

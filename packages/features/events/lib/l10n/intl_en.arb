@@ -558,7 +558,7 @@
   "@eventsInvitesMore": {
     "description": "Button at the foot of the Invites section (eventsInvitesTitle) of an event's screen when the server has more invites than the ones listed. Reads the next ones and adds them below."
   },
-  "eventsInvitesMoreLoading": "Loading more\u2026",
+  "eventsInvitesMoreLoading": "Loading more…",
   "@eventsInvitesMoreLoading": {
     "description": "Name of the Load more button (eventsInvitesMore) at the foot of the Invites section of an event's screen while the next invites are being read from the server. A press meanwhile does nothing."
   },
@@ -2920,7 +2920,7 @@
   },
   "eventsDetailMoreActions": "More actions",
   "@eventsDetailMoreActions": {
-    "description": "Tooltip and accessible name of the three-dot button in the top bar of an event's screen. Opens a menu of what the user may do to the event, such as deleting it. Shown only to someone who may do one of those things."
+    "description": "Tooltip and accessible name of the three-dot button in the top bar of an event's screen. Opens a menu of what the user may do to the event, such as deleting it. Shown only to someone who may do one of those things. The top bar of the event's chat has the same button for the people who run the event, with Refresh and Muted people in its menu."
   },
   "eventsDetailDelete": "Delete event",
   "@eventsDetailDelete": {
@@ -5336,5 +5336,179 @@
         "type": "int"
       }
     }
+  },
+  "eventsChatMute": "Mute",
+  "@eventsChatMute": {
+    "description": "In the menu of someone else's message in an event's chat, and the confirm button of the dialog that opens. Stops that person from writing in the chat."
+  },
+  "eventsChatMuteTitle": "Mute {name}?",
+  "@eventsChatMuteTitle": {
+    "description": "Title of the dialog that asks how long to mute someone in an event's chat.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "Bo"
+      }
+    }
+  },
+  "eventsChatMuteBody": "They can still read the chat, but they can't write in it or edit their messages. How long for?",
+  "@eventsChatMuteBody": {
+    "description": "Body of that dialog, above the choices eventsChatMuteHour, eventsChatMuteDay and eventsChatMuteUntilLifted."
+  },
+  "eventsChatMuteHour": "1 hour",
+  "@eventsChatMuteHour": {
+    "description": "How long to mute someone for."
+  },
+  "eventsChatMuteDay": "1 day",
+  "@eventsChatMuteDay": {
+    "description": "How long to mute someone for."
+  },
+  "eventsChatMuteUntilLifted": "Until I unmute them",
+  "@eventsChatMuteUntilLifted": {
+    "description": "How long to mute someone for: with no end, until a host lifts it."
+  },
+  "eventsChatMuteKeep": "Cancel",
+  "@eventsChatMuteKeep": {
+    "description": "Button in the dialog that asks how long to mute someone, which closes it and mutes nobody."
+  },
+  "eventsChatMuting": "Muting…",
+  "@eventsChatMuting": {
+    "description": "On the confirm button of that dialog while the server is asked."
+  },
+  "eventsChatMuteFailed": "{name} wasn't muted. {reason}",
+  "@eventsChatMuteFailed": {
+    "description": "In the dialog that asks how long to mute someone, when it didn't work. The reason is a sentence of its own.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "Bo"
+      },
+      "reason": {
+        "type": "String",
+        "example": "The server couldn't be reached."
+      }
+    }
+  },
+  "eventsChatMutedNow": "{name} is muted until a host unmutes them.",
+  "@eventsChatMutedNow": {
+    "description": "Banner over the field in an event's chat once the viewer has muted someone with no end.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "Bo"
+      }
+    }
+  },
+  "eventsChatMutedNowUntil": "{name} is muted until {when}.",
+  "@eventsChatMutedNowUntil": {
+    "description": "Banner over the field in an event's chat once the viewer has muted someone.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "Bo"
+      },
+      "when": {
+        "type": "String",
+        "example": "3:45 PM"
+      }
+    }
+  },
+  "eventsChatMutedPeople": "Muted people",
+  "@eventsChatMutedPeople": {
+    "description": "Tooltip of the button that opens the list of people muted in an event's chat, and that list's heading. Only for those who run the event."
+  },
+  "eventsChatMutesLoading": "Loading the muted people",
+  "@eventsChatMutesLoading": {
+    "description": "Spoken while that list is read."
+  },
+  "eventsChatMutesFailedTitle": "Couldn't load the muted people",
+  "@eventsChatMutesFailedTitle": {
+    "description": "Heading in place of that list when it couldn't be read. A sentence saying why follows it, and a Try again button (eventsRefreshRetry)."
+  },
+  "eventsChatMutesEmptyTitle": "Nobody is muted",
+  "@eventsChatMutesEmptyTitle": {
+    "description": "Heading in place of that list when it is empty."
+  },
+  "eventsChatMutesEmptyBody": "To mute someone, open the menu on one of their messages.",
+  "@eventsChatMutesEmptyBody": {
+    "description": "Under eventsChatMutesEmptyTitle."
+  },
+  "eventsChatMutedRowUntil": "Until {when}",
+  "@eventsChatMutedRowUntil": {
+    "description": "Under a person's name in the list of muted people: when their mute ends.",
+    "placeholders": {
+      "when": {
+        "type": "String",
+        "example": "3:45 PM"
+      }
+    }
+  },
+  "eventsChatMutedRowUntilLifted": "Until a host unmutes them",
+  "@eventsChatMutedRowUntilLifted": {
+    "description": "Under a person's name in the list of muted people, for a mute with no end."
+  },
+  "eventsChatUnmute": "Unmute",
+  "@eventsChatUnmute": {
+    "description": "Button beside a person in the list of people muted in an event's chat."
+  },
+  "eventsChatUnmutePerson": "Unmute {name}",
+  "@eventsChatUnmutePerson": {
+    "description": "That button, as a screen reader reads it.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "Bo"
+      }
+    }
+  },
+  "eventsChatUnmuting": "Unmuting…",
+  "@eventsChatUnmuting": {
+    "description": "That button while the server is asked."
+  },
+  "eventsChatUnmutingPerson": "Unmuting {name}…",
+  "@eventsChatUnmutingPerson": {
+    "description": "That button while the server is asked, as a screen reader reads it.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "Bo"
+      }
+    }
+  },
+  "eventsChatUnmuted": "{name} is no longer muted.",
+  "@eventsChatUnmuted": {
+    "description": "Above the list of muted people once the viewer has unmuted someone, who leaves the list.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "Bo"
+      }
+    }
+  },
+  "eventsChatUnmuteFailed": "Unmuting didn't work. {reason}",
+  "@eventsChatUnmuteFailed": {
+    "description": "Under a person in the list of muted people. The reason is a sentence of its own.",
+    "placeholders": {
+      "reason": {
+        "type": "String",
+        "example": "The server couldn't be reached."
+      }
+    }
+  },
+  "eventsChatMuteNotAllowed": "You can't mute or unmute people in this chat.",
+  "@eventsChatMuteNotAllowed": {
+    "description": "Why the viewer couldn't mute or unmute someone in an event's chat, or see who is muted."
+  },
+  "eventsChatAttendeeNotFound": "They're no longer on this event.",
+  "@eventsChatAttendeeNotFound": {
+    "description": "Why someone couldn't be muted or unmuted in an event's chat."
+  },
+  "eventsChatAttendeeNotMutable": "They help run this event, so they can't be muted or unmuted.",
+  "@eventsChatAttendeeNotMutable": {
+    "description": "Why someone couldn't be muted or unmuted in an event's chat."
+  },
+  "eventsChatMuteEndPast": "On the server, that time has already passed. Check this device's clock.",
+  "@eventsChatMuteEndPast": {
+    "description": "Why someone wasn't muted in an event's chat: the end is worked out from the device's clock, which is far behind the server's."
   }
 }
