@@ -4826,6 +4826,10 @@
   "@eventsChatTitle": {
     "description": "Title of the page of one event's chat (#1128), before the event's name is known."
   },
+  "eventsChatOpen": "Open the chat",
+  "@eventsChatOpen": {
+    "description": "Button on an event's page that opens its chat (#1128)."
+  },
   "eventsChatTitleFor": "Chat: {event}",
   "@eventsChatTitleFor": {
     "description": "Title of the page of one event's chat (#1128).",

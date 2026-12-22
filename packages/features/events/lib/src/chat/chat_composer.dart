@@ -33,6 +33,7 @@ class ChatComposer extends StatefulWidget {
     required this.onCancelReply,
     this.replyTo,
     this.occurrenceId,
+    this.inputMethodComposing,
     this.inBrowser = kIsWeb,
     super.key,
   });
@@ -64,6 +65,10 @@ class ChatComposer extends StatefulWidget {
 
   /// The date the message will be about.
   final String? occurrenceId;
+
+  /// Whether the platform says an input method is composing. The field's own
+  /// composing range says it too, except on the web with semantics on.
+  final bool Function()? inputMethodComposing;
 
   /// Whether the app runs in a browser. For tests, which don't.
   final bool inBrowser;
@@ -157,7 +162,10 @@ class _ChatComposerState extends State<ChatComposer> {
       return KeyEventResult.ignored;
     }
     final keyboard = HardwareKeyboard.instance;
-    if (keyboard.isShiftPressed || _composing || _composed != null) {
+    if (keyboard.isShiftPressed ||
+        _composing ||
+        _composed != null ||
+        (widget.inputMethodComposing?.call() ?? false)) {
       return KeyEventResult.ignored;
     }
     // A held key sends once, and starts no lines either.

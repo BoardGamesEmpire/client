@@ -37,6 +37,7 @@ void main() {
     ChatQuote? replyTo,
     String? occurrenceId,
     bool offline = false,
+    bool Function()? inputMethodComposing,
     bool inBrowser = false,
   }) => tester.pumpWidget(
     MaterialApp(
@@ -63,6 +64,7 @@ void main() {
             occurrenceId: occurrenceId,
             onSend: sent.add,
             onCancelReply: () => cancelled++,
+            inputMethodComposing: inputMethodComposing,
             inBrowser: inBrowser,
           ),
         ),
@@ -91,6 +93,22 @@ void main() {
       await tester.enterText(fieldFinder, 'again');
       await pressKeyAndPump(tester, LogicalKeyboardKey.numpadEnter);
       expect(sent, ['hi there', 'again']);
+    });
+
+    testWidgets('sends nothing while the platform says it is composing, though '
+        'the field does not', (tester) async {
+      var composing = true;
+      await show(tester, inputMethodComposing: () => composing);
+      // What the web's semantic text field reports: no composing range.
+      await tester.enterText(fieldFinder, 'にほん');
+      await tester.pump();
+      await pressKeyAndPump(tester, LogicalKeyboardKey.enter);
+      expect(sent, isEmpty);
+      expect(text.text, 'にほん');
+
+      composing = false;
+      await pressKeyAndPump(tester, LogicalKeyboardKey.enter);
+      expect(sent, ['にほん']);
     });
 
     testWidgets('while composing sends nothing', (tester) async {

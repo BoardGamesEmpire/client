@@ -301,6 +301,29 @@ neither. Email and push delivery are planned.
 _Avoid_: alert, notice; notification for a webhook delivery; inbox (that is the invite
 inbox at `/invites`)
 
+### Event chat
+
+**Event chat**:
+An event's one conversation, held among its attendees. On screen it is "the chat".
+_Avoid_: event messages, group chat
+
+**Chat message**:
+One message in an event chat. When it is deleted, a placeholder stays in its place and
+its text is erased.
+
+**Mention**:
+A chat message's naming of a user by `<@id>`, kept only for a user who can read the
+chat.
+_Avoid_: tag (that is the occurrence tag)
+
+**Occurrence tag**:
+The date a chat message was sent from, set automatically. It never controls who can read
+the message. On screen it is "For" and the date.
+
+**Host mute**:
+A host, co-host or event moderator stopping one attendee from posting in an event chat.
+_Avoid_: mute on its own
+
 ### Live topics
 
 **Live topic**:

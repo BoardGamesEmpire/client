@@ -8,6 +8,7 @@ import 'package:events/src/chat/chat_composer.dart';
 import 'package:events/src/chat/chat_date_choice.dart';
 import 'package:events/src/chat/chat_message_row.dart';
 import 'package:events/src/chat/chat_names.dart';
+import 'package:events/src/chat/chat_offer.dart';
 import 'package:events/src/chat/chat_refusal_copy.dart';
 import 'package:events/src/chat/chat_status_line.dart';
 import 'package:events/src/chat/chat_timeline.dart';
@@ -53,6 +54,7 @@ class EventChatScreen extends StatelessWidget {
     this.date,
     this.onDateChanged,
     this.onOpenPerson,
+    this.inputMethodComposing,
     this.now,
     super.key,
   });
@@ -110,6 +112,10 @@ class EventChatScreen extends StatelessWidget {
   /// Opens a person's profile. Without it a name opens nothing.
   final void Function(BuildContext context, UserProfileSeed person)?
   onOpenPerson;
+
+  /// Whether the platform says an input method is composing text. See
+  /// [ChatComposer.inputMethodComposing].
+  final bool Function()? inputMethodComposing;
 
   /// The clock. Defaults to the device's.
   final DateTime Function()? now;
@@ -237,18 +243,8 @@ class _ChatPageState extends State<_ChatPage> {
 
   List<EventAttendee> get _roster => _event?.snapshot.attendees ?? const [];
 
-  bool _moderatesByRole() {
-    final viewer = _screen.viewerUserId();
-    if (viewer == null) return false;
-    return _roster.any(
-      (attendee) =>
-          attendee.userId == viewer &&
-          switch (attendee.role) {
-            EventRole.host || EventRole.coHost || EventRole.moderator => true,
-            _ => false,
-          },
-    );
-  }
+  bool _moderatesByRole() =>
+      moderatesChat(_event, viewerUserId: _screen.viewerUserId());
 
   /// The dates to choose between: none for an event with fewer than two.
   List<EventOccurrence> get _dates {
@@ -648,6 +644,7 @@ class _ChatPageState extends State<_ChatPage> {
           replyTo: _answered(state.timeline),
           onSend: _send,
           onCancelReply: () => setState(() => _replyToId = null),
+          inputMethodComposing: widget.screen.inputMethodComposing,
         ),
       ],
     );

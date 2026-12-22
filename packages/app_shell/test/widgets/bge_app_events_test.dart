@@ -5,6 +5,7 @@ import 'package:bge_test_support/domain.dart';
 import 'package:bge_test_support/session.dart';
 import 'package:bge_test_support/widgets.dart';
 import 'package:bloc_test/bloc_test.dart';
+import 'package:di/di.dart';
 import 'package:events/events.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -16,6 +17,7 @@ import 'package:household/household.dart';
 import 'package:hydrated_bloc/hydrated_bloc.dart';
 import 'package:interfaces/orchestration.dart';
 import 'package:interfaces/repositories.dart';
+import 'package:interfaces/services.dart';
 import 'package:interfaces/sync.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:models/domain.dart';
@@ -47,6 +49,62 @@ class _MockPartyInviteRemote extends Mock
     implements PartyInviteRemoteDataSource {}
 
 class _MockCheckInRemote extends Mock implements EventCheckInRemoteDataSource {}
+
+class _InputMethod implements InputMethodMonitor {
+  @override
+  bool composing = false;
+}
+
+/// A chat with no messages in it (#1128), which records each read's date.
+class _EmptyChat implements EventChatRemoteDataSource {
+  final List<({String eventId, String? date})> reads = [];
+
+  @override
+  Future<ChatPage> fetchMessages(
+    String eventId, {
+    int? before,
+    int? after,
+    String? occurrenceId,
+    int limit = 50,
+  }) async {
+    reads.add((eventId: eventId, date: occurrenceId));
+    return (messages: const <ChatMessage>[], hasMore: false);
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) =>
+      throw UnimplementedError('${invocation.memberName}');
+}
+
+/// Live topics that never say anything, and record what is followed.
+class _QuietTopics implements LiveTopics {
+  final List<String> followed = [];
+
+  @override
+  LiveTopicSubscription follow(String topic) {
+    followed.add(topic);
+    return _QuietTopic(topic);
+  }
+
+  @override
+  Future<void> retry() async {}
+
+  @override
+  Future<void> close() async {}
+}
+
+class _QuietTopic implements LiveTopicSubscription {
+  _QuietTopic(this.topic);
+
+  @override
+  final String topic;
+
+  @override
+  final Stream<LiveTopicEvent> events = Stream.multi((_) {});
+
+  @override
+  Future<void> cancel() async {}
+}
 
 /// A collection cache holding [items], whose watch stays open, as Drift's
 /// does. Nothing else of it is read here.
@@ -290,6 +348,8 @@ void main() {
   /// invitees with, and a create writes the event here as `ev_local`.
   /// [collection] is the session's collection cache, which the Offer games
   /// page lists, and [games] the games server, which a game's page reads.
+  /// [chat] is the server's event chat client, and [liveTopics] the session's
+  /// live topics.
   Future<void> pumpHome(
     WidgetTester tester, {
     int events = 1,
@@ -315,6 +375,9 @@ void main() {
     EventCheckInRemoteDataSource? checkIns,
     GameCollectionRepository? collection,
     GamesRemoteDataSource? games,
+    EventChatRemoteDataSource? chat,
+    LiveTopics? liveTopics,
+    DependencyContainer? rootContainer,
   }) async {
     when(repository.watchAttendingEventListItems).thenAnswer(
       (_) =>
@@ -428,6 +491,8 @@ void main() {
       eventCheckInRemoteDataSource: checkIns,
       gameCollectionRepository: collection,
       gamesRemoteDataSource: games,
+      eventChatRemoteDataSource: chat,
+      liveTopics: liveTopics,
     );
     if (lease != null) {
       active.container.registerSingleton<SessionLease>(lease);
@@ -440,7 +505,9 @@ void main() {
       const Stream<AppBootstrapState>.empty(),
       initialState: const AppBootstrapReady(),
     );
-    await tester.pumpWidget(BgeApp(bootstrapCubit: cubit));
+    await tester.pumpWidget(
+      BgeApp(bootstrapCubit: cubit, rootContainer: rootContainer),
+    );
     await tester.pumpAndSettle();
   }
 
@@ -1125,6 +1192,165 @@ void main() {
           expect(guard.asked, ['u1', 'u1', 'u1']);
         },
       );
+    });
+
+    group('its chat (#1128)', () {
+      final button = find.byKey(EventDetailScreen.chatKey);
+
+      GoRouter routerOf(WidgetTester tester) =>
+          tester.widget<MaterialApp>(find.byType(MaterialApp)).routerConfig!
+              as GoRouter;
+
+      /// What the cache holds for e-0 on two dates, with the viewer its host.
+      Stream<EventDetail?> twoDates() {
+        final me = _hosting('e-0');
+        final item = _upcoming('e-0');
+        final first = item.occurrences.single;
+        return Stream.multi(
+          (cache) => cache.add(
+            EventDetail(
+              snapshot: EventSnapshot(
+                event: item.event,
+                occurrences: [
+                  first,
+                  first.copyWith(
+                    id: 'o-2',
+                    startDate: first.startDate!.add(const Duration(days: 7)),
+                    sortOrder: 1,
+                  ),
+                ],
+                attendees: [me],
+              ),
+              attendance: me,
+            ),
+          ),
+        );
+      }
+
+      testWidgets('the button opens it over the event, on the live topic, and '
+          'Back returns', (tester) async {
+        final history = FakeBrowserHistory.install(tester);
+        final chat = _EmptyChat();
+        final topics = _QuietTopics();
+        await pumpHome(
+          tester,
+          chat: chat,
+          liveTopics: topics,
+          attendance: _hosting('e-0'),
+        );
+        await openTheOverview(tester);
+        await openRow(tester, 'e-0');
+
+        await tester.ensureVisible(button);
+        await tester.tap(button);
+        await tester.pumpAndSettle();
+
+        expect(find.byType(EventChatScreen), findsOneWidget);
+        expect(history.locations.last, AppRoutes.eventChatOf('e-0'));
+        expect(chat.reads.first, (eventId: 'e-0', date: null));
+        expect(topics.followed, hasLength(1));
+        expect(topics.followed.single, contains('e-0'));
+
+        await tester.pageBack();
+        await tester.pumpAndSettle();
+        expect(find.byType(EventChatScreen), findsNothing);
+        expect(find.byType(EventDetailScreen), findsOneWidget);
+      });
+
+      testWidgets('a household owner who is not on the event sees no button', (
+        tester,
+      ) async {
+        await pumpHome(
+          tester,
+          chat: _EmptyChat(),
+          withHouseholds: true,
+          householdRole: HouseholdRole.householdOwner,
+        );
+        await openTheOverview(tester);
+        await openRow(tester, 'e-0');
+
+        expect(find.byKey(EventDetailScreen.datesKey), findsOneWidget);
+        expect(button, findsNothing);
+      });
+
+      testWidgets('a server with no chat client has no button, and a link to '
+          'the chat says there is none', (tester) async {
+        await pumpHome(tester, attendance: _hosting('e-0'));
+        await openTheOverview(tester);
+        await openRow(tester, 'e-0');
+        expect(button, findsNothing);
+
+        routerOf(tester).go(AppRoutes.eventChatOf('e-0'));
+        await tester.pumpAndSettle();
+        expect(find.byKey(EventChatScreen.closedKey), findsOneWidget);
+      });
+
+      testWidgets('Enter sends nothing while the platform says an input '
+          'method is composing', (tester) async {
+        final monitor = _InputMethod();
+        final root = DependencyContainerImpl()
+          ..registerSingleton<InputMethodMonitor>(monitor);
+        addTearDown(root.dispose);
+        final chat = _EmptyChat();
+        await pumpHome(
+          tester,
+          chat: chat,
+          attendance: _hosting('e-0'),
+          rootContainer: root,
+        );
+        routerOf(tester).go(AppRoutes.eventChatOf('e-0'));
+        await tester.pumpAndSettle();
+        await tester.enterText(find.byType(TextField), 'にほん');
+
+        monitor.composing = true;
+        await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+        await tester.pump();
+
+        expect(
+          tester.widget<TextField>(find.byType(TextField)).controller!.text,
+          'にほん',
+        );
+      });
+
+      testWidgets('choosing a date replaces the location, adds no history '
+          'entry, and keeps the page', (tester) async {
+        final history = FakeBrowserHistory.install(tester);
+        final chat = _EmptyChat();
+        await pumpHome(tester, chat: chat, detailCache: twoDates());
+        await openTheOverview(tester);
+        await openRow(tester, 'e-0');
+        await tester.ensureVisible(button);
+        await tester.tap(button);
+        await tester.pumpAndSettle();
+        final entries = history.allLocations.length;
+        await tester.enterText(find.byType(TextField), 'half a thought');
+
+        await tester.tap(find.byTooltip('Messages shown: All dates'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byType(MenuItemButton).last);
+        await tester.pumpAndSettle();
+
+        expect(
+          history.locations.last,
+          AppRoutes.eventChatOf('e-0', date: 'o-2'),
+        );
+        expect(history.allLocations, hasLength(entries));
+        expect(chat.reads.map((read) => read.date), [null, 'o-2']);
+        expect(find.text('half a thought'), findsOneWidget);
+
+        await tester.pageBack();
+        await tester.pumpAndSettle();
+        expect(find.byType(EventDetailScreen), findsOneWidget);
+      });
+
+      testWidgets('a link opens it on its date', (tester) async {
+        final chat = _EmptyChat();
+        await pumpHome(tester, chat: chat, detailCache: twoDates());
+        routerOf(tester).go(AppRoutes.eventChatOf('e-0', date: 'o-2'));
+        await tester.pumpAndSettle();
+
+        expect(chat.reads.map((read) => read.date), ['o-2']);
+      });
     });
 
     group('editing it (#500)', () {

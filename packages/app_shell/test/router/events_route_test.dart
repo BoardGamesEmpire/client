@@ -17,6 +17,8 @@ Key _groupKey(String segment) => Key('events_route.group_$segment');
 Key _detailKey(String eventId) => Key('events_route.detail_$eventId');
 Key _availabilityKey(String eventId) =>
     Key('events_route.availability_$eventId');
+Key _chatKey(String eventId, String? date) =>
+    Key('events_route.chat_${eventId}_$date');
 Key _editKey(String eventId) => Key('events_route.edit_$eventId');
 Key _dateKey(String eventId, String occurrenceId) =>
     Key('events_route.date_${eventId}_$occurrenceId');
@@ -50,6 +52,7 @@ void main() {
     bool withBuilders = true,
     bool withDetailBuilder = true,
     bool withAvailabilityBuilder = true,
+    bool withChatBuilder = true,
     bool withEditBuilder = true,
     bool withDateBuilder = true,
     bool withDateRulesBuilder = true,
@@ -82,6 +85,10 @@ void main() {
       eventAvailabilityBuilder: withBuilders && withAvailabilityBuilder
           ? (_, eventId) =>
                 Scaffold(body: SizedBox(key: _availabilityKey(eventId)))
+          : null,
+      eventChatBuilder: withBuilders && withChatBuilder
+          ? (_, eventId, date) =>
+                Scaffold(body: SizedBox(key: _chatKey(eventId, date)))
           : null,
       eventEditBuilder: withBuilders && withEditBuilder
           ? (_, eventId) => Scaffold(body: SizedBox(key: _editKey(eventId)))
@@ -439,6 +446,43 @@ void main() {
 
       expect(find.byType(NotYetAvailableScreen), findsOneWidget);
       expect(find.byKey(_availabilityKey('e1')), findsNothing);
+    });
+
+    testWidgets('/events/e1/chat builds the chat over the detail, on the date '
+        'it names (#1128)', (tester) async {
+      final router = await pumpRouter(tester);
+
+      router.go(AppRoutes.eventChatOf('e1'));
+      await tester.pumpAndSettle();
+      expect(AppRoutes.eventChatOf('e1'), '/events/e1/chat');
+      expect(find.byKey(_chatKey('e1', null)), findsOneWidget);
+
+      router.pop();
+      await tester.pumpAndSettle();
+      expect(find.byKey(_detailKey('e1')), findsOneWidget);
+      expect(find.byKey(_chatKey('e1', null)), findsNothing);
+
+      router.go(AppRoutes.eventChatOf('e1', date: 'o1'));
+      await tester.pumpAndSettle();
+      expect(
+        AppRoutes.eventChatOf('e1', date: 'o1'),
+        '/events/e1/chat?date=o1',
+      );
+      expect(find.byKey(_chatKey('e1', 'o1')), findsOneWidget);
+
+      // Encoded, so neither id can be read as more of the location.
+      router.go(AppRoutes.eventChatOf('a/b', date: 'c&d'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(_chatKey('a/b', 'c&d')), findsOneWidget);
+    });
+
+    testWidgets('the chat falls back without a builder', (tester) async {
+      final router = await pumpRouter(tester, withChatBuilder: false);
+
+      router.go(AppRoutes.eventChatOf('e1'));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(NotYetAvailableScreen), findsOneWidget);
     });
 
     testWidgets('/events/e1/edit builds the edit page', (tester) async {

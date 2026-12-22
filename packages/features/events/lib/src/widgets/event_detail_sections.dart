@@ -41,6 +41,7 @@ class EventDetailHeader extends StatelessWidget {
     required this.now,
     this.householdName,
     this.role,
+    this.onOpenChat,
     super.key,
   });
 
@@ -57,6 +58,9 @@ class EventDetailHeader extends StatelessWidget {
 
   /// The viewer's role at the event, from their own row on the roster.
   final EventRole? role;
+
+  /// Opens the event's chat (#1128), or null where the viewer has none.
+  final VoidCallback? onOpenChat;
 
   @override
   Widget build(BuildContext context) {
@@ -145,6 +149,16 @@ class EventDetailHeader extends StatelessWidget {
             child: Text(
               key: EventDetailScreen.roleKey,
               l10n.eventsDetailYourRole(rolePhrase),
+            ),
+          ),
+        if (onOpenChat != null)
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: OutlinedButton.icon(
+              key: EventDetailScreen.chatKey,
+              onPressed: onOpenChat,
+              icon: const Icon(Icons.forum_outlined),
+              label: Text(l10n.eventsChatOpen),
             ),
           ),
       ],

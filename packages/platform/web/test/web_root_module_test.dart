@@ -54,6 +54,13 @@ class _FixedDeviceInfoReader implements DeviceInfoReader {
   Map<String, String> read() => _info;
 }
 
+class _FakeInputMethodMonitor implements InputMethodMonitor {
+  const _FakeInputMethodMonitor();
+
+  @override
+  bool get composing => false;
+}
+
 class _FakeExportSink implements UserDataExportSink {
   const _FakeExportSink();
 
@@ -265,6 +272,30 @@ void main() {
       );
 
       expect(container.isRegistered<PluginArtifactPicker>(), isFalse);
+    });
+  });
+
+  group('InputMethodMonitor registration (#1128)', () {
+    test('registers the monitor the browser-only composition passes in, and '
+        'none otherwise', () async {
+      final container = DependencyContainerImpl();
+      final without = DependencyContainerImpl();
+      addTearDown(container.dispose);
+      addTearDown(without.dispose);
+      const monitor = _FakeInputMethodMonitor();
+
+      await registerWebRootModule(
+        container,
+        buildInfoReader: const _StubBuildInfoReader(_info),
+        inputMethodMonitor: monitor,
+      );
+      await registerWebRootModule(
+        without,
+        buildInfoReader: const _StubBuildInfoReader(_info),
+      );
+
+      expect(container.get<InputMethodMonitor>(), same(monitor));
+      expect(without.isRegistered<InputMethodMonitor>(), isFalse);
     });
   });
 
