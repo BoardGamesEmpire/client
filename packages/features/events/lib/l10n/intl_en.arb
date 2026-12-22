@@ -284,9 +284,9 @@
   "@eventsRsvpNotGoingTitle": {
     "description": "Title of the dialog that opens when the user taps Not going among their own answer chips on an event's screen, asking them to confirm that answer before it is sent."
   },
-  "eventsRsvpNotGoingBody": "Nominations of games you're bringing will be paused, and those games will come off every date still to come. Your votes stop counting. Saying you're coming later brings the nominations back, but not the games.",
+  "eventsRsvpNotGoingBody": "Nominations of games you offered will be paused, and those games will come off every date still to come. Your votes stop counting. Saying you're coming later brings the nominations back, but not the games.",
   "@eventsRsvpNotGoingBody": {
-    "description": "Body of the Not going dialog on an event's screen. Says four things, and a translation must keep all four: nominations of the games the user is bringing are paused, whoever made them; those games are taken off each of the event's dates that hasn't happened yet; the user's votes no longer count; and answering Going or Maybe later brings the nominations back, but does not put the games back on those dates."
+    "description": "Body of the Not going dialog on an event's screen. Says four things, and a translation must keep all four: nominations of the games the user offered are paused, whoever made them; those games are taken off each of the event's dates that hasn't happened yet; the user's votes no longer count; and answering Going or Maybe later brings the nominations back, but does not put the games back on those dates."
   },
   "eventsRsvpNotGoingKeep": "Keep my answer",
   "@eventsRsvpNotGoingKeep": {
@@ -342,11 +342,11 @@
   },
   "eventsAttendeeSomeone": "this person",
   "@eventsAttendeeSomeone": {
-    "description": "Stands in for a person's name, inside another sentence, in the who's-coming section's menus, dialogs and banners on an event's screen, when the person has no name the app can show. It goes in place of {name} in the other eventsAttendee… strings where the name falls mid-sentence, so it is lower case where the language allows, on the Games tab in eventsGamesPersonLeftOut, eventsTakeBackTheirsConfirmTitle and the eventsGamesTheirs… banners (eventsGamesTheirsTakenBack and the eventsGamesTheirsStillSupplies… ones), and in its Nominations section in eventsNominatedBy, eventsNominationFrom and eventsNominationPaused. It also names the person an invite is to, in the banner eventsInviteSent and in the Invites section's eventsInviteRevokeFor, eventsInviteWithdrawFor, eventsInviteRevokeTitle and eventsInviteWithdrawTitle. Where a sentence starts with the person, eventsAttendeeSomeoneStart is used instead."
+    "description": "Stands in for a person's name, inside another sentence, in the who's-coming section's menus, dialogs and banners on an event's screen, when the person has no name the app can show. It goes in place of {name} in the other eventsAttendee… strings where the name falls mid-sentence, so it is lower case where the language allows, on the Games tab in eventsGamesTheirs, eventsGamesPersonLeftOut, eventsTakeBackTheirsConfirmTitle and the eventsGamesTheirs… banners (eventsGamesTheirsTakenBack and the eventsGamesTheirsStillSupplies… ones), and in its Nominations section in eventsNominatedBy, eventsNominationFrom and eventsNominationPaused. It also names the person an invite is to, in the banner eventsInviteSent and in the Invites section's eventsInviteRevokeFor, eventsInviteWithdrawFor, eventsInviteRevokeTitle and eventsInviteWithdrawTitle. Where a sentence starts with the person, eventsAttendeeSomeoneStart is used instead."
   },
   "eventsAttendeeSomeoneStart": "This person",
   "@eventsAttendeeSomeoneStart": {
-    "description": "Stands in for a person's name where a sentence on an event's screen starts with them, when the person has no name the app can show: the same as eventsAttendeeSomeone, written as a sentence's first words. It goes in place of {name} in eventsAttendeeRemoveGone and eventsAttendeeAnswerGone, and names the person an invite is to on its row in the Invites section (eventsInvitesTitle). On the Games tab it goes in place of {name} in eventsGamesTheirs and eventsLineupBrings, and names that person on their chip in the Whose games list (eventsGamesPeopleTitle) and under the search field while their games are kept. In the who-voted list of a nominated game it goes in place of {name} in eventsVoterLine and eventsVoterLineNotCounting."
+    "description": "Stands in for a person's name where a sentence on an event's screen starts with them, when the person has no name the app can show: the same as eventsAttendeeSomeone, written as a sentence's first words. It goes in place of {name} in eventsAttendeeRemoveGone and eventsAttendeeAnswerGone, and names the person an invite is to on its row in the Invites section (eventsInvitesTitle). On the Games tab it goes in place of {name} in eventsLineupBrings, and names that person on their chip in the Whose games list (eventsGamesPeopleTitle) and under the search field while their games are kept. In the who-voted list of a nominated game it goes in place of {name} in eventsVoterLine and eventsVoterLineNotCounting."
   },
   "eventsAttendeeActions": "Actions for {name}",
   "@eventsAttendeeActions": {
@@ -372,9 +372,9 @@
       }
     }
   },
-  "eventsAttendeeRemoveBody": "Nominations of games {name} is bringing will be paused, and those games will come off every date still to come. Their votes stop counting. Inviting them back brings the nominations back once they accept, but not the games.",
+  "eventsAttendeeRemoveBody": "Nominations of games {name} offered will be paused, and those games will come off every date still to come. Their votes stop counting. Inviting them back brings the nominations back once they accept, but not the games.",
   "@eventsAttendeeRemoveBody": {
-    "description": "Body of the remove dialog on an event's screen. Says four things, and a translation must keep all four: nominations of the games the person is bringing are paused, whoever made them; those games are taken off each of the event's dates that hasn't happened yet; the person's votes no longer count; and inviting them to the event again brings the nominations back once they accept the invite, but does not put the games back on those dates. Nominations the person made of games other people are bringing stay open, so it doesn't mention them.",
+    "description": "Body of the remove dialog on an event's screen. Says four things, and a translation must keep all four: nominations of the games the person offered are paused, whoever made them; those games are taken off each of the event's dates that hasn't happened yet; the person's votes no longer count; and inviting them to the event again brings the nominations back once they accept the invite, but does not put the games back on those dates. Nominations the person made of games other people offered stay open, so it doesn't mention them.",
     "placeholders": {
       "name": {
         "type": "String",
@@ -400,9 +400,9 @@
       }
     }
   },
-  "eventsAttendeeNotGoingBody": "Nominations of games {name} is bringing will be paused, and those games will come off every date still to come. Their votes stop counting. Changing the answer back brings the nominations back, but not the games.",
+  "eventsAttendeeNotGoingBody": "Nominations of games {name} offered will be paused, and those games will come off every date still to come. Their votes stop counting. Changing the answer back brings the nominations back, but not the games.",
   "@eventsAttendeeNotGoingBody": {
-    "description": "Body of that Not going dialog. Says four things, and a translation must keep all four: nominations of the games the person is bringing are paused, whoever made them; those games are taken off each of the event's dates that hasn't happened yet; the person's votes no longer count; and changing their answer to Going or Maybe later brings the nominations back, but does not put the games back on those dates.",
+    "description": "Body of that Not going dialog. Says four things, and a translation must keep all four: nominations of the games the person offered are paused, whoever made them; those games are taken off each of the event's dates that hasn't happened yet; the person's votes no longer count; and changing their answer to Going or Maybe later brings the nominations back, but does not put the games back on those dates.",
     "placeholders": {
       "name": {
         "type": "String",
@@ -822,13 +822,13 @@
       }
     }
   },
-  "eventsGamesYours": "You're bringing this",
+  "eventsGamesYours": "You offered this",
   "@eventsGamesYours": {
     "description": "The status line of a game's row in the games pool on the Games tab of an event's screen, and a line of its quick look, the pop-up the row opens: the user offered to bring it. Where the row also says the game is nominated, eventsPoolStatusNominated takes its place. Also under the game's name in the list Add a game opens on the Lineup sub-tab (eventsLineupPickTitle)."
   },
-  "eventsGamesTheirs": "{name} is bringing this",
+  "eventsGamesTheirs": "Offered by {name}",
   "@eventsGamesTheirs": {
-    "description": "The status line of a game's row in the games pool on the Games tab of an event's screen, and a line of its quick look, the pop-up the row opens: someone else offered to bring it. Where the row also says the game is nominated, eventsPoolStatusNominated takes its place. Also under the game's name in the list Add a game opens on the Lineup sub-tab (eventsLineupPickTitle). {name} is the person's name, or eventsAttendeeSomeoneStart for someone with none.",
+    "description": "The status line of a game's row in the games pool on the Games tab of an event's screen, and a line of its quick look, the pop-up the row opens: someone else offered to bring it. Where the row also says the game is nominated, eventsPoolStatusNominated takes its place. Also under the game's name in the list Add a game opens on the Lineup sub-tab (eventsLineupPickTitle). {name} is the person's name, or eventsAttendeeSomeone for someone with none, as it falls mid-sentence.",
     "placeholders": {
       "name": {
         "type": "String",
@@ -1512,7 +1512,7 @@
     "placeholders": {
       "who": {
         "type": "String",
-        "example": "Ada is bringing this"
+        "example": "Offered by Ada"
       }
     }
   },
@@ -1522,23 +1522,53 @@
     "placeholders": {
       "who": {
         "type": "String",
-        "example": "Ada is bringing this"
+        "example": "Offered by Ada"
       }
     }
   },
-  "eventsQuickLookOpenGame": "View game",
-  "@eventsQuickLookOpenGame": {
-    "description": "Button at the foot of the quick look, the pop-up a game's row opens on the Games tab of an event's screen: it opens the game's own page, about the game rather than its place in this event. Screen readers hear eventsQuickLookOpenGameNamed instead."
-  },
-  "eventsQuickLookOpenGameNamed": "View game: {title}",
-  "@eventsQuickLookOpenGameNamed": {
-    "description": "eventsQuickLookOpenGame as a screen reader reads it, naming the game whose page it opens. It starts with the button's visible text.",
+  "eventsQuickLookPlayTime": "Play time {duration}",
+  "@eventsQuickLookPlayTime": {
+    "description": "The play time in a line of the quick look, the pop-up a game's row opens on the Games tab of an event's screen, after the players, so a reader knows what the duration is (#1280). The duration is already a play time, abbreviated, for example '30–45 min', which gives 'Play time 30–45 min', or a lower bound such as '30 min+'; an upper bound has its own string, eventsQuickLookPlayTimeUpTo. Matches the catalog quick look's catalogPlayTimeFact. Screen readers hear eventsQuickLookPlayTimeSpoken instead.",
     "placeholders": {
-      "title": {
+      "duration": {
         "type": "String",
-        "example": "Catan"
+        "example": "30–45 min"
       }
     }
+  },
+  "eventsQuickLookPlayTimeUpTo": "Play time up to {duration}",
+  "@eventsQuickLookPlayTimeUpTo": {
+    "description": "eventsQuickLookPlayTime for a game with only its longest play time known, as in 'Play time up to 2 hr'. Its own string, so the bound reads as part of the phrase rather than as the start of a new one. The duration is already a play time, abbreviated.",
+    "placeholders": {
+      "duration": {
+        "type": "String",
+        "example": "2 hr"
+      }
+    }
+  },
+  "eventsQuickLookPlayTimeSpoken": "Play time, {duration}",
+  "@eventsQuickLookPlayTimeSpoken": {
+    "description": "eventsQuickLookPlayTime as a screen reader reads it: the label, a pause, then the play time in words, for example 'Play time, 30 to 45 minutes' or 'Play time, 30 minutes or more'; an upper bound has its own string, eventsQuickLookPlayTimeUpToSpoken.",
+    "placeholders": {
+      "duration": {
+        "type": "String",
+        "example": "30 to 45 minutes"
+      }
+    }
+  },
+  "eventsQuickLookPlayTimeUpToSpoken": "Play time, up to {duration}",
+  "@eventsQuickLookPlayTimeUpToSpoken": {
+    "description": "eventsQuickLookPlayTimeUpTo as a screen reader reads it: the label, a pause, then the bound, for example 'Play time, up to 2 hours'. The duration is already a play time, in words.",
+    "placeholders": {
+      "duration": {
+        "type": "String",
+        "example": "2 hours"
+      }
+    }
+  },
+  "eventsQuickLookTitleLinkHint": "Opens the game's page",
+  "@eventsQuickLookTitleLinkHint": {
+    "description": "What a screen reader says after a game's title at the top of its quick look, the pop-up a game's row opens on the Games tab of an event's screen, where the title is a link: pressing it opens the game's own page, about the game rather than its place in this event (#1279)."
   },
   "eventsQuickLookOpenLineupGame": "See in lineup",
   "@eventsQuickLookOpenLineupGame": {
@@ -2516,24 +2546,168 @@
   "@eventsVoteNoteSave": {
     "description": "Button in the vote's note dialog (eventsVoteNoteTitle) that sends the note, with the user's vote as it stands, to the server. An empty field removes the note."
   },
-  "eventsVotersOpen": "Who voted ({count})",
-  "@eventsVotersOpen": {
-    "description": "Button in the quick look of a nominated game, the pop-up its row opens in the Nominations section of an event's Games tab, once anyone has voted on it. Opens a list of who voted and how (eventsVotersTitle). {count} is how many votes it has, those that don't count included. Screen readers hear eventsVotersOpenNamed instead.",
+  "eventsVoteGroupHeading": "{vote} ({count})",
+  "@eventsVoteGroupHeading": {
+    "description": "Who voted on a nominated game is shown in the quick look of a nominated game, the pop-up its row opens in the Nominations section of an event's Games tab, grouped by vote: the heading of one group, the votes for one choice that count. {vote} is eventsVoteFor, eventsVoteInterested, eventsVoteAgainst or eventsVoteUnknown; {count} how many votes the group holds. The voters' names are under it (eventsVoteNames2 and the rest). Screen readers hear eventsVoteGroupSpoken instead.",
     "placeholders": {
+      "vote": {
+        "type": "String",
+        "example": "For"
+      },
       "count": {
         "type": "int",
         "example": "3"
       }
     }
   },
-  "eventsVotersOpenNamed": "{count, plural, =1{Who voted on {title}: 1 vote} other{Who voted on {title}: {count} votes}}",
-  "@eventsVotersOpenNamed": {
-    "description": "eventsVotersOpen as a screen reader reads it, naming the game, since every nominated game with votes has its own, and saying the count in words rather than in brackets.",
+  "eventsVoteGroupSpoken": "{count, plural, =1{{vote}, 1 vote: {names}} other{{vote}, {count} votes: {names}}}",
+  "@eventsVoteGroupSpoken": {
+    "description": "eventsVoteGroupHeading as a screen reader reads it, with the names under it, as one item: the choice, how many voted for it, and who. {names} is the names line (eventsVoteNames2 and the rest).",
     "placeholders": {
       "count": {
         "type": "int",
         "example": "3"
       },
+      "vote": {
+        "type": "String",
+        "example": "For"
+      },
+      "names": {
+        "type": "String",
+        "example": "You, Ada and Bo"
+      }
+    }
+  },
+  "eventsVoteGroupNotCounting": "Don't count ({count})",
+  "@eventsVoteGroupNotCounting": {
+    "description": "Who voted on a nominated game is shown in the quick look of a nominated game, the pop-up its row opens in the Nominations section of an event's Games tab, grouped by vote: the heading of the last group, the votes that don't count, whatever their choice, so that the counts of the For, Interested and Against groups match the tally. {count} is how many. Each name under it says the vote (eventsVoteNameWithVote), and eventsVoteGroupNotCountingReason says why. Screen readers hear eventsVoteGroupNotCountingSpoken instead.",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "1"
+      }
+    }
+  },
+  "eventsVoteGroupNotCountingSpoken": "{count, plural, =1{1 vote doesn't count: {names}} other{{count} votes don't count: {names}}}",
+  "@eventsVoteGroupNotCountingSpoken": {
+    "description": "eventsVoteGroupNotCounting as a screen reader reads it, with the names under it, as one item. {names} is the names line, each name with its vote (eventsVoteNameWithVote).",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "1"
+      },
+      "names": {
+        "type": "String",
+        "example": "Cara (For)"
+      }
+    }
+  },
+  "eventsVoteGroupNotCountingReason": "Their voter has left, or this event doesn't count them yet.",
+  "@eventsVoteGroupNotCountingReason": {
+    "description": "Under the names of the group of votes that don't count (eventsVoteGroupNotCounting), saying why: the person who cast a vote is no longer on the event, or the event's rules don't count it yet, for example until they say they're coming or offer a game."
+  },
+  "eventsVoteNameWithVote": "{name} ({vote})",
+  "@eventsVoteNameWithVote": {
+    "description": "One voter in the group of votes that don't count (eventsVoteGroupNotCounting), with the choice they made, since that group holds every choice. {name} is the voter's name, eventsVoterYou for the user, or eventsAttendeeSomeoneStart or eventsAttendeeSomeone for someone with no name the app can show. {vote} is eventsVoteFor, eventsVoteAgainst, eventsVoteInterested or eventsVoteUnknown.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "Cara"
+      },
+      "vote": {
+        "type": "String",
+        "example": "For"
+      }
+    }
+  },
+  "eventsVoteNames2": "{a} and {b}",
+  "@eventsVoteNames2": {
+    "description": "The names under a vote group's heading (eventsVoteGroupHeading), when it holds two votes. Each name is the voter's, eventsVoterYou for the user, eventsAttendeeSomeoneStart for someone with no name the app can show where the line starts with them, else eventsAttendeeSomeone.",
+    "placeholders": {
+      "a": {
+        "type": "String",
+        "example": "You"
+      },
+      "b": {
+        "type": "String",
+        "example": "Ada"
+      }
+    }
+  },
+  "eventsVoteNames3": "{a}, {b} and {c}",
+  "@eventsVoteNames3": {
+    "description": "eventsVoteNames2 for a group of three votes.",
+    "placeholders": {
+      "a": {
+        "type": "String",
+        "example": "You"
+      },
+      "b": {
+        "type": "String",
+        "example": "Ada"
+      },
+      "c": {
+        "type": "String",
+        "example": "Bo"
+      }
+    }
+  },
+  "eventsVoteNames4": "{a}, {b}, {c} and {d}",
+  "@eventsVoteNames4": {
+    "description": "eventsVoteNames2 for a group of four votes, all named, since a fourth name takes no more room than saying there is one more.",
+    "placeholders": {
+      "a": {
+        "type": "String",
+        "example": "You"
+      },
+      "b": {
+        "type": "String",
+        "example": "Ada"
+      },
+      "c": {
+        "type": "String",
+        "example": "Bo"
+      },
+      "d": {
+        "type": "String",
+        "example": "Cara"
+      }
+    }
+  },
+  "eventsVoteNamesMore": "{count, plural, other{{a}, {b}, {c} and {count} more}}",
+  "@eventsVoteNamesMore": {
+    "description": "eventsVoteNames2 for a group of five or more votes: three names, and how many more voted the same way. {count} is at least 2, so English needs only the other form; a plural so that languages whose words change with the number can say it. View all (eventsVotesViewAll) lists every name.",
+    "placeholders": {
+      "a": {
+        "type": "String",
+        "example": "You"
+      },
+      "b": {
+        "type": "String",
+        "example": "Ada"
+      },
+      "c": {
+        "type": "String",
+        "example": "Bo"
+      },
+      "count": {
+        "type": "int",
+        "example": "4"
+      }
+    }
+  },
+  "eventsVotesNone": "No votes yet.",
+  "@eventsVotesNone": {
+    "description": "In the quick look of a nominated game, the pop-up its row opens in the Nominations section of an event's Games tab, in place of who voted, while nobody has voted on it."
+  },
+  "eventsVotesViewAll": "View all",
+  "@eventsVotesViewAll": {
+    "description": "Button under who voted, grouped by vote, in the quick look of a nominated game, the pop-up its row opens in the Nominations section of an event's Games tab. Opens the full list of who voted and how, with the notes they left (eventsVotersTitle). Shown only where the groups leave names out or a vote has a note. Screen readers hear eventsVotesViewAllNamed instead."
+  },
+  "eventsVotesViewAllNamed": "View all votes on {title}",
+  "@eventsVotesViewAllNamed": {
+    "description": "eventsVotesViewAll as a screen reader reads it, naming the game, so that several read apart. {title} is the game's title, with its subtitle where it has one (#920). It starts with the button's visible text.",
+    "placeholders": {
       "title": {
         "type": "String",
         "example": "Catan"
@@ -2542,7 +2716,7 @@
   },
   "eventsVotersTitle": "Who voted on {title}",
   "@eventsVotersTitle": {
-    "description": "Heading of the list, opened from eventsVotersOpen, of each vote on a nominated game: who cast it and how, with the note they left under it. Also the list's name to a screen reader as it opens. {title} is the game's title, with its subtitle where it has one (#920).",
+    "description": "Heading of the list, opened from eventsVotesViewAll, of each vote on a nominated game: who cast it and how, with the note they left under it. Also the list's name to a screen reader as it opens. {title} is the game's title, with its subtitle where it has one (#920).",
     "placeholders": {
       "title": {
         "type": "String",
@@ -2588,11 +2762,11 @@
   },
   "eventsVotersNotCountingCountsOnly": "Some votes don't count: their voter has left, or this event doesn't count them yet.",
   "@eventsVotersNotCountingCountsOnly": {
-    "description": "eventsVotersNotCountingNote for the who-voted list (eventsVotersTitle) when it shows only how many votes are for, against and interested, because who voted isn't shown to this user (eventsVotersHidden): no vote is drawn, so none is crossed out. Shown only when a vote doesn't count, so that the count on the button that opened the list (eventsVotersOpen), which includes those votes, is explained beside a smaller total. A vote doesn't count when the person who cast it is no longer on the event, or when the event's rules don't count it yet: for example, until they say they're coming or offer a game."
+    "description": "In the quick look of a nominated game, the pop-up its row opens in the Nominations section of an event's Games tab, above eventsVotersHidden, where who voted isn't shown to this user: some votes cast on it don't count, so the tally above counts fewer votes than were cast. Shown only when a vote doesn't count. A vote doesn't count when the person who cast it is no longer on the event, or when the event's rules don't count it yet: for example, until they say they're coming or offer a game."
   },
   "eventsVotersHidden": "Who voted isn't shown to you.",
   "@eventsVotersHidden": {
-    "description": "In the who-voted list (eventsVotersTitle) in place of the votes, under how many votes are for, against and interested, when the server won't show this user who is on the event, and so who voted."
+    "description": "In the quick look of a nominated game, the pop-up its row opens in the Nominations section of an event's Games tab, in place of who voted, under the tally of how many votes are for, against and interested, when the server won't show this user who is on the event, and so who voted (#1283)."
   },
   "eventsOfferTitle": "Offer games",
   "@eventsOfferTitle": {

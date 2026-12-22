@@ -531,13 +531,6 @@ const Map<String, List<String>> _allowlist = {
   'packages/testing/support/lib/src/images/image_host.dart': ['color'],
   // Decodes captured pixels into colours; none is a design colour.
   'packages/testing/support/lib/src/widgets/pixels.dart': ['color'],
-  // The quick look's linked title is a heading and a link, which
-  // `BgeHeading`'s text can't be. iOS and Android hear both from one node;
-  // on the web and the desktops a node has one role, so there a heading node
-  // holds the link node, as HTML's `<h1><a>` does (#1101, #798).
-  'packages/features/catalog/lib/src/quick_look/quick_look_layout.dart': [
-    'raw-heading',
-  ],
 };
 
 // This list started at seven entries covering most of the token package, and

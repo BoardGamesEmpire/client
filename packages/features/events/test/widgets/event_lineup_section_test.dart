@@ -136,7 +136,7 @@ void main() {
   /// What each lineup removal throws, while set (#520).
   Object? removeFailure;
 
-  /// Each game page a quick look's View game asked for, by the game's id.
+  /// Each game page a quick look's title asked for, by the game's id.
   final openedGames = <String>[];
 
   // The viewer, Ada, and someone with no name, in the roster's order.
@@ -997,10 +997,10 @@ void main() {
       // Every copy in the pool, named with who brings it.
       expect(picker, findsOneWidget);
       expect(inPick('o-1', 'Catan'), findsOneWidget);
-      expect(inPick('o-1', "You're bringing this"), findsOneWidget);
+      expect(inPick('o-1', 'You offered this'), findsOneWidget);
       expect(inPick('o-2', 'Azul'), findsOneWidget);
-      expect(inPick('o-2', 'Ada is bringing this'), findsOneWidget);
-      expect(inPick('o-3', 'This person is bringing this'), findsOneWidget);
+      expect(inPick('o-2', 'Offered by Ada'), findsOneWidget);
+      expect(inPick('o-3', 'Offered by this person'), findsOneWidget);
 
       await tester.tap(pick('o-2'));
       await animate(tester);
@@ -1067,7 +1067,7 @@ void main() {
       final spoken = tester.getSemantics(pick('o-2'));
       expect(spoken, isSemantics(isEnabled: false));
       expect(spoken.label, contains('Azul'));
-      expect(spoken.label, contains('Ada is bringing this'));
+      expect(spoken.label, contains('Offered by Ada'));
       expect(spoken.label, contains("Whoever brings it isn't going"));
       expect(tester.widget<ListTile>(pick('o-1')).enabled, isTrue);
 
@@ -2010,8 +2010,8 @@ void main() {
       // No write is offered on the lineup.
       expect(find.byKey(EventDetailScreen.quickLookNominateKey), findsNothing);
 
-      // View game opens the game's page.
-      final openGame = find.byKey(EventDetailScreen.quickLookOpenGameKey);
+      // The title opens the game's page.
+      final openGame = find.byKey(EventDetailScreen.quickLookTitleLinkKey);
       await tester.ensureVisible(openGame);
       await tester.pump();
       expect(openGame, findsOneWidget);
@@ -2035,12 +2035,12 @@ void main() {
       expect(find.textContaining('Note:'), findsNothing);
     });
 
-    testWidgets("View game opens the game's page", (tester) async {
+    testWidgets("the title opens the game's page", (tester) async {
       lineupAnswer = (_) => [_lineupGame('l-1')];
 
       await showLineup(tester);
       await openQuickLook(tester, 'l-1');
-      final openGame = find.byKey(EventDetailScreen.quickLookOpenGameKey);
+      final openGame = find.byKey(EventDetailScreen.quickLookTitleLinkKey);
       await tester.ensureVisible(openGame);
       await tester.pump();
       await tester.tap(openGame);
@@ -2072,7 +2072,7 @@ void main() {
       expect(textIn('This game is no longer in the lineup.'), findsOneWidget);
       // Still named as it was.
       expect(textIn('Catan'), findsOneWidget);
-      expect(find.byKey(EventDetailScreen.quickLookOpenGameKey), findsNothing);
+      expect(find.byKey(EventDetailScreen.quickLookTitleLinkKey), findsNothing);
 
       await closeQuickLook(tester);
 
@@ -2488,7 +2488,7 @@ void main() {
       await openQuickLook(tester, 'l-1');
 
       expect(tester.takeException(), isNull);
-      final openGame = find.byKey(EventDetailScreen.quickLookOpenGameKey);
+      final openGame = find.byKey(EventDetailScreen.quickLookTitleLinkKey);
       await tester.ensureVisible(openGame);
       await tester.pump();
       expect(tester.takeException(), isNull);

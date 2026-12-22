@@ -351,7 +351,8 @@ EventPoolBody eventPoolBody(
 /// button, which opens the copy's quick look ([EventGameRowHead], #957):
 /// where it is played, what it supplies, Nominate, Add to lineup, under any
 /// mode that takes a direct add, and Take back under the row's rules
-/// ([poolRowGates]), and View game. Take back, the dialogs Take back,
+/// ([poolRowGates]), and a title that opens the game's page. Take back,
+/// the dialogs Take back,
 /// Nominate and Add to lineup ask with, and their outcomes name the game as
 /// the row does.
 ///

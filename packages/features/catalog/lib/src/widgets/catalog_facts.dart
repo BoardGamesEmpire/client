@@ -31,20 +31,21 @@ List<GameFact> playFacts(
   return [
     ?playersFact(filterL10n, game.minPlayers, game.maxPlayers),
     if (time != null)
-      (
-        // "Up to 2 hr" is written to stand alone; after the label it takes
-        // its own string, so it doesn't read as "Play time Up to 2 hr".
-        shown: switch ((game.minPlayTime, game.maxPlayTime)) {
-          (null, final int max) => l10n.catalogPlayTimeUpToFact(
-            durationFact(filterL10n, max).shown,
-          ),
-          _ => l10n.catalogPlayTimeFact(time.shown),
-        },
-        spoken: l10n.catalogDetailFactSpoken(
-          l10n.catalogDetailFactPlayTime,
-          time.spoken,
+      // "Up to 2 hr" is written to stand alone; after the label it takes
+      // its own strings, so it doesn't read as "Play time Up to 2 hr".
+      switch ((game.minPlayTime, game.maxPlayTime)) {
+        (null, final int max) => _playTimeUpTo(
+          l10n,
+          durationFact(filterL10n, max),
         ),
-      ),
+        _ => (
+          shown: l10n.catalogPlayTimeFact(time.shown),
+          spoken: l10n.catalogDetailFactSpoken(
+            l10n.catalogDetailFactPlayTime,
+            time.spoken,
+          ),
+        ),
+      },
     if (age != null)
       (
         shown: l10n.catalogDetailMinAge('$age'),
@@ -52,6 +53,11 @@ List<GameFact> playFacts(
       ),
   ];
 }
+
+GameFact _playTimeUpTo(GameCatalogLocalizations l10n, GameFact longest) => (
+  shown: l10n.catalogPlayTimeUpToFact(longest.shown),
+  spoken: l10n.catalogPlayTimeUpToFactSpoken(longest.spoken),
+);
 
 /// A fact and the label the game page's list gives it.
 typedef LabelledFact = ({String label, GameFact value});

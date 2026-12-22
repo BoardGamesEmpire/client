@@ -760,10 +760,16 @@ The pieces, and the rules the build proved:
 ### Links
 
 A link opens a page in the app from words that are content as well, where a
-button beside them would only repeat them. The quick look's title is the
-first: it opens the game's page (#798). A link out of the app, in a
-description's Markdown, is a span in body text, and not this.
+button beside them would only repeat them. The quick looks' titles are the
+first: Home's and an event's each open the game's page (#798, #1279). A
+link out of the app, in a description's Markdown, is a span in body text,
+and not this.
 
+- **A game's name is the way to its page.** Wherever a screen or pop-up
+  names a game and could offer a button to open the game's page, the title
+  is the link and there is no button (#1279). Use `BgeTitleLink`, which
+  carries every rule below; its hint tells a screen reader that it opens
+  the game's page.
 - **It looks like a link.** The words are `primary`, underlined in the same
   colour: the underline is the cue that isn't colour (§1). In high contrast
   (`MediaQuery.highContrastOf`) they are `onSurface`, underlined in it, as
