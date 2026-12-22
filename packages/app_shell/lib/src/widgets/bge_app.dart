@@ -590,6 +590,7 @@ class _BgeAppState extends State<BgeApp> {
       eventDetailBuilder: _buildEventDetailRoute,
       eventAvailabilityBuilder: _buildEventAvailabilityRoute,
       eventEditBuilder: _buildEventEditRoute,
+      eventDateBuilder: _buildEventDateRoute,
       eventDateRulesBuilder: _buildEventDateRulesRoute,
       eventInviteBuilder: _buildEventInviteRoute,
       eventOfferGamesBuilder: _buildEventOfferGamesRoute,
@@ -2165,6 +2166,14 @@ class _BgeAppState extends State<BgeApp> {
       ? container.get<EventInviteRemoteDataSource>()
       : null;
 
+  /// The per-server client a date's check-ins are read and changed through
+  /// (#1302), or null where this composition has none.
+  EventCheckInRemoteDataSource? _eventCheckInClient(
+    DependencyContainer container,
+  ) => container.isRegistered<EventCheckInRemoteDataSource>()
+      ? container.get<EventCheckInRemoteDataSource>()
+      : null;
+
   /// Whether [container] holds what the #455 send-invite form needs: the
   /// per-server invite client the invite is sent through, the user-session
   /// [HouseholdRepository] that says who is looking, and the per-server
@@ -3492,6 +3501,10 @@ class _BgeAppState extends State<BgeApp> {
   /// through, so a composition that can't send it is not offered a way to a
   /// placeholder.
   ///
+  /// *Check-in*, under a confirmed date, pushes that date's own page above it
+  /// the same way (#1302). Offered only where the server has the event client
+  /// and the check-in client the page works through.
+  ///
   /// *Invite* pushes the invite page above it the same way (#1119), with
   /// what the page offers as the push's `extra`, and the detail sends the
   /// invite the page pops with. Offered only where the server has the user
@@ -3559,6 +3572,13 @@ class _BgeAppState extends State<BgeApp> {
           : (ctx, occurrenceId) => ctx.push<void>(
               AppRoutes.eventDateRulesOf(eventId, occurrenceId),
             ),
+      onOpenDate:
+          _eventRemote(container) == null ||
+              _eventCheckInClient(container) == null
+          ? null
+          : (ctx, occurrenceId) => unawaited(
+              ctx.push<void>(AppRoutes.eventDateOf(eventId, occurrenceId)),
+            ),
       inviteRemote: _eventInviteClient(container),
       partyInvites: _partyInviteClient(container),
       viewerUserId: _sessionViewer(container),
@@ -3617,6 +3637,42 @@ class _BgeAppState extends State<BgeApp> {
       repository: container.get<EventRepository>(),
       remote: remote,
       session: session,
+      confirmSession: _confirmSession(container),
+      householdRole: _eventHouseholdRole(container),
+      onLeave: (ctx) => leaveIfCurrent(ctx, session, () => ctx.pop()),
+    );
+  }
+
+  /// The #1302 page of the date [occurrenceId] of the event [eventId]. Null
+  /// (→ `NotYetAvailableScreen`) without [_eventsContainer]'s gate, the event
+  /// client or the check-in client, as the detail's way to it is.
+  ///
+  /// A notice that the date was opened lands here too, on a device that may
+  /// not have read the event yet, so the page reads it. Leaving is a pop:
+  /// the route is the detail's child, so the event is always beneath it. The
+  /// page reads the event again after each write, even one that ends once it
+  /// has gone, so the detail shows the date as it stands.
+  Widget? _buildEventDateRoute(
+    BuildContext context,
+    String eventId,
+    String occurrenceId,
+  ) {
+    final container = _eventsContainer();
+    if (container == null) return null;
+    final remote = _eventRemote(container);
+    final checkIns = _eventCheckInClient(container);
+    if (remote == null || checkIns == null) return null;
+
+    final session = _sessionLease(container);
+    return EventDateScreen(
+      eventId: eventId,
+      occurrenceId: occurrenceId,
+      repository: container.get<EventRepository>(),
+      remote: remote,
+      checkIns: checkIns,
+      session: session,
+      analytics: _analytics(container),
+      viewerUserId: _sessionViewer(container),
       confirmSession: _confirmSession(container),
       householdRole: _eventHouseholdRole(container),
       onLeave: (ctx) => leaveIfCurrent(ctx, session, () => ctx.pop()),

@@ -132,6 +132,16 @@ void main() {
       expect(await open(const EventTarget('e1')), '/events/e1');
     });
 
+    test("of an opened date opens the date's own page (#1302)", () async {
+      expect(
+        await notificationTargetLocation(
+          const EventDateTarget('e1', 'o/1'),
+          households: households,
+        ),
+        '/events/e1/dates/o%2F1',
+      );
+    });
+
     test('about a date opens the lineup on that date', () async {
       const target = EventTarget('e1', tab: 'lineup', date: 'o1');
 

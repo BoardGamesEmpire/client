@@ -270,6 +270,35 @@ says to, but a done delete leaves with a snackbar and a done vote shows
 nothing. Editing the event and the other actions are their own issues (#500,
 #503 to #518).
 
+## A date's own page
+
+`EventDateScreen` shows one date of an event, at
+`/events/:eventId/dates/:occurrenceId` (#1302). *Check-in*, under a confirmed
+date on the event's screen, opens it, and so does the notice that the date was
+opened. A date whose live state the server doesn't say has no *Check-in*: that
+server has no check-ins either. The page says when and where the date is and
+whether it is live, offers a host *Open date*, *End date* or *Reopen date* as
+the event's screen does, and holds the date's check-ins: *Check me in* for an
+attendee, and *Who's here* with when each person arrived. A host, a co-host and
+an organizer (`runsCheckIn`) can also check in anyone on the roster, guests
+included, and undo a check-in.
+
+The event comes from the cache through an `EventDetailBloc` of the page's own.
+The check-ins are read online by `EventCheckInsBloc` once the event shows the
+date, and never cached, and the page says nothing of the viewer's own check-in
+until it has read them all. `mayCheckIn` decides when each button shows. For the viewer's own it uses the
+widest hours a server allows, since a date doesn't say its server's setting
+(backend#1876), so the server can still refuse as too early, and its refusal
+says when check-in opens.
+
+Every write is online-only and is checked again as its dialog closes
+(`checkDateWrite` for the date, the same order for a check-in). The page
+doesn't poll: it reads both again on a pull or its refresh button, and once as
+the date's `endsAt` passes. A write reads again what it changed, the event
+after a check-in too, even once the page has been left, since the first one
+makes the date live. An event that isn't on the server yet has no *Check-in*,
+and its date's page, reached by address, reads nothing and says so.
+
 ## Creating an event
 
 `CreateEventScreen` is the form for a new event (#499): its basics, *When*

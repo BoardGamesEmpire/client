@@ -498,12 +498,22 @@ abstract final class AppRoutes {
   static String eventEditOf(String eventId) =>
       '${eventDetailOf(eventId)}/$_eventEditSegment';
 
+  /// One date's own page (#1302), beneath its event's detail, as [eventEdit]
+  /// is. Build a concrete location with [eventDateOf].
+  static const eventDate = '$eventDetail/$_eventDateSegment';
+
+  static const _eventDateSegment = 'dates/:$occurrenceIdParam';
+
+  /// The location of one date's own page.
+  static String eventDateOf(String eventId, String occurrenceId) =>
+      '${eventDetailOf(eventId)}/dates/${Uri.encodeComponent(occurrenceId)}';
+
   /// The page for editing one date's own rules (#1010), beneath its event's
-  /// detail, as [eventEdit] is. Build a concrete location with
-  /// [eventDateRulesOf].
+  /// detail, as [eventEdit] is, and beside [eventDate], not beneath it. Build
+  /// a concrete location with [eventDateRulesOf].
   static const eventDateRules = '$eventDetail/$_eventDateRulesSegment';
 
-  /// The id segment of [eventDateRules].
+  /// The id segment of [eventDate] and [eventDateRules].
   static const occurrenceIdParam = 'occurrenceId';
 
   static const _eventDateRulesSegment = 'dates/:$occurrenceIdParam/rules';
@@ -1285,6 +1295,18 @@ typedef EventEditScreenBuilder = Widget? Function(
   String eventId,
 );
 
+/// Builds one date's own page (#1302) for the [AppRoutes.eventDate] route,
+/// given the `:eventId` and the `:occurrenceId` the path carried. Same null
+/// contract as [EventEditScreenBuilder].
+///
+/// The ids reach the builder unvalidated. The page reads the event and says
+/// where it, or the date, is gone.
+typedef EventDateScreenBuilder = Widget? Function(
+  BuildContext context,
+  String eventId,
+  String occurrenceId,
+);
+
 /// Builds the page for editing one date's own rules (#1010) for the
 /// [AppRoutes.eventDateRules] route, given the `:eventId` and the
 /// `:occurrenceId` the path carried. Same null contract as
@@ -1524,6 +1546,7 @@ GoRouter buildAppRouter({
   EventDetailScreenBuilder? eventDetailBuilder,
   EventAvailabilityScreenBuilder? eventAvailabilityBuilder,
   EventEditScreenBuilder? eventEditBuilder,
+  EventDateScreenBuilder? eventDateBuilder,
   EventDateRulesScreenBuilder? eventDateRulesBuilder,
   EventInviteScreenBuilder? eventInviteBuilder,
   EventOfferGamesScreenBuilder? eventOfferGamesBuilder,
@@ -2591,6 +2614,10 @@ GoRouter buildAppRouter({
                     //
                     // #1010: a date's rules page, nested the same way, with
                     // the date's id in the path.
+                    //
+                    // #1302: a date's own page, beside its rules page rather
+                    // than above it, so back from either is the event it was
+                    // opened from.
                     routes: [
                       GoRoute(
                         path: AppRoutes._eventAvailabilitySegment,
@@ -2617,6 +2644,24 @@ GoRouter buildAppRouter({
                             MovableId.event,
                             id,
                             eventEditBuilder?.call(context, id),
+                          );
+                        },
+                      ),
+                      GoRoute(
+                        path: AppRoutes._eventDateSegment,
+                        pageBuilder: (context, state) {
+                          final id =
+                              state.pathParameters[AppRoutes.eventIdParam] ??
+                              '';
+                          final dateId =
+                              state.pathParameters[AppRoutes
+                                  .occurrenceIdParam] ??
+                              '';
+                          return movablePage(
+                            state,
+                            MovableId.event,
+                            id,
+                            eventDateBuilder?.call(context, id, dateId),
                           );
                         },
                       ),

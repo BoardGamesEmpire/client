@@ -491,6 +491,19 @@ The same flows as the keyboard tests, plus the screens they don't reach:
    when you're online". At the largest text and 320dp wide, check a long
    date's chip scales down to fit, and that the add dialog scrolls to its
    last field.
+   Then a date's own page (#1302), from Check-in under a confirmed date:
+   the button reads "Check-in for" and the date's name, and Back returns
+   focus to it, by the page's own and by the browser's. On the page, check
+   the date's name is a heading, and that a live date is said to be live in
+   words. Press Check me in: the button keeps focus and reads "Checking you
+   in…" while it is out, then "You're checked in." is read once and focus is
+   on Dismiss, and pressing that puts focus on the page's title. As a host,
+   open Check someone in, check the pop-up is announced by its heading and
+   each person reads as one item with their answer, and pick a guest: "{name}
+   is checked in." is read once, not again as the pop-up closes. Check each
+   Undo reads whose check-in it undoes, that its dialog names them, and that
+   focus is on Dismiss once the row has gone. Go offline and check every
+   control stays in place, unavailable, with its reason.
 8. Game detail from Games, and a cover's quick look from a home row. Then,
    on a desktop window narrower than 600dp, open a quick look, move focus
    to a control in it, widen the window past 600dp and narrow it again. The
@@ -984,6 +997,7 @@ count them; they are listed after the audited screens.
 | `DataGatewayListScreen` | `packages/features/data_gateway/test/widgets/data_gateway_list_screen_test.dart` | audited |
 | `EditHouseholdScreen` | `packages/features/household/test/widgets/edit_household_screen_test.dart` | audited |
 | `EventAvailabilityScreen` | `packages/features/events/test/widgets/event_availability_screen_test.dart` | audited |
+| `EventDateScreen` | `packages/features/events/test/widgets/event_date_screen_test.dart` | audited |
 | `EventDetailScreen` | `packages/features/events/test/widgets/event_detail_screen_test.dart` (the Nominations section's rows, Filters and Sort among them, #517, and a host's Close vote dialog, #518), `packages/features/events/test/widgets/event_detail_tabs_test.dart`, for the Games tab's rows, controls and *Whose games* (#516), and the dialog that asks before someone else's game is taken back (#518), `packages/features/events/test/widgets/event_games_tab_test.dart`, for a nomination row and Withdraw at 320dp and 200% text (#517), and a host's Approve, Reject and Close vote with their dialogs (#518), `packages/features/events/test/widgets/event_nominations_section_test.dart`, for the vote control and its note dialog (#517), `packages/features/events/test/widgets/nomination_vote_control_test.dart`, for who voted (#517), `packages/features/events/test/widgets/nomination_voters_sheet_test.dart` and, for Invite and the Invites section, loading, with rows, failed and offline, the Revoke and Withdraw dialogs and an invite's outcome banner (#1119), `packages/features/events/test/widgets/event_detail_invites_test.dart` | audited |
 | `EventGroupScreen` | `packages/features/events/test/widgets/event_group_screen_test.dart` | audited |
 | `EventOverviewScreen` | `packages/features/events/test/widgets/event_overview_screen_test.dart` | audited |

@@ -178,6 +178,7 @@ class EventDatesSection extends StatelessWidget {
     this.actionsFor,
     this.onAdd,
     this.onAction,
+    this.onOpen,
     this.poll,
     this.ownRulesOf,
     this.enabled = true,
@@ -203,6 +204,12 @@ class EventDatesSection extends StatelessWidget {
   /// Runs what was picked from a date's menu, and the poll's *Confirm this
   /// date*. Null shows no menus.
   final void Function(EventOccurrence occurrence, EventAction action)? onAction;
+
+  /// Opens a Confirmed date's own page (#1302), from *Check-in* under it.
+  /// Null shows no button. Nor does a date whose live state isn't known: a
+  /// server that says nothing of it has no check-ins either, and its 404 for
+  /// them would read as the date being gone.
+  final void Function(EventOccurrence occurrence)? onOpen;
 
   /// The availability poll on the Proposed dates (#507). Null shows none.
   final DatesPollView? poll;
@@ -257,6 +264,7 @@ class EventDatesSection extends StatelessWidget {
   Widget _entryFor(EventOccurrence occurrence, DateTime now) {
     final actions = actionsFor?.call(occurrence, now) ?? const <EventAction>{};
     final onAction = this.onAction;
+    final onOpen = this.onOpen;
     final poll = this.poll;
 
     return _OccurrenceEntry(
@@ -275,6 +283,12 @@ class EventDatesSection extends StatelessWidget {
               enabled: enabled,
               now: now,
             ),
+      onOpen:
+          onOpen == null ||
+              occurrence.status != OccurrenceStatus.confirmed ||
+              occurrence.liveState == OccurrenceLiveState.unknown
+          ? null
+          : () => onOpen(occurrence),
       poll: poll == null || occurrence.status != OccurrenceStatus.proposed
           ? null
           : DatePollBlock(
@@ -447,14 +461,16 @@ class _DateMenu extends StatelessWidget {
 ///
 /// Its menu, where it has one, sits beside that node and outside it, so a
 /// screen reader reaches it as a control of its own rather than as part of
-/// the date's label, as a household member's does (#480). Its poll (#507)
-/// sits under both, outside the node too, for the same reason.
+/// the date's label, as a household member's does (#480). *Check-in* (#1302)
+/// and its poll (#507) sit under both, outside the node too, for the same
+/// reason.
 class _OccurrenceEntry extends StatelessWidget {
   const _OccurrenceEntry({
     required this.occurrence,
     required this.now,
     this.ownRules = const <DateRule>{},
     this.menu,
+    this.onOpen,
     this.poll,
     super.key,
   });
@@ -467,6 +483,9 @@ class _OccurrenceEntry extends StatelessWidget {
 
   /// The date's menu, or null for none.
   final Widget? menu;
+
+  /// Opens the date's page (#1302), or null for no *Check-in*.
+  final VoidCallback? onOpen;
 
   /// The poll on the date, or null for none.
   final Widget? poll;
@@ -537,10 +556,32 @@ class _OccurrenceEntry extends StatelessWidget {
               menu,
             ],
           );
-    if (poll == null) return row;
+    final onOpen = this.onOpen;
+    // A column even round the row alone: Check-in and the poll come and go
+    // with the date's status, and the menu keeps its place, and its focus.
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [row, poll],
+      children: [
+        row,
+        if (onOpen != null)
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            // It only opens a page, so it stays pressable offline and while
+            // the event is read.
+            child: TextButton.icon(
+              key: EventDetailScreen.dateCheckInKey(occurrence.id),
+              onPressed: onOpen,
+              icon: const Icon(Icons.how_to_reg_outlined),
+              label: Text(
+                l10n.eventsDateCheckIn,
+                semanticsLabel: l10n.eventsDateCheckInFor(
+                  eventDateName(context, occurrence, now: now),
+                ),
+              ),
+            ),
+          ),
+        ?poll,
+      ],
     );
   }
 }

@@ -4534,6 +4534,20 @@
   "@eventDateRulesNotRead": {
     "description": "Shown in place of the page that changes a date's own rules when this device holds the event but hasn't read the dates' own rules, as after the event was just created. A form built without them would be compared with nothing."
   },
+  "eventsDateCheckIn": "Check-in",
+  "@eventsDateCheckIn": {
+    "description": "Button under a confirmed date on an event's screen: opens the date's own page, where people check in and see who's here. A noun, the name of what it opens: pressing it checks nobody in."
+  },
+  "eventsDateCheckInFor": "Check-in for {date}",
+  "@eventsDateCheckInFor": {
+    "description": "Screen reader label of the button eventsDateCheckIn, which says whose page it opens.",
+    "placeholders": {
+      "date": {
+        "type": "String",
+        "example": "Saturday"
+      }
+    }
+  },
   "eventDateScreenTitle": "Event date",
   "@eventDateScreenTitle": {
     "description": "Title in the app bar of the page for one date of an event, where people check in to the date and see who has arrived."

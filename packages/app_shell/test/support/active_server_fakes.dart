@@ -253,6 +253,7 @@ ActiveServer buildActiveServer(
   HouseholdInviteRemoteDataSource? householdInviteRemoteDataSource,
   PartyInviteRemoteDataSource? partyInviteRemoteDataSource,
   EventInviteRemoteDataSource? eventInviteRemoteDataSource,
+  EventCheckInRemoteDataSource? eventCheckInRemoteDataSource,
   UserRemoteDataSource? userRemoteDataSource,
   UserProfileRemoteDataSource? userProfileRemoteDataSource,
   HouseholdMemberRemoteDataSource? householdMemberRemoteDataSource,
@@ -332,6 +333,11 @@ ActiveServer buildActiveServer(
   if (eventInviteRemoteDataSource != null) {
     container.registerSingleton<EventInviteRemoteDataSource>(
       eventInviteRemoteDataSource,
+    );
+  }
+  if (eventCheckInRemoteDataSource != null) {
+    container.registerSingleton<EventCheckInRemoteDataSource>(
+      eventCheckInRemoteDataSource,
     );
   }
   if (userRemoteDataSource != null) {

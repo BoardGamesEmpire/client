@@ -41,6 +41,10 @@ Future<String> notificationTargetLocation(
   ),
   EventTarget(:final eventId, :final tab, :final date) =>
     AppRoutes.eventDetailOf(eventId, tab: tab, date: date),
+  EventDateTarget(:final eventId, :final occurrenceId) => AppRoutes.eventDateOf(
+    eventId,
+    occurrenceId,
+  ),
   DeclinedInviteTarget(:final householdId) => await _declinedInviteLocation(
     householdId,
     households,

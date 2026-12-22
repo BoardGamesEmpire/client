@@ -7,6 +7,7 @@ import 'package:bge_test_support/widgets.dart';
 import 'package:bloc_test/bloc_test.dart';
 import 'package:events/events.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:game_catalog/game_catalog.dart';
@@ -44,6 +45,8 @@ class _MockEventInviteRemote extends Mock
 
 class _MockPartyInviteRemote extends Mock
     implements PartyInviteRemoteDataSource {}
+
+class _MockCheckInRemote extends Mock implements EventCheckInRemoteDataSource {}
 
 /// A collection cache holding [items], whose watch stays open, as Drift's
 /// does. Nothing else of it is read here.
@@ -309,6 +312,7 @@ void main() {
     UserRemoteDataSource? users,
     EventInviteRemoteDataSource? eventInvites,
     PartyInviteRemoteDataSource? partyInvites,
+    EventCheckInRemoteDataSource? checkIns,
     GameCollectionRepository? collection,
     GamesRemoteDataSource? games,
   }) async {
@@ -421,6 +425,7 @@ void main() {
       userRemoteDataSource: users,
       eventInviteRemoteDataSource: eventInvites,
       partyInviteRemoteDataSource: partyInvites,
+      eventCheckInRemoteDataSource: checkIns,
       gameCollectionRepository: collection,
       gamesRemoteDataSource: games,
     );
@@ -1259,6 +1264,129 @@ void main() {
         expect(history.locations.last, AppRoutes.eventDetailOf('e-0'));
         // The answer carried no rules to cache, so the event is read again.
         verify(() => remote.fetchEvent('e-0')).called(1);
+      });
+    });
+
+    group("a date's page (#1302)", () {
+      /// `e-0` with its one date, confirmed or as [status], read by [remote].
+      Future<_MockEventRemote> openTheEvent(
+        WidgetTester tester, {
+        OccurrenceStatus status = OccurrenceStatus.confirmed,
+        bool withCheckIns = true,
+      }) async {
+        final base = _detail('e-0', attendance: _hosting('e-0'));
+        final detail = EventDetail(
+          snapshot: base.snapshot.copyWith(
+            occurrences: [
+              for (final date in base.snapshot.occurrences)
+                date.copyWith(
+                  status: status,
+                  label: 'Finals',
+                  liveState: OccurrenceLiveState.notOpen,
+                ),
+            ],
+          ),
+          attendance: base.attendance,
+        );
+        final remote = _MockEventRemote();
+        when(() => remote.fetchEvent(any()))
+            .thenAnswer((_) async => detail.snapshot);
+        final checkIns = _MockCheckInRemote();
+        when(
+          () => checkIns.fetchCheckIns(
+            any(),
+            any(),
+            page: any(named: 'page'),
+            limit: any(named: 'limit'),
+          ),
+        ).thenAnswer(
+          (_) async => const PaginatedResult(
+            items: <EventCheckIn>[],
+            meta: PaginationMeta(
+              page: 1,
+              limit: 100,
+              total: 0,
+              totalPages: 1,
+              hasMore: false,
+            ),
+          ),
+        );
+        await pumpHome(
+          tester,
+          remote: remote,
+          checkIns: withCheckIns ? checkIns : null,
+          attendance: _hosting('e-0'),
+          detailCache: Stream.multi((cache) => cache.add(detail)),
+        );
+        await openTheOverview(tester);
+        await openRow(tester, 'e-0');
+        return remote;
+      }
+
+      final button = find.byKey(EventDetailScreen.dateCheckInKey('o-e-0'));
+
+      bool focused(WidgetTester tester) => Focus.of(
+        tester.element(
+          find.descendant(of: button, matching: find.byType(Text)),
+        ),
+      ).hasPrimaryFocus;
+
+      for (final byBrowser in [false, true]) {
+        testWidgets(
+          "a confirmed date's row opens its page, and Back returns the focus "
+          'to it, ${byBrowser ? "by the browser's Back" : "by the page's own"}',
+          (tester) async {
+            final history = FakeBrowserHistory.install(tester);
+            final remote = await openTheEvent(tester);
+            verify(() => remote.fetchEvent('e-0')).called(1);
+
+            await tester.ensureVisible(button);
+            await tester.pumpAndSettle();
+            Focus.of(
+              tester.element(
+                find.descendant(of: button, matching: find.byType(Text)),
+              ),
+            ).requestFocus();
+            await tester.pump();
+            await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+            await tester.pumpAndSettle();
+
+            expect(find.byType(EventDateScreen), findsOneWidget);
+            // On web it has an address of its own (#321).
+            expect(
+              history.locations.last,
+              AppRoutes.eventDateOf('e-0', 'o-e-0'),
+            );
+            // The page reads the event itself.
+            verify(() => remote.fetchEvent('e-0')).called(1);
+
+            if (byBrowser) {
+              await history.back();
+            } else {
+              await tester.tap(
+                find.descendant(
+                  of: find.byType(EventDateScreen),
+                  matching: find.byType(BackButton),
+                ),
+              );
+            }
+            await tester.pumpAndSettle();
+
+            expect(find.byType(EventDateScreen), findsNothing);
+            expect(focused(tester), isTrue);
+            // The event is read again when the page closes.
+            verify(() => remote.fetchEvent('e-0')).called(1);
+          },
+        );
+      }
+
+      testWidgets('without the check-in client the row shows no button', (
+        tester,
+      ) async {
+        await openTheEvent(tester, withCheckIns: false);
+
+        expect(find.text('Finals'), findsOneWidget);
+        expect(button, findsNothing);
       });
     });
 
