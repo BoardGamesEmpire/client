@@ -22,6 +22,7 @@ class _Run {
     server
       ..fill(random.nextInt(130))
       ..hold = _delay
+      ..onChange = ((before) => gone.add(before.body!))
       ..onFrame = _deliver;
     bloc = EventChatBloc(
       eventId: 'e1',
@@ -49,6 +50,11 @@ class _Run {
   final Set<String> gone = {};
 
   String text() => '<text ${++texts}>';
+  int writes = 0;
+
+  /// The message each of the viewer's edits was of, by its text.
+  final Map<String, String> edited = {};
+
   bool chance(double of) => random.nextDouble() < of;
 
   Future<void> _delay() =>
@@ -80,7 +86,7 @@ class _Run {
   void step() {
     final rows = server.rows;
     final date = chance(0.5) ? null : _dates[random.nextInt(2)];
-    switch (random.nextInt(14)) {
+    switch (random.nextInt(17)) {
       case 0 || 1:
         final held = bloc.state.timeline.messages;
         bloc.add(
@@ -104,13 +110,11 @@ class _Run {
       case 5 when rows.isNotEmpty:
         final row = rows[random.nextInt(rows.length)];
         if (row.isDeleted) return;
-        gone.add(row.body!);
-        server.edit(row.sequence, text());
+        server.rewrite(row.sequence, text());
       case 6 when rows.isNotEmpty:
         final row = rows[random.nextInt(rows.length)];
         if (row.isDeleted) return;
-        gone.add(row.body!);
-        server.delete(row.sequence);
+        server.remove(row.sequence);
       case 7:
         server.readErrors.add(const EventChatTransientException('offline'));
       case 8:
@@ -134,6 +138,23 @@ class _Run {
       case 13 when chance(0.2):
         // Enough to miss that catching up gives up and starts again.
         server.fill(520);
+      case 14 || 15 || 16:
+        final own = [
+          for (final message in bloc.state.timeline.messages)
+            if (message.author?.id == 'me' && !message.isDeleted) message,
+        ];
+        if (own.isEmpty) return;
+        final message = own[random.nextInt(own.length)];
+        if (bloc.state.writing.contains(message.id)) return;
+        // The server may refuse it, as someone may have deleted it since.
+        writes++;
+        if (chance(0.6)) {
+          final next = text();
+          edited[next] = message.id;
+          bloc.add(EventChatEdited(message.id, next));
+        } else {
+          bloc.add(EventChatDeleted(message.id));
+        }
     }
   }
 
@@ -160,10 +181,15 @@ void main() {
       'nothing waiting that was sent', () {
     var restarts = 0;
     var settledPending = 0;
+    var writes = 0;
+    var failures = 0;
     for (var seed = 0; seed < 150; seed++) {
       fakeAsync((async) {
         final run = _Run(async, seed);
-        run.bloc.stream.listen((state) => restarts += state.restarted ? 1 : 0);
+        run.bloc.stream.listen((state) {
+          restarts += state.restarted ? 1 : 0;
+          failures += state.writeFailure == null ? 0 : 1;
+        });
         run.bloc.add(const EventChatOpened());
         async.flushMicrotasks();
         for (var step = 0; step < 120; step++) {
@@ -195,6 +221,20 @@ void main() {
                 (date == null || row.occurrence?.id == date) &&
                 row.sequence < (state.timeline.oldest ?? 0),
           ),
+          reason: reason,
+        );
+
+        writes += run.writes;
+        expect(state.writing, isEmpty, reason: reason);
+        final failure = state.writeFailure;
+        expect(
+          failure != null &&
+              failure.write == ChatWrite.delete &&
+              state.timeline.messages.any(
+                (message) =>
+                    message.id == failure.messageId && message.isDeleted,
+              ),
+          isFalse,
           reason: reason,
         );
 
@@ -242,5 +282,7 @@ void main() {
     // The runs reached what they are for.
     expect(restarts, isPositive);
     expect(settledPending, isPositive);
+    expect(writes, greaterThan(500));
+    expect(failures, isPositive);
   });
 }

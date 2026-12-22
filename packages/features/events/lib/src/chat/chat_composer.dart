@@ -13,7 +13,11 @@ import 'package:network_interface/network_interface.dart';
 import 'package:ui/ui.dart';
 import 'package:ui_tokens/ui_tokens.dart';
 
-/// Writes a message in an event's chat (#1128).
+/// An edit being made in the composer: whether it is on its way, and whether
+/// its message has been deleted meanwhile.
+typedef ComposerEdit = ({bool saving, bool deleted});
+
+/// Writes a message in an event's chat, or with [edit] changes one (#1128).
 ///
 /// Enter sends and Shift+Enter starts a line, on a keyboard with keys. While
 /// an input method is composing, Enter is its own: it picks a word. An
@@ -21,17 +25,19 @@ import 'package:ui_tokens/ui_tokens.dart';
 /// of a phone or a tablet doesn't say which keyboard an Enter is from, so there
 /// each one starts a line.
 ///
-/// When posting isn't allowed the field stays, read-only, with what was typed
-/// in it, and says why.
+/// When posting isn't allowed, or editing during an edit, the field stays,
+/// read-only, with what was typed in it, and says why.
 class ChatComposer extends StatefulWidget {
   const ChatComposer({
     required this.controller,
     required this.focusNode,
-    required this.post,
+    required this.permission,
     required this.names,
     required this.onSend,
     required this.onCancelReply,
+    required this.onCancelEdit,
     this.replyTo,
+    this.edit,
     this.occurrenceId,
     this.inputMethodComposing,
     this.inBrowser = kIsWeb,
@@ -41,6 +47,7 @@ class ChatComposer extends StatefulWidget {
   static const Key fieldKey = Key('event_chat.field');
   static const Key sendKey = Key('event_chat.send');
   static const Key cancelReplyKey = Key('event_chat.cancel_reply');
+  static const Key cancelEditKey = Key('event_chat.cancel_edit');
   static const Key counterKey = Key('event_chat.counter');
   static const Key noteKey = Key('event_chat.composer_note');
 
@@ -52,16 +59,26 @@ class ChatComposer extends StatefulWidget {
 
   final TextEditingController controller;
   final FocusNode focusNode;
-  final ChatPermission post;
+
+  /// Whether the viewer may do what the composer is for: post, or edit.
+  final ChatPermission permission;
+
   final ChatNames names;
 
-  /// Sends the text, trimmed. The field is emptied after it.
+  /// Sends the text, trimmed, or with [edit] saves it. The field is emptied
+  /// after it for a message, and keeps an edit until it is made.
   final ValueChanged<String> onSend;
 
   final VoidCallback onCancelReply;
 
+  /// Gives the edit up: by its button, or by Escape.
+  final VoidCallback onCancelEdit;
+
   /// The message being answered.
   final ChatQuote? replyTo;
+
+  /// The edit being made, or null for a new message.
+  final ComposerEdit? edit;
 
   /// The date the message will be about.
   final String? occurrenceId;
@@ -126,7 +143,9 @@ class _ChatComposerState extends State<ChatComposer> {
   String get _text => widget.controller.text.trim();
 
   bool get _maySend =>
-      widget.post.allowed &&
+      widget.permission.allowed &&
+      widget.edit?.saving != true &&
+      widget.edit?.deleted != true &&
       !BgeConnectivityScope.offlineOf(context) &&
       _text.isNotEmpty &&
       serverStringLength(_text) <= EventChatRemoteDataSource.maxBodyLength;
@@ -136,8 +155,10 @@ class _ChatComposerState extends State<ChatComposer> {
     final text = _text;
     // Before the button is disabled for an empty field.
     if (_send.hasFocus) widget.focusNode.requestFocus();
+    // What is done with it may have the field hold something else.
+    final editing = widget.edit != null;
     widget.onSend(text);
-    widget.controller.clear();
+    if (!editing) widget.controller.clear();
   }
 
   /// Whether an Enter is from a keyboard with keys, as far as can be told.
@@ -154,6 +175,29 @@ class _ChatComposerState extends State<ChatComposer> {
     _ => true,
   };
 
+  /// Whether an input method has the keys.
+  bool get _inputMethodHasKeys =>
+      _composing ||
+      _composed != null ||
+      (widget.inputMethodComposing?.call() ?? false);
+
+  /// Escape from anywhere in the composer leaves an edit.
+  KeyEventResult _onEscape(FocusNode node, KeyEvent event) {
+    if (event is! KeyDownEvent ||
+        event.logicalKey != LogicalKeyboardKey.escape ||
+        widget.edit == null ||
+        _inputMethodHasKeys) {
+      return KeyEventResult.ignored;
+    }
+    _cancelEdit();
+    return KeyEventResult.handled;
+  }
+
+  void _cancelEdit() {
+    // What was asked for may be done by now, so it can't be taken back.
+    if (widget.edit?.saving != true) widget.onCancelEdit();
+  }
+
   KeyEventResult _onKey(FocusNode node, KeyEvent event) {
     final isEnter =
         event.logicalKey == LogicalKeyboardKey.enter ||
@@ -161,11 +205,7 @@ class _ChatComposerState extends State<ChatComposer> {
     if (event is KeyUpEvent || !isEnter || !_isFromKeys(event)) {
       return KeyEventResult.ignored;
     }
-    final keyboard = HardwareKeyboard.instance;
-    if (keyboard.isShiftPressed ||
-        _composing ||
-        _composed != null ||
-        (widget.inputMethodComposing?.call() ?? false)) {
+    if (HardwareKeyboard.instance.isShiftPressed || _inputMethodHasKeys) {
       return KeyEventResult.ignored;
     }
     // A held key sends once, and starts no lines either.
@@ -182,59 +222,120 @@ class _ChatComposerState extends State<ChatComposer> {
   Widget build(BuildContext context) {
     final l10n = EventsLocalizations.of(context);
     final replyTo = widget.replyTo;
-    final post = widget.post;
-    final date = widget.occurrenceId;
-    final until = post.mutedUntil;
-    final note = post.allowed
-        ? date == null
-              ? null
-              : l10n.eventsChatSendingFor(widget.names.date(context, date))
-        : chatPostingRefusal(
-                l10n,
-                post.refusal,
-                until: until == null ? null : widget.names.when(context, until),
-              ) ??
-              l10n.eventsChatPostNotAllowed;
+    final edit = widget.edit;
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        if (replyTo != null)
-          Row(
-            children: [
-              Expanded(
-                child: Semantics(
-                  container: true,
-                  child: ChatQuoteBlock(
-                    quote: replyTo,
-                    names: widget.names,
-                    answering: true,
+    return Focus(
+      canRequestFocus: false,
+      skipTraversal: true,
+      onKeyEvent: _onEscape,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (edit != null) ...[
+            _editing(context, l10n, saving: edit.saving),
+            // The field's label is drawn over its border.
+            const BgeGap.sm(),
+          ],
+          if (replyTo != null)
+            Row(
+              children: [
+                Expanded(
+                  child: Semantics(
+                    container: true,
+                    child: ChatQuoteBlock(
+                      quote: replyTo,
+                      names: widget.names,
+                      answering: true,
+                    ),
                   ),
                 ),
-              ),
-              IconButton(
-                key: ChatComposer.cancelReplyKey,
-                focusNode: _cancel,
-                icon: const Icon(Icons.close),
-                tooltip: l10n.eventsChatCancelReply,
-                onPressed: _cancelReply,
-              ),
-            ],
+                IconButton(
+                  key: ChatComposer.cancelReplyKey,
+                  focusNode: _cancel,
+                  icon: const Icon(Icons.close),
+                  tooltip: l10n.eventsChatCancelReply,
+                  onPressed: _cancelReply,
+                ),
+              ],
+            ),
+          if (replyTo != null) const BgeGap.sm(),
+          ListenableBuilder(
+            listenable: widget.controller,
+            builder: (context, _) =>
+                _field(context, l10n, _note(context, l10n)),
           ),
-        if (replyTo != null) const BgeGap.sm(),
-        ListenableBuilder(
-          listenable: widget.controller,
-          builder: (context, _) => _field(context, l10n, note),
-        ),
-      ],
+        ],
+      ),
     );
   }
+
+  /// The line under the field.
+  String? _note(BuildContext context, EventsLocalizations l10n) {
+    final edit = widget.edit;
+    if (edit != null && edit.deleted) return l10n.eventsChatEditDeleted;
+
+    final permission = widget.permission;
+    if (!permission.allowed) {
+      final until = permission.mutedUntil;
+      return chatPostingRefusal(
+            l10n,
+            permission.refusal,
+            until: until == null ? null : widget.names.when(context, until),
+          ) ??
+          (edit == null
+              ? l10n.eventsChatPostNotAllowed
+              : l10n.eventsChatEditNotAllowed);
+    }
+    if (edit != null) return edit.saving ? l10n.eventsChatSaving : null;
+    final date = widget.occurrenceId;
+    return date == null
+        ? null
+        : l10n.eventsChatSendingFor(widget.names.date(context, date));
+  }
+
+  /// What the field is for during an edit, and the way out of it.
+  Widget _editing(
+    BuildContext context,
+    EventsLocalizations l10n, {
+    required bool saving,
+  }) => Row(
+    children: [
+      Expanded(
+        child: BgeNoteText(
+          l10n.eventsChatEditing,
+          // The field says it as it takes focus.
+          live: false,
+        ),
+      ),
+      BgeInertButton(
+        inert: saving,
+        label: l10n.eventsChatCancelEdit,
+        focusNode: _cancel,
+        onPressed: _cancelEdit,
+        builder: (context, focusNode, onPressed) => TextButton(
+          key: ChatComposer.cancelEditKey,
+          focusNode: focusNode,
+          style: saving ? BgeInertButton.heldStyle(context) : null,
+          onPressed: onPressed,
+          child: Text(l10n.eventsChatCancelEdit),
+        ),
+      ),
+    ],
+  );
 
   Widget _field(BuildContext context, EventsLocalizations l10n, String? note) {
     const max = EventChatRemoteDataSource.maxBodyLength;
     final length = serverStringLength(_text);
     final maySend = _maySend;
+    final edit = widget.edit;
+    final saving = edit?.saving ?? false;
+    final submit = edit == null
+        ? l10n.eventsChatSend
+        : saving
+        ? l10n.eventsChatSaving
+        : l10n.eventsChatSaveEdit;
+    final hint = [if (edit != null) l10n.eventsChatEditing, ?note].join('\n');
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -250,12 +351,15 @@ class _ChatComposerState extends State<ChatComposer> {
                 onKeyEvent: _onKey,
                 child: Semantics(
                   // A line under a field isn't read as it takes focus.
-                  hint: note,
+                  hint: hint.isEmpty ? null : hint,
                   child: TextField(
                     key: ChatComposer.fieldKey,
                     controller: widget.controller,
                     focusNode: widget.focusNode,
-                    readOnly: !widget.post.allowed,
+                    readOnly:
+                        !widget.permission.allowed ||
+                        saving ||
+                        (edit?.deleted ?? false),
                     minLines: 1,
                     maxLines: ChatComposer.maxLines,
                     keyboardType: TextInputType.multiline,
@@ -272,14 +376,22 @@ class _ChatComposerState extends State<ChatComposer> {
             ),
             const BgeGap.xs(axis: Axis.horizontal),
             BgeOnlineOnly(
-              enabled: maySend,
+              enabled: maySend || saving,
               showNote: false,
-              child: IconButton.filled(
-                key: ChatComposer.sendKey,
+              child: BgeInertButton(
+                inert: saving,
+                label: submit,
                 focusNode: _send,
-                icon: const Icon(Icons.send),
-                tooltip: l10n.eventsChatSend,
-                onPressed: maySend ? _submit : null,
+                onPressed: maySend || saving ? _submit : null,
+                builder: (context, focusNode, onPressed) => IconButton.filled(
+                  key: ChatComposer.sendKey,
+                  focusNode: focusNode,
+                  icon: saving
+                      ? const BgeSpinner.icon()
+                      : Icon(edit == null ? Icons.send : Icons.check),
+                  tooltip: submit,
+                  onPressed: onPressed,
+                ),
               ),
             ),
           ],

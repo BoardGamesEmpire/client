@@ -12,7 +12,8 @@ import 'package:network_interface/network_interface.dart';
 import 'package:observability/observability.dart';
 import 'package:session_check/session_check.dart';
 
-/// Follows one event's chat live, reads its history, and sends to it (#1128).
+/// Follows one event's chat live, reads its history, sends to it, and edits
+/// and deletes messages in it (#1128).
 ///
 /// Nothing is stored on the device, and nothing here logs a message's text.
 ///
@@ -47,6 +48,13 @@ import 'package:session_check/session_check.dart';
 /// They go one at a time, in the order pressed. One whose answer was lost may
 /// be in the chat, so a retry repeats its key, and a message of the viewer's
 /// with that key settles it, however it arrives.
+///
+/// ## Edits and deletes
+///
+/// They go at once, one at a time for each message. The answer is a copy of
+/// the message like any other, so the newest revision holds, whichever comes
+/// first. One whose answer was lost has failed as far as anyone can tell, and
+/// can be made again: the server changes nothing twice.
 ///
 /// ## Access
 ///
@@ -91,6 +99,9 @@ class EventChatBloc extends Bloc<EventChatEvent, EventChatState> {
     on<EventChatSent>(_onSent);
     on<EventChatSendRetried>(_onSendRetried);
     on<EventChatSendDiscarded>(_onSendDiscarded);
+    on<EventChatEdited>(_onEdited);
+    on<EventChatDeleted>(_onDeleted);
+    on<EventChatWriteFailureDismissed>(_onWriteFailureDismissed);
     on<EventChatLiveHeard>(_onLiveHeard);
     on<EventChatGapDue>(_onGapDue);
     on<EventChatMuteStepDue>(_onMuteStepDue);
@@ -130,7 +141,7 @@ class EventChatBloc extends Bloc<EventChatEvent, EventChatState> {
   /// The messages shown, whose reads end with it.
   late _View _view = _newView(state.occurrenceId);
 
-  /// Which opening of the chat this is. A send's answer from before the chat
+  /// Which opening of the chat this is. A write's answer from before the chat
   /// closed is dropped.
   int _opening = 0;
 
@@ -215,12 +226,14 @@ class EventChatBloc extends Bloc<EventChatEvent, EventChatState> {
     } else {
       follows = _startFollowing();
     }
-    // A send's refusal can be older than the topic's word, and with no topic
-    // only a send can find out.
+    // A write's refusal can be older than the topic's word, and with no topic
+    // only a write can find out.
+    const allowed = ChatPermission(allowed: true);
     emit(
       state.copyWith(
         live: follows ? ChatLive.connecting : null,
-        post: state.topicState?.post ?? const ChatPermission(allowed: true),
+        post: state.topicState?.post ?? allowed,
+        edit: state.topicState?.edit ?? allowed,
         restarted: false,
         // From the first change on: one that isn't reading would say that the
         // refresh is over.
@@ -353,6 +366,7 @@ class EventChatBloc extends Bloc<EventChatEvent, EventChatState> {
       state.copyWith(
         topicState: () => topicState,
         post: topicState.post,
+        edit: topicState.edit,
         moderates: topicState.moderates,
       ),
     );
@@ -368,32 +382,33 @@ class EventChatBloc extends Bloc<EventChatEvent, EventChatState> {
     if (!_closing) _watchMute(emit);
   }
 
-  /// Allows posting once a host mute's end has passed, which nothing
-  /// announces, or waits a step of the time left.
+  /// Allows posting and editing once a host mute's end has passed, which
+  /// nothing announces, or waits a step of the time left until the sooner end.
   ///
-  /// The end can be that of a send's refusal, taken while the topic was
+  /// An end can be that of a write's refusal, taken while the topic was
   /// interrupted, and the topic can have told of a longer mute. Then the
   /// topic's word is what is left, and its end is waited for.
   void _watchMute(Emitter<EventChatState> emit) {
     _muteTimer?.cancel();
     _muteTimer = null;
-    final until = _muteEnd(state.post);
-    if (until == null) return;
+    final ends = [?_muteEnd(state.post), ?_muteEnd(state.edit)];
+    if (ends.isEmpty) return;
 
     final now = _now();
-    final left = until.difference(now);
-    if (left > Duration.zero) {
+    bool ended(ChatPermission permission) {
+      final end = _muteEnd(permission);
+      return end != null && !end.isAfter(now);
+    }
+
+    if (!ended(state.post) && !ended(state.edit)) {
+      final left = ends.reduce((a, b) => a.isBefore(b) ? a : b).difference(now);
       _muteTimer = Timer(left < muteStep ? left : muteStep, () {
         if (!_closing) add(const EventChatMuteStepDue());
       });
       return;
     }
-    ChatPermission lifted(ChatPermission permission) {
-      final end = _muteEnd(permission);
-      return end == null || end.isAfter(now)
-          ? permission
-          : const ChatPermission(allowed: true);
-    }
+    ChatPermission lifted(ChatPermission permission) =>
+        ended(permission) ? const ChatPermission(allowed: true) : permission;
 
     final said = switch (state.topicState) {
       null => null,
@@ -406,7 +421,12 @@ class EventChatBloc extends Bloc<EventChatEvent, EventChatState> {
     };
     emit(
       state.copyWith(
-        post: said?.post ?? const ChatPermission(allowed: true),
+        post: ended(state.post)
+            ? said?.post ?? const ChatPermission(allowed: true)
+            : null,
+        edit: ended(state.edit)
+            ? said?.edit ?? const ChatPermission(allowed: true)
+            : null,
         topicState: () => said,
       ),
     );
@@ -505,7 +525,9 @@ class EventChatBloc extends Bloc<EventChatEvent, EventChatState> {
     if (!held.hasRead || held.messages.isEmpty) {
       return _readNewest(view, emit, restarts: false);
     } else if (view.behind) {
-      after = held.oldest! - 1;
+      // With nothing older unread, one below the oldest held can still be
+      // missing: written while the first page was read, its frame lost.
+      after = held.hasOlder ? held.oldest! - 1 : 0;
     } else if (_gap case final gap?) {
       after = gap;
     } else {
@@ -716,11 +738,20 @@ class EventChatBloc extends Bloc<EventChatEvent, EventChatState> {
           for (final message in state.pending)
             if (!settled.contains(message.key)) message,
         ], timeline),
+        writeFailure: _isDone(state.writeFailure, timeline) ? () => null : null,
         moderates: state.topicState?.moderates ?? _moderatesByRole(),
         arrived: state.arrived + arrived,
       ),
     );
   }
+
+  /// Whether [failure] is about a delete that [timeline] says was made after
+  /// all: its answer was lost, or someone else deleted the message too.
+  static bool _isDone(ChatWriteFailure? failure, ChatTimeline timeline) =>
+      failure?.write == ChatWrite.delete &&
+      timeline.messages.any(
+        (message) => message.id == failure!.messageId && message.isDeleted,
+      );
 
   /// [pending], each quoting the message it answers as [timeline] holds it.
   static List<PendingChatMessage> _requoted(
@@ -871,26 +902,36 @@ class EventChatBloc extends Bloc<EventChatEvent, EventChatState> {
         ]),
       ),
     );
+    _applyRefusal(failure, emit);
+  }
+
+  /// Notes what [failure], a write's, says the viewer may no longer do. The
+  /// server refuses an edit for whatever refuses a post, and for a reason of
+  /// its own.
+  void _applyRefusal(EventChatException failure, Emitter<EventChatState> emit) {
     if (failure case EventChatRefusedException(
       code: final code &&
           (EventChatRefusedException.muted ||
               EventChatRefusedException.readOnly ||
-              EventChatRefusedException.postNotAllowed),
+              EventChatRefusedException.postNotAllowed ||
+              EventChatRefusedException.editNotAllowed),
       :final mutedUntil,
     )) {
       // A followed topic that says no tells of every change to why, and the
       // refusal can be from before its last word.
-      if (state.live == ChatLive.live &&
-          state.topicState?.post.allowed == false) {
-        return;
-      }
+      final followed = state.live == ChatLive.live ? state.topicState : null;
+      final refused = ChatPermission(
+        allowed: false,
+        refusal: code,
+        mutedUntil: mutedUntil,
+      );
+      final keepsPost =
+          code == EventChatRefusedException.editNotAllowed ||
+          followed?.post.allowed == false;
       emit(
         state.copyWith(
-          post: ChatPermission(
-            allowed: false,
-            refusal: code,
-            mutedUntil: mutedUntil,
-          ),
+          post: keepsPost ? null : refused,
+          edit: followed?.edit.allowed == false ? null : refused,
         ),
       );
       _watchMute(emit);
@@ -915,6 +956,91 @@ class EventChatBloc extends Bloc<EventChatEvent, EventChatState> {
             RemoteFailureKind.notTheApi ||
             RemoteFailureKind.refused => false,
           });
+
+  // ── Edits and deletes ────────────────────────────────────────────────
+
+  Future<void> _onEdited(EventChatEdited event, Emitter<EventChatState> emit) =>
+      _write(
+        event.id,
+        ChatWrite.edit,
+        () => _remote.edit(_eventId, event.id, body: event.body),
+        emit,
+      );
+
+  Future<void> _onDeleted(
+    EventChatDeleted event,
+    Emitter<EventChatState> emit,
+  ) => _write(
+    event.id,
+    ChatWrite.delete,
+    () => _remote.delete(_eventId, event.id),
+    emit,
+  );
+
+  void _onWriteFailureDismissed(
+    EventChatWriteFailureDismissed event,
+    Emitter<EventChatState> emit,
+  ) {
+    if (!_closing) emit(state.copyWith(writeFailure: () => null));
+  }
+
+  Future<void> _write(
+    String id,
+    ChatWrite write,
+    Future<ChatMessage> Function() request,
+    Emitter<EventChatState> emit,
+  ) async {
+    if (_closing || state.access.isClosed || state.writing.contains(id)) return;
+    final opening = _opening;
+    final what = switch (write) {
+      ChatWrite.edit => 'Chat message not edited',
+      ChatWrite.delete => 'Chat message not deleted',
+    };
+    emit(
+      state.copyWith(
+        writing: Set.unmodifiable({...state.writing, id}),
+        writeFailure: () => null,
+      ),
+    );
+
+    ChatMessage? written;
+    late final EventChatException failure;
+    try {
+      if (!await _confirmed(what)) throw _notConfirmed;
+      if (_closing || opening != _opening) return;
+      final answer = await request();
+      if (!await _confirmed('Chat answer dropped')) throw _notConfirmed;
+      written = answer;
+    } on Object catch (error, stackTrace) {
+      failure = _asFailure(error, stackTrace, what);
+    }
+    if (_closing || opening != _opening) return;
+
+    if (written != null) {
+      _takeOne(written, emit);
+    } else if (_shutBy(failure, emit)) {
+      return;
+    }
+    final failed = written != null
+        ? null
+        : ChatWriteFailure(messageId: id, write: write, exception: failure);
+    emit(
+      state.copyWith(
+        writing: Set.unmodifiable({...state.writing}..remove(id)),
+        writeFailure: failed == null || _isDone(failed, state.timeline)
+            ? null
+            : () => failed,
+      ),
+    );
+    if (failed == null) return;
+    _applyRefusal(failure, emit);
+    if (failure case EventChatRefusedException(
+      code: EventChatRefusedException.messageDeleted,
+    )) {
+      // No frame has said so, or the row would.
+      await _read(_Cue.catchUp, emit);
+    }
+  }
 
   // ── Shared ───────────────────────────────────────────────────────────
 

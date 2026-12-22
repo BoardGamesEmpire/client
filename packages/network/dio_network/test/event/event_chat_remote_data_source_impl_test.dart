@@ -379,6 +379,114 @@ void main() {
     });
   });
 
+  group('edit', () {
+    test('patches the message, and answers it as it then stands', () async {
+      final remote = answering(
+        _sent(
+          _message(
+            revision: 2,
+            body: 'hello all',
+            editedAt: '2026-12-20T11:00:00.000Z',
+          ),
+        ),
+      );
+
+      final message = await remote.edit('a/b', 'm/1', body: 'hello all');
+
+      expect(adapter.sent.single.method, 'PATCH');
+      expect(
+        adapter.sent.single.path,
+        '/api/events/a%2Fb/chat/messages/m%2F1',
+      );
+      expect(adapter.sent.single.data, {'body': 'hello all'});
+      expect(message.revision, 2);
+      expect(message.body, 'hello all');
+    });
+
+    test('refuses one the server would, without printing the text', () {
+      final remote = answering(_sent(_message()));
+
+      expect(
+        () => remote.edit('e1', 'm_1', body: 'SECRET${'a' * 4000}'),
+        throwsA(
+          isA<ArgumentError>().having(
+            (e) => '$e',
+            'text',
+            isNot(contains('SECRET')),
+          ),
+        ),
+      );
+      expect(() => remote.edit('', 'm_1', body: 'a'), throwsArgumentError);
+      expect(() => remote.edit('e1', '..', body: 'a'), throwsArgumentError);
+      expect(adapter.sent, isEmpty);
+    });
+
+    test('keeps the code of a refusal, and prints no text', () async {
+      for (final (status, code) in [
+        (403, EventChatRefusedException.editNotAllowed),
+        (403, EventChatRefusedException.notAuthor),
+        (404, EventChatRefusedException.messageNotFound),
+        (409, EventChatRefusedException.messageDeleted),
+      ]) {
+        final error = await failureOf(
+          answering(
+            _refusal(status, code),
+            status: status,
+          ).edit('e1', 'm_1', body: 'SECRET'),
+        );
+
+        expect((error! as EventChatRefusedException).code, code);
+        expect('$error', isNot(contains('SECRET')));
+      }
+    });
+  });
+
+  group('delete', () {
+    test('answers what is left of the message', () async {
+      final remote = answering(
+        _sent(
+          _message(
+            revision: 2,
+            body: null,
+            deletedAt: '2026-12-20T12:00:00.000Z',
+          ),
+        ),
+      );
+
+      final message = await remote.delete('a/b', 'm/1');
+
+      expect(adapter.sent.single.method, 'DELETE');
+      expect(
+        adapter.sent.single.path,
+        '/api/events/a%2Fb/chat/messages/m%2F1',
+      );
+      expect(adapter.sent.single.data, isNull);
+      expect(message.isDeleted, isTrue);
+    });
+
+    test('refuses an id that would name another route', () {
+      final remote = answering(_sent(_message()));
+
+      expect(() => remote.delete('..', 'm_1'), throwsArgumentError);
+      expect(() => remote.delete('e1', '.'), throwsArgumentError);
+      expect(adapter.sent, isEmpty);
+    });
+
+    test('keeps the code of a refusal', () async {
+      final error = await failureOf(
+        answering(
+          _refusal(403, EventChatRefusedException.deleteNotAllowed),
+          status: 403,
+        ).delete('e1', 'm_1'),
+      );
+
+      expect(
+        (error! as EventChatRefusedException).code,
+        EventChatRefusedException.deleteNotAllowed,
+      );
+    });
+  });
+
   group('failures', () {
     Future<Object?> sending(String body, int status) => failureOf(
       answering(

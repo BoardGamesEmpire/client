@@ -34,11 +34,16 @@ void main() {
         EventChatRefusedException.tooManyMentions,
         EventChatRefusedException.replyNotFound,
         EventChatRefusedException.occurrenceNotFound,
+        EventChatRefusedException.editNotAllowed,
+        EventChatRefusedException.notAuthor,
+        EventChatRefusedException.deleteNotAllowed,
+        EventChatRefusedException.messageNotFound,
+        EventChatRefusedException.messageDeleted,
       ])
         copy(code),
     };
 
-    expect(said, hasLength(10));
+    expect(said, hasLength(15));
     expect(said, isNot(contains(l10n.eventsChatFailed)));
   });
 

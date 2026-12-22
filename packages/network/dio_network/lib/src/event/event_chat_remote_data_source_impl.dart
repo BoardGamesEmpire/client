@@ -83,15 +83,7 @@ class EventChatRemoteDataSourceImpl implements EventChatRemoteDataSource {
     if (occurrenceId != null) {
       checkIdNotEmpty(occurrenceId, name: 'occurrenceId');
     }
-    final length = serverStringLength(body);
-    if (length > EventChatRemoteDataSource.maxBodyLength) {
-      // The length, never the text: the error prints its value.
-      throw ArgumentError.value(
-        length,
-        'body',
-        'longer than ${EventChatRemoteDataSource.maxBodyLength} characters',
-      );
-    }
+    _checkBody(body);
     return sendForParsed(
       () => _dio.post<String>(
         _messages(eventId),
@@ -105,9 +97,64 @@ class EventChatRemoteDataSourceImpl implements EventChatRemoteDataSource {
       ),
       action: 'Event chat send',
       family: _failures,
-      map: (json) => mapChatMessage(json['chatMessage']),
+      map: _written,
     );
   }
+
+  @override
+  Future<ChatMessage> edit(
+    String eventId,
+    String messageId, {
+    required String body,
+  }) {
+    checkPathId(eventId, name: 'eventId');
+    checkPathId(messageId, name: 'messageId');
+    _checkBody(body);
+    return sendForParsed(
+      () => _dio.patch<String>(
+        _message(eventId, messageId),
+        options: _plainBody,
+        data: {'body': body},
+      ),
+      action: 'Event chat edit',
+      family: _failures,
+      map: _written,
+    );
+  }
+
+  @override
+  Future<ChatMessage> delete(String eventId, String messageId) {
+    checkPathId(eventId, name: 'eventId');
+    checkPathId(messageId, name: 'messageId');
+    return sendForParsed(
+      () => _dio.delete<String>(
+        _message(eventId, messageId),
+        options: _plainBody,
+      ),
+      action: 'Event chat delete',
+      family: _failures,
+      map: _written,
+    );
+  }
+
+  static void _checkBody(String body) {
+    final length = serverStringLength(body);
+    if (length > EventChatRemoteDataSource.maxBodyLength) {
+      // The length, never the text: the error prints its value.
+      throw ArgumentError.value(
+        length,
+        'body',
+        'longer than ${EventChatRemoteDataSource.maxBodyLength} characters',
+      );
+    }
+  }
+
+  /// The message a write answers with.
+  static ChatMessage _written(Map<String, dynamic> json) =>
+      mapChatMessage(json['chatMessage']);
+
+  static String _message(String eventId, String messageId) =>
+      '${_messages(eventId)}/${Uri.encodeComponent(messageId)}';
 
   static String _messages(String eventId) =>
       '/api/events/${Uri.encodeComponent(eventId)}/chat/messages';

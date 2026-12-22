@@ -2,9 +2,8 @@ import 'package:flutter/material.dart';
 
 import 'package:ui/src/connectivity/bge_connectivity_scope.dart';
 
-/// Owns the [MenuController] of a menu whose every item waits for a
-/// connection (#49), and closes the menu when the connection drops while it
-/// is open.
+/// Owns the [MenuController] of a menu with items that wait for a connection
+/// (#49), and closes the menu when the connection drops while it is open.
 ///
 /// An item that goes disabled under the user's focus drops it to the menu's
 /// own scope. Measured: with every item disabled, Tab cannot leave that
@@ -14,7 +13,10 @@ import 'package:ui/src/connectivity/bge_connectivity_scope.dart';
 /// A menu opened while already offline is left open, so its items can be
 /// read; Escape closes it.
 class BgeOnlineOnlyMenu extends StatefulWidget {
-  const BgeOnlineOnlyMenu({required this.builder, super.key});
+  const BgeOnlineOnlyMenu({required this.builder, this.controller, super.key});
+
+  /// The menu's controller, for a caller that keeps its own.
+  final MenuController? controller;
 
   /// Builds the [MenuAnchor], given the controller to pass it.
   final Widget Function(BuildContext context, MenuController controller)
@@ -25,7 +27,9 @@ class BgeOnlineOnlyMenu extends StatefulWidget {
 }
 
 class _BgeOnlineOnlyMenuState extends State<BgeOnlineOnlyMenu> {
-  final MenuController _controller = MenuController();
+  final MenuController _own = MenuController();
+
+  MenuController get _controller => widget.controller ?? _own;
   bool _offline = false;
 
   @override

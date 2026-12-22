@@ -174,7 +174,7 @@ void main() {
       chat.server.fill(3);
       chat.add(const EventChatOpened());
       chat.server
-        ..delete(2, frame: false)
+        ..remove(2, frame: false)
         ..fill(1);
       chat.join();
 
@@ -229,7 +229,7 @@ void main() {
         chat.server.fill(60);
         chat.open();
         chat.server
-          ..delete(20, frame: false)
+          ..remove(20, frame: false)
           ..fill(2);
         chat.join(resumed: true);
 
@@ -348,7 +348,7 @@ void main() {
       chat.server.fill(2);
       chat.open();
       chat.server
-        ..delete(1, frame: false)
+        ..remove(1, frame: false)
         ..fill(150);
       final second = Completer<void>();
       chat.server.hold = () =>
@@ -369,7 +369,7 @@ void main() {
       chat.server.fill(2);
       chat.open();
       chat.server
-        ..delete(1, frame: false)
+        ..remove(1, frame: false)
         ..fill(150)
         ..readErrors.addAll([null, _offline]);
       chat.join(resumed: true);
@@ -481,7 +481,7 @@ void main() {
       final release = chat.hold();
       chat.add(const EventChatOlderRequested());
       // After the older page was read, and before it came.
-      chat.server.delete(5, frame: false);
+      chat.server.remove(5, frame: false);
       chat.join(resumed: true);
       release();
 
@@ -607,7 +607,7 @@ void main() {
       chat.server.fill(3);
       chat.open();
       chat.server
-        ..delete(1, frame: false)
+        ..remove(1, frame: false)
         ..fill(1)
         ..post('hi')
         ..readErrors.add(_offline);
@@ -683,7 +683,7 @@ void main() {
         ..add(const EventChatDateChosen('o1'));
       expect(chat.state.timeline.messages.single.replyTo!.body, 'SECRET');
 
-      chat.server.delete(1);
+      chat.server.remove(1);
       chat.async.flushMicrotasks();
       expect(chat.shown, [2]);
       expect(chat.state.timeline.messages.single.replyTo!.body, isNull);
@@ -696,7 +696,7 @@ void main() {
       final release = chat.hold();
       chat.send('reply', replyTo: parent, date: 'o1');
       chat.server.hold = null;
-      chat.server.delete(1);
+      chat.server.remove(1);
       chat.async.flushMicrotasks();
       // No page tells of the delete again.
       chat.server.readErrors.add(_offline);
@@ -718,7 +718,7 @@ void main() {
         chat.send('reply', replyTo: parent, date: 'o1');
         final page = Completer<void>();
         chat.server
-          ..delete(1, frame: false)
+          ..remove(1, frame: false)
           ..fill(150)
           ..hold = () =>
               chat.server.reads.length == held ? page.future : Future.value();
@@ -754,6 +754,22 @@ void main() {
       release();
       expect(chat.shown, [3, 4]);
       expect(chat.state.reading, isFalse);
+    });
+
+    _chatTest('has one written while its first page was read, whose frame was '
+        'lost', (chat) {
+      chat.open();
+      final release = chat.hold();
+      chat.add(const EventChatDateChosen('o1'));
+      chat.server
+        ..post('lost', date: 'o1', frame: false)
+        ..post('heard', date: 'o1');
+      chat.async.flushMicrotasks();
+      release();
+      expect(chat.shown, [2]);
+
+      chat.join(resumed: true);
+      expect(chat.shown, [1, 2]);
     });
 
     _chatTest('a send can be for another than the one shown', (chat) {
@@ -832,8 +848,8 @@ void main() {
       chat.open();
       chat.server
         ..post('one')
-        ..edit(4, 'one!')
-        ..delete(1)
+        ..rewrite(4, 'one!')
+        ..remove(1)
         ..post('mine', by: FakeEventChatServer.me);
       chat
         ..async.flushMicrotasks()
@@ -865,7 +881,7 @@ void main() {
     _chatTest('counts nothing for a change to a message not held', (chat) {
       chat.server.fill(60);
       chat.open();
-      chat.server.edit(2, 'changed');
+      chat.server.rewrite(2, 'changed');
       chat.async.flushMicrotasks();
 
       expect(chat.shown.first, 11);
@@ -1100,7 +1116,7 @@ void main() {
       chat.send('hi', replyTo: parent);
       expect(chat.state.pending.single.replyTo!.body, 'SECRET');
 
-      chat.server.delete(1);
+      chat.server.remove(1);
       chat.async.flushMicrotasks();
       expect(chat.state.pending.single.replyTo!.body, isNull);
       expect(chat.state.pending.single.replyTo!.deletedAt, isNotNull);
@@ -1117,6 +1133,266 @@ void main() {
 
       chat.add(const EventChatDateChosen(null));
       expect(chat.state.pending.single.replyTo!.body, 'SECRET');
+    });
+  });
+
+  group('editing and deleting', () {
+    _chatTest('an edit is on its way, then shows, there and where it is '
+        'quoted', (chat) {
+      chat.server
+        ..post('one', by: FakeEventChatServer.me)
+        ..post('answer', replyTo: 'm1');
+      chat.open();
+      final release = chat.hold();
+      chat.add(const EventChatEdited('m1', 'two'));
+      expect(chat.state.writing, {'m1'});
+
+      release();
+      expect(chat.server.changes.single, (id: 'm1', body: 'two'));
+      expect(chat.state.writing, isEmpty);
+      expect(chat.state.writeFailure, isNull);
+      expect(chat.state.timeline.messages.first.body, 'two');
+      expect(chat.state.timeline.messages.last.replyTo!.body, 'two');
+    }, build: (async) => _Chat(async)..server.onFrame = null);
+
+    _chatTest('a delete takes the text, there and where it is quoted', (chat) {
+      chat.server
+        ..post('one', by: FakeEventChatServer.me)
+        ..post('answer', replyTo: 'm1');
+      chat
+        ..open()
+        ..add(const EventChatDeleted('m1'));
+
+      expect(chat.server.changes.single, (id: 'm1', body: null));
+      expect(chat.state.writing, isEmpty);
+      expect(chat.state.timeline.messages.first.isDeleted, isTrue);
+      expect(chat.state.timeline.messages.last.replyTo!.body, isNull);
+    }, build: (async) => _Chat(async)..server.onFrame = null);
+
+    _chatTest('an answer older than what has arrived changes nothing', (chat) {
+      chat.server.post('one', by: FakeEventChatServer.me);
+      chat.open();
+      final release = chat.hold();
+      chat.add(const EventChatEdited('m1', 'two'));
+      // From another device, after it.
+      chat.server.rewrite(1, 'three');
+      chat.async.flushMicrotasks();
+      release();
+
+      expect(chat.state.timeline.messages.single.body, 'three');
+      expect(chat.state.writing, isEmpty);
+    });
+
+    _chatTest('an edit whose answer was lost has failed, and can be made '
+        'again', (chat) {
+      chat.server.post('one', by: FakeEventChatServer.me);
+      chat.open();
+      chat.server.lostAnswers = 1;
+      chat.add(const EventChatEdited('m1', 'two'));
+      expect(chat.state.writing, isEmpty);
+      expect(chat.state.writeFailure!.messageId, 'm1');
+      expect(chat.state.writeFailure!.write, ChatWrite.edit);
+
+      chat.add(const EventChatEdited('m1', 'two'));
+      expect(chat.state.writeFailure, isNull);
+      expect(chat.state.timeline.messages.single.revision, 2);
+    }, build: (async) => _Chat(async)..server.onFrame = null);
+
+    for (final (moment, frame) in [
+      ('before the failure', true),
+      ('after the failure', false),
+    ]) {
+      _chatTest('a delete whose answer was lost has not failed where the chat '
+          'says so $moment', (chat) {
+        chat.server.post('one', by: FakeEventChatServer.me);
+        chat.open();
+        if (!frame) chat.server.onFrame = null;
+        chat.server.lostAnswers = 1;
+        chat.add(const EventChatDeleted('m1'));
+        if (!frame) {
+          expect(chat.state.writeFailure!.write, ChatWrite.delete);
+          chat.add(const EventChatRefreshed());
+        }
+
+        expect(chat.state.timeline.messages.single.isDeleted, isTrue);
+        expect(chat.state.writing, isEmpty);
+        expect(chat.state.writeFailure, isNull);
+      });
+    }
+
+    _chatTest('a message is written once at a time, and others meanwhile', (
+      chat,
+    ) {
+      chat.server
+        ..post('one', by: FakeEventChatServer.me)
+        ..post('two', by: FakeEventChatServer.me);
+      chat.open();
+      final release = chat.hold();
+      chat
+        ..add(const EventChatEdited('m1', 'x'))
+        ..add(const EventChatDeleted('m1'))
+        ..add(const EventChatDeleted('m2'));
+      expect(chat.server.changes, hasLength(2));
+
+      release();
+      expect(chat.state.writing, isEmpty);
+      expect(chat.state.timeline.messages.first.body, 'x');
+      expect(chat.state.timeline.messages.last.isDeleted, isTrue);
+    });
+
+    _chatTest('a failure stays until it is dismissed', (chat) {
+      chat.server.post('one', by: FakeEventChatServer.me);
+      chat.open();
+      chat.server.changeErrors.add(_offline);
+      chat
+        ..add(const EventChatEdited('m1', 'two'))
+        ..add(const EventChatRefreshed());
+      expect(chat.state.writeFailure!.exception, _offline);
+
+      chat.add(const EventChatWriteFailureDismissed());
+      expect(chat.state.writeFailure, isNull);
+    });
+
+    _chatTest('an edit of a message found deleted reads what it missed', (
+      chat,
+    ) {
+      chat.server.post('one', by: FakeEventChatServer.me);
+      chat.open();
+      chat.server.remove(1, frame: false);
+      chat.add(const EventChatEdited('m1', 'two'));
+
+      expect(chat.server.reads, hasLength(1));
+      expect(chat.state.timeline.messages.single.isDeleted, isTrue);
+      expect(
+        chat.state.writeFailure!.exception,
+        isA<EventChatRefusedException>().having(
+          (e) => e.code,
+          'code',
+          EventChatRefusedException.messageDeleted,
+        ),
+      );
+    });
+
+    _chatTest('a refusal that ends the chat closes it, and nothing is left '
+        'on its way', (chat) {
+      chat.server
+        ..post('one', by: FakeEventChatServer.me)
+        ..post('two', by: FakeEventChatServer.me);
+      chat.open();
+      final release = chat.hold();
+      chat.add(const EventChatEdited('m1', 'x'));
+      chat.server
+        ..hold = null
+        ..changeErrors.add(_refused(EventChatRefusedException.off));
+      chat.add(const EventChatDeleted('m2'));
+      expect(chat.state.access, ChatAccess.off);
+      expect(chat.state.writing, isEmpty);
+      expect(chat.state.writeFailure, isNull);
+
+      release();
+      expect(chat.state.timeline.messages, isEmpty);
+      expect(chat.state.writeFailure, isNull);
+
+      chat.add(const EventChatDeleted('m2'));
+      expect(chat.server.changes, hasLength(2), reason: 'closed');
+    });
+
+    _chatTest('an edit refused for a mute stops posting too, and its end '
+        'allows both', (chat) {
+      chat.server.post('one', by: FakeEventChatServer.me);
+      chat.open();
+      chat.server.changeErrors.add(
+        _refused(
+          EventChatRefusedException.muted,
+          mutedUntil: chat.now().add(const Duration(hours: 1)),
+        ),
+      );
+      chat.add(const EventChatEdited('m1', 'two'));
+      expect(chat.state.edit.refusal, EventChatRefusedException.muted);
+      expect(chat.state.post.refusal, EventChatRefusedException.muted);
+
+      chat.async.elapse(const Duration(hours: 1));
+      expect(chat.state.edit.allowed, isTrue);
+      expect(chat.state.post.allowed, isTrue);
+    });
+
+    _chatTest("an edit's late refusal changes nothing the topic has said "
+        'since', (chat) {
+      chat.server.post('one', by: FakeEventChatServer.me);
+      chat.open();
+      chat.server.changeErrors.add(
+        _refused(
+          EventChatRefusedException.muted,
+          mutedUntil: chat.now().add(const Duration(hours: 1)),
+        ),
+      );
+      final release = chat.hold();
+      final longer = chat.now().add(const Duration(hours: 3));
+      chat
+        ..add(const EventChatEdited('m1', 'two'))
+        ..hear(
+          LiveTopicStateChanged(
+            state: chatTopicJson(
+              postRefusal: EventChatRefusedException.muted,
+              mutedUntil: longer,
+            ),
+          ),
+        );
+      release();
+      expect(chat.state.writeFailure, isNotNull);
+      expect(chat.state.edit.mutedUntil, longer);
+      expect(chat.state.post.mutedUntil, longer);
+    });
+
+    _chatTest('a mute of edits alone ends while posting is allowed', (chat) {
+      chat
+        ..open()
+        ..hear(
+          LiveTopicStateChanged(
+            state: chatTopicJson(
+              editRefusal: EventChatRefusedException.muted,
+              mutedUntil: chat.now().add(const Duration(hours: 1)),
+            ),
+          ),
+        );
+      expect(chat.state.edit.allowed, isFalse);
+      expect(chat.state.post.allowed, isTrue);
+
+      chat.async.elapse(const Duration(hours: 1));
+      expect(chat.state.edit.allowed, isTrue);
+      expect(chat.state.topicState!.edit.allowed, isTrue);
+      expect(chat.async.pendingTimers, isEmpty);
+    });
+
+    _chatTest('a role that may not edit still posts', (chat) {
+      chat.server.post('one', by: FakeEventChatServer.me);
+      chat.open();
+      chat.server.changeErrors.add(
+        _refused(EventChatRefusedException.editNotAllowed),
+      );
+      chat.add(const EventChatEdited('m1', 'two'));
+      expect(chat.state.edit.allowed, isFalse);
+      expect(chat.state.post.allowed, isTrue);
+
+      chat.add(const EventChatRefreshed());
+      expect(chat.state.edit.allowed, isTrue);
+    });
+
+    test('nothing is written for a session that moved', () {
+      fakeAsync((async) {
+        var confirmed = true;
+        final chat = _Chat(async, confirm: () => confirmed);
+        chat.server.post('one', by: FakeEventChatServer.me);
+        chat.open();
+        confirmed = false;
+        chat.add(const EventChatDeleted('m1'));
+
+        expect(chat.server.changes, isEmpty);
+        expect(chat.state.writing, isEmpty);
+        expect(chat.state.writeFailure, isNotNull);
+        unawaited(chat.bloc.close());
+        async.flushMicrotasks();
+      });
     });
   });
 
@@ -1596,13 +1872,18 @@ void main() {
       chat.server.post('SECRET', replyTo: parent.id);
       chat.open();
       chat.server.sendErrors.add(_offline);
-      chat.send('SECRET', replyTo: parent);
+      chat.server.changeErrors.add(ArgumentError.value('SECRET', 'body'));
+      chat
+        ..send('SECRET', replyTo: parent)
+        ..add(const EventChatEdited('m1', 'SECRET'));
 
       expect(chat.state.pending, hasLength(1));
+      expect(chat.state.writeFailure, isNotNull);
       for (final object in [
         chat.state,
         chat.state.pending.single,
         EventChatSent('SECRET', replyTo: chatQuoteOf(parent)),
+        const EventChatEdited('m1', 'SECRET'),
         EventChatLiveHeard(
           chatFrame('chat:message_created', parent),
           follow: 1,

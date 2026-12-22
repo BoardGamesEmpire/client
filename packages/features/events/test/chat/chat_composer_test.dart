@@ -33,7 +33,8 @@ void main() {
 
   Future<void> show(
     WidgetTester tester, {
-    ChatPermission post = const ChatPermission(allowed: true),
+    ChatPermission permission = const ChatPermission(allowed: true),
+    ComposerEdit? edit,
     ChatQuote? replyTo,
     String? occurrenceId,
     bool offline = false,
@@ -53,7 +54,8 @@ void main() {
           body: ChatComposer(
             controller: text,
             focusNode: field,
-            post: post,
+            permission: permission,
+            edit: edit,
             names: ChatNames(
               timeline: const ChatTimeline.empty(),
               roster: const [],
@@ -64,6 +66,7 @@ void main() {
             occurrenceId: occurrenceId,
             onSend: sent.add,
             onCancelReply: () => cancelled++,
+            onCancelEdit: () => cancelled++,
             inputMethodComposing: inputMethodComposing,
             inBrowser: inBrowser,
           ),
@@ -304,7 +307,7 @@ void main() {
         await tester.enterText(fieldFinder, 'half a thought');
         await show(
           tester,
-          post: ChatPermission(
+          permission: ChatPermission(
             allowed: false,
             refusal: refusal,
             mutedUntil: until,
@@ -349,5 +352,47 @@ void main() {
 
     await tester.tap(find.byTooltip('Cancel reply'));
     expect(cancelled, 1);
+  });
+
+  group('an edit', () {
+    const edit = (saving: false, deleted: false);
+    const line = 'Editing your message';
+
+    testWidgets('is saved with the text still there, trimmed', (tester) async {
+      await show(tester, edit: edit);
+      expect(find.text(line), findsOneWidget);
+      expect(find.byTooltip('Save changes'), findsOneWidget);
+      await tester.enterText(fieldFinder, ' hi ');
+      await pressKeyAndPump(tester, LogicalKeyboardKey.enter);
+
+      expect(sent, ['hi']);
+      expect(text.text, ' hi ');
+    });
+
+    testWidgets('is not left by the Escape of an input method', (tester) async {
+      var composing = true;
+      await show(tester, edit: edit, inputMethodComposing: () => composing);
+      await tester.enterText(fieldFinder, 'にほん');
+      await pressKeyAndPump(tester, LogicalKeyboardKey.escape);
+      expect(cancelled, 0);
+
+      composing = false;
+      await pressKeyAndPump(tester, LogicalKeyboardKey.escape);
+      expect(cancelled, 1);
+    });
+
+    testWidgets('is named by the field, for a screen reader', (tester) async {
+      final handle = tester.ensureSemantics();
+      await show(tester, edit: edit);
+      expect(tester.getSemantics(fieldFinder), isSemantics(hint: line));
+      handle.dispose();
+    });
+
+    testWidgets('says nothing of the date a message would be for', (
+      tester,
+    ) async {
+      await show(tester, edit: edit, occurrenceId: 'o1');
+      expect(find.byKey(ChatComposer.noteKey), findsNothing);
+    });
   });
 }

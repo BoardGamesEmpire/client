@@ -14,6 +14,9 @@ typedef ChatSend = ({
   String? occurrenceId,
 });
 
+/// One edit, or with a null body one delete, as it was asked for.
+typedef ChatChange = ({String id, String? body});
+
 /// The server's side of one event's chat (#1128). It holds the messages, and
 /// answers as the backend does.
 ///
@@ -32,27 +35,35 @@ class FakeEventChatServer implements EventChatRemoteDataSource {
 
   final String eventId;
 
-  /// Whose session sends.
+  /// Whose session writes.
   final ChatAuthor viewer;
 
   void Function(LiveTopicFrame frame)? onFrame;
+
+  /// Told of a message as it was before each edit and delete.
+  void Function(ChatMessage before)? onChange;
 
   /// Every message as it now stands, by sequence.
   final List<ChatMessage> rows = [];
 
   final List<ChatRead> reads = [];
   final List<ChatSend> sends = [];
+  final List<ChatChange> changes = [];
 
-  /// What the next reads, and the next sends, throw instead of answering. A
-  /// null answers.
+  /// Whether [viewer] may delete anyone's message.
+  bool moderates = false;
+
+  /// What the next reads, the next sends, and the next edits and deletes,
+  /// throw instead of answering. A null answers.
   final List<Object?> readErrors = [];
   final List<Object?> sendErrors = [];
+  final List<Object?> changeErrors = [];
 
   /// What every read, and every send, throws until it is null again.
   Object? readsRefused;
   Object? sendsRefused;
 
-  /// Sends written whose answer never comes.
+  /// Writes made whose answer never comes.
   int lostAnswers = 0;
 
   /// Holds each answer until it completes. The answer is what the server had
@@ -136,12 +147,53 @@ class FakeEventChatServer implements EventChatRemoteDataSource {
           replyTo: replyToId,
           date: occurrenceId,
         );
+    return _written(sent);
+  }
+
+  Future<ChatMessage> _written(ChatMessage message) {
     if (lostAnswers > 0) {
       lostAnswers--;
       return _fail(const EventChatTransientException('lost'));
     }
-    return _answer(sent);
+    return _answer(message);
   }
+
+  @override
+  Future<ChatMessage> edit(
+    String eventId,
+    String messageId, {
+    required String body,
+  }) {
+    changes.add((id: messageId, body: body));
+    final error = changeErrors.isEmpty ? null : changeErrors.removeAt(0);
+    if (error != null) return _fail(error);
+
+    final row = rows.where((row) => row.id == messageId).firstOrNull;
+    if (row == null) return _refuse(404, 'EVENT_CHAT_MESSAGE_NOT_FOUND');
+    if (row.author?.id != viewer.id) {
+      return _refuse(403, 'EVENT_CHAT_NOT_AUTHOR');
+    }
+    if (row.isDeleted) return _refuse(409, 'EVENT_CHAT_MESSAGE_DELETED');
+    return _written(row.body == body ? row : rewrite(row.sequence, body));
+  }
+
+  @override
+  Future<ChatMessage> delete(String eventId, String messageId) {
+    changes.add((id: messageId, body: null));
+    final error = changeErrors.isEmpty ? null : changeErrors.removeAt(0);
+    if (error != null) return _fail(error);
+
+    final row = rows.where((row) => row.id == messageId).firstOrNull;
+    if (row == null) return _refuse(404, 'EVENT_CHAT_MESSAGE_NOT_FOUND');
+    if (!moderates && row.author?.id != viewer.id) {
+      return _refuse(403, 'EVENT_CHAT_DELETE_NOT_ALLOWED');
+    }
+    return _written(row.isDeleted ? row : remove(row.sequence));
+  }
+
+  Future<Never> _refuse(int status, String code) => _fail(
+    EventChatRefusedException('refused', statusCode: status, code: code),
+  );
 
   /// Writes a message, and answers it.
   ChatMessage post(
@@ -181,16 +233,19 @@ class FakeEventChatServer implements EventChatRemoteDataSource {
     }
   }
 
-  ChatMessage edit(int sequence, String body, {bool frame = true}) => _change(
-    rows[sequence - 1].copyWith(
-      body: body,
-      editedAt: start.add(const Duration(days: 1)),
-    ),
-    'chat:message_edited',
-    frame: frame,
-  );
+  /// Edits a message, whoever wrote it, and answers it.
+  ChatMessage rewrite(int sequence, String body, {bool frame = true}) =>
+      _change(
+        rows[sequence - 1].copyWith(
+          body: body,
+          editedAt: start.add(const Duration(days: 1)),
+        ),
+        'chat:message_edited',
+        frame: frame,
+      );
 
-  ChatMessage delete(int sequence, {bool frame = true}) => _change(
+  /// Deletes a message, whoever wrote it, and answers what is left.
+  ChatMessage remove(int sequence, {bool frame = true}) => _change(
     rows[sequence - 1].copyWith(
       body: null,
       mentions: const [],
@@ -202,6 +257,7 @@ class FakeEventChatServer implements EventChatRemoteDataSource {
 
   ChatMessage _change(ChatMessage next, String event, {required bool frame}) {
     final changed = next.copyWith(revision: next.revision + 1);
+    onChange?.call(rows[changed.sequence - 1]);
     rows[changed.sequence - 1] = changed;
     for (final (index, row) in rows.indexed) {
       if (row.replyTo?.id == changed.id) {

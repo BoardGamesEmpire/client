@@ -19,6 +19,8 @@ typedef ChatPage = ({List<ChatMessage> messages, bool hasMore});
 /// |---|---|---|
 /// | [fetchMessages] | `GET /api/events/:eventId/chat/messages` | `{ messages, pagination: { hasMore, limit } }` |
 /// | [send] | `POST /api/events/:eventId/chat/messages` | `{ message, chatMessage }` |
+/// | [edit] | `PATCH /api/events/:eventId/chat/messages/:messageId` | `{ message, chatMessage }` |
+/// | [delete] | `DELETE /api/events/:eventId/chat/messages/:messageId` | `{ message, chatMessage }` |
 ///
 /// ## Failure classification
 ///
@@ -64,6 +66,19 @@ abstract interface class EventChatRemoteDataSource {
     String? replyToId,
     String? occurrenceId,
   });
+
+  /// Replaces the text of the caller's own message with [body], Markdown, and
+  /// answers the message as it then stands. Sending the text it already has
+  /// changes nothing, so a repeat is safe.
+  Future<ChatMessage> edit(
+    String eventId,
+    String messageId, {
+    required String body,
+  });
+
+  /// Deletes a message, and answers what is left of it: no text, and when it
+  /// was deleted. A repeat answers the same.
+  Future<ChatMessage> delete(String eventId, String messageId);
 }
 
 /// Why an event chat request failed (#1128).
@@ -157,6 +172,21 @@ final class EventChatRefusedException extends EventChatException {
 
   /// The date sent from isn't one of the event's.
   static const String occurrenceNotFound = 'EVENT_CHAT_OCCURRENCE_NOT_FOUND';
+
+  /// The caller's role on the event doesn't let them edit their messages.
+  static const String editNotAllowed = 'EVENT_CHAT_EDIT_NOT_ALLOWED';
+
+  /// The message to edit is someone else's.
+  static const String notAuthor = 'EVENT_CHAT_NOT_AUTHOR';
+
+  /// The message isn't the caller's to delete.
+  static const String deleteNotAllowed = 'EVENT_CHAT_DELETE_NOT_ALLOWED';
+
+  /// The message to edit or delete isn't in this chat.
+  static const String messageNotFound = 'EVENT_CHAT_MESSAGE_NOT_FOUND';
+
+  /// The message to edit was deleted.
+  static const String messageDeleted = 'EVENT_CHAT_MESSAGE_DELETED';
 
   /// The body's `code`.
   final String? code;

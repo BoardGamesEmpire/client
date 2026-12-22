@@ -314,11 +314,13 @@ chat works without them.
 - **`ChatTimeline`** holds the messages, merges what REST and the live topic
   bring by each message's revision, and finds what is missing. It is a pure
   class, as are the readers of the live topic's frames in `chat_topic.dart`.
-- **`EventChatBloc`** reads, follows and sends. Its class doc says when it
-  reads and what each refusal does.
+- **`EventChatBloc`** reads, follows, sends, and edits and deletes messages.
+  Its class doc says when it reads and what each refusal does.
 - **The page** reads from the foot up. A message that arrives while the reader
-  has scrolled up is held back and counted. When the chat closes to the
-  viewer, everyone's words leave the page.
+  has scrolled up is held back and counted. The field that writes a message
+  also edits one, and gives back what was half written. When the chat closes
+  to the viewer, everyone's words leave the page, and any dialog about a
+  message with them.
 
 `offersChat` decides who is offered the chat, from the viewer's row on the
 event and the event's rules, and the server decides who may read and post.

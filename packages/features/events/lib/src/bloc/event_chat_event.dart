@@ -78,6 +78,36 @@ final class EventChatSendDiscarded extends EventChatEvent {
   List<Object?> get props => [key];
 }
 
+/// The viewer changed the text of their message [id] to [body], Markdown.
+final class EventChatEdited extends EventChatEvent {
+  const EventChatEdited(this.id, this.body);
+
+  final String id;
+  final String body;
+
+  @override
+  List<Object?> get props => [id, body];
+
+  /// Leaves out what was typed.
+  @override
+  String toString() => 'EventChatEdited($id)';
+}
+
+/// The viewer deleted the message [id], theirs or, as a moderator, anyone's.
+final class EventChatDeleted extends EventChatEvent {
+  const EventChatDeleted(this.id);
+
+  final String id;
+
+  @override
+  List<Object?> get props => [id];
+}
+
+/// The viewer has read why a write failed, or gave the write up.
+final class EventChatWriteFailureDismissed extends EventChatEvent {
+  const EventChatWriteFailureDismissed();
+}
+
 // The rest are how the bloc's own subscription and timers reach its handlers.
 
 /// The live topic said [heard], or ended, with null.

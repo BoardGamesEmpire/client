@@ -104,6 +104,25 @@ final class PendingChatMessage extends Equatable {
   String toString() => 'PendingChatMessage(key: $key, failure: $failure)';
 }
 
+/// What the viewer does to a message that is in the chat (#1128).
+enum ChatWrite { edit, delete }
+
+/// Why a change to a message wasn't made (#1128).
+final class ChatWriteFailure extends Equatable {
+  const ChatWriteFailure({
+    required this.messageId,
+    required this.write,
+    required this.exception,
+  });
+
+  final String messageId;
+  final ChatWrite write;
+  final EventChatException exception;
+
+  @override
+  List<Object?> get props => [messageId, write, exception];
+}
+
 /// The state of `EventChatBloc` (#1128).
 final class EventChatState extends Equatable {
   const EventChatState({
@@ -111,7 +130,10 @@ final class EventChatState extends Equatable {
     this.live = ChatLive.none,
     this.timeline = const ChatTimeline.empty(),
     this.pending = const [],
+    this.writing = const {},
+    this.writeFailure,
     this.post = const ChatPermission(allowed: true),
+    this.edit = const ChatPermission(allowed: true),
     this.moderates = false,
     this.topicState,
     this.occurrenceId,
@@ -132,9 +154,21 @@ final class EventChatState extends Equatable {
   /// What the viewer sent that isn't in the chat yet, for every date.
   final List<PendingChatMessage> pending;
 
+  /// The messages, by id, with an edit or a delete on its way.
+  final Set<String> writing;
+
+  /// Why the last edit or delete to fail did. It stays until another is made,
+  /// the viewer dismisses it, or the message turns out to be deleted after
+  /// all.
+  final ChatWriteFailure? writeFailure;
+
   /// Whether the viewer may post, as far as anything has said. Allowed until
   /// something says otherwise: the server checks every send.
   final ChatPermission post;
+
+  /// Whether the viewer may edit their own messages, on the same terms as
+  /// [post].
+  final ChatPermission edit;
 
   /// Whether the viewer moderates the chat: the live topic's word, or before
   /// it has one, their role's.
@@ -172,7 +206,10 @@ final class EventChatState extends Equatable {
     ChatLive? live,
     ChatTimeline? timeline,
     List<PendingChatMessage>? pending,
+    Set<String>? writing,
+    ChatWriteFailure? Function()? writeFailure,
     ChatPermission? post,
+    ChatPermission? edit,
     bool? moderates,
     ChatTopicState? Function()? topicState,
     String? Function()? occurrenceId,
@@ -187,7 +224,10 @@ final class EventChatState extends Equatable {
     live: live ?? this.live,
     timeline: timeline ?? this.timeline,
     pending: pending ?? this.pending,
+    writing: writing ?? this.writing,
+    writeFailure: writeFailure == null ? this.writeFailure : writeFailure(),
     post: post ?? this.post,
+    edit: edit ?? this.edit,
     moderates: moderates ?? this.moderates,
     topicState: topicState == null ? this.topicState : topicState(),
     occurrenceId: occurrenceId == null ? this.occurrenceId : occurrenceId(),
@@ -205,7 +245,10 @@ final class EventChatState extends Equatable {
     live,
     timeline,
     pending,
+    writing,
+    writeFailure,
     post,
+    edit,
     moderates,
     topicState,
     occurrenceId,
@@ -221,7 +264,8 @@ final class EventChatState extends Equatable {
   @override
   String toString() =>
       'EventChatState(access: ${access.name}, live: ${live.name}, '
-      'timeline: $timeline, pending: $pending, post: $post, '
+      'timeline: $timeline, pending: $pending, writing: $writing, '
+      'writeFailure: $writeFailure, post: $post, edit: $edit, '
       'occurrenceId: $occurrenceId, reading: $reading, '
       'readingOlder: $readingOlder, readFailure: $readFailure, '
       'olderFailure: $olderFailure, arrived: $arrived)';

@@ -5144,7 +5144,7 @@
   },
   "eventsChatEdit": "Edit",
   "@eventsChatEdit": {
-    "description": "Button on a message in an event's chat that failed to send and would again: puts its text back in the field."
+    "description": "Button on a message in an event's chat that failed to send and would again: puts its text back in the field. Also in the menu of a message the user wrote: changes it."
   },
   "eventsChatMuted": "A host has muted you in this chat.",
   "@eventsChatMuted": {
@@ -5204,5 +5204,99 @@
   "eventsChatFailed": "Something went wrong.",
   "@eventsChatFailed": {
     "description": "Why an event's chat couldn't be read, or a message in it not sent, when nothing more is known."
+  },
+  "eventsChatEditing": "Editing your message",
+  "@eventsChatEditing": {
+    "description": "Over the field in an event's chat while it changes a message already sent. Also read as the field's hint."
+  },
+  "eventsChatCancelEdit": "Cancel",
+  "@eventsChatCancelEdit": {
+    "description": "Button beside eventsChatEditing: leaves the message as it was."
+  },
+  "eventsChatSaveEdit": "Save changes",
+  "@eventsChatSaveEdit": {
+    "description": "Name and tooltip of the button beside the field in an event's chat while it changes a message already sent."
+  },
+  "eventsChatSaving": "Saving…",
+  "@eventsChatSaving": {
+    "description": "Name of that button, and a line under the field, while the change is on its way."
+  },
+  "eventsChatEditDeleted": "This message was deleted, so it can't be changed. Your text is still here to copy.",
+  "@eventsChatEditDeleted": {
+    "description": "Under the field in an event's chat when the message being changed has been deleted meanwhile, by the user on another device or by a host."
+  },
+  "eventsChatEditNotAllowed": "You can't edit messages in this chat.",
+  "@eventsChatEditNotAllowed": {
+    "description": "Why someone can't change a message of theirs in an event's chat: their role on the event doesn't allow it."
+  },
+  "eventsChatNotAuthor": "Only the person who wrote it can change it.",
+  "@eventsChatNotAuthor": {
+    "description": "Why a change to a message in an event's chat wasn't saved, after eventsChatEditFailed."
+  },
+  "eventsChatMessageDeleted": "It was deleted.",
+  "@eventsChatMessageDeleted": {
+    "description": "Why a change to a message in an event's chat wasn't saved, after eventsChatEditFailed."
+  },
+  "eventsChatMessageNotFound": "It can't be found.",
+  "@eventsChatMessageNotFound": {
+    "description": "Why a message in an event's chat wasn't changed or deleted, after eventsChatEditFailed or eventsChatDeleteFailed."
+  },
+  "eventsChatDeleteNotAllowed": "You can't delete it.",
+  "@eventsChatDeleteNotAllowed": {
+    "description": "Why a message in an event's chat wasn't deleted, after eventsChatDeleteFailed."
+  },
+  "eventsChatEditFailed": "Your change wasn't saved. {reason}",
+  "@eventsChatEditFailed": {
+    "description": "Banner over the field in an event's chat when a change to a message already sent wasn't saved. The reason is a sentence of its own.",
+    "placeholders": {
+      "reason": {
+        "type": "String",
+        "example": "The server couldn't be reached."
+      }
+    }
+  },
+  "eventsChatDeleteFailed": "The message wasn't deleted. {reason}",
+  "@eventsChatDeleteFailed": {
+    "description": "Banner over the field in an event's chat when a message wasn't deleted. The reason is a sentence of its own.",
+    "placeholders": {
+      "reason": {
+        "type": "String",
+        "example": "The server couldn't be reached."
+      }
+    }
+  },
+  "eventsChatUpdating": "Updating this message",
+  "@eventsChatUpdating": {
+    "description": "Name of a message's menu button in an event's chat while a change to it, or its delete, is on its way. The button does nothing then."
+  },
+  "eventsChatDelete": "Delete",
+  "@eventsChatDelete": {
+    "description": "In a message's menu in an event's chat, and the confirm button of the dialog that opens."
+  },
+  "eventsChatDeleteOwnTitle": "Delete your message?",
+  "@eventsChatDeleteOwnTitle": {
+    "description": "Title of the dialog that asks before deleting a message the user wrote in an event's chat."
+  },
+  "eventsChatDeleteTitle": "Delete {name}'s message?",
+  "@eventsChatDeleteTitle": {
+    "description": "Title of the dialog that asks a host before deleting someone else's message in an event's chat.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "Ada"
+      }
+    }
+  },
+  "eventsChatDeleteUnnamedTitle": "Delete this message?",
+  "@eventsChatDeleteUnnamedTitle": {
+    "description": "As eventsChatDeleteTitle, for a message whose author has deleted their account."
+  },
+  "eventsChatDeleteBody": "Its text goes for everyone, and nobody can bring it back. The chat will show that a message was deleted.",
+  "@eventsChatDeleteBody": {
+    "description": "Body of the dialog that asks before deleting a message in an event's chat. Says three things: the text is removed for everyone; it can't be undone; and a line saying \"Message deleted\" stays in its place."
+  },
+  "eventsChatDeleteKeep": "Keep it",
+  "@eventsChatDeleteKeep": {
+    "description": "Button in that dialog that closes it and deletes nothing. Deliberately not 'Cancel'."
   }
 }
