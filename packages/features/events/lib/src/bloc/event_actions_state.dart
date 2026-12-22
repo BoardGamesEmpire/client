@@ -63,6 +63,13 @@ enum EventStatusWrite {
 /// apart.
 enum EventAttendeeWrite { remove, answer }
 
+/// Why the screen dropped a write, where its banner has words for the reason
+/// rather than saying only that what it was on changed.
+enum EventDropReason {
+  /// The date it was on had ended (#1302).
+  dateEnded,
+}
+
 /// The last event action's outcome, for the detail screen (#501).
 final class EventActionOutcome extends Equatable {
   const EventActionOutcome({
@@ -73,6 +80,7 @@ final class EventActionOutcome extends Equatable {
     this.attendeeWrite,
     this.attendeeName,
     this.dropped = false,
+    this.dropReason,
   });
 
   final EventAction action;
@@ -100,9 +108,13 @@ final class EventActionOutcome extends Equatable {
   /// Once its dialog closed, the event no longer offered it: a sync changed
   /// the event or the viewer's role, or a date passed. Its result is
   /// [EventActionResult.changed], as the server's 400 for a write the event
-  /// has moved past is, so it says so in the same words. Nothing reached the
-  /// server.
+  /// has moved past is, so it says so in the same words unless [dropReason]
+  /// has its own. Nothing reached the server.
   final bool dropped;
+
+  /// Why a [dropped] write was dropped, where there are words for it. Null
+  /// for every other drop, and for every write that was sent.
+  final EventDropReason? dropReason;
 
   /// Whether the detail should be read again.
   ///
@@ -177,6 +189,7 @@ final class EventActionOutcome extends Equatable {
     attendeeWrite,
     attendeeName,
     dropped,
+    dropReason,
   ];
 }
 

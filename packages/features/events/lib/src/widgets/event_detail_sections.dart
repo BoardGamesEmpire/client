@@ -3,6 +3,7 @@ import 'package:events/src/bloc/event_poll_state.dart';
 import 'package:events/src/date_rules/date_rules_controls.dart';
 import 'package:events/src/detail/event_actions.dart';
 import 'package:events/src/detail/event_date_actions.dart';
+import 'package:events/src/detail/event_live_date.dart';
 import 'package:events/src/detail/event_status_now.dart';
 import 'package:events/src/screens/event_detail_screen.dart';
 import 'package:events/src/widgets/event_date_poll.dart';
@@ -358,7 +359,8 @@ class _PollStatus extends StatelessWidget {
   }
 }
 
-/// A date's menu (#506): what [actions] offers of it, in a fixed order, the
+/// A date's menu (#506): what [actions] offers of it, in a fixed order: the
+/// one of open, end and reopen that fits it (#1302), then the rest, the
 /// changes that can't be undone last. Never empty: a date with nothing to
 /// offer has no menu.
 class _DateMenu extends StatelessWidget {
@@ -386,6 +388,9 @@ class _DateMenu extends StatelessWidget {
     // (#49).
     final online = !BgeConnectivityScope.offlineOf(context);
     final items = {
+      EventAction.openDate: l10n.eventsDateOpen,
+      EventAction.endLiveDate: l10n.eventsDateEnd,
+      EventAction.reopenDate: l10n.eventsDateReopen,
       EventAction.confirmDate: l10n.eventsDateConfirm,
       EventAction.editDate: l10n.eventsDateEdit,
       EventAction.editDateRules: l10n.eventsDateEditRules,
@@ -407,6 +412,12 @@ class _DateMenu extends StatelessWidget {
               MenuItemButton(
                 key: EventDetailScreen.dateActionKey(occurrence.id, action),
                 overflowAxis: Axis.vertical,
+                // Nobody else can check in once a date ends (#1302).
+                style: action == EventAction.endLiveDate
+                    ? MenuItemButton.styleFrom(
+                        foregroundColor: Theme.of(context).colorScheme.error,
+                      )
+                    : null,
                 onPressed: enabled && online
                     ? () => onAction(occurrence, action)
                     : null,
@@ -468,9 +479,22 @@ class _OccurrenceEntry extends StatelessWidget {
     final label = _present(occurrence.label);
     final start = occurrence.startDate;
     final end = occurrence.endDate;
-    final status = proposalHasPassed(occurrence, now)
-        ? l10n.eventsOccurrencePassed
-        : occurrenceStatusLabel(l10n, occurrence.status);
+    // A Confirmed date that is live, or has ended, says that in place of
+    // Confirmed (#1302): in words, so the colour of a live one only adds to
+    // them.
+    final liveState = occurrence.status == OccurrenceStatus.confirmed
+        ? liveStateAt(occurrence, now)
+        : OccurrenceLiveState.notOpen;
+    final endsAt = occurrence.endsAt;
+    final status =
+        liveStateLabel(
+          l10n,
+          liveState,
+          until: endsAt == null ? null : _moment(context, endsAt, day: now),
+        ) ??
+        (proposalHasPassed(occurrence, now)
+            ? l10n.eventsOccurrencePassed
+            : occurrenceStatusLabel(l10n, occurrence.status));
     final reason = occurrence.status == OccurrenceStatus.cancelled
         ? _present(occurrence.cancelReason)
         : null;
@@ -491,7 +515,13 @@ class _OccurrenceEntry extends StatelessWidget {
           style: theme.textTheme.bodyLarge,
         ),
         if (end != null) Text(_until(context, l10n, start, end)),
-        if (status != null) Text(status, style: quiet),
+        if (status != null)
+          Text(
+            status,
+            style: liveState == OccurrenceLiveState.live
+                ? quiet?.copyWith(color: theme.colorScheme.primary)
+                : quiet,
+          ),
         if (reason != null)
           Text(l10n.eventsDateCancelReason(reason), style: quiet),
         if (location != null) Text(location, style: quiet),
@@ -524,27 +554,28 @@ class _OccurrenceEntry extends StatelessWidget {
     );
   }
 
-  /// The end as the time of day where it falls on the start's local day,
-  /// and as a full date and time where it doesn't: a multi-day date, or a
+  /// The end, as [_moment] says it beside the start: a multi-day date, or a
   /// night past midnight, would otherwise seem to end before it starts.
   String _until(
     BuildContext context,
     EventsLocalizations l10n,
     DateTime? start,
     DateTime end,
-  ) {
-    final from = start?.toLocal();
-    final to = end.toLocal();
+  ) => l10n.eventsDetailUntil(_moment(context, end, day: start));
+
+  /// [instant] as the time of day where it falls on [day]'s local day, and as
+  /// a full date and time where it doesn't, or there is no [day].
+  String _moment(BuildContext context, DateTime instant, {DateTime? day}) {
+    final from = day?.toLocal();
+    final to = instant.toLocal();
     final sameDay =
         from != null &&
         from.year == to.year &&
         from.month == to.month &&
         from.day == to.day;
-    return l10n.eventsDetailUntil(
-      sameDay
-          ? eventTimeOfDayLabel(context, to)
-          : eventWhenLabel(context, to, now: now),
-    );
+    return sameDay
+        ? eventTimeOfDayLabel(context, to)
+        : eventWhenLabel(context, to, now: now);
   }
 }
 

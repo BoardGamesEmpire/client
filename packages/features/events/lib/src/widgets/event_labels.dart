@@ -97,6 +97,23 @@ String? occurrenceStatusLabel(
   OccurrenceStatus.unknown => null,
 };
 
+/// Whether a date is live or has ended, as its row says it (#1302), with
+/// [until], the time it ends, already formatted, where a live date has one to
+/// say. Null for a date not open yet, and for a state this client can't read:
+/// its row says where the date stands instead.
+String? liveStateLabel(
+  EventsLocalizations l10n,
+  OccurrenceLiveState state, {
+  String? until,
+}) => switch (state) {
+  OccurrenceLiveState.live =>
+    until == null
+        ? l10n.eventsOccurrenceLive
+        : l10n.eventsOccurrenceLiveUntil(until),
+  OccurrenceLiveState.ended => l10n.eventsOccurrenceEnded,
+  OccurrenceLiveState.notOpen || OccurrenceLiveState.unknown => null,
+};
+
 /// An answer to the invitation: the user's own on a row, and each
 /// attendee's on the roster. Null too where there is no answer to show.
 String? eventRsvpLabel(
@@ -144,20 +161,23 @@ String eventWhenLabel(
 }
 
 /// When [row]'s event happens, as its row and its card say it (#497, #669):
-/// its date ([eventWhenLabel]), else that a date is being chosen, else that it
-/// has none.
+/// its date ([eventWhenLabel]), else that it is live, else that a date is
+/// being chosen, else that it has none.
 String eventRowWhenLabel(
   BuildContext context,
   EventsLocalizations l10n,
   EventRow row, {
   required DateTime now,
 }) {
-  final start = row.date?.startDate;
-  if (start == null) {
+  final date = row.date;
+  if (date == null) {
     return row.dateBeingChosen
         ? l10n.eventsDateBeingChosen
         : l10n.eventsNoDateYet;
   }
+  final start = date.startDate;
+  // `groupEvents` counts a date with no start only while it is live (#1302).
+  if (start == null) return l10n.eventsOccurrenceLive;
   return eventWhenLabel(context, start, now: now);
 }
 

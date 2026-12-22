@@ -31,6 +31,9 @@ void main() {
     EventAction.edit,
     EventAction.addDate,
     EventAction.editDate,
+    EventAction.openDate,
+    EventAction.endLiveDate,
+    EventAction.reopenDate,
     EventAction.voteAvailability,
     EventAction.rsvp,
     EventAction.manageAttendees,
@@ -86,6 +89,9 @@ void main() {
     EventAction.declineDate,
     EventAction.cancelDate,
     EventAction.removeDate,
+    EventAction.openDate,
+    EventAction.endLiveDate,
+    EventAction.reopenDate,
     EventAction.voteAvailability,
     EventAction.rsvp,
     EventAction.manageAttendees,
@@ -311,6 +317,32 @@ void main() {
         ),
         isNot(contains(EventAction.voteAvailability)),
       );
+    });
+
+    test('only the host, co-hosts and organizers may open, end or reopen '
+        '(#1302)', () {
+      const live = [
+        EventAction.openDate,
+        EventAction.endLiveDate,
+        EventAction.reopenDate,
+      ];
+      const hosts = [EventRole.host, EventRole.coHost, EventRole.organizer];
+      for (final action in live) {
+        for (final role in EventRole.values) {
+          expect(
+            eventActionsFor(plain, eventRole: role).contains(action),
+            hosts.contains(role),
+            reason: '$role $action',
+          );
+        }
+        for (final role in HouseholdRole.values) {
+          expect(
+            eventActionsFor(inHousehold, householdRole: role).contains(action),
+            isFalse,
+            reason: '$role $action',
+          );
+        }
+      }
     });
 
     test('is the host and co-host who may cancel and archive', () {

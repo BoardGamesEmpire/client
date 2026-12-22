@@ -400,6 +400,76 @@ void main() {
       expect(popped.value, OccurrenceUpdate(label: 'Day 2'));
     });
 
+    testWidgets('an ended date\u{2019}s times are read-only in Edit, and its '
+        'label and place still save (#1302)', (tester) async {
+      useViewSize(tester, const Size(400, 800));
+      const note =
+          'This date has ended. A host can reopen it to change when '
+          'it is.';
+      await open(
+        tester,
+        (context) => showEditDateDialog(context, opening, now: () => now),
+      );
+      expect(find.text(note), findsNothing);
+
+      // Ended by a host, and live until a time the clock has passed.
+      for (final over in [
+        endedAt(opening, DateTime.utc(2026, 10, 25)),
+        liveUntil(opening, now),
+      ]) {
+        final popped = await open(
+          tester,
+          (context) => showEditDateDialog(context, over, now: () => now),
+        );
+        expect(find.text(note), findsOneWidget);
+        expect(find.byKey(EventDateDialogKeys.clearEnd), findsNothing);
+        for (final key in [
+          EventDateDialogKeys.start,
+          EventDateDialogKeys.end,
+        ]) {
+          await tester.tap(find.byKey(key));
+          await tester.pumpAndSettle();
+          expect(find.byType(DatePickerDialog), findsNothing);
+        }
+
+        await tester.enterText(find.byKey(EventDateDialogKeys.label), 'Day 1');
+        await tester.enterText(
+          find.byKey(EventDateDialogKeys.location),
+          'The hall',
+        );
+        await tester.pump();
+        await submit(tester);
+
+        expect(
+          popped.value,
+          OccurrenceUpdate(label: 'Day 1', location: 'The hall'),
+        );
+      }
+    });
+
+    testWidgets('an ended date whose end is before its start can still be '
+        'renamed (#1302)', (tester) async {
+      final popped = await open(
+        tester,
+        (context) => showEditDateDialog(
+          context,
+          endedAt(
+            opening.copyWith(
+              endDate: opening.startDate!.subtract(const Duration(hours: 1)),
+            ),
+            DateTime.utc(2026, 10, 25),
+          ),
+          now: () => now,
+        ),
+      );
+
+      await tester.enterText(find.byKey(EventDateDialogKeys.label), 'Day 1');
+      await tester.pump();
+      await submit(tester);
+
+      expect(popped.value, OccurrenceUpdate(label: 'Day 1'));
+    });
+
     testWidgets('editing a confirmed date shows the note', (tester) async {
       await open(
         tester,
@@ -627,10 +697,21 @@ void main() {
     });
   });
 
-  testWidgets('decline and remove ask, and answer whether to go ahead', (
-    tester,
-  ) async {
+  testWidgets('decline, remove, open and end ask, and answer whether to go '
+      'ahead', (tester) async {
     final dialogs = {
+      'Open date': (
+        show: showOpenDateDialog,
+        title: 'Open Opening night?',
+        body:
+            "It goes live now, and everyone attending is told. You can't "
+            'undo this, but you can end the date.',
+      ),
+      'End date': (
+        show: showEndDateDialog,
+        title: 'End Opening night?',
+        body: 'Nobody else can check in once it ends. You can reopen it.',
+      ),
       'Decline': (
         show: showDeclineDateDialog,
         title: 'Decline Opening night?',
@@ -652,6 +733,18 @@ void main() {
       routeNameNode(tester, dialog.title);
       expect(find.text(dialog.body), findsOneWidget, reason: action);
       expect(find.text(action), findsOneWidget, reason: action);
+      // End takes the date off the door, so it alone of the two new ones is
+      // drawn as destructive (#1302).
+      if (action == 'Open date' || action == 'End date') {
+        expect(find.text('Not yet'), findsOneWidget, reason: action);
+        expect(
+          tester
+              .widget<ButtonStyleButton>(find.byKey(EventDateDialogKeys.submit))
+              .style,
+          action == 'End date' ? isNotNull : isNull,
+          reason: action,
+        );
+      }
       await submit(tester);
       expect(popped.value, isTrue, reason: action);
 
@@ -682,6 +775,13 @@ void main() {
       'cancel to remove': (context) =>
           showCancelDateDialog(context, name, removing: true),
       'remove': (context) => showRemoveDateDialog(context, name),
+      'open': (context) => showOpenDateDialog(context, name),
+      'end': (context) => showEndDateDialog(context, name),
+      'edit an ended date': (context) => showEditDateDialog(
+        context,
+        endedAt(long, DateTime.utc(2026, 10, 25)),
+        now: () => now,
+      ),
     };
 
     for (final MapEntry(key: dialog, value: show) in dialogs.entries) {

@@ -73,6 +73,9 @@ typedef CreatedEvent = ({EventSnapshot snapshot, DateTime? deletedAt});
 /// | [confirmOccurrence] | `POST /api/events/:id/occurrences/:oid/confirm` | `{ message, occurrence }` |
 /// | [declineOccurrence] | `POST /api/events/:id/occurrences/:oid/decline` | `{ message, occurrence }` |
 /// | [cancelOccurrence] | `POST /api/events/:id/occurrences/:oid/cancel` | `{ message, occurrence }` |
+/// | [openOccurrence] | `POST /api/events/:id/occurrences/:oid/open` | `{ message, occurrence }` |
+/// | [endOccurrence] | `POST /api/events/:id/occurrences/:oid/end` | `{ message, occurrence }` |
+/// | [reopenOccurrence] | `POST /api/events/:id/occurrences/:oid/reopen` | `{ message, occurrence }` |
 /// | [removeOccurrence] | `DELETE /api/events/:id/occurrences/:oid` | `{ message, ... }`, not read |
 /// | [submitAvailability] | `POST /api/events/:id/occurrences/:oid/availability` | `{ message, vote }` |
 /// | [updateAttendeeStatus] | `PATCH /api/events/:id/attendees/:aid/status` | `{ message, attendee }` |
@@ -270,8 +273,10 @@ typedef CreatedEvent = ({EventSnapshot snapshot, DateTime? deletedAt});
 /// carries the server's code for it when there is one (#500).
 ///
 /// The date status routes ([confirmOccurrence], [declineOccurrence],
-/// [cancelOccurrence]) answer 201 (backend#620), and the event status writes
-/// answer 200. Any 2xx is a success.
+/// [cancelOccurrence]) answer 201 (backend#620), as the live ones
+/// ([openOccurrence], [endOccurrence], [reopenOccurrence]) do, and the event
+/// status writes answer 200. Any 2xx is a success. A live route's enveloped 400
+/// carries a code for why (#1302).
 ///
 /// ### The poll's answers
 ///
@@ -599,6 +604,40 @@ abstract class EventRemoteDataSource {
     String occurrenceId, {
     String? reason,
   });
+
+  /// `POST /api/events/:eventId/occurrences/:occurrenceId/open`: makes a
+  /// Confirmed date live, which tells everyone attending, and returns it
+  /// (#1302). Answers 201. It can't be undone, but the date can be ended.
+  ///
+  /// A 400 ([EventWriteConflictException]) carries its `code`:
+  /// [EventWriteConflictException.eventArchived],
+  /// [EventWriteConflictException.occurrenceNotConfirmed],
+  /// [EventWriteConflictException.occurrenceOpenTooEarly] with `opensAt`,
+  /// [EventWriteConflictException.occurrenceOpenTooLate] with `closesAt`,
+  /// [EventWriteConflictException.occurrenceAlreadyLive] or
+  /// [EventWriteConflictException.occurrenceEnded].
+  Future<EventOccurrence> openOccurrence(String eventId, String occurrenceId);
+
+  /// `POST /api/events/:eventId/occurrences/:occurrenceId/end`: ends a live
+  /// date, and returns it (#1302). Answers 201.
+  ///
+  /// A 400 ([EventWriteConflictException]) carries its `code`:
+  /// [EventWriteConflictException.eventArchived],
+  /// [EventWriteConflictException.occurrenceEnded] or
+  /// [EventWriteConflictException.occurrenceNotLive].
+  Future<EventOccurrence> endOccurrence(String eventId, String occurrenceId);
+
+  /// `POST /api/events/:eventId/occurrences/:occurrenceId/reopen`: makes an
+  /// ended date live again, and returns it (#1302). Answers 201.
+  ///
+  /// A 400 ([EventWriteConflictException]) carries its `code`:
+  /// [EventWriteConflictException.eventArchived],
+  /// [EventWriteConflictException.occurrenceNotConfirmed] or
+  /// [EventWriteConflictException.occurrenceNotEnded].
+  Future<EventOccurrence> reopenOccurrence(
+    String eventId,
+    String occurrenceId,
+  );
 
   /// `DELETE /api/events/:eventId/occurrences/:occurrenceId`: removes a date,
   /// and completes once the server has. The body is not read, so any 2xx is a
@@ -1545,6 +1584,9 @@ final class EventWriteConflictException extends EventRemoteException {
     super.cause,
     this.apiMessage,
     this.code,
+    this.opensAt,
+    this.closesAt,
+    this.state,
   });
 
   /// The [code] of the one coded refusal an edit of an event's rules can meet
@@ -1564,6 +1606,33 @@ final class EventWriteConflictException extends EventRemoteException {
   /// category the server doesn't know (#1010).
   static const String unknownReference = 'EVENT_POLICY_UNKNOWN_REFERENCE';
 
+  // The codes of the live routes' refusals (#1302).
+
+  /// The event is archived.
+  static const String eventArchived = 'EVENT_ARCHIVED';
+
+  /// The date isn't Confirmed. [state] says what it is.
+  static const String occurrenceNotConfirmed = 'OCCURRENCE_NOT_CONFIRMED';
+
+  /// The date's window to open hasn't begun. [opensAt] says when it does.
+  static const String occurrenceOpenTooEarly = 'OCCURRENCE_OPEN_TOO_EARLY';
+
+  /// The date's window to open has passed. [closesAt] says when it did.
+  static const String occurrenceOpenTooLate = 'OCCURRENCE_OPEN_TOO_LATE';
+
+  /// The date is live already.
+  static const String occurrenceAlreadyLive = 'OCCURRENCE_ALREADY_LIVE';
+
+  /// The date has ended. Also the refusal of a change to an ended date's start
+  /// or end.
+  static const String occurrenceEnded = 'OCCURRENCE_ENDED';
+
+  /// The date isn't live.
+  static const String occurrenceNotLive = 'OCCURRENCE_NOT_LIVE';
+
+  /// The date hasn't ended.
+  static const String occurrenceNotEnded = 'OCCURRENCE_NOT_ENDED';
+
   /// The `message` of the API's error envelope, when it is a string, where
   /// [message] is this client's own.
   ///
@@ -1574,8 +1643,21 @@ final class EventWriteConflictException extends EventRemoteException {
   /// The `code` of the API's error envelope, when it carries one, which names
   /// why the server refused a coded write such as an edit of an event's rules
   /// (#500, #1010): see [policyInvalid], [overrideNotAllowed] and
-  /// [unknownReference]. Null for the plain conflicts that have none.
+  /// [unknownReference], and a live route's codes, from [eventArchived] on
+  /// (#1302). Null for the plain conflicts that have none.
   final String? code;
+
+  /// When the date's window to open begins, beside [occurrenceOpenTooEarly].
+  /// Null where the refusal names no time this client can read.
+  final DateTime? opensAt;
+
+  /// When the date's window to open ended, beside [occurrenceOpenTooLate].
+  /// Null where the refusal names no time this client can read.
+  final DateTime? closesAt;
+
+  /// The date's status as the server sends it, beside
+  /// [occurrenceNotConfirmed].
+  final String? state;
 }
 
 /// The server refused the request, and sending it again will not change that.

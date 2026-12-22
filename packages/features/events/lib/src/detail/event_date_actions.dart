@@ -8,14 +8,19 @@
 library;
 
 import 'package:events/src/detail/event_actions.dart';
+import 'package:events/src/detail/event_live_date.dart';
 import 'package:models/domain.dart';
 
 /// The date actions [allowed] (from eventActionsFor) leaves for [occurrence]
 /// on [event], by status (#506): any of editDate, editDateRules, confirmDate,
-/// declineDate, cancelDate, removeDate. Unmodifiable.
+/// declineDate, cancelDate, removeDate, openDate, endLiveDate, reopenDate.
+/// Unmodifiable.
 ///
 /// Confirm and decline are for a proposed date that hasn't passed
-/// ([proposalHasPassed]) and cancel for a confirmed one. Edit and remove fit a
+/// ([proposalHasPassed]) and cancel for a confirmed one. A confirmed date
+/// offers at most one of open, end and reopen, by its live state at [now]
+/// (#1302): open inside its window ([mayOpenAt]), end while live and reopen
+/// once ended. Edit and remove fit a
 /// date of any status, and an edit to a later time reopens one that has passed.
 /// A cancelled or archived event takes no date write, and neither does an event
 /// or date of unknown status, which the client can't judge.
@@ -44,10 +49,11 @@ Set<EventAction> dateActionsFor(
       EventAction.declineDate,
       EventAction.removeDate,
     },
-    OccurrenceStatus.confirmed => const {
+    OccurrenceStatus.confirmed => {
       EventAction.editDate,
       EventAction.cancelDate,
       EventAction.removeDate,
+      ?_liveAction(occurrence, now),
     },
     OccurrenceStatus.declined || OccurrenceStatus.cancelled => const {
       EventAction.editDate,
@@ -67,6 +73,18 @@ Set<EventAction> dateActionsFor(
     if (offersRules) EventAction.editDateRules,
   });
 }
+
+/// Which of open, end and reopen fits the confirmed [occurrence] at [now], or
+/// null for none: before or after its window to open, or in a live state this
+/// client can't read (#1302).
+EventAction? _liveAction(EventOccurrence occurrence, DateTime now) =>
+    switch (liveStateAt(occurrence, now)) {
+      OccurrenceLiveState.notOpen =>
+        mayOpenAt(occurrence, now) ? EventAction.openDate : null,
+      OccurrenceLiveState.live => EventAction.endLiveDate,
+      OccurrenceLiveState.ended => EventAction.reopenDate,
+      OccurrenceLiveState.unknown => null,
+    };
 
 /// Whether [occurrence] is a proposed date whose time has gone by, as of [now].
 ///

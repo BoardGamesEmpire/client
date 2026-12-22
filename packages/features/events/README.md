@@ -153,7 +153,9 @@ it (#502). It places every other event by its confirmed dates, not its
 status, against the clock at every emission, so an event that ends while the
 overview is open moves to Past at the next one. A cancelled event is placed
 by the dates its cancel took away instead, so it stays where it was, and with
-none it goes to Planning; its row says *Cancelled* in words. Archived lists
+none it goes to Planning; its row says *Cancelled* in words. A live date keeps
+its event Upcoming and is the one its row shows, saying *Live now* where it has
+no start to show (#1302). Archived lists
 its events by the date they showed, or lost to their cancel, latest first,
 then the ones with no date. A group holding more than five has a *See all*
 button that opens `EventGroupScreen`, which lists the whole group lazily over
@@ -225,12 +227,17 @@ each control is online-only: offline it stays, disabled, saying why.
   the dialog offers *Cancel event instead*, which opens Cancel's.
 - **The dates** (#506). Each date has a menu of what its status and the
   viewer's role allow, and *Add a date* sits under the dates where the event
-  takes another. Each choice opens its dialog, and is checked again when the
-  dialog closes: nothing is sent if the event was cancelled or archived
-  meanwhile, if the viewer's role no longer allows it, or if the date no
-  longer offers it, as one that passed while its dialog was open (#655). On a
-  poll, each proposed date also takes the viewer's answer (#507), and Confirm
-  can decline the other proposed dates in the same step.
+  takes another. A confirmed date also offers the event's host, co-hosts and
+  organizers one of *Open date*, *End date* and *Reopen date*, by whether it
+  is live (#1302), and a live or ended date says so in its row. Each choice
+  but Reopen opens its dialog, and every choice is checked again before it is
+  sent: nothing is sent if the event was cancelled or archived meanwhile, if
+  the viewer's role no longer allows it, or if the date no longer offers it,
+  as one that passed or ended while its dialog was open (#655), and the
+  banner says so when the date ended. The server's refusal of an open, end or
+  reopen is worded from its code. On a poll, each proposed date also takes the
+  viewer's answer (#507), and Confirm can decline the other proposed dates in
+  the same step.
 - **The event's status** (#502). The app bar's menu offers Cancel or Reopen,
   then Archive or Unarchive, by the status worked out from the dates as the
   page builds, so it moves on as they pass with no read. Cancel is there

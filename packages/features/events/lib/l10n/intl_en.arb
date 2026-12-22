@@ -3078,7 +3078,7 @@
   },
   "eventsDateChanged": "This date changed meanwhile. Check it below before trying again.",
   "@eventsDateChanged": {
-    "description": "Banner on an event's screen when a change to one of its dates was turned down because the date had changed since the screen showed it: someone else changed, confirmed or cancelled it, or an earlier attempt from this device went through. It shows as the screen starts reading the event again, and stays if that read fails, so the copy must not say the date below is up to date: the refresh banner says whether the read went through. It also shows, with no read, when the screen didn't send the change at all: by the time its dialog closed the date no longer offered it, because a sync changed the date, cancelled the event or changed the user's role on it, or a proposed date passed. A warning, not an error."
+    "description": "Banner on an event's screen when a change to one of its dates was turned down because the date had changed since the screen showed it: someone else changed, confirmed or cancelled it, or an earlier attempt from this device went through. It shows as the screen starts reading the event again, and stays if that read fails, so the copy must not say the date below is up to date: the refresh banner says whether the read went through. It also shows, with no read, when the screen didn't send the change at all: by the time its dialog closed the date no longer offered it, because a sync changed the date, cancelled the event or changed the user's role on it, a proposed date passed, or a date's time to be opened did. A date that ended meanwhile says eventsDateAlreadyEnded instead. A warning, not an error."
   },
   "eventsDateCancelledRemoveUnconfirmed": "The date was cancelled. If it's still below, you can remove it now.",
   "@eventsDateCancelledRemoveUnconfirmed": {
@@ -3205,6 +3205,135 @@
         "example": "Fri, Nov 6 · 7:30 PM"
       }
     }
+  },
+  "eventsDateOpen": "Open date",
+  "@eventsDateOpen": {
+    "description": "An item in the menu of one of an event's dates, and the button that confirms it in the dialog: it makes the date live, the night under way, and tells everyone attending. 'Open' is the verb, as in opening the doors."
+  },
+  "eventsDateOpenTitle": "Open {date}?",
+  "@eventsDateOpenTitle": {
+    "description": "Title of the dialog asking to make one of an event's dates live. 'Open' is the verb. {date} is the date's name, or when it starts.",
+    "placeholders": {
+      "date": {
+        "type": "String"
+      }
+    }
+  },
+  "eventsDateOpenBody": "It goes live now, and everyone attending is told. You can't undo this, but you can end the date.",
+  "@eventsDateOpenBody": {
+    "description": "Body of the dialog asking to open one of an event's dates, making it live."
+  },
+  "eventsDateEnd": "End date",
+  "@eventsDateEnd": {
+    "description": "An item in the menu of a live date of an event, and the button that confirms it in the dialog: it ends the date, the night over."
+  },
+  "eventsDateEndTitle": "End {date}?",
+  "@eventsDateEndTitle": {
+    "description": "Title of the dialog asking to end one of an event's live dates. {date} is the date's name, or when it starts.",
+    "placeholders": {
+      "date": {
+        "type": "String"
+      }
+    }
+  },
+  "eventsDateEndBody": "Nobody else can check in once it ends. You can reopen it.",
+  "@eventsDateEndBody": {
+    "description": "Body of the dialog asking to end one of an event's live dates. 'Check in' is saying you have arrived."
+  },
+  "eventsDateReopen": "Reopen date",
+  "@eventsDateReopen": {
+    "description": "An item in the menu of a date of an event that has ended: it makes the date live again, without asking first."
+  },
+  "eventsDateLiveKeep": "Not yet",
+  "@eventsDateLiveKeep": {
+    "description": "Button in the dialogs that open or end one of an event's dates. Closes the dialog and changes nothing."
+  },
+  "eventsOccurrenceLive": "Live now",
+  "@eventsOccurrenceLive": {
+    "description": "Beside one of an event's dates that is under way, where when it ends isn't known. Also in the list of events, on the row or card of one whose date under way has no start time, where the date and time would be."
+  },
+  "eventsOccurrenceLiveUntil": "Live now, until {time}",
+  "@eventsOccurrenceLiveUntil": {
+    "description": "Beside one of an event's dates that is under way, saying when it ends. {time} is a time of day, or a day and time where it isn't today.",
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "eventsOccurrenceEnded": "Ended",
+  "@eventsOccurrenceEnded": {
+    "description": "Beside one of an event's dates that was under way and is over."
+  },
+  "eventsDateEditEnded": "This date has ended. A host can reopen it to change when it is.",
+  "@eventsDateEditEnded": {
+    "description": "In the dialog that edits one of an event's dates, above its start and end, which can't be changed once the date has ended. Also the banner on the event's screen when the server refused such a change. Read by people who may edit the date but not reopen it, so it says who can."
+  },
+  "eventsDateEditEndedForGood": "This date has ended, so when it is can't be changed.",
+  "@eventsDateEditEndedForGood": {
+    "description": "In the dialog that edits one of an event's dates, above its start and end, for a date that was called off while it was under way. It has ended and can't be reopened."
+  },
+  "eventsDateOpened": "Date opened.",
+  "@eventsDateOpened": {
+    "description": "Banner on an event's screen once the server has opened one of its dates, making it live."
+  },
+  "eventsDateEnded": "Date ended.",
+  "@eventsDateEnded": {
+    "description": "Banner on an event's screen once the server has ended one of its live dates."
+  },
+  "eventsDateReopened": "Date reopened.",
+  "@eventsDateReopened": {
+    "description": "Banner on an event's screen once the server has made one of its ended dates live again."
+  },
+  "eventsDateEventArchived": "This event is archived, so its dates can't be opened, ended or reopened.",
+  "@eventsDateEventArchived": {
+    "description": "Banner on an event's screen when opening, ending or reopening one of its dates was refused because the event has been archived. A warning, not an error."
+  },
+  "eventsDateNotConfirmed": "Only a confirmed date can be opened or reopened.",
+  "@eventsDateNotConfirmed": {
+    "description": "Banner on an event's screen when opening or reopening one of its dates was refused because the date is no longer confirmed. A warning, not an error."
+  },
+  "eventsDateOpensFrom": "You can open this date from {time}.",
+  "@eventsDateOpensFrom": {
+    "description": "Banner on an event's screen when opening one of its dates was refused as too early. {time} is the day and time from which it can be opened. A warning, not an error.",
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "eventsDateOpenTooEarly": "It's too early to open this date.",
+  "@eventsDateOpenTooEarly": {
+    "description": "Banner on an event's screen when opening one of its dates was refused as too early, and the server didn't say from when it can be. A warning, not an error."
+  },
+  "eventsDateOpenedUntil": "This date could be opened until {time}.",
+  "@eventsDateOpenedUntil": {
+    "description": "Banner on an event's screen when opening one of its dates was refused as too late. {time} is the day and time that has passed. A warning, not an error.",
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "eventsDateOpenTooLate": "It's too late to open this date.",
+  "@eventsDateOpenTooLate": {
+    "description": "Banner on an event's screen when opening one of its dates was refused as too late, and the server didn't say when it stopped being possible. A warning, not an error."
+  },
+  "eventsDateAlreadyLive": "This date is already live.",
+  "@eventsDateAlreadyLive": {
+    "description": "Banner on an event's screen when opening one of its dates was refused because it is under way already. A warning, not an error."
+  },
+  "eventsDateAlreadyEnded": "This date has already ended.",
+  "@eventsDateAlreadyEnded": {
+    "description": "Banner on an event's screen when opening or ending one of its dates was refused because it is over, or wasn't sent because the date had ended by the time its dialog closed. A warning, not an error."
+  },
+  "eventsDateNotLive": "This date isn't live.",
+  "@eventsDateNotLive": {
+    "description": "Banner on an event's screen when ending one of its dates was refused because it isn't under way. A warning, not an error."
+  },
+  "eventsDateNotEnded": "This date hasn't ended.",
+  "@eventsDateNotEnded": {
+    "description": "Banner on an event's screen when reopening one of its dates was refused because it isn't over. A warning, not an error."
   },
   "eventsDateDeclineBody": "A declined date can't be proposed again.",
   "@eventsDateDeclineBody": {

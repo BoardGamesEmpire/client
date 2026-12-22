@@ -1,5 +1,6 @@
 import 'package:events/l10n/events_localizations.dart';
 import 'package:events/src/create/event_create_controls.dart';
+import 'package:events/src/detail/event_live_date.dart';
 import 'package:events/src/widgets/cancel_reason_dialog.dart';
 import 'package:events/src/widgets/confirm_dialog.dart';
 import 'package:events/src/widgets/event_labels.dart';
@@ -163,19 +164,48 @@ Future<bool> showRemoveDateDialog(BuildContext context, String dateName) {
   );
 }
 
-/// [showConfirmDialog] with the date dialogs' keys. Keep date, not Cancel:
-/// cancelling a date is one of the things these dialogs ask about.
+/// Asks whether to open [dateName], which tells everyone attending and can't
+/// be undone (#1302).
+Future<bool> showOpenDateDialog(BuildContext context, String dateName) {
+  final l10n = EventsLocalizations.of(context);
+  return _ask(
+    context,
+    title: l10n.eventsDateOpenTitle(dateName),
+    body: l10n.eventsDateOpenBody,
+    action: l10n.eventsDateOpen,
+    keep: l10n.eventsDateLiveKeep,
+  );
+}
+
+/// Asks whether to end the live date [dateName], after which nobody else can
+/// check in (#1302).
+Future<bool> showEndDateDialog(BuildContext context, String dateName) {
+  final l10n = EventsLocalizations.of(context);
+  return _ask(
+    context,
+    title: l10n.eventsDateEndTitle(dateName),
+    body: l10n.eventsDateEndBody,
+    action: l10n.eventsDateEnd,
+    keep: l10n.eventsDateLiveKeep,
+    destructive: true,
+  );
+}
+
+/// [showConfirmDialog] with the date dialogs' keys. [keep] is Keep date where
+/// it isn't given, not Cancel: cancelling a date is one of the things these
+/// dialogs ask about.
 Future<bool> _ask(
   BuildContext context, {
   required String title,
   required String body,
   required String action,
+  String? keep,
   bool destructive = false,
 }) => showConfirmDialog(
   context,
   title: title,
   body: body,
-  keepLabel: EventsLocalizations.of(context).eventsDateKeep,
+  keepLabel: keep ?? EventsLocalizations.of(context).eventsDateKeep,
   confirmLabel: action,
   destructive: destructive,
   keepKey: EventDateDialogKeys.dismiss,
@@ -276,9 +306,9 @@ String _dateDialogTitle(
 /// The add and edit dialog: one form, empty to add, holding [editing]'s
 /// fields to edit it. It pops with the draft or the update the form shows.
 ///
-/// An added date needs a start, and no end may come before its start. A
-/// submit refused for either shows the error and focuses its field, as the
-/// create form's does.
+/// An added date needs a start, and no end may come before its start, but on
+/// an ended date, whose times are read-only. A submit refused for either shows
+/// the error and focuses its field, as the create form's does.
 class _DateDialog extends StatefulWidget {
   const _DateDialog({required this.title, required this.now, this.editing});
 
@@ -296,7 +326,17 @@ class _DateDialog extends StatefulWidget {
 }
 
 class _DateDialogState extends State<_DateDialog> {
-  late final FormGroup _form = _buildForm(widget.editing);
+  late final FormGroup _form = _buildForm(widget.editing, checkEnd: !_ended);
+
+  /// Whether the date being edited had ended as the dialog opened (#1302).
+  /// The server refuses a move of an ended date's start or end, so those are
+  /// read-only. Read once: a date that ends under an open dialog keeps what
+  /// was typed, and the server answers for it.
+  late final bool _ended = switch (widget.editing) {
+    final editing? =>
+      liveStateAt(editing, widget.now()) == OccurrenceLiveState.ended,
+    null => false,
+  };
 
   FormControl<DateTime> get _startControl =>
       _form.control(_start) as FormControl<DateTime>;
@@ -328,6 +368,9 @@ class _DateDialogState extends State<_DateDialog> {
     final start = _startControl;
     final end = _endControl;
     final title = widget.title;
+    final note = theme.textTheme.bodyMedium?.copyWith(
+      color: theme.colorScheme.onSurfaceVariant,
+    );
 
     return ReactiveForm(
       formGroup: _form,
@@ -340,11 +383,17 @@ class _DateDialogState extends State<_DateDialog> {
           mainAxisSize: MainAxisSize.min,
           children: [
             if (editing?.status == OccurrenceStatus.confirmed) ...[
+              Text(l10n.eventsDateEditConfirmedNote, style: note),
+              const BgeGap.md(),
+            ],
+            if (_ended) ...[
+              // Only a Confirmed date can be reopened: one cancelled while it
+              // was live has ended for good.
               Text(
-                l10n.eventsDateEditConfirmedNote,
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
-                ),
+                editing?.status == OccurrenceStatus.confirmed
+                    ? l10n.eventsDateEditEnded
+                    : l10n.eventsDateEditEndedForGood,
+                style: note,
               ),
               const BgeGap.md(),
             ],
@@ -361,7 +410,7 @@ class _DateDialogState extends State<_DateDialog> {
               validationMessages: {
                 ValidationMessage.required: (_) => l10n.eventCreateDateRequired,
               },
-              readOnly: false,
+              readOnly: _ended,
               now: widget.now,
             ),
             const BgeGap.md(),
@@ -382,11 +431,11 @@ class _DateDialogState extends State<_DateDialog> {
                         EventCreateErrors.endBeforeStart: (_) =>
                             l10n.eventCreateEndBeforeStart,
                       },
-                      readOnly: false,
+                      readOnly: _ended,
                       now: widget.now,
                     ),
                   ),
-                  if (control.value != null)
+                  if (control.value != null && !_ended)
                     IconButton(
                       key: EventDateDialogKeys.clearEnd,
                       tooltip: l10n.eventCreateClearEnd,
@@ -434,7 +483,14 @@ class _DateDialogState extends State<_DateDialog> {
 
 /// The add and edit form, holding [editing]'s fields where there is one.
 /// Times are held in local time, as the pickers give them.
-FormGroup _buildForm(EventOccurrence? editing) => FormGroup(
+///
+/// [checkEnd] refuses an end before the start. Not for an ended date (#1302):
+/// its times can't be changed here, and the server can hold such an end, which
+/// would keep its label and place from ever being saved.
+FormGroup _buildForm(
+  EventOccurrence? editing, {
+  required bool checkEnd,
+}) => FormGroup(
   {
     _label: FormControl<String>(value: editing?.label),
     // Required to add. A poll's date can have none, which the server
@@ -447,7 +503,7 @@ FormGroup _buildForm(EventOccurrence? editing) => FormGroup(
     _end: FormControl<DateTime>(value: editing?.endDate?.toLocal()),
     _location: FormControl<String>(value: editing?.location),
   },
-  validators: [Validators.delegate(_checkEnd)],
+  validators: [if (checkEnd) Validators.delegate(_checkEnd)],
 );
 
 /// The end's check, as the create form's dates check runs it on each row.

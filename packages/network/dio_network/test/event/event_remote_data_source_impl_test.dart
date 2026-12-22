@@ -3059,6 +3059,100 @@ void main() {
       expect(adapter.sent, hasLength(3));
     });
 
+    test('each of the three posts to its route and answers with the date '
+        '(#1302)', () async {
+      final remote = answering(occurrenceBody(), status: 201);
+
+      for (final (name, write) in [
+        ('open', remote.openOccurrence),
+        ('end', remote.endOccurrence),
+        ('reopen', remote.reopenOccurrence),
+      ]) {
+        final date = await write('e1', 'o1');
+
+        expect(adapter.sent.last.method, 'POST', reason: name);
+        expect(
+          adapter.sent.last.path,
+          '/api/events/e1/occurrences/o1/$name',
+          reason: name,
+        );
+        expect(date.id, 'o1', reason: name);
+      }
+      expect(adapter.sent, hasLength(3));
+    });
+
+    /// A live route's refusal, its extra fields beside the code.
+    String liveRefusal(String code, Map<String, Object?> fields) => jsonEncode({
+      'statusCode': 400,
+      'error': 'Bad Request',
+      'message': 'No.',
+      'code': code,
+      ...fields,
+    });
+
+    test('a refusal carries its code, and when the date opens or closed '
+        '(#1302)', () async {
+      for (final (code, fields, opensAt, closesAt, state)
+          in <(String, Map<String, Object?>, DateTime?, DateTime?, String?)>[
+            (
+              'OCCURRENCE_OPEN_TOO_EARLY',
+              {'opensAt': '2026-11-07T06:00:00.000Z'},
+              DateTime.utc(2026, 11, 7, 6),
+              null,
+              null,
+            ),
+            (
+              'OCCURRENCE_OPEN_TOO_LATE',
+              {'closesAt': '2026-11-08T12:00:00.000Z'},
+              null,
+              DateTime.utc(2026, 11, 8, 12),
+              null,
+            ),
+            (
+              'OCCURRENCE_NOT_CONFIRMED',
+              {'state': 'Proposed'},
+              null,
+              null,
+              'Proposed',
+            ),
+            ('OCCURRENCE_ALREADY_LIVE', {}, null, null, null),
+          ]) {
+        final remote = answering(liveRefusal(code, fields), status: 400);
+
+        await expectLater(
+          remote.openOccurrence('e1', 'o1'),
+          throwsA(
+            isA<EventWriteConflictException>()
+                .having((e) => e.code, 'code', code)
+                .having((e) => e.opensAt, 'opensAt', opensAt)
+                .having((e) => e.closesAt, 'closesAt', closesAt)
+                .having((e) => e.state, 'state', state),
+          ),
+          reason: code,
+        );
+      }
+    });
+
+    test('a refusal time that is unreadable reads as null (#1302)', () async {
+      final remote = answering(
+        liveRefusal('OCCURRENCE_OPEN_TOO_EARLY', {
+          'opensAt': 'soon',
+          'closesAt': 12,
+        }),
+        status: 400,
+      );
+
+      await expectLater(
+        remote.openOccurrence('e1', 'o1'),
+        throwsA(
+          isA<EventWriteConflictException>()
+              .having((e) => e.code, 'code', 'OCCURRENCE_OPEN_TOO_EARLY')
+              .having((e) => e.opensAt, 'opensAt', isNull)
+              .having((e) => e.closesAt, 'closesAt', isNull),
+        ),
+      );
+    });
+
     test('cancelOccurrence sends a trimmed reason, and none when it is '
         'blank', () async {
       final remote = answering(occurrenceBody(), status: 201);

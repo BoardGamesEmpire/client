@@ -6369,6 +6369,281 @@ void main() {
       });
     }
 
+    /// A Confirmed date of `e-1` starting at the clock: in its window to be
+    /// opened, and not opened yet (#1302).
+    EventOccurrence tonight() => date(
+      'o-1',
+      status: OccurrenceStatus.confirmed,
+      label: 'Tonight',
+    ).copyWith(startDate: now, liveState: OccurrenceLiveState.notOpen);
+
+    for (final (action, call, title, on) in [
+      (EventAction.openDate, 'open', 'Open Tonight?', false),
+      (EventAction.endLiveDate, 'end', 'End Tonight?', true),
+    ]) {
+      testWidgets('${action.name} asks first (#1302)', (tester) async {
+        final shown = hosted([
+          if (on)
+            liveUntil(tonight(), now.add(const Duration(hours: 3)))
+          else
+            tonight(),
+        ]);
+        final remote = answering(written: (_) => tonight());
+        await show(tester, shown, remote: remote, onBack: back);
+
+        await choose(tester, 'o-1', action);
+        expect(find.text(title), findsOneWidget);
+        await tester.tap(find.byKey(EventDateDialogKeys.dismiss));
+        await animate(tester);
+        expect(remote.dateRequests, isEmpty);
+
+        await choose(tester, 'o-1', action);
+        await submit(tester);
+
+        expect(
+          remote.dateRequests.map((r) => (r.call, r.eventId, r.occurrenceId)),
+          [(call, 'e-1', 'o-1')],
+        );
+        expect(
+          inOutcome(on ? 'Date ended.' : 'Date opened.'),
+          findsOneWidget,
+        );
+        expect(toneOf(tester), BgeBannerTone.success);
+      });
+    }
+
+    testWidgets('Reopen doesn\u{2019}t ask (#1302)', (tester) async {
+      final remote = answering(written: (_) => tonight());
+      await show(
+        tester,
+        hosted([endedAt(tonight(), now)]),
+        remote: remote,
+        onBack: back,
+      );
+
+      await choose(tester, 'o-1', EventAction.reopenDate);
+
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(remote.dateRequests.map((r) => r.call), ['reopen']);
+      expect(inOutcome('Date reopened.'), findsOneWidget);
+    });
+
+    testWidgets('a date that ended while the dialog was open sends nothing and '
+        'says so (#1302)', (tester) async {
+      var clock = now;
+      final remote = answering();
+      await show(
+        tester,
+        hosted([
+          liveUntil(tonight(), now.add(const Duration(minutes: 1))),
+        ]),
+        remote: remote,
+        onBack: back,
+        clock: () => clock,
+      );
+      await choose(tester, 'o-1', EventAction.endLiveDate);
+
+      clock = now.add(const Duration(minutes: 2));
+      await submit(tester);
+
+      expect(remote.dateRequests, isEmpty);
+      expect(inOutcome('This date has already ended.'), findsOneWidget);
+      expect(toneOf(tester), BgeBannerTone.warning);
+    });
+
+    /// Each changes something under the End dialog besides ending the date,
+    /// which the date's end then isn't the reason for.
+    final endedAndChanged = <String, EventDetail Function()>{
+      'the viewer lost the role': () => hosted([
+        endedAt(tonight(), now),
+      ], role: EventRole.guest),
+      'the date was cancelled': () => hosted([
+        endedAt(tonight(), now).copyWith(status: OccurrenceStatus.cancelled),
+      ]),
+      for (final status in [EventStatus.cancelled, EventStatus.archived])
+        'the event was ${status.name}': () => _detail(
+          event: _event(
+            schedulingMode: EventSchedulingMode.poll,
+            status: status,
+          ),
+          occurrences: [endedAt(tonight(), now)],
+          attendance: _attending(EventRole.host),
+        ),
+    };
+    for (final MapEntry(key: change, value: changed)
+        in endedAndChanged.entries) {
+      testWidgets('an End dropped because $change says the date changed '
+          '(#1302)', (tester) async {
+        final remote = answering();
+        await show(
+          tester,
+          hosted([liveUntil(tonight(), now.add(const Duration(hours: 3)))]),
+          remote: remote,
+          onBack: back,
+        );
+        await choose(tester, 'o-1', EventAction.endLiveDate);
+
+        cache.add(changed());
+        await settle(tester);
+        await submit(tester);
+
+        expect(remote.dateRequests, isEmpty);
+        expect(inOutcome(_dateChangedCopy), findsOneWidget);
+      });
+    }
+
+    testWidgets('a refused open is said in its own words, with when the date '
+        'opens (#1302)', (tester) async {
+      final remote = answering(
+        written: (_) => throw EventWriteConflictException(
+          'no',
+          statusCode: 400,
+          code: EventWriteConflictException.occurrenceOpenTooEarly,
+          opensAt: DateTime(2026, 10, 24, 8).toUtc(),
+        ),
+      );
+      await show(tester, hosted([tonight()]), remote: remote, onBack: back);
+      await choose(tester, 'o-1', EventAction.openDate);
+      await submit(tester);
+
+      expect(
+        inOutcome(
+          'You can open this date from Sat, Oct 24 \u00b7 8:00 AM.',
+        ),
+        findsOneWidget,
+      );
+      expect(toneOf(tester), BgeBannerTone.warning);
+    });
+
+    testWidgets('a date outside its window, or cancelled, has none of the '
+        'three (#1302)', (tester) async {
+      await show(
+        tester,
+        hosted([
+          date('o-1', status: OccurrenceStatus.confirmed),
+          liveUntil(
+            date('o-2', day: 13, status: OccurrenceStatus.cancelled),
+            now.add(const Duration(hours: 1)),
+          ),
+        ]),
+        remote: answering(),
+        onBack: back,
+      );
+
+      for (final id in ['o-1', 'o-2']) {
+        await toggleMenu(tester, id);
+        for (final action in [
+          EventAction.openDate,
+          EventAction.endLiveDate,
+          EventAction.reopenDate,
+        ]) {
+          expect(itemOf(id, action), findsNothing, reason: '$id $action');
+        }
+        await toggleMenu(tester, id);
+      }
+    });
+
+    testWidgets('a live item comes first in its date\u{2019}s menu, and End '
+        'is drawn as destructive (#1302)', (tester) async {
+      await show(
+        tester,
+        hosted([
+          liveUntil(tonight(), now.add(const Duration(hours: 3))),
+        ]),
+        remote: answering(),
+        onBack: back,
+      );
+      await toggleMenu(tester, 'o-1');
+
+      final end = itemOf('o-1', EventAction.endLiveDate);
+      expect(
+        tester.getTopLeft(end).dy,
+        lessThan(tester.getTopLeft(itemOf('o-1', EventAction.editDate)).dy),
+      );
+      final error = Theme.of(tester.element(end)).colorScheme.error;
+      expect(
+        tester.widget<MenuItemButton>(end).style?.foregroundColor?.resolve({}),
+        error,
+      );
+      expect(
+        tester
+            .widget<MenuItemButton>(itemOf('o-1', EventAction.editDate))
+            .style,
+        isNull,
+      );
+    });
+
+    testWidgets('a live date says so in its row, and an ended one that it '
+        'ended (#1302)', (tester) async {
+      await show(
+        tester,
+        hosted([
+          liveUntil(tonight(), DateTime(2026, 10, 23, 22)),
+          endedAt(
+            date('o-2', day: 13, status: OccurrenceStatus.confirmed),
+            now,
+          ),
+          liveUntil(
+            date('o-3', day: 20, status: OccurrenceStatus.confirmed),
+            DateTime(2026, 10, 24, 2),
+          ),
+        ], role: EventRole.guest),
+        remote: answering(),
+        onBack: back,
+      );
+
+      Finder row(String id, String text) => find.descendant(
+        of: find.byKey(ValueKey(id)),
+        matching: find.text(text),
+      );
+
+      const live = 'Live now, until 10:00 PM';
+      expect(row('o-1', live), findsOneWidget);
+      final spoken = tester.getSemantics(row('o-1', live)).label;
+      expect(spoken, contains(live));
+      // One node with the rest of the date.
+      expect(spoken, contains('Tonight'));
+      expect(row('o-1', 'Confirmed'), findsNothing);
+      expect(row('o-2', 'Ended'), findsOneWidget);
+      expect(row('o-2', 'Confirmed'), findsNothing);
+      // Past midnight, the day is said too.
+      expect(
+        row('o-3', 'Live now, until Sat, Oct 24 \u00b7 2:00 AM'),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('a live date\u{2019}s line and its End fit at 320dp and 2.0 '
+        'text (#1302)', (tester) async {
+      useViewSize(tester, const Size(320, 640));
+      await show(
+        tester,
+        hosted([
+          liveUntil(tonight(), DateTime(2026, 10, 24, 2)),
+        ]),
+        remote: answering(),
+        onBack: back,
+        textScaler: const TextScaler.linear(BgeTextScale.maxScaleFactor),
+      );
+      const window = Rect.fromLTWH(0, 0, 320, 640);
+
+      final line = find.textContaining('Live now, until');
+      await tester.ensureVisible(line);
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+      expect(tester.getRect(line).left, greaterThanOrEqualTo(window.left));
+      expect(tester.getRect(line).right, lessThanOrEqualTo(window.right));
+
+      // At this size the page scrolls to reach the menu.
+      await tester.ensureVisible(menuOf('o-1'));
+      await tester.pump();
+      await toggleMenu(tester, 'o-1');
+      expect(tester.takeException(), isNull);
+      final end = itemOf('o-1', EventAction.endLiveDate);
+      expect(window.intersect(tester.getRect(end)), tester.getRect(end));
+      expect(end.hitTestable(), findsOneWidget);
+    });
+
     testWidgets('nothing on the dates may be pressed while a write is out', (
       tester,
     ) async {
