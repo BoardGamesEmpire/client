@@ -110,7 +110,7 @@ final class LiveTopicJoined extends LiveTopicEvent {
 }
 
 /// A frame of the live topic: [event] is the server's event name, and [data]
-/// its payload.
+/// its payload, which [toString] leaves out: a chat's holds a message's text.
 final class LiveTopicFrame extends LiveTopicEvent {
   const LiveTopicFrame({required this.event, required this.data});
 
@@ -127,7 +127,7 @@ final class LiveTopicFrame extends LiveTopicEvent {
   int get hashCode => Object.hash(LiveTopicFrame, event, _payloads.hash(data));
 
   @override
-  String toString() => 'LiveTopicFrame(event: $event, data: $data)';
+  String toString() => 'LiveTopicFrame(event: $event)';
 }
 
 /// The follower's state on the live topic changed without losing access,

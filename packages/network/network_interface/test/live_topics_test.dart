@@ -31,4 +31,14 @@ void main() {
       });
     });
   }
+
+  test("a frame prints its event's name, and never its payload", () {
+    const frame = LiveTopicFrame(
+      event: 'chat:message_created',
+      data: {'body': 'SECRET'},
+    );
+
+    expect('$frame', contains('chat:message_created'));
+    expect('$frame', isNot(contains('SECRET')));
+  });
 }
