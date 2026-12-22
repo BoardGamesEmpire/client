@@ -92,6 +92,38 @@ void main() {
     expect(words(tester).style?.color, scheme.onSurface);
   });
 
+  testWidgets('given no style, its words are still underlined and coloured, '
+      "at the surrounding text's size", (tester) async {
+    await tester.pumpWidget(
+      hostAtSize(
+        tester,
+        Scaffold(
+          body: DefaultTextStyle(
+            style: const TextStyle(fontSize: 31),
+            child: BgeTitleLink(
+              title: 'Azul',
+              onOpen: () => opens++,
+              linkKey: _linkKey,
+            ),
+          ),
+        ),
+      ),
+    );
+
+    final drawn = tester
+        .widget<RichText>(
+          find.descendant(
+            of: find.byKey(_linkKey),
+            matching: find.byType(RichText),
+          ),
+        )
+        .text
+        .style;
+    expect(drawn?.decoration, TextDecoration.underline);
+    expect(drawn?.color, BgeTheme.light().colorScheme.primary);
+    expect(drawn?.fontSize, 31);
+  });
+
   testWidgets('a one-letter title is a target at least minTapTarget each '
       'way', (tester) async {
     await show(tester, title: 'Q');

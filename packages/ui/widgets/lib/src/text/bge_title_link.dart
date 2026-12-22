@@ -51,7 +51,8 @@ class BgeTitleLink extends StatefulWidget {
   /// The words of the title.
   final String title;
 
-  /// The heading's style, which the link colours and underlines.
+  /// The heading's style, which the link colours and underlines. Where null,
+  /// the style of the text around it.
   final TextStyle? style;
 
   /// Opens the game's page.
@@ -92,6 +93,8 @@ class _BgeTitleLinkState extends State<BgeTitleLink>
     final colour = MediaQuery.highContrastOf(context)
         ? scheme.onSurface
         : scheme.primary;
+    // Read here, above the link's Material, which sets a default of its own.
+    final style = widget.style ?? DefaultTextStyle.of(context).style;
     final radius = BorderRadius.circular(tokens.radiusSm);
     final inset = BgeTitleLink.insetOf(tokens);
     // The target is moved back by that room at its start, so the words
@@ -144,7 +147,7 @@ class _BgeTitleLinkState extends State<BgeTitleLink>
                       widget.title,
                       // The ring and the ink hug the words, not the line.
                       textWidthBasis: TextWidthBasis.longestLine,
-                      style: widget.style?.copyWith(
+                      style: style.copyWith(
                         color: colour,
                         decoration: TextDecoration.underline,
                         decorationColor: colour,

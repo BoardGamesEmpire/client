@@ -1,4 +1,5 @@
 import 'package:events/l10n/events_localizations.dart';
+import 'package:events/src/detail/event_nominations.dart';
 import 'package:events/src/screens/event_detail_screen.dart';
 import 'package:events/src/widgets/nomination_row_controls.dart';
 import 'package:events/src/widgets/nomination_vote_control.dart';
@@ -24,8 +25,13 @@ const _namesShown = 4;
 
 /// [nomination]'s votes grouped (#1283). A vote that counts goes in the
 /// group of its vote, For, Interested, Against or Unknown; one that doesn't
-/// count goes in the last group, whatever its vote, so each group's count
-/// matches the tally. A group with no vote is left out.
+/// count goes in the last group, whatever its vote, so the For, Interested and
+/// Against counts match the tally. A group with no vote is left out.
+///
+/// Unknown is a vote of a type this client can't read. The server says
+/// whether a vote counts by its voter, not by its type, so one it counts is
+/// not among those that don't, though the tally has no number for it
+/// ([tallyOf]).
 ///
 /// Each group names up to four voters. A group of five or more names three
 /// and says how many more, so "and 1 more" is never said. The viewer, by

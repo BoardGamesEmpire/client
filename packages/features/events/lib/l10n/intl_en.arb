@@ -2566,7 +2566,7 @@
   },
   "eventsVoteGroupNotCounting": "Don't count ({count})",
   "@eventsVoteGroupNotCounting": {
-    "description": "Who voted on a nominated game is shown in the quick look of a nominated game, the pop-up its row opens in the Nominations section of an event's Games tab, grouped by vote: the heading of the last group, the votes that don't count, whatever their choice, so that each other group's count matches the tally. {count} is how many. Each name under it says the vote (eventsVoteNameWithVote), and eventsVoteGroupNotCountingReason says why. Screen readers hear eventsVoteGroupNotCountingSpoken instead.",
+    "description": "Who voted on a nominated game is shown in the quick look of a nominated game, the pop-up its row opens in the Nominations section of an event's Games tab, grouped by vote: the heading of the last group, the votes that don't count, whatever their choice, so that the counts of the For, Interested and Against groups match the tally. {count} is how many. Each name under it says the vote (eventsVoteNameWithVote), and eventsVoteGroupNotCountingReason says why. Screen readers hear eventsVoteGroupNotCountingSpoken instead.",
     "placeholders": {
       "count": {
         "type": "int",
