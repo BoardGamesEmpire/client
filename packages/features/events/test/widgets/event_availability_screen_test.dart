@@ -676,7 +676,7 @@ void main() {
 
     testWidgets("a read that withholds the roster says the viewer can't see "
         'the answers', (tester) async {
-      // The cache keeps no rows for an empty roster, so it reads back as none.
+      // The cache reads a roster the read withheld empty (#585).
       when(
         () => repository.cacheEvent(
           any(),
@@ -684,7 +684,7 @@ void main() {
           ticket: any(named: 'ticket'),
         ),
       ).thenAnswer((_) async {
-        cache.add(_poll(_dates));
+        cache.add(_poll(_dates, roster: const []));
         return true;
       });
       await open(

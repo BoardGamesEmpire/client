@@ -880,8 +880,8 @@ void main() {
       });
 
       // Through the screen's own detail bloc: the read answers a roster
-      // withheld from this viewer, and the cache, which keeps no rows for
-      // an empty roster, answers none before and after it.
+      // withheld from this viewer, and the cache, which had none before it,
+      // then reads the roster empty (#585).
       testWidgets('a roster the read withholds, with none cached, says the '
           "games aren't shown, with no spinner left and no pool read", (
         tester,
@@ -893,9 +893,11 @@ void main() {
         await show(tester, detail: uncached);
         await chooseGames(tester);
 
-        heldRead!.complete(uncached.snapshot.copyWith(attendees: const []));
+        final withheld = uncached.snapshot.copyWith(attendees: const []);
+        heldRead!.complete(withheld);
         heldRead = null;
         await animate(tester);
+        cache.add(EventDetail(snapshot: withheld));
         await animate(tester);
 
         expect(find.text("The games aren't shown to you"), findsOneWidget);

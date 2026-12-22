@@ -606,7 +606,7 @@ void main() {
       );
 
       final cached = await repo.getEvent('ev-server');
-      expect(cached!.attendees, isNull);
+      expect(cached!.attendees, allOf(isNotNull, isEmpty));
       expect(cached.policy, isNull);
       expect(await repo.getEvent(created.event.id), isNull);
       expect(repo.reconciledEventId(created.event.id), 'ev-server');

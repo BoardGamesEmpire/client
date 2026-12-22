@@ -848,7 +848,7 @@ void main() {
 
     testWidgets('a read that withholds the roster says so', (tester) async {
       // A friend's or a public reader's read, over an event with no cached
-      // roster: the cache reads the empty roster back as null.
+      // roster: the cache then reads the roster empty (#585).
       await show(
         tester,
         _detail(),
@@ -856,7 +856,7 @@ void main() {
           (_) => _detail(attendees: const []).snapshot,
         ),
       );
-      cache.add(_detail());
+      cache.add(_detail(attendees: const []));
       await settle(tester);
 
       expect(

@@ -2285,13 +2285,16 @@ class EventRepositoryImpl with WatchDisposal implements EventRepository {
         : null;
 
     // The snapshot's three states: the roster for a user it names or one
-    // whose own detail read was shown it (#567), empty for anyone else, and
-    // null where no read has cached one.
+    // whose own detail read was shown it (#567), empty for anyone else and
+    // for one whose own detail read withheld it (#585), and null where no
+    // read has said, or where what one said is older than the user's place
+    // on the event.
     final List<EventAttendee>? roster;
     if (attendees.isNotEmpty) {
       roster = attendees.map(_mapAttendee).toList();
     } else {
-      roster = await _hasRoster(id) ? const [] : null;
+      final hidden = await _hasRoster(id) || await _rosterWithheld(id);
+      roster = hidden && !await _attends(id) ? const [] : null;
     }
 
     return EventSnapshot(
@@ -2331,6 +2334,40 @@ class EventRepositoryImpl with WatchDisposal implements EventRepository {
       for (final row in await query.get())
         _mapOccurrencePolicy(row.readTable(rules)),
     ];
+  }
+
+  /// Whether this user has read [eventId]'s detail and isn't recorded as shown
+  /// its roster (#585). [EventAccessTable.rosterShown] has what that covers.
+  Future<bool> _rosterWithheld(String eventId) async {
+    final t = _db.eventAccessTable;
+    final read = _db.select(t)
+      ..where(
+        (t) =>
+            t.userId.equals(_userId) &
+            t.eventId.equals(eventId) &
+            t.source.equals(eventAccessSourceRead) &
+            t.rosterShown.equals(false),
+      );
+    return await read.getSingleOrNull() != null;
+  }
+
+  /// Whether a list says this user has a place on [eventId], whatever their
+  /// answer. The server shows an attendee the roster, so one the cache can't
+  /// show them is from before they joined, as by an invite accepted since,
+  /// and isn't withheld (#585). A purge or a detail read that finds they no
+  /// longer attend clears the answer.
+  Future<bool> _attends(String eventId) async {
+    final t = _db.eventAccessTable;
+    final answered = _db.selectOnly(t)
+      ..addColumns([t.eventId])
+      ..where(
+        t.userId.equals(_userId) &
+            t.eventId.equals(eventId) &
+            t.source.isIn(_answerSources) &
+            t.attendanceStatus.isNotNull(),
+      )
+      ..limit(1);
+    return await answered.getSingleOrNull() != null;
   }
 
   /// Whether a roster is cached for [eventId], whoever is on it.

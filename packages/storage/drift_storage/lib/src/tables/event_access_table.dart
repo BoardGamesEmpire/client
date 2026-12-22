@@ -82,6 +82,13 @@ class EventAccessTable extends Table {
   /// flight while they left can set it again, or cache the event again with a
   /// `read` row. That isn't stopped, since the server may still serve them the
   /// event. Their next detail read corrects both.
+  /// False also answers for an event with no roster cached: the user reads it
+  /// empty, as withheld, not null (#585). Besides a read the server refused
+  /// the roster, that covers a flag a purge or a leave cleared, a row from
+  /// before v17, and a read whose roster a newer purge kept out. Each says
+  /// less than the server might, never more, until the next detail read. It
+  /// says nothing of a user whose `attending` or `household` row holds an
+  /// answer: they joined since, and read null.
   BoolColumn get rosterShown => boolean().withDefault(const Constant(false))();
 
   @override

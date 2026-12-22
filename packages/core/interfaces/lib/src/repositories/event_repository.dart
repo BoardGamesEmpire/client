@@ -63,7 +63,12 @@ enum EventAccessSource {
 /// [getEvent] serves a cached roster to a user it names, and to one whose own
 /// detail read the server showed it to (#567), and an empty list to everyone
 /// else, meaning what the server's empty list means: this user may not read
-/// it. Where no read has cached a roster, it answers null instead: not known.
+/// it. Where no roster is cached, it answers a user whose own detail read
+/// withheld it with the empty list too (#585), and anyone else with null: not
+/// known. A user it holds an answer for attends, and the server shows an
+/// attendee the roster, so they are never answered empty: where the cached
+/// roster, or their last detail read, is from before they joined, they get
+/// null.
 /// The rule answers from what the server sent this user, not from the
 /// household roles cached in the same database, so it covers a household's
 /// members and staff alike. A detail read that carries a roster records that
@@ -173,7 +178,9 @@ abstract class EventRepository {
   /// - for a detail read ([source] read), records on that access whether the
   ///   server showed the user the roster: shown when `snapshot.attendees` is
   ///   non-empty, not shown when it is empty, and unchanged when it is null
-  ///   (#567);
+  ///   (#567). A detail read always carries one, empty where the server
+  ///   refused it: a null one on a first read would read back as withheld
+  ///   (#585);
   /// - writes the current user's own answer, as "What each read may change"
   ///   above says. A list row ([source] attending or household) writes the
   ///   answer it carries onto the access it records, a null one included, and
@@ -409,11 +416,17 @@ abstract class EventRepository {
   /// [EventSnapshot.attendees] does (see "The roster, to whom the server
   /// showed it" above):
   ///
-  /// - null when no roster is cached for the event, as for one cached only
-  ///   from the list: not known, so read the detail;
-  /// - empty when a roster is cached that neither names the current user nor
-  ///   was shown to them by their own detail read, meaning what the server's
-  ///   empty roster means: they may not read it;
+  /// - null when no roster is cached for the event and the current user has
+  ///   not read its detail, as for one cached only from the list: not known,
+  ///   so read the detail. Null too for a user whose answer the lists cached
+  ///   and whom no cached roster names or was shown to, as one who accepted
+  ///   an invite since they were refused it (#585);
+  /// - otherwise empty when a roster is cached that neither names the current
+  ///   user nor was shown to them by their own detail read, or when none is
+  ///   cached and their detail read isn't recorded as showing one (#585),
+  ///   meaning what the server's empty roster means: they may not read it. A
+  ///   purge of their attendance, or their leaving the household, clears that
+  ///   record, so they read it empty until their next detail read;
   /// - the cached roster when it names them or was shown to them.
   Future<EventSnapshot?> getEvent(String id);
 

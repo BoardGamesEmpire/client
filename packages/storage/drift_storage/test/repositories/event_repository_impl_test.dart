@@ -297,7 +297,10 @@ void main() {
       ticket: repo.readTicket(),
     );
 
-    expect((await repo.getEvent('e-1'))!.attendees, isNull);
+    expect(
+      (await repo.getEvent('e-1'))!.attendees,
+      allOf(isNotNull, isEmpty),
+    );
     expect(await repo.getCurrentUserAttendance('e-1'), isNull);
   });
 

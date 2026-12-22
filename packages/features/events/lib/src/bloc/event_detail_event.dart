@@ -98,10 +98,8 @@ enum EventDetailReadOutcome {
 
 /// A read the bloc started of [eventId] has ended.
 ///
-/// [rosterWithheld] says a read that succeeded carried an empty roster, one
-/// the viewer may not see, which the cache can't keep (`EventDetailBloc`
-/// has why). [carriedOccurrencePolicies] says it carried the event's policy
-/// and its dates' own policies (#1063); a read refused the policy
+/// [carriedOccurrencePolicies] says a read that succeeded carried the event's
+/// policy and its dates' own policies (#1063); a read refused the policy
 /// carries neither. [cacheHoldsOccurrencePolicies] says the cache held the
 /// dates' policies as read once that read's write was made, so that only then
 /// does the bloc wait for the cache to answer with them (#1063). It doesn't
@@ -117,7 +115,6 @@ final class EventDetailReadSettled extends EventDetailEvent {
   const EventDetailReadSettled(
     this.outcome, {
     required this.eventId,
-    this.rosterWithheld = false,
     this.carriedOccurrencePolicies = false,
     this.cacheHoldsOccurrencePolicies = false,
     this.cacheHolds = false,
@@ -125,7 +122,6 @@ final class EventDetailReadSettled extends EventDetailEvent {
 
   final EventDetailReadOutcome outcome;
   final String eventId;
-  final bool rosterWithheld;
   final bool carriedOccurrencePolicies;
   final bool cacheHoldsOccurrencePolicies;
   final bool cacheHolds;
@@ -134,7 +130,6 @@ final class EventDetailReadSettled extends EventDetailEvent {
   List<Object?> get props => [
     outcome,
     eventId,
-    rosterWithheld,
     carriedOccurrencePolicies,
     cacheHoldsOccurrencePolicies,
     cacheHolds,

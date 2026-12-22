@@ -20,9 +20,8 @@ final class EventDetailLoading extends EventDetailState {
   const EventDetailLoading();
 }
 
-/// The event as the cache holds it, but for a roster the latest read
-/// withheld: the cache reads that back as null, and [detail] has it empty
-/// (`EventDetailBloc` has why).
+/// The event as the cache holds it. A roster the server withheld is empty in
+/// [detail], and null where no read has said (`EventRepository.getEvent`).
 ///
 /// [householdName] names the event's household from the cached households,
 /// and is null where the event has none or they don't name it. [actions]

@@ -383,66 +383,10 @@ void main() {
 
   group('a roster the read withholds', () {
     // A friend, a household guest or a public reader reads an empty roster:
-    // they may not see who is coming. The cache keeps no rows for it, so
-    // over an event with no cached roster it reads the roster back as null.
+    // they may not see who is coming. The cache keeps no rows for it, and
+    // says so from their `read` row (#585).
     List<EventAttendee>? rosterOf(EventDetailState state) =>
         (state as EventDetailReady).detail.snapshot.attendees;
-
-    final unread = _snapshot().copyWith(attendees: null);
-
-    test('shows a null cached roster as withheld', () async {
-      final read = Completer<EventSnapshot>();
-      final bloc = build(remote: FakeEventRemote.detail((_) => read.future));
-      addTearDown(bloc.close);
-
-      cache.add(_detail(snapshot: unread));
-      await settle();
-
-      // Nothing has said otherwise yet.
-      expect(rosterOf(bloc.state), isNull);
-
-      read.complete(_snapshot());
-      await settle();
-      // The watch reading back what the read wrote.
-      cache.add(_detail(snapshot: unread));
-      await settle();
-
-      expect(rosterOf(bloc.state), allOf(isNotNull, isEmpty));
-      // The attendance stays the cache's.
-      expect(bloc.state, readyWith(detail: _detail()));
-    });
-
-    test('a cached roster wins, and a read with one ends it', () async {
-      final reads = <Completer<EventSnapshot>>[];
-      final bloc = build(
-        remote: FakeEventRemote.detail((_) {
-          final read = Completer<EventSnapshot>();
-          reads.add(read);
-          return read.future;
-        }),
-      );
-      addTearDown(bloc.close);
-      final roster = [attendance(EventParticipationStatus.attending)];
-
-      cache.add(_detail(snapshot: unread));
-      await settle();
-      reads.single.complete(_snapshot());
-      await settle();
-      expect(rosterOf(bloc.state), allOf(isNotNull, isEmpty));
-
-      cache.add(_detail(snapshot: _snapshot().copyWith(attendees: roster)));
-      await settle();
-      expect(rosterOf(bloc.state), roster);
-
-      bloc.add(const EventDetailRetryRequested());
-      await settle();
-      reads.last.complete(_snapshot().copyWith(attendees: roster));
-      await settle();
-      cache.add(_detail(snapshot: unread));
-      await settle();
-
-      expect(rosterOf(bloc.state), isNull);
-    });
 
     test('over the real cache, for a user who never cached it', () async {
       final db = inMemoryServerDatabase();
@@ -471,9 +415,21 @@ void main() {
       await pumpEventQueue();
 
       expect(remote.detailRequests, ['e-1']);
-      // Why the bloc has to say it: the cache can't.
-      expect((await cached.getEvent('e-1'))?.attendees, isNull);
+      expect(
+        (await cached.getEvent('e-1'))?.attendees,
+        allOf(isNotNull, isEmpty),
+      );
       expect(rosterOf(bloc.state), allOf(isNotNull, isEmpty));
+
+      // Opened again offline, it still says withheld (#585).
+      await bloc.close();
+      final offline = EventDetailBloc(eventId: 'e-1', repository: cached);
+      addTearDown(offline.close);
+      final reopened = await offline.stream
+          .firstWhere((state) => state is EventDetailReady)
+          .timeout(const Duration(seconds: 5));
+
+      expect(rosterOf(reopened), allOf(isNotNull, isEmpty));
     });
   });
 
@@ -2854,19 +2810,6 @@ void main() {
           const EventDetailReadSettled(
             EventDetailReadOutcome.failed,
             eventId: 'ev-server',
-          ),
-        ),
-      );
-      expect(
-        const EventDetailReadSettled(
-          EventDetailReadOutcome.succeeded,
-          eventId: 'e-1',
-        ),
-        isNot(
-          const EventDetailReadSettled(
-            EventDetailReadOutcome.succeeded,
-            eventId: 'e-1',
-            rosterWithheld: true,
           ),
         ),
       );

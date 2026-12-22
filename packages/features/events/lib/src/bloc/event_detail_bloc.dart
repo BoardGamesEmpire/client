@@ -136,21 +136,6 @@ import 'package:session_check/session_check.dart';
 /// local event goes, and the detail settles on not found. An open on the
 /// local event reads nothing, since the local-only flag outlasts the null.
 ///
-/// ## A roster the read withholds
-///
-/// A friend, a household guest or anyone reading a Public event reads an
-/// empty roster, which says they may not see who is coming (#498). The
-/// cache keeps no rows for it, so over an event with no cached roster it
-/// reads the roster back as null, which the screen says is not loaded yet.
-/// So while the latest read to succeed carried an empty roster, a null
-/// roster on the cache is shown as empty. A roster the cache does hold,
-/// empty or not, wins, and the attendance stays the cache's. A read that
-/// succeeds with someone on the roster ends it.
-///
-/// The bloc holds this, not the cache, so it lasts the bloc's life and no
-/// longer: the screen opened again offline says the roster is not loaded
-/// until a read answers.
-///
 /// ## A 404
 ///
 /// The server no longer serves this user the event, so the bloc forgets it
@@ -325,10 +310,6 @@ class EventDetailBloc extends Bloc<EventDetailEvent, EventDetailState> {
   /// (#499).
   bool _occurrencePoliciesWithheld = false;
 
-  /// Whether the latest read to succeed carried an empty roster; see the
-  /// class doc.
-  bool _rosterWithheld = false;
-
   /// Each cached household's name, by id. Empty until the households
   /// stream emits, and for good when there is none.
   Map<String, String> _householdNames = const {};
@@ -424,11 +405,11 @@ class EventDetailBloc extends Bloc<EventDetailEvent, EventDetailState> {
   ///
   /// What the bloc knew of the old id's reads goes with it: whether one is
   /// running, how the last ended, a write waiting on the cache, dates'
-  /// policies on their way to it, withheld dates' policies and a withheld
-  /// roster. The local event is never read, so these are only ever
-  /// set for a local id read before its move, whose answer is about that id
-  /// alone. The detail and the cache's failure stay, so the screen keeps
-  /// what it shows, and a retry the user pressed keeps its read theirs.
+  /// policies on their way to it and withheld dates' policies. The local
+  /// event is never read, so these are only ever set for a local id read
+  /// before its move, whose answer is about that id alone. The detail and the
+  /// cache's failure stay, so the screen keeps what it shows, and a retry the
+  /// user pressed keeps its read theirs.
   void _followReconcile() {
     if (_closing) return;
     final movedTo = _repository.reconciledEventId(_eventId);
@@ -441,7 +422,6 @@ class EventDetailBloc extends Bloc<EventDetailEvent, EventDetailState> {
     _writePending = false;
     _occurrencePoliciesArriving = false;
     _occurrencePoliciesWithheld = false;
-    _rosterWithheld = false;
     final left = _cache;
     _cache = _watchCache();
     unawaited(left.cancel());
@@ -513,10 +493,9 @@ class EventDetailBloc extends Bloc<EventDetailEvent, EventDetailState> {
         !_cacheEnded &&
         _detail?.snapshot.occurrencePolicies == null;
     _arrivingAfterFailure = failedBefore;
-    // A failed read says nothing about the dates' policies or the roster.
+    // A failed read says nothing about the dates' policies.
     if (succeeded) {
       _occurrencePoliciesWithheld = !event.carriedOccurrencePolicies;
-      _rosterWithheld = event.rosterWithheld;
     }
     _emitDerived(emit);
   }
@@ -636,7 +615,6 @@ class EventDetailBloc extends Bloc<EventDetailEvent, EventDetailState> {
     _settle(
       eventId,
       EventDetailReadOutcome.succeeded,
-      rosterWithheld: snapshot.attendees?.isEmpty ?? false,
       carriedOccurrencePolicies: carriedPolicies,
       cacheHoldsOccurrencePolicies: holdsPolicies,
       cacheHolds: held,
@@ -646,7 +624,6 @@ class EventDetailBloc extends Bloc<EventDetailEvent, EventDetailState> {
   void _settle(
     String eventId,
     EventDetailReadOutcome outcome, {
-    bool rosterWithheld = false,
     bool carriedOccurrencePolicies = false,
     bool cacheHoldsOccurrencePolicies = false,
     bool cacheHolds = false,
@@ -656,7 +633,6 @@ class EventDetailBloc extends Bloc<EventDetailEvent, EventDetailState> {
       EventDetailReadSettled(
         outcome,
         eventId: eventId,
-        rosterWithheld: rosterWithheld,
         carriedOccurrencePolicies: carriedOccurrencePolicies,
         cacheHoldsOccurrencePolicies: cacheHoldsOccurrencePolicies,
         cacheHolds: cacheHolds,
@@ -771,10 +747,7 @@ class EventDetailBloc extends Bloc<EventDetailEvent, EventDetailState> {
   EventDetailError _error() =>
       EventDetailError(refreshing: _refreshing, canRetry: _canRetry);
 
-  EventDetailReady _ready(EventDetail cached) {
-    final detail = _rosterWithheld && cached.snapshot.attendees == null
-        ? cached.copyWith.snapshot(attendees: const [])
-        : cached;
+  EventDetailReady _ready(EventDetail detail) {
     final event = detail.snapshot.event;
     final householdId = event.householdId;
     final householdRole = householdId == null
