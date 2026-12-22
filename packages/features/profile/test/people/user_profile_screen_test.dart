@@ -1,5 +1,4 @@
 import 'package:bge_test_support/widgets.dart';
-import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:models/domain.dart';
@@ -226,17 +225,9 @@ void main() {
     );
 
     final bio = find.byKey(UserProfileScreen.bioKey);
-    final link = find.descendant(
-      of: bio,
-      matching: find.byWidgetPredicate(
-        (widget) =>
-            widget is RichText && widget.text.toPlainText().contains('my page'),
-      ),
+    await tester.tap(
+      find.descendant(of: bio, matching: find.textContaining('my page')),
     );
-    final richText = tester.widget<RichText>(link.first);
-    final span = _linkSpan(richText.text);
-    expect(span, isNotNull);
-    (span!.recognizer! as TapGestureRecognizer).onTap!();
 
     expect(opened, [Uri.parse('https://example.test/me')]);
   });
@@ -499,17 +490,4 @@ void main() {
       },
     );
   });
-}
-
-/// The first span in [root] that carries a tap recognizer, as a link does.
-TextSpan? _linkSpan(InlineSpan root) {
-  TextSpan? found;
-  root.visitChildren((span) {
-    if (span is TextSpan && span.recognizer != null) {
-      found = span;
-      return false;
-    }
-    return true;
-  });
-  return found;
 }

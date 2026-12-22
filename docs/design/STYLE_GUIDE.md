@@ -762,9 +762,8 @@ The pieces, and the rules the build proved:
 A link opens a page in the app from words that are content as well, where a
 button beside them would only repeat them. The quick looks' titles are the
 first: Home's and an event's each open the game's page (#798, #1279), and so
-does a collection entry's title (#1207). A link out of the app, in a
-description's Markdown, is a span in body text: it takes this look and none
-of the rest (#1390).
+does a collection entry's title (#1207). A link in Markdown, which leaves the
+app, has rules of its own at the end.
 
 - **A game's name is the way to its page.** Wherever a screen or pop-up
   names a game and could offer a button to open the game's page, the title
@@ -815,6 +814,20 @@ of the rest (#1390).
   such as a removal that is about to close the page.
 - **With nowhere to go, the words are plain text**: not a disabled link, as
   there is nothing to wait for.
+
+**A link in Markdown** (`BgeMarkdown`: a description, a bio, a policy, a chat
+message) sits in a sentence, so it is laid out as words are:
+
+- It takes the same look: `primary` underlined in it, or `onSurface` in high
+  contrast. In a block quote it is `onSurface` too, as `primary` falls short
+  of 4.5:1 on the quote's `surfaceContainerHighest` (#1390).
+- It is a keyboard stop with the shared `BgeFocusRing`, which Enter opens. A
+  click draws no ring. A screen reader meets it as a link where it stands in
+  the text (#1391).
+- It has no minimum size: WCAG 2.5.8 exempts a target in a sentence.
+- It is a box in the line. One too long for what is left of a line starts on
+  the next, wraps inside itself, and the text goes on after it.
+- An address the app won't open leaves plain text, and no stop.
 
 ### Error and outcome surfaces
 

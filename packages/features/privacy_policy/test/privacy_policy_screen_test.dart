@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:bge_test_support/widgets.dart';
-import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -626,26 +625,7 @@ void main() {
       ),
     );
 
-    final link = find.byWidgetPredicate(
-      (widget) =>
-          widget is RichText && widget.text.toPlainText().contains('our terms'),
-    );
-    TextSpan? find0(InlineSpan span) {
-      if (span is! TextSpan) return null;
-      if (span.recognizer is TapGestureRecognizer &&
-          (span.text ?? '').contains('our terms')) {
-        return span;
-      }
-      for (final child in span.children ?? const <InlineSpan>[]) {
-        final found = find0(child);
-        if (found != null) return found;
-      }
-      return null;
-    }
-
-    final span = find0(tester.widget<RichText>(link.first).text);
-    expect(span, isNotNull);
-    (span!.recognizer! as TapGestureRecognizer).onTap!();
+    await tester.tap(find.text('our terms'));
 
     expect(opened, [Uri.parse('https://example.test/terms')]);
   });
