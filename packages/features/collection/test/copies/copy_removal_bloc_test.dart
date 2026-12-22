@@ -61,14 +61,14 @@ void main() {
     registerFallbackValue(_c1);
   });
 
-  Future<QueuedCollectionOp?> anyRemoval() => repository.removeCopy(
+  Future<QueuedCopyRemoval?> anyRemoval() => repository.removeCopy(
     collectionId: any(named: 'collectionId'),
     copyId: any(named: 'copyId'),
     removedOn: any(named: 'removedOn'),
     reason: any(named: 'reason'),
   );
 
-  void answering(Future<QueuedCollectionOp?> Function() answer) =>
+  void answering(Future<QueuedCopyRemoval?> Function() answer) =>
       when(anyRemoval).thenAnswer((_) => answer());
 
   /// Whether the game is still in the collection, as it is read at the end.
@@ -94,7 +94,7 @@ void main() {
     when(() => repository.watchCopies(any())).thenAnswer((_) => copies.watch());
     when(() => sender.deliver(any(), any()))
         .thenAnswer((_) async => const SyncDelivered());
-    answering(() async => (syncQueueId: 'sq', operation: _op));
+    answering(() async => (syncQueueId: 'sq', operation: _op, tookEntry: true));
     entryLeft(yes: true);
     void log(Invocation call) => logged.add(
       '${call.positionalArguments} ${call.namedArguments[#error]} '
@@ -291,7 +291,7 @@ void main() {
         answering(() async {
           if (gone) entries.add(null);
           await delivered();
-          return (syncQueueId: 'sq', operation: _op);
+          return (syncQueueId: 'sq', operation: _op, tookEntry: true);
         });
         await remove(bloc);
 
@@ -340,6 +340,17 @@ void main() {
 
     test('removing one of several is not recorded', () async {
       await removeOne(left: true);
+
+      expect(analytics.recorded, isEmpty);
+    });
+
+    // Its answer can come once a later removal has taken the rest (#976).
+    test('removing one of several is not recorded where the game has left by '
+        'the time it is sent', () async {
+      answering(
+        () async => (syncQueueId: 'sq', operation: _op, tookEntry: false),
+      );
+      await removeOne(left: false);
 
       expect(analytics.recorded, isEmpty);
     });
@@ -402,7 +413,7 @@ void main() {
       answering(() async {
         copies.add(const [_c2]);
         await delivered();
-        return (syncQueueId: 'sq', operation: _op);
+        return (syncQueueId: 'sq', operation: _op, tookEntry: true);
       });
       await remove(bloc);
       expect(bloc.state.view, CopyView.ready);
@@ -517,7 +528,7 @@ void main() {
     bloc.add(const CopyActionCleared());
     await pumpEventQueue();
     expect(bloc.state.action, CopyAction.idle);
-    answering(() async => (syncQueueId: 'sq', operation: _op));
+    answering(() async => (syncQueueId: 'sq', operation: _op, tookEntry: true));
     await remove(bloc);
     expect(bloc.state.action, CopyAction.removed);
   });
@@ -605,12 +616,12 @@ void main() {
     });
 
     test('more than once', () async {
-      final writing = Completer<QueuedCollectionOp?>();
+      final writing = Completer<QueuedCopyRemoval?>();
       answering(() => writing.future);
       final bloc = await opened();
       await remove(bloc);
       await remove(bloc);
-      writing.complete((syncQueueId: 'sq', operation: _op));
+      writing.complete((syncQueueId: 'sq', operation: _op, tookEntry: true));
       await pumpEventQueue();
       await remove(bloc);
 
@@ -622,7 +633,7 @@ void main() {
   for (final landed in [false, true]) {
     test('an edit ${landed ? 'after it' : 'while it is under way'} sends '
         'nothing', () async {
-      final writing = Completer<QueuedCollectionOp?>();
+      final writing = Completer<QueuedCopyRemoval?>();
       if (!landed) answering(() => writing.future);
       final bloc = await opened();
       await remove(bloc);
@@ -651,7 +662,7 @@ void main() {
   }
 
   test('is not cleared while it is under way', () async {
-    final writing = Completer<QueuedCollectionOp?>();
+    final writing = Completer<QueuedCopyRemoval?>();
     answering(() => writing.future);
     final bloc = await opened();
     await remove(bloc);
@@ -663,7 +674,7 @@ void main() {
   });
 
   test('keeps showing the copy as it changes, still removing', () async {
-    final writing = Completer<QueuedCollectionOp?>();
+    final writing = Completer<QueuedCopyRemoval?>();
     answering(() => writing.future);
     final bloc = await opened();
     await remove(bloc);

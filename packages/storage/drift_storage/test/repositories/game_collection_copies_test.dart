@@ -504,7 +504,7 @@ void main() {
   group('removing a copy', () {
     final removedOn = PartialDate.month(2026, 10);
 
-    Future<QueuedCollectionOp?> remove(
+    Future<QueuedCopyRemoval?> remove(
       String copyId, {
       String collectionId = _kEntryId,
       GameRemovalReason? reason,
@@ -528,6 +528,7 @@ void main() {
       final [entry] = await queue.getAllEntries();
       expect(queued.syncQueueId, entry.id);
       expect(entry.payload, op.serialized);
+      expect(queued.tookEntry, isFalse);
 
       final entryRow = await row();
       expect(entryRow.quantity, 1);
@@ -548,6 +549,7 @@ void main() {
       final last = await remove('copy-2');
 
       expect(last!.operation, isA<RemoveCopyOperation>());
+      expect(last.tookEntry, isTrue);
       expect(await ops(), hasLength(2));
       final entryRow = await row();
       expect(entryRow.quantity, 0);

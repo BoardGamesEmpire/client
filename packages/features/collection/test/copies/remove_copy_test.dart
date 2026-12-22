@@ -31,7 +31,7 @@ final _op = RemoveCopyOperation(
   copyId: 'c1',
   removedOn: _today,
 );
-const QueuedCollectionOp? _nothing = null;
+const QueuedCopyRemoval? _nothing = null;
 
 const String _date = RemoveFromCollectionDialog.removedOn;
 final Key _precision = PartialDateField.precisionKey(_date);
@@ -47,7 +47,7 @@ void main() {
 
   setUpAll(CopyFormHarness.registerFallbacks);
 
-  Future<QueuedCollectionOp?> anyRemoval() => h.repository.removeCopy(
+  Future<QueuedCopyRemoval?> anyRemoval() => h.repository.removeCopy(
     collectionId: any(named: 'collectionId'),
     copyId: any(named: 'copyId'),
     removedOn: any(named: 'removedOn'),
@@ -60,7 +60,7 @@ void main() {
     when(anyRemoval).thenAnswer((_) async {
       h.copies.add(last ? const [] : const [CollectionCopy(id: 'c2')]);
       if (last) h.entries.add(null);
-      return (syncQueueId: 'sq', operation: _op);
+      return (syncQueueId: 'sq', operation: _op, tookEntry: last);
     });
     when(
       () => h.repository.getCollectionEntry(
@@ -71,9 +71,9 @@ void main() {
   }
 
   /// Holds the removal's write open.
-  Completer<QueuedCollectionOp?> holding({bool last = false}) {
+  Completer<QueuedCopyRemoval?> holding({bool last = false}) {
     answering(last: last);
-    final writing = Completer<QueuedCollectionOp?>();
+    final writing = Completer<QueuedCopyRemoval?>();
     when(anyRemoval).thenAnswer((_) => writing.future);
     return writing;
   }
@@ -544,7 +544,7 @@ void main() {
       expect(find.byType(RemoveFromCollectionDialog), findsNothing);
 
       // As it is on the page's way out, too.
-      writing.complete((syncQueueId: 'sq', operation: _op));
+      writing.complete((syncQueueId: 'sq', operation: _op, tookEntry: false));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 50));
       expectOpen(open: true);
@@ -596,7 +596,11 @@ void main() {
         expect(find.text('Removing…'), findsOneWidget);
 
         if (landed) {
-          writing.complete((syncQueueId: 'sq', operation: _op));
+          writing.complete((
+            syncQueueId: 'sq',
+            operation: _op,
+            tookEntry: false,
+          ));
           await tester.pump();
           await tester.pump();
         }
@@ -605,7 +609,13 @@ void main() {
         await tester.pump(const Duration(milliseconds: 100));
         expectSheet(tester, open: false);
 
-        if (!landed) writing.complete((syncQueueId: 'sq', operation: _op));
+        if (!landed) {
+          writing.complete((
+            syncQueueId: 'sq',
+            operation: _op,
+            tookEntry: false,
+          ));
+        }
         await tester.pumpAndSettle();
         expectSheet(tester, open: false);
         expectOpen(open: false);
@@ -643,7 +653,7 @@ void main() {
       expect(find.byKey(CopyScreen.goneKey), findsNothing);
       expect(find.text('A flea market'), findsOneWidget);
 
-      writing.complete((syncQueueId: 'sq', operation: _op));
+      writing.complete((syncQueueId: 'sq', operation: _op, tookEntry: true));
       for (var i = 0; i < 30; i++) {
         await tester.pump(const Duration(milliseconds: 16));
         expect(
@@ -664,7 +674,7 @@ void main() {
       await cover(tester, CopyScreen);
       h.copies.add(const []);
       h.entries.add(null);
-      writing.complete((syncQueueId: 'sq', operation: _op));
+      writing.complete((syncQueueId: 'sq', operation: _op, tookEntry: true));
       await tester.pumpAndSettle();
 
       expect(find.text('A page over it'), findsOneWidget);
@@ -691,7 +701,7 @@ void main() {
       await tester.pumpAndSettle();
       expectOpen(open: false);
 
-      writing.complete((syncQueueId: 'sq', operation: _op));
+      writing.complete((syncQueueId: 'sq', operation: _op, tookEntry: true));
       await tester.pumpAndSettle();
 
       expect(bar(_removedGame), findsOneWidget);
@@ -724,7 +734,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 50));
       expectOpen(open: true);
 
-      writing.complete((syncQueueId: 'sq', operation: _op));
+      writing.complete((syncQueueId: 'sq', operation: _op, tookEntry: true));
       await tester.pumpAndSettle();
 
       expect(bar(_removedGame), findsOneWidget);
@@ -746,7 +756,11 @@ void main() {
           if (!exiting) await tester.pumpAndSettle();
           h.lease.isLive = false;
 
-          writing.complete((syncQueueId: 'sq', operation: _op));
+          writing.complete((
+            syncQueueId: 'sq',
+            operation: _op,
+            tookEntry: false,
+          ));
           await tester.pumpAndSettle();
 
           expect(find.byType(SnackBar), findsNothing);

@@ -5,6 +5,16 @@ import 'package:models/domain.dart';
 /// nothing wakes the drain on an enqueue.
 typedef QueuedCollectionOp = ({String syncQueueId, SyncOperation operation});
 
+/// What the removal of one copy queued, as [QueuedCollectionOp] has it, and
+/// whether that removal took the entry with it: `tookEntry` is true for the
+/// last copy the entry owned here when it was removed, and false for any
+/// other, even where the entry has gone since (#976).
+typedef QueuedCopyRemoval = ({
+  String syncQueueId,
+  SyncOperation operation,
+  bool tookEntry,
+});
+
 /// What the server made of a copy an acknowledged add made here (#1134): the
 /// copy's local id, and the id the server gave it.
 ///
@@ -201,6 +211,7 @@ abstract class GameCollectionRepository {
   /// [removeFromCollection] does, in the same transaction. The queued
   /// [RemoveCopyOperation] does not say which it was: the server works that
   /// out, and a replay or a discard reads it off the entry as it then stands.
+  /// The answer says it to the caller, as `tookEntry`.
   ///
   /// Returns null, with nothing written or queued, when the copy is already
   /// removed: it is marked, or its entry is removed, whether or not the copy
@@ -215,7 +226,7 @@ abstract class GameCollectionRepository {
   /// live and has no copy under [copyId] here. That is a copy never cached,
   /// one of another entry, or one whose removal the server has confirmed: like
   /// an entry's, its row is gone by then.
-  Future<QueuedCollectionOp?> removeCopy({
+  Future<QueuedCopyRemoval?> removeCopy({
     required String collectionId,
     required String copyId,
     PartialDate? removedOn,

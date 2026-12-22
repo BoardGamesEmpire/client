@@ -653,7 +653,7 @@ void main() {
         answered: any(named: 'answered'),
       ),
     ).thenAnswer((_) => takingBack.future);
-    final removing = Completer<QueuedCollectionOp?>();
+    final removing = Completer<QueuedCopyRemoval?>();
     when(
       () => repository.removeCopy(
         collectionId: any(named: 'collectionId'),
