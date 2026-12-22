@@ -53,6 +53,33 @@ void main() {
     ),
   );
 
+  group('plainText (#1128)', () {
+    String plain(String markdown, {String Function(String)? mentionName}) =>
+        BgeMarkdown.plainText(
+          markdown,
+          imageAltLabel: (alt) => 'Picture: $alt',
+          mentionName: mentionName,
+        );
+
+    test('drops the marks, and joins lines and blocks with a space', () {
+      expect(
+        plain(
+          '# Hi\n\n**Bring** [snacks](https://e.com)\nand `dice`\n\n'
+          '- one\n- ~~two~~\n\n> quoted',
+        ),
+        'Hi Bring snacks and dice one two quoted',
+      );
+    });
+
+    test('reads a mention by its name, and an image by its description', () {
+      expect(
+        plain('<@u1> ![map](https://e.com/a.png)', mentionName: (id) => 'Ada'),
+        '@Ada Picture: map',
+      );
+      expect(plain('<@u1>'), '<@u1>');
+    });
+  });
+
   String rendered(WidgetTester tester) => find
       .byType(RichText)
       .evaluate()

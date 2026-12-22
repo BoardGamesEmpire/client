@@ -59,6 +59,10 @@ class FakeEventChatServer implements EventChatRemoteDataSource {
   /// when the request arrived.
   Future<void> Function()? hold;
 
+  /// Holds each send until it completes, before the server has it: no message
+  /// is written, and no frame goes out.
+  Future<void> Function()? holdSend;
+
   Future<T> _answer<T>(T value) async {
     await hold?.call();
     return value;
@@ -109,13 +113,14 @@ class FakeEventChatServer implements EventChatRemoteDataSource {
     required String clientRequestId,
     String? replyToId,
     String? occurrenceId,
-  }) {
+  }) async {
     sends.add((
       body: body,
       key: clientRequestId,
       replyToId: replyToId,
       occurrenceId: occurrenceId,
     ));
+    if (holdSend case final hold?) await hold();
     final error = sendErrors.isEmpty ? null : sendErrors.removeAt(0);
     if (sendsRefused ?? error case final error?) return _fail(error);
 

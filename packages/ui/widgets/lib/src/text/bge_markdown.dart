@@ -145,6 +145,29 @@ class BgeMarkdown extends StatefulWidget {
     return _openableSchemes.contains(uri.scheme.toLowerCase()) ? uri : null;
   }
 
+  /// [markdown] as one run of plain text, for a line that quotes it (#1128).
+  ///
+  /// Marks go, and so do the breaks between lines and blocks, each for a
+  /// space. A mention and an image read as they are drawn.
+  static String plainText(
+    String markdown, {
+    required String Function(String alt) imageAltLabel,
+    String Function(String userId)? mentionName,
+  }) => markdownPlainText(
+    _parse(markdown, readsMentions: mentionName != null),
+    imageAltLabel: imageAltLabel,
+    mentionName: mentionName,
+  );
+
+  static List<md.Node> _parse(
+    String markdown, {
+    required bool readsMentions,
+  }) => md.Document(
+    extensionSet: extensions,
+    inlineSyntaxes: [if (readsMentions) MarkdownMentionSyntax()],
+    encodeHtml: false,
+  ).parseLines(const LineSplitter().convert(markdown));
+
   @override
   State<BgeMarkdown> createState() => _BgeMarkdownState();
 }
@@ -242,13 +265,10 @@ class _BgeMarkdownState extends State<BgeMarkdown>
   );
 
   MarkdownRuns _parse() => MarkdownRuns.of(
-    md.Document(
-      extensionSet: BgeMarkdown.extensions,
-      inlineSyntaxes: [
-        if (widget.mentionName != null) MarkdownMentionSyntax(),
-      ],
-      encodeHtml: false,
-    ).parseLines(const LineSplitter().convert(widget.markdown)),
+    BgeMarkdown._parse(
+      widget.markdown,
+      readsMentions: widget.mentionName != null,
+    ),
     opens: (href) => BgeMarkdown.openableLink(href) != null,
     headings: widget.headingBaseLevel != null,
   );

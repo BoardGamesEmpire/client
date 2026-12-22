@@ -1,13 +1,19 @@
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show precisionErrorTolerance;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart'
     show
         RenderProxyBox,
+        RenderSliver,
+        RenderSliverMultiBoxAdaptor,
+        RenderViewport,
         ScrollCacheExtent,
         SemanticsConfiguration,
         SemanticsNode,
-        SemanticsRole;
+        SemanticsRole,
+        SliverMultiBoxAdaptorParentData,
+        ViewportOffset;
 import 'package:ui/src/layout/bge_navigation_menu.dart';
 import 'package:ui/src/layout/bge_pinned_footer.dart';
 import 'package:ui_tokens/ui_tokens.dart';
@@ -90,7 +96,8 @@ class BgePage extends StatelessWidget {
   }) : slivers = null,
        semanticChildCount = null,
        header = null,
-       onRefresh = null;
+       onRefresh = null,
+       reverse = false;
 
   /// Creates a page whose content is slivers rather than a single box.
   ///
@@ -129,6 +136,7 @@ class BgePage extends StatelessWidget {
     this.footer,
     this.scrollController,
     this.onRefresh,
+    this.reverse = false,
     super.key,
   }) : child = null,
        // Vertical centring is a box idea — it needs the content's height,
@@ -230,6 +238,23 @@ class BgePage extends StatelessWidget {
   /// The box constructor has no such parameter, because a box page is not a
   /// list.
   final Future<void> Function()? onRefresh;
+
+  /// Whether the page starts at its foot and grows upwards, for
+  /// [BgePage.slivers]: the first of the [slivers] is the lowest (#1128).
+  ///
+  /// For a chat. The page opens on its newest message and stays on it as more
+  /// come, and older ones go on above.
+  ///
+  /// A reader who has scrolled up keeps their place when the room changes: a
+  /// reversed view holds on to its foot, so a taller [footer] would push every
+  /// row up. The page scrolls by as much instead, and the rows stay where they
+  /// are. So too when a row of a lazy list changes height or goes: the highest
+  /// row in view keeps its place, and what is under it moves. At its start the
+  /// page stays at its start.
+  ///
+  /// Neither [header] nor [onRefresh] goes with it, and the build throws: the
+  /// header would be at the foot, and there is no top to pull down.
+  final bool reverse;
 
   /// How many items the slivers hold, for [BgePage.slivers].
   ///
@@ -438,6 +463,17 @@ class BgePage extends StatelessWidget {
     );
   }
 
+  /// Rejects a [reverse] page with a [header] or an [onRefresh], on the build
+  /// path for the reasons above (#1128).
+  void _checkReverse() {
+    if (!reverse || (header == null && onRefresh == null)) return;
+    throw FlutterError(
+      'A reversed page starts at its foot, so its header would be below the '
+      'content, and it has no top to pull down for a refresh. Put a refresh '
+      'in the actions, and what the header would say in the footer.',
+    );
+  }
+
   /// The app bar's leading control, and whether it implies one, as a shell
   /// above this page asks (#414, #611).
   ///
@@ -487,6 +523,7 @@ class BgePage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     _checkBottomSlotExclusivity();
+    _checkReverse();
 
     final tokens = BgeTokens.of(context);
     final resolvedPadding = padding ?? EdgeInsets.all(tokens.spaceLg);
@@ -621,16 +658,30 @@ class BgePage extends StatelessWidget {
           final padding = resolved + EdgeInsets.symmetric(horizontal: gutter);
           final header = this.header;
           final onRefresh = this.onRefresh;
+          // See "A footer over a lazy list" on [footer].
+          final cache = footer == null
+              ? null
+              : const ScrollCacheExtent.viewport(_footerCacheViewports);
+          if (reverse) {
+            return _ReversedScrollView(
+              controller: scrollController,
+              semanticChildCount: semanticChildCount,
+              scrollCacheExtent: cache,
+              slivers: [
+                SliverPadding(
+                  padding: padding,
+                  sliver: SliverMainAxisGroup(slivers: slivers!),
+                ),
+              ],
+            );
+          }
           final scrollView = CustomScrollView(
             controller: scrollController,
             physics: onRefresh == null
                 ? null
                 : const AlwaysScrollableScrollPhysics(),
             semanticChildCount: semanticChildCount,
-            // See "A footer over a lazy list" on [footer].
-            scrollCacheExtent: footer == null
-                ? null
-                : const ScrollCacheExtent.viewport(_footerCacheViewports),
+            scrollCacheExtent: cache,
             slivers: [
               // Directly under the viewport, or it would clip it out of the
               // semantics tree all the same: see [header].
@@ -696,6 +747,151 @@ class BgePage extends StatelessWidget {
           );
         },
       );
+}
+
+/// A reversed page's scroll view, whose rows stay where they are when it, or a
+/// row below them, gets taller or shorter: see [BgePage.reverse].
+class _ReversedScrollView extends CustomScrollView {
+  const _ReversedScrollView({
+    required super.slivers,
+    super.controller,
+    super.semanticChildCount,
+    super.scrollCacheExtent,
+  }) : super(reverse: true);
+
+  @override
+  Widget buildViewport(
+    BuildContext context,
+    ViewportOffset offset,
+    AxisDirection axisDirection,
+    List<Widget> slivers,
+  ) => _HoldingViewport(
+    axisDirection: axisDirection,
+    offset: offset,
+    slivers: slivers,
+    scrollCacheExtent: scrollCacheExtent,
+  );
+}
+
+class _HoldingViewport extends Viewport {
+  _HoldingViewport({
+    required super.offset,
+    super.axisDirection,
+    super.scrollCacheExtent,
+    super.slivers,
+  });
+
+  @override
+  RenderViewport createRenderObject(BuildContext context) =>
+      _RenderHoldingViewport(
+        axisDirection: axisDirection,
+        crossAxisDirection: Viewport.getDefaultCrossAxisDirection(
+          context,
+          axisDirection,
+        ),
+        offset: offset,
+        scrollCacheExtent: scrollCacheExtent,
+      );
+}
+
+/// Corrects the offset in the layout that would move the rows, so that the
+/// change and the rows held are one frame. Scroll physics can't: they are asked
+/// again for one change when a lazy list's extent moves.
+class _RenderHoldingViewport extends RenderViewport {
+  _RenderHoldingViewport({
+    required super.crossAxisDirection,
+    required super.offset,
+    super.axisDirection,
+    super.scrollCacheExtent,
+  });
+
+  /// The rows that were in view, from the top, and how far each one's foot was
+  /// from the start of the scroll.
+  List<(RenderBox, double)> _inView = const [];
+
+  /// Whether the page is at its start, or pulled past it, and stays there. A
+  /// scroll that ends there can round.
+  bool get _atStart => !offset.hasPixels || offset.pixels <= 1;
+
+  @override
+  void performResize() {
+    final before = hasSize ? size.height : null;
+    super.performResize();
+    if (before == null || _atStart) return;
+    final grown = size.height - before;
+    if (grown != 0) offset.correctBy(-math.min(grown, offset.pixels));
+  }
+
+  @override
+  void performLayout() {
+    final held = _atStart ? const <(RenderBox, double)>[] : _inView;
+    final from = offset.hasPixels ? offset.pixels : 0.0;
+    super.performLayout();
+    for (final (row, was) in held) {
+      final now = _footOf(row);
+      if (now == null) continue;
+      // By its place in the view: a lazy list that finds its rows are not
+      // where it guessed moves them and the offset alike.
+      final moved = (now - offset.pixels) - (was - from);
+      final correction = math.max(moved, -offset.pixels);
+      if (correction.abs() > precisionErrorTolerance) {
+        offset.correctBy(correction);
+        super.performLayout();
+      }
+      break;
+    }
+    _inView = _findInView();
+  }
+
+  List<(RenderBox, double)> _findInView() {
+    final start = offset.pixels;
+    final end = start + size.height;
+    final found = <(RenderBox, double)>[];
+    void look(RenderObject sliver) {
+      if (sliver is! RenderSliverMultiBoxAdaptor) {
+        if (sliver is RenderSliver) sliver.visitChildren(look);
+        return;
+      }
+      for (
+        var row = sliver.firstChild;
+        row != null;
+        row = sliver.childAfter(row)
+      ) {
+        final foot = _footOf(row);
+        if (foot == null || foot >= end) continue;
+        // Of the rows whose foot is below the view, only the last can be in it.
+        if (foot < start) found.clear();
+        found.add((row, foot));
+      }
+    }
+
+    visitChildren(look);
+    return found.reversed.toList();
+  }
+
+  /// How far the foot of [row] is from the start of the scroll, or null for one
+  /// that isn't laid out here any more.
+  double? _footOf(RenderBox row) {
+    final data = row.parentData;
+    if (data is! SliverMultiBoxAdaptorParentData || data.keptAlive) return null;
+    var foot = 0.0;
+    RenderObject child = row;
+    while (!identical(child, this)) {
+      final parent = child.parent;
+      switch (parent) {
+        case final RenderSliver sliver:
+          final within = sliver.childScrollOffset(child);
+          if (within == null) return null;
+          foot += within;
+        case _ when identical(parent, this):
+          foot = scrollOffsetOf(child as RenderSliver, foot);
+        case _:
+          return null;
+      }
+      child = parent!;
+    }
+    return foot;
+  }
 }
 
 /// Keeps a [RefreshIndicator]'s spinner out of the semantics tree, and the

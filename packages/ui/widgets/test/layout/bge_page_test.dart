@@ -158,6 +158,10 @@ List<SemanticsNode> _semanticsNodes(WidgetTester tester) {
 }
 
 void main() {
+  // The theme is built once and keeps the platform it was built under. Built
+  // here, a macOS test that runs first can't leave its own to the rest.
+  BgeTheme.light();
+
   group('BgePage content width', () {
     testWidgets('constrains the content column on a wide window', (
       tester,
@@ -332,6 +336,264 @@ void main() {
   // the check is reached from `build()` rather than from the constructor,
   // which is what makes it survive to release — the `returnsNormally`
   // case fails if it ever reverts to a constructor assert.
+
+  group('BgePage.slivers reverse (#1128)', () {
+    testWidgets('rejects a header, and a refresh, on the build path', (
+      tester,
+    ) async {
+      for (final page in [
+        const BgePage.slivers(
+          reverse: true,
+          header: Text('header'),
+          slivers: [],
+        ),
+        BgePage.slivers(
+          reverse: true,
+          onRefresh: () async {},
+          slivers: const [],
+        ),
+      ]) {
+        await tester.pumpWidget(hostAtSize(tester, page));
+        final error = tester.takeException();
+        expect(error, isA<FlutterError>());
+        expect('$error', contains('starts at its foot'));
+        await tester.pumpWidget(const SizedBox());
+      }
+    });
+
+    /// A reversed page of 40 rows over a footer of [height].
+    Widget page(ValueNotifier<double> height, ScrollController controller) =>
+        BgePage.slivers(
+          reverse: true,
+          scrollController: controller,
+          footer: ValueListenableBuilder(
+            valueListenable: height,
+            builder: (_, height, _) => SizedBox(height: height),
+          ),
+          slivers: [
+            SliverList.builder(
+              itemCount: 40,
+              itemBuilder: (_, index) =>
+                  SizedBox(height: 48, child: Text('row $index')),
+            ),
+          ],
+        );
+
+    testWidgets('starts at its foot, and stays there as the footer changes', (
+      tester,
+    ) async {
+      final height = ValueNotifier<double>(40);
+      final controller = ScrollController();
+      addTearDown(height.dispose);
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(hostAtSize(tester, page(height, controller)));
+
+      final first = find.text('row 0');
+      expect(first, findsOneWidget);
+      final top = tester.getTopLeft(first).dy;
+
+      height.value = 140;
+      await tester.pumpAndSettle();
+      expect(controller.offset, 0);
+      expect(tester.getTopLeft(first).dy, top - 100);
+
+      height.value = 40;
+      await tester.pumpAndSettle();
+      expect(tester.getTopLeft(first).dy, top);
+    });
+
+    testWidgets('scrolled up, its rows stay put as the footer changes', (
+      tester,
+    ) async {
+      final height = ValueNotifier<double>(40);
+      final controller = ScrollController();
+      addTearDown(height.dispose);
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(hostAtSize(tester, page(height, controller)));
+
+      for (final offset in [600.0, controller.position.maxScrollExtent]) {
+        controller.jumpTo(offset);
+        await tester.pumpAndSettle();
+        controller.jumpTo(
+          offset == 600 ? offset : controller.position.maxScrollExtent,
+        );
+        await tester.pumpAndSettle();
+        final row = find.textContaining('row').at(3);
+        final label = tester.widget<Text>(row).data!;
+        final before = tester.getTopLeft(find.text(label));
+
+        for (final next in [140.0, 0.0, 40.0]) {
+          height.value = next;
+          await tester.pumpAndSettle();
+          expect(
+            tester.getTopLeft(find.text(label)),
+            before,
+            reason: 'footer $next at $offset',
+          );
+        }
+      }
+    });
+
+    group('scrolled up, rows changing below', () {
+      late ValueNotifier<Map<int, double>> heights;
+      late ScrollController controller;
+
+      /// Rows 0 to 39 from the foot up, 48 high but for [heights]. A height
+      /// of none takes the row away.
+      Widget rows() => BgePage.slivers(
+        reverse: true,
+        scrollController: controller,
+        footer: const SizedBox(height: 40),
+        slivers: [
+          ValueListenableBuilder(
+            valueListenable: heights,
+            builder: (_, heights, _) => BgeKeyedSliverList<int>(
+              items: [
+                for (var n = 0; n < 40; n++)
+                  if (heights[n] != 0) n,
+              ],
+              keyOf: ValueKey<int>.new,
+              itemBuilder: (_, n) =>
+                  SizedBox(height: heights[n] ?? 48, child: Text('row $n')),
+            ),
+          ),
+        ],
+      );
+
+      Future<void> pumpAt(WidgetTester tester, double offset) async {
+        heights = ValueNotifier({});
+        controller = ScrollController();
+        addTearDown(heights.dispose);
+        addTearDown(controller.dispose);
+        await tester.pumpWidget(hostAtSize(tester, rows()));
+        controller.jumpTo(offset);
+        await tester.pumpAndSettle();
+      }
+
+      // By place: a list that is moving takes no hits.
+      List<int> visible(WidgetTester tester) {
+        final view = tester.getRect(
+          find.byWidgetPredicate((widget) => widget is Viewport),
+        );
+        return [
+          for (var n = 39; n >= 0; n--)
+            if (find.text('row $n').evaluate().isNotEmpty &&
+                view.contains(tester.getCenter(find.text('row $n'))))
+              n,
+        ];
+      }
+
+      double topOf(WidgetTester tester, int n) =>
+          tester.getTopLeft(find.text('row $n')).dy;
+
+      testWidgets('one growing, shrinking or going below the view moves '
+          'nothing', (tester) async {
+        await pumpAt(tester, 400);
+        final top = visible(tester)[1];
+        final lowest = visible(tester).last;
+        expect(lowest, greaterThan(3));
+        final before = (topOf(tester, top), topOf(tester, lowest));
+
+        for (final next in [
+          {2: 108.0},
+          {2: 20.0, 3: 300.0},
+          {3: 300.0, 1: 0.0},
+          <int, double>{},
+        ]) {
+          heights.value = next;
+          // One frame: a jump that is put right in the next is still seen.
+          await tester.pump();
+          expect(
+            (topOf(tester, top), topOf(tester, lowest)),
+            before,
+            reason: '$next',
+          );
+        }
+      });
+
+      testWidgets('one in view changes only what is under it', (tester) async {
+        await pumpAt(tester, 400);
+        final shown = visible(tester);
+        final before = topOf(tester, shown[1]);
+        final middle = shown[4];
+        final under = topOf(tester, middle - 1);
+
+        heights.value = {middle: 78};
+        await tester.pump();
+        expect(topOf(tester, shown[1]), before);
+        expect(topOf(tester, middle - 1), under + 30);
+
+        // Gone, with the row above it holding.
+        heights.value = {middle: 0};
+        await tester.pump();
+        expect(topOf(tester, shown[1]), before);
+      });
+
+      testWidgets('the row that held going leaves the next one holding', (
+        tester,
+      ) async {
+        await pumpAt(tester, 400);
+        final shown = visible(tester);
+        final before = topOf(tester, shown[2]);
+
+        // The one over them too, which can show an edge.
+        heights.value = {shown[0] + 1: 0, shown[0]: 0, shown[1]: 0, 2: 90};
+        await tester.pump();
+        expect(topOf(tester, shown[2]), before);
+      });
+
+      testWidgets('a row taller than the view holds too', (tester) async {
+        await pumpAt(tester, 0);
+        heights.value = {10: 3000};
+        await tester.pump();
+        controller.jumpTo(1500);
+        await tester.pump();
+        final row = find.byWidgetPredicate(
+          (widget) => widget is SizedBox && widget.height == 3000,
+        );
+        final before = tester.getTopLeft(row).dy;
+
+        heights.value = {10: 3000, 8: 108};
+        await tester.pump();
+        expect(tester.getTopLeft(row).dy, before);
+      });
+
+      testWidgets('it holds while a fling runs, which goes on', (tester) async {
+        await pumpAt(tester, 400);
+        await tester.fling(find.byType(BgePage), const Offset(0, 100), 800);
+        await tester.pump(const Duration(milliseconds: 50));
+        final top = visible(tester)[2];
+        final before = topOf(tester, top);
+
+        heights.value = {4: 148};
+        await tester.pump();
+        expect(topOf(tester, top), before);
+
+        await tester.pump(const Duration(milliseconds: 50));
+        expect(topOf(tester, top), greaterThan(before));
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+      });
+
+      testWidgets('near the start it goes to the start, and no further', (
+        tester,
+      ) async {
+        await pumpAt(tester, 30);
+        heights.value = {0: 0, 1: 0};
+        await tester.pumpAndSettle();
+        expect(controller.offset, 0);
+      });
+
+      testWidgets('at the start it stays there', (tester) async {
+        await pumpAt(tester, 0);
+        final foot = topOf(tester, 0);
+        heights.value = {1: 120};
+        await tester.pump();
+        expect(controller.offset, 0);
+        expect(topOf(tester, 0), foot);
+      });
+    });
+  });
 
   group('BgePage footer/floatingActionButton exclusion (#231)', () {
     testWidgets('the box constructor rejects both at once', (tester) async {

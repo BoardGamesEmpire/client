@@ -298,7 +298,12 @@ class _RenderFooterRoom extends RenderShiftedBox {
   /// How much of [extra] can go without moving the body.
   double _mayGiveBack(double extra) {
     final body = _bodyMetrics.value;
-    if (body == null || body.pixels <= body.minScrollExtent) return extra;
+    if (body == null ||
+        body.pixels <= body.minScrollExtent ||
+        // A reversed page scrolls its rows back to where they were itself.
+        body.axisDirection == AxisDirection.up) {
+      return extra;
+    }
     return math.min(extra, body.extentAfter);
   }
 

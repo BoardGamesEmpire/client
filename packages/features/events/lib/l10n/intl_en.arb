@@ -4821,5 +4821,365 @@
   "eventsCheckInLate": "A check-in change may not have been saved. Open the date to look.",
   "@eventsCheckInLate": {
     "description": "Message shown briefly over whatever page the user went to, when they left a date's page while a check-in, or an undo of one, was on its way and it didn't go through."
+  },
+  "eventsChatTitle": "Chat",
+  "@eventsChatTitle": {
+    "description": "Title of the page of one event's chat (#1128), before the event's name is known."
+  },
+  "eventsChatTitleFor": "Chat: {event}",
+  "@eventsChatTitleFor": {
+    "description": "Title of the page of one event's chat (#1128).",
+    "placeholders": {
+      "event": {
+        "type": "String",
+        "example": "Catan night"
+      }
+    }
+  },
+  "eventsChatLoading": "Loading the chat",
+  "@eventsChatLoading": {
+    "description": "Spoken while an event's chat is first read."
+  },
+  "eventsChatLoadFailedTitle": "Couldn't load the chat",
+  "@eventsChatLoadFailedTitle": {
+    "description": "Heading in place of an event's chat when its messages couldn't be read. A sentence saying why follows it, and a Try again button (eventsRefreshRetry)."
+  },
+  "eventsChatRefresh": "Refresh the chat",
+  "@eventsChatRefresh": {
+    "description": "Name and tooltip of the icon button that reads an event's chat again."
+  },
+  "eventsChatEmptyTitle": "No messages yet",
+  "@eventsChatEmptyTitle": {
+    "description": "In place of an event's messages when nobody has written one, or none for the date chosen."
+  },
+  "eventsChatEmptyBody": "Write the first one below.",
+  "@eventsChatEmptyBody": {
+    "description": "Under eventsChatEmptyTitle, for someone who may post."
+  },
+  "eventsChatStart": "This is the start of the chat.",
+  "@eventsChatStart": {
+    "description": "Line above the first message of an event's chat, once every earlier one is shown."
+  },
+  "eventsChatOlder": "Show earlier messages",
+  "@eventsChatOlder": {
+    "description": "Button above the messages of an event's chat that reads the ones before them."
+  },
+  "eventsChatOlderLoading": "Loading earlier messages…",
+  "@eventsChatOlderLoading": {
+    "description": "The words on the eventsChatOlder button while it reads."
+  },
+  "eventsChatOlderFailed": "Couldn't load earlier messages.",
+  "@eventsChatOlderFailed": {
+    "description": "Banner above the eventsChatOlder button when its read failed. The button then says Try again (eventsRefreshRetry)."
+  },
+  "eventsChatStale": "Couldn't load the newest messages.",
+  "@eventsChatStale": {
+    "description": "Banner under an event's messages when reading the newest ones failed. A Try again button (eventsRefreshRetry) follows it."
+  },
+  "eventsChatRestarted": "Showing the newest messages. Scroll up for earlier ones.",
+  "@eventsChatRestarted": {
+    "description": "Banner under an event's messages when so many came while the device was away that the list starts again from the newest."
+  },
+  "eventsChatInterrupted": "Reconnecting…",
+  "@eventsChatInterrupted": {
+    "description": "Line under an event's messages while the live connection is down and being tried again."
+  },
+  "eventsChatNotLive": "New messages won't show up by themselves. Refresh to see them.",
+  "@eventsChatNotLive": {
+    "description": "Line under an event's messages when there is no live connection and none is being tried, so only the Refresh button (eventsChatRefresh) brings new messages."
+  },
+  "eventsChatNewMessages": "{count, plural, =1{1 new message} other{{count} new messages}}",
+  "@eventsChatNewMessages": {
+    "description": "Button under an event's messages while the reader has scrolled up: how many arrived meanwhile. It goes to the newest. Also spoken to a screen reader when messages arrive.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "eventsChatToNewest": "Go to the newest message",
+  "@eventsChatToNewest": {
+    "description": "The words on the button of eventsChatNewMessages when the only messages below are the reader's own, sent from another device."
+  },
+  "eventsChatNotSentCount": "{count, plural, =1{1 message wasn't sent} other{{count} messages weren't sent}}",
+  "@eventsChatNotSentCount": {
+    "description": "Button under an event's messages while the reader has scrolled up and messages of theirs failed to send. It goes to them. Also spoken to a screen reader when one fails.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "eventsChatOff": "The chat is turned off",
+  "@eventsChatOff": {
+    "description": "In place of an event's chat when a host has turned it off."
+  },
+  "eventsChatOffBody": "A host can turn it on in the event's rules.",
+  "@eventsChatOffBody": {
+    "description": "Under eventsChatOff."
+  },
+  "eventsChatNotAllowed": "You can't read this chat",
+  "@eventsChatNotAllowed": {
+    "description": "In place of an event's chat when its host lets only others read it."
+  },
+  "eventsChatNotAllowedBody": "The event's hosts decide who can.",
+  "@eventsChatNotAllowedBody": {
+    "description": "Under eventsChatNotAllowed."
+  },
+  "eventsChatNotFound": "There's no chat here for you",
+  "@eventsChatNotFound": {
+    "description": "In place of an event's chat when the event is gone, or the person isn't on it."
+  },
+  "eventsChatNotFoundBody": "The event may be gone, or you may no longer be on it.",
+  "@eventsChatNotFoundBody": {
+    "description": "Under eventsChatNotFound."
+  },
+  "eventsChatDeletedUser": "Deleted user",
+  "@eventsChatDeletedUser": {
+    "description": "In place of a name in an event's chat, for someone whose account was deleted."
+  },
+  "eventsChatDeleted": "Message deleted",
+  "@eventsChatDeleted": {
+    "description": "In place of the text of a message in an event's chat that was deleted, in the list and where a reply quotes it."
+  },
+  "eventsChatUnavailable": "Message unavailable",
+  "@eventsChatUnavailable": {
+    "description": "In place of the message a reply quotes in an event's chat, when the server can't show it."
+  },
+  "eventsChatEdited": "Edited",
+  "@eventsChatEdited": {
+    "description": "Mark on a message in an event's chat that its author changed after sending it."
+  },
+  "eventsChatImage": "Image: {alt}",
+  "@eventsChatImage": {
+    "description": "Stands in for a picture in a message of an event's chat, giving its description. A message's pictures are never loaded.",
+    "placeholders": {
+      "alt": {
+        "type": "String",
+        "example": "The game table"
+      }
+    }
+  },
+  "eventsChatDateTag": "For {date}",
+  "@eventsChatDateTag": {
+    "description": "On a message in an event's chat that is about one of the event's dates, while the whole chat is shown.",
+    "placeholders": {
+      "date": {
+        "type": "String",
+        "example": "Sat, Dec 6 at 7:00 PM"
+      }
+    }
+  },
+  "eventsChatDateTagRemoved": "For a date that was removed",
+  "@eventsChatDateTagRemoved": {
+    "description": "On a message in an event's chat that was about one of the event's dates, when that date is gone and had no name."
+  },
+  "eventsChatRowSpoken": "{author}, {details}",
+  "@eventsChatRowSpoken": {
+    "description": "What a screen reader hears before a message's text in an event's chat, where the name isn't drawn because the message above has the same author. The details are when it was sent, and whether it was edited.",
+    "placeholders": {
+      "author": {
+        "type": "String",
+        "example": "Ada Lovelace"
+      },
+      "details": {
+        "type": "String",
+        "example": "10:32 AM"
+      }
+    }
+  },
+  "eventsChatReplyTo": "Reply to {author}",
+  "@eventsChatReplyTo": {
+    "description": "Above the text a message in an event's chat answers, with the name of that text's author. The quoted text follows on the next line.",
+    "placeholders": {
+      "author": {
+        "type": "String",
+        "example": "Ada Lovelace"
+      }
+    }
+  },
+  "eventsChatReplyingTo": "Replying to {author}",
+  "@eventsChatReplyingTo": {
+    "description": "Above the field for a message in an event's chat while it answers another, with that message's author. Its text follows on the next line.",
+    "placeholders": {
+      "author": {
+        "type": "String",
+        "example": "Ada Lovelace"
+      }
+    }
+  },
+  "eventsChatActions": "Actions for {author}'s message, {when}",
+  "@eventsChatActions": {
+    "description": "Name of the button that opens the menu of one message in an event's chat. Says whose it is and when it was sent, as every message has one.",
+    "placeholders": {
+      "author": {
+        "type": "String",
+        "example": "Ada Lovelace"
+      },
+      "when": {
+        "type": "String",
+        "example": "10:32 AM"
+      }
+    }
+  },
+  "eventsChatReply": "Reply",
+  "@eventsChatReply": {
+    "description": "In a message's menu in an event's chat: starts a message that quotes it."
+  },
+  "eventsChatCancelReply": "Cancel reply",
+  "@eventsChatCancelReply": {
+    "description": "Name and tooltip of the icon button that turns a reply being written in an event's chat back into a plain message."
+  },
+  "eventsChatField": "Message",
+  "@eventsChatField": {
+    "description": "Label of the field an event's chat message is written in."
+  },
+  "eventsChatSend": "Send message",
+  "@eventsChatSend": {
+    "description": "Name and tooltip of the icon button that sends the message written in an event's chat."
+  },
+  "eventsChatSendingFor": "Sending for {date}",
+  "@eventsChatSendingFor": {
+    "description": "Under the field for a message in an event's chat while one date's messages are shown: the message will be about that date.",
+    "placeholders": {
+      "date": {
+        "type": "String",
+        "example": "Sat, Dec 6 at 7:00 PM"
+      }
+    }
+  },
+  "eventsChatShowing": "Showing messages for {date}",
+  "@eventsChatShowing": {
+    "description": "Under an event's messages while one date's are shown and the reader can't post.",
+    "placeholders": {
+      "date": {
+        "type": "String",
+        "example": "Sat, Dec 6 at 7:00 PM"
+      }
+    }
+  },
+  "eventsChatAllDates": "All dates",
+  "@eventsChatAllDates": {
+    "description": "In the menu that narrows an event's chat to one date: the whole chat."
+  },
+  "eventsChatDates": "Messages shown: {date}",
+  "@eventsChatDates": {
+    "description": "Name and tooltip of the icon button that narrows an event's chat to one date, with what is shown now: a date, or eventsChatAllDates.",
+    "placeholders": {
+      "date": {
+        "type": "String",
+        "example": "All dates"
+      }
+    }
+  },
+  "eventsChatUnknownDate": "another date",
+  "@eventsChatUnknownDate": {
+    "description": "A date in an event's chat that this device knows no name for, inside eventsChatDateTag, eventsChatSendingFor or eventsChatDates."
+  },
+  "eventsChatCounter": "{count} of {max} characters",
+  "@eventsChatCounter": {
+    "description": "Under the field for a message in an event's chat, once it is nearly as long as it may be.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "max": {
+        "type": "int"
+      }
+    }
+  },
+  "eventsChatTooLong": "Too long to send. Shorten it to {max} characters.",
+  "@eventsChatTooLong": {
+    "description": "Error under the field for a message in an event's chat that is longer than it may be.",
+    "placeholders": {
+      "max": {
+        "type": "int"
+      }
+    }
+  },
+  "eventsChatYou": "You",
+  "@eventsChatYou": {
+    "description": "In place of the viewer's name on a message of theirs in an event's chat that is still being sent."
+  },
+  "eventsChatSending": "Sending…",
+  "@eventsChatSending": {
+    "description": "On a message in an event's chat that is on its way."
+  },
+  "eventsChatNotSent": "Not sent. {reason}",
+  "@eventsChatNotSent": {
+    "description": "On a message in an event's chat that failed to send. The reason is a sentence of its own.",
+    "placeholders": {
+      "reason": {
+        "type": "String",
+        "example": "The server couldn't be reached."
+      }
+    }
+  },
+  "eventsChatDiscard": "Discard",
+  "@eventsChatDiscard": {
+    "description": "Button on a message in an event's chat that failed to send: gives it up."
+  },
+  "eventsChatEdit": "Edit",
+  "@eventsChatEdit": {
+    "description": "Button on a message in an event's chat that failed to send and would again: puts its text back in the field."
+  },
+  "eventsChatMuted": "A host has muted you in this chat.",
+  "@eventsChatMuted": {
+    "description": "Why someone can't post in an event's chat."
+  },
+  "eventsChatMutedUntil": "A host has muted you in this chat until {when}.",
+  "@eventsChatMutedUntil": {
+    "description": "Why someone can't post in an event's chat, and when they can again.",
+    "placeholders": {
+      "when": {
+        "type": "String",
+        "example": "Sat, Dec 6 at 7:00 PM"
+      }
+    }
+  },
+  "eventsChatReadOnly": "This chat is read-only now.",
+  "@eventsChatReadOnly": {
+    "description": "Why nobody can post in an event's chat, as when the event was cancelled."
+  },
+  "eventsChatPostNotAllowed": "You can read this chat, but not post in it.",
+  "@eventsChatPostNotAllowed": {
+    "description": "Why someone can't post in an event's chat: its hosts let only others."
+  },
+  "eventsChatMessageEmpty": "There's nothing in it to show.",
+  "@eventsChatMessageEmpty": {
+    "description": "Why a message in an event's chat wasn't sent, after eventsChatNotSent: once the server took out what it doesn't allow, no text was left."
+  },
+  "eventsChatTooManyMentions": "It can mention up to {max} people.",
+  "@eventsChatTooManyMentions": {
+    "description": "Why a message in an event's chat wasn't sent, after eventsChatNotSent.",
+    "placeholders": {
+      "max": {
+        "type": "int"
+      }
+    }
+  },
+  "eventsChatTooManyMentionsUnknown": "It mentions too many people.",
+  "@eventsChatTooManyMentionsUnknown": {
+    "description": "As eventsChatTooManyMentions, where the server didn't say how many it takes."
+  },
+  "eventsChatReplyNotFound": "The message it answers can't be found. Trying again sends it without that message.",
+  "@eventsChatReplyNotFound": {
+    "description": "Why a message in an event's chat wasn't sent, after eventsChatNotSent."
+  },
+  "eventsChatDateNotFound": "Its date is no longer part of this event. Trying again sends it for no date.",
+  "@eventsChatDateNotFound": {
+    "description": "Why a message in an event's chat wasn't sent, after eventsChatNotSent."
+  },
+  "eventsChatReadDateNotFound": "That date is no longer part of this event. Choose All dates to read the chat.",
+  "@eventsChatReadDateNotFound": {
+    "description": "Why an event's chat couldn't be read (#1128): it was narrowed to one of the event's dates, and the event no longer has that date. \"All dates\" is the choice in the date menu, eventsChatAllDates."
+  },
+  "eventsChatUnreachable": "The server couldn't be reached.",
+  "@eventsChatUnreachable": {
+    "description": "Why an event's chat couldn't be read, or a message in it not sent."
+  },
+  "eventsChatFailed": "Something went wrong.",
+  "@eventsChatFailed": {
+    "description": "Why an event's chat couldn't be read, or a message in it not sent, when nothing more is known."
   }
 }
