@@ -533,4 +533,148 @@ void main() {
       'e-kept',
     ]);
   });
+
+  // An event the user attends by a copy other than an `attending` row, as
+  // after a list pass that failed (#780).
+  group('attendance no attending row records (#780)', () {
+    /// Caches [id] for A from a household's list, with their [answer].
+    Future<void> onHousehold(
+      String id, {
+      EventParticipationStatus? answer,
+      DateTime? createdAt,
+    }) => a.cacheEvent(
+      testSnapshot(
+        id,
+        createdAt: createdAt,
+        attendance: answer == null
+            ? null
+            : EventAttendance(attendeeId: 'att-a', status: answer),
+      ),
+      source: EventAccessSource.household,
+      ticket: a.readTicket(),
+    );
+
+    /// Caches [id] for A from a detail read whose roster is A and B.
+    Future<void> onRoster(String id, {DateTime? createdAt}) => a.cacheEvent(
+      testSnapshot(
+        id,
+        createdAt: createdAt,
+        attendees: [
+          testAttendee('$id-a', eventId: id, userId: _kUserA),
+          testAttendee('$id-b', eventId: id, userId: _kUserB),
+        ],
+      ),
+      source: EventAccessSource.read,
+      ticket: a.readTicket(),
+    );
+
+    Future<Set<String>> purgeAll({DateTime? newerThan}) async =>
+        a.purgeAttendanceAbsentFrom(
+          const {},
+          purgeable: await a.purgeableAttendance(),
+          ticket: a.readTicket(),
+          newerThan: newerThan,
+        );
+
+    test('an answer only the household row keeps is cleared, and the row '
+        'stays', () async {
+      await onHousehold('e-1', answer: EventParticipationStatus.attending);
+
+      expect(await purgeAll(), {'e-1'});
+
+      final item =
+          (await a.watchHouseholdEventListItems('household-1').first).single;
+      expect(item.attendance, isNull);
+    });
+
+    test("the user's own roster row goes, and hides the roster", () async {
+      await onRoster('e-1');
+
+      expect(await purgeAll(), {'e-1'});
+
+      expect(await a.getCurrentUserAttendance('e-1'), isNull);
+      expect((await a.getEvent('e-1'))!.attendees, isEmpty);
+      // B's row stays.
+      final rows = await db.select(db.eventAttendeesTable).get();
+      expect(rows.map((r) => r.userId), [_kUserB]);
+    });
+
+    test('a purged event is not purgeable again', () async {
+      await onHousehold('e-1', answer: EventParticipationStatus.attending);
+      await onRoster('e-1');
+      await purgeAll();
+
+      expect(await a.purgeableAttendance(), isEmpty);
+    });
+
+    test('a household row with no answer is not purgeable', () async {
+      await onHousehold('e-1');
+
+      expect(await a.purgeableAttendance(), isEmpty);
+    });
+
+    test("a roster row of the user's on an event only another user can read "
+        'is not purgeable', () async {
+      final b = repoFor(_kUserB);
+      await b.cacheEvent(
+        testSnapshot(
+          'e-1',
+          attendees: [
+            testAttendee('att-a', userId: _kUserA),
+            testAttendee('att-b', userId: _kUserB),
+          ],
+        ),
+        source: EventAccessSource.read,
+        ticket: b.readTicket(),
+      );
+
+      expect(await a.purgeableAttendance(), isEmpty);
+    });
+
+    test("another user's household answer is not this user's to "
+        'purge', () async {
+      final b = repoFor(_kUserB);
+      await onHousehold('e-1');
+      await b.cacheEvent(
+        testSnapshot(
+          'e-1',
+          attendance: const EventAttendance(
+            attendeeId: 'att-b',
+            status: EventParticipationStatus.attending,
+          ),
+        ),
+        source: EventAccessSource.household,
+        ticket: b.readTicket(),
+      );
+
+      expect(await a.purgeableAttendance(), isEmpty);
+    });
+
+    test('one written since the purgeable read is kept', () async {
+      await onHousehold('e-1', answer: EventParticipationStatus.attending);
+      final purgeable = await a.purgeableAttendance();
+      await onHousehold('e-1', answer: EventParticipationStatus.maybe);
+
+      expect(
+        await a.purgeAttendanceAbsentFrom(
+          const {},
+          purgeable: purgeable,
+          ticket: a.readTicket(),
+        ),
+        isEmpty,
+      );
+    });
+
+    test('one outside the range page 1 vouches for is kept', () async {
+      final old = DateTime.utc(2026);
+      await onHousehold(
+        'e-1',
+        answer: EventParticipationStatus.attending,
+        createdAt: old,
+      );
+      await onRoster('e-2', createdAt: old);
+
+      expect(await purgeAll(newerThan: DateTime.utc(2026, 6)), isEmpty);
+    });
+  });
 }

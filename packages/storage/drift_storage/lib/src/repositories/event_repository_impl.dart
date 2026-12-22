@@ -2113,9 +2113,15 @@ class EventRepositoryImpl with WatchDisposal implements EventRepository {
     )..where((t) => _unreachable(t.id, eventIds))).go();
   }
 
-  /// The events this user has `attending` access to, less any carrying local
+  /// The events the cache says this user attends, less any carrying local
   /// changes, and only those created strictly after [newerThan] when it is
   /// given, each with its `generation`.
+  ///
+  /// It says so by any copy of their attendance: their `attending` access, an
+  /// answer on their `household` row, or their own row on the roster of an
+  /// event they can read. The last two can be there alone, on an event the
+  /// attending list has yet to write, as after a failed hydrate, and would
+  /// outlast an attendance the list no longer holds (#780).
   ///
   /// An event that is `isDirty` or `isLocalOnly` belongs to the sync queue
   /// until the server acknowledges it, so no purge takes it, as #298 has it
@@ -2128,8 +2134,22 @@ class EventRepositoryImpl with WatchDisposal implements EventRepository {
   /// can't tell which side of a page boundary it fell on.
   Future<Map<String, int>> _purgeableAttendance({DateTime? newerThan}) async {
     final t = _db.eventsTable;
+    final access = _db.eventAccessTable;
+    final answeredOnHousehold = _db.selectOnly(access)
+      ..addColumns([access.eventId])
+      ..where(
+        access.userId.equals(_userId) &
+            access.source.equals(eventAccessSourceHousehold) &
+            access.attendanceStatus.isNotNull(),
+      );
+    final roster = _db.eventAttendeesTable;
+    final onRoster = _db.selectOnly(roster)
+      ..addColumns([roster.eventId])
+      ..where(roster.userId.equals(_userId));
     var purgeable =
-        t.id.isInQuery(_accessedEventIds(eventAccessSourceAttending)) &
+        (t.id.isInQuery(_accessedEventIds(eventAccessSourceAttending)) |
+            t.id.isInQuery(answeredOnHousehold) |
+            (t.id.isInQuery(onRoster) & _readableEvent(t))) &
         t.isDirty.equals(false) &
         t.isLocalOnly.equals(false);
     if (newerThan != null) {

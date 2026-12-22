@@ -23,9 +23,9 @@ import 'package:drift_storage/src/tables/event_table.dart';
 ///   row its list's (#503).** Each list carries the user's own attendance on
 ///   every row, and its pass writes it here, on the row it already writes for
 ///   them. The `GET /events` purge removes the `attending` row, and the
-///   answer with it, and clears the answer on the `household` row. It isn't
-///   put on the roster: one row on an event with no roster cached would read
-///   as a roster of one.
+///   answer with it, and clears the answer on the `household` row, whether or
+///   not an `attending` row was beside it (#780). It isn't put on the roster:
+///   one row on an event with no roster cached would read as a roster of one.
 /// - **An event goes with its last row.** Once no row is left for an event, it
 ///   is deleted, with its occurrences, roster and policy.
 /// - **Indexed on [eventId].** The primary key leads with [userId], so it
@@ -70,7 +70,9 @@ class EventAccessTable extends Table {
   ///
   /// The attendance purge also clears it, on the events it purges (#567): the
   /// flag can't tell whether the server showed the roster because the user
-  /// attended, and the purge is the server saying they no longer do. A
+  /// attended, and the purge is the server saying they no longer do. So a
+  /// household member whose answer the purge clears reads the roster empty
+  /// until their next detail read, though the server still shows it. A
   /// household's purge leaves it, as a household's list says nothing of the
   /// roster.
   BoolColumn get rosterShown => boolean().withDefault(const Constant(false))();

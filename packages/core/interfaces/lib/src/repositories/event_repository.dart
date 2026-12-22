@@ -265,9 +265,13 @@ abstract class EventRepository {
 
   /// The events [purgeAttendanceAbsentFrom] could remove the current user's
   /// attendance of right now, as event id to a value naming the last write
-  /// of the cached event, which no later write repeats: every event they
-  /// have `attending` access to, less any that are `isDirty` or
-  /// `isLocalOnly`.
+  /// of the cached event, which no later write repeats: every event the
+  /// cache says they attend, less any that are `isDirty` or `isLocalOnly`.
+  ///
+  /// Any copy of their attendance says so: `attending` access, an answer on
+  /// their `household` access, or their own row on the cached roster of an
+  /// event they can read. The attending list may not have written the last
+  /// two's event yet, as after a failed pass (#780).
   ///
   /// Read it **before** requesting the first page, and pass it to the purge.
   /// An event written after this read, by any read, is one a newer read of
@@ -280,15 +284,16 @@ abstract class EventRepository {
   /// included.
   Future<Map<String, int>> purgeableAttendance();
 
-  /// Removes the current user's `attending` access to each event in
-  /// [purgeable] that [snapshotIds] doesn't name, in one transaction, and
-  /// returns the ids of the events it removed it from.
+  /// Removes the current user's attendance of each event in [purgeable] that
+  /// [snapshotIds] doesn't name, in one transaction, and returns the ids of
+  /// the events it removed it from: their `attending` access, where they have
+  /// it, and every other copy of their answer.
   ///
   /// [snapshotIds] must be the events on **one consistent read** of the
   /// user's list: its first page.
   ///
   /// - [newerThan] null: that page was the whole list (`hasMore: false`), so
-  ///   an attending event it doesn't name is gone.
+  ///   an event they attended that it doesn't name is gone.
   /// - [newerThan] set: the list goes on past that page, which vouches only
   ///   for the range it spans. Only events created strictly after
   ///   [newerThan], the page's last `createdAt`, are considered. One created
@@ -299,7 +304,7 @@ abstract class EventRepository {
   /// requested. Nothing outside it is removed, and neither is an event that
   /// has become `isDirty` or `isLocalOnly` since, nor one written since.
   ///
-  /// Only this user's `attending` access is removed, because the list speaks
+  /// Of their access, only `attending` is removed, because the list speaks
   /// for their attendance and nothing else: their `read` access stays, and so
   /// does every other user's. Their own row on each such event's cached
   /// roster goes with it, in the same transaction. The list holds every event
@@ -312,9 +317,10 @@ abstract class EventRepository {
   /// that the server showed them the roster is cleared (#567): the flag can't
   /// tell whether they were shown it because they attended, so they read it
   /// empty until their next detail read, which gives it back to a user the
-  /// server still shows it, such as a household member. Their `household`
-  /// access stays too, since the household still lists the event, but the
-  /// answer it keeps is cleared (#503): the list holds every event they
+  /// server still shows it, such as a household member. That holds for an
+  /// event whose `household` access alone kept their answer, too. Their
+  /// `household` access stays, since the household still lists the event, but
+  /// the answer it keeps is cleared (#503): the list holds every event they
   /// answered, so they have none on these.
   ///
   /// An event left with no access row at all, from any user, is deleted with
