@@ -50,8 +50,9 @@ const _usernameControl = 'username';
 /// A link's failure is shown by the form's button, where the username can be
 /// put right, and editing the username retires it. Every other outcome, and a
 /// link's failure once the form has gone, is a [BgeInlineBanner] at the top of
-/// the content with a Dismiss. The top banner is keyed by the attempt it
-/// answers, so the same answer twice is a new banner, announced again.
+/// the content with a Dismiss. Both are keyed by the attempt they answer, so
+/// the same answer twice is a new banner, announced again, even where the
+/// second comes before a frame has shown the write going out.
 ///
 /// ## Keeping keyboard focus
 ///
@@ -77,7 +78,6 @@ class LinkedAccountsScreen extends StatefulWidget {
     super.key,
   });
 
-  static const Key outcomeKey = Key('linked_accounts.outcome');
   static const Key dismissKey = Key('linked_accounts.dismiss');
   static const Key retryKey = Key('linked_accounts.retry');
   static const Key usernameKey = Key('linked_accounts.username');
@@ -128,7 +128,7 @@ class _LinkedAccountsScreenState extends State<LinkedAccountsScreen> {
 
   late final StreamSubscription<Object?> _edits;
 
-  /// The top banner's key, new with each link or unlink started here: see
+  /// The outcome banner's key, new with each link or unlink started here: see
   /// "Outcomes".
   GlobalKey _outcomeKey = _newOutcomeKey();
 
@@ -392,9 +392,10 @@ class _LinkedAccountsScreenState extends State<LinkedAccountsScreen> {
       mainAxisSize: MainAxisSize.min,
       children: [
         if (outcome != null && !inForm) ...[
-          KeyedSubtree(
+          _OutcomeBanner(
             key: _outcomeKey,
-            child: _OutcomeBanner(outcome: outcome, onDismiss: _dismiss),
+            outcome: outcome,
+            onDismiss: _dismiss,
           ),
           const BgeGap.lg(),
         ],
@@ -434,7 +435,7 @@ class _LinkedAccountsScreenState extends State<LinkedAccountsScreen> {
   ) {
     final (_, title, message) = _words(l10n, outcome);
     return BgeFormFailure(
-      key: LinkedAccountsScreen.outcomeKey,
+      key: _outcomeKey,
       title: title,
       message: message,
     );
@@ -722,7 +723,11 @@ class _LinkForm extends StatelessWidget {
 
 /// How the last link or unlink went, with a Dismiss that retires it.
 class _OutcomeBanner extends StatelessWidget {
-  const _OutcomeBanner({required this.outcome, required this.onDismiss});
+  const _OutcomeBanner({
+    required this.outcome,
+    required this.onDismiss,
+    super.key,
+  });
 
   final LinkedAccountsOutcome outcome;
   final VoidCallback onDismiss;
@@ -733,7 +738,6 @@ class _OutcomeBanner extends StatelessWidget {
     final (tone, title, message) = _words(l10n, outcome);
 
     return BgeInlineBanner(
-      key: LinkedAccountsScreen.outcomeKey,
       tone: tone,
       title: title,
       message: message,

@@ -25,5 +25,15 @@ void main() {
         expect(locale.unknownKeys, isEmpty, reason: report.describe());
       }
     });
+
+    test('declared @@locale values agree with their file names', () {
+      for (final locale in report.locales) {
+        expect(
+          locale.declaredLocaleMatchesFileName,
+          isTrue,
+          reason: '${locale.fileName} declares ${locale.declaredLocale}',
+        );
+      }
+    });
   });
 }

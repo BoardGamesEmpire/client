@@ -111,7 +111,10 @@ Finder _unlink(String upstream) =>
     find.byKey(LinkedAccountsScreen.unlinkKey(upstream));
 Finder _profile(String upstream) =>
     find.byKey(LinkedAccountsScreen.profileKey(upstream));
-Finder get _outcome => find.byKey(LinkedAccountsScreen.outcomeKey);
+
+/// The page's one banner, whose key is new with each attempt.
+Finder get _outcome => find.byType(BgeInlineBanner);
+
 Finder get _submit => find.byKey(LinkedAccountsScreen.submitKey);
 Finder get _policy => find.byKey(LinkedAccountsScreen.policyKey);
 Finder get _username => find.descendant(
@@ -730,6 +733,35 @@ void main() {
         );
         expectAnnounced(tester, _alreadyLinked);
         expect(_titleFocus(tester).hasPrimaryFocus, isTrue);
+        handle.dispose();
+      });
+
+      testWidgets('the same refusal twice is announced twice, even when the '
+          'second comes before a frame shows the link going out', (
+        tester,
+      ) async {
+        final handle = tester.ensureSemantics();
+        await pumpScreen(tester);
+        await link(tester, 'bgfan');
+        const error = UpstreamAccountUnknownUsernameException('no');
+        await refuse(tester, error);
+        expectAnnounced(tester, _unknownUsername);
+        final first = tester.getSemantics(find.text(_unknownUsername)).id;
+
+        await tester.ensureVisible(_submit);
+        await tester.tap(_submit);
+        await tester.idle();
+        expect(remote.links, hasLength(2));
+        remote.links.last.answer.completeError(error);
+        await tester.idle();
+        await tester.pumpAndSettle();
+
+        expectAnnounced(tester, _unknownUsername);
+        // A live region is read again only as a new node, or with new words.
+        expect(
+          tester.getSemantics(find.text(_unknownUsername)).id,
+          isNot(first),
+        );
         handle.dispose();
       });
 
