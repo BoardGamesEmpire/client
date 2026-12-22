@@ -27,6 +27,8 @@ Map<String, dynamic> _occurrenceRow({
   String? cancelledAt,
   String? cancelledById,
   String? cancelReason,
+  Object? liveState,
+  Object? endsAt,
 }) => {
   'id': id,
   'eventId': eventId,
@@ -41,6 +43,8 @@ Map<String, dynamic> _occurrenceRow({
   'cancelledAt': cancelledAt,
   'cancelledById': cancelledById,
   'cancelReason': cancelReason,
+  'liveState': ?liveState,
+  'endsAt': ?endsAt,
   'createdAt': '2026-10-01T10:30:00.000Z',
   'updatedAt': '2026-10-01T10:45:00.000Z',
 };
@@ -2871,6 +2875,71 @@ void main() {
         throwsArgumentError,
       );
       expect(adapter.sent, isEmpty);
+    });
+  });
+
+  group("a date's live state (#1302)", () {
+    final liveRow = _occurrenceRow(
+      id: 'o1',
+      eventId: 'e1',
+      liveState: 'Live',
+      endsAt: '2026-11-08T07:00:00.000Z',
+    );
+    final endsAt = DateTime.utc(2026, 11, 8, 7);
+
+    test('a date carries its live state and when it ends', () async {
+      final detail = await answering(
+        _detailBody(
+          _eventRow(occurrences: [liveRow], attendees: []),
+        ),
+      ).fetchEvent('e1');
+      final listed = await answering(
+        _listBody([
+          _eventRow(occurrences: [liveRow]),
+        ]),
+      ).fetchEvents();
+      final written = await answering(
+        jsonEncode({'message': 'Done', 'occurrence': liveRow}),
+        status: 201,
+      ).confirmOccurrence('e1', 'o1');
+
+      for (final date in [
+        detail.occurrences.single,
+        listed.items.single.occurrences.single,
+        written,
+      ]) {
+        expect(date.liveState, OccurrenceLiveState.live);
+        expect(date.endsAt, endsAt);
+      }
+    });
+
+    test("a live state this client doesn't know, or none, reads as "
+        'unknown', () async {
+      final snapshot = await answering(
+        _detailBody(
+          _eventRow(
+            occurrences: [
+              _occurrenceRow(liveState: 'Paused'),
+              _occurrenceRow(id: 'occ_2', sortOrder: 1),
+              _occurrenceRow(id: 'occ_3', sortOrder: 2, liveState: 'NotOpen'),
+            ],
+            attendees: [],
+          ),
+        ),
+      ).fetchEvent('ev_1');
+
+      expect(
+        [for (final date in snapshot.occurrences) date.liveState],
+        [
+          OccurrenceLiveState.unknown,
+          OccurrenceLiveState.unknown,
+          OccurrenceLiveState.notOpen,
+        ],
+      );
+      expect(
+        [for (final date in snapshot.occurrences) date.endsAt],
+        [null, null, null],
+      );
     });
   });
 

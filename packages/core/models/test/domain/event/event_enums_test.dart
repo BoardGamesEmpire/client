@@ -52,6 +52,37 @@ void _wireContract<T extends Enum>({
 }
 
 void main() {
+  group('OccurrenceLiveState', () {
+    const wireNames = {
+      'NotOpen': OccurrenceLiveState.notOpen,
+      'Live': OccurrenceLiveState.live,
+      'Ended': OccurrenceLiveState.ended,
+    };
+
+    test('fromWire maps every wire name, and the cache writes it back', () {
+      for (final MapEntry(key: wire, value: state) in wireNames.entries) {
+        expect(OccurrenceLiveState.fromWire(wire), state);
+        expect(state.cacheName, wire);
+      }
+      expect(
+        wireNames.values.toSet(),
+        OccurrenceLiveState.values.toSet()..remove(OccurrenceLiveState.unknown),
+      );
+    });
+
+    test("a live state this client doesn't know, or none, reads as "
+        'unknown', () {
+      for (final name in ['Paused', 'live', '', null, 3, 'Unknown']) {
+        expect(
+          OccurrenceLiveState.fromWire(name),
+          OccurrenceLiveState.unknown,
+          reason: '$name',
+        );
+      }
+      expect(OccurrenceLiveState.unknown.cacheName, 'Unknown');
+    });
+  });
+
   _wireContract<EventStatus>(
     wireNames: const [
       'Archived',
