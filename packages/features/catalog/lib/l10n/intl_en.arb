@@ -566,6 +566,16 @@
       }
     }
   },
+  "catalogPlayTimeUpToFactSpoken": "Play time, up to {duration}",
+  "@catalogPlayTimeUpToFactSpoken": {
+    "description": "catalogPlayTimeUpToFact as a screen reader reads it: the label, a pause, then the bound, for example 'Play time, up to 2 hours'. The duration is already a play time, in words. 'Play time' must match catalogDetailFactPlayTime.",
+    "placeholders": {
+      "duration": {
+        "type": "String",
+        "example": "2 hours"
+      }
+    }
+  },
   "catalogDetailPlayersRange": "{min}–{max}",
   "@catalogDetailPlayersRange": {
     "description": "Value of the Players row in the game page's list of facts when a game takes a range, for example '3–4'.",

@@ -7866,9 +7866,11 @@ void main() {
 
       // Only its longest play time known.
       await openQuickLook(tester, azul.id);
+      final upTo = inQuickLook(find.text('Play time up to 2 hr'));
+      expect(upTo, findsOneWidget);
       expect(
-        inQuickLook(find.text('Play time up to 2 hr')),
-        findsOneWidget,
+        tester.getSemantics(upTo).getSemanticsData().label,
+        contains('Play time, up to 2 hours'),
       );
       handle.dispose();
     });

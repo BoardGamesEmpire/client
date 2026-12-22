@@ -994,7 +994,10 @@ class _NominationLookState extends State<_NominationLook>
   /// [NominationVoteGroups] builds them.
   bool get _offersViewAll =>
       widget.inputs.rosterShown &&
-      offersViewAll(widget.nomination, voteGroupsOf(widget.nomination));
+      offersViewAll(
+        widget.nomination,
+        voteGroupsOf(widget.nomination, viewerId: widget.viewerId),
+      );
 
   /// A pop-up opened from here has closed with the button that opened it
   /// gone meanwhile: the lines take the focus it would have taken back.

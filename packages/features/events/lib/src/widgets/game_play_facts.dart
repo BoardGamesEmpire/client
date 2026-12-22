@@ -17,17 +17,15 @@ GameFact? playFactsLine(
   final facts = [
     ?players,
     if (time != null)
-      (
-        // "Up to 2 hr" is written to stand alone; after the label it takes
-        // its own string, so it doesn't read as "Play time Up to 2 hr".
-        shown: switch ((game.minPlayTime, game.maxPlayTime)) {
-          (null, final int max) => l10n.eventsQuickLookPlayTimeUpTo(
-            durationFact(filters, max).shown,
-          ),
-          _ => l10n.eventsQuickLookPlayTime(time.shown),
-        },
-        spoken: l10n.eventsQuickLookPlayTimeSpoken(time.spoken),
-      ),
+      // "Up to 2 hr" is written to stand alone; after the label it takes
+      // its own strings, so it doesn't read as "Play time Up to 2 hr".
+      switch ((game.minPlayTime, game.maxPlayTime)) {
+        (null, final int max) => _upTo(l10n, durationFact(filters, max)),
+        _ => (
+          shown: l10n.eventsQuickLookPlayTime(time.shown),
+          spoken: l10n.eventsQuickLookPlayTimeSpoken(time.spoken),
+        ),
+      },
   ];
   if (facts.isEmpty) return null;
   return (
@@ -37,3 +35,8 @@ GameFact? playFactsLine(
         .join(l10n.eventsDetailSpokenSeparator),
   );
 }
+
+GameFact _upTo(EventsLocalizations l10n, GameFact longest) => (
+  shown: l10n.eventsQuickLookPlayTimeUpTo(longest.shown),
+  spoken: l10n.eventsQuickLookPlayTimeUpToSpoken(longest.spoken),
+);
