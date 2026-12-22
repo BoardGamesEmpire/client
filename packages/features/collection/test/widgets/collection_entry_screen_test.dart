@@ -846,6 +846,7 @@ void main() {
     testWidgets('the sheet dismissed mid-save gives focus back to the line', (
       tester,
     ) async {
+      final semantics = tester.ensureSemantics();
       final held = Completer<_Updated>();
       when(callUpdate).thenAnswer((_) => held.future);
       await show(tester);
@@ -866,7 +867,18 @@ void main() {
       expect(blocOf(tester).state.action, CollectionEntryAction.saving);
 
       expect(lineFocus(tester).hasPrimaryFocus, isTrue);
-      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      expect(
+        find.semantics.byLabel(friendsLine).evaluate().single,
+        isSemantics(
+          isButton: true,
+          hasEnabledState: true,
+          isEnabled: false,
+          isFocusable: true,
+          isFocused: true,
+          hasTapAction: false,
+        ),
+      );
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.enter);
       await tester.pumpAndSettle();
       expect(sheet, findsNothing);
 
@@ -877,9 +889,15 @@ void main() {
       ));
       await tester.pumpAndSettle();
       expect(lineFocus(tester).hasPrimaryFocus, isTrue);
+      // Still held down from before the save ended, it is no new press.
+      await tester.sendKeyRepeatEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(sheet, findsNothing);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.enter);
       await tester.sendKeyEvent(LogicalKeyboardKey.enter);
       await tester.pumpAndSettle();
       expect(sheet, findsOneWidget);
+      semantics.dispose();
     });
 
     testWidgets('an edit mark says the line can be pressed, and is silent', (
@@ -1578,6 +1596,40 @@ void main() {
       reading.complete('USD');
       await tester.pumpAndSettle();
       expect(find.byKey(CopyForm.sheetKey), findsOneWidget);
+    });
+
+    // The page holds the copies as they were while the removal runs, then
+    // shows what they became as it ends the hold (#1354).
+    testWidgets('one that fails hands on the focus of a copy that went '
+        'meanwhile', (tester) async {
+      final removal = holdRemoval();
+      copies.add(const [CollectionCopy(id: 'c1'), CollectionCopy(id: 'c2')]);
+      await show(tester, onOpenCopy: (_, _) {});
+      FocusNode rowFocus(String id) => tester
+          .widget<ListTile>(
+            find.descendant(
+              of: find.byKey(CopiesSection.rowKey(id)),
+              matching: find.byType(ListTile),
+            ),
+          )
+          .focusNode!;
+      for (var i = 0; i < 15 && !rowFocus('c1').hasPrimaryFocus; i++) {
+        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+        await tester.pump();
+      }
+      expect(rowFocus('c1').hasPrimaryFocus, isTrue);
+      blocOf(tester).add(const CollectionEntryRemoveConfirmed());
+      await tester.pump();
+      await tester.pump();
+      copies.add(const [CollectionCopy(id: 'c2')]);
+      await tester.pump();
+      expect(rowFocus('c1').canRequestFocus, isFalse);
+
+      removal.completeError(StateError('disposed'));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(CopiesSection.rowKey('c1')), findsNothing);
+      expect(rowFocus('c2').hasPrimaryFocus, isTrue);
     });
 
     // The removal takes the copies with the row, and the screen shows them

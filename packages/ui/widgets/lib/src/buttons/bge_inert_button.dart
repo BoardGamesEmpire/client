@@ -111,6 +111,22 @@ class BgeInertButton extends StatefulWidget {
     );
   }
 
+  static final Set<LogicalKeyboardKey> _activationKeys = {
+    LogicalKeyboardKey.enter,
+    LogicalKeyboardKey.numpadEnter,
+    LogicalKeyboardKey.space,
+  };
+
+  /// A `Focus.onKeyEvent` that takes the repeats of a held Enter or Space, so
+  /// that a press is one key-down, as [ignoreKeyRepeats] has it. For a control
+  /// that is held as this button is but can't be built from it, such as a row
+  /// with an ink of its own: on a `Focus` round the control that takes no
+  /// focus itself.
+  static KeyEventResult takeActivationRepeat(FocusNode _, KeyEvent event) =>
+      event is KeyRepeatEvent && _activationKeys.contains(event.logicalKey)
+      ? KeyEventResult.handled
+      : KeyEventResult.ignored;
+
   /// Whether a press does nothing now.
   final bool inert;
 
@@ -165,21 +181,13 @@ class _BgeInertButtonState extends State<BgeInertButton> {
   FocusNode get _focusNode =>
       widget.focusNode ?? (_own ??= FocusNode(debugLabel: 'BgeInertButton'));
 
-  static final Set<LogicalKeyboardKey> _activationKeys = {
-    LogicalKeyboardKey.enter,
-    LogicalKeyboardKey.numpadEnter,
-    LogicalKeyboardKey.space,
-  };
-
   // On a node of its own above the button's, not on the button's: a caller's
   // node carries no handler of ours, and a key event bubbles from the
   // button's node through here before it reaches the app's activation
   // shortcuts.
-  KeyEventResult _ignoreActivationRepeat(FocusNode _, KeyEvent event) =>
-      widget.ignoreKeyRepeats &&
-          event is KeyRepeatEvent &&
-          _activationKeys.contains(event.logicalKey)
-      ? KeyEventResult.handled
+  KeyEventResult _ignoreActivationRepeat(FocusNode node, KeyEvent event) =>
+      widget.ignoreKeyRepeats
+      ? BgeInertButton.takeActivationRepeat(node, event)
       : KeyEventResult.ignored;
 
   void _press() {

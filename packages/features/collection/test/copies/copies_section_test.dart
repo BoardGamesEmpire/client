@@ -141,6 +141,15 @@ void main() {
   FocusNode focusOf(WidgetTester tester, String text) =>
       Focus.of(tester.element(find.text(text)));
 
+  /// Focus on the control that shows [text], by Tab.
+  Future<void> tabTo(WidgetTester tester, String text) async {
+    for (var i = 0; i < 5 && !focusOf(tester, text).hasPrimaryFocus; i++) {
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pump();
+    }
+    expect(focusOf(tester, text).hasPrimaryFocus, isTrue);
+  }
+
   group('a row shows', () {
     for (final (name, copy, medium, lines) in [
       (
@@ -827,23 +836,55 @@ void main() {
       );
     });
 
-    // A page's copies stay as they are while a removal runs, so this is the
-    // section's own rule: a held row can take no focus (#1354).
-    testWidgets('no held row, as nothing held can take it', (tester) async {
+    // Held, a row's focus is with the park round it, not the row (#1354).
+    for (final (name, before, on, after, lands) in [
+      ('the place of the next row, all held', [a, b], 'First', [b], 'Second'),
+      ('the place of the row before, all held', [a, b], 'Second', [a], 'First'),
+      (
+        'the place of "Add a copy", held with no row left',
+        [a],
+        'First',
+        <CollectionCopy>[],
+        _add,
+      ),
+    ]) {
+      testWidgets(name, (tester) async {
+        await tester.pumpWidget(app(section(before)));
+        await tabTo(tester, on);
+        await tester.pumpWidget(app(section(before, held: true)));
+        await tester.pump();
+
+        await tester.pumpWidget(app(section(after, quantity: 1, held: true)));
+        await tester.pumpAndSettle();
+
+        // The stop is the park's, where the control is, and presses nothing.
+        final node = focusOf(tester, lands);
+        expect(node.canRequestFocus, isFalse);
+        expect(BgeFocusPark.hasFocusOf(node), isTrue);
+        await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+        expect(opened, isEmpty);
+        expect(added, 0);
+
+        await tester.pumpWidget(app(section(after, quantity: 1)));
+        await tester.pump();
+        expect(node.hasPrimaryFocus, isTrue);
+      });
+    }
+
+    // A removal that fails shows what the copies became meanwhile, and ends
+    // the hold, in one frame.
+    testWidgets('the next row, as the hold on them ends', (tester) async {
       await tester.pumpWidget(app(section([a, b])));
-      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
-      await tester.pump();
-      expect(focusOf(tester, 'First').hasPrimaryFocus, isTrue);
+      await tabTo(tester, 'First');
       await tester.pumpWidget(app(section([a, b], held: true)));
       await tester.pump();
 
-      await tester.pumpWidget(app(section([b], held: true)));
+      await tester.pumpWidget(app(section([b])));
       await tester.pumpAndSettle();
 
-      expect(tester.takeException(), isNull);
-      expect(focusOf(tester, 'Second').hasPrimaryFocus, isFalse);
+      expect(focusOf(tester, 'Second').hasPrimaryFocus, isTrue);
       await tester.sendKeyEvent(LogicalKeyboardKey.enter);
-      expect(opened, isEmpty);
+      expect(opened, ['b']);
     });
 
     testWidgets('the row as its copy moves at the same time', (tester) async {

@@ -59,6 +59,9 @@ import 'package:ui_tokens/ui_tokens.dart';
 /// from there, whether or not it had the focus: a screen reader's tap gives it
 /// none. Focus anywhere else on the page is left alone.
 ///
+/// While the rows are [held], the focus is with the `BgeFocusPark` round the
+/// row, and goes on to the one round the next control (#1354).
+///
 /// A section beside it hands the focus in through [focus]: "Past copies" does,
 /// for a copy brought back from its page (#1134).
 class CopiesSection extends StatefulWidget {
@@ -116,7 +119,8 @@ class CopiesSectionFocus {
   _CopiesSectionState? _section;
 
   /// The node of the row that lists the copy [copyId] as owned, else "Add a
-  /// copy"'s, else null: where focus goes for a copy that is owned again.
+  /// copy"'s, else null: where focus goes for a copy that is owned again. It
+  /// can be held, and is then for [BgeFocusPark.orParked].
   FocusNode? rowOrAdd(String copyId) => _section?._rowOrAdd(copyId);
 }
 
@@ -165,10 +169,13 @@ class _CopiesSectionState extends State<CopiesSection> {
     final from = before.indexWhere(
       (rowId) =>
           left.contains(rowId) &&
-          (rowId == _opened || (_rowFocus[rowId]?.hasFocus ?? false)),
+          (rowId == _opened || BgeFocusPark.hasFocusOf(_rowFocus[rowId])),
     );
     if (from == -1) return;
-    handFocusOnAfterFrame(context, to: () => _inPlaceOf(before, from));
+    handFocusOnAfterFrame(
+      context,
+      to: () => BgeFocusPark.orParked(_inPlaceOf(before, from)),
+    );
   }
 
   /// What takes the focus of the row that was at [from] in [before].
@@ -183,13 +190,13 @@ class _CopiesSectionState extends State<CopiesSection> {
   }
 
   /// See [CopiesSectionFocus.rowOrAdd]. A row that opens nothing takes no
-  /// focus.
+  /// focus. One that is held is still the copy's place.
   FocusNode? _rowOrAdd(String copyId) {
     final row = widget.copies
         ?.where((row) => !row.kept && row.copy.id == copyId)
         .firstOrNull;
     final node = row == null ? null : _rowFocus[row.rowId];
-    if (node != null && node.canRequestFocus) return node;
+    if (node != null && widget.onOpenCopy != null) return node;
     return widget.onAddCopy == null ? null : _addFocus;
   }
 

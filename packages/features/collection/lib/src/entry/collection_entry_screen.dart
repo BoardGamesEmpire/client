@@ -1276,49 +1276,56 @@ class _ReachLine extends StatelessWidget {
         label: text,
         hint: l10n.collectionEntryReachHint,
         child: BgeFocusPark(
-          child: BgeRowFocusRing(
-            key: CollectionEntryScreen.reachKey,
-            focusOnTap: true,
-            builder: (context, row) => InkWell(
-              focusNode: row.focusNode,
-              onFocusChange: row.onFocusChange,
-              focusColor: row.focusColor,
-              borderRadius: BgeOutlinedRow.borderRadiusOf(context),
-              onTap: row.onTap(
-                removing
-                    ? null
-                    : saving
-                    ? _ignore
-                    : open,
-              ),
-              // Inert, it has a tap that does nothing, which is not offered.
-              excludeFromSemantics: held,
-              // And no answer to a press or a hover. The focus ring and tint
-              // stay, since they are how a keyboard user sees where they are.
-              hoverColor: held ? clear : null,
-              splashColor: held ? clear : null,
-              mouseCursor: held ? SystemMouseCursors.basic : null,
-              enableFeedback: !held,
-              child: ExcludeSemantics(
-                child: ConstrainedBox(
-                  constraints: BoxConstraints(minHeight: tokens.minTapTarget),
-                  child: Padding(
-                    padding: EdgeInsets.symmetric(vertical: tokens.spaceXs),
-                    child: Row(
-                      children: [
-                        Icon(Icons.visibility_outlined, color: iconColor),
-                        const BgeGap.sm(axis: Axis.horizontal),
-                        Expanded(
-                          child: Text(
-                            text,
-                            style: theme.textTheme.bodyLarge?.copyWith(
-                              color: held ? disabledColor : null,
+          child: Focus(
+            canRequestFocus: false,
+            skipTraversal: true,
+            includeSemantics: false,
+            // A key held as the save ends would open the sheet again.
+            onKeyEvent: BgeInertButton.takeActivationRepeat,
+            child: BgeRowFocusRing(
+              key: CollectionEntryScreen.reachKey,
+              focusOnTap: true,
+              builder: (context, row) => InkWell(
+                focusNode: row.focusNode,
+                onFocusChange: row.onFocusChange,
+                focusColor: row.focusColor,
+                borderRadius: BgeOutlinedRow.borderRadiusOf(context),
+                onTap: row.onTap(
+                  removing
+                      ? null
+                      : saving
+                      ? _ignore
+                      : open,
+                ),
+                // Inert, it has a tap that does nothing, which is not offered.
+                excludeFromSemantics: held,
+                // And no answer to a press or a hover. The focus ring and tint
+                // stay, since they are how a keyboard user sees where they are.
+                hoverColor: held ? clear : null,
+                splashColor: held ? clear : null,
+                mouseCursor: held ? SystemMouseCursors.basic : null,
+                enableFeedback: !held,
+                child: ExcludeSemantics(
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(minHeight: tokens.minTapTarget),
+                    child: Padding(
+                      padding: EdgeInsets.symmetric(vertical: tokens.spaceXs),
+                      child: Row(
+                        children: [
+                          Icon(Icons.visibility_outlined, color: iconColor),
+                          const BgeGap.sm(axis: Axis.horizontal),
+                          Expanded(
+                            child: Text(
+                              text,
+                              style: theme.textTheme.bodyLarge?.copyWith(
+                                color: held ? disabledColor : null,
+                              ),
                             ),
                           ),
-                        ),
-                        const BgeGap.sm(axis: Axis.horizontal),
-                        Icon(Icons.edit_outlined, color: iconColor),
-                      ],
+                          const BgeGap.sm(axis: Axis.horizontal),
+                          Icon(Icons.edit_outlined, color: iconColor),
+                        ],
+                      ),
                     ),
                   ),
                 ),

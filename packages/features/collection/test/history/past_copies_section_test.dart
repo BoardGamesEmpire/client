@@ -523,6 +523,46 @@ void main() {
     semantics.dispose();
   });
 
+  // A read under way as the hold begins can take the row (#1354).
+  testWidgets('a row that goes while held leaves its place to the next', (
+    tester,
+  ) async {
+    answer([_removed('sold', edition: 'Sold'), _removed('b', edition: 'B')]);
+    await show(tester);
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    await tester.pump();
+    final read = Completer<List<CollectionCopy>>();
+    when(() => corrections.copiesOf('gc_1')).thenAnswer((_) => read.future);
+    tester
+        .state<NavigatorState>(find.byType(Navigator))
+        .push(
+          MaterialPageRoute<void>(builder: (_) => const Scaffold()),
+        )
+        .ignore();
+    await tester.pumpAndSettle();
+    tester.state<NavigatorState>(find.byType(Navigator)).pop();
+    await tester.pumpAndSettle();
+    FocusNode focusAt(int index) => tester
+        .widget<ListTile>(
+          find.descendant(of: row(index), matching: find.byType(ListTile)),
+        )
+        .focusNode!;
+    expect(focusAt(0).hasPrimaryFocus, isTrue);
+    await tester.pumpWidget(app(section(held: true)));
+    await tester.pump();
+
+    read.complete([_removed('b', edition: 'B')]);
+    await tester.pumpAndSettle();
+
+    expect(find.text('Sold'), findsNothing);
+    expect(BgeFocusPark.hasFocusOf(focusAt(0)), isTrue);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    expect(opened, isEmpty);
+    await tester.pumpWidget(app(section()));
+    await tester.pump();
+    expect(focusAt(0).hasPrimaryFocus, isTrue);
+  });
+
   testWidgets('a copy the server has as past, found held here as owned while '
       'offline, reads the entry again once back online', (tester) async {
     answer([_removed('gone_here')]);

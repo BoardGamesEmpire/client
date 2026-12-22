@@ -1923,4 +1923,66 @@ void main() {
       expect(_ringShown(tester), isTrue);
     });
   });
+
+  group('orParked', () {
+    testWidgets('answers a control that can take focus, and parks nothing', (
+      tester,
+    ) async {
+      await tester.pumpWidget(_page(tester, _button, ValueNotifier(true)));
+      final stop = _stopAt(tester, find.text('Go'));
+
+      expect(BgeFocusPark.orParked(stop), stop);
+      expect(BgeFocusPark.orParked(null), isNull);
+      await tester.pump();
+
+      expect(BgeFocusPark.hasFocusOf(stop), isFalse);
+    });
+
+    testWidgets('parks for a disabled one, which gets the focus once it can '
+        'take it', (tester) async {
+      final on = ValueNotifier(false);
+      addTearDown(on.dispose);
+      await tester.pumpWidget(_page(tester, _button, on));
+      final stop = _stopAt(tester, find.text('Go'));
+
+      expect(BgeFocusPark.orParked(stop), isNull);
+      await tester.pump();
+      expect(_parkNode(tester).hasPrimaryFocus, isTrue);
+      expect(BgeFocusPark.hasFocusOf(stop), isTrue);
+
+      on.value = true;
+      await tester.pump();
+      expect(stop.hasPrimaryFocus, isTrue);
+    });
+
+    testWidgets('and the place closes behind a user who moves on', (
+      tester,
+    ) async {
+      final on = ValueNotifier(false);
+      addTearDown(on.dispose);
+      await tester.pumpWidget(_page(tester, _button, on));
+      final stop = _stopAt(tester, find.text('Go'));
+      BgeFocusPark.orParked(stop);
+      await tester.pump();
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pump();
+      expect(_stopAt(tester, find.text('After')).hasPrimaryFocus, isTrue);
+      expect(BgeFocusPark.hasFocusOf(stop), isFalse);
+
+      on.value = true;
+      await tester.pump();
+      expect(stop.hasPrimaryFocus, isFalse);
+    });
+
+    testWidgets('answers a disabled control with no park as it is', (
+      tester,
+    ) async {
+      final node = FocusNode(canRequestFocus: false);
+      addTearDown(node.dispose);
+      await tester.pumpWidget(Focus(focusNode: node, child: const SizedBox()));
+
+      expect(BgeFocusPark.orParked(node), node);
+    });
+  });
 }

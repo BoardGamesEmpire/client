@@ -1,6 +1,7 @@
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:ui/src/focus/bge_focus_ring.dart';
+import 'package:ui/src/focus/hand_focus_on.dart';
 import 'package:ui_tokens/ui_tokens.dart';
 
 /// Keeps keyboard focus in place when the focused control inside it can no
@@ -57,10 +58,13 @@ import 'package:ui_tokens/ui_tokens.dart';
 /// node, not the control's: given the control's, the hand-off finds focus
 /// on another control and hands nothing on.
 ///
-/// Two losses are not the park's. A focused control that leaves the tree is
-/// a hand-off's job. A control disabled while a pop-up covers its page has
-/// no focus for the park to take, and when the pop-up closes, focus goes to
-/// what the page focused before, as it did.
+/// Two losses are not the park's. A focused control that leaves the tree is a
+/// hand-off's job, and so is one that leaves with its park: the hand-off asks
+/// [hasFocusOf], since the control's node says it has no focus, and passes its
+/// target through [orParked] where that may be disabled too, as the rows of a
+/// list held together are (#1354). A control disabled while a pop-up covers
+/// its page has no focus for the park to take, and when the pop-up closes,
+/// focus goes to what the page focused before, as it did.
 ///
 /// Among siblings that come and go, such as a row's actions, the park, or
 /// its `BgeOnlineOnly`, is keyed by its control: unkeyed, the park of one that
@@ -100,6 +104,35 @@ class BgeFocusPark extends StatefulWidget {
   /// own, which is unnamed otherwise. Null where the caller merges the park
   /// with its control.
   final String? parkedLabel;
+
+  /// Whether focus is on [stop] or inside it, or with the park that keeps
+  /// it for [stop]. False for null.
+  static bool hasFocusOf(FocusNode? stop) {
+    if (stop == null) return false;
+    if (stop.hasFocus) return true;
+    final park = _parkOf(stop);
+    return park != null &&
+        park._node.hasPrimaryFocus &&
+        park._parkedFor == stop;
+  }
+
+  /// [target], for a hand-off to focus, or null where [target] can't take
+  /// focus and the park round it has taken it in its place, to give it on
+  /// once it can.
+  ///
+  /// For `handFocusOnAfterFrame`'s `to`, which runs with the frame built.
+  static FocusNode? orParked(FocusNode? target) {
+    if (target == null || target.canRequestFocus) return target;
+    return (_parkOf(target)?._take(target) ?? false) ? null : target;
+  }
+
+  /// The nearest park round [stop], if it is built.
+  static _BgeFocusParkState? _parkOf(FocusNode stop) {
+    final context = stop.context;
+    return context != null && context.mounted
+        ? context.findAncestorStateOfType<_BgeFocusParkState>()
+        : null;
+  }
 
   @override
   State<BgeFocusPark> createState() => _BgeFocusParkState();
@@ -304,6 +337,17 @@ class _BgeFocusParkState extends State<BgeFocusPark> {
     _node
       ..canRequestFocus = true
       ..requestFocus();
+  }
+
+  /// Parks for [stop], which has no focus and can't take it, as a hand-off
+  /// asks, and shows the place. False where nothing here can take focus.
+  bool _take(FocusNode stop) {
+    // One left open for another stop, as a group's.
+    if (_parkedFor != null) _close();
+    _park(stop);
+    if (_parkedFor == null) return false;
+    focusAndShow(_node);
+    return true;
   }
 
   /// Ends the park. Focus still on its node goes to [backTo], or with none,

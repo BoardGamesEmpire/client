@@ -256,10 +256,13 @@ class _PastCopiesSectionState extends State<PastCopiesSection> {
     final from = before.indexWhere(
       (copyId) =>
           !listed.contains(copyId) &&
-          (copyId == _opened || (_rowFocus[copyId]?.hasFocus ?? false)),
+          (copyId == _opened || BgeFocusPark.hasFocusOf(_rowFocus[copyId])),
     );
     if (from != -1) {
-      handFocusOnAfterFrame(context, to: () => _inPlaceOf(before, from));
+      handFocusOnAfterFrame(
+        context,
+        to: () => BgeFocusPark.orParked(_inPlaceOf(before, from)),
+      );
     }
     // Only a read that landed says whether the copy has left: one that failed
     // keeps it, so a retry that takes its row away still hands the focus on.
