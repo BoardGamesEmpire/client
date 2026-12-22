@@ -2,6 +2,7 @@ import 'package:bge_test_support/widgets.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart' show SemanticsNode;
 import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ui/ui.dart';
@@ -22,6 +23,7 @@ void main() {
     WidgetTester tester, {
     String title = 'Wingspan',
     bool highContrast = false,
+    bool enabled = true,
   }) async {
     await tester.pumpWidget(
       hostAtSize(
@@ -39,7 +41,7 @@ void main() {
                   child: BgeTitleLink(
                     title: title,
                     style: Theme.of(context).textTheme.titleLarge,
-                    onOpen: () => opens++,
+                    onOpen: enabled ? () => opens++ : null,
                     semanticsHint: _hint,
                     linkKey: _linkKey,
                   ),
@@ -242,12 +244,91 @@ void main() {
 
     await tester.tap(find.byKey(_linkKey), kind: PointerDeviceKind.mouse);
     await tester.pump();
+    // The nearest: the park round it draws one of its own while parked.
     final ring = tester.widget<BgeFocusRing>(
-      find.ancestor(
-        of: find.byKey(_linkKey),
-        matching: find.byType(BgeFocusRing),
-      ),
+      find
+          .ancestor(
+            of: find.byKey(_linkKey),
+            matching: find.byType(BgeFocusRing),
+          )
+          .first,
     );
     expect(ring.suppressed, isTrue);
+  });
+
+  group('with no page to open for now (#1207)', () {
+    testWidgets('it is a disabled link: no tap, no focus stop, and still '
+        'underlined', (tester) async {
+      final handle = tester.ensureSemantics();
+      for (final highContrast in [false, true]) {
+        await show(tester, enabled: false, highContrast: highContrast);
+
+        expect(words(tester).style?.color, BgeTheme.light().disabledColor);
+        expect(words(tester).style?.decoration, TextDecoration.underline);
+      }
+      expect(
+        tester.getSemantics(find.byKey(_linkKey)),
+        isSemantics(
+          label: 'Wingspan',
+          hint: _hint,
+          isLink: true,
+          hasEnabledState: true,
+          isEnabled: false,
+          isFocusable: false,
+          hasTapAction: false,
+        ),
+      );
+      await tester.tap(find.byKey(_linkKey), warnIfMissed: false);
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pump();
+      expect(opens, 0);
+      handle.dispose();
+    });
+
+    testWidgets('disabled under focus, it keeps its place, and works again '
+        'after', (tester) async {
+      final handle = tester.ensureSemantics();
+      await show(tester);
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pump();
+      final node = tester.widget<InkWell>(find.byKey(_linkKey)).focusNode!;
+      expect(node.hasPrimaryFocus, isTrue);
+
+      await show(tester, enabled: false);
+      await tester.pump();
+      expect(node.hasPrimaryFocus, isFalse);
+      expect(
+        tester.getSemantics(find.byKey(_linkKey)),
+        isSemantics(isFocused: true, isEnabled: false, hasTapAction: false),
+      );
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      expect(opens, 0);
+
+      await show(tester);
+      await tester.pump();
+      expect(node.hasPrimaryFocus, isTrue);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      expect(opens, 1);
+      handle.dispose();
+    });
+
+    for (final platform in [TargetPlatform.android, TargetPlatform.macOS]) {
+      testWidgets('it is still in a level-1 heading on ${platform.name}', (
+        tester,
+      ) async {
+        debugDefaultTargetPlatformOverride = platform;
+        final handle = tester.ensureSemantics();
+        await show(tester, enabled: false);
+
+        SemanticsNode? node = tester.getSemantics(find.byKey(_linkKey));
+        while (node != null && node.getSemanticsData().headingLevel == 0) {
+          node = node.parent;
+        }
+        expect(node?.getSemanticsData().headingLevel, 1);
+        handle.dispose();
+        debugDefaultTargetPlatformOverride = null;
+      });
+    }
   });
 }

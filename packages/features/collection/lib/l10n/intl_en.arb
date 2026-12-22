@@ -649,9 +649,9 @@
   "@collectionEntryNoComment": {
     "description": "On a collection entry's detail, in place of the user's comment on the game when they haven't written one."
   },
-  "collectionEntryGameDetails": "Game details",
-  "@collectionEntryGameDetails": {
-    "description": "Button on a collection entry's detail that opens the game's own page in the catalog."
+  "collectionEntryTitleLinkHint": "Opens the game's page",
+  "@collectionEntryTitleLinkHint": {
+    "description": "What a screen reader hears after the game's title on a collection entry's page (#1207), which is a link: where it goes, the game's own page in the catalog."
   },
   "collectionEntryEdit": "Edit",
   "@collectionEntryEdit": {

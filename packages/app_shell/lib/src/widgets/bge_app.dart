@@ -2711,7 +2711,7 @@ class _BgeAppState extends State<BgeApp> {
   ///
   /// Both are resolved at each build, as [_buildCollectionListRoute] does:
   /// a reference held across a session change is disposed and throws
-  /// `StateError`. "Game details" is offered only where [_catalogContainer]
+  /// `StateError`. The title links to the game only where [_catalogContainer]
   /// has a catalog to open it in.
   ///
   /// The screen's bloc watches and writes the entry it was made for, so a

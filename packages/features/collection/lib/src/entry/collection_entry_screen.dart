@@ -67,7 +67,7 @@ import 'package:ui_tokens/ui_tokens.dart';
 ///   sheet was dismissed is said here, so it is never silent.
 /// - A removal that lands while this screen is the top route closes it, and
 ///   is said over the page beneath. While a removal is under way, Edit,
-///   Remove, "Game details", the copies and "Add a copy" do nothing, so
+///   Remove, the title's link, the copies and "Add a copy" do nothing, so
 ///   nothing of this screen's own opens over it. One that lands while
 ///   another route covers it is said over that route, and the screen stays,
 ///   showing the entry gone, with nothing held. A failed removal is said in
@@ -153,8 +153,8 @@ class CollectionEntryScreen extends StatefulWidget {
   /// Key on the app bar's Remove.
   static const Key removeKey = Key('collection_entry.remove');
 
-  /// Key on the content's "Game details".
-  static const Key gameDetailsKey = Key('collection_entry.game_details');
+  /// Key on the game's title where it is the link to the game's page (#1207).
+  static const Key titleLinkKey = Key('collection_entry.title_link');
 
   /// Key on the content's "Rating history".
   static const Key ratingHistoryKey = Key('collection_entry.rating_history');
@@ -683,13 +683,16 @@ bool _removalBegun(CollectionEntryAction action) =>
 ///
 /// ## What opens a page
 ///
-/// "Game details", "Rating history", a copy's row, a past copy's and "Add a
-/// copy" do nothing while a removal is under way, so nothing opens over the
-/// screen the removal is about to close. "Game details", "Rating history" and
-/// "Add a copy" are disabled meanwhile, as Edit is, and a `BgeFocusPark` keeps
-/// the focus each had in its place (#1191). "Game details" and "Rating
-/// history" open one page a frame, and none while another route covers the
-/// screen, as a copy's row does (#1189).
+/// The game's title opens the game's page, where there is one to open, and is
+/// a plain heading where there isn't (#1207).
+///
+/// The title, "Rating history", a copy's row, a past copy's and "Add a copy"
+/// do nothing while a removal is under way, so nothing opens over the screen
+/// the removal is about to close. The title, "Rating history" and "Add a copy"
+/// are disabled meanwhile, as Edit is, and a `BgeFocusPark` keeps the focus
+/// each had in its place (#1191). The title and "Rating history" open one page
+/// a frame, and none while another route covers the screen, as a copy's row
+/// does (#1189).
 ///
 /// ## Rating history (#1134)
 ///
@@ -718,8 +721,8 @@ class CollectionEntryDetail extends StatelessWidget {
   });
 
   /// Opens the game's own page, or null where there is none to open. Called
-  /// with this context and the entry's game id, and offered as "Game
-  /// details" only when set.
+  /// with this context and the entry's game id. The game's title is the link
+  /// to it only when this is set (#1207).
   final void Function(BuildContext context, String gameId)? onOpenGame;
 
   /// See [CopiesSection.onOpenCopy].
@@ -850,8 +853,8 @@ class _Gone extends StatelessWidget {
   }
 }
 
-/// A live entry: the game's thumbnail, title, subtitle and platform, the way
-/// to its page, the entry's fields, and its copies.
+/// A live entry: the game's thumbnail, its title, which is the way to its
+/// page, its subtitle and platform, the entry's fields, and its copies.
 ///
 /// It holds the way from "Past copies" into the copies' focus, so a past copy
 /// brought back hands its row's focus to the copy's own row (#1134). So does
@@ -927,7 +930,7 @@ class _EntryState extends State<_Entry> {
   /// there, and its row takes the focus once the screen is the top one again.
   String? _revived;
 
-  /// Whether "Game details" or "Rating history" opened a page this frame.
+  /// Whether the title or "Rating history" opened a page this frame.
   /// The page is there a frame later, to a router's push, so a second press
   /// in the frame would push it twice (#1189).
   bool _opening = false;
@@ -1008,11 +1011,24 @@ class _EntryState extends State<_Entry> {
         const BgeGap.md(),
         // The screen's name: the app bar has no title, so this is the page's
         // level 1 (#1101).
-        BgeHeading(
-          item.title,
-          headingLevel: 1,
-          style: theme.textTheme.headlineSmall,
-        ),
+        if (open == null)
+          BgeHeading(
+            item.title,
+            headingLevel: 1,
+            style: theme.textTheme.headlineSmall,
+          )
+        else
+          _Entry._heldByRemoval(
+            (context, {required held}) => BgeTitleLink(
+              title: item.title,
+              style: theme.textTheme.headlineSmall,
+              linkKey: CollectionEntryScreen.titleLinkKey,
+              semanticsHint: l10n.collectionEntryTitleLinkHint,
+              onOpen: held
+                  ? null
+                  : () => _openOnce(() => open(context, item.gameId)),
+            ),
+          ),
         if (subtitle != null && subtitle.isNotEmpty)
           Text(subtitle, style: theme.textTheme.titleMedium),
         const BgeGap.xs(),
@@ -1021,19 +1037,6 @@ class _EntryState extends State<_Entry> {
           semanticsLabel: l10n.collectionEntryPlatformSpoken(item.platformName),
           style: muted,
         ),
-        if (open != null) ...[
-          const BgeGap.md(),
-          _Entry._heldByRemoval(
-            (context, {required held}) => _PageAction(
-              buttonKey: CollectionEntryScreen.gameDetailsKey,
-              label: l10n.collectionEntryGameDetails,
-              outlined: true,
-              onPressed: held
-                  ? null
-                  : () => _openOnce(() => open(context, item.gameId)),
-            ),
-          ),
-        ],
         const BgeGap.lg(),
         _Field(
           icon: switch (entry.medium) {

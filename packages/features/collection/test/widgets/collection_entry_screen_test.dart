@@ -58,7 +58,7 @@ const _saveFailedGoneCopy =
 const _coveringCopy = 'A page over the entry';
 
 /// Pins the #46 detail: the summary and every field with its empty value,
-/// the gone, error and loading states, the game details link, and the edit
+/// the gone, error and loading states, the title's link, and the edit
 /// and removal outcomes the screen reports itself.
 void main() {
   late _MockGameCollectionRepository repository;
@@ -442,22 +442,30 @@ void main() {
       semantics.dispose();
     });
 
-    testWidgets('"Game details" calls onOpenGame with the item\'s gameId', (
+    testWidgets("the title opens the game with the item's gameId", (
       tester,
     ) async {
       final opened = <String>[];
       await show(tester, onOpenGame: (_, gameId) => opened.add(gameId));
 
-      await tapInView(tester, find.byKey(CollectionEntryScreen.gameDetailsKey));
+      await tapInView(tester, find.byKey(CollectionEntryScreen.titleLinkKey));
 
       expect(opened, ['g-wingspan']);
-      expect(find.text('Game details'), findsOneWidget);
+      expect(find.text('Game details'), findsNothing);
     });
 
-    testWidgets('"Game details" is absent without onOpenGame', (tester) async {
+    testWidgets('the title is a plain heading without onOpenGame', (
+      tester,
+    ) async {
+      final semantics = tester.ensureSemantics();
       await show(tester);
 
-      expect(find.byKey(CollectionEntryScreen.gameDetailsKey), findsNothing);
+      expect(find.byKey(CollectionEntryScreen.titleLinkKey), findsNothing);
+      expect(
+        headingNode(tester, 'Wingspan', level: 1),
+        isSemantics(isLink: false, hasTapAction: false),
+      );
+      semantics.dispose();
     });
 
     testWidgets("a row calls onOpenCopy with its copy's id", (tester) async {
@@ -1350,7 +1358,7 @@ void main() {
 
     // A page opened over the detail mid-removal would keep the removal from
     // closing it, and leave it showing the removed entry as live.
-    testWidgets('"Game details" is held while it is under way, so the '
+    testWidgets('the title is disabled while it is under way, so the '
         'removal still closes the screen', (tester) async {
       final semantics = tester.ensureSemantics();
       final held = holdRemoval();
@@ -1358,21 +1366,28 @@ void main() {
       await showPushed(tester, onOpenGame: (_, gameId) => opened.add(gameId));
       final l10n = l10nOf(tester);
 
+      final title = find.byKey(CollectionEntryScreen.titleLinkKey);
+      final node = tester.widget<InkWell>(title).focusNode!..requestFocus();
+      await tester.pump();
+
       await confirmRemove(tester);
-      await tapInView(tester, find.byKey(CollectionEntryScreen.gameDetailsKey));
+      await tapInView(tester, title);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
 
       expect(opened, isEmpty);
+      // A tap on Remove gives it no focus here, so the title's is parked.
+      expect(node.hasPrimaryFocus, isFalse);
       expect(
-        find.semantics
-            .byLabel(l10n.collectionEntryGameDetails)
-            .evaluate()
-            .single,
+        tester.getSemantics(title),
         // Disabled, since the removal, not its own press, holds it (#1191).
         isSemantics(
-          isButton: true,
+          label: 'Wingspan',
+          hint: l10n.collectionEntryTitleLinkHint,
+          isLink: true,
           hasEnabledState: true,
           isEnabled: false,
-          isFocusable: false,
+          isFocused: true,
           hasTapAction: false,
         ),
       );
@@ -2431,12 +2446,12 @@ void main() {
     ) async {
       await showThree(tester, game: true);
       await tester.ensureVisible(
-        find.byKey(CollectionEntryScreen.gameDetailsKey),
+        find.byKey(CollectionEntryScreen.titleLinkKey),
       );
       focusOf(
         tester,
-        CollectionEntryScreen.gameDetailsKey,
-        'Game details',
+        CollectionEntryScreen.titleLinkKey,
+        'Wingspan',
       ).requestFocus();
       await tester.pumpAndSettle();
       await openFromKey(tester, '2 edition');
@@ -2650,7 +2665,6 @@ void main() {
       '12 plays',
       'Last played Mar 14, 2026',
       comment,
-      'Game details',
     ]) {
       final finder = find.text(text);
       await tester.ensureVisible(finder);
@@ -2776,10 +2790,10 @@ void main() {
     }
 
     /// [showPushed] in [theme], over [item] (Wingspan, fully set, by
-    /// default), with "Game details" when [gameDetails].
+    /// default), with the title a link to the game's page when [gameLink].
     Future<void> Function(WidgetTester, ThemeData) pushed({
       GameCollectionListItem? item,
-      bool gameDetails = false,
+      bool gameLink = false,
       List<CollectionCopy>? held,
     }) => (tester, theme) {
       if (held != null) copies.add(held);
@@ -2787,7 +2801,7 @@ void main() {
         tester,
         theme: theme,
         item: item,
-        onOpenGame: gameDetails ? (_, _) {} : null,
+        onOpenGame: gameLink ? (_, _) {} : null,
         onOpenCopy: held == null ? null : (_, _) {},
       );
     };
@@ -2888,7 +2902,7 @@ void main() {
 
     // Each field's empty value, quiet, and the way to the game's page.
     void expectEveryFieldEmpty() {
-      expect(find.byKey(CollectionEntryScreen.gameDetailsKey), findsOneWidget);
+      expect(find.byKey(CollectionEntryScreen.titleLinkKey), findsOneWidget);
       expect(find.text('No rating'), findsOneWidget);
       expect(find.text('No comment'), findsOneWidget);
     }
@@ -2899,8 +2913,8 @@ void main() {
     }
 
     auditScreen(
-      'ready, every field empty, with Game details',
-      pump: pushed(item: bareRow(), gameDetails: true),
+      'ready, every field empty, with the title a link',
+      pump: pushed(item: bareRow(), gameLink: true),
       arrange: (tester) async => expectEveryFieldEmpty(),
     );
 
@@ -2908,7 +2922,7 @@ void main() {
     // tall enough to hold it. The scrolled-under bar is audited below.
     auditScreen(
       'ready, every field empty, whole page',
-      pump: pushed(item: bareRow(), gameDetails: true),
+      pump: pushed(item: bareRow(), gameLink: true),
       arrange: (tester) async {
         expectEveryFieldEmpty();
         await useWholePage(tester);
@@ -2922,7 +2936,7 @@ void main() {
       pump: pushed(),
       arrange: (tester) async {
         expectEveryFieldSet();
-        expect(find.byKey(CollectionEntryScreen.gameDetailsKey), findsNothing);
+        expect(find.byKey(CollectionEntryScreen.titleLinkKey), findsNothing);
       },
     );
 
@@ -2930,7 +2944,7 @@ void main() {
     // the bar keeps no tint (#802), so Edit and Remove hold 4.5:1 on it.
     auditScreen(
       'ready, scrolled to the end',
-      pump: pushed(gameDetails: true),
+      pump: pushed(gameLink: true),
       arrange: (tester) async {
         expectEveryFieldSet();
         await scrollPageToEnd(tester);
@@ -2942,11 +2956,11 @@ void main() {
     // tall enough to hold it, with nothing scrolled under the app bar.
     auditScreen(
       'ready, every field set, whole page',
-      pump: pushed(gameDetails: true),
+      pump: pushed(gameLink: true),
       arrange: (tester) async {
         expectEveryFieldSet();
         expect(
-          find.byKey(CollectionEntryScreen.gameDetailsKey),
+          find.byKey(CollectionEntryScreen.titleLinkKey),
           findsOneWidget,
         );
         await useWholePage(tester);
@@ -2967,7 +2981,7 @@ void main() {
     // page below audits what is left under the fold.
     auditScreen(
       'ready, its copies, scrolled to the reach line',
-      pump: pushed(gameDetails: true, held: twoCopies),
+      pump: pushed(gameLink: true, held: twoCopies),
       arrange: (tester) async {
         expectCopies();
         await scrollToReach(tester);
@@ -2981,7 +2995,7 @@ void main() {
 
     auditScreen(
       'ready, its copies, whole page',
-      pump: pushed(gameDetails: true, held: twoCopies),
+      pump: pushed(gameLink: true, held: twoCopies),
       arrange: (tester) async {
         expectCopies();
         await useWholePage(tester);
@@ -3009,10 +3023,10 @@ void main() {
       },
     );
 
-    // Remove says so, and Edit, "Game details" and the copies wait.
+    // Remove says so, and Edit, the title's link and the copies wait.
     auditScreen(
       'removing',
-      pump: pushed(gameDetails: true, held: twoCopies),
+      pump: pushed(gameLink: true, held: twoCopies),
       arrange: (tester) async {
         holdRemoval();
         await confirmRemove(tester);
@@ -3029,7 +3043,7 @@ void main() {
 
     auditScreen(
       'removing, whole page',
-      pump: pushed(gameDetails: true, held: twoCopies),
+      pump: pushed(gameLink: true, held: twoCopies),
       arrange: (tester) async {
         await useWholePage(tester);
         expectWholePage(tester);
@@ -3060,7 +3074,7 @@ void main() {
 
     auditScreen(
       'a failed removal, whole page',
-      pump: pushed(gameDetails: true, held: twoCopies),
+      pump: pushed(gameLink: true, held: twoCopies),
       arrange: (tester) async {
         await useWholePage(tester);
         expectWholePage(tester);

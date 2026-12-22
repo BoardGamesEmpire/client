@@ -1,11 +1,13 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:ui/src/focus/bge_focus_park.dart';
 import 'package:ui/src/focus/bge_focus_ring.dart';
 import 'package:ui/src/focus/bge_pointer_focus.dart';
 import 'package:ui_tokens/ui_tokens.dart';
 
-/// A pop-up's title as the link to its game's page (#798, #1279): drawn in
-/// the primary colour and underlined, so it reads as a link by its line as
+/// A title as the link to its game's page (#798, #1279): a pop-up's, or the
+/// body title of a page whose app bar has none (#1207). Drawn in the primary
+/// colour and underlined, so it reads as a link by its line as
 /// well as its colour, and heard as the heading and as a link. Wherever a
 /// screen names a game and would offer a button to open the game's page,
 /// the title is this link and there is no button (`STYLE_GUIDE.md` §4,
@@ -19,7 +21,8 @@ import 'package:ui_tokens/ui_tokens.dart';
 /// on the web and the desktops, a node has one role and a heading wins over
 /// a link, which would leave no way to the page: there a level-1 heading
 /// holds the link, as HTML's `<h1><a>` does. A pop-up is a page of its own,
-/// so its title is 1 (#1101). The desktops don't voice the level yet, so
+/// so its title is 1, as is the body title of a page whose app bar has none
+/// (#1101). The desktops don't voice the level yet, so
 /// there the link is heard without the heading. [semanticsHint], where
 /// given, says where the link goes.
 ///
@@ -35,8 +38,15 @@ import 'package:ui_tokens/ui_tokens.dart';
 /// press draws neither the ring nor the ink's focus tint
 /// ([BgePointerFocus]).
 ///
-/// It takes no focus from a tap: the page it opens removes the pop-up, so
-/// focus goes back to what opened the pop-up, never to the title.
+/// It takes no focus from a tap: over a pop-up, the page it opens removes the
+/// pop-up, so focus goes back to what opened that, never to the title.
+///
+/// With no [onOpen] it is a disabled link, for a page that can't open for now,
+/// as while a removal is about to close the screen (#1207): it stays in place,
+/// in the disabled colour and still underlined, takes no press, and reads as
+/// not enabled. A [BgeFocusPark] keeps the focus it had in its place until it
+/// is available again. Where there is no page to open at all, the title is
+/// plain text instead.
 class BgeTitleLink extends StatefulWidget {
   /// Creates the link [title], which calls [onOpen].
   const BgeTitleLink({
@@ -55,8 +65,8 @@ class BgeTitleLink extends StatefulWidget {
   /// the style of the text around it.
   final TextStyle? style;
 
-  /// Opens the game's page.
-  final VoidCallback onOpen;
+  /// Opens the game's page, or null while it can't be opened for now.
+  final VoidCallback? onOpen;
 
   /// What a screen reader hears after the title, saying where it goes.
   final String? semanticsHint;
@@ -90,7 +100,10 @@ class _BgeTitleLinkState extends State<BgeTitleLink>
   Widget build(BuildContext context) {
     final tokens = BgeTokens.of(context);
     final scheme = Theme.of(context).colorScheme;
-    final colour = MediaQuery.highContrastOf(context)
+    final open = widget.onOpen;
+    final colour = open == null
+        ? Theme.of(context).disabledColor
+        : MediaQuery.highContrastOf(context)
         ? scheme.onSurface
         : scheme.primary;
     // Read here, above the link's Material, which sets a default of its own.
@@ -115,42 +128,51 @@ class _BgeTitleLinkState extends State<BgeTitleLink>
         header: !_headingHoldsLink,
         headingLevel: _headingHoldsLink ? null : 1,
         link: true,
+        // Disabled, the merged node says so itself, for the text-contrast
+        // check (#1123).
+        enabled: open == null ? false : null,
         hint: widget.semanticsHint,
-        child: BgeFocusRing(
-          borderRadius: radius,
-          suppressed: pointerFocus,
-          builder: (context, onFocusChange) => Material(
-            type: MaterialType.transparency,
-            child: InkWell(
-              key: widget.linkKey,
-              focusNode: _focusNode,
-              onTapDown: (details) => notePointerPress(details.kind),
-              onTap: widget.onOpen,
-              onFocusChange: onFocusChange,
-              // The theme's tint, with no strength while the focus is a
-              // pointer's.
-              focusColor: pointerFocusColor,
-              borderRadius: radius,
-              child: ConstrainedBox(
-                constraints: BoxConstraints(
-                  // The strip moved into the margin takes no press, so it
-                  // comes on top of the width that does.
-                  minWidth: tokens.minTapTarget + inset.left,
-                  minHeight: tokens.minTapTarget,
-                ),
-                child: Padding(
-                  padding: inset,
-                  child: Align(
-                    alignment: AlignmentDirectional.centerStart,
-                    widthFactor: 1,
-                    child: Text(
-                      widget.title,
-                      // The ring and the ink hug the words, not the line.
-                      textWidthBasis: TextWidthBasis.longestLine,
-                      style: style.copyWith(
-                        color: colour,
-                        decoration: TextDecoration.underline,
-                        decorationColor: colour,
+        child: BgeFocusPark(
+          child: BgeFocusRing(
+            borderRadius: radius,
+            suppressed: pointerFocus,
+            builder: (context, onFocusChange) => Material(
+              type: MaterialType.transparency,
+              child: InkWell(
+                key: widget.linkKey,
+                focusNode: _focusNode,
+                // Null too while disabled: the ink counts it as a handler, and
+                // would stay a focus stop for it.
+                onTapDown: open == null
+                    ? null
+                    : (details) => notePointerPress(details.kind),
+                onTap: open,
+                onFocusChange: onFocusChange,
+                // The theme's tint, with no strength while the focus is a
+                // pointer's.
+                focusColor: pointerFocusColor,
+                borderRadius: radius,
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(
+                    // The strip moved into the margin takes no press, so it
+                    // comes on top of the width that does.
+                    minWidth: tokens.minTapTarget + inset.left,
+                    minHeight: tokens.minTapTarget,
+                  ),
+                  child: Padding(
+                    padding: inset,
+                    child: Align(
+                      alignment: AlignmentDirectional.centerStart,
+                      widthFactor: 1,
+                      child: Text(
+                        widget.title,
+                        // The ring and the ink hug the words, not the line.
+                        textWidthBasis: TextWidthBasis.longestLine,
+                        style: style.copyWith(
+                          color: colour,
+                          decoration: TextDecoration.underline,
+                          decorationColor: colour,
+                        ),
                       ),
                     ),
                   ),

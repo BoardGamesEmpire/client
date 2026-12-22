@@ -5,7 +5,14 @@ import 'package:bge_test_support/domain.dart';
 import 'package:bge_test_support/session.dart';
 import 'package:bloc_test/bloc_test.dart';
 import 'package:flutter/material.dart'
-    show BottomSheet, Dialog, ListTile, Navigator, OutlinedButton, Scrollable;
+    show
+        BottomSheet,
+        Dialog,
+        InkWell,
+        ListTile,
+        Navigator,
+        OutlinedButton,
+        Scrollable;
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:game_catalog/game_catalog.dart';
@@ -628,7 +635,7 @@ void main() {
       expect(find.byType(CollectionEntryScreen), findsNothing);
     });
 
-    testWidgets('game details opens the game when there is a catalog', (
+    testWidgets('the title opens the game when there is a catalog', (
       tester,
     ) async {
       await pumpHome(tester, withSender: true, games: _EmptyCatalog());
@@ -637,28 +644,28 @@ void main() {
       await tester.pumpAndSettle();
 
       await tester.ensureVisible(
-        find.byKey(CollectionEntryScreen.gameDetailsKey),
+        find.byKey(CollectionEntryScreen.titleLinkKey),
       );
-      await tester.tap(find.byKey(CollectionEntryScreen.gameDetailsKey));
+      await tester.tap(find.byKey(CollectionEntryScreen.titleLinkKey));
       await tester.pumpAndSettle();
 
       expect(find.byType(GameDetailScreen), findsOneWidget);
     });
 
     // The router's page is there a frame after the push (#1189).
-    testWidgets('game details pressed again before it is up opens it once, '
+    testWidgets('the title pressed again before its page is up opens it once, '
         'and Back returns to the entry', (tester) async {
       await pumpHome(tester, withSender: true, games: _EmptyCatalog());
       await openTheList(tester);
       await tester.tap(find.byKey(GameCollectionListScreen.rowKey('e-1')));
       await tester.pumpAndSettle();
-      final button = find.byKey(CollectionEntryScreen.gameDetailsKey);
-      await tester.ensureVisible(button);
+      final link = find.byKey(CollectionEntryScreen.titleLinkKey);
+      await tester.ensureVisible(link);
       await tester.pumpAndSettle();
 
-      await tester.tap(button);
-      await tester.tap(button);
-      final press = tester.widget<OutlinedButton>(button).onPressed!;
+      await tester.tap(link);
+      await tester.tap(link);
+      final press = tester.widget<InkWell>(link).onTap!;
       // And in the frame it comes in.
       await tester.pump();
       press();
@@ -674,7 +681,7 @@ void main() {
       expect(find.byType(CollectionEntryScreen), findsOneWidget);
     });
 
-    testWidgets('offers no game details where there is no catalog', (
+    testWidgets('the title is no link where there is no catalog', (
       tester,
     ) async {
       await pumpHome(tester, withSender: true);
@@ -684,7 +691,7 @@ void main() {
 
       expect(find.byType(CollectionEntryScreen), findsOneWidget);
       expect(
-        find.byKey(CollectionEntryScreen.gameDetailsKey, skipOffstage: false),
+        find.byKey(CollectionEntryScreen.titleLinkKey, skipOffstage: false),
         findsNothing,
       );
     });
