@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:analytics/analytics.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -50,13 +51,15 @@ import 'package:ui_tokens/ui_tokens.dart';
 ///
 /// [repository] and [sender] must be the active session's. The caller
 /// resolves them per use: one held across a session change is disposed, and
-/// throws. [session] is the lease of that same session, taken at the press.
-/// The add is sent through [sender] at once.
+/// throws. [session] is the lease of that same session, taken at the press,
+/// and [analytics] records for it (#976). The add is sent through [sender] at
+/// once.
 Future<CollectionSync?> showAddToCollectionSheet(
   BuildContext context, {
   required GameCollectionRepository repository,
   required SyncOperationSender sender,
   required SessionLease session,
+  required AnalyticsRecorder analytics,
   required Game game,
   required List<CollectionAddOption> options,
   String? platformGameId,
@@ -80,7 +83,11 @@ Future<CollectionSync?> showAddToCollectionSheet(
   final l10n = GameCollectionLocalizations.of(context);
   // Held here rather than by the sheet, so an add still running when the
   // sheet is dismissed settles and says so.
-  final bloc = AddToCollectionBloc(repository: repository, sender: sender);
+  final bloc = AddToCollectionBloc(
+    repository: repository,
+    sender: sender,
+    analytics: analytics,
+  );
   try {
     await showBgePopup<void>(
       context,

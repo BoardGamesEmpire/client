@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:bge_test_support/analytics.dart';
 import 'package:bge_test_support/session.dart';
 import 'package:bge_test_support/widgets.dart';
 import 'package:flutter/material.dart';
@@ -94,6 +95,7 @@ void main() {
       entryId: 'gc_1',
       corrections: corrections,
       onOpenPastCopy: (_, copy) => opened.add(copy),
+      analytics: noAnalytics,
     ),
   );
 
@@ -189,6 +191,7 @@ void main() {
           sender: _MockSender(),
           session: FakeSessionLease(),
           entryId: 'gc_1',
+          analytics: noAnalytics,
         ),
       ),
     );
@@ -307,6 +310,7 @@ void main() {
                 ),
               ),
             ),
+            analytics: noAnalytics,
           ),
         ),
       );

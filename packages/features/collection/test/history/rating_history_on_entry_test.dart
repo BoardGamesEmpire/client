@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:ui' show Tristate;
 
+import 'package:bge_test_support/analytics.dart';
 import 'package:bge_test_support/session.dart';
 import 'package:bge_test_support/widgets.dart';
 import 'package:flutter/material.dart';
@@ -61,6 +62,7 @@ void main() {
       session: FakeSessionLease(),
       entryId: 'gc_1',
       onOpenRatingHistory: offers ? (_, id) => opened.add(id) : null,
+      analytics: noAnalytics,
     ),
   );
 

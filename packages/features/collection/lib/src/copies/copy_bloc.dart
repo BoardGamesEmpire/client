@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:analytics/analytics.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:game_collection/src/copies/copy_event.dart';
 import 'package:game_collection/src/copies/copy_state.dart';
@@ -107,6 +108,7 @@ class CopyBloc extends Bloc<CopyEvent, CopyState> {
     required this._repository,
     required this._remote,
     required this._sender,
+    required this._analytics,
     required String entryId,
     required this._copyId,
     Stream<Hydration>? hydration,
@@ -162,6 +164,7 @@ class CopyBloc extends Bloc<CopyEvent, CopyState> {
   final GameCollectionRepository _repository;
   final GameCollectionRemoteDataSource _remote;
   final SyncOperationSender _sender;
+  final AnalyticsRecorder _analytics;
   final Future<bool> Function()? _confirmSession;
 
   /// Reads the collection again, in a pass that starts after the call. Null
@@ -602,6 +605,16 @@ class CopyBloc extends Bloc<CopyEvent, CopyState> {
     CollectionSync? sync,
   }) async {
     final left = await _hasLeft(item.entry);
+    // The game left with its last copy (#976). No `sync` means nothing was
+    // queued: the copy had been removed already.
+    if (left && sync != null && sync != CollectionSync.refused) {
+      _analytics.record(
+        () => CollectionGameRemoved(
+          platformGameId: item.entry.platformGameId,
+          medium: item.entry.medium,
+        ),
+      );
+    }
     emit(
       state.withAction(CopyAction.removed, sync: sync, leftCollection: left),
     );

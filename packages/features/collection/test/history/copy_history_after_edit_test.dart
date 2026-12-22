@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:bge_test_support/analytics.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -54,6 +55,7 @@ void main() {
     copyId: 'c1',
     closeWithEntry: (_) => fail('nothing is removed here'),
     corrections: corrections,
+    analytics: noAnalytics,
   );
 
   group('an edit of a copy gone elsewhere, its sheet up', () {
@@ -305,6 +307,7 @@ void main() {
         copyId: 'c1',
         closeWithEntry: (_) => fail('nothing is removed here'),
         corrections: corrections,
+        analytics: noAnalytics,
       ),
     );
     expect(find.text('Version 1 of 1'), findsOneWidget);

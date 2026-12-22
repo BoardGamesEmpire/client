@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:bge_test_support/analytics.dart';
 import 'package:bge_test_support/widgets.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -98,6 +99,7 @@ void main() {
         ..pop()
         ..pop();
     },
+    analytics: noAnalytics,
   );
 
   /// The copy's page over its entry's, over a list.
@@ -928,9 +930,11 @@ void main() {
                 closeWithEntry: (context) => Navigator.of(context)
                   ..pop()
                   ..pop(),
+                analytics: noAnalytics,
               ),
             ),
           ),
+          analytics: noAnalytics,
         ),
       );
       await stored.settle(tester);
@@ -1091,6 +1095,7 @@ void main() {
             sender: h.sender,
             session: h.lease,
             entryId: added.entry.id,
+            analytics: noAnalytics,
           ),
         );
         await stored.settle(tester);

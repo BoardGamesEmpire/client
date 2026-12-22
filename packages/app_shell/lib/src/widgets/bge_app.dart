@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:analytics/analytics.dart';
 import 'package:api_keys/api_keys.dart';
 import 'package:app_shell/l10n/shell_localizations.dart';
 import 'package:app_shell/src/admin/admin_section.dart';
@@ -365,6 +366,7 @@ class _BgeAppState extends State<BgeApp> {
   /// Diagnostics for route builders that degrade to a placeholder because
   /// the composition cannot back them (#189).
   static final BgeLogger _log = BgeLogger('bge.shell.router');
+  static final BgeLogger _analyticsLog = BgeLogger('bge.shell.analytics');
 
   /// The #76 review slot: non-null while the user is on the full review &
   /// redaction surface for the pending crash draft. Held at the widget
@@ -2720,6 +2722,7 @@ class _BgeAppState extends State<BgeApp> {
       repository: container.get<GameCollectionRepository>(),
       sender: container.get<SyncOperationSender>(),
       session: _sessionLease(container),
+      analytics: _analytics(container),
       entryId: entryId,
       hydration: container.isRegistered<GameCollectionHydrationStatus>()
           ? container.get<GameCollectionHydrationStatus>().watch()
@@ -2809,6 +2812,7 @@ class _BgeAppState extends State<BgeApp> {
       remote: container.get<GameCollectionRemoteDataSource>(),
       sender: container.get<SyncOperationSender>(),
       session: _sessionLease(container),
+      analytics: _analytics(container),
       entryId: entryId,
       copyId: copyId,
       closeWithEntry: _closeCopyAndEntry,
@@ -2903,6 +2907,7 @@ class _BgeAppState extends State<BgeApp> {
             repository: current.get<GameCollectionRepository>(),
             sender: current.get<SyncOperationSender>(),
             session: _sessionLease(current),
+            analytics: _analytics(current),
             game: game,
             options: options,
             platformGameId: platformGameId,
@@ -2972,6 +2977,24 @@ class _BgeAppState extends State<BgeApp> {
     return container.isRegistered<UserSessionScope>()
         ? const _NoSessionLease()
         : const UnscopedSessionLease();
+  }
+
+  /// Records what [container]'s user does, until their session ends (#976).
+  /// The service is the device's, and a composition without one records
+  /// nothing.
+  AnalyticsRecorder _analytics(DependencyContainer container) {
+    final session = _sessionLease(container);
+    return AnalyticsRecorder(
+      service:
+          _rootService<AnalyticsService>() ?? const DisabledAnalyticsService(),
+      isLive: () => session.isLive,
+      // The type alone: an [ArgumentError] prints the value it refused.
+      onError: (error, stackTrace) => _analyticsLog.warn(
+        'Could not record an analytics event',
+        stackTrace: stackTrace,
+        context: {'error': '${error.runtimeType}'},
+      ),
+    );
   }
 
   /// The games cache (#42): the user-session [GameRepository], or null where

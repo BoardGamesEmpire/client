@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:bge_test_support/analytics.dart';
 import 'package:bge_test_support/session.dart';
 import 'package:bge_test_support/widgets.dart';
 import 'package:di/di.dart';
@@ -144,9 +145,11 @@ void main() {
                                           Navigator.of(context)
                                             ..pop()
                                             ..pop(),
+                                      analytics: noAnalytics,
                                     ),
                                   ),
                                 ),
+                            analytics: noAnalytics,
                           ),
                         ),
                       ),

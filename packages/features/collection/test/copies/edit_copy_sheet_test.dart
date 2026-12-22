@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:bge_test_support/analytics.dart';
 import 'package:bge_test_support/session.dart';
 import 'package:bge_test_support/widgets.dart';
 import 'package:flutter/material.dart';
@@ -103,6 +104,7 @@ void main() {
     copyId: 'c1',
     closeWithEntry: (_) => fail('nothing is removed here'),
     refresh: () async => refreshes++,
+    analytics: noAnalytics,
   );
 
   Future<void> openPage(
@@ -1667,6 +1669,7 @@ void main() {
           entryId: 'gc_1',
           copyId: 'c1',
           closeWithEntry: (_) => fail('nothing is removed here'),
+          analytics: noAnalytics,
         ),
       );
       await stored.settle(tester);
