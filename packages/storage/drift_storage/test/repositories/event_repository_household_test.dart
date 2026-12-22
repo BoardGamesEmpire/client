@@ -1,4 +1,4 @@
-import 'package:drift/drift.dart' show Value;
+import 'package:drift/drift.dart' show BooleanExpressionOperators, Value;
 import 'package:drift_storage/drift_storage_native.dart'
     show inMemoryServerDatabase;
 import 'package:drift_storage/src/databases/server_database.dart';
@@ -31,9 +31,13 @@ void main() {
     clock: _clock,
   );
 
-  setUp(() {
+  setUp(() async {
     db = inMemoryServerDatabase();
     a = repoFor(_kUserA);
+    for (final user in [_kUserA, _kUserB]) {
+      await seedMembership(db, user);
+      await seedMembership(db, user, householdId: 'household-2');
+    }
   });
 
   tearDown(() => db.close());
@@ -404,4 +408,65 @@ void main() {
       expect([for (final o in items.last.single.occurrences) o.id], ['e-1-o2']);
     },
   );
+
+  group('a page in flight while the user left the household (#779)', () {
+    // B is a member throughout: the page is A's, so only A's membership
+    // counts.
+    Future<void> leave() => (db.delete(
+      db.householdMembersTable,
+    )..where((t) => t.userId.equals(_kUserA))).go();
+
+    test('writes nothing', () async {
+      final ticket = a.readTicket();
+      await leave();
+
+      await a.cacheEvents(
+        [testSnapshot('e-1')],
+        source: EventAccessSource.household,
+        ticket: ticket,
+      );
+
+      expect(await a.getEvent('e-1'), isNull);
+      expect(await db.select(db.eventsTable).get(), isEmpty);
+    });
+
+    test('leaves an event the user attends as it was', () async {
+      await a.cacheEvent(
+        testSnapshot('e-1'),
+        source: EventAccessSource.attending,
+        ticket: a.readTicket(),
+      );
+      await leave();
+
+      await a.cacheEvents(
+        [testSnapshot('e-1', title: 'Renamed')],
+        source: EventAccessSource.household,
+        ticket: a.readTicket(),
+      );
+
+      expect((await a.getEvent('e-1'))!.event.title, 'Game night');
+      final access = await db.select(db.eventAccessTable).get();
+      expect(access.map((r) => r.source), ['attending']);
+    });
+
+    test('keeps out no other household the user is still in', () async {
+      await (db.delete(db.householdMembersTable)..where(
+            (t) =>
+                t.userId.equals(_kUserA) & t.householdId.equals('household-1'),
+          ))
+          .go();
+
+      await a.cacheEvents(
+        [
+          testSnapshot('e-1'),
+          testSnapshot('e-2', householdId: 'household-2'),
+        ],
+        source: EventAccessSource.household,
+        ticket: a.readTicket(),
+      );
+
+      expect(await listed('household-1'), isEmpty);
+      expect(await listed('household-2'), ['e-2']);
+    });
+  });
 }

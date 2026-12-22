@@ -10,6 +10,7 @@ import 'package:models/domain.dart';
 import 'package:network_interface/network_interface.dart';
 import 'package:observability/observability.dart';
 
+import '../support/cached_membership.dart';
 import '../support/fake_event_remote.dart';
 
 class _MockEventRepository extends Mock implements EventRepository {}
@@ -647,8 +648,13 @@ void main() {
     late ServerDatabase db;
     late EventRepositoryImpl repository;
 
-    setUp(() {
+    setUp(() async {
       db = inMemoryServerDatabase();
+      await cacheMembership(
+        db,
+        userId: _kUserId,
+        householdId: _kHousehold,
+      );
       repository = EventRepositoryImpl(
         db,
         userId: _kUserId,

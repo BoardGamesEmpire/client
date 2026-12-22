@@ -31,7 +31,12 @@ void main() {
     clock: _clock,
   );
 
-  setUp(() => db = inMemoryServerDatabase());
+  setUp(() async {
+    db = inMemoryServerDatabase();
+    for (final user in [_kB, _kG]) {
+      await seedMembership(db, user);
+    }
+  });
   tearDown(() => db.close());
 
   List<EventAttendee> roster(List<String> users) => [

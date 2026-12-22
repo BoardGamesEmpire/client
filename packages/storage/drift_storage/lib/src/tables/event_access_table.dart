@@ -18,7 +18,8 @@ import 'package:drift_storage/src/tables/event_table.dart';
 ///   only the signed-in user's: their list speaks for their own attendance,
 ///   not anyone else's. A `GET /events/:id` the user made writes a `read` row,
 ///   which that purge leaves alone. A household's list writes `household`
-///   rows (#503), which only its own purge removes.
+///   rows (#503), which only its own purge removes, and the user leaving the
+///   household (#779).
 /// - **An `attending` row keeps the list's answer (#667), and a `household`
 ///   row its list's (#503).** Each list carries the user's own attendance on
 ///   every row, and its pass writes it here, on the row it already writes for
@@ -75,6 +76,12 @@ class EventAccessTable extends Table {
   /// until their next detail read, though the server still shows it. A
   /// household's purge leaves it, as a household's list says nothing of the
   /// roster.
+  ///
+  /// Leaving the household clears it too (#779), on every event of it: the
+  /// server may have shown the user the roster as a member. A detail read in
+  /// flight while they left can set it again, or cache the event again with a
+  /// `read` row. That isn't stopped, since the server may still serve them the
+  /// event. Their next detail read corrects both.
   BoolColumn get rosterShown => boolean().withDefault(const Constant(false))();
 
   @override
@@ -95,5 +102,6 @@ const String eventAccessSourceRead = 'read';
 
 /// The source of an access row a household's event list wrote (#503): an
 /// event the household showed the user. Only that household's purge removes
-/// it, and only from the signed-in user's rows.
+/// it, from the signed-in user's rows, and a user leaving the household, from
+/// theirs (#779).
 const String eventAccessSourceHousehold = 'household';

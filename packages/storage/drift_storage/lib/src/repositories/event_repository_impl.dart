@@ -4,6 +4,7 @@ import 'package:cuid2/cuid2.dart';
 import 'package:drift/drift.dart';
 import 'package:drift_storage/src/databases/server_database.dart';
 import 'package:drift_storage/src/repositories/cache_tickets.dart';
+import 'package:drift_storage/src/repositories/event_cache_access.dart';
 import 'package:drift_storage/src/repositories/outstanding_creates.dart';
 import 'package:drift_storage/src/repositories/queued_discard.dart';
 import 'package:drift_storage/src/repositories/stored_enum_name.dart';
@@ -304,8 +305,9 @@ class EventRepositoryImpl with WatchDisposal implements EventRepository {
   /// savepoint.
   ///
   /// Returns the ids whose details it wrote: [snapshots]' less the
-  /// queue-owned ones, those held as removed, and those a newer copy has
-  /// written the details of (#589).
+  /// queue-owned ones, those held as removed, those a newer copy has
+  /// written the details of (#589), and, from a household's list, those of a
+  /// household the user has left (#779).
   Future<Set<String>> _writeSnapshots(
     List<EventSnapshot> snapshots,
     EventAccessSource source,
@@ -319,9 +321,19 @@ class EventRepositoryImpl with WatchDisposal implements EventRepository {
 
     return _db.transaction(() async {
       final owned = await _queueOwnedIds(named.keys);
+      // A household's page, in flight while the user left it, writes nothing:
+      // leaving took these events (#779). Checked here, in the transaction
+      // that writes, against the row that leaving deletes, so it holds
+      // whichever repository or browser tab the user left in.
+      final joined = source == EventAccessSource.household
+          ? await _joinedHouseholds()
+          : null;
       final byId = {
         for (final entry in named.entries)
-          if (!owned.contains(entry.key)) entry.key: entry.value,
+          if (!owned.contains(entry.key) &&
+              (joined == null ||
+                  joined.contains(entry.value.event.householdId)))
+            entry.key: entry.value,
       };
       if (byId.isEmpty) return const <String>{};
 
@@ -674,6 +686,17 @@ class EventRepositoryImpl with WatchDisposal implements EventRepository {
           .add(row.read(dates.id)!);
     }
     return cached;
+  }
+
+  /// The households this user has a cached membership of.
+  Future<Set<String>> _joinedHouseholds() async {
+    final members = _db.householdMembersTable;
+    final query = _db.selectOnly(members)
+      ..addColumns([members.householdId])
+      ..where(members.userId.equals(_userId));
+    return {
+      for (final row in await query.get()) row.read(members.householdId)!,
+    };
   }
 
   /// Which of [eventIds] are cached with local changes the server has not
@@ -1455,7 +1478,7 @@ class EventRepositoryImpl with WatchDisposal implements EventRepository {
     await (_db.delete(
       _db.eventAccessTable,
     )..where((a) => a.eventId.isInQuery(localOnly))).go();
-    await _deleteUnreachable({localId});
+    await deleteUnreachableEvents(_db, {localId});
   }
 
   /// Deletes the cached event [id] with its occurrences, roster, policy, its
@@ -1467,7 +1490,7 @@ class EventRepositoryImpl with WatchDisposal implements EventRepository {
     await (_db.delete(
       _db.eventAccessTable,
     )..where((a) => a.eventId.equals(id))).go();
-    await _deleteUnreachable({id});
+    await deleteUnreachableEvents(_db, {id});
   }
 
   /// [roster], a create's answer, with each account's name and avatar taken
@@ -1591,7 +1614,7 @@ class EventRepositoryImpl with WatchDisposal implements EventRepository {
         _db.eventAttendeesTable,
       )..where((t) => t.userId.equals(_userId) & t.eventId.isIn(purged))).go();
 
-      await _deleteUnreachable(purged);
+      await deleteUnreachableEvents(_db, purged);
       return purged;
     });
   }
@@ -1630,7 +1653,7 @@ class EventRepositoryImpl with WatchDisposal implements EventRepository {
           ))
           .go();
 
-      await _deleteUnreachable(purged);
+      await deleteUnreachableEvents(_db, purged);
       return purged;
     });
   }
@@ -1702,7 +1725,7 @@ class EventRepositoryImpl with WatchDisposal implements EventRepository {
         _db.eventAttendeesTable,
       )..where((t) => t.userId.equals(_userId) & t.eventId.equals(id))).go();
 
-      await _deleteUnreachable({id});
+      await deleteUnreachableEvents(_db, {id});
       // Kept for the session, at the ticket of the read that was refused: a
       // copy read before it, landing later, does not bring the event back
       // (#589). Only now that it forgot: one the generation check refused
@@ -2088,31 +2111,6 @@ class EventRepositoryImpl with WatchDisposal implements EventRepository {
         .write(_answerToCompanion(EventAttendance.fromAttendee(attendee)));
   }
 
-  /// Deletes each of [eventIds] that no user, by any source, has an access
-  /// row for any longer, with its occurrences, roster, policy and its dates'
-  /// rules: an event no read can reach.
-  ///
-  /// The children go first, for their foreign keys, none of which cascades.
-  /// This is the only delete of an `events` row, so every child table is
-  /// cleared here. Run inside the transaction that removed the access.
-  Future<void> _deleteUnreachable(Set<String> eventIds) async {
-    await (_db.delete(
-      _db.eventOccurrencesTable,
-    )..where((t) => _unreachable(t.eventId, eventIds))).go();
-    await (_db.delete(
-      _db.eventAttendeesTable,
-    )..where((t) => _unreachable(t.eventId, eventIds))).go();
-    await (_db.delete(
-      _db.eventPoliciesTable,
-    )..where((t) => _unreachable(t.eventId, eventIds))).go();
-    await (_db.delete(
-      _db.eventOccurrencePoliciesTable,
-    )..where((t) => _unreachable(t.eventId, eventIds))).go();
-    await (_db.delete(
-      _db.eventsTable,
-    )..where((t) => _unreachable(t.id, eventIds))).go();
-  }
-
   /// The events the cache says this user attends, less any carrying local
   /// changes, and only those created strictly after [newerThan] when it is
   /// given, each with its `generation`.
@@ -2186,21 +2184,6 @@ class EventRepositoryImpl with WatchDisposal implements EventRepository {
       for (final row in await query.get())
         row.read(t.id)!: row.read(t.generation)!,
     };
-  }
-
-  /// Whether [eventId] is one of [eventIds] that no user, by any source, has
-  /// an access row for any longer.
-  Expression<bool> _unreachable(
-    Expression<String> eventId,
-    Set<String> eventIds,
-  ) {
-    final access = _db.eventAccessTable;
-    return eventId.isIn(eventIds) &
-        eventId.isNotInQuery(
-          _db.selectOnly(access)
-            ..addColumns([access.eventId])
-            ..where(access.eventId.isIn(eventIds)),
-        );
   }
 
   // ── Reads ──────────────────────────────────────────────────────────────

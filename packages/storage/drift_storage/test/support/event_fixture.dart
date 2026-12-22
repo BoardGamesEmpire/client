@@ -1,3 +1,5 @@
+import 'package:drift/drift.dart';
+import 'package:drift_storage/src/databases/server_database.dart';
 import 'package:models/domain.dart';
 
 /// The event cache's model fixtures (#496), one copy for the whole package,
@@ -201,3 +203,35 @@ EventSnapshot testSnapshot(
   attendance: attendance,
   occurrencePolicies: occurrencePolicies,
 );
+
+/// Makes [userId] a member of [householdId], adding the household where it
+/// isn't cached. A household's event list is written only for a member of it
+/// (#779).
+Future<void> seedMembership(
+  ServerDatabase db,
+  String userId, {
+  String householdId = 'household-1',
+}) async {
+  await db
+      .into(db.householdsTable)
+      .insert(
+        HouseholdsTableCompanion.insert(
+          id: householdId,
+          name: 'Household $householdId',
+          createdAt: kFixtureEventInstant,
+          updatedAt: kFixtureEventInstant,
+        ),
+        mode: InsertMode.insertOrIgnore,
+      );
+  await db
+      .into(db.householdMembersTable)
+      .insert(
+        HouseholdMembersTableCompanion.insert(
+          id: 'member-$householdId-$userId',
+          userId: userId,
+          householdId: householdId,
+          createdAt: kFixtureEventInstant,
+          updatedAt: kFixtureEventInstant,
+        ),
+      );
+}

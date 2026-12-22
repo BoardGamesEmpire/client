@@ -17,10 +17,11 @@ enum EventAccessSource {
   read,
 
   /// The household list sent it to them: `GET /households/:id/events` (#503).
-  /// Only [EventRepository.purgeHouseholdEventsAbsentFrom] removes it, never
-  /// the `GET /events` purge. It keeps their answer too, as [attending] does,
-  /// for an event their list has yet to cache, but the `GET /events` purge
-  /// clears it: the list holds every event they answered.
+  /// Only [EventRepository.purgeHouseholdEventsAbsentFrom] removes it, and
+  /// their leaving the household (#779), never the `GET /events` purge. It
+  /// keeps their answer too, as [attending] does, for an event their list has
+  /// yet to cache, but the `GET /events` purge clears it: the list holds every
+  /// event they answered.
   household,
 }
 
@@ -143,6 +144,11 @@ enum EventAccessSource {
 /// pass purges against an empty set on any page. It removes the user's
 /// `household` access alone: their `attending` and `read` access and their
 /// roster row stay.
+///
+/// A user leaving a household takes its events with them (#779): the
+/// household cache, as it deletes their membership, removes their `household`
+/// access to its events and clears the record that a detail read showed them
+/// a roster. A household list page still in flight then writes nothing.
 abstract class EventRepository {
   /// A ticket for a read about to be sent (#589). Take it just before the
   /// request goes out, and pass it with that read's answer, to [cacheEvent],
@@ -194,7 +200,9 @@ abstract class EventRepository {
   /// #298 has it for households: it belongs to the sync queue until the
   /// server acknowledges it, and a server copy written over it would undo
   /// what the queue is about to send. Nothing of it is written, whatever the
-  /// snapshot says. A read after the flags clear writes it as any other.
+  /// snapshot says. A read after the flags clear writes it as any other. So
+  /// too a household list's row for a household the user has no cached
+  /// membership of: they left while its page was in flight (#779).
   ///
   /// [ticket] is the [readTicket] taken before the request that returned
   /// [snapshot] went out (#589). An event has four parts, each ordered by its
@@ -218,10 +226,10 @@ abstract class EventRepository {
   /// included.
   ///
   /// Returns whether it wrote the snapshot's details: false for an event it
-  /// left alone as queue-owned, or as removed after [ticket], and for one
-  /// whose details a copy read after [ticket] has written, judged in the
-  /// write's own transaction. The last may still write the rules, the
-  /// roster or the answer, and [watchEvent] answers with them.
+  /// left alone as queue-owned, as removed after [ticket], or as a left
+  /// household's, and for one whose details a copy read after [ticket] has
+  /// written, judged in the write's own transaction. The last may still write
+  /// the rules, the roster or the answer, and [watchEvent] answers with them.
   ///
   /// It doesn't say whether the dates' rules the snapshot carried were
   /// written: true may come without them, where one was saved since [ticket],

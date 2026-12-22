@@ -11,6 +11,7 @@ import 'package:interfaces/repositories.dart';
 import 'package:models/domain.dart';
 import 'package:network_interface/network_interface.dart';
 
+import '../support/cached_membership.dart';
 import '../support/fake_event_remote.dart';
 
 /// Answers each question from [answers], the last one repeating, and records
@@ -594,6 +595,8 @@ void main() {
   });
 
   group('the household events sync (#503)', () {
+    setUp(() => cacheMembership(db, userId: _kUserId, householdId: 'h-1'));
+
     test('registers a HouseholdEventsSync beside the refresher', () async {
       final rehydrator = _RecordingRehydrator();
       container.registerSingleton<SessionRehydrator>(rehydrator);
