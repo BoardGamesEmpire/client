@@ -2,8 +2,12 @@ import 'package:events/src/bloc/event_actions_bloc.dart';
 import 'package:events/src/bloc/event_actions_event.dart';
 import 'package:events/src/bloc/event_detail_bloc.dart';
 import 'package:events/src/bloc/event_detail_state.dart';
+import 'package:events/src/detail/event_actions.dart';
+import 'package:events/src/detail/event_date_actions.dart';
+import 'package:events/src/detail/event_date_outcome.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:models/domain.dart';
 
 /// What a write's re-check decided, once its dialog closed and any running
 /// read ended (#751).
@@ -104,4 +108,52 @@ Future<bool> sendDetailWrite<T extends Object>(
       actions.add(request);
       return true;
   }
+}
+
+/// Decides whether [action], on the date [occurrenceId] or null for an add,
+/// is sent against [state], the detail as it stands once the write's dialog
+/// has closed: the check the event's dates and a date's own page share
+/// (#506, #1302). [request] builds what is sent, from the event as [state]
+/// shows it, whose id a reconcile can have moved (#499).
+DetailWriteCheck checkDateWrite(
+  EventDetailReady state, {
+  required EventAction action,
+  required String? occurrenceId,
+  required DateTime Function() now,
+  required EventActionsEvent Function(EventSnapshot shown) request,
+}) {
+  // A sync can have cancelled the event while the dialog was open, and the
+  // server still takes an edit or a removal on a cancelled event
+  // (backend#956). Or taken the action from the viewer, and the server still
+  // takes a confirm, decline or cancel from an organizer (backend#979). The
+  // page already shows either, without the control, and its banner says the
+  // write was dropped, or a screen reader would hear nothing happen (#655).
+  final shown = state.detail.snapshot;
+  if (!takesDateWrites(shown.event) || !state.actions.contains(action)) {
+    return DropWrite(EventWriteDropped(action));
+  }
+
+  // Or the date can have passed while the dialog was open, and the server
+  // still takes a confirm on a passed date (backend#1005), so the clock is
+  // read again (#655). The page moved on as it passed, without the control.
+  // A date that changed meanwhile is checked the same way, and one gone
+  // meanwhile goes on to the server, whose answer says so.
+  final occurrence = occurrenceId == null
+      ? null
+      : shown.occurrences.where((o) => o.id == occurrenceId).firstOrNull;
+  if (occurrence != null) {
+    final at = now();
+    final offered = dateActionsFor(
+      shown.event,
+      occurrence,
+      state.actions,
+      now: at,
+    );
+    if (!offered.contains(action)) {
+      return DropWrite(
+        EventWriteDropped(action, reason: dropReasonOf(occurrence, at)),
+      );
+    }
+  }
+  return SendWrite(request(shown));
 }

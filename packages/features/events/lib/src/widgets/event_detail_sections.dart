@@ -2,7 +2,6 @@ import 'package:events/l10n/events_localizations.dart';
 import 'package:events/src/bloc/event_poll_state.dart';
 import 'package:events/src/date_rules/date_rules_controls.dart';
 import 'package:events/src/detail/event_actions.dart';
-import 'package:events/src/detail/event_date_actions.dart';
 import 'package:events/src/detail/event_live_date.dart';
 import 'package:events/src/detail/event_status_now.dart';
 import 'package:events/src/screens/event_detail_screen.dart';
@@ -479,22 +478,8 @@ class _OccurrenceEntry extends StatelessWidget {
     final label = _present(occurrence.label);
     final start = occurrence.startDate;
     final end = occurrence.endDate;
-    // A Confirmed date that is live, or has ended, says that in place of
-    // Confirmed (#1302): in words, so the colour of a live one only adds to
-    // them.
-    final liveState = occurrence.status == OccurrenceStatus.confirmed
-        ? liveStateAt(occurrence, now)
-        : OccurrenceLiveState.notOpen;
-    final endsAt = occurrence.endsAt;
-    final status =
-        liveStateLabel(
-          l10n,
-          liveState,
-          until: endsAt == null ? null : _moment(context, endsAt, day: now),
-        ) ??
-        (proposalHasPassed(occurrence, now)
-            ? l10n.eventsOccurrencePassed
-            : occurrenceStatusLabel(l10n, occurrence.status));
+    // In words, so the colour of a live one only adds to them (#1302).
+    final status = occurrenceStandingLabel(context, occurrence, now: now);
     final reason = occurrence.status == OccurrenceStatus.cancelled
         ? _present(occurrence.cancelReason)
         : null;
@@ -514,11 +499,16 @@ class _OccurrenceEntry extends StatelessWidget {
               : eventWhenLabel(context, start, now: now),
           style: theme.textTheme.bodyLarge,
         ),
-        if (end != null) Text(_until(context, l10n, start, end)),
+        if (end != null)
+          Text(
+            l10n.eventsDetailUntil(
+              eventMomentLabel(context, end, day: start, now: now),
+            ),
+          ),
         if (status != null)
           Text(
             status,
-            style: liveState == OccurrenceLiveState.live
+            style: isLiveAt(occurrence, now)
                 ? quiet?.copyWith(color: theme.colorScheme.primary)
                 : quiet,
           ),
@@ -552,30 +542,6 @@ class _OccurrenceEntry extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [row, poll],
     );
-  }
-
-  /// The end, as [_moment] says it beside the start: a multi-day date, or a
-  /// night past midnight, would otherwise seem to end before it starts.
-  String _until(
-    BuildContext context,
-    EventsLocalizations l10n,
-    DateTime? start,
-    DateTime end,
-  ) => l10n.eventsDetailUntil(_moment(context, end, day: start));
-
-  /// [instant] as the time of day where it falls on [day]'s local day, and as
-  /// a full date and time where it doesn't, or there is no [day].
-  String _moment(BuildContext context, DateTime instant, {DateTime? day}) {
-    final from = day?.toLocal();
-    final to = instant.toLocal();
-    final sameDay =
-        from != null &&
-        from.year == to.year &&
-        from.month == to.month &&
-        from.day == to.day;
-    return sameDay
-        ? eventTimeOfDayLabel(context, to)
-        : eventWhenLabel(context, to, now: now);
   }
 }
 

@@ -644,7 +644,10 @@ The pages that pin, and this list is where a new one is added:
   the whole screen, so it stays above the tabs, in the header (Tabs);
 - the Find people page, whose footer says how an action on a person the
   search found went: a friend request sent, withdrawn or accepted, on a
-  list of up to 20 people (#1212).
+  list of up to 20 people (#1212);
+- an event's date, whose footer says how opening, ending or reopening the
+  date, a check-in or an undo of one went, on a list of any length of who's
+  here (#1302);
 - another person's collection, whose footer says that reading the next
   page failed, an action on a list of any length (#540).
 

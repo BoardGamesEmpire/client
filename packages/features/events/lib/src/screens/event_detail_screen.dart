@@ -3986,44 +3986,13 @@ class _Dates extends StatelessWidget {
       // A read can have started while the dialog was open, and the write
       // waits for it to end (#589). The event is the detail's as it is then,
       // whose id a reconcile can have moved (#499).
-      check: (state, request) {
-        // A sync can have cancelled the event while the dialog was open, and
-        // the server still takes an edit or a removal on a cancelled event
-        // (backend#956). Or taken the action from the viewer, and the server
-        // still takes a confirm, decline or cancel from an organizer
-        // (backend#979). The page already shows either, without the
-        // control, and its banner says the write was dropped, or a screen
-        // reader would hear nothing happen (#655).
-        final shown = state.detail.snapshot;
-        if (!takesDateWrites(shown.event) || !state.actions.contains(action)) {
-          return DropWrite(EventWriteDropped(action));
-        }
-
-        // Or the date can have passed while the dialog was open, and the
-        // server still takes a confirm on a passed date (backend#1005), so
-        // the clock is read again (#655). The page moved on as it passed,
-        // without the control. A date that changed meanwhile is checked the
-        // same way, and one gone meanwhile goes on to the server, whose
-        // answer says so.
-        final occurrence = occurrenceId == null
-            ? null
-            : shown.occurrences.where((o) => o.id == occurrenceId).firstOrNull;
-        if (occurrence != null) {
-          final at = now();
-          final offered = dateActionsFor(
-            shown.event,
-            occurrence,
-            state.actions,
-            now: at,
-          );
-          if (!offered.contains(action)) {
-            return DropWrite(
-              EventWriteDropped(action, reason: dropReasonOf(occurrence, at)),
-            );
-          }
-        }
-        return SendWrite(request(shown));
-      },
+      check: (state, request) => checkDateWrite(
+        state,
+        action: action,
+        occurrenceId: occurrenceId,
+        now: now,
+        request: request,
+      ),
     );
   }
 

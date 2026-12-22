@@ -1459,6 +1459,22 @@ void main() {
       expect(bloc.state, readyWith(refreshing: false, refreshFailed: false));
     });
 
+    test('a read nobody asked for is made and not narrated (#1302)', () async {
+      final bloc = build(remote: remote);
+      addTearDown(bloc.close);
+
+      cache.add(_detail());
+      await settle();
+      reads.single.complete(_snapshot());
+      await settle();
+      bloc.add(const EventDetailRereadRequested());
+      await settle();
+
+      expect(remote.detailRequests, ['e-1', 'e-1']);
+      expect(bloc.state, readyWith(refreshing: false, refreshFailed: false));
+      expect((bloc.state as EventDetailReady).reading, isTrue);
+    });
+
     test('a retry that fails again flags the cache again', () async {
       final bloc = build(remote: remote);
       addTearDown(bloc.close);
@@ -1699,6 +1715,57 @@ void main() {
   // the read carried the dates' rules and the cache held none, the cache is
   // sure to answer with them, and until it does they are still unread
   // (#1063).
+  group("a read's dates on their way to the cache (#1302)", () {
+    final date = confirmed('o-1', DateTime.utc(2026, 12, 20, 19));
+    final withDate = _snapshot().copyWith(occurrences: [date]);
+
+    /// Opens over [cached] with a read answering [read], and settles.
+    Future<EventDetailBloc> settleOver(
+      EventDetail cached,
+      EventSnapshot read,
+    ) async {
+      final bloc = build(remote: FakeEventRemote.detail((_) => read));
+      addTearDown(bloc.close);
+      cache.add(cached);
+      await settle();
+      return bloc;
+    }
+
+    Set<String> arriving(EventDetailBloc bloc) =>
+        (bloc.state as EventDetailReady).occurrencesArriving;
+
+    test('a date the cache lacks arrives until the cache answers', () async {
+      final bloc = await settleOver(_detail(), withDate);
+      expect(bloc.state, readyWith(reading: false));
+      expect(arriving(bloc), {'o-1'});
+
+      cache.add(_detail(snapshot: withDate));
+      await settle();
+      expect(arriving(bloc), isEmpty);
+    });
+
+    test('a date the cache holds already, or the read lacked, does not '
+        'arrive', () async {
+      // An unchanged write is never answered, so nothing may wait on it.
+      expect(
+        arriving(await settleOver(_detail(snapshot: withDate), withDate)),
+        isEmpty,
+      );
+    });
+
+    test('nothing arrives of a read the cache declined', () async {
+      when(
+        () => repository.cacheEvent(
+          any(),
+          source: any(named: 'source'),
+          ticket: any(named: 'ticket'),
+        ),
+      ).thenAnswer((_) async => false);
+
+      expect(arriving(await settleOver(_detail(), withDate)), isEmpty);
+    });
+  });
+
   group("a read's rules on their way to the cache (#1063)", () {
     /// A read that carries the rules and the dates' rules, none of their own.
     final withRules = _snapshot().copyWith(

@@ -31,7 +31,9 @@ final class EventDetailLoading extends EventDetailState {
 /// [refreshing] says a read **the user asked for** is running. The read
 /// every open makes is not narrated. [reading] says a read is running
 /// whoever asked for it, which is what the screen holds Delete and the date
-/// writes on (#501, #506). [occurrencePoliciesArriving] says a read has
+/// writes on (#501, #506). [occurrencesArriving] names the dates a read has
+/// carried that [detail] lacks, on their way to the cache (#1302).
+/// [occurrencePoliciesArriving] says a read has
 /// carried the dates' policies that [detail] holds unread, and they are on
 /// their way to the cache (#1063);
 /// [occurrencePoliciesArrivingAfterFailure], that the read before that one
@@ -52,6 +54,7 @@ final class EventDetailReady extends EventDetailState {
     this.householdName,
     this.refreshing = false,
     this.reading = false,
+    this.occurrencesArriving = const {},
     this.occurrencePoliciesArriving = false,
     this.occurrencePoliciesArrivingAfterFailure = false,
     this.occurrencePoliciesWithheld = false,
@@ -73,6 +76,14 @@ final class EventDetailReady extends EventDetailState {
   /// date writes wait on it, because a read's 200 landing after a write
   /// would cache the event as it was (#501, #506).
   final bool reading;
+
+  /// The ids of the dates the last read carried and wrote to the cache, while
+  /// [detail], the cache's from before it, lacks them: from the read's
+  /// settle, which ends [reading], until the cache next answers, which it is
+  /// sure to (#1302). A date's own page waits for one of these rather than
+  /// say it is gone. Empty after a read that failed, brought no new date, or
+  /// whose write the cache declined, since the cache may then never answer.
+  final Set<String> occurrencesArriving;
 
   /// Whether a read that carried the dates' policies has settled, and the
   /// cache holds them read, while [detail], the cache's from before it,
@@ -128,6 +139,7 @@ final class EventDetailReady extends EventDetailState {
     actions,
     refreshing,
     reading,
+    occurrencesArriving,
     occurrencePoliciesArriving,
     occurrencePoliciesArrivingAfterFailure,
     occurrencePoliciesWithheld,

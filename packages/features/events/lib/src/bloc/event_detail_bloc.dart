@@ -91,6 +91,11 @@ import 'package:session_check/session_check.dart';
 /// failed read keeps it, one that carries the policies clears it, and so
 /// does a move followed, whose id nothing has been read for yet.
 ///
+/// [EventDetailReady.occurrencesArriving] is the same wait for the dates a
+/// read carried that the cached detail lacks (#1302): set as it settles,
+/// ended as the policies' is, and sure of its answer for the same reason,
+/// that the write changed what the cache holds.
+///
 /// ## The read on open
 ///
 /// Every open reads the event (#498), on the cache's first answer. Waiting
@@ -180,6 +185,9 @@ import 'package:session_check/session_check.dart';
 /// to draw its button. It leaves out the running read, which shows as one in
 /// progress, and not found, which draws no retry.
 ///
+/// [EventDetailRereadRequested] is the same read with nobody waiting on it
+/// (#1302), so `refreshing` stays false, as in the read on open.
+///
 /// A retry from a cache that failed before it ever answered reads the cache
 /// again instead, on a new subscription: until it answers, nothing says
 /// whether the event is local-only. Its answer starts the read, as the
@@ -222,7 +230,10 @@ class EventDetailBloc extends Bloc<EventDetailEvent, EventDetailState> {
     on<EventDetailHouseholdsUpdated>(_onHouseholdsUpdated);
     on<EventDetailHouseholdRoleResolved>(_onHouseholdRoleResolved);
     on<EventDetailReadSettled>(_onReadSettled);
-    on<EventDetailRetryRequested>(_onRetryRequested);
+    on<EventDetailRetryRequested>((_, emit) => _readAgain(emit, asked: true));
+    on<EventDetailRereadRequested>(
+      (_, emit) => _readAgain(emit, asked: false),
+    );
 
     _cache = _watchCache();
 
@@ -288,6 +299,12 @@ class EventDetailBloc extends Bloc<EventDetailEvent, EventDetailState> {
   /// Set when a read's write lands, cleared by the cache's next answer: the
   /// window in which the cache's null is from before the write.
   bool _writePending = false;
+
+  /// The dates a read carried, and the cache wrote, that the cached detail
+  /// lacks, set as it settles while the cache is still watched; cleared as
+  /// [_occurrencePoliciesArriving] is
+  /// ([EventDetailReady.occurrencesArriving], #1302).
+  Set<String> _occurrencesArriving = const {};
 
   /// Set when a read that carried the dates' policies, and after which the
   /// cache holds them read, settles over a cached detail that holds them
@@ -375,6 +392,7 @@ class EventDetailBloc extends Bloc<EventDetailEvent, EventDetailState> {
     _cacheFailed = false;
     _writePending = false;
     _occurrencePoliciesArriving = false;
+    _occurrencesArriving = const {};
     _detail = detail;
     if (detail != null) {
       _localOnly = detail.snapshot.event.isLocalOnly;
@@ -404,12 +422,12 @@ class EventDetailBloc extends Bloc<EventDetailEvent, EventDetailState> {
   /// delivers one, in whichever tab the reconcile ran.
   ///
   /// What the bloc knew of the old id's reads goes with it: whether one is
-  /// running, how the last ended, a write waiting on the cache, dates'
-  /// policies on their way to it and withheld dates' policies. The local
-  /// event is never read, so these are only ever set for a local id read
-  /// before its move, whose answer is about that id alone. The detail and the
-  /// cache's failure stay, so the screen keeps what it shows, and a retry the
-  /// user pressed keeps its read theirs.
+  /// running, how the last ended, a write waiting on the cache, dates and
+  /// dates' policies on their way to it and withheld dates' policies. The
+  /// local event is never read, so these are only ever set for a local id
+  /// read before its move, whose answer is about that id alone. The detail
+  /// and the cache's failure stay, so the screen keeps what it shows, and a
+  /// retry the user pressed keeps its read theirs.
   void _followReconcile() {
     if (_closing) return;
     final movedTo = _repository.reconciledEventId(_eventId);
@@ -421,6 +439,7 @@ class EventDetailBloc extends Bloc<EventDetailEvent, EventDetailState> {
     _outcome = null;
     _writePending = false;
     _occurrencePoliciesArriving = false;
+    _occurrencesArriving = const {};
     _occurrencePoliciesWithheld = false;
     final left = _cache;
     _cache = _watchCache();
@@ -439,6 +458,7 @@ class EventDetailBloc extends Bloc<EventDetailEvent, EventDetailState> {
     // The cache's next answer, though not the one the write was waiting on.
     _writePending = false;
     _occurrencePoliciesArriving = false;
+    _occurrencesArriving = const {};
     _emitDerived(emit);
   }
 
@@ -450,6 +470,7 @@ class EventDetailBloc extends Bloc<EventDetailEvent, EventDetailState> {
     _cacheRetry = false;
     // Nothing more will answer.
     _occurrencePoliciesArriving = false;
+    _occurrencesArriving = const {};
     _emitDerived(emit);
   }
 
@@ -492,6 +513,11 @@ class EventDetailBloc extends Bloc<EventDetailEvent, EventDetailState> {
         event.cacheHoldsOccurrencePolicies &&
         !_cacheEnded &&
         _detail?.snapshot.occurrencePolicies == null;
+    _occurrencesArriving = succeeded && !_cacheEnded
+        ? event.occurrenceIds.difference({
+            ...?_detail?.snapshot.occurrences.map((date) => date.id),
+          })
+        : const {};
     _arrivingAfterFailure = failedBefore;
     // A failed read says nothing about the dates' policies.
     if (succeeded) {
@@ -500,10 +526,9 @@ class EventDetailBloc extends Bloc<EventDetailEvent, EventDetailState> {
     _emitDerived(emit);
   }
 
-  void _onRetryRequested(
-    EventDetailRetryRequested event,
-    Emitter<EventDetailState> emit,
-  ) {
+  /// Reads the event again where it can be. [asked] says whether the user
+  /// asked for it.
+  void _readAgain(Emitter<EventDetailState> emit, {required bool asked}) {
     if (_remote == null || _closing || _cacheEnded) return;
     // One read at a time, whoever started it.
     if (_reading || _cacheRetry) return;
@@ -521,7 +546,7 @@ class EventDetailBloc extends Bloc<EventDetailEvent, EventDetailState> {
       return _emitDerived(emit);
     }
 
-    _startRead(asked: true);
+    _startRead(asked: asked);
     _emitDerived(emit);
   }
 
@@ -586,6 +611,7 @@ class EventDetailBloc extends Bloc<EventDetailEvent, EventDetailState> {
         snapshot.policy != null && snapshot.occurrencePolicies != null;
     final bool held;
     final bool holdsPolicies;
+    final Set<String> datesWritten;
     try {
       final written = await _repository.cacheEvent(
         snapshot,
@@ -598,6 +624,10 @@ class EventDetailBloc extends Bloc<EventDetailEvent, EventDetailState> {
       // forgotten after the request went out, leaves nothing to wait for
       // (#589).
       held = written || await _repository.lastWrite(eventId) != null;
+      // The dates are part of the details the write answers for.
+      datesWritten = written
+          ? {for (final date in snapshot.occurrences) date.id}
+          : const {};
       // Asked, not taken from the write: it can land the details and not the
       // policies, or the policies alone (#1359).
       holdsPolicies =
@@ -618,6 +648,7 @@ class EventDetailBloc extends Bloc<EventDetailEvent, EventDetailState> {
       carriedOccurrencePolicies: carriedPolicies,
       cacheHoldsOccurrencePolicies: holdsPolicies,
       cacheHolds: held,
+      occurrenceIds: datesWritten,
     );
   }
 
@@ -627,6 +658,7 @@ class EventDetailBloc extends Bloc<EventDetailEvent, EventDetailState> {
     bool carriedOccurrencePolicies = false,
     bool cacheHoldsOccurrencePolicies = false,
     bool cacheHolds = false,
+    Set<String> occurrenceIds = const {},
   }) {
     if (_closing) return;
     add(
@@ -636,6 +668,7 @@ class EventDetailBloc extends Bloc<EventDetailEvent, EventDetailState> {
         carriedOccurrencePolicies: carriedOccurrencePolicies,
         cacheHoldsOccurrencePolicies: cacheHoldsOccurrencePolicies,
         cacheHolds: cacheHolds,
+        occurrenceIds: occurrenceIds,
       ),
     );
   }
@@ -788,6 +821,7 @@ class EventDetailBloc extends Bloc<EventDetailEvent, EventDetailState> {
       // A 404's forget is still the read: until it ends, the screen can't
       // tell a gone event from one a newer write kept (#506).
       reading: _reading || _outcome == EventDetailReadOutcome.forgetting,
+      occurrencesArriving: _occurrencesArriving,
       occurrencePoliciesArriving: _occurrencePoliciesArriving,
       occurrencePoliciesArrivingAfterFailure:
           _occurrencePoliciesArriving && _arrivingAfterFailure,

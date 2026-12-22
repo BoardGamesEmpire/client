@@ -44,3 +44,9 @@ bool runsCheckIn(EventRole? role) => switch (role) {
   EventRole.unknown ||
   null => false,
 };
+
+/// Whether a check-in to [date] can be undone as of [now]: until the date
+/// ends. The server refuses it on an ended date, which a host reopens first.
+bool mayUndoCheckIn(EventOccurrence date, DateTime now) =>
+    date.status == OccurrenceStatus.confirmed &&
+    liveStateAt(date, now) != OccurrenceLiveState.ended;
