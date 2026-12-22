@@ -6,6 +6,7 @@ import 'package:models/domain.dart';
 import 'package:network_interface/network_interface.dart';
 import 'package:server_settings/server_settings.dart';
 import 'package:server_settings/src/widgets/contributions_settings_form.dart';
+import 'package:server_settings/src/widgets/event_dates_settings_form.dart';
 import 'package:server_settings/src/widgets/general_settings_form.dart';
 import 'package:server_settings/src/widgets/invitations_settings_form.dart';
 import 'package:server_settings/src/widgets/mail_settings_form.dart';
@@ -45,6 +46,7 @@ SystemSettings _settings({
   int feedbackDays = 90,
   bool redaction = true,
   int? auditDays,
+  int autoEndHours = 12,
 }) => settingsFixture(
   smtpHost: 'smtp.example.com',
   smtpUser: user,
@@ -57,6 +59,7 @@ SystemSettings _settings({
   feedbackReportRetentionDays: feedbackDays,
   feedbackReportServerRedactionEnabled: redaction,
   auditLogRetentionDays: auditDays,
+  liveDateAutoEndHours: autoEndHours,
 );
 
 /// Every group showing all it can: the linking warning, the longest invitee
@@ -215,7 +218,7 @@ void main() {
       .focusNode!
       .hasPrimaryFocus;
 
-  /// The six groups, in the order the page lists them (#894).
+  /// The seven groups, in the order the page lists them (#894).
   final groups = <_Group>[
     (
       title: 'General',
@@ -252,6 +255,15 @@ void main() {
       landed: _settings(household: Reach.friends),
     ),
     (
+      title: 'Event dates',
+      form: EventDatesSettingsForm,
+      save: EventDatesSettingsForm.saveKey,
+      lastField: EventDatesSettingsForm.selfCheckInFieldKey,
+      edit: (tester) =>
+          enter(tester, EventDatesSettingsForm.autoEndFieldKey, '24'),
+      landed: _settings(autoEndHours: 24),
+    ),
+    (
       title: 'Contributions',
       form: ContributionsSettingsForm,
       save: ContributionsSettingsForm.saveKey,
@@ -272,7 +284,7 @@ void main() {
   ];
 
   group('loading', () {
-    testWidgets('waits for the read, then shows the six groups in order', (
+    testWidgets('waits for the read, then shows the seven groups in order', (
       tester,
     ) async {
       final handle = tester.ensureSemantics();
@@ -380,6 +392,8 @@ void main() {
         MailSettingsForm.portFieldKey,
         MailSettingsForm.userFieldKey,
         MailSettingsForm.fromFieldKey,
+        EventDatesSettingsForm.autoEndFieldKey,
+        EventDatesSettingsForm.selfCheckInFieldKey,
         ContributionsSettingsForm.reclaimFieldKey,
         RetentionSettingsForm.feedbackDaysFieldKey,
         RetentionSettingsForm.auditDaysFieldKey,
@@ -913,7 +927,7 @@ void main() {
       await pumpScreen(tester, theme: theme, settings: _everythingShown());
     };
 
-    /// The whole page in view. At 320dp × 2.0 the six groups run past
+    /// The whole page in view. At 320dp × 2.0 the seven groups run past
     /// [useWholePage]'s 6000dp, so the view grows by what is left to scroll.
     Future<void> wholePage(WidgetTester tester) async {
       await useWholePage(tester);

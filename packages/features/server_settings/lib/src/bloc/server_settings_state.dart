@@ -8,6 +8,7 @@ enum SettingsGroup {
   registration,
   mail,
   invitations,
+  eventDates,
   contributions,
   retention,
 }

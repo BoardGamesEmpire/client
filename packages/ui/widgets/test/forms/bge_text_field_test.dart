@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:reactive_forms/reactive_forms.dart';
 import 'package:ui/ui.dart';
@@ -141,6 +142,42 @@ void main() {
       expect(themeBorder, isA<OutlineInputBorder>());
       expect(field.decoration!.border, themeBorder);
       form.dispose();
+    });
+  });
+
+  group('BgeTextField helper', () {
+    bool helperCut(WidgetTester tester, String helper) => tester
+        .renderObject<RenderParagraph>(find.text(helper))
+        .didExceedMaxLines;
+
+    final helper = List.filled(30, 'words to explain').join(' ');
+
+    Future<void> pump(WidgetTester tester, {int? helperMaxLines}) async {
+      final form = _form();
+      addTearDown(form.dispose);
+      await tester.pumpWidget(
+        _host(
+          form,
+          BgeTextField(
+            formControlName: 'email',
+            label: 'Email',
+            helper: helper,
+            helperMaxLines: helperMaxLines,
+          ),
+        ),
+      );
+    }
+
+    testWidgets('is cut at the theme cap by default', (tester) async {
+      await pump(tester);
+
+      expect(helperCut(tester, helper), isTrue);
+    });
+
+    testWidgets('is drawn whole under a higher cap of its own', (tester) async {
+      await pump(tester, helperMaxLines: 30);
+
+      expect(helperCut(tester, helper), isFalse);
     });
   });
 

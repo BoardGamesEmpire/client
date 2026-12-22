@@ -114,6 +114,7 @@ class BgeTextField extends StatefulWidget {
     required this.label,
     this.hint,
     this.helper,
+    this.helperMaxLines,
     this.autofillHints,
     this.textInputAction = TextInputAction.next,
     this.keyboardType,
@@ -149,6 +150,10 @@ class BgeTextField extends StatefulWidget {
 
   /// Optional persistent helper text below the field.
   final String? helper;
+
+  /// The most lines [helper] may wrap to, for one that explains more than the
+  /// theme's cap holds at large text. The theme's cap when null.
+  final int? helperMaxLines;
 
   /// Autofill hints, e.g. `[AutofillHints.email]`.
   final Iterable<String>? autofillHints;
@@ -328,6 +333,7 @@ class _BgeTextFieldState extends State<BgeTextField> {
         labelText: widget.label,
         hintText: widget.hint,
         helperText: widget.helper,
+        helperMaxLines: widget.helperMaxLines,
         suffixIcon: widget.isPassword ? _visibilityToggle() : null,
       ),
     );

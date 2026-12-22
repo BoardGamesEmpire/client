@@ -22,6 +22,8 @@ SystemSettings _settings({String? host, String? from}) => SystemSettings(
   auditLogRetentionDays: null,
   householdInviteePolicy: Reach.public,
   eventInviteePolicy: Reach.public,
+  liveDateAutoEndHours: 12,
+  selfCheckInHoursBeforeStart: 2,
 );
 
 void main() {
@@ -109,6 +111,8 @@ void main() {
       auditLogRetentionDays: null,
       householdInviteePolicy: Reach.public,
       eventInviteePolicy: Reach.public,
+      liveDateAutoEndHours: 12,
+      selfCheckInHoursBeforeStart: 2,
     );
     SystemSettings copy({
       String id = 's1',
@@ -131,6 +135,8 @@ void main() {
       int? auditDays,
       Reach household = Reach.public,
       Reach event = Reach.public,
+      int autoEndHours = 12,
+      int selfCheckInHours = 2,
     }) => SystemSettings(
       id: id,
       smtpHost: host,
@@ -152,6 +158,8 @@ void main() {
       auditLogRetentionDays: auditDays,
       householdInviteePolicy: household,
       eventInviteePolicy: event,
+      liveDateAutoEndHours: autoEndHours,
+      selfCheckInHoursBeforeStart: selfCheckInHours,
     );
 
     expect(copy(), base);
@@ -176,6 +184,8 @@ void main() {
       copy(auditDays: 365),
       copy(household: Reach.friends),
       copy(event: Reach.friends),
+      copy(autoEndHours: 24),
+      copy(selfCheckInHours: 0),
     ]) {
       expect(other, isNot(base));
     }

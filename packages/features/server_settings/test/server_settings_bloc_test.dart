@@ -257,7 +257,7 @@ void main() {
       [for (final g in SettingsGroup.values) loaded().otherGroupSaving(g)],
       everyElement(isFalse),
     );
-    expect(SettingsGroup.values, hasLength(6));
+    expect(SettingsGroup.values, hasLength(7));
 
     bloc.add(
       const ServerSettingsGroupSaved(SettingsGroup.contributions, _mailPatch),

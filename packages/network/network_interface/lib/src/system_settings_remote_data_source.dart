@@ -41,8 +41,10 @@ import 'package:models/domain.dart';
 ///   lifetime outside `minLinkLifetimeMinutes..maxLinkLifetimeMinutes`, a
 ///   name that is empty once trimmed or longer than [maxNameLength] by
 ///   `serverStringLength`, a feedback retention, contribution reclaim or audit
-///   retention count outside `minDays..maxDays`, or an invitee policy outside
-///   [inviteePolicies].
+///   retention count outside `minDays..maxDays`, an invitee policy outside
+///   [inviteePolicies], a live date length outside
+///   `minLiveDateHours..maxLiveDateHours`, or a self check-in lead outside
+///   `minSelfCheckInHours..maxSelfCheckInHours`.
 abstract class SystemSettingsRemoteDataSource {
   /// The longest host, user, password or From address the server takes.
   static const int maxMailSettingLength = 255;
@@ -67,6 +69,18 @@ abstract class SystemSettingsRemoteDataSource {
 
   /// The most days a retention or reclaim count may be.
   static const int maxDays = 36500;
+
+  /// The fewest hours a live date may last when no host ends it.
+  static const int minLiveDateHours = 1;
+
+  /// The most hours a live date may last when no host ends it.
+  static const int maxLiveDateHours = 72;
+
+  /// The fewest hours before the start that self check-in may open.
+  static const int minSelfCheckInHours = 0;
+
+  /// The most hours before the start that self check-in may open.
+  static const int maxSelfCheckInHours = 12;
 
   /// The [Reach] values the server takes for who may be invited to a household
   /// or an event.

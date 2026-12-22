@@ -58,6 +58,10 @@ void main() {
       'eventInviteePolicy': SystemSettingsPatch(
         eventInviteePolicy: Reach.friendsOfFriends,
       ),
+      'liveDateAutoEndHours': SystemSettingsPatch(liveDateAutoEndHours: 24),
+      'selfCheckInHoursBeforeStart': SystemSettingsPatch(
+        selfCheckInHoursBeforeStart: 0,
+      ),
     };
 
     test('each sets its own entry of props, and together they cover them', () {
