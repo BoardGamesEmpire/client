@@ -34,6 +34,7 @@ import 'package:app_shell/src/servers/servers_screen.dart';
 import 'package:app_shell/src/settings/entries/api_keys_settings_entry.dart';
 import 'package:app_shell/src/settings/entries/data_export_settings_entry.dart';
 import 'package:app_shell/src/settings/entries/home_layout_settings_entry.dart';
+import 'package:app_shell/src/settings/entries/linked_accounts_settings_entry.dart';
 import 'package:app_shell/src/settings/entries/privacy_policy_settings_entry.dart';
 import 'package:app_shell/src/settings/entries/sign_in_methods_settings_entry.dart';
 import 'package:app_shell/src/settings/locale_cubit.dart';
@@ -80,6 +81,7 @@ import 'package:interfaces/services.dart';
 import 'package:interfaces/sync.dart';
 import 'package:invites/invites.dart';
 import 'package:language_picker/l10n/language_picker_localizations.dart';
+import 'package:linked_accounts/linked_accounts.dart';
 import 'package:models/domain.dart';
 import 'package:models/dto.dart' show AuthUser;
 import 'package:network_interface/network_interface.dart';
@@ -131,6 +133,7 @@ const List<LocalizationsDelegate<dynamic>> bgeFeatureLocalizationsDelegates = [
   DataExportLocalizations.delegate,
   ApiKeysLocalizations.delegate,
   PrivacyPolicyLocalizations.delegate,
+  LinkedAccountsLocalizations.delegate,
   NotificationsLocalizations.delegate,
   FriendsLocalizations.delegate,
 ];
@@ -547,6 +550,7 @@ class _BgeAppState extends State<BgeApp> {
       settingsBuilder: _buildSettingsRoute,
       dataExportBuilder: _buildDataExportRoute,
       signInMethodsBuilder: _buildSignInMethodsRoute,
+      linkedAccountsBuilder: _buildLinkedAccountsRoute,
       apiKeysBuilder: _buildApiKeysRoute,
       apiKeyDetailBuilder: _buildApiKeyDetailRoute,
       apiKeyCreateBuilder: _buildApiKeyCreateRoute,
@@ -4547,7 +4551,8 @@ class _BgeAppState extends State<BgeApp> {
   /// only when >1 supported locale) and passes the active server's alias
   /// so the per-server section is shown/omitted correctly. The per-server
   /// section holds the sign-in methods entry (#582) while
-  /// [_signInMethodsDeps] answers, the API keys entry (#1028) while
+  /// [_signInMethodsDeps] answers, the linked accounts entry (#1051) while
+  /// [_linkedAccountsDeps] does, the API keys entry (#1028) while
   /// [_apiKeysDeps] does, the export entry (#93) while [_dataExportDeps]
   /// does, the home page entry (#1369) while [_homeCustomizeDeps] does, and the
   /// privacy policy entry (#593) while [_privacyPolicyDeps] does, and is
@@ -4557,6 +4562,7 @@ class _BgeAppState extends State<BgeApp> {
     final localeCubit = _localeCubit;
     if (themeModeCubit == null || localeCubit == null) return null;
     final signInMethods = _signInMethodsDeps();
+    final linkedAccounts = _linkedAccountsDeps();
     final apiKeys = _apiKeysDeps();
     final export = _dataExportDeps();
     final privacyPolicy = _privacyPolicyDeps();
@@ -4569,6 +4575,10 @@ class _BgeAppState extends State<BgeApp> {
           if (signInMethods != null)
             SignInMethodsSettingsEntry(
               serverName: signInMethods.active.identity.name,
+            ),
+          if (linkedAccounts != null)
+            LinkedAccountsSettingsEntry(
+              serverName: linkedAccounts.active.identity.name,
             ),
           if (apiKeys != null)
             ApiKeysSettingsEntry(serverName: apiKeys.active.identity.name),
@@ -4698,22 +4708,26 @@ class _BgeAppState extends State<BgeApp> {
   }
 
   /// What the privacy policy page (#593) needs, or null when it cannot be
-  /// offered: no active server, an identity that names no usable endpoint (a
-  /// path on the server itself, see
-  /// [ServerIdentity.privacyPolicyEndpointOrNull]), or a container without
-  /// the [PrivacyPolicyRemoteDataSource]. One check for
-  /// the Settings entry and the route, so the entry is never offered for a
-  /// route that would fall back. The sign-in screen's link makes the same two
-  /// checks, on the active server it is built for (see `AuthRouteHost`).
+  /// offered: no active server, no usable endpoint (a path on the server
+  /// itself), or a container without the [PrivacyPolicyRemoteDataSource]. The
+  /// endpoint is the identity's (see
+  /// [ServerIdentity.privacyPolicyEndpointOrNull]), or else
+  /// [fallbackEndpoint], held to the same rule (#1051). One check for the
+  /// Settings entry and the route, so the entry is never offered for a route
+  /// that would fall back: the entry has no fallback to give. The sign-in
+  /// screen's link makes the same two checks, on the active server it is built
+  /// for (see `AuthRouteHost`).
   ({
     ActiveServer active,
     String endpoint,
     PrivacyPolicyRemoteDataSource remote,
   })?
-  _privacyPolicyDeps() {
+  _privacyPolicyDeps({String? fallbackEndpoint}) {
     final active = widget.bootstrapCubit.activeServerScope?.active;
     if (active == null) return null;
-    final endpoint = active.identity.privacyPolicyEndpointOrNull;
+    final endpoint =
+        active.identity.privacyPolicyEndpointOrNull ??
+        rootRelativePathOrNull(fallbackEndpoint);
     if (endpoint == null) return null;
     final container = active.container;
     if (!container.isRegistered<PrivacyPolicyRemoteDataSource>()) return null;
@@ -4725,10 +4739,10 @@ class _BgeAppState extends State<BgeApp> {
   }
 
   /// The privacy policy page (#593), over a cubit of its own that reads the
-  /// policy once the page is built. Keyed by the server and the app's
-  /// language, so another server, a newer snapshot of this one, or another
-  /// language of the app is a fresh page and a fresh read, never one server's
-  /// policy under another's name.
+  /// policy once the page is built. Keyed by the server, the endpoint and the
+  /// app's language, so another server, a newer snapshot of this one, another
+  /// address or another language of the app is a fresh page and a fresh read,
+  /// never one server's policy under another's name.
   ///
   /// It needs no session: the remote is the server scope's own, which sends
   /// signed out as well. Each read asks with the app's locale as
@@ -4736,14 +4750,17 @@ class _BgeAppState extends State<BgeApp> {
   /// locale is read here, as the route builds, and not by the cubit when it
   /// loads: a provider's `create` may not listen to an inherited widget. A
   /// link in the policy opens outside the app.
-  Widget? _buildPrivacyPolicyRoute(BuildContext context) {
-    final deps = _privacyPolicyDeps();
+  Widget? _buildPrivacyPolicyRoute(
+    BuildContext context, {
+    String? fallbackEndpoint,
+  }) {
+    final deps = _privacyPolicyDeps(fallbackEndpoint: fallbackEndpoint);
     if (deps == null) return null;
     final locale = Localizations.localeOf(context).toLanguageTag();
     // Taken now: Back runs later, from a tap.
     final router = GoRouter.of(context);
     return BlocProvider<PrivacyPolicyCubit>(
-      key: ValueKey((deps.active, locale)),
+      key: ValueKey((deps.active, deps.endpoint, locale)),
       create: (_) {
         final cubit = PrivacyPolicyCubit(
           remote: deps.remote,
@@ -4761,6 +4778,49 @@ class _BgeAppState extends State<BgeApp> {
         // the redirect sends a visitor who must sign in, to sign-in.
         onLeave: () => router.go(AppRoutes.home),
       ),
+    );
+  }
+
+  /// What the Linked accounts screen (#1051) needs, or null when it cannot be
+  /// offered: no active server, or its container lacks the
+  /// [UpstreamAccountRemoteDataSource]. One check for the Settings entry and
+  /// the route, so the entry is never offered for a route that would fall
+  /// back.
+  ({ActiveServer active, UpstreamAccountRemoteDataSource remote})?
+  _linkedAccountsDeps() {
+    final active = widget.bootstrapCubit.activeServerScope?.active;
+    if (active == null) return null;
+    final container = active.container;
+    if (!container.isRegistered<UpstreamAccountRemoteDataSource>()) return null;
+    return (
+      active: active,
+      remote: container.get<UpstreamAccountRemoteDataSource>(),
+    );
+  }
+
+  /// The Linked accounts screen (#1051), keyed by the server and the user
+  /// session's lease ([_sessionLease]) for [_buildApiKeysRoute]'s reasons:
+  /// another user's session is a fresh screen, holding nothing of the last
+  /// one's accounts or the username they typed.
+  ///
+  /// The policy it links to is this app's own page, pushed over it, so Back
+  /// returns to what was typed. The address the list named goes with the
+  /// push, for a server whose identity names none. The locale is read here
+  /// for [_buildPrivacyPolicyRoute]'s reasons.
+  Widget? _buildLinkedAccountsRoute(BuildContext context) {
+    final deps = _linkedAccountsDeps();
+    if (deps == null) return null;
+    final locale = Localizations.localeOf(context).toLanguageTag();
+    // Taken now: the push happens later, from a tap on the screen.
+    final router = GoRouter.of(context);
+    return LinkedAccountsScreen(
+      key: ValueKey((deps.active, _sessionLease(deps.active.container))),
+      remote: deps.remote,
+      acceptLanguage: () => locale,
+      openPrivacyPolicy: (endpoint) => unawaited(
+        router.push<void>(AppRoutes.privacyPolicy, extra: endpoint),
+      ),
+      openLink: (uri) => unawaited(GameDetailScreen.openLinkExternally(uri)),
     );
   }
 

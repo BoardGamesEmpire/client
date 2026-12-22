@@ -55,6 +55,12 @@ abstract final class AppRoutes {
       '$settings/$_settingsSignInMethodsSegment';
   static const _settingsSignInMethodsSegment = 'sign-in-methods';
 
+  /// The signed-in user's accounts at upstreams on the active server
+  /// (#1051). A child of [settings], beside [settingsSignInMethods].
+  static const settingsLinkedAccounts =
+      '$settings/$_settingsLinkedAccountsSegment';
+  static const _settingsLinkedAccountsSegment = 'linked-accounts';
+
   /// The signed-in user's API keys on the active server (#1028): a child of
   /// [settings], beside [settingsSignInMethods].
   static const settingsApiKeys = '$settings/$_settingsApiKeysSegment';
@@ -744,7 +750,18 @@ typedef ServerAddScreenBuilder = Widget? Function(BuildContext context);
 ///
 /// The links that open it are offered under the same conditions, so a link is
 /// never shown for a route that would fall back.
-typedef PrivacyPolicyScreenBuilder = Widget? Function(BuildContext context);
+///
+/// [fallbackEndpoint] is the address a caller names for a server whose
+/// identity names none: the route's `extra`, when it is a `String`. Linked
+/// accounts passes the one its list answered with (#1051), and it is used
+/// only where it is a path on the server. An `extra` is enough, though a
+/// reload drops it, because only native needs the fallback: web reads
+/// discovery again on every page load, and a server that lists accounts
+/// already names its policy there.
+typedef PrivacyPolicyScreenBuilder = Widget? Function(
+  BuildContext context, {
+  String? fallbackEndpoint,
+});
 
 /// Builds the server manager (#134) for the [AppRoutes.servers] route.
 /// Always supplied by `BgeApp`; returns null at navigation time when there
@@ -832,6 +849,16 @@ typedef DataExportScreenBuilder = Widget? Function(BuildContext context);
 /// The Settings entry that opens it is offered under the same conditions, so
 /// the entry is never shown for a route that would fall back.
 typedef SignInMethodsScreenBuilder = Widget? Function(BuildContext context);
+
+/// Builds the Linked accounts screen (#1051) for the
+/// [AppRoutes.settingsLinkedAccounts] route. Supplied by `BgeApp`; returns
+/// null when there is no active server or its container lacks the
+/// `UpstreamAccountRemoteDataSource`, in which case the route falls back to
+/// [NotYetAvailableScreen].
+///
+/// The Settings entry that opens it is offered under the same conditions, so
+/// the entry is never shown for a route that would fall back.
+typedef LinkedAccountsScreenBuilder = Widget? Function(BuildContext context);
 
 /// Builds the API key list (#1028) for the [AppRoutes.settingsApiKeys] route.
 /// Supplied by `BgeApp`; returns null when there is no active server or its
@@ -1459,6 +1486,7 @@ GoRouter buildAppRouter({
   SettingsScreenBuilder? settingsBuilder,
   DataExportScreenBuilder? dataExportBuilder,
   SignInMethodsScreenBuilder? signInMethodsBuilder,
+  LinkedAccountsScreenBuilder? linkedAccountsBuilder,
   ApiKeysScreenBuilder? apiKeysBuilder,
   ApiKeyDetailScreenBuilder? apiKeyDetailBuilder,
   ApiKeyCreateScreenBuilder? apiKeyCreateBuilder,
@@ -1728,10 +1756,17 @@ GoRouter buildAppRouter({
       // builder the location shows the not-found page, as an unknown one does.
       GoRoute(
         path: AppRoutes.privacyPolicy,
-        pageBuilder: (context, state) => _materialPage(
-          state,
-          privacyPolicyBuilder?.call(context) ?? const RouteNotFoundScreen(),
-        ),
+        pageBuilder: (context, state) {
+          final extra = state.extra;
+          return _materialPage(
+            state,
+            privacyPolicyBuilder?.call(
+                  context,
+                  fallbackEndpoint: extra is String ? extra : null,
+                ) ??
+                const RouteNotFoundScreen(),
+          );
+        },
       ),
       // #37: the auth route and the navigation shell (#414) share ONE AuthBloc,
       // provided by [authScopeBuilder] inside the router subtree — go_router
@@ -1893,6 +1928,16 @@ GoRouter buildAppRouter({
                     pageBuilder: (context, state) => _materialPage(
                       state,
                       signInMethodsBuilder?.call(context) ??
+                          const NotYetAvailableScreen(),
+                    ),
+                  ),
+                  // #1051: linked accounts, beside sign-in methods and for
+                  // the same reason not a [BgeTopLevelRoute].
+                  GoRoute(
+                    path: AppRoutes._settingsLinkedAccountsSegment,
+                    pageBuilder: (context, state) => _materialPage(
+                      state,
+                      linkedAccountsBuilder?.call(context) ??
                           const NotYetAvailableScreen(),
                     ),
                   ),
