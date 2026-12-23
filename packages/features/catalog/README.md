@@ -103,7 +103,9 @@ jobs that needed it, and a running one goes on. A poll that got no answer
 keeps polling, while a 403 or an unknown batch ends the import. Once every
 job has ended, a requested game that failed or was cancelled fails the
 import, with copy for its error code, and so does one that has when the
-deadline passes. A requested game that was imported completes it, or
+deadline passes. A DataGateway that stayed busy longer than the server waits
+(`GATEWAY_THROTTLED`, #1343) has its own copy, which says to try again later,
+and Try again is offered. A requested game that was imported completes it, or
 completes it in part where another game in the batch wasn't, and the
 progress says how many. A failure or a part completion shows as a banner in
 the status's place, which keeps the status's focus; Check again and Try

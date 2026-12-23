@@ -630,6 +630,7 @@ void main() {
     for (final (code, failure) in [
       (ImportErrorCode.notFound, GameImportFailure.notOnDataGateway),
       (ImportErrorCode.gatewayError, GameImportFailure.dataGateway),
+      (ImportErrorCode.gatewayThrottled, GameImportFailure.dataGatewayBusy),
       (ImportErrorCode.internalError, GameImportFailure.server),
       (ImportErrorCode.baseImportFailed, GameImportFailure.server),
       (ImportErrorCode.unknown, GameImportFailure.server),

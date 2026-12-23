@@ -79,6 +79,9 @@ enum ImportErrorCode {
   /// Fetching the game from the DataGateway failed.
   gatewayError,
 
+  /// The DataGateway stayed throttled past the server's longest wait (#1343).
+  gatewayThrottled,
+
   /// The server failed to store the game.
   internalError,
 
@@ -93,6 +96,7 @@ enum ImportErrorCode {
   static ImportErrorCode fromWire(String code) => switch (code) {
     'NOT_FOUND' => ImportErrorCode.notFound,
     'GATEWAY_ERROR' => ImportErrorCode.gatewayError,
+    'GATEWAY_THROTTLED' => ImportErrorCode.gatewayThrottled,
     'INTERNAL_ERROR' => ImportErrorCode.internalError,
     'BASE_IMPORT_FAILED' => ImportErrorCode.baseImportFailed,
     _ => ImportErrorCode.unknown,

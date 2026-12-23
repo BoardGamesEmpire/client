@@ -809,6 +809,38 @@ void main() {
     handle.dispose();
   });
 
+  testWidgets('a busy DataGateway is said in the error banner, heard once, '
+      'with Try again (#1343)', (tester) async {
+    final handle = tester.ensureSemantics();
+    startAt(const GameImportInProgress(running: true, jobs: [_requested]));
+    await tester.pumpWidget(app());
+
+    await move(
+      tester,
+      const GameImportFailed(
+        failure: GameImportFailure.dataGatewayBusy,
+        jobs: [_requested],
+      ),
+    );
+
+    expect(tester.widget<BgeInlineBanner>(banner).tone, BgeBannerTone.error);
+    expect(
+      tester.getSemantics(status),
+      isSemantics(
+        label: 'Import failed\nThe data source is busy. Try again later.',
+        isLiveRegion: true,
+      ),
+    );
+    expect(
+      find.semantics.byFlag(SemanticsFlag.isLiveRegion).evaluate(),
+      hasLength(1),
+    );
+    expect(tryAgain, findsOneWidget);
+    await tester.tap(tryAgain);
+    expect(bloc.sent, [const GameImportRequested()]);
+    handle.dispose();
+  });
+
   testWidgets('focus on the status stays as the outcome lands, on the banner', (
     tester,
   ) async {

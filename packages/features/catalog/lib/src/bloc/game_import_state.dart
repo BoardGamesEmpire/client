@@ -10,6 +10,10 @@ enum GameImportFailure {
   /// The DataGateway did not answer the server.
   dataGateway,
 
+  /// The DataGateway stayed busy longer than the server waits (#1343). It
+  /// is not at fault, so trying later may work.
+  dataGatewayBusy,
+
   /// The server failed the import, or answered in a way this client cannot
   /// follow.
   server,

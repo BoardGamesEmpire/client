@@ -52,7 +52,8 @@ typedef ImportBatchRead = Future<ImportBatch?> Function(String batchId);
 ///   a running one goes on to its own end.
 /// - **The requested game failed or was cancelled:** [GameImportFailed]. A
 ///   failure is by its error code: the DataGateway no longer has the game,
-///   or did not answer. Any other code, or none, is a server failure.
+///   did not answer, or stayed busy. Any other code, or none, is a server
+///   failure.
 ///   **Cancelled** is [GameImportFailure.cancelled].
 /// - **The requested game completed without a game id:** a server failure.
 /// - **Every job completed:** [GameImportCompleted], with the requested
@@ -348,6 +349,7 @@ class GameImportBloc extends Bloc<GameImportEvent, GameImportState> {
         ImportJobStatus.failed => switch (requested?.errorCode) {
           ImportErrorCode.notFound => GameImportFailure.notOnDataGateway,
           ImportErrorCode.gatewayError => GameImportFailure.dataGateway,
+          ImportErrorCode.gatewayThrottled => GameImportFailure.dataGatewayBusy,
           _ => GameImportFailure.server,
         },
         ImportJobStatus.cancelled => GameImportFailure.cancelled,

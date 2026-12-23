@@ -70,6 +70,7 @@ void main() {
     byWire: const {
       'NOT_FOUND': ImportErrorCode.notFound,
       'GATEWAY_ERROR': ImportErrorCode.gatewayError,
+      'GATEWAY_THROTTLED': ImportErrorCode.gatewayThrottled,
       'INTERNAL_ERROR': ImportErrorCode.internalError,
       'BASE_IMPORT_FAILED': ImportErrorCode.baseImportFailed,
     },
