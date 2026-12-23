@@ -61,7 +61,7 @@ class MarkdownRun extends md.Element {
 /// heading that is to be read as one. All other text is left to the
 /// renderer.
 class MarkdownRuns {
-  MarkdownRuns._(this.nodes, this.mentionIds);
+  MarkdownRuns._(this.nodes, this.mentionIds, this.imageAlts);
 
   /// Finds the runs in [parsed].
   ///
@@ -73,6 +73,7 @@ class MarkdownRuns {
     required bool headings,
   }) {
     final ids = <String>[];
+    final alts = <String>{};
 
     /// [nodes] with the links that may not be opened as their text.
     List<md.Node> openable(List<md.Node> nodes) => [
@@ -85,7 +86,8 @@ class MarkdownRuns {
           _with(node, openable(node.children!)),
     ];
 
-    /// Whether [nodes] hold a link or a mention, noting whom they mention.
+    /// Whether [nodes] hold a link or a mention, noting whom they mention and
+    /// how their images are described.
     bool special(List<md.Node> nodes) {
       var found = false;
       for (final node in nodes.whereType<md.Element>()) {
@@ -93,6 +95,7 @@ class MarkdownRuns {
           ids.add(node.attributes['id']!);
           found = true;
         }
+        if (node.tag == 'img') alts.add(node.attributes['alt'] ?? '');
         if (node.tag == 'a') found = true;
         if (special(node.children ?? const [])) found = true;
       }
@@ -109,7 +112,8 @@ class MarkdownRuns {
       void endRun() {
         if (run.isEmpty) return;
         final nodes = openable(run);
-        // Not `heading != null || …`: the mentions are noted either way.
+        // Not `heading != null || …`: the mentions and images are noted
+        // either way.
         final drawn = special(nodes) || heading != null;
         result.addAll(
           drawn
@@ -147,7 +151,7 @@ class MarkdownRuns {
       return result;
     }
 
-    return MarkdownRuns._(within(parsed, inQuote: false), ids);
+    return MarkdownRuns._(within(parsed, inQuote: false), ids, alts);
   }
 
   /// The document for the renderer.
@@ -155,6 +159,9 @@ class MarkdownRuns {
 
   /// The users mentioned, in order.
   final List<String> mentionIds;
+
+  /// The descriptions of the images, in a run or not.
+  final Set<String> imageAlts;
 
   static const Set<String> _headingTags = {'h1', 'h2', 'h3', 'h4', 'h5', 'h6'};
 
@@ -404,14 +411,15 @@ class _RunSpans {
   /// The spans of [nodes] in [style], whose size is not yet scaled. [inLink]
   /// keeps a link's look over that of the code in it.
   ///
-  /// [after] is the text that follows [nodes], and [closing] the punctuation
-  /// at its start, for a link that ends them.
+  /// [after] gives the text that follows [nodes], and [closing] is the
+  /// punctuation at its start, for a link that ends them. The text is put
+  /// together only for a link, as each time reads all that is left of the run.
   List<InlineSpan> of(
     List<md.Node> nodes,
     TextStyle style, {
     bool inLink = false,
     TextSpan? closing,
-    String after = '',
+    String Function() after = _nothing,
   }) {
     final spans = <InlineSpan>[];
     for (var i = 0; i < nodes.length; i++) {
@@ -438,9 +446,9 @@ class _RunSpans {
           style,
           inLink: inLink,
           closing: ending,
-          after: [
+          after: () => [
             for (final node in nodes.skip(i + 1)) node.textContent,
-            after,
+            after(),
           ].join(),
         ),
       );
@@ -451,6 +459,8 @@ class _RunSpans {
     }
     return spans;
   }
+
+  static String _nothing() => '';
 
   /// Punctuation that closes what is before it, with a space or nothing after
   /// it, unlike the mark in "Catan's". A line may break on either side of a
@@ -489,16 +499,13 @@ class _RunSpans {
 
   /// [text] as the renderer trims it.
   String _trimmed(String text) {
-    var trimmed = _startsLine ? text.replaceFirst(_leadingSpaces, '') : text;
-    _startsLine = false;
-    if (!drawing.keepsLineBreaks) {
-      trimmed = trimmed.replaceAll(_softBreak, ' ');
-    }
-    return trimmed;
+    final trimmed = _startsLine ? text.replaceFirst(_leadingSpaces, '') : text;
+    return drawing.keepsLineBreaks
+        ? trimmed
+        : trimmed.replaceAll(_softBreak, ' ');
   }
 
   TextSpan _text(String text, TextStyle style) {
-    _startsLine = false;
     _noteText(text);
     return TextSpan(
       text: text,
@@ -509,8 +516,12 @@ class _RunSpans {
   TextStyle _scaled(TextStyle style) =>
       style.copyWith(fontSize: scaler.scale(style.fontSize!));
 
+  /// Notes that [text] is drawn here. An empty one leaves the line, and the
+  /// stretch, as they were.
   void _noteText(String text) {
-    if (_inStretch || text.isEmpty) return;
+    if (text.isEmpty) return;
+    _startsLine = false;
+    if (_inStretch) return;
     _inStretch = true;
     _stretches++;
     _adjacentBoxes = 0;
@@ -521,7 +532,7 @@ class _RunSpans {
     TextStyle style, {
     required bool inLink,
     required TextSpan? closing,
-    required String after,
+    required String Function() after,
   }) {
     final sheet = drawing.styleSheet;
     switch (node.tag) {
@@ -530,8 +541,8 @@ class _RunSpans {
       case 'img':
         return _image(node, style, inLink: inLink);
       case 'br':
-        _startsLine = true;
         _noteText('\n');
+        _startsLine = true;
         return const TextSpan(text: '\n');
       case MarkdownMentionSyntax.tag:
         // As text, so nothing in a name is read as Markdown.
@@ -583,7 +594,7 @@ class _RunSpans {
     md.Element node,
     TextStyle style, {
     required TextSpan? closing,
-    required String after,
+    required String Function() after,
   }) {
     final href = node.attributes['href'];
     // The link's words are a text of their own, with stretches of its own.
@@ -607,7 +618,7 @@ class _RunSpans {
       baseline: TextBaseline.alphabetic,
       child: MarkdownLink(
         text: closing == null ? text : TextSpan(children: [text, closing]),
-        textDirection: _direction(words, after),
+        textDirection: _direction(words, after()),
         textAlign: textAlign,
         sortKey: _nextPlace(),
         style: lineStyle,

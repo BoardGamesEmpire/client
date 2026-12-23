@@ -101,7 +101,8 @@ class BgeMarkdown extends StatefulWidget {
 
   /// The text shown for an image that is not drawn, given the image's
   /// description. A string of the caller's, as this package has no
-  /// localizations.
+  /// localizations. A new answer for a description, as in another language,
+  /// is drawn at the next build.
   final String Function(String alt) imageAltLabel;
 
   /// Whether an `http` or `https` image is fetched. Off, every image shows
@@ -169,6 +170,7 @@ class _BgeMarkdownState extends State<BgeMarkdown>
   _Source? _source;
   late MarkdownRuns _runs;
   Map<String, String> _names = const {};
+  Map<String, String> _altLabels = const {};
 
   /// Kept from build to build: the renderer keys each text anew, so drawing
   /// again drops a selection in it.
@@ -209,8 +211,15 @@ class _BgeMarkdownState extends State<BgeMarkdown>
     final names = {
       for (final id in _runs.mentionIds) id: widget.mentionName!(id),
     };
-    if (changed || !mapEquals(names, _names)) {
+    final altLabels = {
+      for (final alt in _runs.imageAlts)
+        if (alt.isNotEmpty) alt: widget.imageAltLabel(alt),
+    };
+    if (changed ||
+        !mapEquals(names, _names) ||
+        !mapEquals(altLabels, _altLabels)) {
       _names = names;
+      _altLabels = altLabels;
       _children = _draw(
         styleSheet,
         // `primary` doesn't hold 4.5:1 on a quote's ground.

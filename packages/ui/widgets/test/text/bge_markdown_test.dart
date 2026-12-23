@@ -23,6 +23,7 @@ void main() {
     bool highContrast = false,
     bool keepsLineBreaks = false,
     String Function(String)? mentionName,
+    String Function(String)? imageAltLabel,
     void Function(Uri)? onOpenLink,
     TextDirection textDirection = TextDirection.ltr,
   }) => tester.pumpWidget(
@@ -39,7 +40,7 @@ void main() {
               body: BgeMarkdown(
                 markdown: markdown,
                 onOpenLink: onOpenLink ?? opened.add,
-                imageAltLabel: (alt) => 'Picture: $alt',
+                imageAltLabel: imageAltLabel ?? (alt) => 'Picture: $alt',
                 loadsImages: loadsImages,
                 headingBaseLevel: headingBaseLevel,
                 keepsLineBreaks: keepsLineBreaks,
@@ -289,6 +290,54 @@ void main() {
       expect(find.text('Picture: The box'), findsOneWidget);
     });
 
+    testWidgets('a new imageAltLabel is drawn with the same Markdown', (
+      tester,
+    ) async {
+      // The renderer draws the first, and `BgeMarkdown` the second.
+      for (final markdown in [
+        '![A board](https://example.com/a.png)',
+        '[one](https://example.com/1) ![A board](https://example.com/a.png)',
+      ]) {
+        await show(tester, markdown, loadsImages: false);
+        expect(rendered(tester), contains('Picture: A board'));
+
+        await show(
+          tester,
+          markdown,
+          loadsImages: false,
+          imageAltLabel: (alt) => 'Bild: $alt',
+        );
+
+        expect(rendered(tester), contains('Bild: A board'), reason: markdown);
+        expect(rendered(tester), isNot(contains('Picture')), reason: markdown);
+      }
+    });
+
+    testWidgets('a rebuild with the same image labels draws nothing again', (
+      tester,
+    ) async {
+      const markdown = '![A board](https://example.com/a.png)\n\nBye.';
+      // Two callbacks, as a caller's closure is a new one at each build.
+      String Function(String) label(String word) =>
+          (alt) => '$word: $alt';
+      await show(
+        tester,
+        markdown,
+        loadsImages: false,
+        imageAltLabel: label('Picture'),
+      );
+      final before = tester.element(find.text('Bye.'));
+
+      await show(
+        tester,
+        markdown,
+        loadsImages: false,
+        imageAltLabel: label('Picture'),
+      );
+
+      expect(tester.element(find.text('Bye.')), same(before));
+    });
+
     testWidgets('fetches an https image', (tester) async {
       await show(tester, '![The box](https://example.com/box.png)');
 
@@ -426,6 +475,23 @@ void main() {
       expect(find.byType(MarkdownLink), findsOneWidget);
       expect(read(tester), ['A', '[https://example.com/2]']);
       handle.dispose();
+    });
+
+    testWidgets('a link that shows nothing leaves the spaces of the text after '
+        'it as they would be without it', (tester) async {
+      const nothing = '[](https://example.com/1)';
+      for (final (markdown, drawn) in [
+        ('$nothing! next', '! next'),
+        ('**$nothing**! next', '! next'),
+        ('one  \n$nothing! next', 'one\n! next'),
+        ('$nothing next', 'next'),
+        ('[ ](https://example.com/1) next', 'next'),
+      ]) {
+        await show(tester, markdown);
+
+        expect(rendered(tester), drawn, reason: markdown);
+        expect(find.byType(MarkdownLink), findsNothing, reason: markdown);
+      }
     });
 
     testWidgets('punctuation that closes a link stays beside its last word, '
@@ -1001,44 +1067,46 @@ void main() {
       expect(rendered(tester), 'A soft loud mono end');
     });
 
-    testWidgets('keep a link tappable, on a node of its own', (tester) async {
-      final handle = tester.ensureSemantics();
-      await show(
-        tester,
-        '## Read [the terms](https://example.com/terms) first',
-        headingBaseLevel: 2,
-      );
+    for (final (name, markdown) in [
+      ('a link', '## Read [the terms](https://example.com/terms) first'),
+      ('a link that is all of it', '## [the terms](https://example.com/terms)'),
+    ]) {
+      testWidgets('keep $name tappable, on a node of its own', (tester) async {
+        final handle = tester.ensureSemantics();
+        await show(tester, markdown, headingBaseLevel: 2);
 
-      await tester.tap(link('the terms'));
-      expect(opened, [Uri.parse('https://example.com/terms')]);
+        await tester.tap(link('the terms'));
+        expect(opened, [Uri.parse('https://example.com/terms')]);
 
-      // The heading and the link are two nodes: a web page cannot give one
-      // node both roles.
-      final heading = tester.getSemantics(
-        find.byWidgetPredicate(
-          (widget) => widget is Semantics && widget.properties.header == true,
-        ),
-      );
-      final data = heading.getSemanticsData();
-      expect(data.flagsCollection.isHeader, isTrue);
-      expect(data.headingLevel, 3);
-      expect(data.flagsCollection.isLink, isFalse);
-      final links = <SemanticsData>[];
-      void walk(SemanticsNode node) {
-        node.visitChildren((child) {
-          final childData = child.getSemanticsData();
-          if (childData.flagsCollection.isLink) links.add(childData);
-          walk(child);
-          return true;
-        });
-      }
+        // The heading and the link are two nodes: a web page cannot give one
+        // node both roles.
+        final heading = tester.getSemantics(
+          find.byWidgetPredicate(
+            (widget) => widget is Semantics && widget.properties.header == true,
+          ),
+        );
+        final data = heading.getSemanticsData();
+        expect(data.flagsCollection.isHeader, isTrue);
+        expect(data.headingLevel, 3);
+        expect(data.flagsCollection.isLink, isFalse);
+        final links = <SemanticsData>[];
+        void walk(SemanticsNode node) {
+          node.visitChildren((child) {
+            final childData = child.getSemanticsData();
+            if (childData.flagsCollection.isLink) links.add(childData);
+            walk(child);
+            return true;
+          });
+        }
 
-      walk(heading);
-      expect(links, hasLength(1));
-      expect(links.single.label, 'the terms');
-      expect(links.single.flagsCollection.isHeader, isFalse);
-      handle.dispose();
-    });
+        walk(heading);
+        expect(links, hasLength(1));
+        expect(links.single.label, 'the terms');
+        expect(links.single.flagsCollection.isHeader, isFalse);
+        expect(links.single.hasAction(SemanticsAction.tap), isTrue);
+        handle.dispose();
+      });
+    }
 
     testWidgets('never open a link that is not http, https or mailto', (
       tester,
