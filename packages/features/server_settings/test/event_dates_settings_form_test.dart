@@ -11,13 +11,13 @@ import 'support/harness.dart';
 const _autoEndInvalidCopy = 'Enter a whole number from 1 to 72.';
 const _selfCheckInInvalidCopy = 'Enter a whole number from 0 to 12.';
 const _autoEndHelperCopy =
-    "A date that's been opened ends on its own at its scheduled end or this "
-    "many hours after it went live, whichever is later. After it's reopened, "
-    'it ends this many hours later. A change applies at once, including to '
-    'dates that are live now. From 1 to 72 hours.';
+    "A date that's been opened or checked into ends on its own at its "
+    'scheduled end or this many hours after it went live, whichever is later. '
+    "After it's reopened, it ends this many hours later. A change applies at "
+    'once, including to dates that are live now. From 1 to 72 hours.';
 const _selfCheckInHelperCopy =
-    'How early attendees can check themselves in to a date no host has '
-    'opened. 0 means from the start. From 0 to 12 hours.';
+    "How early attendees can check themselves in to a date that isn't live "
+    'yet. 0 means from the start. From 0 to 12 hours.';
 
 void main() {
   late List<SystemSettingsPatch> saves;

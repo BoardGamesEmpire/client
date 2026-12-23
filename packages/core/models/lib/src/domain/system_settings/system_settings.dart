@@ -142,7 +142,7 @@ final class SystemSettings extends Equatable {
   final int liveDateAutoEndHours;
 
   /// How many hours before a date's start attendees can check themselves in
-  /// to one no host has opened. 0 means from the start (#1309).
+  /// to one that isn't live yet. 0 means from the start (#1309).
   final int selfCheckInHoursBeforeStart;
 
   /// Whether the server has what it needs to send mail: a host and a From.

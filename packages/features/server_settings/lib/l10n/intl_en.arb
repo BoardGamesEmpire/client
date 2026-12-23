@@ -462,7 +462,7 @@
   "@eventDatesAutoEndLabel": {
     "description": "Label of the field for how many hours a live date lasts when no host ends it."
   },
-  "eventDatesAutoEndHelper": "A date that's been opened ends on its own at its scheduled end or this many hours after it went live, whichever is later. After it's reopened, it ends this many hours later. A change applies at once, including to dates that are live now. From {min} to {max} hours.",
+  "eventDatesAutoEndHelper": "A date that's been opened or checked into ends on its own at its scheduled end or this many hours after it went live, whichever is later. After it's reopened, it ends this many hours later. A change applies at once, including to dates that are live now. From {min} to {max} hours.",
   "@eventDatesAutoEndHelper": {
     "description": "Helper text under the live date length field: when a live date ends on its own, that a change applies to live dates too, and the range the server accepts.",
     "placeholders": {
@@ -480,7 +480,7 @@
   "@eventDatesSelfCheckInLabel": {
     "description": "Label of the field for how many hours before a date's start attendees can check themselves in."
   },
-  "eventDatesSelfCheckInHelper": "How early attendees can check themselves in to a date no host has opened. 0 means from the start. From {min} to {max} hours.",
+  "eventDatesSelfCheckInHelper": "How early attendees can check themselves in to a date that isn't live yet. 0 means from the start. From {min} to {max} hours.",
   "@eventDatesSelfCheckInHelper": {
     "description": "Helper text under the check-in lead field: whom it limits, what 0 means, and the range the server accepts.",
     "placeholders": {
