@@ -670,6 +670,10 @@ final class _GamesFailures extends RemoteFailureFamily<GamesRemoteException> {
   /// (#1290).
   final _Row? row;
 
+  /// The server's limit on the games of one import, for a refusal that
+  /// doesn't say it.
+  static const int _importMax = 1000;
+
   /// Every answer here is a conclusion about the caller or about a game,
   /// which only the application's own envelope licenses. The shared rules
   /// have already made a 403 or 404 without it transient, so every one this
@@ -678,6 +682,9 @@ final class _GamesFailures extends RemoteFailureFamily<GamesRemoteException> {
   /// answers an unregistered route with this same envelope, so on a list or
   /// write route even an application 404 takes the shared default,
   /// transient.
+  ///
+  /// A 400 coded `IMPORT_TOO_MANY_GAMES` is
+  /// [GamesImportTooLargeException] (#1047).
   @override
   GamesRemoteException? refused(RemoteRefusal refusal) {
     final status = refusal.status;
@@ -698,7 +705,22 @@ final class _GamesFailures extends RemoteFailureFamily<GamesRemoteException> {
         statusCode: status,
         cause: refusal.cause,
       ),
+      (400, _)
+          when apiErrorField(refusal.body, 'code') == 'IMPORT_TOO_MANY_GAMES' =>
+        GamesImportTooLargeException(
+          refusal.message,
+          statusCode: status,
+          cause: refusal.cause,
+          max: _importMaxIn(refusal.body),
+        ),
       _ => null,
     };
   }
+
+  /// `fields.max` of the refusal [body], or [_importMax] where it names no
+  /// number of games.
+  static int _importMaxIn(Object? body) => switch (probeJsonBody(body)) {
+    {'fields': {'max': final int max}} when max > 0 => max,
+    _ => _importMax,
+  };
 }

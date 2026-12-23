@@ -26,7 +26,18 @@ enum GameImportFailure {
   forbidden,
 
   /// The start got no answer from the server.
-  unreachable,
+  unreachable;
+
+  /// Whether trying again could end differently: not for a game the
+  /// DataGateway no longer has, nor for a user the server refuses.
+  bool get mayTryAgain => switch (this) {
+    notOnDataGateway || forbidden => false,
+    dataGateway ||
+    dataGatewayBusy ||
+    server ||
+    cancelled ||
+    unreachable => true,
+  };
 }
 
 /// Where an import of a DataGateway result stands (#43).

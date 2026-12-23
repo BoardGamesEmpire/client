@@ -119,6 +119,8 @@ enum ClearableGameField {
 ///   [updateGame], or from [fetchExpansions] for a game target.
 /// - [GameImportNotFoundException]: a 404 carrying the envelope from
 ///   [fetchImport].
+/// - [GamesImportTooLargeException]: a 400 coded `IMPORT_TOO_MANY_GAMES`,
+///   which only [startImport] answers.
 /// - [GamesRemotePermanentException]: any other 4xx the transient rule below
 ///   leaves out, and a 2xx whose body cannot be read as the contract above.
 /// - [GamesRemoteTransientException]: no response at all, 401, 407, 408, 429,
@@ -291,6 +293,9 @@ abstract class GamesRemoteDataSource {
   /// queued them. The server accepts or refuses the request whole, and the
   /// imports run there: follow them with [fetchImport].
   ///
+  /// The server takes at most 1,000 games, counting chosen expansions, and
+  /// refuses more as a [GamesImportTooLargeException] (#1047).
+  ///
   /// [games] must not be empty. [correlationId] must be a UUID, which is all
   /// the server accepts. Send the same one again, with the same games, only
   /// for a start whose answer never came or was a server error: a batch the
@@ -376,6 +381,20 @@ final class GameImportNotFoundException extends GamesRemoteException {
     super.statusCode,
     super.cause,
   });
+}
+
+/// The server refused a start for asking for more than [max] games,
+/// expansions included (#1047).
+final class GamesImportTooLargeException extends GamesRemoteException {
+  const GamesImportTooLargeException(
+    super.message, {
+    required this.max,
+    super.statusCode,
+    super.cause,
+  });
+
+  /// The most games one import may ask for.
+  final int max;
 }
 
 /// The server refused the request, and sending it again will not change that.

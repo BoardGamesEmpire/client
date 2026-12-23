@@ -783,7 +783,7 @@ void main() {
       // The first poll finds the game imported.
       remote
         ..onSearch = ((_, _, _) async => results)
-        ..onStartImport = ((_, _, correlationId) async => GameImportReceipt(
+        ..onStartImport = ((_, correlationId) async => GameImportReceipt(
           batchId: 'b1',
           jobs: const [
             ImportGameJob(
@@ -1582,18 +1582,20 @@ void main() {
       /// The server queues each import as the batch `b_<externalId>`, and
       /// the list route answers [batches].
       void queues(List<ImportBatch> batches) => remote
-        ..onStartImport = ((_, externalId, correlationId) async =>
-            GameImportReceipt(
-              batchId: 'b_$externalId',
-              jobs: [
-                ImportGameJob(
-                  gatewayId: 'dg_bgg',
-                  externalId: externalId,
-                  jobId: 'j_$externalId',
-                ),
-              ],
-              correlationId: correlationId,
-            ))
+        ..onStartImport = ((games, correlationId) async {
+          final externalId = games.single.externalId;
+          return GameImportReceipt(
+            batchId: 'b_$externalId',
+            jobs: [
+              ImportGameJob(
+                gatewayId: 'dg_bgg',
+                externalId: externalId,
+                jobId: 'j_$externalId',
+              ),
+            ],
+            correlationId: correlationId,
+          );
+        })
         ..onFetchImports = ((_) async => batches);
 
       /// Searches for Catan, turns Select on and picks Seafarers.

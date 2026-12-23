@@ -95,7 +95,7 @@ void main() {
   /// as the next of [later], or as [_batchId] again once they run out.
   void queues({List<String> later = const []}) {
     final next = Queue.of([_batchId, ...later]);
-    remote.onStartImport = (_, _, correlationId) async => GameImportReceipt(
+    remote.onStartImport = (_, correlationId) async => GameImportReceipt(
       batchId: next.length > 1 ? next.removeFirst() : next.first,
       jobs: const [
         ImportGameJob(
@@ -1096,7 +1096,7 @@ void main() {
     'trying again after no answer re-sends the same correlation id',
     setUp: () {
       var starts = 0;
-      remote.onStartImport = (_, _, correlationId) async {
+      remote.onStartImport = (_, correlationId) async {
         // The first start's answer is lost; the server may have queued it.
         if (starts++ == 0) throw unreachable();
         return GameImportReceipt(
@@ -1174,7 +1174,7 @@ void main() {
     ]) {
       blocTest<GameImportBloc, GameImportState>(
         '${refusal.runtimeType} is ${failure.name}',
-        setUp: () => remote.onStartImport = (_, _, _) async => throw refusal,
+        setUp: () => remote.onStartImport = (_, _) async => throw refusal,
         build: build,
         act: (bloc) async {
           bloc.add(const GameImportRequested());
@@ -1400,7 +1400,7 @@ void main() {
     });
 
     test('the bloc logs its own failed start', () async {
-      remote.onStartImport = (_, _, _) async =>
+      remote.onStartImport = (_, _) async =>
           throw const GamesRemotePermanentException('400');
       final logger = _WarnedLogger();
       final bloc = GameImportBloc(

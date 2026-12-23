@@ -132,18 +132,20 @@ void main() {
   /// The server queues each import as the batch `b_<externalId>`, and the
   /// list route answers [page].
   void queues() => remote
-    ..onStartImport = ((_, externalId, correlationId) async =>
-        GameImportReceipt(
-          batchId: 'b_$externalId',
-          jobs: [
-            ImportGameJob(
-              gatewayId: _gateway,
-              externalId: externalId,
-              jobId: 'j_$externalId',
-            ),
-          ],
-          correlationId: correlationId,
-        ))
+    ..onStartImport = ((games, correlationId) async {
+      final externalId = games.single.externalId;
+      return GameImportReceipt(
+        batchId: 'b_$externalId',
+        jobs: [
+          ImportGameJob(
+            gatewayId: _gateway,
+            externalId: externalId,
+            jobId: 'j_$externalId',
+          ),
+        ],
+        correlationId: correlationId,
+      );
+    })
     ..onFetchImports = ((_) async => page);
 
   /// A page whose button opens the pop-up over [picks], with a list poller
@@ -943,7 +945,7 @@ void main() {
       queues();
       final again = Completer<GameImportReceipt>();
       var tries = 0;
-      remote.onStartImport = (_, _, _) async => tries++ == 0
+      remote.onStartImport = (_, _) async => tries++ == 0
           ? throw const GamesRemotePermanentException('500')
           : again.future;
       pick([_catan]);
@@ -1732,7 +1734,7 @@ void main() {
     ) async {
       final start = Completer<GameImportReceipt>();
       remote
-        ..onStartImport = ((_, _, _) => start.future)
+        ..onStartImport = ((_, _) => start.future)
         ..onFetchImports = ((_) async => page);
       pick([_catan]);
       await open(tester, mayChooseExpansions: false);
@@ -2103,9 +2105,9 @@ void main() {
         final start = Completer<GameImportReceipt>();
         queues();
         final queue = remote.onStartImport!;
-        remote.onStartImport = (gatewayId, externalId, correlationId) =>
-            externalId == '13'
-            ? queue(gatewayId, externalId, correlationId)
+        remote.onStartImport = (games, correlationId) =>
+            games.single.externalId == '13'
+            ? queue(games, correlationId)
             : start.future;
         pick([_catan, _azul]);
         page = [_batch('13', ImportJobStatus.completed, gameId: 'g_catan')];
