@@ -71,32 +71,44 @@ The root [pubspec.yaml](pubspec.yaml) holds the client's one version, build
 number included, and every app under `apps/` declares the same string. Each
 platform takes its version from its app's pubspec.
 
-**Nobody edits `version:`.** The `release` job in CI does it (#419). Every
-`feat` or `fix` merged to master is released: `feat` is a minor release,
+**Nobody edits `version:`.**
+[.github/workflows/release.yaml](.github/workflows/release.yaml) does it (#419).
+It runs every night at 03:17 Pacific time, and releases what was merged since
+the last release: `feat` is a minor release,
 `fix` and `perf` are patch releases, and a breaking change is a minor release
 while the major version is 0. Every other commit type releases nothing, so a
-`docs` or `chore` merge leaves the version where it is. That includes the
+`docs` or `chore` merge leaves the version where it is, and reaches `edge` with
+the next release. That includes the
 commit GitHub's Revert button makes: it reverts a PR's merge commit, and
 semantic-release doesn't read a merge's revert as a revert. When a revert
 should ship, give its commit a `fix:` subject, such as
-`fix: revert "feat: add x"`. The job commits `chore(release): X.Y.Z` with the
+`fix: revert "feat: add x"`. The workflow commits `chore(release): X.Y.Z` with the
 four pubspecs straight to master and tags `vX.Y.Z`. That commit's own CI run
 builds and publishes the release. Remove the breaking-is-minor rule from
 [.releaserc.json](.releaserc.json) when the version reaches `1.0.0`, so a
 breaking change then means a major release.
 
-A release is cut from a tested commit: the job waits for every gate. A run
-that is behind master releases nothing, and the next run's release covers its
-commits.
+To release without waiting for the night, run the workflow by hand: "Run
+workflow" on its page under Actions, or `gh workflow run release.yaml`. It
+follows the same rules, so it does nothing when no `feat`, `fix` or `perf` is
+waiting.
 
-**The first release, once.** The job counts commits from the last `vX.Y.Z` tag
+A release is cut from a tested commit. The workflow doesn't test: it waits for
+master's newest commit to pass `Gates` in its own CI run, and fails if it
+didn't. GitHub can delay a scheduled run or drop one; the next run releases
+everything waiting. It also disables a scheduled workflow in a public repository
+after 60 days without activity, and someone has to enable it again under Actions.
+GitHub sends a scheduled run's failure to whoever
+last edited its schedule.
+
+**The first release, once.** The workflow counts commits from the last `vX.Y.Z` tag
 in master's history, so until one exists it does nothing, and `0.1.0` is
 tagged by hand:
 
 1. Merge the PR that sets `0.1.0` (the one that added this section).
 2. `git tag v0.1.0 <merge commit> && git push origin v0.1.0`.
 3. Once that commit's CI run has finished, re-run its `Release tag` job. That
-   re-runs `publish-web` and `github-release` after it, so they write the
+   re-runs `publish-web`, `github-release` and the Android jobs after it, so they write the
    `0.1.0` image tag and the Release. Do it every time, not only when
    `publish-web` has already run: `Release tag` needs only `generate`, so it
    finishes some minutes after the merge, while `publish-web` waits for every
@@ -123,8 +135,11 @@ tagged by hand:
   straight to master without a PR, and the ruleset's pull_request rule blocks
   that unless the App may bypass it. A rejection as non-fast-forward, or
   "fetch first", means a merge landed between semantic-release's up-to-date
-  check and its push. There is nothing to do: the next run releases both
-  merges.
+  check and its push. Run the workflow again, or leave it: the next night's
+  run releases both merges.
+- A `Tested commit` job that fails means master's newest commit did not pass its
+  gates. Fix master, or re-run that commit's CI run if the failure was a flake,
+  then run the workflow again.
 
 **Build numbers.** The `+1` committed in the pubspecs is what local and web
 builds report. CI builds only Android, and numbers each Android build by the
@@ -328,20 +343,22 @@ changes nothing but version lines, and its parent's run has just passed the
 same suites. `discover-tests` checks both, what the commit changed and that
 the parent passed `Gates`, and the tests run when either check fails.
 
-On a push to `master`, more jobs run. Once all twelve have passed:
+A push to `master` that isn't a release commit is tested and publishes nothing.
+[.github/workflows/release.yaml](.github/workflows/release.yaml) makes the release
+commits, every night or when someone runs it: it runs semantic-release from the
+`release` environment, and when the commits since the last tag include a `feat`,
+`fix` or `perf`, it commits the new version and tags it (see
+[Releasing](#releasing)).
+
+On a release commit, more jobs run once all twelve have passed.
 `release-android` signs the APK with the release key, from the
 `android-release` environment, and uploads it as the `android-apk` artifact;
 [docs/dev/android-signing.md](docs/dev/android-signing.md) covers the key.
 `publish-web` publishes the web build as an image. [docs/dev/web-image.md](docs/dev/web-image.md)
-covers its tags and contents. `release` runs semantic-release from the
-`release` environment: when the commits since the last tag include a `feat`
-or `fix`, it commits the new version and tags it (see [Releasing](#releasing)).
-
-Four more jobs concern a release. `release-tag` runs on every push to
-`master` and looks up the `vX.Y.Z` tag that names the commit; it finds one only
-on a release commit. `publish-web` gives the image that version's tag only when
-`release-tag` found one. `github-release` creates that tag's pre-release once
-the image is published, and does nothing on a commit that carries no tag.
+covers its tags and contents. Both wait for `release-tag`, which runs on every
+push to `master` and looks up the `vX.Y.Z` tag that names the commit; it finds
+one only on a release commit, and without one they are skipped.
+`github-release` creates that tag's pre-release once the image is published.
 `attach-android` then attaches `bge-X.Y.Z-android-universal.apk` and its
 `.sha256` to that Release (#785). They are the `android-apk` artifact of the
 same run, built by `release-android`, so a release's APK is the tested
