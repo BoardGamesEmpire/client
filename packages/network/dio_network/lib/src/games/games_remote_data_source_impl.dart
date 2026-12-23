@@ -579,8 +579,8 @@ class GamesRemoteDataSourceImpl implements GamesRemoteDataSource {
   /// Maps one job, as `toJobDto` builds it. A field the server leaves out
   /// until the job has a result reads as absent.
   ///
-  /// Not read: `requestedExpansions`, and the `thumbnail`, `error` message
-  /// and times, which nothing shows.
+  /// Not read: the `thumbnail`, `error` message and times, which nothing
+  /// shows.
   static ImportJob _mapImportJob(Map<String, dynamic> json) => ImportJob(
     jobId: json['jobId'] as String,
     status: ImportJobStatus.fromWire(json['status'] as String),
@@ -603,6 +603,11 @@ class GamesRemoteDataSourceImpl implements GamesRemoteDataSource {
       final code? => ImportErrorCode.fromWire(code),
       null => null,
     },
+    // Listed now, as `cast` is lazy: an id of another type would otherwise
+    // throw later, where nothing reads it as a bad answer.
+    requestedExpansions: (json['requestedExpansions'] as List? ?? const [])
+        .cast<String>()
+        .toList(),
   );
 
   /// A job written before backend#971 has no origin, and the server leaves

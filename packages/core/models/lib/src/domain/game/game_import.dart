@@ -218,6 +218,10 @@ abstract class ImportJob with _$ImportJob {
 
     /// Why the job failed, once it has.
     ImportErrorCode? errorCode,
+
+    /// The expansions chosen with a requested game, by External ID. Empty on
+    /// every other job.
+    @Default(<String>[]) List<String> requestedExpansions,
   }) = _ImportJob;
 }
 

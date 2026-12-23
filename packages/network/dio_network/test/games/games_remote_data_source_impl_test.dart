@@ -1651,6 +1651,44 @@ void main() {
       expect(job.gatewayId, 'dg_bgg');
     });
 
+    test("fetchImport reads a requested job's chosen expansions, and none "
+        'where the server leaves them out', () async {
+      for (final (wire, read) in <(Object?, List<String>)>[
+        (['927', '928'], ['927', '928']),
+        (<String>[], <String>[]),
+        (null, <String>[]),
+      ]) {
+        final remote = answering(
+          _batchBody(jobs: [_jobRow()..['requestedExpansions'] = wire]),
+        );
+
+        final job = (await remote.fetchImport(_batch)).jobs.single;
+
+        expect(job.requestedExpansions, read, reason: '$wire');
+      }
+      final remote = answering(
+        _batchBody(jobs: [_jobRow()..remove('requestedExpansions')]),
+      );
+      final job = (await remote.fetchImport(_batch)).jobs.single;
+      expect(job.requestedExpansions, isEmpty);
+    });
+
+    test('a chosen expansion that is not a string makes the answer '
+        'permanent', () async {
+      final remote = answering(
+        _batchBody(
+          jobs: [
+            _jobRow()..['requestedExpansions'] = [927],
+          ],
+        ),
+      );
+
+      await expectLater(
+        () => remote.fetchImport(_batch),
+        throwsA(isA<GamesRemotePermanentException>()),
+      );
+    });
+
     test('fetchImports leaves out a batch whose job has no '
         'DataGateway', () async {
       final remote = answering(

@@ -1,12 +1,13 @@
 import 'package:equatable/equatable.dart';
 import 'package:game_catalog/src/bloc/game_search_state.dart';
+import 'package:game_catalog/src/import/import_batch_views.dart';
 
 /// Which game a pick is: its DataGateway, and its id in that DataGateway.
 ///
 /// Picks are identified by this, not by the [GameSearchSourceHit] object, so
 /// a later search that finds the same game as a new instance still finds its
 /// pick (#595).
-typedef ImportPickKey = ({String gatewayId, String externalId});
+typedef ImportPickKey = ImportGameKey;
 
 extension ImportPickKeyOf on GameSearchSourceHit {
   /// The pick this result stands for.
