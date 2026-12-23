@@ -5,3 +5,5 @@
   cached.
 * A plugin's page, with its Server switch (#238). Switching off asks first,
   and the page reads the plugin again after every answer.
+* `readPluginNames`, which the DataGateway screens use to name the plugin a
+  DataGateway comes from (#962).

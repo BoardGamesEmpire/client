@@ -35,6 +35,12 @@ class _SystemSettings implements SystemSettingsRemoteDataSource {
       throw UnimplementedError('${invocation.memberName}');
 }
 
+class _Plugins implements PluginRemoteDataSource {
+  @override
+  dynamic noSuchMethod(Invocation invocation) =>
+      throw UnimplementedError('${invocation.memberName}');
+}
+
 class _Notifications implements NotificationRemoteDataSource {
   @override
   dynamic noSuchMethod(Invocation invocation) =>
@@ -130,6 +136,7 @@ void main() {
     AccessExtent gateways = AccessExtent.none,
     AccessExtent householdsRead = AccessExtent.none,
     AccessExtent settingsRead = AccessExtent.none,
+    AccessExtent pluginsRead = AccessExtent.none,
     CallerAccess? answer,
     bool withHouseholdsClient = true,
     bool withSystemSettingsClient = true,
@@ -141,6 +148,7 @@ void main() {
           ResourceType.dataGateway: gateways,
           ResourceType.household: householdsRead,
           ResourceType.systemSetting: settingsRead,
+          ResourceType.plugin: pluginsRead,
         });
     when(() => cubit.activeServerScope).thenReturn(
       FakeActiveServerScope(
@@ -156,6 +164,7 @@ void main() {
           notificationRemoteDataSource: withNotificationsClient
               ? _Notifications()
               : null,
+          pluginRemoteDataSource: _Plugins(),
           callerAccess: access,
         ),
       ),
@@ -236,6 +245,48 @@ void main() {
       tester.getTopLeft(gatewaysSection).dy,
       lessThan(tester.getTopLeft(householdsSection).dy),
     );
+  });
+
+  testWidgets('plugins read all lists Plugins after DataGateways and before '
+      'Households', (tester) async {
+    await pumpHome(
+      tester,
+      gateways: AccessExtent.all,
+      householdsRead: AccessExtent.all,
+      pluginsRead: AccessExtent.all,
+    );
+
+    await openDashboard(tester);
+
+    final plugins = find.byKey(AdminDashboardScreen.entryKey('plugins'));
+    expect(
+      find.descendant(of: plugins, matching: find.text('Plugins')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: plugins,
+        matching: find.text(
+          "See this server's plugins, and switch them on or off",
+        ),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      tester.getTopLeft(plugins).dy,
+      greaterThan(tester.getTopLeft(gatewaysSection).dy),
+    );
+    expect(
+      tester.getTopLeft(plugins).dy,
+      lessThan(tester.getTopLeft(householdsSection).dy),
+    );
+  });
+
+  testWidgets('plugins read some shows no section', (tester) async {
+    await pumpHome(tester, pluginsRead: AccessExtent.some);
+    await openDrawer(tester);
+
+    expect(adminEntry, findsNothing);
   });
 
   testWidgets('households read some (a plain member) shows no entry', (

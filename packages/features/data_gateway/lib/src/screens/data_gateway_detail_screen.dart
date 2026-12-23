@@ -7,6 +7,7 @@ import 'package:data_gateway/src/bloc/language_link_list_event.dart';
 import 'package:data_gateway/src/bloc/language_link_list_state.dart';
 import 'package:data_gateway/src/widgets/data_gateway_status.dart';
 import 'package:data_gateway/src/widgets/language_link_worklist.dart';
+import 'package:data_gateway/src/widgets/plugin_names.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:interfaces/repositories.dart';
@@ -119,6 +120,7 @@ class DataGatewayDetailScreen extends StatelessWidget {
     required this.languages,
     required this.id,
     this.access,
+    this.pluginNames,
     super.key,
   });
 
@@ -156,6 +158,10 @@ class DataGatewayDetailScreen extends StatelessWidget {
   /// offers no change.
   final CallerAccessRepository? access;
 
+  /// Reads the server's plugins' names by id, so that a plugin's DataGateway
+  /// names its plugin (#962). Null, or a failed read, leaves the note alone.
+  final Future<Map<String, String>> Function()? pluginNames;
+
   @override
   Widget build(BuildContext context) => MultiBlocProvider(
     // Keyed on the row: go_router keys a page by its path pattern, so going
@@ -187,7 +193,11 @@ class DataGatewayDetailScreen extends StatelessWidget {
       child: Builder(
         builder: (context) => ReadAgainWhenUncovered(
           onUncovered: () => _readAgain(context),
-          child: _DataGatewayDetailView(languages: languages),
+          child: _DataGatewayDetailView(
+            languages: languages,
+            access: access,
+            pluginNames: pluginNames,
+          ),
         ),
       ),
     ),
@@ -206,9 +216,15 @@ void _readAgain(BuildContext context) {
 }
 
 class _DataGatewayDetailView extends StatefulWidget {
-  const _DataGatewayDetailView({required this.languages});
+  const _DataGatewayDetailView({
+    required this.languages,
+    this.access,
+    this.pluginNames,
+  });
 
   final LanguageRemoteDataSource languages;
+  final CallerAccessRepository? access;
+  final Future<Map<String, String>> Function()? pluginNames;
 
   @override
   State<_DataGatewayDetailView> createState() => _DataGatewayDetailViewState();
@@ -269,141 +285,150 @@ class _DataGatewayDetailViewState extends State<_DataGatewayDetailView> {
         );
         final inset = BgeTokens.of(context).spaceLg;
 
-        return BgePage.slivers(
-          title: Focus(
-            focusNode: _heading,
-            child: Text(ready?.gateway.name ?? l10n.dataGatewayListTitle),
-          ),
-          width: BgePageWidth.pane,
-          // "Language name 3 of 50": only the worklist's rows are counted, and
-          // only while it shows.
-          semanticChildCount: ready == null ? null : worklistRows,
-          // The bottom inset ends the slivers instead. The page would put it
-          // around the footer, which would then be a band with nothing in it.
-          padding: EdgeInsets.fromLTRB(inset, inset, inset, 0),
-          // On every build, in every state: see the footer's doc.
-          footer: _OutcomeFooter(
-            controls: _controls,
-            worklist: _worklist,
-            refresh: _refresh,
-            heading: _heading,
-            linksDismiss: _linksDismiss,
-          ),
-          actions: [
-            // On every surface but denied, which has nothing to act on. That
-            // includes the spinner, so a refresh that takes the row down, or
-            // starts over from a failure, leaves focus where it was. It is
-            // also the only way to read again from the gone surface.
-            if (state is! DataGatewayDetailDenied)
-              IconButton(
-                key: DataGatewayDetailScreen.refreshKey,
-                focusNode: _refresh,
-                tooltip: l10n.dataGatewayDetailRefresh,
-                icon: const Icon(Icons.refresh),
-                onPressed: () => _readAgain(context),
-              ),
-          ],
-          slivers: [
-            // A group of its own, so that Tab and Shift-Tab go through the page
-            // as a block. Reading order goes by height alone, which would stop
-            // at the footer's Dismiss among the rows built below the fold, and
-            // at the app bar's refresh among those above the view.
-            FocusTraversalGroup(
-              child: SliverMainAxisGroup(
-                slivers: [
-                  ...switch (state) {
-                    DataGatewayDetailLoading() => [
-                      BgeStateSliver(
-                        child: BgeLoadingState(
-                          key: DataGatewayDetailScreen.loadingKey,
-                          label: l10n.dataGatewayDetailLoading,
-                        ),
-                      ),
-                    ],
-                    DataGatewayDetailDenied() => [
-                      BgeStateSliver(
-                        child: BgeEmptyState(
-                          key: DataGatewayDetailScreen.deniedKey,
-                          icon: Icons.lock_outline,
-                          title: l10n.dataGatewayDeniedTitle,
-                          body: l10n.dataGatewayDeniedBody,
-                        ),
-                      ),
-                    ],
-                    DataGatewayDetailGone() => [
-                      BgeStateSliver(
-                        child: BgeEmptyState(
-                          key: DataGatewayDetailScreen.goneKey,
-                          icon: Icons.search_off_outlined,
-                          title: l10n.dataGatewayDetailGoneTitle,
-                          body: l10n.dataGatewayDetailGoneBody,
-                        ),
-                      ),
-                    ],
-                    DataGatewayDetailFailed() => [
-                      BgeStateSliver(
-                        child: BgeErrorState(
-                          key: DataGatewayDetailScreen.errorKey,
-                          icon: Icons.cloud_off_outlined,
-                          title: l10n.dataGatewayDetailErrorTitle,
-                          body: l10n.dataGatewayDetailErrorBody,
-                          retryLabel: l10n.dataGatewayRetry,
-                          onRetry: () => _readAgain(context),
-                        ),
-                      ),
-                    ],
-                    DataGatewayDetailReady(
-                      :final gateway,
-                      :final mayUpdate,
-                      :final busy,
-                      :final interviewWaiting,
-                    ) =>
-                      [
-                        _NameHeading(name: gateway.name),
-                        if (gateway.isFromPlugin) const _FromPluginNote(),
-                        _StatusSection(gateway: gateway),
-                        Focus(
-                          focusNode: _controls,
-                          // A sliver can't sit under the box Focus otherwise
-                          // puts around its child for semantics.
-                          includeSemantics: false,
-                          child: SliverMainAxisGroup(
-                            slivers: [
-                              _InterviewSection(
-                                gateway: gateway,
-                                mayUpdate: mayUpdate,
-                                interviewing:
-                                    busy == DataGatewayDetailBusy.interview ||
-                                    interviewWaiting,
-                              ),
-                              _ListsSection(gateway: gateway),
-                              _CapabilitiesSection(
-                                gateway: gateway,
-                                mayUpdate: mayUpdate,
-                                busy: busy,
-                                interviewWaiting: interviewWaiting,
-                              ),
-                            ],
-                          ),
-                        ),
-                        Focus(
-                          focusNode: _worklist,
-                          // As above.
-                          includeSemantics: false,
-                          child: LanguageLinkWorklist(
-                            languages: widget.languages,
-                            within: _worklist,
-                            dismiss: _linksDismiss,
-                            refresh: _refresh,
+        return PluginNames(
+          read: widget.pluginNames,
+          access: widget.access,
+          wanted: {?ready?.gateway.pluginId},
+          builder: (context, pluginNames) => BgePage.slivers(
+            title: Focus(
+              focusNode: _heading,
+              child: Text(ready?.gateway.name ?? l10n.dataGatewayListTitle),
+            ),
+            width: BgePageWidth.pane,
+            // "Language name 3 of 50": only the worklist's rows are counted,
+            // and only while it shows.
+            semanticChildCount: ready == null ? null : worklistRows,
+            // The bottom inset ends the slivers instead. The page would put it
+            // around the footer, which would then be a band with nothing in it.
+            padding: EdgeInsets.fromLTRB(inset, inset, inset, 0),
+            // On every build, in every state: see the footer's doc.
+            footer: _OutcomeFooter(
+              controls: _controls,
+              worklist: _worklist,
+              refresh: _refresh,
+              heading: _heading,
+              linksDismiss: _linksDismiss,
+            ),
+            actions: [
+              // On every surface but denied, which has nothing to act on. That
+              // includes the spinner, so a refresh that takes the row down, or
+              // starts over from a failure, leaves focus where it was. It is
+              // also the only way to read again from the gone surface.
+              if (state is! DataGatewayDetailDenied)
+                IconButton(
+                  key: DataGatewayDetailScreen.refreshKey,
+                  focusNode: _refresh,
+                  tooltip: l10n.dataGatewayDetailRefresh,
+                  icon: const Icon(Icons.refresh),
+                  onPressed: () => _readAgain(context),
+                ),
+            ],
+            slivers: [
+              // A group of its own, so that Tab and Shift-Tab go through the
+              // page as a block. Reading order goes by height alone, which
+              // would stop at the footer's Dismiss among the rows built below
+              // the fold, and at the app bar's refresh among those above the
+              // view.
+              FocusTraversalGroup(
+                child: SliverMainAxisGroup(
+                  slivers: [
+                    ...switch (state) {
+                      DataGatewayDetailLoading() => [
+                        BgeStateSliver(
+                          child: BgeLoadingState(
+                            key: DataGatewayDetailScreen.loadingKey,
+                            label: l10n.dataGatewayDetailLoading,
                           ),
                         ),
                       ],
-                  },
-                  const SliverToBoxAdapter(child: BgeGap.lg()),
-                ],
+                      DataGatewayDetailDenied() => [
+                        BgeStateSliver(
+                          child: BgeEmptyState(
+                            key: DataGatewayDetailScreen.deniedKey,
+                            icon: Icons.lock_outline,
+                            title: l10n.dataGatewayDeniedTitle,
+                            body: l10n.dataGatewayDeniedBody,
+                          ),
+                        ),
+                      ],
+                      DataGatewayDetailGone() => [
+                        BgeStateSliver(
+                          child: BgeEmptyState(
+                            key: DataGatewayDetailScreen.goneKey,
+                            icon: Icons.search_off_outlined,
+                            title: l10n.dataGatewayDetailGoneTitle,
+                            body: l10n.dataGatewayDetailGoneBody,
+                          ),
+                        ),
+                      ],
+                      DataGatewayDetailFailed() => [
+                        BgeStateSliver(
+                          child: BgeErrorState(
+                            key: DataGatewayDetailScreen.errorKey,
+                            icon: Icons.cloud_off_outlined,
+                            title: l10n.dataGatewayDetailErrorTitle,
+                            body: l10n.dataGatewayDetailErrorBody,
+                            retryLabel: l10n.dataGatewayRetry,
+                            onRetry: () => _readAgain(context),
+                          ),
+                        ),
+                      ],
+                      DataGatewayDetailReady(
+                        :final gateway,
+                        :final mayUpdate,
+                        :final busy,
+                        :final interviewWaiting,
+                      ) =>
+                        [
+                          _NameHeading(name: gateway.name),
+                          if (gateway.isFromPlugin)
+                            _FromPluginNote(
+                              name: pluginNames[gateway.pluginId],
+                            ),
+                          _StatusSection(gateway: gateway),
+                          Focus(
+                            focusNode: _controls,
+                            // A sliver can't sit under the box Focus otherwise
+                            // puts around its child for semantics.
+                            includeSemantics: false,
+                            child: SliverMainAxisGroup(
+                              slivers: [
+                                _InterviewSection(
+                                  gateway: gateway,
+                                  mayUpdate: mayUpdate,
+                                  interviewing:
+                                      busy == DataGatewayDetailBusy.interview ||
+                                      interviewWaiting,
+                                ),
+                                _ListsSection(gateway: gateway),
+                                _CapabilitiesSection(
+                                  gateway: gateway,
+                                  mayUpdate: mayUpdate,
+                                  busy: busy,
+                                  interviewWaiting: interviewWaiting,
+                                ),
+                              ],
+                            ),
+                          ),
+                          Focus(
+                            focusNode: _worklist,
+                            // As above.
+                            includeSemantics: false,
+                            child: LanguageLinkWorklist(
+                              languages: widget.languages,
+                              within: _worklist,
+                              dismiss: _linksDismiss,
+                              refresh: _refresh,
+                            ),
+                          ),
+                        ],
+                    },
+                    const SliverToBoxAdapter(child: BgeGap.lg()),
+                  ],
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         );
       },
     );
@@ -465,19 +490,28 @@ class _NameHeading extends StatelessWidget {
 /// That a plugin provides the DataGateway, so it has no address and can't be
 /// deleted (#962).
 class _FromPluginNote extends StatelessWidget {
-  const _FromPluginNote();
+  const _FromPluginNote({this.name});
+
+  /// The plugin's name, once known.
+  final String? name;
 
   @override
-  Widget build(BuildContext context) => _Section(
-    children: [
-      BgeInlineBanner(
-        message: DataGatewayLocalizations.of(context).dataGatewayFromPluginNote,
-        // Standing context, not news: nothing to announce on arrival.
-        announce: false,
-        reveal: false,
-      ),
-    ],
-  );
+  Widget build(BuildContext context) {
+    final l10n = DataGatewayLocalizations.of(context);
+    final name = this.name;
+
+    return _Section(
+      children: [
+        BgeInlineBanner(
+          title: name == null ? null : l10n.dataGatewayFromNamedPlugin(name),
+          message: l10n.dataGatewayFromPluginNote,
+          // Standing context, not news: nothing to announce on arrival.
+          announce: false,
+          reveal: false,
+        ),
+      ],
+    );
+  }
 }
 
 /// Whether the DataGateway is switched on, and whether the server uses it yet.

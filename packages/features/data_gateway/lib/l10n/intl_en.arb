@@ -842,6 +842,16 @@
   "@dataGatewayFromPlugin": {
     "description": "Line on a data gateway row, in place of its address, saying that a plugin installed on the server provides it, so it has no address."
   },
+  "dataGatewayFromNamedPlugin": "Comes from the plugin {name}",
+  "@dataGatewayFromNamedPlugin": {
+    "description": "Line on a data gateway row, in place of its address, and title of the note on its own screen, naming the plugin installed on the server that provides it.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "BoardGameGeek"
+      }
+    }
+  },
   "dataGatewayFromPluginNote": "This data gateway comes from a plugin, so it has no address to edit and can't be deleted here.",
   "@dataGatewayFromPluginNote": {
     "description": "Note on the page and the edit form of a data gateway that a plugin provides. It has no address or port, and only removing the plugin removes it."

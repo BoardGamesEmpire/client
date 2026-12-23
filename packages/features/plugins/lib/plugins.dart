@@ -1,3 +1,4 @@
+export 'src/access/plugin_names.dart';
 export 'src/access/plugin_resource_types.dart';
 export 'src/detail/plugin_detail_bloc.dart';
 export 'src/detail/plugin_detail_event.dart';

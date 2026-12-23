@@ -600,6 +600,25 @@ abstract final class AppRoutes {
   static String dataGatewayDetailOf(String id) =>
       '$adminDataGateways/${Uri.encodeComponent(id)}';
 
+  /// The plugin admin list (#238), a section beneath [admin].
+  static const adminPlugins = '$admin/$_adminPluginsSegment';
+
+  static const _adminPluginsSegment = 'plugins';
+
+  /// One plugin's page (#238), beneath the list. Build a concrete location
+  /// with [pluginDetailOf]. The `installed` segment keeps a plugin's slug from
+  /// reading as another route beneath the list.
+  static const pluginDetail = '$adminPlugins/$_pluginDetailSegment';
+
+  /// The slug segment of [pluginDetail].
+  static const pluginSlugParam = 'pluginSlug';
+
+  static const _pluginDetailSegment = 'installed/:$pluginSlugParam';
+
+  /// The location of one plugin's page.
+  static String pluginDetailOf(String slug) =>
+      '$adminPlugins/installed/${Uri.encodeComponent(slug)}';
+
   /// Every household on the server, deleted ones too (#685), a section
   /// beneath [admin] (#684). Not [household], which lists the caller's own.
   static const adminHouseholds = '$admin/$_adminHouseholdsSegment';
@@ -1386,6 +1405,21 @@ typedef DataGatewayDetailScreenBuilder = Widget? Function(
   String dataGatewayId,
 );
 
+/// Builds the plugin admin list (#238) for the [AppRoutes.adminPlugins]
+/// route. Supplied by `BgeApp`; returns null when no active server is
+/// resolvable or its container carries no `PluginRemoteDataSource`, in which
+/// case the route falls back to [NotYetAvailableScreen].
+///
+/// Not gated on the user's access, as [DataGatewayListScreenBuilder] isn't.
+typedef PluginListScreenBuilder = Widget? Function(BuildContext context);
+
+/// Builds one plugin's page (#238) for [slug]. Same null contract as
+/// [PluginListScreenBuilder].
+typedef PluginDetailScreenBuilder = Widget? Function(
+  BuildContext context,
+  String slug,
+);
+
 /// Builds the admin dashboard (#684) for the [AppRoutes.admin] route.
 /// Supplied by `BgeApp`; returns null when no active server is resolvable,
 /// in which case the route falls back to [NotYetAvailableScreen].
@@ -1531,6 +1565,8 @@ GoRouter buildAppRouter({
   DataGatewayListScreenBuilder? dataGatewayListBuilder,
   DataGatewayFormScreenBuilder? dataGatewayFormBuilder,
   DataGatewayDetailScreenBuilder? dataGatewayDetailBuilder,
+  PluginListScreenBuilder? pluginListBuilder,
+  PluginDetailScreenBuilder? pluginDetailBuilder,
   AdminDashboardScreenBuilder? adminDashboardBuilder,
   AdminHouseholdListScreenBuilder? adminHouseholdListBuilder,
   AdminHouseholdDetailScreenBuilder? adminHouseholdDetailBuilder,
@@ -2790,6 +2826,31 @@ GoRouter buildAppRouter({
                           return _materialPage(
                             state,
                             dataGatewayFormBuilder?.call(context, id) ??
+                                const NotYetAvailableScreen(),
+                          );
+                        },
+                      ),
+                    ],
+                  ),
+                  // #238: the plugin admin screens, a plugin's page beneath
+                  // the list for the same reason.
+                  GoRoute(
+                    path: AppRoutes._adminPluginsSegment,
+                    pageBuilder: (context, state) => _materialPage(
+                      state,
+                      pluginListBuilder?.call(context) ??
+                          const NotYetAvailableScreen(),
+                    ),
+                    routes: [
+                      GoRoute(
+                        path: AppRoutes._pluginDetailSegment,
+                        pageBuilder: (context, state) {
+                          final slug =
+                              state.pathParameters[AppRoutes.pluginSlugParam] ??
+                              '';
+                          return _materialPage(
+                            state,
+                            pluginDetailBuilder?.call(context, slug) ??
                                 const NotYetAvailableScreen(),
                           );
                         },

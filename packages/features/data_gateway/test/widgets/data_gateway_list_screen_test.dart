@@ -54,6 +54,7 @@ void main() {
     TextScaler? textScaler,
     ValueListenable<bool>? offline,
     ThemeData? theme,
+    Future<Map<String, String>> Function()? pluginNames,
     bool settle = true,
   }) async {
     final TransitionBuilder? scaled = textScaler == null
@@ -76,6 +77,7 @@ void main() {
           onAdd: onAdd ?? (_) {},
           onEdit: onEdit ?? (_, _) {},
           onOpen: onOpen,
+          pluginNames: pluginNames,
         ),
       ),
     );
@@ -177,6 +179,80 @@ void main() {
       expect(find.text('bgg.internal:50051'), findsOneWidget);
       expect(find.text('Comes from a plugin'), findsOneWidget);
       expect(find.textContaining('null'), findsNothing);
+    });
+
+    testWidgets('names its plugin once the names are read', (tester) async {
+      remote.listing([bgg, plugin]);
+      var reads = 0;
+
+      await pumpScreen(
+        tester,
+        pluginNames: () async {
+          reads++;
+          return {'plugin_dg_2': 'BoardGameGeek'};
+        },
+      );
+
+      expect(
+        find.text('Comes from the plugin BoardGameGeek'),
+        findsOneWidget,
+      );
+      expect(find.text('Comes from a plugin'), findsNothing);
+      expect(reads, 1);
+    });
+
+    testWidgets('keeps its rows when the names fail', (tester) async {
+      remote.listing([bgg, plugin]);
+
+      await pumpScreen(
+        tester,
+        pluginNames: () async => throw Exception('no plugins'),
+      );
+
+      expect(find.text('BGG'), findsOneWidget);
+      expect(find.text('Comes from a plugin'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('asks for no names with no plugin among the rows', (
+      tester,
+    ) async {
+      remote.listing([bgg]);
+      var reads = 0;
+
+      await pumpScreen(
+        tester,
+        pluginNames: () async {
+          reads++;
+          return const {};
+        },
+      );
+
+      expect(reads, 0);
+    });
+
+    testWidgets('asks for the names again once access changes', (
+      tester,
+    ) async {
+      remote.listing([plugin]);
+      var known = false;
+      await pumpScreen(
+        tester,
+        pluginNames: () async =>
+            known ? {'plugin_dg_2': 'BoardGameGeek'} : const {},
+      );
+      expect(find.text('Comes from a plugin'), findsOneWidget);
+
+      known = true;
+      access.current = FakeCallerAccessRepository.dataGateway(
+        read: AccessExtent.all,
+      );
+      await tester.pumpAndSettle();
+
+      expect(
+        find.text('Comes from the plugin BoardGameGeek'),
+        findsOneWidget,
+      );
     });
 
     testWidgets('its menu has Edit, Connect and Disconnect, and no Delete', (

@@ -35,3 +35,8 @@ banner reports what the server now says.
 - **Scope**: `CallerAccessInstaller` asks about `pluginResourceTypes` in both
   user-scope installer lists.
 - **Localizations**: `PluginsLocalizations.delegate`, registered by `BgeApp`.
+- **Routes**: `/admin/plugins`, and `/admin/plugins/installed/<slug>` beneath
+  it, with a Plugins section on the admin dashboard.
+- **Names elsewhere**: `readPluginNames` gives the DataGateway screens the
+  name of the plugin a DataGateway comes from (#962), read only for a caller
+  who reads every plugin.

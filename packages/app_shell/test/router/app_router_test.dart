@@ -892,6 +892,8 @@ void main() {
         '/events/ev-1/availability',
         '/admin/data-gateways',
         '/admin/data-gateways/new',
+        '/admin/plugins',
+        '/admin/plugins/installed/bgg',
         '/admin/households',
         '/admin/households/hh-1',
         '/users/u-2',

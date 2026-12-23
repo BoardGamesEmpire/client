@@ -180,6 +180,7 @@ void main() {
     TextScaler? textScaler,
     bool alwaysUse24HourFormat = false,
     ValueListenable<bool>? offline,
+    Future<Map<String, String>> Function()? pluginNames,
   }) async {
     await tester.pumpWidget(
       app(
@@ -188,6 +189,7 @@ void main() {
           languages: languageRemote,
           id: 'dg_1',
           access: access,
+          pluginNames: pluginNames,
         ),
         textScaler: textScaler,
         alwaysUse24HourFormat: alwaysUse24HourFormat,
@@ -232,6 +234,33 @@ void main() {
         tester.getTopLeft(find.text(note)).dy,
         lessThan(tester.getTopLeft(find.text('Enabled')).dy),
       );
+    });
+
+    testWidgets('names its plugin over the note', (tester) async {
+      remote.onFetchOne = (_) async => plugin();
+
+      await pumpScreen(
+        tester,
+        pluginNames: () async => {'p1': 'BoardGameGeek'},
+      );
+
+      expect(
+        find.text('Comes from the plugin BoardGameGeek'),
+        findsOneWidget,
+      );
+      expect(find.text(note), findsOneWidget);
+    });
+
+    testWidgets('says only the note when the names fail', (tester) async {
+      remote.onFetchOne = (_) async => plugin();
+
+      await pumpScreen(
+        tester,
+        pluginNames: () async => throw Exception('no plugins'),
+      );
+
+      expect(find.textContaining('Comes from the plugin'), findsNothing);
+      expect(find.text(note), findsOneWidget);
     });
 
     testWidgets('and a remote one says nothing of a plugin', (tester) async {
