@@ -9,7 +9,7 @@ import 'package:game_catalog/src/bloc/game_import_state.dart';
 import 'package:game_catalog/src/expansions/expansion_checklist.dart';
 import 'package:game_catalog/src/expansions/expansion_checklist_cubit.dart';
 import 'package:game_catalog/src/expansions/expansion_checklist_state.dart';
-import 'package:game_catalog/src/import/import_batch_list_poller.dart';
+import 'package:game_catalog/src/import/import_batch_poller.dart';
 import 'package:game_catalog/src/picks/import_picks_cubit.dart';
 import 'package:game_catalog/src/picks/import_picks_state.dart';
 import 'package:game_catalog/src/widgets/catalog_fold_section.dart';
@@ -48,7 +48,7 @@ Future<void> showImportPicksPopup(
   required Map<String, String> sourceNames,
   required void Function(BuildContext popup, String gameId)? onOpen,
   required void Function(Map<ImportPickKey, String> importedGameIds) onFinished,
-  ImportBatchListPoller Function()? newPoller,
+  ImportBatchPoller Function()? newPoller,
 }) => showBgePopup<void>(
   context,
   semanticLabel: GameCatalogLocalizations.of(
@@ -104,7 +104,7 @@ Future<void> showImportPicksPopup(
 /// Import starts one import for each game, with the expansions ticked under
 /// it and a correlation id of its own, and each section becomes that game's
 /// [GameImportProgress], unfolded, the list back at its first game. Every
-/// import is followed through one [ImportBatchListPoller], so ten games cost
+/// import is followed through one [ImportBatchPoller], so ten games cost
 /// the one list request every four seconds that one costs.
 ///
 /// **One summary says how the imports stand**, in the footer, where the
@@ -208,7 +208,7 @@ class ImportPicksPopup extends StatefulWidget {
 
   /// Makes the poller the imports are followed through. Null makes one over
   /// [remote].
-  final ImportBatchListPoller Function()? newPoller;
+  final ImportBatchPoller Function()? newPoller;
 
   @override
   State<ImportPicksPopup> createState() => _ImportPicksPopupState();
@@ -250,7 +250,7 @@ class _ImportPicksPopupState extends State<ImportPicksPopup> {
   Map<ImportPickKey, _Import>? _imports;
 
   /// What the imports read their batches through.
-  ImportBatchListPoller? _poller;
+  ImportBatchPoller? _poller;
 
   /// The games whose progress the user folded away. A section's fold while
   /// choosing is the picks' own; every section starts open again as Import
@@ -375,8 +375,7 @@ class _ImportPicksPopupState extends State<ImportPicksPopup> {
   void _start() {
     if (_imports != null || _stopped) return;
     final poller =
-        widget.newPoller?.call() ??
-        ImportBatchListPoller(remote: widget.remote);
+        widget.newPoller?.call() ?? ImportBatchPoller(remote: widget.remote);
     final imports = <ImportPickKey, _Import>{};
     for (final game in _games) {
       final checklist = game.checklist;
@@ -387,7 +386,12 @@ class _ImportPicksPopupState extends State<ImportPicksPopup> {
         // While a checklist loads, or after it failed, none are ticked.
         expansionExternalIds:
             checklist?.tickedIn(game.key.gatewayId) ?? const [],
-        readBatch: poller.read,
+        readBatch: (batchId) async {
+          final batch = await poller.read(batchId);
+          return batch == null
+              ? null
+              : (batch: batch, jobsInBatch: batch.jobs.length);
+        },
       );
       _subscriptions.add(bloc.stream.listen(_redraw));
       bloc.add(const GameImportRequested());

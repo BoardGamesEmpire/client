@@ -10,7 +10,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:game_catalog/game_catalog.dart';
 import 'package:game_catalog/src/expansions/expansion_checklist.dart';
 import 'package:game_catalog/src/expansions/expansion_checklist_cubit.dart';
-import 'package:game_catalog/src/import/import_batch_list_poller.dart';
+import 'package:game_catalog/src/import/import_batch_poller.dart';
 import 'package:game_catalog/src/picks/import_picks_cubit.dart';
 import 'package:game_catalog/src/picks/import_picks_popup.dart';
 import 'package:game_catalog/src/picks/import_picks_state.dart';
@@ -85,7 +85,7 @@ void main() {
   late List<ImportBatch> page;
 
   /// The list pollers the pop-ups made, one for each press of Import.
-  late List<ImportBatchListPoller> pollers;
+  late List<ImportBatchPoller> pollers;
 
   setUp(() {
     remote = FakeGamesRemote();
@@ -166,7 +166,7 @@ void main() {
               onOpen: onOpen,
               onFinished: finished.add,
               newPoller: () {
-                final poller = ImportBatchListPoller(
+                final poller = ImportBatchPoller(
                   remote: remote,
                   elapsed: () => Duration(
                     microseconds: tester.binding.clock
