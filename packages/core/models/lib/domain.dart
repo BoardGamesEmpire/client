@@ -71,6 +71,7 @@ export 'src/domain/game/game.dart';
 export 'src/domain/game/game_collection.dart';
 export 'src/domain/game/game_collection_list_item.dart';
 export 'src/domain/game/game_condition.dart';
+export 'src/domain/game/game_families.dart';
 export 'src/domain/game/game_import.dart';
 export 'src/domain/game/game_medium.dart';
 export 'src/domain/game/game_removal_reason.dart';

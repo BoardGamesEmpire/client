@@ -320,6 +320,22 @@ class _GamesRemote implements GamesRemoteDataSource {
     return expansions;
   }
 
+  /// What every families read answers: none, unless a test sets some.
+  GameFamilies families = const GameFamilies();
+
+  @override
+  Future<GameFamilies> fetchFamilies({
+    required String gatewayId,
+    required String externalId,
+  }) async => families;
+
+  @override
+  Future<GameFamilyPage> fetchFamilyPage({
+    required String gatewayId,
+    required String familyExternalId,
+    required int offset,
+  }) => throw StateError('no test here pages a family');
+
   /// The expansions every import was started with, in order.
   final List<List<String>> importedExpansions = [];
 

@@ -293,6 +293,88 @@ class GamesRemoteDataSourceImpl implements GamesRemoteDataSource {
   }
 
   @override
+  Future<GameFamilies> fetchFamilies({
+    required String gatewayId,
+    required String externalId,
+  }) async {
+    _checkNotEmpty(gatewayId, 'gatewayId');
+    _checkNotEmpty(externalId, 'externalId');
+
+    return _sendFamilies(
+      {'gatewayId': gatewayId, 'externalId': externalId},
+      action: 'Game families fetch',
+      map: (body) => GameFamilies(
+        families: [
+          for (final row in _familyRows(body))
+            _mapFamilyPage(row, gatewayId: gatewayId),
+        ],
+        unanswered: _unanswered(body),
+      ),
+    );
+  }
+
+  @override
+  Future<GameFamilyPage> fetchFamilyPage({
+    required String gatewayId,
+    required String familyExternalId,
+    required int offset,
+  }) async {
+    _checkNotEmpty(gatewayId, 'gatewayId');
+    _checkNotEmpty(familyExternalId, 'familyExternalId');
+    if (offset < 0 || offset > GamesRemoteDataSource.maxDepth) {
+      throw ArgumentError.value(
+        offset,
+        'offset',
+        'must be between 0 and ${GamesRemoteDataSource.maxDepth}',
+      );
+    }
+
+    return _sendFamilies(
+      {
+        'gatewayId': gatewayId,
+        'familyExternalId': familyExternalId,
+      },
+      offset: offset,
+      action: 'Game family page fetch',
+      map: (body) {
+        // Nothing was said of the family: the same page is to be asked for.
+        if (_unanswered(body)) {
+          return GameFamilyPage(externalId: familyExternalId);
+        }
+        final rows = _familyRows(body);
+        if (rows.isEmpty) {
+          throw const FormatException('response has no entry for the family');
+        }
+        return _mapFamilyPage(rows.first, gatewayId: gatewayId);
+      },
+    );
+  }
+
+  /// Sends one read of the families route, for a page of
+  /// [GamesRemoteDataSource.familyPageSize] games. It waits as long as a
+  /// search does: the server puts one 15-second deadline on the whole answer,
+  /// reading the game included.
+  Future<T> _sendFamilies<T>(
+    Map<String, Object> query, {
+    required String action,
+    required T Function(Map<String, dynamic> body) map,
+    int? offset,
+  }) => sendForParsed(
+    () => _dio.get<String>(
+      '$_basePath/search/families',
+      options: _plainBody.copyWith(receiveTimeout: searchReceiveTimeout),
+      queryParameters: {
+        ...query,
+        'limit': GamesRemoteDataSource.familyPageSize,
+        'offset': ?offset,
+      },
+    ),
+    action: action,
+    family: const _GamesFailures(),
+    map: map,
+  );
+
+  @override
   Future<GameImportReceipt> startImport({
     required List<ImportGame> games,
     required String correlationId,
@@ -549,6 +631,43 @@ class GamesRemoteDataSourceImpl implements GamesRemoteDataSource {
   static Set<String> _sources(Object? wire) =>
       wire == null ? const {} : (wire as List).cast<String>().toSet();
 
+  // ── Families ────────────────────────────────────────────────────────
+
+  static List<Map<String, dynamic>> _familyRows(Map<String, dynamic> body) {
+    final rows = body['families'];
+    if (rows is! List) {
+      throw const FormatException('response is missing a "families" array');
+    }
+    return rows.cast<Map<String, dynamic>>().toList();
+  }
+
+  /// Whether the DataGateway couldn't say which families the game is in: the
+  /// answer names a source that failed, at its top level.
+  static bool _unanswered(Map<String, dynamic> body) =>
+      (body['errors'] as Map<String, dynamic>? ?? const {}).isNotEmpty ||
+      _sources(body['rateLimitedSources']).isNotEmpty ||
+      _sources(body['unavailableSources']).isNotEmpty;
+
+  /// One family's entry: its header, and the rows of the DataGateway asked.
+  static GameFamilyPage _mapFamilyPage(
+    Map<String, dynamic> row, {
+    required String gatewayId,
+  }) {
+    final header = requireObject(row['family'], 'family');
+    final bySource = requireObject(row['resultsBySource'], 'resultsBySource');
+    final rows = bySource[gatewayId] as List? ?? const [];
+    return GameFamilyPage(
+      externalId: header['externalId'] as String,
+      name: nonEmptyString(header['name']),
+      kind: GameFamilyKind.fromWire(header['kind'] as String?),
+      games: [
+        for (final game in rows.cast<Map<String, dynamic>>())
+          mapSearchHit(game),
+      ],
+      hasMore: row['hasMore'] as bool?,
+    );
+  }
+
   // ── Import ──────────────────────────────────────────────────────────
 
   /// Maps a polled batch field by field, as `toBatchDto` builds it.
@@ -616,6 +735,12 @@ class GamesRemoteDataSourceImpl implements GamesRemoteDataSource {
       wire is String ? ImportJobOrigin.fromWire(wire) : ImportJobOrigin.unknown;
 
   // ── Guards: requests the server is guaranteed to reject ─────────────
+
+  void _checkNotEmpty(String value, String name) {
+    if (value.isEmpty) {
+      throw ArgumentError.value(value, name, 'is empty');
+    }
+  }
 
   /// One path segment of URL-safe characters: a game id that can only reach
   /// the route it names. Every id the server mints is a cuid2, which this

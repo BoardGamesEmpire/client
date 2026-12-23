@@ -34,6 +34,17 @@ class FakeGamesRemote implements GamesRemoteDataSource {
   Future<GameSearchResults> Function(GameExpansionsTarget target)?
   onFetchExpansions;
 
+  /// Answers [fetchFamilies]; unscripted, it answers no families.
+  Future<GameFamilies> Function(String gatewayId, String externalId)?
+  onFetchFamilies;
+
+  Future<GameFamilyPage> Function(
+    String gatewayId,
+    String familyExternalId,
+    int offset,
+  )?
+  onFetchFamilyPage;
+
   /// Every [updateGame] asked for, in order, with exactly what it was given.
   final List<GameUpdate> updates = [];
 
@@ -137,6 +148,30 @@ class FakeGamesRemote implements GamesRemoteDataSource {
     calls.add('fetchExpansions($target)');
     return onFetchExpansions?.call(target) ??
         Future.value(const GameSearchResults());
+  }
+
+  @override
+  Future<GameFamilies> fetchFamilies({
+    required String gatewayId,
+    required String externalId,
+  }) {
+    calls.add('fetchFamilies($gatewayId/$externalId)');
+    return onFetchFamilies?.call(gatewayId, externalId) ??
+        Future.value(const GameFamilies());
+  }
+
+  @override
+  Future<GameFamilyPage> fetchFamilyPage({
+    required String gatewayId,
+    required String familyExternalId,
+    required int offset,
+  }) {
+    calls.add('fetchFamilyPage($gatewayId/$familyExternalId, $offset)');
+    return _run(onFetchFamilyPage, 'fetchFamilyPage')(
+      gatewayId,
+      familyExternalId,
+      offset,
+    );
   }
 
   @override
