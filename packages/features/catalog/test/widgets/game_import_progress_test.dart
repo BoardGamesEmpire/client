@@ -27,6 +27,7 @@ const _requested = ImportJob(
   jobId: 'j1',
   status: ImportJobStatus.running,
   origin: ImportJobOrigin.requested,
+  gatewayId: 'dg_bgg',
   externalId: '1',
 );
 
@@ -42,6 +43,7 @@ ImportJob _job(
   jobId: id,
   status: status,
   origin: origin,
+  gatewayId: 'dg_bgg',
   externalId: 'ext_$id',
   gameTitle: title,
   parentJobId: parent,

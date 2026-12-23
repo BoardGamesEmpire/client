@@ -22,13 +22,12 @@ typedef ImportBatchRead = Future<ImportBatch?> Function(String batchId);
 /// again. Any other is ignored, as is every event that arrives while one is
 /// being handled.
 ///
-/// A start that got no answer ([GameImportFailure.unreachable]) keeps its
-/// correlation id, so trying again sends the same one: the server may have
-/// queued that start. Today the server starts a second batch anyway, which
-/// does no harm, because importing a game again updates it. Once backend#900
-/// keys import jobs on the correlation id, the same id will find the first
-/// batch instead. A start the server answered, by queuing the import or by
-/// refusing it, drops the id, so the next attempt takes a new one.
+/// A start that got no answer ([GameImportFailure.unreachable]), a server
+/// error included, keeps its correlation id, so trying again sends the same
+/// one: the server may have queued that start, and then answers with that
+/// batch and starts nothing (#1442). A start the server answered, by queuing
+/// the import or by refusing it, drops the id, so the next attempt takes a
+/// new one.
 ///
 /// ## Following
 ///
@@ -187,10 +186,14 @@ class GameImportBloc extends Bloc<GameImportEvent, GameImportState> {
     final GameImportReceipt receipt;
     try {
       receipt = await _remote.startImport(
-        gatewayId: gatewayId,
-        externalId: externalId,
+        games: [
+          ImportGame(
+            gatewayId: gatewayId,
+            externalId: externalId,
+            expansionExternalIds: expansionExternalIds,
+          ),
+        ],
         correlationId: _correlationId ??= _newCorrelationId(),
-        expansionExternalIds: expansionExternalIds,
       );
     } on GamesRemoteTransientException {
       // The correlation id stays: the server may have queued this start (see

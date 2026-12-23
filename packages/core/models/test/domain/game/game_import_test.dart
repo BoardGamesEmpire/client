@@ -97,6 +97,7 @@ void main() {
       jobId: id,
       status: ImportJobStatus.running,
       origin: origin,
+      gatewayId: 'dg_bgg',
       externalId: 'ext_$id',
     );
 
@@ -131,6 +132,7 @@ void main() {
       jobId: 'r',
       status: ImportJobStatus.running,
       origin: ImportJobOrigin.requested,
+      gatewayId: 'dg_bgg',
       externalId: 'x',
     );
 

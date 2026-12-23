@@ -1,6 +1,7 @@
-/// What an import of a DataGateway's game reports (#43): the receipt
-/// `POST /games/import` answers with, and the batch
-/// `GET /games/import/:batchId` reports while the import runs.
+/// What an import of DataGateways' games asks for and reports (#43, #1442):
+/// the games `POST /games/import` is sent, the receipt it answers with, and
+/// the batch `GET /games/import/:batchId` reports while the import runs. One
+/// batch can hold several requested games' jobs.
 ///
 /// Read-only, and stored nowhere. The import is followed only while its
 /// dialog is open, and the game it ends with is cached when its detail is
@@ -124,16 +125,46 @@ enum ImportJobOrigin {
   };
 }
 
+/// One game an import asks for: the server's `ImportGameDto`.
+@freezed
+abstract class ImportGame with _$ImportGame {
+  const factory ImportGame({
+    /// The DataGateway to import the game from.
+    required String gatewayId,
+
+    /// The game's id at [gatewayId].
+    required String externalId,
+
+    /// The expansions imported with the game, by their ids at [gatewayId].
+    @Default(<String>[]) List<String> expansionExternalIds,
+  }) = _ImportGame;
+}
+
+/// The job that imports one game a start asked for: `ImportGameJobDto`.
+@freezed
+abstract class ImportGameJob with _$ImportGameJob {
+  const factory ImportGameJob({
+    required String gatewayId,
+    required String externalId,
+
+    /// The game's jobId in the batch.
+    required String jobId,
+  }) = _ImportGameJob;
+}
+
 /// What `POST /games/import` answers once the import is queued: the batch to
-/// poll, and the requested game's job, which the server calls `baseJobId`.
+/// poll, and the requested games' jobs.
 @freezed
 abstract class GameImportReceipt with _$GameImportReceipt {
   const factory GameImportReceipt({
     required String batchId,
-    required String baseJobId,
 
     /// The id the import was started with, as the server echoes it.
     required String correlationId,
+
+    /// One for each game asked for, in the order asked. A game listed twice
+    /// is merged, so this can be shorter than the request.
+    required List<ImportGameJob> jobs,
   }) = _GameImportReceipt;
 }
 
@@ -146,8 +177,8 @@ abstract class ImportPlatformGame with _$ImportPlatformGame {
   }) = _ImportPlatformGame;
 }
 
-/// One job of an import batch: the requested game's, an expansion chosen with
-/// it, or a base game the server added (backend#971).
+/// One job of an import batch: a requested game's, an expansion chosen with
+/// one, or a base game the server added (backend#971).
 @freezed
 abstract class ImportJob with _$ImportJob {
   const factory ImportJob({
@@ -159,6 +190,10 @@ abstract class ImportJob with _$ImportJob {
     /// reported. The batch's other jobs decide when it ends: not until none
     /// of them is pending or running.
     required ImportJobOrigin origin,
+
+    /// The DataGateway the game is imported from. With [externalId] it names
+    /// one game of the batch.
+    required String gatewayId,
 
     /// The game's id at its DataGateway.
     required String externalId,
@@ -183,7 +218,7 @@ abstract class ImportJob with _$ImportJob {
 }
 
 /// One import batch as `GET /games/import/:batchId` reports it: the requested
-/// game's job first, then any others'.
+/// games' jobs first, not in the order asked, then any others'.
 @freezed
 abstract class ImportBatch with _$ImportBatch {
   const factory ImportBatch({
@@ -194,8 +229,9 @@ abstract class ImportBatch with _$ImportBatch {
   }) = _ImportBatch;
   const ImportBatch._();
 
-  /// The job the import asked for, wherever it is listed; null when no job
-  /// reads as requested.
+  /// The first job the import asked for, wherever it is listed; null when no
+  /// job reads as requested. A batch can hold several requested jobs, and
+  /// this returns the first of them.
   ImportJob? get requestedJob =>
       jobs.where((job) => job.origin == ImportJobOrigin.requested).firstOrNull;
 }

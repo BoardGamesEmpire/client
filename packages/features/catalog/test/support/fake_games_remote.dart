@@ -41,6 +41,9 @@ class FakeGamesRemote implements GamesRemoteDataSource {
   /// The targets every [fetchExpansions] asked for, in order.
   final List<GameExpansionsTarget> expansionTargets = [];
 
+  /// The games every [startImport] was asked for, in order.
+  final List<List<ImportGame>> startedGames = [];
+
   /// The expansions every [startImport] was asked to import with, in order.
   final List<List<String>> importedExpansions = [];
 
@@ -138,11 +141,12 @@ class FakeGamesRemote implements GamesRemoteDataSource {
 
   @override
   Future<GameImportReceipt> startImport({
-    required String gatewayId,
-    required String externalId,
+    required List<ImportGame> games,
     required String correlationId,
-    List<String> expansionExternalIds = const [],
   }) {
+    startedGames.add(games);
+    final ImportGame(:gatewayId, :externalId, :expansionExternalIds) =
+        games.single;
     importedExpansions.add(expansionExternalIds);
     calls.add('startImport($gatewayId/$externalId $correlationId)');
     return _run(onStartImport, 'startImport')(

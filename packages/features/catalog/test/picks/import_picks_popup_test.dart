@@ -53,6 +53,7 @@ ImportBatch _batch(
       jobId: 'j_$externalId',
       status: status,
       origin: ImportJobOrigin.requested,
+      gatewayId: _gateway,
       externalId: externalId,
       gameId: gameId,
       errorCode: errorCode,
@@ -68,6 +69,7 @@ ImportJob _chosen(String of, String externalId, ImportJobStatus status) =>
       status: status,
       origin: ImportJobOrigin.chosenExpansion,
       parentJobId: 'j_$of',
+      gatewayId: _gateway,
       externalId: externalId,
       gameId: status == ImportJobStatus.completed ? 'g_$externalId' : null,
     );
@@ -133,7 +135,13 @@ void main() {
     ..onStartImport = ((_, externalId, correlationId) async =>
         GameImportReceipt(
           batchId: 'b_$externalId',
-          baseJobId: 'j_$externalId',
+          jobs: [
+            ImportGameJob(
+              gatewayId: _gateway,
+              externalId: externalId,
+              jobId: 'j_$externalId',
+            ),
+          ],
           correlationId: correlationId,
         ))
     ..onFetchImports = ((_) async => page);
@@ -1735,7 +1743,13 @@ void main() {
       start.complete(
         const GameImportReceipt(
           batchId: 'b_13',
-          baseJobId: 'j_13',
+          jobs: [
+            ImportGameJob(
+              gatewayId: _gateway,
+              externalId: '13',
+              jobId: 'j_13',
+            ),
+          ],
           correlationId: 'c',
         ),
       );

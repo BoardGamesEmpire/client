@@ -294,16 +294,19 @@ class GamesRemoteDataSourceImpl implements GamesRemoteDataSource {
 
   @override
   Future<GameImportReceipt> startImport({
-    required String gatewayId,
-    required String externalId,
+    required List<ImportGame> games,
     required String correlationId,
-    List<String> expansionExternalIds = const [],
   }) async {
-    if (gatewayId.isEmpty) {
-      throw ArgumentError.value(gatewayId, 'gatewayId', 'is empty');
+    if (games.isEmpty) {
+      throw ArgumentError.value(games, 'games', 'is empty');
     }
-    if (externalId.isEmpty) {
-      throw ArgumentError.value(externalId, 'externalId', 'is empty');
+    for (final game in games) {
+      if (game.gatewayId.isEmpty) {
+        throw ArgumentError.value(game.gatewayId, 'gatewayId', 'is empty');
+      }
+      if (game.externalId.isEmpty) {
+        throw ArgumentError.value(game.externalId, 'externalId', 'is empty');
+      }
     }
     _checkUuid(correlationId, 'correlationId');
 
@@ -314,22 +317,34 @@ class GamesRemoteDataSourceImpl implements GamesRemoteDataSource {
         '$_basePath/import',
         options: _plainBody,
         // No `locale`: it is optional on the server, and none is what #43
-        // imports with. `expansionExternalIds` is left out when empty, so
-        // the request is the base game's alone (#713).
+        // imports with. A game's `expansionExternalIds` is left out when
+        // empty, so it is asked for alone (#713).
         data: {
-          'gatewayId': gatewayId,
-          'externalId': externalId,
           'correlationId': correlationId,
-          if (expansionExternalIds.isNotEmpty)
-            'expansionExternalIds': expansionExternalIds,
+          'games': [
+            for (final game in games)
+              {
+                'gatewayId': game.gatewayId,
+                'externalId': game.externalId,
+                if (game.expansionExternalIds.isNotEmpty)
+                  'expansionExternalIds': game.expansionExternalIds,
+              },
+          ],
         },
       ),
       action: action,
       family: failures,
       map: (body) => GameImportReceipt(
         batchId: body['batchId'] as String,
-        baseJobId: body['baseJobId'] as String,
         correlationId: body['correlationId'] as String,
+        jobs: [
+          for (final row in (body['jobs'] as List).cast<Map<String, dynamic>>())
+            ImportGameJob(
+              gatewayId: row['gatewayId'] as String,
+              externalId: row['externalId'] as String,
+              jobId: row['jobId'] as String,
+            ),
+        ],
       ),
     );
   }
@@ -571,6 +586,7 @@ class GamesRemoteDataSourceImpl implements GamesRemoteDataSource {
     status: ImportJobStatus.fromWire(json['status'] as String),
     origin: _origin(json['origin']),
     parentJobId: json['parentJobId'] as String?,
+    gatewayId: json['gatewayId'] as String,
     externalId: json['externalId'] as String,
     gameId: json['gameId'] as String?,
     gameTitle: json['gameTitle'] as String?,

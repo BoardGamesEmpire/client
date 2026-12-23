@@ -61,7 +61,7 @@ enum ClearableGameField {
 /// | [fetchGame] | `GET /api/games/:id` | `{ game }` |
 /// | [search] | `GET /api/games/search` | `{ correlationId, resultsBySource, errors?, rateLimitedSources?, unavailableSources?, unfilterableSources? }` |
 /// | [fetchExpansions] | `GET /api/games/search/expansions` | the [search] body, without `correlationId` |
-/// | [startImport] | `POST /api/games/import` | `{ message, batchId, baseJobId, expansionJobIds, correlationId }` |
+/// | [startImport] | `POST /api/games/import` | `{ message, batchId, correlationId, jobs: [...] }` |
 /// | [fetchImport] | `GET /api/games/import/:batchId` | `{ batchId, correlationId, status, jobs: [...] }` |
 /// | [fetchImports] | `GET /api/games/import` | `{ batches: [...], pagination }`, each batch as [fetchImport]'s body, newest first |
 /// | [updateGame] | `PATCH /api/games/:id` | `{ game, message }`, `game` the bare row (#1290) |
@@ -132,8 +132,8 @@ enum ClearableGameField {
 /// unwrapped: a page, limit or offset out of range, a filter naming an
 /// unknown type, a filter range whose minimum is above its maximum or whose
 /// bound is past the server's limits, an id that is not one path segment, an
-/// empty DataGateway or external id, or a correlation or batch id that is
-/// not a UUID.
+/// import of no games, an empty DataGateway or external id, or a correlation
+/// or batch id that is not a UUID.
 abstract class GamesRemoteDataSource {
   /// The backend's `limit` ceiling on both list reads
   /// (`DEFAULT_MAX_PAGE_SIZE`). A larger limit is a 400, not clamped.
@@ -286,19 +286,20 @@ abstract class GamesRemoteDataSource {
   /// server does not hold.
   Future<GameSearchResults> fetchExpansions(GameExpansionsTarget target);
 
-  /// Starts importing the game [externalId] from the DataGateway [gatewayId],
-  /// with the expansions [expansionExternalIds] chosen with it, if any, and no
-  /// locale (#43, #713), and answers once the server has queued it. The
-  /// import runs on the server: follow it with [fetchImport].
+  /// Starts importing [games], each with the expansions chosen with it, if
+  /// any, and no locale (#43, #713, #1442), and answers once the server has
+  /// queued them. The server accepts or refuses the request whole, and the
+  /// imports run there: follow them with [fetchImport].
   ///
-  /// [correlationId] must be a UUID, which is all the server accepts. Send the
-  /// same one again only for a start whose answer never came: the server may
-  /// have started that batch.
+  /// [games] must not be empty. [correlationId] must be a UUID, which is all
+  /// the server accepts. Send the same one again, with the same games, only
+  /// for a start whose answer never came or was a server error: a batch the
+  /// server already queued answers it, and nothing more starts. The same id
+  /// with different games is refused, as a
+  /// [GamesRemotePermanentException].
   Future<GameImportReceipt> startImport({
-    required String gatewayId,
-    required String externalId,
+    required List<ImportGame> games,
     required String correlationId,
-    List<String> expansionExternalIds = const [],
   });
 
   /// The import batch [batchId], as it stands now (#43).

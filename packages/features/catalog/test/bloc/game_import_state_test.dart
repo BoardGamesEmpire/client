@@ -6,6 +6,7 @@ ImportJob _requested(ImportJobStatus status, {String? gameId}) => ImportJob(
   jobId: 'j_base',
   status: status,
   origin: ImportJobOrigin.requested,
+  gatewayId: 'dg_bgg',
   externalId: 'base',
   gameId: gameId,
 );
@@ -15,6 +16,7 @@ const _expansion = ImportJob(
   status: ImportJobStatus.running,
   origin: ImportJobOrigin.chosenExpansion,
   parentJobId: 'j_base',
+  gatewayId: 'dg_bgg',
   externalId: 'exp',
 );
 

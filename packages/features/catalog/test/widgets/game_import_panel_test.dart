@@ -63,6 +63,7 @@ ImportBatch _batch(
       jobId: 'j1',
       status: status,
       origin: ImportJobOrigin.requested,
+      gatewayId: _gateway,
       externalId: '20',
       gameId: gameId,
       gameTitle: gameId == null ? null : 'Wingspan',
@@ -77,6 +78,7 @@ ImportJob _chosen(String externalId, ImportJobStatus status) => ImportJob(
   status: status,
   origin: ImportJobOrigin.chosenExpansion,
   parentJobId: 'j1',
+  gatewayId: _gateway,
   externalId: externalId,
   gameId: status == ImportJobStatus.completed ? 'g$externalId' : null,
 );
@@ -298,7 +300,13 @@ void main() {
   void queues() =>
       remote.onStartImport = (_, _, correlationId) async => GameImportReceipt(
         batchId: 'b1',
-        baseJobId: 'j1',
+        jobs: const [
+          ImportGameJob(
+            gatewayId: _gateway,
+            externalId: '20',
+            jobId: 'j1',
+          ),
+        ],
         correlationId: correlationId,
       );
 
