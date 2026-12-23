@@ -1,6 +1,7 @@
 import 'package:freezed_annotation/freezed_annotation.dart';
 
 import 'package:models/src/domain/data_gateway/data_gateway.dart';
+import 'package:models/src/domain/data_gateway/data_gateway_call_failure.dart';
 
 part 'data_gateway_interview_result.freezed.dart';
 
@@ -21,5 +22,8 @@ abstract class DataGatewayInterviewResult with _$DataGatewayInterviewResult {
     /// generic copy and keeps the coordinator's error in its own log, so the
     /// client shows its own words for the outcome.
     required bool succeeded,
+
+    /// The cause the server named for a failure, or null (#962).
+    DataGatewayCallFailure? failure,
   }) = _DataGatewayInterviewResult;
 }

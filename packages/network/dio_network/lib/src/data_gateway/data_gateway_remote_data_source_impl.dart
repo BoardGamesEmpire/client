@@ -1,4 +1,5 @@
 import 'package:dio/dio.dart';
+import 'package:dio_network/src/network/api_error_envelope.dart';
 import 'package:dio_network/src/network/json_reads.dart';
 import 'package:dio_network/src/network/remote_failure.dart';
 import 'package:dio_network/src/network/request_guards.dart';
@@ -25,13 +26,18 @@ class DataGatewayRemoteDataSourceImpl implements DataGatewayRemoteDataSource {
 
   static const String _basePath = '/api/data-gateways';
 
-  /// How long an interview may take to answer. The server waits for it and
+  /// How long a call that waits for an interview may take to answer. The server
   /// sets no deadline of its own (backend#722), so the factories' ten seconds
   /// could cut one short.
   ///
-  /// In a browser it is the connect timeout as well: with no request body, the
-  /// adapter there keeps the connect timer running until response bytes arrive,
-  /// so a slow answer surfaces as a connection timeout. Elsewhere the connect
+  /// Those are [interview], and also [connect] and [create], which answer once
+  /// the server has tried to connect. That interviews a plugin's DataGateway
+  /// every time (#962), and a remote one until its first interview succeeds.
+  ///
+  /// In a browser it is the connect timeout as well, on the two that send no
+  /// body, [interview] and [connect]: without one, the adapter there keeps the
+  /// connect timer running until response bytes arrive, so a slow answer
+  /// surfaces as a connection timeout. Elsewhere the connect
   /// timer stops at the connection, so it keeps the factory's limit, and a
   /// server that can't be reached says so as soon as any other call would.
   static const Duration interviewTimeout = Duration(seconds: 60);
@@ -41,6 +47,13 @@ class DataGatewayRemoteDataSourceImpl implements DataGatewayRemoteDataSource {
   /// `bytes` or `stream`. A fresh instance per call, because `Options` is
   /// mutable.
   static Options get _plainBody => Options(responseType: ResponseType.plain);
+
+  /// For a request with no body that waits for an interview: see
+  /// [interviewTimeout].
+  Options get _slowWithNoBody => _plainBody.copyWith(
+    connectTimeout: _browser ? interviewTimeout : null,
+    receiveTimeout: interviewTimeout,
+  );
 
   @override
   Future<PaginatedResult<DataGateway>> fetchPage({
@@ -100,7 +113,7 @@ class DataGatewayRemoteDataSourceImpl implements DataGatewayRemoteDataSource {
     return sendForParsed(
       () => _dio.post<String>(
         _basePath,
-        options: _plainBody,
+        options: _plainBody.copyWith(receiveTimeout: interviewTimeout),
         data: {
           'name': input.name,
           'connectionUrl': input.connectionUrl,
@@ -201,7 +214,10 @@ class DataGatewayRemoteDataSourceImpl implements DataGatewayRemoteDataSource {
     const action = 'DataGateway connect';
     const failures = _GatewayFailures(rowRoute: true);
     return sendForParsed(
-      () => _dio.post<String>('${_pathOf(id)}/connect', options: _plainBody),
+      () => _dio.post<String>(
+        '${_pathOf(id)}/connect',
+        options: _slowWithNoBody,
+      ),
       action: action,
       family: failures,
       map: _mapChangeResult,
@@ -236,10 +252,7 @@ class DataGatewayRemoteDataSourceImpl implements DataGatewayRemoteDataSource {
     return sendForParsed(
       () => _dio.post<String>(
         '${_pathOf(id)}/interview',
-        options: _plainBody.copyWith(
-          connectTimeout: _browser ? interviewTimeout : null,
-          receiveTimeout: interviewTimeout,
-        ),
+        options: _slowWithNoBody,
       ),
       action: action,
       family: failures,
@@ -403,6 +416,7 @@ class DataGatewayRemoteDataSourceImpl implements DataGatewayRemoteDataSource {
         requireObject(body['dataGateway'], 'dataGateway'),
       ),
       succeeded: answer['success'] as bool,
+      failure: _failureOf(answer),
     );
   }
 
@@ -413,9 +427,9 @@ class DataGatewayRemoteDataSourceImpl implements DataGatewayRemoteDataSource {
 
   /// The attempt [attemptKey] reports, or null when the server made none.
   ///
-  /// Only `success` is read. On a failure the server sends a generic,
-  /// translated `message` and keeps the coordinator's error in its own log;
-  /// the client shows its own words for the outcome instead.
+  /// Only `success` and the failure's `code` are read. On a failure the server
+  /// sends a generic, translated `message` and keeps the coordinator's error
+  /// in its own log; the client shows its own words for the outcome instead.
   static DataGatewayConnectionAttempt? _attempt(
     Map<String, dynamic> body, {
     required String attemptKey,
@@ -432,8 +446,14 @@ class DataGatewayRemoteDataSourceImpl implements DataGatewayRemoteDataSource {
     return DataGatewayConnectionAttempt(
       action: action,
       succeeded: response['success'] as bool,
+      failure: _failureOf(response),
     );
   }
+
+  /// The cause [answer], the server's answer to a connect, disconnect or
+  /// interview, names for a failure (#962).
+  static DataGatewayCallFailure? _failureOf(Map<String, dynamic> answer) =>
+      DataGatewayCallFailure.fromWire(answer['code'] as String?);
 
   /// Maps a server row to [DataGateway], field by field.
   ///
@@ -446,14 +466,22 @@ class DataGatewayRemoteDataSourceImpl implements DataGatewayRemoteDataSource {
   /// `interview`, `sections` and both capability lists are required. A row
   /// without them is not one this client can show, so it fails to parse
   /// instead of reading as a DataGateway with nothing to say.
+  ///
+  /// `connectionUrl`, `connectionPort` and `authType` are null on a plugin's
+  /// row (#962), so they may not be required: one such row would fail the
+  /// whole list.
   static DataGateway _mapDataGateway(Map<String, dynamic> json) => DataGateway(
     id: json['id'] as String,
     name: json['name'] as String,
     description: json['description'] as String?,
-    connectionUrl: json['connectionUrl'] as String,
-    connectionPort: json['connectionPort'] as int,
+    pluginId: json['pluginId'] as String?,
+    connectionUrl: json['connectionUrl'] as String?,
+    connectionPort: json['connectionPort'] as int?,
     enabled: json['enabled'] as bool,
-    authType: DataGatewayAuthType.fromWire(json['authType'] as String),
+    authType: switch (json['authType'] as String?) {
+      final wire? => DataGatewayAuthType.fromWire(wire),
+      null => null,
+    },
     interview: _mapInterview(json['interview'] as Map<String, dynamic>),
     sections: [
       for (final section in json['sections'] as List)
@@ -574,6 +602,8 @@ final class _GatewayFailures
   /// deployed", not "no rows", and takes the shared default, transient. A 409
   /// is [DataGatewayNameInUseException] on a route that takes a name
   /// ([conflictIsName]) and [DataGatewayConflictException] on the others.
+  /// A 409 or 422 whose code says the row is a plugin's is
+  /// [DataGatewayPluginRowException] on either (#962).
   ///
   /// A 400 without the envelope is a proxy's, which says nothing about what
   /// the request asked for, so it is transient. A link's enveloped 400 is the
@@ -592,6 +622,15 @@ final class _GatewayFailures
               cause: cause,
             )
           : null;
+    }
+    if ((status, apiErrorField(refusal.body, 'code'))
+        case (409, 'DATA_GATEWAY_PLUGIN_ROW_DELETE') ||
+            (422, 'DATA_GATEWAY_PLUGIN_CONNECTION_FIELDS')) {
+      return DataGatewayPluginRowException(
+        message,
+        statusCode: status,
+        cause: cause,
+      );
     }
     return switch (status) {
       403 => DataGatewayForbiddenException(

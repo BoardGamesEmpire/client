@@ -66,6 +66,17 @@ Map<String, dynamic> _row({
   'updatedAt': '2026-10-14T18:00:00.000Z',
 };
 
+/// A plugin's row: the plugin builds the DataGateway, so it has no address,
+/// port or auth type (#962).
+Map<String, dynamic> _pluginRow({
+  String id = 'dg_2',
+  String name = 'Steam',
+}) => _row(id: id, name: name)
+  ..['pluginId'] = 'p1'
+  ..['connectionUrl'] = null
+  ..['connectionPort'] = null
+  ..['authType'] = null;
+
 /// What a DataGateway that serves everything this client knows of declares,
 /// spelled as the server spells it. Written out rather than read from
 /// `DataGatewayCapabilities`, so a mistyped constant fails a test.
@@ -186,6 +197,15 @@ Map<String, dynamic> _linkTag({
 /// Nest's rendering of an `HttpException` carrying a message.
 String _envelope(int status, String error, String message) =>
     jsonEncode({'statusCode': status, 'message': message, 'error': error});
+
+/// The backend's rendering of a refusal that names a code: the envelope and the
+/// code beside it.
+String _coded(int status, String error, String code) => jsonEncode({
+  'statusCode': status,
+  'error': error,
+  'message': 'Refused.',
+  'code': code,
+});
 
 /// The backend's rendering of a deadlock that outlived its own retry.
 String _retryableConflict() => jsonEncode({
@@ -341,6 +361,30 @@ void main() {
       );
       expect(page.meta.total, 7);
       expect(page.meta.hasMore, isTrue);
+    });
+
+    test('a list page with a plugin row keeps every row', () async {
+      final remote = answering(_listBody([_row(), _pluginRow()]));
+
+      final rows = (await remote.fetchPage()).items;
+
+      expect(rows, hasLength(2));
+      expect(rows.first.isFromPlugin, isFalse);
+      expect(rows.last.isFromPlugin, isTrue);
+      expect(rows.last.pluginId, 'p1');
+      expect(rows.last.connectionUrl, isNull);
+      expect(rows.last.connectionPort, isNull);
+      expect(rows.last.authType, isNull);
+    });
+
+    test('a row without pluginId is a remote one', () async {
+      // A server that predates plugin DataGateways sends no such field.
+      final remote = answering(_listBody([_row()]));
+
+      final row = (await remote.fetchPage()).items.single;
+
+      expect(row.pluginId, isNull);
+      expect(row.isFromPlugin, isFalse);
     });
 
     test('asks for the page and limit it was given', () async {
@@ -792,6 +836,39 @@ void main() {
       );
     });
 
+    test("a 422 for a connection field on a plugin's row is "
+        'DataGatewayPluginRowException', () async {
+      final remote = answering(
+        _coded(
+          422,
+          'Unprocessable Entity',
+          'DATA_GATEWAY_PLUGIN_CONNECTION_FIELDS',
+        ),
+        status: 422,
+      );
+
+      await expectLater(
+        remote.update('dg_2', const DataGatewayChanges(connectionPort: 8443)),
+        throwsA(isA<DataGatewayPluginRowException>()),
+      );
+    });
+
+    test('a 422 for a cleared connection field is permanent', () async {
+      final remote = answering(
+        _coded(
+          422,
+          'Unprocessable Entity',
+          'DATA_GATEWAY_CONNECTION_FIELD_REQUIRED',
+        ),
+        status: 422,
+      );
+
+      await expectLater(
+        remote.update('dg_1', const DataGatewayChanges(connectionPort: 8443)),
+        throwsA(isA<DataGatewayPermanentException>()),
+      );
+    });
+
     test('a 409 for a deadlock is transient, not the name being in use: '
         'nothing about the edit was wrong', () async {
       final remote = answering(_retryableConflict(), status: 409);
@@ -846,6 +923,64 @@ void main() {
           action: DataGatewayConnectionAction.connect,
           succeeded: false,
         ),
+      );
+    });
+
+    test('a failed connect carries its code', () async {
+      const codes = {
+        'DATA_GATEWAY_PLUGIN_NOT_SERVED':
+            DataGatewayCallFailure.pluginNotServed,
+        'DATA_GATEWAY_PLUGIN_NOT_LOADED':
+            DataGatewayCallFailure.pluginNotLoaded,
+        'DATA_GATEWAY_SOMETHING_NEW': DataGatewayCallFailure.unknown,
+        null: null,
+      };
+
+      for (final MapEntry(key: wire, value: failure) in codes.entries) {
+        final remote = answering(
+          jsonEncode({
+            'dataGateway': _pluginRow(),
+            'connection_response': {
+              'success': false,
+              'message': 'No.',
+              'code': ?wire,
+            },
+            'connection_attempt': true,
+          }),
+          status: 201,
+        );
+
+        final result = await remote.connect('dg_2');
+
+        expect(
+          result.connectionAttempt?.failure,
+          failure,
+          reason: '"$wire"',
+        );
+      }
+    });
+
+    test('deleting a plugin row is DataGatewayPluginRowException', () async {
+      final remote = answering(
+        _coded(409, 'Conflict', 'DATA_GATEWAY_PLUGIN_ROW_DELETE'),
+        status: 409,
+      );
+
+      await expectLater(
+        remote.delete('dg_2'),
+        throwsA(isA<DataGatewayPluginRowException>()),
+      );
+    });
+
+    test('any other 409 on delete is a conflict', () async {
+      final remote = answering(
+        _envelope(409, 'Conflict', 'The DataGateway cannot change now.'),
+        status: 409,
+      );
+
+      await expectLater(
+        remote.delete('dg_1'),
+        throwsA(isA<DataGatewayConflictException>()),
       );
     });
 
@@ -984,6 +1119,30 @@ void main() {
       );
     });
 
+    test('a failed interview carries its code', () async {
+      const codes = {
+        'DATA_GATEWAY_PLUGIN_NOT_SERVED':
+            DataGatewayCallFailure.pluginNotServed,
+        'DATA_GATEWAY_PLUGIN_NOT_LOADED':
+            DataGatewayCallFailure.pluginNotLoaded,
+        'DATA_GATEWAY_SOMETHING_NEW': DataGatewayCallFailure.unknown,
+        null: null,
+      };
+
+      for (final MapEntry(key: wire, value: failure) in codes.entries) {
+        final remote = answering(
+          interviewed(
+            response: {'success': false, 'message': 'No.', 'code': ?wire},
+            row: _pluginRow(),
+          ),
+        );
+
+        final result = await remote.interview('dg_2');
+
+        expect(result.failure, failure, reason: '"$wire"');
+      }
+    });
+
     test('an interview answer with no interview_response is a permanent '
         'failure', () async {
       final remote = answering(jsonEncode({'dataGateway': _row()}));
@@ -1019,8 +1178,7 @@ void main() {
       expect(sent.receiveTimeout, interviewTimeout);
     });
 
-    test('a timeout on any other route stays transient: only an interview is '
-        'known to keep running on the server', () async {
+    test('a timeout on any other route stays transient', () async {
       final remote = unreachableWith(DioExceptionType.receiveTimeout);
 
       await expectLater(
@@ -1028,6 +1186,57 @@ void main() {
         throwsA(isA<DataGatewayTransientException>()),
       );
     });
+
+    // Connecting waits for an interview: a plugin's DataGateway has one each
+    // time, and a remote one its first.
+    for (final browser in [false, true]) {
+      final where = browser ? 'in a browser' : 'outside a browser';
+      const interviewTimeout = DataGatewayRemoteDataSourceImpl.interviewTimeout;
+
+      test('connect waits as long as an interview, $where', () async {
+        final remote = answering(
+          jsonEncode({
+            'dataGateway': _pluginRow(),
+            'connection_response': {'success': true},
+            'connection_attempt': true,
+          }),
+          browser: browser,
+        );
+
+        await remote.connect('dg_2');
+
+        final sent = adapter.sent.single;
+        expect(sent.receiveTimeout, interviewTimeout);
+        // It has no body, so the connect timer runs on in a browser.
+        expect(
+          sent.connectTimeout,
+          browser ? interviewTimeout : _factoryTimeout,
+        );
+      });
+
+      test('create waits as long as an interview, $where', () async {
+        final remote = answering(
+          jsonEncode({
+            'dataGateway': _row(),
+            'connection_response': {'success': true},
+            'connection_attempt': true,
+          }),
+          browser: browser,
+        );
+
+        await remote.create(
+          const DataGatewayInput(
+            name: 'BGG',
+            connectionUrl: 'gateway.example.com',
+            connectionPort: 50051,
+          ),
+        );
+
+        final sent = adapter.sent.single;
+        expect(sent.receiveTimeout, interviewTimeout);
+        expect(sent.connectTimeout, _factoryTimeout);
+      });
+    }
 
     test(
       'only the routes that take a name read a 409 as the name in use',

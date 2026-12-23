@@ -1,6 +1,7 @@
 import 'package:freezed_annotation/freezed_annotation.dart';
 
 import 'package:models/src/domain/data_gateway/data_gateway.dart';
+import 'package:models/src/domain/data_gateway/data_gateway_call_failure.dart';
 
 part 'data_gateway_change_result.freezed.dart';
 
@@ -18,6 +19,9 @@ abstract class DataGatewayConnectionAttempt
   const factory DataGatewayConnectionAttempt({
     required DataGatewayConnectionAction action,
     required bool succeeded,
+
+    /// The cause the server named for a failure, or null (#962).
+    DataGatewayCallFailure? failure,
   }) = _DataGatewayConnectionAttempt;
 }
 
