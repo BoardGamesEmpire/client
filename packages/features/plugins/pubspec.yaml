@@ -1,5 +1,5 @@
 name: plugins
-description: "Plugin admin feature: list the server's plugins, open a plugin's page and turn its Server switch on or off"
+description: "Plugin admin feature: list the server's plugins, install one from a link or a file, open a plugin's page and turn its Server switch on or off"
 publish_to: none
 
 environment:
@@ -23,6 +23,7 @@ dependencies:
     path: ../../network/network_interface
   observability:
     path: ../../core/observability
+  reactive_forms: ^18.1.1
   # Design system (#165). `ui` carries the shared widgets, `ui_tokens` the
   # scale — both declared directly because this package imports from both.
   ui:

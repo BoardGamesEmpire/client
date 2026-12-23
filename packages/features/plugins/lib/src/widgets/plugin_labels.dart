@@ -1,3 +1,4 @@
+import 'package:intl/intl.dart';
 import 'package:models/domain.dart';
 import 'package:plugins/l10n/plugins_localizations.dart';
 
@@ -53,3 +54,18 @@ String pluginRestartLine(
   (false, true) => l10n.pluginRestartCoordinator,
   (false, false) => l10n.pluginRestartRequired,
 };
+
+/// How large a file of [bytes] is, in words. A size is rounded up, so one that
+/// is just over a limit never reads as the limit itself.
+String pluginFileSize(PluginsLocalizations l10n, int bytes) {
+  const kib = 1024;
+  const mib = kib * kib;
+  if (bytes < kib) return l10n.pluginSizeBytes(bytes);
+  String tenths(int unit) => NumberFormat(
+    '#,##0.#',
+    l10n.localeName,
+  ).format((bytes * 10 / unit).ceil() / 10);
+  return bytes < mib
+      ? l10n.pluginSizeKiB(tenths(kib))
+      : l10n.pluginSizeMiB(tenths(mib));
+}

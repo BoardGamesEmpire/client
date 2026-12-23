@@ -1,8 +1,9 @@
 # plugins
 
 The plugin admin screens (#238). A plugin adds something to a server, such as a
-source of game data. An admin lists the plugins the server has installed,
-opens one's page and turns its Server switch on or off.
+source of game data. An admin lists the plugins the server has installed, adds
+one from a link or a file (#236), opens one's page and turns its Server switch
+on or off.
 
 ## Nothing is cached
 
@@ -22,6 +23,17 @@ The name, or the slug when the server can't read the plugin's manifest, the
 version and category, one line for where the plugin stands, and which processes
 to restart when a change waits on it. An uninstalled plugin, and one whose
 manifest the server can't read, has no page to open.
+
+## Adding a plugin
+
+The Add plugin page gives the server a plugin artifact, by link or from a file,
+with the SHA-256 checksum its author published. The server checks the file
+against it; the app never fills it in from the file, which would check the file
+against itself. An answer can take minutes, so a post that ends without one is
+looked up by its checksum, once by itself and again on request.
+
+`PluginAddBloc` owns the chosen file, and releases it when another takes its
+place or the page closes, never while a post still reads it.
 
 ## A plugin's page
 
