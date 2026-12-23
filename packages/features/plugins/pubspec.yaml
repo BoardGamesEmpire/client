@@ -1,0 +1,44 @@
+name: plugins
+description: "Plugin admin feature: list the server's plugins, open a plugin's page and turn its Server switch on or off"
+publish_to: none
+
+environment:
+  sdk: ^3.13.0
+  flutter: ">=3.47.1"
+resolution: workspace
+
+dependencies:
+  equatable: ^2.1.0
+  flutter:
+    sdk: flutter
+  flutter_bloc: ^9.1.1
+  flutter_localizations:
+    sdk: flutter
+  interfaces:
+    path: ../../core/interfaces
+  intl: ^0.20.2
+  models:
+    path: ../../core/models
+  network_interface:
+    path: ../../network/network_interface
+  observability:
+    path: ../../core/observability
+  # Design system (#165). `ui` carries the shared widgets, `ui_tokens` the
+  # scale — both declared directly because this package imports from both.
+  ui:
+    path: ../../ui/widgets
+  ui_tokens:
+    path: ../../ui/tokens
+
+dev_dependencies:
+  # `FakeCallerAccessRepository` (#456), the session's access set by hand.
+  bge_test_support:
+    path: ../../testing/support
+  flutter_test:
+    sdk: flutter
+  l10n_test_support:
+    path: ../../testing/l10n
+
+flutter:
+  generate: true
+  uses-material-design: true
