@@ -211,6 +211,58 @@ void main() {
       expect(remote.calls, [list]);
     });
 
+    // The list is newest first, and holds batches that have ended too, so the
+    // number followed doesn't say how far down one is.
+    test('a followed batch off the list has the next one ask for more, up to '
+        'the most the server sends', () async {
+      final newer = [for (var n = 0; n < 45; n++) _batch('newer_$n')];
+      remote.onFetchImports = (limit) async => [
+        ...[_batch(_second), ...newer, _batch(_first)].take(limit),
+      ];
+      poller
+        ..follow(_first)
+        ..follow(_second);
+
+      expect(await next(_first), isNull);
+      expect(await next(_first), isNull);
+      expect((await next(_first))?.batchId, _first);
+      // Found, it asks for no more, and for no fewer.
+      expect((await next(_first))?.batchId, _first);
+      expect(remote.calls, [
+        list,
+        'fetchImports(40)',
+        'fetchImports(80)',
+        'fetchImports(80)',
+      ]);
+
+      poller.follow(_absent);
+      await next(_absent);
+      await next(_absent);
+      await next(_absent);
+      expect(remote.calls.sublist(4), [
+        'fetchImports(80)',
+        'fetchImports(${GamesRemoteDataSource.maxPageSize})',
+        'fetchImports(${GamesRemoteDataSource.maxPageSize})',
+      ]);
+    });
+
+    test('a batch followed since the list was asked for has it ask for no '
+        'more', () async {
+      final listed = Completer<List<ImportBatch>>();
+      remote.onFetchImports = (_) => listed.future;
+      poller
+        ..follow(_first)
+        ..follow(_second);
+      final read = poller.read(_first);
+      poller.follow(_absent);
+      listed.complete([_batch(_first), _batch(_second)]);
+      await read;
+
+      listsBoth();
+      await next(_first);
+      expect(remote.calls, [list, list]);
+    });
+
     test('back to one, its own route again', () async {
       poller
         ..follow(_first)

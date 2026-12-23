@@ -1019,10 +1019,13 @@ void main() {
     verify: (_) => expect(remote.calls, [started, polled]),
   );
 
-  test('deadlineFor grows 30 seconds a job, to 10 minutes', () {
+  test('deadlineFor grows 30 seconds a job', () {
     expect(GameImportBloc.deadlineFor(1), const Duration(seconds: 90));
     expect(GameImportBloc.deadlineFor(3), const Duration(seconds: 150));
-    expect(GameImportBloc.deadlineFor(100), const Duration(minutes: 10));
+    expect(
+      GameImportBloc.deadlineFor(100),
+      const Duration(minutes: 51),
+    );
     expect(
       GameImportBloc.deadlineFor(3, base: const Duration(seconds: 4)),
       const Duration(seconds: 64),
@@ -1232,7 +1235,11 @@ void main() {
         final batch = await read(batchId);
         return batch == null
             ? null
-            : (batch: batch, jobsInBatch: batch.jobs.length);
+            : (
+                batch: batch,
+                jobsInBatch: batch.jobs.length,
+                endedInBatch: GameImportBloc.endedOf(batch),
+              );
       },
     );
 
@@ -1430,7 +1437,11 @@ void main() {
       wait: (_) async {},
       readBatch: (_) async {
         reads++;
-        return (batch: _batch(ImportJobStatus.running), jobsInBatch: 10);
+        return (
+          batch: _batch(ImportJobStatus.running),
+          jobsInBatch: 10,
+          endedInBatch: 0,
+        );
       },
     );
     addTearDown(bloc.close);
@@ -1442,6 +1453,49 @@ void main() {
     // Ten jobs: 360 seconds of 4-second polls, where one job's 90 seconds
     // would have ended after 23.
     expect(reads, 90);
+  });
+
+  group('a batch of 300 jobs', () {
+    /// The reads made of a batch of 300 before its polls ended, where
+    /// [endedAt] says how many of its jobs have ended by each.
+    Future<int> readsOf(int Function(int read) endedAt) async {
+      queues();
+      var reads = 0;
+      final bloc = GameImportBloc(
+        remote: remote,
+        gatewayId: 'dg_bgg',
+        externalId: '926',
+        wait: (_) async {},
+        readBatch: (_) async {
+          reads++;
+          return (
+            batch: _batch(ImportJobStatus.running),
+            jobsInBatch: 300,
+            endedInBatch: endedAt(reads),
+          );
+        },
+      );
+      addTearDown(bloc.close);
+      bloc.add(const GameImportRequested());
+      await pumpEventQueue(times: 20000);
+      expect(bloc.state, isA<GameImportStillRunning>());
+      return reads;
+    }
+
+    // 10 minutes of 4-second polls.
+    const quiet = 150;
+
+    test('is given up after 10 minutes with none ending', () async {
+      expect(await readsOf((_) => 0), quiet);
+    });
+
+    test('is followed past that while they go on ending', () async {
+      // One every 100 seconds, until the 20th.
+      expect(
+        await readsOf((read) => read ~/ 25 > 20 ? 20 : read ~/ 25),
+        20 * 25 + quiet,
+      );
+    });
   });
 
   test('closing stops the polling', () async {

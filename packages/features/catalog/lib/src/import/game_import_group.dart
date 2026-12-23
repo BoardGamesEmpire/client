@@ -130,7 +130,7 @@ class GameImportGroup extends Cubit<GameImportGroupState> {
   /// Each batch's latest answer, split into its games' views.
   final Map<
     String,
-    ({ImportBatch batch, Map<ImportGameKey, ImportBatch> views})
+    ({ImportBatch batch, int ended, Map<ImportGameKey, ImportBatch> views})
   >
   _views = {};
 
@@ -266,11 +266,21 @@ class GameImportGroup extends Cubit<GameImportGroupState> {
     if (batch == null) return null;
     var split = _views[batchId];
     if (split == null || !identical(split.batch, batch)) {
-      split = (batch: batch, views: importBatchViews(batch));
+      split = (
+        batch: batch,
+        ended: GameImportBloc.endedOf(batch),
+        views: importBatchViews(batch),
+      );
       _views[batchId] = split;
     }
     final view = split.views[key];
-    return view == null ? null : (batch: view, jobsInBatch: batch.jobs.length);
+    return view == null
+        ? null
+        : (
+            batch: view,
+            jobsInBatch: batch.jobs.length,
+            endedInBatch: split.ended,
+          );
   }
 
   /// Follows the latest batch of each game that runs, or is about to

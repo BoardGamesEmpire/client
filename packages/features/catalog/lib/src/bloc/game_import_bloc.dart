@@ -6,8 +6,13 @@ import 'package:models/domain.dart';
 import 'package:network_interface/network_interface.dart';
 import 'package:observability/observability.dart';
 
-/// A batch as one game sees it, and how many jobs the whole batch has.
-typedef ImportBatchReading = ({ImportBatch batch, int jobsInBatch});
+/// A batch as one game sees it, how many jobs the whole batch has, and how
+/// many of those have ended ([GameImportBloc.endedOf]).
+typedef ImportBatchReading = ({
+  ImportBatch batch,
+  int jobsInBatch,
+  int endedInBatch,
+});
 
 /// How a [GameImportBloc] reads its batch: the batch [batchId] as it stands,
 /// or null when there is no news this round.
@@ -46,7 +51,10 @@ typedef GameImportStart = Future<GameImportReceipt> Function();
 /// Once queued, the batch is polled every [pollInterval], 4 seconds, until
 /// its jobs have ended, or until [deadlineFor] the batch's job count has
 /// passed, because the server sets no deadline of its own. The count is the
-/// latest poll's, and one job before the first.
+/// latest poll's, and one job before the first. A large batch is also given
+/// up once [longestQuiet] has passed with no job of it ending, so one the
+/// server gets through is followed to its end, and one it is stuck on isn't
+/// followed for hours.
 ///
 /// The batch is read by `GamesRemoteDataSource.fetchImport`, or by the
 /// `readBatch` the bloc is given, which may answer null for no news this round:
@@ -126,7 +134,11 @@ class GameImportBloc extends Bloc<GameImportEvent, GameImportState> {
            readBatch ??
            ((batchId) async {
              final batch = await _remote.fetchImport(batchId);
-             return (batch: batch, jobsInBatch: batch.jobs.length);
+             return (
+               batch: batch,
+               jobsInBatch: batch.jobs.length,
+               endedInBatch: endedOf(batch),
+             );
            }),
        _logger = logger ?? BgeLogger('bge.catalog.import'),
        super(const GameImportStarting()) {
@@ -161,18 +173,32 @@ class GameImportBloc extends Bloc<GameImportEvent, GameImportState> {
   static const Duration defaultBaseDeadline = Duration(seconds: 90);
 
   static const _perExtraJob = Duration(seconds: 30);
-  static const _deadlineCap = Duration(minutes: 10);
+
+  /// How long the polls run with no job of the batch ending: 10 minutes. It
+  /// says nothing of a batch of up to 18 jobs, whose [deadlineFor] is no
+  /// longer.
+  static const Duration longestQuiet = Duration(minutes: 10);
 
   /// How long the polls run for a batch of [jobCount] jobs: [base], and 30
-  /// seconds more for each job after the first, to at most 10 minutes (#824).
+  /// seconds more for each job after the first (#824), while its jobs go on
+  /// ending ([longestQuiet]).
   static Duration deadlineFor(
     int jobCount, {
     Duration base = defaultBaseDeadline,
   }) {
     final extra = _perExtraJob * (jobCount < 1 ? 0 : jobCount - 1);
-    final total = base + extra;
-    return total > _deadlineCap ? _deadlineCap : total;
+    return base + extra;
   }
+
+  /// How many jobs of [batch] have ended, however they did.
+  static int endedOf(ImportBatch batch) => batch.jobs.where(_hasEnded).length;
+
+  static bool _hasEnded(ImportJob job) => switch (job.status) {
+    ImportJobStatus.completed ||
+    ImportJobStatus.failed ||
+    ImportJobStatus.cancelled => true,
+    _ => false,
+  };
 
   final GamesRemoteDataSource _remote;
   final String Function() _newCorrelationId;
@@ -201,6 +227,9 @@ class GameImportBloc extends Bloc<GameImportEvent, GameImportState> {
 
   /// How many jobs the whole batch had at that poll.
   int _jobsInBatch = 0;
+
+  /// How many of those had ended.
+  int _endedInBatch = 0;
 
   /// The requested game's job in [_jobs], once a poll has listed it.
   ImportJob? _requestedJob;
@@ -246,6 +275,7 @@ class GameImportBloc extends Bloc<GameImportEvent, GameImportState> {
     _batchId = receipt.batchId;
     _jobs = const [];
     _jobsInBatch = 0;
+    _endedInBatch = 0;
     _requestedJob = null;
     emit(const GameImportInProgress(running: false));
     await _poll(receipt.batchId, emit);
@@ -271,12 +301,13 @@ class GameImportBloc extends Bloc<GameImportEvent, GameImportState> {
     await _poll(batchId, emit);
   }
 
-  /// Polls [batchId] until its jobs end, or the deadline for the batch's job
-  /// count passes.
+  /// Polls [batchId] until its jobs end, the deadline for the batch's job
+  /// count passes, or [longestQuiet] does with none of them ending.
   Future<void> _poll(String batchId, Emitter<GameImportState> emit) async {
     var elapsed = Duration.zero;
+    var lastEnd = Duration.zero;
     var deadline = deadlineFor(_jobsInBatch, base: baseDeadline);
-    while (elapsed < deadline) {
+    while (elapsed < deadline && elapsed - lastEnd < longestQuiet) {
       await _wait(pollInterval);
       elapsed += pollInterval;
       if (isClosed) return;
@@ -307,7 +338,9 @@ class GameImportBloc extends Bloc<GameImportEvent, GameImportState> {
 
       // No news this round, as with no answer from the API: time passes.
       if (read == null) continue;
-      final (:batch, :jobsInBatch) = read;
+      final (:batch, :jobsInBatch, :endedInBatch) = read;
+      if (endedInBatch > _endedInBatch) lastEnd = elapsed;
+      _endedInBatch = endedInBatch;
       _jobs = batch.jobs;
       _jobsInBatch = jobsInBatch;
       _requestedJob = batch.requestedJob;
@@ -357,15 +390,7 @@ class GameImportBloc extends Bloc<GameImportEvent, GameImportState> {
       return GameImportInProgress(running: true, jobs: jobs);
     }
 
-    final ended = jobs.every(
-      (job) => switch (job.status) {
-        ImportJobStatus.completed ||
-        ImportJobStatus.failed ||
-        ImportJobStatus.cancelled => true,
-        _ => false,
-      },
-    );
-    if (!ended) {
+    if (!jobs.every(_hasEnded)) {
       return GameImportInProgress(
         running: requested.status != ImportJobStatus.pending,
         jobs: jobs,

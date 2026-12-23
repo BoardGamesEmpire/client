@@ -92,8 +92,9 @@ place, over the panel's `GameImportBloc`. The bloc sends
 batch has ended (#824). If the game needs a base game the server doesn't
 hold, the server adds one to the batch (backend#971), and the progress says
 which game needed it. The server sets no deadline, so after 90 seconds, 30
-more for each job after the first, and at most 10 minutes, counting the
-time each poll takes, the progress says the import is still running. That
+more for each job after the first, counting the time each poll takes, or
+after 10 minutes in which no job of the batch ended, the progress says the
+import is still running. That
 isn't a failure: "Check again" polls the same batch and starts nothing.
 
 The import ends when no job is pending or running (#824). A job in a

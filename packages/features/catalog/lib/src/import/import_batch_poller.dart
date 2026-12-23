@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:models/domain.dart';
 import 'package:network_interface/network_interface.dart';
@@ -30,11 +31,15 @@ import 'package:observability/observability.dart';
 ///   alike, while that end, timed from when it came, is younger than
 ///   [maxAge], by a stopwatch: the device's clock can be set back, and an
 ///   answer would then stay young until the clock caught up;
-/// - **otherwise sends a new request,** which for the list route is for the
-///   first [GamesRemoteDataSource.importsPageSize] batches.
+/// - **otherwise sends a new request.**
 ///
-/// A batch the list doesn't hold reads as null: imports started elsewhere
-/// may have pushed it off the page, so it is no news, not a missing batch.
+/// The list is newest first, and asked for by its first
+/// [GamesRemoteDataSource.importsPageSize] batches. A followed batch it
+/// doesn't hold reads as null: newer imports may have pushed it off the page,
+/// those of this device that have ended among them, so it is no news, not a
+/// missing batch. The next list request then asks for twice as many, up to
+/// [GamesRemoteDataSource.maxPageSize], the most the server sends, and the
+/// later ones for no fewer.
 ///
 /// A failed request's error goes to every read that joined it or reused it,
 /// as the remote threw it. Failures are held to [maxAge] as answers are, or
@@ -97,6 +102,9 @@ class ImportBatchPoller {
   Duration? _endedAt;
   bool _closed = false;
 
+  /// How many batches the next list request asks for.
+  int _listed = GamesRemoteDataSource.importsPageSize;
+
   /// Counts [batchId] among the batches followed.
   void follow(String batchId) => _followed.add(batchId);
 
@@ -132,7 +140,7 @@ class ImportBatchPoller {
     }
 
     final request = own == null
-        ? _remote.fetchImports()
+        ? _remote.fetchImports(limit: _listed)
         : _remote.fetchImport(own).then((batch) => [batch]);
     _request = request;
     _requestedBatch = own;
@@ -143,8 +151,23 @@ class ImportBatchPoller {
     request.whenComplete(() {
       if (identical(_request, request)) _endedAt = _elapsed();
     }).ignore();
-    request.then<void>((_) {}, onError: _logFailure).ignore();
+    // Those followed as it was sent: a batch started since isn't in it.
+    final sought = own == null ? {..._followed} : const <String>{};
+    request
+        .then<void>(
+          (batches) => _widenFor(sought, batches),
+          onError: _logFailure,
+        )
+        .ignore();
     return request;
+  }
+
+  /// Has the next list request ask for more, where [batches] lacks one of
+  /// those [sought].
+  void _widenFor(Set<String> sought, List<ImportBatch> batches) {
+    final held = {for (final batch in batches) batch.batchId};
+    if (held.containsAll(sought)) return;
+    _listed = math.min(_listed * 2, GamesRemoteDataSource.maxPageSize);
   }
 
   void _logFailure(Object error, StackTrace stackTrace) {

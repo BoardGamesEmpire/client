@@ -792,6 +792,7 @@ void main() {
       jobs: counted,
     );
     final once = _CountedJobs(done);
+    GameImportBloc.endedOf(counting(once));
     importBatchViews(counting(once));
     final read = _CountedJobs(done);
     final answer = counting(read);
