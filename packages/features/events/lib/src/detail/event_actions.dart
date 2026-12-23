@@ -89,6 +89,18 @@ enum EventAction {
   /// owner or admin who doesn't host asks for a removal instead (#513).
   removeDate,
 
+  /// Make a confirmed date live (#1302). Held by the host, co-host and
+  /// organizer, whose one grant covers ending and reopening it too
+  /// ([endLiveDate], [reopenDate]). Which of the three a date offers is
+  /// `dateActionsFor`'s.
+  openDate,
+
+  /// End a live date (#1302).
+  endLiveDate,
+
+  /// Make an ended date live again (#1302).
+  reopenDate,
+
   /// Answer whether the viewer can make a proposed date (#507).
   voteAvailability,
 
@@ -428,6 +440,10 @@ const _host = <EventAction>{
   EventAction.cancelDate,
   // `delete:event_occurrence`
   EventAction.removeDate,
+  // `update:event_occurrence:open`
+  EventAction.openDate,
+  EventAction.endLiveDate,
+  EventAction.reopenDate,
   // `create:event_availability_vote`
   EventAction.voteAvailability,
   // `update:event_attendee:status`, bound to the event rather than the
@@ -469,6 +485,10 @@ const _coHost = <EventAction>{
   EventAction.declineDate,
   EventAction.cancelDate,
   EventAction.removeDate,
+  // `update:event_occurrence:open`
+  EventAction.openDate,
+  EventAction.endLiveDate,
+  EventAction.reopenDate,
   EventAction.voteAvailability,
   EventAction.rsvp,
   EventAction.approveGame,
@@ -496,6 +516,10 @@ const _organizer = <EventAction>{
   EventAction.addDate,
   // `update:event_occurrence`
   EventAction.editDate,
+  // `update:event_occurrence:open`
+  EventAction.openDate,
+  EventAction.endLiveDate,
+  EventAction.reopenDate,
   // `create:event_availability_vote`
   EventAction.voteAvailability,
   // `update:event_attendee:status`

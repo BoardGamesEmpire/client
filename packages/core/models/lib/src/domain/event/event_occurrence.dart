@@ -1,5 +1,6 @@
 import 'package:freezed_annotation/freezed_annotation.dart';
 
+import 'package:models/src/domain/event/occurrence_live_state.dart';
 import 'package:models/src/domain/event/occurrence_status.dart';
 
 part 'event_occurrence.freezed.dart';
@@ -46,5 +47,14 @@ abstract class EventOccurrence with _$EventOccurrence {
     /// Why a cancelled date was cancelled, when the canceller gave a reason
     /// (backend#795).
     String? cancelReason,
+
+    /// Whether the date was live when the server answered (#1302). A live
+    /// date ends at [endsAt] with no further answer, so what it is now is
+    /// read against the clock.
+    @Default(OccurrenceLiveState.unknown) OccurrenceLiveState liveState,
+
+    /// When a live date ends on its own, or when an ended one did. Null while
+    /// the date isn't open.
+    DateTime? endsAt,
   }) = _EventOccurrence;
 }

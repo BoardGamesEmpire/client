@@ -73,7 +73,8 @@ import 'package:session_check/session_check.dart';
 ///
 /// ## Dates
 ///
-/// The six date writes (#506) share one runner. Each asks the session,
+/// The date writes (#506), with open, end and reopen (#1302), share one
+/// runner. Each asks the session,
 /// sends one request, writes what the server answered into the cache, and
 /// emits how it ended. The screen shows that as a banner, and reads the
 /// event again where [EventActionOutcome.rereads] says so. The server
@@ -232,6 +233,9 @@ class EventActionsBloc extends Bloc<EventActionsEvent, EventActionsState> {
     on<EventDateEditRequested>(_onDateEditRequested);
     on<EventDateConfirmRequested>(_onDateConfirmRequested);
     on<EventDateDeclineRequested>(_onDateDeclineRequested);
+    on<EventDateOpenRequested>(_onDateOpenRequested);
+    on<EventDateEndRequested>(_onDateEndRequested);
+    on<EventDateReopenRequested>(_onDateReopenRequested);
     on<EventDateCancelRequested>(_onDateCancelRequested);
     on<EventDateRemoveRequested>(_onDateRemoveRequested);
     on<EventCancelRequested>(_onCancelRequested);
@@ -383,6 +387,45 @@ class EventActionsBloc extends Bloc<EventActionsEvent, EventActionsState> {
       EventAction.declineDate,
       'Date decline',
       () => _remote.declineOccurrence(event.eventId, event.occurrenceId),
+      _repository.cacheOccurrence,
+    ),
+  );
+
+  Future<void> _onDateOpenRequested(
+    EventDateOpenRequested event,
+    Emitter<EventActionsState> emit,
+  ) => _runWrite(
+    emit,
+    () => _sendWrite(
+      EventAction.openDate,
+      'Date open',
+      () => _remote.openOccurrence(event.eventId, event.occurrenceId),
+      _repository.cacheOccurrence,
+    ),
+  );
+
+  Future<void> _onDateEndRequested(
+    EventDateEndRequested event,
+    Emitter<EventActionsState> emit,
+  ) => _runWrite(
+    emit,
+    () => _sendWrite(
+      EventAction.endLiveDate,
+      'Date end',
+      () => _remote.endOccurrence(event.eventId, event.occurrenceId),
+      _repository.cacheOccurrence,
+    ),
+  );
+
+  Future<void> _onDateReopenRequested(
+    EventDateReopenRequested event,
+    Emitter<EventActionsState> emit,
+  ) => _runWrite(
+    emit,
+    () => _sendWrite(
+      EventAction.reopenDate,
+      'Date reopen',
+      () => _remote.reopenOccurrence(event.eventId, event.occurrenceId),
       _repository.cacheOccurrence,
     ),
   );
@@ -739,6 +782,7 @@ class EventActionsBloc extends Bloc<EventActionsEvent, EventActionsState> {
           attendeeWrite: event.attendeeWrite,
           attendeeName: event.attendeeName,
           dropped: true,
+          dropReason: event.reason,
         ),
       ),
     );

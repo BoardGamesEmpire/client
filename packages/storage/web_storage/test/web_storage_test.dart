@@ -428,7 +428,7 @@ void main() {
       final serverId = _uniqueServerId();
       final first = await open(serverId);
       await first.customSelect('SELECT 1').get();
-      // Back to v20: undo what the v21 to v28 steps do.
+      // Back to v20: undo what the v21 to v29 steps do.
       for (final column in [
         'reach',
         'game_pool_reach',
@@ -441,6 +441,11 @@ void main() {
         );
       }
       await first.customStatement('DROP TABLE home_layouts');
+      for (final column in ['live_state', 'ends_at']) {
+        await first.customStatement(
+          'ALTER TABLE event_occurrences DROP COLUMN $column',
+        );
+      }
       await first.customStatement(
         'ALTER TABLE game_collections DROP COLUMN reach',
       );
@@ -475,7 +480,7 @@ void main() {
         WebWasmExecutorFactory.databaseName(serverId),
       );
       expect(header?.userVersion, second.schemaVersion);
-      expect(second.schemaVersion, 28);
+      expect(second.schemaVersion, 29);
     });
   });
 
@@ -534,6 +539,11 @@ void main() {
         );
       }
       await first.customStatement('DROP TABLE home_layouts');
+      for (final column in ['live_state', 'ends_at']) {
+        await first.customStatement(
+          'ALTER TABLE event_occurrences DROP COLUMN $column',
+        );
+      }
       await first.customStatement(
         'ALTER TABLE game_collections DROP COLUMN reach',
       );

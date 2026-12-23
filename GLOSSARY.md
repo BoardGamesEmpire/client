@@ -70,6 +70,15 @@ A game joins it when its nomination passes or is approved, or when a host adds i
 directly. On the event's screen it is the Games tab's **Lineup** sub-tab (#519).
 _Avoid_: suggested games, scheduled games, confirmed games, event games
 
+**Live date**:
+A date of an event that a host has opened, or that its first check-in has opened, and
+that has not yet ended. It ends when a host ends it, when it is cancelled, or on its
+own: at the later of its scheduled end and a number of hours, which a server setting
+decides, after it went live. A host can reopen an ended date that is still confirmed;
+after a reopening, the automatic end counts that many hours from the reopening.
+_Avoid_: active event, live event (an event has many dates); live, for a date that is
+only proposed or confirmed
+
 **Excluded game**:
 A single collection entry its owner has withheld from one specific household while
 otherwise sharing with it.

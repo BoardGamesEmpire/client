@@ -44,6 +44,13 @@ class EventOccurrencesTable extends Table {
   /// Why the host cancelled it, when they said (#506).
   TextColumn get cancelReason => text().nullable()();
 
+  /// `OccurrenceLiveState`, by its `cacheName` (#1302). Null on a date cached
+  /// before the column, which reads as unknown.
+  TextColumn get liveState => text().nullable()();
+
+  /// When a live date ends on its own, or when an ended one did (#1302).
+  DateTimeColumn get endsAt => dateTime().nullable()();
+
   DateTimeColumn get createdAt => dateTime()();
   DateTimeColumn get updatedAt => dateTime()();
 

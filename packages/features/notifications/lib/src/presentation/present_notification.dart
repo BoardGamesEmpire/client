@@ -50,6 +50,7 @@ NotificationPresentation presentNotification(
     'EventInviteReceived' => presentEventInviteReceived(l10n, payload),
     'EventInviteAccepted' => presentEventInviteAccepted(l10n, payload),
     'EventInviteDeclined' => presentEventInviteDeclined(l10n, payload),
+    'EventOccurrenceOpened' => presentEventDateOpened(l10n, payload),
     'EventOccurrenceProposed' => presentEventDateChange(
       l10n,
       payload,

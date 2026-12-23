@@ -61,6 +61,8 @@ EventOccurrence testOccurrence(
   declinedAt: kFixtureEventInstant.add(const Duration(days: 2)),
   cancelledAt: kFixtureEventInstant.add(const Duration(days: 3)),
   cancelReason: 'Venue flooded',
+  liveState: OccurrenceLiveState.ended,
+  endsAt: kFixtureEventInstant.add(const Duration(days: 7, hours: 5)),
   createdAt: kFixtureEventInstant,
   updatedAt: kFixtureEventInstant.add(const Duration(hours: 2)),
 );

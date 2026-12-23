@@ -733,6 +733,33 @@ class FakeEventRemote implements EventRemoteDataSource {
   );
 
   @override
+  Future<EventOccurrence> openOccurrence(
+    String eventId,
+    String occurrenceId,
+  ) async => _dated(
+    'open',
+    await _writeDate('open', eventId, occurrenceId: occurrenceId),
+  );
+
+  @override
+  Future<EventOccurrence> endOccurrence(
+    String eventId,
+    String occurrenceId,
+  ) async => _dated(
+    'end',
+    await _writeDate('end', eventId, occurrenceId: occurrenceId),
+  );
+
+  @override
+  Future<EventOccurrence> reopenOccurrence(
+    String eventId,
+    String occurrenceId,
+  ) async => _dated(
+    'reopen',
+    await _writeDate('reopen', eventId, occurrenceId: occurrenceId),
+  );
+
+  @override
   Future<void> removeOccurrence(String eventId, String occurrenceId) async {
     await _writeDate('remove', eventId, occurrenceId: occurrenceId);
   }

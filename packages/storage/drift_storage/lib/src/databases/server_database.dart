@@ -65,7 +65,7 @@ part 'server_database.g.dart';
 ///
 /// ## Migrations
 ///
-/// `schemaVersion` is **28**.
+/// `schemaVersion` is **29**.
 ///
 /// - **v1 → v2 (#39):** adds `households.is_dirty` and
 ///   `households.is_local_only`, the optimistic-write flags the household
@@ -245,6 +245,11 @@ part 'server_database.g.dart';
 ///   customized: one row per user holding a JSON array of the layout's
 ///   entries. A new table with no foreign keys, created empty, so a user
 ///   with no row follows the default Home and nothing is backfilled.
+/// - **v28 → v29 (#1302):** adds `event_occurrences.live_state` and
+///   `event_occurrences.ends_at`, whether a date is live and when it ends.
+///   Two nullable `addColumn` calls, so no table is rebuilt. Nothing is
+///   backfilled: no earlier version read either, so every date cached before
+///   it reads with an unknown live state until a server read writes them.
 ///
 /// The [migration] strategy is built by `bgeMigrationStrategy()` (see
 /// `migration_policy.dart`), which refuses schema *downgrades* by throwing a
@@ -262,7 +267,7 @@ part 'server_database.g.dart';
 /// closure below for the generated `stepByStep(...)` dispatcher. Either
 /// way, the committed schema snapshot must be refreshed:
 /// `melos run schema:dump` writes
-/// `drift_schemas/server/drift_schema_v28.json`, and
+/// `drift_schemas/server/drift_schema_v29.json`, and
 /// `melos run schema:migrations` regenerates `server_database.steps.dart`
 /// plus the `test/drift/` scaffold; the CI schema freshness job
 /// byte-compares the snapshot against a fresh dump.
@@ -318,7 +323,7 @@ class ServerDatabase extends _$ServerDatabase {
   // `web_storage` (#288).
 
   @override
-  int get schemaVersion => 28;
+  int get schemaVersion => 29;
 
   @override
   MigrationStrategy get migration => bgeMigrationStrategy(
@@ -420,6 +425,9 @@ class ServerDatabase extends _$ServerDatabase {
         // would fail, so it goes here and v12 puts it back. Dropped in place
         // from a table that is empty.
         await m.dropColumn(eventOccurrencesTable, 'cancel_reason');
+        // As are the two columns v29 adds (#1302).
+        await m.dropColumn(eventOccurrencesTable, 'live_state');
+        await m.dropColumn(eventOccurrencesTable, 'ends_at');
         await m.createTable(eventAttendeesTable);
         await m.createTable(eventPoliciesTable);
         // The live table has the columns v19 adds (#1009), and adding them
@@ -714,6 +722,20 @@ class ServerDatabase extends _$ServerDatabase {
         // `home_layouts`, so nothing is there already, and a user with no row
         // follows the default.
         await m.createTable(homeLayoutsTable);
+      }
+      if (from < 29 && to >= 29) {
+        // v28 → v29 (#1302): whether a date is live, and when it ends. Two
+        // nullable columns: ALTER TABLE ADD COLUMN adds each in place and
+        // every date reads null, which the cache reads as an unknown live
+        // state until a server read writes it. No table is rebuilt, so no
+        // FK-off wrapper is needed (#54 stays deferred). The v6 → v7 step
+        // creates `event_occurrences` from the live table, which has both
+        // now, so it drops them there.
+        await m.addColumn(
+          eventOccurrencesTable,
+          eventOccurrencesTable.liveState,
+        );
+        await m.addColumn(eventOccurrencesTable, eventOccurrencesTable.endsAt);
       }
     },
   );

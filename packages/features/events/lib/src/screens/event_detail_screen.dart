@@ -27,6 +27,7 @@ import 'package:events/src/date_rules/date_rules_controls.dart'
     show DateRule, ownRulesOf;
 import 'package:events/src/detail/event_actions.dart';
 import 'package:events/src/detail/event_date_actions.dart';
+import 'package:events/src/detail/event_date_outcome.dart';
 import 'package:events/src/detail/event_detail_write.dart';
 import 'package:events/src/detail/event_game_offers.dart';
 import 'package:events/src/detail/event_games_pool.dart';
@@ -382,8 +383,15 @@ typedef OpenEventGame = void Function(BuildContext context, String gameId);
 /// viewer's role no longer allows it, which for a confirm, decline or
 /// cancel the server doesn't check (backend#979). Nor if the date no longer
 /// offers it then, as one that passed while its confirm's dialog was open,
-/// which the server would still confirm (backend#1005, #655). Removing a
+/// which the server would still confirm (backend#1005, #655). The banner says
+/// that the date has ended where that is why (#1302). Removing a
 /// Confirmed date asks once, and is a cancel and then a remove (#446).
+///
+/// A confirmed date also offers one of *Open date*, *End date* and *Reopen
+/// date* to the event's hosts, by whether it is live (#1302). Open and End ask
+/// first, and Reopen, which takes nothing back, does not. A live or ended date
+/// says so in its row, and a refusal is worded from the server's code
+/// ([dateOutcomeMessage]).
 ///
 /// *Rules for this date* (#1010), where the viewer holds `editRules` and the
 /// date is proposed or confirmed and not passed, opens a page of its own
@@ -3179,6 +3187,7 @@ class _ReadyPage extends StatelessWidget {
           _ActionOutcomeBanner(
             bannerKey: EventDetailScreen.actionOutcomeKey,
             outcome: outcome,
+            now: now,
             onDismiss: () => context.read<EventActionsBloc>().add(
               const EventActionOutcomeDismissed(),
             ),
@@ -3191,6 +3200,7 @@ class _ReadyPage extends StatelessWidget {
           _ActionOutcomeBanner(
             bannerKey: EventDetailScreen.pollOutcomeKey,
             outcome: pollOutcome,
+            now: now,
             onDismiss: () => context.read<EventPollBloc>().add(
               const EventPollOutcomeDismissed(),
             ),
@@ -3999,14 +4009,17 @@ class _Dates extends StatelessWidget {
             ? null
             : shown.occurrences.where((o) => o.id == occurrenceId).firstOrNull;
         if (occurrence != null) {
+          final at = now();
           final offered = dateActionsFor(
             shown.event,
             occurrence,
             state.actions,
-            now: now(),
+            now: at,
           );
           if (!offered.contains(action)) {
-            return DropWrite(EventWriteDropped(action));
+            return DropWrite(
+              EventWriteDropped(action, reason: dropReasonOf(occurrence, at)),
+            );
           }
         }
         return SendWrite(request(shown));
@@ -4063,6 +4076,21 @@ class _Dates extends StatelessWidget {
         EventActionsEvent declineRequest(EventSnapshot shown) =>
             EventDateDeclineRequested(shown.event.id, id);
         return declineRequest;
+      case EventAction.openDate:
+        if (!await showOpenDateDialog(context, name)) return null;
+        EventActionsEvent openRequest(EventSnapshot shown) =>
+            EventDateOpenRequested(shown.event.id, id);
+        return openRequest;
+      case EventAction.endLiveDate:
+        if (!await showEndDateDialog(context, name)) return null;
+        EventActionsEvent endRequest(EventSnapshot shown) =>
+            EventDateEndRequested(shown.event.id, id);
+        return endRequest;
+      // Reopening takes nothing back, so it doesn't ask (#1302).
+      case EventAction.reopenDate:
+        EventActionsEvent reopenRequest(EventSnapshot shown) =>
+            EventDateReopenRequested(shown.event.id, id);
+        return reopenRequest;
       case EventAction.cancelDate:
         final reason = await showCancelDateDialog(
           context,
@@ -4478,9 +4506,13 @@ class _ActionOutcomeBanner extends StatelessWidget {
     required this.outcome,
     required this.onDismiss,
     required this.bannerKey,
+    required this.now,
   });
 
   final EventActionOutcome outcome;
+
+  /// The clock a date write's words say a time against.
+  final DateTime Function() now;
 
   /// Clears the outcome from the bloc that holds it.
   final VoidCallback onDismiss;
@@ -4504,7 +4536,7 @@ class _ActionOutcomeBanner extends StatelessWidget {
         l10n,
         attendeeWrite,
       ),
-      _ => _actionMessage(l10n),
+      _ => _actionMessage(context, l10n),
     };
     if (message == null) return const SizedBox.shrink();
 
@@ -4536,22 +4568,19 @@ class _ActionOutcomeBanner extends StatelessWidget {
 
   /// The copy of an outcome that is not a status write, by its action, or
   /// null for an action whose outcome this banner never shows.
-  String? _actionMessage(EventsLocalizations l10n) => switch (outcome.action) {
-    EventAction.addDate => _dateMessage(l10n, done: l10n.eventsDateAdded),
-    EventAction.editDate => _dateMessage(l10n, done: l10n.eventsDateSaved),
-    EventAction.confirmDate => _dateMessage(
-      l10n,
-      done: l10n.eventsDateConfirmed,
-    ),
-    EventAction.declineDate => _dateMessage(
-      l10n,
-      done: l10n.eventsDateDeclined,
-    ),
-    EventAction.cancelDate => _dateMessage(
-      l10n,
-      done: l10n.eventsDateCancelled,
-    ),
-    EventAction.removeDate => _dateMessage(l10n, done: l10n.eventsDateRemoved),
+  String? _actionMessage(
+    BuildContext context,
+    EventsLocalizations l10n,
+  ) => switch (outcome.action) {
+    EventAction.addDate ||
+    EventAction.editDate ||
+    EventAction.confirmDate ||
+    EventAction.declineDate ||
+    EventAction.cancelDate ||
+    EventAction.removeDate ||
+    EventAction.openDate ||
+    EventAction.endLiveDate ||
+    EventAction.reopenDate => dateOutcomeMessage(context, outcome, now: now()),
     EventAction.voteAvailability => _voteMessage(l10n),
     EventAction.rsvp => _rsvpMessage(l10n),
     // An offer never travels through the actions bloc: the games pool's
@@ -4664,34 +4693,6 @@ class _ActionOutcomeBanner extends StatelessWidget {
           ? l10n.eventsRsvpFailed
           : l10n.eventsRsvpFailedUnexpected,
   };
-
-  /// A date write's copy (#506), saying [done] where it was.
-  ///
-  /// A failure never says the change didn't happen: a write whose answer
-  /// was lost may have landed. An add that went out is read again before
-  /// Add can be pressed twice, since a second add is a second date
-  /// (backend#902), so it asks the user to look first. Any other failure
-  /// that was transient may be pressed again. One that wasn't, or that sent
-  /// nothing, would end the same way.
-  String _dateMessage(EventsLocalizations l10n, {required String done}) =>
-      switch (outcome.result) {
-        EventActionResult.done => done,
-        EventActionResult.gone => l10n.eventsDateGone,
-        EventActionResult.refused => l10n.eventsDateRefused,
-        EventActionResult.changed => l10n.eventsDateChanged,
-        // A confirm whose declines didn't all land (#507), or a cancel whose
-        // remove didn't (#446).
-        EventActionResult.partlyDone =>
-          outcome.action == EventAction.confirmDate
-              ? l10n.eventsDateConfirmedNotAllDeclined
-              : l10n.eventsDateCancelledRemoveUnconfirmed,
-        EventActionResult.failed =>
-          outcome.action == EventAction.addDate && outcome.error != null
-              ? l10n.eventsDateAddFailed
-              : outcome.error is EventRemoteTransientException
-              ? l10n.eventsDateFailed
-              : l10n.eventsDateFailedUnexpected,
-      };
 }
 
 /// What is said of a request that ends once the user has left the screen,

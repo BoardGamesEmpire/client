@@ -5,7 +5,7 @@ import 'package:models/domain.dart';
 import 'package:network_interface/network_interface.dart';
 
 /// Input to the actions on an event's detail screen: the delete (#501), the
-/// date writes (#506) and the event's status writes (#502).
+/// date writes (#506, #1302) and the event's status writes (#502).
 sealed class EventActionsEvent extends Equatable {
   const EventActionsEvent();
 
@@ -83,6 +83,40 @@ final class EventDateConfirmRequested extends EventActionsEvent {
 /// Decline the proposed date [occurrenceId] of the event [eventId].
 final class EventDateDeclineRequested extends EventActionsEvent {
   const EventDateDeclineRequested(this.eventId, this.occurrenceId);
+
+  final String eventId;
+  final String occurrenceId;
+
+  @override
+  List<Object?> get props => [eventId, occurrenceId];
+}
+
+/// Make the confirmed date [occurrenceId] of the event [eventId] live (#1302).
+final class EventDateOpenRequested extends EventActionsEvent {
+  const EventDateOpenRequested(this.eventId, this.occurrenceId);
+
+  final String eventId;
+  final String occurrenceId;
+
+  @override
+  List<Object?> get props => [eventId, occurrenceId];
+}
+
+/// End the live date [occurrenceId] of the event [eventId] (#1302).
+final class EventDateEndRequested extends EventActionsEvent {
+  const EventDateEndRequested(this.eventId, this.occurrenceId);
+
+  final String eventId;
+  final String occurrenceId;
+
+  @override
+  List<Object?> get props => [eventId, occurrenceId];
+}
+
+/// Make the ended date [occurrenceId] of the event [eventId] live again
+/// (#1302).
+final class EventDateReopenRequested extends EventActionsEvent {
+  const EventDateReopenRequested(this.eventId, this.occurrenceId);
 
   final String eventId;
   final String occurrenceId;
@@ -252,10 +286,11 @@ final class EventAttendeeAnswerRequested extends EventActionsEvent {
 /// banner says the event changed, as a 400 for it would, so a screen reader
 /// hears why nothing happened. [statusWrite] says which, for the four that
 /// change the event's own status, and [attendeeWrite] and [attendeeName] for
-/// a roster write (#510).
+/// a roster write (#510). A date write may carry the [reason], which the
+/// banner then says instead (#1302).
 final class EventWriteDropped extends EventActionsEvent {
   /// Drops a date write.
-  const EventWriteDropped(this.action)
+  const EventWriteDropped(this.action, {this.reason})
     : statusWrite = null,
       attendeeWrite = null,
       attendeeName = null;
@@ -265,22 +300,31 @@ final class EventWriteDropped extends EventActionsEvent {
     : action = write.action,
       statusWrite = write,
       attendeeWrite = null,
-      attendeeName = null;
+      attendeeName = null,
+      reason = null;
 
   /// Drops a roster [write] for the person named [name], if they have one.
   const EventWriteDropped.attendee(EventAttendeeWrite write, {String? name})
     : action = EventAction.manageAttendees,
       statusWrite = null,
       attendeeWrite = write,
-      attendeeName = name;
+      attendeeName = name,
+      reason = null;
 
   final EventAction action;
   final EventStatusWrite? statusWrite;
   final EventAttendeeWrite? attendeeWrite;
   final String? attendeeName;
+  final EventDropReason? reason;
 
   @override
-  List<Object?> get props => [action, statusWrite, attendeeWrite, attendeeName];
+  List<Object?> get props => [
+    action,
+    statusWrite,
+    attendeeWrite,
+    attendeeName,
+    reason,
+  ];
 }
 
 /// The person closed the last action's banner.

@@ -559,4 +559,22 @@ void main() {
 
     expect(date.cancelReason, 'Venue flooded');
   });
+
+  test('a cached date keeps its live state and end (#1302)', () async {
+    final endsAt = DateTime.utc(2026, 11, 8, 7, 30);
+    await cache(testSnapshot('e1'));
+    final date = testOccurrence('e1-o1', eventId: 'e1');
+
+    for (final state in OccurrenceLiveState.values) {
+      final written = date.copyWith(
+        liveState: state,
+        endsAt: state == OccurrenceLiveState.live ? endsAt : null,
+      );
+      expect(await repo.cacheOccurrence(written), isTrue);
+
+      final cached = (await cachedDates('e1')).single;
+      expect(cached.liveState, state);
+      expect(cached.endsAt?.toUtc(), written.endsAt);
+    }
+  });
 }

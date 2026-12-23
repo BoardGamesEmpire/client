@@ -590,6 +590,16 @@
       }
     }
   },
+  "notificationEventOccurrenceOpenedTitle": "{eventTitle} is open",
+  "@notificationEventOccurrenceOpenedTitle": {
+    "description": "Title of a notification telling the user that one of an event's dates is under way: a host has opened it, as in opening the doors. Tapping it opens the event on its Details tab. {eventTitle} is the event's title as the server gives it. The line under it names the date, when the server gave one.",
+    "placeholders": {
+      "eventTitle": {
+        "type": "String",
+        "example": "Friday Night Games"
+      }
+    }
+  },
   "notificationEventOccurrenceDetail": "Date: {occurrenceLabel}",
   "@notificationEventOccurrenceDetail": {
     "description": "Second line of a notification about one of an event's dates: names the date. {occurrenceLabel} is the name the host gave that date, as they wrote it, such as Day 1 or Saturday Evening. It is not a formatted time.",

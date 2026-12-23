@@ -458,6 +458,22 @@ class EventRemoteDataSourceImpl implements EventRemoteDataSource {
   ) => _postStatus('Date decline', 'decline', eventId, occurrenceId);
 
   @override
+  Future<EventOccurrence> openOccurrence(
+    String eventId,
+    String occurrenceId,
+  ) => _postStatus('Date open', 'open', eventId, occurrenceId);
+
+  @override
+  Future<EventOccurrence> endOccurrence(String eventId, String occurrenceId) =>
+      _postStatus('Date end', 'end', eventId, occurrenceId);
+
+  @override
+  Future<EventOccurrence> reopenOccurrence(
+    String eventId,
+    String occurrenceId,
+  ) => _postStatus('Date reopen', 'reopen', eventId, occurrenceId);
+
+  @override
   Future<EventOccurrence> cancelOccurrence(
     String eventId,
     String occurrenceId, {
@@ -1252,10 +1268,19 @@ final class _EventFailures extends RemoteFailureFamily<EventRemoteException> {
         statusCode: status,
         apiMessage: apiErrorField(body, 'message'),
         code: apiErrorField(body, 'code'),
+        // Beside a live route's code (#1302).
+        opensAt: _refusalTime(body, 'opensAt'),
+        closesAt: _refusalTime(body, 'closesAt'),
+        state: apiErrorField(body, 'state'),
       );
     }
     return null;
   }
+
+  /// The instant a refusal names in [field], or null where it names none that
+  /// can be read: the refusal itself still stands.
+  DateTime? _refusalTime(Object? body, String field) =>
+      DateTime.tryParse(apiErrorField(body, field) ?? '');
 }
 
 /// What a request's path names, which decides what an application 403 or 404

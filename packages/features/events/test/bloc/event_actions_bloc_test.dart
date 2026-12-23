@@ -493,6 +493,27 @@ void main() {
     );
 
     blocTest<EventActionsBloc, EventActionsState>(
+      'a drop for a date that ended carries why (#1302)',
+      build: () => build(serving((_) {})),
+      act: (bloc) => bloc.add(
+        const EventWriteDropped(
+          EventAction.endLiveDate,
+          reason: EventDropReason.dateEnded,
+        ),
+      ),
+      expect: () => [
+        const EventActionsState(
+          outcome: EventActionOutcome(
+            action: EventAction.endLiveDate,
+            result: EventActionResult.changed,
+            dropped: true,
+            dropReason: EventDropReason.dateEnded,
+          ),
+        ),
+      ],
+    );
+
+    blocTest<EventActionsBloc, EventActionsState>(
       'it replaces the last outcome',
       build: () => build(serving((_) {})),
       seed: () => settled(EventActionResult.refused, error: _refused),
@@ -786,6 +807,27 @@ void main() {
             const EventDateCancelRequested('e-1', 'd-1', reason: 'Rained off'),
             EventAction.cancelDate,
             cancelledDate,
+          ),
+          (
+            'an open (#1302)',
+            'open',
+            const EventDateOpenRequested('e-1', 'd-1'),
+            EventAction.openDate,
+            liveUntil(confirmedDate, answeredAt.add(const Duration(hours: 3))),
+          ),
+          (
+            'an end (#1302)',
+            'end',
+            const EventDateEndRequested('e-1', 'd-1'),
+            EventAction.endLiveDate,
+            endedAt(confirmedDate, answeredAt),
+          ),
+          (
+            'a reopen (#1302)',
+            'reopen',
+            const EventDateReopenRequested('e-1', 'd-1'),
+            EventAction.reopenDate,
+            liveUntil(confirmedDate, answeredAt.add(const Duration(hours: 3))),
           ),
         ]) {
       test('$name sends what it was asked, and writes the date it is '

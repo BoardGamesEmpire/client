@@ -164,6 +164,86 @@ void main() {
     });
   });
 
+  group('the live actions (#1302)', () {
+    const live = {
+      EventAction.openDate,
+      EventAction.endLiveDate,
+      EventAction.reopenDate,
+    };
+    final event = eventWith(status: EventStatus.scheduled);
+
+    /// A Confirmed date, not open yet, starting [fromNow], an hour long.
+    EventOccurrence starting(Duration fromNow) =>
+        date(OccurrenceStatus.confirmed).copyWith(
+          liveState: OccurrenceLiveState.notOpen,
+          startDate: now.add(fromNow),
+          endDate: now.add(fromNow + const Duration(hours: 1)),
+        );
+
+    Set<EventAction> actions(EventOccurrence date, {Event? on}) =>
+        dateActionsFor(on ?? event, date, live, now: now);
+
+    test('a date offers Open inside its window, End while live, Reopen once '
+        'ended, and one of them at most', () {
+      const open = {EventAction.openDate};
+      const end = {EventAction.endLiveDate};
+      const reopen = {EventAction.reopenDate};
+      final tonight = starting(const Duration(hours: 1));
+
+      expect(actions(tonight), open);
+      expect(actions(starting(const Duration(hours: 11))), open);
+      // Outside the window on either side.
+      expect(actions(starting(const Duration(hours: 13))), isEmpty);
+      expect(actions(starting(const Duration(hours: -14))), isEmpty);
+      expect(
+        actions(liveUntil(tonight, now.add(const Duration(hours: 1)))),
+        end,
+      );
+      // Its end passed, so it reads as ended.
+      expect(actions(liveUntil(tonight, now)), reopen);
+      expect(actions(endedAt(tonight, now)), reopen);
+      // A state this client can't read offers none of them.
+      expect(
+        actions(tonight.copyWith(liveState: OccurrenceLiveState.unknown)),
+        isEmpty,
+      );
+    });
+
+    test('none on a date that isn\u{2019}t confirmed, or on a cancelled '
+        'event', () {
+      final tonight = starting(const Duration(hours: 1));
+      final dates = [
+        tonight,
+        liveUntil(tonight, now.add(const Duration(hours: 1))),
+        endedAt(tonight, now),
+      ];
+      for (final date in dates) {
+        for (final status in OccurrenceStatus.values) {
+          if (status == OccurrenceStatus.confirmed) continue;
+          expect(
+            actions(date.copyWith(status: status)),
+            isEmpty,
+            reason: '$status ${date.liveState}',
+          );
+        }
+        expect(
+          actions(date, on: eventWith(status: EventStatus.cancelled)),
+          isEmpty,
+          reason: '${date.liveState}',
+        );
+      }
+    });
+
+    test('never exceeds what the role allows', () {
+      expect(
+        dateActionsFor(event, starting(Duration.zero), {
+          EventAction.editDate,
+        }, now: now),
+        {EventAction.editDate},
+      );
+    });
+  });
+
   group('a date\u{2019}s own rules (#1010)', () {
     final event = eventWith();
     const holder = {EventAction.editRules};

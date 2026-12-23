@@ -2732,6 +2732,8 @@ class EventRepositoryImpl with WatchDisposal implements EventRepository {
         declinedAt: row.declinedAt,
         cancelledAt: row.cancelledAt,
         cancelReason: row.cancelReason,
+        liveState: OccurrenceLiveState.fromWire(row.liveState),
+        endsAt: row.endsAt,
         createdAt: row.createdAt,
         updatedAt: row.updatedAt,
       );
@@ -2754,6 +2756,8 @@ class EventRepositoryImpl with WatchDisposal implements EventRepository {
         declinedAt: Value(o.declinedAt),
         cancelledAt: Value(o.cancelledAt),
         cancelReason: Value(o.cancelReason),
+        liveState: Value(o.liveState.cacheName),
+        endsAt: Value(o.endsAt),
         createdAt: o.createdAt,
         updatedAt: o.updatedAt,
       );

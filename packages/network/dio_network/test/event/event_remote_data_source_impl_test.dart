@@ -27,6 +27,8 @@ Map<String, dynamic> _occurrenceRow({
   String? cancelledAt,
   String? cancelledById,
   String? cancelReason,
+  Object? liveState,
+  Object? endsAt,
 }) => {
   'id': id,
   'eventId': eventId,
@@ -41,6 +43,8 @@ Map<String, dynamic> _occurrenceRow({
   'cancelledAt': cancelledAt,
   'cancelledById': cancelledById,
   'cancelReason': cancelReason,
+  'liveState': ?liveState,
+  'endsAt': ?endsAt,
   'createdAt': '2026-10-01T10:30:00.000Z',
   'updatedAt': '2026-10-01T10:45:00.000Z',
 };
@@ -2874,6 +2878,71 @@ void main() {
     });
   });
 
+  group("a date's live state (#1302)", () {
+    final liveRow = _occurrenceRow(
+      id: 'o1',
+      eventId: 'e1',
+      liveState: 'Live',
+      endsAt: '2026-11-08T07:00:00.000Z',
+    );
+    final endsAt = DateTime.utc(2026, 11, 8, 7);
+
+    test('a date carries its live state and when it ends', () async {
+      final detail = await answering(
+        _detailBody(
+          _eventRow(occurrences: [liveRow], attendees: []),
+        ),
+      ).fetchEvent('e1');
+      final listed = await answering(
+        _listBody([
+          _eventRow(occurrences: [liveRow]),
+        ]),
+      ).fetchEvents();
+      final written = await answering(
+        jsonEncode({'message': 'Done', 'occurrence': liveRow}),
+        status: 201,
+      ).confirmOccurrence('e1', 'o1');
+
+      for (final date in [
+        detail.occurrences.single,
+        listed.items.single.occurrences.single,
+        written,
+      ]) {
+        expect(date.liveState, OccurrenceLiveState.live);
+        expect(date.endsAt, endsAt);
+      }
+    });
+
+    test("a live state this client doesn't know, or none, reads as "
+        'unknown', () async {
+      final snapshot = await answering(
+        _detailBody(
+          _eventRow(
+            occurrences: [
+              _occurrenceRow(liveState: 'Paused'),
+              _occurrenceRow(id: 'occ_2', sortOrder: 1),
+              _occurrenceRow(id: 'occ_3', sortOrder: 2, liveState: 'NotOpen'),
+            ],
+            attendees: [],
+          ),
+        ),
+      ).fetchEvent('ev_1');
+
+      expect(
+        [for (final date in snapshot.occurrences) date.liveState],
+        [
+          OccurrenceLiveState.unknown,
+          OccurrenceLiveState.unknown,
+          OccurrenceLiveState.notOpen,
+        ],
+      );
+      expect(
+        [for (final date in snapshot.occurrences) date.endsAt],
+        [null, null, null],
+      );
+    });
+  });
+
   group('occurrence writes (#506)', () {
     String occurrenceBody({
       String? cancelReason,
@@ -2988,6 +3057,100 @@ void main() {
       expect(adapter.sent.last.method, 'POST');
       expect(adapter.sent.last.path, '/api/events/e1/occurrences/o1/cancel');
       expect(adapter.sent, hasLength(3));
+    });
+
+    test('each of the three posts to its route and answers with the date '
+        '(#1302)', () async {
+      final remote = answering(occurrenceBody(), status: 201);
+
+      for (final (name, write) in [
+        ('open', remote.openOccurrence),
+        ('end', remote.endOccurrence),
+        ('reopen', remote.reopenOccurrence),
+      ]) {
+        final date = await write('e1', 'o1');
+
+        expect(adapter.sent.last.method, 'POST', reason: name);
+        expect(
+          adapter.sent.last.path,
+          '/api/events/e1/occurrences/o1/$name',
+          reason: name,
+        );
+        expect(date.id, 'o1', reason: name);
+      }
+      expect(adapter.sent, hasLength(3));
+    });
+
+    /// A live route's refusal, its extra fields beside the code.
+    String liveRefusal(String code, Map<String, Object?> fields) => jsonEncode({
+      'statusCode': 400,
+      'error': 'Bad Request',
+      'message': 'No.',
+      'code': code,
+      ...fields,
+    });
+
+    test('a refusal carries its code, and when the date opens or closed '
+        '(#1302)', () async {
+      for (final (code, fields, opensAt, closesAt, state)
+          in <(String, Map<String, Object?>, DateTime?, DateTime?, String?)>[
+            (
+              'OCCURRENCE_OPEN_TOO_EARLY',
+              {'opensAt': '2026-11-07T06:00:00.000Z'},
+              DateTime.utc(2026, 11, 7, 6),
+              null,
+              null,
+            ),
+            (
+              'OCCURRENCE_OPEN_TOO_LATE',
+              {'closesAt': '2026-11-08T12:00:00.000Z'},
+              null,
+              DateTime.utc(2026, 11, 8, 12),
+              null,
+            ),
+            (
+              'OCCURRENCE_NOT_CONFIRMED',
+              {'state': 'Proposed'},
+              null,
+              null,
+              'Proposed',
+            ),
+            ('OCCURRENCE_ALREADY_LIVE', {}, null, null, null),
+          ]) {
+        final remote = answering(liveRefusal(code, fields), status: 400);
+
+        await expectLater(
+          remote.openOccurrence('e1', 'o1'),
+          throwsA(
+            isA<EventWriteConflictException>()
+                .having((e) => e.code, 'code', code)
+                .having((e) => e.opensAt, 'opensAt', opensAt)
+                .having((e) => e.closesAt, 'closesAt', closesAt)
+                .having((e) => e.state, 'state', state),
+          ),
+          reason: code,
+        );
+      }
+    });
+
+    test('a refusal time that is unreadable reads as null (#1302)', () async {
+      final remote = answering(
+        liveRefusal('OCCURRENCE_OPEN_TOO_EARLY', {
+          'opensAt': 'soon',
+          'closesAt': 12,
+        }),
+        status: 400,
+      );
+
+      await expectLater(
+        remote.openOccurrence('e1', 'o1'),
+        throwsA(
+          isA<EventWriteConflictException>()
+              .having((e) => e.code, 'code', 'OCCURRENCE_OPEN_TOO_EARLY')
+              .having((e) => e.opensAt, 'opensAt', isNull)
+              .having((e) => e.closesAt, 'closesAt', isNull),
+        ),
+      );
     });
 
     test('cancelOccurrence sends a trimmed reason, and none when it is '

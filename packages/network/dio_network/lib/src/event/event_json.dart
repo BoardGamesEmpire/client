@@ -266,6 +266,8 @@ EventOccurrence mapOccurrence(Map<String, dynamic> json) => EventOccurrence(
   declinedAt: dateOrNull(json['declinedAt']),
   cancelledAt: dateOrNull(json['cancelledAt']),
   cancelReason: json['cancelReason'] as String?,
+  liveState: OccurrenceLiveState.fromWire(json['liveState']),
+  endsAt: dateOrNull(json['endsAt']),
   createdAt: DateTime.parse(json['createdAt'] as String),
   updatedAt: DateTime.parse(json['updatedAt'] as String),
 );

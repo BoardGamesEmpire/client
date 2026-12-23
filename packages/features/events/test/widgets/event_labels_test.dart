@@ -154,7 +154,7 @@ void main() {
     expect(eventRowDetails(l10n, row()), isEmpty);
   });
 
-  testWidgets("eventRowWhenLabel matches the row's three cases", (
+  testWidgets("eventRowWhenLabel matches the row's four cases", (
     tester,
   ) async {
     late BuildContext context;
@@ -208,6 +208,23 @@ void main() {
         now: now,
       ),
       'No date yet',
+    );
+    // A row shows a date with no start only while it is live (#1302).
+    expect(
+      eventRowWhenLabel(
+        context,
+        l10n,
+        EventRow(
+          event: event,
+          group: EventGroup.upcoming,
+          date: liveUntil(
+            confirmed('o-1', now).copyWith(startDate: null),
+            now.add(const Duration(hours: 3)),
+          ),
+        ),
+        now: now,
+      ),
+      'Live now',
     );
   });
 

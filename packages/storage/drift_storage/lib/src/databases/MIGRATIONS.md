@@ -9,7 +9,7 @@ than migrated (see below).
 
 ## Current state
 
-`ServerDatabase` is at `schemaVersion == 28`; `MetaDatabase` is at
+`ServerDatabase` is at `schemaVersion == 29`; `MetaDatabase` is at
 `schemaVersion == 2`. Both databases have real forward migrations, so each has
 a generated `<name>_database.steps.dart` and a `test/drift/<name>/**` scaffold
 (schema helpers + migration tests), all **committed** — regenerate them with
@@ -264,6 +264,15 @@ Server schema history:
   no foreign keys, created empty, so a user with no row follows the default
   Home and nothing is backfilled. No earlier step touches it, so none needs to
   drop it again. Additive (one new table, no rebuild), so #54 stays deferred.
+- **v28 → v29 (#1302):** adds nullable `event_occurrences.live_state` and
+  `event_occurrences.ends_at`, whether a date is live and when it ends, by two
+  `addColumn` calls. A row cached before it holds null for both, read as an
+  unknown live state until the next read writes them. Nothing is backfilled,
+  since no earlier version read either. Additive (nullable columns, no
+  rebuild), so #54 stays deferred. The v6 → v7 step creates
+  `event_occurrences` from the live table, which now has the columns, so it
+  drops both again right after, from the empty table, and this step adds them
+  back.
 
 Meta schema history:
 
@@ -274,7 +283,7 @@ Meta schema history:
 
 Committed, generated artefacts (never hand-edited):
 
-- `drift_schemas/server/drift_schema_v1.json` … `drift_schema_v28.json`
+- `drift_schemas/server/drift_schema_v1.json` … `drift_schema_v29.json`
 - `drift_schemas/meta/drift_schema_v1.json`, `drift_schema_v2.json`
 
 CI fails if the latest snapshot of either database drifts from the live

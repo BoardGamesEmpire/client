@@ -1,6 +1,7 @@
 import 'package:drift/drift.dart' hide isNotNull, isNull;
 import 'package:drift_dev/api/migrations_native.dart';
 import 'package:drift_storage/src/databases/server_database.dart';
+import 'package:drift_storage/src/repositories/event_repository_impl.dart';
 import 'package:drift_storage/src/repositories/household_repository_impl.dart';
 import 'package:drift_storage/src/repositories/sync_queue_repository_impl.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -29,6 +30,7 @@ import 'generated/schema_v25.dart' as v25;
 import 'generated/schema_v26.dart' as v26;
 import 'generated/schema_v27.dart' as v27;
 import 'generated/schema_v28.dart' as v28;
+import 'generated/schema_v29.dart' as v29;
 import 'generated/schema_v3.dart' as v3;
 import 'generated/schema_v4.dart' as v4;
 import 'generated/schema_v5.dart' as v5;
@@ -2590,6 +2592,139 @@ void main() {
         ]);
       },
     );
+  });
+
+  // Data-integrity coverage for v28 → v29 (#1302): the step adds a nullable
+  // `event_occurrences.live_state` and `event_occurrences.ends_at`. A date
+  // cached before them must come through unchanged and read both as null,
+  // which the cache reads as an unknown live state.
+  test(
+    'v28 to v29 keeps the dates cached, with an unknown live state',
+    () async {
+      const at = '2024-01-15T10:30:00.000Z';
+
+      await verifier.testWithDataIntegrity(
+        oldVersion: 28,
+        newVersion: 29,
+        createOld: v28.DatabaseAtV28.new,
+        createNew: v29.DatabaseAtV29.new,
+        openTestedDatabase: ServerDatabase.new,
+        createItems: (batch, oldDb) {
+          batch
+            ..insert(
+              oldDb.events,
+              const v28.EventsData(
+                id: 'e_v28_1',
+                title: 'Game night',
+                createdById: 'user_v28_1',
+                type: 'StrategyNight',
+                reach: 'FriendsOfFriends',
+                status: 'Scheduled',
+                schedulingMode: 'Fixed',
+                isDirty: 0,
+                isLocalOnly: 0,
+                generation: 4,
+                createdAt: at,
+                updatedAt: at,
+              ),
+            )
+            ..insert(
+              oldDb.eventOccurrences,
+              const v28.EventOccurrencesData(
+                id: 'o_v28_1',
+                eventId: 'e_v28_1',
+                label: 'Day 1',
+                startDate: at,
+                endDate: at,
+                location: 'Back room',
+                status: 'Confirmed',
+                sortOrder: 0,
+                createdAt: at,
+                updatedAt: at,
+              ),
+            );
+        },
+        validateItems: (newDb) async {
+          expect(await newDb.select(newDb.eventOccurrences).get(), const [
+            v29.EventOccurrencesData(
+              id: 'o_v28_1',
+              eventId: 'e_v28_1',
+              label: 'Day 1',
+              startDate: at,
+              endDate: at,
+              location: 'Back room',
+              status: 'Confirmed',
+              sortOrder: 0,
+              createdAt: at,
+              updatedAt: at,
+            ),
+          ]);
+        },
+      );
+    },
+  );
+
+  // The same upgrade, read as the app reads it.
+  test('a date cached before v29 reads with an unknown live state', () async {
+    const at = '2024-01-15T10:30:00.000Z';
+    final schema = await verifier.schemaAt(28);
+    final oldDb = v28.DatabaseAtV28(schema.newConnection());
+    await oldDb
+        .into(oldDb.events)
+        .insert(
+          const v28.EventsData(
+            id: 'e_v28_1',
+            title: 'Game night',
+            createdById: 'user_v28_1',
+            type: 'StrategyNight',
+            reach: 'FriendsOfFriends',
+            status: 'Scheduled',
+            schedulingMode: 'Fixed',
+            isDirty: 0,
+            isLocalOnly: 0,
+            generation: 4,
+            createdAt: at,
+            updatedAt: at,
+          ),
+        );
+    await oldDb
+        .into(oldDb.eventOccurrences)
+        .insert(
+          const v28.EventOccurrencesData(
+            id: 'o_v28_1',
+            eventId: 'e_v28_1',
+            status: 'Confirmed',
+            sortOrder: 0,
+            createdAt: at,
+            updatedAt: at,
+          ),
+        );
+    await oldDb
+        .into(oldDb.eventAccess)
+        .insert(
+          const v28.EventAccessData(
+            userId: 'user_v28_1',
+            eventId: 'e_v28_1',
+            source: 'attending',
+            rosterShown: 0,
+          ),
+        );
+    await oldDb.close();
+
+    final db = ServerDatabase(schema.newConnection());
+    addTearDown(db.close);
+    final clock = FixedClockService(DateTime.utc(2026, 12, 22));
+    final repo = EventRepositoryImpl(
+      db,
+      userId: 'user_v28_1',
+      syncQueue: SyncQueueRepositoryImpl(db, clock, userId: 'user_v28_1'),
+      clock: clock,
+    );
+
+    final date = (await repo.getEvent('e_v28_1'))!.occurrences.single;
+
+    expect(date.liveState, OccurrenceLiveState.unknown);
+    expect(date.endsAt, isNull);
   });
 
   // The upgraded database as the app opens it: foreign keys are on after the
