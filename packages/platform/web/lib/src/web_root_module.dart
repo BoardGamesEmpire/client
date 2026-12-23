@@ -3,6 +3,7 @@ import 'package:connectivity_platform/connectivity_platform.dart';
 import 'package:di/di.dart';
 import 'package:game_collection/game_collection.dart';
 import 'package:interfaces/orchestration.dart';
+import 'package:interfaces/plugins.dart';
 import 'package:interfaces/portability.dart';
 import 'package:interfaces/services.dart';
 import 'package:models/domain.dart';
@@ -62,6 +63,10 @@ import 'package:profile/profile.dart';
 /// [feedbackSink]: the browser's download sink reaches `package:web`. A caller
 /// that passes none, as every VM test does, registers none.
 ///
+/// The [PluginArtifactPicker] (#236), when [pluginArtifactPicker] supplies
+/// one: a composition seam for the same reason. Without it, the Add plugin
+/// page offers only a link.
+///
 /// [buildInfoReader] and [connectivityFactory] are injectable for tests;
 /// production uses the concrete [PackageInfoBuildInfoReader] and
 /// [ConnectivityPlusService]. [feedbackSink] is a **composition** seam
@@ -87,6 +92,7 @@ Future<void> registerWebRootModule(
   Future<FeedbackSink?>? feedbackSink,
   DeviceInfoReader? deviceInfoReader,
   UserDataExportSink? userDataExportSink,
+  PluginArtifactPicker? pluginArtifactPicker,
 }) async {
   final reader = buildInfoReader ?? PackageInfoBuildInfoReader();
   // Resolved before the read is awaited, so a caller's in-flight open is not
@@ -126,5 +132,9 @@ Future<void> registerWebRootModule(
   // #92: a download sink reaches `package:web`, which this library cannot name.
   if (userDataExportSink != null) {
     container.registerSingleton<UserDataExportSink>(userDataExportSink);
+  }
+  // #236: as is the browser's file picker.
+  if (pluginArtifactPicker != null) {
+    container.registerSingleton<PluginArtifactPicker>(pluginArtifactPicker);
   }
 }

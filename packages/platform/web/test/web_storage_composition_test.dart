@@ -26,6 +26,7 @@ import 'package:drift/wasm.dart'
 import 'package:drift_storage/drift_storage.dart' show ServerDatabase;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:interfaces/orchestration.dart' show UserSessionScope;
+import 'package:interfaces/plugins.dart' show PluginArtifactPicker;
 import 'package:interfaces/portability.dart' show UserDataExportSink;
 import 'package:interfaces/repositories.dart' show AuthRepository;
 import 'package:interfaces/services.dart';
@@ -186,6 +187,18 @@ void main() {
       expect(
         container.get<UserDataExportSink>(),
         isA<DownloadUserDataExportSink>(),
+      );
+    });
+
+    test('registers the browser plugin artifact picker (#236)', () async {
+      final container = DependencyContainerImpl();
+      addTearDown(container.dispose);
+
+      await buildWebRootModule(container);
+
+      expect(
+        container.get<PluginArtifactPicker>(),
+        isA<BrowserPluginArtifactPicker>(),
       );
     });
   });

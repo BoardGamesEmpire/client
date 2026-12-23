@@ -33,10 +33,14 @@
 ///
 /// Since #92 it also carries the export's download sink, which clicks an
 /// anchor through `package:web`.
+///
+/// Since #236 it also carries the plugin artifact picker, the browser's file
+/// dialog, for the same reason.
 library;
 
 export 'src/data_export/download_user_data_export_sink.dart';
 export 'src/feedback/indexed_db_feedback_sink.dart';
+export 'src/plugins/browser_plugin_artifact_picker.dart';
 export 'src/session/web_provider_sign_in_bindings.dart';
 export 'src/session/web_session_bindings.dart';
 export 'src/sync/web_cross_tab_lock.dart';
