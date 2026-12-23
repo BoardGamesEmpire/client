@@ -8,6 +8,7 @@ environment:
 resolution: workspace
 
 dependencies:
+  bloc_concurrency: ^0.3.0
   equatable: ^2.1.0
   flutter:
     sdk: flutter
@@ -30,6 +31,7 @@ dependencies:
     path: ../../ui/widgets
   ui_tokens:
     path: ../../ui/tokens
+  url_launcher: ^6.3.2
 
 dev_dependencies:
   # `FakeCallerAccessRepository` (#456), the session's access set by hand.

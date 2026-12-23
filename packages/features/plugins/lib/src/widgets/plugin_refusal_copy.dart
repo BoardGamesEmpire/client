@@ -1,3 +1,4 @@
+import 'package:models/domain.dart';
 import 'package:network_interface/network_interface.dart';
 import 'package:plugins/l10n/plugins_localizations.dart';
 import 'package:plugins/src/widgets/plugin_labels.dart';
@@ -48,11 +49,7 @@ String pluginRefusalCopy(PluginsLocalizations l10n, PluginRefusal refusal) {
           : l10n.pluginRefusedManifestIssues(
               [
                 for (final issue in issues.take(_maxIssues))
-                  l10n.pluginRefusedManifestIssue(
-                    issue.message,
-                    issue.path,
-                    issue.code,
-                  ),
+                  pluginManifestIssueLine(l10n, issue),
                 if (issues.length > _maxIssues)
                   l10n.pluginRefusedManifestMore(issues.length - _maxIssues),
               ].join('\n'),
@@ -85,6 +82,13 @@ String pluginRefusalCopy(PluginsLocalizations l10n, PluginRefusal refusal) {
     PluginRefusalCode.unknown => l10n.pluginRefusedUnknown,
   };
 }
+
+/// One thing the server says about a manifest: its own words, which are
+/// English data, then where it is and its code.
+String pluginManifestIssueLine(
+  PluginsLocalizations l10n,
+  PluginManifestIssue issue,
+) => l10n.pluginRefusedManifestIssue(issue.message, issue.path, issue.code);
 
 String _archive(PluginsLocalizations l10n, String? rule, String? entry) =>
     switch (rule) {

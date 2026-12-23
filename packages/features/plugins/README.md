@@ -35,6 +35,23 @@ looked up by its checksum, once by itself and again on request.
 `PluginAddBloc` owns the chosen file, and releases it when another takes its
 place or the page closes, never while a post still reads it.
 
+## Reviewing and installing
+
+The review page takes a checksum and always reads the server by it, so a reload
+and a shared link open it too. It says what the plugin is, who decides each
+permission it asks for, the security problems npm lists for its packages, and
+what the server found in its code.
+
+A critical permission, a forbidden import and a package with a serious known
+problem are each retyped, in a field right under them. An advisory check that
+could not run is a box to tick instead. When the server says that the review is
+out of date, the page reads it again and keeps what was typed for each name it
+still asks for. An install that got no answer can be sent again: the server
+installs once.
+
+The app installs, but doesn't update: a plugin that is installed already is
+shown without an Install button.
+
 ## A plugin's page
 
 What it is and where it came from, where it stands, the Server switch and

@@ -718,6 +718,329 @@
   "@pluginRefusedUnknown": {
     "description": "Said when the server refused a plugin: its code is new to this app."
   },
+  "pluginReviewTitle": "Review plugin",
+  "@pluginReviewTitle": {
+    "description": "Title of the page that says what a plugin asks for before it is installed."
+  },
+  "pluginReviewErrorTitle": "We couldn't load this review",
+  "@pluginReviewErrorTitle": {
+    "description": "Heading when the review page can't be read."
+  },
+  "pluginReviewReadAgain": "Read the review again",
+  "@pluginReviewReadAgain": {
+    "description": "Button under the reason a plugin can't be installed. It asks the server whether that still stops it."
+  },
+  "pluginReviewReadingAgain": "Reading the review…",
+  "@pluginReviewReadingAgain": {
+    "description": "The Read the review again button while it asks."
+  },
+  "pluginReviewReadFailed": "We couldn't read the review again. Check your connection, then try again.",
+  "@pluginReviewReadFailed": {
+    "description": "Said when a review that is on screen couldn't be read again. It stays as it was."
+  },
+  "pluginReviewOpenDataGateways": "Open DataGateways",
+  "@pluginReviewOpenDataGateways": {
+    "description": "Button under the reason a plugin can't be installed, when a DataGateway has its name. It opens the list of DataGateways, where that one can be renamed. DataGateway is the product's name for a source of outside game data; keep it as it is."
+  },
+  "pluginReviewGoneTitle": "This plugin isn't waiting to be installed",
+  "@pluginReviewGoneTitle": {
+    "description": "Heading when the server doesn't hold the plugin any more."
+  },
+  "pluginReviewGoneBody": "It may have expired, or it's already installed.",
+  "@pluginReviewGoneBody": {
+    "description": "Body under the not-waiting heading."
+  },
+  "pluginReviewAddAgain": "Add it again",
+  "@pluginReviewAddAgain": {
+    "description": "Button that opens the Add plugin page, when the server doesn't hold the plugin any more."
+  },
+  "pluginReviewSize": "Size: {size}",
+  "@pluginReviewSize": {
+    "description": "The size of the plugin's file.",
+    "placeholders": {
+      "size": {
+        "type": "String",
+        "example": "2.4 MiB"
+      }
+    }
+  },
+  "pluginReviewKeptUntil": "Kept until {date}",
+  "@pluginReviewKeptUntil": {
+    "description": "When the server throws the plugin away if nobody installs it.",
+    "placeholders": {
+      "date": {
+        "type": "DateTime",
+        "format": "yMMMMd",
+        "example": "December 30, 2026"
+      }
+    }
+  },
+  "pluginReviewContacts": "It says it contacts: {domains}",
+  "@pluginReviewContacts": {
+    "description": "The internet addresses a plugin says it reaches. Only the author's word.",
+    "placeholders": {
+      "domains": {
+        "type": "String",
+        "example": "boardgamegeek.com"
+      }
+    }
+  },
+  "pluginReviewContactsNone": "It says it contacts no addresses.",
+  "@pluginReviewContactsNone": {
+    "description": "Shown when a plugin names no internet address it reaches."
+  },
+  "pluginReviewContactsConfigured": "It contacts addresses a server admin sets.",
+  "@pluginReviewContactsConfigured": {
+    "description": "Shown when a server admin chooses which internet addresses a plugin reaches."
+  },
+  "pluginReviewBlockedHeading": "Why it can't be installed",
+  "@pluginReviewBlockedHeading": {
+    "description": "Heading over what stops an install."
+  },
+  "pluginReviewBlockedInstalled": "{name} is already installed. The app can't update a plugin yet.",
+  "@pluginReviewBlockedInstalled": {
+    "description": "Why a plugin can't be installed. The name is followed by the installed version, such as BoardGameGeek 1.2.0.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "BoardGameGeek"
+      }
+    }
+  },
+  "pluginReviewBlockedPermission": "This server doesn't know the permission {slug}, so the plugin can't be installed.",
+  "@pluginReviewBlockedPermission": {
+    "description": "Why a plugin can't be installed.",
+    "placeholders": {
+      "slug": {
+        "type": "String",
+        "example": "read:game"
+      }
+    }
+  },
+  "pluginReviewPermissionsHeading": "Permissions",
+  "@pluginReviewPermissionsHeading": {
+    "description": "Heading over what a plugin asks to be allowed."
+  },
+  "pluginReviewPermissionsNone": "It asks for no permissions.",
+  "@pluginReviewPermissionsNone": {
+    "description": "Shown when a plugin asks for nothing."
+  },
+  "pluginReviewServerDecides": "For the server",
+  "@pluginReviewServerDecides": {
+    "description": "Heading over the permissions a server admin agrees to by installing."
+  },
+  "pluginReviewServerDecidesNote": "Installing agrees to all of these for the server, the optional ones too.",
+  "@pluginReviewServerDecidesNote": {
+    "description": "Under the heading over the server's permissions."
+  },
+  "pluginReviewHouseholdDecides": "For each household",
+  "@pluginReviewHouseholdDecides": {
+    "description": "Heading over the permissions each household decides."
+  },
+  "pluginReviewHouseholdDecidesNote": "Each household decides these when it switches the plugin on.",
+  "@pluginReviewHouseholdDecidesNote": {
+    "description": "Under the heading over the households' permissions."
+  },
+  "pluginReviewUserDecides": "For each user",
+  "@pluginReviewUserDecides": {
+    "description": "Heading over the permissions each user decides."
+  },
+  "pluginReviewUserDecidesNote": "Each user decides these when they switch the plugin on.",
+  "@pluginReviewUserDecidesNote": {
+    "description": "Under the heading over the users' permissions."
+  },
+  "pluginReviewOtherDecides": "Others",
+  "@pluginReviewOtherDecides": {
+    "description": "Heading over permissions when this app doesn't know who decides them."
+  },
+  "pluginReviewOtherDecidesNote": "This app doesn't know who decides these. An update of the app may help.",
+  "@pluginReviewOtherDecidesNote": {
+    "description": "Under the heading over permissions decided by someone this app doesn't know."
+  },
+  "pluginReviewRequired": "Required",
+  "@pluginReviewRequired": {
+    "description": "On a permission a plugin can't run without."
+  },
+  "pluginReviewOptional": "Optional",
+  "@pluginReviewOptional": {
+    "description": "On a permission a plugin can run without."
+  },
+  "pluginRiskLow": "Low risk",
+  "@pluginRiskLow": {
+    "description": "How risky a permission is."
+  },
+  "pluginRiskMedium": "Medium risk",
+  "@pluginRiskMedium": {
+    "description": "How risky a permission is."
+  },
+  "pluginRiskHigh": "High risk",
+  "@pluginRiskHigh": {
+    "description": "How risky a permission is."
+  },
+  "pluginRiskCritical": "Critical risk",
+  "@pluginRiskCritical": {
+    "description": "How risky a permission is, at its most."
+  },
+  "pluginRiskUnknown": "Unknown risk",
+  "@pluginRiskUnknown": {
+    "description": "On a permission the server, or this app, can't rate."
+  },
+  "pluginRetypeLabel": "Type {expected} to confirm",
+  "@pluginRetypeLabel": {
+    "description": "Label of a field where a name is typed again to agree to it. The name is typed exactly.",
+    "placeholders": {
+      "expected": {
+        "type": "String",
+        "example": "read:game"
+      }
+    }
+  },
+  "pluginRetypeMismatch": "This doesn't match {expected}.",
+  "@pluginRetypeMismatch": {
+    "description": "Error under a field where a name is typed again.",
+    "placeholders": {
+      "expected": {
+        "type": "String",
+        "example": "read:game"
+      }
+    }
+  },
+  "pluginReviewAdvisoriesHeading": "Known security problems",
+  "@pluginReviewAdvisoriesHeading": {
+    "description": "Heading over what npm lists about the packages a plugin uses."
+  },
+  "pluginReviewAdvisory": "{severity}, version {version}",
+  "@pluginReviewAdvisory": {
+    "description": "Beside a known security problem: how severe it is, and the version of the package it is in.",
+    "placeholders": {
+      "severity": {
+        "type": "String",
+        "example": "High"
+      },
+      "version": {
+        "type": "String",
+        "example": "1.2.0"
+      }
+    }
+  },
+  "pluginSeverityInfo": "For information",
+  "@pluginSeverityInfo": {
+    "description": "How severe a known security problem is, at its least."
+  },
+  "pluginSeverityLow": "Low severity",
+  "@pluginSeverityLow": {
+    "description": "How severe a known security problem is."
+  },
+  "pluginSeverityModerate": "Moderate severity",
+  "@pluginSeverityModerate": {
+    "description": "How severe a known security problem is."
+  },
+  "pluginSeverityHigh": "High severity",
+  "@pluginSeverityHigh": {
+    "description": "How severe a known security problem is."
+  },
+  "pluginSeverityCritical": "Critical severity",
+  "@pluginSeverityCritical": {
+    "description": "How severe a known security problem is, at its most."
+  },
+  "pluginSeverityUnknown": "Unknown severity",
+  "@pluginSeverityUnknown": {
+    "description": "How severe a known security problem is, when this app doesn't know the word."
+  },
+  "pluginReviewCheckAgain": "Check again",
+  "@pluginReviewCheckAgain": {
+    "description": "Button that asks the server to look for known security problems again."
+  },
+  "pluginReviewChecking": "Checking…",
+  "@pluginReviewChecking": {
+    "description": "The Check again button while the server looks."
+  },
+  "pluginReviewCheckFailed": "We couldn't run the check again. Try again in a moment.",
+  "@pluginReviewCheckFailed": {
+    "description": "Said when running the advisory check again got no answer."
+  },
+  "pluginReviewSkipCheck": "Install without this check",
+  "@pluginReviewSkipCheck": {
+    "description": "Checkbox. The check for known security problems couldn't run, and the admin agrees to go on without it."
+  },
+  "pluginReviewSkipRequired": "Tick this to install without the check, or run the check again.",
+  "@pluginReviewSkipRequired": {
+    "description": "Error under the Install without this check checkbox."
+  },
+  "pluginReviewCodeHeading": "Code the server doesn't expect",
+  "@pluginReviewCodeHeading": {
+    "description": "Heading over what the server found in a plugin's code."
+  },
+  "pluginReviewCodeForbidden": "These forbidden imports reach for the server's internals, or for the network or the database directly.",
+  "@pluginReviewCodeForbidden": {
+    "description": "Above the forbidden imports, each of which has to be retyped."
+  },
+  "pluginReviewCodeIn": "In {file}",
+  "@pluginReviewCodeIn": {
+    "description": "The file a piece of code is in.",
+    "placeholders": {
+      "file": {
+        "type": "String",
+        "example": "dist/index.js"
+      }
+    }
+  },
+  "pluginReviewCodeUnreadable": "Code the server couldn't check",
+  "@pluginReviewCodeUnreadable": {
+    "description": "A finding with no import to name."
+  },
+  "pluginReviewCodeShowOthers": "{count, plural, =1{Show 1 other finding} other{Show {count} other findings}}",
+  "@pluginReviewCodeShowOthers": {
+    "description": "Button that unfolds the findings that need nothing confirmed.",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "3"
+      }
+    }
+  },
+  "pluginReviewCodeHideOthers": "{count, plural, =1{Hide 1 other finding} other{Hide {count} other findings}}",
+  "@pluginReviewCodeHideOthers": {
+    "description": "Button that folds the findings that need nothing confirmed.",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "3"
+      }
+    }
+  },
+  "pluginReviewCodeTruncated": "Some findings were left out.",
+  "@pluginReviewCodeTruncated": {
+    "description": "Shown when the server found more than it lists."
+  },
+  "pluginReviewNotesHeading": "Notes from the server",
+  "@pluginReviewNotesHeading": {
+    "description": "Heading over what the server says about a plugin's manifest."
+  },
+  "pluginReviewNoteInProcess": "The author asks to run this plugin inside the server. It will run in its own process unless a server admin changes that.",
+  "@pluginReviewNoteInProcess": {
+    "description": "A note on a plugin whose manifest asks to run in the server's own process."
+  },
+  "pluginReviewInstall": "Install",
+  "@pluginReviewInstall": {
+    "description": "Button that installs the plugin on the server, switched off."
+  },
+  "pluginReviewInstalling": "Installing…",
+  "@pluginReviewInstalling": {
+    "description": "The Install button while it installs."
+  },
+  "pluginReviewFailedTitle": "We couldn't install the plugin",
+  "@pluginReviewFailedTitle": {
+    "description": "Heading over why an install failed."
+  },
+  "pluginReviewFailedBody": "The server wouldn't install it. Try again, or add the plugin again.",
+  "@pluginReviewFailedBody": {
+    "description": "Why an install failed, when the server didn't say."
+  },
+  "pluginReviewUnanswered": "The server didn't answer. Installing again is safe: it won't install twice.",
+  "@pluginReviewUnanswered": {
+    "description": "Said when an install got no answer."
+  },
   "pluginAddStillUnanswered": "The server still isn't answering. Check your connection, then check again.",
   "@pluginAddStillUnanswered": {
     "description": "Said when the user checked again for a plugin whose sending got no answer, and that got no answer either."

@@ -69,3 +69,39 @@ String pluginFileSize(PluginsLocalizations l10n, int bytes) {
       ? l10n.pluginSizeKiB(tenths(kib))
       : l10n.pluginSizeMiB(tenths(mib));
 }
+
+/// Where a plugin came from: the registry it was found through, else the site
+/// it was downloaded from, else that it was uploaded.
+String pluginProvenanceLine(
+  PluginsLocalizations l10n, {
+  String? url,
+  String? registrySlug,
+}) {
+  if (registrySlug != null) return l10n.pluginProvenanceRegistry(registrySlug);
+  if (url == null) return l10n.pluginProvenanceUpload;
+  final host = Uri.tryParse(url)?.host ?? '';
+  return l10n.pluginProvenanceUrl(host.isEmpty ? url : host);
+}
+
+/// How risky a permission is, in words.
+String pluginRiskLabel(PluginsLocalizations l10n, RiskLevel risk) =>
+    switch (risk) {
+      RiskLevel.low => l10n.pluginRiskLow,
+      RiskLevel.medium => l10n.pluginRiskMedium,
+      RiskLevel.high => l10n.pluginRiskHigh,
+      RiskLevel.critical => l10n.pluginRiskCritical,
+      RiskLevel.unknown => l10n.pluginRiskUnknown,
+    };
+
+/// How severe a known security problem is, in words.
+String pluginSeverityLabel(
+  PluginsLocalizations l10n,
+  PluginAdvisorySeverity severity,
+) => switch (severity) {
+  PluginAdvisorySeverity.info => l10n.pluginSeverityInfo,
+  PluginAdvisorySeverity.low => l10n.pluginSeverityLow,
+  PluginAdvisorySeverity.moderate => l10n.pluginSeverityModerate,
+  PluginAdvisorySeverity.high => l10n.pluginSeverityHigh,
+  PluginAdvisorySeverity.critical => l10n.pluginSeverityCritical,
+  PluginAdvisorySeverity.unknown => l10n.pluginSeverityUnknown,
+};

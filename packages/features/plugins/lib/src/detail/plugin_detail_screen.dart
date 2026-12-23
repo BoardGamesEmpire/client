@@ -10,6 +10,7 @@ import 'package:plugins/src/detail/plugin_detail_bloc.dart';
 import 'package:plugins/src/detail/plugin_detail_event.dart';
 import 'package:plugins/src/detail/plugin_detail_state.dart';
 import 'package:plugins/src/widgets/plugin_labels.dart';
+import 'package:plugins/src/widgets/plugin_page_parts.dart';
 import 'package:plugins/src/widgets/plugin_restart_note.dart';
 import 'package:ui/ui.dart';
 import 'package:ui_tokens/ui_tokens.dart';
@@ -264,7 +265,6 @@ class _PluginDetailViewState extends State<_PluginDetailView> {
   List<Widget> _about(BuildContext context, InstalledPlugin plugin) {
     final l10n = PluginsLocalizations.of(context);
     final theme = Theme.of(context);
-    final tokens = BgeTokens.of(context);
     final description = plugin.manifestUnreadable
         ? l10n.pluginManifestUnreadable
         : plugin.description;
@@ -278,38 +278,16 @@ class _PluginDetailViewState extends State<_PluginDetailView> {
       const BgeGap.sm(),
       if (description != null && description.isNotEmpty) Text(description),
       Text(l10n.pluginVersion(plugin.version)),
-      Text(_provenanceLine(l10n, plugin.provenance)),
-      const BgeGap.sm(),
-      // The checksum's own node is named by the label.
-      ExcludeSemantics(
-        child: Text(l10n.pluginChecksum, style: theme.textTheme.labelMedium),
-      ),
-      // Selectable also on touch, where there is no app-wide selection, and
-      // at least a tap target tall.
-      ConstrainedBox(
-        constraints: BoxConstraints(minHeight: tokens.minTapTarget),
-        child: Semantics(
-          label: l10n.pluginChecksum,
-          child: SelectableText(plugin.provenance.sha256),
+      Text(
+        pluginProvenanceLine(
+          l10n,
+          url: plugin.provenance.url,
+          registrySlug: plugin.provenance.registrySlug,
         ),
       ),
+      const BgeGap.sm(),
+      PluginChecksum(plugin.provenance.sha256),
     ];
-  }
-
-  /// The registry it was found through, else the site it was downloaded from,
-  /// else that it was uploaded.
-  String _provenanceLine(
-    PluginsLocalizations l10n,
-    PluginProvenance provenance,
-  ) {
-    if (provenance.registrySlug case final registry?) {
-      return l10n.pluginProvenanceRegistry(registry);
-    }
-    if (provenance.url case final url?) {
-      final host = Uri.tryParse(url)?.host ?? '';
-      return l10n.pluginProvenanceUrl(host.isEmpty ? url : host);
-    }
-    return l10n.pluginProvenanceUpload;
   }
 
   List<Widget> _status(BuildContext context, InstalledPlugin plugin) {
@@ -372,7 +350,7 @@ class _PluginDetailViewState extends State<_PluginDetailView> {
   }
 }
 
-/// One block of the page, as a sliver of its own, with room after it.
+/// One block of the page, as a sliver of its own.
 class _Section extends StatelessWidget {
   const _Section({required this.children, this.heading});
 
@@ -380,25 +358,9 @@ class _Section extends StatelessWidget {
   final List<Widget> children;
 
   @override
-  Widget build(BuildContext context) {
-    final heading = this.heading;
-
-    return SliverToBoxAdapter(
-      child: Padding(
-        padding: EdgeInsets.only(bottom: BgeTokens.of(context).spaceLg),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            if (heading != null) ...[
-              BgeHeading(heading, headingLevel: 2),
-              const BgeGap.sm(),
-            ],
-            ...children,
-          ],
-        ),
-      ),
-    );
-  }
+  Widget build(BuildContext context) => SliverToBoxAdapter(
+    child: PluginSection(heading: heading, children: children),
+  );
 }
 
 /// What the last change did, at the foot of the page.
