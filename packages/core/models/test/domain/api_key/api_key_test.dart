@@ -19,6 +19,16 @@ void main() {
       expect(RiskLevel.fromWire('Severe'), RiskLevel.unknown);
       expect(RiskLevel.fromWire(null), RiskLevel.unknown);
     });
+
+    test('a level spells itself as it was read, and unknown cannot', () {
+      for (final level in RiskLevel.values) {
+        if (level == RiskLevel.unknown) {
+          expect(() => level.wireName, throwsStateError);
+        } else {
+          expect(RiskLevel.fromWire(level.wireName), level);
+        }
+      }
+    });
   });
 
   group('ApiKeyScope (#1028)', () {

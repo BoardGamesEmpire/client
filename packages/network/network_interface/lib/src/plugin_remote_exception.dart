@@ -77,3 +77,9 @@ final class PluginTransientException extends PluginRemoteException {
     super.cause,
   });
 }
+
+/// The caller stopped posting a plugin artifact before the server answered.
+/// The server may have it all the same.
+final class PluginPostCancelledException extends PluginRemoteException {
+  const PluginPostCancelledException(super.message, {super.cause});
+}

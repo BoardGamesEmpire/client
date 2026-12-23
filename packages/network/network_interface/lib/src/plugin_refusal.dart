@@ -1,3 +1,5 @@
+import 'package:models/domain.dart';
+
 /// Why the server refused a plugin request, as it codes it (#238).
 ///
 /// The client words a refusal from its [code]. The server's own message is not
@@ -26,24 +28,81 @@ final class PluginRefusal {
   final List<PluginManifestIssue> issues;
 }
 
-/// The refusals the client words.
+/// The refusals the client words. Each is documented with what the server
+/// means and which [PluginRefusal] fields it fills.
 enum PluginRefusalCode {
+  /// The file doesn't have the checksum it was posted with. The subject is the
+  /// file's own checksum, or null when what was posted is no checksum.
+  checksumMismatch,
+
+  /// The file is not an archive the server takes. The reason is the rule it
+  /// breaks, and the subject the entry that breaks it.
+  archiveRefused,
+
+  /// The server won't follow the link. The reason says why.
+  linkRefused,
+
+  /// The server couldn't download the file. The reason says how it failed, and
+  /// the subject is the status it was answered with, if any.
+  downloadFailed,
+
+  /// The file is over the server's limit. The subject is the limit in bytes.
+  tooLarge,
+
+  /// The upload arrived incomplete or malformed.
+  uploadInvalid,
+
+  /// The request named no link and no file, or both.
+  sourceInvalid,
+
+  /// The server holds no plugin artifact with that checksum.
+  artifactNotFound,
+
+  /// The plugin's manifest is not valid. The issues say where.
+  manifestInvalid,
+
+  /// The server can't scan the plugin's code just now.
+  analysisUnavailable,
+
+  /// What was confirmed is not what the advisory check needs. The reason is
+  /// the problem, and the names are the packages it expected.
+  advisoryConfirmation,
+
+  /// What was confirmed is not the critical permissions the names list.
+  criticalConfirmation,
+
+  /// What was confirmed is not every forbidden import. The names are the ones
+  /// left out.
+  staticAnalysis,
+
+  /// A permission's risk changed since the review was read.
+  consentStale,
+
+  /// The server doesn't support the language the review was read in.
+  consentLocale,
+
+  /// Something else changed the plugin while it was being installed.
+  installConflict,
+
+  /// As [installConflict], for a plugin that was uninstalled before.
+  reinstallConflict,
+
+  /// Another DataGateway has the name the plugin's would take, the subject.
+  dataGatewayNameConflict,
+
+  /// The plugin declares permissions that exist already, the names.
+  permissionCollision,
+
+  /// The plugin asks for permissions the server doesn't know, the names.
+  unknownCorePermission,
+
+  /// The plugin asks for a permission no plugin may have, the subject.
+  forbiddenPermission,
+
+  /// The caller may not install plugins, or may not grant what this one asks
+  /// for.
+  installAuthority,
+
   /// A refusal whose code this client has no words for.
   unknown,
-}
-
-/// One thing wrong with a plugin manifest. Data about the manifest, so it is
-/// shown as sent, in English.
-final class PluginManifestIssue {
-  const PluginManifestIssue({
-    required this.code,
-    required this.path,
-    required this.message,
-  });
-
-  final String code;
-
-  /// Where in the manifest it is.
-  final String path;
-  final String message;
 }

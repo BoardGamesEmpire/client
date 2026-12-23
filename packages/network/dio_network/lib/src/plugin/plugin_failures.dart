@@ -5,11 +5,92 @@ import 'package:dio/dio.dart';
 import 'package:dio_network/src/network/api_error_envelope.dart';
 import 'package:dio_network/src/network/decode_json_body.dart';
 import 'package:dio_network/src/network/remote_failure.dart';
+import 'package:models/domain.dart' show PluginManifestIssue;
 import 'package:network_interface/network_interface.dart';
+
+/// A code the client has words for, and which of the body's fields fill the
+/// [PluginRefusal] it becomes.
+typedef _Worded = ({
+  PluginRefusalCode code,
+  String? reason,
+  String? names,
+  String? subject,
+});
+
+_Worded _worded(
+  PluginRefusalCode code, {
+  String? reason,
+  String? names,
+  String? subject,
+}) => (code: code, reason: reason, names: names, subject: subject);
 
 /// The codes the client has words for. One listed here is a refusal at any
 /// status, a 5xx included.
-const Map<String, PluginRefusalCode> _wordedCodes = {};
+final Map<String, _Worded> _wordedCodes = {
+  'PLUGIN_ARTIFACT_CHECKSUM_MISMATCH': _worded(
+    PluginRefusalCode.checksumMismatch,
+    subject: 'actualSha256',
+  ),
+  'PLUGIN_ARCHIVE_REFUSED': _worded(
+    PluginRefusalCode.archiveRefused,
+    reason: 'rule',
+    subject: 'entry',
+  ),
+  'PLUGIN_ARTIFACT_LINK_REFUSED': _worded(
+    PluginRefusalCode.linkRefused,
+    reason: 'reason',
+  ),
+  'PLUGIN_ARTIFACT_DOWNLOAD_FAILED': _worded(
+    PluginRefusalCode.downloadFailed,
+    reason: 'reason',
+    subject: 'upstreamStatus',
+  ),
+  'PLUGIN_ARTIFACT_TOO_LARGE': _worded(
+    PluginRefusalCode.tooLarge,
+    subject: 'limitBytes',
+  ),
+  'PLUGIN_ARTIFACT_UPLOAD_INVALID': _worded(PluginRefusalCode.uploadInvalid),
+  'PLUGIN_ARTIFACT_SOURCE': _worded(PluginRefusalCode.sourceInvalid),
+  'PLUGIN_ARTIFACT_NOT_FOUND': _worded(PluginRefusalCode.artifactNotFound),
+  'PLUGIN_INSTALL_MANIFEST': _worded(PluginRefusalCode.manifestInvalid),
+  'PLUGIN_STATIC_ANALYSIS_UNAVAILABLE': _worded(
+    PluginRefusalCode.analysisUnavailable,
+  ),
+  'PLUGIN_ADVISORY_CONFIRMATION': _worded(
+    PluginRefusalCode.advisoryConfirmation,
+    reason: 'problem',
+    names: 'expectedPackages',
+  ),
+  'PLUGIN_INSTALL_CRITICAL_CONFIRMATION': _worded(
+    PluginRefusalCode.criticalConfirmation,
+    names: 'expectedSlugs',
+  ),
+  'PLUGIN_INSTALL_STATIC_ANALYSIS': _worded(
+    PluginRefusalCode.staticAnalysis,
+    names: 'unacknowledgedSpecifiers',
+  ),
+  'PLUGIN_CONSENT_ACT_STALE': _worded(PluginRefusalCode.consentStale),
+  'PLUGIN_CONSENT_ACT_LOCALE': _worded(PluginRefusalCode.consentLocale),
+  'PLUGIN_INSTALL_CONFLICT': _worded(PluginRefusalCode.installConflict),
+  'PLUGIN_REINSTALL_CONFLICT': _worded(PluginRefusalCode.reinstallConflict),
+  'PLUGIN_INSTALL_DATA_GATEWAY_NAME_CONFLICT': _worded(
+    PluginRefusalCode.dataGatewayNameConflict,
+    subject: 'dataGatewayName',
+  ),
+  'PLUGIN_INSTALL_PERMISSION_COLLISION': _worded(
+    PluginRefusalCode.permissionCollision,
+    names: 'collidingSlugs',
+  ),
+  'PLUGIN_INSTALL_UNKNOWN_CORE_PERMISSION': _worded(
+    PluginRefusalCode.unknownCorePermission,
+    names: 'missingSlugs',
+  ),
+  'PLUGIN_INSTALL_FORBIDDEN_PERMISSION': _worded(
+    PluginRefusalCode.forbiddenPermission,
+    subject: 'permissionSlug',
+  ),
+  'PLUGIN_INSTALL_AUTHORITY': _worded(PluginRefusalCode.installAuthority),
+};
 
 /// The statuses that say nothing about the request, whatever their body says:
 /// the session, a proxy, a timeout and the throttle.
@@ -65,20 +146,57 @@ Future<PluginRemoteException?> pluginRefusalFor(
 
   final wire = apiErrorField(decoded, 'code');
   if (wire == null) return null;
-  final code =
+  final worded =
       _wordedCodes[wire] ??
       (status < 500 && !_ownException.contains(status)
-          ? PluginRefusalCode.unknown
+          ? _worded(PluginRefusalCode.unknown)
           : null);
-  if (code == null) return null;
+  if (worded == null) return null;
 
   return PluginRefusedException(
-    PluginRefusal(code: code),
+    PluginRefusal(
+      code: worded.code,
+      reason: _textIn(decoded, worded.reason),
+      names: _namesIn(decoded, worded.names),
+      subject: _textIn(decoded, worded.subject),
+      issues: _issuesIn(decoded),
+    ),
     message: '$action returned $status',
     statusCode: status,
     cause: cause,
   );
 }
+
+/// The text or number under [field], as text. A field that is missing or odd
+/// is null: the code alone still says why.
+String? _textIn(Map<dynamic, dynamic> body, String? field) =>
+    switch (field == null ? null : body[field]) {
+      final String text => text,
+      final num number => '$number',
+      _ => null,
+    };
+
+List<String> _namesIn(Map<dynamic, dynamic> body, String? field) =>
+    switch (field == null ? null : body[field]) {
+      final List<dynamic> names => [...names.whereType<String>()],
+      _ => const [],
+    };
+
+/// What a refusal says is wrong with the manifest. An issue that is not one is
+/// left out.
+List<PluginManifestIssue> _issuesIn(Map<dynamic, dynamic> body) =>
+    switch (body['issues']) {
+      final List<dynamic> issues => [
+        for (final issue in issues)
+          if (issue case {
+            'code': final String code,
+            'path': final String path,
+            'message': final String message,
+          })
+            PluginManifestIssue(code: code, path: path, message: message),
+      ],
+      _ => const [],
+    };
 
 /// Sends [request] and returns what answered it, except what [pluginRefusalFor]
 /// reads, which it throws.

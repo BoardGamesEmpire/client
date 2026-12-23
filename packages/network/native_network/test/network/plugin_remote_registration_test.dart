@@ -88,4 +88,30 @@ void main() {
       );
     });
   });
+  group('registerServerNetwork plugin artifact remote (#236)', () {
+    test('registers the interface, not the implementation type', () {
+      expect(
+        container.get<PluginArtifactRemoteDataSource>(),
+        isA<PluginArtifactRemoteDataSourceImpl>(),
+      );
+      expect(
+        container.isRegistered<PluginArtifactRemoteDataSourceImpl>(),
+        isFalse,
+      );
+    });
+
+    test('sends on the shared per-server Dio', () async {
+      final sha256 = 'ab' * 32;
+      final server = ScriptedServer()
+        ..json('GET', '/api/plugins/artifacts/$sha256', const {}, status: 503);
+      container.get<Dio>().httpClientAdapter = server;
+
+      await expectLater(
+        container.get<PluginArtifactRemoteDataSource>().fetch(sha256),
+        throwsA(isA<PluginTransientException>()),
+      );
+
+      expect(server.requests, hasLength(1));
+    });
+  });
 }

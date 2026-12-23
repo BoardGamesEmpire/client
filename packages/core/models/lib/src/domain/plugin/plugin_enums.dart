@@ -99,3 +99,90 @@ enum PluginUnitState {
     _ => PluginUnitState.unknown,
   };
 }
+
+/// Who agrees to a permission a plugin asks for (#236).
+enum PluginConsentScope {
+  /// A server admin, by installing the plugin.
+  server,
+
+  /// Each household, when it switches the plugin on.
+  household,
+
+  /// Each user, when they switch the plugin on.
+  user,
+
+  /// A scope this client does not know.
+  unknown;
+
+  static PluginConsentScope fromWire(String? name) => switch (name) {
+    'server' => PluginConsentScope.server,
+    'household' => PluginConsentScope.household,
+    'user' => PluginConsentScope.user,
+    _ => PluginConsentScope.unknown,
+  };
+}
+
+/// What an advisory check came to (#236).
+enum PluginAdvisoryOutcome {
+  /// The list of known problems was read.
+  checked,
+
+  /// The plugin artifact doesn't say which versions it uses.
+  noLockfile,
+
+  /// It uses nothing the check looks up.
+  nothingToCheck,
+
+  /// The check could not run.
+  failed,
+
+  /// An outcome this client does not know.
+  unknown;
+
+  static PluginAdvisoryOutcome fromWire(String? name) => switch (name) {
+    'Checked' => PluginAdvisoryOutcome.checked,
+    'NoLockfile' => PluginAdvisoryOutcome.noLockfile,
+    'NothingToCheck' => PluginAdvisoryOutcome.nothingToCheck,
+    'Failed' => PluginAdvisoryOutcome.failed,
+    _ => PluginAdvisoryOutcome.unknown,
+  };
+}
+
+/// How bad a known security problem is, as its advisory rates it (#236).
+enum PluginAdvisorySeverity {
+  info,
+  low,
+  moderate,
+  high,
+  critical,
+
+  /// A severity this client does not know.
+  unknown;
+
+  static PluginAdvisorySeverity fromWire(String? name) => switch (name) {
+    'info' => PluginAdvisorySeverity.info,
+    'low' => PluginAdvisorySeverity.low,
+    'moderate' => PluginAdvisorySeverity.moderate,
+    'high' => PluginAdvisorySeverity.high,
+    'critical' => PluginAdvisorySeverity.critical,
+    _ => PluginAdvisorySeverity.unknown,
+  };
+}
+
+/// Whether a plugin with a plugin artifact's slug is on the server (#236).
+enum PluginInstallState {
+  /// It never was.
+  none,
+  installed,
+  uninstalled,
+
+  /// A state this client does not know.
+  unknown;
+
+  static PluginInstallState fromWire(String? name) => switch (name) {
+    'none' => PluginInstallState.none,
+    'installed' => PluginInstallState.installed,
+    'uninstalled' => PluginInstallState.uninstalled,
+    _ => PluginInstallState.unknown,
+  };
+}

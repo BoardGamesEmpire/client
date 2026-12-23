@@ -43,6 +43,7 @@ export 'src/network/session_rejection_interceptor.dart';
 
 export 'src/notification/notification_remote_data_source_impl.dart';
 
+export 'src/plugin/plugin_artifact_remote_data_source_impl.dart';
 export 'src/plugin/plugin_remote_data_source_impl.dart';
 
 export 'src/privacy_policy/privacy_policy_remote_data_source_impl.dart';

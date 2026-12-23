@@ -1,4 +1,5 @@
-/// The plugin rows as the server spells them (#238).
+/// The plugin rows as the server spells them (#238), and its reading of a
+/// plugin artifact (#236).
 ///
 /// Explicit rather than generated, so the mapping reads only what the models
 /// hold. A name this client does not know degrades to its enum's `unknown`,
@@ -51,3 +52,105 @@ PluginFeature pluginFeatureFromJson(Map<String, dynamic> json) => PluginFeature(
   displayName: json['displayName'] as String,
   description: json['description'] as String,
 );
+
+/// What the server says about a plugin artifact it holds: one shape, from the
+/// post, the read and the advisory check alike.
+PluginArtifactReview pluginArtifactReviewFromJson(Map<String, dynamic> json) {
+  final artifact = requireObject(json['artifact'], 'artifact');
+  final manifest = requireObject(json['manifest'], 'manifest');
+  final analysis = requireObject(json['analysis'], 'analysis');
+  final installed = requireObject(json['installedPlugin'], 'installedPlugin');
+  final domains = manifest['outboundDomains'];
+
+  return PluginArtifactReview(
+    sha256: artifact['sha256'] as String,
+    slug: artifact['slug'] as String,
+    version: artifact['version'] as String,
+    compressedBytes: artifact['compressedBytes'] as int,
+    expiresAt: DateTime.parse(artifact['expiresAt'] as String),
+    url: artifact['url'] as String?,
+    displayName: manifest['displayName'] as String,
+    description: manifest['description'] as String,
+    category: PluginCategory.fromWire(manifest['category'] as String),
+    scope: PluginScope.fromWire(manifest['scope'] as String),
+    // The other shape is the word 'configured': a server admin sets them.
+    outboundDomains: domains == 'configured' ? null : _strings(domains),
+    features: [
+      for (final feature in manifest['features'] as List)
+        pluginFeatureFromJson(feature as Map<String, dynamic>),
+    ],
+    permissions: [
+      for (final check in json['checks'] as List)
+        _permissionFromJson(check as Map<String, dynamic>),
+    ],
+    locale: json['locale'] as String,
+    criticalSlugsToReenter: _strings(json['criticalSlugsToReenter']),
+    forbiddenImportsToAccept: _strings(json['forbiddenImportsToAccept']),
+    dataGatewayNameConflict: json['dataGatewayNameConflict'] as String?,
+    findings: [
+      for (final finding in analysis['findings'] as List)
+        _analysisFindingFromJson(finding as Map<String, dynamic>),
+    ],
+    findingsTruncated: analysis['truncated'] as bool,
+    warnings: [
+      for (final warning in json['warnings'] as List)
+        PluginManifestIssue(
+          code: (warning as Map<String, dynamic>)['code'] as String,
+          path: warning['path'] as String,
+          message: warning['message'] as String,
+        ),
+    ],
+    advisoryCheck: _advisoryCheckFromJson(
+      requireObject(json['advisoryCheck'], 'advisoryCheck'),
+    ),
+    installState: PluginInstallState.fromWire(installed['state'] as String),
+    installedVersion: installed['version'] as String?,
+  );
+}
+
+PluginPermissionRequest _permissionFromJson(Map<String, dynamic> json) =>
+    PluginPermissionRequest(
+      slug: json['slug'] as String,
+      required: json['required'] as bool,
+      consentScope: PluginConsentScope.fromWire(json['consentScope'] as String),
+      riskLevel: RiskLevel.fromWire(json['riskLevel'] as String?),
+      reason: requireObject(json['reason'], 'reason')['value'] as String,
+      feature: json['feature'] as String?,
+    );
+
+PluginAnalysisFinding _analysisFindingFromJson(Map<String, dynamic> json) =>
+    PluginAnalysisFinding(
+      file: json['file'] as String,
+      specifier: json['specifier'] as String?,
+      forbidden: json['severity'] == 'forbidden',
+    );
+
+PluginAdvisoryCheck _advisoryCheckFromJson(Map<String, dynamic> json) {
+  final findings = json['findings'] as List?;
+  return PluginAdvisoryCheck(
+    outcome: PluginAdvisoryOutcome.fromWire(json['outcome'] as String),
+    message: json['message'] as String,
+    checkedAt: DateTime.parse(json['checkedAt'] as String),
+    findings: findings == null
+        ? null
+        : [
+            for (final finding in findings)
+              _advisoryFindingFromJson(finding as Map<String, dynamic>),
+          ],
+    packagesToReenter: _strings(json['packagesToReenter']),
+    skipConfirmationRequired: json['skipConfirmationRequired'] as bool,
+  );
+}
+
+PluginAdvisoryFinding _advisoryFindingFromJson(Map<String, dynamic> json) =>
+    PluginAdvisoryFinding(
+      packageName: json['packageName'] as String,
+      version: json['version'] as String,
+      severity: PluginAdvisorySeverity.fromWire(json['severity'] as String),
+      title: json['title'] as String,
+      advisoryUrl: json['advisoryUrl'] as String,
+    );
+
+List<String> _strings(Object? value) => [
+  for (final item in value! as List) item as String,
+];

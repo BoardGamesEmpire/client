@@ -1,4 +1,5 @@
-/// How much harm a permission can do if its key leaks (#1028).
+/// How much harm a permission can do in the wrong hands: an API key's if the
+/// key leaks (#1028), or a plugin's (#236).
 enum RiskLevel {
   low,
   medium,
@@ -16,5 +17,17 @@ enum RiskLevel {
     'High' => RiskLevel.high,
     'Critical' => RiskLevel.critical,
     _ => RiskLevel.unknown,
+  };
+
+  /// The level as the server spells it.
+  ///
+  /// Throws a [StateError] for [unknown]: the server has no such level, and
+  /// one it sent and this client doesn't know can't be sent back as it was.
+  String get wireName => switch (this) {
+    RiskLevel.low => 'Low',
+    RiskLevel.medium => 'Medium',
+    RiskLevel.high => 'High',
+    RiskLevel.critical => 'Critical',
+    RiskLevel.unknown => throw StateError('An unknown risk has no wire name'),
   };
 }
