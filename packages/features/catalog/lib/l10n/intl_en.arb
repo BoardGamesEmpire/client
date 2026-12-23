@@ -69,7 +69,7 @@
   },
   "catalogBrowseMoreLoading": "Loading more games…",
   "@catalogBrowseMoreLoading": {
-    "description": "Replaces catalogBrowseMore while the next page of games is loading, and is announced."
+    "description": "Replaces catalogBrowseMore, or catalogFamilyShowMore at the end of a game family's list in a search result's quick look, while the next page of games is loading, and is announced."
   },
   "catalogBrowseMoreFailed": "Couldn't load more games.",
   "@catalogBrowseMoreFailed": {
@@ -958,7 +958,7 @@
   },
   "catalogExpansionsSelectAllOf": "Select all expansions of {subject}",
   "@catalogExpansionsSelectAllOf": {
-    "description": "What a screen reader says for a Select all checkbox (drawn as 'Select all') where several games' expansion checklists share a pop-up, naming the game whose expansions it ticks (#595).",
+    "description": "What a screen reader says for a Select all checkbox (drawn as 'Select all') where it isn't the only checklist on screen, as among several games' checklists in a pop-up (#595) or beside a game's families in a quick look (#1047), naming the game whose expansions it ticks.",
     "placeholders": {
       "subject": {"type": "String", "example": "Catan"}
     }
@@ -1154,5 +1154,75 @@
   "catalogEditUnavailableBody": "It may have been removed, or you may no longer see it.",
   "@catalogEditUnavailableBody": {
     "description": "Body under catalogEditUnavailableTitle."
+  },
+  "catalogFamilySeries": "{name}, series",
+  "@catalogFamilySeries": {
+    "description": "Heading of a section in a search result's quick look that lists the games of one series the game is in, to import with it. {name} is the series' name as the data source gives it. A series is a game family of that kind.",
+    "placeholders": {
+      "name": {"type": "String", "example": "Catan"}
+    }
+  },
+  "catalogFamilyUniverse": "{name}, universe",
+  "@catalogFamilyUniverse": {
+    "description": "As catalogFamilySeries, for a universe: a game family of games that share a setting.",
+    "placeholders": {
+      "name": {"type": "String", "example": "Catan"}
+    }
+  },
+  "catalogFamilyUnnamed": "Related games",
+  "@catalogFamilyUnnamed": {
+    "description": "Heading of a game family's section in a search result's quick look where the data source gave the family no name."
+  },
+  "catalogChecklistCount": "{count, plural, =0{No games} =1{1 game} other{{count} games}}",
+  "@catalogChecklistCount": {
+    "description": "Under a game family's heading in a search result's quick look, once the family has been read to its end: how many games are listed in it. Part of the heading, which folds and unfolds the list.",
+    "placeholders": {
+      "count": {"type": "int", "example": "12"}
+    }
+  },
+  "catalogChecklistCountMore": "More than {count, plural, =1{1 game} other{{count} games}}",
+  "@catalogChecklistCountMore": {
+    "description": "In place of catalogChecklistCount while the family has more games than are listed, or may have: {count} is how many are listed so far, at least one.",
+    "placeholders": {
+      "count": {"type": "int", "example": "20"}
+    }
+  },
+  "catalogChecklistExpansionCount": "{count, plural, =0{No expansions} =1{1 expansion} other{{count} expansions}}",
+  "@catalogChecklistExpansionCount": {
+    "description": "Under the Expansions heading in a search result's quick look, once the game's expansions have been read: how many are listed to choose from.",
+    "placeholders": {
+      "count": {"type": "int", "example": "3"}
+    }
+  },
+  "catalogChecklistTicked": "{summary}, {ticked} selected",
+  "@catalogChecklistTicked": {
+    "description": "catalogChecklistCount, catalogChecklistCountMore or catalogChecklistExpansionCount, once games or expansions are ticked under that heading: {summary} is that whole phrase, and {ticked} how many are ticked there.",
+    "placeholders": {
+      "summary": {"type": "String", "example": "20 games"},
+      "ticked": {"type": "int", "example": "3"}
+    }
+  },
+  "catalogFamilySelectAllOf": "Select all games in {family}",
+  "@catalogFamilySelectAllOf": {
+    "description": "What a screen reader says for a game family's Select all checkbox (drawn as 'Select all', catalogExpansionsSelectAll), naming the family whose games it ticks. It ticks the games listed so far. {family} is the family's heading, which says its kind: catalogFamilySeries, catalogFamilyUniverse, its name alone, or catalogFamilyUnnamed.",
+    "placeholders": {
+      "family": {"type": "String", "example": "Catan, series"}
+    }
+  },
+  "catalogFamilyShowMore": "Show more",
+  "@catalogFamilyShowMore": {
+    "description": "Button at the end of a game family's list in a search result's quick look, which reads more of the family's games from the data source. After a failure it reads catalogRetry instead."
+  },
+  "catalogFamiliesLoading": "Looking for related games…",
+  "@catalogFamiliesLoading": {
+    "description": "Shown and announced in a search result's quick look while the game's families (series and universes) are read from the data source, and in a family's unfolded section while the game's expansions are still being read."
+  },
+  "catalogFamiliesFailedTitle": "Couldn't load related games",
+  "@catalogFamiliesFailedTitle": {
+    "description": "Title of the failure shown in a search result's quick look when the game's families couldn't be read, so which series and universes it is in isn't known. Followed by catalogExpansionsUnansweredBody and a catalogRetry button."
+  },
+  "catalogFamilyPageFailed": "Couldn't load more games. Try again.",
+  "@catalogFamilyPageFailed": {
+    "description": "Error banner directly above a game family's button (catalogFamilyShowMore, reading catalogRetry then) when reading more of its games failed or was cut short. The games already listed stay."
   }
 }

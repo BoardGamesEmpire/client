@@ -37,6 +37,7 @@ class CatalogFoldSection extends StatefulWidget {
     required this.child,
     this.spokenTitle,
     this.subtitle,
+    this.headingFocusNode,
     super.key,
   });
 
@@ -60,16 +61,35 @@ class CatalogFoldSection extends StatefulWidget {
   /// The section's content, dropped from the tree while [folded].
   final Widget child;
 
+  /// The heading's focus node, for a host that hands focus to the heading, or
+  /// null for one the section keeps. The host disposes of its own.
+  final FocusNode? headingFocusNode;
+
   /// Key on the heading's tile, inside each section: find it as a
   /// descendant of the section.
   static const Key headingKey = Key('catalog_fold.heading');
+
+  /// Gives the heading of the section around [context] focus, where focus is
+  /// in that section's content. Content about to take its focused control
+  /// away calls this first. Does nothing where no section is around it.
+  static void focusHeadingIfFocusWithin(BuildContext context) {
+    final section = context.findAncestorStateOfType<_CatalogFoldSectionState>();
+    if (section != null && section._contentNode.hasFocus) {
+      section._headingNode.requestFocus();
+    }
+  }
 
   @override
   State<CatalogFoldSection> createState() => _CatalogFoldSectionState();
 }
 
 class _CatalogFoldSectionState extends State<CatalogFoldSection> {
-  final _headingNode = FocusNode(debugLabel: 'CatalogFoldSection.heading');
+  /// The section's own node, made the first time the host gives none.
+  FocusNode? _ownHeadingNode;
+
+  FocusNode get _headingNode =>
+      widget.headingFocusNode ??
+      (_ownHeadingNode ??= FocusNode(debugLabel: 'CatalogFoldSection.heading'));
 
   /// Above [CatalogFoldSection.child], to tell whether focus is inside it.
   /// Not a focus stop itself.
@@ -95,7 +115,7 @@ class _CatalogFoldSectionState extends State<CatalogFoldSection> {
 
   @override
   void dispose() {
-    _headingNode.dispose();
+    _ownHeadingNode?.dispose();
     _contentNode.dispose();
     super.dispose();
   }

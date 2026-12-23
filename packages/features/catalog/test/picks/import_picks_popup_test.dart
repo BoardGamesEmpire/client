@@ -2724,6 +2724,33 @@ void main() {
       );
     });
 
+    testWidgets("a checklist's Try again hands focus to its game's "
+        'heading (#1047)', (tester) async {
+      remote.onFetchExpansions = (_) async => throw unreachable();
+      pick([_catan]);
+      await open(tester);
+      final retry = find.byKey(ExpansionChecklist.retryKey);
+      final held = Completer<GameSearchResults>();
+      remote.onFetchExpansions = (_) => held.future;
+      tester.widget<FilledButton>(retry).focusNode!.requestFocus();
+      await tester.pump();
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pump();
+      await tester.pump();
+
+      final onHeading = Focus.of(
+        tester.element(
+          find.descendant(of: heading(_catan), matching: find.text('Catan')),
+        ),
+      );
+      expect(retry, findsNothing);
+      expect(onHeading.hasPrimaryFocus, isTrue);
+      held.complete(const GameSearchResults());
+      await tester.pumpAndSettle();
+      expect(onHeading.hasPrimaryFocus, isTrue);
+    });
+
     testWidgets('closed with Escape before Import, focus returns to what '
         'opened it', (tester) async {
       final handle = tester.ensureSemantics();

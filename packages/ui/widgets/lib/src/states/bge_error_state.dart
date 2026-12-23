@@ -34,7 +34,8 @@ import 'package:ui_tokens/ui_tokens.dart';
 ///   failure when it appears, as one announcement rather than a title followed
 ///   by a fragment, without focus having to land on it.
 /// - **Retry is autofocused**, so a keyboard or switch user can act on the
-///   failure immediately.
+///   failure immediately. Unless [autofocus] is false, as for one part of a
+///   surface that failed.
 /// - **The icon says nothing.** It carries no semantic label, so a screen
 ///   reader hears the announcement and the actions only. The title already
 ///   states what the icon depicts.
@@ -65,6 +66,7 @@ class BgeErrorState extends StatelessWidget {
     this.retrying = false,
     this.retryProgressLabel,
     this.secondaryActions = const [],
+    this.autofocus = true,
     super.key,
   });
 
@@ -101,6 +103,15 @@ class BgeErrorState extends StatelessWidget {
   /// Further actions, stacked below retry in order, such as a destructive
   /// recovery. Each is the caller's own button, carrying its own semantics.
   final List<Widget> secondaryActions;
+
+  /// Whether retry takes focus as it appears, where nothing in its scope has
+  /// it. True by default.
+  ///
+  /// Pass false for a failure of one part of a surface, such as a section
+  /// low in a list: focus taken there scrolls down to it, and Tab goes on
+  /// from there, past everything above. The live region still announces the
+  /// failure.
+  final bool autofocus;
 
   @override
   Widget build(BuildContext context) {
@@ -145,7 +156,7 @@ class BgeErrorState extends StatelessWidget {
               onPressed: onRetry,
               builder: (context, focusNode, onPressed) => FilledButton(
                 key: retryKey,
-                autofocus: true,
+                autofocus: autofocus,
                 focusNode: focusNode,
                 style: retrying
                     ? BgeInertButton.heldStyle(context, muted: false)

@@ -239,6 +239,28 @@ void main() {
     expect(find.byKey(ExpansionChecklist.retryKey), findsOneWidget);
   });
 
+  // The checklist is one section of what hosts it, so its failure leaves
+  // the keyboard where it was (#1047).
+  for (final (name, answer) in <(String, Future<GameSearchResults> Function())>[
+    ('a thrown failure', () async => throw unreachable()),
+    ('no answer', () async => _bgg(0, unavailable: {'bgg'})),
+  ]) {
+    testWidgets('$name takes no focus as it appears', (tester) async {
+      remote.onFetchExpansions = (_) => answer();
+      final cubit = make();
+      addTearDown(cubit.close);
+      await tester.pumpWidget(harness(cubit));
+      await tester.pump();
+      final before = FocusManager.instance.primaryFocus;
+
+      await cubit.load();
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(ExpansionChecklist.retryKey), findsOneWidget);
+      expect(FocusManager.instance.primaryFocus, same(before));
+    });
+  }
+
   testWidgets('refused draws nothing', (tester) async {
     remote.onFetchExpansions = (_) async =>
         throw const GamesForbiddenException('no');
