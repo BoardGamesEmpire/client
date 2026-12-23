@@ -972,7 +972,8 @@ class _EntryState extends State<_Entry> {
     handFocusOnAfterFrame(
       context,
       untouched: FocusScope.of(context, createDependency: false).focusedChild,
-      to: () => _copiesFocus.rowOrAdd(revived),
+      // Held where a removal confirmed as the entry went is still under way.
+      to: () => BgeFocusPark.orParked(_copiesFocus.rowOrAdd(revived)),
     );
   }
 

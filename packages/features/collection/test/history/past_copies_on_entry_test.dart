@@ -15,6 +15,7 @@ import 'package:interfaces/sync.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:models/domain.dart';
 import 'package:network_interface/network_interface.dart';
+import 'package:ui/ui.dart';
 import 'package:ui_tokens/ui_tokens.dart';
 
 import '../support/fake_copies.dart';
@@ -519,6 +520,47 @@ void main() {
           isTrue,
         );
         semantics.dispose();
+      });
+
+      testWidgets('with a removal confirmed as the entry went still under way, '
+          '"Add a copy" keeps the place, and has the focus once that fails', (
+        tester,
+      ) async {
+        final removal = Completer<List<QueuedCollectionOp>?>();
+        when(repository.today).thenReturn(PartialDate.day(2026, 5, 1));
+        when(repository.latestToday).thenReturn(PartialDate.day(2026, 5, 1));
+        when(
+          () => repository.removeUnconfirmedEntry(
+            'gc_1',
+            reason: any(named: 'reason'),
+            removedOn: any(named: 'removedOn'),
+          ),
+        ).thenAnswer((_) => removal.future);
+        await open(tester, [withGame]);
+        await tester.tap(find.byKey(CollectionEntryScreen.removeKey));
+        await tester.pumpAndSettle();
+        watch.add(null);
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(RemoveFromCollectionDialog.confirmKey));
+        await tester.pumpAndSettle();
+        expect(find.byKey(CollectionEntryScreen.goneKey), findsOneWidget);
+        focusOf(tester, PastCopiesSection.rowKey('taken')).requestFocus();
+        await tester.pumpAndSettle();
+        await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+        await tester.pumpAndSettle();
+
+        await reviveAndReturn(tester);
+
+        // The copies are as they were until the removal settles, so the copy
+        // has no row yet.
+        expect(find.byKey(CopiesSection.rowKey('taken')), findsNothing);
+        final add = Focus.of(tester.element(find.text('Add a copy')));
+        expect(add.canRequestFocus, isFalse);
+        expect(BgeFocusPark.hasFocusOf(add), isTrue);
+
+        removal.completeError(StateError('the disk is full'));
+        await tester.pumpAndSettle();
+        expect(add.hasPrimaryFocus, isTrue);
       });
 
       testWidgets('one only looked at, the entry revived later as the page '
