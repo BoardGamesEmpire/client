@@ -148,10 +148,8 @@ class EventRepositoryImpl with WatchDisposal implements EventRepository {
   /// answer that touches the roster says nothing of that, so it is kept apart
   /// from the roster's own ticket.
   ///
-  /// A refusal isn't recorded. Two refusals agree, so the older one applying
-  /// after the newer costs nothing, and recorded, a refusal whose write then
-  /// failed would hold back an older one with nothing applied in its place,
-  /// leaving a roster both refused on the device.
+  /// A refusal isn't recorded: two refusals agree, so the older one applying
+  /// after the newer costs nothing.
   final CacheTicketLedger<String> _rosterReads = CacheTicketLedger<String>();
 
   /// The generation each event's newest write from this repository left on
@@ -217,47 +215,61 @@ class EventRepositoryImpl with WatchDisposal implements EventRepository {
       return;
     }
 
-    final settled = await _db.transaction(() async {
-      final partTickets = _partTickets.snapshot();
-      final removals = _removals.snapshot();
-      final rosterReads = _rosterReads.snapshot();
-      final ownStamps = Map.of(_ownStamps);
-      try {
-        final creates = await _outstandingCreatesOf(keyed.keys);
-        await _writeSnapshots(snapshots, source, ticket);
-        if (creates.isEmpty) return const <String, String>{};
+    final settled = await _ticketedTransaction(ticket, () async {
+      final creates = await _outstandingCreatesOf(keyed.keys);
+      await _writeSnapshots(snapshots, source, ticket);
+      if (creates.isEmpty) return const <String, String>{};
 
-        // A removal newer than the page keeps its copy out, and the create is
-        // then left to its retry, which says what became of the event.
-        final readable = await _readableIds([
-          for (final localId in creates.keys) keyed[localId]!,
-        ]);
-        final closed = {
-          for (final localId in creates.keys)
-            if (readable.contains(keyed[localId])) localId: keyed[localId]!,
-        };
-        for (final MapEntry(key: localId, value: serverId) in closed.entries) {
-          await _closeCreate(
-            localId: localId,
-            serverId: serverId,
-            completedSyncQueueId: creates[localId],
-          );
-        }
-        return closed;
-      } on Object {
-        _partTickets.restore(partTickets, ticket: ticket);
-        _removals.restore(removals, ticket: ticket);
-        _rosterReads.restore(rosterReads, ticket: ticket);
-        // Whole, unlike the ledgers: only transactions note stamps, and no
-        // other one runs during this.
-        _ownStamps
-          ..clear()
-          ..addAll(ownStamps);
-        rethrow;
+      // A removal newer than the page keeps its copy out, and the create is
+      // then left to its retry, which says what became of the event.
+      final readable = await _readableIds([
+        for (final localId in creates.keys) keyed[localId]!,
+      ]);
+      final closed = {
+        for (final localId in creates.keys)
+          if (readable.contains(keyed[localId])) localId: keyed[localId]!,
+      };
+      for (final MapEntry(key: localId, value: serverId) in closed.entries) {
+        await _closeCreate(
+          localId: localId,
+          serverId: serverId,
+          completedSyncQueueId: creates[localId],
+        );
       }
+      return closed;
     });
     _moves.addAll(settled);
   }
+
+  /// Runs [body] in a transaction, and undoes what it recorded at [ticket] if
+  /// it throws. The ledgers and [_ownStamps] are in memory, so the rollback
+  /// doesn't reach them, and a copy the cache never took would keep older ones
+  /// out.
+  ///
+  /// Every write that records a ticket runs in one, but for [forgetEvent] and
+  /// [removeDeletedEvent], which record as their last step.
+  Future<T> _ticketedTransaction<T>(int ticket, Future<T> Function() body) =>
+      _db.transaction(() async {
+        final partTickets = _partTickets.snapshot();
+        final removals = _removals.snapshot();
+        final removalFloors = _removalFloors.snapshot();
+        final rosterReads = _rosterReads.snapshot();
+        final ownStamps = Map.of(_ownStamps);
+        try {
+          return await body();
+        } on Object {
+          _partTickets.restore(partTickets, ticket: ticket);
+          _removals.restore(removals, ticket: ticket);
+          _removalFloors.restore(removalFloors, ticket: ticket);
+          _rosterReads.restore(rosterReads, ticket: ticket);
+          // Whole, unlike the ledgers: only transactions note stamps, and no
+          // other one runs during this.
+          _ownStamps
+            ..clear()
+            ..addAll(ownStamps);
+          rethrow;
+        }
+      });
 
   /// The queue entry id of each outstanding create whose local event is one
   /// of [localIds] and still local-only (#599). The queue is read only where
@@ -319,7 +331,7 @@ class EventRepositoryImpl with WatchDisposal implements EventRepository {
     final named = {for (final s in snapshots) s.event.id: s};
     if (named.isEmpty) return const {};
 
-    return _db.transaction(() async {
+    return _ticketedTransaction(ticket, () async {
       final owned = await _queueOwnedIds(named.keys);
       // A household's page, in flight while the user left it, writes nothing:
       // leaving took these events (#779). Checked here, in the transaction
@@ -1321,7 +1333,7 @@ class EventRepositoryImpl with WatchDisposal implements EventRepository {
     // screen that follows moves follow it forever.
     final moved = !deleted && serverId != localId;
 
-    await _db.transaction(() async {
+    await _ticketedTransaction(ticket, () async {
       // Settled already, by a hydrate or an earlier answer, in this tab or
       // another: what is cached now may be newer than this answer, such as an
       // edit or a delete made since (#599). A deletion is news whenever it
@@ -1546,7 +1558,7 @@ class EventRepositoryImpl with WatchDisposal implements EventRepository {
     DateTime? newerThan,
   }) async {
     checkNotDisposed();
-    return _db.transaction(() async {
+    return _ticketedTransaction(ticket, () async {
       // Read again here: [purgeable] predates the snapshot, and an event in
       // it may have been edited since, which hands it to the queue, or
       // written again from a newer read than the snapshot.
@@ -1772,7 +1784,7 @@ class EventRepositoryImpl with WatchDisposal implements EventRepository {
     final eventId = occurrence.eventId;
     // A write's answer: ticketed now, when it has arrived (#589).
     final ticket = _tickets.take();
-    return _db.transaction(() async {
+    return _ticketedTransaction(ticket, () async {
       // The event row and the queue's mark are checked inside the
       // transaction, which starts after the lock, so they hold for the write.
       if (!await _isCachedAndServerOwned(eventId)) return false;
@@ -1810,7 +1822,7 @@ class EventRepositoryImpl with WatchDisposal implements EventRepository {
     // A write's answer: ticketed now, when it has arrived (#589).
     final ticket = _tickets.take();
     final own = attendee.userId == _userId;
-    return _db.transaction(() async {
+    return _ticketedTransaction(ticket, () async {
       if (!await _isCachedAndServerOwned(eventId)) return false;
       // The roster, and the user's answer when the row is theirs. Each is
       // left as it is where a copy read after this answer got there first,
@@ -1862,7 +1874,7 @@ class EventRepositoryImpl with WatchDisposal implements EventRepository {
     checkNotDisposed();
     // A write's answer: ticketed now, when it has arrived (#589).
     final ticket = _tickets.take();
-    return _db.transaction(() async {
+    return _ticketedTransaction(ticket, () async {
       if (!await _isCachedAndServerOwned(eventId)) return false;
       if (_removals.isRemoved(eventId)) return false;
 
@@ -1918,7 +1930,7 @@ class EventRepositoryImpl with WatchDisposal implements EventRepository {
     final id = event.id;
     // A write's answer: ticketed now, when it has arrived (#589).
     final ticket = _tickets.take();
-    return _db.transaction(() async {
+    return _ticketedTransaction(ticket, () async {
       // Checked inside the transaction, which starts after the lock, so the
       // guards hold for the write.
       if (!await _isCachedAndServerOwned(id)) return false;
@@ -1942,7 +1954,7 @@ class EventRepositoryImpl with WatchDisposal implements EventRepository {
     final id = policy.eventId;
     // A write's answer: ticketed now, when it has arrived (#589).
     final ticket = _tickets.take();
-    return _db.transaction(() async {
+    return _ticketedTransaction(ticket, () async {
       // Checked inside the transaction, which starts after the lock, so the
       // guards hold for the write.
       if (!await _isCachedAndServerOwned(id)) return false;
@@ -1971,7 +1983,7 @@ class EventRepositoryImpl with WatchDisposal implements EventRepository {
     checkNotDisposed();
     // A write's answer: ticketed now, when it has arrived (#589).
     final ticket = _tickets.take();
-    return _db.transaction(() async {
+    return _ticketedTransaction(ticket, () async {
       // Checked inside the transaction, which starts after the lock, so the
       // guards hold for the write.
       if (!await _isCachedAndServerOwned(eventId)) return false;
@@ -2007,7 +2019,7 @@ class EventRepositoryImpl with WatchDisposal implements EventRepository {
     checkNotDisposed();
     // A write's answer: ticketed now, when it has arrived (#589).
     final ticket = _tickets.take();
-    return _db.transaction(() async {
+    return _ticketedTransaction(ticket, () async {
       if (!await _isCachedAndServerOwned(eventId)) return false;
       if (!_admitsWriteAnswer(eventId, ticket, [_EventCachePart.details])) {
         return false;

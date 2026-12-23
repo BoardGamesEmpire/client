@@ -105,6 +105,8 @@ typedef _MemberKey = ({String householdId, String userId});
 /// So do the events the household's list showed the user (#779), in the same
 /// three places: each calls [forgetHouseholdEvents] in the transaction that
 /// deletes the member row, so neither goes without the other.
+/// [discardQueuedOp] has none to take: no event names a household the server
+/// has yet to confirm.
 ///
 /// The viewer's excluded games (#493) are stored against their member row and
 /// go with it by the table's cascade, wherever that row is deleted. The row

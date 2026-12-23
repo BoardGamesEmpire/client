@@ -1063,6 +1063,37 @@ void main() {
       expect((await repo.getEvent('e-1'))!.occurrencePolicies, [rule(6)]);
     });
 
+    test("a removed date's rule stays out when a detail read sent before the "
+        "removal brings the other dates' rules", () async {
+      final both = [
+        testOccurrence('e-1-o1'),
+        testOccurrence('e-1-o2', sortOrder: 1),
+      ];
+      await cachePage(
+        page(policy: listedPolicy(testPolicy()), occurrences: both),
+        repo.readTicket(),
+      );
+      final read = repo.readTicket();
+      expect(
+        await repo.removeCachedOccurrence(
+          eventId: 'e-1',
+          occurrenceId: 'e-1-o2',
+        ),
+        isTrue,
+      );
+      await cacheDetail(
+        detail(
+          policy: testPolicy(),
+          occurrences: both,
+          occurrencePolicies: [rule(6), testOccurrencePolicy('e-1-o2')],
+        ),
+        read,
+      );
+      final cached = (await repo.getEvent('e-1'))!;
+      expect([for (final o in cached.occurrences) o.id], ['e-1-o1']);
+      expect(cached.occurrencePolicies, [rule(6)]);
+    });
+
     test(
       'a saved date rule writes nothing over an event held as removed',
       () async {
@@ -1089,6 +1120,111 @@ void main() {
         isTrue,
       );
     });
+  });
+
+  group('a write that rolls back leaves an older read its parts', () {
+    // What each write fails on: the generation it stamps on the event last,
+    // or, where it stamps none, the access row it deletes.
+    const stamp = 'BEFORE UPDATE ON events';
+    const access = 'BEFORE DELETE ON event_access';
+
+    final writers = <String, ({String fails, Future<void> Function() write})>{
+      'cacheEvent': (
+        fails: stamp,
+        write: () => cacheDetail(
+          detail(policy: testPolicy(), occurrencePolicies: [rule(9)]),
+          repo.readTicket(),
+        ),
+      ),
+      'cacheEvents': (
+        fails: stamp,
+        write: () => cachePage(page(), repo.readTicket()),
+      ),
+      'reconcileCreatedEvent': (
+        fails: access,
+        // A roster that leaves the user off, so it takes their `attending`
+        // row once the server's copy is written.
+        write: () => repo.reconcileCreatedEvent(
+          testSnapshot('e-1', attendees: [other()]),
+          localId: 'local-1',
+          deleted: false,
+        ),
+      ),
+      'purgeAttendanceAbsentFrom': (
+        fails: access,
+        write: () async => repo.purgeAttendanceAbsentFrom(
+          const {},
+          purgeable: await repo.purgeableAttendance(),
+          ticket: repo.readTicket(),
+        ),
+      ),
+      'cacheOccurrence': (
+        fails: stamp,
+        write: () => repo.cacheOccurrence(testOccurrence('e-1-o1')),
+      ),
+      'cacheAttendee': (fails: stamp, write: () => repo.cacheAttendee(me())),
+      'removeCachedAttendee': (
+        fails: stamp,
+        write: () =>
+            repo.removeCachedAttendee(eventId: 'e-1', attendeeId: 'att-me'),
+      ),
+      'cacheEventRow': (
+        fails: stamp,
+        write: () => repo.cacheEventRow(testEvent('e-1')),
+      ),
+      'cacheEventPolicy': (
+        fails: stamp,
+        write: () => repo.cacheEventPolicy(testPolicy()),
+      ),
+      'cacheOccurrencePolicy': (
+        fails: stamp,
+        write: () =>
+            repo.cacheOccurrencePolicy(eventId: 'e-1', policy: rule(3)),
+      ),
+      'removeCachedOccurrence': (
+        fails: stamp,
+        write: () => repo.removeCachedOccurrence(
+          eventId: 'e-1',
+          occurrenceId: 'e-1-o1',
+        ),
+      ),
+    };
+
+    for (final MapEntry(key: name, value: (:fails, :write))
+        in writers.entries) {
+      test(name, () async {
+        await cachePage(page(), repo.readTicket());
+        await cacheDetail(detail(policy: testPolicy()), repo.readTicket());
+        final read = repo.readTicket();
+
+        await db.customStatement(
+          "CREATE TRIGGER refuse $fails BEGIN SELECT RAISE(ABORT, 'refused'); "
+          'END',
+        );
+        await expectLater(write(), throwsA(anything));
+        await db.customStatement('DROP TRIGGER refuse');
+
+        final policy = testPolicy().copyWith(
+          maxAttendees: 4,
+          allowedCategoryIds: const ['category-read'],
+        );
+        final sent = detail(
+          title: 'From the read',
+          answer: EventParticipationStatus.attending,
+          otherRow: other(EventParticipationStatus.maybe),
+          policy: policy,
+          occurrencePolicies: [rule(6)],
+        );
+        expect(await cacheDetail(sent, read), isTrue);
+
+        final cached = (await repo.getEvent('e-1'))!;
+        expect(cached.event.title, 'From the read');
+        expect(cached.policy, policy);
+        expect(cached.occurrencePolicies, [rule(6)]);
+        expect(cached.attendees, unorderedEquals(sent.attendees!));
+        expect(await attendingAnswer(), attending);
+      });
+    }
   });
 
   group('a forget or a delete is kept for the session (#589)', () {
