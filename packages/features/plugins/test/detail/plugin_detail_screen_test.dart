@@ -224,8 +224,12 @@ void main() {
 
   testWidgets('switches on without asking first', (tester) async {
     await pumpScreen(tester);
+    const installedOff = 'BoardGameGeek is installed and switched off.';
+    expect(find.text(installedOff), findsOneWidget);
 
     await pressSwitch(tester);
+
+    expect(find.text(installedOff), findsNothing);
 
     expect(find.byType(AlertDialog), findsNothing);
     expect(remote.calls, [

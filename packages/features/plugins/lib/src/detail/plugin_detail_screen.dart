@@ -236,7 +236,13 @@ class _PluginDetailViewState extends State<_PluginDetailView> {
                   if (mayManage)
                     _Section(
                       heading: l10n.pluginSwitchHeading,
-                      children: [_switchButton(context, state)],
+                      children: [
+                        if (!plugin.enabled) ...[
+                          Text(l10n.pluginInstalledOff(plugin.label)),
+                          const BgeGap.sm(),
+                        ],
+                        _switchButton(context, state),
+                      ],
                     ),
                   if (plugin.features.isNotEmpty)
                     _Section(

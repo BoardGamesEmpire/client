@@ -1041,6 +1041,16 @@
   "@pluginReviewUnanswered": {
     "description": "Said when an install got no answer."
   },
+  "pluginInstalledOff": "{name} is installed and switched off.",
+  "@pluginInstalledOff": {
+    "description": "Above the Switch on button on a plugin's page, while its Server switch is off (#236). An install leaves the plugin switched off, so this says that one more step is left.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "BoardGameGeek"
+      }
+    }
+  },
   "pluginAddStillUnanswered": "The server still isn't answering. Check your connection, then check again.",
   "@pluginAddStillUnanswered": {
     "description": "Said when the user checked again for a plugin whose sending got no answer, and that got no answer either."

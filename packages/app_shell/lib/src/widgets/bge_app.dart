@@ -76,6 +76,7 @@ import 'package:go_router/go_router.dart';
 import 'package:household/household.dart';
 import 'package:household/l10n/household_localizations.dart';
 import 'package:interfaces/orchestration.dart';
+import 'package:interfaces/plugins.dart';
 import 'package:interfaces/portability.dart';
 import 'package:interfaces/repositories.dart';
 import 'package:interfaces/services.dart';
@@ -602,6 +603,8 @@ class _BgeAppState extends State<BgeApp> {
       dataGatewayDetailBuilder: _buildDataGatewayDetailRoute,
       pluginListBuilder: _buildPluginListRoute,
       pluginDetailBuilder: _buildPluginDetailRoute,
+      pluginAddBuilder: _buildPluginAddRoute,
+      pluginReviewBuilder: _buildPluginReviewRoute,
       adminDashboardBuilder: _buildAdminDashboardRoute,
       adminHouseholdListBuilder: _buildAdminHouseholdListRoute,
       serverSettingsBuilder: _buildServerSettingsRoute,
@@ -4032,6 +4035,60 @@ class _BgeAppState extends State<BgeApp> {
       access: _lateCallerAccess(container, _homeSession),
       onOpen: (ctx, slug) =>
           unawaited(ctx.push<void>(AppRoutes.pluginDetailOf(slug))),
+      onAdd: container.isRegistered<PluginArtifactRemoteDataSource>()
+          ? (ctx) => unawaited(ctx.push<void>(AppRoutes.pluginAdd))
+          : null,
+    );
+  }
+
+  /// Adding a plugin (#236). The active server's
+  /// [PluginArtifactRemoteDataSource], and the device's picker, without which
+  /// the page offers a link alone. Null contract as [_buildPluginListRoute].
+  ///
+  /// The review takes the place of the spent form, over the list
+  /// ([_goInPlace]).
+  Widget? _buildPluginAddRoute(BuildContext context) {
+    final active = widget.bootstrapCubit.activeServerScope?.active;
+    if (active == null) return null;
+
+    final container = active.container;
+    if (!container.isRegistered<PluginArtifactRemoteDataSource>()) return null;
+
+    final session = _sessionLease(container);
+    return PluginAddScreen(
+      remote: container.get<PluginArtifactRemoteDataSource>(),
+      picker: _rootService<PluginArtifactPicker>(),
+      onPosted: (ctx, sha256) => leaveIfCurrent(
+        ctx,
+        session,
+        () => _goInPlace(ctx, AppRoutes.pluginReviewOf(sha256)),
+      ),
+    );
+  }
+
+  /// The review of a plugin artifact, and its install (#236). Same resolution
+  /// and null contract as [_buildPluginAddRoute].
+  Widget? _buildPluginReviewRoute(BuildContext context, String sha256) {
+    final active = widget.bootstrapCubit.activeServerScope?.active;
+    if (active == null) return null;
+
+    final container = active.container;
+    if (!container.isRegistered<PluginArtifactRemoteDataSource>()) return null;
+
+    final session = _sessionLease(container);
+    return PluginReviewScreen(
+      remote: container.get<PluginArtifactRemoteDataSource>(),
+      sha256: sha256,
+      onInstalled: (ctx, slug) => leaveIfCurrent(
+        ctx,
+        session,
+        () => _goInPlace(ctx, AppRoutes.pluginDetailOf(slug)),
+      ),
+      onAddAgain: (ctx) => _goInPlace(ctx, AppRoutes.pluginAdd),
+      // Pushed, so that Back is the review, which then reads itself again.
+      onOpenDataGateways: container.isRegistered<DataGatewayRemoteDataSource>()
+          ? (ctx) => unawaited(ctx.push<void>(AppRoutes.adminDataGateways))
+          : null,
     );
   }
 
@@ -6675,6 +6732,15 @@ const Set<String> _memberSentLandings = {
 /// changes nothing there.
 void _replaceSpentForm(BuildContext context, String location) =>
     Router.neglect(context, () => context.pushReplacement(location));
+
+/// Goes to [location], whose parents the router builds beneath it, in place of
+/// the page at [context], which is spent (#236).
+///
+/// Under [Router.neglect] for the reason [_replaceSpentForm] is: on the web a
+/// plain `go` adds a browser history entry, and browser Back would return to
+/// the spent page.
+void _goInPlace(BuildContext context, String location) =>
+    Router.neglect(context, () => context.go(location));
 
 /// Puts [tab], the tab the screen of the event [eventId] at [context] has
 /// settled on, and [date], the date beside it, in the event's location in

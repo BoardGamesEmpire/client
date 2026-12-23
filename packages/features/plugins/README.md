@@ -54,18 +54,23 @@ shown without an Install button.
 
 ## A plugin's page
 
-What it is and where it came from, where it stands, the Server switch and
-what it adds. Switching off asks first. One change goes at a time, and the
-page reads the plugin again after every answer, lost ones included, so the
-banner reports what the server now says.
+What it is and where it came from, where it stands, the Server switch and what
+it adds. An install leaves the plugin switched off, and the page says so above
+the button that switches it on. Switching off asks first. One change goes at a
+time, and the page reads the plugin again after every answer, lost ones
+included, so the banner reports what the server now says.
 
 ## Wiring (owned by `app_shell` and the platform compositions)
 
 - **Scope**: `CallerAccessInstaller` asks about `pluginResourceTypes` in both
   user-scope installer lists.
 - **Localizations**: `PluginsLocalizations.delegate`, registered by `BgeApp`.
-- **Routes**: `/admin/plugins`, and `/admin/plugins/installed/<slug>` beneath
-  it, with a Plugins section on the admin dashboard.
+- **Routes**: `/admin/plugins`, with a Plugins section on the admin dashboard,
+  and beneath it `installed/<slug>`, `add` and `artifacts/<sha256>`. A posted
+  plugin goes on to its review and an installed one to its page, each in place
+  of the page before, so Back is the list.
+- **Choosing a file**: `PluginArtifactPicker`, registered at the root by each
+  platform. Without one, a plugin is added by link alone.
 - **Names elsewhere**: `readPluginNames` gives the DataGateway screens the
   name of the plugin a DataGateway comes from (#962), read only for a caller
   who reads every plugin.

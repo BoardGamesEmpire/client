@@ -10,9 +10,10 @@ class _MockAppBootstrapCubit extends MockCubit<AppBootstrapState>
 const _listMarkerKey = Key('plugin_list_route_marker');
 const _dashboardMarkerKey = Key('admin_dashboard_route_marker');
 
-/// The plugin admin routes (#238): the list at `/admin/plugins`, and one
-/// plugin's page beneath it at `/admin/plugins/installed/<slug>`, both beneath
-/// the admin dashboard.
+/// The plugin admin routes (#238): the list at `/admin/plugins`, and beneath it
+/// one plugin's page at `installed/<slug>`, the page that adds one at `add` and
+/// the review of one not installed yet at `artifacts/<sha256>` (#236), all
+/// beneath the admin dashboard.
 void main() {
   late _MockAppBootstrapCubit cubit;
 
@@ -25,6 +26,8 @@ void main() {
     AdminDashboardScreenBuilder? adminDashboardBuilder,
     PluginListScreenBuilder? pluginListBuilder,
     PluginDetailScreenBuilder? pluginDetailBuilder,
+    PluginAddScreenBuilder? pluginAddBuilder,
+    PluginReviewScreenBuilder? pluginReviewBuilder,
   }) async {
     whenListen(
       cubit,
@@ -38,6 +41,8 @@ void main() {
       adminDashboardBuilder: adminDashboardBuilder,
       pluginListBuilder: pluginListBuilder,
       pluginDetailBuilder: pluginDetailBuilder,
+      pluginAddBuilder: pluginAddBuilder,
+      pluginReviewBuilder: pluginReviewBuilder,
     );
     addTearDown(() {
       router.dispose();
@@ -63,6 +68,40 @@ void main() {
       AppRoutes.pluginDetailOf('a b/c'),
       '/admin/plugins/installed/a%20b%2Fc',
     );
+    expect(AppRoutes.pluginAdd, '/admin/plugins/add');
+    expect(
+      AppRoutes.pluginReviewOf('abc123'),
+      '/admin/plugins/artifacts/abc123',
+    );
+  });
+
+  testWidgets('a deep link to Add plugin or to a review builds the list '
+      'beneath it, and hands the review its checksum', (tester) async {
+    String? askedFor;
+    final router = await pumpRouter(
+      tester,
+      pluginListBuilder: (_) =>
+          const Scaffold(body: SizedBox(key: _listMarkerKey)),
+      pluginAddBuilder: (_) => const Scaffold(body: Text('add')),
+      pluginReviewBuilder: (_, sha256) {
+        askedFor = sha256;
+        return const Scaffold(body: Text('review'));
+      },
+    );
+
+    for (final (location, page) in [
+      (AppRoutes.pluginAdd, 'add'),
+      (AppRoutes.pluginReviewOf('abc123'), 'review'),
+    ]) {
+      router.go(location);
+      await tester.pumpAndSettle();
+      expect(find.text(page), findsOneWidget);
+
+      router.pop();
+      await tester.pumpAndSettle();
+      expect(find.byKey(_listMarkerKey), findsOneWidget);
+    }
+    expect(askedFor, 'abc123');
   });
 
   testWidgets('a deep link to a plugin builds the list and the dashboard '
@@ -99,6 +138,8 @@ void main() {
   for (final (name, location) in [
     ('the list', AppRoutes.adminPlugins),
     ('a plugin', AppRoutes.pluginDetailOf('bgg')),
+    ('Add plugin', AppRoutes.pluginAdd),
+    ('a review', AppRoutes.pluginReviewOf('abc123')),
   ]) {
     testWidgets('$name falls back to NotYetAvailableScreen with no builder', (
       tester,
@@ -117,6 +158,8 @@ void main() {
         tester,
         pluginListBuilder: (_) => null,
         pluginDetailBuilder: (_, _) => null,
+        pluginAddBuilder: (_) => null,
+        pluginReviewBuilder: (_, _) => null,
       );
 
       router.go(location);
