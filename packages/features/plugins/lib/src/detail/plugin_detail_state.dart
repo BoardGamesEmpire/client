@@ -35,19 +35,24 @@ final class PluginDetailReady extends PluginDetailState {
   const PluginDetailReady({
     required this.plugin,
     this.mayManage = false,
-    this.busy = false,
+    this.writing,
     this.outcome,
     this.answers = 0,
   });
 
   final InstalledPlugin plugin;
 
-  /// Whether to offer the Server switch: the caller manages every plugin, as
-  /// their access says now (#456). False while that is unknown.
+  /// Whether to offer the Server switch and the choice of execution mode: the
+  /// caller manages every plugin, as their access says now (#456). False while
+  /// that is unknown.
   final bool mayManage;
 
-  /// A change is on its way, or its answer is being read back.
-  final bool busy;
+  /// The change on its way, or whose answer is being read back. Null with
+  /// none.
+  final PluginDetailWrite? writing;
+
+  /// Whether a change is under way, when no other can start.
+  bool get busy => writing != null;
 
   /// What the last change answered, until dismissed or until the next one
   /// answers.
@@ -58,7 +63,17 @@ final class PluginDetailReady extends PluginDetailState {
   final int answers;
 
   @override
-  List<Object?> get props => [plugin, mayManage, busy, outcome, answers];
+  List<Object?> get props => [plugin, mayManage, writing, outcome, answers];
+}
+
+/// A change a plugin's page makes, so that the control that started it is the
+/// one that says it is busy.
+enum PluginDetailWrite {
+  /// Turning the Server switch.
+  serverSwitch,
+
+  /// Choosing the execution mode.
+  executionMode,
 }
 
 /// How the last change ended, for the banner at the foot of the page.
@@ -74,6 +89,15 @@ enum PluginDetailOutcome {
 
   /// The server switch is still off, though the user asked for on.
   stayedOff,
+
+  /// The choice of execution mode is as asked.
+  modeChanged,
+
+  /// The choice of execution mode is not what the user asked for.
+  modeKept,
+
+  /// The plugin is of a kind that can't run in a process of its own.
+  modeUnsupported,
 
   /// The server refused the change because of the user's role.
   refused,

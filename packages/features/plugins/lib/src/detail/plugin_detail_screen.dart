@@ -9,14 +9,17 @@ import 'package:plugins/l10n/plugins_localizations.dart';
 import 'package:plugins/src/detail/plugin_detail_bloc.dart';
 import 'package:plugins/src/detail/plugin_detail_event.dart';
 import 'package:plugins/src/detail/plugin_detail_state.dart';
+import 'package:plugins/src/widgets/plugin_execution_mode_section.dart';
 import 'package:plugins/src/widgets/plugin_labels.dart';
+import 'package:plugins/src/widgets/plugin_not_running_note.dart';
 import 'package:plugins/src/widgets/plugin_page_parts.dart';
 import 'package:plugins/src/widgets/plugin_restart_note.dart';
 import 'package:ui/ui.dart';
 import 'package:ui_tokens/ui_tokens.dart';
 
-/// One plugin's page (#238): what it is, where it stands, its Server switch
-/// and what it adds.
+/// One plugin's page (#238): what it is, where it stands, its Server switch,
+/// how it runs (#1267) and what it adds. A switched-on plugin that isn't
+/// running says so above everything else, naming the process.
 ///
 /// Decoupled from DI like the list screen: the caller resolves the per-server
 /// [PluginRemoteDataSource] and the session's [CallerAccessRepository]. The
@@ -33,12 +36,22 @@ import 'package:ui_tokens/ui_tokens.dart';
 /// change did is in the page's footer, which is always built, so the banner is
 /// seen and announced and moves no control.
 ///
+/// ## How it runs
+///
+/// The mode is said to whoever can read the plugin. The choice of it is a menu,
+/// offered and gated as the switch is. Choosing to run inside the server, a
+/// plugin that runs in its own process now, asks first. While one of the two
+/// writes is out the other's control is unavailable, and only the one that
+/// started it says it is busy.
+///
 /// ## Keeping keyboard focus
 ///
-/// The button and the banner's Dismiss can each leave the page: access falls,
-/// a read finds the plugin gone, or the banner is dismissed. If that control
-/// had focus, it goes to the banner's Dismiss, else to the button, else to the
-/// app bar's title.
+/// The button, the menu and the banner's Dismiss can each leave the page:
+/// access falls, a read finds the plugin gone, or the banner is dismissed. If
+/// that control had focus, or the open menu did, it goes to the banner's
+/// Dismiss, else to the switch button, else to the app bar's title. A control
+/// the other's write disables is still on the page: its park keeps the focus
+/// (#741), and hands it back.
 class PluginDetailScreen extends StatelessWidget {
   const PluginDetailScreen({
     required this.remote,
@@ -53,6 +66,12 @@ class PluginDetailScreen extends StatelessWidget {
   static const Key errorKey = Key('plugin_detail.error');
   static const Key switchKey = Key('plugin_detail.switch');
   static const Key outcomeKey = Key('plugin_detail.outcome');
+  static const Key modeKey = Key('plugin_detail.mode');
+
+  /// The key on a choice's item in the execution mode menu, null being the
+  /// server's choice.
+  static Key modeItemKey(PluginExecutionMode? mode) =>
+      Key('plugin_detail.mode_${mode?.name ?? 'server'}');
 
   final PluginRemoteDataSource remote;
 
@@ -100,19 +119,35 @@ class _PluginDetailViewState extends State<_PluginDetailView> {
 
   final FocusNode _switch = FocusNode(debugLabel: 'plugin switch');
 
+  final FocusNode _mode = FocusNode(debugLabel: 'plugin execution mode');
+
+  /// Round the menu and its button. An open menu's items are under neither
+  /// the button's node nor its park's, and this hears of focus on them.
+  final FocusNode _modeSection = FocusNode(
+    debugLabel: 'plugin execution mode section',
+    canRequestFocus: false,
+    skipTraversal: true,
+  );
+
   final FocusNode _dismiss = FocusNode(debugLabel: 'plugin dismiss');
 
   /// Hands keyboard focus on when the control that has it leaves the page:
   /// see the screen's doc. Runs before the frame that takes the control away.
   void _onState(BuildContext context, PluginDetailState state) {
     final onDismiss = _dismiss.hasFocus;
-    if (!onDismiss && !_switch.hasFocus) return;
+    if (!onDismiss &&
+        !BgeFocusPark.hasFocusOf(_switch) &&
+        !_modeSection.hasFocus) {
+      return;
+    }
     final focused = FocusManager.instance.primaryFocus;
     handFocusOnAfterFrame(
       this.context,
       untouched: focused,
       to: () {
         if (nodeTakesFocus(focused)) return null;
+        // A control that is only disabled stays where the user left it.
+        if (!onDismiss && nodeIsBuilt(focused)) return null;
         if (!onDismiss && nodeTakesFocus(_dismiss)) return _dismiss;
         return nodeTakesFocus(_switch) ? _switch : _heading;
       },
@@ -150,9 +185,50 @@ class _PluginDetailViewState extends State<_PluginDetailView> {
     bloc.add(const PluginDetailSwitchRequested(on: false));
   }
 
+  /// Sends the choice [mode] for [plugin], asking first where it moves a
+  /// plugin from a process of its own into the server's.
+  Future<void> _chooseMode(
+    InstalledPlugin plugin,
+    PluginExecutionMode? mode,
+  ) async {
+    final bloc = context.read<PluginDetailBloc>();
+    if (mode == PluginExecutionMode.inProcess &&
+        plugin.effectiveMode == PluginExecutionMode.separateProcess) {
+      final l10n = PluginsLocalizations.of(context);
+      final title = l10n.pluginModeInServerConfirmTitle(plugin.label);
+      final confirmed = await showBgeDialog<bool>(
+        context,
+        semanticLabel: title,
+        builder: (dialogContext) => AlertDialog(
+          semanticLabel: title,
+          scrollable: true,
+          title: Text(title),
+          content: Text(l10n.pluginModeInServerConfirmBody),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(false),
+              child: Text(l10n.pluginCancel),
+            ),
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(true),
+              child: Text(l10n.pluginModeInServer),
+            ),
+          ],
+        ),
+      );
+      if (confirmed != true) return;
+    }
+    // The bloc drops a choice the caller's access no longer allows, and one
+    // that would change nothing.
+    if (bloc.isClosed) return;
+    bloc.add(PluginDetailModeRequested(mode));
+  }
+
   @override
   void dispose() {
     _heading.dispose();
+    _mode.dispose();
+    _modeSection.dispose();
     _switch.dispose();
     _dismiss.dispose();
     super.dispose();
@@ -227,36 +303,60 @@ class _PluginDetailViewState extends State<_PluginDetailView> {
                     ),
                   ),
                 ],
-                PluginDetailReady(:final plugin, :final mayManage) => [
-                  _Section(children: _about(context, plugin)),
-                  _Section(
-                    heading: l10n.pluginStatusHeading,
-                    children: _status(context, plugin),
-                  ),
-                  if (mayManage)
+                PluginDetailReady(
+                  :final plugin,
+                  :final mayManage,
+                  :final writing,
+                ) =>
+                  [
+                    _Section(children: _about(context, plugin)),
                     _Section(
-                      heading: l10n.pluginSwitchHeading,
-                      children: [
-                        if (!plugin.enabled) ...[
-                          Text(l10n.pluginInstalledOff(plugin.label)),
-                          const BgeGap.sm(),
+                      heading: l10n.pluginStatusHeading,
+                      children: _status(context, plugin),
+                    ),
+                    if (mayManage)
+                      _Section(
+                        heading: l10n.pluginSwitchHeading,
+                        children: [
+                          if (!plugin.enabled) ...[
+                            Text(l10n.pluginInstalledOff(plugin.label)),
+                            const BgeGap.sm(),
+                          ],
+                          _switchButton(context, state),
                         ],
-                        _switchButton(context, state),
-                      ],
+                      ),
+                    SliverToBoxAdapter(
+                      child: Focus(
+                        focusNode: _modeSection,
+                        includeSemantics: false,
+                        child: PluginExecutionModeSection(
+                          plugin: plugin,
+                          focusNode: _mode,
+                          onChosen: mayManage
+                              ? (mode) => unawaited(_chooseMode(plugin, mode))
+                              : null,
+                          // Another control's write disables it; its own
+                          // only holds it.
+                          enabled: writing != PluginDetailWrite.serverSwitch,
+                          changing: writing == PluginDetailWrite.executionMode,
+                          buttonKey: PluginDetailScreen.modeKey,
+                          itemKey: PluginDetailScreen.modeItemKey,
+                        ),
+                      ),
                     ),
-                  if (plugin.features.isNotEmpty)
-                    _Section(
-                      heading: l10n.pluginAddsHeading,
-                      children: [
-                        for (final feature in plugin.features)
-                          ListTile(
-                            contentPadding: EdgeInsets.zero,
-                            title: Text(feature.displayName),
-                            subtitle: Text(feature.description),
-                          ),
-                      ],
-                    ),
-                ],
+                    if (plugin.features.isNotEmpty)
+                      _Section(
+                        heading: l10n.pluginAddsHeading,
+                        children: [
+                          for (final feature in plugin.features)
+                            ListTile(
+                              contentPadding: EdgeInsets.zero,
+                              title: Text(feature.displayName),
+                              subtitle: Text(feature.description),
+                            ),
+                        ],
+                      ),
+                  ],
               },
               const SliverToBoxAdapter(child: BgeGap.lg()),
             ],
@@ -276,6 +376,15 @@ class _PluginDetailViewState extends State<_PluginDetailView> {
         : plugin.description;
 
     return [
+      if (plugin.notRunning.isNotEmpty) ...[
+        MergeSemantics(
+          child: PluginNotRunningNote(
+            notRunning: plugin.notRunning,
+            namesProcesses: true,
+          ),
+        ),
+        const BgeGap.md(),
+      ],
       BgeHeading(
         plugin.label,
         headingLevel: 2,
@@ -319,7 +428,10 @@ class _PluginDetailViewState extends State<_PluginDetailView> {
     final l10n = PluginsLocalizations.of(context);
     final plugin = state.plugin;
     final offline = BgeConnectivityScope.offlineOf(context);
-    final label = switch ((plugin.enabled, state.busy)) {
+    final switching = state.writing == PluginDetailWrite.serverSwitch;
+    // A choice of execution mode on its way disables the switch.
+    final waits = state.busy && !switching;
+    final label = switch ((plugin.enabled, switching)) {
       (false, false) => l10n.pluginSwitchOn,
       (false, true) => l10n.pluginSwitchingOn,
       (true, false) => l10n.pluginSwitchOff,
@@ -328,11 +440,12 @@ class _PluginDetailViewState extends State<_PluginDetailView> {
     final bloc = context.read<PluginDetailBloc>();
 
     return BgeOnlineOnly(
+      enabled: !waits,
       child: BgeInertButton(
-        inert: state.busy,
+        inert: switching,
         label: label,
         focusNode: _switch,
-        onPressed: offline
+        onPressed: offline || waits
             ? null
             : plugin.enabled
             ? () => unawaited(_confirmSwitchOff(plugin))
@@ -343,10 +456,10 @@ class _PluginDetailViewState extends State<_PluginDetailView> {
           key: PluginDetailScreen.switchKey,
           focusNode: focusNode,
           onPressed: onPressed,
-          style: state.busy
+          style: switching
               ? BgeInertButton.heldStyle(context, muted: false)
               : null,
-          icon: state.busy
+          icon: switching
               ? const BgeSpinner()
               : const Icon(Icons.power_settings_new),
           label: Text(label),
@@ -407,13 +520,43 @@ class _OutcomeFooter extends StatelessWidget {
         l10n.pluginSwitchOnFailed(name),
         BgeBannerTone.warning,
       ),
+      PluginDetailOutcome.modeChanged => (
+        switch (plugin.overrideMode) {
+          PluginExecutionMode.separateProcess => l10n.pluginModeSetSeparate(
+            name,
+          ),
+          PluginExecutionMode.inProcess => l10n.pluginModeSetInServer(name),
+          // A choice is only reported as asked, and none asks for one the
+          // client doesn't know.
+          PluginExecutionMode.unknown ||
+          null => l10n.pluginModeSetServerChoice(name),
+        },
+        BgeBannerTone.success,
+      ),
+      PluginDetailOutcome.modeKept => (
+        switch (plugin.overrideMode) {
+          PluginExecutionMode.separateProcess => l10n.pluginModeKeptSeparate(
+            name,
+          ),
+          PluginExecutionMode.inProcess => l10n.pluginModeKeptInServer(name),
+          PluginExecutionMode.unknown => l10n.pluginModeKeptUnknown(name),
+          null => l10n.pluginModeKeptServerChoice(name),
+        },
+        BgeBannerTone.warning,
+      ),
+      PluginDetailOutcome.modeUnsupported => (
+        l10n.pluginRefusedExecutionMode,
+        BgeBannerTone.error,
+      ),
       PluginDetailOutcome.refused => (
         l10n.pluginChangeRefused,
         BgeBannerTone.error,
       ),
     };
     final restart =
-        outcome != PluginDetailOutcome.refused && plugin.restartRequired
+        outcome != PluginDetailOutcome.refused &&
+            outcome != PluginDetailOutcome.modeUnsupported &&
+            plugin.restartRequired
         ? '\n${pluginRestartLine(l10n, plugin.restartProcessRoles)}'
         : '';
 

@@ -31,6 +31,18 @@ void main() {
     plugin('on', displayName: 'Running'),
     plugin('off', displayName: 'Stopped', enabled: false),
     plugin(
+      'stuck',
+      displayName: 'Stuck',
+      notRunning: [
+        notRunningIn(
+          PluginProcessRole.coordinator,
+          message:
+              'This plugin is switched on but not running in the coordinator: '
+              'it runs in its own process, which needs Node.js 25 or later.',
+        ),
+      ],
+    ),
+    plugin(
       'review',
       displayName: 'Asking',
       state: PluginUnitState.reviewPending,
@@ -176,6 +188,99 @@ void main() {
     await tester.tap(inRow('broken', 'broken'));
     await tester.pumpAndSettle();
     expect(opened, isEmpty);
+  });
+
+  testWidgets('a plugin that is not running says so, and why, in place of '
+      'being switched on (#1267)', (tester) async {
+    remote.listing([
+      plugin(
+        'bgg',
+        notRunning: [notRunningIn(PluginProcessRole.coordinator)],
+      ),
+    ]);
+
+    await pumpScreen(tester);
+
+    expect(inRow('bgg', 'Not running'), findsOneWidget);
+    expect(
+      inRow('bgg', 'Run the server on Node.js 25 or later.'),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: row('bgg'),
+        matching: find.byIcon(Icons.warning_amber_outlined),
+      ),
+      findsOneWidget,
+    );
+    expect(inRow('bgg', 'Switched on'), findsNothing);
+  });
+
+  testWidgets('a plugin not running in either process says the reason once', (
+    tester,
+  ) async {
+    remote.listing([
+      plugin(
+        'bgg',
+        notRunning: [
+          notRunningIn(PluginProcessRole.api),
+          notRunningIn(PluginProcessRole.coordinator),
+        ],
+      ),
+    ]);
+
+    await pumpScreen(tester);
+
+    expect(inRow('bgg', 'Not running'), findsOneWidget);
+    expect(
+      inRow('bgg', 'Run the server on Node.js 25 or later.'),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('a plugin not running keeps the line that says what else it '
+      'waits for', (tester) async {
+    remote.listing([
+      plugin(
+        'bgg',
+        state: PluginUnitState.needsConfiguration,
+        notRunning: [notRunningIn(PluginProcessRole.coordinator)],
+      ),
+    ]);
+
+    await pumpScreen(tester);
+
+    expect(inRow('bgg', 'Not running'), findsOneWidget);
+    expect(inRow('bgg', 'Needs settings'), findsOneWidget);
+  });
+
+  testWidgets('a running plugin says nothing of not running', (tester) async {
+    await pumpScreen(tester);
+
+    expect(find.text('Not running'), findsNothing);
+    expect(find.byIcon(Icons.warning_amber_outlined), findsNothing);
+  });
+
+  testWidgets('a screen reader hears the row, its state and the reason as '
+      'one', (tester) async {
+    final handle = tester.ensureSemantics();
+    remote.listing([
+      plugin(
+        'bgg',
+        notRunning: [notRunningIn(PluginProcessRole.coordinator)],
+      ),
+    ]);
+
+    await pumpScreen(tester);
+
+    final node = tester.getSemantics(find.text('BoardGameGeek'));
+    expect(node.label, contains('BoardGameGeek'));
+    expect(
+      node.label,
+      contains('Not running\nRun the server on Node.js 25 or later.'),
+    );
+    expect(node, isSemantics(isButton: true, hasTapAction: true));
+    handle.dispose();
   });
 
   testWidgets('a tap on a row opens its plugin', (tester) async {

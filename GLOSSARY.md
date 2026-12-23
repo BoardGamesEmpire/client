@@ -276,6 +276,20 @@ The on/off control for a plugin across the whole server. Nothing runs for anyone
 it is off, and each unit's own switch sits beneath it.
 _Avoid_: kill switch, server-level switch; enabled on its own
 
+**Execution mode**:
+How a plugin's code is run: inside the server's own process, or in a separate process, a
+child of the server's. The server decides it: a server admin's choice first, then a
+separate process where the plugin's category can run there, else inside the server. The
+plugin manifest's execution mode is only the author's request.
+_Avoid_: isolation tier, tier; isolation (a separate process is not a security
+boundary); worker, for the separate process
+
+**Not running**:
+A switched-on plugin that the process loading its category does not run, for a reason a
+restart alone does not fix, such as a Node.js too old for a separate process. The server
+says why for each process role.
+_Avoid_: not loaded, for this state (a plugin not loaded is one a restart will load)
+
 **Restart required**:
 A change the server has recorded but will act on only after its next restart, such as a
 new active version, a plugin switched on while not loaded, a write of settings or plugin

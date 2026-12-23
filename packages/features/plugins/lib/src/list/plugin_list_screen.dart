@@ -8,6 +8,7 @@ import 'package:plugins/src/list/plugin_list_bloc.dart';
 import 'package:plugins/src/list/plugin_list_event.dart';
 import 'package:plugins/src/list/plugin_list_state.dart';
 import 'package:plugins/src/widgets/plugin_labels.dart';
+import 'package:plugins/src/widgets/plugin_not_running_note.dart';
 import 'package:plugins/src/widgets/plugin_restart_note.dart';
 import 'package:ui/ui.dart';
 import 'package:ui_tokens/ui_tokens.dart';
@@ -24,7 +25,9 @@ import 'package:ui_tokens/ui_tokens.dart';
 ///
 /// The plugin's name, its description, version and category, one line for
 /// where it stands, and which processes to restart while a change waits on
-/// that, all as text. A plugin whose manifest the server can't read is named by
+/// that, all as text. A switched-on plugin that isn't running says so, and
+/// why, under a warning icon, in place of saying that it is switched on
+/// (#1267). A plugin whose manifest the server can't read is named by
 /// its slug and says so where its description would be. It has no page to
 /// open, as that route answers an error; neither does an uninstalled one.
 class PluginListScreen extends StatelessWidget {
@@ -326,7 +329,10 @@ class _PluginRow extends StatelessWidget {
                 Text(l10n.pluginVersion(plugin.version)),
                 Text(pluginCategoryLabel(l10n, plugin.category)),
                 const BgeGap.xs(),
-                Text(pluginStateLine(l10n, plugin)),
+                if (plugin.notRunning.isNotEmpty)
+                  PluginNotRunningNote(notRunning: plugin.notRunning),
+                if (plugin.notRunning.isEmpty || !pluginReadsSwitchedOn(plugin))
+                  Text(pluginStateLine(l10n, plugin)),
                 if (plugin.restartRequired)
                   PluginRestartNote(roles: plugin.restartProcessRoles),
               ],

@@ -349,4 +349,204 @@ void main() {
     expect(detail.state, last);
     expect(remote.calls, ['setEnabled(bgg, true)']);
   });
+
+  group('choosing an execution mode (#1267)', () {
+    const separate = PluginExecutionMode.separateProcess;
+    const inside = PluginExecutionMode.inProcess;
+
+    /// The plugin with [mode] chosen, as the server would answer it.
+    InstalledPlugin chosen(PluginExecutionMode? mode) => plugin(
+      'bgg',
+      enabled: false,
+      overrideMode: mode,
+      effectiveMode: mode ?? separate,
+    );
+
+    setUp(() {
+      server = chosen(null);
+      remote.onSetExecutionMode = (_, mode) async => server = chosen(mode);
+    });
+
+    Future<void> choose(
+      PluginDetailBloc detail,
+      PluginExecutionMode? mode,
+    ) async {
+      detail.add(PluginDetailModeRequested(mode));
+      await settle();
+    }
+
+    for (final (from, to) in [
+      (null, inside),
+      (null, separate),
+      (inside, null),
+    ]) {
+      test('from $from to $to writes, reads again and reports the '
+          'read', () async {
+        server = chosen(from);
+        final detail = await loaded();
+
+        await choose(detail, to);
+
+        expect(remote.calls, [
+          'setExecutionMode(bgg, ${to?.name})',
+          'fetchOne(bgg)',
+        ]);
+        expect(ready(detail).plugin.overrideMode, to);
+        expect(ready(detail).outcome, PluginDetailOutcome.modeChanged);
+        expect(ready(detail).busy, isFalse);
+      });
+    }
+
+    test('the mode already chosen, or one the client does not know, sends '
+        'nothing', () async {
+      final detail = await loaded();
+
+      await choose(detail, null);
+      await choose(detail, PluginExecutionMode.unknown);
+
+      expect(remote.calls, isEmpty);
+    });
+
+    test('a choice the access no longer allows is dropped', () async {
+      final detail = await loaded();
+      access.current = pluginAccess(manage: AccessExtent.some);
+
+      await choose(detail, inside);
+
+      expect(remote.calls, isEmpty);
+    });
+
+    test('is told apart from the switch while in flight, and only one of the '
+        'two goes at a time', () async {
+      final detail = await loaded();
+      final write = Completer<void>();
+      remote.onSetExecutionMode = (_, _) => write.future;
+
+      await choose(detail, inside);
+      expect(ready(detail).writing, PluginDetailWrite.executionMode);
+      expect(ready(detail).busy, isTrue);
+      await switchTo(detail, on: true);
+      await choose(detail, separate);
+      write.complete();
+      await settle();
+
+      expect(ready(detail).writing, isNull);
+      expect(remote.calls, [
+        'setExecutionMode(bgg, inProcess)',
+        'fetchOne(bgg)',
+      ]);
+    });
+
+    test('a switch on its way drops a choice', () async {
+      final detail = await loaded();
+      final write = Completer<void>();
+      remote.onSetEnabled = (_, {required enabled}) => write.future;
+
+      await switchTo(detail, on: true);
+      expect(ready(detail).writing, PluginDetailWrite.serverSwitch);
+      await choose(detail, inside);
+      write.complete();
+      await settle();
+
+      expect(remote.calls, ['setEnabled(bgg, true)', 'fetchOne(bgg)']);
+    });
+
+    test('a kind of plugin that cannot run that way is refused as such, and '
+        'read again', () async {
+      final detail = await loaded();
+      remote.onSetExecutionMode = (_, _) async =>
+          throw const PluginRefusedException(
+            PluginRefusal(code: PluginRefusalCode.executionModeUnsupported),
+          );
+
+      await choose(detail, separate);
+
+      expect(ready(detail).outcome, PluginDetailOutcome.modeUnsupported);
+      expect(ready(detail).plugin.overrideMode, isNull);
+      expect(remote.calls, [
+        'setExecutionMode(bgg, separateProcess)',
+        'fetchOne(bgg)',
+      ]);
+    });
+
+    test('a lost answer reads again and reports what the server now '
+        'says', () async {
+      final detail = await loaded();
+      remote.onSetExecutionMode = (_, mode) async {
+        server = chosen(mode);
+        throw unreachable();
+      };
+
+      await choose(detail, inside);
+
+      expect(ready(detail).outcome, PluginDetailOutcome.modeChanged);
+    });
+
+    test('a lost answer that changed nothing is not reported as a '
+        'change', () async {
+      final detail = await loaded();
+      remote.onSetExecutionMode = (_, _) async => throw unreachable();
+
+      await choose(detail, inside);
+
+      expect(ready(detail).outcome, PluginDetailOutcome.modeKept);
+      expect(remote.calls, [
+        'setExecutionMode(bgg, inProcess)',
+        'fetchOne(bgg)',
+      ]);
+    });
+
+    test('a 403 says it was refused, asks access again and reads', () async {
+      final detail = await loaded();
+      remote.onSetExecutionMode = (_, _) async => throw forbidden();
+
+      await choose(detail, inside);
+
+      expect(access.refreshCount, 1);
+      expect(ready(detail).outcome, PluginDetailOutcome.refused);
+      expect(remote.calls, [
+        'setExecutionMode(bgg, inProcess)',
+        'fetchOne(bgg)',
+      ]);
+    });
+
+    for (final (name, error) in <(String, PluginRemoteException)>[
+      ('404', const PluginNotFoundException('gone', statusCode: 404)),
+      ('410', const PluginUninstalledException('gone', statusCode: 410)),
+    ]) {
+      test('a choice answered $name finds it no longer installed', () async {
+        final detail = await loaded();
+        remote.onSetExecutionMode = (_, _) async => throw error;
+
+        await choose(detail, inside);
+
+        expect(detail.state, isA<PluginDetailGone>());
+        expect(remote.calls, ['setExecutionMode(bgg, inProcess)']);
+      });
+    }
+
+    for (final (answer, landed, outcome) in [
+      ('a change', true, PluginDetailOutcome.modeChanged),
+      ('nothing', false, PluginDetailOutcome.modeKept),
+    ]) {
+      test('a later read with another choice takes down the report of '
+          '$answer, and one that agrees keeps it', () async {
+        final detail = await loaded();
+        if (!landed) {
+          remote.onSetExecutionMode = (_, _) async => throw unreachable();
+        }
+        await choose(detail, inside);
+
+        detail.add(const PluginDetailLoadRequested());
+        await settle();
+        expect(ready(detail).outcome, outcome);
+
+        server = chosen(landed ? separate : inside);
+        detail.add(const PluginDetailLoadRequested());
+        await settle();
+
+        expect(ready(detail).outcome, isNull);
+      });
+    }
+  });
 }

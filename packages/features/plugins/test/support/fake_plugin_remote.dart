@@ -139,6 +139,16 @@ CallerAccess pluginAccess({
   ),
 });
 
+/// Why [role] is not running a plugin, as the server says it.
+PluginNotRunning notRunningIn(
+  PluginProcessRole role, {
+  String message = 'Run the server on Node.js 25 or later.',
+}) => PluginNotRunning(
+  processRole: role,
+  code: 'PLUGIN_NOT_RUNNING_SEPARATE_PROCESS_UNAVAILABLE',
+  message: message,
+);
+
 PluginForbiddenException forbidden() =>
     const PluginForbiddenException('refused', statusCode: 403);
 

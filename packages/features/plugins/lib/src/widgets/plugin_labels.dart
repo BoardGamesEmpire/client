@@ -39,6 +39,14 @@ String pluginStateLine(PluginsLocalizations l10n, InstalledPlugin plugin) {
   };
 }
 
+/// Whether [pluginStateLine] says of [plugin] no more than that it is switched
+/// on, which a plugin that isn't running says otherwise (#1267).
+bool pluginReadsSwitchedOn(InstalledPlugin plugin) =>
+    plugin.uninstalledAt == null &&
+    plugin.enabled &&
+    (plugin.state == PluginUnitState.on ||
+        plugin.state == PluginUnitState.unknown);
+
 /// Which of the server's processes to restart, in words. A process this
 /// client doesn't know is left out, and with none it knows, the line names
 /// none.

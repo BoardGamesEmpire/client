@@ -1,4 +1,5 @@
 import 'package:equatable/equatable.dart';
+import 'package:models/domain.dart';
 
 /// Events of `PluginDetailBloc`.
 sealed class PluginDetailEvent extends Equatable {
@@ -23,6 +24,18 @@ final class PluginDetailSwitchRequested extends PluginDetailEvent {
 
   @override
   List<Object?> get props => [on];
+}
+
+/// The user chose the execution mode [mode], or with null left it to the
+/// server (#1267). Running inside the server has been confirmed by now, where
+/// it needs that.
+final class PluginDetailModeRequested extends PluginDetailEvent {
+  const PluginDetailModeRequested(this.mode);
+
+  final PluginExecutionMode? mode;
+
+  @override
+  List<Object?> get props => [mode];
 }
 
 /// The user closed the banner reporting the last change.
