@@ -43,7 +43,7 @@ final class EventCheckInsState extends Equatable {
 
   final CheckInsLoad load;
 
-  /// Whether a read is out.
+  /// Whether a read is out, or another is to follow the one that ended.
   final bool reading;
 
   /// The ids of the attendees with a write waiting or on its way, and [self]

@@ -56,6 +56,11 @@ final class SessionCheckedReads<R extends Object> {
   /// Whether a read is out, or asking the session before it goes.
   bool get reading => _reading;
 
+  /// Whether another read is to run after the one that is out. A bloc whose
+  /// state says a read is running says so until this is false too, so that
+  /// whoever asked for the later one can wait for it.
+  bool get queued => _readAgain != null;
+
   /// Whether a retry is still under way as a read ends: one joined the
   /// reads, and another is to run after this one.
   bool get stillRefreshing => retrying && _readAgain != null;

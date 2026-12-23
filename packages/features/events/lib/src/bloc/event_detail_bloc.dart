@@ -71,7 +71,8 @@ import 'package:session_check/session_check.dart';
 /// then. The cache is sure to answer, since what it holds has changed: its
 /// watch drops only an answer equal to the last. Any answer ends it, as
 /// do a cache failure, the cache ending and a move followed (#499), and
-/// once the cache has ended nothing sets it again. An answer read before the
+/// nothing sets it while the cache has failed, which may have been that
+/// answer, or once it has ended. An answer read before the
 /// write can't end it early: the cache's reads and writes take turns, each
 /// a round trip to the database's isolate or worker, so an answer read
 /// before the write reaches the bloc before the write returns, and so
@@ -507,13 +508,15 @@ class EventDetailBloc extends Bloc<EventDetailEvent, EventDetailState> {
     // answer coming (#589).
     _writePending = succeeded && event.cacheHolds;
     // The cache holds them and the detail doesn't, so an answer is sure to
-    // come, unless the cache has ended and nothing answers any more.
+    // come, unless the cache has ended and nothing answers any more, or has
+    // failed, which may have been that answer.
+    final answers = !_cacheEnded && !_cacheFailed;
     _occurrencePoliciesArriving =
         succeeded &&
         event.cacheHoldsOccurrencePolicies &&
-        !_cacheEnded &&
+        answers &&
         _detail?.snapshot.occurrencePolicies == null;
-    _occurrencesArriving = succeeded && !_cacheEnded
+    _occurrencesArriving = succeeded && answers
         ? event.occurrenceIds.difference({
             ...?_detail?.snapshot.occurrences.map((date) => date.id),
           })

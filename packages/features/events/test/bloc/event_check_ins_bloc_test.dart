@@ -217,11 +217,11 @@ void main() {
     test('a check-in shows at once from its own answer, and an undo takes its '
         'row out', () async {
       final bloc = await loaded();
+      // Held, so only the write's own answer can have changed the rows.
       server
-        ..calls.clear()
+        ..onFetch = ((_) => Completer<PaginatedResult<EventCheckIn>>().future)
         ..onCheckIn = ((_) async => two)
-        ..onUndo = ((_) async {});
-
+        ..onUndo = (_) async {};
       bloc.add(const CheckInRequested(attendeeId: 'att-c-2', name: 'Bo'));
       await pumpEventQueue();
 
@@ -247,11 +247,56 @@ void main() {
           name: 'Bo',
         ),
       );
-      // Its answers were enough, so nothing was read again.
-      expect(server.calls, [
-        'checkIn(e-1, o-1, att-c-2)',
-        'undo(e-1, o-1, c-2)',
-      ]);
+    });
+
+    test('a write that lands reads the list again, for what others did '
+        'meanwhile', () async {
+      final bloc = await loaded();
+      server
+        ..calls.clear()
+        ..listing([one, two, three])
+        ..onCheckIn = ((_) async => two)
+        ..onUndo = (_) async {};
+      bloc.add(const CheckInRequested(attendeeId: 'att-c-2', name: 'Bo'));
+      await pumpEventQueue();
+
+      expect(server.reads, hasLength(1));
+      expect(bloc.state.rows, [one, two, three]);
+      expect(bloc.state.outcome?.result, EventActionResult.done);
+
+      server.listing([three]);
+      bloc.add(CheckInUndoRequested(two));
+      await pumpEventQueue();
+
+      expect(server.reads, hasLength(2));
+      expect(bloc.state.rows, [three]);
+    });
+
+    test('a read asked for while one is out is still running when that one '
+        'ends', () async {
+      final bloc = await loaded();
+      final reads = [
+        for (var i = 0; i < 2; i++) Completer<PaginatedResult<EventCheckIn>>(),
+      ];
+      var sent = 0;
+      server.onFetch = (_) => reads[sent++].future;
+      bloc
+        ..add(const CheckInsLoadRequested())
+        ..add(const CheckInsLoadRequested());
+      await pumpEventQueue();
+      final states = <EventCheckInsState>[];
+      final subscription = bloc.stream.listen(states.add);
+      addTearDown(subscription.cancel);
+
+      reads[0].complete(checkInPage([one]));
+      await pumpEventQueue();
+      expect(sent, 2);
+      expect(states.map((state) => state.reading), isNot(contains(false)));
+
+      reads[1].complete(checkInPage([one, two]));
+      await pumpEventQueue();
+      expect(bloc.state.reading, isFalse);
+      expect(bloc.state.rows, [one, two]);
     });
 
     test("your own check-in names nobody, and is busy as 'self'", () async {
@@ -436,6 +481,7 @@ void main() {
       expect(server.writes, ['checkIn(e-1, o-1, att-c-2)']);
       expect(bloc.state.busy, {'att-c-2', 'att-c-3'});
 
+      server.listing([one, two]);
       answers[0].complete(two);
       await pumpEventQueue();
       expect(server.writes, [
@@ -445,6 +491,7 @@ void main() {
       expect(bloc.state.busy, {'att-c-3'});
       expect(bloc.state.rows, [one, two]);
 
+      server.listing([one, two, three]);
       answers[1].complete(three);
       await pumpEventQueue();
       expect(server.writes, hasLength(2));
@@ -464,6 +511,7 @@ void main() {
       await pumpEventQueue();
       expect(server.writes, ['checkIn(e-1, o-1, att-c-2)']);
 
+      server.listing([two]);
       answer.complete(two);
       await pumpEventQueue();
       expect(server.writes.last, 'undo(e-1, o-1, c-1)');

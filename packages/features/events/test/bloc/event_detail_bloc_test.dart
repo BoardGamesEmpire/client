@@ -1753,6 +1753,26 @@ void main() {
       );
     });
 
+    test('nothing arrives of a read whose answer the cache failed to '
+        'deliver', () async {
+      // The failure was the answer, so no other is sure to come.
+      when(
+        () => repository.cacheEvent(
+          any(),
+          source: any(named: 'source'),
+          ticket: any(named: 'ticket'),
+        ),
+      ).thenAnswer((_) async {
+        cache.addError(StateError('disk'));
+        await Future<void>.delayed(Duration.zero);
+        return true;
+      });
+      final bloc = await settleOver(_detail(), withDate);
+      await settle();
+      expect(bloc.state, readyWith(reading: false));
+      expect(arriving(bloc), isEmpty);
+    });
+
     test('nothing arrives of a read the cache declined', () async {
       when(
         () => repository.cacheEvent(
@@ -1823,6 +1843,34 @@ void main() {
           detail: _detail(snapshot: withRules),
           occurrencePoliciesArriving: false,
         ),
+      );
+    });
+
+    test('a read whose answer the cache failed to deliver has nothing '
+        'arriving', () async {
+      when(
+        () => repository.cacheEvent(
+          any(),
+          source: any(named: 'source'),
+          ticket: any(named: 'ticket'),
+        ),
+      ).thenAnswer((_) async {
+        cache.addError(StateError('disk'));
+        await Future<void>.delayed(Duration.zero);
+        return true;
+      });
+      when(
+        () => repository.getEvent('e-1'),
+      ).thenAnswer((_) async => withRules);
+      final bloc = build(remote: FakeEventRemote.detail((_) => withRules));
+      addTearDown(bloc.close);
+
+      cache.add(_detail());
+      await settle();
+      await settle();
+      expect(
+        bloc.state,
+        readyWith(reading: false, occurrencePoliciesArriving: false),
       );
     });
 

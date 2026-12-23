@@ -1245,6 +1245,73 @@ void main() {
       expect(action(EventAction.reopenDate), findsOneWidget);
     });
 
+    testWidgets('a refresh pressed while the list is being read ends with its '
+        'own read', (tester) async {
+      final reads = [
+        for (var i = 0; i < 2; i++) Completer<PaginatedResult<EventCheckIn>>(),
+      ];
+      var sent = 0;
+      server.onFetch = (_) => reads[sent++].future;
+      await tester.pumpWidget(harness());
+      await tester.tap(find.text('open'));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      bool refreshing() => tester
+          .widget<BgeRefreshButton>(find.byType(BgeRefreshButton))
+          .refreshing;
+
+      await tester.tap(find.byKey(EventDateScreen.refreshKey));
+      await tester.pump();
+      reads[0].complete(checkInPage([checkInRow('b', name: 'Bea')]));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      expect(sent, 2);
+      expect(refreshing(), isTrue);
+
+      reads[1].complete(checkInPage([checkInRow('c', name: 'Cy')]));
+      await tester.pumpAndSettle();
+      expect(refreshing(), isFalse);
+      expect(find.text('Cy'), findsOneWidget);
+    });
+
+    testWidgets('a live date moved to an end already past reads both again, '
+        'once', (tester) async {
+      holding(_live());
+      final remote = events();
+      await open(tester, remote: remote);
+      expect(remote.detailRequests, hasLength(1));
+
+      server.listing([checkInRow('b', name: 'Bea')]);
+      final moved = EventSnapshot(
+        event: _event,
+        occurrences: [
+          liveUntil(_date(), clock.subtract(const Duration(minutes: 1))),
+        ],
+      );
+      // The server's clock is behind this one's, so it still says live.
+      held = moved;
+      store(seen(moved));
+      await tester.pumpAndSettle();
+      store(seen(moved));
+      await tester.pumpAndSettle();
+
+      expect(remote.detailRequests, hasLength(2));
+      expect(server.reads, hasLength(2));
+      expect(find.text('Bea'), findsOneWidget);
+    });
+
+    testWidgets('a live date whose end is past as the page opens is read '
+        'once', (tester) async {
+      holding(liveUntil(_date(), clock.subtract(const Duration(minutes: 1))));
+      final remote = events();
+      await open(tester, remote: remote);
+      store(cached);
+      await tester.pumpAndSettle();
+
+      expect(remote.detailRequests, hasLength(1));
+      expect(server.reads, hasLength(1));
+    });
+
     testWidgets('a pull reads both again', (tester) async {
       final remote = events();
       await open(tester, remote: remote);

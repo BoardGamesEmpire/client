@@ -36,10 +36,10 @@ import 'package:observability/observability.dart';
 /// that answer can hold the list as it was, so it is thrown away, whenever
 /// it lands, and one is run after it.
 ///
-/// The list is also read again after an answer that says the rows are out
-/// of date, or that doesn't say what happened: the attendee was checked in
-/// already, the check-in was gone, a plain 404, or no usable answer. The
-/// event is the page's to read again (`CheckInOutcome.rereadsEvent`).
+/// The list is read again after every write that was sent, whatever its
+/// answer: that speaks for one person, and others may have come or been
+/// undone meanwhile. The event is the page's to read again
+/// (`CheckInOutcome.rereadsEvent`).
 ///
 /// ## The session
 ///
@@ -154,7 +154,7 @@ class EventCheckInsBloc extends Bloc<EventCheckInsEvent, EventCheckInsState> {
           state.copyWith(
             rows: () => List.unmodifiable(rows.values),
             load: CheckInsLoad.ready,
-            reading: false,
+            reading: _reads.queued,
           ),
         );
       case PagesFetchFailed(:final error, :final stackTrace):
@@ -180,7 +180,11 @@ class EventCheckInsBloc extends Bloc<EventCheckInsEvent, EventCheckInsState> {
         }
         if (_reads.closing || stale()) return;
         emit(
-          state.copyWith(rows: () => null, load: refused, reading: false),
+          state.copyWith(
+            rows: () => null,
+            load: refused,
+            reading: _reads.queued,
+          ),
         );
       case PagesOverran():
         _logger.warn('Check-ins read ran past its own last page');
@@ -196,7 +200,7 @@ class EventCheckInsBloc extends Bloc<EventCheckInsEvent, EventCheckInsState> {
   /// Ends a read as failed, keeping the rows.
   void _readFailed(Emitter<EventCheckInsState> emit) {
     if (_reads.closing) return;
-    emit(state.copyWith(load: CheckInsLoad.failed, reading: false));
+    emit(state.copyWith(load: CheckInsLoad.failed, reading: _reads.queued));
   }
 
   Future<void> _onCheckInRequested(
@@ -270,7 +274,7 @@ class EventCheckInsBloc extends Bloc<EventCheckInsEvent, EventCheckInsState> {
       (_) => _attempt(write, send, already: already, onAlready: onAlready),
     );
     _lastWrite = turn;
-    final (:result, :error, :change, :sent, :readAgain) = await turn;
+    final (:result, :error, :change, :sent) = await turn;
     if (_reads.closing) return;
 
     if (sent) _answered++;
@@ -284,11 +288,8 @@ class EventCheckInsBloc extends Bloc<EventCheckInsEvent, EventCheckInsState> {
           : List.unmodifiable(change(rows)),
     );
 
-    // One that is out now is stale, and this marks the read after it. With
-    // no rows yet, the answer alone can't be shown.
-    if (sent && (readAgain || _reads.reading || rows == null)) {
-      await _read(emit);
-    }
+    // One that is out now is stale, and this marks the read after it.
+    if (sent) await _read(emit);
   }
 
   /// Sends [send] once the session is confirmed, and answers how it ended.
@@ -304,13 +305,11 @@ class EventCheckInsBloc extends Bloc<EventCheckInsEvent, EventCheckInsState> {
       Object? error,
       _RowsChange? change,
       bool sent = true,
-      bool readAgain = false,
     }) => (
       result: result,
       error: error,
       change: change,
       sent: sent,
-      readAgain: readAgain,
     );
 
     final request = switch (write) {
@@ -327,17 +326,17 @@ class EventCheckInsBloc extends Bloc<EventCheckInsEvent, EventCheckInsState> {
     } on EventWriteConflictException catch (error) {
       _logger.info('$request refused as things stand', error: error);
       return error.code == already
-          ? ended(EventActionResult.done, change: onAlready, readAgain: true)
+          ? ended(EventActionResult.done, change: onAlready)
           : ended(EventActionResult.changed, error: error);
     } on EventWriteRefusedException catch (error) {
       _logger.info('$request refused', error: error);
       return ended(EventActionResult.refused, error: error);
     } on EventRemoteNotFoundException catch (error) {
       _logger.info('$request found something gone', error: error);
-      return ended(EventActionResult.failed, error: error, readAgain: true);
+      return ended(EventActionResult.failed, error: error);
     } on Object catch (error, stackTrace) {
       _logger.warn('$request failed', error: error, stackTrace: stackTrace);
-      return ended(EventActionResult.failed, error: error, readAgain: true);
+      return ended(EventActionResult.failed, error: error);
     }
   }
 
@@ -392,12 +391,11 @@ class EventCheckInsBloc extends Bloc<EventCheckInsEvent, EventCheckInsState> {
 /// What a write's answer makes of the rows.
 typedef _RowsChange = List<EventCheckIn> Function(List<EventCheckIn> rows);
 
-/// How a write ended: whether it was sent, what its answer makes of the rows,
-/// and whether the list is to be read again.
+/// How a write ended: whether it was sent, and what its answer makes of the
+/// rows.
 typedef _Ended = ({
   EventActionResult result,
   Object? error,
   _RowsChange? change,
   bool sent,
-  bool readAgain,
 });

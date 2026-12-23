@@ -294,9 +294,10 @@ says when check-in opens.
 Every write is online-only and is checked again as its dialog closes
 (`checkDateWrite` for the date, the same order for a check-in). The page
 doesn't poll: it reads both again on a pull or its refresh button, and once as
-the date's `endsAt` passes. A write reads again what it changed, the event
-after a check-in too, even once the page has been left, since the first one
-makes the date live. An event that isn't on the server yet has no *Check-in*,
+the date's `endsAt` passes. A write reads again what it changed: the event
+after a date write, and the list and the event after a check-in or an undo,
+since the first check-in makes the date live. The event is read even once the
+page has been left. An event that isn't on the server yet has no *Check-in*,
 and its date's page, reached by address, reads nothing and says so.
 
 ## Creating an event

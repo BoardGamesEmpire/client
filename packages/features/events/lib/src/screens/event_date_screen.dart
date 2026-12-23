@@ -66,8 +66,8 @@ import 'package:ui_tokens/ui_tokens.dart';
 /// The page doesn't poll. Both reads run again on a pull or the refresh
 /// button, and as the date's `endsAt` passes, since a date ends by itself
 /// with no word from the server. The event is read again after every write
-/// that reached the server, and the list after one whose answer says it is
-/// out of date (`EventCheckInsBloc`). Only a read the viewer asked for is
+/// that reached the server, and the list after every check-in and undo that
+/// did (`EventCheckInsBloc`). Only a read the viewer asked for is
 /// narrated over the page: the banner would move the list under a host who
 /// has scrolled it.
 ///
@@ -507,6 +507,9 @@ class _EventDateViewState extends State<_EventDateView>
   /// behind this one's isn't asked over and over.
   DateTime? _readAtEnd;
 
+  /// Whether the event has shown the date yet.
+  bool _dateSeen = false;
+
   /// Whether a refresh the viewer asked for is running.
   bool _refreshing = false;
 
@@ -562,17 +565,26 @@ class _EventDateViewState extends State<_EventDateView>
     _keepFocus();
     // The page reads the clock again as it builds.
     setState(() {});
+    _readOnceEnded();
+  }
 
+  /// Reads both again where a live date's `endsAt` has passed, once for each
+  /// `endsAt`. One already past as the page first shows the date needs no
+  /// more than the reads the page opens with.
+  void _readOnceEnded() {
     final date = _dateOf(_detail.state, widget.occurrenceId);
-    final endsAt = date?.endsAt;
-    if (date == null ||
-        endsAt == null ||
+    if (date == null) return;
+    final opening = !_dateSeen;
+    _dateSeen = true;
+    final endsAt = date.endsAt;
+    if (endsAt == null ||
         endsAt == _readAtEnd ||
         date.liveState != OccurrenceLiveState.live ||
         widget.now().isBefore(endsAt)) {
       return;
     }
     _readAtEnd = endsAt;
+    if (opening) return;
     unawaited(widget.readEventAgain());
     _checkIns.add(const CheckInsLoadRequested());
   }
@@ -645,6 +657,8 @@ class _EventDateViewState extends State<_EventDateView>
   void _onDetail(BuildContext context, EventDetailState state) {
     _keepFocus();
     _arm();
+    // The timer waits only for an end still to come.
+    _readOnceEnded();
   }
 
   void _onAction(BuildContext context, EventActionsState state) {
