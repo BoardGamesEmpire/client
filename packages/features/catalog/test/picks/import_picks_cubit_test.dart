@@ -74,7 +74,6 @@ void main() {
     expect(cubit.state.selecting, isFalse);
     expect(cubit.state.picks, isEmpty);
     expect(cubit.state.folded, isEmpty);
-    expect(cubit.state.atLimit, isFalse);
   });
 
   test('pickKey is the source id with the external id', () {
@@ -144,32 +143,85 @@ void main() {
     expect(cubit.state.picks, isEmpty);
   });
 
-  test('the 11th pick is atLimit, and unpicking one makes room', () {
+  test('an 11th game can be picked', () {
     final games = [for (var i = 0; i < 11; i++) pickable('g$i')];
     cubit.startSelecting();
-    for (final game in games.take(10)) {
+
+    for (final game in games) {
       expect(cubit.toggle(game), ImportPickOutcome.picked);
     }
-    expect(cubit.state.atLimit, isTrue);
 
-    expect(cubit.toggle(games[10]), ImportPickOutcome.atLimit);
-    expect(cubit.state.picks.length, ImportPicksCubit.maxPicks);
-    expect(cubit.state.atLimit, isTrue);
-    expect(cubit.state.isPicked(games[10]), isFalse);
-
-    expect(cubit.toggle(games[0]), ImportPickOutcome.unpicked);
-    expect(cubit.state.atLimit, isFalse);
-    expect(cubit.toggle(games[10]), ImportPickOutcome.picked);
-    expect(cubit.state.picks.length, ImportPicksCubit.maxPicks);
+    expect(cubit.state.picks, games);
   });
 
-  test('a pick at the limit can still be unpicked', () {
-    final games = [for (var i = 0; i < 10; i++) pickable('g$i')];
-    cubit.startSelecting();
-    games.forEach(cubit.toggle);
+  group('folding the unread', () {
+    /// Picks [count] games, `g0` on.
+    List<GameSearchSourceHit> pickAll(int count) {
+      final games = [for (var i = 0; i < count; i++) pickable('g$i')];
+      cubit.startSelecting();
+      games.forEach(cubit.toggle);
+      return games;
+    }
 
-    expect(cubit.toggle(games.last), ImportPickOutcome.unpicked);
-    expect(cubit.state.picks.length, 9);
+    test('a checklist is asked for once it has been made, and not before', () {
+      final games = pickAll(1);
+      expect(cubit.hasChecklist(games.single), isFalse);
+
+      cubit.checklistFor(games.single);
+
+      expect(cubit.hasChecklist(games.single), isTrue);
+    });
+
+    test('ten picks are left open', () {
+      pickAll(sectionsOpenUpTo);
+
+      cubit.foldUnread();
+
+      expect(cubit.state.folded, isEmpty);
+    });
+
+    test('with eleven, each pick with no checklist is folded, and none is '
+        'read', () {
+      final games = pickAll(sectionsOpenUpTo + 1);
+      cubit
+        ..checklistFor(games[0])
+        ..foldUnread();
+
+      expect(cubit.state.folded, {
+        for (final game in games.skip(1)) game.pickKey,
+      });
+      expect(made, hasLength(1));
+    });
+
+    test('a kept checklist is one already asked for', () async {
+      final games = pickAll(sectionsOpenUpTo + 1);
+      cubit.checklistFor(games[0]);
+      await pumpEventQueue();
+
+      // Unpicked and picked again, which keeps what was read.
+      cubit
+        ..toggle(games[0])
+        ..toggle(games[0])
+        ..foldUnread();
+
+      expect(cubit.state.folded, isNot(contains(games[0].pickKey)));
+    });
+
+    // With no more than ten, the pop-up reads every pick as it opens, so its
+    // sections start open again.
+    test('back to ten picks, what it folded is unfolded, and what the user '
+        'folded stays', () {
+      final games = pickAll(sectionsOpenUpTo + 2);
+      cubit
+        ..foldUnread()
+        ..setFolded(games[1].pickKey, folded: false)
+        ..setFolded(games[1].pickKey, folded: true)
+        ..toggle(games[10])
+        ..toggle(games[11])
+        ..foldUnread();
+
+      expect(cubit.state.folded, {games[1].pickKey});
+    });
   });
 
   test('toggle outside Select mode does nothing', () {

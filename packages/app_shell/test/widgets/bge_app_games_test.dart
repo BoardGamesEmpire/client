@@ -1300,7 +1300,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(seafarers);
       await tester.pumpAndSettle();
-      expect(find.text('1 of 10 picked'), findsOneWidget);
+      expect(find.text('1 picked'), findsOneWidget);
       await tester.tap(find.text('Import 1 game'));
       await tester.pumpAndSettle();
       expect(find.text('1 picked game'), findsOneWidget);
@@ -1356,7 +1356,7 @@ void main() {
       expect(find.byKey(GameSearchScreen.fieldKey), findsOneWidget);
       expect(find.text('1 picked game', skipOffstage: false), findsNothing);
       // The picks went with the pop-up, and Select mode with them.
-      expect(find.text('1 of 10 picked'), findsNothing);
+      expect(find.text('1 picked'), findsNothing);
       expect(tester.widget<FilterChip>(select).selected, isFalse);
       expect(tester.takeException(), isNull);
     });
@@ -1376,7 +1376,7 @@ void main() {
       expect(games.polls, 0);
       expect(find.byType(GameDetailScreen), findsNothing);
       expect(find.byType(GameSearchScreen), findsOneWidget);
-      expect(find.text('1 of 10 picked'), findsNothing);
+      expect(find.text('1 picked'), findsNothing);
       expect(tester.widget<FilterChip>(select).selected, isFalse);
       expect(tester.takeException(), isNull);
     });
@@ -1390,7 +1390,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('1 picked game'), findsNothing);
-      expect(find.text('1 of 10 picked'), findsOneWidget);
+      expect(find.text('1 picked'), findsOneWidget);
       expect(games.importedExpansions, isEmpty);
     });
   });

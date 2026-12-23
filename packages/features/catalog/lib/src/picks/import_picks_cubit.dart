@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:collection';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:game_catalog/src/bloc/game_search_state.dart';
 import 'package:game_catalog/src/expansions/expansion_checklist_cubit.dart';
@@ -15,9 +16,6 @@ enum ImportPickOutcome {
   /// The game was picked and no longer is.
   unpicked,
 
-  /// The game wasn't picked: [ImportPicksCubit.maxPicks] already are.
-  atLimit,
-
   /// The game can't be picked: the server holds it, or the screen isn't in
   /// Select mode. A game already picked is never this in Select mode: it
   /// unpicks, held or not.
@@ -25,8 +23,8 @@ enum ImportPickOutcome {
 }
 
 /// The search screen's Select mode: the results picked for import, kept
-/// across searches, with each pick's expansions and the pop-up sections the
-/// user folded (#595).
+/// across searches, with each pick's expansions and which of the pop-up's
+/// sections are folded (#595).
 ///
 /// The screen provides it, so it lives as long as the screen. It doesn't know
 /// queries: a pick stays until it is unpicked, cleared, or the imports start,
@@ -40,10 +38,13 @@ enum ImportPickOutcome {
 ///
 /// ## Reading the expansions
 ///
-/// Opening the pop-up asks for every pick's expansions at once, up to
-/// [maxPicks] reads, each of which the server passes on to a DataGateway. The
-/// server allows 20 such reads a minute, and a DataGateway limits its own
-/// requests. So the reads are few and spaced:
+/// Each read is passed on by the server to a DataGateway. The server allows
+/// 20 such reads a minute, and a DataGateway limits its own requests, while
+/// any number of games can be picked. So opening the pop-up asks for every
+/// pick's expansions at once only up to [sectionsOpenUpTo] picks. With more,
+/// [foldUnread] folds their sections, and a game's expansions are asked for
+/// the first time its section is unfolded: a game never unfolded imports
+/// alone (#1047). And the reads are few and spaced:
 ///
 /// - **At most [maxReads] run at once,** in the order asked for. A checklist
 ///   waiting its turn shows as loading, and one whose pick leaves before its
@@ -62,9 +63,6 @@ class ImportPicksCubit extends Cubit<ImportPicksState> {
   ImportPicksCubit({required this._newChecklist})
     : super(const ImportPicksState());
 
-  /// How many games can be picked at once.
-  static const int maxPicks = maxImportPicks;
-
   /// How many expansion reads run at once: see "Reading the expansions".
   static const int maxReads = 3;
 
@@ -80,6 +78,10 @@ class ImportPicksCubit extends Cubit<ImportPicksState> {
   /// time they are picked.
   final Set<ImportPickKey> _kept = {};
 
+  /// The sections [foldUnread] folded, that the user hasn't folded or
+  /// unfolded since.
+  final Set<ImportPickKey> _foldedUnread = {};
+
   /// The checklists whose read waits for one of the [maxReads] running.
   final Queue<ExpansionChecklistCubit> _waiting = Queue();
 
@@ -94,6 +96,7 @@ class ImportPicksCubit extends Cubit<ImportPicksState> {
 
   /// Leaves Select mode, dropping the picks.
   void stopSelecting() {
+    _foldedUnread.clear();
     _leaveChecklists();
     emit(const ImportPicksState());
   }
@@ -107,6 +110,7 @@ class ImportPicksCubit extends Cubit<ImportPicksState> {
     if (!state.selecting) return ImportPickOutcome.notPickable;
     final key = hit.pickKey;
     if (state.isPicked(hit)) {
+      _foldedUnread.remove(key);
       _leaveChecklist(key);
       emit(
         ImportPicksState(
@@ -121,7 +125,6 @@ class ImportPicksCubit extends Cubit<ImportPicksState> {
       return ImportPickOutcome.unpicked;
     }
     if (hit.hit.isOnServer) return ImportPickOutcome.notPickable;
-    if (state.atLimit) return ImportPickOutcome.atLimit;
     emit(
       ImportPicksState(
         selecting: true,
@@ -134,6 +137,7 @@ class ImportPicksCubit extends Cubit<ImportPicksState> {
 
   /// Drops the picks, staying in Select mode.
   void clear() {
+    _foldedUnread.clear();
     _leaveChecklists();
     emit(const ImportPicksState(selecting: true));
   }
@@ -167,6 +171,39 @@ class ImportPicksCubit extends Cubit<ImportPicksState> {
     return checklist;
   }
 
+  /// Whether [pick]'s checklist has been asked for.
+  bool hasChecklist(GameSearchSourceHit pick) =>
+      _checklists.containsKey(pick.pickKey);
+
+  /// Folds each pick whose expansions haven't been asked for, where there are
+  /// more than [sectionsOpenUpTo]. Called before the pop-up opens.
+  ///
+  /// With no more than that, the pop-up reads every pick as it opens, so the
+  /// sections this folded before are unfolded again. A fold the user made
+  /// stays.
+  void foldUnread() {
+    final Set<ImportPickKey> folded;
+    if (state.picks.length > sectionsOpenUpTo) {
+      final unread = {
+        for (final pick in state.picks)
+          if (!hasChecklist(pick)) pick.pickKey,
+      };
+      _foldedUnread.addAll(unread.difference(state.folded));
+      folded = state.folded.union(unread);
+    } else {
+      folded = state.folded.difference(_foldedUnread);
+      _foldedUnread.clear();
+    }
+    if (setEquals(folded, state.folded)) return;
+    emit(
+      ImportPicksState(
+        selecting: state.selecting,
+        picks: state.picks,
+        folded: folded,
+      ),
+    );
+  }
+
   /// Sends the reads waiting, while fewer than [maxReads] run.
   void _readNext() {
     while (_reads < maxReads && _waiting.isNotEmpty) {
@@ -194,6 +231,7 @@ class ImportPicksCubit extends Cubit<ImportPicksState> {
   /// Folds or unfolds the pop-up's section of a picked game.
   void setFolded(ImportPickKey key, {required bool folded}) {
     if (!state.picks.any((pick) => pick.pickKey == key)) return;
+    _foldedUnread.remove(key);
     if (state.folded.contains(key) == folded) return;
     emit(
       ImportPicksState(

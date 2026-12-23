@@ -454,22 +454,22 @@ the server came to hold its game is the exception: its row, or the server's own
 row that a later search shows in its place, stays checked, the next tap unpicks
 it, and only the tap after that opens its quick look. A picked row is one
 checked node: the row's own semantics carry the checked state and the checkbox
-is decoration, so a screen reader meets one control per row, not two. The cap is
-said, not enforced by disabling: a live note in the bar says the limit is
-reached, and each unpicked row's hint says the cap while the row keeps its tap,
-so nothing a user is on goes dead and the checkbox is never drawn disabled. The
-bar (the count, Import N, Clear, Cancel) is the last child of the page's
-always-built footer, one tree whether or not anything is picked, and neither
-control is hidden at no picks. The footer's live lines, the bar's own note of
-the cap among them, come before its controls: a footer taller than its cap
-scrolls, and Android hears no live region out of its view. At no picks Clear,
+is decoration, so a screen reader meets one control per row, not two. There is
+no cap on how many can be picked (#1047), and a checkbox is never drawn
+disabled. The bar (the count, Import N, Clear, Cancel) is the last child of the
+page's always-built footer, one tree whether or not anything is picked, and
+neither control is hidden at no picks. The footer's live lines come before the
+bar's controls: a footer taller than its cap scrolls, and Android hears no live
+region out of its view. At no picks Clear,
 whose own press empties them, goes inert through `BgeInertButton` and keeps the
 focus its press had, and Import goes inert with it: a screen reader's tap on
 Clear or on a row moves no input focus, so the picks can empty while Import has
 it (§5). A pop-up that reviews the picks folds each game's expansions under a
 `CatalogFoldSection` heading, rather than a new fold per screen; a game with no
 checklist to show, one whose checklist the server refuses among them, is a plain
-title. A row keeps its long words whole at a large text size by putting the
+title. With more than ten picks the sections start folded, and a game's
+expansions are read, a request each, only once its section is first unfolded
+(#1047). A row keeps its long words whole at a large text size by putting the
 thumbnail, with the checkbox at the other end, over the words
 (`CatalogGameRow`): every row of the list together, picked or not, by the list's
 width.

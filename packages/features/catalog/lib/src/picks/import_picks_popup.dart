@@ -6,6 +6,7 @@ import 'package:game_catalog/l10n/game_catalog_localizations.dart';
 import 'package:game_catalog/src/bloc/game_import_bloc.dart';
 import 'package:game_catalog/src/bloc/game_import_event.dart';
 import 'package:game_catalog/src/bloc/game_import_state.dart';
+import 'package:game_catalog/src/bloc/game_search_state.dart';
 import 'package:game_catalog/src/expansions/expansion_checklist.dart';
 import 'package:game_catalog/src/expansions/expansion_checklist_cubit.dart';
 import 'package:game_catalog/src/expansions/expansion_checklist_state.dart';
@@ -23,12 +24,13 @@ import 'package:ui_tokens/ui_tokens.dart';
 /// (#595), through [showBgePopup]: a sheet on a phone and a dialog on a wider
 /// window, on the root navigator. See [ImportPicksPopup] for what it shows.
 ///
-/// It lists [picks]' games as they are when it opens.
-/// [mayChooseExpansions] is whether the session may ask the DataGateways,
-/// read by the caller as the pop-up opens: with it each game has its
-/// checklist of expansions, [picks]' own, so one ticked here is still ticked
-/// when the pop-up opens again. [sourceNames] names the DataGateways for
-/// those checklists.
+/// It lists [picks]' games as they are when it opens, and first has [picks]
+/// fold the unread ones where there are many
+/// ([ImportPicksCubit.foldUnread]). [mayChooseExpansions] is whether the
+/// session may ask the DataGateways, read by the caller as the pop-up opens:
+/// with it each game has its checklist of expansions, [picks]' own, so one
+/// ticked here is still ticked when the pop-up opens again. [sourceNames]
+/// names the DataGateways for those checklists.
 ///
 /// [onOpen] opens a game an import has made, from the pop-up's context: the
 /// page arrives over the pop-up, which removes itself once it has. Null
@@ -50,21 +52,24 @@ Future<void> showImportPicksPopup(
   required void Function(BuildContext popup, String gameId)? onOpen,
   required void Function(Map<ImportPickKey, String> importedGameIds) onFinished,
   ImportBatchPoller Function()? newPoller,
-}) => showBgePopup<void>(
-  context,
-  semanticLabel: GameCatalogLocalizations.of(
+}) {
+  picks.foldUnread();
+  return showBgePopup<void>(
     context,
-  ).catalogPicksPopupLabel(picks.state.picks.length),
-  builder: (_) => ImportPicksPopup(
-    picks: picks,
-    remote: remote,
-    mayChooseExpansions: mayChooseExpansions,
-    sourceNames: sourceNames,
-    onOpen: onOpen,
-    onFinished: onFinished,
-    newPoller: newPoller,
-  ),
-);
+    semanticLabel: GameCatalogLocalizations.of(
+      context,
+    ).catalogPicksPopupLabel(picks.state.picks.length),
+    builder: (_) => ImportPicksPopup(
+      picks: picks,
+      remote: remote,
+      mayChooseExpansions: mayChooseExpansions,
+      sourceNames: sourceNames,
+      onOpen: onOpen,
+      onFinished: onFinished,
+      newPoller: newPoller,
+    ),
+  );
+}
 
 /// The games picked on the search screen, each under a heading of its own,
 /// with one button that imports them all, and then how each import goes
@@ -85,6 +90,11 @@ Future<void> showImportPicksPopup(
 /// back ([CatalogFoldSection]), open at first, so a user ticks one game's
 /// expansions, folds it and moves to the next. A screen reader hears the
 /// heading with how many expansions it lists, once they have been read.
+///
+/// With more than [sectionsOpenUpTo] games the sections start folded
+/// instead, and a game's checklist is asked for, and so read, only once its
+/// section is first unfolded (#1047). Until then its heading says its title
+/// alone, and it imports without expansions.
 ///
 /// The checklists and the folds are the [ImportPicksCubit]'s, so they are
 /// there again, with nothing read again, when a pop-up closed before Import
@@ -215,13 +225,8 @@ class ImportPicksPopup extends StatefulWidget {
   State<ImportPicksPopup> createState() => _ImportPicksPopupState();
 }
 
-/// One game the pop-up lists: a pick, as it was when the pop-up opened,
-/// with its expansions to choose from, or none where they aren't read.
-typedef _Listed = ({
-  ImportPickKey key,
-  String title,
-  ExpansionChecklistCubit? checklist,
-});
+/// One game the pop-up lists: a pick, as it was when the pop-up opened.
+typedef _Listed = ({ImportPickKey key, GameSearchSourceHit pick});
 
 /// One game's import, once Import has been pressed, with its expansions'
 /// titles as its checklist had them then, for the progress's rows, and the
@@ -239,9 +244,12 @@ typedef _Tally = ({int total, int done, int imported, int incomplete});
 
 class _ImportPicksPopupState extends State<ImportPicksPopup> {
   /// The games listed, in the order picked. Read once, as the pop-up opens:
-  /// what the pop-up lists and imports doesn't change under the user, and
-  /// the checklists are asked for only while their games are picked.
+  /// what the pop-up lists and imports doesn't change under the user.
   late final List<_Listed> _games;
+
+  /// The checklist of each game asked for so far: every game's at once, or,
+  /// past [sectionsOpenUpTo] games, each as its section is first unfolded.
+  final Map<ImportPickKey, ExpansionChecklistCubit> _checklists = {};
 
   /// What redraws the pop-up: the picks' folds and each checklist's ticks
   /// while choosing, and each import's state after.
@@ -279,27 +287,52 @@ class _ImportPicksPopupState extends State<ImportPicksPopup> {
     super.initState();
     final picks = widget.picks;
     _games = [
-      for (final pick in picks.state.picks)
-        (
-          key: pick.pickKey,
-          title: pick.hit.title,
-          checklist: widget.mayChooseExpansions
-              ? picks.checklistFor(pick)
-              : null,
-        ),
+      for (final pick in picks.state.picks) (key: pick.pickKey, pick: pick),
     ];
-    _subscriptions.add(picks.stream.listen(_redraw));
+    _subscriptions.add(
+      picks.stream.listen((state) {
+        // A section unfolded since asks for its checklist.
+        if (_imports == null) _askForShown();
+        _redraw(state);
+      }),
+    );
+    _askForShown();
+  }
+
+  /// Asks for the checklist of each game that shows one: every game's with no
+  /// more than [sectionsOpenUpTo], and otherwise those asked for before and
+  /// those unfolded.
+  void _askForShown() {
+    final picks = widget.picks;
+    if (!widget.mayChooseExpansions || picks.isClosed) return;
+    final many = _games.length > sectionsOpenUpTo;
     for (final game in _games) {
-      final checklist = game.checklist;
-      if (checklist != null) {
-        _subscriptions.add(
-          checklist.stream.listen((state) {
-            if (state is ExpansionChecklistRefused) _parkFocusFrom(game.key);
-            _redraw(state);
-          }),
-        );
+      if (_checklists.containsKey(game.key)) continue;
+      // Before the pick is looked up, which goes through them all: with any
+      // number of games, most are folded and unread.
+      if (many &&
+          picks.state.folded.contains(game.key) &&
+          !picks.hasChecklist(game.pick)) {
+        continue;
       }
+      if (!picks.state.isPicked(game.pick)) continue;
+      _ask(game);
     }
+  }
+
+  /// Asks the picks for [game]'s checklist, which reads its expansions the
+  /// first time, and follows it.
+  void _ask(_Listed game) {
+    final checklist = widget.picks.checklistFor(game.pick);
+    _checklists[game.key] = checklist;
+    _subscriptions.add(
+      checklist.stream.listen((state) {
+        if (state is ExpansionChecklistRefused) _parkFocusFrom(game.key);
+        _redraw(state);
+      }),
+    );
+    // Refused at once, by a grant already refused, before it could be heard.
+    if (checklist.state is ExpansionChecklistRefused) _parkFocusFrom(game.key);
   }
 
   @override
@@ -379,7 +412,7 @@ class _ImportPicksPopupState extends State<ImportPicksPopup> {
         widget.newPoller?.call() ?? ImportBatchPoller(remote: widget.remote);
     final imports = <ImportPickKey, _Import>{};
     for (final game in _games) {
-      final checklist = game.checklist;
+      final checklist = _checklists[game.key];
       final bloc = GameImportBloc(
         remote: widget.remote,
         gatewayId: game.key.gatewayId,
@@ -594,12 +627,13 @@ class _ImportPicksPopupState extends State<ImportPicksPopup> {
     required bool folded,
   }) {
     final import = _imports?[game.key];
-    final checklist = game.checklist;
+    final checklist = _checklists[game.key];
+    final title = game.pick.hit.title;
     final inset = EdgeInsets.symmetric(horizontal: tokens.spaceMd);
 
     if (import != null) {
       return CatalogFoldSection(
-        title: game.title,
+        title: title,
         folded: folded,
         onFoldedChanged: (value) => _setFolded(game.key, folded: value),
         child: Padding(
@@ -607,7 +641,7 @@ class _ImportPicksPopupState extends State<ImportPicksPopup> {
           child: BlocProvider<GameImportBloc>.value(
             value: import.bloc,
             child: GameImportProgress(
-              requestedTitle: game.title,
+              requestedTitle: title,
               titlesByExternalId: import.titles,
               // Folding takes the progress down, with the import still
               // running.
@@ -624,37 +658,38 @@ class _ImportPicksPopupState extends State<ImportPicksPopup> {
       );
     }
 
-    if (checklist == null || checklist.state is ExpansionChecklistRefused) {
+    if (!widget.mayChooseExpansions ||
+        checklist?.state is ExpansionChecklistRefused) {
       // As a fold's heading is drawn, with nothing to press.
       return ListTile(
-        title: Text(
-          game.title,
-          style: Theme.of(context).textTheme.titleSmall,
-        ),
+        title: Text(title, style: Theme.of(context).textTheme.titleSmall),
       );
     }
 
-    final count = _expansionCount(checklist);
+    // Not asked for yet: its section is folded, and unfolding it asks.
+    final count = checklist == null ? null : _expansionCount(checklist);
     return CatalogFoldSection(
-      title: game.title,
+      title: title,
       spokenTitle: count == null
           ? null
-          : l10n.catalogPicksSectionSpoken(game.title, count),
+          : l10n.catalogPicksSectionSpoken(title, count),
       folded: folded,
       onFoldedChanged: (value) => _setFolded(game.key, folded: value),
-      child: Padding(
-        padding: inset,
-        child: BlocProvider<ExpansionChecklistCubit>.value(
-          value: checklist,
-          child: ExpansionChecklist(
-            sourceNames: widget.sourceNames,
-            // The section's heading is the game's, and each Select all says
-            // whose expansions it ticks.
-            showHeading: false,
-            subject: game.title,
-          ),
-        ),
-      ),
+      child: checklist == null
+          ? const SizedBox.shrink()
+          : Padding(
+              padding: inset,
+              child: BlocProvider<ExpansionChecklistCubit>.value(
+                value: checklist,
+                child: ExpansionChecklist(
+                  sourceNames: widget.sourceNames,
+                  // The section's heading is the game's, and each Select all
+                  // says whose expansions it ticks.
+                  showHeading: false,
+                  subject: title,
+                ),
+              ),
+            ),
     );
   }
 
@@ -666,7 +701,8 @@ class _ImportPicksPopupState extends State<ImportPicksPopup> {
     final expansions = _games.fold<int>(
       0,
       (count, game) =>
-          count + (game.checklist?.tickedIn(game.key.gatewayId).length ?? 0),
+          count +
+          (_checklists[game.key]?.tickedIn(game.key.gatewayId).length ?? 0),
     );
     final label = expansions == 0
         ? l10n.catalogPicksImport(_games.length)

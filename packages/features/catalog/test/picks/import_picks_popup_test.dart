@@ -87,11 +87,15 @@ void main() {
   /// The list pollers the pop-ups made, one for each press of Import.
   late List<ImportBatchPoller> pollers;
 
+  /// What the checklists' refusals are recorded on.
+  late DataGatewaySearchGrant grant;
+
   setUp(() {
     remote = FakeGamesRemote();
     finished = [];
     page = [];
     pollers = [];
+    grant = DataGatewaySearchGrant();
     picks = ImportPicksCubit(
       newChecklist: (pick) => ExpansionChecklistCubit(
         remote: remote,
@@ -100,6 +104,7 @@ void main() {
           externalId: pick.hit.externalId,
         ),
         tickOnServer: false,
+        grant: grant,
       ),
     )..startSelecting();
   });
@@ -715,6 +720,155 @@ void main() {
     });
   });
 
+  group('past ten picks', () {
+    final games = [
+      for (var n = 0; n <= sectionsOpenUpTo; n++) _game('$n', 'Game $n'),
+    ];
+
+    /// The games whose expansions have been asked for, in order.
+    List<String> readFor() => [
+      for (final target in remote.expansionTargets)
+        (target as DataGatewayExpansionsTarget).externalId,
+    ];
+
+    bool isExpanded(WidgetTester tester, GameSearchSourceHit game) =>
+        tester
+            .getSemantics(heading(game))
+            .getSemanticsData()
+            .flagsCollection
+            .isExpanded ==
+        Tristate.isTrue;
+
+    testWidgets('ten picks open unfolded and read ten', (tester) async {
+      final handle = tester.ensureSemantics();
+      expansions(count: 1);
+      pick(games.take(sectionsOpenUpTo).toList());
+      await open(tester);
+
+      expect(readFor(), hasLength(sectionsOpenUpTo));
+      for (final game in games.take(sectionsOpenUpTo)) {
+        expect(isExpanded(tester, game), isTrue);
+      }
+      handle.dispose();
+    });
+
+    testWidgets('eleven picks start folded and read nothing', (tester) async {
+      final handle = tester.ensureSemantics();
+      expansions(count: 1);
+      pick(games);
+      await open(tester);
+
+      expect(readFor(), isEmpty);
+      for (final game in games) {
+        expect(isExpanded(tester, game), isFalse);
+        // Nothing read, so no count to say.
+        expect(
+          tester.getSemantics(heading(game)).getSemanticsData().label,
+          game.hit.title,
+        );
+      }
+      expect(find.byType(ExpansionChecklist), findsNothing);
+      expect(importLabel(tester), 'Import 11 games');
+      handle.dispose();
+    });
+
+    testWidgets('unfolding one of eleven reads that one, once', (tester) async {
+      final handle = tester.ensureSemantics();
+      expansions();
+      pick(games);
+      await open(tester);
+
+      await pressHeading(tester, games[3]);
+
+      expect(readFor(), ['3']);
+      expect(row('3-1'), findsOneWidget);
+      expect(
+        tester.getSemantics(heading(games[3])).getSemanticsData().label,
+        'Game 3, 2 expansions',
+      );
+
+      await pressHeading(tester, games[3]);
+      await pressHeading(tester, games[3]);
+
+      expect(readFor(), ['3']);
+      handle.dispose();
+    });
+
+    testWidgets('closing and opening again keeps the unfolded one open and '
+        'reads nothing', (tester) async {
+      final handle = tester.ensureSemantics();
+      expansions();
+      pick(games);
+      await open(tester);
+      await pressHeading(tester, games[3]);
+      await tick(tester, '3-2');
+
+      await close(tester);
+      await reopen(tester);
+
+      expect(readFor(), ['3']);
+      expect(isExpanded(tester, games[3]), isTrue);
+      expect(ticked(tester, '3-2'), isTrue);
+      expect(isExpanded(tester, games[2]), isFalse);
+      handle.dispose();
+    });
+
+    testWidgets('a game never unfolded imports alone', (tester) async {
+      expansions();
+      queues();
+      pick(games);
+      await open(tester);
+      await pressHeading(tester, games[3]);
+      await tick(tester, '3-2');
+      expect(importLabel(tester), 'Import 11 games and 1 expansion');
+
+      await pressImport(tester);
+
+      expect(remote.importedExpansions, [
+        for (var n = 0; n <= sectionsOpenUpTo; n++) [if (n == 3) '3-2'],
+      ]);
+      expect(readFor(), ['3']);
+
+      await close(tester);
+      await tester.pump(const Duration(seconds: 4));
+    });
+
+    // Once the server has refused one read, the grant refuses the next
+    // without a request, at once: the heading goes as it is pressed.
+    testWidgets('unfolding a game that is refused at once keeps focus on the '
+        'pop-up', (tester) async {
+      remote.onFetchExpansions = (_) async =>
+          throw const GamesForbiddenException('403');
+      pick(games);
+      await open(tester);
+      await pressHeading(tester, games[0]);
+      expect(heading(games[0]), findsNothing);
+
+      // A heading focus would otherwise fall back to.
+      Focus.of(
+        tester.element(
+          find.descendant(of: heading(games[1]), matching: find.text('Game 1')),
+        ),
+      ).requestFocus();
+      await tester.pump();
+      Focus.of(
+        tester.element(
+          find.descendant(of: heading(games[2]), matching: find.text('Game 2')),
+        ),
+      ).requestFocus();
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+
+      expect(heading(games[2]), findsNothing);
+      expect(readFor(), ['0'], reason: 'refused without a request');
+      expect(
+        FocusManager.instance.primaryFocus,
+        same(FocusScope.of(tester.element(find.byType(ImportPicksPopup)))),
+      );
+    });
+  });
+
   group('importing', () {
     testWidgets('starts one import for each pick, with its own correlation '
         'id and its own expansions', (tester) async {
@@ -989,8 +1143,7 @@ void main() {
     ) async {
       queues();
       final games = [
-        for (var n = 0; n < ImportPicksCubit.maxPicks; n++)
-          _game('x_$n', 'Game $n'),
+        for (var n = 0; n < sectionsOpenUpTo; n++) _game('x_$n', 'Game $n'),
       ];
       pick(games);
       page = [
@@ -1484,8 +1637,7 @@ void main() {
     ) async {
       queues();
       final games = [
-        for (var n = 0; n < ImportPicksCubit.maxPicks; n++)
-          _game('x_$n', 'Game $n'),
+        for (var n = 0; n < sectionsOpenUpTo; n++) _game('x_$n', 'Game $n'),
       ];
       pick(games);
       page = [
@@ -1923,8 +2075,7 @@ void main() {
       final games = [
         _game('1', 'Twilight Imperium: Fourth Edition'),
         _game('2', 'Gloomhaven: Jaws of the Lion'),
-        for (var n = 3; n <= ImportPicksCubit.maxPicks; n++)
-          _game('$n', 'Game $n'),
+        for (var n = 3; n <= sectionsOpenUpTo; n++) _game('$n', 'Game $n'),
       ];
       pick(games);
       await open(tester, view: const Size(320, 640));
@@ -1949,7 +2100,7 @@ void main() {
           ImportJobStatus.failed,
           errorCode: ImportErrorCode.gatewayError,
         ),
-        for (var n = 3; n <= ImportPicksCubit.maxPicks; n++)
+        for (var n = 3; n <= sectionsOpenUpTo; n++)
           _batch('$n', ImportJobStatus.running),
       ];
       await pressImport(tester);

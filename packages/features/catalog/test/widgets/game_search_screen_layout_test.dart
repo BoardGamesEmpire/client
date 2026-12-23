@@ -117,7 +117,7 @@ void main() {
       expect(tester.takeException(), isNull);
       expect(
         tester.widget<Text>(find.byKey(ImportPicksBar.countKey)).data,
-        '3 of 10 picked',
+        '3 picked',
       );
 
       // The header, scrolled back to: Filters and Select, under the field,
