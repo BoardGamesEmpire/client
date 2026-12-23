@@ -279,6 +279,15 @@ The same flows as the keyboard tests, plus the screens they don't reach:
    Enter on it or a screen reader's activation opens the game's page, and
    that back from the page lands on the search with no quick look, focus on
    that result's row (#798).
+   Then open the quick look of a result this server doesn't hold that is
+   in a series (#1047): check that Expansions is read as expanded and each
+   series or universe as its name and kind, its count and collapsed. Unfold
+   one, tick a game and fold it: check its heading says how many are
+   selected, and that Import counts the games. Where a series has more than
+   20 games, press Show more and check that focus stays on it, and on its
+   last page goes to the first new game. Press Import: check that the
+   summary is read once for all the games, that focus is on it, and that
+   each game's Open opens its own page.
    Then press Select (#595): check it is read as selected, that each result
    this server doesn't hold is read as one checkbox with its title, not two
    items, and that one it holds is read as before and opens its quick look.

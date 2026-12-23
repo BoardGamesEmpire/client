@@ -69,7 +69,7 @@ sealed class GameImportState extends Equatable {
       ImportJob(status: ImportJobStatus.completed, :final gameId) => gameId,
       _ => null,
     },
-    GameImportStarting() || GameImportFailed() => null,
+    GameImportStarting() || GameImportTooLarge() || GameImportFailed() => null,
   };
 
   @override
@@ -79,6 +79,19 @@ sealed class GameImportState extends Equatable {
 /// The start is on its way to the server.
 final class GameImportStarting extends GameImportState {
   const GameImportStarting();
+}
+
+/// The server refused the start for asking for more than [max] games,
+/// expansions included (#1047). Nothing was imported, and the same request
+/// would be refused again, so the bloc is done: its host goes back to
+/// choosing, and draws nothing of this.
+final class GameImportTooLarge extends GameImportState {
+  const GameImportTooLarge({required this.max});
+
+  final int max;
+
+  @override
+  List<Object?> get props => [max];
 }
 
 /// The server has queued the import. [running] is false while the requested

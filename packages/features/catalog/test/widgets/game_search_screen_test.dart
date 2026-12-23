@@ -638,6 +638,102 @@ void main() {
       );
     });
 
+    testWidgets("a result's quick look imports games of its families, and "
+        'each opens from its own section (#1047)', (tester) async {
+      remote
+        ..onSearch = ((_, _, _) async => results)
+        ..onFetchFamilies = ((_, _) async => const GameFamilies(
+          families: [
+            GameFamilyPage(
+              externalId: '3',
+              name: 'Catan',
+              kind: GameFamilyKind.series,
+              games: [
+                GameSearchHit(
+                  externalId: '325',
+                  title: 'Cities & Knights',
+                  contentType: ContentType.expansion,
+                ),
+              ],
+              hasMore: false,
+            ),
+          ],
+        ))
+        ..onStartImport = ((games, correlationId) async => GameImportReceipt(
+          batchId: 'b1',
+          jobs: [
+            for (final game in games)
+              ImportGameJob(
+                gatewayId: game.gatewayId,
+                externalId: game.externalId,
+                jobId: 'j${game.externalId}',
+              ),
+          ],
+          correlationId: correlationId,
+        ))
+        ..onFetchImport = ((_) async => ImportBatch(
+          batchId: 'b1',
+          correlationId: 'c1',
+          status: ImportBatchStatus.completed,
+          jobs: [
+            for (final id in ['926', '325'])
+              ImportJob(
+                jobId: 'j$id',
+                status: ImportJobStatus.completed,
+                origin: ImportJobOrigin.requested,
+                gatewayId: 'dg_bgg',
+                externalId: id,
+                gameId: 'g_$id',
+              ),
+          ],
+        ));
+      final opened = <String>[];
+      await show(
+        tester,
+        access: mayImport(),
+        onOpen: (_, gameId) => opened.add(gameId),
+      );
+      await search(tester, 'catan');
+      await openQuickLook(tester, sourceRow('926'));
+      expect(remote.calls, contains('fetchFamilies(dg_bgg/926)'));
+      for (final finder in [
+        find.text('Catan, series'),
+        find.text('Cities & Knights'),
+      ]) {
+        await tester.ensureVisible(finder);
+        await tester.pumpAndSettle();
+        await tester.tap(finder);
+        await tester.pumpAndSettle();
+      }
+      expect(importLabel(tester), 'Import 2 games');
+
+      await tester.tap(importButton);
+      await tester.pump();
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 4));
+      await tester.pumpAndSettle();
+
+      expect(find.text('2 games imported.'), findsOneWidget);
+      expect(opened, isEmpty);
+      final open = find.byKey(GameImportProgress.openKey).last;
+      await tester.ensureVisible(open);
+      await tester.pumpAndSettle();
+      await tester.tap(open);
+      expect(opened, ['g_325']);
+
+      // Closed, the result behind it is one the server holds (#1047).
+      remote.onFetchGame = (_) async => (
+        game: game('g_926', title: 'Catan: Seafarers'),
+        platformGames: const <PlatformGame>[],
+      );
+      expect(await tester.binding.handlePopRoute(), isTrue);
+      await tester.pumpAndSettle();
+      await openQuickLook(tester, sourceRow('926'));
+      expect(find.byType(GameQuickLook), findsOneWidget);
+      expect(find.byType(SearchHitQuickLook), findsNothing);
+      expect(remote.calls, contains('fetchGame(g_926)'));
+    });
+
     testWidgets('without create on Game there is no Import', (tester) async {
       remote.onSearch = (_, _, _) async => results;
       readsAs(game('g_imported', title: 'Catan Junior'));
@@ -700,6 +796,7 @@ void main() {
       grant.refuse(null);
       await openQuickLook(tester, sourceRow('926'));
 
+      expect(remote.calls, isNot(contains(startsWith('fetchFamilies'))));
       // Import takes the game alone.
       expect(importLabel(tester), 'Import');
       expect(

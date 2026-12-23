@@ -191,8 +191,12 @@ void main() {
       tester.widget<CheckboxListTile>(finder);
 
   String? subtitleOf(WidgetTester tester, Finder heading) {
-    final subtitle = tester.widget<ListTile>(heading).subtitle;
-    return (subtitle as Text?)?.data;
+    // Over the room it keeps for a longer one, where it keeps any.
+    return switch (tester.widget<ListTile>(heading).subtitle) {
+      final Text text => text.data,
+      final Stack stack => (stack.children.last as Text).data,
+      _ => null,
+    };
   }
 
   /// Puts keyboard focus on the control [finder] finds, which keeps a node.
@@ -338,6 +342,27 @@ void main() {
         subtitleOf(tester, expansionsHeading()),
         '2 expansions, 1 selected',
       );
+    });
+
+    testWidgets('a tick moves no row, though the count wraps', (tester) async {
+      useViewSize(tester, const Size(320, 640));
+      tester.platformDispatcher.textScaleFactorTestValue = 2;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      answer([_page('a', 2)]);
+      await pumpSections(tester);
+      await unfold(tester, 'a');
+
+      for (final finder in [
+        find.byKey(ExpansionChecklist.rowKey(_gateway, 'e1')),
+        row('a', 'a1'),
+      ]) {
+        await tester.ensureVisible(finder);
+        await tester.pumpAndSettle();
+        final before = tester.getRect(finder);
+        await tester.tap(finder);
+        await tester.pumpAndSettle();
+        expect(tester.getRect(finder), before);
+      }
     });
 
     testWidgets('each Select all says whose games it ticks', (tester) async {

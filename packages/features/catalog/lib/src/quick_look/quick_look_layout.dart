@@ -72,6 +72,9 @@ class QuickLookPlatform {
 ///   keeps the room it would give back until the body leaves its end.
 /// - **Tab takes the body first**, then the footer, wherever the body is
 ///   scrolled to.
+/// - **The footer insets itself by a focus ring's reach** more than the
+///   quick look insets it, so that a ringed banner's edge, inside its ring,
+///   lines up with the body (#1047).
 ///
 /// One thing is the pop-up's own. A footer that comes to draw nothing takes
 /// no room at once, its insets included: an import's button goes as the
@@ -152,6 +155,8 @@ class QuickLookLayout extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = BgeTokens.of(context);
+    // How far a focus ring round a footer's banner reaches in from its box.
+    final reach = tokens.focusRingGap + tokens.focusOutlineWidth;
 
     // One tree with a footer and without, so the scroll view keeps its
     // position as the footer comes and goes.
@@ -159,8 +164,10 @@ class QuickLookLayout extends StatelessWidget {
       // As tall as its content, which the pop-up is sized to.
       shrinkWrap: true,
       footerKey: footerKey,
+      // Less the ring's reach, which the footer insets its own content by, so
+      // that a ringed banner in it starts where the body's words do (#1047).
       footerPadding: EdgeInsets.symmetric(
-        horizontal: tokens.spaceMd,
+        horizontal: tokens.spaceMd - reach,
         vertical: tokens.spaceSm,
       ),
       // It empties as the body is redrawn: see "The pinned footer".

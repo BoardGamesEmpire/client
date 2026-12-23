@@ -89,8 +89,8 @@ final class GameSearchGameGone extends GameSearchEvent {
   List<Object?> get props => [gameId];
 }
 
-/// Games picked on this screen were imported (#595): the server now holds
-/// them.
+/// Games found on this screen were imported, as picks (#595) or from a quick
+/// look (#1047): the server now holds them.
 final class GameSearchGamesImported extends GameSearchEvent {
   const GameSearchGamesImported(this.gameIds);
 

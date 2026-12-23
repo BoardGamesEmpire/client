@@ -1195,6 +1195,24 @@ void main() {
     }
   });
 
+  blocTest<GameImportBloc, GameImportState>(
+    'a start refused for too many games says the most, and is not sent again',
+    setUp: () =>
+        remote.onStartImport = (_, _) async =>
+            throw const GamesImportTooLargeException('400', max: 1000),
+    build: build,
+    act: (bloc) async {
+      bloc.add(const GameImportRequested());
+      await pumpEventQueue();
+      bloc.add(const GameImportRequested());
+    },
+    expect: () => const [
+      GameImportStarting(),
+      GameImportTooLarge(max: 1000),
+    ],
+    verify: (_) => expect(remote.calls, [started]),
+  );
+
   // The server limits each route, and a poll every 2 s sat close to it (#595).
   test('polls every 4 seconds by default', () async {
     queues();

@@ -1195,10 +1195,15 @@ class _GameSearchPageState extends State<_GameSearchPage> {
   /// user ticks where this session may ask the DataGateways. It shares the
   /// search's grant, so a refusal either meets is kept for both (#795).
   ///
-  /// The grant is read here, as the quick look opens: the host is built in
-  /// the pop-up, on the root navigator, above the search's bloc.
+  /// As the quick look leaves, the search hears which games the server holds
+  /// by then, so their results show it (#1047).
+  ///
+  /// The search is read here, as the quick look opens: the host is built in
+  /// the pop-up, on the root navigator, above the search's bloc. It can be
+  /// gone by the time the quick look leaves, and a closed one is left alone.
   QuickLookHost _importHost(GameSearchSourceHit result) {
-    final grant = context.read<GameSearchBloc>().grant;
+    final search = context.read<GameSearchBloc>();
+    final grant = search.grant;
     final mayChooseExpansions = grant.mayAsk;
     final GameSearchSourceHit(:source, :hit) = result;
     final sourceName = source.name;
@@ -1214,6 +1219,11 @@ class _GameSearchPageState extends State<_GameSearchPage> {
       // The pop-up's context, which the game's page removes once it has
       // arrived over it (#707).
       onImported: open,
+      onFinished: (held) {
+        if (held.isNotEmpty && !search.isClosed) {
+          search.add(GameSearchGamesImported(held));
+        }
+      },
       child: layout,
     );
   }

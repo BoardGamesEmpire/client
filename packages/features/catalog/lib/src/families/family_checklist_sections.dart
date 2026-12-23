@@ -40,7 +40,8 @@ class FamilySectionFolds {
 ///
 /// Each heading is a [CatalogFoldSection]'s button, over a line counting the
 /// rows listed, and those ticked once there are any, so a folded section still
-/// says what it holds. A family not read to its end counts "more than" what it
+/// says what it holds. The heading keeps the room that line can come to, so a
+/// tick moves no row. A family not read to its end counts "more than" what it
 /// lists, and one listing nothing while more may follow counts nothing.
 ///
 /// ## While things are read
@@ -357,6 +358,7 @@ class _FamilyChecklistSectionsState extends State<FamilyChecklistSections> {
     ExpansionChecklistState state,
   ) {
     final l10n = GameCatalogLocalizations.of(context);
+    final summary = _expansionsSummary(l10n, state);
     return KeyedSubtree(
       key: FamilyChecklistSections.expansionsKey,
       child: Focus(
@@ -365,7 +367,8 @@ class _FamilyChecklistSectionsState extends State<FamilyChecklistSections> {
         child: CatalogFoldSection(
           headingFocusNode: _expansionsHeading,
           title: l10n.catalogExpansionsHeading,
-          subtitle: _expansionsSummary(l10n, state),
+          subtitle: summary.text,
+          subtitleRoom: summary.room,
           folded: _folds.expansionsFolded,
           onFoldedChanged: (folded) =>
               setState(() => _folds.expansionsFolded = folded),
@@ -452,6 +455,7 @@ class _FamilyChecklistSectionsState extends State<FamilyChecklistSections> {
       (_, GameFamilyKind.series) => l10n.catalogFamilySeries(name),
       (_, GameFamilyKind.universe) => l10n.catalogFamilyUniverse(name),
     };
+    final summary = _familySummary(l10n, family, ticked);
     return KeyedSubtree(
       key: FamilyChecklistSections.sectionKey(id),
       child: Focus(
@@ -460,7 +464,8 @@ class _FamilyChecklistSectionsState extends State<FamilyChecklistSections> {
         child: CatalogFoldSection(
           headingFocusNode: nodes.heading,
           title: title,
-          subtitle: _familySummary(l10n, family, ticked),
+          subtitle: summary.text,
+          subtitleRoom: summary.room,
           folded: !_folds.unfolded.contains(id),
           onFoldedChanged: (folded) => setState(() {
             folded ? _folds.unfolded.remove(id) : _folds.unfolded.add(id);
@@ -526,7 +531,9 @@ class _FamilyChecklistSectionsState extends State<FamilyChecklistSections> {
     );
   }
 
-  static String? _familySummary(
+  /// A family's count of the rows listed, and of those ticked once there are
+  /// any, with the longest it can come to as they are ticked.
+  static _Summary _familySummary(
     GameCatalogLocalizations l10n,
     FamilyChecklist family,
     Set<String> ticked,
@@ -534,21 +541,24 @@ class _FamilyChecklistSectionsState extends State<FamilyChecklistSections> {
     final count = family.games.length;
     final complete = family.paging == FamilyPaging.complete;
     // "More than 0" would claim a game there may not be.
-    if (count == 0 && !complete) return null;
-    return _withTicked(
+    if (count == 0 && !complete) return _Summary.none;
+    return _Summary.of(
       l10n,
       complete
           ? l10n.catalogChecklistCount(count)
           : l10n.catalogChecklistCountMore(count),
-      family.games.where((hit) => ticked.contains(hit.externalId)).length,
+      listed: count,
+      ticked: family.games
+          .where((hit) => ticked.contains(hit.externalId))
+          .length,
     );
   }
 
-  static String? _expansionsSummary(
+  static _Summary _expansionsSummary(
     GameCatalogLocalizations l10n,
     ExpansionChecklistState state,
   ) {
-    if (state is! ExpansionChecklistReady) return null;
+    if (state is! ExpansionChecklistReady) return _Summary.none;
     final results = state.results;
     final count = results.byDataGateway.values.fold<int>(
       0,
@@ -560,19 +570,38 @@ class _FamilyChecklistSectionsState extends State<FamilyChecklistSections> {
         results.failedDataGateways.isNotEmpty ||
         results.rateLimitedDataGateways.isNotEmpty ||
         results.unavailableDataGateways.isNotEmpty;
-    if (count == 0 && unanswered) return null;
-    return _withTicked(
+    if (count == 0 && unanswered) return _Summary.none;
+    return _Summary.of(
       l10n,
       l10n.catalogChecklistExpansionCount(count),
-      state.ticked.values.fold<int>(0, (count, ids) => count + ids.length),
+      listed: count,
+      ticked: state.ticked.values.fold<int>(
+        0,
+        (count, ids) => count + ids.length,
+      ),
     );
   }
+}
 
-  static String _withTicked(
+/// The line under a section's heading, and the room it keeps: see
+/// [CatalogFoldSection.subtitleRoom].
+class _Summary {
+  const _Summary._(this.text, this.room);
+
+  factory _Summary.of(
     GameCatalogLocalizations l10n,
-    String summary,
-    int ticked,
-  ) => ticked == 0 ? summary : l10n.catalogChecklistTicked(summary, ticked);
+    String count, {
+    required int listed,
+    required int ticked,
+  }) => _Summary._(
+    ticked == 0 ? count : l10n.catalogChecklistTicked(count, ticked),
+    listed == 0 ? null : l10n.catalogChecklistTicked(count, listed),
+  );
+
+  static const _Summary none = _Summary._(null, null);
+
+  final String? text;
+  final String? room;
 }
 
 /// A line saying something is being read, where it will be, said once as it

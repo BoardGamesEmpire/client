@@ -628,7 +628,8 @@ The pages that pin, and this list is where a new one is added:
 - the Notifications page, whose footer holds the banners that answer Mark
   all read and Load more, actions on a list of any length (#475);
 - a search result's quick look, a pop-up whose Import counts the expansions
-  ticked (#1037);
+  and family games ticked (#1037), and gives way, for several games, to the
+  summary of their imports (#1047);
 - the game search screen's picks bar, whose Import N counts the games picked
   in Select mode, and the picks pop-up it opens, whose pinned Import counts
   the games and the expansions (#595), and gives way to the summary of their

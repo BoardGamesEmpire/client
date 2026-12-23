@@ -26,6 +26,7 @@ void main() {
   group('heldGameId', () {
     test('is null until the server holds the requested game', () {
       expect(const GameImportStarting().heldGameId, isNull);
+      expect(const GameImportTooLarge(max: 1000).heldGameId, isNull);
       expect(const GameImportInProgress(running: false).heldGameId, isNull);
       expect(
         GameImportInProgress(

@@ -9,7 +9,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:game_catalog/game_catalog.dart';
 import 'package:game_catalog/l10n/game_catalog_localizations.dart';
 import 'package:game_catalog/src/expansions/expansion_checklist.dart';
+import 'package:game_catalog/src/families/family_checklist_sections.dart';
 import 'package:game_catalog/src/quick_look/quick_look_layout.dart';
+import 'package:game_catalog/src/widgets/catalog_fold_section.dart';
+import 'package:game_catalog/src/widgets/game_import_group_footer.dart';
+import 'package:game_catalog/src/widgets/game_import_group_sections.dart';
 import 'package:game_filters/game_filters.dart';
 import 'package:models/domain.dart';
 import 'package:network_interface/network_interface.dart';
@@ -87,9 +91,14 @@ void main() {
   late FakeGamesRemote remote;
   late List<String> imported;
 
+  /// What each `onFinished` was given: each held game's id, by its External
+  /// ID.
+  late List<Map<String, String>> finished;
+
   setUp(() {
     remote = FakeGamesRemote();
     imported = [];
+    finished = [];
   });
 
   /// The import's host over a quick look's layout, as the search gives it:
@@ -108,6 +117,10 @@ void main() {
         grant: grant,
         sourceNames: const {_gateway: 'BoardGameGeek'},
         onImported: onImported ?? (_, gameId) => imported.add(gameId),
+        onFinished: (held) => finished.add({
+          for (final MapEntry(:key, :value) in held.entries)
+            key.externalId: value,
+        }),
         child: layout,
       );
 
@@ -619,6 +632,81 @@ void main() {
     expect(find.byType(SearchHitQuickLook), findsNothing);
     expect(fetches(), 1);
     expect(imported, isEmpty);
+    // Heard once, as the route left, with nothing held by then.
+    expect(finished, [isEmpty]);
+  });
+
+  testWidgets('closing the quick look says the game is held, where an '
+      'expansion was not imported', (tester) async {
+    remote.onFetchExpansions = (_) async => _expansions(2);
+    queues();
+    polls([
+      _batch(
+        ImportJobStatus.completed,
+        gameId: 'g1',
+        others: [_chosen('21', ImportJobStatus.failed)],
+      ),
+    ]);
+    await openQuickLook(tester, host());
+    await tick(tester, '21');
+    await pressImport(tester);
+    await tester.pump(const Duration(seconds: 4));
+    await tester.pumpAndSettle();
+    expect(imported, isEmpty);
+    expect(finished, isEmpty);
+
+    expect(await tester.binding.handlePopRoute(), isTrue);
+    await tester.pumpAndSettle();
+
+    expect(finished, [
+      {'20': 'g1'},
+    ]);
+  });
+
+  testWidgets('closing the quick look before Import says nothing', (
+    tester,
+  ) async {
+    await openQuickLook(tester, host());
+
+    expect(await tester.binding.handlePopRoute(), isTrue);
+    await tester.pumpAndSettle();
+
+    expect(finished, isEmpty);
+  });
+
+  // The server counts expansions, so one game can be too many (#1047).
+  testWidgets('one game refused for its expansions goes back to choosing with '
+      'every tick, and can be sent again', (tester) async {
+    remote.onFetchExpansions = (_) async => _expansions(2);
+    final start = Completer<GameImportReceipt>();
+    remote.onStartImport = (_, _) => start.future;
+    await openQuickLook(tester, host());
+    await tick(tester, '21');
+    await pressImport(tester);
+    expect(find.byType(GameImportProgress), findsOneWidget);
+
+    start.completeError(const GamesImportTooLargeException('400', max: 1000));
+    await tester.pumpAndSettle();
+
+    final tooMany = find.byKey(GameImportPanel.tooManyKey);
+    expect(tooMany, findsOneWidget);
+    expect(Focus.of(tester.element(tooMany)).hasPrimaryFocus, isTrue);
+    expect(find.byType(GameImportProgress), findsNothing);
+    expect(label(tester), 'Import with 1 expansion');
+
+    queues();
+    polls([_batch(ImportJobStatus.completed, gameId: 'g1')]);
+    await tick(tester, '21');
+    expect(tooMany, findsNothing);
+    await pressImport(tester);
+    await tester.pump(const Duration(seconds: 4));
+    await tester.pump();
+
+    expect(remote.importedExpansions, [
+      ['21'],
+      isEmpty,
+    ]);
+    expect(imported, ['g1']);
   });
 
   testWidgets('a router dropping the page stops the import too', (
@@ -870,7 +958,15 @@ void main() {
       expect(importButton.hitTestable(), findsOneWidget);
       final shown = tester.getRect(importButton);
       expect(shown.left, greaterThanOrEqualTo(0), reason: '$shown');
-      expect(shown.right, lessThanOrEqualTo(320), reason: '$shown');
+      // Its edge is where the content's is, though the footer's own inset
+      // is a focus ring's reach short of it (#1047).
+      expect(
+        shown.right,
+        moreOrLessEquals(
+          tester.getRect(find.byType(GameDescription)).right,
+        ),
+        reason: '$shown',
+      );
       expect(shown.bottom, lessThanOrEqualTo(640), reason: '$shown');
       expect(tester.takeException(), isNull);
     });
@@ -1247,8 +1343,8 @@ void main() {
         visited.add(FocusManager.instance.primaryFocus!);
       }
       expect(import.hasPrimaryFocus, isTrue);
-      // Select all, the twelve rows, then Import.
-      expect(visited, hasLength(14));
+      // The Expansions heading, Select all, the twelve rows, then Import.
+      expect(visited, hasLength(15));
       expect(visited[visited.length - 2], same(last));
       expect(importButton.hitTestable(), findsOneWidget);
 
@@ -1475,24 +1571,30 @@ void main() {
 
   group('the Expansions heading sits a step below what precedes it, as '
       'Available on does', () {
-    /// The space between [above]'s bottom and the top of the heading [text].
-    double gapAbove(WidgetTester tester, Finder above, String text) =>
-        tester.getRect(find.text(text)).top - tester.getRect(above).bottom;
+    /// The space between [above]'s bottom and the top of [below].
+    double gapAbove(WidgetTester tester, Finder above, Finder below) =>
+        tester.getRect(below).top - tester.getRect(above).bottom;
 
     Future<void> expectStep(WidgetTester tester) async {
       final step = BgeTokens.of(
         tester.element(find.byType(GameImportPanel)),
       ).spaceMd;
       expect(find.text('Available on'), findsOneWidget);
+      // The Expansions heading is a button (#1047), so its box is what sits
+      // the step below.
       expect(
-        gapAbove(tester, find.byType(GameDescription), 'Expansions'),
+        gapAbove(
+          tester,
+          find.byType(GameDescription),
+          find.byKey(FamilyChecklistSections.expansionsKey),
+        ),
         step,
       );
       expect(
         gapAbove(
           tester,
           find.byKey(SearchHitQuickLook.factsKey),
-          'Available on',
+          find.text('Available on'),
         ),
         step,
       );
@@ -1524,6 +1626,592 @@ void main() {
     });
   });
 
+  group("a game's families (#1047)", () {
+    /// Wingspan's family: games 31 on, [held] of them on the server.
+    GameFamilies family(int count, {Set<int> held = const {}}) => GameFamilies(
+      families: [
+        GameFamilyPage(
+          externalId: 'wing',
+          name: 'Wingspan',
+          kind: GameFamilyKind.series,
+          games: [
+            for (var n = 1; n <= count; n++)
+              GameSearchHit(
+                externalId: '${30 + n}',
+                title: 'Wingspan sibling $n',
+                contentType: ContentType.baseGame,
+                gameId: held.contains(n) ? 'g_sibling_$n' : null,
+              ),
+          ],
+          hasMore: false,
+        ),
+      ],
+    );
+
+    void families(GameFamilies answer) =>
+        remote.onFetchFamilies = (_, _) async => answer;
+
+    final familySection = find.byKey(
+      FamilyChecklistSections.sectionKey('wing'),
+    );
+    final familyHeading = find.descendant(
+      of: familySection,
+      matching: find.byKey(CatalogFoldSection.headingKey),
+    );
+    final expansionsHeading = find.descendant(
+      of: find.byKey(FamilyChecklistSections.expansionsKey),
+      matching: find.byKey(CatalogFoldSection.headingKey),
+    );
+    final tooMany = find.byKey(GameImportPanel.tooManyKey);
+    final summary = find.byKey(GameImportGroupFooter.summaryKey);
+
+    Future<void> tap(WidgetTester tester, Finder finder) async {
+      await tester.ensureVisible(finder);
+      await tester.pumpAndSettle();
+      await tester.tap(finder);
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> tickFamily(WidgetTester tester, List<String> ids) async {
+      if (find
+          .byKey(FamilyChecklistSections.selectAllKey('wing'))
+          .evaluate()
+          .isEmpty) {
+        await tap(tester, familyHeading);
+      }
+      for (final id in ids) {
+        await tap(
+          tester,
+          find.byKey(FamilyChecklistSections.rowKey('wing', id)),
+        );
+      }
+    }
+
+    /// The server queues each game asked for as a job of batch `b1`.
+    void queuesAll() =>
+        remote.onStartImport = (games, correlationId) async =>
+            GameImportReceipt(
+              batchId: 'b1',
+              jobs: [
+                for (final game in games)
+                  ImportGameJob(
+                    gatewayId: game.gatewayId,
+                    externalId: game.externalId,
+                    jobId: 'j${game.externalId}',
+                  ),
+              ],
+              correlationId: correlationId,
+            );
+
+    /// Each of [ids] imported, as game `g<id>`.
+    void allImported(List<String> ids) => polls([
+      ImportBatch(
+        batchId: 'b1',
+        correlationId: 'c1',
+        status: ImportBatchStatus.completed,
+        jobs: [
+          for (final id in ids)
+            ImportJob(
+              jobId: 'j$id',
+              status: ImportJobStatus.completed,
+              origin: ImportJobOrigin.requested,
+              gatewayId: _gateway,
+              externalId: id,
+              gameId: 'g$id',
+              gameTitle: 'Game $id',
+            ),
+        ],
+      ),
+    ]);
+
+    /// Presses Import, and lets the sections and the footer change.
+    Future<void> startImport(WidgetTester tester) async {
+      await tester.tap(importButton);
+      await tester.pump();
+      await tester.pump(Duration.zero);
+      await tester.pump(const Duration(milliseconds: 500));
+    }
+
+    testWidgets('are read as the quick look opens, and listed folded under '
+        'Expansions', (tester) async {
+      remote.onFetchExpansions = (_) async => _expansions(2);
+      families(family(2));
+      await openQuickLook(tester, host());
+
+      expect(remote.calls, contains('fetchFamilies(bgg/20)'));
+      expect(find.text('Wingspan, series'), findsOneWidget);
+      expect(find.text('Wingspan sibling 1'), findsNothing);
+      expect(label(tester), 'Import');
+    });
+
+    testWidgets('are not read without mayChooseExpansions', (tester) async {
+      families(family(2));
+      await openQuickLook(tester, host(mayChooseExpansions: false));
+
+      expect(remote.calls, isNot(contains(startsWith('fetchFamilies'))));
+      expect(find.text('Wingspan, series'), findsNothing);
+    });
+
+    testWidgets('the button counts the games and the expansions ticked, in '
+        'folded sections too', (tester) async {
+      remote.onFetchExpansions = (_) async => _expansions(3);
+      families(family(3));
+      await openQuickLook(tester, host());
+
+      await tickFamily(tester, ['31']);
+      expect(label(tester), 'Import 2 games');
+      await tickFamily(tester, ['32']);
+      expect(label(tester), 'Import 3 games');
+      await tick(tester, '21');
+      expect(label(tester), 'Import 3 games and 1 expansion');
+
+      await tap(tester, familyHeading);
+      await tap(tester, expansionsHeading);
+      expect(find.byType(CheckboxListTile), findsNothing);
+      expect(label(tester), 'Import 3 games and 1 expansion');
+
+      await tap(tester, expansionsHeading);
+      await tick(tester, '21');
+      expect(label(tester), 'Import 3 games');
+    });
+
+    testWidgets('a game on the server says Re-import, and how many more '
+        'games', (tester) async {
+      remote.onFetchExpansions = (_) async => _expansions(3);
+      families(family(3, held: {3}));
+      await openQuickLook(tester, host(hit: held), hit: held);
+
+      await tickFamily(tester, ['31']);
+      expect(label(tester), 'Re-import, and import 1 more game');
+      await tickFamily(tester, ['32']);
+      expect(label(tester), 'Re-import, and import 2 more games');
+      await tick(tester, '21');
+      expect(
+        label(tester),
+        'Re-import with 1 expansion, and import 2 more games',
+      );
+      await tickFamily(tester, ['32']);
+      await tick(tester, '22');
+      expect(
+        label(tester),
+        'Re-import with 2 expansions, and import 1 more game',
+      );
+      // Held, a family's game is never ticked, though the searched one is
+      // imported again.
+      expect(
+        tester
+            .widget<CheckboxListTile>(
+              find.byKey(FamilyChecklistSections.rowKey('wing', '33')),
+            )
+            .onChanged,
+        isNull,
+      );
+    });
+
+    testWidgets('are imported in one request, the searched game first with '
+        'its expansions, and nothing opens until a game is', (tester) async {
+      remote.onFetchExpansions = (_) async => _expansions(2);
+      families(family(2));
+      queuesAll();
+      allImported(['20', '31', '32']);
+      await openQuickLook(tester, host());
+      await tick(tester, '22');
+      await tickFamily(tester, ['32', '31']);
+
+      await startImport(tester);
+
+      expect(remote.startedGames, hasLength(1));
+      expect(
+        [
+          for (final game in remote.startedGames.single)
+            '${game.externalId}: ${game.expansionExternalIds.join(',')}',
+        ],
+        ['20: 22', '31: ', '32: '],
+      );
+      expect(find.byType(FamilyChecklistSections), findsNothing);
+      expect(importButton, findsNothing);
+      expect(find.byType(GameImportProgress), findsNWidgets(3));
+      expect(find.text('Importing: 0 of 3 games done'), findsOneWidget);
+      // Focus goes to the summary as Import does.
+      expect(Focus.of(tester.element(summary)).hasPrimaryFocus, isTrue);
+
+      await tester.pump(const Duration(seconds: 4));
+      await tester.pumpAndSettle();
+
+      expect(find.text('3 games imported.'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byKey(QuickLookLayout.footerKey),
+          matching: summary,
+        ),
+        findsOneWidget,
+      );
+      expect(imported, isEmpty);
+
+      final second = find.descendant(
+        of: find.byKey(
+          GameImportGroupSections.sectionKey(
+            (gatewayId: _gateway, externalId: '31'),
+          ),
+        ),
+        matching: find.byKey(GameImportProgress.openKey),
+      );
+      await tap(tester, second);
+      expect(imported, ['g31']);
+
+      expect(finished, isEmpty);
+      expect(await tester.binding.handlePopRoute(), isTrue);
+      await tester.pumpAndSettle();
+      expect(finished, [
+        {'20': 'g20', '31': 'g31', '32': 'g32'},
+      ]);
+    });
+
+    testWidgets('with no family game ticked, the one game is sent and its '
+        'page opens', (tester) async {
+      remote.onFetchExpansions = (_) async => _expansions(2);
+      families(family(2));
+      queues();
+      polls([_batch(ImportJobStatus.completed, gameId: 'g1')]);
+      await openQuickLook(tester, host());
+      // Ticked, then unticked: none is.
+      await tickFamily(tester, ['31', '31']);
+
+      await startImport(tester);
+      expect(remote.startedGames.single, hasLength(1));
+      expect(summary, findsNothing);
+      await tester.pump(const Duration(seconds: 4));
+      await tester.pump();
+
+      expect(imported, ['g1']);
+    });
+
+    testWidgets('a family game found among the expansions moves its tick '
+        'there, and is imported once', (tester) async {
+      remote.onFetchExpansions = (_) async => throw unreachable();
+      families(family(2));
+      final start = Completer<GameImportReceipt>();
+      remote.onStartImport = (_, _) => start.future;
+      await openQuickLook(tester, host());
+      await tickFamily(tester, ['31']);
+      expect(label(tester), 'Import 2 games');
+
+      // The expansions read again lists the family's first game, and another
+      // source's game by the second's id.
+      remote.onFetchExpansions = (_) async => const GameSearchResults(
+        byDataGateway: {
+          _gateway: [
+            GameSearchHit(
+              externalId: '31',
+              title: 'Wingspan sibling 1',
+              contentType: ContentType.expansion,
+            ),
+            GameSearchHit(
+              externalId: '21',
+              title: 'Wingspan expansion 1',
+              contentType: ContentType.expansion,
+            ),
+          ],
+          'other': [
+            GameSearchHit(
+              externalId: '32',
+              title: 'Elsewhere',
+              contentType: ContentType.expansion,
+            ),
+          ],
+        },
+      );
+      await tap(tester, find.byKey(ExpansionChecklist.retryKey));
+
+      expect(
+        find.byKey(FamilyChecklistSections.rowKey('wing', '31')),
+        findsNothing,
+      );
+      expect(
+        find.byKey(FamilyChecklistSections.rowKey('wing', '32')),
+        findsOneWidget,
+      );
+      expect(label(tester), 'Import with 1 expansion');
+      await tick(tester, '21');
+      expect(label(tester), 'Import with 2 expansions');
+
+      await pressImport(tester);
+      expect(remote.startedGames.single, hasLength(1));
+      expect(remote.importedExpansions.single, ['31', '21']);
+    });
+
+    testWidgets('pressing Import at the end of the list brings the first '
+        'game into view', (tester) async {
+      families(family(12));
+      final start = Completer<GameImportReceipt>();
+      remote.onStartImport = (_, _) => start.future;
+      await openQuickLook(tester, host(), view: const Size(400, 500));
+      await tap(tester, familyHeading);
+      await tap(
+        tester,
+        find.byKey(FamilyChecklistSections.selectAllKey('wing')),
+      );
+      final position = tester.state<ScrollableState>(body).position;
+      position.jumpTo(position.maxScrollExtent);
+      await tester.pumpAndSettle();
+
+      await startImport(tester);
+
+      final first = find.descendant(
+        of: find.byKey(
+          GameImportGroupSections.sectionKey(
+            (gatewayId: _gateway, externalId: '20'),
+          ),
+        ),
+        matching: find.byKey(CatalogFoldSection.headingKey),
+      );
+      expect(first.hitTestable(), findsOneWidget);
+    });
+
+    testWidgets('closing the quick look stops the imports', (tester) async {
+      families(family(1));
+      queuesAll();
+      polls([_batch(ImportJobStatus.running)]);
+      await openQuickLook(tester, host());
+      await tickFamily(tester, ['31']);
+      await startImport(tester);
+      await tester.pump(const Duration(seconds: 4));
+      final before = fetches();
+      expect(before, greaterThan(0));
+
+      Navigator.of(
+        tester.element(find.byType(GameImportPanel)),
+        rootNavigator: true,
+      ).pop();
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(seconds: 30));
+
+      expect(fetches(), before);
+      expect(imported, isEmpty);
+      expect(tester.takeException(), isNull);
+    });
+
+    group('refused for too many games', () {
+      /// Ticks an expansion and a family game, presses Import, and has the
+      /// server refuse the start once the sections have gone.
+      Future<void> refused(WidgetTester tester) async {
+        remote.onFetchExpansions = (_) async => _expansions(2);
+        families(family(2));
+        final start = Completer<GameImportReceipt>();
+        remote.onStartImport = (_, _) => start.future;
+        await openQuickLook(tester, host());
+        await tick(tester, '21');
+        await tickFamily(tester, ['31']);
+        await startImport(tester);
+        expect(summary, findsOneWidget);
+        expect(find.byType(FamilyChecklistSections), findsNothing);
+        start.completeError(
+          const GamesImportTooLargeException('400', max: 1000),
+        );
+        await tester.pumpAndSettle();
+      }
+
+      FocusNode bannerNode(WidgetTester tester) => Focus.of(
+        tester.element(tooMany),
+      );
+
+      FocusNode importNode(WidgetTester tester) => button(tester).focusNode!;
+
+      testWidgets('goes back to choosing with every tick, and says so above '
+          'Import', (tester) async {
+        await refused(tester);
+
+        expect(
+          find.text(
+            'At most 1,000 games can be imported at once, counting '
+            'expansions. Pick fewer and try again.',
+          ),
+          findsOneWidget,
+        );
+        expect(summary, findsNothing);
+        expect(find.byType(GameImportProgress), findsNothing);
+        expect(label(tester), 'Import 2 games and 1 expansion');
+        expect(
+          tester.getRect(tooMany).bottom,
+          lessThanOrEqualTo(tester.getRect(importButton).top),
+        );
+        expect(bannerNode(tester).hasPrimaryFocus, isTrue);
+        // Unfolded as it was.
+        expect(
+          tester
+              .widget<CheckboxListTile>(
+                find.byKey(FamilyChecklistSections.rowKey('wing', '31')),
+              )
+              .value,
+          isTrue,
+        );
+      });
+
+      testWidgets('is kept through a fold', (tester) async {
+        await refused(tester);
+
+        await tap(tester, familyHeading);
+        await tap(tester, expansionsHeading);
+
+        expect(tooMany, findsOneWidget);
+      });
+
+      testWidgets('goes as an expansion tick changes, focus on it going to '
+          'Import', (tester) async {
+        await refused(tester);
+        final row = find.byKey(ExpansionChecklist.rowKey(_gateway, '21'));
+        await tester.ensureVisible(row);
+        await tester.pumpAndSettle();
+        expect(bannerNode(tester).hasPrimaryFocus, isTrue);
+
+        // As a screen reader's activation does, leaving focus where it is.
+        tester.widget<CheckboxListTile>(row).onChanged!(false);
+        await tester.pumpAndSettle();
+
+        expect(tooMany, findsNothing);
+        expect(importNode(tester).hasPrimaryFocus, isTrue);
+      });
+
+      testWidgets('goes as a family tick changes', (tester) async {
+        await refused(tester);
+
+        await tickFamily(tester, ['32']);
+
+        expect(tooMany, findsNothing);
+      });
+
+      testWidgets('brings back a page still out, which hands focus to its '
+          'first new row as it lands', (tester) async {
+        final siblings = family(3).families.single;
+        families(
+          GameFamilies(
+            families: [
+              siblings.copyWith(
+                games: siblings.games.sublist(0, 2),
+                hasMore: true,
+              ),
+            ],
+          ),
+        );
+        final page = Completer<GameFamilyPage>();
+        remote.onFetchFamilyPage = (_, _, _) => page.future;
+        final start = Completer<GameImportReceipt>();
+        remote.onStartImport = (_, _) => start.future;
+        await openQuickLook(tester, host());
+        await tickFamily(tester, ['31']);
+        final showMore = find.byKey(
+          FamilyChecklistSections.showMoreKey('wing'),
+        );
+        await tester.ensureVisible(showMore);
+        await tester.pumpAndSettle();
+        // A spinner runs from here, so nothing settles.
+        await tester.tap(showMore);
+        await tester.pump();
+        await startImport(tester);
+        start.completeError(
+          const GamesImportTooLargeException('400', max: 1000),
+        );
+        await tester.pump();
+        await tester.pump();
+        await tester.pump(const Duration(seconds: 1));
+        final button = tester.widget<OutlinedButton>(showMore).focusNode!
+          ..requestFocus();
+        await tester.pump();
+        expect(button.hasPrimaryFocus, isTrue);
+
+        page.complete(siblings.copyWith(games: siblings.games.sublist(2)));
+        await tester.pumpAndSettle();
+
+        expect(showMore, findsNothing);
+        final added = tester.widget<CheckboxListTile>(
+          find.byKey(FamilyChecklistSections.rowKey('wing', '33')),
+        );
+        expect(added.focusNode!.hasPrimaryFocus, isTrue);
+      });
+
+      testWidgets('goes at the next press', (tester) async {
+        await refused(tester);
+        final start = Completer<GameImportReceipt>();
+        remote.onStartImport = (_, _) => start.future;
+
+        await startImport(tester);
+
+        expect(tooMany, findsNothing);
+        expect(summary, findsOneWidget);
+      });
+    });
+
+    testWidgets('fit 320dp at twice the text size, the banners starting where '
+        'the words above do', (tester) async {
+      tester.platformDispatcher.textScaleFactorTestValue = 2;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      remote.onFetchExpansions = (_) async => _expansions(1);
+      families(family(1));
+      remote.onStartImport = (_, _) async =>
+          throw const GamesImportTooLargeException('400', max: 1000);
+      await openQuickLook(tester, host(), view: const Size(320, 640));
+      await tickFamily(tester, ['31']);
+      await tester.tap(importButton);
+      await tester.pumpAndSettle();
+      final inset = BgeTokens.of(
+        tester.element(find.byType(GameImportPanel)),
+      ).spaceMd;
+      final banner = find.byType(BgeInlineBanner);
+
+      expect(tester.getRect(banner).left, moreOrLessEquals(inset));
+      expect(tester.getRect(banner).right, moreOrLessEquals(320 - inset));
+      expect(tester.takeException(), isNull);
+
+      queuesAll();
+      allImported(['20', '31']);
+      // Under the banner, the footer scrolls.
+      await tester.ensureVisible(importButton);
+      await tester.pumpAndSettle();
+      await startImport(tester);
+      await tester.pump(const Duration(seconds: 4));
+      await tester.pumpAndSettle();
+
+      expect(tester.takeException(), isNull);
+      expect(
+        tester
+            .getRect(
+              find.descendant(of: summary, matching: banner),
+            )
+            .left,
+        moreOrLessEquals(inset),
+      );
+      // Each game's progress is inset once, as the words above are.
+      expect(
+        tester.getRect(find.byType(GameImportProgress).first).left,
+        moreOrLessEquals(inset),
+      );
+    });
+
+    testWidgets('two hundred games ticked get a section each', (
+      tester,
+    ) async {
+      families(family(200));
+      final start = Completer<GameImportReceipt>();
+      remote.onStartImport = (_, _) => start.future;
+      await openQuickLook(tester, host());
+      await tap(tester, familyHeading);
+      await tap(
+        tester,
+        find.byKey(FamilyChecklistSections.selectAllKey('wing')),
+      );
+      expect(label(tester), 'Import 201 games');
+
+      await tester.ensureVisible(importButton);
+      await tester.tap(importButton);
+      await tester.pump();
+
+      expect(
+        find.byType(CatalogFoldSection, skipOffstage: false),
+        findsNWidgets(201),
+      );
+    });
+  });
+
   group('accessibility audit', () {
     auditScreen(
       'two expansions, one ticked',
@@ -1536,6 +2224,69 @@ void main() {
         await tester.pumpAndSettle();
         await tick(tester, '21');
         expect(label(tester), 'Import with 1 expansion');
+      },
+    );
+
+    auditScreen(
+      "a family's games imported",
+      build: (theme) {
+        remote
+          ..onFetchExpansions = ((_) async => _expansions(1))
+          ..onFetchFamilies = ((_, _) async => const GameFamilies(
+            families: [
+              GameFamilyPage(
+                externalId: 'wing',
+                name: 'Wingspan',
+                kind: GameFamilyKind.series,
+                games: [
+                  GameSearchHit(
+                    externalId: '31',
+                    title: 'Wingspan sibling 1',
+                    contentType: ContentType.baseGame,
+                  ),
+                ],
+                hasMore: false,
+              ),
+            ],
+          ))
+          ..onStartImport = ((games, correlationId) async => GameImportReceipt(
+            batchId: 'b1',
+            jobs: [
+              for (final game in games)
+                ImportGameJob(
+                  gatewayId: game.gatewayId,
+                  externalId: game.externalId,
+                  jobId: 'j${game.externalId}',
+                ),
+            ],
+            correlationId: correlationId,
+          ))
+          ..onFetchImport = ((_) async => _batch(
+            ImportJobStatus.failed,
+          ));
+        return catalogApp(opener(host()), theme: theme);
+      },
+      arrange: (tester) async {
+        await tester.tap(find.text('open'));
+        await tester.pumpAndSettle();
+        final heading = find.descendant(
+          of: find.byKey(FamilyChecklistSections.sectionKey('wing')),
+          matching: find.byKey(CatalogFoldSection.headingKey),
+        );
+        await tester.ensureVisible(heading);
+        await tester.pumpAndSettle();
+        await tester.tap(heading);
+        await tester.pumpAndSettle();
+        final all = find.byKey(FamilyChecklistSections.selectAllKey('wing'));
+        await tester.ensureVisible(all);
+        await tester.pumpAndSettle();
+        await tester.tap(all);
+        await tester.pumpAndSettle();
+        await tester.tap(importButton);
+        await tester.pump();
+        await tester.pump(const Duration(seconds: 4));
+        await tester.pumpAndSettle();
+        expect(find.byKey(GameImportGroupFooter.summaryKey), findsOneWidget);
       },
     );
   });

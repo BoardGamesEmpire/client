@@ -15,6 +15,7 @@ import 'package:game_catalog/src/picks/import_picks_state.dart';
 import 'package:game_catalog/src/widgets/catalog_fold_section.dart';
 import 'package:game_catalog/src/widgets/game_import_group_footer.dart';
 import 'package:game_catalog/src/widgets/game_import_group_sections.dart';
+import 'package:game_catalog/src/widgets/import_too_many_banner.dart';
 import 'package:models/domain.dart';
 import 'package:network_interface/network_interface.dart';
 import 'package:ui/ui.dart';
@@ -509,7 +510,7 @@ class _ImportPicksPopupState extends State<ImportPicksPopup> {
     // How far the summary's ring reaches in from its box. The footer is
     // inset by that much less, and the button by that much more, so the
     // summary's banner starts where the list's words do.
-    final reach = tokens.focusRingGap + tokens.focusOutlineWidth;
+    final reach = GameImportGroupFooter.reachOf(tokens);
 
     // One tree while choosing and while importing, so the list keeps its
     // scroll view as the button gives way to the summary.
@@ -594,7 +595,12 @@ class _ImportPicksPopupState extends State<ImportPicksPopup> {
     mainAxisSize: MainAxisSize.min,
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
-      if (_tooMany case final max?) _tooManyBanner(l10n, tokens, reach, max),
+      if (_tooMany case final max?)
+        ImportTooManyBanner(
+          max: max,
+          focusNode: _tooManyFocus,
+          bannerKey: ImportPicksPopup.tooManyKey,
+        ),
       Padding(
         padding: EdgeInsets.symmetric(horizontal: reach),
         child: Align(
@@ -605,33 +611,6 @@ class _ImportPicksPopupState extends State<ImportPicksPopup> {
         ),
       ),
     ],
-  );
-
-  /// The error saying the server takes at most [max] games at once. One
-  /// focus node and one merged node, a live region, ringed while it has
-  /// focus from a keyboard, with the banner [reach] inside the ring.
-  Widget _tooManyBanner(
-    GameCatalogLocalizations l10n,
-    BgeTokens tokens,
-    double reach,
-    int max,
-  ) => BgeFocusRing(
-    // The banner's corners, out by the ring's reach.
-    borderRadius: BorderRadius.circular(tokens.radiusMd + reach),
-    builder: (context, onFocusChange) => MergeSemantics(
-      child: Focus(
-        focusNode: _tooManyFocus,
-        onFocusChange: onFocusChange,
-        child: Padding(
-          key: ImportPicksPopup.tooManyKey,
-          padding: EdgeInsets.all(reach),
-          child: BgeInlineBanner(
-            tone: BgeBannerTone.error,
-            message: l10n.catalogImportTooMany(max),
-          ),
-        ),
-      ),
-    ),
   );
 
   /// One game's section while choosing: its checklist where there is one, and

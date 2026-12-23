@@ -626,9 +626,9 @@ void main() {
     import.start();
     await settle();
 
-    // Every bloc failed, and none of it reached the group's counts.
+    // Every bloc was refused, and none of it reached the group's counts.
     for (final id in ['1', '2', '3']) {
-      expect(stateOf(import, id), isA<GameImportFailed>());
+      expect(stateOf(import, id), const GameImportTooLarge(max: 1000));
     }
     expect(
       states.last,

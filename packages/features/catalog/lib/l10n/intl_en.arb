@@ -783,7 +783,7 @@
   },
   "catalogImportTooMany": "At most {max} games can be imported at once, counting expansions. Pick fewer and try again.",
   "@catalogImportTooMany": {
-    "description": "An error over the Import button of the picked games' pop-up, after the server has refused to start an import of that many games. {max} is the most games one import may hold, the expansions chosen with them counted too.",
+    "description": "An error over the Import button of the picked games' pop-up, or of a search result's quick look, after the server has refused to start an import of that many games. {max} is the most games one import may hold, the expansions chosen with them counted too.",
     "placeholders": {
       "max": {"type": "int", "format": "decimalPattern", "example": "1000"}
     }
@@ -1224,5 +1224,20 @@
   "catalogFamilyPageFailed": "Couldn't load more games. Try again.",
   "@catalogFamilyPageFailed": {
     "description": "Error banner directly above a game family's button (catalogFamilyShowMore, reading catalogRetry then) when reading more of its games failed or was cut short. The games already listed stay."
+  },
+  "catalogReimportWithGames": "{games, plural, =1{Re-import, and import 1 more game} other{Re-import, and import {games} more games}}",
+  "@catalogReimportWithGames": {
+    "description": "The quick look's import button for a game the server holds, with games of its families ticked and no expansions.",
+    "placeholders": {
+      "games": { "type": "int", "example": "2" }
+    }
+  },
+  "catalogReimportWithExpansionsAndGames": "{expansions, plural, =1{Re-import with 1 expansion} other{Re-import with {expansions} expansions}}, {games, plural, =1{and import 1 more game} other{and import {games} more games}}",
+  "@catalogReimportWithExpansionsAndGames": {
+    "description": "The quick look's import button for a game the server holds, with expansions of it and games of its families ticked.",
+    "placeholders": {
+      "expansions": { "type": "int", "example": "2" },
+      "games": { "type": "int", "example": "3" }
+    }
   }
 }

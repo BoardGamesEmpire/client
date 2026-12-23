@@ -361,6 +361,7 @@ class GameImportGroup extends Cubit<GameImportGroupState> {
     GameImportStarting() ||
     GameImportInProgress() ||
     GameImportCompleted() ||
+    GameImportTooLarge() ||
     GameImportFailed() => false,
   };
 
