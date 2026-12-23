@@ -20,9 +20,8 @@ final class EventDetailLoading extends EventDetailState {
   const EventDetailLoading();
 }
 
-/// The event as the cache holds it, but for a roster the latest read
-/// withheld: the cache reads that back as null, and [detail] has it empty
-/// (`EventDetailBloc` has why).
+/// The event as the cache holds it. A roster the server withheld is empty in
+/// [detail], and null where no read has said (`EventRepository.getEvent`).
 ///
 /// [householdName] names the event's household from the cached households,
 /// and is null where the event has none or they don't name it. [actions]
@@ -75,14 +74,15 @@ final class EventDetailReady extends EventDetailState {
   /// would cache the event as it was (#501, #506).
   final bool reading;
 
-  /// Whether a read that carried the dates' policies has settled, its answer
-  /// written to the cache, while [detail], the cache's from before it,
+  /// Whether a read that carried the dates' policies has settled, and the
+  /// cache holds them read, while [detail], the cache's from before it,
   /// holds them unread (`occurrencePolicies` null): from the read's settle,
   /// which ends [reading], until the cache next answers, which it is sure
   /// to, with them read (#1063). False after a read that failed, carried no
-  /// policies, as one refused them, found them read already, or whose write
-  /// the cache declined, as for an event the sync queue owns, since the
-  /// cache may then never answer.
+  /// policies, as one refused them, found them read already, or left the
+  /// cache holding them unread, as for an event the sync queue owns or one
+  /// whose date's rules were saved since the read went out (#1359), since
+  /// the cache may then never answer.
   final bool occurrencePoliciesArriving;
 
   /// Whether [occurrencePoliciesArriving] is set by a read that followed one

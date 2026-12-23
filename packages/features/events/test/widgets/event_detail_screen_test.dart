@@ -26,6 +26,7 @@ import '../support/event_list_items.dart';
 import '../support/fake_event_invite_server.dart';
 import '../support/fake_event_remote.dart';
 import '../support/held_through_read.dart';
+import '../support/holding_cache.dart';
 
 class _MockEventRepository extends Mock implements EventRepository {}
 
@@ -252,13 +253,7 @@ void main() {
     analytics = RecordedAnalytics();
     heldRead = null;
     when(() => repository.watchEvent(any())).thenAnswer((_) => cache.stream);
-    when(
-      () => repository.cacheEvent(
-        any(),
-        source: any(named: 'source'),
-        ticket: any(named: 'ticket'),
-      ),
-    ).thenAnswer((_) async => true);
+    holdsWhatItCaches(repository);
     when(() => repository.lastWrite(any())).thenAnswer((_) async => 7);
     when(
       () => repository.forgetEvent(
@@ -853,7 +848,7 @@ void main() {
 
     testWidgets('a read that withholds the roster says so', (tester) async {
       // A friend's or a public reader's read, over an event with no cached
-      // roster: the cache reads the empty roster back as null.
+      // roster: the cache then reads the roster empty (#585).
       await show(
         tester,
         _detail(),
@@ -861,7 +856,7 @@ void main() {
           (_) => _detail(attendees: const []).snapshot,
         ),
       );
-      cache.add(_detail());
+      cache.add(_detail(attendees: const []));
       await settle(tester);
 
       expect(

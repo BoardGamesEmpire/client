@@ -25,6 +25,7 @@ import 'package:ui_tokens/ui_tokens.dart';
 import '../support/event_list_items.dart';
 import '../support/fake_event_remote.dart';
 import '../support/held_through_read.dart';
+import '../support/holding_cache.dart';
 import '../support/kept_nominations.dart';
 
 class _MockEventRepository extends Mock implements EventRepository {}
@@ -278,13 +279,7 @@ void main() {
     when(() => repository.readTicket()).thenReturn(1);
     cache = StreamController<EventDetail?>.broadcast();
     when(() => repository.watchEvent(any())).thenAnswer((_) => cache.stream);
-    when(
-      () => repository.cacheEvent(
-        any(),
-        source: any(named: 'source'),
-        ticket: any(named: 'ticket'),
-      ),
-    ).thenAnswer((_) async => true);
+    holdsWhatItCaches(repository);
     when(() => repository.lastWrite(any())).thenAnswer((_) async => 7);
     served = [catanMine, azul, catanAdas, root];
     poolAnswer = (_) => served;
@@ -885,8 +880,8 @@ void main() {
       });
 
       // Through the screen's own detail bloc: the read answers a roster
-      // withheld from this viewer, and the cache, which keeps no rows for
-      // an empty roster, answers none before and after it.
+      // withheld from this viewer, and the cache, which had none before it,
+      // then reads the roster empty (#585).
       testWidgets('a roster the read withholds, with none cached, says the '
           "games aren't shown, with no spinner left and no pool read", (
         tester,
@@ -898,9 +893,11 @@ void main() {
         await show(tester, detail: uncached);
         await chooseGames(tester);
 
-        heldRead!.complete(uncached.snapshot.copyWith(attendees: const []));
+        final withheld = uncached.snapshot.copyWith(attendees: const []);
+        heldRead!.complete(withheld);
         heldRead = null;
         await animate(tester);
+        cache.add(EventDetail(snapshot: withheld));
         await animate(tester);
 
         expect(find.text("The games aren't shown to you"), findsOneWidget);

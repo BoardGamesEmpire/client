@@ -2,6 +2,7 @@ import 'package:cuid2/cuid2.dart';
 import 'package:drift/drift.dart';
 import 'package:drift_storage/src/databases/server_database.dart';
 import 'package:drift_storage/src/repositories/cache_tickets.dart';
+import 'package:drift_storage/src/repositories/event_cache_access.dart';
 import 'package:drift_storage/src/repositories/household_game_pool_repository_impl.dart';
 import 'package:drift_storage/src/repositories/outstanding_creates.dart';
 import 'package:drift_storage/src/repositories/queued_discard.dart';
@@ -100,6 +101,12 @@ typedef _MemberKey = ({String householdId, String userId});
 /// copy with their member row. The purge and [discardQueuedOp] delete every
 /// copy of a household before they delete it, and the tables' cascade covers
 /// any other delete.
+///
+/// So do the events the household's list showed the user (#779), in the same
+/// three places: each calls [forgetHouseholdEvents] in the transaction that
+/// deletes the member row, so neither goes without the other.
+/// [discardQueuedOp] has none to take: no event names a household the server
+/// has yet to confirm.
 ///
 /// The viewer's excluded games (#493) are stored against their member row and
 /// go with it by the table's cascade, wherever that row is deleted. The row
@@ -453,7 +460,8 @@ class HouseholdRepositoryImpl
   }
 
   /// Deletes the member row of the pending removal [key], with the game pool
-  /// its user read as a member (#492), in one transaction.
+  /// its user read as a member (#492) and the events the household's list
+  /// showed them (#779), in one transaction.
   ///
   /// The row's id is kept with the pending removal before the delete runs,
   /// so a retry deletes that membership and no other (#1308). A user who
@@ -475,6 +483,11 @@ class HouseholdRepositoryImpl
         _db,
         (column) => column.equals(householdId),
         userId: userId,
+      );
+      await forgetHouseholdEvents(
+        _db,
+        householdIds: [householdId],
+        userIds: [userId],
       );
       await (_db.delete(
         _db.householdMembersTable,
@@ -611,6 +624,12 @@ class HouseholdRepositoryImpl
         (column) => column.equals(household.id),
         users: (column) => column.isIn(dropped),
       );
+      // And the events its list showed them (#779).
+      await forgetHouseholdEvents(
+        _db,
+        householdIds: [household.id],
+        userIds: dropped,
+      );
       await (_db.delete(_db.householdMembersTable)..where(
             (t) => t.householdId.equals(household.id) & t.userId.isIn(dropped),
           ))
@@ -735,6 +754,12 @@ class HouseholdRepositoryImpl
         _db,
         (column) => column.isIn(purged.keys),
         userId: userId,
+      );
+      // So do the events their lists showed the user (#779).
+      await forgetHouseholdEvents(
+        _db,
+        householdIds: purged.keys,
+        userIds: [userId],
       );
       await (_db.delete(
         _db.householdMembersTable,

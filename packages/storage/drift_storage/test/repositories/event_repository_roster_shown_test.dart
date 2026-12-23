@@ -31,7 +31,12 @@ void main() {
     clock: _clock,
   );
 
-  setUp(() => db = inMemoryServerDatabase());
+  setUp(() async {
+    db = inMemoryServerDatabase();
+    for (final user in [_kB, _kG]) {
+      await seedMembership(db, user);
+    }
+  });
   tearDown(() => db.close());
 
   List<EventAttendee> roster(List<String> users) => [
@@ -123,10 +128,91 @@ void main() {
     await sub.cancel();
   });
 
-  test('no roster cached is still null', () async {
+  test('a detail read refused the roster reads it empty with none cached '
+      '(#585)', () async {
     final b = repoFor(_kB);
     await read(b, const []);
+    expect((await b.getEvent('e-1'))!.attendees, allOf(isNotNull, isEmpty));
+  });
 
+  group("a refusal older than the user's own place on the event (#585)", () {
+    // As after a friend refused the roster accepts an invite: the list's next
+    // pass brings their answer, and the server shows an attendee the roster.
+    Future<void> attend(EventRepositoryImpl repo, String userId) =>
+        repo.cacheEvent(
+          testSnapshot(
+            'e-1',
+            attendance: EventAttendance.fromAttendee(
+              testAttendee('att-$userId', userId: userId),
+            ),
+          ),
+          source: EventAccessSource.attending,
+          ticket: repo.readTicket(),
+        );
+
+    test('says nothing of the roster once a list has their answer', () async {
+      final b = repoFor(_kB);
+      await read(b, const []);
+      await attend(b, _kB);
+
+      expect((await b.getEvent('e-1'))!.attendees, isNull);
+    });
+
+    test("nor does another user's cached roster, which leaves them "
+        'off', () async {
+      await read(repoFor(_kA), roster([_kA, _kH]));
+      final b = repoFor(_kB);
+      await read(b, const []);
+      await attend(b, _kB);
+
+      expect((await b.getEvent('e-1'))!.attendees, isNull);
+    });
+
+    test('stands again once a purge says they no longer attend', () async {
+      final b = repoFor(_kB);
+      await read(b, const []);
+      await attend(b, _kB);
+      await b.purgeAttendanceAbsentFrom(
+        const {},
+        purgeable: await b.purgeableAttendance(),
+        ticket: b.readTicket(),
+      );
+
+      expect((await b.getEvent('e-1'))!.attendees, allOf(isNotNull, isEmpty));
+    });
+  });
+
+  test("one user's refusal is not another's", () async {
+    await read(repoFor(_kB), const []);
+    final a = repoFor(_kA);
+    await a.cacheEvent(
+      testSnapshot('e-1'),
+      source: EventAccessSource.attending,
+      ticket: a.readTicket(),
+    );
+    expect((await a.getEvent('e-1'))!.attendees, isNull);
+  });
+
+  test('a later read that shows one ends the refusal', () async {
+    final b = repoFor(_kB);
+    await read(b, const []);
+    await read(b, roster([_kA, _kB]));
+    expect(users(await b.getEvent('e-1')), [_kA, _kB]);
+  });
+
+  test('a forget leaves no refusal behind', () async {
+    final b = repoFor(_kB);
+    await read(b, const []);
+    await b.forgetEvent(
+      'e-1',
+      lastWrite: await b.lastWrite('e-1'),
+      ticket: b.readTicket(),
+    );
+    await b.cacheEvent(
+      testSnapshot('e-1'),
+      source: EventAccessSource.attending,
+      ticket: b.readTicket(),
+    );
     expect((await b.getEvent('e-1'))!.attendees, isNull);
   });
 

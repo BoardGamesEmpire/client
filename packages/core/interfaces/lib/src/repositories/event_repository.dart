@@ -17,10 +17,11 @@ enum EventAccessSource {
   read,
 
   /// The household list sent it to them: `GET /households/:id/events` (#503).
-  /// Only [EventRepository.purgeHouseholdEventsAbsentFrom] removes it, never
-  /// the `GET /events` purge. It keeps their answer too, as [attending] does,
-  /// for an event their list has yet to cache, but the `GET /events` purge
-  /// clears it: the list holds every event they answered.
+  /// Only [EventRepository.purgeHouseholdEventsAbsentFrom] removes it, and
+  /// their leaving the household (#779), never the `GET /events` purge. It
+  /// keeps their answer too, as [attending] does, for an event their list has
+  /// yet to cache, but the `GET /events` purge clears it: the list holds every
+  /// event they answered.
   household,
 }
 
@@ -62,7 +63,12 @@ enum EventAccessSource {
 /// [getEvent] serves a cached roster to a user it names, and to one whose own
 /// detail read the server showed it to (#567), and an empty list to everyone
 /// else, meaning what the server's empty list means: this user may not read
-/// it. Where no read has cached a roster, it answers null instead: not known.
+/// it. Where no roster is cached, it answers a user whose own detail read
+/// withheld it with the empty list too (#585), and anyone else with null: not
+/// known. A user it holds an answer for attends, and the server shows an
+/// attendee the roster, so they are never answered empty: where the cached
+/// roster, or their last detail read, is from before they joined, they get
+/// null.
 /// The rule answers from what the server sent this user, not from the
 /// household roles cached in the same database, so it covers a household's
 /// members and staff alike. A detail read that carries a roster records that
@@ -143,6 +149,11 @@ enum EventAccessSource {
 /// pass purges against an empty set on any page. It removes the user's
 /// `household` access alone: their `attending` and `read` access and their
 /// roster row stay.
+///
+/// A user leaving a household takes its events with them (#779): the
+/// household cache, as it deletes their membership, removes their `household`
+/// access to its events and clears the record that a detail read showed them
+/// a roster. A household list page still in flight then writes nothing.
 abstract class EventRepository {
   /// A ticket for a read about to be sent (#589). Take it just before the
   /// request goes out, and pass it with that read's answer, to [cacheEvent],
@@ -167,7 +178,9 @@ abstract class EventRepository {
   /// - for a detail read ([source] read), records on that access whether the
   ///   server showed the user the roster: shown when `snapshot.attendees` is
   ///   non-empty, not shown when it is empty, and unchanged when it is null
-  ///   (#567);
+  ///   (#567). A detail read always carries one, empty where the server
+  ///   refused it: a null one on a first read would read back as withheld
+  ///   (#585);
   /// - writes the current user's own answer, as "What each read may change"
   ///   above says. A list row ([source] attending or household) writes the
   ///   answer it carries onto the access it records, a null one included, and
@@ -194,17 +207,22 @@ abstract class EventRepository {
   /// #298 has it for households: it belongs to the sync queue until the
   /// server acknowledges it, and a server copy written over it would undo
   /// what the queue is about to send. Nothing of it is written, whatever the
-  /// snapshot says. A read after the flags clear writes it as any other.
+  /// snapshot says. A read after the flags clear writes it as any other. So
+  /// too a household list's row for a household the user has no cached
+  /// membership of: they left while its page was in flight (#779).
   ///
   /// [ticket] is the [readTicket] taken before the request that returned
-  /// [snapshot] went out (#589). An event has three parts, each ordered by its
-  /// own ticket: its details (the row, dates, policy and the dates' rules), its
-  /// roster, and the user's own answer, wherever it is copied. A part is
-  /// written only if no copy read after [ticket] has written it, so an earlier
-  /// answer landing later leaves the later one cached. A snapshot writes the
-  /// parts it carries: a list row carries no roster, so one that overtakes a
-  /// detail read leaves the detail's roster, and the detail, landing second,
-  /// still writes it. The access row and the generation go on either way.
+  /// [snapshot] went out (#589). An event has four parts, each ordered by its
+  /// own ticket: its details (the row, dates and policy), the rules only a
+  /// detail read carries (the policy's three rule lists and the dates' own
+  /// rules, #1359), its roster, and the user's own answer, wherever it is
+  /// copied. A part is written only if no copy read after [ticket] has written
+  /// it, so an earlier answer landing later leaves the later one cached. A
+  /// snapshot writes the parts it carries: a list row carries no roster, nor
+  /// those rules, so one that overtakes a detail read leaves both to the
+  /// detail, which, landing second, still writes them. Where the newer copy
+  /// holds a date the detail didn't serve, the dates' rules are then not
+  /// known. The access row and the generation go on either way.
   /// An empty roster, the server refusing the user the roster, applies
   /// whatever the roster's ticket, unless a read sent after [ticket] carried
   /// a roster: a write's answer says nothing of who may read it.
@@ -215,12 +233,16 @@ abstract class EventRepository {
   /// included.
   ///
   /// Returns whether it wrote the snapshot's details: false for an event it
-  /// left alone as queue-owned, or as removed after [ticket], and for one
-  /// whose details a copy read after [ticket] has written, judged in the
-  /// write's own transaction. The last may still write the roster or the
-  /// answer. A caller waiting for [watchEvent] to answer with what it wrote
-  /// waits only on true (#1063), for what only the details hold, as the
-  /// policy and the dates' rules.
+  /// left alone as queue-owned, as removed after [ticket], or as a left
+  /// household's, and for one whose details a copy read after [ticket] has
+  /// written, judged in the write's own transaction. The last may still write
+  /// the rules, the roster or the answer, and [watchEvent] answers with them.
+  ///
+  /// It doesn't say whether the dates' rules the snapshot carried were
+  /// written: true may come without them, where one was saved since [ticket],
+  /// and false with them. A caller waiting for [watchEvent] to answer with
+  /// them reads [getEvent] after this, and waits only where that holds them
+  /// (#1063, #1359): otherwise nothing may change, and no answer come.
   Future<bool> cacheEvent(
     EventSnapshot snapshot, {
     required EventAccessSource source,
@@ -258,9 +280,13 @@ abstract class EventRepository {
 
   /// The events [purgeAttendanceAbsentFrom] could remove the current user's
   /// attendance of right now, as event id to a value naming the last write
-  /// of the cached event, which no later write repeats: every event they
-  /// have `attending` access to, less any that are `isDirty` or
-  /// `isLocalOnly`.
+  /// of the cached event, which no later write repeats: every event the
+  /// cache says they attend, less any that are `isDirty` or `isLocalOnly`.
+  ///
+  /// Any copy of their attendance says so: `attending` access, an answer on
+  /// their `household` access, or their own row on the cached roster of an
+  /// event they can read. The attending list may not have written the last
+  /// two's event yet, as after a failed pass (#780).
   ///
   /// Read it **before** requesting the first page, and pass it to the purge.
   /// An event written after this read, by any read, is one a newer read of
@@ -273,15 +299,16 @@ abstract class EventRepository {
   /// included.
   Future<Map<String, int>> purgeableAttendance();
 
-  /// Removes the current user's `attending` access to each event in
-  /// [purgeable] that [snapshotIds] doesn't name, in one transaction, and
-  /// returns the ids of the events it removed it from.
+  /// Removes the current user's attendance of each event in [purgeable] that
+  /// [snapshotIds] doesn't name, in one transaction, and returns the ids of
+  /// the events it removed it from: their `attending` access, where they have
+  /// it, and every other copy of their answer.
   ///
   /// [snapshotIds] must be the events on **one consistent read** of the
   /// user's list: its first page.
   ///
   /// - [newerThan] null: that page was the whole list (`hasMore: false`), so
-  ///   an attending event it doesn't name is gone.
+  ///   an event they attended that it doesn't name is gone.
   /// - [newerThan] set: the list goes on past that page, which vouches only
   ///   for the range it spans. Only events created strictly after
   ///   [newerThan], the page's last `createdAt`, are considered. One created
@@ -292,7 +319,7 @@ abstract class EventRepository {
   /// requested. Nothing outside it is removed, and neither is an event that
   /// has become `isDirty` or `isLocalOnly` since, nor one written since.
   ///
-  /// Only this user's `attending` access is removed, because the list speaks
+  /// Of their access, only `attending` is removed, because the list speaks
   /// for their attendance and nothing else: their `read` access stays, and so
   /// does every other user's. Their own row on each such event's cached
   /// roster goes with it, in the same transaction. The list holds every event
@@ -305,9 +332,10 @@ abstract class EventRepository {
   /// that the server showed them the roster is cleared (#567): the flag can't
   /// tell whether they were shown it because they attended, so they read it
   /// empty until their next detail read, which gives it back to a user the
-  /// server still shows it, such as a household member. Their `household`
-  /// access stays too, since the household still lists the event, but the
-  /// answer it keeps is cleared (#503): the list holds every event they
+  /// server still shows it, such as a household member. That holds for an
+  /// event whose `household` access alone kept their answer, too. Their
+  /// `household` access stays, since the household still lists the event, but
+  /// the answer it keeps is cleared (#503): the list holds every event they
   /// answered, so they have none on these.
   ///
   /// An event left with no access row at all, from any user, is deleted with
@@ -388,11 +416,17 @@ abstract class EventRepository {
   /// [EventSnapshot.attendees] does (see "The roster, to whom the server
   /// showed it" above):
   ///
-  /// - null when no roster is cached for the event, as for one cached only
-  ///   from the list: not known, so read the detail;
-  /// - empty when a roster is cached that neither names the current user nor
-  ///   was shown to them by their own detail read, meaning what the server's
-  ///   empty roster means: they may not read it;
+  /// - null when no roster is cached for the event and the current user has
+  ///   not read its detail, as for one cached only from the list: not known,
+  ///   so read the detail. Null too for a user whose answer the lists cached
+  ///   and whom no cached roster names or was shown to, as one who accepted
+  ///   an invite since they were refused it (#585);
+  /// - otherwise empty when a roster is cached that neither names the current
+  ///   user nor was shown to them by their own detail read, or when none is
+  ///   cached and their detail read isn't recorded as showing one (#585),
+  ///   meaning what the server's empty roster means: they may not read it. A
+  ///   purge of their attendance, or their leaving the household, clears that
+  ///   record, so they read it empty until their next detail read;
   /// - the cached roster when it names them or was shown to them.
   Future<EventSnapshot?> getEvent(String id);
 
@@ -599,9 +633,9 @@ abstract class EventRepository {
   /// [watchEvent] emits.
   ///
   /// Like the other writes of a server answer, it takes a ticket when it is
-  /// called (#589), for the event's details: a detail read sent before it
-  /// can't write the old rules over it. While the event is held as removed it
-  /// writes nothing and returns false.
+  /// called (#589), for the event's details and its rules: a detail read sent
+  /// before it can't write the old policy over it. While the event is held as
+  /// removed it writes nothing and returns false.
   Future<bool> cacheEventPolicy(EventPolicy policy);
 
   /// Writes [policy], the rules a date's own-rules edit returned, over the
@@ -619,8 +653,10 @@ abstract class EventRepository {
   /// [cacheEventPolicy] leaves them), or doesn't hold the date. Stamps the
   /// event's generation, and [watchEvent] emits.
   ///
-  /// Like the other writes of a server answer, this is last-write-wins
-  /// (#589): a detail read in flight may still write the rules over it.
+  /// Like the other writes of a server answer, it takes a ticket when it is
+  /// called (#589), for the event's rules (#1359): a detail read sent before
+  /// it can't write the old rules over it, and still writes its details. While
+  /// the event is held as removed it writes nothing and returns false.
   Future<bool> cacheOccurrencePolicy({
     required String eventId,
     required EventOccurrencePolicy policy,
@@ -732,8 +768,8 @@ abstract class EventRepository {
   /// entry is completed in the same transaction. If any step throws, all of
   /// it rolls back.
   ///
-  /// The answer takes a ticket when it is called (#589), for all three parts
-  /// of the event, so a page or a detail read sent before it can't write its
+  /// The answer takes a ticket when it is called (#589), for every part
+  /// it carries, so a page or a detail read sent before it can't write its
   /// older copy over [server]'s.
   ///
   /// The create may have settled already, by a hydrate when its answer was

@@ -66,21 +66,24 @@ import 'package:session_check/session_check.dart';
 ///
 /// [EventDetailReady.occurrencePoliciesArriving] says a read that carried
 /// the dates' policies has settled, its write made, over a cached detail
-/// that holds them unread, and the cache has yet to answer (#1063). The
-/// detail is the cache's from before the read until then. The write turns
-/// the cached policies from unread to read, so the cache is sure to answer:
-/// its watch drops only an answer equal to the last. Any answer ends it, as
+/// that holds them unread, and the cache, which now holds them read, has yet
+/// to answer (#1063). The detail is the cache's from before the read until
+/// then. The cache is sure to answer, since what it holds has changed: its
+/// watch drops only an answer equal to the last. Any answer ends it, as
 /// do a cache failure, the cache ending and a move followed (#499), and
 /// once the cache has ended nothing sets it again. An answer read before the
 /// write can't end it early: the cache's reads and writes take turns, each
 /// a round trip to the database's isolate or worker, so an answer read
 /// before the write reaches the bloc before the write returns, and so
 /// before the read settles. A read that carried no policies, as one refused
-/// them, that found them read already, or whose write the cache declined,
-/// as it does for an event the sync queue owns (`EventRepository.cacheEvent`),
-/// may change nothing the cache holds and so get no answer, and leaves it
-/// unset. [EventDetailReady.occurrencePoliciesArrivingAfterFailure] says the
-/// read before that one failed.
+/// them, that found them read already, or after which the cache still holds
+/// them unread, may change nothing the cache holds and so get no answer, and
+/// leaves it unset. The cache leaves them unread where it declined the write,
+/// as for an event the sync queue owns (`EventRepository.cacheEvent`), or
+/// where a date's rules were saved since the read went out, though the read's
+/// details land (#1359).
+/// [EventDetailReady.occurrencePoliciesArrivingAfterFailure] says the read
+/// before that one failed.
 ///
 /// [EventDetailReady.occurrencePoliciesWithheld] says the latest read to
 /// succeed on this screen carried no dates' policies, as for a viewer
@@ -132,21 +135,6 @@ import 'package:session_check/session_check.dart';
 /// A replay of a create whose event was deleted since records no move: the
 /// local event goes, and the detail settles on not found. An open on the
 /// local event reads nothing, since the local-only flag outlasts the null.
-///
-/// ## A roster the read withholds
-///
-/// A friend, a household guest or anyone reading a Public event reads an
-/// empty roster, which says they may not see who is coming (#498). The
-/// cache keeps no rows for it, so over an event with no cached roster it
-/// reads the roster back as null, which the screen says is not loaded yet.
-/// So while the latest read to succeed carried an empty roster, a null
-/// roster on the cache is shown as empty. A roster the cache does hold,
-/// empty or not, wins, and the attendance stays the cache's. A read that
-/// succeeds with someone on the roster ends it.
-///
-/// The bloc holds this, not the cache, so it lasts the bloc's life and no
-/// longer: the screen opened again offline says the roster is not loaded
-/// until a read answers.
 ///
 /// ## A 404
 ///
@@ -301,9 +289,9 @@ class EventDetailBloc extends Bloc<EventDetailEvent, EventDetailState> {
   /// window in which the cache's null is from before the write.
   bool _writePending = false;
 
-  /// Set when a read that carried the dates' policies, and whose write the
-  /// cache made, settles over a cached detail that holds them unread, while
-  /// the cache is still watched;
+  /// Set when a read that carried the dates' policies, and after which the
+  /// cache holds them read, settles over a cached detail that holds them
+  /// unread, while the cache is still watched;
   /// cleared by the cache's next answer, its failure or its end, or a move
   /// followed: the window in which the cache's detail still holds the
   /// policies unread, and is sure to answer with them read
@@ -321,10 +309,6 @@ class EventDetailBloc extends Bloc<EventDetailEvent, EventDetailState> {
   /// failed read; cleared by one that carries them and by a move followed
   /// (#499).
   bool _occurrencePoliciesWithheld = false;
-
-  /// Whether the latest read to succeed carried an empty roster; see the
-  /// class doc.
-  bool _rosterWithheld = false;
 
   /// Each cached household's name, by id. Empty until the households
   /// stream emits, and for good when there is none.
@@ -421,11 +405,11 @@ class EventDetailBloc extends Bloc<EventDetailEvent, EventDetailState> {
   ///
   /// What the bloc knew of the old id's reads goes with it: whether one is
   /// running, how the last ended, a write waiting on the cache, dates'
-  /// policies on their way to it, withheld dates' policies and a withheld
-  /// roster. The local event is never read, so these are only ever
-  /// set for a local id read before its move, whose answer is about that id
-  /// alone. The detail and the cache's failure stay, so the screen keeps
-  /// what it shows, and a retry the user pressed keeps its read theirs.
+  /// policies on their way to it and withheld dates' policies. The local
+  /// event is never read, so these are only ever set for a local id read
+  /// before its move, whose answer is about that id alone. The detail and the
+  /// cache's failure stay, so the screen keeps what it shows, and a retry the
+  /// user pressed keeps its read theirs.
   void _followReconcile() {
     if (_closing) return;
     final movedTo = _repository.reconciledEventId(_eventId);
@@ -438,7 +422,6 @@ class EventDetailBloc extends Bloc<EventDetailEvent, EventDetailState> {
     _writePending = false;
     _occurrencePoliciesArriving = false;
     _occurrencePoliciesWithheld = false;
-    _rosterWithheld = false;
     final left = _cache;
     _cache = _watchCache();
     unawaited(left.cancel());
@@ -502,20 +485,17 @@ class EventDetailBloc extends Bloc<EventDetailEvent, EventDetailState> {
     // Only while the cache holds the event: one it refused outright has no
     // answer coming (#589).
     _writePending = succeeded && event.cacheHolds;
-    // Sure to change what the cache holds, so sure to be answered, unless
-    // the cache declined the write, as an event the sync queue owns, or has
-    // ended and nothing answers any more.
+    // The cache holds them and the detail doesn't, so an answer is sure to
+    // come, unless the cache has ended and nothing answers any more.
     _occurrencePoliciesArriving =
         succeeded &&
-        event.cacheWritten &&
+        event.cacheHoldsOccurrencePolicies &&
         !_cacheEnded &&
-        event.carriedOccurrencePolicies &&
         _detail?.snapshot.occurrencePolicies == null;
     _arrivingAfterFailure = failedBefore;
-    // A failed read says nothing about the dates' policies or the roster.
+    // A failed read says nothing about the dates' policies.
     if (succeeded) {
       _occurrencePoliciesWithheld = !event.carriedOccurrencePolicies;
-      _rosterWithheld = event.rosterWithheld;
     }
     _emitDerived(emit);
   }
@@ -601,10 +581,13 @@ class EventDetailBloc extends Bloc<EventDetailEvent, EventDetailState> {
     if (!await _confirmed()) {
       return _settle(eventId, EventDetailReadOutcome.failed);
     }
-    final bool written;
+    // The cache keeps the dates' policies only beside the event's (#1009).
+    final carriedPolicies =
+        snapshot.policy != null && snapshot.occurrencePolicies != null;
     final bool held;
+    final bool holdsPolicies;
     try {
-      written = await _repository.cacheEvent(
+      final written = await _repository.cacheEvent(
         snapshot,
         source: EventAccessSource.read,
         ticket: ticket,
@@ -615,6 +598,11 @@ class EventDetailBloc extends Bloc<EventDetailEvent, EventDetailState> {
       // forgotten after the request went out, leaves nothing to wait for
       // (#589).
       held = written || await _repository.lastWrite(eventId) != null;
+      // Asked, not taken from the write: it can land the details and not the
+      // policies, or the policies alone (#1359).
+      holdsPolicies =
+          carriedPolicies &&
+          (await _repository.getEvent(eventId))?.occurrencePolicies != null;
     } on Object catch (error, stackTrace) {
       _logger.warn(
         'Event detail read could not be written to the cache',
@@ -627,12 +615,8 @@ class EventDetailBloc extends Bloc<EventDetailEvent, EventDetailState> {
     _settle(
       eventId,
       EventDetailReadOutcome.succeeded,
-      rosterWithheld: snapshot.attendees?.isEmpty ?? false,
-      // The cache keeps the dates' policies only beside the event's
-      // (#1009).
-      carriedOccurrencePolicies:
-          snapshot.policy != null && snapshot.occurrencePolicies != null,
-      cacheWritten: written,
+      carriedOccurrencePolicies: carriedPolicies,
+      cacheHoldsOccurrencePolicies: holdsPolicies,
       cacheHolds: held,
     );
   }
@@ -640,9 +624,8 @@ class EventDetailBloc extends Bloc<EventDetailEvent, EventDetailState> {
   void _settle(
     String eventId,
     EventDetailReadOutcome outcome, {
-    bool rosterWithheld = false,
     bool carriedOccurrencePolicies = false,
-    bool cacheWritten = false,
+    bool cacheHoldsOccurrencePolicies = false,
     bool cacheHolds = false,
   }) {
     if (_closing) return;
@@ -650,9 +633,8 @@ class EventDetailBloc extends Bloc<EventDetailEvent, EventDetailState> {
       EventDetailReadSettled(
         outcome,
         eventId: eventId,
-        rosterWithheld: rosterWithheld,
         carriedOccurrencePolicies: carriedOccurrencePolicies,
-        cacheWritten: cacheWritten,
+        cacheHoldsOccurrencePolicies: cacheHoldsOccurrencePolicies,
         cacheHolds: cacheHolds,
       ),
     );
@@ -765,10 +747,7 @@ class EventDetailBloc extends Bloc<EventDetailEvent, EventDetailState> {
   EventDetailError _error() =>
       EventDetailError(refreshing: _refreshing, canRetry: _canRetry);
 
-  EventDetailReady _ready(EventDetail cached) {
-    final detail = _rosterWithheld && cached.snapshot.attendees == null
-        ? cached.copyWith.snapshot(attendees: const [])
-        : cached;
+  EventDetailReady _ready(EventDetail detail) {
     final event = detail.snapshot.event;
     final householdId = event.householdId;
     final householdRole = householdId == null

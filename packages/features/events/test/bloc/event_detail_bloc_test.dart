@@ -14,6 +14,7 @@ import 'package:observability/observability.dart';
 
 import '../support/event_list_items.dart';
 import '../support/fake_event_remote.dart';
+import '../support/holding_cache.dart';
 
 class _MockEventRepository extends Mock implements EventRepository {}
 
@@ -39,6 +40,26 @@ EventSnapshot _snapshot({
   ).event.copyWith(isLocalOnly: isLocalOnly),
   occurrences: const [],
   attendees: const [],
+);
+
+/// `e-1`'s rules, as a read serves them to a viewer shown them.
+final _policy = EventPolicy(
+  id: 'p-1',
+  eventId: 'e-1',
+  allowMemberInvites: true,
+  allowGuestInvites: false,
+  restrictToGameCategories: false,
+  requireHostApprovalToJoin: false,
+  allowSpectators: false,
+  strictCapacity: false,
+  gameAdditionMode: GameAdditionMode.direct,
+  restrictToAttendeePool: false,
+  voteThresholdType: VoteThresholdType.simpleMajority,
+  voteQuorumType: VoteQuorumType.none,
+  voteEligibility: VoteEligibility.allAttendees,
+  interestedWeight: InterestedWeight.asAbstain,
+  createdAt: DateTime.utc(2026),
+  updatedAt: DateTime.utc(2026),
 );
 
 /// Event `e-1` as the cache holds it.
@@ -67,13 +88,7 @@ void main() {
     when(() => repository.readTicket()).thenReturn(1);
     cache = StreamController<EventDetail?>();
     when(() => repository.watchEvent('e-1')).thenAnswer((_) => cache.stream);
-    when(
-      () => repository.cacheEvent(
-        any(),
-        source: any(named: 'source'),
-        ticket: any(named: 'ticket'),
-      ),
-    ).thenAnswer((_) async => true);
+    holdsWhatItCaches(repository);
     when(() => repository.lastWrite(any())).thenAnswer((_) async => 7);
     when(
       () => repository.forgetEvent(
@@ -368,66 +383,10 @@ void main() {
 
   group('a roster the read withholds', () {
     // A friend, a household guest or a public reader reads an empty roster:
-    // they may not see who is coming. The cache keeps no rows for it, so
-    // over an event with no cached roster it reads the roster back as null.
+    // they may not see who is coming. The cache keeps no rows for it, and
+    // says so from their `read` row (#585).
     List<EventAttendee>? rosterOf(EventDetailState state) =>
         (state as EventDetailReady).detail.snapshot.attendees;
-
-    final unread = _snapshot().copyWith(attendees: null);
-
-    test('shows a null cached roster as withheld', () async {
-      final read = Completer<EventSnapshot>();
-      final bloc = build(remote: FakeEventRemote.detail((_) => read.future));
-      addTearDown(bloc.close);
-
-      cache.add(_detail(snapshot: unread));
-      await settle();
-
-      // Nothing has said otherwise yet.
-      expect(rosterOf(bloc.state), isNull);
-
-      read.complete(_snapshot());
-      await settle();
-      // The watch reading back what the read wrote.
-      cache.add(_detail(snapshot: unread));
-      await settle();
-
-      expect(rosterOf(bloc.state), allOf(isNotNull, isEmpty));
-      // The attendance stays the cache's.
-      expect(bloc.state, readyWith(detail: _detail()));
-    });
-
-    test('a cached roster wins, and a read with one ends it', () async {
-      final reads = <Completer<EventSnapshot>>[];
-      final bloc = build(
-        remote: FakeEventRemote.detail((_) {
-          final read = Completer<EventSnapshot>();
-          reads.add(read);
-          return read.future;
-        }),
-      );
-      addTearDown(bloc.close);
-      final roster = [attendance(EventParticipationStatus.attending)];
-
-      cache.add(_detail(snapshot: unread));
-      await settle();
-      reads.single.complete(_snapshot());
-      await settle();
-      expect(rosterOf(bloc.state), allOf(isNotNull, isEmpty));
-
-      cache.add(_detail(snapshot: _snapshot().copyWith(attendees: roster)));
-      await settle();
-      expect(rosterOf(bloc.state), roster);
-
-      bloc.add(const EventDetailRetryRequested());
-      await settle();
-      reads.last.complete(_snapshot().copyWith(attendees: roster));
-      await settle();
-      cache.add(_detail(snapshot: unread));
-      await settle();
-
-      expect(rosterOf(bloc.state), isNull);
-    });
 
     test('over the real cache, for a user who never cached it', () async {
       final db = inMemoryServerDatabase();
@@ -456,9 +415,21 @@ void main() {
       await pumpEventQueue();
 
       expect(remote.detailRequests, ['e-1']);
-      // Why the bloc has to say it: the cache can't.
-      expect((await cached.getEvent('e-1'))?.attendees, isNull);
+      expect(
+        (await cached.getEvent('e-1'))?.attendees,
+        allOf(isNotNull, isEmpty),
+      );
       expect(rosterOf(bloc.state), allOf(isNotNull, isEmpty));
+
+      // Opened again offline, it still says withheld (#585).
+      await bloc.close();
+      final offline = EventDetailBloc(eventId: 'e-1', repository: cached);
+      addTearDown(offline.close);
+      final reopened = await offline.stream
+          .firstWhere((state) => state is EventDetailReady)
+          .timeout(const Duration(seconds: 5));
+
+      expect(rosterOf(reopened), allOf(isNotNull, isEmpty));
     });
   });
 
@@ -531,31 +502,12 @@ void main() {
         'answer', () async {
       final first = await open();
       final second = await open();
-      final policy = EventPolicy(
-        id: 'p-1',
-        eventId: 'e-1',
-        allowMemberInvites: true,
-        allowGuestInvites: false,
-        restrictToGameCategories: false,
-        requireHostApprovalToJoin: false,
-        allowSpectators: false,
-        strictCapacity: false,
-        gameAdditionMode: GameAdditionMode.direct,
-        restrictToAttendeePool: false,
-        voteThresholdType: VoteThresholdType.simpleMajority,
-        voteQuorumType: VoteQuorumType.none,
-        voteEligibility: VoteEligibility.allAttendees,
-        interestedWeight: InterestedWeight.asAbstain,
-        createdAt: DateTime.utc(2026),
-        updatedAt: DateTime.utc(2026),
-      );
-
       second.answer.complete(_snapshot(title: 'Second'));
       await pumpEventQueue();
       first.answer.complete(
         _snapshot(
           title: 'First',
-        ).copyWith(policy: policy, occurrencePolicies: const []),
+        ).copyWith(policy: _policy, occurrencePolicies: const []),
       );
       await pumpEventQueue();
 
@@ -563,6 +515,59 @@ void main() {
       final state = first.bloc.state as EventDetailReady;
       expect(state.occurrencePoliciesArriving, isFalse);
       expect(state.reading, isFalse);
+    });
+
+    test("a read whose rules a date's saved rules have overtaken waits on no "
+        'cache answer (#1359)', () async {
+      final date = EventOccurrence(
+        id: 'o-1',
+        eventId: 'e-1',
+        status: OccurrenceStatus.proposed,
+        sortOrder: 0,
+        createdAt: DateTime.utc(2026),
+        updatedAt: DateTime.utc(2026),
+      );
+      final listed = _snapshot().copyWith(
+        occurrences: [date],
+        policy: _policy,
+        attendees: null,
+      );
+      // From the list, so the dates' rules are not known.
+      await cached.cacheEvent(
+        listed,
+        source: EventAccessSource.read,
+        ticket: cached.readTicket(),
+      );
+      final opened = await open();
+      expect(
+        await cached.cacheOccurrencePolicy(
+          eventId: 'e-1',
+          policy: EventOccurrencePolicy(
+            id: 'op-1',
+            occurrenceId: 'o-1',
+            allowedCategoryIds: const [],
+            allowedPlatformIds: const [],
+            allowedPlatformTypes: const [],
+            platformTypesUnrestricted: false,
+            platformsUnrestricted: false,
+            capacityUnrestricted: false,
+            maxAttendees: 3,
+            createdAt: DateTime.utc(2026),
+            updatedAt: DateTime.utc(2026),
+          ),
+        ),
+        isTrue,
+      );
+
+      // The details are written, as they were, and the older rules aren't, so
+      // the cache's watch has nothing new to say.
+      opened.answer.complete(listed.copyWith(occurrencePolicies: const []));
+      await pumpEventQueue();
+
+      final state = opened.bloc.state as EventDetailReady;
+      expect(state.reading, isFalse);
+      expect(state.detail.snapshot.occurrencePolicies, isNull);
+      expect(state.occurrencePoliciesArriving, isFalse);
     });
 
     test("the first read's 200 landing after the second's 404 leaves an event "
@@ -1695,29 +1700,9 @@ void main() {
   // sure to answer with them, and until it does they are still unread
   // (#1063).
   group("a read's rules on their way to the cache (#1063)", () {
-    /// `e-1`'s rules, as a read serves them to a viewer shown them.
-    final policy = EventPolicy(
-      id: 'p-1',
-      eventId: 'e-1',
-      allowMemberInvites: true,
-      allowGuestInvites: false,
-      restrictToGameCategories: false,
-      requireHostApprovalToJoin: false,
-      allowSpectators: false,
-      strictCapacity: false,
-      gameAdditionMode: GameAdditionMode.direct,
-      restrictToAttendeePool: false,
-      voteThresholdType: VoteThresholdType.simpleMajority,
-      voteQuorumType: VoteQuorumType.none,
-      voteEligibility: VoteEligibility.allAttendees,
-      interestedWeight: InterestedWeight.asAbstain,
-      createdAt: DateTime.utc(2026),
-      updatedAt: DateTime.utc(2026),
-    );
-
     /// A read that carries the rules and the dates' rules, none of their own.
     final withRules = _snapshot().copyWith(
-      policy: policy,
+      policy: _policy,
       occurrencePolicies: const [],
     );
 
@@ -1798,6 +1783,24 @@ void main() {
         bloc.state,
         readyWith(reading: false, occurrencePoliciesArriving: false),
       );
+    });
+
+    test('a read whose details a newer copy had written still has its rules '
+        'arriving where the cache took those (#1359)', () async {
+      when(
+        () => repository.cacheEvent(
+          any(),
+          source: any(named: 'source'),
+          ticket: any(named: 'ticket'),
+        ),
+      ).thenAnswer((_) async => false);
+      when(
+        () => repository.getEvent(any()),
+      ).thenAnswer((_) async => withRules);
+
+      final bloc = await settleOver(_detail(), withRules);
+
+      expect(bloc.state, readyWith(occurrencePoliciesArriving: true));
     });
 
     test('a read refused the policy has nothing arriving: the cache may '
@@ -2819,20 +2822,7 @@ void main() {
           const EventDetailReadSettled(
             EventDetailReadOutcome.succeeded,
             eventId: 'e-1',
-            rosterWithheld: true,
-          ),
-        ),
-      );
-      expect(
-        const EventDetailReadSettled(
-          EventDetailReadOutcome.succeeded,
-          eventId: 'e-1',
-        ),
-        isNot(
-          const EventDetailReadSettled(
-            EventDetailReadOutcome.succeeded,
-            eventId: 'e-1',
-            cacheWritten: true,
+            cacheHoldsOccurrencePolicies: true,
           ),
         ),
       );

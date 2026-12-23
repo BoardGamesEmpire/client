@@ -61,9 +61,10 @@ void main() {
     clock: _clock,
   );
 
-  setUp(() {
+  setUp(() async {
     db = inMemoryServerDatabase();
     repo = repoFor(_kUserId);
+    await seedMembership(db, _kUserId);
   });
 
   tearDown(() => db.close());

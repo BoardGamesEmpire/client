@@ -23,6 +23,7 @@ import 'package:ui_tokens/ui_tokens.dart';
 
 import '../support/event_list_items.dart';
 import '../support/fake_event_remote.dart';
+import '../support/holding_cache.dart';
 
 class _MockEventRepository extends Mock implements EventRepository {}
 
@@ -126,13 +127,7 @@ void main() {
     when(() => repository.readTicket()).thenReturn(1);
     cache = StreamController<EventDetail?>.broadcast();
     when(() => repository.watchEvent(any())).thenAnswer((_) => cache.stream);
-    when(
-      () => repository.cacheEvent(
-        any(),
-        source: any(named: 'source'),
-        ticket: any(named: 'ticket'),
-      ),
-    ).thenAnswer((_) async => true);
+    holdsWhatItCaches(repository);
     when(() => repository.lastWrite(any())).thenAnswer((_) async => 7);
   });
 
