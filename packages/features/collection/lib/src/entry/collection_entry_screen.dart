@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:analytics/analytics.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:game_collection/l10n/game_collection_localizations.dart';
@@ -67,7 +66,7 @@ import 'package:ui_tokens/ui_tokens.dart';
 ///   sheet was dismissed is said here, so it is never silent.
 /// - A removal that lands while this screen is the top route closes it, and
 ///   is said over the page beneath. While a removal is under way, Edit,
-///   Remove, "Game details", the copies and "Add a copy" do nothing, so
+///   Remove, the title's link, the copies and "Add a copy" do nothing, so
 ///   nothing of this screen's own opens over it. One that lands while
 ///   another route covers it is said over that route, and the screen stays,
 ///   showing the entry gone, with nothing held. A failed removal is said in
@@ -114,7 +113,8 @@ import 'package:ui_tokens/ui_tokens.dart';
 ///
 /// An entry removed on another device, which arrives with a hydrate, shows
 /// the gone state with nothing to edit or remove. The screen doesn't leave on
-/// its own: it says why the entry went. An entry the cache doesn't hold yet
+/// its own: it says that the entry went, and not where it was removed, which
+/// it can't tell (#1221). An entry the cache doesn't hold yet
 /// is loading while [hydration] says the hydrate could still bring it (see
 /// [CollectionEntryBloc]).
 ///
@@ -153,8 +153,8 @@ class CollectionEntryScreen extends StatefulWidget {
   /// Key on the app bar's Remove.
   static const Key removeKey = Key('collection_entry.remove');
 
-  /// Key on the content's "Game details".
-  static const Key gameDetailsKey = Key('collection_entry.game_details');
+  /// Key on the game's title where it is the link to the game's page (#1207).
+  static const Key titleLinkKey = Key('collection_entry.title_link');
 
   /// Key on the content's "Rating history".
   static const Key ratingHistoryKey = Key('collection_entry.rating_history');
@@ -683,13 +683,16 @@ bool _removalBegun(CollectionEntryAction action) =>
 ///
 /// ## What opens a page
 ///
-/// "Game details", "Rating history", a copy's row, a past copy's and "Add a
-/// copy" do nothing while a removal is under way, so nothing opens over the
-/// screen the removal is about to close. "Game details", "Rating history" and
-/// "Add a copy" are disabled meanwhile, as Edit is, and a `BgeFocusPark` keeps
-/// the focus each had in its place (#1191). "Game details" and "Rating
-/// history" open one page a frame, and none while another route covers the
-/// screen, as a copy's row does (#1189).
+/// The game's title opens the game's page, where there is one to open, and is
+/// a plain heading where there isn't (#1207).
+///
+/// The title, "Rating history", a copy's row, a past copy's and "Add a copy"
+/// do nothing while a removal is under way, so nothing opens over the screen
+/// the removal is about to close. The title, "Rating history" and "Add a copy"
+/// are disabled meanwhile, as Edit is, and a `BgeFocusPark` keeps the focus
+/// each had in its place (#1191). The title and "Rating history" open one page
+/// a frame, and none while another route covers the screen, as a copy's row
+/// does (#1189).
 ///
 /// ## Rating history (#1134)
 ///
@@ -718,8 +721,8 @@ class CollectionEntryDetail extends StatelessWidget {
   });
 
   /// Opens the game's own page, or null where there is none to open. Called
-  /// with this context and the entry's game id, and offered as "Game
-  /// details" only when set.
+  /// with this context and the entry's game id. The game's title is the link
+  /// to it only when this is set (#1207).
   final void Function(BuildContext context, String gameId)? onOpenGame;
 
   /// See [CopiesSection.onOpenCopy].
@@ -838,20 +841,17 @@ class _Gone extends StatelessWidget {
           ),
           const BgeGap.md(),
         ],
-        // One announcement, heard as it appears, rather than a heading and
-        // then a fragment.
-        BgeEmptyState(
-          title: l10n.collectionEntryGoneTitle,
-          body: l10n.collectionEntryGoneBody,
-        ),
+        // Heard as it appears. Nothing says where it was removed: the app
+        // can't tell, and it may have been here (#1221).
+        BgeEmptyState(title: l10n.collectionEntryGoneTitle),
         ?past,
       ],
     );
   }
 }
 
-/// A live entry: the game's thumbnail, title, subtitle and platform, the way
-/// to its page, the entry's fields, and its copies.
+/// A live entry: the game's thumbnail, its title, which is the way to its
+/// page, its subtitle and platform, the entry's fields, and its copies.
 ///
 /// It holds the way from "Past copies" into the copies' focus, so a past copy
 /// brought back hands its row's focus to the copy's own row (#1134). So does
@@ -902,16 +902,29 @@ class _Entry extends StatefulWidget {
     builder: (context, held) => builder(context, held: held),
   );
 
-  /// [builder] with whether Edit is held: a save or a removal is under way,
-  /// as the app bar's Edit is (STYLE_GUIDE §5, "Disable, don't hide").
-  static Widget _heldByEdit(
-    Widget Function(BuildContext context, {required bool held}) builder,
-  ) => BlocSelector<CollectionEntryBloc, CollectionEntryState, bool>(
-    selector: (state) =>
-        _removalBegun(state.action) ||
-        state.action == CollectionEntryAction.saving,
-    builder: (context, held) => builder(context, held: held),
-  );
+  /// [builder] with what holds a control that edits the entry, as it holds
+  /// the app bar's Edit: a save, the edit's own, or a removal, which isn't
+  /// (STYLE_GUIDE §5).
+  static Widget _heldAsEdit(
+    Widget Function(
+      BuildContext context, {
+      required bool saving,
+      required bool removing,
+    })
+    builder,
+  ) =>
+      BlocSelector<
+        CollectionEntryBloc,
+        CollectionEntryState,
+        ({bool saving, bool removing})
+      >(
+        selector: (state) => (
+          saving: state.action == CollectionEntryAction.saving,
+          removing: _removalBegun(state.action),
+        ),
+        builder: (context, held) =>
+            builder(context, saving: held.saving, removing: held.removing),
+      );
 
   @override
   State<_Entry> createState() => _EntryState();
@@ -927,7 +940,7 @@ class _EntryState extends State<_Entry> {
   /// there, and its row takes the focus once the screen is the top one again.
   String? _revived;
 
-  /// Whether "Game details" or "Rating history" opened a page this frame.
+  /// Whether the title or "Rating history" opened a page this frame.
   /// The page is there a frame later, to a router's push, so a second press
   /// in the frame would push it twice (#1189).
   bool _opening = false;
@@ -959,7 +972,8 @@ class _EntryState extends State<_Entry> {
     handFocusOnAfterFrame(
       context,
       untouched: FocusScope.of(context, createDependency: false).focusedChild,
-      to: () => _copiesFocus.rowOrAdd(revived),
+      // Held where a removal confirmed as the entry went is still under way.
+      to: () => BgeFocusPark.orParked(_copiesFocus.rowOrAdd(revived)),
     );
   }
 
@@ -1008,11 +1022,24 @@ class _EntryState extends State<_Entry> {
         const BgeGap.md(),
         // The screen's name: the app bar has no title, so this is the page's
         // level 1 (#1101).
-        BgeHeading(
-          item.title,
-          headingLevel: 1,
-          style: theme.textTheme.headlineSmall,
-        ),
+        if (open == null)
+          BgeHeading(
+            item.title,
+            headingLevel: 1,
+            style: theme.textTheme.headlineSmall,
+          )
+        else
+          _Entry._heldByRemoval(
+            (context, {required held}) => BgeTitleLink(
+              title: item.title,
+              style: theme.textTheme.headlineSmall,
+              linkKey: CollectionEntryScreen.titleLinkKey,
+              semanticsHint: l10n.collectionEntryTitleLinkHint,
+              onOpen: held
+                  ? null
+                  : () => _openOnce(() => open(context, item.gameId)),
+            ),
+          ),
         if (subtitle != null && subtitle.isNotEmpty)
           Text(subtitle, style: theme.textTheme.titleMedium),
         const BgeGap.xs(),
@@ -1021,19 +1048,6 @@ class _EntryState extends State<_Entry> {
           semanticsLabel: l10n.collectionEntryPlatformSpoken(item.platformName),
           style: muted,
         ),
-        if (open != null) ...[
-          const BgeGap.md(),
-          _Entry._heldByRemoval(
-            (context, {required held}) => _PageAction(
-              buttonKey: CollectionEntryScreen.gameDetailsKey,
-              label: l10n.collectionEntryGameDetails,
-              outlined: true,
-              onPressed: held
-                  ? null
-                  : () => _openOnce(() => open(context, item.gameId)),
-            ),
-          ),
-        ],
         const BgeGap.lg(),
         _Field(
           icon: switch (entry.medium) {
@@ -1115,10 +1129,11 @@ class _EntryState extends State<_Entry> {
         ),
         // Last of the fields, as it is the one that is a control: it opens
         // the edit sheet, which the app bar's Edit does too (#264).
-        _Entry._heldByEdit(
-          (context, {required held}) => _ReachLine(
+        _Entry._heldAsEdit(
+          (context, {required saving, required removing}) => _ReachLine(
             reach: entry.reach,
-            held: held,
+            saving: saving,
+            removing: removing,
             onOpen: onEdit,
           ),
         ),
@@ -1207,38 +1222,31 @@ class _Field extends StatelessWidget {
 /// the reach is changed; without, it is only text.
 ///
 /// The line is one node, a button named by the whole line with a hint that
-/// says what it does. Its icon and text are decorative. While [held], a save
-/// or a removal is under way and Edit is held too: the row stays in place,
-/// drawn as a disabled row is and read as disabled, but its tile stays enabled
-/// underneath so that it keeps the focus it has, and a press does nothing
-/// (STYLE_GUIDE §5, "Disable, don't hide"), as `CopyRowShell`'s does.
-class _ReachLine extends StatefulWidget {
+/// says what it does. Its icons and text are decorative: the edit mark at the
+/// end is what shows that the line can be pressed (#1354).
+///
+/// It is held as the app bar's Edit is (STYLE_GUIDE §5), and drawn as a
+/// disabled row is either way:
+///
+/// - While [saving], the edit it opened the sheet for is on its way. It does
+///   nothing and reads as disabled, but keeps the focus it has, and takes it
+///   back from the sheet.
+/// - While [removing], the removal holds it, so it is disabled. A
+///   `BgeFocusPark` keeps its place.
+class _ReachLine extends StatelessWidget {
   const _ReachLine({
     required this.reach,
-    required this.held,
+    required this.saving,
+    required this.removing,
     required this.onOpen,
   });
 
   final Reach reach;
-  final bool held;
+  final bool saving;
+  final bool removing;
   final VoidCallback? onOpen;
 
-  @override
-  State<_ReachLine> createState() => _ReachLineState();
-}
-
-class _ReachLineState extends State<_ReachLine> {
-  /// The row's focus node, which says whether the row has the focus now that
-  /// the one its ink builds is excluded.
-  final FocusNode _focusNode = FocusNode(debugLabel: 'Collection entry reach');
-
   static void _ignore() {}
-
-  @override
-  void dispose() {
-    _focusNode.dispose();
-    super.dispose();
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -1246,10 +1254,10 @@ class _ReachLineState extends State<_ReachLine> {
     final theme = Theme.of(context);
     final tokens = BgeTokens.of(context);
     final text = l10n.collectionEntryReach(
-      collectionReachCopy(l10n, widget.reach)?.label ??
+      collectionReachCopy(l10n, reach)?.label ??
           l10n.collectionEntryReachUnknown,
     );
-    final open = widget.onOpen;
+    final open = onOpen;
     if (open == null) {
       return _Field(
         key: CollectionEntryScreen.reachKey,
@@ -1257,70 +1265,71 @@ class _ReachLineState extends State<_ReachLine> {
         text: text,
       );
     }
-    final held = widget.held;
+    final held = saving || removing;
     final disabledColor = theme.disabledColor;
     final clear = disabledColor.withValues(alpha: 0);
+    final iconColor = held ? disabledColor : theme.colorScheme.onSurfaceVariant;
 
-    return ListenableBuilder(
-      listenable: _focusNode,
-      builder: (context, row) => Semantics(
-        container: true,
+    return MergeSemantics(
+      child: Semantics(
         button: true,
         enabled: !held,
-        focusable: true,
-        focused: _focusNode.hasPrimaryFocus,
         label: text,
         hint: l10n.collectionEntryReachHint,
-        onTap: held ? null : open,
-        // As `Focus` has it: withheld on iOS (flutter/flutter#150030).
-        onFocus: defaultTargetPlatform == TargetPlatform.iOS
-            ? null
-            : _focusNode.requestFocus,
-        excludeSemantics: true,
-        child: row,
-      ),
-      child: BgeRowFocusRing(
-        key: CollectionEntryScreen.reachKey,
-        focusNode: _focusNode,
-        focusOnTap: true,
-        builder: (context, row) => InkWell(
-          focusNode: row.focusNode,
-          onFocusChange: row.onFocusChange,
-          focusColor: row.focusColor,
-          borderRadius: BgeOutlinedRow.borderRadiusOf(context),
-          onTap: row.onTap(held ? _ignore : open),
-          // Drawn as a disabled row is, and with no answer to a press or a
-          // hover. The focus ring and tint stay, since they are how a
-          // keyboard user sees where they are.
-          hoverColor: held ? clear : null,
-          splashColor: held ? clear : null,
-          mouseCursor: held ? SystemMouseCursors.basic : null,
-          enableFeedback: !held,
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(
-              minHeight: kMinInteractiveDimension,
-            ),
-            child: Padding(
-              padding: EdgeInsets.symmetric(vertical: tokens.spaceXs),
-              child: Row(
-                children: [
-                  // Unlabelled, so silent: the row's node says it all.
-                  Icon(
-                    Icons.visibility_outlined,
-                    color: held
-                        ? disabledColor
-                        : theme.colorScheme.onSurfaceVariant,
-                  ),
-                  const BgeGap.sm(axis: Axis.horizontal),
-                  Expanded(
-                    child: Text(
-                      text,
-                      style: theme.textTheme.bodyLarge?.copyWith(
-                        color: held ? disabledColor : null,
+        child: BgeFocusPark(
+          child: Focus(
+            canRequestFocus: false,
+            skipTraversal: true,
+            includeSemantics: false,
+            // A key held as the save ends would open the sheet again.
+            onKeyEvent: BgeInertButton.takeActivationRepeat,
+            child: BgeRowFocusRing(
+              key: CollectionEntryScreen.reachKey,
+              focusOnTap: true,
+              builder: (context, row) => InkWell(
+                focusNode: row.focusNode,
+                onFocusChange: row.onFocusChange,
+                focusColor: row.focusColor,
+                borderRadius: BgeOutlinedRow.borderRadiusOf(context),
+                onTap: row.onTap(
+                  removing
+                      ? null
+                      : saving
+                      ? _ignore
+                      : open,
+                ),
+                // Inert, it has a tap that does nothing, which is not offered.
+                excludeFromSemantics: held,
+                // And no answer to a press or a hover. The focus ring and tint
+                // stay, since they are how a keyboard user sees where they are.
+                hoverColor: held ? clear : null,
+                splashColor: held ? clear : null,
+                mouseCursor: held ? SystemMouseCursors.basic : null,
+                enableFeedback: !held,
+                child: ExcludeSemantics(
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(minHeight: tokens.minTapTarget),
+                    child: Padding(
+                      padding: EdgeInsets.symmetric(vertical: tokens.spaceXs),
+                      child: Row(
+                        children: [
+                          Icon(Icons.visibility_outlined, color: iconColor),
+                          const BgeGap.sm(axis: Axis.horizontal),
+                          Expanded(
+                            child: Text(
+                              text,
+                              style: theme.textTheme.bodyLarge?.copyWith(
+                                color: held ? disabledColor : null,
+                              ),
+                            ),
+                          ),
+                          const BgeGap.sm(axis: Axis.horizontal),
+                          Icon(Icons.edit_outlined, color: iconColor),
+                        ],
                       ),
                     ),
                   ),
-                ],
+                ),
               ),
             ),
           ),

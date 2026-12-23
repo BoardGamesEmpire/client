@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:bge_test_support/widgets.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:game_collection/l10n/game_collection_localizations.dart';
 import 'package:game_collection/src/history/copy_corrections.dart';
@@ -115,12 +116,14 @@ void main() {
     bool localOnly = false,
     bool removedEntry = false,
     GameCollectionListItem? item,
+    bool held = false,
   }) => PastCopiesSection(
     corrections: corrections,
     entryId: 'gc_1',
     item: removedEntry ? item : item ?? listItem('gc_1', title: 'Wingspan'),
     localOnly: localOnly,
     removedEntry: removedEntry,
+    held: held,
     onOpen: (_, copy) => opened.add(copy),
   );
 
@@ -480,6 +483,84 @@ void main() {
     await tester.pumpAndSettle();
 
     verify(() => corrections.copiesOf('gc_1')).called(1);
+  });
+
+  // As a copy the user owns has it (#1354).
+  testWidgets('a row is disabled while held, and has its focus again after', (
+    tester,
+  ) async {
+    final semantics = tester.ensureSemantics();
+    answer([_removed('sold')]);
+    await show(tester);
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    await tester.pump();
+    final tile = find.descendant(of: row(), matching: find.byType(ListTile));
+    final node = tester.widget<ListTile>(tile).focusNode!;
+    expect(node.hasPrimaryFocus, isTrue);
+
+    await tester.pumpWidget(app(section(held: true)));
+    await tester.pump();
+    expect(node.canRequestFocus, isFalse);
+    expect(
+      tester.getSemantics(tile),
+      isSemantics(
+        isButton: true,
+        hasEnabledState: true,
+        isEnabled: false,
+        isFocused: true,
+        hasTapAction: false,
+      ),
+    );
+    await tester.tap(tile);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    expect(opened, isEmpty);
+
+    await tester.pumpWidget(app(section()));
+    await tester.pump();
+    expect(node.hasPrimaryFocus, isTrue);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    expect(opened, hasLength(1));
+    semantics.dispose();
+  });
+
+  // A read under way as the hold begins can take the row (#1354).
+  testWidgets('a row that goes while held leaves its place to the next', (
+    tester,
+  ) async {
+    answer([_removed('sold', edition: 'Sold'), _removed('b', edition: 'B')]);
+    await show(tester);
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    await tester.pump();
+    final read = Completer<List<CollectionCopy>>();
+    when(() => corrections.copiesOf('gc_1')).thenAnswer((_) => read.future);
+    tester
+        .state<NavigatorState>(find.byType(Navigator))
+        .push(
+          MaterialPageRoute<void>(builder: (_) => const Scaffold()),
+        )
+        .ignore();
+    await tester.pumpAndSettle();
+    tester.state<NavigatorState>(find.byType(Navigator)).pop();
+    await tester.pumpAndSettle();
+    FocusNode focusAt(int index) => tester
+        .widget<ListTile>(
+          find.descendant(of: row(index), matching: find.byType(ListTile)),
+        )
+        .focusNode!;
+    expect(focusAt(0).hasPrimaryFocus, isTrue);
+    await tester.pumpWidget(app(section(held: true)));
+    await tester.pump();
+
+    read.complete([_removed('b', edition: 'B')]);
+    await tester.pumpAndSettle();
+
+    expect(find.text('Sold'), findsNothing);
+    expect(BgeFocusPark.hasFocusOf(focusAt(0)), isTrue);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    expect(opened, isEmpty);
+    await tester.pumpWidget(app(section()));
+    await tester.pump();
+    expect(focusAt(0).hasPrimaryFocus, isTrue);
   });
 
   testWidgets('a copy the server has as past, found held here as owned while '

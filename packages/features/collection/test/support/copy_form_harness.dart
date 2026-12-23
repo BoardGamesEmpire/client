@@ -34,9 +34,7 @@ const openKey = Key('test.open');
 const beneathText = 'The page beneath';
 const offlineReason = "You're offline. Connect to change this.";
 const goneTitle = 'This copy is no longer here';
-const goneBody =
-    'It may have been removed, perhaps on another device, or listed again '
-    'once it synced.';
+const goneBody = 'It may have been removed, or listed again once it synced.';
 const backText = 'Back to your copies';
 const savedText = 'Saved';
 const saveFailedText = "Couldn't save your changes";

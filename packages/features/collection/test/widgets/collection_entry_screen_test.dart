@@ -58,7 +58,7 @@ const _saveFailedGoneCopy =
 const _coveringCopy = 'A page over the entry';
 
 /// Pins the #46 detail: the summary and every field with its empty value,
-/// the gone, error and loading states, the game details link, and the edit
+/// the gone, error and loading states, the title's link, and the edit
 /// and removal outcomes the screen reports itself.
 void main() {
   late _MockGameCollectionRepository repository;
@@ -145,8 +145,8 @@ void main() {
         playAgain: true,
         playCount: 12,
         reach: Reach.friends,
-        // Midday, so the local date is the 14th in any test time zone.
-        lastPlayed: DateTime.utc(2026, 3, 14, 12),
+        // Local midday, so it shows as the 14th in any time zone (#1188).
+        lastPlayed: DateTime(2026, 3, 14, 12),
         comment: comment,
       ),
       gameId: 'g-wingspan',
@@ -442,22 +442,30 @@ void main() {
       semantics.dispose();
     });
 
-    testWidgets('"Game details" calls onOpenGame with the item\'s gameId', (
+    testWidgets("the title opens the game with the item's gameId", (
       tester,
     ) async {
       final opened = <String>[];
       await show(tester, onOpenGame: (_, gameId) => opened.add(gameId));
 
-      await tapInView(tester, find.byKey(CollectionEntryScreen.gameDetailsKey));
+      await tapInView(tester, find.byKey(CollectionEntryScreen.titleLinkKey));
 
       expect(opened, ['g-wingspan']);
-      expect(find.text('Game details'), findsOneWidget);
+      expect(find.text('Game details'), findsNothing);
     });
 
-    testWidgets('"Game details" is absent without onOpenGame', (tester) async {
+    testWidgets('the title is a plain heading without onOpenGame', (
+      tester,
+    ) async {
+      final semantics = tester.ensureSemantics();
       await show(tester);
 
-      expect(find.byKey(CollectionEntryScreen.gameDetailsKey), findsNothing);
+      expect(find.byKey(CollectionEntryScreen.titleLinkKey), findsNothing);
+      expect(
+        headingNode(tester, 'Wingspan', level: 1),
+        isSemantics(isLink: false, hasTapAction: false),
+      );
+      semantics.dispose();
     });
 
     testWidgets("a row calls onOpenCopy with its copy's id", (tester) async {
@@ -504,14 +512,12 @@ void main() {
       // Named, from the row the bloc keeps, so the user knows what went.
       expect(find.text('Wingspan'), findsOneWidget);
       expect(find.text('No longer in your collection'), findsOneWidget);
-      expect(
-        find.text('It was removed, perhaps on another device.'),
-        findsOneWidget,
-      );
+      // The app can't tell where it was removed, so it doesn't guess (#1221).
+      expect(find.textContaining('another device'), findsNothing);
       expect(find.byKey(CollectionEntryScreen.editKey), findsNothing);
       expect(find.byKey(CollectionEntryScreen.removeKey), findsNothing);
       expect(find.byKey(CollectionEntryScreen.loadingKey), findsNothing);
-      // Not popped: the user reads why it went.
+      // Not popped: the user reads that it went.
       expect(find.byType(CollectionEntryScreen), findsOneWidget);
       expect(find.byType(SnackBar), findsNothing);
     });
@@ -711,8 +717,8 @@ void main() {
       expect(find.byKey(EditCollectionEntrySheet.sheetKey), findsOneWidget);
     });
 
-    testWidgets('while a removal is under way it is held as Edit is, shown '
-        'and read as disabled, and opens nothing', (tester) async {
+    testWidgets('while a removal is under way it is disabled as Edit is, and '
+        'opens nothing', (tester) async {
       final semantics = tester.ensureSemantics();
       final removal = holdRemoval();
       await showPushed(tester);
@@ -728,7 +734,7 @@ void main() {
           isButton: true,
           hasEnabledState: true,
           isEnabled: false,
-          isFocusable: true,
+          isFocusable: false,
           hasTapAction: false,
         ),
       );
@@ -780,6 +786,138 @@ void main() {
         operation: _updateOp,
       ));
       await tester.pumpAndSettle();
+      semantics.dispose();
+    });
+
+    /// The line's own focus node.
+    FocusNode lineFocus(WidgetTester tester) => tester
+        .widget<InkWell>(
+          find.descendant(of: line(), matching: find.byType(InkWell)),
+        )
+        .focusNode!;
+
+    /// Focus on the line, by Tab.
+    Future<void> tabToLine(WidgetTester tester) async {
+      await tester.ensureVisible(line());
+      await tester.pumpAndSettle();
+      for (var i = 0; i < 10 && !lineFocus(tester).hasPrimaryFocus; i++) {
+        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+        await tester.pump();
+      }
+      expect(lineFocus(tester).hasPrimaryFocus, isTrue);
+    }
+
+    final sheet = find.byKey(EditCollectionEntrySheet.sheetKey);
+
+    // The removal, not the line's own press, holds it, so it is disabled and
+    // parked (#1354).
+    testWidgets('a removal that fails gives the line its focus back', (
+      tester,
+    ) async {
+      final semantics = tester.ensureSemantics();
+      final removal = holdRemoval();
+      await show(tester);
+      await tabToLine(tester);
+      blocOf(tester).add(const CollectionEntryRemoveConfirmed());
+      await tester.pump();
+      await tester.pump();
+      expect(blocOf(tester).state.action, CollectionEntryAction.removing);
+
+      expect(lineFocus(tester).canRequestFocus, isFalse);
+      expect(
+        find.semantics.byLabel(friendsLine).evaluate().single,
+        isSemantics(isFocused: true, isEnabled: false, hasTapAction: false),
+      );
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pump();
+      expect(sheet, findsNothing);
+
+      removal.completeError(StateError('disposed'));
+      await tester.pumpAndSettle();
+      expect(lineFocus(tester).hasPrimaryFocus, isTrue);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(sheet, findsOneWidget);
+      semantics.dispose();
+    });
+
+    // The save comes from the sheet the line opens, so the line is inert, as
+    // Edit is: focus comes back to it with the sheet gone (#1354).
+    testWidgets('the sheet dismissed mid-save gives focus back to the line', (
+      tester,
+    ) async {
+      final semantics = tester.ensureSemantics();
+      final held = Completer<_Updated>();
+      when(callUpdate).thenAnswer((_) => held.future);
+      await show(tester);
+      await tabToLine(tester);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      await type(tester, EditCollectionEntrySheet.commentKey, 'better');
+      await tester.ensureVisible(
+        find.byKey(EditCollectionEntrySheet.submitKey),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(EditCollectionEntrySheet.submitKey));
+      await tester.pump();
+      await tester.pump();
+      await tester.tapAt(const Offset(10, 10));
+      await tester.pumpAndSettle();
+      expect(sheet, findsNothing);
+      expect(blocOf(tester).state.action, CollectionEntryAction.saving);
+
+      expect(lineFocus(tester).hasPrimaryFocus, isTrue);
+      expect(
+        find.semantics.byLabel(friendsLine).evaluate().single,
+        isSemantics(
+          isButton: true,
+          hasEnabledState: true,
+          isEnabled: false,
+          isFocusable: true,
+          isFocused: true,
+          hasTapAction: false,
+        ),
+      );
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(sheet, findsNothing);
+
+      held.complete((
+        entry: listItem('gc_1').entry,
+        syncQueueId: 'sq_1',
+        operation: _updateOp,
+      ));
+      await tester.pumpAndSettle();
+      expect(lineFocus(tester).hasPrimaryFocus, isTrue);
+      // Still held down from before the save ended, it is no new press.
+      await tester.sendKeyRepeatEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(sheet, findsNothing);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.enter);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(sheet, findsOneWidget);
+      semantics.dispose();
+    });
+
+    testWidgets('an edit mark says the line can be pressed, and is silent', (
+      tester,
+    ) async {
+      final semantics = tester.ensureSemantics();
+      await show(tester);
+
+      expect(
+        find.descendant(
+          of: line(),
+          matching: find.byIcon(Icons.edit_outlined),
+        ),
+        findsOneWidget,
+      );
+      expect(find.semantics.byLabel(friendsLine), findsOne);
+      expect(
+        tester.getSize(line()).height,
+        greaterThanOrEqualTo(BgeTokens.standard.minTapTarget),
+      );
       semantics.dispose();
     });
 
@@ -1350,7 +1488,7 @@ void main() {
 
     // A page opened over the detail mid-removal would keep the removal from
     // closing it, and leave it showing the removed entry as live.
-    testWidgets('"Game details" is held while it is under way, so the '
+    testWidgets('the title is disabled while it is under way, so the '
         'removal still closes the screen', (tester) async {
       final semantics = tester.ensureSemantics();
       final held = holdRemoval();
@@ -1358,21 +1496,28 @@ void main() {
       await showPushed(tester, onOpenGame: (_, gameId) => opened.add(gameId));
       final l10n = l10nOf(tester);
 
+      final title = find.byKey(CollectionEntryScreen.titleLinkKey);
+      final node = tester.widget<InkWell>(title).focusNode!..requestFocus();
+      await tester.pump();
+
       await confirmRemove(tester);
-      await tapInView(tester, find.byKey(CollectionEntryScreen.gameDetailsKey));
+      await tapInView(tester, title);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
 
       expect(opened, isEmpty);
+      // A tap on Remove gives it no focus here, so the title's is parked.
+      expect(node.hasPrimaryFocus, isFalse);
       expect(
-        find.semantics
-            .byLabel(l10n.collectionEntryGameDetails)
-            .evaluate()
-            .single,
+        tester.getSemantics(title),
         // Disabled, since the removal, not its own press, holds it (#1191).
         isSemantics(
-          isButton: true,
+          label: 'Wingspan',
+          hint: l10n.collectionEntryTitleLinkHint,
+          isLink: true,
           hasEnabledState: true,
           isEnabled: false,
-          isFocusable: false,
+          isFocused: true,
           hasTapAction: false,
         ),
       );
@@ -1404,7 +1549,7 @@ void main() {
           isButton: true,
           hasEnabledState: true,
           isEnabled: false,
-          isFocusable: true,
+          isFocusable: false,
           hasTapAction: false,
         ),
       );
@@ -1451,6 +1596,40 @@ void main() {
       reading.complete('USD');
       await tester.pumpAndSettle();
       expect(find.byKey(CopyForm.sheetKey), findsOneWidget);
+    });
+
+    // The page holds the copies as they were while the removal runs, then
+    // shows what they became as it ends the hold (#1354).
+    testWidgets('one that fails hands on the focus of a copy that went '
+        'meanwhile', (tester) async {
+      final removal = holdRemoval();
+      copies.add(const [CollectionCopy(id: 'c1'), CollectionCopy(id: 'c2')]);
+      await show(tester, onOpenCopy: (_, _) {});
+      FocusNode rowFocus(String id) => tester
+          .widget<ListTile>(
+            find.descendant(
+              of: find.byKey(CopiesSection.rowKey(id)),
+              matching: find.byType(ListTile),
+            ),
+          )
+          .focusNode!;
+      for (var i = 0; i < 15 && !rowFocus('c1').hasPrimaryFocus; i++) {
+        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+        await tester.pump();
+      }
+      expect(rowFocus('c1').hasPrimaryFocus, isTrue);
+      blocOf(tester).add(const CollectionEntryRemoveConfirmed());
+      await tester.pump();
+      await tester.pump();
+      copies.add(const [CollectionCopy(id: 'c2')]);
+      await tester.pump();
+      expect(rowFocus('c1').canRequestFocus, isFalse);
+
+      removal.completeError(StateError('disposed'));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(CopiesSection.rowKey('c1')), findsNothing);
+      expect(rowFocus('c2').hasPrimaryFocus, isTrue);
     });
 
     // The removal takes the copies with the row, and the screen shows them
@@ -2431,12 +2610,12 @@ void main() {
     ) async {
       await showThree(tester, game: true);
       await tester.ensureVisible(
-        find.byKey(CollectionEntryScreen.gameDetailsKey),
+        find.byKey(CollectionEntryScreen.titleLinkKey),
       );
       focusOf(
         tester,
-        CollectionEntryScreen.gameDetailsKey,
-        'Game details',
+        CollectionEntryScreen.titleLinkKey,
+        'Wingspan',
       ).requestFocus();
       await tester.pumpAndSettle();
       await openFromKey(tester, '2 edition');
@@ -2650,7 +2829,6 @@ void main() {
       '12 plays',
       'Last played Mar 14, 2026',
       comment,
-      'Game details',
     ]) {
       final finder = find.text(text);
       await tester.ensureVisible(finder);
@@ -2776,10 +2954,10 @@ void main() {
     }
 
     /// [showPushed] in [theme], over [item] (Wingspan, fully set, by
-    /// default), with "Game details" when [gameDetails].
+    /// default), with the title a link to the game's page when [gameLink].
     Future<void> Function(WidgetTester, ThemeData) pushed({
       GameCollectionListItem? item,
-      bool gameDetails = false,
+      bool gameLink = false,
       List<CollectionCopy>? held,
     }) => (tester, theme) {
       if (held != null) copies.add(held);
@@ -2787,7 +2965,7 @@ void main() {
         tester,
         theme: theme,
         item: item,
-        onOpenGame: gameDetails ? (_, _) {} : null,
+        onOpenGame: gameLink ? (_, _) {} : null,
         onOpenCopy: held == null ? null : (_, _) {},
       );
     };
@@ -2888,7 +3066,7 @@ void main() {
 
     // Each field's empty value, quiet, and the way to the game's page.
     void expectEveryFieldEmpty() {
-      expect(find.byKey(CollectionEntryScreen.gameDetailsKey), findsOneWidget);
+      expect(find.byKey(CollectionEntryScreen.titleLinkKey), findsOneWidget);
       expect(find.text('No rating'), findsOneWidget);
       expect(find.text('No comment'), findsOneWidget);
     }
@@ -2899,8 +3077,8 @@ void main() {
     }
 
     auditScreen(
-      'ready, every field empty, with Game details',
-      pump: pushed(item: bareRow(), gameDetails: true),
+      'ready, every field empty, with the title a link',
+      pump: pushed(item: bareRow(), gameLink: true),
       arrange: (tester) async => expectEveryFieldEmpty(),
     );
 
@@ -2908,7 +3086,7 @@ void main() {
     // tall enough to hold it. The scrolled-under bar is audited below.
     auditScreen(
       'ready, every field empty, whole page',
-      pump: pushed(item: bareRow(), gameDetails: true),
+      pump: pushed(item: bareRow(), gameLink: true),
       arrange: (tester) async {
         expectEveryFieldEmpty();
         await useWholePage(tester);
@@ -2922,7 +3100,7 @@ void main() {
       pump: pushed(),
       arrange: (tester) async {
         expectEveryFieldSet();
-        expect(find.byKey(CollectionEntryScreen.gameDetailsKey), findsNothing);
+        expect(find.byKey(CollectionEntryScreen.titleLinkKey), findsNothing);
       },
     );
 
@@ -2930,7 +3108,7 @@ void main() {
     // the bar keeps no tint (#802), so Edit and Remove hold 4.5:1 on it.
     auditScreen(
       'ready, scrolled to the end',
-      pump: pushed(gameDetails: true),
+      pump: pushed(gameLink: true),
       arrange: (tester) async {
         expectEveryFieldSet();
         await scrollPageToEnd(tester);
@@ -2942,11 +3120,11 @@ void main() {
     // tall enough to hold it, with nothing scrolled under the app bar.
     auditScreen(
       'ready, every field set, whole page',
-      pump: pushed(gameDetails: true),
+      pump: pushed(gameLink: true),
       arrange: (tester) async {
         expectEveryFieldSet();
         expect(
-          find.byKey(CollectionEntryScreen.gameDetailsKey),
+          find.byKey(CollectionEntryScreen.titleLinkKey),
           findsOneWidget,
         );
         await useWholePage(tester);
@@ -2967,7 +3145,7 @@ void main() {
     // page below audits what is left under the fold.
     auditScreen(
       'ready, its copies, scrolled to the reach line',
-      pump: pushed(gameDetails: true, held: twoCopies),
+      pump: pushed(gameLink: true, held: twoCopies),
       arrange: (tester) async {
         expectCopies();
         await scrollToReach(tester);
@@ -2981,7 +3159,7 @@ void main() {
 
     auditScreen(
       'ready, its copies, whole page',
-      pump: pushed(gameDetails: true, held: twoCopies),
+      pump: pushed(gameLink: true, held: twoCopies),
       arrange: (tester) async {
         expectCopies();
         await useWholePage(tester);
@@ -3009,10 +3187,25 @@ void main() {
       },
     );
 
-    // Remove says so, and Edit, "Game details" and the copies wait.
+    auditScreen(
+      'saving, whole page',
+      pump: pushed(gameLink: true, held: twoCopies),
+      arrange: (tester) async {
+        await useWholePage(tester);
+        expectWholePage(tester);
+        await submitHeld(tester);
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+        expect(sheet, findsNothing);
+        expect(blocOf(tester).state.action, CollectionEntryAction.saving);
+      },
+    );
+
+    // Remove says so, and Edit, the title's link, the reach line and the
+    // copies wait.
     auditScreen(
       'removing',
-      pump: pushed(gameDetails: true, held: twoCopies),
+      pump: pushed(gameLink: true, held: twoCopies),
       arrange: (tester) async {
         holdRemoval();
         await confirmRemove(tester);
@@ -3029,7 +3222,7 @@ void main() {
 
     auditScreen(
       'removing, whole page',
-      pump: pushed(gameDetails: true, held: twoCopies),
+      pump: pushed(gameLink: true, held: twoCopies),
       arrange: (tester) async {
         await useWholePage(tester);
         expectWholePage(tester);
@@ -3060,7 +3253,7 @@ void main() {
 
     auditScreen(
       'a failed removal, whole page',
-      pump: pushed(gameDetails: true, held: twoCopies),
+      pump: pushed(gameLink: true, held: twoCopies),
       arrange: (tester) async {
         await useWholePage(tester);
         expectWholePage(tester);

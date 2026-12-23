@@ -5,7 +5,14 @@ import 'package:bge_test_support/domain.dart';
 import 'package:bge_test_support/session.dart';
 import 'package:bloc_test/bloc_test.dart';
 import 'package:flutter/material.dart'
-    show BottomSheet, Dialog, ListTile, Navigator, OutlinedButton, Scrollable;
+    show
+        BottomSheet,
+        Dialog,
+        InkWell,
+        ListTile,
+        Navigator,
+        OutlinedButton,
+        Scrollable;
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:game_catalog/game_catalog.dart';
@@ -187,6 +194,9 @@ void main() {
   setUpAll(() {
     registerFallbackValue(PartialDate.day(2026, 11, 30));
     registerFallbackValue(GameMedium.physical);
+    registerFallbackValue(
+      const RemoveFromCollectionOperation(collectionId: 'fallback'),
+    );
   });
 
   setUp(() {
@@ -241,10 +251,13 @@ void main() {
       addTearDown(status.close);
     }
 
+    final sender = _MockSyncOperationSender();
+    when(() => sender.deliver(any(), any()))
+        .thenAnswer((_) async => const SyncDelivered());
     final active = buildActiveServer(
       FakeAuthRepository(initialSession: testAuthResponse()),
       gameCollectionRepository: withRepository ? repository : null,
-      syncOperationSender: withSender ? _MockSyncOperationSender() : null,
+      syncOperationSender: withSender ? sender : null,
       gameCollectionHydrationStatus: status,
       gameCollectionRefresher: refresher,
       sessionRehydrator: rehydrator,
@@ -628,7 +641,7 @@ void main() {
       expect(find.byType(CollectionEntryScreen), findsNothing);
     });
 
-    testWidgets('game details opens the game when there is a catalog', (
+    testWidgets('the title opens the game when there is a catalog', (
       tester,
     ) async {
       await pumpHome(tester, withSender: true, games: _EmptyCatalog());
@@ -637,28 +650,28 @@ void main() {
       await tester.pumpAndSettle();
 
       await tester.ensureVisible(
-        find.byKey(CollectionEntryScreen.gameDetailsKey),
+        find.byKey(CollectionEntryScreen.titleLinkKey),
       );
-      await tester.tap(find.byKey(CollectionEntryScreen.gameDetailsKey));
+      await tester.tap(find.byKey(CollectionEntryScreen.titleLinkKey));
       await tester.pumpAndSettle();
 
       expect(find.byType(GameDetailScreen), findsOneWidget);
     });
 
     // The router's page is there a frame after the push (#1189).
-    testWidgets('game details pressed again before it is up opens it once, '
+    testWidgets('the title pressed again before its page is up opens it once, '
         'and Back returns to the entry', (tester) async {
       await pumpHome(tester, withSender: true, games: _EmptyCatalog());
       await openTheList(tester);
       await tester.tap(find.byKey(GameCollectionListScreen.rowKey('e-1')));
       await tester.pumpAndSettle();
-      final button = find.byKey(CollectionEntryScreen.gameDetailsKey);
-      await tester.ensureVisible(button);
+      final link = find.byKey(CollectionEntryScreen.titleLinkKey);
+      await tester.ensureVisible(link);
       await tester.pumpAndSettle();
 
-      await tester.tap(button);
-      await tester.tap(button);
-      final press = tester.widget<OutlinedButton>(button).onPressed!;
+      await tester.tap(link);
+      await tester.tap(link);
+      final press = tester.widget<InkWell>(link).onTap!;
       // And in the frame it comes in.
       await tester.pump();
       press();
@@ -674,7 +687,7 @@ void main() {
       expect(find.byType(CollectionEntryScreen), findsOneWidget);
     });
 
-    testWidgets('offers no game details where there is no catalog', (
+    testWidgets('the title is no link where there is no catalog', (
       tester,
     ) async {
       await pumpHome(tester, withSender: true);
@@ -684,7 +697,7 @@ void main() {
 
       expect(find.byType(CollectionEntryScreen), findsOneWidget);
       expect(
-        find.byKey(CollectionEntryScreen.gameDetailsKey, skipOffstage: false),
+        find.byKey(CollectionEntryScreen.titleLinkKey, skipOffstage: false),
         findsNothing,
       );
     });
@@ -764,6 +777,40 @@ void main() {
       await history.back();
       expect(find.byType(CollectionEntryScreen), findsNothing);
       expect(find.byType(GameCollectionListScreen), findsOneWidget);
+    });
+
+    // The app can't tell whose removal it was, so it doesn't guess (#1221).
+    testWidgets("an entry removed here, reached again by the browser's Back, "
+        'says only that it is gone', (tester) async {
+      final history = await openLocal(tester);
+      const removal = RemoveFromCollectionOperation(collectionId: 'e-1');
+      when(() => store.today()).thenReturn(PartialDate.day(2026, 11, 30));
+      when(
+        () => store.removeUnconfirmedEntry(
+          'e-1',
+          reason: any(named: 'reason'),
+          removedOn: any(named: 'removedOn'),
+        ),
+      ).thenAnswer((_) async => null);
+      when(() => store.removeFromCollection('e-1')).thenAnswer((_) async {
+        local.add(null);
+        return (syncQueueId: 'sq-1', operation: removal);
+      });
+      await tester.tap(find.byKey(CollectionEntryScreen.removeKey));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(RemoveFromCollectionDialog.confirmKey));
+      await tester.pumpAndSettle();
+      expect(find.byType(CollectionEntryScreen), findsNothing);
+      expect(find.byType(GameCollectionListScreen), findsOneWidget);
+
+      when(() => store.watchCollectionListItem('e-1'))
+          .thenAnswer((_) => Stream.value(null));
+      await history.back();
+
+      expect(history.locations.last, AppRoutes.collectionEntryOf('e-1'));
+      expect(find.byKey(CollectionEntryScreen.goneKey), findsOneWidget);
+      expect(find.text('No longer in your collection'), findsOneWidget);
+      expect(find.textContaining('another device'), findsNothing);
     });
 
     testWidgets('an add that syncs while its copy is open: the copy at once, '

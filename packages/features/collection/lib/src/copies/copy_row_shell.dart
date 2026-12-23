@@ -1,4 +1,3 @@
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:ui/ui.dart';
 
@@ -8,11 +7,13 @@ import 'package:ui/ui.dart';
 /// A screen reader hears one node, [label], which the caller writes so that
 /// every row's name is its own; [title] and [subtitle] are what is drawn.
 ///
-/// While [held] a press does nothing and the row reads as disabled, but its
-/// tile stays enabled underneath, so it keeps the focus it has, as an inert
-/// `BgeInertButton` does. Its node is built here for the same reason: the
-/// tile's own would say it is enabled, with a tap to offer. Its focus node is
-/// the caller's, as is where it keeps it.
+/// While [held] the row is disabled, as something other than its own press
+/// holds it (STYLE_GUIDE §5): it stays in place, takes no press and no focus,
+/// and a [BgeFocusPark] keeps the focus it had until it is available again
+/// (#1354). Its focus node is the caller's, as is where it keeps it.
+///
+/// A row that opens nothing is content, not a control, and says nothing of
+/// being enabled or not.
 class CopyRowShell extends StatelessWidget {
   const CopyRowShell({
     required this.focusNode,
@@ -24,8 +25,7 @@ class CopyRowShell extends StatelessWidget {
     super.key,
   });
 
-  /// The row's focus node, which says whether the row has the focus, now that
-  /// the one the tile builds is excluded.
+  /// The row's focus node.
   final FocusNode focusNode;
 
   /// What a screen reader hears for the whole row.
@@ -34,58 +34,58 @@ class CopyRowShell extends StatelessWidget {
   final Widget title;
   final Widget? subtitle;
 
-  /// Whether a press does nothing for now. Only a row that opens something is
+  /// Whether the row is disabled for now. Only a row that opens something is
   /// ever held.
   final bool held;
 
   /// Null for a row that opens nothing, and is no control.
   final VoidCallback? onOpen;
 
-  static void _ignore() {}
-
   @override
   Widget build(BuildContext context) {
     final open = onOpen;
-    final opens = open != null;
-    final held = opens && this.held;
-    final disabledColor = Theme.of(context).disabledColor;
-    final clear = disabledColor.withValues(alpha: 0);
-
-    return BgeOutlinedRow(
-      child: ListenableBuilder(
-        listenable: focusNode,
-        builder: (context, tile) => Semantics(
+    final subtitle = this.subtitle;
+    if (open == null) {
+      return BgeOutlinedRow(
+        child: Semantics(
           container: true,
-          button: opens ? true : null,
-          enabled: opens ? !held : null,
-          focusable: opens ? true : null,
-          focused: opens ? focusNode.hasPrimaryFocus : null,
           label: label,
-          onTap: held ? null : open,
-          // As `Focus` has it: withheld on iOS (flutter/flutter#150030).
-          onFocus: !opens || defaultTargetPlatform == TargetPlatform.iOS
-              ? null
-              : focusNode.requestFocus,
+          // The tile's own node would say it is enabled, which only a control
+          // is.
           excludeSemantics: true,
-          child: tile,
-        ),
-        child: BgeRowFocusRing(
-          focusNode: focusNode,
-          builder: (_, row) => ListTile(
-            focusNode: row.focusNode,
-            onFocusChange: row.onFocusChange,
-            focusColor: row.focusColor,
-            onTap: row.onTap(held ? _ignore : open),
-            // Drawn as a disabled row is, and with no answer to a press or a
-            // hover. The focus ring and tint stay, since they are how a
-            // keyboard user sees where they are.
-            textColor: held ? disabledColor : null,
-            mouseCursor: held ? SystemMouseCursors.basic : null,
-            hoverColor: held ? clear : null,
-            splashColor: held ? clear : null,
-            enableFeedback: !held,
+          child: ListTile(
+            focusNode: focusNode,
             title: title,
             subtitle: subtitle,
+          ),
+        ),
+      );
+    }
+
+    return BgeOutlinedRow(
+      child: MergeSemantics(
+        child: Semantics(
+          // The tile says both itself until it is disabled. Then the merged
+          // node says so, for the text-contrast check (#1123).
+          button: held ? true : null,
+          enabled: held ? false : null,
+          label: label,
+          child: BgeFocusPark(
+            child: BgeRowFocusRing(
+              focusNode: focusNode,
+              builder: (_, row) => ListTile(
+                focusNode: row.focusNode,
+                onFocusChange: row.onFocusChange,
+                focusColor: row.focusColor,
+                enabled: !held,
+                onTap: row.onTap(held ? null : open),
+                // The label says it all.
+                title: ExcludeSemantics(child: title),
+                subtitle: subtitle == null
+                    ? null
+                    : ExcludeSemantics(child: subtitle),
+              ),
+            ),
           ),
         ),
       ),

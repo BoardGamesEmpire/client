@@ -649,9 +649,9 @@
   "@collectionEntryNoComment": {
     "description": "On a collection entry's detail, in place of the user's comment on the game when they haven't written one."
   },
-  "collectionEntryGameDetails": "Game details",
-  "@collectionEntryGameDetails": {
-    "description": "Button on a collection entry's detail that opens the game's own page in the catalog."
+  "collectionEntryTitleLinkHint": "Opens the game's page",
+  "@collectionEntryTitleLinkHint": {
+    "description": "What a screen reader hears after the game's title on a collection entry's page (#1207), which is a link: where it goes, the game's own page in the catalog."
   },
   "collectionEntryEdit": "Edit",
   "@collectionEntryEdit": {
@@ -663,11 +663,7 @@
   },
   "collectionEntryGoneTitle": "No longer in your collection",
   "@collectionEntryGoneTitle": {
-    "description": "Heading on a collection entry's detail when the entry went away while it was open, for example because it was removed on another of the user's devices."
-  },
-  "collectionEntryGoneBody": "It was removed, perhaps on another device.",
-  "@collectionEntryGoneBody": {
-    "description": "Body under collectionEntryGoneTitle. The app can't tell where the entry was removed, so it says 'perhaps'."
+    "description": "Heading on a collection entry's detail when the entry is no longer there: it was removed while it was open, or the user came back to it after removing it. The app can't tell where it was removed, so nothing more is said."
   },
   "collectionEntryError": "Couldn't load this entry.",
   "@collectionEntryError": {
@@ -875,9 +871,9 @@
   "@collectionCopyGoneTitle": {
     "description": "Title on a copy's page when there is no such copy: it was removed, perhaps while the page was open, or the link names it by the id it had before it synced. Announced to screen readers as it appears, with collectionCopyGoneBody."
   },
-  "collectionCopyGoneBody": "It may have been removed, perhaps on another device, or listed again once it synced.",
+  "collectionCopyGoneBody": "It may have been removed, or listed again once it synced.",
   "@collectionCopyGoneBody": {
-    "description": "Body under collectionCopyGoneTitle. The app can't tell which happened, so it says 'may' and 'perhaps'. Listed again: a copy added on this device can be in the list of copies under another id once the server has it, so the user may find it there."
+    "description": "Body under collectionCopyGoneTitle. The app can't tell which happened, so it says 'may'. Listed again: a copy added on this device can be in the list of copies under another id once the server has it, so the user may find it there."
   },
   "collectionCopyGoneBack": "Back to your copies",
   "@collectionCopyGoneBack": {

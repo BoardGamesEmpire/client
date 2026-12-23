@@ -59,6 +59,9 @@ import 'package:ui_tokens/ui_tokens.dart';
 /// from there, whether or not it had the focus: a screen reader's tap gives it
 /// none. Focus anywhere else on the page is left alone.
 ///
+/// While the rows are [held], the focus is with the `BgeFocusPark` round the
+/// row, and goes on to the one round the next control (#1354).
+///
 /// A section beside it hands the focus in through [focus]: "Past copies" does,
 /// for a copy brought back from its page (#1134).
 class CopiesSection extends StatefulWidget {
@@ -89,10 +92,9 @@ class CopiesSection extends StatefulWidget {
   final List<CollectionEntryCopy>? copies;
 
   /// Whether the rows and "Add a copy" do nothing for now, as while the
-  /// entry's removal runs. They stay in place and read as disabled. A row
-  /// keeps the focus it has. "Add a copy" is disabled, and a `BgeFocusPark`
-  /// keeps the focus it had in its place until it is available again, since
-  /// no press of its own made it unavailable (STYLE_GUIDE §5, #1191).
+  /// entry's removal runs. They stay in place, disabled, and a `BgeFocusPark`
+  /// round each keeps the focus it had until it is available again, since no
+  /// press of its own made it unavailable (STYLE_GUIDE §5, #1191, #1354).
   final bool held;
 
   /// Opens a copy's own page, called with a context in the section and the
@@ -117,7 +119,8 @@ class CopiesSectionFocus {
   _CopiesSectionState? _section;
 
   /// The node of the row that lists the copy [copyId] as owned, else "Add a
-  /// copy"'s, else null: where focus goes for a copy that is owned again.
+  /// copy"'s, else null: where focus goes for a copy that is owned again. It
+  /// can be held, and is then for [BgeFocusPark.orParked].
   FocusNode? rowOrAdd(String copyId) => _section?._rowOrAdd(copyId);
 }
 
@@ -166,10 +169,13 @@ class _CopiesSectionState extends State<CopiesSection> {
     final from = before.indexWhere(
       (rowId) =>
           left.contains(rowId) &&
-          (rowId == _opened || (_rowFocus[rowId]?.hasFocus ?? false)),
+          (rowId == _opened || BgeFocusPark.hasFocusOf(_rowFocus[rowId])),
     );
     if (from == -1) return;
-    handFocusOnAfterFrame(context, to: () => _inPlaceOf(before, from));
+    handFocusOnAfterFrame(
+      context,
+      to: () => BgeFocusPark.orParked(_inPlaceOf(before, from)),
+    );
   }
 
   /// What takes the focus of the row that was at [from] in [before].
@@ -184,13 +190,13 @@ class _CopiesSectionState extends State<CopiesSection> {
   }
 
   /// See [CopiesSectionFocus.rowOrAdd]. A row that opens nothing takes no
-  /// focus.
+  /// focus. One that is held is still the copy's place.
   FocusNode? _rowOrAdd(String copyId) {
     final row = widget.copies
         ?.where((row) => !row.kept && row.copy.id == copyId)
         .firstOrNull;
     final node = row == null ? null : _rowFocus[row.rowId];
-    if (node != null && node.canRequestFocus) return node;
+    if (node != null && widget.onOpenCopy != null) return node;
     return widget.onAddCopy == null ? null : _addFocus;
   }
 
@@ -298,8 +304,8 @@ class _CopiesSectionState extends State<CopiesSection> {
 /// One copy, as an outlined row (#647) that opens its page, in the shell a
 /// past copy's row shares ([CopyRowShell]).
 ///
-/// While [held] a press does nothing and the row reads as disabled, but it
-/// keeps the focus it has, as an inert `BgeInertButton` does.
+/// While [held] the row is disabled, and its place is kept for the focus it
+/// had (#1354).
 class _CopyRow extends StatefulWidget {
   const _CopyRow({
     required this.rowId,
@@ -339,8 +345,8 @@ class _CopyRow extends StatefulWidget {
 }
 
 class _CopyRowState extends State<_CopyRow> {
-  // Owned here to say whether the row has focus, which its node has to report
-  // now that the one the tile builds is excluded.
+  // Owned here so that the section can hand the row focus, and tell whether it
+  // has it.
   final FocusNode _focusNode = FocusNode(debugLabel: 'Collection copy');
 
   @override
