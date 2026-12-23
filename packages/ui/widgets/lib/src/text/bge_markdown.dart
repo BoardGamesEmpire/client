@@ -1,9 +1,12 @@
+import 'dart:convert';
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:markdown/markdown.dart' as md;
+import 'package:ui/src/text/markdown_text.dart';
 
 /// Markdown the server sent, drawn safely: a game's description (#472) and a
 /// person's bio (#540).
@@ -23,9 +26,25 @@ import 'package:markdown/markdown.dart' as md;
 ///
 /// ## Links go outside the app
 ///
-/// Every link tap reaches one callback, whatever its scheme, which the same
-/// probe confirmed. Only `http`, `https` and `mailto` are passed on to
-/// [onOpenLink]; any other tap does nothing.
+/// Only an `http`, `https` or `mailto` address is a link, which
+/// [onOpenLink] opens; the text of any other is plain text.
+///
+/// A link is drawn as an in-app one is (`STYLE_GUIDE.md` §4, *Links*): in
+/// `primary` and underlined in it, or `onSurface` in high contrast and in a
+/// block quote (#1390). Each is a keyboard stop with the shared ring, and a
+/// screen reader meets it where it stands in the text (#1391).
+///
+/// ## Line breaks and mentions
+///
+/// Markdown joins lines with a single break between them. A chat message
+/// means its breaks, so [keepsLineBreaks] draws each as one. With
+/// [mentionName] set, `<@id>` is a mention, drawn as `@` and the name; in
+/// code it stays as typed (#1128).
+///
+/// ## Task boxes
+///
+/// A task's box is drawn in `onSurface` and says whether it is checked. It
+/// has no label: the item's text follows it.
 ///
 /// ## Images
 ///
@@ -59,13 +78,15 @@ import 'package:markdown/markdown.dart' as md;
 /// node of its own inside the heading's, so the two roles are never one node
 /// (a web page can give a node only one). An image in a heading is fetched
 /// or shown as its description just as one in the text is, on the line.
-class BgeMarkdown extends StatelessWidget {
+class BgeMarkdown extends StatefulWidget {
   const BgeMarkdown({
     required this.markdown,
     required this.onOpenLink,
     required this.imageAltLabel,
     this.loadsImages = true,
     this.headingBaseLevel,
+    this.keepsLineBreaks = false,
+    this.mentionName,
     super.key,
   }) : assert(
          headingBaseLevel == null ||
@@ -80,7 +101,8 @@ class BgeMarkdown extends StatelessWidget {
 
   /// The text shown for an image that is not drawn, given the image's
   /// description. A string of the caller's, as this package has no
-  /// localizations.
+  /// localizations. A new answer for a description, as in another language,
+  /// is drawn at the next build.
   final String Function(String alt) imageAltLabel;
 
   /// Whether an `http` or `https` image is fetched. Off, every image shows
@@ -91,6 +113,14 @@ class BgeMarkdown extends StatelessWidget {
   /// headings as styled text; see Headings, above. `##` is one more, and
   /// none goes past 6.
   final int? headingBaseLevel;
+
+  /// Whether a single line break is drawn as one, rather than as a space.
+  final bool keepsLineBreaks;
+
+  /// The name of the user a mention's id stands for, or null to leave
+  /// `<@id>` as the text it is. The name is never read as Markdown. A new
+  /// answer for an id is drawn at the next build.
+  final String Function(String userId)? mentionName;
 
   /// GitHub's extensions, less inline HTML.
   static final md.ExtensionSet extensions = md.ExtensionSet(
@@ -116,215 +146,179 @@ class BgeMarkdown extends StatelessWidget {
   }
 
   @override
-  Widget build(BuildContext context) {
-    final styleSheet = MarkdownStyleSheet.fromTheme(Theme.of(context));
-    final base = headingBaseLevel;
-    void openLink(String? href) {
-      final uri = openableLink(href);
-      if (uri != null) onOpenLink(uri);
-    }
-
-    return MarkdownBody(
-      data: markdown,
-      extensionSet: extensions,
-      styleSheet: styleSheet,
-      builders: {
-        if (base != null)
-          for (var level = 1; level <= 6; level++)
-            'h$level': _HeadingBuilder(
-              level: math.min(level + base - 1, 6),
-              styleSheet: styleSheet,
-              onOpenLink: openLink,
-              imageAltLabel: imageAltLabel,
-              loadsImages: loadsImages,
-            ),
-      },
-      onTapLink: (text, href, title) => openLink(href),
-      imageBuilder: (uri, title, alt) => _MarkdownImage(
-        uri: uri,
-        alt: alt,
-        altLabel: imageAltLabel,
-        fetches: loadsImages,
-      ),
-    );
-  }
+  State<BgeMarkdown> createState() => _BgeMarkdownState();
 }
 
-/// Draws a heading as a heading to a screen reader, at [level].
+/// What the drawn Markdown was made from: a change in any of it draws the
+/// Markdown again.
+typedef _Source = ({
+  String markdown,
+  MarkdownStyleSheet styleSheet,
+  bool loadsImages,
+  bool keepsLineBreaks,
+  int? headingBaseLevel,
+  bool readsMentions,
+});
+
+/// Parses the Markdown and hands it to the renderer's [MarkdownBuilder].
 ///
-/// It takes the whole element: the renderer hands the text inside a heading
-/// to the builder, and a builder that builds nothing from it drops it. So the
-/// heading's inline content is read from the parsed element here.
-class _HeadingBuilder extends MarkdownElementBuilder {
-  _HeadingBuilder({
-    required this.level,
-    required this.styleSheet,
-    required this.onOpenLink,
-    required this.imageAltLabel,
-    required this.loadsImages,
-  });
+/// `MarkdownBody` isn't used: it leaves no room between the two, where the
+/// runs of text drawn here are picked out ([MarkdownRuns]), and it doesn't
+/// draw again when a mentioned user's name arrives.
+class _BgeMarkdownState extends State<BgeMarkdown>
+    implements MarkdownBuilderDelegate {
+  _Source? _source;
+  late MarkdownRuns _runs;
+  Map<String, String> _names = const {};
+  Map<String, String> _altLabels = const {};
 
-  final int level;
-  final MarkdownStyleSheet styleSheet;
-  final void Function(String? href) onOpenLink;
-  final String Function(String alt) imageAltLabel;
-  final bool loadsImages;
+  /// Kept from build to build: the renderer keys each text anew, so drawing
+  /// again drops a selection in it.
+  late List<Widget> _children;
+
+  /// The current callback, whichever one the links were drawn with.
+  void _openLink(String? href) {
+    final uri = BgeMarkdown.openableLink(href);
+    if (uri != null) widget.onOpenLink(uri);
+  }
 
   @override
-  Widget? visitElementAfterWithContext(
-    BuildContext context,
-    md.Element element,
-    TextStyle? preferredStyle,
-    TextStyle? parentStyle,
-  ) => Semantics(
-    header: true,
-    headingLevel: level,
-    child: _HeadingText(
-      element: element,
-      style: preferredStyle ?? parentStyle,
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    // `primary` falls short of 7:1 on a container, as it does for a title's
+    // link.
+    final styleSheet = MarkdownStyleSheet.fromTheme(theme).copyWith(
+      a: _linkStyle(
+        MediaQuery.highContrastOf(context) ? scheme.onSurface : scheme.primary,
+      ),
+      checkbox: theme.textTheme.bodyMedium!.copyWith(color: scheme.onSurface),
+      textScaler: MediaQuery.textScalerOf(context),
+    );
+    final source = (
+      markdown: widget.markdown,
       styleSheet: styleSheet,
-      onOpenLink: onOpenLink,
-      imageAltLabel: imageAltLabel,
-      loadsImages: loadsImages,
-    ),
-  );
-}
-
-/// The text of a heading: its emphasis, code, links and images, as the sheet
-/// styles them. Stateful for the recognizers its links hold.
-class _HeadingText extends StatefulWidget {
-  const _HeadingText({
-    required this.element,
-    required this.style,
-    required this.styleSheet,
-    required this.onOpenLink,
-    required this.imageAltLabel,
-    required this.loadsImages,
-  });
-
-  final md.Element element;
-  final TextStyle? style;
-  final MarkdownStyleSheet styleSheet;
-  final void Function(String? href) onOpenLink;
-  final String Function(String alt) imageAltLabel;
-  final bool loadsImages;
-
-  @override
-  State<_HeadingText> createState() => _HeadingTextState();
-}
-
-class _HeadingTextState extends State<_HeadingText> {
-  final List<TapGestureRecognizer> _recognizers = [];
-
-  @override
-  void dispose() {
-    for (final recognizer in _recognizers) {
-      recognizer.dispose();
+      loadsImages: widget.loadsImages,
+      keepsLineBreaks: widget.keepsLineBreaks,
+      headingBaseLevel: widget.headingBaseLevel,
+      readsMentions: widget.mentionName != null,
+    );
+    final changed = source != _source;
+    if (changed) {
+      _source = source;
+      _runs = _parse();
     }
-    super.dispose();
-  }
-
-  /// The spans of [nodes]. A span's recognizer is its own and not its
-  /// children's, so [link], the recognizer of the link they are in, goes to
-  /// each piece of text.
-  List<InlineSpan> _spans(List<md.Node>? nodes, {TapGestureRecognizer? link}) =>
-      [
-        for (final node in nodes ?? const <md.Node>[])
-          if (node is md.Text)
-            TextSpan(text: node.text, recognizer: link)
-          else if (node is md.Element)
-            _span(node, link),
-      ];
-
-  InlineSpan _span(md.Element node, TapGestureRecognizer? link) {
-    final sheet = widget.styleSheet;
-    switch (node.tag) {
-      case 'a':
-        final href = node.attributes['href'];
-        final recognizer = TapGestureRecognizer()
-          ..onTap = () => widget.onOpenLink(href);
-        _recognizers.add(recognizer);
-        return TextSpan(
-          style: sheet.a,
-          children: _spans(node.children, link: recognizer),
-        );
-      case 'img':
-        return _image(node, link);
-      case 'br':
-        return const TextSpan(text: '\n');
-      default:
-        return TextSpan(
-          style: switch (node.tag) {
-            'em' || 'i' => sheet.em,
-            'strong' || 'b' => sheet.strong,
-            'code' => sheet.code,
-            'del' => sheet.del,
-            _ => null,
-          },
-          children: _spans(node.children, link: link),
-        );
-    }
-  }
-
-  /// An image in the heading, as [BgeMarkdown] draws one in the text: an
-  /// image it may not fetch is its description, as text of the heading, and
-  /// one it fetches sits on the line, opening the link it is in.
-  InlineSpan _image(md.Element node, TapGestureRecognizer? link) {
-    final alt = node.attributes['alt'];
-    // The address as the renderer reads it, less any `#WxH` size.
-    final uri = Uri.tryParse(node.attributes['src']?.split('#').first ?? '');
-    if (uri == null ||
-        !_MarkdownImage.fetchable(uri, fetches: widget.loadsImages)) {
-      return TextSpan(
-        text: alt == null || alt.isEmpty ? null : widget.imageAltLabel(alt),
-        recognizer: link,
+    final names = {
+      for (final id in _runs.mentionIds) id: widget.mentionName!(id),
+    };
+    final altLabels = {
+      for (final alt in _runs.imageAlts)
+        if (alt.isNotEmpty) alt: widget.imageAltLabel(alt),
+    };
+    if (changed ||
+        !mapEquals(names, _names) ||
+        !mapEquals(altLabels, _altLabels)) {
+      _names = names;
+      _altLabels = altLabels;
+      _children = _draw(
+        styleSheet,
+        // `primary` doesn't hold 4.5:1 on a quote's ground.
+        quoteLinkStyle: _linkStyle(scheme.onSurface),
       );
     }
 
-    final Widget image = _MarkdownImage(
-      uri: uri,
-      alt: alt,
-      altLabel: widget.imageAltLabel,
-      fetches: true,
-    );
-    return WidgetSpan(
-      alignment: PlaceholderAlignment.middle,
-      // The line already scales what it holds with the text, so the
-      // description shown if the fetch fails must not scale again.
-      child: MediaQuery.withNoTextScaling(
-        child: DefaultTextStyle.merge(
-          style: widget.style,
-          child: link == null
-              ? image
-              : GestureDetector(onTap: link.onTap, child: image),
-        ),
-      ),
+    if (_children.length == 1) return _children.single;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: _children,
     );
   }
 
+  static TextStyle _linkStyle(Color colour) => TextStyle(
+    color: colour,
+    decoration: TextDecoration.underline,
+    decorationColor: colour,
+  );
+
+  MarkdownRuns _parse() => MarkdownRuns.of(
+    md.Document(
+      extensionSet: BgeMarkdown.extensions,
+      inlineSyntaxes: [
+        if (widget.mentionName != null) MarkdownMentionSyntax(),
+      ],
+      encodeHtml: false,
+    ).parseLines(const LineSplitter().convert(widget.markdown)),
+    opens: (href) => BgeMarkdown.openableLink(href) != null,
+    headings: widget.headingBaseLevel != null,
+  );
+
+  List<Widget> _draw(
+    MarkdownStyleSheet styleSheet, {
+    required TextStyle quoteLinkStyle,
+  }) => MarkdownBuilder(
+    delegate: this,
+    selectable: false,
+    styleSheet: styleSheet,
+    imageDirectory: null,
+    imageBuilder: (uri, title, alt) => _MarkdownImage(
+      uri: uri,
+      alt: alt,
+      altLabel: widget.imageAltLabel,
+      fetches: widget.loadsImages,
+    ),
+    checkboxBuilder: (checked) => Semantics(
+      // A node of its own, or the item's text would become its label.
+      container: true,
+      checked: checked,
+      child: Padding(
+        padding: styleSheet.listBulletPadding!,
+        child: Icon(
+          checked ? Icons.check_box : Icons.check_box_outline_blank,
+          size: styleSheet.checkbox!.fontSize,
+          color: styleSheet.checkbox!.color,
+        ),
+      ),
+    ),
+    bulletBuilder: null,
+    builders: {
+      MarkdownRun.runTag: MarkdownRunBuilder(
+        styleSheet: styleSheet,
+        quoteLinkStyle: quoteLinkStyle,
+        keepsLineBreaks: widget.keepsLineBreaks,
+        mentionNames: _names,
+        levelOf: (tag) =>
+            math.min(int.parse(tag[1]) + widget.headingBaseLevel! - 1, 6),
+        onOpenLink: _openLink,
+        imageOf: (uri, alt) =>
+            _MarkdownImage.fetchable(uri, fetches: widget.loadsImages)
+            ? _MarkdownImage(
+                uri: uri,
+                alt: alt,
+                altLabel: widget.imageAltLabel,
+                fetches: true,
+              )
+            : null,
+        imageAltLabel: widget.imageAltLabel,
+      ),
+    },
+    paddingBuilders: const {},
+    listItemCrossAxisAlignment: MarkdownListItemCrossAxisAlignment.baseline,
+    fitContent: true,
+    softLineBreak: widget.keepsLineBreaks,
+  ).build(_runs.nodes);
+
+  /// Never called: every link is in a [MarkdownRun], which the renderer
+  /// doesn't look into.
   @override
-  Widget build(BuildContext context) {
-    // The recognizers belong to this build's spans.
-    for (final recognizer in _recognizers) {
-      recognizer.dispose();
-    }
-    _recognizers.clear();
-    final style = widget.style;
-    return Text.rich(
-      TextSpan(style: style, children: _spans(widget.element.children)),
-      // The renderer's own strut for a text block, so a heading's lines are
-      // as tall as they are with no base level.
-      strutStyle: style == null
-          ? null
-          : StrutStyle(
-              fontFamily: style.fontFamily,
-              fontSize: style.fontSize ?? widget.styleSheet.p?.fontSize,
-              height: style.height ?? widget.styleSheet.p?.height,
-              leading: 0,
-              forceStrutHeight: true,
-            ),
-    );
-  }
+  GestureRecognizer createLink(String text, String? href, String title) =>
+      throw UnsupportedError('BgeMarkdown draws its own links.');
+
+  @override
+  TextSpan formatText(MarkdownStyleSheet styleSheet, String code) => TextSpan(
+    style: styleSheet.code,
+    text: code.replaceFirst(RegExp(r'\n$'), ''),
+  );
 }
 
 class _MarkdownImage extends StatelessWidget {
