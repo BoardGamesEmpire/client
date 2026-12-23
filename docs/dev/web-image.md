@@ -13,17 +13,17 @@ ghcr.io/boardgamesempire/bge-client-web
 
 | Tag | Points at | Moves |
 | --- | --- | --- |
-| `edge` | the files of master's newest published commit | when those files change |
-| `sha-<short>` | one commit, named by the first 7 characters of its SHA | never |
+| `edge` | the files of the newest release | with each release |
+| `sha-<short>` | one release commit, named by the first 7 characters of its SHA | never |
 | `X.Y.Z` | one release: the commit semantic-release tagged `vX.Y.Z` | never |
 
-A commit that changes no built file, such as a docs-only one, gets its
-`sha-<short>` but leaves `edge` where it is. So `edge`'s `revision` label
-names the commit that moved it, normally the first to build its files, and
-it can be older than master's newest commit.
+Only release commits are published. Every night, or when someone runs it, the
+`Release` workflow releases the `feat`s, `fix`es and `perf`s merged since the
+last release, as a `0.x` version for now (#419). That commit's image gets all
+three tags. A merge doesn't move `edge` by itself, so `edge` can be a day or
+more behind master, and its `revision` label names the release commit. Older
+`sha-<short>` tags name ordinary merges, from when each one was published.
 
-Every `feat` or `fix` merged to master is released automatically, as a `0.x`
-version for now (#419), and its release commit's image gets the `X.Y.Z` tag.
 A backend release pins one of those, `bge-client-web:X.Y.Z@sha256:…`, rather
 than `edge`. There is no `stable`, `latest`, `X.Y` or `X` tag. `stable`
 arrives after alpha (#829).
@@ -105,8 +105,9 @@ find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum
 
 ## How it is published
 
-The `publish-web` job in `.github/workflows/ci.yaml` publishes on a push to
-master, once every gate job and `build-web` have passed. It builds the image
+The `publish-web` job in `.github/workflows/ci.yaml` publishes a release
+commit that `.github/workflows/release.yaml` pushed to master, once every gate
+job and `build-web` have passed. It builds the image
 with `apps/browser/Dockerfile` from `build-web`'s artifact, the files that
 job checked. It pushes by digest, checks that digest from `linux/amd64` and
 `linux/arm64`, and only then writes the tags.
@@ -135,10 +136,6 @@ that already names this digest is reused, and one that names another digest
 stops the job, since version tags never move. A `v` tag that disagrees with
 the root pubspec's version stops `Release tag`, so no image tag is written.
 
-This relies on CI building the same files for commits that change none of
-them. If that stops being true, `edge` moves on every commit, as it did
-before #424, rather than staying behind.
-
 A `sha-<short>` never moves. "Re-run failed jobs" can retry a failed publish
 for a week after the run, while `build-web`'s artifact is kept. After that,
 "Re-run all jobs" builds the files again. If the failed attempt wrote
@@ -150,7 +147,7 @@ After a release tag pushed by hand, re-run that commit's `Release tag` job,
 not `publish-web`. A re-run job keeps the outputs of the jobs it needs from
 the earlier attempt, so `publish-web` alone would still read the empty tag
 that `Release tag` found the first time. Re-running `Release tag` re-runs
-`publish-web` and `github-release` after it.
+`publish-web`, `github-release` and the Android jobs after it.
 
 The package is public, so source builds of the backend and Renovate pull it
 without credentials. A public package cannot be made private again.

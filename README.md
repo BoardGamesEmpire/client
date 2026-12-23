@@ -56,11 +56,9 @@ signed.
 
 ## Install on Android
 
-Each push to master that passes CI builds a signed release APK. It is the
-`android-apk` artifact of the newest master run of the `CI` workflow that has
-one, under the repository's Actions tab, and it is kept for 7 days.
-Downloading an artifact needs a GitHub sign-in. The download is a zip holding
-`bge-<version>-android-universal.apk` and its `.sha256`;
+Each release carries a signed APK. Download
+`bge-<version>-android-universal.apk` and its `.sha256` from the newest entry on
+the [Releases page](https://github.com/BoardGamesEmpire/client/releases);
 `shasum -a 256 -c bge-<version>-android-universal.apk.sha256` checks it.
 
 1. Allow the app you'll open the APK with, such as your browser or file manager,

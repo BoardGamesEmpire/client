@@ -100,17 +100,18 @@ over the real app, so keep it secret too.
 Replacing the key, lost or not, costs the same uninstall. It is a pull request
 that changes `_releaseCertificate`, merged before the new key's secrets go to
 CI, and a note to every tester that the next APK won't install over the last.
-The master run that merge starts still holds the old key's secrets, so its
-`release-android` refuses the APK and uploads nothing. Once the new secrets are
-set, re-run that job (the run's "Re-run failed jobs", or
-`gh run rerun <run-id> --failed`) and check that it uploads `android-apk`.
+Set the new secrets as soon as it is merged, before the next nightly release: a
+release built with the old key's secrets has its APK refused by
+`release-android`, and stands without one. If that happens, set the secrets and
+re-run that job (the run's "Re-run failed jobs", or
+`gh run rerun <run-id> --failed`), then check that it uploads `android-apk`.
 
 ## Handing it to CI
 
 The key lives in an `android-release` environment, not in repository secrets.
 GitHub hands a job an environment's secrets only once the environment's branch
 rule passes, and this one admits `master` alone. So only CI's `release-android`
-job, which runs on pushes to master, can read them. A pull request's run can't,
+job, which runs on master's release commits, can read them. A pull request's run can't,
 even one that edits the workflow to name the environment. A repository secret,
 by contrast, reaches every run in the repository, a pull request's included.
 
@@ -154,7 +155,7 @@ keystore. A missing keystore secret fails the job with an error naming it, and
 a missing password or alias fails the build. Either fails only that job: the
 web image still publishes, and so does the GitHub Release, without an APK.
 
-On a release commit, `attach-android` then attaches that APK and its
+`attach-android` then attaches that APK and its
 `.sha256` to the Release (#785). It reads no secret: `release-android` is the
 only job that holds the key. If the build failed, fix the secret and use "Re-run
 failed jobs" on the run, which runs `release-android` and `attach-android`
