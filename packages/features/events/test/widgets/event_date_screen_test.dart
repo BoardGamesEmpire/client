@@ -337,7 +337,6 @@ void main() {
       expect(find.text('Friday games'), findsOneWidget);
       expect(find.text('until 11:00 PM'), findsOneWidget);
       expect(find.text('The Mill'), findsOneWidget);
-      expect(find.text('Confirmed'), findsOneWidget);
       expect(
         tester
             .getSemantics(find.text('Finals'))
@@ -362,6 +361,43 @@ void main() {
       await open(tester);
 
       expect(find.textContaining('Live now'), findsOneWidget);
+    });
+
+    testWidgets('a date nobody has opened says so, not that it is confirmed', (
+      tester,
+    ) async {
+      await open(tester);
+
+      expect(find.text('Not yet open'), findsOneWidget);
+      expect(find.text('Confirmed'), findsNothing);
+    });
+
+    testWidgets('a date with no start says it is not yet open', (tester) async {
+      holding(_date().copyWith(startDate: null, endDate: null));
+      await open(tester);
+
+      expect(find.text('Not yet open'), findsOneWidget);
+    });
+
+    testWidgets('once it can no longer be opened, a date stops saying yet', (
+      tester,
+    ) async {
+      // The window closes 12 hours after the 11 PM end.
+      clock = DateTime(2026, 11, 11, 11);
+      await open(tester);
+
+      expect(find.text('Not yet open'), findsNothing);
+      expect(find.text('Confirmed'), findsOneWidget);
+    });
+
+    testWidgets('a date whose live state is not known claims neither', (
+      tester,
+    ) async {
+      holding(_date().copyWith(liveState: OccurrenceLiveState.unknown));
+      await open(tester);
+
+      expect(find.text('Not yet open'), findsNothing);
+      expect(find.text('Confirmed'), findsOneWidget);
     });
   });
 

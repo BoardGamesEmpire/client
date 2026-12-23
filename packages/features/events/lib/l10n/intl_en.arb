@@ -3261,6 +3261,10 @@
       }
     }
   },
+  "eventsOccurrenceNotYetOpen": "Not yet open",
+  "@eventsOccurrenceNotYetOpen": {
+    "description": "On the page of one of an event's dates, for a confirmed date that no host has opened yet and that can still be opened: it isn't under way. 'Open' is as in opening the doors."
+  },
   "eventsOccurrenceEnded": "Ended",
   "@eventsOccurrenceEnded": {
     "description": "Beside one of an event's dates that was under way and is over."

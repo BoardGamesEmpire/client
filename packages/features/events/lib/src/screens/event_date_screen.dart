@@ -1196,6 +1196,18 @@ class _DateHeader extends StatelessWidget {
   final EventOccurrence date;
   final DateTime now;
 
+  /// Whether the date is confirmed, unopened and not past its window to open.
+  /// The page says that in place of Confirmed. The event's rows don't: every
+  /// date still to come would say it.
+  bool get _notYetOpen {
+    if (date.status != OccurrenceStatus.confirmed ||
+        liveStateAt(date, now) != OccurrenceLiveState.notOpen) {
+      return false;
+    }
+    final window = openWindowOf(date);
+    return window == null || now.isBefore(window.closesAt);
+  }
+
   @override
   Widget build(BuildContext context) {
     final l10n = EventsLocalizations.of(context);
@@ -1208,7 +1220,9 @@ class _DateHeader extends StatelessWidget {
         ? l10n.eventsNoDateYet
         : eventWhenLabel(context, start, now: now);
     final place = _present(date.location) ?? _present(event.location);
-    final standing = occurrenceStandingLabel(context, date, now: now);
+    final standing = _notYetOpen
+        ? l10n.eventsOccurrenceNotYetOpen
+        : occurrenceStandingLabel(context, date, now: now);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
