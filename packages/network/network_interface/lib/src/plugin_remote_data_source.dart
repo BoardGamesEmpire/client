@@ -1,6 +1,7 @@
 import 'package:models/domain.dart';
 
 import 'package:network_interface/src/paginated_result.dart';
+import 'package:network_interface/src/plugin_refusal.dart';
 import 'package:network_interface/src/plugin_remote_exception.dart';
 
 /// Remote data source for the server's plugins (#238).
@@ -21,9 +22,10 @@ import 'package:network_interface/src/plugin_remote_exception.dart';
 /// | [fetchPage] | `GET /api/plugins` | `{ plugins: [...], pagination }` |
 /// | [fetchOne] | `GET /api/plugins/:slug` | `{ plugin }` |
 /// | [setEnabled] | `POST /api/plugins/:slug/enable` or `/disable` | `{ message, plugin }` |
+/// | [setExecutionMode] | `PATCH /api/plugins/:slug/execution-mode` | `{ message, plugin }` |
 ///
-/// The switch answers the plugin's database row, not an inventory entry, so it
-/// returns nothing here and a caller reads the plugin again.
+/// Each change answers the plugin's database row, not an inventory entry, so
+/// it returns nothing here and a caller reads the plugin again.
 ///
 /// ## Who may call what
 ///
@@ -72,4 +74,14 @@ abstract class PluginRemoteDataSource {
 
   /// Turns the plugin's Server switch on or off.
   Future<void> setEnabled(String slug, {required bool enabled});
+
+  /// Chooses the mode the plugin runs in, or with a null [mode] leaves it to
+  /// the server (#1267). It takes effect once the process that runs the plugin
+  /// restarts.
+  ///
+  /// [PluginExecutionMode.unknown] throws [ArgumentError]. Throws
+  /// [PluginRefusedException] with
+  /// [PluginRefusalCode.executionModeUnsupported] for a plugin of a kind that
+  /// can't run in a process of its own.
+  Future<void> setExecutionMode(String slug, PluginExecutionMode? mode);
 }

@@ -79,6 +79,8 @@ String pluginRefusalCopy(PluginsLocalizations l10n, PluginRefusal refusal) {
           ? l10n.pluginRefusedForbiddenPermission
           : l10n.pluginRefusedForbiddenPermissionNamed(subject),
     PluginRefusalCode.installAuthority => l10n.pluginRefusedAuthority,
+    PluginRefusalCode.executionModeUnsupported =>
+      l10n.pluginRefusedExecutionMode,
     PluginRefusalCode.unknown => l10n.pluginRefusedUnknown,
   };
 }

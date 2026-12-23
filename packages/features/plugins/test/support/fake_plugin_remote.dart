@@ -16,6 +16,8 @@ class FakePluginRemote implements PluginRemoteDataSource {
   onFetchPage;
   Future<InstalledPlugin> Function(String slug)? onFetchOne;
   Future<void> Function(String slug, {required bool enabled})? onSetEnabled;
+  Future<void> Function(String slug, PluginExecutionMode? mode)?
+  onSetExecutionMode;
 
   /// Answers every list read with [rows] on one page, an uninstalled one only
   /// when the read asks for them, as the server does.
@@ -48,6 +50,12 @@ class FakePluginRemote implements PluginRemoteDataSource {
   Future<void> setEnabled(String slug, {required bool enabled}) {
     calls.add('setEnabled($slug, $enabled)');
     return _run(onSetEnabled, 'setEnabled')(slug, enabled: enabled);
+  }
+
+  @override
+  Future<void> setExecutionMode(String slug, PluginExecutionMode? mode) {
+    calls.add('setExecutionMode($slug, ${mode?.name})');
+    return _run(onSetExecutionMode, 'setExecutionMode')(slug, mode);
   }
 
   static T _run<T>(T? handler, String name) =>
@@ -84,6 +92,10 @@ InstalledPlugin plugin(
   String? pendingVersion,
   bool needsServerSettings = false,
   List<PluginFeature> features = const [],
+  PluginExecutionMode effectiveMode = PluginExecutionMode.separateProcess,
+  PluginExecutionMode? requestedMode,
+  PluginExecutionMode? overrideMode,
+  List<PluginNotRunning> notRunning = const [],
   PluginProvenance provenance = const PluginProvenance(
     sha256: 'abc123',
     url: 'https://plugins.example.com/bgg.tgz',
@@ -107,6 +119,10 @@ InstalledPlugin plugin(
   pendingVersion: pendingVersion,
   needsServerSettings: needsServerSettings,
   features: features,
+  effectiveMode: effectiveMode,
+  requestedMode: requestedMode,
+  overrideMode: overrideMode,
+  notRunning: notRunning,
 );
 
 /// The session's answer for plugins: [read] and [manage], nothing else.

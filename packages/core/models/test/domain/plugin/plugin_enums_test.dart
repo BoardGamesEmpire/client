@@ -95,11 +95,32 @@ void main() {
     );
   });
 
+  test('an execution mode reads from its wire name, and is sent by it '
+      '(#1267)', () {
+    const names = {
+      PluginExecutionMode.inProcess: 'InProcess',
+      PluginExecutionMode.separateProcess: 'SeparateProcess',
+    };
+    expect(
+      names.keys,
+      {...PluginExecutionMode.values}..remove(PluginExecutionMode.unknown),
+    );
+    for (final MapEntry(key: mode, value: name) in names.entries) {
+      expect(PluginExecutionMode.fromWire(name), mode);
+      expect(mode.wireName, name);
+    }
+    expect(
+      () => PluginExecutionMode.unknown.wireName,
+      throwsStateError,
+    );
+  });
+
   test('a name it does not know, or none, is unknown', () {
     for (final name in ['nonsense', null]) {
       expect(PluginCategory.fromWire(name), PluginCategory.unknown);
       expect(PluginScope.fromWire(name), PluginScope.unknown);
       expect(PluginProcessRole.fromWire(name), PluginProcessRole.unknown);
+      expect(PluginExecutionMode.fromWire(name), PluginExecutionMode.unknown);
       expect(PluginUnitState.fromWire(name), PluginUnitState.unknown);
       expect(PluginConsentScope.fromWire(name), PluginConsentScope.unknown);
       expect(

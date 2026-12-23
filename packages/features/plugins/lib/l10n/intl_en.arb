@@ -714,6 +714,10 @@
   "@pluginRefusedAuthority": {
     "description": "Said when the server refused a plugin: the user may not install plugins."
   },
+  "pluginRefusedExecutionMode": "Plugins of this kind can't run in their own process.",
+  "@pluginRefusedExecutionMode": {
+    "description": "Said when the server refused to run a plugin in a process of its own, because its kind of plugin can't run that way."
+  },
   "pluginRefusedUnknown": "The server refused this plugin for a reason this app doesn't know. An update of the app may help.",
   "@pluginRefusedUnknown": {
     "description": "Said when the server refused a plugin: its code is new to this app."
