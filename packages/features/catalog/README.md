@@ -111,15 +111,47 @@ progress says how many. A failure or a part completion shows as a banner in
 the status's place, which keeps the status's focus; Check again and Try
 again stay in place, inert, through the poll or the start they began.
 
-The request is a list of games (#1442), and one import sends one of them,
-with the expansions ticked and no locale: several in one request is #1047, and
-a language is #594.
+The request is a list of games (#1442). A quick look sends one, with the
+expansions ticked and no locale: a language is #594.
 
 Each attempt has its own `correlationId`, a UUID v4, the only form the server
 accepts. A start whose answer never came, or was a server error, keeps its id,
 so trying again sends the same one: if the server had already queued that
 start, it answers with that batch, and otherwise it starts it. A start the
 server answered drops its id, so trying again after a failure takes a new one.
+
+### Several games
+
+The search's picks are imported together (#1047). The search screen's Select
+mode picks any number of results, and its pop-up lists each with its
+expansions to tick. Each game's expansions are a read of their own, which the
+server allows 20 of a minute, so past ten picks the sections start folded and
+a game's are read only when its section is first unfolded. A game never
+unfolded imports alone.
+
+Several games are one request and one batch. `GameImportGroup` sends the
+start, follows the batch, and gives each game a `GameImportBloc` of its own,
+which reads that game's part of the batch: its job, the expansions chosen with
+it, including one another game chose too, and the base games added for any of
+those. So each game's import stands, fails and is tried again as it would
+alone. Past ten games each game's progress starts folded, its heading saying
+where it stands.
+
+One summary under the list says how they all stand, and is the only live
+region. Once every import has ended it offers, for all of them:
+
+- **Try again**, where two or more games may be tried again: one request for
+  those, with a new `correlationId`. One game alone is tried again from its
+  own section.
+- **Check again**, where any was still running as its polls ran out.
+
+A start of several games that got no answer may have been queued, so only
+those games with that same id are sent again: each game's own Try again goes,
+and the summary's sends them all.
+
+The server takes at most 1,000 games in one request, the expansions counted
+too. Refused for more, the pop-up goes back to choosing, with every tick, and
+says so.
 
 When the import completes, the panel hands the game's id to the search's
 `onOpen`, once, from the quick look's own context. The shell pushes the

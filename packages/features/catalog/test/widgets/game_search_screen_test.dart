@@ -1541,24 +1541,29 @@ void main() {
       final popup = find.byType(ImportPicksPopup);
       final popupImport = find.byKey(ImportPicksPopup.importKey);
 
-      /// The server queues each import as the batch `b_<externalId>`, and
-      /// the list route answers [batches].
+      /// The server queues each start as the batch `b_1`, whose jobs are
+      /// those of [batches].
       void queues(List<ImportBatch> batches) => remote
         ..onStartImport = ((games, correlationId) async {
-          final externalId = games.single.externalId;
           return GameImportReceipt(
-            batchId: 'b_$externalId',
+            batchId: 'b_1',
             jobs: [
-              ImportGameJob(
-                gatewayId: 'dg_bgg',
-                externalId: externalId,
-                jobId: 'j_$externalId',
-              ),
+              for (final game in games)
+                ImportGameJob(
+                  gatewayId: game.gatewayId,
+                  externalId: game.externalId,
+                  jobId: 'j_${game.externalId}',
+                ),
             ],
             correlationId: correlationId,
           );
         })
-        ..onFetchImports = ((_) async => batches);
+        ..onFetchImport = ((batchId) async => ImportBatch(
+          batchId: batchId,
+          correlationId: 'c_1',
+          status: ImportBatchStatus.running,
+          jobs: [for (final batch in batches) ...batch.jobs],
+        ));
 
       /// Searches for Catan, turns Select on and picks Seafarers.
       Future<void> pickSeafarers(
@@ -1596,6 +1601,8 @@ void main() {
         await tester.pump(Duration.zero);
         await tester.pump(const Duration(seconds: 4));
         await tester.pump();
+        // Each section reaching the height of what it now holds.
+        await tester.pump(const Duration(milliseconds: 500));
       }
 
       /// Closes the pop-up with Back, and waits for it to have gone.
@@ -1734,16 +1741,10 @@ void main() {
         await tester.pump();
         await tester.pump(Duration.zero);
 
-        // One start each, in the order picked, each with its own
-        // correlation id.
+        // One start for both, in the order picked.
         expect(starts(), [
-          startsWith('startImport(dg_bgg/926 '),
-          startsWith('startImport(dg_bgg/230802 '),
+          startsWith('startImport(dg_bgg/926,dg_bgg/230802 '),
         ]);
-        expect(
-          {for (final start in starts()) start.split(' ').last},
-          hasLength(2),
-        );
         expect(remote.importedExpansions, [<String>[], <String>[]]);
 
         // Closed, the picks are dropped, the one no search shows included.

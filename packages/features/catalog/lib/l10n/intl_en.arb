@@ -774,6 +774,28 @@
   "@catalogImportFailedUnreachable": {
     "description": "Shown when the request to start the import got no answer from the server. Followed by the catalogImportTryAgain button."
   },
+  "catalogImportTryAllAgain": "{count, plural, =1{Try 1 game again} other{Try {count} games again}}",
+  "@catalogImportTryAllAgain": {
+    "description": "Button under the summary of several imports, once all have ended, that starts again every game that may be tried again.",
+    "placeholders": {
+      "count": {"type": "int", "example": "3"}
+    }
+  },
+  "catalogImportTooMany": "At most {max} games can be imported at once, counting expansions. Pick fewer and try again.",
+  "@catalogImportTooMany": {
+    "description": "An error over the Import button of the picked games' pop-up, after the server has refused to start an import of that many games. {max} is the most games one import may hold, the expansions chosen with them counted too.",
+    "placeholders": {
+      "max": {"type": "int", "format": "decimalPattern", "example": "1000"}
+    }
+  },
+  "catalogImportStagePartly": "Imported in part",
+  "@catalogImportStagePartly": {
+    "description": "Under the heading of one game's folded section in a list of several imports: the game was imported, and something else in its import wasn't."
+  },
+  "catalogImportStageStillRunning": "Still importing",
+  "@catalogImportStageStillRunning": {
+    "description": "Under the heading of one game's folded section in a list of several imports: the server was still importing it as the client stopped checking."
+  },
   "catalogImportCheckAgain": "Check again",
   "@catalogImportCheckAgain": {
     "description": "Button under catalogImportStillRunning that asks the server about the same import again. It doesn't start another import."

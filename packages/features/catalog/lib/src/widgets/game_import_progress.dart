@@ -43,6 +43,9 @@ import 'package:ui_tokens/ui_tokens.dart';
 ///
 /// ## Its buttons
 ///
+/// A host that offers either for several imports at once takes it off each
+/// ([offersCheckAgain], [offersTryAgain]).
+///
 /// Check again and Try again stay where they are through the poll or the
 /// start they began, enabled and inert, so the focus on them stays (#607,
 /// STYLE_GUIDE §5). When the import then lands where the button no longer
@@ -77,8 +80,23 @@ class GameImportProgress extends StatefulWidget {
     this.openWhenImported = true,
     this.reveal = true,
     this.press,
+    this.offersCheckAgain = true,
+    this.offersTryAgain = true,
     super.key,
   });
+
+  /// Whether a poll that ran out offers Check again.
+  ///
+  /// False for a host that offers one Check again for several imports
+  /// (#1047). Open still stays through a poll the host recorded on [press]
+  /// (`GameImportPress.checkingAgain`).
+  final bool offersCheckAgain;
+
+  /// Whether a failure that could end differently offers Try again.
+  ///
+  /// False for a host whose imports can only be sent again all together
+  /// (#1047).
+  final bool offersTryAgain;
 
   /// The press last taken, kept by a host that takes this down and puts it
   /// back over the same import: see "Its buttons". Null keeps it here, for
@@ -291,8 +309,15 @@ class _GameImportProgressState extends State<GameImportProgress> {
   static bool _runs(GameImportState state) =>
       state is GameImportStarting || state is GameImportInProgress;
 
+  /// Whether the host leaves [retry] to this: see "Its buttons".
+  bool _has(GameImportRetry retry) => switch (retry) {
+    GameImportRetry.checkAgain => widget.offersCheckAgain,
+    GameImportRetry.tryAgain => widget.offersTryAgain,
+  };
+
   /// Whether [state] offers [retry], live.
-  static bool _offers(GameImportState state, GameImportRetry retry) =>
+  bool _offers(GameImportState state, GameImportRetry retry) =>
+      _has(retry) &&
       switch (retry) {
         GameImportRetry.checkAgain => state is GameImportStillRunning,
         GameImportRetry.tryAgain =>
@@ -302,7 +327,8 @@ class _GameImportProgressState extends State<GameImportProgress> {
   /// Whether [retry] is drawn in [state]: offered, or inert while what its
   /// press started runs.
   bool _shows(GameImportState state, GameImportRetry retry) =>
-      _offers(state, retry) || (_pressed == retry && _runs(state));
+      _offers(state, retry) ||
+      (_has(retry) && _pressed == retry && _runs(state));
 
   @override
   Widget build(BuildContext context) {
@@ -415,11 +441,14 @@ class _GameImportProgressState extends State<GameImportProgress> {
 
   /// The game Open is drawn for in [state]: the one [state] offers, or,
   /// while a press of Check again polls, the one offered before it.
-  String? _opens(GameImportState state) =>
-      _openable(state) ??
-      (_pressed == GameImportRetry.checkAgain && _runs(state)
-          ? _press.openedBeforeCheck
-          : null);
+  String? _opens(GameImportState state) {
+    // A host records what was offered whether or not anything opens it.
+    if (widget.onImported == null) return null;
+    return _openable(state) ??
+        (_pressed == GameImportRetry.checkAgain && _runs(state)
+            ? _press.openedBeforeCheck
+            : null);
+  }
 
   /// [button], keyed by [retry] and inside its area.
   Widget _area(GameImportRetry retry, Widget button) => Focus(

@@ -149,10 +149,11 @@ import 'package:ui_tokens/ui_tokens.dart';
 /// picks, as each game's section is first unfolded (#1047). The pop-up imports
 /// them all and follows each import until it is closed. Closed before its
 /// Import was pressed, it changes nothing: the picks, and what was ticked for
-/// each, are there when it opens again. Closed after, the picks are dropped and
-/// Select mode ends, and each game the server holds by then shows as one it
-/// holds: its row opens the game's quick look. A game's Open in the pop-up goes
-/// through [onOpen], as a quick look's does.
+/// each, are there when it opens again, as it does after an import refused for
+/// too many games. Closed after an import, the picks are dropped and Select
+/// mode ends, and each game the server holds by then shows as one it holds: its
+/// row opens the game's quick look. A game's Open in the pop-up goes through
+/// [onOpen], as a quick look's does.
 class GameSearchScreen extends StatelessWidget {
   const GameSearchScreen({
     required this.remote,

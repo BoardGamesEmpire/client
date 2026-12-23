@@ -291,9 +291,13 @@ The same flows as the keyboard tests, plus the screens they don't reach:
    read as its title and collapsed, and that once unfolded it says its
    expansions. Press Import in the pop-up: check that the import's status is
    read once for all the games, as the one summary ("Importing: 1 of 2 games
-   done"), with no game's own status read as it changes. Once a game is
-   imported, press its Open: check the game's page opens, the pop-up is
-   gone, and back from the page lands on the search.
+   done"), with no game's own status read as it changes. With more than ten
+   games, check each heading says where its import stands ("Importing",
+   "Imported"). Once all have ended, make two fail (stop a DataGateway,
+   say): check "Try 2 games again" follows the summary, and that pressing it
+   puts focus on the summary. Once a game is imported, press its Open: check
+   the game's page opens, the pop-up is gone, and back from the page lands
+   on the search.
 5. Settings, and the feedback flow with its review screen.
 6. The bootstrap error screen (stop the server, open the app).
 7. Event detail from Events: an answer, with its note and not-going dialogs,

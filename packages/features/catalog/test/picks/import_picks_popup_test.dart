@@ -15,6 +15,8 @@ import 'package:game_catalog/src/picks/import_picks_cubit.dart';
 import 'package:game_catalog/src/picks/import_picks_popup.dart';
 import 'package:game_catalog/src/picks/import_picks_state.dart';
 import 'package:game_catalog/src/widgets/catalog_fold_section.dart';
+import 'package:game_catalog/src/widgets/game_import_group_footer.dart';
+import 'package:game_catalog/src/widgets/game_import_group_sections.dart';
 import 'package:models/domain.dart';
 import 'package:network_interface/network_interface.dart';
 import 'package:ui/ui.dart';
@@ -43,6 +45,7 @@ ImportBatch _batch(
   ImportJobStatus status, {
   String? gameId,
   ImportErrorCode? errorCode,
+  List<String> expansions = const [],
   List<ImportJob> others = const [],
 }) => ImportBatch(
   batchId: 'b_$externalId',
@@ -57,6 +60,7 @@ ImportBatch _batch(
       externalId: externalId,
       gameId: gameId,
       errorCode: errorCode,
+      requestedExpansions: expansions,
     ),
     ...others,
   ],
@@ -81,8 +85,11 @@ void main() {
   /// What each `onFinished` was given, in order.
   late List<Map<ImportPickKey, String>> finished;
 
-  /// What the list route answers: every batch being followed, as it stands.
+  /// How each game's part of its batch stands.
   late List<ImportBatch> page;
+
+  /// The External IDs each batch was queued with, by the batch's id.
+  late Map<String, List<String>> queued;
 
   /// The list pollers the pop-ups made, one for each press of Import.
   late List<ImportBatchPoller> pollers;
@@ -94,6 +101,7 @@ void main() {
     remote = FakeGamesRemote();
     finished = [];
     page = [];
+    queued = {};
     pollers = [];
     grant = DataGatewaySearchGrant();
     picks = ImportPicksCubit(
@@ -134,24 +142,39 @@ void main() {
         );
       };
 
-  /// The server queues each import as the batch `b_<externalId>`, and the
-  /// list route answers [page].
+  /// The batch [batchId] as it stands: the jobs [page] has for its games.
+  ImportBatch asQueued(String batchId) => ImportBatch(
+    batchId: batchId,
+    correlationId: 'c_$batchId',
+    status: ImportBatchStatus.running,
+    jobs: [
+      for (final part in page)
+        if (queued[batchId]?.contains(part.jobs.first.externalId) ?? false)
+          ...part.jobs,
+    ],
+  );
+
+  /// The server queues each start as a batch, `b_1` on, of the games it
+  /// names, and answers for it as [page] has them.
   void queues() => remote
     ..onStartImport = ((games, correlationId) async {
-      final externalId = games.single.externalId;
+      final batchId = 'b_${queued.length + 1}';
+      queued[batchId] = [for (final game in games) game.externalId];
       return GameImportReceipt(
-        batchId: 'b_$externalId',
+        batchId: batchId,
         jobs: [
-          ImportGameJob(
-            gatewayId: _gateway,
-            externalId: externalId,
-            jobId: 'j_$externalId',
-          ),
+          for (final game in games)
+            ImportGameJob(
+              gatewayId: _gateway,
+              externalId: game.externalId,
+              jobId: 'j_${game.externalId}',
+            ),
         ],
         correlationId: correlationId,
       );
     })
-    ..onFetchImports = ((_) async => page);
+    ..onFetchImport = ((batchId) async => asQueued(batchId))
+    ..onFetchImports = ((_) async => [...queued.keys.map(asQueued)]);
 
   /// A page whose button opens the pop-up over [picks], with a list poller
   /// on the test's own clock, which moves only as the test pumps time.
@@ -228,8 +251,12 @@ void main() {
     expect(find.byType(ImportPicksPopup), findsNothing);
   }
 
-  Finder section(GameSearchSourceHit game) =>
-      find.byKey(ImportPicksPopup.sectionKey(game.pickKey));
+  /// [game]'s section, while choosing or while importing.
+  Finder section(GameSearchSourceHit game) => find.byWidgetPredicate(
+    (widget) =>
+        widget.key == ImportPicksPopup.sectionKey(game.pickKey) ||
+        widget.key == GameImportGroupSections.sectionKey(game.pickKey),
+  );
 
   /// The fold heading of [game]'s section.
   Finder heading(GameSearchSourceHit game) => find.descendant(
@@ -241,7 +268,16 @@ void main() {
       find.byKey(ExpansionChecklist.rowKey(_gateway, externalId));
 
   final importButton = find.byKey(ImportPicksPopup.importKey);
-  final summary = find.byKey(ImportPicksPopup.summaryKey);
+  final summary = find.byKey(GameImportGroupFooter.summaryKey);
+  final tryAll = find.byKey(GameImportGroupFooter.tryAgainKey);
+  final checkAll = find.byKey(GameImportGroupFooter.checkAgainKey);
+  final tooMany = find.byKey(ImportPicksPopup.tooManyKey);
+
+  /// The Try again of [game]'s own progress.
+  Finder tryAgainOf(GameSearchSourceHit game) => find.descendant(
+    of: section(game),
+    matching: find.byKey(GameImportProgress.tryAgainKey),
+  );
 
   /// The pop-up's own scroll view, which the footer is pinned under.
   final body = find
@@ -318,6 +354,19 @@ void main() {
     for (final call in remote.calls)
       if (call.startsWith('startImport(')) call,
   ];
+
+  /// The correlation id [start] was sent with.
+  String idOf(String start) =>
+      start.substring(start.indexOf(' ') + 1, start.length - 1);
+
+  /// Polls until [finder] is there: a poll run out of its time offers what it
+  /// does.
+  Future<void> pollUntil(WidgetTester tester, Finder finder) async {
+    for (var i = 0; i < 160 && finder.evaluate().isEmpty; i++) {
+      await poll(tester);
+    }
+    expect(finder, findsOneWidget);
+  }
 
   group('choosing', () {
     testWidgets('lists every pick with its checklist open', (tester) async {
@@ -870,13 +919,12 @@ void main() {
   });
 
   group('importing', () {
-    testWidgets('starts one import for each pick, with its own correlation '
-        'id and its own expansions', (tester) async {
+    testWidgets('Import sends every pick in one request', (tester) async {
       expansions();
       queues();
       pick([_catan, _azul, _wingspan]);
       await open(tester);
-      // Ticked out of order: each request lists them in its rows' order.
+      // Ticked out of order: each game lists them in its rows' order.
       await tick(tester, '13-2');
       await tick(tester, '13-1');
       await tick(tester, '266192-1');
@@ -884,23 +932,19 @@ void main() {
       await pressImport(tester);
 
       expect(starts(), [
-        startsWith('startImport($_gateway/13 '),
-        startsWith('startImport($_gateway/230802 '),
-        startsWith('startImport($_gateway/266192 '),
+        startsWith(
+          'startImport($_gateway/13,$_gateway/230802,$_gateway/266192 ',
+        ),
       ]);
-      final correlationIds = {
-        for (final start in starts())
-          start.substring(start.indexOf(' ') + 1, start.length - 1),
-      };
-      expect(correlationIds, hasLength(3));
-      expect(correlationIds, everyElement(isNotEmpty));
+      expect(idOf(starts().single), isNotEmpty);
       expect(remote.importedExpansions, [
         ['13-1', '13-2'],
         <String>[],
         ['266192-1'],
       ]);
 
-      // Each section is now its game's progress, and the footer is empty.
+      // Each section is now its game's progress, and the footer is the
+      // summary.
       for (final game in [_catan, _azul, _wingspan]) {
         expect(
           find.descendant(
@@ -1017,14 +1061,15 @@ void main() {
       await tester.pump(Duration.zero);
 
       expect(answers, hasLength(ImportPicksCubit.maxReads));
-      expect(starts(), hasLength(10));
+      expect(starts(), hasLength(1));
+      expect(remote.importedExpansions, hasLength(10));
       expect(tester.takeException(), isNull);
       await close(tester);
       await tester.pump(const Duration(seconds: 4));
     });
 
-    testWidgets('folding a section while Check again runs keeps it, and the '
-        'Open it offered', (tester) async {
+    testWidgets('Check again in the footer polls again, and an imported game '
+        'keeps its Open', (tester) async {
       expansions(count: 1);
       queues();
       pick([_catan]);
@@ -1039,19 +1084,24 @@ void main() {
           others: [_chosen('13', '13-1', ImportJobStatus.running)],
         ),
       ];
-      for (var i = 0; i < 31; i++) {
-        await poll(tester);
-      }
-      final checkAgain = find.byKey(GameImportProgress.checkAgainKey);
       final openGame = find.byKey(GameImportProgress.openKey);
+      await pollUntil(tester, checkAll);
       expect(openGame, findsOneWidget, reason: 'precondition');
-      await tester.ensureVisible(checkAgain);
-      await tester.pump();
-      await tester.tap(checkAgain);
-      await poll(tester);
-      expect(checkAgain, findsOneWidget);
-      expect(openGame, findsOneWidget);
+      // The game's section offers none of its own.
+      expect(find.byKey(GameImportProgress.checkAgainKey), findsNothing);
+      final reads = batchReads();
 
+      await tester.tap(checkAll);
+      await poll(tester);
+
+      expect(batchReads(), greaterThan(reads));
+      expect(starts(), hasLength(1), reason: 'no start');
+      expect(checkAll, findsNothing);
+      expect(openGame, findsOneWidget);
+      expect(summaryLabel(tester), 'Importing: 0 of 1 game done');
+      expect(Focus.of(tester.element(summary)).hasPrimaryFocus, isTrue);
+
+      // Folding the section meanwhile keeps the Open it offered.
       Future<void> fold() async {
         await tester.ensureVisible(heading(_catan));
         await tester.pump();
@@ -1060,21 +1110,9 @@ void main() {
       }
 
       await fold();
-      expect(checkAgain, findsNothing);
+      expect(openGame, findsNothing);
       await fold();
-      expect(checkAgain, findsOneWidget);
       expect(openGame, findsOneWidget);
-      expect(
-        tester
-            .widget<BgeInertButton>(
-              find.ancestor(
-                of: checkAgain,
-                matching: find.byType(BgeInertButton),
-              ),
-            )
-            .inert,
-        isTrue,
-      );
 
       // Landed while folded: what it was is over.
       await fold();
@@ -1088,8 +1126,9 @@ void main() {
       ];
       await poll(tester);
       await fold();
-      expect(checkAgain, findsNothing);
+      expect(checkAll, findsNothing);
       expect(openGame, findsOneWidget);
+      expect(summaryLabel(tester), '1 game imported.');
       await close(tester);
     });
 
@@ -1138,7 +1177,7 @@ void main() {
       await close(tester);
     });
 
-    testWidgets('ten picks poll the list route once per interval', (
+    testWidgets('one batch is polled on its own route, once an interval', (
       tester,
     ) async {
       queues();
@@ -1153,17 +1192,16 @@ void main() {
       await open(tester, mayChooseExpansions: false);
 
       await pressImport(tester);
-      expect(starts(), hasLength(10));
+      expect(starts(), hasLength(1));
 
       for (var i = 0; i < 3; i++) {
         await poll(tester);
       }
 
       // Twelve seconds: one request each four, for all ten.
-      expect(listReads(), inInclusiveRange(1, 4));
-      expect(listReads(), 3);
-      expect(batchReads(), 0);
-      expect(remote.calls, contains('fetchImports(20)'));
+      expect(batchReads(), 3);
+      expect(listReads(), 0);
+      expect(remote.calls, contains('fetchImport(b_1)'));
       expect(summaryLabel(tester), 'Importing: 0 of 10 games done');
 
       await close(tester);
@@ -1291,11 +1329,11 @@ void main() {
       handle.dispose();
     });
 
-    testWidgets('a batch missing from every page is still running at its '
+    testWidgets('a game the batch has no job for is still running at its '
         'deadline', (tester) async {
       queues();
       pick([_catan, _azul]);
-      // Imports started elsewhere pushed Azul's batch off the page.
+      // The batch lists nothing for Azul.
       page = [_batch('13', ImportJobStatus.completed, gameId: 'g_catan')];
       await open(tester, mayChooseExpansions: false);
       await pressImport(tester);
@@ -1323,13 +1361,7 @@ void main() {
         ),
         findsOneWidget,
       );
-      expect(
-        find.descendant(
-          of: section(_azul),
-          matching: find.byKey(GameImportProgress.checkAgainKey),
-        ),
-        findsOneWidget,
-      );
+      expect(checkAll, findsOneWidget);
       expect(
         find.descendant(
           of: section(_azul),
@@ -1339,7 +1371,7 @@ void main() {
         reason: 'not a failure',
       );
       expect(summaryLabel(tester), '1 game imported, 1 not imported.');
-      expect(batchReads(), 0);
+      expect(listReads(), 0);
 
       await close(tester);
       expect(finished, [
@@ -1610,12 +1642,13 @@ void main() {
       await tester.pump(Duration.zero);
 
       expect(summaryLabel(tester), 'Importing: 1 of 2 games done');
-      final azulStarts = [
-        for (final start in starts())
-          if (start.startsWith('startImport($_gateway/230802 ')) start,
-      ];
-      expect(azulStarts, hasLength(2));
-      expect(azulStarts.toSet(), hasLength(2), reason: 'a new correlation id');
+      expect(starts(), hasLength(2));
+      expect(starts().last, startsWith('startImport($_gateway/230802 '));
+      expect(
+        idOf(starts().last),
+        isNot(idOf(starts().first)),
+        reason: 'a new correlation id',
+      );
 
       page = [
         _batch('13', ImportJobStatus.completed, gameId: 'g_catan'),
@@ -1707,6 +1740,488 @@ void main() {
     });
   });
 
+  group('the whole group', () {
+    /// Catan imported, and Azul and Wingspan failed.
+    Future<void> twoFailed(WidgetTester tester) async {
+      queues();
+      pick([_catan, _azul, _wingspan]);
+      page = [
+        _batch('13', ImportJobStatus.completed, gameId: 'g_catan'),
+        _batch(
+          '230802',
+          ImportJobStatus.failed,
+          errorCode: ImportErrorCode.gatewayError,
+        ),
+        _batch(
+          '266192',
+          ImportJobStatus.failed,
+          errorCode: ImportErrorCode.gatewayError,
+        ),
+      ];
+      await open(tester, mayChooseExpansions: false);
+      await pressImport(tester);
+      await poll(tester);
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('three failed games offer Try 3 games again, which sends them '
+        'in one request', (tester) async {
+      queues();
+      pick([_catan, _azul, _wingspan]);
+      page = [
+        for (final id in ['13', '230802', '266192'])
+          _batch(
+            id,
+            ImportJobStatus.failed,
+            errorCode: ImportErrorCode.gatewayError,
+          ),
+      ];
+      await open(tester, mayChooseExpansions: false);
+      await pressImport(tester);
+      await poll(tester);
+      await tester.pumpAndSettle();
+      expect(find.text('Try 3 games again'), findsOneWidget);
+      expect(find.byKey(GameImportProgress.tryAgainKey), findsNWidgets(3));
+
+      page = [
+        for (final id in ['13', '230802', '266192'])
+          _batch(id, ImportJobStatus.running),
+      ];
+      await tester.tap(tryAll);
+      await tester.pump();
+      await tester.pump(Duration.zero);
+
+      expect(starts(), hasLength(2));
+      expect(
+        starts().last,
+        startsWith(
+          'startImport($_gateway/13,$_gateway/230802,$_gateway/266192 ',
+        ),
+      );
+      expect(idOf(starts().last), isNot(idOf(starts().first)));
+      expect(summaryLabel(tester), 'Importing: 0 of 3 games done');
+      expect(tryAll, findsNothing);
+      expect(Focus.of(tester.element(summary)).hasPrimaryFocus, isTrue);
+
+      await close(tester);
+      await tester.pump(const Duration(seconds: 4));
+    });
+
+    testWidgets('one failed game offers only its own Try again', (
+      tester,
+    ) async {
+      queues();
+      pick([_catan, _azul]);
+      page = [
+        _batch('13', ImportJobStatus.completed, gameId: 'g_catan'),
+        _batch(
+          '230802',
+          ImportJobStatus.failed,
+          errorCode: ImportErrorCode.gatewayError,
+        ),
+      ];
+      await open(tester, mayChooseExpansions: false);
+      await pressImport(tester);
+      await poll(tester);
+      await tester.pumpAndSettle();
+
+      expect(tryAll, findsNothing);
+      expect(tryAgainOf(_azul), findsOneWidget);
+      await close(tester);
+    });
+
+    // The server may have queued them: only the same games with the same id
+    // can't start a second import of any.
+    testWidgets('after a lost start, no game offers Try again, and the footer '
+        'sends the same id', (tester) async {
+      queues();
+      final queue = remote.onStartImport!;
+      remote.onStartImport = (_, _) async => throw unreachable();
+      pick([_catan, _azul]);
+      await open(tester, mayChooseExpansions: false);
+      await pressImport(tester);
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(GameImportProgress.tryAgainKey), findsNothing);
+      expect(find.text('Try 2 games again'), findsOneWidget);
+
+      remote.onStartImport = queue;
+      page = [
+        for (final id in ['13', '230802'])
+          _batch(id, ImportJobStatus.completed, gameId: 'g_$id'),
+      ];
+      await tester.tap(tryAll);
+      await tester.pump();
+      await tester.pump(Duration.zero);
+
+      expect(starts(), hasLength(2));
+      expect(starts().last, starts().first);
+      await poll(tester);
+      await tester.pumpAndSettle();
+      expect(summaryLabel(tester), '2 games imported.');
+      await close(tester);
+    });
+
+    testWidgets('an expansion two picks chose shows under both, and its '
+        'failure marks both', (tester) async {
+      // One expansion that goes with either game.
+      remote.onFetchExpansions = (target) async {
+        final DataGatewayExpansionsTarget(:gatewayId) =
+            target as DataGatewayExpansionsTarget;
+        return GameSearchResults(
+          byDataGateway: {
+            gatewayId: [
+              hit(
+                'x',
+                title: 'Shared Expansion',
+              ),
+            ],
+          },
+        );
+      };
+      queues();
+      pick([_catan, _azul]);
+      await open(tester, view: const Size(400, 2000));
+      for (final game in [_catan, _azul]) {
+        final box = find.descendant(of: section(game), matching: row('x'));
+        await tester.tap(box);
+        await tester.pumpAndSettle();
+      }
+      expect(importLabel(tester), 'Import 2 games and 2 expansions');
+      // Imported once, as a job under Catan's.
+      page = [
+        _batch(
+          '13',
+          ImportJobStatus.completed,
+          gameId: 'g_catan',
+          expansions: ['x'],
+          others: [_chosen('13', 'x', ImportJobStatus.failed)],
+        ),
+        _batch(
+          '230802',
+          ImportJobStatus.completed,
+          gameId: 'g_azul',
+          expansions: ['x'],
+        ),
+      ];
+      await pressImport(tester);
+      await poll(tester);
+      await tester.pumpAndSettle();
+
+      for (final game in [_catan, _azul]) {
+        expect(
+          find.descendant(
+            of: section(game),
+            matching: find.text('Shared Expansion'),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          tester
+              .widget<BgeInlineBanner>(
+                find.descendant(
+                  of: section(game),
+                  matching: find.byType(BgeInlineBanner),
+                ),
+              )
+              .tone,
+          BgeBannerTone.warning,
+        );
+      }
+      expect(
+        summaryLabel(tester),
+        "2 games imported. The imports of 2 imported games didn't finish.",
+      );
+      await close(tester);
+    });
+
+    testWidgets('with eleven games the progress starts folded, and each '
+        'heading says its stage', (tester) async {
+      final handle = tester.ensureSemantics();
+      queues();
+      final games = [
+        for (var n = 0; n <= sectionsOpenUpTo; n++) _game('$n', 'Game $n'),
+      ];
+      pick(games);
+      await open(
+        tester,
+        view: const Size(400, 2000),
+        mayChooseExpansions: false,
+      );
+      await pressImport(tester);
+
+      String said(GameSearchSourceHit game) =>
+          tester.getSemantics(heading(game)).getSemanticsData().label;
+      expect(find.byType(GameImportProgress), findsNothing);
+      expect(said(games.first), 'Game 0\nWaiting');
+
+      page = [
+        _batch('0', ImportJobStatus.completed, gameId: 'g_0'),
+        _batch('1', ImportJobStatus.running),
+        for (var n = 2; n <= sectionsOpenUpTo; n++)
+          _batch('$n', ImportJobStatus.failed),
+      ];
+      await poll(tester);
+
+      expect(said(games[0]), 'Game 0\nImported');
+      expect(said(games[1]), 'Game 1\nImporting');
+      expect(said(games[2]), 'Game 2\nFailed');
+      expect(find.byType(GameImportProgress), findsNothing);
+
+      await close(tester);
+      await tester.pump(const Duration(seconds: 4));
+      handle.dispose();
+    });
+
+    testWidgets('the buttons are disabled offline, and say why', (
+      tester,
+    ) async {
+      final handle = tester.ensureSemantics();
+      final offline = ValueNotifier(false);
+      addTearDown(offline.dispose);
+      queues();
+      pick([_catan, _azul]);
+      page = [
+        for (final id in ['13', '230802'])
+          _batch(
+            id,
+            ImportJobStatus.failed,
+            errorCode: ImportErrorCode.gatewayError,
+          ),
+      ];
+      await open(tester, mayChooseExpansions: false, offline: offline);
+      await pressImport(tester);
+      await poll(tester);
+      await tester.pumpAndSettle();
+
+      offline.value = true;
+      await tester.pumpAndSettle();
+
+      for (final button in [
+        tryAll,
+        tryAgainOf(_catan),
+        tryAgainOf(_azul),
+      ]) {
+        final node = tester.getSemantics(button).getSemanticsData();
+        expect(node.flagsCollection.isEnabled, Tristate.isFalse);
+        expect(node.hint, onlineOnlyCopy);
+      }
+      await tester.tap(tryAll, warnIfMissed: false);
+      await tester.pump();
+      expect(starts(), hasLength(1));
+      await close(tester);
+      handle.dispose();
+    });
+
+    testWidgets('a press of Try 2 games again that fails at once offers it '
+        'again, with focus on the summary', (tester) async {
+      await twoFailed(tester);
+      remote.onStartImport = (_, _) async =>
+          throw const GamesRemotePermanentException('500');
+
+      await tester.tap(tryAll);
+      await tester.pumpAndSettle();
+
+      expect(find.text('Try 2 games again'), findsOneWidget);
+      expect(Focus.of(tester.element(summary)).hasPrimaryFocus, isTrue);
+      await close(tester);
+    });
+  });
+
+  group('too many games', () {
+    const said =
+        'At most 1,000 games can be imported at once, counting expansions. '
+        'Pick fewer and try again.';
+
+    /// Every start waits for the test, which refuses it for its size.
+    List<Completer<GameImportReceipt>> held() {
+      final starts = <Completer<GameImportReceipt>>[];
+      remote.onStartImport = (_, _) {
+        final start = Completer<GameImportReceipt>();
+        starts.add(start);
+        return start.future;
+      };
+      return starts;
+    }
+
+    Future<void> refuse(
+      WidgetTester tester,
+      Completer<GameImportReceipt> start,
+    ) async {
+      start.completeError(
+        const GamesImportTooLargeException('400', max: 1000),
+      );
+    }
+
+    testWidgets('goes back to choosing, with every tick, and says the '
+        'maximum', (tester) async {
+      final handle = tester.ensureSemantics();
+      expansions();
+      final waiting = held();
+      pick([_catan, _azul]);
+      await open(tester);
+      await tick(tester, '13-1');
+      await tick(tester, '230802-2');
+      await pressImport(tester);
+      expect(find.byType(GameImportProgress), findsNWidgets(2));
+
+      await refuse(tester, waiting.single);
+      // No frame on the way says an import failed: nothing was imported.
+      for (var frame = 0; frame < 5; frame++) {
+        await tester.pump();
+        expect(find.textContaining('Import failed'), findsNothing);
+        expect(find.byType(GameImportProgress), findsNothing);
+      }
+      await tester.pumpAndSettle();
+
+      expect(find.text(said), findsOneWidget);
+      expect(summary, findsNothing);
+      expect(importLabel(tester), 'Import 2 games and 2 expansions');
+      expect(ticked(tester, '13-1'), isTrue);
+      expect(ticked(tester, '230802-2'), isTrue);
+      expect(picks.state.picks, [_catan, _azul]);
+      expect(
+        tester.getSemantics(tooMany),
+        isSemantics(label: said, isLiveRegion: true, isFocused: true),
+      );
+      expect(find.semantics.byFlag(SemanticsFlag.isLiveRegion), findsOneWidget);
+      expect(tester.takeException(), isNull);
+
+      // Closed then, nothing was imported: the picks stay.
+      await close(tester);
+      expect(finished, isEmpty);
+      handle.dispose();
+    });
+
+    testWidgets('the banner goes with the next press', (tester) async {
+      final waiting = held();
+      pick([_catan, _azul]);
+      await open(tester, mayChooseExpansions: false);
+      await pressImport(tester);
+      await refuse(tester, waiting.single);
+      await tester.pumpAndSettle();
+      expect(tooMany, findsOneWidget);
+
+      await pressImport(tester);
+
+      expect(tooMany, findsNothing);
+      expect(summaryLabel(tester), 'Importing: 0 of 2 games done');
+      expect(starts(), hasLength(2));
+      expect(idOf(starts().last), isNot(idOf(starts().first)));
+      await close(tester);
+    });
+
+    /// The pop-up back at choosing, its import refused.
+    Future<void> refused(
+      WidgetTester tester, {
+      ValueListenable<bool>? offline,
+    }) async {
+      expansions();
+      final waiting = held();
+      pick([_catan, _azul]);
+      await open(tester, offline: offline);
+      await pressImport(tester);
+      await refuse(tester, waiting.single);
+      await tester.pumpAndSettle();
+      expect(tooMany, findsOneWidget);
+    }
+
+    testWidgets('the banner goes with a change of picks, and stays through a '
+        'fold', (tester) async {
+      await refused(tester);
+
+      await pressHeading(tester, _catan);
+      expect(tooMany, findsOneWidget);
+
+      picks.toggle(_azul);
+      await tester.pumpAndSettle();
+      expect(tooMany, findsNothing);
+      await close(tester);
+    });
+
+    // The server counts the expansions too, so a tick edits what was refused.
+    testWidgets('the banner goes with a tick', (tester) async {
+      await refused(tester);
+
+      await tick(tester, '13-1');
+
+      expect(tooMany, findsNothing);
+      await close(tester);
+    });
+
+    for (final (state, offline) in [('online', false), ('offline', true)]) {
+      testWidgets('the banner that goes with a tick, $state, hands its focus '
+          'to Import', (tester) async {
+        final handle = tester.ensureSemantics();
+        final connection = ValueNotifier(false);
+        addTearDown(connection.dispose);
+        await refused(tester, offline: connection);
+        connection.value = offline;
+        await tester.pumpAndSettle();
+        expect(tester.getSemantics(tooMany), isSemantics(isFocused: true));
+
+        await tick(tester, '13-1');
+
+        expect(tester.getSemantics(importButton), isSemantics(isFocused: true));
+        await close(tester);
+        handle.dispose();
+      });
+    }
+
+    testWidgets('a tick leaves focus where it is, away from the banner', (
+      tester,
+    ) async {
+      await refused(tester);
+      final box = Focus.of(
+        tester.element(
+          find.descendant(of: row('13-1'), matching: find.byType(Text)).first,
+        ),
+      )..requestFocus();
+      await tester.pumpAndSettle();
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.space);
+      await tester.pumpAndSettle();
+
+      expect(tooMany, findsNothing);
+      expect(box.hasPrimaryFocus, isTrue);
+      await close(tester);
+    });
+
+    // Import drops the reads still waiting their turn, and choosing again
+    // needs them.
+    testWidgets('the expansions Import left unread are read after all', (
+      tester,
+    ) async {
+      final answers = <Completer<GameSearchResults>>[];
+      remote.onFetchExpansions = (_) {
+        final answer = Completer<GameSearchResults>();
+        answers.add(answer);
+        return answer.future;
+      };
+      final waiting = held();
+      pick([for (var n = 0; n < 5; n++) _game('$n', 'Game $n')]);
+      useViewSize(tester, const Size(400, 800));
+      await tester.pumpWidget(catalogApp(opener(tester)));
+      await tester.tap(find.text('open'));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      await pressImport(tester);
+      await refuse(tester, waiting.single);
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+
+      for (var i = 0; i < answers.length; i++) {
+        answers[i].complete(const GameSearchResults());
+        await tester.pump();
+      }
+      await tester.pumpAndSettle();
+
+      expect(answers, hasLength(5));
+      expect(find.byType(CircularProgressIndicator), findsNothing);
+      await close(tester);
+    });
+  });
+
   group('leaving', () {
     testWidgets("Open pushes the game's page and removes the pop-up", (
       tester,
@@ -1774,11 +2289,12 @@ void main() {
       ]);
 
       // The pop-up gone, nothing is followed, and back lands on the opener.
-      final reads = listReads();
+      final reads = batchReads();
+      expect(reads, isPositive);
       for (var i = 0; i < 3; i++) {
         await tester.pump(const Duration(seconds: 4));
       }
-      expect(listReads(), reads);
+      expect(batchReads(), reads);
       Navigator.of(tester.element(find.text('page'))).pop();
       await tester.pumpAndSettle();
       expect(find.text('open'), findsOneWidget);
@@ -1797,7 +2313,7 @@ void main() {
       await open(tester, mayChooseExpansions: false);
       await pressImport(tester);
       await poll(tester);
-      expect(listReads(), 1);
+      expect(batchReads(), 1);
       final following = [
         for (final progress in find.byType(GameImportProgress).evaluate())
           progress.read<GameImportBloc>(),
@@ -1812,8 +2328,8 @@ void main() {
       }
 
       expect(find.byType(ImportPicksPopup), findsNothing);
-      expect(listReads(), 1);
-      expect(batchReads(), 0);
+      expect(batchReads(), 1);
+      expect(listReads(), 0);
       expect(finished, [
         {_catan.pickKey: 'g1'},
       ]);
@@ -1822,8 +2338,8 @@ void main() {
       expect(following.map((import) => import.isClosed), everyElement(isTrue));
       expect(following.last.state, isA<GameImportInProgress>());
       // And the one poller they shared answers nobody now.
-      await expectLater(pollers.single.read('b_230802'), throwsStateError);
-      expect(listReads(), 1);
+      await expectLater(pollers.single.read('b_1'), throwsStateError);
+      expect(batchReads(), 1);
     });
 
     testWidgets('closing with nothing imported yet still says the imports '
@@ -1838,34 +2354,32 @@ void main() {
       await tester.pump(const Duration(seconds: 4));
 
       expect(finished, [<ImportPickKey, String>{}]);
+      expect(batchReads(), 0);
       expect(listReads(), 0);
     });
 
     for (final (name, answer) in <(String, Object)>[
-      (
-        'its batches',
-        [_batch('13', ImportJobStatus.completed, gameId: 'g1')],
-      ),
+      ('its batch', _batch('13', ImportJobStatus.completed, gameId: 'g1')),
       ('no answer', unreachable()),
       ('a refusal', const GamesForbiddenException('403')),
       ('a failure', StateError('boom')),
     ]) {
-      testWidgets('a list request still out when the pop-up closes ends '
-          'quietly, with $name', (tester) async {
-        final request = Completer<List<ImportBatch>>();
+      testWidgets('a poll still out when the pop-up closes ends quietly, with '
+          '$name', (tester) async {
+        final request = Completer<ImportBatch>();
         queues();
-        remote.onFetchImports = (_) => request.future;
+        remote.onFetchImport = (_) => request.future;
         pick([_catan, _azul]);
         await open(tester, mayChooseExpansions: false);
         await pressImport(tester);
         // Both games read: one request, which stays out.
         await tester.pump(const Duration(seconds: 4));
-        expect(listReads(), 1);
+        expect(batchReads(), 1);
 
         await close(tester);
         expect(finished, [<ImportPickKey, String>{}]);
 
-        if (answer is List<ImportBatch>) {
+        if (answer is ImportBatch) {
           request.complete(answer);
         } else {
           request.completeError(answer);
@@ -1875,8 +2389,8 @@ void main() {
         }
 
         expect(tester.takeException(), isNull);
-        expect(listReads(), 1);
-        expect(batchReads(), 0);
+        expect(batchReads(), 1);
+        expect(listReads(), 0);
         expect(finished, hasLength(1));
       });
     }
@@ -1912,6 +2426,7 @@ void main() {
       }
 
       expect(tester.takeException(), isNull);
+      expect(batchReads(), 0);
       expect(listReads(), 0);
       expect(finished, [<ImportPickKey, String>{}]);
     });
@@ -1927,7 +2442,7 @@ void main() {
       await open(tester, mayChooseExpansions: false);
       await pressImport(tester);
       await poll(tester);
-      expect(listReads(), 1);
+      expect(batchReads(), 1);
 
       // No route pops: the navigator goes, and the pop-up with it.
       await tester.pumpWidget(const SizedBox.shrink());
@@ -1936,7 +2451,7 @@ void main() {
       }
 
       expect(tester.takeException(), isNull);
-      expect(listReads(), 1);
+      expect(batchReads(), 1);
       expect(finished, [
         {_catan.pickKey: 'g_catan'},
       ]);
@@ -1955,7 +2470,7 @@ void main() {
       expect(find.byType(BottomSheet), findsOneWidget);
       await pressImport(tester);
       await poll(tester);
-      expect(listReads(), 1);
+      expect(batchReads(), 1);
       final state = tester.state(find.byType(ImportPicksPopup));
 
       // Widened past the breakpoint, the sheet is redrawn as a dialog.
@@ -1965,7 +2480,7 @@ void main() {
 
       expect(find.byType(Dialog), findsOneWidget);
       expect(tester.state(find.byType(ImportPicksPopup)), same(state));
-      expect(starts(), hasLength(2), reason: 'nothing started again');
+      expect(starts(), hasLength(1), reason: 'nothing started again');
       expect(finished, isEmpty, reason: 'still followed');
       page = [
         _batch('13', ImportJobStatus.completed, gameId: 'g_catan'),
@@ -2009,7 +2524,7 @@ void main() {
       await reopen(tester);
       await pressImport(tester);
       await poll(tester);
-      expect(listReads(), 1);
+      expect(batchReads(), 1);
 
       pages.value = [
         const MaterialPage<void>(
@@ -2024,7 +2539,7 @@ void main() {
 
       expect(find.text('elsewhere'), findsOneWidget);
       expect(find.byType(ImportPicksPopup), findsNothing);
-      expect(listReads(), 1);
+      expect(batchReads(), 1);
       expect(finished, [<ImportPickKey, String>{}]);
     });
   });
@@ -2116,6 +2631,44 @@ void main() {
 
       await close(tester);
       await tester.pump(const Duration(seconds: 4));
+    });
+  });
+
+  group('layout of an ended import', () {
+    testWidgets('at 320dp and twice the text size, with both buttons, nothing '
+        'overflows', (tester) async {
+      tester.platformDispatcher.textScaleFactorTestValue = 2;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      queues();
+      pick([_catan, _azul, _wingspan]);
+      page = [
+        for (final id in ['13', '230802'])
+          _batch(
+            id,
+            ImportJobStatus.failed,
+            errorCode: ImportErrorCode.gatewayError,
+          ),
+        _batch('266192', ImportJobStatus.running),
+      ];
+      await open(
+        tester,
+        view: const Size(320, 640),
+        mayChooseExpansions: false,
+      );
+      await pressImport(tester);
+      await pollUntil(tester, checkAll);
+      await tester.pumpAndSettle();
+
+      expect(tryAll, findsOneWidget);
+      expect(tester.takeException(), isNull);
+      // The footer never takes more than half the pop-up.
+      expect(
+        tester.state<ScrollableState>(body).position.viewportDimension,
+        greaterThanOrEqualTo(
+          tester.getSize(find.byType(ImportPicksPopup)).height / 2,
+        ),
+      );
+      await close(tester);
     });
   });
 
@@ -2247,21 +2800,51 @@ void main() {
       },
     );
 
-    // Mid-import: one game done, and one whose start is still out, so its
-    // spinner never settles, and no poll's wait outlives the test.
+    // Mid-import: the start still out, so the spinners never settle, and no
+    // poll's wait outlives the test.
+    auditScreen(
+      'importing, the start still out',
+      settle: false,
+      pump: (tester, theme) async {
+        final start = Completer<GameImportReceipt>();
+        remote.onStartImport = (_, _) => start.future;
+        pick([_catan, _azul]);
+        await tester.pumpWidget(
+          catalogApp(
+            opener(tester, mayChooseExpansions: false),
+            theme: theme,
+          ),
+        );
+      },
+      arrange: (tester) async {
+        await reopen(tester);
+        await pressImport(tester);
+        expect(summaryLabel(tester), 'Importing: 0 of 2 games done');
+        expect(
+          find.text('Sending the import to the server…'),
+          findsNWidgets(2),
+        );
+      },
+    );
+
+    // Mid-import: one game of the batch done, with Open, while another's job
+    // still runs. The second poll is left unanswered, so no poll's wait
+    // outlives the test.
     auditScreen(
       'importing, one game done',
       settle: false,
       pump: (tester, theme) async {
-        final start = Completer<GameImportReceipt>();
         queues();
-        final queue = remote.onStartImport!;
-        remote.onStartImport = (games, correlationId) =>
-            games.single.externalId == '13'
-            ? queue(games, correlationId)
-            : start.future;
         pick([_catan, _azul]);
-        page = [_batch('13', ImportJobStatus.completed, gameId: 'g_catan')];
+        page = [
+          _batch('13', ImportJobStatus.completed, gameId: 'g_catan'),
+          _batch('230802', ImportJobStatus.running),
+        ];
+        final answer = remote.onFetchImport!;
+        final unanswered = Completer<ImportBatch>();
+        var reads = 0;
+        remote.onFetchImport = (batchId) =>
+            reads++ == 0 ? answer(batchId) : unanswered.future;
         await tester.pumpWidget(
           catalogApp(
             opener(tester, mayChooseExpansions: false, onOpen: (_, _) {}),
@@ -2273,11 +2856,11 @@ void main() {
         await reopen(tester);
         await pressImport(tester);
         await poll(tester);
+        await poll(tester);
         expect(summaryLabel(tester), 'Importing: 1 of 2 games done');
-        expect(
-          find.text('Sending the import to the server…'),
-          findsOneWidget,
-        );
+        expect(find.byKey(GameImportProgress.openKey), findsOneWidget);
+        expect(starts(), hasLength(1));
+        expect(batchReads(), 2);
       },
     );
 
@@ -2333,6 +2916,104 @@ void main() {
           0,
           reason: 'the pop-up still scrolls',
         );
+      },
+    );
+
+    /// Makes the view tall enough to hold the pop-up whole: scrolled, a
+    /// control half under the list's edge fails Flutter's tap-target check at
+    /// its clipped size, a limit of the tool
+    /// (`docs/design/ACCESSIBILITY_AUDIT.md` §3).
+    void tall(WidgetTester tester) => useViewSize(
+      tester,
+      Size(
+        tester.view.physicalSize.width / tester.view.devicePixelRatio,
+        3000,
+      ),
+    );
+
+    auditScreen(
+      'ended, with Try again and Check again',
+      pump: (tester, theme) async {
+        queues();
+        pick([_catan, _azul, _wingspan]);
+        page = [
+          for (final id in ['13', '230802'])
+            _batch(
+              id,
+              ImportJobStatus.failed,
+              errorCode: ImportErrorCode.gatewayError,
+            ),
+          _batch('266192', ImportJobStatus.running),
+        ];
+        tall(tester);
+        await tester.pumpWidget(
+          catalogApp(
+            opener(tester, mayChooseExpansions: false),
+            theme: theme,
+          ),
+        );
+      },
+      arrange: (tester) async {
+        await reopen(tester);
+        await pressImport(tester);
+        await pollUntil(tester, checkAll);
+        await tester.pumpAndSettle();
+        expect(tryAll, findsOneWidget);
+      },
+    );
+
+    auditScreen(
+      'eleven games, folded',
+      pump: (tester, theme) async {
+        queues();
+        final games = [
+          for (var n = 0; n <= sectionsOpenUpTo; n++) _game('$n', 'Game $n'),
+        ];
+        pick(games);
+        page = [
+          for (final game in games)
+            _batch(
+              game.hit.externalId,
+              ImportJobStatus.completed,
+              gameId: 'g_${game.hit.externalId}',
+            ),
+        ];
+        tall(tester);
+        await tester.pumpWidget(
+          catalogApp(
+            opener(tester, mayChooseExpansions: false),
+            theme: theme,
+          ),
+        );
+      },
+      arrange: (tester) async {
+        await reopen(tester);
+        await pressImport(tester);
+        await poll(tester);
+        await tester.pumpAndSettle();
+        expect(summaryLabel(tester), '11 games imported.');
+        expect(find.byType(GameImportProgress), findsNothing);
+      },
+    );
+
+    auditScreen(
+      'too many games',
+      pump: (tester, theme) async {
+        remote.onStartImport = (_, _) async =>
+            throw const GamesImportTooLargeException('400', max: 1000);
+        pick([_catan, _azul]);
+        await tester.pumpWidget(
+          catalogApp(
+            opener(tester, mayChooseExpansions: false),
+            theme: theme,
+          ),
+        );
+      },
+      arrange: (tester) async {
+        await reopen(tester);
+        await pressImport(tester);
+        await tester.pumpAndSettle();
+        expect(tooMany, findsOneWidget);
       },
     );
   });

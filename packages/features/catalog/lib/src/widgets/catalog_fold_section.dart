@@ -36,6 +36,7 @@ class CatalogFoldSection extends StatefulWidget {
     required this.onFoldedChanged,
     required this.child,
     this.spokenTitle,
+    this.subtitle,
     super.key,
   });
 
@@ -45,6 +46,10 @@ class CatalogFoldSection extends StatefulWidget {
   /// What a screen reader says for the heading, when it differs from
   /// [title], such as "Catan, 12 expansions".
   final String? spokenTitle;
+
+  /// A line under the title, such as where a folded section's import stands.
+  /// Part of the heading's one node.
+  final String? subtitle;
 
   /// Whether the section is folded: its heading alone.
   final bool folded;
@@ -122,6 +127,10 @@ class _CatalogFoldSectionState extends State<CatalogFoldSection> {
               semanticsLabel: widget.spokenTitle,
               style: Theme.of(context).textTheme.titleSmall,
             ),
+            subtitle: switch (widget.subtitle) {
+              final subtitle? => Text(subtitle),
+              null => null,
+            },
             // Down while folded, up while open. A zero duration under
             // reduced motion turns it at once.
             trailing: AnimatedRotation(

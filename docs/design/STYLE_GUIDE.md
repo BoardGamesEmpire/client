@@ -631,7 +631,8 @@ The pages that pin, and this list is where a new one is added:
   ticked (#1037);
 - the game search screen's picks bar, whose Import N counts the games picked
   in Select mode, and the picks pop-up it opens, whose pinned Import counts
-  the games and the expansions (#595);
+  the games and the expansions (#595), and gives way to the summary of their
+  imports, with Try again and Check again for them all (#1047);
 - a collection copy's page, whose footer says how a correction went: taking
   the copy back, its undo, or restoring one of its earlier versions, a list of
   any length (#1134);
@@ -946,7 +947,7 @@ bar, reading as clipped. Four consequences worth knowing:
   forgotten flag there would make the list unusable rather than merely
   unhelpful.
 - **A host that shows several outcomes at once passes `reveal: false` too**
-  (#595). The picks pop-up runs one import per game, and each game's banner
+  (#595). The picks pop-up lists one import per game, and each game's banner
   scrolling itself into view would fight the others and the user's own scroll.
   The pinned summary in its footer is the outcome signal, and the only live
   region there.

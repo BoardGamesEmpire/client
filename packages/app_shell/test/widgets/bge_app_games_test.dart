@@ -1334,9 +1334,9 @@ void main() {
       expect(games.importedExpansions, [
         ['927'],
       ]);
-      // Followed through the list route, never the batch's own.
-      expect(games.listPolls, 1);
-      expect(games.polls, 0);
+      // One batch, followed through its own route, never the list's.
+      expect(games.polls, 1);
+      expect(games.listPolls, 0);
       // Nothing opens by itself: the game offers Open.
       expect(find.byType(GameDetailScreen), findsNothing);
       expect(find.text('1 game imported.'), findsOneWidget);

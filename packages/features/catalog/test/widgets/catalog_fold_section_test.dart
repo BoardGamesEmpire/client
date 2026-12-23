@@ -189,6 +189,37 @@ void main() {
     expect(await keyboardFocusShowsRing(tester, find.text('Catan')), isTrue);
   });
 
+  testWidgets("a subtitle is drawn under the title, in the heading's one "
+      'node', (tester) async {
+    final handle = tester.ensureSemantics();
+    await tester.pumpWidget(
+      catalogApp(
+        Scaffold(
+          body: CatalogFoldSection(
+            title: 'Catan',
+            subtitle: 'Imported',
+            folded: true,
+            onFoldedChanged: (_) {},
+            child: const SizedBox.shrink(),
+          ),
+        ),
+      ),
+    );
+
+    expect(
+      tester.getTopLeft(find.text('Imported')).dy,
+      greaterThan(tester.getTopLeft(find.text('Catan')).dy),
+    );
+    final node = tester.getSemantics(heading()).getSemanticsData();
+    expect(node.label, 'Catan\nImported');
+    expect(node.flagsCollection.isButton, isTrue);
+    expect(
+      tester.getSemantics(find.text('Imported')),
+      same(tester.getSemantics(heading())),
+    );
+    handle.dispose();
+  });
+
   testWidgets('reduced motion builds no AnimatedSize', (tester) async {
     final host = await pumpHost(tester, reduceMotion: true);
     expect(find.byType(AnimatedSize), findsNothing);
