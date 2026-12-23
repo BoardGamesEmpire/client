@@ -419,6 +419,13 @@ class _DataGatewayFormViewState extends State<_DataGatewayFormView> {
                   onSubmit: (input) => context.read<DataGatewayFormBloc>().add(
                     DataGatewayFormSubmitted(input),
                   ),
+                  onSubmitDetails: ({required name, required description}) =>
+                      context.read<DataGatewayFormBloc>().add(
+                        DataGatewayFormDetailsSubmitted(
+                          name: name,
+                          description: description,
+                        ),
+                      ),
                 ),
               ),
             ),

@@ -33,6 +33,9 @@ import 'package:ui_tokens/ui_tokens.dart';
 /// store that (#41). A connect or disconnect reports its answer once, in the
 /// banner above the list.
 ///
+/// A plugin's DataGateway has no address, so its row says it comes from a
+/// plugin in that place, and its menu has no delete (#962).
+///
 /// An enabled row also says whether the server uses it yet (#457), in the
 /// same icon and words. The server does not use a DataGateway until an
 /// interview has succeeded, so an enabled one that no interview has succeeded
@@ -52,12 +55,13 @@ import 'package:ui_tokens/ui_tokens.dart';
 /// Each action shows while the caller's access says they may take it, and
 /// is hidden while that is unknown (#456): the add button needs create, and
 /// a row's menu offers edit, connect and disconnect with update, and delete
-/// with delete. With neither, a row has no menu. They come and go as the
-/// answer changes. One that goes with keyboard focus hands it to the banner's
-/// Dismiss while an outcome shows, else from a row's menu to its own row when
-/// rows open, else to the page's heading, which is no Tab stop but is always
-/// there. The same goes for a control that anything else takes away, and for a
-/// row and the Dismiss (#692).
+/// with delete. With neither, a row has no menu, and a plugin's row has none
+/// with delete alone. They come and go as the answer changes. One that goes
+/// with keyboard focus hands it to the banner's Dismiss while an outcome
+/// shows, else from a row's menu to its own row when rows open, else to the
+/// page's heading, which is no Tab stop but is always there. The same goes
+/// for a control that anything else takes away, and for a row and the Dismiss
+/// (#692).
 ///
 /// A refused read is the access-denied surface, with nothing to act on. A
 /// refused change is reported in the banner, which says why. Both ask the
@@ -411,8 +415,8 @@ class _DataGatewayRow extends StatelessWidget {
   /// Whether to offer edit, connect and disconnect.
   final bool mayUpdate;
 
-  /// Whether to offer delete. With neither this nor [mayUpdate], the row has
-  /// no menu.
+  /// Whether the caller may delete. A plugin's row offers no delete whatever
+  /// this says, and a row with neither this nor [mayUpdate] has no menu.
   final bool mayDelete;
   final VoidCallback? onEdit;
 
@@ -423,6 +427,8 @@ class _DataGatewayRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final l10n = DataGatewayLocalizations.of(context);
     final description = gateway.description;
+    // The server refuses to delete a plugin's row (#962).
+    final mayDeleteRow = mayDelete && !gateway.isFromPlugin;
 
     return BgeOutlinedRow(
       child: BgeRowFocusRing(
@@ -443,7 +449,11 @@ class _DataGatewayRow extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisSize: MainAxisSize.min,
             children: [
-              Text('${gateway.connectionUrl}:${gateway.connectionPort}'),
+              Text(
+                gateway.isFromPlugin
+                    ? l10n.dataGatewayFromPlugin
+                    : '${gateway.connectionUrl}:${gateway.connectionPort}',
+              ),
               if (description != null && description.isNotEmpty)
                 Text(description),
               const BgeGap.xs(),
@@ -469,13 +479,13 @@ class _DataGatewayRow extends StatelessWidget {
                     ),
                   ),
                 )
-              : mayUpdate || mayDelete
+              : mayUpdate || mayDeleteRow
               ? Focus(
                   focusNode: menuFocusNode,
                   child: _RowMenu(
                     gateway: gateway,
                     mayUpdate: mayUpdate,
-                    mayDelete: mayDelete,
+                    mayDelete: mayDeleteRow,
                     onEdit: onEdit,
                   ),
                 )
@@ -619,6 +629,7 @@ class _OutcomeBanner extends StatelessWidget {
   Widget build(BuildContext context) {
     final l10n = DataGatewayLocalizations.of(context);
     final name = outcome.name;
+    final cause = dataGatewayCallFailureMessage(l10n, outcome.failure, name);
 
     final (tone, message) = switch ((outcome.action, outcome.result)) {
       (_, DataGatewayActionResult.refused) => (
@@ -629,13 +640,17 @@ class _OutcomeBanner extends StatelessWidget {
         BgeBannerTone.info,
         l10n.dataGatewayGone(name),
       ),
+      (_, DataGatewayActionResult.pluginRow) => (
+        BgeBannerTone.info,
+        l10n.dataGatewayPluginRowRefused(name),
+      ),
       (DataGatewayRowAction.connect, DataGatewayActionResult.done) => (
         BgeBannerTone.success,
         l10n.dataGatewayConnected(name),
       ),
       (DataGatewayRowAction.connect, DataGatewayActionResult.attemptFailed) => (
         BgeBannerTone.warning,
-        l10n.dataGatewayConnectAttemptFailed(name),
+        cause ?? l10n.dataGatewayConnectAttemptFailed(name),
       ),
       (DataGatewayRowAction.connect, DataGatewayActionResult.failed) => (
         BgeBannerTone.error,
@@ -649,7 +664,10 @@ class _OutcomeBanner extends StatelessWidget {
         DataGatewayRowAction.disconnect,
         DataGatewayActionResult.attemptFailed,
       ) =>
-        (BgeBannerTone.warning, l10n.dataGatewayDisconnectAttemptFailed(name)),
+        (
+          BgeBannerTone.warning,
+          cause ?? l10n.dataGatewayDisconnectAttemptFailed(name),
+        ),
       (DataGatewayRowAction.disconnect, DataGatewayActionResult.failed) => (
         BgeBannerTone.error,
         l10n.dataGatewayDisconnectFailed(name),

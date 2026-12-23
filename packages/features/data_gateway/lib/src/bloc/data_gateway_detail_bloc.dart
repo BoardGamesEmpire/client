@@ -161,6 +161,9 @@ class DataGatewayDetailBloc
   /// answers. It stays up while that one runs: see the screen's doc.
   DataGatewayDetailOutcome? _outcome;
 
+  /// The cause the server named for [_outcome], which goes with it.
+  DataGatewayCallFailure? _failure;
+
   /// Which read is the latest. An older one that answers late is dropped.
   int _readSequence = 0;
 
@@ -317,6 +320,7 @@ class DataGatewayDetailBloc
     if (end.gone) {
       _row = null;
       _outcome = null;
+      _failure = null;
       _waitingSwitches.clear();
       _interviewWaiting = false;
       emit(const DataGatewayDetailGone());
@@ -325,6 +329,7 @@ class DataGatewayDetailBloc
 
     _row = end.row ?? _row;
     _outcome = end.outcome;
+    _failure = end.failure;
     _rowInDoubt = end.rowInDoubt;
     // Only a write that answered with its row sends on what waited for it.
     final switches = {if (end.row != null) ..._waitingSwitches};
@@ -350,6 +355,7 @@ class DataGatewayDetailBloc
         outcome: answer.succeeded
             ? DataGatewayDetailOutcome.interviewDone
             : DataGatewayDetailOutcome.interviewFailed,
+        failure: answer.failure,
       );
     } on DataGatewayTimedOutException {
       return const _ActionEnd(
@@ -387,6 +393,8 @@ class DataGatewayDetailBloc
       return const _ActionEnd(gone: true);
     } on DataGatewayForbiddenException {
       return _refused();
+    } on DataGatewayPluginRowException {
+      return const _ActionEnd(outcome: DataGatewayDetailOutcome.pluginRow);
     } on Object catch (error, stackTrace) {
       _logger.warn(
         'DataGateway capability write failed',
@@ -413,6 +421,7 @@ class DataGatewayDetailBloc
   ) {
     if (_outcome == null) return;
     _outcome = null;
+    _failure = null;
     _emitReady(emit);
   }
 
@@ -445,6 +454,7 @@ class DataGatewayDetailBloc
         busy: _busy,
         interviewWaiting: _interviewWaiting,
         outcome: _outcome,
+        failure: _failure,
       ),
     );
   }
@@ -463,6 +473,7 @@ final class _ActionEnd {
   const _ActionEnd({
     this.row,
     this.outcome,
+    this.failure,
     this.rowInDoubt = false,
     this.gone = false,
   });
@@ -471,6 +482,9 @@ final class _ActionEnd {
   final DataGateway? row;
 
   final DataGatewayDetailOutcome? outcome;
+
+  /// The cause the server named for a failed [outcome].
+  final DataGatewayCallFailure? failure;
 
   /// The action ended with no word on the row, which has to be read again.
   final bool rowInDoubt;

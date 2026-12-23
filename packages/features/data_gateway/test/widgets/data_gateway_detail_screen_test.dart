@@ -205,6 +205,80 @@ void main() {
   Iterable<String> reads() =>
       remote.calls.where((call) => call.startsWith('fetchOne'));
 
+  group("a plugin's DataGateway (#962)", () {
+    const note =
+        'This data gateway comes from a plugin, so it has no address to edit '
+        "and can't be deleted here.";
+
+    DataGateway plugin() => row().copyWith(
+      pluginId: 'p1',
+      connectionUrl: null,
+      connectionPort: null,
+      authType: null,
+    );
+
+    testWidgets('says so under its name', (tester) async {
+      remote.onFetchOne = (_) async => plugin();
+
+      await pumpScreen(tester);
+
+      expect(
+        tester.getTopLeft(find.text(note)).dy,
+        greaterThan(
+          tester.getBottomLeft(find.byKey(DataGatewayDetailScreen.nameKey)).dy,
+        ),
+      );
+      expect(
+        tester.getTopLeft(find.text(note)).dy,
+        lessThan(tester.getTopLeft(find.text('Enabled')).dy),
+      );
+    });
+
+    testWidgets('and a remote one says nothing of a plugin', (tester) async {
+      remote.onFetchOne = (_) async => row();
+
+      await pumpScreen(tester);
+
+      expect(find.text(note), findsNothing);
+    });
+
+    for (final (failure, copy) in <(DataGatewayCallFailure?, String)>[
+      (
+        DataGatewayCallFailure.pluginNotServed,
+        "BGG's plugin is switched off or isn't available on this server. "
+            'Switch the plugin on, or install it again.',
+      ),
+      (
+        DataGatewayCallFailure.pluginNotLoaded,
+        "The server hasn't loaded BGG's plugin yet. If the plugin needs "
+            'settings, those have to be saved first. Then restart the '
+            "server's coordinator process and try again.",
+      ),
+      (DataGatewayCallFailure.unknown, 'The interview failed.'),
+      (null, 'The interview failed.'),
+    ]) {
+      testWidgets('a failed interview says why: ${failure?.name}', (
+        tester,
+      ) async {
+        remote
+          ..onFetchOne = ((_) async => plugin())
+          ..onInterview = (_) async => DataGatewayInterviewResult(
+            dataGateway: plugin(),
+            succeeded: false,
+            failure: failure,
+          );
+        await pumpScreen(tester);
+
+        await press(tester, interviewButton);
+        await tester.pumpAndSettle();
+
+        final shown = tester.widget<BgeInlineBanner>(banner);
+        expect(shown.message, copy);
+        expect(shown.tone, BgeBannerTone.warning);
+      });
+    }
+  });
+
   group('the status and the interview', () {
     testWidgets('shows the interview status and a current failure', (
       tester,
@@ -2069,6 +2143,11 @@ void main() {
           BgeBannerTone.info,
           "Your role can't change data gateways.",
         ),
+        DataGatewayDetailOutcome.pluginRow => (
+          BgeBannerTone.info,
+          "BGG comes from a plugin, so it can't be deleted and its address "
+              "can't be changed.",
+        ),
       };
 
       testWidgets('each outcome has its banner copy: ${outcome.name}', (
@@ -2098,12 +2177,19 @@ void main() {
                 throw unreachable();
           case DataGatewayDetailOutcome.refused:
             remote.onInterview = (_) async => throw forbidden();
+          case DataGatewayDetailOutcome.pluginRow:
+            remote.onSetDisabledCapabilities = (_, _) async =>
+                throw const DataGatewayPluginRowException(
+                  'plugin row',
+                  statusCode: 422,
+                );
         }
         await pumpScreen(tester);
 
         await press(
           tester,
-          outcome == DataGatewayDetailOutcome.capabilityFailed
+          outcome == DataGatewayDetailOutcome.capabilityFailed ||
+                  outcome == DataGatewayDetailOutcome.pluginRow
               ? capability(search)
               : interviewButton,
         );
@@ -3579,6 +3665,28 @@ void main() {
       arrange: (tester) async {
         await tester.pumpAndSettle();
         expect(find.byKey(DataGatewayDetailScreen.deniedKey), findsOneWidget);
+      },
+    );
+
+    // A plugin's DataGateway, with the note under its name (#962).
+    auditScreen(
+      "a plugin's DataGateway",
+      build: screen(
+        seed: () => remote
+          ..onFetchOne = ((_) async => full().copyWith(
+            pluginId: 'p1',
+            connectionUrl: null,
+            connectionPort: null,
+            authType: null,
+          ))
+          ..onFetchLanguageLinks = (_, _, _, _) async => linkPage,
+      ),
+      arrange: (tester) async {
+        await tester.pumpAndSettle();
+        expect(
+          find.textContaining('comes from a plugin'),
+          findsOneWidget,
+        );
       },
     );
 

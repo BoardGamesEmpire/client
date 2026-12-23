@@ -17,6 +17,9 @@ import 'package:observability/observability.dart';
 /// deep link and a web reload open the same form a tap does, and the fields
 /// it compares against are the server's current values.
 ///
+/// An edit of a plugin's DataGateway has only a name and a description to send
+/// (#962), so it is submitted as [DataGatewayFormDetailsSubmitted].
+///
 /// ## Access
 ///
 /// The save is offered while the caller's access, as the server answers it,
@@ -76,6 +79,7 @@ class DataGatewayFormBloc
        super(const DataGatewayFormLoading()) {
     on<DataGatewayFormStarted>(_onStarted);
     on<DataGatewayFormSubmitted>(_onSubmitted);
+    on<DataGatewayFormDetailsSubmitted>(_onDetailsSubmitted);
     on<DataGatewayFormFailureCleared>(_onFailureCleared);
     on<DataGatewayFormAccessChanged>(_onAccessChanged);
     _accessChanges = _access?.changes.listen((_) {
@@ -160,21 +164,65 @@ class DataGatewayFormBloc
     }
   }
 
+  /// The open form, when a save may be sent from it now, or null.
+  ///
+  /// Access as it is now, not as the form last showed it: a save it no
+  /// longer allows is dropped, as from a form built before it fell.
+  DataGatewayFormEditing? get _savable => switch (state) {
+    final DataGatewayFormEditing editing when !editing.submitting && _maySave =>
+      editing,
+    _ => null,
+  };
+
   Future<void> _onSubmitted(
     DataGatewayFormSubmitted event,
     Emitter<DataGatewayFormState> emit,
   ) async {
-    final editing = state;
-    // Access as it is now, not as the form last showed it: a save it no
-    // longer allows is dropped, as from a form built before it fell.
-    if (editing is! DataGatewayFormEditing || editing.submitting || !_maySave) {
-      return;
-    }
+    final editing = _savable;
+    if (editing == null) return;
 
     final original = editing.original;
-    final changes = original == null
-        ? null
-        : DataGatewayChanges.between(original, event.input);
+    await _save(
+      editing,
+      event.input,
+      original == null
+          ? null
+          : DataGatewayChanges.between(original, event.input),
+      emit,
+    );
+  }
+
+  Future<void> _onDetailsSubmitted(
+    DataGatewayFormDetailsSubmitted event,
+    Emitter<DataGatewayFormState> emit,
+  ) async {
+    final editing = _savable;
+    final original = editing?.original;
+    // An add is never one of these: it has an address to send.
+    if (editing == null || original == null) return;
+
+    await _save(
+      editing,
+      null,
+      DataGatewayChanges.detailsBetween(
+        original,
+        name: event.name,
+        description: event.description,
+      ),
+      emit,
+    );
+  }
+
+  /// Sends an add's [input], or an edit's [changes] to the row [editing]
+  /// holds. An add has no [changes], and an edit of a plugin's row no
+  /// [input].
+  Future<void> _save(
+    DataGatewayFormEditing editing,
+    DataGatewayInput? input,
+    DataGatewayChanges? changes,
+    Emitter<DataGatewayFormState> emit,
+  ) async {
+    final original = editing.original;
     if (changes != null && changes.isEmpty) {
       return emit(editing.next(failure: DataGatewayFormFailure.nothingChanged));
     }
@@ -183,7 +231,7 @@ class DataGatewayFormBloc
 
     try {
       final result = original == null
-          ? await _remote.create(event.input)
+          ? await _remote.create(input!)
           : await _remote.update(original.id, changes!);
       emit(DataGatewayFormSaved(result: result, created: original == null));
     } on DataGatewayForbiddenException {
@@ -201,7 +249,7 @@ class DataGatewayFormBloc
       );
       emit(
         _mayHaveSaved(error)
-            ? await _readAgain(editing, event.input, changes)
+            ? await _readAgain(editing, input, changes)
             : _unsaved(editing, DataGatewayFormFailure.failed),
       );
     }
@@ -224,13 +272,13 @@ class DataGatewayFormBloc
   /// again (#566). Never throws.
   Future<DataGatewayFormState> _readAgain(
     DataGatewayFormEditing editing,
-    DataGatewayInput input,
+    DataGatewayInput? input,
     DataGatewayChanges? changes,
   ) async {
     final original = editing.original;
     try {
       if (original == null) {
-        final row = await _findAdded(input);
+        final row = await _findAdded(input!);
         if (row != null) {
           return DataGatewayFormSaved(
             result: DataGatewayChangeResult(dataGateway: row),
@@ -280,7 +328,10 @@ class DataGatewayFormBloc
       // The page size is the largest the server allows.
       final result = await _remote.fetchPage(page: page);
       for (final row in result.items) {
-        if (row.name.trim() == input.name &&
+        // A plugin's row was not made by an add, and has no connection
+        // fields to compare (#962).
+        if (!row.isFromPlugin &&
+            row.name.trim() == input.name &&
             row.authType == DataGatewayAuthType.none &&
             DataGatewayChanges.between(row, input).isEmpty) {
           return row;

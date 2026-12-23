@@ -81,6 +81,10 @@ enum DataGatewayActionResult {
   /// The DataGateway no longer exists.
   gone,
 
+  /// The server refused the change because the DataGateway is a plugin's
+  /// (#962).
+  pluginRow,
+
   /// The request got no answer that says anything, or the server refused the
   /// request itself.
   failed,
@@ -92,14 +96,18 @@ final class DataGatewayListOutcome extends Equatable {
     required this.action,
     required this.result,
     required this.name,
+    this.failure,
   });
 
   final DataGatewayRowAction action;
   final DataGatewayActionResult result;
 
+  /// The cause the server named for a failed attempt, or null (#962).
+  final DataGatewayCallFailure? failure;
+
   /// The DataGateway's name, as it was when the action started.
   final String name;
 
   @override
-  List<Object?> get props => [action, result, name];
+  List<Object?> get props => [action, result, failure, name];
 }
