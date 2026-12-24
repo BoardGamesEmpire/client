@@ -64,8 +64,8 @@ class BrowserPluginArtifactPicker implements PluginArtifactPicker {
   static void _click(web.HTMLInputElement input) => input.click();
 }
 
-/// A file the browser holds. It is read from the disk as it is needed, and
-/// there is nothing to give up afterwards.
+/// A file the browser holds. It is read from the disk as it is needed, so
+/// releasing it only ends its use.
 class _BrowserFile implements PickedPluginArtifact {
   _BrowserFile(this._file);
 
@@ -74,6 +74,7 @@ class _BrowserFile implements PickedPluginArtifact {
   static const int _sliceLength = 1024 * 1024;
 
   final web.File _file;
+  bool _released = false;
 
   @override
   String get name => _file.name;
@@ -82,7 +83,12 @@ class _BrowserFile implements PickedPluginArtifact {
   int get length => _file.size;
 
   @override
-  Stream<Uint8List> open() async* {
+  Stream<Uint8List> open() {
+    if (_released) throw StateError('The plugin artifact was released');
+    return _slices();
+  }
+
+  Stream<Uint8List> _slices() async* {
     for (var start = 0; start < length; start += _sliceLength) {
       final slice = _file.slice(start, math.min(start + _sliceLength, length));
       yield (await slice.arrayBuffer().toDart).toDart.asUint8List();
@@ -90,5 +96,5 @@ class _BrowserFile implements PickedPluginArtifact {
   }
 
   @override
-  Future<void> release() async {}
+  Future<void> release() async => _released = true;
 }

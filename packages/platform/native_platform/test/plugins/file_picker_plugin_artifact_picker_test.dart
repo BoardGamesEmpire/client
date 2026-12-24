@@ -70,6 +70,17 @@ void main() {
     expect(await _read(file), [1, 2, 3, 4]);
   });
 
+  test("a released file can't be opened, with another still in use", () async {
+    final picker = pickerOf([_PlatformFile(), _PlatformFile()]);
+    final first = (await picker.pick())!;
+    final second = (await picker.pick())!;
+
+    await first.release();
+
+    expect(first.open, throwsStateError);
+    expect(await _read(second), [1, 2, 3, 4]);
+  });
+
   test('a picker closed without choosing is null', () async {
     expect(await pickerOf([null]).pick(), isNull);
     expect(cleared, 0);

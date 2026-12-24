@@ -46,6 +46,17 @@ void main() {
     await file.release();
   });
 
+  test("a released file can't be opened", () async {
+    final picker = BrowserPluginArtifactPicker(
+      show: (input) => _choose(input, _fileOf(Uint8List(3))),
+    );
+    final file = (await picker.pick())!;
+
+    await file.release();
+
+    expect(file.open, throwsStateError);
+  });
+
   test('a picker closed without choosing is null', () async {
     final picker = BrowserPluginArtifactPicker(
       show: (input) => input.dispatchEvent(web.Event('cancel')),

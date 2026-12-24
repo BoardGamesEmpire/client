@@ -92,7 +92,10 @@ class _PickedFile implements PickedPluginArtifact {
   final int length;
 
   @override
-  Stream<Uint8List> open() => _file.readAsByteStream();
+  Stream<Uint8List> open() {
+    if (_released) throw StateError('The plugin artifact was released');
+    return _file.readAsByteStream();
+  }
 
   @override
   Future<void> release() async {

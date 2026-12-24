@@ -24,6 +24,8 @@ abstract interface class PickedPluginArtifact {
 
   /// Reads the file. Every call starts a new read from the first byte, since a
   /// file is read again each time it is sent.
+  ///
+  /// Throws a [StateError] once the file is released.
   Stream<Uint8List> open();
 
   /// Gives up whatever the platform kept to read the file from. Safe to call
