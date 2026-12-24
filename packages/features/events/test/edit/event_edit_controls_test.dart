@@ -1,3 +1,4 @@
+import 'package:events/src/create/event_chat_rules.dart';
 import 'package:events/src/create/event_create_controls.dart';
 import 'package:events/src/edit/event_edit_controls.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -72,6 +73,22 @@ final EventPolicy _direct = _policy(
   quorumValue: null,
   window: null,
 );
+
+/// [_policy] on a server with event chat: anyone who has answered reads, and
+/// those going post.
+EventPolicy _chatPolicy() => _policy().copyWith(
+  chatEnabled: true,
+  chatReadAccess: EventChatAccess.responded,
+  chatPostAccess: EventChatAccess.attending,
+  chatSpectatorsMayPost: false,
+);
+
+const List<String> _chatControls = [
+  EventCreateControls.chatEnabled,
+  EventCreateControls.chatRead,
+  EventCreateControls.chatPost,
+  EventCreateControls.chatSpectators,
+];
 
 const List<String> _rulesControls = [
   EventCreateControls.memberInvites,
@@ -787,6 +804,196 @@ void main() {
         ),
         isNot(contains(EventEditField.allowMemberInvites)),
       );
+    });
+  });
+
+  group('the chat settings (#1179)', () {
+    FormControl<EventChatAccess> readOf(FormGroup form) =>
+        controlOf<EventChatAccess>(form, EventCreateControls.chatRead);
+    FormControl<EventChatAccess> postOf(FormGroup form) =>
+        controlOf<EventChatAccess>(form, EventCreateControls.chatPost);
+
+    EventPolicyUpdate update(
+      EventPolicy policy,
+      FormGroup form, {
+      Set<EventEditField> resend = const {},
+    }) => policyUpdateOf(policy, editValuesOf(form).rules!, resend: resend);
+
+    test('open as stored, and an untouched form changes nothing', () {
+      final policy = _chatPolicy();
+      final form = buildEventEditForm(_event(), policy);
+
+      expect(
+        controlOf<bool>(form, EventCreateControls.chatEnabled).value,
+        isTrue,
+      );
+      expect(readOf(form).value, EventChatAccess.responded);
+      expect(postOf(form).value, EventChatAccess.attending);
+      expect(
+        controlOf<bool>(form, EventCreateControls.chatSpectators).value,
+        isFalse,
+      );
+      expect(update(policy, form).isEmpty, isTrue);
+    });
+
+    test('filling in the stored levels changes neither', () {
+      for (final read in EventChatAccess.values) {
+        for (final post in EventChatAccess.values) {
+          if (read == EventChatAccess.unknown ||
+              post == EventChatAccess.unknown ||
+              post.isWiderThan(read)) {
+            continue;
+          }
+          final form = buildEventEditForm(
+            _event(),
+            _chatPolicy().copyWith(chatReadAccess: read, chatPostAccess: post),
+          );
+          final control = postOf(form) as ChatPostControl;
+
+          expect(
+            (readOf(form).value, control.value, control.matchedRead),
+            (read, post, false),
+            reason: '${read.name}, ${post.name}',
+          );
+        }
+      }
+    });
+
+    test('a changed level is sent alone', () {
+      final policy = _chatPolicy();
+      final posting = buildEventEditForm(_event(), policy);
+      postOf(posting).value = EventChatAccess.maybeOrAttending;
+
+      expect(
+        update(policy, posting),
+        EventPolicyUpdate(chatPostAccess: EventChatAccess.maybeOrAttending),
+      );
+
+      final reading = buildEventEditForm(_event(), policy);
+      readOf(reading).value = EventChatAccess.allAttendees;
+
+      // Who posts stays within who reads, so nothing changed it.
+      expect(
+        update(policy, reading),
+        EventPolicyUpdate(chatReadAccess: EventChatAccess.allAttendees),
+      );
+    });
+
+    test('narrowing who reads past who posts sends both levels', () {
+      final policy = _chatPolicy().copyWith(
+        chatPostAccess: EventChatAccess.responded,
+      );
+      final form = buildEventEditForm(_event(), policy);
+      readOf(form).value = EventChatAccess.attending;
+
+      expect(
+        update(policy, form),
+        EventPolicyUpdate(
+          chatReadAccess: EventChatAccess.attending,
+          chatPostAccess: EventChatAccess.attending,
+        ),
+      );
+    });
+
+    test('a switch is sent on its own', () {
+      final policy = _chatPolicy();
+      final form = buildEventEditForm(_event(), policy);
+      controlOf<bool>(form, EventCreateControls.chatEnabled).value = false;
+
+      expect(update(policy, form), EventPolicyUpdate(chatEnabled: false));
+
+      controlOf<bool>(form, EventCreateControls.chatSpectators).value = true;
+      expect(
+        update(policy, form),
+        EventPolicyUpdate(chatEnabled: false, chatSpectatorsMayPost: true),
+      );
+    });
+
+    test('a level that may have been saved goes again, alone', () {
+      final policy = _chatPolicy();
+      final form = buildEventEditForm(_event(), policy);
+
+      expect(
+        update(policy, form, resend: {EventEditField.chatReadAccess}),
+        EventPolicyUpdate(chatReadAccess: EventChatAccess.responded),
+      );
+      expect(
+        update(policy, form, resend: {EventEditField.chatPostAccess}),
+        EventPolicyUpdate(chatPostAccess: EventChatAccess.attending),
+      );
+    });
+
+    test('its fields are the ones a failed send may have written', () {
+      expect(
+        rulesFieldsSentBy(
+          EventPolicyUpdate(
+            chatEnabled: true,
+            chatReadAccess: EventChatAccess.attending,
+            chatPostAccess: EventChatAccess.attending,
+            chatSpectatorsMayPost: false,
+          ),
+        ),
+        {
+          EventEditField.chatEnabled,
+          EventEditField.chatReadAccess,
+          EventEditField.chatPostAccess,
+          EventEditField.chatSpectatorsMayPost,
+        },
+      );
+    });
+
+    test('an event with no chat settings shows none, and sends none', () {
+      // None at all, and any one of them missing.
+      final policies = [
+        _policy(),
+        _chatPolicy().copyWith(chatEnabled: null),
+        _chatPolicy().copyWith(chatReadAccess: null),
+        _chatPolicy().copyWith(chatPostAccess: null),
+        _chatPolicy().copyWith(chatSpectatorsMayPost: null),
+      ];
+
+      for (final policy in policies) {
+        final form = buildEventEditForm(_event(), policy);
+
+        for (final name in _chatControls) {
+          expect(form.contains(name), isFalse, reason: name);
+        }
+        expect(
+          update(
+            policy,
+            form,
+            resend: {
+              EventEditField.chatEnabled,
+              EventEditField.chatReadAccess,
+              EventEditField.chatPostAccess,
+              EventEditField.chatSpectatorsMayPost,
+            },
+          ).isEmpty,
+          isTrue,
+        );
+      }
+    });
+
+    test('an unknown level leaves the chat settings out, and the other rules '
+        'editable', () {
+      for (final policy in [
+        _chatPolicy().copyWith(chatReadAccess: EventChatAccess.unknown),
+        _chatPolicy().copyWith(chatPostAccess: EventChatAccess.unknown),
+      ]) {
+        expect(rulesEditable(policy), isTrue);
+        final form = buildEventEditForm(_event(), policy);
+
+        for (final name in _chatControls) {
+          expect(form.contains(name), isFalse, reason: name);
+        }
+        expect(form.contains(EventCreateControls.gameAddition), isTrue);
+
+        controlOf<bool>(form, EventCreateControls.memberInvites).value = false;
+        expect(
+          update(policy, form),
+          EventPolicyUpdate(allowMemberInvites: false),
+        );
+      }
     });
   });
 }

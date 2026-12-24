@@ -118,6 +118,40 @@ class _EditEventFormState extends State<EditEventForm> {
   }
 
   @override
+  void didUpdateWidget(EditEventForm oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // Each outcome is a new instance, so a second refusal like the first is
+    // told apart from it, though the two are equal.
+    if (!identical(oldWidget.state, widget.state)) {
+      _showChatRefusal(switch (widget.state) {
+        EditEventFailed(reason: EditEventFailure.chatPostWider) => true,
+        _ => false,
+      });
+    }
+  }
+
+  /// Sets or clears the refusal of the two chat levels on both their menus
+  /// (#1179). It stands as long as the banner does.
+  void _showChatRefusal(bool refused) {
+    for (final name in const [
+      EventCreateControls.chatRead,
+      EventCreateControls.chatPost,
+    ]) {
+      if (!_form.contains(name)) continue;
+      final control = _form.control(name);
+      if (refused) {
+        control
+          ..setErrors({
+            EventCreateErrors.chatPostWider: true,
+          }, markAsDirty: false)
+          ..markAsTouched();
+      } else if (control.hasError(EventCreateErrors.chatPostWider)) {
+        control.removeError(EventCreateErrors.chatPostWider);
+      }
+    }
+  }
+
+  @override
   void dispose() {
     unawaited(_editSubscription?.cancel());
     _form.dispose();
@@ -129,6 +163,8 @@ class _EditEventFormState extends State<EditEventForm> {
     // keeps an offline press from marking the form touched, which would
     // show errors the user has not caused.
     if (_busy || BgeConnectivityScope.offlineOf(context)) return;
+    // What the server said of the last send doesn't hold this one back.
+    _showChatRefusal(false);
     if (!_form.valid) {
       _form.rejectSubmit();
       return;
@@ -245,7 +281,7 @@ class _RulesNotShown extends StatelessWidget {
 ///
 /// Silently: nothing has been edited, so nothing is emitted.
 void _readOnlyRules(FormGroup form) {
-  for (final name in EventCreateControls.rules) {
+  for (final name in EventCreateControls.rules.where(form.contains)) {
     form.control(name)
       ..clearValidators()
       ..updateValueAndValidity(emitEvent: false);
@@ -274,6 +310,7 @@ String _failureMessage(EventsLocalizations l10n, EditEventFailure reason) =>
       EditEventFailure.refused => l10n.eventEditRefused,
       EditEventFailure.invalid => l10n.eventEditInvalid,
       EditEventFailure.rulesInvalid => l10n.eventEditRulesInvalid,
+      EditEventFailure.chatPostWider => l10n.eventChatSettingsPostWider,
       EditEventFailure.unexpected => l10n.eventEditError,
       // Never shown: a save of an event that is gone leaves the page.
       EditEventFailure.gone => l10n.eventEditError,

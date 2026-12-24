@@ -32,6 +32,7 @@ import 'generated/schema_v27.dart' as v27;
 import 'generated/schema_v28.dart' as v28;
 import 'generated/schema_v29.dart' as v29;
 import 'generated/schema_v3.dart' as v3;
+import 'generated/schema_v30.dart' as v30;
 import 'generated/schema_v4.dart' as v4;
 import 'generated/schema_v5.dart' as v5;
 import 'generated/schema_v6.dart' as v6;
@@ -2725,6 +2726,101 @@ void main() {
 
     expect(date.liveState, OccurrenceLiveState.unknown);
     expect(date.endsAt, isNull);
+  });
+
+  // Data-integrity coverage for v29 → v30 (#1179): the step adds the four
+  // chat columns to `event_policies`, with no default. A policy cached before
+  // it keeps what it held and has no chat settings, read as a server that
+  // didn't send them, until the next read writes its own.
+  test('v29 to v30 keeps the policies cached, with no chat settings', () async {
+    await verifier.testWithDataIntegrity(
+      oldVersion: 29,
+      newVersion: 30,
+      createOld: v29.DatabaseAtV29.new,
+      createNew: v30.DatabaseAtV30.new,
+      openTestedDatabase: ServerDatabase.new,
+      createItems: (batch, oldDb) {
+        batch
+          ..insert(
+            oldDb.events,
+            const v29.EventsData(
+              id: 'e_v29_1',
+              title: 'Game night',
+              createdById: 'user_v29_1',
+              type: 'StrategyNight',
+              reach: 'Friends',
+              status: 'Scheduled',
+              schedulingMode: 'Fixed',
+              isDirty: 0,
+              isLocalOnly: 0,
+              generation: 4,
+              createdAt: '2024-01-15T10:30:00.000Z',
+              updatedAt: '2024-01-15T10:30:00.000Z',
+            ),
+          )
+          ..insert(
+            oldDb.eventPolicies,
+            const v29.EventPoliciesData(
+              id: 'pol_v29_1',
+              eventId: 'e_v29_1',
+              allowMemberInvites: 1,
+              allowGuestInvites: 0,
+              maxAttendees: 8,
+              restrictToGameCategories: 1,
+              requireHostApprovalToJoin: 0,
+              allowSpectators: 1,
+              maxTotalParticipants: 10,
+              strictCapacity: 1,
+              gameAdditionMode: 'RequiresVote',
+              restrictToAttendeePool: 0,
+              fillerMaxPlayTime: 30,
+              voteThresholdType: 'FixedCount',
+              voteThresholdValue: 3,
+              voteQuorumType: 'PercentOfAttendees',
+              voteQuorumValue: 50,
+              voteEligibility: 'ConfirmedOnly',
+              interestedWeight: 'AsAbstain',
+              votingWindowHours: 48,
+              occurrenceOverrideScope: 'TightenOnly',
+              allowedCategoryIdsJson: '["category-1"]',
+              occurrencePoliciesRead: 1,
+              createdAt: '2024-01-15T10:30:00.000Z',
+              updatedAt: '2024-01-16T10:30:00.000Z',
+            ),
+          );
+      },
+      validateItems: (newDb) async {
+        expect(await newDb.select(newDb.eventPolicies).get(), const [
+          v30.EventPoliciesData(
+            id: 'pol_v29_1',
+            eventId: 'e_v29_1',
+            allowMemberInvites: 1,
+            allowGuestInvites: 0,
+            maxAttendees: 8,
+            restrictToGameCategories: 1,
+            requireHostApprovalToJoin: 0,
+            allowSpectators: 1,
+            maxTotalParticipants: 10,
+            strictCapacity: 1,
+            gameAdditionMode: 'RequiresVote',
+            restrictToAttendeePool: 0,
+            fillerMaxPlayTime: 30,
+            voteThresholdType: 'FixedCount',
+            voteThresholdValue: 3,
+            voteQuorumType: 'PercentOfAttendees',
+            voteQuorumValue: 50,
+            voteEligibility: 'ConfirmedOnly',
+            interestedWeight: 'AsAbstain',
+            votingWindowHours: 48,
+            occurrenceOverrideScope: 'TightenOnly',
+            allowedCategoryIdsJson: '["category-1"]',
+            occurrencePoliciesRead: 1,
+            createdAt: '2024-01-15T10:30:00.000Z',
+            updatedAt: '2024-01-16T10:30:00.000Z',
+          ),
+        ]);
+      },
+    );
   });
 
   // The upgraded database as the app opens it: foreign keys are on after the

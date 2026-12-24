@@ -16,7 +16,9 @@ import 'package:session_check/session_check.dart';
 /// changed, one carrying only what changed on them. Sending a field that did
 /// not change would overwrite whatever another device wrote since, as the
 /// server holds no version to check. Nothing is retried on its own, and a
-/// failure leaves the form as typed.
+/// failure leaves the form as typed. One refusal has a later save send an
+/// unchanged field: who reads the chat, sent alone and refused as narrower
+/// than who posts, takes who posts with it when it is sent again (#1179).
 ///
 /// A submit that changes nothing is saved without asking the session: there
 /// is nothing to send. It says the event was updated only when an earlier
@@ -79,6 +81,12 @@ class EditEventBloc extends Bloc<EditEventEvent, EditEventState> {
   /// value. One set spans the event's request and the rules'.
   final Set<EventEditField> _maybeSaved = {};
 
+  /// Who reads the chat, as last sent alone and refused as narrower than who
+  /// posts. That level, or a narrower one, takes who posts with it when it is
+  /// sent. Unlike [_maybeSaved]'s fields it leaves no failure unsettled: the
+  /// server turned it away.
+  EventChatAccess? _refusedRead;
+
   /// Whether an earlier send saved the event's own changes. They are then
   /// the starting point, so a later failure of the rules still says the
   /// details were saved, though this round sent none.
@@ -91,12 +99,11 @@ class EditEventBloc extends Bloc<EditEventEvent, EditEventState> {
     if (state is EditEventSaved) return;
 
     final values = event.values;
-    final resend = Set<EventEditField>.of(_maybeSaved);
-    final eventUpdate = eventUpdateOf(_event, values, resend: resend);
+    final eventUpdate = eventUpdateOf(_event, values, resend: _maybeSaved);
     final rules = values.rules;
     final policy = _policy;
     final policyUpdate = rules != null && policy != null
-        ? policyUpdateOf(policy, rules, resend: resend)
+        ? _policyUpdate(policy, rules)
         : null;
     final sendEvent = !eventUpdate.isEmpty;
     final sendRules = policyUpdate != null && !policyUpdate.isEmpty;
@@ -176,7 +183,12 @@ class EditEventBloc extends Bloc<EditEventEvent, EditEventState> {
         _Request.rules => rulesFields,
       };
       // Classified, and so logged, even when the page has closed.
-      final failure = _failure(error, stackTrace, sent);
+      final failure = _failure(
+        error,
+        stackTrace,
+        sent,
+        readSent: out == _Request.rules ? policyUpdate?.chatReadAccess : null,
+      );
       if (isClosed) return;
       emit(
         EditEventFailed(
@@ -189,6 +201,25 @@ class EditEventBloc extends Bloc<EditEventEvent, EditEventState> {
     }
     if (isClosed) return;
     emit(const EditEventSaved());
+  }
+
+  /// What [rules] changes on [policy], with who posts in the chat added where
+  /// who reads would be refused without it ([_refusedRead]).
+  ///
+  /// Only then. With who reads put back or widened since, who posts would go
+  /// out unchanged for nothing, over the level another device set.
+  EventPolicyUpdate _policyUpdate(EventPolicy policy, EventPolicyDraft rules) {
+    final update = policyUpdateOf(policy, rules, resend: _maybeSaved);
+    final read = update.chatReadAccess;
+    final refused = _refusedRead;
+    if (read == null || refused == null || read.isWiderThan(refused)) {
+      return update;
+    }
+    return policyUpdateOf(
+      policy,
+      rules,
+      resend: {..._maybeSaved, EventEditField.chatPostAccess},
+    );
   }
 
   /// [base] with the [sent] fields taken from [answer], and the rest left
@@ -246,11 +277,13 @@ class EditEventBloc extends Bloc<EditEventEvent, EditEventState> {
 
   /// What [error] means for the person, remembering [sent], the fields the
   /// failed request carried, where the server may hold them anyway.
+  /// [readSent] is who reads the chat, where it was among them.
   EditEventFailure _failure(
     Object error,
     StackTrace stackTrace,
-    Set<EventEditField> sent,
-  ) {
+    Set<EventEditField> sent, {
+    required EventChatAccess? readSent,
+  }) {
     switch (error) {
       // A success this device could not read, whichever variant carries it:
       // the server most likely saved it. Sending it again sets the same
@@ -290,6 +323,19 @@ class EditEventBloc extends Bloc<EditEventEvent, EditEventState> {
         code: EventWriteConflictException.policyInvalid,
       ):
         return EditEventFailure.rulesInvalid;
+      case EventWriteConflictException(
+        code: EventWriteConflictException.chatPostWider,
+      ):
+        // Who reads went alone, so another device has widened who posts past
+        // it. Who posts as the form shows it, which the refusal has just
+        // pointed at, is within who reads, so the two together get through.
+        // Not the other way round: who posts, sent alone and refused, must
+        // not take the old read level, which would undo another device's
+        // narrowing.
+        if (readSent != null && !sent.contains(EventEditField.chatPostAccess)) {
+          _refusedRead = readSent;
+        }
+        return EditEventFailure.chatPostWider;
       case EventWriteConflictException():
       case EventRemotePermanentException(statusCode: 400):
         return EditEventFailure.invalid;

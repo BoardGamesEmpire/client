@@ -273,6 +273,10 @@ class EventRemoteDataSourceImpl implements EventRemoteDataSource {
             'votingWindowHours': null
           else
             'votingWindowHours': ?update.votingWindowHours,
+          'chatEnabled': ?update.chatEnabled,
+          'chatReadAccess': ?update.chatReadAccess?.toWire(),
+          'chatPostAccess': ?update.chatPostAccess?.toWire(),
+          'chatSpectatorsMayPost': ?update.chatSpectatorsMayPost,
         },
       ),
       action: action,

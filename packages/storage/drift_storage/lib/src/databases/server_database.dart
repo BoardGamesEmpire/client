@@ -65,7 +65,7 @@ part 'server_database.g.dart';
 ///
 /// ## Migrations
 ///
-/// `schemaVersion` is **29**.
+/// `schemaVersion` is **30**.
 ///
 /// - **v1 → v2 (#39):** adds `households.is_dirty` and
 ///   `households.is_local_only`, the optimistic-write flags the household
@@ -250,6 +250,12 @@ part 'server_database.g.dart';
 ///   Two nullable `addColumn` calls, so no table is rebuilt. Nothing is
 ///   backfilled: no earlier version read either, so every date cached before
 ///   it reads with an unknown live state until a server read writes them.
+/// - **v29 → v30 (#1179):** adds four nullable `event_policies` columns, the
+///   event's chat settings: `chat_enabled`, `chat_read_access`,
+///   `chat_post_access` and `chat_spectators_may_post`. Four `addColumn`
+///   calls with no default, so no table is rebuilt. Nothing is backfilled: a
+///   policy cached before it holds none until a read writes what the server
+///   sends.
 ///
 /// The [migration] strategy is built by `bgeMigrationStrategy()` (see
 /// `migration_policy.dart`), which refuses schema *downgrades* by throwing a
@@ -267,7 +273,7 @@ part 'server_database.g.dart';
 /// closure below for the generated `stepByStep(...)` dispatcher. Either
 /// way, the committed schema snapshot must be refreshed:
 /// `melos run schema:dump` writes
-/// `drift_schemas/server/drift_schema_v29.json`, and
+/// `drift_schemas/server/drift_schema_v30.json`, and
 /// `melos run schema:migrations` regenerates `server_database.steps.dart`
 /// plus the `test/drift/` scaffold; the CI schema freshness job
 /// byte-compares the snapshot against a fresh dump.
@@ -323,7 +329,7 @@ class ServerDatabase extends _$ServerDatabase {
   // `web_storage` (#288).
 
   @override
-  int get schemaVersion => 29;
+  int get schemaVersion => 30;
 
   @override
   MigrationStrategy get migration => bgeMigrationStrategy(
@@ -439,6 +445,11 @@ class ServerDatabase extends _$ServerDatabase {
         await m.dropColumn(eventPoliciesTable, 'allowed_platform_ids_json');
         await m.dropColumn(eventPoliciesTable, 'allowed_category_ids_json');
         await m.dropColumn(eventPoliciesTable, 'occurrence_policies_read');
+        // And the columns v30 adds (#1179), which that step puts back.
+        await m.dropColumn(eventPoliciesTable, 'chat_enabled');
+        await m.dropColumn(eventPoliciesTable, 'chat_read_access');
+        await m.dropColumn(eventPoliciesTable, 'chat_post_access');
+        await m.dropColumn(eventPoliciesTable, 'chat_spectators_may_post');
         await m.createTable(eventAccessTable);
         // The live table has the columns v15 adds (#667) and v17 adds
         // (#567), and adding them again would fail, so they go here and those
@@ -736,6 +747,25 @@ class ServerDatabase extends _$ServerDatabase {
           eventOccurrencesTable.liveState,
         );
         await m.addColumn(eventOccurrencesTable, eventOccurrencesTable.endsAt);
+      }
+      if (from < 30 && to >= 30) {
+        // v29 → v30 (#1179): an event's chat settings. Nullable, with no
+        // default and nothing to backfill: a policy cached before it holds
+        // none until a read writes what the server sends. v6 → v7 creates
+        // `event_policies` from the live table and drops these again.
+        await m.addColumn(eventPoliciesTable, eventPoliciesTable.chatEnabled);
+        await m.addColumn(
+          eventPoliciesTable,
+          eventPoliciesTable.chatReadAccess,
+        );
+        await m.addColumn(
+          eventPoliciesTable,
+          eventPoliciesTable.chatPostAccess,
+        );
+        await m.addColumn(
+          eventPoliciesTable,
+          eventPoliciesTable.chatSpectatorsMayPost,
+        );
       }
     },
   );

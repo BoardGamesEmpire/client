@@ -1155,6 +1155,10 @@ final class EventPolicyUpdate {
     this.voteQuorumValue,
     this.votingWindowHours,
     this.clearVotingWindowHours = false,
+    this.chatEnabled,
+    this.chatReadAccess,
+    this.chatPostAccess,
+    this.chatSpectatorsMayPost,
   }) {
     if (gameAdditionMode == GameAdditionMode.unknown) {
       throw ArgumentError.value(
@@ -1174,6 +1178,20 @@ final class EventPolicyUpdate {
       throw ArgumentError.value(
         voteQuorumType,
         'voteQuorumType',
+        'has no wire name',
+      );
+    }
+    if (chatReadAccess == EventChatAccess.unknown) {
+      throw ArgumentError.value(
+        chatReadAccess,
+        'chatReadAccess',
+        'has no wire name',
+      );
+    }
+    if (chatPostAccess == EventChatAccess.unknown) {
+      throw ArgumentError.value(
+        chatPostAccess,
+        'chatPostAccess',
         'has no wire name',
       );
     }
@@ -1200,6 +1218,14 @@ final class EventPolicyUpdate {
   final int? votingWindowHours;
   final bool clearVotingWindowHours;
 
+  /// The event's chat (#1179). Each is sent either way, on or off. The
+  /// server judges the two levels as the write leaves them, so a change that
+  /// narrows who reads past who posts sends both.
+  final bool? chatEnabled;
+  final EventChatAccess? chatReadAccess;
+  final EventChatAccess? chatPostAccess;
+  final bool? chatSpectatorsMayPost;
+
   @override
   bool operator ==(Object other) =>
       other is EventPolicyUpdate &&
@@ -1210,7 +1236,11 @@ final class EventPolicyUpdate {
       other.voteQuorumType == voteQuorumType &&
       other.voteQuorumValue == voteQuorumValue &&
       other.votingWindowHours == votingWindowHours &&
-      other.clearVotingWindowHours == clearVotingWindowHours;
+      other.clearVotingWindowHours == clearVotingWindowHours &&
+      other.chatEnabled == chatEnabled &&
+      other.chatReadAccess == chatReadAccess &&
+      other.chatPostAccess == chatPostAccess &&
+      other.chatSpectatorsMayPost == chatSpectatorsMayPost;
 
   @override
   int get hashCode => Object.hash(
@@ -1222,6 +1252,10 @@ final class EventPolicyUpdate {
     voteQuorumValue,
     votingWindowHours,
     clearVotingWindowHours,
+    chatEnabled,
+    chatReadAccess,
+    chatPostAccess,
+    chatSpectatorsMayPost,
   );
 
   /// Whether this changes nothing, which the remote refuses to send.
@@ -1233,7 +1267,11 @@ final class EventPolicyUpdate {
       voteQuorumType == null &&
       voteQuorumValue == null &&
       votingWindowHours == null &&
-      !clearVotingWindowHours;
+      !clearVotingWindowHours &&
+      chatEnabled == null &&
+      chatReadAccess == null &&
+      chatPostAccess == null &&
+      chatSpectatorsMayPost == null;
 
   static void _checkAtLeastOne(int? value, String name) {
     if (value != null && value < 1) {
@@ -1589,13 +1627,16 @@ final class EventWriteConflictException extends EventRemoteException {
     this.state,
   });
 
-  /// The [code] of the one coded refusal an edit of an event's rules can meet
-  /// (#500): a vote threshold or quorum the edit would leave without the
-  /// number its type needs. An edit of a date's own rules can meet it the
-  /// same way. The policy's other codes ([overrideNotAllowed],
-  /// [unknownReference]) are about a date's lists and capacity, which no
-  /// edit sends yet (#515).
+  /// The [code] of an edit of an event's rules that would leave a vote
+  /// threshold or quorum without the number its type needs (#500). An edit of
+  /// a date's own rules can meet it the same way. The policy's other codes
+  /// ([overrideNotAllowed], [unknownReference]) are about a date's lists and
+  /// capacity, which no edit sends yet (#515).
   static const String policyInvalid = 'EVENT_POLICY_INVALID';
+
+  /// The [code] of an edit of an event's rules that would leave who posts in
+  /// its chat wider than who reads it (#1179).
+  static const String chatPostWider = 'EVENT_POLICY_CHAT_POST_WIDER';
 
   /// The [code] of a change to a date's own rules that goes past the event's
   /// `occurrenceOverrideScope` (#1010).
@@ -1642,9 +1683,10 @@ final class EventWriteConflictException extends EventRemoteException {
 
   /// The `code` of the API's error envelope, when it carries one, which names
   /// why the server refused a coded write such as an edit of an event's rules
-  /// (#500, #1010): see [policyInvalid], [overrideNotAllowed] and
-  /// [unknownReference], and a live route's codes, from [eventArchived] on
-  /// (#1302). Null for the plain conflicts that have none.
+  /// (#500, #1010): see [policyInvalid], [chatPostWider],
+  /// [overrideNotAllowed] and [unknownReference], and a live route's codes,
+  /// from [eventArchived] on (#1302). Null for the plain conflicts that have
+  /// none.
   final String? code;
 
   /// When the date's window to open begins, beside [occurrenceOpenTooEarly].

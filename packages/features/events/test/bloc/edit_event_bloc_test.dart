@@ -559,6 +559,14 @@ void main() {
         ),
         EditEventFailure.rulesInvalid,
       ),
+      'EVENT_POLICY_CHAT_POST_WIDER is chatPostWider': (
+        EventWriteConflictException(
+          'bad',
+          statusCode: 400,
+          code: EventWriteConflictException.chatPostWider,
+        ),
+        EditEventFailure.chatPostWider,
+      ),
       'another coded conflict is invalid': (
         EventWriteConflictException('bad', statusCode: 400, code: 'OTHER'),
         EditEventFailure.invalid,
@@ -608,6 +616,137 @@ void main() {
       await pumpEventQueue();
       expect(bloc.state, const EditEventFailed(EditEventFailure.refused));
       expect(calls, ['event']);
+    });
+  });
+
+  group('a chat level refused as posting wider (#1179)', () {
+    const postWider = EventWriteConflictException(
+      'bad',
+      statusCode: 400,
+      code: EventWriteConflictException.chatPostWider,
+    );
+
+    EventPolicy stored(EventChatAccess post) => _policy().copyWith(
+      chatEnabled: true,
+      chatReadAccess: EventChatAccess.allAttendees,
+      chatPostAccess: post,
+      chatSpectatorsMayPost: false,
+    );
+
+    EventEditValues chat(EventChatAccess read, EventChatAccess post) => _values(
+      rules: _sameRules.copyWith(
+        chatEnabled: true,
+        chatReadAccess: read,
+        chatPostAccess: post,
+        chatSpectatorsMayPost: false,
+      ),
+    );
+
+    test('who reads sent alone takes who posts with it next time', () async {
+      EventRemoteException answer = postWider;
+      final remote = serving(policy: (_) => throw answer);
+      final bloc = build(
+        remote,
+        policy: stored(EventChatAccess.maybeOrAttending),
+      );
+      addTearDown(bloc.close);
+      // Who posts is already within the narrower level, so it isn't changed.
+      final values = chat(
+        EventChatAccess.maybeOrAttending,
+        EventChatAccess.maybeOrAttending,
+      );
+
+      bloc.add(EditEventSubmitted(values));
+      await pumpEventQueue();
+      expect(
+        bloc.state,
+        const EditEventFailed(EditEventFailure.chatPostWider),
+      );
+
+      answer = _refused;
+      bloc.add(EditEventSubmitted(values));
+      await pumpEventQueue();
+      expect(remote.eventEdits.map((edit) => edit.policy), [
+        EventPolicyUpdate(chatReadAccess: EventChatAccess.maybeOrAttending),
+        EventPolicyUpdate(
+          chatReadAccess: EventChatAccess.maybeOrAttending,
+          chatPostAccess: EventChatAccess.maybeOrAttending,
+        ),
+      ]);
+      // Owed, not perhaps saved: the next failure still says it wasn't.
+      expect(bloc.state, const EditEventFailed(EditEventFailure.refused));
+    });
+
+    // The refusal was about the level sent then. Anything else leaves who
+    // posts as the other device set it.
+    for (final (name, next, sent) in [
+      (
+        'put back as it was sends no level',
+        EventChatAccess.allAttendees,
+        null,
+      ),
+      (
+        'widened again goes alone',
+        EventChatAccess.responded,
+        EventPolicyUpdate(
+          allowMemberInvites: false,
+          chatReadAccess: EventChatAccess.responded,
+        ),
+      ),
+      (
+        'narrowed further still takes who posts',
+        EventChatAccess.attending,
+        EventPolicyUpdate(
+          allowMemberInvites: false,
+          chatReadAccess: EventChatAccess.attending,
+          chatPostAccess: EventChatAccess.attending,
+        ),
+      ),
+    ]) {
+      test('who reads, refused, then $name', () async {
+        final remote = serving(policy: (_) => throw postWider);
+        final bloc = build(remote, policy: stored(EventChatAccess.attending));
+        addTearDown(bloc.close);
+
+        bloc.add(
+          EditEventSubmitted(
+            chat(EventChatAccess.maybeOrAttending, EventChatAccess.attending),
+          ),
+        );
+        await pumpEventQueue();
+        final values = chat(next, EventChatAccess.attending);
+        bloc.add(
+          EditEventSubmitted(
+            _values(rules: values.rules!.copyWith(allowMemberInvites: false)),
+          ),
+        );
+        await pumpEventQueue();
+
+        expect(
+          remote.eventEdits.last.policy,
+          sent ?? EventPolicyUpdate(allowMemberInvites: false),
+        );
+      });
+    }
+
+    test('who posts sent alone never takes the old read level', () async {
+      final remote = serving(policy: (_) => throw postWider);
+      final bloc = build(remote, policy: stored(EventChatAccess.allAttendees));
+      addTearDown(bloc.close);
+      final values = chat(
+        EventChatAccess.allAttendees,
+        EventChatAccess.responded,
+      );
+
+      bloc.add(EditEventSubmitted(values));
+      await pumpEventQueue();
+      bloc.add(EditEventSubmitted(values));
+      await pumpEventQueue();
+
+      expect(remote.eventEdits.map((edit) => edit.policy), [
+        EventPolicyUpdate(chatPostAccess: EventChatAccess.responded),
+        EventPolicyUpdate(chatPostAccess: EventChatAccess.responded),
+      ]);
     });
   });
 

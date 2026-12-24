@@ -30,6 +30,7 @@ export 'src/domain/event/effective_policy.dart';
 export 'src/domain/event/event.dart';
 export 'src/domain/event/event_attendance.dart';
 export 'src/domain/event/event_attendee.dart';
+export 'src/domain/event/event_chat_access.dart';
 export 'src/domain/event/event_detail.dart';
 export 'src/domain/event/event_draft.dart';
 export 'src/domain/event/event_list_item.dart';

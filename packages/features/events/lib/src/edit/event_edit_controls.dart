@@ -18,6 +18,8 @@ import 'package:reactive_forms/reactive_forms.dart';
 ///   controls at all, and saves none. That takes the members-invite switch
 ///   (#1119) with them: it is one of the rules.
 /// - The members-invite switch opens as stored, on or off.
+/// - The chat settings are there, as stored, only with [chatEditable] ones
+///   (#1179).
 /// - A rule's number that still holds what the server stores, under the
 ///   type it is stored with, passes its range check, and so does a voting
 ///   window that still holds the stored one. The server takes numbers the
@@ -32,9 +34,10 @@ import 'package:reactive_forms/reactive_forms.dart';
 /// here, and its dates and invitees are edited elsewhere (#506, #511).
 FormGroup buildEventEditForm(Event event, EventPolicy? policy) {
   final editable = rulesEditable(policy);
+  final chat = chatEditable(policy);
   final form = FormGroup({
     ...buildEventBasicsControls(),
-    if (editable) ...buildEventRulesControls(),
+    if (editable) ...buildEventRulesControls(chat: chat),
   });
 
   void fill<T>(String name, T? value) => controlOf<T>(form, name).value = value;
@@ -76,6 +79,15 @@ FormGroup buildEventEditForm(Event event, EventPolicy? policy) {
     fill(EventCreateControls.quorum, policy.voteQuorumType);
     fill(EventCreateControls.quorumValue, _text(policy.voteQuorumValue));
     fill(EventCreateControls.windowHours, _text(policy.votingWindowHours));
+
+    if (chat) {
+      fill(EventCreateControls.chatEnabled, policy.chatEnabled);
+      // Who posts first: filled after who reads, a narrower stored pair would
+      // pass for a change the form made.
+      fill(EventCreateControls.chatPost, policy.chatPostAccess);
+      fill(EventCreateControls.chatRead, policy.chatReadAccess);
+      fill(EventCreateControls.chatSpectators, policy.chatSpectatorsMayPost);
+    }
   }
   return form;
 }
@@ -119,6 +131,16 @@ bool rulesEditable(EventPolicy? policy) =>
     policy.gameAdditionMode != GameAdditionMode.unknown &&
     policy.voteThresholdType != VoteThresholdType.unknown &&
     policy.voteQuorumType != VoteQuorumType.unknown;
+
+/// Whether the edit form shows [policy]'s chat settings (#1179): only where
+/// the server sent all four, which one without event chat doesn't, and this
+/// app knows both levels.
+bool chatEditable(EventPolicy? policy) =>
+    policy != null &&
+    policy.chatEnabled != null &&
+    policy.chatSpectatorsMayPost != null &&
+    _known(policy.chatReadAccess, EventChatAccess.unknown) != null &&
+    _known(policy.chatPostAccess, EventChatAccess.unknown) != null;
 
 /// What the edit form holds (#500), read by [editValuesOf], for
 /// [eventUpdateOf] and [policyUpdateOf] to compare with the event the form
@@ -219,6 +241,10 @@ enum EventEditField {
   voteQuorumType,
   voteQuorumValue,
   votingWindowHours,
+  chatEnabled,
+  chatReadAccess,
+  chatPostAccess,
+  chatSpectatorsMayPost,
 }
 
 /// What [values] changes on the event's own fields, as [original] has them
@@ -314,6 +340,10 @@ EventUpdate eventUpdateOf(
 /// - The window, under a vote, is carried even when empty. An empty one
 ///   that is sent is its clear, so one the original had is cleared, and
 ///   one it never had is cleared only when resent.
+/// - The chat settings are carried where the form has them (#1179). Each
+///   level is sent on its own: one sent unchanged would undo what another
+///   device set since, such as who reads, narrowed. The form keeps who posts
+///   within who reads, so narrowing reading past posting changes both.
 ///
 /// Only what the update takes is sent. A valid form gives nothing else, but
 /// an empty type or number, an `unknown` choice or a number below 1 is left
@@ -401,6 +431,26 @@ EventPolicyUpdate policyUpdateOf(
     voteQuorumValue: quorumValue,
     votingWindowHours: sendWindow ? window : null,
     clearVotingWindowHours: sendWindow && window == null,
+    chatEnabled: sent(
+      EventEditField.chatEnabled,
+      rules.chatEnabled,
+      original.chatEnabled,
+    ),
+    chatReadAccess: sent(
+      EventEditField.chatReadAccess,
+      _known(rules.chatReadAccess, EventChatAccess.unknown),
+      original.chatReadAccess,
+    ),
+    chatPostAccess: sent(
+      EventEditField.chatPostAccess,
+      _known(rules.chatPostAccess, EventChatAccess.unknown),
+      original.chatPostAccess,
+    ),
+    chatSpectatorsMayPost: sent(
+      EventEditField.chatSpectatorsMayPost,
+      rules.chatSpectatorsMayPost,
+      original.chatSpectatorsMayPost,
+    ),
   );
 }
 
@@ -427,6 +477,11 @@ Set<EventEditField> rulesFieldsSentBy(EventPolicyUpdate update) => {
   if (update.voteQuorumValue != null) EventEditField.voteQuorumValue,
   if (update.votingWindowHours != null || update.clearVotingWindowHours)
     EventEditField.votingWindowHours,
+  if (update.chatEnabled != null) EventEditField.chatEnabled,
+  if (update.chatReadAccess != null) EventEditField.chatReadAccess,
+  if (update.chatPostAccess != null) EventEditField.chatPostAccess,
+  if (update.chatSpectatorsMayPost != null)
+    EventEditField.chatSpectatorsMayPost,
 };
 
 /// Whether [field] is sent, as [value] where it was [before]: when it

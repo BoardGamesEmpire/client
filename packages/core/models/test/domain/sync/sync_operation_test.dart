@@ -209,6 +209,10 @@ void main() {
           voteQuorumType: VoteQuorumType.fixedCount,
           voteQuorumValue: 3,
           votingWindowHours: 48,
+          chatEnabled: false,
+          chatReadAccess: EventChatAccess.responded,
+          chatPostAccess: EventChatAccess.attending,
+          chatSpectatorsMayPost: true,
         ),
         inviteUserIds: const ['user-b', 'user-c'],
       ),
@@ -272,6 +276,10 @@ void main() {
           'vote_quorum_type': 'FixedCount',
           'vote_quorum_value': 3,
           'voting_window_hours': 48,
+          'chat_enabled': false,
+          'chat_read_access': 'Responded',
+          'chat_post_access': 'Attending',
+          'chat_spectators_may_post': true,
         },
         'invite_user_ids': ['user-b', 'user-c'],
       });
@@ -286,6 +294,33 @@ void main() {
         'occurrences': <Object>[],
         'invite_user_ids': <Object>[],
       });
+    });
+
+    test('a create kept in the queue keeps its chat settings', () {
+      final round =
+          SyncOperation.deserialize(full.serialized) as CreateEventOperation;
+
+      expect(round.draft.policy?.chatEnabled, isFalse);
+      expect(round.draft.policy?.chatReadAccess, EventChatAccess.responded);
+      expect(round.draft.policy?.chatPostAccess, EventChatAccess.attending);
+      expect(round.draft.policy?.chatSpectatorsMayPost, isTrue);
+    });
+
+    test('a create stored without chat settings reads them as unset', () {
+      final json = full.toJson();
+      (json['policy'] as Map<String, dynamic>)
+        ..remove('chat_enabled')
+        ..remove('chat_read_access')
+        ..remove('chat_post_access')
+        ..remove('chat_spectators_may_post');
+
+      final policy =
+          (SyncOperation.fromJson(json) as CreateEventOperation).draft.policy;
+
+      expect(policy?.chatEnabled, isNull);
+      expect(policy?.chatReadAccess, isNull);
+      expect(policy?.chatPostAccess, isNull);
+      expect(policy?.chatSpectatorsMayPost, isNull);
     });
 
     test('a date given in local time goes out in UTC', () {
@@ -326,6 +361,14 @@ void main() {
         'vote_quorum_type': {
           ...json,
           'policy': {...policy, 'vote_quorum_type': 'Everyone'},
+        },
+        'chat_read_access': {
+          ...json,
+          'policy': {...policy, 'chat_read_access': 'Nobody'},
+        },
+        'chat_post_access': {
+          ...json,
+          'policy': {...policy, 'chat_post_access': 'Nobody'},
         },
         // The name the cache stores for a value it couldn't read is no
         // wire name either.

@@ -1,4 +1,5 @@
 import 'package:events/l10n/events_localizations.dart';
+import 'package:events/src/create/event_chat_rules.dart';
 import 'package:events/src/create/event_create_controls.dart';
 import 'package:events/src/create/event_create_parts.dart';
 import 'package:events/src/create/event_policy_labels.dart';
@@ -10,8 +11,9 @@ import 'package:ui_tokens/ui_tokens.dart';
 
 /// *Advanced: rules*, on the create form (#499) and the edit form (#500):
 /// whether members may invite others (#1119), how games get added to the
-/// event, and while attendees vote on them, how a vote is decided and how
-/// long it stays open.
+/// event, while attendees vote on them, how a vote is decided and how long it
+/// stays open, and the event chat's settings ([EventChatRules], #1179), where
+/// the form has them.
 ///
 /// It edits the rules of the ambient [ReactiveForm], whose controls
 /// [buildEventRulesControls] built, and which keep what follows what: the
@@ -81,14 +83,29 @@ class _EventRulesSectionState extends State<EventRulesSection> {
   void _onExpansionChanged(bool expanded) {
     final form = ReactiveForm.of(context, listen: false);
     if (expanded || form is! FormGroup) return;
-    final wrong = [
-      for (final name in EventCreateControls.rules) form.control(name),
-    ].where((control) => control.invalid).toList();
+    final wrong = _rulesOf(form).where((control) => control.invalid).toList();
     if (wrong.isEmpty) return;
     for (final control in wrong) {
       control.markAsTouched();
     }
     _tile.expand();
+  }
+
+  /// The rules' controls that [form] has, and that opening the rules could
+  /// show: a chat switched off hides its levels, so an error on one has
+  /// nothing to open them for.
+  static Iterable<AbstractControl<Object?>> _rulesOf(FormGroup form) {
+    final chatOff =
+        form.contains(EventCreateControls.chatEnabled) &&
+        form.control(EventCreateControls.chatEnabled).value == false;
+    const levels = [
+      EventCreateControls.chatRead,
+      EventCreateControls.chatPost,
+    ];
+    return EventCreateControls.rules
+        .where((name) => !(chatOff && levels.contains(name)))
+        .where(form.contains)
+        .map(form.control);
   }
 
   @override
@@ -109,9 +126,7 @@ class _EventRulesSectionState extends State<EventRulesSection> {
       // Open at first when a rule already has an error, such as a number
       // typed before the section was built. Read once, when the tile is
       // first built.
-      initiallyExpanded: EventCreateControls.rules.any(
-        (name) => form.control(name).invalid,
-      ),
+      initiallyExpanded: _rulesOf(form).any((control) => control.invalid),
       title: Text(
         l10n.eventCreateRulesTitle,
         style: theme.textTheme.titleMedium,
@@ -172,6 +187,8 @@ class _EventRulesSectionState extends State<EventRulesSection> {
               ? _Voting(form: form, readOnly: readOnly)
               : const SizedBox.shrink(),
         ),
+        if (form.contains(EventCreateControls.chatEnabled))
+          EventChatRules(form: form, readOnly: readOnly),
       ],
     );
   }

@@ -326,6 +326,8 @@ void main() {
         expect(row.allowedPlatformIdsJson, '["platform-1","platform-2"]');
         expect(row.allowedCategoryIdsJson, '["category-1"]');
         expect(row.occurrenceOverrideScope, 'TightenOnly');
+        expect(row.chatReadAccess, 'Responded');
+        expect(row.chatPostAccess, 'Attending');
         final ruleRows = await (db.select(
           db.eventOccurrencePoliciesTable,
         )..orderBy([(t) => OrderingTerm.asc(t.occurrenceId)])).get();
@@ -394,6 +396,34 @@ void main() {
       final policy = (await a.getEvent('e-1'))!.policy!;
       expect(policy.occurrenceOverrideScope, OccurrenceOverrideScope.none);
       expect(policy.allowedPlatformIds, testPolicy().allowedPlatformIds);
+    });
+
+    test('a policy read with no chat settings clears the cached '
+        'ones', () async {
+      // Unlike the rule lists, the chat settings are columns of the policy
+      // row, which every read serves whole. None is a server without chat.
+      await readDetail();
+
+      await a.cacheEvent(
+        testSnapshot(
+          'e-1',
+          occurrences: dates,
+          policy: listedPolicy(testPolicy()).copyWith(
+            chatEnabled: null,
+            chatReadAccess: null,
+            chatPostAccess: null,
+            chatSpectatorsMayPost: null,
+          ),
+        ),
+        source: EventAccessSource.attending,
+        ticket: a.readTicket(),
+      );
+
+      final policy = (await a.getEvent('e-1'))!.policy!;
+      expect(policy.chatEnabled, isNull);
+      expect(policy.chatReadAccess, isNull);
+      expect(policy.chatPostAccess, isNull);
+      expect(policy.chatSpectatorsMayPost, isNull);
     });
 
     test(

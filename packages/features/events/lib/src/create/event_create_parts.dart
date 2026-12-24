@@ -25,6 +25,7 @@ class EventCreateMenu<T> extends StatelessWidget {
     this.formControlName,
     this.formControl,
     this.hint,
+    this.validationMessages = const {},
     super.key,
   });
 
@@ -38,6 +39,9 @@ class EventCreateMenu<T> extends StatelessWidget {
   final FormControl<T>? formControl;
   final String? hint;
 
+  /// The error text for each validation error key.
+  final Map<String, String Function(Object)> validationMessages;
+
   @override
   Widget build(BuildContext context) => BgeDropdownField<T>(
     formControlName: formControlName,
@@ -46,6 +50,7 @@ class EventCreateMenu<T> extends StatelessWidget {
     label: label,
     hint: hint,
     items: items,
+    validationMessages: validationMessages,
   );
 }
 

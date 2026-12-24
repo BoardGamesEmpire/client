@@ -318,6 +318,18 @@ EventPolicy? mapPolicy(Object? raw, {required bool served}) {
       raw['interestedWeight'] as String,
     ),
     votingWindowHours: raw['votingWindowHours'] as int?,
+    // Columns of the row, so every read that serves a policy carries them,
+    // unless the server has no event chat (#1179).
+    chatEnabled: raw['chatEnabled'] as bool?,
+    chatReadAccess: _wireOrNull(
+      raw['chatReadAccess'],
+      EventChatAccess.fromWire,
+    ),
+    chatPostAccess: _wireOrNull(
+      raw['chatPostAccess'],
+      EventChatAccess.fromWire,
+    ),
+    chatSpectatorsMayPost: raw['chatSpectatorsMayPost'] as bool?,
     allowedPlatformTypes: _policyList(
       raw,
       'allowedPlatformTypes',
@@ -700,6 +712,10 @@ Map<String, Object?> eventCreateBody(
       'voteQuorumType': ?policy.voteQuorumType?.toWire(),
       'voteQuorumValue': ?policy.voteQuorumValue,
       'votingWindowHours': ?policy.votingWindowHours,
+      'chatEnabled': ?policy.chatEnabled,
+      'chatReadAccess': ?policy.chatReadAccess?.toWire(),
+      'chatPostAccess': ?policy.chatPostAccess?.toWire(),
+      'chatSpectatorsMayPost': ?policy.chatSpectatorsMayPost,
     },
   if (draft.inviteUserIds.isNotEmpty) 'inviteUserIds': draft.inviteUserIds,
 };

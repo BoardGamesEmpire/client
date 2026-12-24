@@ -27,6 +27,17 @@ String? voteThresholdLabel(EventsLocalizations l10n, VoteThresholdType type) =>
       VoteThresholdType.unknown => null,
     };
 
+/// Whose answer to the invite lets them read, or post in, the event's chat
+/// (#1179). Each reads on its own, without its place in the menu.
+String? chatAccessLabel(EventsLocalizations l10n, EventChatAccess level) =>
+    switch (level) {
+      EventChatAccess.allAttendees => l10n.chatAccessAllAttendees,
+      EventChatAccess.responded => l10n.chatAccessResponded,
+      EventChatAccess.maybeOrAttending => l10n.chatAccessMaybeOrAttending,
+      EventChatAccess.attending => l10n.chatAccessAttending,
+      EventChatAccess.unknown => null,
+    };
+
 /// How many people must vote on a game before the result counts.
 String? voteQuorumLabel(EventsLocalizations l10n, VoteQuorumType type) =>
     switch (type) {

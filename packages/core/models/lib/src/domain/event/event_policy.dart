@@ -1,5 +1,6 @@
 import 'package:freezed_annotation/freezed_annotation.dart';
 
+import 'package:models/src/domain/event/event_chat_access.dart';
 import 'package:models/src/domain/event/game_addition_mode.dart';
 import 'package:models/src/domain/event/interested_weight.dart';
 import 'package:models/src/domain/event/occurrence_override_scope.dart';
@@ -23,6 +24,14 @@ part 'event_policy.freezed.dart';
 /// nullable because not every read carries them. Null means this read did not
 /// carry the list, so it says nothing about what is allowed; it never means "no
 /// restriction". An empty list is a list the read carried.
+///
+/// ## The chat settings
+///
+/// [chatEnabled], [chatReadAccess], [chatPostAccess] and
+/// [chatSpectatorsMayPost] are nullable because a server without event chat
+/// serves none of them (#1179). Null means the server didn't send it, never
+/// that it is off or at its default. A server with chat sends them with every
+/// policy, a list row's included.
 ///
 /// ## What is deliberately not here
 ///
@@ -92,5 +101,17 @@ abstract class EventPolicy with _$EventPolicy {
     /// How long a nomination stays open for votes, in hours. Null means the
     /// host closes it by hand.
     int? votingWindowHours,
+
+    /// Whether the event has a chat.
+    bool? chatEnabled,
+
+    /// Who may read the chat.
+    EventChatAccess? chatReadAccess,
+
+    /// Who may post in the chat. Never wider than [chatReadAccess].
+    EventChatAccess? chatPostAccess,
+
+    /// Whether spectators may post, where their answer lets them.
+    bool? chatSpectatorsMayPost,
   }) = _EventPolicy;
 }
