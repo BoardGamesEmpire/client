@@ -677,6 +677,58 @@ void main() {
       expect(bloc.state, const EditEventFailed(EditEventFailure.refused));
     });
 
+    // The refusal was about the level sent then. Anything else leaves who
+    // posts as the other device set it.
+    for (final (name, next, sent) in [
+      (
+        'put back as it was sends no level',
+        EventChatAccess.allAttendees,
+        null,
+      ),
+      (
+        'widened again goes alone',
+        EventChatAccess.responded,
+        EventPolicyUpdate(
+          allowMemberInvites: false,
+          chatReadAccess: EventChatAccess.responded,
+        ),
+      ),
+      (
+        'narrowed further still takes who posts',
+        EventChatAccess.attending,
+        EventPolicyUpdate(
+          allowMemberInvites: false,
+          chatReadAccess: EventChatAccess.attending,
+          chatPostAccess: EventChatAccess.attending,
+        ),
+      ),
+    ]) {
+      test('who reads, refused, then $name', () async {
+        final remote = serving(policy: (_) => throw postWider);
+        final bloc = build(remote, policy: stored(EventChatAccess.attending));
+        addTearDown(bloc.close);
+
+        bloc.add(
+          EditEventSubmitted(
+            chat(EventChatAccess.maybeOrAttending, EventChatAccess.attending),
+          ),
+        );
+        await pumpEventQueue();
+        final values = chat(next, EventChatAccess.attending);
+        bloc.add(
+          EditEventSubmitted(
+            _values(rules: values.rules!.copyWith(allowMemberInvites: false)),
+          ),
+        );
+        await pumpEventQueue();
+
+        expect(
+          remote.eventEdits.last.policy,
+          sent ?? EventPolicyUpdate(allowMemberInvites: false),
+        );
+      });
+    }
+
     test('who posts sent alone never takes the old read level', () async {
       final remote = serving(policy: (_) => throw postWider);
       final bloc = build(remote, policy: stored(EventChatAccess.allAttendees));
