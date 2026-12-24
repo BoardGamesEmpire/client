@@ -23,8 +23,7 @@ class FakeGamesRemote implements GamesRemoteDataSource {
   )?
   onSearch;
   Future<GameImportReceipt> Function(
-    String gatewayId,
-    String externalId,
+    List<ImportGame> games,
     String correlationId,
   )?
   onStartImport;
@@ -44,7 +43,8 @@ class FakeGamesRemote implements GamesRemoteDataSource {
   /// The games every [startImport] was asked for, in order.
   final List<List<ImportGame>> startedGames = [];
 
-  /// The expansions every [startImport] was asked to import with, in order.
+  /// The expansions of every game every [startImport] was asked for, in
+  /// order: one entry a game.
   final List<List<String>> importedExpansions = [];
 
   @override
@@ -145,15 +145,12 @@ class FakeGamesRemote implements GamesRemoteDataSource {
     required String correlationId,
   }) {
     startedGames.add(games);
-    final ImportGame(:gatewayId, :externalId, :expansionExternalIds) =
-        games.single;
-    importedExpansions.add(expansionExternalIds);
-    calls.add('startImport($gatewayId/$externalId $correlationId)');
-    return _run(onStartImport, 'startImport')(
-      gatewayId,
-      externalId,
-      correlationId,
-    );
+    importedExpansions.addAll(games.map((game) => game.expansionExternalIds));
+    final named = games
+        .map((game) => '${game.gatewayId}/${game.externalId}')
+        .join(',');
+    calls.add('startImport($named $correlationId)');
+    return _run(onStartImport, 'startImport')(games, correlationId);
   }
 
   @override

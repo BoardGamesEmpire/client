@@ -89,22 +89,33 @@ void main() {
       )
       .data;
 
-  testWidgets('counts the picks against the limit', (tester) async {
+  testWidgets('counts the picks, with no limit', (tester) async {
     await showBar(tester);
     expect(
       tester.widget<Text>(find.byKey(ImportPicksBar.countKey)).data,
-      '0 of 10 picked',
+      '0 picked',
     );
 
     await pick(tester, 3);
 
     expect(
       tester.widget<Text>(find.byKey(ImportPicksBar.countKey)).data,
-      '3 of 10 picked',
+      '3 picked',
     );
     expect(
       textOf(tester, find.byKey(ImportPicksBar.importKey)),
       'Import 3 games',
+    );
+
+    await pick(tester, 9);
+
+    expect(
+      tester.widget<Text>(find.byKey(ImportPicksBar.countKey)).data,
+      '12 picked',
+    );
+    expect(
+      textOf(tester, find.byKey(ImportPicksBar.importKey)),
+      'Import 12 games',
     );
   });
 
@@ -219,30 +230,5 @@ void main() {
 
     expect(cancels, 1);
     expect(picks.state, const ImportPicksState());
-  });
-
-  testWidgets('the limit note is a live region', (tester) async {
-    final handle = tester.ensureSemantics();
-    await showBar(tester);
-    await pick(tester, ImportPicksCubit.maxPicks - 1);
-    expect(find.byKey(ImportPicksBar.limitNoteKey), findsNothing);
-
-    await pick(tester, 1);
-
-    final note = find.byKey(ImportPicksBar.limitNoteKey);
-    expect(note, findsOneWidget);
-    expect(
-      tester.getSemantics(note),
-      isSemantics(
-        label: 'Up to 10 games can be imported at once.',
-        isLiveRegion: true,
-      ),
-    );
-
-    // Unpicking one makes room, and the note goes.
-    picks.toggle(pickable('x_0'));
-    await tester.pumpAndSettle();
-    expect(note, findsNothing);
-    handle.dispose();
   });
 }

@@ -25,6 +25,7 @@ export 'src/home/newest_games_cubit.dart';
 export 'src/home/newest_games_section.dart';
 export 'src/home/something_to_play_cubit.dart';
 export 'src/home/something_to_play_section.dart';
+export 'src/import/game_import_press.dart' show GameImportPress;
 export 'src/quick_look/game_quick_look.dart'
     show GameQuickLook, showGameQuickLook;
 export 'src/quick_look/game_quick_look_seed.dart';

@@ -256,7 +256,6 @@ void main() {
     Future<void> pumpRow(
       WidgetTester tester, {
       bool? picked,
-      String? pickHint,
       VoidCallback? onTap,
     }) => tester.pumpWidget(
       catalogApp(
@@ -264,7 +263,6 @@ void main() {
           body: CatalogGameRow(
             title: 'Wingspan',
             picked: picked,
-            pickHint: pickHint,
             onTap: onTap ?? () {},
           ),
         ),
@@ -322,21 +320,6 @@ void main() {
       handle.dispose();
     });
 
-    testWidgets("a pick hint is the row's hint", (tester) async {
-      final handle = tester.ensureSemantics();
-      await pumpRow(
-        tester,
-        picked: false,
-        pickHint: 'Up to 10 games can be imported at once',
-      );
-
-      expect(
-        tester.getSemantics(find.text('Wingspan')).getSemanticsData().hint,
-        'Up to 10 games can be imported at once',
-      );
-      handle.dispose();
-    });
-
     testWidgets("a tap on the checkbox is the row's tap, and takes no focus "
         'stop of its own', (tester) async {
       var taps = 0;
@@ -371,22 +354,16 @@ void main() {
       }
     });
 
-    testWidgets('an unpicked row at the limit is one enabled node with its '
-        'hint, a Tab stop, and its checkbox not drawn disabled', (
+    testWidgets('an unpicked row is one enabled node, a Tab stop, and its '
+        'checkbox not drawn disabled', (
       tester,
     ) async {
       final handle = tester.ensureSemantics();
       var taps = 0;
-      await pumpRow(
-        tester,
-        picked: false,
-        pickHint: 'Up to 10 games can be imported at once',
-        onTap: () => taps++,
-      );
+      await pumpRow(tester, picked: false, onTap: () => taps++);
 
       final row = tester.getSemantics(find.text('Wingspan'));
       final data = row.getSemanticsData();
-      expect(data.hint, 'Up to 10 games can be imported at once');
       expect(data.flagsCollection.isChecked, CheckedState.isFalse);
       expect(data.flagsCollection.isEnabled, Tristate.isTrue);
       // Focusable: a focused state (none would mean no focus at all).

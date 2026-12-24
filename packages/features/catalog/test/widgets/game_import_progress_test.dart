@@ -84,6 +84,9 @@ void main() {
     bool reveal = true,
     double above = 0,
     bool opens = true,
+    bool offersCheckAgain = true,
+    bool offersTryAgain = true,
+    GameImportPress? press,
     Map<String, String> titles = const {},
   }) => BlocProvider<GameImportBloc>.value(
     value: bloc,
@@ -101,6 +104,9 @@ void main() {
               announce: announce,
               openWhenImported: openWhenImported,
               reveal: reveal,
+              offersCheckAgain: offersCheckAgain,
+              offersTryAgain: offersTryAgain,
+              press: press,
               onImported: opens ? (_, gameId) => imported.add(gameId) : null,
             ),
             if (above > 0) SizedBox(height: above),
@@ -1209,6 +1215,51 @@ void main() {
       ),
       findsOneWidget,
     );
+  });
+
+  // A host that offers Check again or Try again for several imports itself
+  // turns the import's own off (#1047).
+  testWidgets('offersTryAgain false draws no Try again', (tester) async {
+    startAt(
+      const GameImportFailed(failure: GameImportFailure.dataGateway),
+    );
+    await tester.pumpWidget(catalogApp(host(offersTryAgain: false)));
+
+    expect(tryAgain, findsNothing);
+    expect(banner, findsOneWidget);
+  });
+
+  testWidgets('offersCheckAgain false draws no Check again, nor an inert one '
+      'while a press the host recorded polls, and keeps its Open', (
+    tester,
+  ) async {
+    final press = GameImportPress();
+    startAt(
+      const GameImportStillRunning(jobs: [_requested], gameId: 'g1'),
+    );
+    await tester.pumpWidget(
+      catalogApp(host(offersCheckAgain: false, press: press)),
+    );
+    expect(checkAgain, findsNothing);
+    expect(find.byKey(GameImportProgress.openKey), findsOneWidget);
+
+    press.checkingAgain('g1');
+    await move(tester, const GameImportInProgress(running: true));
+
+    expect(checkAgain, findsNothing);
+    expect(find.byKey(GameImportProgress.openKey), findsOneWidget);
+  });
+
+  testWidgets('a press the host recorded opens nothing where nothing opens', (
+    tester,
+  ) async {
+    final press = GameImportPress()..checkingAgain('g1');
+    startAt(const GameImportInProgress(running: true));
+    await tester.pumpWidget(
+      catalogApp(host(offersCheckAgain: false, press: press, opens: false)),
+    );
+
+    expect(find.byKey(GameImportProgress.openKey), findsNothing);
   });
 
   testWidgets('autofocus focuses the status', (tester) async {

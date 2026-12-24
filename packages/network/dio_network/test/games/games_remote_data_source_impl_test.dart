@@ -1651,6 +1651,44 @@ void main() {
       expect(job.gatewayId, 'dg_bgg');
     });
 
+    test("fetchImport reads a requested job's chosen expansions, and none "
+        'where the server leaves them out', () async {
+      for (final (wire, read) in <(Object?, List<String>)>[
+        (['927', '928'], ['927', '928']),
+        (<String>[], <String>[]),
+        (null, <String>[]),
+      ]) {
+        final remote = answering(
+          _batchBody(jobs: [_jobRow()..['requestedExpansions'] = wire]),
+        );
+
+        final job = (await remote.fetchImport(_batch)).jobs.single;
+
+        expect(job.requestedExpansions, read, reason: '$wire');
+      }
+      final remote = answering(
+        _batchBody(jobs: [_jobRow()..remove('requestedExpansions')]),
+      );
+      final job = (await remote.fetchImport(_batch)).jobs.single;
+      expect(job.requestedExpansions, isEmpty);
+    });
+
+    test('a chosen expansion that is not a string makes the answer '
+        'permanent', () async {
+      final remote = answering(
+        _batchBody(
+          jobs: [
+            _jobRow()..['requestedExpansions'] = [927],
+          ],
+        ),
+      );
+
+      await expectLater(
+        () => remote.fetchImport(_batch),
+        throwsA(isA<GamesRemotePermanentException>()),
+      );
+    });
+
     test('fetchImports leaves out a batch whose job has no '
         'DataGateway', () async {
       final remote = answering(
@@ -1666,6 +1704,59 @@ void main() {
 
       expect(batches, hasLength(1));
       expect(batches.single.jobs.single.gatewayId, 'dg_bgg');
+    });
+
+    test('too many games is a refusal of its own, with the most the server '
+        'takes', () async {
+      for (final (fields, max) in <(Object?, int)>[
+        ({'max': 1000, 'requested': 1200}, 1000),
+        ({'max': 500, 'requested': 501}, 500),
+        (null, 1000),
+        ({'requested': 1200}, 1000),
+        ({'max': '500'}, 1000),
+        ({'max': 0}, 1000),
+      ]) {
+        final remote = answering(
+          jsonEncode({
+            'statusCode': 400,
+            'message': 'Too many games in one import.',
+            'error': 'Bad Request',
+            'code': 'IMPORT_TOO_MANY_GAMES',
+            'fields': ?fields,
+          }),
+          status: 400,
+        );
+
+        await expectLater(
+          () => start(remote),
+          throwsA(
+            isA<GamesImportTooLargeException>()
+                .having((e) => e.max, 'max', max)
+                .having((e) => e.statusCode, 'statusCode', 400),
+          ),
+          reason: '$fields',
+        );
+      }
+    });
+
+    test('any other 400 stays permanent', () async {
+      for (final code in <String?>[null, 'SOMETHING_ELSE']) {
+        final remote = answering(
+          jsonEncode({
+            'statusCode': 400,
+            'message': 'Bad request.',
+            'error': 'Bad Request',
+            'code': ?code,
+          }),
+          status: 400,
+        );
+
+        await expectLater(
+          () => start(remote),
+          throwsA(isA<GamesRemotePermanentException>()),
+          reason: '$code',
+        );
+      }
     });
 
     test('a reused correlation id is permanent', () async {

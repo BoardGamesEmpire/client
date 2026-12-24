@@ -134,9 +134,7 @@ import 'package:ui_tokens/ui_tokens.dart';
 ///
 /// The picks are the screen's ([ImportPicksCubit]), kept across searches and
 /// filters while it is open: a result a later search finds again shows
-/// picked. At most [ImportPicksCubit.maxPicks] can be picked. At the limit,
-/// an unpicked result keeps its tap, which does nothing, and says why as its
-/// hint, and the bar says it too.
+/// picked. There is no limit to how many can be picked (#1047).
 ///
 /// While selecting, a bar ends the page's footer ([ImportPicksBar]): the
 /// count, Import, Clear and Cancel. The footer is always built, so the
@@ -145,16 +143,17 @@ import 'package:ui_tokens/ui_tokens.dart';
 /// drops the picks, and gives focus to Select, wherever it was. Picking is
 /// no write, so all of it works offline.
 ///
-/// The bar's Import opens the picks in a pop-up ([showImportPicksPopup]):
-/// every pick, whichever search found it, with its expansions to tick where
-/// the session may ask the DataGateways, read as the pop-up opens, as a
-/// quick look's import reads it. The pop-up imports them all and follows
-/// each import until it is closed. Closed before its Import was pressed, it
-/// changes nothing: the picks, and what was ticked for each, are there when
-/// it opens again. Closed after, the picks are dropped and Select mode
-/// ends, and each game the server holds by then shows as one it holds: its
-/// row opens the game's quick look. A game's Open in the pop-up goes
-/// through [onOpen], as a quick look's does.
+/// The bar's Import opens the picks in a pop-up ([showImportPicksPopup]): every
+/// pick, whichever search found it, with its expansions to tick where the
+/// session may ask the DataGateways, read as the pop-up opens, or, past ten
+/// picks, as each game's section is first unfolded (#1047). The pop-up imports
+/// them all and follows each import until it is closed. Closed before its
+/// Import was pressed, it changes nothing: the picks, and what was ticked for
+/// each, are there when it opens again, as it does after an import refused for
+/// too many games. Closed after an import, the picks are dropped and Select
+/// mode ends, and each game the server holds by then shows as one it holds: its
+/// row opens the game's quick look. A game's Open in the pop-up goes through
+/// [onOpen], as a quick look's does.
 class GameSearchScreen extends StatelessWidget {
   const GameSearchScreen({
     required this.remote,
@@ -1105,10 +1104,8 @@ class _GameSearchPageState extends State<_GameSearchPage> {
   }
 
   /// A DataGateway's result. In Select mode, one the server doesn't hold is
-  /// picked by its tap, and shows whether it is (#595). At the limit, an
-  /// unpicked one keeps its tap, which then does nothing, and its hint says
-  /// why: it is never drawn disabled, so it stays a stop the keyboard
-  /// reaches. One the server holds opens its quick look, in Select mode too,
+  /// picked by its tap, and shows whether it is (#595). One the server holds
+  /// opens its quick look, in Select mode too,
   /// unless it was picked before the server came to hold it: that one shows
   /// picked, and its tap unpicks it, after which it is a held row like any
   /// other.
@@ -1134,11 +1131,6 @@ class _GameSearchPageState extends State<_GameSearchPage> {
       ],
       summary: summary == null || summary.isEmpty ? null : summary,
       picked: pickable ? picked : null,
-      pickHint: pickable && !picked && picks.atLimit
-          ? GameCatalogLocalizations.of(
-              context,
-            ).catalogPicksLimit(ImportPicksCubit.maxPicks)
-          : null,
       onTap: pickable
           ? () => picksCubit.toggle(result)
           : () => _openSourceHit(result),

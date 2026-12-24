@@ -1,12 +1,13 @@
 import 'package:equatable/equatable.dart';
 import 'package:game_catalog/src/bloc/game_search_state.dart';
+import 'package:game_catalog/src/import/import_batch_views.dart';
 
 /// Which game a pick is: its DataGateway, and its id in that DataGateway.
 ///
 /// Picks are identified by this, not by the [GameSearchSourceHit] object, so
 /// a later search that finds the same game as a new instance still finds its
 /// pick (#595).
-typedef ImportPickKey = ({String gatewayId, String externalId});
+typedef ImportPickKey = ImportGameKey;
 
 extension ImportPickKeyOf on GameSearchSourceHit {
   /// The pick this result stands for.
@@ -14,10 +15,12 @@ extension ImportPickKeyOf on GameSearchSourceHit {
       (gatewayId: source.id, externalId: hit.externalId);
 }
 
-/// How many games can be picked at once: ten starts, plus retries, stay under
-/// the server's 20 requests a route a minute (#595). So do the ten reads of
-/// their expansions, as no game's are read twice: see `ImportPicksCubit`.
-const int maxImportPicks = 10;
+/// With more games than this, an import's sections start folded, and a
+/// picked game's expansions are read only once its section is unfolded
+/// (#1047). Any number of games can be picked: they are imported by one
+/// request, but each game's expansions are a read of their own, which the
+/// server allows 20 of a minute.
+const int sectionsOpenUpTo = 10;
 
 /// The Select mode of the search screen and what it has picked (#595).
 final class ImportPicksState extends Equatable {
@@ -33,7 +36,8 @@ final class ImportPicksState extends Equatable {
   /// The picked results, in the order they were picked.
   final List<GameSearchSourceHit> picks;
 
-  /// The pop-up's sections the user folded.
+  /// The pop-up's folded sections: those the user folded, and those folded
+  /// unread as the pop-up opened, past [sectionsOpenUpTo] games.
   final Set<ImportPickKey> folded;
 
   /// Whether [hit], or an instance of the same game, is picked.
@@ -41,9 +45,6 @@ final class ImportPicksState extends Equatable {
     final key = hit.pickKey;
     return picks.any((pick) => pick.pickKey == key);
   }
-
-  /// Whether no more games can be picked.
-  bool get atLimit => picks.length >= maxImportPicks;
 
   @override
   List<Object?> get props => [selecting, picks, folded];

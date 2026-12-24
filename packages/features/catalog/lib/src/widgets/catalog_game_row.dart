@@ -46,7 +46,6 @@ class CatalogGameRow extends StatelessWidget {
     this.summary,
     this.expansions,
     this.picked,
-    this.pickHint,
     super.key,
   }) : assert(
          picked == null || onTap != null,
@@ -91,17 +90,7 @@ class CatalogGameRow extends StatelessWidget {
   /// Whether the game is picked, in a list whose games can be picked: a
   /// checkbox at the tile's end, and the row's node checked or unchecked.
   /// Null for a row that can't be picked, with neither (#595).
-  ///
-  /// The caller keeps [onTap] set on every pickable row, at the pick limit
-  /// too, where its toggle changes nothing: the row is never drawn disabled
-  /// for the limit. The limit is said by [pickHint] and a note beside the
-  /// list, so the row stays a focus stop a keyboard reaches.
   final bool? picked;
-
-  /// A hint on the row's node, such as why it can't be picked now ("Up to
-  /// 10 games can be imported at once"). Spoken, not drawn: the caller shows
-  /// the reason elsewhere (#595).
-  final String? pickHint;
 
   // The list's width, taken outside a nested row's indent and the expansions
   // control, so that the rows of a list stack together.
@@ -124,11 +113,10 @@ class CatalogGameRow extends StatelessWidget {
     final tile = BgeOutlinedRow(
       child: BgeExpansionsRow(
         expansions: expansions,
-        // The checked state and the hint go on the tile's node, inside the
-        // row's merge, so the row stays one node (#595).
+        // The checked state goes on the tile's node, inside the row's
+        // merge, so the row stays one node (#595).
         builder: (context, focusNode) => Semantics(
           checked: picked,
-          hint: pickHint,
           child: BgeRowFocusRing(
             focusNode: focusNode,
             focusOnTap: true,
@@ -210,8 +198,8 @@ class CatalogGameRow extends StatelessWidget {
 
 /// The checkbox a pickable row draws at its end (#595): its state, drawn
 /// only. A press on it falls through to the row's tile, it is no focus
-/// stop, and the row's node speaks its state. Always drawn as enabled: the
-/// row is never disabled for the pick limit, so nothing here says it is.
+/// stop, and the row's node speaks its state. Always drawn as enabled: a row
+/// that can be picked is never disabled.
 ///
 /// It takes only the room it draws in. The row is the target, so the
 /// checkbox needs no target of its own, and the 48dp one a checkbox pads

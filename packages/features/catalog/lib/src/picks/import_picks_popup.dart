@@ -1,19 +1,21 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:game_catalog/l10n/game_catalog_localizations.dart';
-import 'package:game_catalog/src/bloc/game_import_bloc.dart';
-import 'package:game_catalog/src/bloc/game_import_event.dart';
-import 'package:game_catalog/src/bloc/game_import_state.dart';
+import 'package:game_catalog/src/bloc/game_search_state.dart';
 import 'package:game_catalog/src/expansions/expansion_checklist.dart';
 import 'package:game_catalog/src/expansions/expansion_checklist_cubit.dart';
 import 'package:game_catalog/src/expansions/expansion_checklist_state.dart';
-import 'package:game_catalog/src/import/import_batch_list_poller.dart';
+import 'package:game_catalog/src/import/game_import_group.dart';
+import 'package:game_catalog/src/import/import_batch_poller.dart';
 import 'package:game_catalog/src/picks/import_picks_cubit.dart';
 import 'package:game_catalog/src/picks/import_picks_state.dart';
 import 'package:game_catalog/src/widgets/catalog_fold_section.dart';
-import 'package:game_catalog/src/widgets/game_import_progress.dart';
+import 'package:game_catalog/src/widgets/game_import_group_footer.dart';
+import 'package:game_catalog/src/widgets/game_import_group_sections.dart';
+import 'package:models/domain.dart';
 import 'package:network_interface/network_interface.dart';
 import 'package:ui/ui.dart';
 import 'package:ui_tokens/ui_tokens.dart';
@@ -22,12 +24,13 @@ import 'package:ui_tokens/ui_tokens.dart';
 /// (#595), through [showBgePopup]: a sheet on a phone and a dialog on a wider
 /// window, on the root navigator. See [ImportPicksPopup] for what it shows.
 ///
-/// It lists [picks]' games as they are when it opens.
-/// [mayChooseExpansions] is whether the session may ask the DataGateways,
-/// read by the caller as the pop-up opens: with it each game has its
-/// checklist of expansions, [picks]' own, so one ticked here is still ticked
-/// when the pop-up opens again. [sourceNames] names the DataGateways for
-/// those checklists.
+/// It lists [picks]' games as they are when it opens, and first has [picks]
+/// fold the unread ones where there are many
+/// ([ImportPicksCubit.foldUnread]). [mayChooseExpansions] is whether the
+/// session may ask the DataGateways, read by the caller as the pop-up opens:
+/// with it each game has its checklist of expansions, [picks]' own, so one
+/// ticked here is still ticked when the pop-up opens again. [sourceNames]
+/// names the DataGateways for those checklists.
 ///
 /// [onOpen] opens a game an import has made, from the pop-up's context: the
 /// page arrives over the pop-up, which removes itself once it has. Null
@@ -48,22 +51,25 @@ Future<void> showImportPicksPopup(
   required Map<String, String> sourceNames,
   required void Function(BuildContext popup, String gameId)? onOpen,
   required void Function(Map<ImportPickKey, String> importedGameIds) onFinished,
-  ImportBatchListPoller Function()? newPoller,
-}) => showBgePopup<void>(
-  context,
-  semanticLabel: GameCatalogLocalizations.of(
+  ImportBatchPoller Function()? newPoller,
+}) {
+  picks.foldUnread();
+  return showBgePopup<void>(
     context,
-  ).catalogPicksPopupLabel(picks.state.picks.length),
-  builder: (_) => ImportPicksPopup(
-    picks: picks,
-    remote: remote,
-    mayChooseExpansions: mayChooseExpansions,
-    sourceNames: sourceNames,
-    onOpen: onOpen,
-    onFinished: onFinished,
-    newPoller: newPoller,
-  ),
-);
+    semanticLabel: GameCatalogLocalizations.of(
+      context,
+    ).catalogPicksPopupLabel(picks.state.picks.length),
+    builder: (_) => ImportPicksPopup(
+      picks: picks,
+      remote: remote,
+      mayChooseExpansions: mayChooseExpansions,
+      sourceNames: sourceNames,
+      onOpen: onOpen,
+      onFinished: onFinished,
+      newPoller: newPoller,
+    ),
+  );
+}
 
 /// The games picked on the search screen, each under a heading of its own,
 /// with one button that imports them all, and then how each import goes
@@ -85,6 +91,11 @@ Future<void> showImportPicksPopup(
 /// expansions, folds it and moves to the next. A screen reader hears the
 /// heading with how many expansions it lists, once they have been read.
 ///
+/// With more than [sectionsOpenUpTo] games the sections start folded
+/// instead, and a game's checklist is asked for, and so read, only once its
+/// section is first unfolded (#1047). Until then its heading says its title
+/// alone, and it imports without expansions.
+///
 /// The checklists and the folds are the [ImportPicksCubit]'s, so they are
 /// there again, with nothing read again, when a pop-up closed before Import
 /// opens again.
@@ -101,54 +112,37 @@ Future<void> showImportPicksPopup(
 ///
 /// ## Importing
 ///
-/// Import starts one import for each game, with the expansions ticked under
-/// it and a correlation id of its own, and each section becomes that game's
-/// [GameImportProgress], unfolded, the list back at its first game. Every
-/// import is followed through one [ImportBatchListPoller], so ten games cost
-/// the one list request every four seconds that one costs.
+/// Import sends every game, with the expansions ticked under it, in one
+/// request, and the games are followed as one batch ([GameImportGroup],
+/// #1047). Each section becomes its game's progress
+/// ([GameImportGroupSections]), unfolded, or folded with more than
+/// [sectionsOpenUpTo] games, the list back at its first game.
 ///
 /// **One summary says how the imports stand**, in the footer, where the
-/// button was: a banner, as the outcome of an action on a long list sits in
-/// the footer (STYLE_GUIDE §4). While any import runs it says how many
-/// games are done, in the neutral tone. Once all have ended it says how
-/// many were imported and how many weren't. It is the pop-up's one live
-/// region, so a screen reader hears one line a change, not one a game: each
-/// game's own status is quiet, and so is its failure's banner, which
-/// doesn't scroll itself into view either. So the list stays where the user
-/// is reading, and the summary says an import has ended.
-///
-/// So the summary is also the one place an outcome is sure to be heard and
-/// seen, and it never calls a mixed end clean. It takes the success tone
-/// only when every game was imported with everything else in its import.
-/// Where a game was imported but another game of its import wasn't, an
-/// expansion chosen with it or a base game the server added, which failed,
-/// was cancelled, or was still running as the polls ran out, the summary is
-/// in the warning tone and says so in a second sentence, as it is where any
-/// game was left out: that game's own banner says it too, but quietly, and
-/// perhaps out of view.
-///
-/// The summary is pinned because a live region scrolled out of view isn't
-/// heard on Android, and the list is ten games long. It is in the footer,
-/// not in a band of its own over the list, because the footer is the one
-/// pinned place whose height is capped: at most half the pop-up, scrolling
-/// within itself past that, so at a large text size in a short window the
-/// list still has room. It takes focus as the button goes, in the button's
-/// place, and is no Tab stop: Tab goes on into the games.
-///
-/// A game counts as imported once its import is done with the server
-/// holding it ([GameImportState.heldGameId]), whatever became of the other
-/// games of its import; one that failed, was cancelled, or is still running
-/// when its polls ran out is not. That is when its section comes to offer
-/// Open, so the summary never counts a game as imported that its section
-/// doesn't offer. Trying one again, or checking one again, puts it back to
-/// running, and the summary follows: it says how many imports are done, and
-/// one being checked isn't, though its section goes on offering a game it
-/// already offered.
+/// button was, with Try again and Check again for them all
+/// ([GameImportGroupFooter]). It is the pop-up's one live region. It is
+/// pinned because a live region scrolled out of view isn't heard on Android,
+/// and the list is long. It is in the footer, not in a band of its own over
+/// the list, because the footer is the one pinned place whose height is
+/// capped: at most half the pop-up, scrolling within itself past that, so at
+/// a large text size in a short window the list still has room. It takes
+/// focus as the button goes, in the button's place, and is no Tab stop: Tab
+/// goes on into the games.
 ///
 /// **Nothing opens by itself**: with several games there is no one page to
 /// open. Each game imported offers Open, which opens its page over the
 /// pop-up, and the pop-up removes itself once the page has arrived. A press
 /// while a page is on its way opens no second one.
+///
+/// ## Too many games
+///
+/// The server takes at most so many games in one import, the expansions
+/// chosen with them counted too. Refused for more, the pop-up goes back to
+/// choosing, with its games, folds and ticks, and says so in a banner above
+/// Import, until the next press or a change of picks or ticks, which edits
+/// what was refused (STYLE_GUIDE §4). A fold leaves it. The banner takes the
+/// focus, and hands it on to Import where it goes while holding it. Nothing
+/// was imported, so closing then changes nothing either.
 ///
 /// ## Leaving
 ///
@@ -156,10 +150,9 @@ Future<void> showImportPicksPopup(
 /// closed, dropped by the router, or removed under a game's page. Each
 /// completes the route's `popped`, which is what this listens to: a route
 /// on its way out stays mounted through its exit, and polls left running
-/// until `dispose` would be sent for a pop-up nobody can see. Every import's
-/// bloc closes first, and then the poller, so no bloc reads from a closed
-/// poller. A request still out then ends without a word: a closed bloc drops
-/// its answer or its failure. The server finishes the imports anyway.
+/// until `dispose` would be sent for a pop-up nobody can see. The group is
+/// closed there, and a request still out then ends without a word. The
+/// server finishes the imports anyway.
 ///
 /// Then, if Import was pressed, the caller hears which games the server
 /// holds so far ([onFinished]).
@@ -178,10 +171,11 @@ class ImportPicksPopup extends StatefulWidget {
   /// The Import button, pinned under the list until it is pressed.
   static const Key importKey = Key('import_picks_popup.import');
 
-  /// The summary of the imports, there once Import has been pressed.
-  static const Key summaryKey = Key('import_picks_popup.summary');
+  /// The banner saying the server takes fewer games at once.
+  static const Key tooManyKey = Key('import_picks_popup.too_many');
 
-  /// The section of the picked game [key], heading and all.
+  /// The section of the picked game [key], heading and all, while choosing.
+  /// Importing, it is [GameImportGroupSections.sectionKey].
   static Key sectionKey(ImportPickKey key) =>
       Key('import_picks_popup.section.${key.gatewayId}.${key.externalId}');
 
@@ -206,62 +200,56 @@ class ImportPicksPopup extends StatefulWidget {
   /// every game the server holds by then, by its pick.
   final void Function(Map<ImportPickKey, String> importedGameIds) onFinished;
 
-  /// Makes the poller the imports are followed through. Null makes one over
-  /// [remote].
-  final ImportBatchListPoller Function()? newPoller;
+  /// Makes the poller the imports are followed through. Null makes the
+  /// group's own.
+  final ImportBatchPoller Function()? newPoller;
 
   @override
   State<ImportPicksPopup> createState() => _ImportPicksPopupState();
 }
 
-/// One game the pop-up lists: a pick, as it was when the pop-up opened,
-/// with its expansions to choose from, or none where they aren't read.
-typedef _Listed = ({
-  ImportPickKey key,
-  String title,
-  ExpansionChecklistCubit? checklist,
-});
-
-/// One game's import, once Import has been pressed, with its expansions'
-/// titles as its checklist had them then, for the progress's rows, and the
-/// press its progress last took, kept while its section is folded.
-typedef _Import = ({
-  GameImportBloc bloc,
-  Map<String, String> titles,
-  GameImportPress press,
-});
-
-/// How the imports stand, for the summary: how many there are, how many are
-/// done, how many of those left their game on the server, and how many of
-/// those left it there without everything else in its import.
-typedef _Tally = ({int total, int done, int imported, int incomplete});
+/// One game the pop-up lists: a pick, as it was when the pop-up opened.
+typedef _Listed = ({ImportPickKey key, GameSearchSourceHit pick});
 
 class _ImportPicksPopupState extends State<ImportPicksPopup> {
   /// The games listed, in the order picked. Read once, as the pop-up opens:
-  /// what the pop-up lists and imports doesn't change under the user, and
-  /// the checklists are asked for only while their games are picked.
+  /// what the pop-up lists and imports doesn't change under the user.
   late final List<_Listed> _games;
 
-  /// What redraws the pop-up: the picks' folds and each checklist's ticks
-  /// while choosing, and each import's state after.
+  /// The checklist of each game asked for so far: every game's at once, or,
+  /// past [sectionsOpenUpTo] games, each as its section is first unfolded.
+  final Map<ImportPickKey, ExpansionChecklistCubit> _checklists = {};
+
+  /// What redraws the pop-up while choosing: the picks' folds and each
+  /// checklist's ticks.
   final List<StreamSubscription<Object?>> _subscriptions = [];
 
-  /// The imports, by game, once Import has been pressed.
-  Map<ImportPickKey, _Import>? _imports;
+  /// The imports, once Import has been pressed.
+  GameImportGroup? _group;
 
-  /// What the imports read their batches through.
-  ImportBatchListPoller? _poller;
+  /// What hears the imports refused for too many games.
+  StreamSubscription<GameImportGroupState>? _groupSubscription;
 
-  /// The games whose progress the user folded away. A section's fold while
-  /// choosing is the picks' own; every section starts open again as Import
-  /// turns it into its progress.
-  final Set<ImportPickKey> _foldedProgress = {};
+  /// The most games the server takes, while the banner says it.
+  int? _tooMany;
 
   /// The summary's focus node. It takes focus as Import goes, and is no
   /// Tab stop.
   final FocusNode _summaryFocus = FocusNode(
     debugLabel: 'ImportPicksPopup summary',
     skipTraversal: true,
+  );
+
+  /// The too-many banner's focus node. It takes focus as the summary goes,
+  /// and is no Tab stop.
+  final FocusNode _tooManyFocus = FocusNode(
+    debugLabel: 'ImportPicksPopup too many games',
+    skipTraversal: true,
+  );
+
+  /// Import's focus node. It takes focus as the too-many banner goes.
+  final FocusNode _importFocus = FocusNode(
+    debugLabel: 'ImportPicksPopup Import',
   );
 
   /// On the list's content, to find the scroll view it is in.
@@ -278,27 +266,61 @@ class _ImportPicksPopupState extends State<ImportPicksPopup> {
     super.initState();
     final picks = widget.picks;
     _games = [
-      for (final pick in picks.state.picks)
-        (
-          key: pick.pickKey,
-          title: pick.hit.title,
-          checklist: widget.mayChooseExpansions
-              ? picks.checklistFor(pick)
-              : null,
-        ),
+      for (final pick in picks.state.picks) (key: pick.pickKey, pick: pick),
     ];
-    _subscriptions.add(picks.stream.listen(_redraw));
+    var picked = picks.state.picks;
+    _subscriptions.add(
+      picks.stream.listen((state) {
+        // The banner was about the picks as they were.
+        if (!listEquals(state.picks, picked)) _retireTooMany();
+        picked = state.picks;
+        // A section unfolded since asks for its checklist.
+        if (_group == null) _askForShown();
+        _redraw(state);
+      }),
+    );
+    _askForShown();
+  }
+
+  /// Asks for the checklist of each game that shows one: every game's with no
+  /// more than [sectionsOpenUpTo], and otherwise those asked for before and
+  /// those unfolded.
+  void _askForShown() {
+    final picks = widget.picks;
+    if (!widget.mayChooseExpansions || picks.isClosed) return;
+    final many = _games.length > sectionsOpenUpTo;
     for (final game in _games) {
-      final checklist = game.checklist;
-      if (checklist != null) {
-        _subscriptions.add(
-          checklist.stream.listen((state) {
-            if (state is ExpansionChecklistRefused) _parkFocusFrom(game.key);
-            _redraw(state);
-          }),
-        );
+      if (_checklists.containsKey(game.key)) continue;
+      // Before the pick is looked up, which goes through them all: with any
+      // number of games, most are folded and unread.
+      if (many &&
+          picks.state.folded.contains(game.key) &&
+          !picks.hasChecklist(game.pick)) {
+        continue;
       }
+      if (!picks.state.isPicked(game.pick)) continue;
+      _ask(game);
     }
+  }
+
+  /// Asks the picks for [game]'s checklist, which reads its expansions the
+  /// first time, and follows it.
+  void _ask(_Listed game) {
+    final checklist = widget.picks.checklistFor(game.pick);
+    _checklists[game.key] = checklist;
+    var ticked = checklist.tickedIn(game.key.gatewayId);
+    _subscriptions.add(
+      checklist.stream.listen((state) {
+        if (state is ExpansionChecklistRefused) _parkFocusFrom(game.key);
+        // The banner counted the expansions too.
+        final now = checklist.tickedIn(game.key.gatewayId);
+        if (!listEquals(now, ticked)) _retireTooMany();
+        ticked = now;
+        _redraw(state);
+      }),
+    );
+    // Refused at once, by a grant already refused, before it could be heard.
+    if (checklist.state is ExpansionChecklistRefused) _parkFocusFrom(game.key);
   }
 
   @override
@@ -322,6 +344,8 @@ class _ImportPicksPopupState extends State<ImportPicksPopup> {
     // Already done, where the route left first.
     _stop();
     _summaryFocus.dispose();
+    _tooManyFocus.dispose();
+    _importFocus.dispose();
     super.dispose();
   }
 
@@ -330,7 +354,7 @@ class _ImportPicksPopupState extends State<ImportPicksPopup> {
   /// checklist, and focus would otherwise fall back to whatever the pop-up
   /// focused last. Called before the frame that takes it.
   void _parkFocusFrom(ImportPickKey key) {
-    if (!mounted || _imports != null) return;
+    if (!mounted || _group != null) return;
     final focused = FocusManager.instance.primaryFocus?.context;
     if (focused == null || !focused.mounted) return;
     final section = ImportPicksPopup.sectionKey(key);
@@ -341,6 +365,17 @@ class _ImportPicksPopupState extends State<ImportPicksPopup> {
     });
     if (!inside) return;
     FocusScope.of(context, createDependency: false).requestScopeFocus();
+  }
+
+  /// Takes the too-many banner down, the user having edited what it was
+  /// about. Focus on it goes to Import, or, where Import is disabled, to
+  /// what holds Import's place. Called before the frame that takes it.
+  void _retireTooMany() {
+    if (_tooMany == null) return;
+    if (_tooManyFocus.hasFocus) {
+      BgeFocusPark.orParked(_importFocus)?.requestFocus();
+    }
+    _tooMany = null;
   }
 
   void _redraw(Object? _) {
@@ -357,60 +392,81 @@ class _ImportPicksPopupState extends State<ImportPicksPopup> {
     }
     _subscriptions.clear();
 
-    final imports = _imports;
-    if (imports == null) return;
-    final imported = {
-      for (final MapEntry(:key, value: import) in imports.entries)
-        key: ?import.bloc.state.heldGameId,
-    };
-    // The blocs first: once closed, none reads its batch again.
-    for (final import in imports.values) {
-      unawaited(import.bloc.close());
-    }
-    _poller?.close();
+    final group = _group;
+    if (group == null) return;
+    final imported = group.heldGameIds;
+    _closeGroup();
     widget.onFinished(imported);
   }
 
-  /// Starts every game's import, and turns the sections into progress.
+  void _closeGroup() {
+    unawaited(_groupSubscription?.cancel());
+    _groupSubscription = null;
+    unawaited(_group?.close());
+  }
+
+  /// Starts every game's import, in one request, and turns the sections into
+  /// progress.
   void _start() {
-    if (_imports != null || _stopped) return;
-    final poller =
-        widget.newPoller?.call() ??
-        ImportBatchListPoller(remote: widget.remote);
-    final imports = <ImportPickKey, _Import>{};
-    for (final game in _games) {
-      final checklist = game.checklist;
-      final bloc = GameImportBloc(
-        remote: widget.remote,
-        gatewayId: game.key.gatewayId,
-        externalId: game.key.externalId,
-        // While a checklist loads, or after it failed, none are ticked.
-        expansionExternalIds:
-            checklist?.tickedIn(game.key.gatewayId) ?? const [],
-        readBatch: poller.read,
-      );
-      _subscriptions.add(bloc.stream.listen(_redraw));
-      bloc.add(const GameImportRequested());
-      imports[game.key] = (
-        bloc: bloc,
-        titles: checklist?.titlesByExternalId ?? const {},
-        press: GameImportPress(),
-      );
-    }
+    if (_group != null || _stopped) return;
+    final group = GameImportGroup(
+      remote: widget.remote,
+      games: [
+        for (final game in _games)
+          (
+            game: ImportGame(
+              gatewayId: game.key.gatewayId,
+              externalId: game.key.externalId,
+              // While a checklist loads, or after it failed, none are
+              // ticked.
+              expansionExternalIds:
+                  _checklists[game.key]?.tickedIn(game.key.gatewayId) ??
+                  const [],
+            ),
+            title: game.pick.hit.title,
+            // The titles of its expansions, as its checklist had them, for
+            // the progress's rows.
+            titlesByExternalId:
+                _checklists[game.key]?.titlesByExternalId ?? const {},
+          ),
+      ],
+      newPoller: widget.newPoller,
+    );
+    _groupSubscription = group.stream.listen(_onGroupState);
+    group.start();
     // What they would list isn't shown again, nor imported.
     widget.picks.dropWaitingReads();
     setState(() {
-      _poller = poller;
-      _imports = imports;
+      _group = group;
+      _tooMany = null;
     });
     // Once the frame that takes the button away is built: a request made
     // then wins over the pop-up's focus history, and the sections are as
     // tall as their progress.
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
+      // Refused already, where the server answered before the frame.
+      if (!mounted || !identical(_group, group)) return;
       _summaryFocus.requestFocus();
       final list = _listKey.currentContext;
       if (list != null) Scrollable.maybeOf(list)?.position.jumpTo(0);
+    });
+  }
+
+  /// Goes back to choosing where the server has refused the import for its
+  /// number of games: see "Too many games".
+  void _onGroupState(GameImportGroupState state) {
+    final max = state.tooManyMax;
+    if (max == null || !mounted || _stopped) return;
+    _closeGroup();
+    setState(() {
+      _group = null;
+      _tooMany = max;
+    });
+    // Those still waiting as the imports started were dropped, unread.
+    _checklists.removeWhere((_, checklist) => checklist.isClosed);
+    _askForShown();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _tooMany != null) _tooManyFocus.requestFocus();
     });
   }
 
@@ -428,59 +484,9 @@ class _ImportPicksPopupState extends State<ImportPicksPopup> {
   }
 
   void _setFolded(ImportPickKey key, {required bool folded}) {
-    if (_imports != null) {
-      setState(() {
-        if (folded) {
-          _foldedProgress.add(key);
-        } else {
-          _foldedProgress.remove(key);
-        }
-      });
-    } else if (!widget.picks.isClosed) {
-      // The pop-up hears of it from the picks, as it does of a fold made
-      // anywhere else.
-      widget.picks.setFolded(key, folded: folded);
-    }
-  }
-
-  /// Whether an import is under way in [state]: not yet done. One under way
-  /// isn't counted, whether or not the server holds its game yet, as its
-  /// section offers no Open until it is done.
-  static bool _runs(GameImportState state) =>
-      state is GameImportStarting || state is GameImportInProgress;
-
-  /// Whether [state] left its game on the server without everything else in
-  /// its import: another game of it failed or was cancelled, or was still
-  /// running as the polls ran out.
-  static bool _incomplete(GameImportState state) => switch (state) {
-    GameImportPartlyCompleted() => true,
-    GameImportStillRunning(:final gameId) => gameId != null,
-    GameImportStarting() ||
-    GameImportInProgress() ||
-    GameImportCompleted() ||
-    GameImportFailed() => false,
-  };
-
-  /// How the imports stand: how many there are, how many are done, how many
-  /// of those left their game on the server, and how many of those left it
-  /// there without everything else in its import.
-  static _Tally _tally(Map<ImportPickKey, _Import> imports) {
-    var done = 0;
-    var imported = 0;
-    var incomplete = 0;
-    for (final import in imports.values) {
-      final state = import.bloc.state;
-      if (_runs(state)) continue;
-      done++;
-      if (state.heldGameId != null) imported++;
-      if (_incomplete(state)) incomplete++;
-    }
-    return (
-      total: imports.length,
-      done: done,
-      imported: imported,
-      incomplete: incomplete,
-    );
+    // The pop-up hears of it from the picks, as it does of a fold made
+    // anywhere else.
+    if (!widget.picks.isClosed) widget.picks.setFolded(key, folded: folded);
   }
 
   /// How many expansions [checklist] lists, once it has been read.
@@ -498,10 +504,8 @@ class _ImportPicksPopupState extends State<ImportPicksPopup> {
   Widget build(BuildContext context) {
     final l10n = GameCatalogLocalizations.of(context);
     final tokens = BgeTokens.of(context);
-    final imports = _imports;
-    final folded = imports == null
-        ? widget.picks.state.folded
-        : _foldedProgress;
+    final group = _group;
+    final folded = widget.picks.state.folded;
     // How far the summary's ring reaches in from its box. The footer is
     // inset by that much less, and the button by that much more, so the
     // summary's banner starts where the list's words do.
@@ -543,17 +547,23 @@ class _ImportPicksPopupState extends State<ImportPicksPopup> {
                   style: Theme.of(context).textTheme.titleLarge,
                 ),
               ),
-              for (final game in _games)
-                KeyedSubtree(
-                  key: ImportPicksPopup.sectionKey(game.key),
-                  child: _section(
-                    context,
-                    l10n,
-                    tokens,
-                    game,
-                    folded: folded.contains(game.key),
+              if (group != null)
+                GameImportGroupSections(
+                  group: group,
+                  onOpen: widget.onOpen == null ? null : _open,
+                )
+              else
+                for (final game in _games)
+                  KeyedSubtree(
+                    key: ImportPicksPopup.sectionKey(game.key),
+                    child: _section(
+                      context,
+                      l10n,
+                      tokens,
+                      game,
+                      folded: folded.contains(game.key),
+                    ),
                   ),
-                ),
             ],
           ),
         ),
@@ -562,25 +572,70 @@ class _ImportPicksPopupState extends State<ImportPicksPopup> {
         child: SingleChildScrollView(
           // Never the route's primary scroll view, which is the list's.
           primary: false,
-          child: imports == null
-              ? Padding(
-                  padding: EdgeInsets.symmetric(horizontal: reach),
-                  child: Align(
-                    alignment: AlignmentDirectional.centerEnd,
-                    // As tall as the button, not as the footer's cap.
-                    heightFactor: 1,
-                    child: _importButton(context, l10n),
-                  ),
-                )
-              : _summary(context, l10n, tokens, reach, _tally(imports)),
+          child: group == null
+              ? _choosingFooter(context, l10n, tokens, reach)
+              : GameImportGroupFooter(
+                  group: group,
+                  summaryFocus: _summaryFocus,
+                ),
         ),
       ),
     );
   }
 
-  /// One game's section: its progress once Import has been pressed, its
-  /// checklist before then where there is one, and otherwise its title
-  /// alone.
+  /// What is pinned while choosing: Import, under the banner of an import
+  /// refused for its number of games.
+  Widget _choosingFooter(
+    BuildContext context,
+    GameCatalogLocalizations l10n,
+    BgeTokens tokens,
+    double reach,
+  ) => Column(
+    mainAxisSize: MainAxisSize.min,
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      if (_tooMany case final max?) _tooManyBanner(l10n, tokens, reach, max),
+      Padding(
+        padding: EdgeInsets.symmetric(horizontal: reach),
+        child: Align(
+          alignment: AlignmentDirectional.centerEnd,
+          // As tall as the button, not as the footer's cap.
+          heightFactor: 1,
+          child: _importButton(context, l10n),
+        ),
+      ),
+    ],
+  );
+
+  /// The error saying the server takes at most [max] games at once. One
+  /// focus node and one merged node, a live region, ringed while it has
+  /// focus from a keyboard, with the banner [reach] inside the ring.
+  Widget _tooManyBanner(
+    GameCatalogLocalizations l10n,
+    BgeTokens tokens,
+    double reach,
+    int max,
+  ) => BgeFocusRing(
+    // The banner's corners, out by the ring's reach.
+    borderRadius: BorderRadius.circular(tokens.radiusMd + reach),
+    builder: (context, onFocusChange) => MergeSemantics(
+      child: Focus(
+        focusNode: _tooManyFocus,
+        onFocusChange: onFocusChange,
+        child: Padding(
+          key: ImportPicksPopup.tooManyKey,
+          padding: EdgeInsets.all(reach),
+          child: BgeInlineBanner(
+            tone: BgeBannerTone.error,
+            message: l10n.catalogImportTooMany(max),
+          ),
+        ),
+      ),
+    ),
+  );
+
+  /// One game's section while choosing: its checklist where there is one, and
+  /// otherwise its title alone.
   Widget _section(
     BuildContext context,
     GameCatalogLocalizations l10n,
@@ -588,68 +643,42 @@ class _ImportPicksPopupState extends State<ImportPicksPopup> {
     _Listed game, {
     required bool folded,
   }) {
-    final import = _imports?[game.key];
-    final checklist = game.checklist;
+    final checklist = _checklists[game.key];
+    final title = game.pick.hit.title;
     final inset = EdgeInsets.symmetric(horizontal: tokens.spaceMd);
 
-    if (import != null) {
-      return CatalogFoldSection(
-        title: game.title,
-        folded: folded,
-        onFoldedChanged: (value) => _setFolded(game.key, folded: value),
-        child: Padding(
-          padding: inset.copyWith(bottom: tokens.spaceMd),
-          child: BlocProvider<GameImportBloc>.value(
-            value: import.bloc,
-            child: GameImportProgress(
-              requestedTitle: game.title,
-              titlesByExternalId: import.titles,
-              // Folding takes the progress down, with the import still
-              // running.
-              press: import.press,
-              // The summary says it, once for all the games, and stays in
-              // view: see "Importing".
-              announce: false,
-              reveal: false,
-              openWhenImported: false,
-              onImported: widget.onOpen == null ? null : _open,
-            ),
-          ),
-        ),
-      );
-    }
-
-    if (checklist == null || checklist.state is ExpansionChecklistRefused) {
+    if (!widget.mayChooseExpansions ||
+        checklist?.state is ExpansionChecklistRefused) {
       // As a fold's heading is drawn, with nothing to press.
       return ListTile(
-        title: Text(
-          game.title,
-          style: Theme.of(context).textTheme.titleSmall,
-        ),
+        title: Text(title, style: Theme.of(context).textTheme.titleSmall),
       );
     }
 
-    final count = _expansionCount(checklist);
+    // Not asked for yet: its section is folded, and unfolding it asks.
+    final count = checklist == null ? null : _expansionCount(checklist);
     return CatalogFoldSection(
-      title: game.title,
+      title: title,
       spokenTitle: count == null
           ? null
-          : l10n.catalogPicksSectionSpoken(game.title, count),
+          : l10n.catalogPicksSectionSpoken(title, count),
       folded: folded,
       onFoldedChanged: (value) => _setFolded(game.key, folded: value),
-      child: Padding(
-        padding: inset,
-        child: BlocProvider<ExpansionChecklistCubit>.value(
-          value: checklist,
-          child: ExpansionChecklist(
-            sourceNames: widget.sourceNames,
-            // The section's heading is the game's, and each Select all says
-            // whose expansions it ticks.
-            showHeading: false,
-            subject: game.title,
-          ),
-        ),
-      ),
+      child: checklist == null
+          ? const SizedBox.shrink()
+          : Padding(
+              padding: inset,
+              child: BlocProvider<ExpansionChecklistCubit>.value(
+                value: checklist,
+                child: ExpansionChecklist(
+                  sourceNames: widget.sourceNames,
+                  // The section's heading is the game's, and each Select all
+                  // says whose expansions it ticks.
+                  showHeading: false,
+                  subject: title,
+                ),
+              ),
+            ),
     );
   }
 
@@ -661,7 +690,8 @@ class _ImportPicksPopupState extends State<ImportPicksPopup> {
     final expansions = _games.fold<int>(
       0,
       (count, game) =>
-          count + (game.checklist?.tickedIn(game.key.gatewayId).length ?? 0),
+          count +
+          (_checklists[game.key]?.tickedIn(game.key.gatewayId).length ?? 0),
     );
     final label = expansions == 0
         ? l10n.catalogPicksImport(_games.length)
@@ -669,65 +699,11 @@ class _ImportPicksPopupState extends State<ImportPicksPopup> {
     return BgeOnlineOnly(
       child: FilledButton(
         key: ImportPicksPopup.importKey,
+        focusNode: _importFocus,
         onPressed: offline ? null : _start,
         // Where it wraps, as at a large text size, each line is centred in
         // the button's rounded ends rather than set against one of them.
         child: Text(label, textAlign: TextAlign.center),
-      ),
-    );
-  }
-
-  /// The summary: a banner, as the outcome of an action on a long list is
-  /// in a pinned footer, saying how many games are done while any import
-  /// runs, and then how many were imported, and whether any of those was
-  /// imported without everything else in its import. Its tone is said by
-  /// its icon and its words as well as its colour. One focus node and one
-  /// merged node, a live region, through every change, as an import's own
-  /// status is where it speaks for itself. Ringed while it has focus from a
-  /// keyboard, with the banner [reach] inside the ring.
-  Widget _summary(
-    BuildContext context,
-    GameCatalogLocalizations l10n,
-    BgeTokens tokens,
-    double reach,
-    _Tally tally,
-  ) {
-    final (:total, :done, :imported, :incomplete) = tally;
-    final BgeInlineBanner content;
-    if (done < total) {
-      content = BgeInlineBanner(
-        message: l10n.catalogPicksSummary(done, total),
-      );
-    } else {
-      final ended = l10n.catalogPicksSummaryEnded(imported, total - imported);
-      content = BgeInlineBanner(
-        // Success only for a clean end: every game imported, with everything
-        // else in its import. Otherwise the tone asks for a look, and
-        // doesn't say failure: a game left out, or another game of an
-        // import, may have failed or may still be running on the server.
-        tone: imported == total && incomplete == 0
-            ? BgeBannerTone.success
-            : BgeBannerTone.warning,
-        // A game imported without everything else in its import says so in
-        // its own section, but quietly here, and perhaps out of view: the
-        // summary is the one place it is heard.
-        message: incomplete == 0
-            ? ended
-            : l10n.catalogPicksSummaryEndedIncomplete(ended, incomplete),
-      );
-    }
-    return BgeFocusRing(
-      // The banner's corners, out by the ring's reach.
-      borderRadius: BorderRadius.circular(tokens.radiusMd + reach),
-      builder: (context, onFocusChange) => MergeSemantics(
-        child: Focus(
-          focusNode: _summaryFocus,
-          onFocusChange: onFocusChange,
-          child: KeyedSubtree(
-            key: ImportPicksPopup.summaryKey,
-            child: Padding(padding: EdgeInsets.all(reach), child: content),
-          ),
-        ),
       ),
     );
   }

@@ -783,7 +783,7 @@ void main() {
       // The first poll finds the game imported.
       remote
         ..onSearch = ((_, _, _) async => results)
-        ..onStartImport = ((_, _, correlationId) async => GameImportReceipt(
+        ..onStartImport = ((_, correlationId) async => GameImportReceipt(
           batchId: 'b1',
           jobs: const [
             ImportGameJob(
@@ -992,7 +992,7 @@ void main() {
       await show(tester, access: mayImport(), onOpen: (_, _) {});
       await search(tester, 'catan');
       await startSelecting(tester);
-      expect(barCount(tester), '0 of 10 picked');
+      expect(barCount(tester), '0 picked');
 
       await tester.tap(sourceRow('926'));
       await tester.pumpAndSettle();
@@ -1002,7 +1002,7 @@ void main() {
         rowNode(tester, 'Catan: Seafarers').flagsCollection.isChecked,
         CheckedState.isTrue,
       );
-      expect(barCount(tester), '1 of 10 picked');
+      expect(barCount(tester), '1 picked');
       expect(
         tester
             .getSemantics(find.byKey(ImportPicksBar.importKey))
@@ -1018,7 +1018,7 @@ void main() {
         rowNode(tester, 'Catan: Seafarers').flagsCollection.isChecked,
         CheckedState.isFalse,
       );
-      expect(barCount(tester), '0 of 10 picked');
+      expect(barCount(tester), '0 picked');
       handle.dispose();
     });
 
@@ -1039,7 +1039,7 @@ void main() {
 
       await search(tester, 'azul');
       expect(sourceRow('926'), findsNothing);
-      expect(barCount(tester), '1 of 10 picked');
+      expect(barCount(tester), '1 picked');
       expect(
         rowNode(tester, 'Azul').flagsCollection.isChecked,
         CheckedState.isFalse,
@@ -1051,45 +1051,7 @@ void main() {
         rowNode(tester, 'Catan: Seafarers').flagsCollection.isChecked,
         CheckedState.isTrue,
       );
-      expect(barCount(tester), '1 of 10 picked');
-      handle.dispose();
-    });
-
-    testWidgets("at the limit an unpicked row's tap does nothing and the note "
-        'shows', (tester) async {
-      final handle = tester.ensureSemantics();
-      remote.onSearch = (_, _, _) async => results;
-      await show(tester, access: mayImport(), onOpen: (_, _) {});
-      await search(tester, 'catan');
-      await startSelecting(tester);
-      final picks = picksOf(tester);
-      for (var n = 0; n < ImportPicksCubit.maxPicks; n++) {
-        picks.toggle(
-          GameSearchSourceHit(
-            source: const GameSearchSource(id: 'dg_bgg'),
-            hit: hit('seed_$n'),
-          ),
-        );
-      }
-      await tester.pumpAndSettle();
-      expect(barCount(tester), '10 of 10 picked');
-      expect(find.byKey(ImportPicksBar.limitNoteKey), findsOneWidget);
-
-      final row = rowNode(tester, 'Catan: Seafarers');
-      expect(row.hint, 'Up to 10 games can be imported at once.');
-      // Never drawn or spoken as disabled: still the toggle (#595).
-      expect(row.flagsCollection.isEnabled, Tristate.isTrue);
-      expect(row.hasAction(SemanticsAction.tap), isTrue);
-
-      await tester.tap(sourceRow('926'));
-      await tester.pumpAndSettle();
-
-      expect(
-        rowNode(tester, 'Catan: Seafarers').flagsCollection.isChecked,
-        CheckedState.isFalse,
-      );
-      expect(barCount(tester), '10 of 10 picked');
-      expect(find.byType(SearchHitQuickLook), findsNothing);
+      expect(barCount(tester), '1 picked');
       handle.dispose();
     });
 
@@ -1390,7 +1352,7 @@ void main() {
       await startSelecting(tester);
       await tester.tap(sourceRow('926'));
       await tester.pumpAndSettle();
-      expect(barCount(tester), '1 of 10 picked');
+      expect(barCount(tester), '1 picked');
 
       held = true;
       await search(tester, 'seafarers');
@@ -1402,7 +1364,7 @@ void main() {
       await tester.tap(sourceRow('926'));
       await tester.pumpAndSettle();
       expect(find.byType(GameQuickLook), findsNothing);
-      expect(barCount(tester), '0 of 10 picked');
+      expect(barCount(tester), '0 picked');
       expect(
         rowNode(tester, 'Catan: Seafarers').flagsCollection.isChecked,
         CheckedState.none,
@@ -1458,7 +1420,7 @@ void main() {
       await tester.tap(row);
       await tester.pumpAndSettle();
       expect(find.byType(GameQuickLook), findsNothing);
-      expect(barCount(tester), '1 of 10 picked');
+      expect(barCount(tester), '1 picked');
       expect(
         rowNode(tester, 'Seafarers here').flagsCollection.isChecked,
         CheckedState.none,
@@ -1548,7 +1510,7 @@ void main() {
       await tester.tap(sourceRow('926'));
       await tester.pumpAndSettle();
 
-      expect(barCount(tester), '1 of 10 picked');
+      expect(barCount(tester), '1 picked');
       // Opening the pop-up is no write, so Import waits for nothing.
       expect(find.text(onlineOnlyCopy), findsNothing);
       final bar = tester.element(find.byType(ImportPicksBar));
@@ -1579,22 +1541,29 @@ void main() {
       final popup = find.byType(ImportPicksPopup);
       final popupImport = find.byKey(ImportPicksPopup.importKey);
 
-      /// The server queues each import as the batch `b_<externalId>`, and
-      /// the list route answers [batches].
+      /// The server queues each start as the batch `b_1`, whose jobs are
+      /// those of [batches].
       void queues(List<ImportBatch> batches) => remote
-        ..onStartImport = ((_, externalId, correlationId) async =>
-            GameImportReceipt(
-              batchId: 'b_$externalId',
-              jobs: [
+        ..onStartImport = ((games, correlationId) async {
+          return GameImportReceipt(
+            batchId: 'b_1',
+            jobs: [
+              for (final game in games)
                 ImportGameJob(
-                  gatewayId: 'dg_bgg',
-                  externalId: externalId,
-                  jobId: 'j_$externalId',
+                  gatewayId: game.gatewayId,
+                  externalId: game.externalId,
+                  jobId: 'j_${game.externalId}',
                 ),
-              ],
-              correlationId: correlationId,
-            ))
-        ..onFetchImports = ((_) async => batches);
+            ],
+            correlationId: correlationId,
+          );
+        })
+        ..onFetchImport = ((batchId) async => ImportBatch(
+          batchId: batchId,
+          correlationId: 'c_1',
+          status: ImportBatchStatus.running,
+          jobs: [for (final batch in batches) ...batch.jobs],
+        ));
 
       /// Searches for Catan, turns Select on and picks Seafarers.
       Future<void> pickSeafarers(
@@ -1632,6 +1601,8 @@ void main() {
         await tester.pump(Duration.zero);
         await tester.pump(const Duration(seconds: 4));
         await tester.pump();
+        // Each section reaching the height of what it now holds.
+        await tester.pump(const Duration(milliseconds: 500));
       }
 
       /// Closes the pop-up with Back, and waits for it to have gone.
@@ -1724,7 +1695,7 @@ void main() {
         await closePopup(tester);
 
         expect(find.byType(ImportPicksBar), findsOneWidget);
-        expect(barCount(tester), '1 of 10 picked');
+        expect(barCount(tester), '1 picked');
         expect(starts(), isEmpty);
 
         await openPopup(tester);
@@ -1751,7 +1722,7 @@ void main() {
         expect(sourceRow('926'), findsNothing);
         await tester.tap(sourceRow('230802'));
         await tester.pumpAndSettle();
-        expect(barCount(tester), '2 of 10 picked');
+        expect(barCount(tester), '2 picked');
 
         await openPopup(tester);
 
@@ -1770,16 +1741,10 @@ void main() {
         await tester.pump();
         await tester.pump(Duration.zero);
 
-        // One start each, in the order picked, each with its own
-        // correlation id.
+        // One start for both, in the order picked.
         expect(starts(), [
-          startsWith('startImport(dg_bgg/926 '),
-          startsWith('startImport(dg_bgg/230802 '),
+          startsWith('startImport(dg_bgg/926,dg_bgg/230802 '),
         ]);
-        expect(
-          {for (final start in starts()) start.split(' ').last},
-          hasLength(2),
-        );
         expect(remote.importedExpansions, [<String>[], <String>[]]);
 
         // Closed, the picks are dropped, the one no search shows included.
@@ -4263,7 +4228,7 @@ void main() {
       // Measured on review: a bar that headed the footer pushed these out of
       // its view at 320dp and twice the text size, where Android hears
       // nothing (#595).
-      testWidgets('in Select mode with the most picked, at 320dp and twice '
+      testWidgets('in Select mode with many picked, at 320dp and twice '
           'the text size, what the footer says is in view', (tester) async {
         useViewSize(tester, const Size(320, 640));
         tester.platformDispatcher.textScaleFactorTestValue = 2;
@@ -4291,7 +4256,7 @@ void main() {
                 .element(find.byType(CustomScrollView))
                 .read<ImportPicksCubit>()
               ..startSelecting();
-        for (var n = 0; n < ImportPicksCubit.maxPicks; n++) {
+        for (var n = 0; n < 12; n++) {
           picks.toggle(
             GameSearchSourceHit(
               source: const GameSearchSource(id: 'dg_bgg'),
@@ -4302,14 +4267,11 @@ void main() {
         await tester.pump();
         await tester.pump();
 
-        // The test font draws these words at over twice the length a phone's
-        // does, which leaves the limit's note no room until the search ends.
         expectInView(stillSearching);
 
         await answer(tester, search, found, done: true);
         await tester.pumpAndSettle();
         expectInView('3 results');
-        expectInView('Up to 10 games can be imported at once.');
         handle.dispose();
       });
 
@@ -4642,19 +4604,6 @@ void main() {
       arrange: (tester) async {
         await pickMany(tester, 0);
         expect(find.byType(ImportPicksBar), findsOneWidget);
-      },
-    );
-
-    // At the limit, with its note in the bar.
-    auditScreen(
-      'Select mode, at the limit',
-      pump: (tester, theme) async {
-        remote.onSearch = (_, _, _) async => many;
-        await showAudited(tester, theme, dataGateways: directory(names));
-      },
-      arrange: (tester) async {
-        await pickMany(tester, ImportPicksCubit.maxPicks);
-        expect(find.byKey(ImportPicksBar.limitNoteKey), findsOneWidget);
       },
     );
 

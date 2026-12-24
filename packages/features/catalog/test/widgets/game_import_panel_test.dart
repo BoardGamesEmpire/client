@@ -298,7 +298,7 @@ void main() {
 
   /// The server queues the import as batch `b1`.
   void queues() =>
-      remote.onStartImport = (_, _, correlationId) async => GameImportReceipt(
+      remote.onStartImport = (_, correlationId) async => GameImportReceipt(
         batchId: 'b1',
         jobs: const [
           ImportGameJob(
@@ -323,7 +323,7 @@ void main() {
   testWidgets('without mayChooseExpansions there is no checklist and no '
       'expansions request', (tester) async {
     final start = Completer<GameImportReceipt>();
-    remote.onStartImport = (_, _, _) => start.future;
+    remote.onStartImport = (_, _) => start.future;
     await tester.pumpWidget(inPage(host(mayChooseExpansions: false)));
     await tester.pumpAndSettle();
 
@@ -425,7 +425,7 @@ void main() {
     final answer = Completer<GameSearchResults>();
     remote.onFetchExpansions = (_) => answer.future;
     final start = Completer<GameImportReceipt>();
-    remote.onStartImport = (_, _, _) => start.future;
+    remote.onStartImport = (_, _) => start.future;
     await tester.pumpWidget(inPage(host()));
     await tester.pump();
 
@@ -461,7 +461,7 @@ void main() {
     try {
       remote.onFetchExpansions = (_) async => _expansions(2);
       final start = Completer<GameImportReceipt>();
-      remote.onStartImport = (_, _, _) => start.future;
+      remote.onStartImport = (_, _) => start.future;
       // A stop above the section that stays built when the checklist and
       // Import give way to the progress: the focus history the status must
       // win focus from. The description has no such control (#1091).
@@ -545,7 +545,7 @@ void main() {
     (tester) async {
       remote.onFetchExpansions = (_) async => _expansions(2);
       final start = Completer<GameImportReceipt>();
-      remote.onStartImport = (_, _, _) => start.future;
+      remote.onStartImport = (_, _) => start.future;
       await openQuickLook(tester, host());
       await tester.ensureVisible(importButton);
       await tester.pumpAndSettle();
@@ -898,7 +898,7 @@ void main() {
         'the checklist was, and moves focus to its status', (tester) async {
       remote.onFetchExpansions = (_) async => _expansions(3);
       final start = Completer<GameImportReceipt>();
-      remote.onStartImport = (_, _, _) => start.future;
+      remote.onStartImport = (_, _) => start.future;
       await openQuickLook(tester, host());
       final step = BgeTokens.of(
         tester.element(find.byType(GameImportPanel)),
@@ -946,7 +946,7 @@ void main() {
       doubleText(tester);
       remote.onFetchExpansions = (_) async => _expansions(3);
       final start = Completer<GameImportReceipt>();
-      remote.onStartImport = (_, _, _) => start.future;
+      remote.onStartImport = (_, _) => start.future;
       await openQuickLook(tester, host(), view: const Size(320, 640));
       // At the top of a long description: the checklist, where the progress
       // will go, is below the view.
@@ -971,7 +971,7 @@ void main() {
     testWidgets('pressing Import with the status in view leaves the page '
         'where it is', (tester) async {
       final start = Completer<GameImportReceipt>();
-      remote.onStartImport = (_, _, _) => start.future;
+      remote.onStartImport = (_, _) => start.future;
       // A short summary, and a tall section under the import's: the status
       // arrives in view, part-way down it, with a long way left to scroll.
       final short = _wingspan.copyWith(summary: 'Attract birds.');
@@ -1004,7 +1004,7 @@ void main() {
     ) async {
       doubleText(tester);
       final start = Completer<GameImportReceipt>();
-      remote.onStartImport = (_, _, _) => start.future;
+      remote.onStartImport = (_, _) => start.future;
       // Without the section, so that the footer is all that changes: with
       // it, the page moves to show the progress (see above).
       await openQuickLook(
@@ -1198,7 +1198,7 @@ void main() {
       doubleText(tester);
       remote.onFetchExpansions = (_) async => _expansions(50);
       final start = Completer<GameImportReceipt>();
-      remote.onStartImport = (_, _, _) => start.future;
+      remote.onStartImport = (_, _) => start.future;
       await openQuickLook(tester, host(), view: const Size(320, 640));
       final position = bodyPosition(tester)
         ..jumpTo(bodyPosition(tester).maxScrollExtent);

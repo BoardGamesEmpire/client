@@ -2097,7 +2097,7 @@ void main() {
         pump: (tester, theme) async {
           remote
             ..onFetchGame = ((_) async => ready())
-            ..onStartImport = ((_, _, correlationId) async => GameImportReceipt(
+            ..onStartImport = ((_, correlationId) async => GameImportReceipt(
               batchId: 'b1',
               jobs: const [
                 ImportGameJob(

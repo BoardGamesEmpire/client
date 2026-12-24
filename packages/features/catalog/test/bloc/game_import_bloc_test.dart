@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:game_catalog/game_catalog.dart';
 import 'package:models/domain.dart';
 import 'package:network_interface/network_interface.dart';
+import 'package:observability/observability.dart';
 
 import '../support/fake_games_remote.dart';
 
@@ -70,6 +71,21 @@ ImportBatch _batch(
   _req(status, gameId: gameId, errorCode: errorCode),
 ], rollup: rollup);
 
+/// A logger that keeps the errors it is warned of.
+class _WarnedLogger extends BgeLogger {
+  _WarnedLogger() : super('test.catalog.import');
+
+  final List<Object?> warned = [];
+
+  @override
+  void warn(
+    String message, {
+    Object? error,
+    StackTrace? stackTrace,
+    Map<String, dynamic>? context,
+  }) => warned.add(error);
+}
+
 void main() {
   late FakeGamesRemote remote;
 
@@ -79,7 +95,7 @@ void main() {
   /// as the next of [later], or as [_batchId] again once they run out.
   void queues({List<String> later = const []}) {
     final next = Queue.of([_batchId, ...later]);
-    remote.onStartImport = (_, _, correlationId) async => GameImportReceipt(
+    remote.onStartImport = (_, correlationId) async => GameImportReceipt(
       batchId: next.length > 1 ? next.removeFirst() : next.first,
       jobs: const [
         ImportGameJob(
@@ -1003,10 +1019,13 @@ void main() {
     verify: (_) => expect(remote.calls, [started, polled]),
   );
 
-  test('deadlineFor grows 30 seconds a job, to 10 minutes', () {
+  test('deadlineFor grows 30 seconds a job', () {
     expect(GameImportBloc.deadlineFor(1), const Duration(seconds: 90));
     expect(GameImportBloc.deadlineFor(3), const Duration(seconds: 150));
-    expect(GameImportBloc.deadlineFor(100), const Duration(minutes: 10));
+    expect(
+      GameImportBloc.deadlineFor(100),
+      const Duration(minutes: 51),
+    );
     expect(
       GameImportBloc.deadlineFor(3, base: const Duration(seconds: 4)),
       const Duration(seconds: 64),
@@ -1080,7 +1099,7 @@ void main() {
     'trying again after no answer re-sends the same correlation id',
     setUp: () {
       var starts = 0;
-      remote.onStartImport = (_, _, correlationId) async {
+      remote.onStartImport = (_, correlationId) async {
         // The first start's answer is lost; the server may have queued it.
         if (starts++ == 0) throw unreachable();
         return GameImportReceipt(
@@ -1158,7 +1177,7 @@ void main() {
     ]) {
       blocTest<GameImportBloc, GameImportState>(
         '${refusal.runtimeType} is ${failure.name}',
-        setUp: () => remote.onStartImport = (_, _, _) async => throw refusal,
+        setUp: () => remote.onStartImport = (_, _) async => throw refusal,
         build: build,
         act: (bloc) async {
           bloc.add(const GameImportRequested());
@@ -1212,7 +1231,16 @@ void main() {
       newCorrelationId: () => 'corr-1',
       wait: (_) async {},
       baseDeadline: baseDeadline,
-      readBatch: read,
+      readBatch: (batchId) async {
+        final batch = await read(batchId);
+        return batch == null
+            ? null
+            : (
+                batch: batch,
+                jobsInBatch: batch.jobs.length,
+                endedInBatch: GameImportBloc.endedOf(batch),
+              );
+      },
     );
 
     blocTest<GameImportBloc, GameImportState>(
@@ -1265,6 +1293,209 @@ void main() {
       act: (bloc) => bloc.add(const GameImportRequested()),
       verify: (_) => expect(remote.calls, [started]),
     );
+  });
+
+  group("a host's start", () {
+    const receipt = GameImportReceipt(
+      batchId: _batchId,
+      correlationId: 'host-corr',
+      jobs: [],
+    );
+
+    test("a host's start is used, and no correlation id is minted", () async {
+      polls([_batch(ImportJobStatus.completed, gameId: 'g_seafarers')]);
+      var starts = 0;
+      var minted = 0;
+      final bloc = GameImportBloc(
+        remote: remote,
+        gatewayId: 'dg_bgg',
+        externalId: '926',
+        newCorrelationId: () => 'corr-${++minted}',
+        wait: (_) async {},
+        start: () async {
+          starts++;
+          return receipt;
+        },
+      );
+      addTearDown(bloc.close);
+
+      bloc.add(const GameImportRequested());
+      await pumpEventQueue();
+
+      expect(bloc.state, isA<GameImportCompleted>());
+      expect(starts, 1);
+      expect(minted, 0);
+      // The bloc sends nothing itself.
+      expect(remote.calls, [polled]);
+    });
+
+    test("a host's failed start isn't logged by the bloc, and maps as the "
+        "bloc's own does", () async {
+      for (final (error, failure) in <(Object, GameImportFailure)>[
+        (unreachable(), GameImportFailure.unreachable),
+        (
+          const GamesForbiddenException('403'),
+          GameImportFailure.forbidden,
+        ),
+        (
+          const GamesRemotePermanentException('400'),
+          GameImportFailure.server,
+        ),
+        (StateError('boom'), GameImportFailure.server),
+      ]) {
+        final logger = _WarnedLogger();
+        final bloc = GameImportBloc(
+          remote: remote,
+          gatewayId: 'dg_bgg',
+          externalId: '926',
+          logger: logger,
+          start: () => Future<GameImportReceipt>.error(error),
+        );
+        addTearDown(bloc.close);
+
+        bloc.add(const GameImportRequested());
+        await pumpEventQueue();
+
+        expect(bloc.state, GameImportFailed(failure: failure));
+        expect(logger.warned, isEmpty, reason: '$error');
+      }
+    });
+
+    test("a failed read of a host's isn't logged by the bloc, whose host logs "
+        'it once', () async {
+      queues();
+      final logger = _WarnedLogger();
+      final bloc = GameImportBloc(
+        remote: remote,
+        gatewayId: 'dg_bgg',
+        externalId: '926',
+        wait: (_) async {},
+        readBatch: (_) async =>
+            throw const GamesRemotePermanentException('500'),
+        logger: logger,
+      );
+      addTearDown(bloc.close);
+
+      bloc.add(const GameImportRequested());
+      await pumpEventQueue();
+
+      expect(
+        bloc.state,
+        const GameImportFailed(failure: GameImportFailure.server),
+      );
+      expect(logger.warned, isEmpty);
+    });
+
+    test('the bloc logs its own failed read', () async {
+      queues();
+      remote.onFetchImport = (_) async =>
+          throw const GamesRemotePermanentException('500');
+      final logger = _WarnedLogger();
+      final bloc = GameImportBloc(
+        remote: remote,
+        gatewayId: 'dg_bgg',
+        externalId: '926',
+        wait: (_) async {},
+        logger: logger,
+      );
+      addTearDown(bloc.close);
+
+      bloc.add(const GameImportRequested());
+      await pumpEventQueue();
+
+      expect(logger.warned, hasLength(1));
+    });
+
+    test('the bloc logs its own failed start', () async {
+      remote.onStartImport = (_, _) async =>
+          throw const GamesRemotePermanentException('400');
+      final logger = _WarnedLogger();
+      final bloc = GameImportBloc(
+        remote: remote,
+        gatewayId: 'dg_bgg',
+        externalId: '926',
+        logger: logger,
+      );
+      addTearDown(bloc.close);
+
+      bloc.add(const GameImportRequested());
+      await pumpEventQueue();
+
+      expect(logger.warned, hasLength(1));
+    });
+  });
+
+  // A view of one game holds one job, and the server is working through the
+  // whole batch (#1047).
+  test("the deadline is by the whole batch's jobs", () async {
+    queues();
+    var reads = 0;
+    final bloc = GameImportBloc(
+      remote: remote,
+      gatewayId: 'dg_bgg',
+      externalId: '926',
+      wait: (_) async {},
+      readBatch: (_) async {
+        reads++;
+        return (
+          batch: _batch(ImportJobStatus.running),
+          jobsInBatch: 10,
+          endedInBatch: 0,
+        );
+      },
+    );
+    addTearDown(bloc.close);
+
+    bloc.add(const GameImportRequested());
+    await pumpEventQueue(times: 1000);
+
+    expect(bloc.state, isA<GameImportStillRunning>());
+    // Ten jobs: 360 seconds of 4-second polls, where one job's 90 seconds
+    // would have ended after 23.
+    expect(reads, 90);
+  });
+
+  group('a batch of 300 jobs', () {
+    /// The reads made of a batch of 300 before its polls ended, where
+    /// [endedAt] says how many of its jobs have ended by each.
+    Future<int> readsOf(int Function(int read) endedAt) async {
+      queues();
+      var reads = 0;
+      final bloc = GameImportBloc(
+        remote: remote,
+        gatewayId: 'dg_bgg',
+        externalId: '926',
+        wait: (_) async {},
+        readBatch: (_) async {
+          reads++;
+          return (
+            batch: _batch(ImportJobStatus.running),
+            jobsInBatch: 300,
+            endedInBatch: endedAt(reads),
+          );
+        },
+      );
+      addTearDown(bloc.close);
+      bloc.add(const GameImportRequested());
+      await pumpEventQueue(times: 20000);
+      expect(bloc.state, isA<GameImportStillRunning>());
+      return reads;
+    }
+
+    // 10 minutes of 4-second polls.
+    const quiet = 150;
+
+    test('is given up after 10 minutes with none ending', () async {
+      expect(await readsOf((_) => 0), quiet);
+    });
+
+    test('is followed past that while they go on ending', () async {
+      // One every 100 seconds, until the 20th.
+      expect(
+        await readsOf((read) => read ~/ 25 > 20 ? 20 : read ~/ 25),
+        20 * 25 + quiet,
+      );
+    });
   });
 
   test('closing stops the polling', () async {
