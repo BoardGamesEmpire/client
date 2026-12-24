@@ -2099,7 +2099,13 @@ void main() {
             ..onFetchGame = ((_) async => ready())
             ..onStartImport = ((_, _, correlationId) async => GameImportReceipt(
               batchId: 'b1',
-              baseJobId: 'j1',
+              jobs: const [
+                ImportGameJob(
+                  gatewayId: 'dg_bgg',
+                  externalId: '926',
+                  jobId: 'j1',
+                ),
+              ],
               correlationId: correlationId,
             ))
             ..onFetchImport = ((_) => Completer<ImportBatch>().future);

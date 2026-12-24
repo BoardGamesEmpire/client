@@ -24,6 +24,7 @@ ImportJob _req(
   jobId: 'job_base',
   status: status,
   origin: ImportJobOrigin.requested,
+  gatewayId: 'dg_bgg',
   externalId: '926',
   gameId: gameId,
   errorCode: errorCode,
@@ -42,6 +43,7 @@ ImportJob _other(
   status: status,
   origin: origin,
   parentJobId: 'job_base',
+  gatewayId: 'dg_bgg',
   externalId: externalId,
   gameId: gameId,
   errorCode: errorCode,
@@ -79,7 +81,13 @@ void main() {
     final next = Queue.of([_batchId, ...later]);
     remote.onStartImport = (_, _, correlationId) async => GameImportReceipt(
       batchId: next.length > 1 ? next.removeFirst() : next.first,
-      baseJobId: 'job_base',
+      jobs: const [
+        ImportGameJob(
+          gatewayId: 'dg_bgg',
+          externalId: '926',
+          jobId: 'job_base',
+        ),
+      ],
       correlationId: correlationId,
     );
   }
@@ -622,6 +630,7 @@ void main() {
     for (final (code, failure) in [
       (ImportErrorCode.notFound, GameImportFailure.notOnDataGateway),
       (ImportErrorCode.gatewayError, GameImportFailure.dataGateway),
+      (ImportErrorCode.gatewayThrottled, GameImportFailure.dataGatewayBusy),
       (ImportErrorCode.internalError, GameImportFailure.server),
       (ImportErrorCode.baseImportFailed, GameImportFailure.server),
       (ImportErrorCode.unknown, GameImportFailure.server),
@@ -1076,7 +1085,13 @@ void main() {
         if (starts++ == 0) throw unreachable();
         return GameImportReceipt(
           batchId: _batchId,
-          baseJobId: 'job_base',
+          jobs: const [
+            ImportGameJob(
+              gatewayId: 'dg_bgg',
+              externalId: '926',
+              jobId: 'job_base',
+            ),
+          ],
           correlationId: correlationId,
         );
       };

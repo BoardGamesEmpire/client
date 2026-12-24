@@ -87,8 +87,8 @@ expansions are reads, and don't.
 
 Pressed, the button and the checklist give way to `GameImportProgress`, in
 place, over the panel's `GameImportBloc`. The bloc sends
-`POST /api/games/import` with the ticked expansions, then polls
-`GET /api/games/import/:batchId` every 2 seconds until every job in the
+`POST /api/games/import` with the game and its ticked expansions, then polls
+`GET /api/games/import/:batchId` every 4 seconds until every job in the
 batch has ended (#824). If the game needs a base game the server doesn't
 hold, the server adds one to the batch (backend#971), and the progress says
 which game needed it. The server sets no deadline, so after 90 seconds, 30
@@ -103,22 +103,23 @@ jobs that needed it, and a running one goes on. A poll that got no answer
 keeps polling, while a 403 or an unknown batch ends the import. Once every
 job has ended, a requested game that failed or was cancelled fails the
 import, with copy for its error code, and so does one that has when the
-deadline passes. A requested game that was imported completes it, or
+deadline passes. A DataGateway that stayed busy longer than the server waits
+(`GATEWAY_THROTTLED`, #1343) has its own copy, which says to try again later,
+and Try again is offered. A requested game that was imported completes it, or
 completes it in part where another game in the batch wasn't, and the
 progress says how many. A failure or a part completion shows as a banner in
 the status's place, which keeps the status's focus; Check again and Try
 again stay in place, inert, through the poll or the start they began.
 
-One import asks for one game, with the expansions ticked and no locale:
-several games at once is #595, and a language is #594.
+The request is a list of games (#1442), and one import sends one of them,
+with the expansions ticked and no locale: several in one request is #1047, and
+a language is #594.
 
 Each attempt has its own `correlationId`, a UUID v4, the only form the server
-accepts. A start whose answer never came keeps its id, so trying again sends
-the same one. For now the server starts a second batch anyway, which does no
-harm because importing a game again updates it. Once backend#900 keys import
-jobs on the correlation id, the same id will find the batch the server may
-already have queued. A start the server answered drops its id, so trying
-again after a failure takes a new one.
+accepts. A start whose answer never came, or was a server error, keeps its id,
+so trying again sends the same one: if the server had already queued that
+start, it answers with that batch, and otherwise it starts it. A start the
+server answered drops its id, so trying again after a failure takes a new one.
 
 When the import completes, the panel hands the game's id to the search's
 `onOpen`, once, from the quick look's own context. The shell pushes the

@@ -22,13 +22,12 @@ typedef ImportBatchRead = Future<ImportBatch?> Function(String batchId);
 /// again. Any other is ignored, as is every event that arrives while one is
 /// being handled.
 ///
-/// A start that got no answer ([GameImportFailure.unreachable]) keeps its
-/// correlation id, so trying again sends the same one: the server may have
-/// queued that start. Today the server starts a second batch anyway, which
-/// does no harm, because importing a game again updates it. Once backend#900
-/// keys import jobs on the correlation id, the same id will find the first
-/// batch instead. A start the server answered, by queuing the import or by
-/// refusing it, drops the id, so the next attempt takes a new one.
+/// A start that got no answer ([GameImportFailure.unreachable]), a server
+/// error included, keeps its correlation id, so trying again sends the same
+/// one: the server may have queued that start, and then answers with that
+/// batch and starts nothing (#1442). A start the server answered, by queuing
+/// the import or by refusing it, drops the id, so the next attempt takes a
+/// new one.
 ///
 /// ## Following
 ///
@@ -53,7 +52,8 @@ typedef ImportBatchRead = Future<ImportBatch?> Function(String batchId);
 ///   a running one goes on to its own end.
 /// - **The requested game failed or was cancelled:** [GameImportFailed]. A
 ///   failure is by its error code: the DataGateway no longer has the game,
-///   or did not answer. Any other code, or none, is a server failure.
+///   did not answer, or stayed busy. Any other code, or none, is a server
+///   failure.
 ///   **Cancelled** is [GameImportFailure.cancelled].
 /// - **The requested game completed without a game id:** a server failure.
 /// - **Every job completed:** [GameImportCompleted], with the requested
@@ -187,10 +187,14 @@ class GameImportBloc extends Bloc<GameImportEvent, GameImportState> {
     final GameImportReceipt receipt;
     try {
       receipt = await _remote.startImport(
-        gatewayId: gatewayId,
-        externalId: externalId,
+        games: [
+          ImportGame(
+            gatewayId: gatewayId,
+            externalId: externalId,
+            expansionExternalIds: expansionExternalIds,
+          ),
+        ],
         correlationId: _correlationId ??= _newCorrelationId(),
-        expansionExternalIds: expansionExternalIds,
       );
     } on GamesRemoteTransientException {
       // The correlation id stays: the server may have queued this start (see
@@ -345,6 +349,7 @@ class GameImportBloc extends Bloc<GameImportEvent, GameImportState> {
         ImportJobStatus.failed => switch (requested?.errorCode) {
           ImportErrorCode.notFound => GameImportFailure.notOnDataGateway,
           ImportErrorCode.gatewayError => GameImportFailure.dataGateway,
+          ImportErrorCode.gatewayThrottled => GameImportFailure.dataGatewayBusy,
           _ => GameImportFailure.server,
         },
         ImportJobStatus.cancelled => GameImportFailure.cancelled,

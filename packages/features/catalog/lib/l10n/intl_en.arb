@@ -752,7 +752,7 @@
   },
   "catalogImportFailedTitle": "Import failed",
   "@catalogImportFailedTitle": {
-    "description": "Title of the banner in the import progress when the game asked for wasn't imported. Some of the messages under it (catalogImportFailedNotOnDataGateway, catalogImportFailedDataGateway, catalogImportFailedUnreachable) state only a cause, so this says what failed."
+    "description": "Title of the banner in the import progress when the game asked for wasn't imported. Some of the messages under it (catalogImportFailedNotOnDataGateway, catalogImportFailedDataGateway, catalogImportFailedDataGatewayBusy, catalogImportFailedUnreachable) state only a cause, so this says what failed."
   },
   "catalogImportFailedNotOnDataGateway": "The data source no longer has this game.",
   "@catalogImportFailedNotOnDataGateway": {
@@ -761,6 +761,10 @@
   "catalogImportFailedDataGateway": "The data source didn't answer. Try again later.",
   "@catalogImportFailedDataGateway": {
     "description": "Shown when an import failed because the data source didn't answer the server."
+  },
+  "catalogImportFailedDataGatewayBusy": "The data source is busy. Try again later.",
+  "@catalogImportFailedDataGatewayBusy": {
+    "description": "Shown when an import failed because the data source stayed busy for longer than the server waits. Followed by the catalogImportTryAgain button."
   },
   "catalogImportFailedServer": "The server couldn't import this game.",
   "@catalogImportFailedServer": {

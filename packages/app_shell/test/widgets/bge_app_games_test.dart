@@ -328,16 +328,22 @@ class _GamesRemote implements GamesRemoteDataSource {
 
   @override
   Future<GameImportReceipt> startImport({
-    required String gatewayId,
-    required String externalId,
+    required List<ImportGame> games,
     required String correlationId,
-    List<String> expansionExternalIds = const [],
   }) async {
+    final ImportGame(:gatewayId, :externalId, :expansionExternalIds) =
+        games.single;
     importedExpansions.add(expansionExternalIds);
     return GameImportReceipt(
       batchId: '0b7c2f9e-3a41-4c8e-9d2a-5f6b7c8d9e0f',
-      baseJobId: 'job_base',
       correlationId: correlationId,
+      jobs: [
+        ImportGameJob(
+          gatewayId: gatewayId,
+          externalId: externalId,
+          jobId: 'job_base',
+        ),
+      ],
     );
   }
 
@@ -372,6 +378,7 @@ class _GamesRemote implements GamesRemoteDataSource {
           jobId: 'job_base',
           status: importStatus,
           origin: ImportJobOrigin.requested,
+          gatewayId: 'dg_bgg',
           externalId: '926',
           gameId: completed ? 'g_seafarers' : null,
         ),
@@ -382,6 +389,7 @@ class _GamesRemote implements GamesRemoteDataSource {
             status: importStatus,
             origin: ImportJobOrigin.chosenExpansion,
             parentJobId: 'job_base',
+            gatewayId: 'dg_bgg',
             externalId: externalId,
             gameId: completed ? 'g_$externalId' : null,
           ),

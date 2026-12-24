@@ -70,6 +70,7 @@ void main() {
     byWire: const {
       'NOT_FOUND': ImportErrorCode.notFound,
       'GATEWAY_ERROR': ImportErrorCode.gatewayError,
+      'GATEWAY_THROTTLED': ImportErrorCode.gatewayThrottled,
       'INTERNAL_ERROR': ImportErrorCode.internalError,
       'BASE_IMPORT_FAILED': ImportErrorCode.baseImportFailed,
     },
@@ -97,6 +98,7 @@ void main() {
       jobId: id,
       status: ImportJobStatus.running,
       origin: origin,
+      gatewayId: 'dg_bgg',
       externalId: 'ext_$id',
     );
 
@@ -131,6 +133,7 @@ void main() {
       jobId: 'r',
       status: ImportJobStatus.running,
       origin: ImportJobOrigin.requested,
+      gatewayId: 'dg_bgg',
       externalId: 'x',
     );
 

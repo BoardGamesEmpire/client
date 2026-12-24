@@ -774,6 +774,7 @@ void main() {
             jobId: 'j1',
             status: ImportJobStatus.completed,
             origin: ImportJobOrigin.requested,
+            gatewayId: 'dg_bgg',
             externalId: '926',
             gameId: 'g_seafarers',
           ),
@@ -784,7 +785,13 @@ void main() {
         ..onSearch = ((_, _, _) async => results)
         ..onStartImport = ((_, _, correlationId) async => GameImportReceipt(
           batchId: 'b1',
-          baseJobId: 'j1',
+          jobs: const [
+            ImportGameJob(
+              gatewayId: 'dg_bgg',
+              externalId: '926',
+              jobId: 'j1',
+            ),
+          ],
           correlationId: correlationId,
         ))
         ..onFetchImport = ((_) async => imported);
@@ -1562,6 +1569,7 @@ void main() {
             jobId: 'j_926',
             status: ImportJobStatus.completed,
             origin: ImportJobOrigin.requested,
+            gatewayId: 'dg_bgg',
             externalId: '926',
             gameId: 'g_seafarers',
           ),
@@ -1577,7 +1585,13 @@ void main() {
         ..onStartImport = ((_, externalId, correlationId) async =>
             GameImportReceipt(
               batchId: 'b_$externalId',
-              baseJobId: 'j_$externalId',
+              jobs: [
+                ImportGameJob(
+                  gatewayId: 'dg_bgg',
+                  externalId: externalId,
+                  jobId: 'j_$externalId',
+                ),
+              ],
               correlationId: correlationId,
             ))
         ..onFetchImports = ((_) async => batches);
@@ -1833,6 +1847,7 @@ void main() {
                 jobId: 'j_926',
                 status: ImportJobStatus.failed,
                 origin: ImportJobOrigin.requested,
+                gatewayId: 'dg_bgg',
                 externalId: '926',
                 errorCode: ImportErrorCode.gatewayError,
               ),

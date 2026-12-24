@@ -600,6 +600,8 @@ class _GameImportProgressState extends State<GameImportProgress> {
     GameImportFailure.notOnDataGateway =>
       l10n.catalogImportFailedNotOnDataGateway,
     GameImportFailure.dataGateway => l10n.catalogImportFailedDataGateway,
+    GameImportFailure.dataGatewayBusy =>
+      l10n.catalogImportFailedDataGatewayBusy,
     GameImportFailure.server => l10n.catalogImportFailedServer,
     GameImportFailure.cancelled => l10n.catalogImportFailedCancelled,
     GameImportFailure.forbidden => l10n.catalogImportFailedForbidden,
@@ -611,6 +613,7 @@ class _GameImportProgressState extends State<GameImportProgress> {
   static bool _mayTryAgain(GameImportFailure failure) => switch (failure) {
     GameImportFailure.notOnDataGateway || GameImportFailure.forbidden => false,
     GameImportFailure.dataGateway ||
+    GameImportFailure.dataGatewayBusy ||
     GameImportFailure.server ||
     GameImportFailure.cancelled ||
     GameImportFailure.unreachable => true,

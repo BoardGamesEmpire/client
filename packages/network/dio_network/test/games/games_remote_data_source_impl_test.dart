@@ -270,8 +270,9 @@ const _corr = '5a1e4b3c-2d6f-4a8b-9c0d-1e2f3a4b5c6d';
 String _receiptBody() => jsonEncode({
   'message': 'Import queued',
   'batchId': _batch,
-  'baseJobId': 'job_base',
-  'expansionJobIds': <String>[],
+  'jobs': [
+    {'gatewayId': 'dg_bgg', 'externalId': '926', 'jobId': 'job_base'},
+  ],
   'correlationId': _corr,
 });
 
@@ -279,7 +280,7 @@ String _receiptBody() => jsonEncode({
 /// fields only once the job has one, and `undefined` left out.
 ///
 /// As the server sends it since backend#971: `origin`, and no `isExpansion`.
-/// The requested job is `job_base`, the receipt's `baseJobId`. Every other
+/// The requested job is `job_base`, the receipt's job. Every other
 /// job hangs off it, an added base game with ids of its own.
 Map<String, dynamic> _jobRow({
   String status = 'Running',
@@ -303,6 +304,7 @@ Map<String, dynamic> _jobRow({
     // The coordinator snapshots the requested expansions on the requested
     // game's job only.
     if (requested) 'requestedExpansions': <String>[],
+    'gatewayId': 'dg_bgg',
     'externalId': externalId,
     'gameId': ?gameId,
     'gameTitle': ?gameTitle,
@@ -1564,14 +1566,12 @@ void main() {
   });
 
   group('import', () {
-    Future<GameImportReceipt> start(GamesRemoteDataSource remote) =>
-        remote.startImport(
-          gatewayId: 'dg_bgg',
-          externalId: '926',
-          correlationId: _corr,
-        );
+    const oneGame = [ImportGame(gatewayId: 'dg_bgg', externalId: '926')];
 
-    test('startImport sends the three fields and reads the receipt', () async {
+    Future<GameImportReceipt> start(GamesRemoteDataSource remote) =>
+        remote.startImport(games: oneGame, correlationId: _corr);
+
+    test('startImport sends the games and reads the receipt', () async {
       final remote = answering(_receiptBody(), status: 201);
 
       final receipt = await start(remote);
@@ -1580,56 +1580,144 @@ void main() {
       expect(sent.method, 'POST');
       expect(sent.path, '/api/games/import');
       expect(sent.data, {
-        'gatewayId': 'dg_bgg',
-        'externalId': '926',
         'correlationId': _corr,
+        'games': [
+          {'gatewayId': 'dg_bgg', 'externalId': '926'},
+        ],
       });
       expect(
         receipt,
         const GameImportReceipt(
           batchId: _batch,
-          baseJobId: 'job_base',
           correlationId: _corr,
+          jobs: [
+            ImportGameJob(
+              gatewayId: 'dg_bgg',
+              externalId: '926',
+              jobId: 'job_base',
+            ),
+          ],
         ),
       );
     });
 
     test(
-      'startImport sends expansionExternalIds when there are some',
+      'startImport sends several games, each with its own expansions',
       () async {
         final remote = answering(_receiptBody(), status: 201);
 
         await remote.startImport(
-          gatewayId: 'dg_bgg',
-          externalId: '926',
+          games: const [
+            ImportGame(gatewayId: 'dg_bgg', externalId: '926'),
+            ImportGame(
+              gatewayId: 'dg_other',
+              externalId: '13',
+              expansionExternalIds: ['21', '22'],
+            ),
+          ],
           correlationId: _corr,
-          expansionExternalIds: const ['21', '22'],
         );
 
         expect(
-          (adapter.sent.single.data!
-              as Map<String, dynamic>)['expansionExternalIds'],
+          (adapter.sent.single.data! as Map<String, dynamic>)['games'],
           [
-            '21',
-            '22',
+            // No `expansionExternalIds` key for a game with none.
+            {'gatewayId': 'dg_bgg', 'externalId': '926'},
+            {
+              'gatewayId': 'dg_other',
+              'externalId': '13',
+              'expansionExternalIds': ['21', '22'],
+            },
           ],
         );
       },
     );
 
-    test('startImport leaves expansionExternalIds out when there are '
-        'none', () async {
+    test('startImport refuses no games, before sending', () async {
       final remote = answering(_receiptBody(), status: 201);
 
-      await start(remote);
+      await expectLater(
+        () => remote.startImport(games: const [], correlationId: _corr),
+        throwsArgumentError,
+      );
+      expect(adapter.sent, isEmpty);
+    });
 
-      expect(
-        (adapter.sent.single.data! as Map<String, dynamic>).containsKey(
-          'expansionExternalIds',
-        ),
-        isFalse,
+    test("fetchImport reads each job's DataGateway", () async {
+      final remote = answering(_batchBody());
+
+      final job = (await remote.fetchImport(_batch)).jobs.single;
+
+      expect(job.gatewayId, 'dg_bgg');
+    });
+
+    test('fetchImports leaves out a batch whose job has no '
+        'DataGateway', () async {
+      final remote = answering(
+        jsonEncode({
+          'batches': [
+            jsonDecode(_batchBody()),
+            jsonDecode(_batchBody(jobs: [_jobRow()..remove('gatewayId')])),
+          ],
+        }),
+      );
+
+      final batches = await remote.fetchImports();
+
+      expect(batches, hasLength(1));
+      expect(batches.single.jobs.single.gatewayId, 'dg_bgg');
+    });
+
+    test('a reused correlation id is permanent', () async {
+      final remote = answering(
+        jsonEncode({
+          'statusCode': 409,
+          'message': 'This correlation id started a different import.',
+          'error': 'Conflict',
+          'code': 'IMPORT_CORRELATION_ID_REUSED',
+        }),
+        status: 409,
+      );
+
+      await expectLater(
+        () => start(remote),
+        throwsA(isA<GamesRemotePermanentException>()),
       );
     });
+
+    test(
+      'a receipt whose jobs are missing or malformed is permanent',
+      () async {
+        const job = {
+          'gatewayId': 'dg_bgg',
+          'externalId': '926',
+          'jobId': 'job_base',
+        };
+        final bodies = <Object?>[
+          null,
+          'job_base',
+          ['job_base'],
+          for (final key in job.keys) [Map.of(job)..remove(key)],
+        ];
+        for (final jobs in bodies) {
+          final remote = answering(
+            jsonEncode({
+              'message': 'Import queued',
+              'batchId': _batch,
+              'jobs': ?jobs,
+              'correlationId': _corr,
+            }),
+            status: 201,
+          );
+
+          await expectLater(
+            () => start(remote),
+            throwsA(isA<GamesRemotePermanentException>()),
+            reason: '$jobs',
+          );
+        }
+      },
+    );
 
     test('the poll reads parentJobId', () async {
       final remote = answering(
@@ -1648,40 +1736,32 @@ void main() {
     });
 
     test('startImport refuses a correlation id that is not a UUID, before '
-        'sending', () {
+        'sending', () async {
       final remote = answering(_receiptBody(), status: 201);
 
-      expect(
-        () => remote.startImport(
-          gatewayId: 'dg_bgg',
-          externalId: '926',
-          correlationId: 'ck1abc',
-        ),
+      await expectLater(
+        () => remote.startImport(games: oneGame, correlationId: 'ck1abc'),
         throwsArgumentError,
       );
       expect(adapter.sent, isEmpty);
     });
 
-    test('startImport refuses an empty gateway or external id, before '
-        'sending', () {
+    test('startImport refuses an empty gateway or external id in any game, '
+        'before sending', () async {
       final remote = answering(_receiptBody(), status: 201);
 
-      expect(
-        () => remote.startImport(
-          gatewayId: '',
-          externalId: '926',
-          correlationId: _corr,
-        ),
-        throwsArgumentError,
-      );
-      expect(
-        () => remote.startImport(
-          gatewayId: 'dg_bgg',
-          externalId: '',
-          correlationId: _corr,
-        ),
-        throwsArgumentError,
-      );
+      for (final bad in const [
+        ImportGame(gatewayId: '', externalId: '13'),
+        ImportGame(gatewayId: 'dg_bgg', externalId: ''),
+      ]) {
+        await expectLater(
+          () => remote.startImport(
+            games: [...oneGame, bad],
+            correlationId: _corr,
+          ),
+          throwsArgumentError,
+        );
+      }
       expect(adapter.sent, isEmpty);
     });
 
@@ -1717,6 +1797,7 @@ void main() {
               jobId: 'job_base',
               status: ImportJobStatus.completed,
               origin: ImportJobOrigin.requested,
+              gatewayId: 'dg_bgg',
               externalId: '926',
               gameId: 'g_seafarers',
               gameTitle: 'Catan: Seafarers',
