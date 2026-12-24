@@ -27,15 +27,19 @@ class PluginConfirmations {
   String? controlFor(PluginRetypeKind kind, String name) =>
       _controls[(kind, name)];
 
-  /// Asks for what [review] needs confirmed, and nothing else.
+  /// Asks for what [review] needs confirmed, and nothing else. An installed
+  /// plugin needs nothing: its review is only to read.
   void follow(PluginArtifactReview review) {
+    final installed = review.installState == PluginInstallState.installed;
     final wanted = {
-      for (final slug in review.criticalSlugsToReenter)
-        (PluginRetypeKind.permission, slug),
-      for (final specifier in review.forbiddenImportsToAccept)
-        (PluginRetypeKind.import, specifier),
-      for (final package in review.advisoryCheck.packagesToReenter)
-        (PluginRetypeKind.package, package),
+      if (!installed) ...[
+        for (final slug in review.criticalSlugsToReenter)
+          (PluginRetypeKind.permission, slug),
+        for (final specifier in review.forbiddenImportsToAccept)
+          (PluginRetypeKind.import, specifier),
+        for (final package in review.advisoryCheck.packagesToReenter)
+          (PluginRetypeKind.package, package),
+      ],
     };
 
     for (final gone in {..._controls.keys}.difference(wanted)) {
@@ -50,7 +54,7 @@ class PluginConfirmations {
       );
     }
 
-    final skip = review.advisoryCheck.skipConfirmationRequired;
+    final skip = !installed && review.advisoryCheck.skipConfirmationRequired;
     final hasSkip = form.contains(skipControl);
     if (skip && !hasSkip) {
       added[skipControl] = FormControl<bool>(

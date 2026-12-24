@@ -423,6 +423,40 @@ void main() {
     });
   }
 
+  testWidgets('announces why there is no Install', (tester) async {
+    server = review(dataGatewayNameConflict: 'BGG');
+    await pumpScreen(tester);
+
+    final announced = tester.widgetList<Semantics>(
+      find.ancestor(
+        of: find.text(
+          'Another DataGateway is already named BGG. Rename it, then come '
+          'back here.',
+        ),
+        matching: find.byWidgetPredicate(
+          (widget) =>
+              widget is Semantics && (widget.properties.liveRegion ?? false),
+        ),
+      ),
+    );
+    // Once, where Install would be: the section above says it in silence.
+    expect(announced, hasLength(1));
+  });
+
+  testWidgets('of an installed plugin asks for nothing to be confirmed', (
+    tester,
+  ) async {
+    server = fullest().copyWith(
+      installState: PluginInstallState.installed,
+      installedVersion: '1.1.0',
+    );
+    await pumpScreen(tester);
+
+    expect(find.byType(RetypeField), findsWidgets);
+    expect(find.byType(TextField), findsNothing);
+    expect(find.byKey(AdvisorySection.skipKey), findsNothing);
+  });
+
   group('a plugin that is blocked', () {
     setUp(() => server = review(dataGatewayNameConflict: 'BGG'));
 

@@ -478,7 +478,12 @@ class _PluginReviewViewState extends State<_PluginReviewView> {
             ? Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(_blockerCopy(l10n, review, blocker)),
+                  // The section above says it too. This one announces it.
+                  Semantics(
+                    container: true,
+                    liveRegion: true,
+                    child: Text(_blockerCopy(l10n, review, blocker)),
+                  ),
                   const BgeGap.sm(),
                   _readAgainButton(context, state),
                 ],
