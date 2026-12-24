@@ -90,8 +90,18 @@ class ChatAnnouncer extends StatefulWidget {
 
 class _ChatAnnouncerState extends State<ChatAnnouncer> {
   Timer? _timer;
-  late int _said = widget.arrived;
+
+  /// How many of [ChatAnnouncer.arrived] have been said, or were there before.
+  late int _said;
   int? _saying;
+
+  @override
+  void initState() {
+    super.initState();
+    // Not where it is declared: that would first run at an update, and take
+    // the arrivals the update brings for ones that were there before.
+    _said = widget.arrived;
+  }
 
   @override
   void didUpdateWidget(ChatAnnouncer oldWidget) {

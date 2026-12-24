@@ -269,16 +269,18 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text("Couldn't load earlier messages."), findsOneWidget);
 
-      final top = tester.getTopLeft(row(11));
       await tester.ensureVisible(older);
+      await tester.pumpAndSettle();
+      // Its foot: it loses its author's name to the row that comes above it.
+      final foot = tester.getBottomLeft(row(11));
       await tester.tap(older);
       await tester.pumpAndSettle();
       expect(chat.server.reads.last.before, 11);
       expect(row(10), findsOneWidget);
       expect(
-        tester.getTopLeft(row(11)).dx,
-        top.dx,
-        reason: 'the rows that were there are the ones that are',
+        tester.getBottomLeft(row(11)),
+        foot,
+        reason: 'the rows that were there stay where they were',
       );
       await chat.close(tester);
     });
@@ -678,6 +680,20 @@ void main() {
       expect(find.bySemanticsLabel('1 new message'), findsOneWidget);
       handle.dispose();
       await chat.close(tester);
+    });
+
+    testWidgets('an arrival at the first rebuild is announced', (tester) async {
+      Widget announcer(int arrived) => MaterialApp(
+        localizationsDelegates: EventsLocalizations.localizationsDelegates,
+        home: ChatAnnouncer(arrived: arrived, failed: 0),
+      );
+      await tester.pumpWidget(announcer(4));
+      await tester.pumpWidget(announcer(5));
+      await tester.pump(ChatAnnouncer.gather);
+      await tester.pump();
+
+      expect(find.bySemanticsLabel('1 new message'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
     });
 
     testWidgets("the viewer's own message is not announced", (tester) async {
@@ -1315,6 +1331,28 @@ void main() {
       await chat.open(tester);
       expect(chat.datesChosen, [null]);
       expect(find.textContaining('hello', findRichText: true), findsOneWidget);
+      await chat.close(tester);
+    });
+
+    testWidgets("a date the route changes to that isn't the event's shows them "
+        'all, and is never read', (tester) async {
+      final chat = twoDates(date: 'o1');
+      chat.server
+        ..post('for one', date: 'o1')
+        ..post('for all');
+      await chat.open(tester);
+
+      await tester.pumpWidget(chat.page(date: 'gone'));
+      await tester.pumpAndSettle();
+      expect(chat.datesChosen, [null]);
+      expect(
+        chat.server.reads.map((read) => read.occurrenceId),
+        isNot(contains('gone')),
+      );
+      expect(
+        find.textContaining('for all', findRichText: true),
+        findsOneWidget,
+      );
       await chat.close(tester);
     });
 

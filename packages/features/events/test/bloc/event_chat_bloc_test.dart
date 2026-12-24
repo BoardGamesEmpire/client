@@ -1234,6 +1234,35 @@ void main() {
       expect(chat.state.topicState!.edit.allowed, isTrue);
     });
 
+    _chatTest("a late refusal's end doesn't lift the longer mute the topic "
+        'told of since', (chat) {
+      final first = chat.now().add(const Duration(hours: 1));
+      final longer = chat.now().add(const Duration(hours: 3));
+      chat.open();
+      chat.server.sendErrors.add(_refused(muted, mutedUntil: first));
+      final release = chat.hold();
+      chat
+        ..send('hi')
+        ..hear(
+          LiveTopicStateChanged(
+            state: chatTopicJson(postRefusal: muted, mutedUntil: longer),
+          ),
+        );
+      release();
+      expect(chat.state.post.mutedUntil, first);
+
+      chat.async.elapse(const Duration(hours: 1));
+      expect(chat.state.post.mutedUntil, longer);
+      expect(chat.state.topicState!.post.mutedUntil, longer);
+      expect(chat.state.topicState!.edit.mutedUntil, longer);
+
+      chat.async.elapse(const Duration(hours: 2));
+      expect(chat.state.post.allowed, isTrue);
+      expect(chat.state.topicState!.post.allowed, isTrue);
+      expect(chat.state.topicState!.edit.allowed, isTrue);
+      expect(chat.async.pendingTimers, isEmpty);
+    });
+
     _chatTest("a host mute ending in 30 days doesn't end today", (chat) {
       chat.open();
       chat.server.sendErrors.add(

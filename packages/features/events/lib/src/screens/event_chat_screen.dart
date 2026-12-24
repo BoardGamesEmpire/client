@@ -223,9 +223,16 @@ class _ChatPageState extends State<_ChatPage> {
   @override
   void didUpdateWidget(_ChatPage oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (_screen.date != oldWidget.screen.date) {
-      _bloc.add(EventChatDateChosen(_screen.date));
+    final date = _screen.date;
+    if (date == oldWidget.screen.date) return;
+    if (!_isNoChoice(date)) {
+      _bloc.add(EventChatDateChosen(date));
+      return;
     }
+    // The route can't be told while it is building.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _screen.date == date) _choose(null);
+    });
   }
 
   @override
@@ -252,17 +259,18 @@ class _ChatPageState extends State<_ChatPage> {
     return dates.length < 2 ? const [] : dates;
   }
 
+  /// Whether [date] is known not to be one of [_dates]. One that isn't the
+  /// event's, or its only one, would narrow the chat with nothing on the page
+  /// to widen it again.
+  bool _isNoChoice(String? date) =>
+      date != null &&
+      // Only the roster says that the rest of the event has been read.
+      _event?.snapshot.attendees != null &&
+      !_dates.any((each) => each.id == date);
+
   void _onEvent(EventDetail? event) {
     setState(() => _event = event);
-    // Only the roster says that the rest of the event has been read. A date
-    // that isn't the event's, or its only one, would narrow the chat with
-    // nothing on the page to widen it again.
-    final chosen = _bloc.state.occurrenceId;
-    if (chosen != null &&
-        event?.snapshot.attendees != null &&
-        !_dates.any((date) => date.id == chosen)) {
-      _choose(null);
-    }
+    if (_isNoChoice(_bloc.state.occurrenceId)) _choose(null);
   }
 
   void _choose(String? date) {

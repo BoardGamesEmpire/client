@@ -370,37 +370,47 @@ class EventChatBloc extends Bloc<EventChatEvent, EventChatState> {
 
   /// Allows posting once a host mute's end has passed, which nothing
   /// announces, or waits a step of the time left.
+  ///
+  /// The end can be a send's refusal's, from before the topic told of a longer
+  /// mute. Then the topic's word is what is left, and its end is waited for.
   void _watchMute(Emitter<EventChatState> emit) {
     _muteTimer?.cancel();
     _muteTimer = null;
     final until = _muteEnd(state.post);
     if (until == null) return;
 
-    final left = until.difference(_now());
+    final now = _now();
+    final left = until.difference(now);
     if (left > Duration.zero) {
       _muteTimer = Timer(left < muteStep ? left : muteStep, () {
         if (!_closing) add(const EventChatMuteStepDue());
       });
       return;
     }
-    ChatPermission lifted(ChatPermission permission) =>
-        _muteEnd(permission) == null
-        ? permission
-        : const ChatPermission(allowed: true);
-    final said = state.topicState;
+    ChatPermission lifted(ChatPermission permission) {
+      final end = _muteEnd(permission);
+      return end == null || end.isAfter(now)
+          ? permission
+          : const ChatPermission(allowed: true);
+    }
+
+    final said = switch (state.topicState) {
+      null => null,
+      final said => ChatTopicState(
+        post: lifted(said.post),
+        edit: lifted(said.edit),
+        mayDeleteOwn: said.mayDeleteOwn,
+        moderates: said.moderates,
+      ),
+    };
     emit(
       state.copyWith(
-        post: lifted(state.post),
-        topicState: said == null
-            ? null
-            : () => ChatTopicState(
-                post: lifted(said.post),
-                edit: lifted(said.edit),
-                mayDeleteOwn: said.mayDeleteOwn,
-                moderates: said.moderates,
-              ),
+        post: said?.post ?? const ChatPermission(allowed: true),
+        topicState: () => said,
       ),
     );
+    // Its end is still to come, if it has one, so this goes round once.
+    _watchMute(emit);
   }
 
   static DateTime? _muteEnd(ChatPermission permission) =>
