@@ -18,6 +18,8 @@ Key _detailKey(String eventId) => Key('events_route.detail_$eventId');
 Key _availabilityKey(String eventId) =>
     Key('events_route.availability_$eventId');
 Key _editKey(String eventId) => Key('events_route.edit_$eventId');
+Key _dateKey(String eventId, String occurrenceId) =>
+    Key('events_route.date_${eventId}_$occurrenceId');
 Key _dateRulesKey(String eventId, String occurrenceId) =>
     Key('events_route.date_rules_${eventId}_$occurrenceId');
 
@@ -49,6 +51,7 @@ void main() {
     bool withDetailBuilder = true,
     bool withAvailabilityBuilder = true,
     bool withEditBuilder = true,
+    bool withDateBuilder = true,
     bool withDateRulesBuilder = true,
   }) async {
     whenListen(
@@ -82,6 +85,11 @@ void main() {
           : null,
       eventEditBuilder: withBuilders && withEditBuilder
           ? (_, eventId) => Scaffold(body: SizedBox(key: _editKey(eventId)))
+          : null,
+      eventDateBuilder: withBuilders && withDateBuilder
+          ? (_, eventId, occurrenceId) => Scaffold(
+              body: SizedBox(key: _dateKey(eventId, occurrenceId)),
+            )
           : null,
       eventDateRulesBuilder: withBuilders && withDateRulesBuilder
           ? (_, eventId, occurrenceId) => Scaffold(
@@ -464,6 +472,46 @@ void main() {
 
       expect(find.byType(NotYetAvailableScreen), findsOneWidget);
       expect(find.byKey(_editKey('e1')), findsNothing);
+    });
+
+    testWidgets("a link straight to a date's page works, and so does one to "
+        'its rules page', (tester) async {
+      // The rules page needs no date builder: neither is the other's parent.
+      for (final withDateBuilder in [true, false]) {
+        final router = await pumpRouter(
+          tester,
+          withDateBuilder: withDateBuilder,
+        );
+
+        expect(AppRoutes.eventDateOf('e1', 'o1'), '/events/e1/dates/o1');
+        router.go(AppRoutes.eventDateOf('e1', 'o1'));
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(_dateKey('e1', 'o1')),
+          withDateBuilder ? findsOneWidget : findsNothing,
+        );
+        expect(
+          find.byType(NotYetAvailableScreen),
+          withDateBuilder ? findsNothing : findsOneWidget,
+        );
+        router.pop();
+        await tester.pumpAndSettle();
+        expect(find.byKey(_detailKey('e1')), findsOneWidget);
+
+        router.go(AppRoutes.eventDateRulesOf('e1', 'o1'));
+        await tester.pumpAndSettle();
+        expect(find.byKey(_dateRulesKey('e1', 'o1')), findsOneWidget);
+        router.pop();
+        await tester.pumpAndSettle();
+        expect(find.byKey(_detailKey('e1')), findsOneWidget);
+        expect(find.byKey(_dateKey('e1', 'o1')), findsNothing);
+      }
+
+      // An id with a slash stays one id.
+      final router = await pumpRouter(tester);
+      router.go(AppRoutes.eventDateOf('a/b', 'c/d'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(_dateKey('a/b', 'c/d')), findsOneWidget);
     });
 
     testWidgets('/events/e1/dates/o1/rules builds the date rules page', (

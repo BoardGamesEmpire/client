@@ -86,7 +86,8 @@ void main() {
   setUp(() {
     repository = _MockEventRepository();
     when(() => repository.readTicket()).thenReturn(1);
-    cache = StreamController<EventDetail?>();
+    // Broadcast, since a read that brought something new watches it again.
+    cache = StreamController<EventDetail?>.broadcast();
     when(() => repository.watchEvent('e-1')).thenAnswer((_) => cache.stream);
     holdsWhatItCaches(repository);
     when(() => repository.lastWrite(any())).thenAnswer((_) async => 7);
@@ -1459,6 +1460,22 @@ void main() {
       expect(bloc.state, readyWith(refreshing: false, refreshFailed: false));
     });
 
+    test('a read nobody asked for is made and not narrated (#1302)', () async {
+      final bloc = build(remote: remote);
+      addTearDown(bloc.close);
+
+      cache.add(_detail());
+      await settle();
+      reads.single.complete(_snapshot());
+      await settle();
+      bloc.add(const EventDetailRereadRequested());
+      await settle();
+
+      expect(remote.detailRequests, ['e-1', 'e-1']);
+      expect(bloc.state, readyWith(refreshing: false, refreshFailed: false));
+      expect((bloc.state as EventDetailReady).reading, isTrue);
+    });
+
     test('a retry that fails again flags the cache again', () async {
       final bloc = build(remote: remote);
       addTearDown(bloc.close);
@@ -1699,6 +1716,212 @@ void main() {
   // the read carried the dates' rules and the cache held none, the cache is
   // sure to answer with them, and until it does they are still unread
   // (#1063).
+  group("a read's dates on their way to the cache (#1302)", () {
+    final date = confirmed('o-1', DateTime.utc(2026, 12, 20, 19));
+    final withDate = _snapshot().copyWith(occurrences: [date]);
+
+    /// Opens over [cached] with a read answering [read], and settles.
+    Future<EventDetailBloc> settleOver(
+      EventDetail cached,
+      EventSnapshot read,
+    ) async {
+      final bloc = build(remote: FakeEventRemote.detail((_) => read));
+      addTearDown(bloc.close);
+      cache.add(cached);
+      await settle();
+      return bloc;
+    }
+
+    Set<String> arriving(EventDetailBloc bloc) =>
+        (bloc.state as EventDetailReady).occurrencesArriving;
+
+    test('a date the cache lacks arrives until the cache answers', () async {
+      final bloc = await settleOver(_detail(), withDate);
+      expect(bloc.state, readyWith(reading: false));
+      expect(arriving(bloc), {'o-1'});
+
+      cache.add(_detail(snapshot: withDate));
+      await settle();
+      expect(arriving(bloc), isEmpty);
+    });
+
+    test('a date the cache holds already, or the read lacked, does not '
+        'arrive', () async {
+      // An unchanged write is never answered, so nothing may wait on it.
+      expect(
+        arriving(await settleOver(_detail(snapshot: withDate), withDate)),
+        isEmpty,
+      );
+    });
+
+    test('nothing arrives of a read whose answer the cache failed to '
+        'deliver', () async {
+      // The failure was the answer, so no other is sure to come.
+      when(
+        () => repository.cacheEvent(
+          any(),
+          source: any(named: 'source'),
+          ticket: any(named: 'ticket'),
+        ),
+      ).thenAnswer((_) async {
+        cache.addError(StateError('disk'));
+        await Future<void>.delayed(Duration.zero);
+        return true;
+      });
+      final bloc = await settleOver(_detail(), withDate);
+      await settle();
+      expect(bloc.state, readyWith(reading: false));
+      expect(arriving(bloc), isEmpty);
+    });
+
+    test('nothing arrives of a read the cache declined', () async {
+      when(
+        () => repository.cacheEvent(
+          any(),
+          source: any(named: 'source'),
+          ticket: any(named: 'ticket'),
+        ),
+      ).thenAnswer((_) async => false);
+
+      expect(arriving(await settleOver(_detail(), withDate)), isEmpty);
+    });
+  });
+
+  // The watch reads the cache again after a write, and drops an answer equal
+  // to its last. So a write undone before that read is never answered, and
+  // nothing may wait on it for good (#1302).
+  group("a read's write undone before the watch reads it, over the real "
+      'cache', () {
+    late ServerDatabase db;
+    late EventRepositoryImpl cached;
+
+    setUp(() {
+      db = inMemoryServerDatabase();
+      cached = EventRepositoryImpl(
+        db,
+        userId: 'user-me',
+        syncQueue: SyncQueueRepositoryImpl(
+          db,
+          const LocalClockService(),
+          userId: 'user-me',
+        ),
+        clock: const LocalClockService(),
+      );
+    });
+
+    tearDown(() => db.close());
+
+    final withDate = _snapshot().copyWith(
+      occurrences: [
+        confirmed(
+          'o-1',
+          DateTime.utc(2026, 12, 20, 19),
+        ).copyWith(eventId: 'e-1'),
+      ],
+    );
+
+    /// Opens `e-1` over the real cache with a read answering [read], and has
+    /// [undo] land straight after its write, before the read hears of it.
+    /// Every state goes to [states].
+    Future<EventDetailBloc> openUndone(
+      EventSnapshot read,
+      Future<void> Function() undo, {
+      List<EventDetailState>? states,
+    }) async {
+      when(
+        () => repository.watchEvent('e-1'),
+      ).thenAnswer((_) => cached.watchEvent('e-1'));
+      when(
+        () => repository.readTicket(),
+      ).thenAnswer((_) => cached.readTicket());
+      when(
+        () => repository.lastWrite(any()),
+      ).thenAnswer((_) => cached.lastWrite('e-1'));
+      when(
+        () => repository.getEvent(any()),
+      ).thenAnswer((_) => cached.getEvent('e-1'));
+      when(
+        () => repository.cacheEvent(
+          any(),
+          source: any(named: 'source'),
+          ticket: any(named: 'ticket'),
+        ),
+      ).thenAnswer((call) async {
+        final written = await cached.cacheEvent(
+          read,
+          source: EventAccessSource.read,
+          ticket: call.namedArguments[#ticket] as int,
+        );
+        await undo();
+        return written;
+      });
+      final bloc = build(remote: FakeEventRemote.detail((_) => read));
+      addTearDown(bloc.close);
+      if (states != null) {
+        final seen = bloc.stream.listen(states.add);
+        addTearDown(seen.cancel);
+      }
+      for (var i = 0; i < 20; i++) {
+        await pumpEventQueue();
+      }
+      return bloc;
+    }
+
+    Future<void> cacheNow(EventSnapshot snapshot) => cached.cacheEvent(
+      snapshot,
+      source: EventAccessSource.read,
+      ticket: cached.readTicket(),
+    );
+
+    test('a date taken out again is not arriving', () async {
+      await cacheNow(_snapshot());
+      final bloc = await openUndone(
+        withDate,
+        () => cacheNow(_snapshot()),
+      );
+
+      expect(
+        await cached.lastWrite('e-1'),
+        isNotNull,
+        reason: 'the event is cached still',
+      );
+      final state = bloc.state as EventDetailReady;
+      expect(state.refreshFailed, isFalse, reason: 'the write landed');
+      expect(state.detail.snapshot.occurrences, isEmpty);
+      expect(state.reading, isFalse);
+      expect(state.occurrencesArriving, isEmpty);
+    });
+
+    test('an event deleted again is not found, not loading', () async {
+      final bloc = await openUndone(
+        _snapshot(),
+        () => cached.removeDeletedEvent('e-1'),
+      );
+
+      expect(await cached.getEvent('e-1'), isNull);
+      expect(bloc.state, const EventDetailNotFound());
+    });
+
+    test('a date left alone never reads as gone on its way in', () async {
+      await cacheNow(_snapshot());
+      final states = <EventDetailState>[];
+      final bloc = await openUndone(withDate, () async {}, states: states);
+
+      bool lacksDate(EventDetailReady state) =>
+          state.detail.snapshot.occurrences.isEmpty;
+      expect(lacksDate(bloc.state as EventDetailReady), isFalse);
+      expect(
+        states.whereType<EventDetailReady>().where(
+          (state) =>
+              lacksDate(state) &&
+              !state.reading &&
+              !state.occurrencesArriving.contains('o-1'),
+        ),
+        isEmpty,
+      );
+    });
+  });
+
   group("a read's rules on their way to the cache (#1063)", () {
     /// A read that carries the rules and the dates' rules, none of their own.
     final withRules = _snapshot().copyWith(
@@ -1756,6 +1979,34 @@ void main() {
           detail: _detail(snapshot: withRules),
           occurrencePoliciesArriving: false,
         ),
+      );
+    });
+
+    test('a read whose answer the cache failed to deliver has nothing '
+        'arriving', () async {
+      when(
+        () => repository.cacheEvent(
+          any(),
+          source: any(named: 'source'),
+          ticket: any(named: 'ticket'),
+        ),
+      ).thenAnswer((_) async {
+        cache.addError(StateError('disk'));
+        await Future<void>.delayed(Duration.zero);
+        return true;
+      });
+      when(
+        () => repository.getEvent('e-1'),
+      ).thenAnswer((_) async => withRules);
+      final bloc = build(remote: FakeEventRemote.detail((_) => withRules));
+      addTearDown(bloc.close);
+
+      cache.add(_detail());
+      await settle();
+      await settle();
+      expect(
+        bloc.state,
+        readyWith(reading: false, occurrencePoliciesArriving: false),
       );
     });
 

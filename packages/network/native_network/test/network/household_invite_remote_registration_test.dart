@@ -104,4 +104,19 @@ void main() {
       expect(container.isRegistered<PartyInviteRemoteDataSource>(), isTrue);
     });
   });
+
+  group('registerServerNetwork event check-in remote (#1302)', () {
+    test('registers the interface beside the event invite remote', () {
+      expect(container.isRegistered<EventCheckInRemoteDataSource>(), isTrue);
+      expect(
+        container.get<EventCheckInRemoteDataSource>(),
+        isA<EventCheckInRemoteDataSourceImpl>(),
+      );
+      expect(
+        container.isRegistered<EventCheckInRemoteDataSourceImpl>(),
+        isFalse,
+      );
+      expect(container.isRegistered<EventInviteRemoteDataSource>(), isTrue);
+    });
+  });
 }

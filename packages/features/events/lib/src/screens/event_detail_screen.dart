@@ -399,6 +399,13 @@ typedef OpenEventGame = void Function(BuildContext context, String gameId);
 /// connection, during a running read and while a request is out, and the
 /// screen reads the event again once the page has closed.
 ///
+/// *Check-in*, under a confirmed date, opens that date's own page (#1302)
+/// through [onOpenDate], where people check in and everyone sees who's here.
+/// It only opens a page, so it needs no connection and no role, and the
+/// event is read again once the page has closed. An event not on the server
+/// yet (`Event.isLocalOnly`) has none, nor has a date whose live state the
+/// server doesn't say: it has no check-ins either.
+///
 /// Every end shows a banner, done included, since the screen stays, and
 /// each is read again as [EventActionOutcome.rereads] says: the server
 /// derives the event's status from its dates.
@@ -546,6 +553,7 @@ class EventDetailScreen extends StatefulWidget {
     this.onWhoAnswered,
     this.onEdit,
     this.onEditDateRules,
+    this.onOpenDate,
     this.inviteRemote,
     this.partyInvites,
     this.viewerUserId,
@@ -1107,6 +1115,10 @@ class EventDetailScreen extends StatefulWidget {
   /// Key on the banner saying how the last action went.
   static const Key actionOutcomeKey = Key('event_detail.action_outcome');
 
+  /// Key on the *Check-in* of the date [occurrenceId], which opens its page.
+  static Key dateCheckInKey(String occurrenceId) =>
+      Key('event_detail.date_check_in_$occurrenceId');
+
   /// Key on a date's menu button (#506), by the date's id.
   static Key dateMenuKey(String occurrenceId) =>
       Key('event_detail.date_menu_$occurrenceId');
@@ -1208,6 +1220,12 @@ class EventDetailScreen extends StatefulWidget {
   /// *Rules for this date*.
   final Future<void> Function(BuildContext context, String occurrenceId)?
   onEditDateRules;
+
+  /// Opens a confirmed date's own page (#1302), with this screen's context
+  /// and the date's id. The screen reads the event again once it is back on
+  /// top, however the page was left: a check-in there can have made the date
+  /// live. Null offers no *Check-in*.
+  final void Function(BuildContext context, String occurrenceId)? onOpenDate;
 
   /// The per-server client for the event's invites (#1119): sending one,
   /// the list of open ones and revoking another person's. Null, or a null
@@ -1453,6 +1471,7 @@ class _EventDetailBlocsState extends State<_EventDetailBlocs> {
       onWhoAnswered: screen.onWhoAnswered,
       onEdit: screen.onEdit,
       onEditDateRules: screen.onEditDateRules,
+      onOpenDate: screen.onOpenDate,
       onInvite: screen.onInvite,
       onOfferGames: screen.onOfferGames,
       onOpenGame: screen.onOpenGame,
@@ -1907,6 +1926,7 @@ class _EventDetailView extends StatelessWidget {
     this.onWhoAnswered,
     this.onEdit,
     this.onEditDateRules,
+    this.onOpenDate,
     this.onInvite,
     this.onOfferGames,
     this.onOpenGame,
@@ -1921,6 +1941,7 @@ class _EventDetailView extends StatelessWidget {
   final Future<void> Function(BuildContext context)? onEdit;
   final Future<void> Function(BuildContext context, String occurrenceId)?
   onEditDateRules;
+  final void Function(BuildContext context, String occurrenceId)? onOpenDate;
   final _OpenInvite? onInvite;
   final OpenOfferGames? onOfferGames;
   final OpenEventGame? onOpenGame;
@@ -1952,49 +1973,53 @@ class _EventDetailView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final page = BlocBuilder<EventDetailBloc, EventDetailState>(
-      // Once the delete is done the screen is leaving, and the route's exit
-      // keeps it mounted while it goes. The removal's null would draw not
-      // found under the exit, so the page holds its last frame instead.
-      // Unless another route covers it, which the screen stays under.
-      buildWhen: hasActions
-          ? (_, _) =>
-                !_deleted(context.read<EventActionsBloc>().state) ||
-                _covered(context)
-          : null,
-      builder: (context, state) {
-        // A delete done or found gone removes the event, and the screen
-        // falls to not found, as after a read's 404 (#501). The detail
-        // derives that from the removal's null only where its last read went
-        // through: after one that failed it derives the couldn't-load page,
-        // whose retry would read an event the server has just said is gone.
-        if (hasActions &&
-            state is! EventDetailReady &&
-            _removed(context.read<EventActionsBloc>().state)) {
-          return _NotFoundPage(onBack: onBack);
-        }
+    final page = _DatePageReturn(
+      onOpenDate: onOpenDate,
+      builder: (openDate) => BlocBuilder<EventDetailBloc, EventDetailState>(
+        // Once the delete is done the screen is leaving, and the route's exit
+        // keeps it mounted while it goes. The removal's null would draw not
+        // found under the exit, so the page holds its last frame instead.
+        // Unless another route covers it, which the screen stays under.
+        buildWhen: hasActions
+            ? (_, _) =>
+                  !_deleted(context.read<EventActionsBloc>().state) ||
+                  _covered(context)
+            : null,
+        builder: (context, state) {
+          // A delete done or found gone removes the event, and the screen
+          // falls to not found, as after a read's 404 (#501). The detail
+          // derives that from the removal's null only where its last read went
+          // through: after one that failed it derives the couldn't-load page,
+          // whose retry would read an event the server has just said is gone.
+          if (hasActions &&
+              state is! EventDetailReady &&
+              _removed(context.read<EventActionsBloc>().state)) {
+            return _NotFoundPage(onBack: onBack);
+          }
 
-        return switch (state) {
-          EventDetailLoading() => const _LoadingPage(),
-          EventDetailNotFound() => _NotFoundPage(onBack: onBack),
-          EventDetailError(:final refreshing, :final canRetry) => _ErrorPage(
-            refreshing: refreshing,
-            canRetry: canRetry,
-          ),
-          EventDetailReady() => _ReadyPage(
-            state: state,
-            now: now,
-            hasActions: hasActions,
-            hasInvites: hasInvites,
-            onWhoAnswered: onWhoAnswered,
-            onEdit: onEdit,
-            onEditDateRules: onEditDateRules,
-            onInvite: onInvite,
-            onOfferGames: onOfferGames,
-            onOpenPerson: onOpenPerson,
-          ),
-        };
-      },
+          return switch (state) {
+            EventDetailLoading() => const _LoadingPage(),
+            EventDetailNotFound() => _NotFoundPage(onBack: onBack),
+            EventDetailError(:final refreshing, :final canRetry) => _ErrorPage(
+              refreshing: refreshing,
+              canRetry: canRetry,
+            ),
+            EventDetailReady() => _ReadyPage(
+              state: state,
+              now: now,
+              hasActions: hasActions,
+              hasInvites: hasInvites,
+              onWhoAnswered: onWhoAnswered,
+              onEdit: onEdit,
+              onEditDateRules: onEditDateRules,
+              onOpenDate: openDate,
+              onInvite: onInvite,
+              onOfferGames: onOfferGames,
+              onOpenPerson: onOpenPerson,
+            ),
+          };
+        },
+      ),
     );
     if (!hasActions) return page;
 
@@ -2807,6 +2832,7 @@ class _ReadyPage extends StatelessWidget {
     this.onWhoAnswered,
     this.onEdit,
     this.onEditDateRules,
+    this.onOpenDate,
     this.onInvite,
     this.onOfferGames,
     this.onOpenPerson,
@@ -2838,6 +2864,7 @@ class _ReadyPage extends StatelessWidget {
   final Future<void> Function(BuildContext context)? onEdit;
   final Future<void> Function(BuildContext context, String occurrenceId)?
   onEditDateRules;
+  final void Function(BuildContext context, String occurrenceId)? onOpenDate;
   final _OpenInvite? onInvite;
   final OpenOfferGames? onOfferGames;
 
@@ -3254,6 +3281,7 @@ class _ReadyPage extends StatelessWidget {
           poll: pollState,
           onWhoAnswered: onWhoAnswered,
           onEditDateRules: onEditDateRules,
+          onOpenDate: onOpenDate,
           acting: acting,
           // Not while a read runs, whose answer landing after the write
           // would put the date back as it was (#589). Nor while a request
@@ -3531,6 +3559,61 @@ class _ClockedPageState extends State<_ClockedPage> {
 
   @override
   Widget build(BuildContext context) => widget.builder(context);
+}
+
+/// Reads the event again when the screen is back on top from a date's own
+/// page (#1302), which its [builder] opens through what it is handed.
+///
+/// It watches the screen's route rather than wait on the push: the browser's
+/// Back takes the page away without completing it. Nothing is read when a
+/// dialog or another page closes, nor when a date's page that a notice or a
+/// link opened does: that page reads the event itself after each write, one
+/// that ends once it has gone included.
+class _DatePageReturn extends StatefulWidget {
+  const _DatePageReturn({required this.onOpenDate, required this.builder});
+
+  /// [EventDetailScreen.onOpenDate].
+  final void Function(BuildContext context, String occurrenceId)? onOpenDate;
+
+  /// Builds the screen, handed the way to a date's page, or null for none.
+  final Widget Function(
+    void Function(BuildContext context, String occurrenceId)? openDate,
+  )
+  builder;
+
+  @override
+  State<_DatePageReturn> createState() => _DatePageReturnState();
+}
+
+class _DatePageReturnState extends State<_DatePageReturn> {
+  /// Whether a date's page was opened, and not come back from yet.
+  bool _opened = false;
+
+  /// Whether it has covered the screen, which takes a frame or more.
+  bool _covered = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final current = ModalRoute.isCurrentOf(context) ?? true;
+    if (!_opened) return;
+    if (!current) {
+      _covered = true;
+    } else if (_covered) {
+      _opened = _covered = false;
+      context.read<EventDetailBloc>().add(const EventDetailRetryRequested());
+    }
+  }
+
+  void _open(BuildContext context, String occurrenceId) {
+    _opened = true;
+    _covered = false;
+    widget.onOpenDate?.call(context, occurrenceId);
+  }
+
+  @override
+  Widget build(BuildContext context) =>
+      widget.builder(widget.onOpenDate == null ? null : _open);
 }
 
 /// Opens a page through [open] (#500, #1010), and reads the event again
@@ -3860,6 +3943,7 @@ class _Dates extends StatelessWidget {
     this.poll,
     this.onWhoAnswered,
     this.onEditDateRules,
+    this.onOpenDate,
   });
 
   final EventDetailReady state;
@@ -3885,11 +3969,15 @@ class _Dates extends StatelessWidget {
   final Future<void> Function(BuildContext context, String occurrenceId)?
   onEditDateRules;
 
+  /// [EventDetailScreen.onOpenDate].
+  final void Function(BuildContext context, String occurrenceId)? onOpenDate;
+
   @override
   Widget build(BuildContext context) {
     final snapshot = state.detail.snapshot;
     final event = snapshot.event;
     final editRules = onEditDateRules;
+    final openDate = onOpenDate;
     return EventDatesSection(
       occurrences: snapshot.occurrences,
       schedulingMode: event.schedulingMode,
@@ -3927,6 +4015,11 @@ class _Dates extends StatelessWidget {
                     ),
             )
           : null,
+      // A date made here has no page yet: the server has never heard of its
+      // event, and would answer that it is gone.
+      onOpen: openDate == null || event.isLocalOnly
+          ? null
+          : (occurrence) => openDate(context, occurrence.id),
       poll: _pollView(context),
       ownRulesOf: _ownRulesOf(snapshot.occurrencePolicies),
       enabled: enabled,
@@ -3986,44 +4079,13 @@ class _Dates extends StatelessWidget {
       // A read can have started while the dialog was open, and the write
       // waits for it to end (#589). The event is the detail's as it is then,
       // whose id a reconcile can have moved (#499).
-      check: (state, request) {
-        // A sync can have cancelled the event while the dialog was open, and
-        // the server still takes an edit or a removal on a cancelled event
-        // (backend#956). Or taken the action from the viewer, and the server
-        // still takes a confirm, decline or cancel from an organizer
-        // (backend#979). The page already shows either, without the
-        // control, and its banner says the write was dropped, or a screen
-        // reader would hear nothing happen (#655).
-        final shown = state.detail.snapshot;
-        if (!takesDateWrites(shown.event) || !state.actions.contains(action)) {
-          return DropWrite(EventWriteDropped(action));
-        }
-
-        // Or the date can have passed while the dialog was open, and the
-        // server still takes a confirm on a passed date (backend#1005), so
-        // the clock is read again (#655). The page moved on as it passed,
-        // without the control. A date that changed meanwhile is checked the
-        // same way, and one gone meanwhile goes on to the server, whose
-        // answer says so.
-        final occurrence = occurrenceId == null
-            ? null
-            : shown.occurrences.where((o) => o.id == occurrenceId).firstOrNull;
-        if (occurrence != null) {
-          final at = now();
-          final offered = dateActionsFor(
-            shown.event,
-            occurrence,
-            state.actions,
-            now: at,
-          );
-          if (!offered.contains(action)) {
-            return DropWrite(
-              EventWriteDropped(action, reason: dropReasonOf(occurrence, at)),
-            );
-          }
-        }
-        return SendWrite(request(shown));
-      },
+      check: (state, request) => checkDateWrite(
+        state,
+        action: action,
+        occurrenceId: occurrenceId,
+        now: now,
+        request: request,
+      ),
     );
   }
 

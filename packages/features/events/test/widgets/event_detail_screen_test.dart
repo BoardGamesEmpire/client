@@ -286,6 +286,7 @@ void main() {
     Future<void> Function(BuildContext context)? onEdit,
     Future<void> Function(BuildContext context, String occurrenceId)?
     onEditDateRules,
+    void Function(BuildContext context, String occurrenceId)? onOpenDate,
     Future<bool> Function()? confirmSession,
     TextScaler? textScaler,
     ValueListenable<bool>? offline,
@@ -342,6 +343,7 @@ void main() {
       onInvite: onInvite,
       onEdit: onEdit,
       onEditDateRules: onEditDateRules,
+      onOpenDate: onOpenDate,
       confirmSession: confirmSession,
       now: clock ?? () => now,
       onOpenPerson: onOpenPerson,
@@ -370,6 +372,7 @@ void main() {
     Future<void> Function(BuildContext context)? onEdit,
     Future<void> Function(BuildContext context, String occurrenceId)?
     onEditDateRules,
+    void Function(BuildContext context, String occurrenceId)? onOpenDate,
     Future<bool> Function()? confirmSession,
     TextScaler? textScaler,
     ValueListenable<bool>? offline,
@@ -384,6 +387,7 @@ void main() {
         onWhoAnswered: onWhoAnswered,
         onEdit: onEdit,
         onEditDateRules: onEditDateRules,
+        onOpenDate: onOpenDate,
         confirmSession: confirmSession,
         textScaler: textScaler,
         offline: offline,
@@ -5549,6 +5553,158 @@ void main() {
       await settle(tester);
 
       expect(remote.detailRequests, ['e-1', 'e-1']);
+    });
+
+    testWidgets("a confirmed date's Check-in opens its page, and the event is "
+        'read again when the page closes', (tester) async {
+      final semantics = tester.ensureSemantics();
+      final remote = answering();
+      final opened = <String>[];
+      await show(
+        tester,
+        hosted([
+          date('o-1'),
+          date(
+            'o-2',
+            day: 13,
+            status: OccurrenceStatus.confirmed,
+            label: 'Finals',
+          ).copyWith(liveState: OccurrenceLiveState.notOpen),
+          date('o-3', day: 14, status: OccurrenceStatus.declined),
+        ]),
+        remote: remote,
+        onBack: back,
+        onOpenDate: (context, occurrenceId) {
+          opened.add(occurrenceId);
+          Navigator.of(context).push<void>(
+            MaterialPageRoute(
+              builder: (_) => const Scaffold(body: Text('the page')),
+            ),
+          );
+        },
+      );
+
+      // A proposed or a declined date has no page to open.
+      expect(find.byKey(EventDetailScreen.dateCheckInKey('o-1')), findsNothing);
+      expect(find.byKey(EventDetailScreen.dateCheckInKey('o-3')), findsNothing);
+      final button = find.byKey(EventDetailScreen.dateCheckInKey('o-2'));
+      await tester.ensureVisible(button);
+      await tester.pump();
+      expect(
+        find.descendant(of: button, matching: find.text('Check-in')),
+        findsOneWidget,
+      );
+      expect(find.bySemanticsLabel('Check-in for Finals'), findsOneWidget);
+      await tester.tap(button);
+      await tester.pumpAndSettle();
+      expect(find.text('the page'), findsOneWidget);
+
+      expect(opened, ['o-2']);
+      expect(remote.detailRequests, ['e-1']);
+
+      Navigator.of(tester.element(find.text('the page'))).pop();
+      await tester.pumpAndSettle();
+      expect(remote.detailRequests, ['e-1', 'e-1']);
+
+      // Only that page: another over the screen reads nothing as it closes.
+      await tester.tap(menuOf('o-2'));
+      await tester.pumpAndSettle();
+      await tester.tap(itemOf('o-2', EventAction.cancelDate));
+      await tester.pumpAndSettle();
+      Navigator.of(tester.element(find.byType(AlertDialog))).pop();
+      await tester.pumpAndSettle();
+      expect(remote.detailRequests, ['e-1', 'e-1']);
+      semantics.dispose();
+    });
+
+    testWidgets('an event not on the server yet has no Check-in', (
+      tester,
+    ) async {
+      await show(
+        tester,
+        _detail(
+          event: _event().copyWith(isLocalOnly: true),
+          occurrences: [
+            date(
+              'o-1',
+              status: OccurrenceStatus.confirmed,
+            ).copyWith(liveState: OccurrenceLiveState.notOpen),
+          ],
+          attendance: _attending(EventRole.host),
+        ),
+        remote: answering(),
+        onBack: back,
+        onOpenDate: (_, _) {},
+      );
+
+      expect(find.byKey(EventDetailScreen.dateCheckInKey('o-1')), findsNothing);
+    });
+
+    testWidgets("no way to a date's page, no Check-in", (tester) async {
+      await show(
+        tester,
+        hosted([
+          date(
+            'o-1',
+            status: OccurrenceStatus.confirmed,
+          ).copyWith(liveState: OccurrenceLiveState.notOpen),
+        ]),
+        remote: answering(),
+        onBack: back,
+      );
+
+      expect(find.byKey(EventDetailScreen.dateCheckInKey('o-1')), findsNothing);
+    });
+
+    testWidgets("a server that says nothing of a date's live state has no "
+        'check-ins, so no Check-in', (tester) async {
+      await show(
+        tester,
+        hosted([date('o-1', status: OccurrenceStatus.confirmed)]),
+        remote: answering(),
+        onBack: back,
+        onOpenDate: (_, _) {},
+      );
+
+      expect(menuOf('o-1'), findsOneWidget);
+      expect(find.byKey(EventDetailScreen.dateCheckInKey('o-1')), findsNothing);
+    });
+
+    testWidgets("a date's menu keeps the focus as its Check-in goes", (
+      tester,
+    ) async {
+      EventDetail held(OccurrenceStatus status) => hosted([
+        date(
+          'o-1',
+          status: status,
+        ).copyWith(liveState: OccurrenceLiveState.notOpen),
+      ]);
+      await show(
+        tester,
+        held(OccurrenceStatus.confirmed),
+        remote: answering(),
+        onBack: back,
+        onOpenDate: (_, _) {},
+      );
+      bool focused() => Focus.of(
+        tester.element(
+          find.descendant(of: menuOf('o-1'), matching: find.byType(Icon)),
+        ),
+      ).hasPrimaryFocus;
+      Focus.of(
+        tester.element(
+          find.descendant(of: menuOf('o-1'), matching: find.byType(Icon)),
+        ),
+      ).requestFocus();
+      await tester.pump();
+      expect(focused(), isTrue);
+
+      // A co-host cancels it, and a sync brings that.
+      cache.add(held(OccurrenceStatus.cancelled));
+      await settle(tester);
+
+      expect(find.byKey(EventDetailScreen.dateCheckInKey('o-1')), findsNothing);
+      expect(focused(), isTrue);
     });
 
     testWidgets('no way to the page, no Rules for this date', (tester) async {

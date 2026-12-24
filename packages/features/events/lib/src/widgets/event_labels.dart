@@ -1,5 +1,7 @@
 import 'package:events/l10n/events_localizations.dart';
 import 'package:events/src/date_rules/date_rules_controls.dart';
+import 'package:events/src/detail/event_date_actions.dart';
+import 'package:events/src/detail/event_live_date.dart';
 import 'package:events/src/overview/event_groups.dart';
 import 'package:flutter/material.dart';
 import 'package:models/domain.dart';
@@ -208,6 +210,53 @@ String eventDateName(
   final start = occurrence.startDate;
   if (start != null) return eventWhenLabel(context, start, now: now);
   return EventsLocalizations.of(context).eventsNoDateYet;
+}
+
+/// [instant] as the time of day where it falls on [day]'s local day, and as
+/// a full date and time where it doesn't, or there is no [day]: a night past
+/// midnight would otherwise seem to end before it starts.
+String eventMomentLabel(
+  BuildContext context,
+  DateTime instant, {
+  required DateTime now,
+  DateTime? day,
+}) {
+  final from = day?.toLocal();
+  final to = instant.toLocal();
+  final sameDay =
+      from != null &&
+      from.year == to.year &&
+      from.month == to.month &&
+      from.day == to.day;
+  return sameDay
+      ? eventTimeOfDayLabel(context, to)
+      : eventWhenLabel(context, to, now: now);
+}
+
+/// Where [occurrence] stands as of [now], for its entry on the event and for
+/// its own page (#498, #1302). A Confirmed date that is live, or has ended,
+/// says that in place of Confirmed, and a proposed one gone by says it
+/// passed. Null for a status this client can't read.
+String? occurrenceStandingLabel(
+  BuildContext context,
+  EventOccurrence occurrence, {
+  required DateTime now,
+}) {
+  final l10n = EventsLocalizations.of(context);
+  final endsAt = occurrence.endsAt;
+  final liveState = occurrence.status == OccurrenceStatus.confirmed
+      ? liveStateAt(occurrence, now)
+      : OccurrenceLiveState.notOpen;
+  return liveStateLabel(
+        l10n,
+        liveState,
+        until: endsAt == null
+            ? null
+            : eventMomentLabel(context, endsAt, day: now, now: now),
+      ) ??
+      (proposalHasPassed(occurrence, now)
+          ? l10n.eventsOccurrencePassed
+          : occurrenceStatusLabel(l10n, occurrence.status));
 }
 
 /// The device-local time of day of [instant].

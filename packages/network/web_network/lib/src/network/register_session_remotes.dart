@@ -5,6 +5,7 @@ import 'package:dio_network/dio_network.dart'
         ApiKeyRemoteDataSourceImpl,
         CollectionSharingRemoteDataSourceImpl,
         DataGatewayRemoteDataSourceImpl,
+        EventCheckInRemoteDataSourceImpl,
         EventInviteRemoteDataSourceImpl,
         EventRemoteDataSourceImpl,
         FriendshipRemoteDataSourceImpl,
@@ -28,6 +29,7 @@ import 'package:network_interface/network_interface.dart'
         ApiKeyRemoteDataSource,
         CollectionSharingRemoteDataSource,
         DataGatewayRemoteDataSource,
+        EventCheckInRemoteDataSource,
         EventInviteRemoteDataSource,
         EventRemoteDataSource,
         FriendshipRemoteDataSource,
@@ -80,6 +82,10 @@ void registerSessionRemotes(DependencyContainer container, Dio dio) {
     // #1119: the per-origin event invite remote.
     ..registerSingleton<EventInviteRemoteDataSource>(
       EventInviteRemoteDataSourceImpl(dio),
+    )
+    // #1302: the per-origin event check-in remote.
+    ..registerSingleton<EventCheckInRemoteDataSource>(
+      EventCheckInRemoteDataSourceImpl(dio),
     )
     // #1028: the per-origin API key remote.
     ..registerSingleton<ApiKeyRemoteDataSource>(ApiKeyRemoteDataSourceImpl(dio))

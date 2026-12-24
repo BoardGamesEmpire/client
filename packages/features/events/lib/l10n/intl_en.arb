@@ -3261,6 +3261,10 @@
       }
     }
   },
+  "eventsOccurrenceNotYetOpen": "Not yet open",
+  "@eventsOccurrenceNotYetOpen": {
+    "description": "On the page of one of an event's dates, for a confirmed date that no host has opened yet and that can still be opened: it isn't under way. 'Open' is as in opening the doors."
+  },
   "eventsOccurrenceEnded": "Ended",
   "@eventsOccurrenceEnded": {
     "description": "Beside one of an event's dates that was under way and is over."
@@ -4533,5 +4537,289 @@
   "eventDateRulesNotRead": "The rules for this event's dates haven't been read yet, so they can't be changed. Go back and refresh the event.",
   "@eventDateRulesNotRead": {
     "description": "Shown in place of the page that changes a date's own rules when this device holds the event but hasn't read the dates' own rules, as after the event was just created. A form built without them would be compared with nothing."
+  },
+  "eventsDateCheckIn": "Check-in",
+  "@eventsDateCheckIn": {
+    "description": "Button under a confirmed date on an event's screen: opens the date's own page, where people check in and see who's here. A noun, the name of what it opens: pressing it checks nobody in."
+  },
+  "eventsDateCheckInFor": "Check-in for {date}",
+  "@eventsDateCheckInFor": {
+    "description": "Screen reader label of the button eventsDateCheckIn, which says whose page it opens.",
+    "placeholders": {
+      "date": {
+        "type": "String",
+        "example": "Saturday"
+      }
+    }
+  },
+  "eventDateScreenTitle": "Event date",
+  "@eventDateScreenTitle": {
+    "description": "Title in the app bar of the page for one date of an event, where people check in to the date and see who has arrived."
+  },
+  "eventDateRefresh": "Refresh",
+  "@eventDateRefresh": {
+    "description": "Name and tooltip of the refresh button in the app bar of a date's page, which reads the date and who's here again."
+  },
+  "eventDateInProgress": "Saving…",
+  "@eventDateInProgress": {
+    "description": "Read to a screen reader, and shown on the button, in place of eventsDateOpen, eventsDateEnd or eventsDateReopen on a date's page while that change is on its way to the server."
+  },
+  "eventsCheckInMine": "Check me in",
+  "@eventsCheckInMine": {
+    "description": "Button on a date's page that records that the user has arrived at that date. To check in is to say you are here. It is not an answer to the invitation."
+  },
+  "eventsCheckInMineInProgress": "Checking you in…",
+  "@eventsCheckInMineInProgress": {
+    "description": "Shown in place of eventsCheckInMine on that button, beside a spinner, while the user's check-in is on its way to the server."
+  },
+  "eventsCheckInMineSince": "You're checked in, since {time}",
+  "@eventsCheckInMineSince": {
+    "description": "Shown on a date's page in place of the button eventsCheckInMine once the user is checked in. The time is a time of day when it was today, and a full date and time otherwise.",
+    "placeholders": {
+      "time": {
+        "type": "String",
+        "example": "7:04 PM",
+        "description": "The moment the user was checked in, already formatted for the locale."
+      }
+    }
+  },
+  "eventsCheckInNotYet": "Check-in isn't open yet.",
+  "@eventsCheckInNotYet": {
+    "description": "Shown on a date's page in place of the button eventsCheckInMine when it is too early to check in. The page can't say when it opens."
+  },
+  "eventsCheckInWaitsForHost": "You can check in once a host opens this date.",
+  "@eventsCheckInWaitsForHost": {
+    "description": "Shown on a date's page in place of the button eventsCheckInMine when the date has no start time, so that a host has to open it first. Also in the banner over the page when the server refused a check-in for that reason."
+  },
+  "eventsCheckInTooLate": "It's too late to check in to this date.",
+  "@eventsCheckInTooLate": {
+    "description": "Shown on a date's page in place of the button eventsCheckInMine when nobody opened the date and the time to check in has passed. Also in the banner over the page when the server refused a check-in for that reason and gave no time."
+  },
+  "eventsCheckInNotAttending": "You said you're not going. To check in, change your answer on the event's page.",
+  "@eventsCheckInNotAttending": {
+    "description": "Shown on a date's page in place of the button eventsCheckInMine to someone whose answer to the invitation is Not going. Also in the banner when the server refused their check-in for that reason."
+  },
+  "eventsWhosHere": "Who's here",
+  "@eventsWhosHere": {
+    "description": "Heading on a date's page over the list of people who have checked in to it, while the list isn't known."
+  },
+  "eventsWhosHereCount": "Who's here ({count})",
+  "@eventsWhosHereCount": {
+    "description": "Heading on a date's page over the list of people who have checked in to it, with how many they are.",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "3",
+        "description": "How many people have checked in."
+      }
+    }
+  },
+  "eventsWhosHereLoading": "Loading who's here…",
+  "@eventsWhosHereLoading": {
+    "description": "Read to a screen reader in place of the spinner under eventsWhosHere on a date's page while the list is being read from the server."
+  },
+  "eventsWhosHereEmpty": "Nobody has checked in yet.",
+  "@eventsWhosHereEmpty": {
+    "description": "Shown under eventsWhosHereCount on a date's page when no one has checked in."
+  },
+  "eventsWhosHereHidden": "You can't see who's here.",
+  "@eventsWhosHereHidden": {
+    "description": "Shown under eventsWhosHere on a date's page in place of the list when the server doesn't let the user read it."
+  },
+  "eventsWhosHereFailed": "Couldn't load who's here.",
+  "@eventsWhosHereFailed": {
+    "description": "Banner under eventsWhosHere on a date's page, with a Try again button (eventsRefreshRetry), when the list of people who have checked in couldn't be read."
+  },
+  "eventsWhosHereStale": "Who's here may be out of date: we couldn't refresh it.",
+  "@eventsWhosHereStale": {
+    "description": "Banner over the list of people who have checked in on a date's page, with a Try again button (eventsRefreshRetry), when the list was read before but couldn't be read again."
+  },
+  "eventsCheckInArrived": "Arrived {time}",
+  "@eventsCheckInArrived": {
+    "description": "Under a person's name in the list of who's here on a date's page: when they were checked in. The time is a time of day when it was today, and a full date and time otherwise.",
+    "placeholders": {
+      "time": {
+        "type": "String",
+        "example": "7:04 PM",
+        "description": "The moment they were checked in, already formatted for the locale."
+      }
+    }
+  },
+  "eventsCheckInNoName": "Someone",
+  "@eventsCheckInNoName": {
+    "description": "Stands in for the name of a person with none to show, in the list of who's here on a date's page, in the list to check someone in from, and at the start of a sentence about them."
+  },
+  "eventsCheckInSomeone": "Check someone in",
+  "@eventsCheckInSomeone": {
+    "description": "Button on a date's page for a host, which opens the list of the people who haven't checked in yet. Also the title of that list."
+  },
+  "eventsCheckInSomeoneInProgress": "Checking in…",
+  "@eventsCheckInSomeoneInProgress": {
+    "description": "Shown in place of eventsCheckInSomeone on that button, beside a spinner, while a check-in the host made for someone is on its way to the server."
+  },
+  "eventsCheckInPeopleNotLoaded": "Who's coming hasn't loaded yet. Refresh this page, then try again.",
+  "@eventsCheckInPeopleNotLoaded": {
+    "description": "Shown in the pop-up eventsCheckInSomeone in place of the people when the event's attendees haven't been read yet."
+  },
+  "eventsCheckInPeopleNone": "Everyone else on this event is already checked in.",
+  "@eventsCheckInPeopleNone": {
+    "description": "Shown in the pop-up eventsCheckInSomeone in place of the people when everyone but the user is checked in. The user is left out of that list and may not be checked in themselves, so this says nothing of them."
+  },
+  "eventsCheckInPeopleOnlyViewer": "There's nobody else on this event to check in.",
+  "@eventsCheckInPeopleOnlyViewer": {
+    "description": "Shown in the pop-up eventsCheckInSomeone in place of the people when the user is the only person on the event."
+  },
+  "eventsCheckInNotSynced": "This event isn't on the server yet. People can check in once it is.",
+  "@eventsCheckInNotSynced": {
+    "description": "Shown under eventsWhosHere on a date's page in place of the list when the event was made on this device while offline and hasn't been sent to the server yet. It will send on its own."
+  },
+  "eventsCheckInUndo": "Undo",
+  "@eventsCheckInUndo": {
+    "description": "Button under a person in the list of who's here on a date's page, for a host: takes that person's check-in back, after asking."
+  },
+  "eventsCheckInUndoFor": "Undo {name}'s check-in",
+  "@eventsCheckInUndoFor": {
+    "description": "Screen reader label of the button eventsCheckInUndo, which says whose check-in it undoes.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "Ada",
+        "description": "The person's name, or eventsAttendeeSomeone when there is none to show."
+      }
+    }
+  },
+  "eventsCheckInUndoTitle": "Undo {name}'s check-in?",
+  "@eventsCheckInUndoTitle": {
+    "description": "Title of the dialog that asks before a check-in is undone.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "Ada",
+        "description": "The person's name, or eventsAttendeeSomeone when there is none to show."
+      }
+    }
+  },
+  "eventsCheckInUndoBody": "They'll no longer show as here.",
+  "@eventsCheckInUndoBody": {
+    "description": "Body of the dialog eventsCheckInUndoTitle."
+  },
+  "eventsCheckInUndoKeep": "Keep it",
+  "@eventsCheckInUndoKeep": {
+    "description": "Button of the dialog eventsCheckInUndoTitle: closes it and leaves the check-in as it is."
+  },
+  "eventsCheckInUndoConfirm": "Undo check-in",
+  "@eventsCheckInUndoConfirm": {
+    "description": "Button of the dialog eventsCheckInUndoTitle that undoes the check-in."
+  },
+  "eventsCheckInDone": "You're checked in.",
+  "@eventsCheckInDone": {
+    "description": "Banner on a date's page after the user checked themselves in."
+  },
+  "eventsCheckInDoneFor": "{name} is checked in.",
+  "@eventsCheckInDoneFor": {
+    "description": "Banner on a date's page after a host checked someone in.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "Ada",
+        "description": "The person's name, or eventsCheckInNoName when there is none to show."
+      }
+    }
+  },
+  "eventsCheckInUndone": "The check-in is undone.",
+  "@eventsCheckInUndone": {
+    "description": "Banner on a date's page after a host undid the check-in of someone with no name to show."
+  },
+  "eventsCheckInUndoneFor": "{name}'s check-in is undone.",
+  "@eventsCheckInUndoneFor": {
+    "description": "Banner on a date's page after a host undid someone's check-in.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "Ada",
+        "description": "The person's name."
+      }
+    }
+  },
+  "eventsCheckInOpensFrom": "Check-in to this date opens {time}.",
+  "@eventsCheckInOpensFrom": {
+    "description": "Banner on a date's page when the server refused a check-in because it was too early, and said when check-in opens.",
+    "placeholders": {
+      "time": {
+        "type": "String",
+        "example": "Fri, Nov 6 at 5:00 PM",
+        "description": "When check-in opens, already formatted for the locale, with its day."
+      }
+    }
+  },
+  "eventsCheckInClosedAt": "Check-in to this date closed {time}.",
+  "@eventsCheckInClosedAt": {
+    "description": "Banner on a date's page when the server refused a check-in because it was too late, and said when check-in closed.",
+    "placeholders": {
+      "time": {
+        "type": "String",
+        "example": "Fri, Nov 6 at 5:00 PM",
+        "description": "When check-in closed, already formatted for the locale, with its day."
+      }
+    }
+  },
+  "eventsCheckInTooEarly": "It's too early to check in to this date.",
+  "@eventsCheckInTooEarly": {
+    "description": "Banner on a date's page when the server refused a check-in a host made for someone because it was too early, and gave no time."
+  },
+  "eventsCheckInRemovedSelf": "You're no longer on this event.",
+  "@eventsCheckInRemovedSelf": {
+    "description": "Banner on a date's page when the server refused the user's own check-in because they were removed from the event."
+  },
+  "eventsCheckInRemovedOther": "{name} is no longer on this event.",
+  "@eventsCheckInRemovedOther": {
+    "description": "Banner on a date's page when the server refused a check-in a host made for someone because that person was removed from the event.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "Ada",
+        "description": "The person's name, or eventsCheckInNoName when there is none to show."
+      }
+    }
+  },
+  "eventsCheckInNotConfirmed": "Only a confirmed date takes check-ins.",
+  "@eventsCheckInNotConfirmed": {
+    "description": "Banner on a date's page when the server refused a check-in, or an undo of one, because the date isn't confirmed any more."
+  },
+  "eventsCheckInEventArchived": "This event is archived, so its check-ins can't change.",
+  "@eventsCheckInEventArchived": {
+    "description": "Banner on a date's page when the server refused a check-in, or an undo of one, because the event was archived."
+  },
+  "eventsCheckInRefusedSelf": "You can't check in to this date.",
+  "@eventsCheckInRefusedSelf": {
+    "description": "Banner on a date's page when the server doesn't let the user check themselves in."
+  },
+  "eventsCheckInRefusedOther": "You can't check other people in to this date.",
+  "@eventsCheckInRefusedOther": {
+    "description": "Banner on a date's page when the server doesn't let the user check someone else in, as after their role on the event changed."
+  },
+  "eventsCheckInUndoRefused": "You can't undo check-ins on this date.",
+  "@eventsCheckInUndoRefused": {
+    "description": "Banner on a date's page when the server doesn't let the user undo a check-in, as after their role on the event changed."
+  },
+  "eventsCheckInChanged": "This date changed meanwhile, so nothing was saved. Look at it again before you try again.",
+  "@eventsCheckInChanged": {
+    "description": "Banner on a date's page when a check-in, or an undo of one, was refused or not sent because the date, the event or the user's role changed."
+  },
+  "eventsCheckInMissing": "That didn't go through: the date, the event or the person may be gone.",
+  "@eventsCheckInMissing": {
+    "description": "Banner on a date's page when the server couldn't find what a check-in, or an undo of one, was about. It doesn't say which part was missing."
+  },
+  "eventsCheckInFailed": "Couldn't reach the server. Look at who's here before you try again.",
+  "@eventsCheckInFailed": {
+    "description": "Banner on a date's page when a check-in, or an undo of one, got no answer. It may have gone through."
+  },
+  "eventsCheckInFailedUnexpected": "Something went wrong. Look at who's here before you try again.",
+  "@eventsCheckInFailedUnexpected": {
+    "description": "Banner on a date's page when a check-in, or an undo of one, failed in a way that trying again may not fix."
+  },
+  "eventsCheckInLate": "A check-in change may not have been saved. Open the date to look.",
+  "@eventsCheckInLate": {
+    "description": "Message shown briefly over whatever page the user went to, when they left a date's page while a check-in, or an undo of one, was on its way and it didn't go through."
   }
 }

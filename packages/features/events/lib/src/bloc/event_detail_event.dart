@@ -5,8 +5,8 @@ import 'package:models/domain.dart';
 ///
 /// Mostly not user events: the screen shows what the cache, the read and
 /// the households say, and these are how the bloc's subscriptions and its
-/// read reach its handlers. The exception is [EventDetailRetryRequested],
-/// the only event the screen sends.
+/// read reach its handlers. The exceptions are [EventDetailRetryRequested]
+/// and [EventDetailRereadRequested], the only events a screen sends.
 sealed class EventDetailEvent extends Equatable {
   const EventDetailEvent();
 
@@ -104,7 +104,8 @@ enum EventDetailReadOutcome {
 /// dates' policies as read once that read's write was made, so that only then
 /// does the bloc wait for the cache to answer with them (#1063). It doesn't
 /// for an event the sync queue owns, or where a date's rules were saved since
-/// the read went out (#1359). [cacheHolds] says
+/// the read went out (#1359). [occurrenceIds] are the ids of
+/// the dates it carried, where the cache wrote them (#1302). [cacheHolds] says
 /// the cache held the event for this user once the read's write was made,
 /// whether or not it took the read's details: a read the cache refused
 /// outright, as for an event deleted or forgotten after its request went
@@ -118,6 +119,7 @@ final class EventDetailReadSettled extends EventDetailEvent {
     this.carriedOccurrencePolicies = false,
     this.cacheHoldsOccurrencePolicies = false,
     this.cacheHolds = false,
+    this.occurrenceIds = const {},
   });
 
   final EventDetailReadOutcome outcome;
@@ -125,6 +127,7 @@ final class EventDetailReadSettled extends EventDetailEvent {
   final bool carriedOccurrencePolicies;
   final bool cacheHoldsOccurrencePolicies;
   final bool cacheHolds;
+  final Set<String> occurrenceIds;
 
   @override
   List<Object?> get props => [
@@ -133,10 +136,19 @@ final class EventDetailReadSettled extends EventDetailEvent {
     carriedOccurrencePolicies,
     cacheHoldsOccurrencePolicies,
     cacheHolds,
+    occurrenceIds,
   ];
 }
 
 /// The user asked for the event to be read from the server again.
 final class EventDetailRetryRequested extends EventDetailEvent {
   const EventDetailRetryRequested();
+}
+
+/// A screen needs the event read from the server again, and nobody asked for
+/// it (#1302): after a write, or as a date ends. Handled as
+/// [EventDetailRetryRequested] is, but not narrated, as the read on open
+/// isn't: `EventDetailReady.refreshing` stays false.
+final class EventDetailRereadRequested extends EventDetailEvent {
+  const EventDetailRereadRequested();
 }

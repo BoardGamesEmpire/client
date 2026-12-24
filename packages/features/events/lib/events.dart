@@ -6,6 +6,9 @@ export 'src/bloc/create_event_state.dart';
 export 'src/bloc/event_actions_bloc.dart';
 export 'src/bloc/event_actions_event.dart';
 export 'src/bloc/event_actions_state.dart';
+export 'src/bloc/event_check_ins_bloc.dart';
+export 'src/bloc/event_check_ins_event.dart';
+export 'src/bloc/event_check_ins_state.dart';
 export 'src/bloc/event_detail_bloc.dart';
 export 'src/bloc/event_detail_event.dart';
 export 'src/bloc/event_detail_state.dart';
@@ -43,6 +46,7 @@ export 'src/screens/create_event_screen.dart';
 export 'src/screens/edit_date_rules_screen.dart' show EditDateRulesScreen;
 export 'src/screens/edit_event_screen.dart' show EditEventScreen;
 export 'src/screens/event_availability_screen.dart';
+export 'src/screens/event_date_screen.dart';
 export 'src/screens/event_detail_screen.dart';
 export 'src/screens/event_group_screen.dart';
 export 'src/screens/event_overview_screen.dart';
@@ -54,6 +58,8 @@ export 'src/sync/event_hydrator.dart';
 export 'src/sync/event_refresher.dart';
 export 'src/sync/household_events_hydrator.dart';
 export 'src/sync/household_events_sync.dart';
+export 'src/widgets/check_in_people_popup.dart';
+export 'src/widgets/check_in_section.dart' show WhosHereSection;
 export 'src/widgets/event_detail_tabs.dart'
     show
         EventDetailTab,

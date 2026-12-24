@@ -1674,6 +1674,32 @@ final class EventWriteConflictException extends EventRemoteException {
   /// The date hasn't ended.
   static const String occurrenceNotEnded = 'OCCURRENCE_NOT_ENDED';
 
+  // The check-in routes' own codes (#1302), beside [eventArchived],
+  // [occurrenceNotConfirmed] and [occurrenceEnded], which they send too.
+
+  /// The date doesn't take the check-in yet. [opensAt] says when it does, and
+  /// is null for someone's own check-in to a date with no start, which only a
+  /// host makes live.
+  static const String checkInNotOpenYet = 'CHECK_IN_NOT_OPEN_YET';
+
+  /// Nobody opened the date, and it is too late for a first check-in.
+  /// [closesAt] says when it stopped being possible.
+  static const String checkInTooLate = 'CHECK_IN_TOO_LATE';
+
+  /// The attendee was removed from the event.
+  static const String checkInAttendeeRemoved = 'CHECK_IN_ATTENDEE_REMOVED';
+
+  /// The caller's own answer says they aren't attending. [state] is that
+  /// answer.
+  static const String checkInNotAttending = 'CHECK_IN_NOT_ATTENDING';
+
+  /// The attendee is checked in to the date already: a 409.
+  static const String checkInAlreadyExists = 'CHECK_IN_ALREADY_EXISTS';
+
+  /// The check-in to undo isn't one of the date's: a 404, which the server
+  /// also answers where the date itself is gone.
+  static const String checkInNotFound = 'CHECK_IN_NOT_FOUND';
+
   /// The `message` of the API's error envelope, when it is a string, where
   /// [message] is this client's own.
   ///
@@ -1684,21 +1710,24 @@ final class EventWriteConflictException extends EventRemoteException {
   /// The `code` of the API's error envelope, when it carries one, which names
   /// why the server refused a coded write such as an edit of an event's rules
   /// (#500, #1010): see [policyInvalid], [chatPostWider],
-  /// [overrideNotAllowed] and [unknownReference], and a live route's codes,
-  /// from [eventArchived] on (#1302). Null for the plain conflicts that have
-  /// none.
+  /// [overrideNotAllowed] and [unknownReference], and the live and check-in
+  /// routes' codes, from [eventArchived] on (#1302). Null for the plain
+  /// conflicts that have none.
   final String? code;
 
-  /// When the date's window to open begins, beside [occurrenceOpenTooEarly].
-  /// Null where the refusal names no time this client can read.
+  /// When the date's window to open begins, beside [occurrenceOpenTooEarly],
+  /// or when it takes check-ins, beside [checkInNotOpenYet]. Null where the
+  /// refusal names no time this client can read.
   final DateTime? opensAt;
 
-  /// When the date's window to open ended, beside [occurrenceOpenTooLate].
-  /// Null where the refusal names no time this client can read.
+  /// When the date's window to open ended, beside [occurrenceOpenTooLate] and
+  /// [checkInTooLate]. Null where the refusal names no time this client can
+  /// read.
   final DateTime? closesAt;
 
   /// The date's status as the server sends it, beside
-  /// [occurrenceNotConfirmed].
+  /// [occurrenceNotConfirmed], or the caller's answer, beside
+  /// [checkInNotAttending].
   final String? state;
 }
 

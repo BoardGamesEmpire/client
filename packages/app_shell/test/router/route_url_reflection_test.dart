@@ -215,6 +215,7 @@ void main() {
       eventDetailBuilder: (_, id, tab, date) => page('event $id $tab $date'),
       eventAvailabilityBuilder: (_, id) => page('availability $id'),
       eventEditBuilder: (_, id) => page('edit event $id'),
+      eventDateBuilder: (_, id, dateId) => page('date $dateId of $id'),
       eventDateRulesBuilder: (_, id, dateId) => page('rules $dateId of $id'),
       eventInviteBuilder: (_, id, args) => page('invite to $id, $args'),
       eventOfferGamesBuilder: (_, id, args) => page('offer to $id, $args'),
@@ -314,6 +315,12 @@ void main() {
         AppRoutes.eventEditOf('local'),
         AppRoutes.eventEditOf(event),
         'edit event $event',
+        null,
+      ),
+      (
+        AppRoutes.eventDateOf('local', 'o 1'),
+        AppRoutes.eventDateOf(event, 'o 1'),
+        'date o 1 of $event',
         null,
       ),
       (

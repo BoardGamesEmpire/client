@@ -79,6 +79,12 @@ after a reopening, the automatic end counts that many hours from the reopening.
 _Avoid_: active event, live event (an event has many dates); live, for a date that is
 only proposed or confirmed
 
+**Check-in**:
+An attendee's recorded arrival at one date of an event, made by the attendee themselves
+or by a host. It is a record of its own beside the RSVP, and never changes it. The first
+check-in to a date nobody has opened makes it a live date.
+_Avoid_: attendance (for the RSVP), RSVP
+
 **Excluded game**:
 A single collection entry its owner has withheld from one specific household while
 otherwise sharing with it.

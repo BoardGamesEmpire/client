@@ -2,6 +2,7 @@ export 'src/admin_household_remote_data_source.dart';
 export 'src/api_key_remote_data_source.dart';
 export 'src/collection_sharing_remote_data_source.dart';
 export 'src/data_gateway_remote_data_source.dart';
+export 'src/event_check_in_remote_data_source.dart';
 export 'src/event_invite_remote_data_source.dart';
 export 'src/event_remote_data_source.dart';
 export 'src/friendship_remote_data_source.dart';

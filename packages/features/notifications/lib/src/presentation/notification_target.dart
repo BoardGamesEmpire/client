@@ -98,6 +98,20 @@ final class EventTarget extends NotificationTarget {
   List<Object?> get props => [eventId, tab, date];
 }
 
+/// One of an event's dates, on its own page, where people check in to it
+/// (#1302).
+final class EventDateTarget extends NotificationTarget {
+  const EventDateTarget(this.eventId, this.occurrenceId);
+
+  final String eventId;
+
+  /// The id of one of the event's dates.
+  final String occurrenceId;
+
+  @override
+  List<Object?> get props => [eventId, occurrenceId];
+}
+
 /// The user's friends and friend requests (#1214), on the tab [tab] names.
 final class FriendsTarget extends NotificationTarget {
   const FriendsTarget(this.tab);
