@@ -48,6 +48,7 @@ final class PendingChatMessage extends Equatable {
     this.replyTo,
     this.occurrenceId,
     this.failure,
+    this.mayBeSent = false,
   });
 
   /// The `clientRequestId` it is sent with, each time it is.
@@ -68,10 +69,15 @@ final class PendingChatMessage extends Equatable {
   /// Why the last try failed. Null while it waits or is on its way.
   final EventChatException? failure;
 
+  /// Whether a try that failed may still have put it in the chat, as one whose
+  /// answer was lost may have.
+  final bool mayBeSent;
+
   PendingChatMessage copyWith({
     ChatQuote? Function()? replyTo,
     String? Function()? occurrenceId,
     EventChatException? Function()? failure,
+    bool? mayBeSent,
   }) => PendingChatMessage(
     key: key,
     body: body,
@@ -79,6 +85,7 @@ final class PendingChatMessage extends Equatable {
     replyTo: replyTo == null ? this.replyTo : replyTo(),
     occurrenceId: occurrenceId == null ? this.occurrenceId : occurrenceId(),
     failure: failure == null ? this.failure : failure(),
+    mayBeSent: mayBeSent ?? this.mayBeSent,
   );
 
   @override
@@ -89,6 +96,7 @@ final class PendingChatMessage extends Equatable {
     occurrenceId,
     startedAt,
     failure,
+    mayBeSent,
   ];
 
   /// Leaves out what was typed.

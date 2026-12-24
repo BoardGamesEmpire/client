@@ -313,7 +313,9 @@ class _PendingMessageRowState extends State<PendingMessageRow> {
                     const BgeGap.xs(axis: Axis.horizontal),
                     Expanded(
                       child: Text(
-                        l10n.eventsChatNotSent(
+                        (message.mayBeSent
+                            ? l10n.eventsChatMaybeNotSent
+                            : l10n.eventsChatNotSent)(
                           chatRefusalCopy(
                             l10n,
                             failure,

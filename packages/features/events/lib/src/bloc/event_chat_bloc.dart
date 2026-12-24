@@ -39,8 +39,8 @@ import 'package:session_check/session_check.dart';
 /// brings a copy from before a pass that has finished. A cue that comes
 /// during a pass runs one more after it.
 ///
-/// A date chosen starts afresh, without waiting for the reads of the last one,
-/// whose answers are dropped.
+/// A date chosen starts afresh, without waiting for the reads of the last one.
+/// Their answers add no rows, but the deletes they tell of are kept.
 ///
 /// ## Sends
 ///
@@ -512,10 +512,11 @@ class EventChatBloc extends Bloc<EventChatEvent, EventChatState> {
     }
 
     final read = <ChatMessage>[];
-    // Applied once, at the end, so that a pass that gives up shows the reader
-    // one change, not one a page.
+    // The rows go in once, at the end, so that a pass that gives up shows the
+    // reader one change, not one a page. What each page says is known as it
+    // arrives: a frame can say something newer before the next one does.
     void take({required bool complete}) {
-      _take(read, state.timeline.withPage(read), emit);
+      _take(read, state.timeline.withRows(read), emit);
       view.readTo([
         // All that was held when the pass went out was in the chat by then.
         if (complete) held.newest!,
@@ -529,6 +530,7 @@ class EventChatBloc extends Bloc<EventChatEvent, EventChatState> {
       try {
         page = await _fetch(
           view,
+          emit,
           after: from,
           limit: EventChatRemoteDataSource.maxPageSize,
         );
@@ -538,6 +540,7 @@ class EventChatBloc extends Bloc<EventChatEvent, EventChatState> {
         return failure;
       }
       if (page == null) return null;
+      _learn(page.messages, emit);
       read.addAll(page.messages);
       if (!page.hasMore || page.messages.isEmpty) {
         take(complete: true);
@@ -560,7 +563,7 @@ class EventChatBloc extends Bloc<EventChatEvent, EventChatState> {
     final asked = state.timeline.newest ?? 0;
     final ChatPage? page;
     try {
-      page = await _fetch(view, limit: pageSize);
+      page = await _fetch(view, emit, limit: pageSize);
     } on EventChatException catch (failure) {
       return failure;
     }
@@ -585,7 +588,12 @@ class EventChatBloc extends Bloc<EventChatEvent, EventChatState> {
     EventChatException? failure;
     if (oldest != null && state.timeline.hasOlder) {
       try {
-        final page = await _fetch(view, before: oldest, limit: pageSize);
+        final page = await _fetch(
+          view,
+          emit,
+          before: oldest,
+          limit: pageSize,
+        );
         if (page == null) return;
         _take(
           page.messages,
@@ -602,8 +610,12 @@ class EventChatBloc extends Bloc<EventChatEvent, EventChatState> {
 
   /// A page of [view]'s messages, or null once it isn't shown. Throws nothing
   /// but an [EventChatException].
+  ///
+  /// What a page says is kept where another date is shown by the time it
+  /// arrives, as a message of it may be quoted there.
   Future<ChatPage?> _fetch(
-    _View view, {
+    _View view,
+    Emitter<EventChatState> emit, {
     required int limit,
     int? before,
     int? after,
@@ -613,6 +625,7 @@ class EventChatBloc extends Bloc<EventChatEvent, EventChatState> {
     }
     if (view.reads.closing) return null;
 
+    final opening = _opening;
     try {
       final page = await _remote.fetchMessages(
         _eventId,
@@ -621,9 +634,13 @@ class EventChatBloc extends Bloc<EventChatEvent, EventChatState> {
         occurrenceId: view.occurrenceId,
         limit: limit,
       );
-      if (view.reads.closing) return null;
+      // Once the page or the chat has closed, nobody's words are kept.
+      bool ended() => _closing || opening != _opening;
+      if (ended()) return null;
       if (!await _confirmed('Chat messages dropped')) throw _notConfirmed;
-      return view.reads.closing ? null : page;
+      if (!view.reads.closing) return page;
+      if (!ended()) _learn(page.messages, emit);
+      return null;
     } on Object catch (error, stackTrace) {
       if (view.reads.closing) return null;
       throw _asFailure(error, stackTrace, 'Chat messages not read');
@@ -631,6 +648,18 @@ class EventChatBloc extends Bloc<EventChatEvent, EventChatState> {
   }
 
   // ── What arrives ─────────────────────────────────────────────────────
+
+  /// Keeps what [messages] say of themselves and of those they quote, and
+  /// shows none that wasn't.
+  void _learn(List<ChatMessage> messages, Emitter<EventChatState> emit) {
+    final timeline = state.timeline.withKnown(messages);
+    emit(
+      state.copyWith(
+        timeline: timeline,
+        pending: _requoted(state.pending, timeline),
+      ),
+    );
+  }
 
   /// Takes a message from a frame, or from the answer to the send [answers].
   /// One of another date than the one shown adds no row, but a quote of it
@@ -832,7 +861,10 @@ class EventChatBloc extends Bloc<EventChatEvent, EventChatState> {
         pending: List.unmodifiable([
           for (final each in state.pending)
             if (each.key == message.key)
-              each.copyWith(failure: () => failure)
+              each.copyWith(
+                failure: () => failure,
+                mayBeSent: _mayBeSent(failure, before: each.mayBeSent),
+              )
             else
               each,
         ]),
@@ -857,6 +889,25 @@ class EventChatBloc extends Bloc<EventChatEvent, EventChatState> {
       _watchMute(emit);
     }
   }
+
+  /// Whether a message may be in the chat after a try that ended in [failure],
+  /// where it may have been [before] that try.
+  ///
+  /// The server looks for one with the same key before it checks anything
+  /// else, so a refusal of the chat's own says that there is none.
+  static bool _mayBeSent(EventChatException failure, {required bool before}) =>
+      failure is! EventChatRefusedException &&
+      (before ||
+          switch (failure.kind) {
+            RemoteFailureKind.noAnswer ||
+            RemoteFailureKind.serverError ||
+            RemoteFailureKind.retryableConflict ||
+            RemoteFailureKind.unreadableSuccess => true,
+            RemoteFailureKind.sessionRejected ||
+            RemoteFailureKind.throttled ||
+            RemoteFailureKind.notTheApi ||
+            RemoteFailureKind.refused => false,
+          });
 
   // ── Shared ───────────────────────────────────────────────────────────
 

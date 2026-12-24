@@ -316,6 +316,55 @@ void main() {
       );
     });
 
+    _chatTest("what is heard between two pages isn't undone by the first", (
+      chat,
+    ) {
+      final parent = chat.server.post('hello');
+      chat.server.post('reply', replyTo: parent.id);
+      chat.open();
+      chat.server.fill(150);
+      final second = Completer<void>();
+      chat.server.hold = () =>
+          chat.server.reads.length == 2 ? second.future : Future.value();
+      chat.join(resumed: true);
+      expect(chat.server.reads, hasLength(2));
+
+      // The parent's author deletes their account, which raises no revision.
+      chat.server.rows[0] = chat.server.rows[0].copyWith(author: null);
+      chat.server.post('another', replyTo: parent.id);
+      second.complete();
+      chat.async.flushMicrotasks();
+
+      expect(chat.shown, hasLength(153));
+      for (final sequence in [2, 153]) {
+        final reply = chat.state.timeline.messages[sequence - 1];
+        expect(reply.replyTo!.author, isNull, reason: '$sequence');
+      }
+    });
+
+    _chatTest('adds the rows of its pages together, and a delete at once', (
+      chat,
+    ) {
+      chat.server.fill(2);
+      chat.open();
+      chat.server
+        ..delete(1, frame: false)
+        ..fill(150);
+      final second = Completer<void>();
+      chat.server.hold = () =>
+          chat.server.reads.length == 2 ? second.future : Future.value();
+      chat.join(resumed: true);
+
+      expect(chat.shown, [1, 2]);
+      expect(chat.state.timeline.messages.first.body, isNull);
+      expect(chat.state.arrived, 0);
+
+      second.complete();
+      chat.async.flushMicrotasks();
+      expect(chat.shown, hasLength(152));
+      expect(chat.state.arrived, 150);
+    });
+
     _chatTest('a page that fails keeps the pages before it', (chat) {
       chat.server.fill(2);
       chat.open();
@@ -660,6 +709,35 @@ void main() {
       expect(chat.state.timeline.messages.single.replyTo!.body, isNull);
     });
 
+    for (final (which, held) in [('before', 2), ('as', 1)]) {
+      _chatTest('keeps a delete read $which it was chosen, for the answer to a '
+          'send from before that', (chat) {
+        final parent = chat.server.post('SECRET');
+        chat.open();
+        final answer = chat.hold();
+        chat.send('reply', replyTo: parent, date: 'o1');
+        final page = Completer<void>();
+        chat.server
+          ..delete(1, frame: false)
+          ..fill(150)
+          ..hold = () =>
+              chat.server.reads.length == held ? page.future : Future.value();
+        chat.add(const EventChatRefreshed());
+        expect(chat.server.reads, hasLength(held));
+
+        // No page of the date's tells of the delete.
+        chat.server.readErrors.add(_offline);
+        chat.add(const EventChatDateChosen('o1'));
+        page.complete();
+        chat.async.flushMicrotasks();
+        expect(chat.state.timeline.messages, isEmpty);
+
+        answer();
+        expect(chat.shown, [2]);
+        expect(chat.state.timeline.messages.single.replyTo!.body, isNull);
+      });
+    }
+
     _chatTest('drops what was read for the last one, and does not wait', (
       chat,
     ) {
@@ -873,6 +951,66 @@ void main() {
       build: (async) => _Chat(async)..server.onFrame = null,
     );
 
+    for (final (what, failure, may) in [
+      ('no answer', _offline, true),
+      (
+        'a 503',
+        const EventChatTransientException('x', statusCode: 503),
+        true,
+      ),
+      (
+        "an answer that can't be read",
+        const EventChatPermanentException('x', statusCode: 201),
+        true,
+      ),
+      (
+        'a 429',
+        const EventChatTransientException('x', statusCode: 429),
+        false,
+      ),
+      (
+        'a 401',
+        const EventChatTransientException('x', statusCode: 401),
+        false,
+      ),
+      ('a refusal', _refused(EventChatRefusedException.messageEmpty), false),
+    ]) {
+      _chatTest('that ends in $what ${may ? 'may' : "can't"} be in the chat', (
+        chat,
+      ) {
+        chat.open();
+        chat.server.sendErrors.add(failure);
+        chat.send('hi');
+
+        expect(chat.state.pending.single.failure, failure);
+        expect(chat.state.pending.single.mayBeSent, may);
+      });
+    }
+
+    _chatTest(
+      'whose answer was lost may be in the chat until the server says not',
+      (chat) {
+        chat.open();
+        chat.server
+          ..lostAnswers = 1
+          ..sendErrors.addAll([
+            null,
+            const EventChatTransientException('x', statusCode: 429),
+            _refused(EventChatRefusedException.messageEmpty),
+          ]);
+        chat
+          ..send('hi')
+          ..add(const EventChatSendRetried('key-1'));
+        // Turned away before the server looked for it.
+        expect(chat.state.pending.single.mayBeSent, isTrue);
+
+        // It looks for one with the key first, so a refusal says there is none.
+        chat.add(const EventChatSendRetried('key-1'));
+        expect(chat.state.pending.single.mayBeSent, isFalse);
+      },
+      build: (async) => _Chat(async)..server.onFrame = null,
+    );
+
     _chatTest('goes one at a time, in the order pressed', (chat) {
       chat.server.onFrame = null;
       chat.open();
@@ -1048,6 +1186,21 @@ void main() {
       release();
       expect(chat.state.timeline.messages, isEmpty);
       expect(chat.server.sends, hasLength(1), reason: 'the second never went');
+    });
+
+    _chatTest('a page that arrives after the chat closed leaves nothing', (
+      chat,
+    ) {
+      chat.server.fill(2);
+      chat.open();
+      final release = chat.hold();
+      chat
+        ..add(const EventChatRefreshed())
+        ..hear(const LiveTopicLost(code: EventChatRefusedException.off));
+      release();
+
+      expect(chat.state.access, ChatAccess.off);
+      expect(chat.state.timeline, const ChatTimeline.empty());
     });
 
     _chatTest('a topic that refuses the reader asks REST, which decides', (

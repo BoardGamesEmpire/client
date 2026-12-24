@@ -189,6 +189,34 @@ void main() {
     });
   });
 
+  group('a page known before its rows go in', () {
+    test('adds no row, and changes what is held and quoted', () {
+      final known = empty
+          .withPage([
+            _message(1, body: 'SECRET'),
+            _message(2, replyTo: _quote(1, body: 'SECRET')),
+          ], hasOlder: false)
+          .withKnown([_message(1, revision: 2, deleted: true), _message(3)]);
+
+      expect([for (final m in known.messages) m.sequence], [1, 2]);
+      expect(_at(known, 1).body, isNull);
+      expect(_quoteAt(known, 2).body, isNull);
+      expect(known.hasRead, isTrue);
+      expect(empty.withKnown([_message(1)]).hasRead, isFalse);
+    });
+
+    test('its rows undo nothing that arrived since', () {
+      final page = [_message(2, replyTo: _quote(1))];
+      final timeline = empty
+          .withKnown(page)
+          .withMessage(_message(3, replyTo: _quote(1, author: null)))
+          .withRows(page);
+
+      expect([for (final m in timeline.messages) m.sequence], [2, 3]);
+      expect(_quoteAt(timeline, 2).author, isNull);
+    });
+  });
+
   group("a deleted message's text", () {
     test('goes from its quotes, whether the delete arrives before the reply '
         'or after it', () {

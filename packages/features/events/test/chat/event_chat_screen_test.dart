@@ -343,6 +343,30 @@ void main() {
       await chat.close(tester);
     });
 
+    testWidgets('a chat read as empty says so, and that it may not be now', (
+      tester,
+    ) async {
+      final chat = ChatHarness();
+      await chat.open(tester);
+      expect(find.byKey(EventChatScreen.emptyKey), findsOneWidget);
+      expect(find.byKey(EventChatScreen.staleKey), findsNothing);
+
+      chat.server
+        ..post('hello', frame: false)
+        ..readsRefused = const EventChatTransientException('x');
+      await tester.tap(find.byKey(EventChatScreen.refreshKey));
+      await tester.pumpAndSettle();
+      expect(find.byKey(EventChatScreen.emptyKey), findsOneWidget);
+      expect(find.byKey(EventChatScreen.staleKey), findsOneWidget);
+
+      chat.server.readsRefused = null;
+      await tester.tap(find.byKey(EventChatScreen.staleRetryKey));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('hello', findRichText: true), findsOneWidget);
+      expect(find.byKey(EventChatScreen.staleKey), findsNothing);
+      await chat.close(tester);
+    });
+
     testWidgets('a refresh shows that it runs, whatever else it changes', (
       tester,
     ) async {
@@ -601,7 +625,7 @@ void main() {
         expect(tester.getTopLeft(row(36)), before, reason: 'frame $i');
       }
       await tester.pumpAndSettle();
-      expect(find.text("1 message wasn't sent"), findsOneWidget);
+      expect(find.text('1 message may not have been sent'), findsOneWidget);
       expect(tester.getTopLeft(row(36)), before);
       await chat.close(tester);
     });
@@ -685,7 +709,7 @@ void main() {
     testWidgets('an arrival at the first rebuild is announced', (tester) async {
       Widget announcer(int arrived) => MaterialApp(
         localizationsDelegates: EventsLocalizations.localizationsDelegates,
-        home: ChatAnnouncer(arrived: arrived, failed: 0),
+        home: ChatAnnouncer(arrived: arrived, failed: null),
       );
       await tester.pumpWidget(announcer(4));
       await tester.pumpWidget(announcer(5));
@@ -835,7 +859,7 @@ void main() {
       final discard = find.byKey(PendingMessageRow.discardKey(key));
 
       expect(
-        find.text("Not sent. The server couldn't be reached."),
+        find.text("May not have been sent. The server couldn't be reached."),
         findsOneWidget,
       );
       // Markdown would draw nothing for it.
@@ -918,10 +942,49 @@ void main() {
       held.complete();
       await tester.pumpAndSettle();
 
-      expect(find.text("1 message wasn't sent"), findsOneWidget);
+      expect(find.text('1 message may not have been sent'), findsOneWidget);
       await tester.tap(newMessages);
       await tester.pumpAndSettle();
       expect(find.text('Try again').hitTestable(), findsOneWidget);
+      await chat.close(tester);
+    });
+
+    testWidgets('only what the server may have is said to be uncertain', (
+      tester,
+    ) async {
+      final chat = ChatHarness();
+      chat.server.fill(40);
+      await chat.open(tester);
+      const refused = EventChatRefusedException(
+        'x',
+        statusCode: 400,
+        code: EventChatRefusedException.messageEmpty,
+      );
+      chat.server.sendErrors.add(refused);
+      await write(tester, 'refused');
+      expect(
+        find.text("Not sent. There's nothing in it to show."),
+        findsOneWidget,
+      );
+      await scrollUp(tester);
+      chat.server.post('one');
+      await tester.pumpAndSettle();
+      expect(
+        find.text("1 new message\n1 message wasn't sent"),
+        findsOneWidget,
+      );
+
+      await tester.tap(newMessages);
+      await tester.pumpAndSettle();
+      chat.server.sendErrors.add(const EventChatTransientException('x'));
+      await write(tester, 'lost');
+      await scrollUp(tester);
+      chat.server.post('two');
+      await tester.pumpAndSettle();
+      expect(
+        find.text('1 new message\n2 messages may not have been sent'),
+        findsOneWidget,
+      );
       await chat.close(tester);
     });
 
@@ -940,7 +1003,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(
-        find.text("2 new messages\n1 message wasn't sent"),
+        find.text('2 new messages\n1 message may not have been sent'),
         findsOneWidget,
       );
       await chat.close(tester);

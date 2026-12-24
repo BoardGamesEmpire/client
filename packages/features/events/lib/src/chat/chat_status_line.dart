@@ -81,8 +81,9 @@ class ChatAnnouncer extends StatefulWidget {
   /// How many have arrived in all: `EventChatState.arrived`.
   final int arrived;
 
-  /// How many messages of the viewer's failed to send and still wait.
-  final int failed;
+  /// How many messages of the viewer's failed to send and still wait, in
+  /// words, or null for none.
+  final String? failed;
 
   @override
   State<ChatAnnouncer> createState() => _ChatAnnouncerState();
@@ -144,11 +145,7 @@ class _ChatAnnouncerState extends State<ChatAnnouncer> {
             final count => l10n.eventsChatNewMessages(count),
           },
         ),
-        LiveErrorRegion(
-          message: widget.failed == 0
-              ? null
-              : l10n.eventsChatNotSentCount(widget.failed),
-        ),
+        LiveErrorRegion(message: widget.failed),
       ],
     );
   }

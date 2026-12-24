@@ -4905,6 +4905,15 @@
   "@eventsChatToNewest": {
     "description": "The words on the button of eventsChatNewMessages when the only messages below are the reader's own, sent from another device."
   },
+  "eventsChatMaybeNotSentCount": "{count, plural, =1{1 message may not have been sent} other{{count} messages may not have been sent}}",
+  "@eventsChatMaybeNotSentCount": {
+    "description": "As eventsChatNotSentCount, where the server may have got one or more of them all the same, as when its answer was lost.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "eventsChatNotSentCount": "{count, plural, =1{1 message wasn't sent} other{{count} messages weren't sent}}",
   "@eventsChatNotSentCount": {
     "description": "Button under an event's messages while the reader has scrolled up and messages of theirs failed to send. It goes to them. Also spoken to a screen reader when one fails.",
@@ -5108,6 +5117,16 @@
   "eventsChatSending": "Sending…",
   "@eventsChatSending": {
     "description": "On a message in an event's chat that is on its way."
+  },
+  "eventsChatMaybeNotSent": "May not have been sent. {reason}",
+  "@eventsChatMaybeNotSent": {
+    "description": "As eventsChatNotSent, where the server may have got the message all the same, as when its answer was lost. Trying again never sends it twice.",
+    "placeholders": {
+      "reason": {
+        "type": "String",
+        "example": "The server couldn't be reached."
+      }
+    }
   },
   "eventsChatNotSent": "Not sent. {reason}",
   "@eventsChatNotSent": {

@@ -579,13 +579,11 @@ class _ChatPageState extends State<_ChatPage> {
     final viewer = _screen.viewerUserId();
     final held = _heldBack(state);
     final fresh = held.where((message) => message.author?.id != viewer).length;
-    final failed = state.pending
-        .where((message) => message.failure != null)
-        .length;
+    final failed = _notSent(l10n, state.pending);
     // Pressing the button leads to them.
     final failedBelow = _shownThrough == null
-        ? 0
-        : _pendingShown(state).where((each) => each.failure != null).length;
+        ? null
+        : _notSent(l10n, _pendingShown(state));
     // The strip over the app says that the device is offline.
     final offline = BgeConnectivityScope.offlineOf(context);
 
@@ -600,7 +598,8 @@ class _ChatPageState extends State<_ChatPage> {
             ChatAnnouncer(arrived: state.arrived, failed: failed),
           ],
         ),
-        if (hasRows && state.readFailure != null)
+        // With nothing read and nothing shown, the page itself says so.
+        if (state.readFailure != null && (hasRows || state.timeline.hasRead))
           BgeRefreshBanner(
             key: EventChatScreen.staleKey,
             failedMessage: l10n.eventsChatStale,
@@ -616,7 +615,7 @@ class _ChatPageState extends State<_ChatPage> {
             message: l10n.eventsChatRestarted,
           ),
         if (!offline) ChatStatusLine(live: state.live),
-        if (held.isNotEmpty || failedBelow > 0)
+        if (held.isNotEmpty || failedBelow != null)
           Center(
             child: FilledButton.tonalIcon(
               key: EventChatScreen.newMessagesKey,
@@ -628,12 +627,11 @@ class _ChatPageState extends State<_ChatPage> {
                   vertical: BgeTokens.of(context).spaceXs,
                 ),
                 child: Text(
-                  fresh == 0 && failedBelow == 0
+                  fresh == 0 && failedBelow == null
                       ? l10n.eventsChatToNewest
                       : [
                           if (fresh > 0) l10n.eventsChatNewMessages(fresh),
-                          if (failedBelow > 0)
-                            l10n.eventsChatNotSentCount(failedBelow),
+                          ?failedBelow,
                         ].join('\n'),
                 ),
               ),
@@ -660,6 +658,19 @@ class _ChatPageState extends State<_ChatPage> {
         ),
       ],
     );
+  }
+
+  /// How many of [pending] failed to send, or null for none. Where the server
+  /// may have one of them all the same, it doesn't say that they weren't sent.
+  static String? _notSent(
+    EventsLocalizations l10n,
+    Iterable<PendingChatMessage> pending,
+  ) {
+    final failed = pending.where((each) => each.failure != null);
+    if (failed.isEmpty) return null;
+    return failed.any((each) => each.mayBeSent)
+        ? l10n.eventsChatMaybeNotSentCount(failed.length)
+        : l10n.eventsChatNotSentCount(failed.length);
   }
 
   // ── The rows ─────────────────────────────────────────────────────────

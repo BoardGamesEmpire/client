@@ -95,6 +95,23 @@ final class ChatTimeline extends Equatable {
     return draft.build(hasOlder: hasOlder ?? _hasOlder);
   }
 
+  /// With what [page] says of its messages known, and no row added: a message
+  /// already held is updated, and so are quotes of it.
+  ///
+  /// For a page whose rows go in later, by [withRows], or never. What it says
+  /// is taken as it arrives, so that it undoes nothing that arrives after it.
+  ChatTimeline withKnown(List<ChatMessage> page) {
+    final draft = _Draft(this);
+    page.forEach(draft.take);
+    return draft.build(hasOlder: _hasOlder);
+  }
+
+  /// With a row for each of [messages], which are known already, by
+  /// [withKnown]. Each shows the newest copy known, not the one given.
+  ChatTimeline withRows(List<ChatMessage> messages) => (_Draft(
+    this,
+  )..held.addAll(messages.map((each) => each.id))).build(hasOlder: _hasOlder);
+
   /// With no messages held and no history read, as for another date.
   ///
   /// What is known of every message is kept: the answer to a send from before
