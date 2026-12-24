@@ -8,7 +8,6 @@ import 'package:friends/src/data/friendship_store.dart';
 import 'package:friends/src/find_people/find_people_cubit.dart';
 import 'package:friends/src/find_people/find_people_state.dart';
 import 'package:friends/src/widgets/friend_outcome_banner.dart';
-import 'package:friends/src/widgets/friend_outcome_focus.dart';
 import 'package:friends/src/widgets/friend_standing.dart';
 import 'package:friends/src/widgets/friends_read_banner.dart';
 import 'package:friends/src/widgets/person_row.dart';
@@ -109,8 +108,7 @@ class _FindPeopleView extends StatefulWidget {
   State<_FindPeopleView> createState() => _FindPeopleViewState();
 }
 
-class _FindPeopleViewState extends State<_FindPeopleView>
-    with BgeOutcomeFocus, FriendOutcomeFocus {
+class _FindPeopleViewState extends State<_FindPeopleView> with BgeOutcomeFocus {
   @override
   String get focusLabel => 'FindPeopleScreen';
 

@@ -2651,6 +2651,26 @@ void main() {
       semantics.dispose();
     });
 
+    // The removal can land after Back, as one the server is still to answer
+    // does (#1361).
+    testWidgets('a copy that goes after the return hands its focus on', (
+      tester,
+    ) async {
+      final semantics = tester.ensureSemantics();
+      await showThree(tester);
+      await tester.ensureVisible(find.text('2 edition'));
+      await tester.pumpAndSettle();
+      tester.semantics.tap(find.semantics.byLabel(RegExp('^Copy 2 of 3')));
+      await tester.pumpAndSettle();
+      expect(find.text(pageCopy), findsOneWidget);
+      await close(tester);
+
+      await removed(tester, [three[0], three[2]]);
+
+      expect(rowFocus(tester, '3 edition').hasPrimaryFocus, isTrue);
+      semantics.dispose();
+    });
+
     testWidgets('focus lands on "Add a copy" where no copy is left here', (
       tester,
     ) async {

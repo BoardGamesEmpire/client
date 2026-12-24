@@ -8,7 +8,6 @@ import 'package:friends/src/data/friendship_store.dart';
 import 'package:friends/src/find_people/find_people_cubit.dart';
 import 'package:friends/src/find_people/find_people_state.dart';
 import 'package:friends/src/widgets/friend_outcome_banner.dart';
-import 'package:friends/src/widgets/friend_outcome_focus.dart';
 import 'package:friends/src/widgets/friend_standing.dart';
 import 'package:friends/src/widgets/friends_read_banner.dart';
 import 'package:models/domain.dart';
@@ -77,8 +76,7 @@ class _Section extends StatefulWidget {
   State<_Section> createState() => _SectionState();
 }
 
-class _SectionState extends State<_Section>
-    with BgeOutcomeFocus, FriendOutcomeFocus {
+class _SectionState extends State<_Section> with BgeOutcomeFocus {
   @override
   String get focusLabel => 'ProfileFriendSection';
 

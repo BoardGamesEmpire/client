@@ -96,7 +96,9 @@ class _GameDetailPlatformsState extends State<GameDetailPlatforms> {
 
   /// Each chip's focus node, by platform game id, so focus can be handed to
   /// one when the button goes.
-  final Map<String, FocusNode> _chipFocus = {};
+  final BgeFocusNodeRegistry<String> _chipFocus = BgeFocusNodeRegistry(
+    debugLabel: 'game detail chip',
+  );
 
   @override
   void initState() {
@@ -121,9 +123,7 @@ class _GameDetailPlatformsState extends State<GameDetailPlatforms> {
     _watch = null;
     _entries = null;
     _watchFailed = false;
-    for (final id in _chipFocus.keys.toList()) {
-      if (!ids.contains(id)) _chipFocus.remove(id)!.dispose();
-    }
+    _chipFocus.keepOnly(() => _ids);
     _subscribe();
   }
 
@@ -131,16 +131,9 @@ class _GameDetailPlatformsState extends State<GameDetailPlatforms> {
   void dispose() {
     unawaited(_watch?.cancel());
     _addFocus.dispose();
-    for (final node in _chipFocus.values) {
-      node.dispose();
-    }
+    _chipFocus.dispose();
     super.dispose();
   }
-
-  FocusNode _chipFocusOf(String platformGameId) => _chipFocus.putIfAbsent(
-    platformGameId,
-    () => FocusNode(debugLabel: 'game detail chip $platformGameId'),
-  );
 
   /// What the button offers for [entries]: the free mediums where ownership
   /// is known, every medium after the watch failed, and nothing before it
@@ -299,7 +292,7 @@ class _GameDetailPlatformsState extends State<GameDetailPlatforms> {
     // screen reader.
     if (owned.isNotEmpty) {
       return OwnedPlatformChip(
-        focusNode: _chipFocusOf(platformGame.id),
+        focusNode: _chipFocus.of(platformGame.id),
         name: name,
         semanticsLabel: l10n.catalogDetailPlatformOwnedSpoken(name),
         onPressed: () => collection.onOpenOwned(context, [
@@ -321,7 +314,7 @@ class _GameDetailPlatformsState extends State<GameDetailPlatforms> {
     }
     return ActionChip(
       chipAnimationStyle: BgeMotion.chipAnimationStyleOf(context),
-      focusNode: _chipFocusOf(platformGame.id),
+      focusNode: _chipFocus.of(platformGame.id),
       materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
       label: GameFilterChipLabel(
         name,

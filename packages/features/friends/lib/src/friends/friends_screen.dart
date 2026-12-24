@@ -9,7 +9,6 @@ import 'package:friends/src/friends/friends_cubit.dart';
 import 'package:friends/src/friends/friends_state.dart';
 import 'package:friends/src/friends/friendship_row.dart';
 import 'package:friends/src/widgets/friend_outcome_banner.dart';
-import 'package:friends/src/widgets/friend_outcome_focus.dart';
 import 'package:friends/src/widgets/friends_read_banner.dart';
 import 'package:friends/src/widgets/person_row.dart';
 import 'package:models/domain.dart';
@@ -127,8 +126,7 @@ class _FriendsView extends StatefulWidget {
   State<_FriendsView> createState() => _FriendsViewState();
 }
 
-class _FriendsViewState extends State<_FriendsView>
-    with BgeOutcomeFocus, FriendOutcomeFocus {
+class _FriendsViewState extends State<_FriendsView> with BgeOutcomeFocus {
   @override
   String get focusLabel => 'FriendsScreen';
 
@@ -140,6 +138,29 @@ class _FriendsViewState extends State<_FriendsView>
   /// A read the user asked for, from the out-of-date banner, is out.
   bool _retrying = false;
 
+  /// The filter as last heard, to tell a row the user filtered out from one
+  /// that has gone.
+  String _query = '';
+
+  /// On the friendship whose row opened a person's profile. An answer given
+  /// there, such as Accept, can take the row away, also after Back (#540).
+  ///
+  /// Focus then goes to the heading, and not to a neighbour, whose action a
+  /// second Enter would press (#1213).
+  late final BgeOpenedRowWatch<String> _watch = BgeOpenedRowWatch(
+    page: this,
+    standingOf: (friendshipId) {
+      final state = context.read<FriendsCubit>().state;
+      if (state.snapshot.rows == null) return BgeRowStanding.unknown;
+      return state
+              .rowsOf(FriendsTab.values[_tabs!.index])
+              .any((row) => row.id == friendshipId)
+          ? BgeRowStanding.listed
+          : BgeRowStanding.gone;
+    },
+    target: (_) => headingFocus,
+  );
+
   @override
   void initState() {
     super.initState();
@@ -150,6 +171,7 @@ class _FriendsViewState extends State<_FriendsView>
   void didChangeDependencies() {
     super.didChangeDependencies();
     _follow();
+    _watch.didChangeDependencies();
   }
 
   @override
@@ -168,6 +190,7 @@ class _FriendsViewState extends State<_FriendsView>
   @override
   void dispose() {
     _tabs?.removeListener(_tabChanged);
+    _watch.dispose();
     super.dispose();
   }
 
@@ -179,6 +202,8 @@ class _FriendsViewState extends State<_FriendsView>
   }
 
   void _tabChanged() {
+    // Whoever asked for it, the row is off screen for the tab, not gone.
+    _watch.listChanged(byUser: true);
     final tab = FriendsTab.values[_tabs!.index];
     if (tab == _located) return;
     _located = tab;
@@ -206,29 +231,33 @@ class _FriendsViewState extends State<_FriendsView>
 
     // Every state, as a row that opened a profile can leave after Back.
     return BlocListener<FriendsCubit, FriendsState>(
-      listener: (_, _) => handOpenerFocusOnChange(),
+      listener: (_, state) {
+        final filtered = state.query != _query;
+        _query = state.query;
+        _watch.listChanged(byUser: filtered);
+      },
       child: BlocConsumer<FriendsCubit, FriendsState>(
         // Each action that answers brings a new outcome, whatever it says.
         listenWhen: (previous, current) =>
             current.outcome != null &&
             !identical(current.outcome, previous.outcome),
         listener: (_, _) => handRowFocusOn<PersonRow>(),
-        builder: (context, state) => ReadAgainWhenUncovered(
-          onUncovered: handOpenerFocusOn,
-          child: ListenableBuilder(
-            listenable: tabs,
-            builder: (context, _) =>
-                _page(context, state, FriendsTab.values[tabs.index]),
-          ),
+        builder: (context, state) => ListenableBuilder(
+          listenable: tabs,
+          builder: (context, _) =>
+              _page(context, state, FriendsTab.values[tabs.index]),
         ),
       ),
     );
   }
 
-  /// Opens [person] from a row, noting the row so that focus can leave it
-  /// for the heading if it goes, while the profile is open or after Back.
-  void _openPerson(BuildContext context, UserProfileSeed person) {
-    noteOpener();
+  /// Opens [person] from the row of the friendship [friendshipId].
+  void _openPerson(
+    BuildContext context,
+    String friendshipId,
+    UserProfileSeed person,
+  ) {
+    _watch.open(friendshipId);
     widget.onOpenPerson!(context, person);
   }
 
@@ -354,7 +383,9 @@ class _FriendsViewState extends State<_FriendsView>
                 row: row,
                 me: state.me,
                 busy: state.busy.contains(row.id),
-                onOpenPerson: widget.onOpenPerson == null ? null : _openPerson,
+                onOpenPerson: widget.onOpenPerson == null
+                    ? null
+                    : (context, person) => _openPerson(context, row.id, person),
               ),
             ),
         ],
