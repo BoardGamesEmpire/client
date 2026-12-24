@@ -110,6 +110,8 @@ void main() {
 
     expect(_idsIn(views, '1'), ['j_1', 'j_50']);
     expect(_idsIn(views, '2'), ['j_2', 'j_50']);
+    expect(views[_key('1')]!.jobs.last.parentJobId, 'j_1');
+    expect(views[_key('2')]!.jobs.last.parentJobId, 'j_2');
   });
 
   test('an expansion also asked for by name is an expansion in the other '
@@ -130,6 +132,29 @@ void main() {
     expect(seen.origin, ImportJobOrigin.chosenExpansion);
     expect(seen.parentJobId, 'j_1');
     expect(views[_key('1')]!.requestedJob?.jobId, 'j_1');
+  });
+
+  test("a base game added for one game is an expansion in the other's view "
+      'where that one chose it', () {
+    final views = importBatchViews(
+      _batch([
+        _requested('1', expansions: ['50']),
+        _requested('2', expansions: ['90']),
+        _expansion('50', parent: 'j_1'),
+        // Added first, so the server adds no second job for the one chosen.
+        _added('90', parent: 'j_50'),
+      ]),
+    );
+
+    expect(_idsIn(views, '1'), ['j_1', 'j_50', 'j_90']);
+    final added = views[_key('1')]!.jobs.last;
+    expect(added.origin, ImportJobOrigin.addedBaseGame);
+    expect(added.parentJobId, 'j_50');
+
+    expect(_idsIn(views, '2'), ['j_2', 'j_90']);
+    final chosen = views[_key('2')]!.jobs.last;
+    expect(chosen.origin, ImportJobOrigin.chosenExpansion);
+    expect(chosen.parentJobId, 'j_2');
   });
 
   test('the same External ID at two DataGateways stays apart', () {

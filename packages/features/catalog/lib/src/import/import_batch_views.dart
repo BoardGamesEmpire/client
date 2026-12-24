@@ -15,9 +15,11 @@ typedef ImportGameKey = ({String gatewayId, String externalId});
 /// 1. the game's own;
 /// 2. those of the expansions chosen with it (`requestedExpansions`), in that
 ///    order, found by the game's DataGateway and their ids wherever they are
-///    listed, and then any other expansion listed under the game. One that
-///    was also asked for by name is that game's expansion here, and a
-///    requested game in its own view;
+///    listed, and then any other expansion listed under the game. The server
+///    says of a job only why it was added first, so one that was also asked
+///    for by name, chosen with another game, or added as a base game another
+///    needed is this game's expansion here, and stays as listed in the view
+///    of the game it was added for;
 /// 3. every base game the server added for one of those, or for another such
 ///    base game.
 ///
@@ -70,12 +72,10 @@ List<ImportJob> _viewOf(
     if (job == null) continue;
     view.putIfAbsent(
       job.jobId,
-      () => job.origin == ImportJobOrigin.requested
-          ? job.copyWith(
-              origin: ImportJobOrigin.chosenExpansion,
-              parentJobId: requested.jobId,
-            )
-          : job,
+      () => job.copyWith(
+        origin: ImportJobOrigin.chosenExpansion,
+        parentJobId: requested.jobId,
+      ),
     );
   }
   for (final job in chosenUnder[requested.jobId] ?? const <ImportJob>[]) {
