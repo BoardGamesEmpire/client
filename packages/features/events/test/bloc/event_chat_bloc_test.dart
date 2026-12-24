@@ -1407,8 +1407,34 @@ void main() {
       expect(chat.state.topicState!.edit.allowed, isTrue);
     });
 
+    _chatTest('a late refusal changes nothing the topic has said since', (
+      chat,
+    ) {
+      final first = chat.now().add(const Duration(hours: 1));
+      for (final since in [
+        chatTopicJson(
+          postRefusal: muted,
+          mutedUntil: chat.now().add(const Duration(hours: 3)),
+        ),
+        chatTopicJson(postRefusal: muted),
+        chatTopicJson(postRefusal: EventChatRefusedException.readOnly),
+      ]) {
+        chat.open();
+        chat.server.sendErrors.add(_refused(muted, mutedUntil: first));
+        final release = chat.hold();
+        chat
+          ..send('hi')
+          ..hear(LiveTopicStateChanged(state: since));
+        final said = chat.state.post;
+        release();
+        expect(chat.state.pending.last.failure, isNotNull);
+        expect(chat.state.post, said);
+        chat.hear(LiveTopicStateChanged(state: chatTopicJson()));
+      }
+    });
+
     _chatTest("a late refusal's end doesn't lift the longer mute the topic "
-        'told of since', (chat) {
+        'told of before it was interrupted', (chat) {
       final first = chat.now().add(const Duration(hours: 1));
       final longer = chat.now().add(const Duration(hours: 3));
       chat.open();
@@ -1420,7 +1446,8 @@ void main() {
           LiveTopicStateChanged(
             state: chatTopicJson(postRefusal: muted, mutedUntil: longer),
           ),
-        );
+        )
+        ..hear(const LiveTopicInterrupted());
       release();
       expect(chat.state.post.mutedUntil, first);
 

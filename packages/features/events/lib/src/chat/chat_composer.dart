@@ -55,7 +55,7 @@ class ChatComposer extends StatefulWidget {
   final ChatPermission post;
   final ChatNames names;
 
-  /// Sends the text, trimmed. The field is empty by then.
+  /// Sends the text, trimmed. The field is emptied after it.
   final ValueChanged<String> onSend;
 
   final VoidCallback onCancelReply;
@@ -136,8 +136,8 @@ class _ChatComposerState extends State<ChatComposer> {
     final text = _text;
     // Before the button is disabled for an empty field.
     if (_send.hasFocus) widget.focusNode.requestFocus();
-    widget.controller.clear();
     widget.onSend(text);
+    widget.controller.clear();
   }
 
   /// Whether an Enter is from a keyboard with keys, as far as can be told.

@@ -371,8 +371,9 @@ class EventChatBloc extends Bloc<EventChatEvent, EventChatState> {
   /// Allows posting once a host mute's end has passed, which nothing
   /// announces, or waits a step of the time left.
   ///
-  /// The end can be a send's refusal's, from before the topic told of a longer
-  /// mute. Then the topic's word is what is left, and its end is waited for.
+  /// The end can be that of a send's refusal, taken while the topic was
+  /// interrupted, and the topic can have told of a longer mute. Then the
+  /// topic's word is what is left, and its end is waited for.
   void _watchMute(Emitter<EventChatState> emit) {
     _muteTimer?.cancel();
     _muteTimer = null;
@@ -877,6 +878,12 @@ class EventChatBloc extends Bloc<EventChatEvent, EventChatState> {
               EventChatRefusedException.postNotAllowed),
       :final mutedUntil,
     )) {
+      // A followed topic that says no tells of every change to why, and the
+      // refusal can be from before its last word.
+      if (state.live == ChatLive.live &&
+          state.topicState?.post.allowed == false) {
+        return;
+      }
       emit(
         state.copyWith(
           post: ChatPermission(

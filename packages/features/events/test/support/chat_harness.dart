@@ -20,7 +20,7 @@ class _MockEventRepository extends Mock implements EventRepository {}
 /// Event `e1`'s chat page, with its server, its live topic and its cache
 /// (#1128).
 class ChatHarness {
-  ChatHarness({bool live = true, this.date, this.now})
+  ChatHarness({bool live = true, this.date, this.now, this.viewer = 'me'})
     : topics = live ? FakeLiveTopics() : null {
     server.onFrame = (frame) {
       if (topics?.isFollowed ?? false) topics!.hear(frame);
@@ -35,6 +35,9 @@ class ChatHarness {
 
   /// The date the route asks for.
   final String? date;
+
+  /// Whose session it is, or null for one that can't say.
+  final String? viewer;
 
   /// The page's clock: noon two days after the server's first message, unless
   /// given.
@@ -83,7 +86,7 @@ class ChatHarness {
       repository: repository,
       remote: server,
       liveTopics: topics,
-      viewerUserId: () => 'me',
+      viewerUserId: () => viewer,
       date: date ?? this.date,
       onDateChanged: (_, date) => datesChosen.add(date),
       onOpenLink: opened.add,

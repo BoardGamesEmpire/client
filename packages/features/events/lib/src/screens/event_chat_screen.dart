@@ -180,7 +180,8 @@ class _ChatPageState extends State<_ChatPage> {
   /// It has no words.
   ChatQuote? _takenReply;
 
-  /// The date that a message taken back was for, until another is chosen.
+  /// The date that a message taken back was for, until another is chosen or
+  /// the field is emptied.
   String? _takenDate;
 
   /// The state's `occurrenceId` as the page last saw it.
@@ -201,6 +202,7 @@ class _ChatPageState extends State<_ChatPage> {
     final eventId =
         repository.reconciledEventId(_screen.eventId) ?? _screen.eventId;
     _dateShown = _screen.date;
+    _text.addListener(_onText);
     _bloc = EventChatBloc(
       eventId: eventId,
       remote: widget.remote,
@@ -382,6 +384,13 @@ class _ChatPageState extends State<_ChatPage> {
     });
     _bloc.add(EventChatSendDiscarded(message.key));
     _field.requestFocus();
+  }
+
+  /// What is typed in an emptied field is a new message, for the date shown.
+  void _onText() {
+    if (_takenDate != null && _text.text.trim().isEmpty) {
+      setState(() => _takenDate = null);
+    }
   }
 
   static ChatMessage? _held(ChatTimeline timeline, String? id) => id == null
@@ -576,9 +585,8 @@ class _ChatPageState extends State<_ChatPage> {
     ChatNames names, {
     required bool hasRows,
   }) {
-    final viewer = _screen.viewerUserId();
     final held = _heldBack(state);
-    final fresh = held.where((message) => message.author?.id != viewer).length;
+    final fresh = held.where((message) => !_isViewers(message)).length;
     final failed = _notSent(l10n, state.pending);
     // Pressing the button leads to them.
     final failedBelow = _shownThrough == null
@@ -685,12 +693,18 @@ class _ChatPageState extends State<_ChatPage> {
     ];
   }
 
+  /// Whether the viewer wrote [message]. Not so for a deleted user's, where who
+  /// the viewer is isn't known either.
+  bool _isViewers(ChatMessage message) {
+    final viewer = _screen.viewerUserId();
+    return viewer != null && message.author?.id == viewer;
+  }
+
   /// Whether the page showed [message] while it was still being sent. It stays
   /// shown once it is in the chat, or a reader who has scrolled up would lose
   /// it, and be told of their own message as a new one.
   bool _wasPending(ChatMessage message) =>
-      message.author?.id == _screen.viewerUserId() &&
-      _pendingKeys.contains(message.clientRequestId);
+      _isViewers(message) && _pendingKeys.contains(message.clientRequestId);
 
   /// What the viewer sent that isn't in the chat yet and belongs to the date
   /// shown.
@@ -704,7 +718,6 @@ class _ChatPageState extends State<_ChatPage> {
   /// The rows, from the foot up: what is still being sent, then the messages
   /// from the newest shown.
   List<_Row> _rowsOf(EventChatState state) {
-    final viewer = _screen.viewerUserId();
     final through = _shownThrough;
     final rows = <_Row>[];
     ChatMessage? above;
@@ -719,7 +732,7 @@ class _ChatPageState extends State<_ChatPage> {
           message,
           startsRun: !_continues(above, message),
           key: EventChatScreen.messageKey(
-            (message.author?.id == viewer ? message.clientRequestId : null) ??
+            (_isViewers(message) ? message.clientRequestId : null) ??
                 message.id,
           ),
         ),

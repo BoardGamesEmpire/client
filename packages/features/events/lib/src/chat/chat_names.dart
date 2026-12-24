@@ -21,6 +21,8 @@ final class ChatNames {
              id: name,
          // A message says it as it stands now.
          for (final message in timeline.messages) ...{
+           if (message.replyTo?.author case final author?)
+             author.id: author.name,
            for (final mention in message.mentions) mention.userId: mention.name,
            if (message.author case final author?) author.id: author.name,
          },

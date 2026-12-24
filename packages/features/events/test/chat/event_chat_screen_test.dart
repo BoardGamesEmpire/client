@@ -220,6 +220,22 @@ void main() {
       await chat.close(tester);
     });
 
+    testWidgets('a mention is named from a quote whose author has left', (
+      tester,
+    ) async {
+      final chat = ChatHarness();
+      const gone = ChatAuthor(id: 'zz', username: 'zz', displayName: 'Zoe');
+      final quoted = chat.server.post('first', by: gone);
+      final answer = chat.server.post('thanks <@zz>', replyTo: quoted.id);
+      chat.server.rows
+        ..clear()
+        ..add(answer);
+      await chat.open(tester);
+
+      expect(find.text('thanks @Zoe', findRichText: true), findsOneWidget);
+      await chat.close(tester);
+    });
+
     testWidgets('a picture in a message is its words, and is not fetched', (
       tester,
     ) async {
@@ -498,6 +514,19 @@ void main() {
       expect(list(tester).pixels, 0);
       expect(row(43), findsOneWidget);
       expect(newMessages, findsNothing);
+      await chat.close(tester);
+    });
+
+    testWidgets("a deleted user's message counts as new where the viewer isn't "
+        'known', (tester) async {
+      final chat = ChatHarness(viewer: null);
+      chat.server.fill(40);
+      await chat.open(tester);
+      await scrollUp(tester);
+      chat.server.post('new', by: null);
+      await tester.pumpAndSettle();
+
+      expect(find.text('1 new message'), findsOneWidget);
       await chat.close(tester);
     });
 
@@ -1321,6 +1350,36 @@ void main() {
       // Said over the field, before it is sent.
       expect(find.textContaining('Sending for Sat, Jan 9'), findsOneWidget);
       expect(find.byKey(ChatComposer.cancelReplyKey), findsOneWidget);
+      await chat.close(tester);
+    });
+
+    testWidgets('emptying the field drops the date of the message taken back', (
+      tester,
+    ) async {
+      final chat = twoDates();
+      await chat.open(tester);
+      await tester.pumpWidget(chat.page(date: 'o1'));
+      await tester.pumpAndSettle();
+      chat.server.sendErrors.add(
+        const EventChatRefusedException(
+          'x',
+          statusCode: 400,
+          code: EventChatRefusedException.tooManyMentions,
+        ),
+      );
+      await write(tester, 'mine');
+      final key = chat.server.sends.single.key;
+      await tester.pumpWidget(chat.page());
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(PendingMessageRow.editKey(key)));
+      await tester.pumpAndSettle();
+      await type(tester, 'mine, edited');
+      expect(find.textContaining('Sending for Sat, Jan 9'), findsOneWidget);
+
+      await type(tester, '');
+      expect(find.textContaining('Sending for'), findsNothing);
+      await write(tester, 'another');
+      expect(chat.server.sends.last.occurrenceId, isNull);
       await chat.close(tester);
     });
 
