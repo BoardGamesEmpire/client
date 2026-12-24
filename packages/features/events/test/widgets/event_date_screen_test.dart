@@ -1423,7 +1423,16 @@ void main() {
     testWidgets('a date not on this device yet waits for the read, and for the '
         'cache to answer it', (tester) async {
       cached = seen(EventSnapshot(event: _event, occurrences: const []));
-      // The watch answers after the read has settled, as Drift's does.
+      // The watch the read's settling starts takes a moment to read the cache
+      // back, as Drift's does.
+      var watches = 0;
+      when(() => repository.watchEvent(any())).thenAnswer((_) async* {
+        if (watches++ > 0) {
+          await Future<void>.delayed(const Duration(milliseconds: 40));
+        }
+        yield cached;
+        yield* cache.stream;
+      });
       when(
         () => repository.cacheEvent(
           any(),
@@ -1431,8 +1440,7 @@ void main() {
           ticket: any(named: 'ticket'),
         ),
       ).thenAnswer((invocation) async {
-        final written = invocation.positionalArguments.first as EventSnapshot;
-        Timer(const Duration(milliseconds: 40), () => store(seen(written)));
+        cached = seen(invocation.positionalArguments.first as EventSnapshot);
         return true;
       });
       final read = Completer<EventSnapshot>();

@@ -64,25 +64,26 @@ import 'package:session_check/session_check.dart';
 /// cache the event again after the write (#501), and a write waiting on it
 /// is never sent to an event the forget is taking away (#506).
 ///
-/// [EventDetailReady.occurrencePoliciesArriving] says a read that carried
-/// the dates' policies has settled, its write made, over a cached detail
-/// that holds them unread, and the cache, which now holds them read, has yet
-/// to answer (#1063). The detail is the cache's from before the read until
-/// then. The cache is sure to answer, since what it holds has changed: its
-/// watch drops only an answer equal to the last. Any answer ends it, as
-/// do a cache failure, the cache ending and a move followed (#499), and
-/// nothing sets it while the cache has failed, which may have been that
-/// answer, or once it has ended. An answer read before the
-/// write can't end it early: the cache's reads and writes take turns, each
-/// a round trip to the database's isolate or worker, so an answer read
-/// before the write reaches the bloc before the write returns, and so
+/// [EventDetailReady.occurrencePoliciesArriving] says a read that carried the
+/// dates' policies has settled, its write made, over a cached detail that holds
+/// them unread, and the cache, which now holds them read, has yet to answer
+/// (#1063). The detail is the cache's from before the read until then. The
+/// cache is sure to answer, since the bloc watches it anew as the read settles,
+/// and a new watch always answers. The running one might not: it drops an
+/// answer equal to its last, which is what it reads where a later write has
+/// undone the read's (#1302). Any answer ends it, as do a cache failure, the
+/// cache ending and a move followed (#499), and nothing sets it while the cache
+/// has failed, which may have been that answer, or once it has ended. An answer
+/// read before the write can't end it early: the cache's reads and writes take
+/// turns, each a round trip to the database's isolate or worker, so an answer
+/// read before the write reaches the bloc before the write returns, and so
 /// before the read settles. A read that carried no policies, as one refused
 /// them, that found them read already, or after which the cache still holds
 /// them unread, may change nothing the cache holds and so get no answer, and
 /// leaves it unset. The cache leaves them unread where it declined the write,
-/// as for an event the sync queue owns (`EventRepository.cacheEvent`), or
-/// where a date's rules were saved since the read went out, though the read's
-/// details land (#1359).
+/// as for an event the sync queue owns (`EventRepository.cacheEvent`), or where
+/// a date's rules were saved since the read went out, though the read's details
+/// land (#1359).
 /// [EventDetailReady.occurrencePoliciesArrivingAfterFailure] says the read
 /// before that one failed.
 ///
@@ -94,8 +95,7 @@ import 'package:session_check/session_check.dart';
 ///
 /// [EventDetailReady.occurrencesArriving] is the same wait for the dates a
 /// read carried that the cached detail lacks (#1302): set as it settles,
-/// ended as the policies' is, and sure of its answer for the same reason,
-/// that the write changed what the cache holds.
+/// ended as the policies' is, and sure of its answer for the same reason.
 ///
 /// ## The read on open
 ///
@@ -110,8 +110,9 @@ import 'package:session_check/session_check.dart';
 /// cache next answers. The bloc hears the read settle before the watch has
 /// read back what it wrote, so the null it still holds is from before the
 /// write: not found there would flash on every open of an uncached event.
-/// The write adds `read` access, so that answer is the event. Only a null
-/// arriving after it is not found.
+/// The write adds `read` access, so that answer is the event, unless a later
+/// write has taken it away again, and then it is a null, which is not found.
+/// It comes from a new watch, as the dates' policies' does.
 ///
 /// A read whose write fails is a failed read: the server's answer never
 /// reached the cache, and the screen shows only the cache.
@@ -376,6 +377,14 @@ class EventDetailBloc extends Bloc<EventDetailEvent, EventDetailState> {
         );
   }
 
+  /// Leaves the cache's watch for a new one, which answers with what the cache
+  /// holds now, whatever the one it replaces last delivered.
+  void _watchCacheAgain() {
+    final left = _cache;
+    _cache = _watchCache();
+    unawaited(left.cancel());
+  }
+
   void _onCacheUpdated(
     EventDetailCacheUpdated event,
     Emitter<EventDetailState> emit,
@@ -442,9 +451,7 @@ class EventDetailBloc extends Bloc<EventDetailEvent, EventDetailState> {
     _occurrencePoliciesArriving = false;
     _occurrencesArriving = const {};
     _occurrencePoliciesWithheld = false;
-    final left = _cache;
-    _cache = _watchCache();
-    unawaited(left.cancel());
+    _watchCacheAgain();
     _onIdMoved?.call();
   }
 
@@ -507,9 +514,9 @@ class EventDetailBloc extends Bloc<EventDetailEvent, EventDetailState> {
     // Only while the cache holds the event: one it refused outright has no
     // answer coming (#589).
     _writePending = succeeded && event.cacheHolds;
-    // The cache holds them and the detail doesn't, so an answer is sure to
-    // come, unless the cache has ended and nothing answers any more, or has
-    // failed, which may have been that answer.
+    // The cache held them after the write and the detail doesn't, so there is
+    // an answer to wait for, unless the cache has ended and nothing answers
+    // any more, or has failed, which may have been that answer.
     final answers = !_cacheEnded && !_cacheFailed;
     _occurrencePoliciesArriving =
         succeeded &&
@@ -522,6 +529,13 @@ class EventDetailBloc extends Bloc<EventDetailEvent, EventDetailState> {
           })
         : const {};
     _arrivingAfterFailure = failedBefore;
+    // Whatever waits on the cache's answer gets one from a new watch: the
+    // running one says nothing where a later write has undone this one's.
+    final waits =
+        (_writePending && _detail == null) ||
+        _occurrencePoliciesArriving ||
+        _occurrencesArriving.isNotEmpty;
+    if (waits && !_cacheEnded && !_closing) _watchCacheAgain();
     // A failed read says nothing about the dates' policies.
     if (succeeded) {
       _occurrencePoliciesWithheld = !event.carriedOccurrencePolicies;
@@ -543,9 +557,7 @@ class EventDetailBloc extends Bloc<EventDetailEvent, EventDetailState> {
       // Still waiting on the cache's first answer, which starts the read.
       if (!_cacheFailed) return;
       _cacheRetry = true;
-      final failed = _cache;
-      _cache = _watchCache();
-      unawaited(failed.cancel());
+      _watchCacheAgain();
       return _emitDerived(emit);
     }
 
