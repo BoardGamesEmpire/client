@@ -1,7 +1,7 @@
 # server_settings
 
 The admin "Server settings" section (#807). The server keeps one settings
-row. An admin reads it and saves it one group at a time, in six groups, in
+row. An admin reads it and saves it one group at a time, in seven groups, in
 this order on the page (#894):
 
 - General: the server's name.
@@ -12,6 +12,9 @@ this order on the page (#894):
   test email.
 - Invitations: who can be invited to a household, and who can be added to
   an event.
+- Event dates: how many hours a live date lasts when no host ends it, and
+  how many hours before the start attendees can check themselves in
+  (#1309).
 - Contributions: whether media contributions wait for staff approval, and
   for how many days a rejected one may be reclaimed.
 - Data retention: for how many days feedback reports are kept, whether the
@@ -33,12 +36,13 @@ and with no repository to ask, nothing can be saved and a save is dropped. A
 ## Shape
 
 - `ServerSettingsScreen`: the page (#807). It owns both blocs and shows the
-  six groups under their headings, in the order above. When the role may
+  seven groups under their headings, in the order above. When the role may
   read the settings but not change them, a banner at the top says so, and
   there is no Save and no test email.
 - One form per group, each with its own Save: `GeneralSettingsForm`,
   `RegistrationSettingsForm`, `MailSettingsForm`, `InvitationsSettingsForm`,
-  `ContributionsSettingsForm` and `RetentionSettingsForm`. Each takes a
+  `EventDatesSettingsForm`, `ContributionsSettingsForm` and
+  `RetentionSettingsForm`. Each takes a
   `SettingsGroupBinding` from the screen: the settings, where its save
   stands, and where its saves and edits go. A form takes the server's values
   again only after its own save, or when it holds nothing unsaved, so one

@@ -83,6 +83,8 @@ final class SystemSettings extends Equatable {
     required this.auditLogRetentionDays,
     required this.householdInviteePolicy,
     required this.eventInviteePolicy,
+    required this.liveDateAutoEndHours,
+    required this.selfCheckInHoursBeforeStart,
   });
 
   final String id;
@@ -134,6 +136,15 @@ final class SystemSettings extends Equatable {
   /// own preference can narrow this, never widen it.
   final Reach eventInviteePolicy;
 
+  /// How many hours a live date lasts when no host ends it. It ends at its
+  /// scheduled end or this long after it went live, whichever is later, and
+  /// this long after a reopening (#1309).
+  final int liveDateAutoEndHours;
+
+  /// How many hours before a date's start attendees can check themselves in
+  /// to one that isn't live yet. 0 means from the start (#1309).
+  final int selfCheckInHoursBeforeStart;
+
   /// Whether the server has what it needs to send mail: a host and a From.
   bool get mailConfigured => smtpHost != null && mailFromAddress != null;
 
@@ -159,5 +170,7 @@ final class SystemSettings extends Equatable {
     auditLogRetentionDays,
     householdInviteePolicy,
     eventInviteePolicy,
+    liveDateAutoEndHours,
+    selfCheckInHoursBeforeStart,
   ];
 }

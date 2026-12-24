@@ -12,6 +12,7 @@ import 'package:server_settings/src/bloc/server_settings_bloc.dart';
 import 'package:server_settings/src/bloc/server_settings_event.dart';
 import 'package:server_settings/src/bloc/server_settings_state.dart';
 import 'package:server_settings/src/widgets/contributions_settings_form.dart';
+import 'package:server_settings/src/widgets/event_dates_settings_form.dart';
 import 'package:server_settings/src/widgets/general_settings_form.dart';
 import 'package:server_settings/src/widgets/invitations_settings_form.dart';
 import 'package:server_settings/src/widgets/mail_settings_form.dart';
@@ -22,9 +23,9 @@ import 'package:server_settings/src/widgets/settings_group_binding.dart';
 import 'package:ui/ui.dart';
 import 'package:ui_tokens/ui_tokens.dart';
 
-/// The server's own settings, for staff (#807, #894), in six groups, each
-/// saved on its own: General, Registration and sign-in, Mail with its test
-/// email, Invitations, Contributions and Data retention.
+/// The server's own settings, for staff (#807, #894), in seven groups,
+/// each saved on its own: General, Registration and sign-in, Mail with its test
+/// email, Invitations, Event dates, Contributions and Data retention.
 ///
 /// Decoupled from DI like the admin households list: the caller resolves the
 /// per-server [SystemSettingsRemoteDataSource] and
@@ -274,6 +275,10 @@ class _ServerSettingsScreenState extends State<ServerSettingsScreen> {
         BgeHeading(l10n.invitationsGroupTitle, headingLevel: 2),
         const BgeGap.sm(),
         InvitationsSettingsForm(binding: bind(SettingsGroup.invitations)),
+        const BgeGap.xl(),
+        BgeHeading(l10n.eventDatesGroupTitle, headingLevel: 2),
+        const BgeGap.sm(),
+        EventDatesSettingsForm(binding: bind(SettingsGroup.eventDates)),
         const BgeGap.xl(),
         BgeHeading(l10n.contributionsGroupTitle, headingLevel: 2),
         const BgeGap.sm(),

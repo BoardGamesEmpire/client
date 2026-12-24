@@ -203,6 +203,28 @@ class SystemSettingsRemoteDataSourceImpl
         );
       }
     }
+    for (final (field, hours, min, max) in [
+      (
+        'liveDateAutoEndHours',
+        patch.liveDateAutoEndHours,
+        SystemSettingsRemoteDataSource.minLiveDateHours,
+        SystemSettingsRemoteDataSource.maxLiveDateHours,
+      ),
+      (
+        'selfCheckInHoursBeforeStart',
+        patch.selfCheckInHoursBeforeStart,
+        SystemSettingsRemoteDataSource.minSelfCheckInHours,
+        SystemSettingsRemoteDataSource.maxSelfCheckInHours,
+      ),
+    ]) {
+      if (hours != null && (hours < min || hours > max)) {
+        throw ArgumentError.value(
+          hours,
+          'patch.$field',
+          'must be between $min and $max',
+        );
+      }
+    }
     final lifetime = patch.passwordResetLinkLifetimeMinutes;
     if (lifetime != null &&
         (lifetime < SystemSettingsRemoteDataSource.minLinkLifetimeMinutes ||
@@ -251,6 +273,8 @@ class SystemSettingsRemoteDataSourceImpl
         'householdInviteePolicy': value.toWire(),
       if (patch.eventInviteePolicy case final value?)
         'eventInviteePolicy': value.toWire(),
+      'liveDateAutoEndHours': ?patch.liveDateAutoEndHours,
+      'selfCheckInHoursBeforeStart': ?patch.selfCheckInHoursBeforeStart,
     };
   }
 
@@ -300,6 +324,8 @@ class SystemSettingsRemoteDataSourceImpl
         json['householdInviteePolicy'] as String,
       ),
       eventInviteePolicy: Reach.fromWire(json['eventInviteePolicy'] as String),
+      liveDateAutoEndHours: json['liveDateAutoEndHours'] as int,
+      selfCheckInHoursBeforeStart: json['selfCheckInHoursBeforeStart'] as int,
     );
   }
 }

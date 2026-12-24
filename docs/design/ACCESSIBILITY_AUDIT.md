@@ -565,10 +565,10 @@ The same flows as the keyboard tests, plus the screens they don't reach:
       the dashboard; open the section from it. The banner "Your role can
       view these settings but not change them." is read, every field reads
       as read-only, not as disabled, and there is no Save, no password
-      button and no Send test email. Walk all six groups (General,
-      Registration and sign-in, Mail, Invitations, Contributions, Data
-      retention): every switch, menu and field reads as read-only, not as
-      disabled, and no group has a Save.
+      button and no Send test email. Walk all seven groups (General,
+      Registration and sign-in, Mail, Invitations, Event dates,
+      Contributions, Data retention): every switch, menu and field reads as
+      read-only, not as disabled, and no group has a Save.
 11. The invite inbox: a pending invite's Accept, then its Decline and the
     decline confirm dialog (Cancel, then Decline), and the outcome banner
     after each. No automated check opens this dialog (§3, "Some pop-ups").

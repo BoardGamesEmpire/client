@@ -440,6 +440,76 @@
       }
     }
   },
+  "settingsHoursInvalid": "Enter a whole number from {min} to {max}.",
+  "@settingsHoursInvalid": {
+    "description": "Validation message when an hours field is blank, not a whole number, or out of range: the lowest and highest the server accepts.",
+    "placeholders": {
+      "min": {
+        "type": "int",
+        "example": "0"
+      },
+      "max": {
+        "type": "int",
+        "example": "72"
+      }
+    }
+  },
+  "eventDatesGroupTitle": "Event dates",
+  "@eventDatesGroupTitle": {
+    "description": "Heading of the Event dates group of the server settings: how long a live date lasts, and when self check-in opens."
+  },
+  "eventDatesAutoEndLabel": "Hours a live date lasts",
+  "@eventDatesAutoEndLabel": {
+    "description": "Label of the field for how many hours a live date lasts when no host ends it."
+  },
+  "eventDatesAutoEndHelper": "A date that's been opened or checked into ends on its own at its scheduled end or this many hours after it went live, whichever is later. After it's reopened, it ends this many hours later. A change applies at once, including to dates that are live now. From {min} to {max} hours.",
+  "@eventDatesAutoEndHelper": {
+    "description": "Helper text under the live date length field: when a live date ends on its own, that a change applies to live dates too, and the range the server accepts.",
+    "placeholders": {
+      "min": {
+        "type": "int",
+        "example": "1"
+      },
+      "max": {
+        "type": "int",
+        "example": "72"
+      }
+    }
+  },
+  "eventDatesSelfCheckInLabel": "Hours before the start that check-in opens",
+  "@eventDatesSelfCheckInLabel": {
+    "description": "Label of the field for how many hours before a date's start attendees can check themselves in."
+  },
+  "eventDatesSelfCheckInHelper": "How early attendees can check themselves in to a date that isn't live yet. 0 means from the start. From {min} to {max} hours.",
+  "@eventDatesSelfCheckInHelper": {
+    "description": "Helper text under the check-in lead field: whom it limits, what 0 means, and the range the server accepts.",
+    "placeholders": {
+      "min": {
+        "type": "int",
+        "example": "0"
+      },
+      "max": {
+        "type": "int",
+        "example": "12"
+      }
+    }
+  },
+  "eventDatesSave": "Save event date settings",
+  "@eventDatesSave": {
+    "description": "Button that saves the Event dates group's settings to the server."
+  },
+  "eventDatesSaving": "Saving…",
+  "@eventDatesSaving": {
+    "description": "Label of the save button while the Event dates group's settings are being saved."
+  },
+  "eventDatesSaved": "Event date settings saved.",
+  "@eventDatesSaved": {
+    "description": "Shown above the save button once the server has stored the Event dates group's settings, until they are edited again."
+  },
+  "eventDatesNotSavedTitle": "Event date settings not saved",
+  "@eventDatesNotSavedTitle": {
+    "description": "Heading of the message above the save button when saving the Event dates group's settings failed."
+  },
   "generalGroupTitle": "General",
   "@generalGroupTitle": {
     "description": "Heading of the General group of the server settings."

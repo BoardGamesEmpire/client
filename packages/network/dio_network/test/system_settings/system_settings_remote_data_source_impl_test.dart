@@ -46,6 +46,8 @@ Map<String, dynamic> _row({String smtpSecurity = 'StartTls'}) => {
   'auditLogRetentionDays': 30,
   'householdInviteePolicy': 'FriendsOfFriends',
   'eventInviteePolicy': 'Friends',
+  'liveDateAutoEndHours': 24,
+  'selfCheckInHoursBeforeStart': 4,
   'createdAt': '2026-10-01T10:30:00.000Z',
   'updatedAt': '2026-10-01T10:30:00.000Z',
 };
@@ -143,8 +145,25 @@ void main() {
           auditLogRetentionDays: 30,
           householdInviteePolicy: Reach.friendsOfFriends,
           eventInviteePolicy: Reach.friends,
+          liveDateAutoEndHours: 24,
+          selfCheckInHoursBeforeStart: 4,
         ),
       );
+    });
+
+    test('both settings are read from the server', () async {
+      final remote = answering(
+        _settings({
+          ..._row(),
+          'liveDateAutoEndHours': 72,
+          'selfCheckInHoursBeforeStart': 0,
+        }),
+      );
+
+      final settings = await remote.fetch();
+
+      expect(settings.liveDateAutoEndHours, 72);
+      expect(settings.selfCheckInHoursBeforeStart, 0);
     });
 
     test('maps a null audit retention and an invitee policy it does not '
@@ -302,6 +321,63 @@ void main() {
       );
 
       expect(adapter.sent.single.data, {'auditLogRetentionDays': null});
+    });
+
+    test('a patch carries only the one changed', () async {
+      final remote = answering(_settings());
+
+      await remote.update(
+        'r',
+        const SystemSettingsPatch(liveDateAutoEndHours: 24),
+      );
+      await remote.update(
+        'r',
+        const SystemSettingsPatch(selfCheckInHoursBeforeStart: 0),
+      );
+
+      expect(adapter.sent.map((sent) => sent.data), [
+        {'liveDateAutoEndHours': 24},
+        {'selfCheckInHoursBeforeStart': 0},
+      ]);
+    });
+
+    test('an hour count out of range throws before the request', () async {
+      final remote = answering(_settings());
+
+      for (final patch in const [
+        SystemSettingsPatch(liveDateAutoEndHours: 0),
+        SystemSettingsPatch(liveDateAutoEndHours: 73),
+        SystemSettingsPatch(selfCheckInHoursBeforeStart: -1),
+        SystemSettingsPatch(selfCheckInHoursBeforeStart: 13),
+      ]) {
+        await expectLater(
+          remote.update('r', patch),
+          throwsA(isA<ArgumentError>()),
+          reason: '$patch',
+        );
+      }
+      expect(adapter.sent, isEmpty);
+    });
+
+    test('takes the hour limits themselves', () async {
+      final remote = answering(_settings());
+
+      await remote.update(
+        'r',
+        const SystemSettingsPatch(
+          liveDateAutoEndHours: 1,
+          selfCheckInHoursBeforeStart: 0,
+        ),
+      );
+      await remote.update(
+        'r',
+        const SystemSettingsPatch(
+          liveDateAutoEndHours: 72,
+          selfCheckInHoursBeforeStart: 12,
+        ),
+      );
+
+      expect(adapter.sent, hasLength(2));
     });
 
     group('rejects, with nothing sent', () {

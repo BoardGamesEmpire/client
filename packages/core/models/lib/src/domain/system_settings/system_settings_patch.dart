@@ -57,6 +57,8 @@ final class SystemSettingsPatch extends Equatable {
     this.auditLogRetentionDays,
     this.householdInviteePolicy,
     this.eventInviteePolicy,
+    this.liveDateAutoEndHours,
+    this.selfCheckInHoursBeforeStart,
   });
 
   final SettingValue<String>? smtpHost;
@@ -81,6 +83,8 @@ final class SystemSettingsPatch extends Equatable {
   final SettingValue<int>? auditLogRetentionDays;
   final Reach? householdInviteePolicy;
   final Reach? eventInviteePolicy;
+  final int? liveDateAutoEndHours;
+  final int? selfCheckInHoursBeforeStart;
 
   /// Whether nothing is being changed.
   bool get isEmpty => props.every((field) => field == null);
@@ -111,5 +115,7 @@ final class SystemSettingsPatch extends Equatable {
     auditLogRetentionDays,
     householdInviteePolicy,
     eventInviteePolicy,
+    liveDateAutoEndHours,
+    selfCheckInHoursBeforeStart,
   ];
 }

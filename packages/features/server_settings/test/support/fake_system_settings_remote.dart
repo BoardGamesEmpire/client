@@ -66,6 +66,8 @@ SystemSettings settingsFixture({
   int? auditLogRetentionDays,
   Reach householdInviteePolicy = Reach.public,
   Reach eventInviteePolicy = Reach.public,
+  int liveDateAutoEndHours = 12,
+  int selfCheckInHoursBeforeStart = 2,
 }) => SystemSettings(
   id: id,
   smtpHost: smtpHost,
@@ -87,4 +89,6 @@ SystemSettings settingsFixture({
   auditLogRetentionDays: auditLogRetentionDays,
   householdInviteePolicy: householdInviteePolicy,
   eventInviteePolicy: eventInviteePolicy,
+  liveDateAutoEndHours: liveDateAutoEndHours,
+  selfCheckInHoursBeforeStart: selfCheckInHoursBeforeStart,
 );
