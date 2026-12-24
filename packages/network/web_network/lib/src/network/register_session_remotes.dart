@@ -17,6 +17,7 @@ import 'package:dio_network/dio_network.dart'
         LanguageRemoteDataSourceImpl,
         NotificationRemoteDataSourceImpl,
         PartyInviteRemoteDataSourceImpl,
+        PluginArtifactRemoteDataSourceImpl,
         PluginRemoteDataSourceImpl,
         SystemSettingsRemoteDataSourceImpl,
         UpstreamAccountRemoteDataSourceImpl,
@@ -41,6 +42,7 @@ import 'package:network_interface/network_interface.dart'
         LanguageRemoteDataSource,
         NotificationRemoteDataSource,
         PartyInviteRemoteDataSource,
+        PluginArtifactRemoteDataSource,
         PluginRemoteDataSource,
         SystemSettingsRemoteDataSource,
         UpstreamAccountRemoteDataSource,
@@ -127,6 +129,11 @@ void registerSessionRemotes(DependencyContainer container, Dio dio) {
     )
     // #238: the per-origin plugin remote.
     ..registerSingleton<PluginRemoteDataSource>(PluginRemoteDataSourceImpl(dio))
+    // #236: the per-origin plugin artifact remote. It knows it runs in a
+    // browser, whose adapter times and sends an upload differently.
+    ..registerSingleton<PluginArtifactRemoteDataSource>(
+      PluginArtifactRemoteDataSourceImpl(dio),
+    )
     // #123: the per-origin language catalogue remote, read by the language
     // pickers of the DataGateway worklist and the household's edit form.
     ..registerSingleton<LanguageRemoteDataSource>(

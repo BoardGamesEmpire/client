@@ -1,5 +1,5 @@
 name: plugins
-description: "Plugin admin feature: list the server's plugins, open a plugin's page and turn its Server switch on or off"
+description: "Plugin admin feature: list the server's plugins, install one from a link or a file, open a plugin's page and turn its Server switch on or off"
 publish_to: none
 
 environment:
@@ -8,6 +8,7 @@ environment:
 resolution: workspace
 
 dependencies:
+  bloc_concurrency: ^0.3.0
   equatable: ^2.1.0
   flutter:
     sdk: flutter
@@ -23,12 +24,14 @@ dependencies:
     path: ../../network/network_interface
   observability:
     path: ../../core/observability
+  reactive_forms: ^18.1.1
   # Design system (#165). `ui` carries the shared widgets, `ui_tokens` the
   # scale — both declared directly because this package imports from both.
   ui:
     path: ../../ui/widgets
   ui_tokens:
     path: ../../ui/tokens
+  url_launcher: ^6.3.2
 
 dev_dependencies:
   # `FakeCallerAccessRepository` (#456), the session's access set by hand.

@@ -267,7 +267,7 @@ void main() {
       find.descendant(
         of: plugins,
         matching: find.text(
-          "See this server's plugins, and switch them on or off",
+          'Add plugins, and switch them on or off',
         ),
       ),
       findsOneWidget,

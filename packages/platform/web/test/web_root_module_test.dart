@@ -11,6 +11,7 @@ import 'dart:typed_data';
 import 'package:di/di.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:interfaces/orchestration.dart';
+import 'package:interfaces/plugins.dart';
 import 'package:interfaces/portability.dart';
 import 'package:interfaces/services.dart';
 import 'package:models/domain.dart';
@@ -61,6 +62,13 @@ class _FakeExportSink implements UserDataExportSink {
     required String fileName,
     required Uint8List bytes,
   }) async => UserDataExportSaveResult.downloaded;
+}
+
+class _FakeArtifactPicker implements PluginArtifactPicker {
+  const _FakeArtifactPicker();
+
+  @override
+  Future<PickedPluginArtifact?> pick() async => null;
 }
 
 const _info = BuildInfo(
@@ -228,6 +236,35 @@ void main() {
       );
 
       expect(container.isRegistered<UserDataExportSink>(), isFalse);
+    });
+  });
+
+  group('PluginArtifactPicker registration (#236)', () {
+    test('registers the picker the browser-only composition passes '
+        'in', () async {
+      final container = DependencyContainerImpl();
+      addTearDown(container.dispose);
+      const picker = _FakeArtifactPicker();
+
+      await registerWebRootModule(
+        container,
+        buildInfoReader: const _StubBuildInfoReader(_info),
+        pluginArtifactPicker: picker,
+      );
+
+      expect(container.get<PluginArtifactPicker>(), same(picker));
+    });
+
+    test('registers none when none is passed', () async {
+      final container = DependencyContainerImpl();
+      addTearDown(container.dispose);
+
+      await registerWebRootModule(
+        container,
+        buildInfoReader: const _StubBuildInfoReader(_info),
+      );
+
+      expect(container.isRegistered<PluginArtifactPicker>(), isFalse);
     });
   });
 

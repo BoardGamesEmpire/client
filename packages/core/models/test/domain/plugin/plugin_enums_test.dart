@@ -64,12 +64,53 @@ void main() {
     );
   });
 
+  test('what a plugin artifact says reads from its wire names', () {
+    expect(
+      ['server', 'household', 'user'].map(PluginConsentScope.fromWire),
+      [...PluginConsentScope.values]..remove(PluginConsentScope.unknown),
+    );
+    expect(
+      [
+        'Checked',
+        'NoLockfile',
+        'NothingToCheck',
+        'Failed',
+      ].map(PluginAdvisoryOutcome.fromWire),
+      [...PluginAdvisoryOutcome.values]..remove(PluginAdvisoryOutcome.unknown),
+    );
+    expect(
+      [
+        'info',
+        'low',
+        'moderate',
+        'high',
+        'critical',
+      ].map(PluginAdvisorySeverity.fromWire),
+      [...PluginAdvisorySeverity.values]
+        ..remove(PluginAdvisorySeverity.unknown),
+    );
+    expect(
+      ['none', 'installed', 'uninstalled'].map(PluginInstallState.fromWire),
+      [...PluginInstallState.values]..remove(PluginInstallState.unknown),
+    );
+  });
+
   test('a name it does not know, or none, is unknown', () {
     for (final name in ['nonsense', null]) {
       expect(PluginCategory.fromWire(name), PluginCategory.unknown);
       expect(PluginScope.fromWire(name), PluginScope.unknown);
       expect(PluginProcessRole.fromWire(name), PluginProcessRole.unknown);
       expect(PluginUnitState.fromWire(name), PluginUnitState.unknown);
+      expect(PluginConsentScope.fromWire(name), PluginConsentScope.unknown);
+      expect(
+        PluginAdvisoryOutcome.fromWire(name),
+        PluginAdvisoryOutcome.unknown,
+      );
+      expect(
+        PluginAdvisorySeverity.fromWire(name),
+        PluginAdvisorySeverity.unknown,
+      );
+      expect(PluginInstallState.fromWire(name), PluginInstallState.unknown);
     }
   });
 }

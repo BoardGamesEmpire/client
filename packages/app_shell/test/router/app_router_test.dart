@@ -877,7 +877,7 @@ void main() {
         initialState: const AppBootstrapReady(),
       );
 
-      for (final route in const [
+      for (final route in [
         '/household/create',
         '/household/hh-1',
         '/household/hh-1/invites',
@@ -893,6 +893,8 @@ void main() {
         '/admin/data-gateways',
         '/admin/data-gateways/new',
         '/admin/plugins',
+        '/admin/plugins/add',
+        '/admin/plugins/artifacts/${'a' * 64}',
         '/admin/plugins/installed/bgg',
         '/admin/households',
         '/admin/households/hh-1',

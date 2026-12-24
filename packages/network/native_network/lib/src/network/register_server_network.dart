@@ -33,6 +33,7 @@ import 'package:network_interface/network_interface.dart'
         LanguageRemoteDataSource,
         NotificationRemoteDataSource,
         PartyInviteRemoteDataSource,
+        PluginArtifactRemoteDataSource,
         PluginRemoteDataSource,
         PrivacyPolicyRemoteDataSource,
         SystemSettingsRemoteDataSource,
@@ -299,6 +300,12 @@ void registerServerNetwork({
     // DataGateway remote: the per-server Dio carries the base URL and the
     // session `/api/plugins` requires.
     ..registerSingleton<PluginRemoteDataSource>(PluginRemoteDataSourceImpl(dio))
+    // #236: the per-server plugin artifact remote, for adding a plugin and
+    // reviewing it before it is installed. Same convention as the plugin
+    // remote above. It sets longer timeouts than this Dio's per request.
+    ..registerSingleton<PluginArtifactRemoteDataSource>(
+      PluginArtifactRemoteDataSourceImpl(dio),
+    )
     // #123: the per-server language catalogue remote, read by the language
     // pickers of the DataGateway worklist and the household's edit form. Same
     // convention as the DataGateway remote, which it was split from.

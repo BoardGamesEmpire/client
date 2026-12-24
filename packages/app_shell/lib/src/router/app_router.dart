@@ -629,6 +629,25 @@ abstract final class AppRoutes {
   static String pluginDetailOf(String slug) =>
       '$adminPlugins/installed/${Uri.encodeComponent(slug)}';
 
+  /// The page that adds a plugin (#236), beneath the list.
+  static const pluginAdd = '$adminPlugins/$_pluginAddSegment';
+
+  static const _pluginAddSegment = 'add';
+
+  /// The review of a plugin that isn't installed yet (#236), beneath the list
+  /// and not beneath [pluginAdd], whose form is spent by then. Build a concrete
+  /// location with [pluginReviewOf].
+  static const pluginReview = '$adminPlugins/$_pluginReviewSegment';
+
+  /// The checksum segment of [pluginReview].
+  static const pluginSha256Param = 'sha256';
+
+  static const _pluginReviewSegment = 'artifacts/:$pluginSha256Param';
+
+  /// The location of the review of the plugin artifact with this checksum.
+  static String pluginReviewOf(String sha256) =>
+      '$adminPlugins/artifacts/${Uri.encodeComponent(sha256)}';
+
   /// Every household on the server, deleted ones too (#685), a section
   /// beneath [admin] (#684). Not [household], which lists the caller's own.
   static const adminHouseholds = '$admin/$_adminHouseholdsSegment';
@@ -1442,6 +1461,17 @@ typedef PluginDetailScreenBuilder = Widget? Function(
   String slug,
 );
 
+/// Builds the page that adds a plugin (#236). Same null contract as
+/// [PluginListScreenBuilder], for `PluginArtifactRemoteDataSource`.
+typedef PluginAddScreenBuilder = Widget? Function(BuildContext context);
+
+/// Builds the review of the plugin artifact with the checksum [sha256] (#236).
+/// Same null contract as [PluginAddScreenBuilder].
+typedef PluginReviewScreenBuilder = Widget? Function(
+  BuildContext context,
+  String sha256,
+);
+
 /// Builds the admin dashboard (#684) for the [AppRoutes.admin] route.
 /// Supplied by `BgeApp`; returns null when no active server is resolvable,
 /// in which case the route falls back to [NotYetAvailableScreen].
@@ -1590,6 +1620,8 @@ GoRouter buildAppRouter({
   DataGatewayDetailScreenBuilder? dataGatewayDetailBuilder,
   PluginListScreenBuilder? pluginListBuilder,
   PluginDetailScreenBuilder? pluginDetailBuilder,
+  PluginAddScreenBuilder? pluginAddBuilder,
+  PluginReviewScreenBuilder? pluginReviewBuilder,
   AdminDashboardScreenBuilder? adminDashboardBuilder,
   AdminHouseholdListScreenBuilder? adminHouseholdListBuilder,
   AdminHouseholdDetailScreenBuilder? adminHouseholdDetailBuilder,
@@ -2878,7 +2910,8 @@ GoRouter buildAppRouter({
                     ],
                   ),
                   // #238: the plugin admin screens, a plugin's page beneath
-                  // the list for the same reason.
+                  // the list for the same reason. So are adding one and its
+                  // review (#236), side by side: Back from either is the list.
                   GoRoute(
                     path: AppRoutes._adminPluginsSegment,
                     pageBuilder: (context, state) => _materialPage(
@@ -2887,6 +2920,28 @@ GoRouter buildAppRouter({
                           const NotYetAvailableScreen(),
                     ),
                     routes: [
+                      GoRoute(
+                        path: AppRoutes._pluginAddSegment,
+                        pageBuilder: (context, state) => _materialPage(
+                          state,
+                          pluginAddBuilder?.call(context) ??
+                              const NotYetAvailableScreen(),
+                        ),
+                      ),
+                      GoRoute(
+                        path: AppRoutes._pluginReviewSegment,
+                        pageBuilder: (context, state) {
+                          final sha256 =
+                              state.pathParameters[AppRoutes
+                                  .pluginSha256Param] ??
+                              '';
+                          return _materialPage(
+                            state,
+                            pluginReviewBuilder?.call(context, sha256) ??
+                                const NotYetAvailableScreen(),
+                          );
+                        },
+                      ),
                       GoRoute(
                         path: AppRoutes._pluginDetailSegment,
                         pageBuilder: (context, state) {

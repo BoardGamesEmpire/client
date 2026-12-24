@@ -305,5 +305,754 @@
   "pluginDetailGoneBody": "It may have been uninstalled.",
   "@pluginDetailGoneBody": {
     "description": "Body under the no-longer-installed heading."
+  },
+  "pluginAddSourceLink": "Link",
+  "@pluginAddSourceLink": {
+    "description": "Choice on the Add plugin page: the server downloads the plugin from a link."
+  },
+  "pluginAddSourceFile": "File",
+  "@pluginAddSourceFile": {
+    "description": "Choice on the Add plugin page: the user sends a file."
+  },
+  "pluginAddSourceParked": "Link or file",
+  "@pluginAddSourceParked": {
+    "description": "Names the Link and File choice for a screen reader while it can't be changed."
+  },
+  "pluginAddLinkLabel": "Link to the plugin",
+  "@pluginAddLinkLabel": {
+    "description": "Label of the field for the address the server downloads a plugin from."
+  },
+  "pluginAddLinkRequired": "Enter a link.",
+  "@pluginAddLinkRequired": {
+    "description": "Error under the link field when it is empty."
+  },
+  "pluginAddLinkInvalid": "Enter a link that starts with http:// or https://.",
+  "@pluginAddLinkInvalid": {
+    "description": "Error under the link field when it holds no web address."
+  },
+  "pluginAddLinkTooLong": "This link is too long. It can have at most 2048 characters.",
+  "@pluginAddLinkTooLong": {
+    "description": "Error under the link field."
+  },
+  "pluginAddChooseFile": "Choose a file",
+  "@pluginAddChooseFile": {
+    "description": "Button that opens the device's file chooser, before a file is chosen."
+  },
+  "pluginAddChooseAnother": "Choose another",
+  "@pluginAddChooseAnother": {
+    "description": "Button that opens the device's file chooser, once a file is chosen."
+  },
+  "pluginAddFileChosen": "{name}, {size}",
+  "@pluginAddFileChosen": {
+    "description": "The chosen file: its name and its size.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "BoardGameGeek"
+      },
+      "size": {
+        "type": "String",
+        "example": "2.4 MiB"
+      }
+    }
+  },
+  "pluginAddFileRequired": "Choose a file first.",
+  "@pluginAddFileRequired": {
+    "description": "Error under the file button when the form is sent without a file."
+  },
+  "pluginAddFileTooLarge": "This file is {size}. A plugin can be at most 100 MiB.",
+  "@pluginAddFileTooLarge": {
+    "description": "Error under the file button when the file picked is over the server's limit.",
+    "placeholders": {
+      "size": {
+        "type": "String",
+        "example": "2.4 MiB"
+      }
+    }
+  },
+  "pluginAddFileUnreadable": "The file couldn't be read. Choose it again.",
+  "@pluginAddFileUnreadable": {
+    "description": "Error when the chosen file couldn't be read, under the file button or above the submit."
+  },
+  "pluginSizeBytes": "{count, plural, =1{1 byte} other{{count} bytes}}",
+  "@pluginSizeBytes": {
+    "description": "A file size under 1 KiB.",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "3"
+      }
+    }
+  },
+  "pluginSizeKiB": "{size} KiB",
+  "@pluginSizeKiB": {
+    "description": "A file size in kibibytes. The number is already formatted.",
+    "placeholders": {
+      "size": {
+        "type": "String",
+        "example": "2.4 MiB"
+      }
+    }
+  },
+  "pluginSizeMiB": "{size} MiB",
+  "@pluginSizeMiB": {
+    "description": "A file size in mebibytes. The number is already formatted.",
+    "placeholders": {
+      "size": {
+        "type": "String",
+        "example": "2.4 MiB"
+      }
+    }
+  },
+  "pluginAddChecksumLabel": "SHA-256 checksum",
+  "@pluginAddChecksumLabel": {
+    "description": "Label of the field for the checksum the plugin's author published."
+  },
+  "pluginAddChecksumNote": "The plugin's author publishes this next to the download. The server refuses the file if it doesn't match.",
+  "@pluginAddChecksumNote": {
+    "description": "Helper text under the checksum field."
+  },
+  "pluginAddChecksumRequired": "Enter the checksum.",
+  "@pluginAddChecksumRequired": {
+    "description": "Error under the checksum field when it is empty."
+  },
+  "pluginAddChecksumInvalid": "A SHA-256 checksum is 64 characters, each 0 to 9 or A to F.",
+  "@pluginAddChecksumInvalid": {
+    "description": "Error under the checksum field when it holds something else."
+  },
+  "pluginAddSubmit": "Review plugin",
+  "@pluginAddSubmit": {
+    "description": "Submit of the Add plugin page. The server gets the plugin, and the page that says what it asks for opens. Nothing is installed yet."
+  },
+  "pluginAddSubmitting": "Adding…",
+  "@pluginAddSubmitting": {
+    "description": "The submit while the server is getting the plugin."
+  },
+  "pluginAddUploading": "Uploading",
+  "@pluginAddUploading": {
+    "description": "How an upload is going, when it can't be measured. Also names the progress bar."
+  },
+  "pluginAddUploadingPercent": "Uploading, {percent}%",
+  "@pluginAddUploadingPercent": {
+    "description": "How an upload is going.",
+    "placeholders": {
+      "percent": {
+        "type": "String",
+        "example": "37"
+      }
+    }
+  },
+  "pluginAddCheckingPlugin": "Checking the plugin",
+  "@pluginAddCheckingPlugin": {
+    "description": "Shown once the whole file is sent, while the server checks it."
+  },
+  "pluginAddDownloading": "Downloading and checking the plugin. This can take several minutes.",
+  "@pluginAddDownloading": {
+    "description": "Shown while the server downloads and checks a plugin from a link."
+  },
+  "pluginAddFailedTitle": "We couldn't add the plugin",
+  "@pluginAddFailedTitle": {
+    "description": "Heading over why a plugin wasn't added."
+  },
+  "pluginAddFailedBody": "The server wouldn't take it. Check what you entered, then try again.",
+  "@pluginAddFailedBody": {
+    "description": "Why a plugin wasn't added, when the server didn't say."
+  },
+  "pluginAddForbidden": "Your role can't add plugins.",
+  "@pluginAddForbidden": {
+    "description": "Said when the server refused because of the user's role."
+  },
+  "pluginAddUnanswered": "The server didn't answer. If it's still working on the plugin, it can appear here in a few minutes.",
+  "@pluginAddUnanswered": {
+    "description": "Said when sending a plugin got no answer."
+  },
+  "pluginAddNotThereYet": "It isn't there yet.",
+  "@pluginAddNotThereYet": {
+    "description": "Said when the user checked again and the server doesn't have the plugin."
+  },
+  "pluginAddCheckAgain": "Check again",
+  "@pluginAddCheckAgain": {
+    "description": "Button that asks the server again whether a plugin arrived."
+  },
+  "pluginAddChecking": "Checking…",
+  "@pluginAddChecking": {
+    "description": "The Check again button while it asks."
+  },
+  "pluginAddSendAgain": "Send again",
+  "@pluginAddSendAgain": {
+    "description": "Submit of the Add plugin page after a send that got no answer."
+  },
+  "pluginRefusedChecksum": "The plugin doesn't have this checksum, so the server didn't keep it. Check that you copied the whole checksum, and that this is the right link or file.",
+  "@pluginRefusedChecksum": {
+    "description": "Said when the server refused a plugin: its checksum isn't the one given."
+  },
+  "pluginRefusedNotGzip": "This file isn't a plugin. A plugin is a .tgz file.",
+  "@pluginRefusedNotGzip": {
+    "description": "Said when the server refused a plugin: it is not a gzip-compressed archive."
+  },
+  "pluginRefusedCorrupt": "The file is damaged or was cut off. Download it again, then add it again.",
+  "@pluginRefusedCorrupt": {
+    "description": "Said when the server refused a plugin: the archive can't be read to the end."
+  },
+  "pluginRefusedEntryType": "The file holds something other than files and folders, such as a link. Ask the plugin's author to build it again.",
+  "@pluginRefusedEntryType": {
+    "description": "Said when the server refused a plugin: its archive holds a link or a device file."
+  },
+  "pluginRefusedUnsafePath": "The file holds a file or folder name the server won't unpack. Ask the plugin's author to build it again.",
+  "@pluginRefusedUnsafePath": {
+    "description": "Said when the server refused a plugin: its archive holds an unsafe name."
+  },
+  "pluginRefusedUnsafePathNamed": "The file holds a file or folder name the server won't unpack: {entry}. Ask the plugin's author to build it again.",
+  "@pluginRefusedUnsafePathNamed": {
+    "description": "Said when the server refused a plugin: its archive holds an unsafe name.",
+    "placeholders": {
+      "entry": {
+        "type": "String",
+        "example": "../evil"
+      }
+    }
+  },
+  "pluginRefusedTopLevel": "A plugin holds exactly one folder, with every file inside it. This file doesn't.",
+  "@pluginRefusedTopLevel": {
+    "description": "Said when the server refused a plugin: its archive has several top-level folders, or none."
+  },
+  "pluginRefusedEntryCount": "The file holds more than 50,000 files and folders, which is more than a plugin can.",
+  "@pluginRefusedEntryCount": {
+    "description": "Said when the server refused a plugin: its archive holds too many entries."
+  },
+  "pluginRefusedExtractedSize": "The plugin is too large once unpacked. It can be at most 512 MiB.",
+  "@pluginRefusedExtractedSize": {
+    "description": "Said when the server refused a plugin: it is too large once unpacked."
+  },
+  "pluginRefusedRequiredFile": "The file is missing manifest.json or package.json, so it isn't a plugin.",
+  "@pluginRefusedRequiredFile": {
+    "description": "Said when the server refused a plugin: a required file is missing."
+  },
+  "pluginRefusedManifestSlug": "The plugin's manifest.json is missing or can't be read. Ask its author to build it again.",
+  "@pluginRefusedManifestSlug": {
+    "description": "Said when the server refused a plugin: its manifest names no plugin."
+  },
+  "pluginRefusedManifestSize": "The plugin's manifest.json is larger than 1 MiB, which is more than the server reads.",
+  "@pluginRefusedManifestSize": {
+    "description": "Said when the server refused a plugin: its manifest is too large."
+  },
+  "pluginRefusedArchive": "The server can't unpack this file as a plugin.",
+  "@pluginRefusedArchive": {
+    "description": "Said when the server refused a plugin: its archive breaks a rule this app doesn't know."
+  },
+  "pluginRefusedLinkInvalid": "The server can't use this link. It must be an http or https address with no username or password in it.",
+  "@pluginRefusedLinkInvalid": {
+    "description": "Said when the server refused a plugin: the link is no address it can use."
+  },
+  "pluginRefusedLinkPolicy": "This server isn't allowed to reach this address. You can download the file and add it as a file instead.",
+  "@pluginRefusedLinkPolicy": {
+    "description": "Said when the server refused a plugin: its outbound HTTP policy blocks the link."
+  },
+  "pluginRefusedLinkRedirect": "This link leads on to an address the server isn't allowed to reach. You can download the file and add it as a file instead.",
+  "@pluginRefusedLinkRedirect": {
+    "description": "Said when the server refused a plugin: its outbound HTTP policy blocks where the link redirects."
+  },
+  "pluginRefusedLinkRedirects": "This link redirects too many times. Use the address it ends at.",
+  "@pluginRefusedLinkRedirects": {
+    "description": "Said when the server refused a plugin: the link redirects too often."
+  },
+  "pluginRefusedLink": "The server won't follow this link.",
+  "@pluginRefusedLink": {
+    "description": "Said when the server refused a plugin: the link is refused for a reason this app doesn't know."
+  },
+  "pluginRefusedDownloadStatus": "The link answered with the status {status} instead of the plugin. Check the link, then try again.",
+  "@pluginRefusedDownloadStatus": {
+    "description": "Said when the server refused a plugin: the site it downloads from answered with an error.",
+    "placeholders": {
+      "status": {
+        "type": "String",
+        "example": "404"
+      }
+    }
+  },
+  "pluginRefusedDownloadUnreachable": "The server couldn't reach this address. Check that it's right and that the site is up, then try again.",
+  "@pluginRefusedDownloadUnreachable": {
+    "description": "Said when the server refused a plugin: the site it downloads from can't be reached."
+  },
+  "pluginRefusedDownloadTimeout": "The download took longer than 15 minutes, so the server stopped it. Try again, or add the plugin as a file.",
+  "@pluginRefusedDownloadTimeout": {
+    "description": "Said when the server refused a plugin: the download took too long."
+  },
+  "pluginRefusedDownload": "The server couldn't download the plugin from this link. Check the link, then try again.",
+  "@pluginRefusedDownload": {
+    "description": "Said when the server refused a plugin: the download failed for a reason this app doesn't know."
+  },
+  "pluginRefusedTooLarge": "This plugin is too large. It can be at most {limit}.",
+  "@pluginRefusedTooLarge": {
+    "description": "Said when the server refused a plugin: it is over the size limit.",
+    "placeholders": {
+      "limit": {
+        "type": "String",
+        "example": "100 MiB"
+      }
+    }
+  },
+  "pluginRefusedUpload": "The file didn't arrive whole. Send it again.",
+  "@pluginRefusedUpload": {
+    "description": "Said when the server refused a plugin: the upload was cut off or malformed. The file and the checksum stay in the form."
+  },
+  "pluginRefusedSource": "The server got no link and no file. Choose one, then try again.",
+  "@pluginRefusedSource": {
+    "description": "Said when the server refused a plugin: the request named no source, or two."
+  },
+  "pluginRefusedNotFound": "This plugin isn't waiting to be installed. It may have expired, or it's already installed.",
+  "@pluginRefusedNotFound": {
+    "description": "Said when the server doesn't hold a plugin with this checksum."
+  },
+  "pluginRefusedManifest": "This plugin's manifest can't be used on this server.",
+  "@pluginRefusedManifest": {
+    "description": "Said when the server refused a plugin: its manifest isn't valid, and the server didn't say where."
+  },
+  "pluginRefusedManifestIssues": "This plugin's manifest can't be used on this server:\n{issues}",
+  "@pluginRefusedManifestIssues": {
+    "description": "Said when the server refused a plugin: its manifest isn't valid. A list follows, one problem on each line.",
+    "placeholders": {
+      "issues": {
+        "type": "String",
+        "example": "• slug: is missing (INVALID)"
+      }
+    }
+  },
+  "pluginRefusedManifestIssue": "• {message} ({path}, {code})",
+  "@pluginRefusedManifestIssue": {
+    "description": "One problem in a plugin's manifest: what is wrong, in English, then where it is and its code.",
+    "placeholders": {
+      "message": {
+        "type": "String",
+        "example": "is missing"
+      },
+      "path": {
+        "type": "String",
+        "example": "slug"
+      },
+      "code": {
+        "type": "String",
+        "example": "INVALID"
+      }
+    }
+  },
+  "pluginRefusedManifestMore": "{count, plural, =1{• 1 more problem} other{• {count} more problems}}",
+  "@pluginRefusedManifestMore": {
+    "description": "Last line of the list of problems in a manifest, when some are left out.",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "3"
+      }
+    }
+  },
+  "pluginRefusedAnalysis": "This server can't scan a plugin's code right now, so it installs none. Whoever runs the server needs to repair its installation.",
+  "@pluginRefusedAnalysis": {
+    "description": "Said when the server refused a plugin: its code scanner isn't working."
+  },
+  "pluginRefusedChanged": "Something changed since you opened this. Check it again before installing.",
+  "@pluginRefusedChanged": {
+    "description": "Said when the server refused an install because what was confirmed is no longer what it needs. The page has been read again."
+  },
+  "pluginRefusedGatewayName": "Another DataGateway already has the name this plugin uses. Rename it, then come back here.",
+  "@pluginRefusedGatewayName": {
+    "description": "Said when the server refused a plugin: a DataGateway has its name, which the server didn't say."
+  },
+  "pluginRefusedGatewayNamed": "Another DataGateway is already named {name}. Rename it, then come back here.",
+  "@pluginRefusedGatewayNamed": {
+    "description": "Why a plugin can't be installed: a DataGateway has its name. It must not suggest deleting that DataGateway, which doesn't free the name.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "BoardGameGeek"
+      }
+    }
+  },
+  "pluginRefusedCollision": "This plugin adds permissions that already exist on this server.",
+  "@pluginRefusedCollision": {
+    "description": "Said when the server refused a plugin: its permissions exist already, which the server didn't name."
+  },
+  "pluginRefusedCollisionNamed": "This plugin adds permissions that already exist on this server: {names}.",
+  "@pluginRefusedCollisionNamed": {
+    "description": "Said when the server refused a plugin: its permissions exist already.",
+    "placeholders": {
+      "names": {
+        "type": "String",
+        "example": "read:game, read:event"
+      }
+    }
+  },
+  "pluginRefusedUnknownPermission": "This plugin asks for permissions this server doesn't know.",
+  "@pluginRefusedUnknownPermission": {
+    "description": "Said when the server refused a plugin: it asks for permissions that don't exist, which the server didn't name."
+  },
+  "pluginRefusedUnknownPermissionNamed": "This plugin asks for permissions this server doesn't know: {names}.",
+  "@pluginRefusedUnknownPermissionNamed": {
+    "description": "Said when the server refused a plugin: it asks for permissions that don't exist.",
+    "placeholders": {
+      "names": {
+        "type": "String",
+        "example": "read:game, read:event"
+      }
+    }
+  },
+  "pluginRefusedForbiddenPermission": "This plugin asks for a permission that no plugin can have.",
+  "@pluginRefusedForbiddenPermission": {
+    "description": "Said when the server refused a plugin: it asks for a permission that can't be granted, which the server didn't name."
+  },
+  "pluginRefusedForbiddenPermissionNamed": "This plugin asks for {slug}, a permission that no plugin can have.",
+  "@pluginRefusedForbiddenPermissionNamed": {
+    "description": "Said when the server refused a plugin: it asks for a permission that can't be granted.",
+    "placeholders": {
+      "slug": {
+        "type": "String",
+        "example": "read:game"
+      }
+    }
+  },
+  "pluginRefusedAuthority": "Only a server admin can install a plugin.",
+  "@pluginRefusedAuthority": {
+    "description": "Said when the server refused a plugin: the user may not install plugins."
+  },
+  "pluginRefusedUnknown": "The server refused this plugin for a reason this app doesn't know. An update of the app may help.",
+  "@pluginRefusedUnknown": {
+    "description": "Said when the server refused a plugin: its code is new to this app."
+  },
+  "pluginReviewTitle": "Review plugin",
+  "@pluginReviewTitle": {
+    "description": "Title of the page that says what a plugin asks for before it is installed."
+  },
+  "pluginReviewErrorTitle": "We couldn't load this review",
+  "@pluginReviewErrorTitle": {
+    "description": "Heading when the review page can't be read."
+  },
+  "pluginReviewReadAgain": "Read the review again",
+  "@pluginReviewReadAgain": {
+    "description": "Button under the reason a plugin can't be installed. It asks the server whether that still stops it."
+  },
+  "pluginReviewReadingAgain": "Reading the review…",
+  "@pluginReviewReadingAgain": {
+    "description": "The Read the review again button while it asks."
+  },
+  "pluginReviewReadFailed": "We couldn't read the review again. Check your connection, then try again.",
+  "@pluginReviewReadFailed": {
+    "description": "Said when a review that is on screen couldn't be read again. It stays as it was."
+  },
+  "pluginReviewOpenDataGateways": "Open DataGateways",
+  "@pluginReviewOpenDataGateways": {
+    "description": "Button under the reason a plugin can't be installed, when a DataGateway has its name. It opens the list of DataGateways, where that one can be renamed. DataGateway is the product's name for a source of outside game data; keep it as it is."
+  },
+  "pluginReviewGoneTitle": "This plugin isn't waiting to be installed",
+  "@pluginReviewGoneTitle": {
+    "description": "Heading when the server doesn't hold the plugin any more."
+  },
+  "pluginReviewGoneBody": "It may have expired, or it's already installed.",
+  "@pluginReviewGoneBody": {
+    "description": "Body under the not-waiting heading."
+  },
+  "pluginReviewAddAgain": "Add it again",
+  "@pluginReviewAddAgain": {
+    "description": "Button that opens the Add plugin page, when the server doesn't hold the plugin any more."
+  },
+  "pluginReviewSize": "Size: {size}",
+  "@pluginReviewSize": {
+    "description": "The size of the plugin's file.",
+    "placeholders": {
+      "size": {
+        "type": "String",
+        "example": "2.4 MiB"
+      }
+    }
+  },
+  "pluginReviewKeptUntil": "Kept until {date}",
+  "@pluginReviewKeptUntil": {
+    "description": "When the server throws the plugin away if nobody installs it.",
+    "placeholders": {
+      "date": {
+        "type": "DateTime",
+        "format": "yMMMMd",
+        "example": "December 30, 2026"
+      }
+    }
+  },
+  "pluginReviewContacts": "It says it contacts: {domains}",
+  "@pluginReviewContacts": {
+    "description": "The internet addresses a plugin says it reaches. Only the author's word.",
+    "placeholders": {
+      "domains": {
+        "type": "String",
+        "example": "boardgamegeek.com"
+      }
+    }
+  },
+  "pluginReviewContactsNone": "It says it contacts no addresses.",
+  "@pluginReviewContactsNone": {
+    "description": "Shown when a plugin names no internet address it reaches."
+  },
+  "pluginReviewContactsConfigured": "It contacts addresses a server admin sets.",
+  "@pluginReviewContactsConfigured": {
+    "description": "Shown when a server admin chooses which internet addresses a plugin reaches."
+  },
+  "pluginReviewBlockedHeading": "Why it can't be installed",
+  "@pluginReviewBlockedHeading": {
+    "description": "Heading over what stops an install."
+  },
+  "pluginReviewBlockedInstalled": "{name} is already installed. The app can't update a plugin yet.",
+  "@pluginReviewBlockedInstalled": {
+    "description": "Why a plugin can't be installed. The name is followed by the installed version, such as BoardGameGeek 1.2.0.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "BoardGameGeek"
+      }
+    }
+  },
+  "pluginReviewBlockedPermission": "This server doesn't know the permission {slug}, so the plugin can't be installed.",
+  "@pluginReviewBlockedPermission": {
+    "description": "Why a plugin can't be installed.",
+    "placeholders": {
+      "slug": {
+        "type": "String",
+        "example": "read:game"
+      }
+    }
+  },
+  "pluginReviewPermissionsHeading": "Permissions",
+  "@pluginReviewPermissionsHeading": {
+    "description": "Heading over what a plugin asks to be allowed."
+  },
+  "pluginReviewPermissionsNone": "It asks for no permissions.",
+  "@pluginReviewPermissionsNone": {
+    "description": "Shown when a plugin asks for nothing."
+  },
+  "pluginReviewServerDecides": "For the server",
+  "@pluginReviewServerDecides": {
+    "description": "Heading over the permissions a server admin agrees to by installing."
+  },
+  "pluginReviewServerDecidesNote": "Installing agrees to all of these for the server, the optional ones too.",
+  "@pluginReviewServerDecidesNote": {
+    "description": "Under the heading over the server's permissions."
+  },
+  "pluginReviewHouseholdDecides": "For each household",
+  "@pluginReviewHouseholdDecides": {
+    "description": "Heading over the permissions each household decides."
+  },
+  "pluginReviewHouseholdDecidesNote": "Each household decides these when it switches the plugin on.",
+  "@pluginReviewHouseholdDecidesNote": {
+    "description": "Under the heading over the households' permissions."
+  },
+  "pluginReviewUserDecides": "For each user",
+  "@pluginReviewUserDecides": {
+    "description": "Heading over the permissions each user decides."
+  },
+  "pluginReviewUserDecidesNote": "Each user decides these when they switch the plugin on.",
+  "@pluginReviewUserDecidesNote": {
+    "description": "Under the heading over the users' permissions."
+  },
+  "pluginReviewOtherDecides": "Others",
+  "@pluginReviewOtherDecides": {
+    "description": "Heading over permissions when this app doesn't know who decides them."
+  },
+  "pluginReviewOtherDecidesNote": "This app doesn't know who decides these. An update of the app may help.",
+  "@pluginReviewOtherDecidesNote": {
+    "description": "Under the heading over permissions decided by someone this app doesn't know."
+  },
+  "pluginReviewRequired": "Required",
+  "@pluginReviewRequired": {
+    "description": "On a permission a plugin can't run without."
+  },
+  "pluginReviewOptional": "Optional",
+  "@pluginReviewOptional": {
+    "description": "On a permission a plugin can run without."
+  },
+  "pluginRiskLow": "Low risk",
+  "@pluginRiskLow": {
+    "description": "How risky a permission is."
+  },
+  "pluginRiskMedium": "Medium risk",
+  "@pluginRiskMedium": {
+    "description": "How risky a permission is."
+  },
+  "pluginRiskHigh": "High risk",
+  "@pluginRiskHigh": {
+    "description": "How risky a permission is."
+  },
+  "pluginRiskCritical": "Critical risk",
+  "@pluginRiskCritical": {
+    "description": "How risky a permission is, at its most."
+  },
+  "pluginRiskUnknown": "Unknown risk",
+  "@pluginRiskUnknown": {
+    "description": "On a permission the server, or this app, can't rate."
+  },
+  "pluginRetypeLabel": "Type {expected} to confirm",
+  "@pluginRetypeLabel": {
+    "description": "Label of a field where a name is typed again to agree to it. The name is typed exactly.",
+    "placeholders": {
+      "expected": {
+        "type": "String",
+        "example": "read:game"
+      }
+    }
+  },
+  "pluginRetypeMismatch": "This doesn't match {expected}.",
+  "@pluginRetypeMismatch": {
+    "description": "Error under a field where a name is typed again.",
+    "placeholders": {
+      "expected": {
+        "type": "String",
+        "example": "read:game"
+      }
+    }
+  },
+  "pluginReviewAdvisoriesHeading": "Known security problems",
+  "@pluginReviewAdvisoriesHeading": {
+    "description": "Heading over what npm lists about the packages a plugin uses."
+  },
+  "pluginReviewAdvisory": "{severity}, version {version}",
+  "@pluginReviewAdvisory": {
+    "description": "Beside a known security problem: how severe it is, and the version of the package it is in.",
+    "placeholders": {
+      "severity": {
+        "type": "String",
+        "example": "High"
+      },
+      "version": {
+        "type": "String",
+        "example": "1.2.0"
+      }
+    }
+  },
+  "pluginSeverityInfo": "For information",
+  "@pluginSeverityInfo": {
+    "description": "How severe a known security problem is, at its least."
+  },
+  "pluginSeverityLow": "Low severity",
+  "@pluginSeverityLow": {
+    "description": "How severe a known security problem is."
+  },
+  "pluginSeverityModerate": "Moderate severity",
+  "@pluginSeverityModerate": {
+    "description": "How severe a known security problem is."
+  },
+  "pluginSeverityHigh": "High severity",
+  "@pluginSeverityHigh": {
+    "description": "How severe a known security problem is."
+  },
+  "pluginSeverityCritical": "Critical severity",
+  "@pluginSeverityCritical": {
+    "description": "How severe a known security problem is, at its most."
+  },
+  "pluginSeverityUnknown": "Unknown severity",
+  "@pluginSeverityUnknown": {
+    "description": "How severe a known security problem is, when this app doesn't know the word."
+  },
+  "pluginReviewCheckAgain": "Check again",
+  "@pluginReviewCheckAgain": {
+    "description": "Button that asks the server to look for known security problems again."
+  },
+  "pluginReviewChecking": "Checking…",
+  "@pluginReviewChecking": {
+    "description": "The Check again button while the server looks."
+  },
+  "pluginReviewCheckFailed": "We couldn't run the check again. Try again in a moment.",
+  "@pluginReviewCheckFailed": {
+    "description": "Said when running the advisory check again got no answer."
+  },
+  "pluginReviewSkipCheck": "Install without this check",
+  "@pluginReviewSkipCheck": {
+    "description": "Checkbox. The check for known security problems couldn't run, and the admin agrees to go on without it."
+  },
+  "pluginReviewSkipRequired": "Tick this to install without the check, or run the check again.",
+  "@pluginReviewSkipRequired": {
+    "description": "Error under the Install without this check checkbox."
+  },
+  "pluginReviewCodeHeading": "Code the server doesn't expect",
+  "@pluginReviewCodeHeading": {
+    "description": "Heading over what the server found in a plugin's code."
+  },
+  "pluginReviewCodeForbidden": "These forbidden imports reach for the server's internals, or for the network or the database directly.",
+  "@pluginReviewCodeForbidden": {
+    "description": "Above the forbidden imports, each of which has to be retyped."
+  },
+  "pluginReviewCodeIn": "In {file}",
+  "@pluginReviewCodeIn": {
+    "description": "The file a piece of code is in.",
+    "placeholders": {
+      "file": {
+        "type": "String",
+        "example": "dist/index.js"
+      }
+    }
+  },
+  "pluginReviewCodeUnreadable": "Code the server couldn't check",
+  "@pluginReviewCodeUnreadable": {
+    "description": "A finding with no import to name."
+  },
+  "pluginReviewCodeShowOthers": "{count, plural, =1{Show 1 other finding} other{Show {count} other findings}}",
+  "@pluginReviewCodeShowOthers": {
+    "description": "Button that unfolds the findings that need nothing confirmed.",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "3"
+      }
+    }
+  },
+  "pluginReviewCodeHideOthers": "{count, plural, =1{Hide 1 other finding} other{Hide {count} other findings}}",
+  "@pluginReviewCodeHideOthers": {
+    "description": "Button that folds the findings that need nothing confirmed.",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "3"
+      }
+    }
+  },
+  "pluginReviewCodeTruncated": "Some findings were left out.",
+  "@pluginReviewCodeTruncated": {
+    "description": "Shown when the server found more than it lists."
+  },
+  "pluginReviewNotesHeading": "Notes from the server",
+  "@pluginReviewNotesHeading": {
+    "description": "Heading over what the server says about a plugin's manifest."
+  },
+  "pluginReviewNoteInProcess": "The author asks to run this plugin inside the server. It will run in its own process unless a server admin changes that.",
+  "@pluginReviewNoteInProcess": {
+    "description": "A note on a plugin whose manifest asks to run in the server's own process."
+  },
+  "pluginReviewInstall": "Install",
+  "@pluginReviewInstall": {
+    "description": "Button that installs the plugin on the server, switched off."
+  },
+  "pluginReviewInstalling": "Installing…",
+  "@pluginReviewInstalling": {
+    "description": "The Install button while it installs."
+  },
+  "pluginReviewFailedTitle": "We couldn't install the plugin",
+  "@pluginReviewFailedTitle": {
+    "description": "Heading over why an install failed."
+  },
+  "pluginReviewFailedBody": "The server wouldn't install it. Try again, or add the plugin again.",
+  "@pluginReviewFailedBody": {
+    "description": "Why an install failed, when the server didn't say."
+  },
+  "pluginReviewUnanswered": "The server didn't answer. Installing again is safe: it won't install twice.",
+  "@pluginReviewUnanswered": {
+    "description": "Said when an install got no answer."
+  },
+  "pluginInstalledOff": "{name} is installed and switched off.",
+  "@pluginInstalledOff": {
+    "description": "Above the Switch on button on a plugin's page, while its Server switch is off (#236). An install leaves the plugin switched off, so this says that one more step is left.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "BoardGameGeek"
+      }
+    }
+  },
+  "pluginAddStillUnanswered": "The server still isn't answering. Check your connection, then check again.",
+  "@pluginAddStillUnanswered": {
+    "description": "Said when the user checked again for a plugin whose sending got no answer, and that got no answer either."
   }
 }

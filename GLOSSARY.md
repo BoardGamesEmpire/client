@@ -250,6 +250,45 @@ accounts".
 _Avoid_: gateway connection, gateway account, external profile, linked account (a
 sign-in method)
 
+### Plugins
+
+**Plugin**:
+A package of code installed on a server to add one kind of functionality. It acts with
+the authority consented to it, never by borrowing the authority of whoever triggered it.
+_Avoid_: extension, integration; driver (a plugin may provide one)
+
+**Plugin artifact**:
+The packaged, checksummed file one version of a plugin is distributed as. A server admin
+installs from one by link or by upload.
+_Avoid_: package, bundle
+
+**Advisory check**:
+A look at npm's list of known security problems for the dependencies in a plugin
+artifact's lockfile, made when the artifact is posted or when a server admin runs it
+again. It leaves out development dependencies. Installing the plugin or staging it as an
+update needs each package with a High or Critical problem retyped, or, when the check
+could not run, a confirmation to go on without it.
+_Avoid_: npm audit, audit (that is the audit log), vulnerability scan
+
+**Forbidden import**:
+Code in a plugin that reaches for the server's internals or for raw network or database
+access, found by a scan at install. A hit blocks the install unless whoever installs it
+accepts that exact import on the record, since the scan is a check for honest authors,
+not a sandbox.
+_Avoid_: sandbox, security scan
+
+**Server switch**:
+The on/off control for a plugin across the whole server. Nothing runs for anyone while
+it is off, and each unit's own switch sits beneath it.
+_Avoid_: kill switch, server-level switch; enabled on its own
+
+**Restart required**:
+A change the server has recorded but will act on only after its next restart, such as a
+new active version, a plugin switched on while not loaded, a write of settings or plugin
+secrets to a switched-on plugin that is not loaded, a change of the execution mode a
+plugin runs in, or an uninstall. The server names the process role to restart.
+_Avoid_: pending restart, hot reload
+
 ### Notifications
 
 **Notification**:

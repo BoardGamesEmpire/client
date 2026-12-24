@@ -19,6 +19,7 @@ export 'src/live_topics.dart';
 export 'src/notification_remote_data_source.dart';
 export 'src/paginated_result.dart';
 export 'src/party_invite_remote_data_source.dart';
+export 'src/plugin_artifact_remote_data_source.dart';
 export 'src/plugin_refusal.dart';
 export 'src/plugin_remote_data_source.dart';
 export 'src/plugin_remote_exception.dart';

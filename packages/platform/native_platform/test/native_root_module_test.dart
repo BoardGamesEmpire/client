@@ -2,11 +2,13 @@ import 'package:di/di.dart';
 import 'package:dio_network/dio_network.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:interfaces/orchestration.dart';
+import 'package:interfaces/plugins.dart';
 import 'package:interfaces/portability.dart';
 import 'package:interfaces/services.dart';
 import 'package:models/domain.dart';
 import 'package:native_platform/native_platform.dart';
 import 'package:native_platform/src/data_export/file_picker_user_data_export_sink.dart';
+import 'package:native_platform/src/plugins/file_picker_plugin_artifact_picker.dart';
 import 'package:network_interface/network_interface.dart';
 import 'package:observability/observability.dart';
 
@@ -130,6 +132,20 @@ void main() {
         isA<FilePickerUserDataExportSink>(),
       );
     });
+  });
+
+  test('registers one plugin artifact picker (#236)', () async {
+    final container = DependencyContainerImpl();
+    addTearDown(container.dispose);
+
+    await registerNativeRootModule(
+      container,
+      buildInfoReader: const _StubBuildInfoReader(_info),
+    );
+
+    final picker = container.get<PluginArtifactPicker>();
+    expect(picker, isA<FilePickerPluginArtifactPicker>());
+    expect(container.get<PluginArtifactPicker>(), same(picker));
   });
 
   group('DeviceInfoReader registration (#324)', () {

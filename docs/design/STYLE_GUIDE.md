@@ -651,7 +651,10 @@ The pages that pin, and this list is where a new one is added:
   here (#1302);
 - another person's collection, whose footer says that reading the next
   page failed, an action on a list of any length (#540);
-- a plugin's page, whose footer says how its Server switch went (#238).
+- a plugin's page, whose footer says how its Server switch went (#238);
+- the review of a plugin before it is installed, a long review whose footer
+  holds Install and how the last press went, or says why there is no Install,
+  over a button that reads the review again (#236).
 
 A pop-up has no `BgePage`, so the quick look pins through
 `QuickLookLayout.footer`, not `BgePage.footer`, and keeps its rules, save

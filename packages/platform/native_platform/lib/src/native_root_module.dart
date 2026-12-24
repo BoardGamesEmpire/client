@@ -4,12 +4,14 @@ import 'package:di/di.dart';
 import 'package:dio_network/dio_network.dart';
 import 'package:game_collection/game_collection.dart';
 import 'package:interfaces/orchestration.dart';
+import 'package:interfaces/plugins.dart';
 import 'package:interfaces/portability.dart';
 import 'package:interfaces/services.dart';
 import 'package:models/domain.dart';
 import 'package:native_platform/src/data_export/file_picker_user_data_export_sink.dart';
 import 'package:native_platform/src/device_info/native_device_info_reader.dart';
 import 'package:native_platform/src/feedback/file_feedback_sink.dart';
+import 'package:native_platform/src/plugins/file_picker_plugin_artifact_picker.dart';
 import 'package:network_interface/network_interface.dart';
 import 'package:observability/observability.dart';
 import 'package:profile/profile.dart';
@@ -56,7 +58,8 @@ import 'package:profile/profile.dart';
 /// [WellKnownClient]. The export pipeline (#48): the
 /// [UserDataExportRegistry] with the collection and profile exporters, the lazy
 /// [UserDataExportBundler], and the lazy [UserDataExportSink] (#92), the
-/// save dialog, which touches its plugin only on a save. The
+/// save dialog, which touches its plugin only on a save. The lazy
+/// [PluginArtifactPicker] (#236), the file dialog of the Add plugin page. The
 /// [FeedbackService] itself is composed and registered by `runBgeApp` — it
 /// needs shell-side collaborators (breadcrumb ring, locale, the transport
 /// resolver) that don't exist at this altitude.
@@ -102,8 +105,14 @@ Future<void> registerNativeRootModule(
     container,
     exporters: const [GameCollectionExporter(), ProfileExporter()],
   );
-  // #92: the save dialog; the plugin is only touched on a save.
-  container.registerLazySingleton<UserDataExportSink>(
-    FilePickerUserDataExportSink.new,
-  );
+  container
+    // #92: the save dialog; the plugin is only touched on a save.
+    ..registerLazySingleton<UserDataExportSink>(
+      FilePickerUserDataExportSink.new,
+    )
+    // #236: one for the app, since it counts the files in use before it clears
+    // the plugin's copies of them.
+    ..registerLazySingleton<PluginArtifactPicker>(
+      FilePickerPluginArtifactPicker.new,
+    );
 }

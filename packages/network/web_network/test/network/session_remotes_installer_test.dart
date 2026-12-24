@@ -78,6 +78,8 @@ final Map<String, Object Function(DependencyContainer)> _remotes = {
   'GamesRemoteDataSource': (c) => c.get<GamesRemoteDataSource>(),
   'EventRemoteDataSource': (c) => c.get<EventRemoteDataSource>(),
   'PluginRemoteDataSource': (c) => c.get<PluginRemoteDataSource>(),
+  'PluginArtifactRemoteDataSource': (c) =>
+      c.get<PluginArtifactRemoteDataSource>(),
 };
 
 /// One cheap call to each of [_remotes], by the same names, to see which Dio
@@ -127,6 +129,8 @@ final Map<String, Future<Object?> Function(DependencyContainer)> _calls = {
       c.get<GamesRemoteDataSource>().fetchPage(limit: 1),
   'EventRemoteDataSource': (c) => c.get<EventRemoteDataSource>().fetchEvents(),
   'PluginRemoteDataSource': (c) => c.get<PluginRemoteDataSource>().fetchPage(),
+  'PluginArtifactRemoteDataSource': (c) =>
+      c.get<PluginArtifactRemoteDataSource>().fetch('ab' * 32),
 };
 
 /// The remotes that need no session and stay on the server scope's own Dio,

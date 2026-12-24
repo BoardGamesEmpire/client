@@ -1,3 +1,4 @@
+import 'package:intl/intl.dart';
 import 'package:models/domain.dart';
 import 'package:plugins/l10n/plugins_localizations.dart';
 
@@ -52,4 +53,55 @@ String pluginRestartLine(
   (true, false) => l10n.pluginRestartApi,
   (false, true) => l10n.pluginRestartCoordinator,
   (false, false) => l10n.pluginRestartRequired,
+};
+
+/// How large a file of [bytes] is, in words. A size is rounded up, so one that
+/// is just over a limit never reads as the limit itself.
+String pluginFileSize(PluginsLocalizations l10n, int bytes) {
+  const kib = 1024;
+  const mib = kib * kib;
+  if (bytes < kib) return l10n.pluginSizeBytes(bytes);
+  String tenths(int unit) => NumberFormat(
+    '#,##0.#',
+    l10n.localeName,
+  ).format((bytes * 10 / unit).ceil() / 10);
+  return bytes < mib
+      ? l10n.pluginSizeKiB(tenths(kib))
+      : l10n.pluginSizeMiB(tenths(mib));
+}
+
+/// Where a plugin came from: the registry it was found through, else the site
+/// it was downloaded from, else that it was uploaded.
+String pluginProvenanceLine(
+  PluginsLocalizations l10n, {
+  String? url,
+  String? registrySlug,
+}) {
+  if (registrySlug != null) return l10n.pluginProvenanceRegistry(registrySlug);
+  if (url == null) return l10n.pluginProvenanceUpload;
+  final host = Uri.tryParse(url)?.host ?? '';
+  return l10n.pluginProvenanceUrl(host.isEmpty ? url : host);
+}
+
+/// How risky a permission is, in words.
+String pluginRiskLabel(PluginsLocalizations l10n, RiskLevel risk) =>
+    switch (risk) {
+      RiskLevel.low => l10n.pluginRiskLow,
+      RiskLevel.medium => l10n.pluginRiskMedium,
+      RiskLevel.high => l10n.pluginRiskHigh,
+      RiskLevel.critical => l10n.pluginRiskCritical,
+      RiskLevel.unknown => l10n.pluginRiskUnknown,
+    };
+
+/// How severe a known security problem is, in words.
+String pluginSeverityLabel(
+  PluginsLocalizations l10n,
+  PluginAdvisorySeverity severity,
+) => switch (severity) {
+  PluginAdvisorySeverity.info => l10n.pluginSeverityInfo,
+  PluginAdvisorySeverity.low => l10n.pluginSeverityLow,
+  PluginAdvisorySeverity.moderate => l10n.pluginSeverityModerate,
+  PluginAdvisorySeverity.high => l10n.pluginSeverityHigh,
+  PluginAdvisorySeverity.critical => l10n.pluginSeverityCritical,
+  PluginAdvisorySeverity.unknown => l10n.pluginSeverityUnknown,
 };

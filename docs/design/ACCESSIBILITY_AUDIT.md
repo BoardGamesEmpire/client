@@ -1021,8 +1021,10 @@ count them; they are listed after the audited screens.
 | `NotificationsScreen` | `packages/features/notifications/test/screens/notifications_screen_test.dart` | audited: loading, empty, load failed, loaded with read, unread and plain rows, scrolled to Load more, rows in the server's text with one that opens and one with Mark read (#1159), a failed import's row with a long error, at the top and scrolled to its Copy error and Mark read, which the test finds tappable there (#1158), a refresh failed over the rows, Mark all read and Load more failed in the footer, and offline (#475) |
 | `NotYetAvailableScreen` | `packages/app_shell/test/screens/shell_screens_test.dart` | audited |
 | `OfferGamesScreen` | `packages/features/events/test/widgets/offer_games_screen_test.dart` | audited |
+| `PluginAddScreen` | `packages/features/plugins/test/add/plugin_add_screen_test.dart` (#236) | audited: the link, a file with one too large, sending a link, sending a file, refused with a manifest problem, and a send with no answer |
 | `PluginDetailScreen` | `packages/features/plugins/test/detail/plugin_detail_screen_test.dart` (#238) | audited: loading, load failed, access denied, no longer installed, every section whole, offline, a switch on its way, the switched-off banner with its restart line, and the switch-off dialog |
 | `PluginListScreen` | `packages/features/plugins/test/list/plugin_list_screen_test.dart` (#238) | audited: loading, empty, load failed, access denied, and rows covering every state line, one with a restart line |
+| `PluginReviewScreen` | `packages/features/plugins/test/review/plugin_review_screen_test.dart` (#236) | audited: loading, load failed, load refused with manifest problems, access denied, gone, a review with something to confirm in every section at three places down the page, a rejected Install, one that can't be installed, one that can't be installed or read again, and an install with no answer |
 | `RatingHistoryScreen` | `packages/features/collection/test/history/rating_history_screen_test.dart` (#1134) | audited |
 | `RouteNotFoundScreen` | `packages/app_shell/test/screens/shell_screens_test.dart` | audited |
 | `SendHouseholdInviteScreen` | `packages/features/household/test/widgets/send_household_invite_screen_test.dart` | audited |
@@ -1161,6 +1163,6 @@ data gateway and edit event forms as they send, the event's invite page with no
 one picked,
 event detail with an answer in flight, and the sign-in methods withheld or
 offline. A call site that forgets `enabled` fails there. It still reaches the
-segments of create event and of the household invite form, which are disabled
-as the form sends and are merged by the segmented button: those two states pass
-`textContrast: false`.
+segments of create event, of the household invite form and of the Add plugin
+page as it sends a file, which are disabled as the form sends and are merged by
+the segmented button: those three states pass `textContrast: false`.

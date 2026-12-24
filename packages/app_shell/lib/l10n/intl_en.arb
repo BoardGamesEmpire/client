@@ -150,7 +150,7 @@
   "@adminSectionDataGatewaysSummary": {
     "description": "One line under the Data gateways entry on the admin dashboard (#684), saying what the section holds. A data gateway is the server's connection to an outside source of game data, such as BoardGameGeek."
   },
-  "adminSectionPluginsSummary": "See this server's plugins, and switch them on or off",
+  "adminSectionPluginsSummary": "Add plugins, and switch them on or off",
   "@adminSectionPluginsSummary": {
     "description": "One line under the Plugins entry on the admin dashboard (#238), saying what the section holds. A plugin adds something to the server, such as a source of game data."
   },
