@@ -43,6 +43,13 @@ void main() {
   }
 
   Future<void> askToMute(WidgetTester tester, String id) async {
+    // At large text the rows above may not be built, by how long the times are
+    // in the zone the test runs in.
+    await tester.scrollUntilVisible(
+      menu(id),
+      100,
+      scrollable: find.byType(Scrollable).first,
+    );
     await tap(tester, menu(id));
     await tester.tap(find.byKey(ChatMessageRow.muteKey(id)));
     await tester.pumpAndSettle();

@@ -146,6 +146,17 @@ void main() {
       expect(_named('*' * 100).toBody(), '<@ana\\|${r'\*' * 100}>');
     });
 
+    test('writes a mention after a backslash as the text it shows', () {
+      final draft = const ChatDraft(r'\@').withMention(
+        at: 1,
+        end: 2,
+        userId: 'ana',
+        name: '*St`ar*',
+      );
+      expect(draft.toBody(), r'\@\*St\`ar\*');
+      expect(draft.people, 0);
+    });
+
     test('writes a mention in code as the text it shows', () {
       ChatDraft around(String before, String after) =>
           ChatDraft(
@@ -164,7 +175,11 @@ void main() {
         ('~~~\n', ''),
         ('> ```\n> ', ''),
         ('`one\ntwo ', '`'),
-        (r'\', ''),
+        (r'`\', '`'),
+        ('~~~\r\n', ''),
+        ('~~~\r', ''),
+        ('`one\r\ntwo ', '`'),
+        ('Plan:\r\n\r\n    ', ''),
         ('Plan:\n\n    ', ' brings snacks'),
         ('Plan:\n\n\t', ''),
         ('Plan:\n\n  \t', ''),
@@ -200,6 +215,10 @@ void main() {
         ('``` a', '` '),
         (r'\` ', '`'),
         ('`\n\n', '`'),
+        ('`\r\n\r\n', '`'),
+        ('`\r\r', '`'),
+        ('~~~\r\n~~~\r\n', ''),
+        ('| a |\r\n|---|\r\n| ` |\r\n| ', ' ` |'),
         ('- `\n- ', '`'),
         ('```\n```\n', ''),
         (r'\\', ''),

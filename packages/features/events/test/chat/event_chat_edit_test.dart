@@ -567,6 +567,30 @@ void main() {
       await chat.close(tester);
     });
 
+    testWidgets('a reply it put aside goes with its date', (tester) async {
+      final chat = ChatHarness()
+        ..event = chatEvent(dates: [chatDate('o1'), chatDate('o2', day: 16)])
+        ..server.post('mine', by: _me, date: 'o1')
+        ..server.post('hers', date: 'o1');
+      await chat.open(tester);
+      await tester.pumpWidget(chat.page(date: 'o1'));
+      await tester.pumpAndSettle();
+      await pick(tester, 'm2', ChatMessageRow.replyKey('m2'));
+      expect(find.text('Replying to Ada'), findsOneWidget);
+      await edit(tester, 'm1');
+
+      for (final date in ['o2', 'o1']) {
+        await tester.pumpWidget(chat.page(date: date));
+        await tester.pumpAndSettle();
+      }
+      expect(said('hers'), findsOneWidget);
+      expect(typed(tester), 'mine');
+      await tester.tap(cancelEdit);
+      await tester.pumpAndSettle();
+      expect(find.text('Replying to Ada'), findsNothing);
+      await chat.close(tester);
+    });
+
     testWidgets('a reply, or a message taken back, ends it', (tester) async {
       final chat = two();
       await chat.open(tester);

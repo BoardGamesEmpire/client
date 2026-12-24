@@ -168,15 +168,6 @@ final class ChatDraft extends Equatable {
     ]),
   );
 
-  /// The mentions that name someone. In code the server would take one as text,
-  /// and show its id, and a backslash asks for what follows it as text. There
-  /// one is sent as the text it shows.
-  Iterable<DraftMention> get _written {
-    if (mentions.isEmpty) return const [];
-    final literal = _Literal(_plain);
-    return mentions.where((mention) => !literal.has(mention.start));
-  }
-
   /// [text] with letters for its mentions' names, whose own characters aren't
   /// Markdown's: they are sent escaped.
   String get _plain {
@@ -208,15 +199,25 @@ final class ChatDraft extends Equatable {
 
   /// The Markdown the server is sent. The bar before a name is escaped, as it
   /// would end the cell of a table otherwise, and reads the same elsewhere.
+  ///
+  /// In code the server would take a mention as text, and show its id, and a
+  /// backslash asks for what follows it as text. There one is sent as the text
+  /// it shows: as it is in code, which has no escapes, and escaped elsewhere.
   String toBody() {
+    if (mentions.isEmpty) return text;
+    final literal = _Literal(_plain);
     final body = StringBuffer();
     var from = 0;
-    for (final mention in _written) {
-      body
-        ..write(text.substring(from, mention.start))
-        ..write('<@${mention.userId}');
-      if (_label(mention.name) case final label?) body.write('\\|$label');
-      body.write('>');
+    for (final mention in mentions) {
+      if (literal.isCode(mention.start)) continue;
+      body.write(text.substring(from, mention.start));
+      if (literal.has(mention.start)) {
+        body.write('@${_escaped(mention.name)}');
+      } else {
+        body.write('<@${mention.userId}');
+        if (_label(mention.name) case final label?) body.write('\\|$label');
+        body.write('>');
+      }
       from = mention.end;
     }
     body.write(text.substring(from));
@@ -231,8 +232,11 @@ final class ChatDraft extends Equatable {
         _notInLabel.hasMatch(name)) {
       return null;
     }
-    return name.replaceAllMapped(_punctuation, (match) => '\\${match[0]}');
+    return _escaped(name);
   }
+
+  static String _escaped(String name) =>
+      name.replaceAllMapped(_punctuation, (match) => '\\${match[0]}');
 
   /// What would end the label, have Markdown make a link of it, or end code
   /// that a backtick before it might have begun.
@@ -258,7 +262,11 @@ final class ChatDraft extends Equatable {
 /// Markdown, and after a backslash, which asks for what follows it as text.
 /// The server itself would read a mention there.
 class _Literal {
-  _Literal(this._text) {
+  /// A line may end in any of the three ways Markdown lets it. Each is read as
+  /// a line feed, with a space before it where it was two characters, so that
+  /// every offset stays as it is in [text].
+  _Literal(String text)
+    : _text = text.replaceAll('\r\n', ' \n').replaceAll('\r', '\n') {
     if (_mayHoldCode.hasMatch(_text)) _read();
   }
 
@@ -267,8 +275,9 @@ class _Literal {
   final String _text;
   final List<({int start, int end})> _code = [];
 
-  bool has(int offset) =>
-      _isEscaped(offset) ||
+  bool has(int offset) => _isEscaped(offset) || isCode(offset);
+
+  bool isCode(int offset) =>
       _code.any((range) => offset >= range.start && offset < range.end);
 
   bool _isEscaped(int offset) {

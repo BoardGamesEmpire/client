@@ -650,10 +650,12 @@ class _ChatPageState extends State<_ChatPage> {
       : timeline.messages.where((message) => message.id == id).firstOrNull;
 
   /// The message being answered, as [timeline] holds it, or without its words.
-  ChatQuote? _answered(ChatTimeline timeline) {
-    final held = _held(timeline, _replyToId);
+  ChatQuote? _answered(ChatTimeline timeline) => _quoted(timeline, _replyToId);
+
+  ChatQuote? _quoted(ChatTimeline timeline, String? id) {
+    final held = _held(timeline, id);
     if (held != null) return chatQuoteOf(held);
-    return _takenReply?.id == _replyToId ? _takenReply : null;
+    return _takenReply?.id == id ? _takenReply : null;
   }
 
   // ── The page ─────────────────────────────────────────────────────────
@@ -693,8 +695,12 @@ class _ChatPageState extends State<_ChatPage> {
     if (otherDate || state.access.isClosed) _takenReply = null;
     if (otherDate) _takenDate = null;
     // Another date's message, or one of a chat that closed, and gone for good:
-    // it mustn't come back with the date.
+    // it mustn't come back with the date, or as an edit ends.
     if (_answered(state.timeline) == null) _replyToId = null;
+    if (_editing case final edit?
+        when _quoted(state.timeline, edit.replyToId) == null) {
+      edit.replyToId = null;
+    }
     if (!state.reading && _refreshing) setState(() => _refreshing = false);
   }
 
@@ -1281,8 +1287,8 @@ final class _Edit {
   /// what was typed for a new message into it, or take it to one.
   final ChatDraftController text;
 
-  /// The message that was being answered.
-  final String? replyToId;
+  /// The message that was being answered, until it is gone from the page.
+  String? replyToId;
 
   /// The last save asked for: the text, and the message's revision as it was
   /// asked. Null until there is one.
