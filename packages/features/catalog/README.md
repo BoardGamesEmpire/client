@@ -83,10 +83,32 @@ session may ask the DataGateways: it shares the search's
 `DataGatewaySearchGrant`, so a refusal either meets is kept for both.
 Otherwise Import takes the game alone. An import is a direct write, so its
 button waits for the connection; opening the quick look and reading the
-expansions are reads, and don't.
+expansions and families are reads, and don't.
 
-Pressed, the button and the checklist give way to `GameImportProgress`, in
-place, over the panel's `GameImportBloc`. The bloc sends
+Under the same condition the panel reads the games of each family the game is
+in (#1047, `GET /api/games/search/families`), as the quick look opens.
+`FamilyChecklistSections` lists **Expansions**, open at first, then one
+section for each series or universe, folded at first, each heading counting
+its games and those ticked. None is ticked to begin with.
+
+- A family's games wait for the expansions read to end. A game that read
+  lists is left out of the families, and a tick on it moves to the
+  expansions, so it is imported once. The searched game is never listed.
+- A game the server holds is marked and can't be ticked, also when the
+  searched game is being imported again.
+- A family comes 20 games at a time: **Show more** reads the next page.
+  Until it has been read to its end, its heading counts "More than" what it
+  lists, and its Select all ticks the rows listed.
+- Families the server couldn't read are said to be unread, with a Try again,
+  rather than shown as none. A refusal is remembered on the grant.
+
+The button counts what is ticked, in folded sections too. With no family game
+ticked, Import works as below. With any, the games are imported together, as
+[several games](#several-games) are: the searched game with its expansions,
+then each family game alone.
+
+Pressed with no family game ticked, the button and the checklists give way to
+`GameImportProgress`, in place, over the panel's `GameImportBloc`. The bloc sends
 `POST /api/games/import` with the game and its ticked expansions, then polls
 `GET /api/games/import/:batchId` every 4 seconds until every job in the
 batch has ended (#824). If the game needs a base game the server doesn't
@@ -113,7 +135,8 @@ the status's place, which keeps the status's focus; Check again and Try
 again stay in place, inert, through the poll or the start they began.
 
 The request is a list of games (#1442). A quick look sends one, with the
-expansions ticked and no locale: a language is #594.
+expansions ticked, or one for each family game ticked besides, and no locale:
+a language is #594.
 
 Each attempt has its own `correlationId`, a UUID v4, the only form the server
 accepts. A start whose answer never came, or was a server error, keeps its id,
@@ -123,7 +146,8 @@ server answered drops its id, so trying again after a failure takes a new one.
 
 ### Several games
 
-The search's picks are imported together (#1047). The search screen's Select
+The search's picks are imported together (#1047), and so are a quick look's
+game and the family games ticked with it. The search screen's Select
 mode picks any number of results, and its pop-up lists each with its
 expansions to tick. Each game's expansions are a read of their own, which the
 server allows 20 of a minute, so past ten picks the sections start folded and
@@ -151,8 +175,9 @@ those games with that same id are sent again: each game's own Try again goes,
 and the summary's sends them all.
 
 The server takes at most 1,000 games in one request, the expansions counted
-too. Refused for more, the pop-up goes back to choosing, with every tick, and
-says so.
+too. Refused for more, the pop-up or the quick look, for one game with its
+expansions as for several, goes back to choosing, with every tick, and says
+so.
 
 When the import completes, the panel hands the game's id to the search's
 `onOpen`, once, from the quick look's own context. The shell pushes the
@@ -161,8 +186,9 @@ arrived, so back from the page lands on the search. An import completed in
 part opens the game only when the user asks. One that completes while a
 dialog covers the quick look opens the game once the dialog has closed.
 Closing the quick look, or the router dropping it, stops the polling and
-opens nothing. The server finishes an import anyway, and the next search
-shows the game as one it holds. Following an import after its quick look is
+opens nothing. The games the server holds by then show it in the results at
+once. The server finishes an import anyway, and the next search shows the
+rest as ones it holds. Following an import after its quick look is
 gone is #596.
 
 Nothing is cached here. The detail caches the game it reads, for this user,

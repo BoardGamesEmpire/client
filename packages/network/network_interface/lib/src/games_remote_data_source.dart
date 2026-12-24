@@ -61,6 +61,7 @@ enum ClearableGameField {
 /// | [fetchGame] | `GET /api/games/:id` | `{ game }` |
 /// | [search] | `GET /api/games/search` | `{ correlationId, resultsBySource, errors?, rateLimitedSources?, unavailableSources?, unfilterableSources? }` |
 /// | [fetchExpansions] | `GET /api/games/search/expansions` | the [search] body, without `correlationId` |
+/// | [fetchFamilies], [fetchFamilyPage] | `GET /api/games/search/families` | `{ correlationId, families: [...], errors?, rateLimitedSources?, unavailableSources? }`, each family a [search] body with `family: { externalId, name?, kind? }`, `total?` and `hasMore?` |
 /// | [startImport] | `POST /api/games/import` | `{ message, batchId, correlationId, jobs: [...] }` |
 /// | [fetchImport] | `GET /api/games/import/:batchId` | `{ batchId, correlationId, status, jobs: [...] }` |
 /// | [fetchImports] | `GET /api/games/import` | `{ batches: [...], pagination }`, each batch as [fetchImport]'s body, newest first |
@@ -134,8 +135,8 @@ enum ClearableGameField {
 /// unwrapped: a page, limit or offset out of range, a filter naming an
 /// unknown type, a filter range whose minimum is above its maximum or whose
 /// bound is past the server's limits, an id that is not one path segment, an
-/// import of no games, an empty DataGateway or external id, or a correlation
-/// or batch id that is not a UUID.
+/// import of no games, an empty DataGateway, family or external id, or a
+/// correlation or batch id that is not a UUID.
 abstract class GamesRemoteDataSource {
   /// The backend's `limit` ceiling on both list reads
   /// (`DEFAULT_MAX_PAGE_SIZE`). A larger limit is a 400, not clamped.
@@ -163,6 +164,10 @@ abstract class GamesRemoteDataSource {
   /// How many games a random sample asks for by default, and how many the
   /// home page shows in a row (#615). The server's own default.
   static const int defaultSampleSize = 10;
+
+  /// How many games of a family one page asks for (#1047). The server's own
+  /// default.
+  static const int familyPageSize = 20;
 
   /// How many batches [fetchImports] asks for by default (#595). Under the
   /// server's own default of 25 and its ceiling of [maxPageSize].
@@ -287,6 +292,36 @@ abstract class GamesRemoteDataSource {
   /// DataGateway. Throws [GameNotFoundException] for a [target] game the
   /// server does not hold.
   Future<GameSearchResults> fetchExpansions(GameExpansionsTarget target);
+
+  /// The families of the DataGateway [gatewayId]'s game [externalId], each
+  /// with its first page of [familyPageSize] games (#1047), as that
+  /// DataGateway lists them, each marked with the game id where the server
+  /// already holds it.
+  ///
+  /// The DataGateway may fail to say which families the game is in
+  /// ([GameFamilies.unanswered]). A family may fail alone too: its page then
+  /// has no [GameFamilyPage.hasMore].
+  ///
+  /// Waits as long as a [search] does.
+  Future<GameFamilies> fetchFamilies({
+    required String gatewayId,
+    required String externalId,
+  });
+
+  /// One page of [familyPageSize] games of the family [familyExternalId] at
+  /// the DataGateway [gatewayId], skipping the first [offset] (#1047). The
+  /// answer names no name or kind.
+  ///
+  /// Page by [GameFamilyPage.hasMore]: a short page may not be the last.
+  /// Where it is null, the page failed or the DataGateway could not be asked,
+  /// and the same [offset] is to be asked again.
+  ///
+  /// [offset] must be in `0..maxDepth`.
+  Future<GameFamilyPage> fetchFamilyPage({
+    required String gatewayId,
+    required String familyExternalId,
+    required int offset,
+  });
 
   /// Starts importing [games], each with the expansions chosen with it, if
   /// any, and no locale (#43, #713, #1442), and answers once the server has

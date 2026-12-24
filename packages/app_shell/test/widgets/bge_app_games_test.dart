@@ -320,8 +320,28 @@ class _GamesRemote implements GamesRemoteDataSource {
     return expansions;
   }
 
+  /// What every families read answers: none, unless a test sets some.
+  GameFamilies families = const GameFamilies();
+
+  @override
+  Future<GameFamilies> fetchFamilies({
+    required String gatewayId,
+    required String externalId,
+  }) async => families;
+
+  @override
+  Future<GameFamilyPage> fetchFamilyPage({
+    required String gatewayId,
+    required String familyExternalId,
+    required int offset,
+  }) => throw StateError('no test here pages a family');
+
   /// The expansions every import was started with, in order.
   final List<List<String>> importedExpansions = [];
+
+  /// The External IDs of the games every import asked for after its first:
+  /// a family's.
+  final List<String> importedFamilyGames = [];
 
   /// How many times the import was polled.
   int polls = 0;
@@ -331,9 +351,10 @@ class _GamesRemote implements GamesRemoteDataSource {
     required List<ImportGame> games,
     required String correlationId,
   }) async {
-    final ImportGame(:gatewayId, :externalId, :expansionExternalIds) =
-        games.single;
+    final [first, ...others] = games;
+    final ImportGame(:gatewayId, :externalId, :expansionExternalIds) = first;
     importedExpansions.add(expansionExternalIds);
+    importedFamilyGames.addAll([for (final game in others) game.externalId]);
     return GameImportReceipt(
       batchId: '0b7c2f9e-3a41-4c8e-9d2a-5f6b7c8d9e0f',
       correlationId: correlationId,
@@ -343,6 +364,12 @@ class _GamesRemote implements GamesRemoteDataSource {
           externalId: externalId,
           jobId: 'job_base',
         ),
+        for (final game in others)
+          ImportGameJob(
+            gatewayId: game.gatewayId,
+            externalId: game.externalId,
+            jobId: 'job_${game.externalId}',
+          ),
       ],
     );
   }
@@ -365,8 +392,8 @@ class _GamesRemote implements GamesRemoteDataSource {
     return [_batch('0b7c2f9e-3a41-4c8e-9d2a-5f6b7c8d9e0f')];
   }
 
-  /// The requested game's job at [importStatus], then one job for each
-  /// expansion chosen with it, which ends as the requested game does.
+  /// The first requested game's job at [importStatus], then one job for each
+  /// expansion chosen with it and each family game, which end as it does.
   ImportBatch _batch(String batchId) {
     final completed = importStatus == ImportJobStatus.completed;
     return ImportBatch(
@@ -389,6 +416,15 @@ class _GamesRemote implements GamesRemoteDataSource {
             status: importStatus,
             origin: ImportJobOrigin.chosenExpansion,
             parentJobId: 'job_base',
+            gatewayId: 'dg_bgg',
+            externalId: externalId,
+            gameId: completed ? 'g_$externalId' : null,
+          ),
+        for (final externalId in importedFamilyGames)
+          ImportJob(
+            jobId: 'job_$externalId',
+            status: importStatus,
+            origin: ImportJobOrigin.requested,
             gatewayId: 'dg_bgg',
             externalId: externalId,
             gameId: completed ? 'g_$externalId' : null,
@@ -1236,6 +1272,76 @@ void main() {
         find.byType(SearchHitQuickLook, skipOffstage: false),
         findsNothing,
       );
+    });
+
+    testWidgets("search → quick look → a family's game ticked → Import → "
+        "Open → that game's page, and back lands on search (#1047)", (
+      tester,
+    ) async {
+      access.current = _mayImport;
+      games.families = const GameFamilies(
+        families: [
+          GameFamilyPage(
+            externalId: '3',
+            name: 'Catan',
+            kind: GameFamilyKind.series,
+            games: [
+              GameSearchHit(
+                externalId: '325',
+                title: 'Catan: Cities & Knights',
+                contentType: ContentType.expansion,
+              ),
+            ],
+            hasMore: false,
+          ),
+        ],
+      );
+      await openSeafarers(tester);
+      for (final finder in [
+        find.text('Catan, series'),
+        find.text('Catan: Cities & Knights'),
+      ]) {
+        await tester.ensureVisible(finder);
+        await tester.pumpAndSettle();
+        await tester.tap(finder);
+        await tester.pumpAndSettle();
+      }
+
+      await tester.tap(
+        find.descendant(
+          of: importButton,
+          matching: find.text('Import 2 games'),
+        ),
+      );
+      await tester.pump();
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 4));
+      await tester.pumpAndSettle();
+
+      expect(games.importedFamilyGames, ['325']);
+      expect(find.text('2 games imported.'), findsOneWidget);
+      // Nothing opens by itself: each game offers Open.
+      expect(find.byType(GameDetailScreen), findsNothing);
+
+      final open = find.byKey(GameImportProgress.openKey).last;
+      await tester.ensureVisible(open);
+      await tester.pumpAndSettle();
+      await tester.tap(open);
+      await tester.pumpAndSettle();
+
+      expect(find.byType(GameDetailScreen), findsOneWidget);
+      expect(games.fetched, contains('g_325'));
+      expect(
+        find.byType(SearchHitQuickLook, skipOffstage: false),
+        findsNothing,
+      );
+
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+
+      expect(find.byType(GameDetailScreen), findsNothing);
+      expect(find.byKey(GameSearchScreen.fieldKey), findsOneWidget);
+      expect(tester.takeException(), isNull);
     });
 
     testWidgets('back from the imported game lands on search', (tester) async {

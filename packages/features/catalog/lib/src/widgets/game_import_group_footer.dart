@@ -51,6 +51,12 @@ class GameImportGroupFooter extends StatefulWidget {
   /// summary being no Tab stop.
   final FocusNode summaryFocus;
 
+  /// How far the summary's focus ring reaches in from its box, which the
+  /// buttons are inset by too. A host that pads its footer by this much less
+  /// has the summary's banner start where the words above it do.
+  static double reachOf(BgeTokens tokens) =>
+      tokens.focusRingGap + tokens.focusOutlineWidth;
+
   static const Key summaryKey = Key('import_group.summary');
   static const Key tryAgainKey = Key('import_group.try_again');
   static const Key checkAgainKey = Key('import_group.check_again');
@@ -89,9 +95,7 @@ class _GameImportGroupFooterState extends State<GameImportGroupFooter> {
         builder: (context, state) {
           final l10n = GameCatalogLocalizations.of(context);
           final tokens = BgeTokens.of(context);
-          // How far the summary's ring reaches in from its box, which the
-          // buttons are inset by too.
-          final reach = tokens.focusRingGap + tokens.focusOutlineWidth;
+          final reach = GameImportGroupFooter.reachOf(tokens);
           final ended = state.done == state.total;
           final tries = ended && (state.retryable >= 2 || state.resendsAll);
           final checks = ended && state.stillRunning >= 1;

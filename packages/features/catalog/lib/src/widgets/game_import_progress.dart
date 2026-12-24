@@ -470,7 +470,8 @@ class _GameImportProgressState extends State<GameImportProgress> {
   ) {
     final announce = widget.announce;
     final content = switch (state) {
-      GameImportStarting() => _Status(
+      // Too large is never drawn: the host goes back to choosing.
+      GameImportStarting() || GameImportTooLarge() => _Status(
         l10n.catalogImportStarting,
         announce: announce,
       ),

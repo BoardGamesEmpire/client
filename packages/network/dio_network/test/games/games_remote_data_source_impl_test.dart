@@ -1565,6 +1565,283 @@ void main() {
     });
   });
 
+  group('families', () {
+    Map<String, dynamic> entry({
+      String id = 'f_catan',
+      String? name = 'Catan',
+      String? kind = 'Series',
+      List<Map<String, dynamic>>? games,
+      Object? hasMore = false,
+      Map<String, dynamic> extra = const {},
+    }) => {
+      'family': {'externalId': id, 'name': ?name, 'kind': ?kind},
+      'resultsBySource': <String, Object>{
+        'bgg': ?games,
+      },
+      'total': 57,
+      'hasMore': ?hasMore,
+      ...extra,
+    };
+
+    String body(
+      List<Map<String, dynamic>> families, {
+      Map<String, dynamic> extra = const {},
+    }) => jsonEncode({
+      'correlationId': _corr,
+      'families': families,
+      ...extra,
+    });
+
+    Future<GameFamilies> read(GamesRemoteDataSource remote) =>
+        remote.fetchFamilies(gatewayId: 'bgg', externalId: '13');
+
+    Future<GameFamilyPage> readPage(
+      GamesRemoteDataSource remote, {
+      int offset = 20,
+    }) => remote.fetchFamilyPage(
+      gatewayId: 'bgg',
+      familyExternalId: 'f_catan',
+      offset: offset,
+    );
+
+    test('asks for the first page of every family of a game', () async {
+      final remote = answering(body([]));
+
+      await read(remote);
+
+      final sent = adapter.sent.single;
+      expect(sent.method, 'GET');
+      expect(sent.path, '/api/games/search/families');
+      expect(sent.query, {'gatewayId': 'bgg', 'externalId': '13', 'limit': 20});
+      expect(
+        sent.receiveTimeout,
+        GamesRemoteDataSourceImpl.searchReceiveTimeout,
+      );
+    });
+
+    test('asks for one page of one family', () async {
+      final remote = answering(body([entry()]));
+
+      await readPage(remote, offset: 40);
+
+      final sent = adapter.sent.single;
+      expect(sent.method, 'GET');
+      expect(sent.path, '/api/games/search/families');
+      expect(sent.query, {
+        'gatewayId': 'bgg',
+        'familyExternalId': 'f_catan',
+        'limit': 20,
+        'offset': 40,
+      });
+      expect(
+        sent.receiveTimeout,
+        GamesRemoteDataSourceImpl.searchReceiveTimeout,
+      );
+    });
+
+    test('maps each family with its name, kind and rows, in order', () async {
+      final remote = answering(
+        body([
+          entry(
+            games: [
+              _gatewayHit(externalId: '1', inSystem: true, gameId: 'g1'),
+              _gatewayHit(externalId: '2'),
+            ],
+          ),
+          entry(id: 'f_uni', name: 'Catan universe', kind: 'Universe'),
+        ]),
+      );
+
+      final families = await read(remote);
+
+      expect(families.unanswered, isFalse);
+      expect(families.families.map((f) => f.externalId), ['f_catan', 'f_uni']);
+      expect(families.families.map((f) => f.name), [
+        'Catan',
+        'Catan universe',
+      ]);
+      expect(families.families.map((f) => f.kind), [
+        GameFamilyKind.series,
+        GameFamilyKind.universe,
+      ]);
+      expect(families.families.first.games.map((h) => h.externalId), [
+        '1',
+        '2',
+      ]);
+      expect(families.families.first.games.first.gameId, 'g1');
+      expect(families.families.first.games.last.isOnServer, isFalse);
+      expect(families.families.last.games, isEmpty);
+    });
+
+    test('reads only the rows of the DataGateway asked', () async {
+      final remote = answering(
+        body([
+          {
+            'family': {'externalId': 'f_catan'},
+            'resultsBySource': {
+              'igdb': [_gatewayHit(externalId: '9')],
+              'bgg': [_gatewayHit(externalId: '1')],
+            },
+            'hasMore': false,
+          },
+        ]),
+      );
+
+      final families = await read(remote);
+
+      expect(families.families.single.games.single.externalId, '1');
+    });
+
+    test('a kind that is absent or unknown reads as unknown', () async {
+      final remote = answering(
+        body([
+          entry(kind: null, name: null),
+          entry(id: 'f_other', kind: 'Cluster'),
+        ]),
+      );
+
+      final families = await read(remote);
+
+      expect(families.families.map((f) => f.kind), [
+        GameFamilyKind.unknown,
+        GameFamilyKind.unknown,
+      ]);
+      expect(families.families.first.name, isNull);
+    });
+
+    test('keeps hasMore as sent, and null where it is missing', () async {
+      final remote = answering(
+        body([
+          entry(id: 'a', hasMore: true),
+          entry(id: 'b'),
+          entry(id: 'c', hasMore: null),
+        ]),
+      );
+
+      final families = await read(remote);
+
+      expect(families.families.map((f) => f.hasMore), [true, false, null]);
+    });
+
+    for (final (key, value) in <(String, Object)>[
+      (
+        'errors',
+        {
+          'bgg': {'message': 'Boom'},
+        },
+      ),
+      ('rateLimitedSources', ['bgg']),
+      ('unavailableSources', ['bgg']),
+    ]) {
+      test('is unanswered with $key at the top level', () async {
+        final remote = answering(body([], extra: {key: value}));
+
+        final families = await read(remote);
+
+        expect(families.unanswered, isTrue);
+        expect(families.families, isEmpty);
+      });
+
+      test('a family page is asked again with $key at the top', () async {
+        final remote = answering(body([], extra: {key: value}));
+
+        final page = await readPage(remote);
+
+        expect(page.externalId, 'f_catan');
+        expect(page.games, isEmpty);
+        expect(page.hasMore, isNull);
+      });
+    }
+
+    test('empty failure sets are an answer', () async {
+      final remote = answering(
+        body(
+          [],
+          extra: {
+            'errors': <String, Object>{},
+            'rateLimitedSources': <String>[],
+            'unavailableSources': <String>[],
+          },
+        ),
+      );
+
+      final families = await read(remote);
+
+      expect(families.unanswered, isFalse);
+    });
+
+    test('a family page of no family, answered, is permanent', () {
+      final remote = answering(body([]));
+
+      expect(
+        readPage(remote),
+        throwsA(isA<GamesRemotePermanentException>()),
+      );
+    });
+
+    test('a failed family page keeps its rows, with no hasMore', () async {
+      final remote = answering(
+        body([
+          entry(
+            games: [_gatewayHit(externalId: '1')],
+            hasMore: null,
+            extra: {
+              'errors': {
+                'bgg': {'message': 'Cut short'},
+              },
+            },
+          ),
+        ]),
+      );
+
+      final page = await readPage(remote);
+
+      expect(page.games.single.externalId, '1');
+      expect(page.hasMore, isNull);
+    });
+
+    test('a body without families is permanent', () {
+      final remote = answering(jsonEncode({'correlationId': _corr}));
+
+      expect(read(remote), throwsA(isA<GamesRemotePermanentException>()));
+    });
+
+    test('maps a 403 to GamesForbiddenException', () async {
+      await expectLater(
+        read(answering(_envelope(403, 'Forbidden'), status: 403)),
+        throwsA(isA<GamesForbiddenException>()),
+      );
+      await expectLater(
+        readPage(answering(_envelope(403, 'Forbidden'), status: 403)),
+        throwsA(isA<GamesForbiddenException>()),
+      );
+    });
+
+    test('refuses bad arguments before sending', () {
+      final remote = answering(body([]));
+
+      for (final call in <Future<Object?> Function()>[
+        () => remote.fetchFamilies(gatewayId: '', externalId: '13'),
+        () => remote.fetchFamilies(gatewayId: 'bgg', externalId: ''),
+        () => remote.fetchFamilyPage(
+          gatewayId: '',
+          familyExternalId: 'f',
+          offset: 0,
+        ),
+        () => remote.fetchFamilyPage(
+          gatewayId: 'bgg',
+          familyExternalId: '',
+          offset: 0,
+        ),
+        () => readPage(remote, offset: -1),
+        () => readPage(remote, offset: GamesRemoteDataSource.maxDepth + 1),
+      ]) {
+        expect(call, throwsArgumentError);
+      }
+      expect(adapter.sent, isEmpty);
+    });
+  });
+
   group('import', () {
     const oneGame = [ImportGame(gatewayId: 'dg_bgg', externalId: '926')];
 

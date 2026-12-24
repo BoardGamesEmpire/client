@@ -27,6 +27,7 @@ class GameImportGroupSections extends StatefulWidget {
   const GameImportGroupSections({
     required this.group,
     required this.onOpen,
+    this.inset,
     super.key,
   });
 
@@ -36,6 +37,12 @@ class GameImportGroupSections extends StatefulWidget {
   /// Opens a game an import made, by its id. Null opens nothing, and no game
   /// offers Open.
   final void Function(BuildContext context, String gameId)? onOpen;
+
+  /// How far each progress is inset from the sides, or null for
+  /// [BgeTokens.spaceMd], which sets it under its heading's title where the
+  /// sections span their box. A host whose scroll view insets them already
+  /// passes 0.
+  final double? inset;
 
   /// The section of the game [key], heading and all.
   static Key sectionKey(ImportGameKey key) =>
@@ -117,9 +124,9 @@ class _GameImportGroupSectionsState extends State<GameImportGroupSections> {
           onFoldedChanged: (value) => _setFolded(key, folded: value),
           child: Padding(
             padding: EdgeInsets.fromLTRB(
-              tokens.spaceMd,
+              widget.inset ?? tokens.spaceMd,
               0,
-              tokens.spaceMd,
+              widget.inset ?? tokens.spaceMd,
               tokens.spaceMd,
             ),
             child: GameImportProgress(
@@ -148,7 +155,9 @@ class _GameImportGroupSectionsState extends State<GameImportGroupSections> {
     GameCatalogLocalizations l10n,
     GameImportState state,
   ) => switch (state) {
+    // Too large is never drawn: the host goes back to choosing.
     GameImportStarting() ||
+    GameImportTooLarge() ||
     GameImportInProgress(running: false) => l10n.catalogImportJobWaiting,
     GameImportInProgress() => l10n.catalogImportJobImporting,
     GameImportCompleted() => l10n.catalogImportJobImported,

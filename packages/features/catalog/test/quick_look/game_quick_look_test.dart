@@ -540,11 +540,16 @@ void main() {
         tester.getRect(footer).top,
         moreOrLessEquals(tester.getRect(body).bottom),
       );
-      // Inset as the body is at its sides, and by a small step above and
+      // Inset as the body is at its sides, less a focus ring's reach, which
+      // a footer insets itself by (#1047), and by a small step above and
       // below.
       final band = tester.getRect(footer);
       final button = tester.getRect(pinned);
-      expect(button.right, moreOrLessEquals(band.right - tokens.spaceMd));
+      final reach = tokens.focusRingGap + tokens.focusOutlineWidth;
+      expect(
+        button.right,
+        moreOrLessEquals(band.right - tokens.spaceMd + reach),
+      );
       expect(button.top, moreOrLessEquals(band.top + tokens.spaceSm));
       expect(button.bottom, moreOrLessEquals(band.bottom - tokens.spaceSm));
 

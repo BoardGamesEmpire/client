@@ -131,8 +131,9 @@ typedef DataGatewayDirectory = ({
 ///
 /// ## Games imported from this screen
 ///
-/// Games picked on this screen and imported together are told to the bloc
-/// with the ids the server gave them ([GameSearchGamesImported], #595).
+/// Games imported from this screen, as picks (#595) or from a quick look
+/// (#1047), are told to the bloc with the ids the server gave them
+/// ([GameSearchGamesImported]).
 /// Each DataGateway result for such a game then carries its id, so it shows
 /// as on the server and opens its quick look, while this screen is open. A
 /// result the server names a game for keeps the server's word. Where that

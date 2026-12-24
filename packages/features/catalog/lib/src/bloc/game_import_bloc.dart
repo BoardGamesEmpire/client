@@ -40,6 +40,9 @@ typedef GameImportStart = Future<GameImportReceipt> Function();
 /// the import or by refusing it, drops the id, so the next attempt takes a
 /// new one.
 ///
+/// A start refused for its number of games ([GameImportTooLarge]) isn't tried
+/// again: the host goes back to choosing, and makes another bloc.
+///
 /// A host that imports several games in one request (#1047) gives the bloc
 /// its own [GameImportStart], which answers for the bloc's game. The bloc
 /// then sends nothing to start, mints no correlation id and keeps none, and
@@ -257,6 +260,9 @@ class GameImportBloc extends Bloc<GameImportEvent, GameImportState> {
     } on GamesForbiddenException {
       _correlationId = null;
       return emit(const GameImportFailed(failure: GameImportFailure.forbidden));
+    } on GamesImportTooLargeException catch (error) {
+      _correlationId = null;
+      return emit(GameImportTooLarge(max: error.max));
     } on Object catch (error, stackTrace) {
       _correlationId = null;
       // A host's start is one request for many blocs, which it logs once.

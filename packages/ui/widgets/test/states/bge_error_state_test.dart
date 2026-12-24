@@ -93,6 +93,29 @@ void main() {
       handle.dispose();
     });
 
+    testWidgets('with autofocus off, it takes no focus as it appears', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        _host(
+          BgeErrorState(
+            icon: Icons.cloud_off_outlined,
+            title: "Can't reach Home BGE",
+            body: 'Check your connection and try again.',
+            retryLabel: 'Try again',
+            onRetry: () {},
+            autofocus: false,
+          ),
+        ),
+      );
+      await tester.pump();
+
+      expect(
+        Focus.of(tester.element(find.text('Try again'))).hasFocus,
+        isFalse,
+      );
+    });
+
     testWidgets('places secondary actions below retry', (tester) async {
       await tester.pumpWidget(
         _host(
