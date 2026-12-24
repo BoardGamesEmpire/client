@@ -63,6 +63,8 @@ dependencies:
     path: ../features/notifications
   observability:
     path: ../core/observability
+  plugins:
+    path: ../features/plugins
   privacy_policy:
     path: ../features/privacy_policy
   profile:

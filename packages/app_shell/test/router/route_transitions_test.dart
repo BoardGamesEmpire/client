@@ -173,6 +173,8 @@ void main() {
       AppRoutes.dataGatewayAdd,
       AppRoutes.dataGatewayEditOf('d1'),
       AppRoutes.dataGatewayDetailOf('d1'),
+      AppRoutes.adminPlugins,
+      AppRoutes.pluginDetailOf('bgg'),
       '/server/srv-1/game/game-1',
       AppRoutes.deepLinkUnknownServer,
     ];

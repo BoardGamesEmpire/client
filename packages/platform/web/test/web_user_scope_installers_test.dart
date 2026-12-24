@@ -111,8 +111,8 @@ void main() {
     });
 
     test('has one CallerAccessInstaller, after the rehydrator, asking for the '
-        'game, DataGateway, household and settings types (#456, #684, #807, '
-        '#713)', () {
+        'game, DataGateway, household, plugin and settings types (#456, #684, '
+        '#807, #713, #238)', () {
       final installers = buildWebUserScopeInstallers(
         requestPersistentStorage: () async {},
       );
@@ -130,6 +130,7 @@ void main() {
         ResourceType.dataGateway,
         ResourceType.game,
         ResourceType.household,
+        ResourceType.plugin,
         ResourceType.systemSetting,
       });
     });

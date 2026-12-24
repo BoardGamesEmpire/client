@@ -57,6 +57,8 @@ dependencies:
   observability:
     path: ../../core/observability
   path_provider: ^2.1.3
+  plugins:
+    path: ../../features/plugins
   # The profile's export category, which the root module registers (#91).
   profile:
     path: ../../features/profile

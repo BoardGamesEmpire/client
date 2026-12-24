@@ -32,6 +32,7 @@ import 'package:network_interface/network_interface.dart'
         LanguageRemoteDataSource,
         NotificationRemoteDataSource,
         PartyInviteRemoteDataSource,
+        PluginRemoteDataSource,
         PrivacyPolicyRemoteDataSource,
         SystemSettingsRemoteDataSource,
         UpstreamAccountRemoteDataSource,
@@ -285,6 +286,11 @@ void registerServerNetwork({
     ..registerSingleton<DataGatewayRemoteDataSource>(
       DataGatewayRemoteDataSourceImpl(dio),
     )
+    // #238: the per-server plugin remote, for the admin plugin screens and the
+    // plugin names the DataGateway screens show. Same convention as the
+    // DataGateway remote: the per-server Dio carries the base URL and the
+    // session `/api/plugins` requires.
+    ..registerSingleton<PluginRemoteDataSource>(PluginRemoteDataSourceImpl(dio))
     // #123: the per-server language catalogue remote, read by the language
     // pickers of the DataGateway worklist and the household's edit form. Same
     // convention as the DataGateway remote, which it was split from.

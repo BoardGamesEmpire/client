@@ -646,7 +646,8 @@ The pages that pin, and this list is where a new one is added:
   search found went: a friend request sent, withdrawn or accepted, on a
   list of up to 20 people (#1212).
 - another person's collection, whose footer says that reading the next
-  page failed, an action on a list of any length (#540).
+  page failed, an action on a list of any length (#540);
+- a plugin's page, whose footer says how its Server switch went (#238).
 
 A pop-up has no `BgePage`, so the quick look pins through
 `QuickLookLayout.footer`, not `BgePage.footer`, and keeps its rules, save

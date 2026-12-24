@@ -69,6 +69,8 @@ dependencies:
     path: ../../network/network_interface
   observability:
     path: ../../core/observability
+  plugins:
+    path: ../../features/plugins
   # The profile's export category, which the root module registers (#91).
   profile:
     path: ../../features/profile

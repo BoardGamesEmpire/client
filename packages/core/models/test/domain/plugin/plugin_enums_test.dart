@@ -1,0 +1,75 @@
+import 'package:models/domain.dart';
+import 'package:test/test.dart';
+
+/// The inventory spells a category and a scope in PascalCase, a manifest in
+/// kebab or lower case (#238).
+void main() {
+  test('a category reads from either spelling', () {
+    const spellings = {
+      PluginCategory.dataGateway: ['DataGateway', 'data-gateway'],
+      PluginCategory.notificationChannel: [
+        'NotificationChannel',
+        'notification-channel',
+      ],
+      PluginCategory.storageDriver: ['StorageDriver', 'storage-driver'],
+      PluginCategory.mediaIntegration: [
+        'MediaIntegration',
+        'media-integration',
+      ],
+      PluginCategory.feedbackSink: ['FeedbackSink', 'feedback-sink'],
+      PluginCategory.analyticsSink: ['AnalyticsSink', 'analytics-sink'],
+      PluginCategory.observability: ['Observability', 'observability'],
+      PluginCategory.backupSink: ['BackupSink', 'backup-sink'],
+      PluginCategory.calendarSync: ['CalendarSync', 'calendar-sync'],
+      PluginCategory.recommendationEngine: [
+        'RecommendationEngine',
+        'recommendation-engine',
+      ],
+      PluginCategory.eventHook: ['EventHook', 'event-hook'],
+    };
+    expect(
+      spellings.keys,
+      {
+        ...PluginCategory.values,
+      }..remove(PluginCategory.unknown),
+    );
+    for (final MapEntry(key: category, value: names) in spellings.entries) {
+      for (final name in names) {
+        expect(PluginCategory.fromWire(name), category, reason: name);
+      }
+    }
+  });
+
+  test('a scope reads from either spelling', () {
+    expect(PluginScope.fromWire('Server'), PluginScope.server);
+    expect(PluginScope.fromWire('server'), PluginScope.server);
+    expect(PluginScope.fromWire('Household'), PluginScope.household);
+    expect(PluginScope.fromWire('household'), PluginScope.household);
+  });
+
+  test('a unit state reads from its code', () {
+    expect(PluginUnitState.fromWire('off'), PluginUnitState.off);
+    expect(PluginUnitState.fromWire('on'), PluginUnitState.on);
+    expect(
+      PluginUnitState.fromWire('review_pending'),
+      PluginUnitState.reviewPending,
+    );
+    expect(
+      PluginUnitState.fromWire('needs_configuration'),
+      PluginUnitState.needsConfiguration,
+    );
+    expect(
+      PluginUnitState.fromWire('unavailable'),
+      PluginUnitState.unavailable,
+    );
+  });
+
+  test('a name it does not know, or none, is unknown', () {
+    for (final name in ['nonsense', null]) {
+      expect(PluginCategory.fromWire(name), PluginCategory.unknown);
+      expect(PluginScope.fromWire(name), PluginScope.unknown);
+      expect(PluginProcessRole.fromWire(name), PluginProcessRole.unknown);
+      expect(PluginUnitState.fromWire(name), PluginUnitState.unknown);
+    }
+  });
+}

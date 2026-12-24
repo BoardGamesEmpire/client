@@ -1,0 +1,309 @@
+{
+  "@@locale": "en",
+  "pluginListTitle": "Plugins",
+  "@pluginListTitle": {
+    "description": "Title of the admin screen listing the plugins installed on the server. A plugin adds something to the server, such as a source of game data."
+  },
+  "pluginListShowUninstalled": "Show uninstalled plugins",
+  "@pluginListShowUninstalled": {
+    "description": "Filter chip on the plugin list. While selected, the list also holds plugins that were uninstalled."
+  },
+  "pluginListLoading": "Loading plugins…",
+  "@pluginListLoading": {
+    "description": "Announced and shown while the list of plugins is being read from the server."
+  },
+  "pluginListEmptyTitle": "No plugins installed",
+  "@pluginListEmptyTitle": {
+    "description": "Heading of the empty state shown when the server has no plugins."
+  },
+  "pluginListEmptyBody": "Plugins add things like game data sources to this server.",
+  "@pluginListEmptyBody": {
+    "description": "Body of the empty state on the plugin list, shown to a user who may add a plugin."
+  },
+  "pluginListErrorTitle": "We couldn't load the plugins",
+  "@pluginListErrorTitle": {
+    "description": "Heading shown when the list of plugins could not be read, for a reason other than the user's role: the server was unreachable, or it answered with an error."
+  },
+  "pluginListErrorBody": "Check your connection, then try again.",
+  "@pluginListErrorBody": {
+    "description": "Body under the could-not-load heading on the plugin screens."
+  },
+  "pluginRetry": "Try again",
+  "@pluginRetry": {
+    "description": "Button that reads from the server again what failed to load on a plugin screen."
+  },
+  "pluginDeniedTitle": "You don't have access to plugins",
+  "@pluginDeniedTitle": {
+    "description": "Heading shown when the server refuses to show plugins to the signed-in user."
+  },
+  "pluginDeniedBody": "Ask an admin of this server if you need to manage them.",
+  "@pluginDeniedBody": {
+    "description": "Body under the access-denied heading on the plugin screens."
+  },
+  "pluginAdd": "Add plugin",
+  "@pluginAdd": {
+    "description": "Button on the plugin list that starts adding a plugin to the server."
+  },
+  "pluginVersion": "Version {version}",
+  "@pluginVersion": {
+    "description": "A plugin's installed version, on its row and on its own screen.",
+    "placeholders": {
+      "version": {
+        "type": "String",
+        "example": "1.2.0"
+      }
+    }
+  },
+  "pluginCategoryDataGateway": "DataGateway",
+  "@pluginCategoryDataGateway": {
+    "description": "Kind of plugin: a source of outside game data. DataGateway is the product's name for one; keep it as it is."
+  },
+  "pluginCategoryNotificationChannel": "Notification channel",
+  "@pluginCategoryNotificationChannel": {
+    "description": "Kind of plugin: a way of sending notifications."
+  },
+  "pluginCategoryStorageDriver": "Storage driver",
+  "@pluginCategoryStorageDriver": {
+    "description": "Kind of plugin: a place the server stores files."
+  },
+  "pluginCategoryMediaIntegration": "Media integration",
+  "@pluginCategoryMediaIntegration": {
+    "description": "Kind of plugin: a connection to a media service."
+  },
+  "pluginCategoryFeedbackSink": "Feedback sink",
+  "@pluginCategoryFeedbackSink": {
+    "description": "Kind of plugin: a destination the server sends user feedback to."
+  },
+  "pluginCategoryAnalyticsSink": "Analytics sink",
+  "@pluginCategoryAnalyticsSink": {
+    "description": "Kind of plugin: a destination the server sends analytics to."
+  },
+  "pluginCategoryObservability": "Observability",
+  "@pluginCategoryObservability": {
+    "description": "Kind of plugin: monitoring of the server."
+  },
+  "pluginCategoryBackupSink": "Backup sink",
+  "@pluginCategoryBackupSink": {
+    "description": "Kind of plugin: a destination the server sends backups to."
+  },
+  "pluginCategoryCalendarSync": "Calendar sync",
+  "@pluginCategoryCalendarSync": {
+    "description": "Kind of plugin: keeping a calendar in step with the server."
+  },
+  "pluginCategoryRecommendationEngine": "Recommendation engine",
+  "@pluginCategoryRecommendationEngine": {
+    "description": "Kind of plugin: something that recommends games."
+  },
+  "pluginCategoryEventHook": "Event hook",
+  "@pluginCategoryEventHook": {
+    "description": "Kind of plugin: something that acts when things happen on the server."
+  },
+  "pluginCategoryUnknown": "Another kind of plugin",
+  "@pluginCategoryUnknown": {
+    "description": "Kind of plugin, when this version of the app does not know the kind the server names."
+  },
+  "pluginStateUninstalled": "Uninstalled",
+  "@pluginStateUninstalled": {
+    "description": "State of a plugin that was uninstalled from the server."
+  },
+  "pluginStateOff": "Switched off",
+  "@pluginStateOff": {
+    "description": "State of a plugin whose Server switch is off."
+  },
+  "pluginStateOn": "Switched on",
+  "@pluginStateOn": {
+    "description": "State of a plugin whose Server switch is on."
+  },
+  "pluginStateReviewPending": "Waiting for a review",
+  "@pluginStateReviewPending": {
+    "description": "State of a switched-on plugin that asks for a permission nobody has reviewed yet."
+  },
+  "pluginStateNeedsConfiguration": "Needs settings",
+  "@pluginStateNeedsConfiguration": {
+    "description": "State of a switched-on plugin that lacks a setting or secret it can't run without."
+  },
+  "pluginStateUnavailable": "Can't run: the server can't use its manifest or its settings",
+  "@pluginStateUnavailable": {
+    "description": "State of a switched-on plugin the server can't run. The manifest is the file in which a plugin says what it is."
+  },
+  "pluginManifestUnreadable": "The server can't read this plugin's manifest.",
+  "@pluginManifestUnreadable": {
+    "description": "Line on a plugin's row, in place of its description. The manifest is the file in which a plugin says what it is."
+  },
+  "pluginRestartRequired": "Restart required",
+  "@pluginRestartRequired": {
+    "description": "The server has recorded a change to a plugin that it acts on only after a restart, and does not say which of its processes."
+  },
+  "pluginRestartApi": "Restart required: the server's API process",
+  "@pluginRestartApi": {
+    "description": "A change to a plugin waits for the server's API process to be restarted."
+  },
+  "pluginRestartCoordinator": "Restart required: the server's coordinator process",
+  "@pluginRestartCoordinator": {
+    "description": "A change to a plugin waits for the server's coordinator process to be restarted."
+  },
+  "pluginRestartBoth": "Restart required: the server's API process and coordinator process",
+  "@pluginRestartBoth": {
+    "description": "A change to a plugin waits for both of the server's processes to be restarted."
+  },
+  "pluginProvenanceUrl": "Downloaded from {host}",
+  "@pluginProvenanceUrl": {
+    "description": "On a plugin's screen: where the server got the plugin from, as the name of the website it was downloaded from.",
+    "placeholders": {
+      "host": {
+        "type": "String",
+        "example": "plugins.example.com"
+      }
+    }
+  },
+  "pluginProvenanceRegistry": "From {registry}",
+  "@pluginProvenanceRegistry": {
+    "description": "On a plugin's screen: the registry, a catalogue of plugins, the plugin was found in.",
+    "placeholders": {
+      "registry": {
+        "type": "String",
+        "example": "official"
+      }
+    }
+  },
+  "pluginProvenanceUpload": "Uploaded",
+  "@pluginProvenanceUpload": {
+    "description": "On a plugin's screen: an admin uploaded the plugin's file to the server, so it was downloaded from nowhere."
+  },
+  "pluginChecksum": "Checksum (SHA-256)",
+  "@pluginChecksum": {
+    "description": "Label over the checksum of a plugin's file, a long string of letters and digits that can be selected and copied."
+  },
+  "pluginStatusHeading": "Status",
+  "@pluginStatusHeading": {
+    "description": "Heading of the part of a plugin's screen that says where the plugin stands."
+  },
+  "pluginNeedsSettingsNote": "This plugin needs settings before it can run. The app can't change a plugin's settings yet.",
+  "@pluginNeedsSettingsNote": {
+    "description": "Line on a plugin's screen when it lacks a setting or secret it can't run without."
+  },
+  "pluginReviewPendingNote": "A server admin needs to review this plugin's permissions again. The app can't do that yet.",
+  "@pluginReviewPendingNote": {
+    "description": "Line on a plugin's screen when it asks for a permission nobody has reviewed yet."
+  },
+  "pluginPendingVersion": "Version {version} is waiting for approval. The app can't approve updates yet.",
+  "@pluginPendingVersion": {
+    "description": "Line on a plugin's screen when an update of it waits to be approved.",
+    "placeholders": {
+      "version": {
+        "type": "String",
+        "example": "1.3.0"
+      }
+    }
+  },
+  "pluginHouseholdNote": "Each household also switches this plugin on for itself.",
+  "@pluginHouseholdNote": {
+    "description": "Line on the screen of a plugin that households use, when its Server switch is on."
+  },
+  "pluginSwitchHeading": "Server switch",
+  "@pluginSwitchHeading": {
+    "description": "Heading over the button that switches a plugin on or off for the whole server."
+  },
+  "pluginSwitchOn": "Switch on",
+  "@pluginSwitchOn": {
+    "description": "Button that switches a plugin on for the server."
+  },
+  "pluginSwitchOff": "Switch off",
+  "@pluginSwitchOff": {
+    "description": "Button that switches a plugin off for the server, and the confirming button of the dialog that asks first."
+  },
+  "pluginSwitchingOn": "Switching on…",
+  "@pluginSwitchingOn": {
+    "description": "The Server switch button while the plugin is being switched on."
+  },
+  "pluginSwitchingOff": "Switching off…",
+  "@pluginSwitchingOff": {
+    "description": "The Server switch button while the plugin is being switched off."
+  },
+  "pluginSwitchOffConfirmTitle": "Switch off {name}?",
+  "@pluginSwitchOffConfirmTitle": {
+    "description": "Title of the dialog that asks before a plugin is switched off for the server.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "BoardGameGeek"
+      }
+    }
+  },
+  "pluginSwitchOffConfirmBody": "It stops for every household and user on this server. Their choices are kept.",
+  "@pluginSwitchOffConfirmBody": {
+    "description": "Body of the dialog that asks before a plugin is switched off. Their choices are the switches households and users set for themselves."
+  },
+  "pluginCancel": "Cancel",
+  "@pluginCancel": {
+    "description": "Button that closes a plugin dialog without doing anything."
+  },
+  "pluginSwitchedOn": "{name} is switched on.",
+  "@pluginSwitchedOn": {
+    "description": "Banner after a plugin's Server switch was changed, saying where it stands now.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "BoardGameGeek"
+      }
+    }
+  },
+  "pluginSwitchedOff": "{name} is switched off.",
+  "@pluginSwitchedOff": {
+    "description": "Banner after a plugin's Server switch was changed, saying where it stands now.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "BoardGameGeek"
+      }
+    }
+  },
+  "pluginSwitchOnFailed": "We couldn't switch {name} on. It's still switched off.",
+  "@pluginSwitchOnFailed": {
+    "description": "Banner after asking to switch a plugin on, when the server still has it switched off.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "BoardGameGeek"
+      }
+    }
+  },
+  "pluginSwitchOffFailed": "We couldn't switch {name} off. It's still switched on.",
+  "@pluginSwitchOffFailed": {
+    "description": "Banner after asking to switch a plugin off, when the server still has it switched on.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "BoardGameGeek"
+      }
+    }
+  },
+  "pluginChangeRefused": "Your role can't change plugins.",
+  "@pluginChangeRefused": {
+    "description": "Banner when the server refused a change to a plugin because of the user's role."
+  },
+  "pluginDismiss": "Dismiss",
+  "@pluginDismiss": {
+    "description": "Button that closes the banner reporting the last change on a plugin's screen."
+  },
+  "pluginAddsHeading": "What it adds",
+  "@pluginAddsHeading": {
+    "description": "Heading over the list of things a plugin adds to the server."
+  },
+  "pluginDetailLoading": "Loading the plugin…",
+  "@pluginDetailLoading": {
+    "description": "Announced and shown while one plugin is being read from the server."
+  },
+  "pluginDetailErrorTitle": "We couldn't load this plugin",
+  "@pluginDetailErrorTitle": {
+    "description": "Heading on a plugin's screen when it could not be read."
+  },
+  "pluginDetailGoneTitle": "This plugin is no longer installed",
+  "@pluginDetailGoneTitle": {
+    "description": "Heading on a plugin's screen when the server says the plugin isn't installed."
+  },
+  "pluginDetailGoneBody": "It may have been uninstalled.",
+  "@pluginDetailGoneBody": {
+    "description": "Body under the no-longer-installed heading."
+  }
+}

@@ -67,6 +67,7 @@ void main() {
     test('the admin locations', () {
       expect(AppRoutes.admin, '/admin');
       expect(AppRoutes.adminDataGateways, '/admin/data-gateways');
+      expect(AppRoutes.adminPlugins, '/admin/plugins');
       expect(AppRoutes.adminHouseholds, '/admin/households');
       expect(AppRoutes.adminSettings, '/admin/settings');
     });

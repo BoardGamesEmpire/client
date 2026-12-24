@@ -7,6 +7,7 @@ enum ResourceType {
   dataGateway('DataGateway'),
   game('Game'),
   household('Household'),
+  plugin('Plugin'),
   systemSetting('SystemSetting');
 
   const ResourceType(this.wireName);

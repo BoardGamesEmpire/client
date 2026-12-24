@@ -5,6 +5,7 @@ import 'package:data_gateway/src/bloc/data_gateway_list_bloc.dart';
 import 'package:data_gateway/src/bloc/data_gateway_list_event.dart';
 import 'package:data_gateway/src/bloc/data_gateway_list_state.dart';
 import 'package:data_gateway/src/widgets/data_gateway_status.dart';
+import 'package:data_gateway/src/widgets/plugin_names.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:interfaces/repositories.dart';
@@ -73,6 +74,7 @@ class DataGatewayListScreen extends StatelessWidget {
     this.onAdd,
     this.onEdit,
     this.onOpen,
+    this.pluginNames,
     super.key,
   });
 
@@ -122,6 +124,11 @@ class DataGatewayListScreen extends StatelessWidget {
   /// DataGateway from the server itself.
   final void Function(BuildContext context, String id)? onOpen;
 
+  /// Reads the server's plugins' names by id, so that a plugin's row names
+  /// its plugin (#962). Null, or a failed read, leaves a row saying only that
+  /// it comes from a plugin.
+  final Future<Map<String, String>> Function()? pluginNames;
+
   @override
   Widget build(BuildContext context) => BlocProvider<DataGatewayListBloc>(
     create: (_) =>
@@ -138,6 +145,8 @@ class DataGatewayListScreen extends StatelessWidget {
           onAdd: onAdd,
           onEdit: onEdit,
           onOpen: onOpen,
+          access: access,
+          pluginNames: pluginNames,
         ),
       ),
     ),
@@ -145,7 +154,16 @@ class DataGatewayListScreen extends StatelessWidget {
 }
 
 class _DataGatewayListView extends StatefulWidget {
-  const _DataGatewayListView({this.onAdd, this.onEdit, this.onOpen});
+  const _DataGatewayListView({
+    this.onAdd,
+    this.onEdit,
+    this.onOpen,
+    this.access,
+    this.pluginNames,
+  });
+
+  final CallerAccessRepository? access;
+  final Future<Map<String, String>> Function()? pluginNames;
 
   final void Function(BuildContext context)? onAdd;
   final void Function(BuildContext context, String id)? onEdit;
@@ -298,92 +316,101 @@ class _DataGatewayListViewState extends State<_DataGatewayListView> {
           final mayDelete = ready?.mayDelete ?? false;
           final tokens = BgeTokens.of(context);
 
-          return BgePage.slivers(
-            title: Focus(
-              focusNode: _heading,
-              child: Text(l10n.dataGatewayListTitle),
-            ),
-            width: BgePageWidth.pane,
-            semanticChildCount: ready == null || ready.gateways.isEmpty
-                ? null
-                : ready.gateways.length,
-            floatingActionButton: add == null || !mayCreate
-                ? null
-                : BgeExtendedFab(
-                    key: DataGatewayListScreen.addKey,
-                    focusNode: _add,
-                    onPressed: () => add(context),
-                    icon: const Icon(Icons.add),
-                    label: l10n.dataGatewayAdd,
-                  ),
-            slivers: [
-              if (ready?.outcome case final outcome?)
-                SliverToBoxAdapter(
-                  child: Padding(
-                    padding: EdgeInsets.only(bottom: tokens.spaceMd),
-                    child: _OutcomeBanner(
-                      outcome: outcome,
-                      dismissFocus: _dismiss,
+          return PluginNames(
+            read: widget.pluginNames,
+            access: widget.access,
+            wanted: {
+              for (final gateway in ready?.gateways ?? const <DataGateway>[])
+                ?gateway.pluginId,
+            },
+            builder: (context, pluginNames) => BgePage.slivers(
+              title: Focus(
+                focusNode: _heading,
+                child: Text(l10n.dataGatewayListTitle),
+              ),
+              width: BgePageWidth.pane,
+              semanticChildCount: ready == null || ready.gateways.isEmpty
+                  ? null
+                  : ready.gateways.length,
+              floatingActionButton: add == null || !mayCreate
+                  ? null
+                  : BgeExtendedFab(
+                      key: DataGatewayListScreen.addKey,
+                      focusNode: _add,
+                      onPressed: () => add(context),
+                      icon: const Icon(Icons.add),
+                      label: l10n.dataGatewayAdd,
+                    ),
+              slivers: [
+                if (ready?.outcome case final outcome?)
+                  SliverToBoxAdapter(
+                    child: Padding(
+                      padding: EdgeInsets.only(bottom: tokens.spaceMd),
+                      child: _OutcomeBanner(
+                        outcome: outcome,
+                        dismissFocus: _dismiss,
+                      ),
                     ),
                   ),
-                ),
-              switch (state) {
-                DataGatewayListLoading() => BgeStateSliver(
-                  child: BgeLoadingState(
-                    key: DataGatewayListScreen.loadingKey,
-                    label: l10n.dataGatewayListLoading,
-                  ),
-                ),
-                DataGatewayListDenied() => BgeStateSliver(
-                  child: BgeEmptyState(
-                    key: DataGatewayListScreen.deniedKey,
-                    icon: Icons.lock_outline,
-                    title: l10n.dataGatewayDeniedTitle,
-                    body: l10n.dataGatewayDeniedBody,
-                  ),
-                ),
-                DataGatewayListFailed() => BgeStateSliver(
-                  child: BgeErrorState(
-                    key: DataGatewayListScreen.errorKey,
-                    icon: Icons.cloud_off_outlined,
-                    title: l10n.dataGatewayListErrorTitle,
-                    body: l10n.dataGatewayListErrorBody,
-                    retryLabel: l10n.dataGatewayRetry,
-                    onRetry: () => context.read<DataGatewayListBloc>().add(
-                      const DataGatewayListLoadRequested(),
+                switch (state) {
+                  DataGatewayListLoading() => BgeStateSliver(
+                    child: BgeLoadingState(
+                      key: DataGatewayListScreen.loadingKey,
+                      label: l10n.dataGatewayListLoading,
                     ),
                   ),
-                ),
-                DataGatewayListReady(:final gateways) when gateways.isEmpty =>
-                  BgeStateSliver(
+                  DataGatewayListDenied() => BgeStateSliver(
                     child: BgeEmptyState(
-                      key: DataGatewayListScreen.emptyKey,
-                      title: l10n.dataGatewayListEmptyTitle,
-                      body: l10n.dataGatewayListEmptyBody,
+                      key: DataGatewayListScreen.deniedKey,
+                      icon: Icons.lock_outline,
+                      title: l10n.dataGatewayDeniedTitle,
+                      body: l10n.dataGatewayDeniedBody,
                     ),
                   ),
-                DataGatewayListReady(:final gateways, :final busy) =>
-                  BgeKeyedSliverList<DataGateway>(
-                    items: gateways,
-                    keyOf: (gateway) =>
-                        DataGatewayListScreen.rowKey(gateway.id),
-                    itemBuilder: (context, gateway) => _DataGatewayRow(
-                      gateway: gateway,
-                      busy: busy.contains(gateway.id),
-                      mayUpdate: mayUpdate,
-                      mayDelete: mayDelete,
-                      focusNode: _rows.of(gateway.id),
-                      menuFocusNode: _menus.of(gateway.id),
-                      onEdit: edit == null
-                          ? null
-                          : () => edit(context, gateway.id),
-                      onOpen: open == null
-                          ? null
-                          : () => open(context, gateway.id),
+                  DataGatewayListFailed() => BgeStateSliver(
+                    child: BgeErrorState(
+                      key: DataGatewayListScreen.errorKey,
+                      icon: Icons.cloud_off_outlined,
+                      title: l10n.dataGatewayListErrorTitle,
+                      body: l10n.dataGatewayListErrorBody,
+                      retryLabel: l10n.dataGatewayRetry,
+                      onRetry: () => context.read<DataGatewayListBloc>().add(
+                        const DataGatewayListLoadRequested(),
+                      ),
                     ),
                   ),
-              },
-            ],
+                  DataGatewayListReady(:final gateways) when gateways.isEmpty =>
+                    BgeStateSliver(
+                      child: BgeEmptyState(
+                        key: DataGatewayListScreen.emptyKey,
+                        title: l10n.dataGatewayListEmptyTitle,
+                        body: l10n.dataGatewayListEmptyBody,
+                      ),
+                    ),
+                  DataGatewayListReady(:final gateways, :final busy) =>
+                    BgeKeyedSliverList<DataGateway>(
+                      items: gateways,
+                      keyOf: (gateway) =>
+                          DataGatewayListScreen.rowKey(gateway.id),
+                      itemBuilder: (context, gateway) => _DataGatewayRow(
+                        gateway: gateway,
+                        pluginName: pluginNames[gateway.pluginId],
+                        busy: busy.contains(gateway.id),
+                        mayUpdate: mayUpdate,
+                        mayDelete: mayDelete,
+                        focusNode: _rows.of(gateway.id),
+                        menuFocusNode: _menus.of(gateway.id),
+                        onEdit: edit == null
+                            ? null
+                            : () => edit(context, gateway.id),
+                        onOpen: open == null
+                            ? null
+                            : () => open(context, gateway.id),
+                      ),
+                    ),
+                },
+              ],
+            ),
           );
         },
       ),
@@ -399,11 +426,15 @@ class _DataGatewayRow extends StatelessWidget {
     required this.mayDelete,
     required this.focusNode,
     required this.menuFocusNode,
+    this.pluginName,
     this.onEdit,
     this.onOpen,
   });
 
   final DataGateway gateway;
+
+  /// The name of the plugin a plugin's row comes from, once known.
+  final String? pluginName;
   final bool busy;
 
   /// The row's own, which takes focus only while the row opens.
@@ -450,9 +481,12 @@ class _DataGatewayRow extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             children: [
               Text(
-                gateway.isFromPlugin
-                    ? l10n.dataGatewayFromPlugin
-                    : '${gateway.connectionUrl}:${gateway.connectionPort}',
+                switch (pluginName) {
+                  _ when !gateway.isFromPlugin =>
+                    '${gateway.connectionUrl}:${gateway.connectionPort}',
+                  final name? => l10n.dataGatewayFromNamedPlugin(name),
+                  null => l10n.dataGatewayFromPlugin,
+                },
               ),
               if (description != null && description.isNotEmpty)
                 Text(description),
