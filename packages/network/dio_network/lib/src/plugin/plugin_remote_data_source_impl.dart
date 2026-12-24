@@ -112,6 +112,34 @@ class PluginRemoteDataSourceImpl implements PluginRemoteDataSource {
     );
   }
 
+  @override
+  Future<void> setExecutionMode(String slug, PluginExecutionMode? mode) async {
+    checkPathId(slug, name: 'slug');
+    if (mode == PluginExecutionMode.unknown) {
+      throw ArgumentError.value(mode, 'mode', 'has no name the server knows');
+    }
+
+    const action = 'Plugin execution mode';
+    const failures = PluginFailures(namesPlugin: true);
+    final response = await sendPluginRequest(
+      () => _dio.patch<String>(
+        '${_pathOf(slug)}/execution-mode',
+        // Sent when null too, which hands the choice back to the server.
+        data: {'mode': mode?.wireName},
+        options: _plainBody,
+      ),
+      action: action,
+      family: failures,
+    );
+    await sendForJson(
+      () async => response,
+      action: action,
+      family: failures,
+      // The plugin's database row, as the switch answers.
+      readBody: false,
+    );
+  }
+
   static String _pathOf(String slug) =>
       '$_basePath/${Uri.encodeComponent(slug)}';
 }

@@ -521,4 +521,205 @@ void main() {
 
     expect(_focused(tester, find.byKey(anyKey)), isTrue);
   });
+
+  group('unavailable or held (#1267)', () {
+    Widget menu({bool enabled = true, bool? inert, FocusNode? focusNode}) =>
+        BgeChoiceMenu<Pick>(
+          choices: Pick.values,
+          chosen: Pick.bravo,
+          labelOf: _wordsOf,
+          buttonLabel: (chosen) =>
+              (inert ?? false) ? 'Sorting…' : 'Sort: $chosen',
+          onChosen: (_) {},
+          enabled: enabled,
+          inert: inert,
+          buttonKey: _buttonKey,
+          itemKey: _itemKey,
+          focusNode: focusNode,
+        );
+
+    ButtonStyleButton button(WidgetTester tester) =>
+        tester.widget<ButtonStyleButton>(find.byKey(_buttonKey));
+
+    Future<void> open(WidgetTester tester) async {
+      await tester.tap(find.byKey(_buttonKey));
+      await tester.pump();
+      await tester.pump();
+    }
+
+    testWidgets('disabled, its button takes no press', (tester) async {
+      await _pump(tester, menu(enabled: false));
+
+      expect(button(tester).enabled, isFalse);
+      await open(tester);
+      expect(_item(Pick.alpha), findsNothing);
+    });
+
+    for (final (what, after) in [
+      ('disabled', menu(enabled: false)),
+      ('held', menu(inert: true)),
+    ]) {
+      testWidgets('a menu open as it is $what closes', (tester) async {
+        await _pump(tester, menu(inert: false));
+        await open(tester);
+        expect(_item(Pick.alpha), findsOneWidget);
+
+        await _pump(tester, after);
+        await tester.pump(const Duration(milliseconds: 300));
+
+        expect(_item(Pick.alpha), findsNothing);
+      });
+    }
+
+    /// Opens the menu from its button by the keyboard, which puts focus on
+    /// the chosen item.
+    Future<void> openByKey(WidgetTester tester, FocusNode node) async {
+      node.requestFocus();
+      await tester.pump();
+      await _key(tester, LogicalKeyboardKey.enter);
+      expect(_focused(tester, _item(Pick.bravo)), isTrue);
+    }
+
+    testWidgets('held with focus in its menu, it gives the focus back to its '
+        'button', (tester) async {
+      final node = FocusNode(debugLabel: 'caller');
+      addTearDown(node.dispose);
+      await _pump(tester, menu(inert: false, focusNode: node));
+      await openByKey(tester, node);
+
+      await _pump(tester, menu(inert: true, focusNode: node));
+      await tester.pump(const Duration(milliseconds: 300));
+
+      expect(_item(Pick.alpha), findsNothing);
+      expect(node.hasPrimaryFocus, isTrue);
+    });
+
+    testWidgets('disabled with focus in its menu, the place is kept until it '
+        'can take focus again', (tester) async {
+      final node = FocusNode(debugLabel: 'caller');
+      addTearDown(node.dispose);
+      Widget gated({required bool enabled}) => BgeOnlineOnly(
+        enabled: enabled,
+        child: menu(enabled: enabled, focusNode: node),
+      );
+      await _pump(tester, gated(enabled: true));
+      await openByKey(tester, node);
+
+      await _pump(tester, gated(enabled: false));
+      await tester.pump(const Duration(milliseconds: 300));
+
+      expect(_item(Pick.alpha), findsNothing);
+      expect(BgeFocusPark.hasFocusOf(node), isTrue);
+
+      await _pump(tester, gated(enabled: true));
+      await tester.pump();
+
+      expect(node.hasPrimaryFocus, isTrue);
+    });
+
+    for (final what in ['disabled', 'held']) {
+      testWidgets('a pick that arrives once it is $what is dropped', (
+        tester,
+      ) async {
+        final picked = <Pick>[];
+        Widget open({bool enabled = true, bool inert = false}) =>
+            BgeChoiceMenu<Pick>(
+              choices: Pick.values,
+              chosen: Pick.bravo,
+              labelOf: _wordsOf,
+              buttonLabel: (chosen) => 'Sort: $chosen',
+              onChosen: picked.add,
+              enabled: enabled,
+              inert: inert,
+              buttonKey: _buttonKey,
+              itemKey: _itemKey,
+            );
+        await _pump(tester, open());
+        await tester.tap(find.byKey(_buttonKey));
+        await tester.pumpAndSettle();
+
+        await tester.tap(_item(Pick.alpha));
+        await _pump(
+          tester,
+          what == 'held' ? open(inert: true) : open(enabled: false),
+        );
+        await tester.pump(const Duration(milliseconds: 300));
+
+        expect(picked, isEmpty);
+      });
+    }
+
+    testWidgets('held, it keeps its focus, opens nothing, reads as not '
+        'enabled and shows that it works', (tester) async {
+      final handle = tester.ensureSemantics();
+      final node = FocusNode(debugLabel: 'caller');
+      addTearDown(node.dispose);
+      await _pump(tester, menu(inert: false, focusNode: node));
+      node.requestFocus();
+      await tester.pump();
+      expect(find.byType(BgeSpinner), findsNothing);
+
+      await _pump(tester, menu(inert: true, focusNode: node));
+
+      expect(node.hasPrimaryFocus, isTrue);
+      expect(button(tester).enabled, isTrue);
+      await _key(tester, LogicalKeyboardKey.enter);
+      expect(_item(Pick.alpha), findsNothing);
+      expect(find.byType(BgeSpinner), findsOneWidget);
+      expect(
+        tester.getSemantics(find.byKey(_buttonKey)),
+        isSemantics(
+          label: 'Sorting…',
+          isButton: true,
+          hasEnabledState: true,
+          isEnabled: false,
+          isFocused: true,
+        ),
+      );
+
+      await _pump(tester, menu(inert: false, focusNode: node));
+      expect(node.hasPrimaryFocus, isTrue);
+      await _key(tester, LogicalKeyboardKey.enter);
+      expect(_focused(tester, _item(Pick.bravo)), isTrue);
+      handle.dispose();
+    });
+
+    testWidgets('at rest, one that may be held reads as the plain button '
+        'does', (tester) async {
+      final handle = tester.ensureSemantics();
+      await _pump(tester, menu(inert: false));
+
+      expect(
+        tester.getSemantics(find.byKey(_buttonKey)),
+        isSemantics(
+          label: 'Sort: Bravo',
+          isButton: true,
+          isEnabled: true,
+          hasExpandedState: true,
+          isExpanded: false,
+          hasTapAction: true,
+        ),
+      );
+      handle.dispose();
+    });
+
+    testWidgets('gated for a connection, its menu keeps a node for each '
+        'choice', (tester) async {
+      final handle = tester.ensureSemantics();
+      await _pump(tester, BgeOnlineOnly(child: menu(inert: false)));
+
+      await open(tester);
+
+      for (final pick in Pick.values) {
+        expect(
+          tester.getSemantics(
+            find.widgetWithText(MenuItemButton, pick.words).hitTestable(),
+          ),
+          isSemantics(label: pick.words, hasTapAction: true),
+          reason: pick.name,
+        );
+      }
+      handle.dispose();
+    });
+  });
 }

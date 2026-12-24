@@ -72,6 +72,10 @@ class _Plugins implements PluginRemoteDataSource {
         enabled: enabled,
         state: enabled ? PluginUnitState.on : PluginUnitState.off,
       );
+
+  @override
+  Future<void> setExecutionMode(String slug, PluginExecutionMode? mode) =>
+      throw UnimplementedError('setExecutionMode');
 }
 
 const _sha = 'a3f5c2b1d4e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e0f1a2';
@@ -170,6 +174,7 @@ final _bgg = InstalledPlugin(
   installedAt: DateTime.utc(2026, 12),
   provenance: const PluginProvenance(sha256: 'abc'),
   state: PluginUnitState.on,
+  effectiveMode: PluginExecutionMode.separateProcess,
 );
 
 /// One DataGateway, which the plugin provides.

@@ -1,5 +1,9 @@
 import 'package:flutter/material.dart';
 
+import 'package:ui/src/buttons/bge_inert_button.dart';
+import 'package:ui/src/focus/bge_focus_park.dart';
+import 'package:ui/src/states/bge_spinner.dart';
+
 /// A button that opens a menu of choices, and calls back with the one picked
 /// (#837).
 ///
@@ -13,6 +17,12 @@ import 'package:flutter/material.dart';
 /// to the button. A menu needs both its button's node and an autofocused
 /// item for that: without them the arrows skip the open menu for the page
 /// behind it, and after a pointer pick focus is left on the page.
+///
+/// A menu that writes what is picked is unavailable while offline and held
+/// while its write is out (#1267): see [enabled] and [inert]. A menu that is
+/// open as either begins closes, as its choices can do nothing by then. Focus
+/// that was in it goes back to the button, or, where that can't take it, to
+/// the [BgeFocusPark] of a `BgeOnlineOnly` round the menu (#741).
 class BgeChoiceMenu<T> extends StatefulWidget {
   /// A text button, named by [buttonLabel] given the chosen choice's label.
   /// [icon] leads the label; without one, an arrow that turns as the menu
@@ -28,6 +38,8 @@ class BgeChoiceMenu<T> extends StatefulWidget {
     this.buttonKey,
     this.itemKey,
     this.focusNode,
+    this.enabled = true,
+    this.inert,
     super.key,
   }) : tooltip = null;
 
@@ -42,6 +54,8 @@ class BgeChoiceMenu<T> extends StatefulWidget {
     this.buttonKey,
     this.itemKey,
     this.focusNode,
+    this.enabled = true,
+    this.inert,
     super.key,
   }) : buttonLabel = null,
        fillsWidth = false;
@@ -61,8 +75,9 @@ class BgeChoiceMenu<T> extends StatefulWidget {
   final String Function(String chosenLabel)? buttonLabel;
 
   /// Called with a choice other than [chosen], when it is picked, and only
-  /// while the menu is still mounted: a menu item's press arrives after a
-  /// frame, by when the screen may be gone.
+  /// while the menu is still mounted and usable: a menu item's press arrives
+  /// after a frame, by when the screen may be gone, or the menu unavailable
+  /// or held.
   final ValueChanged<T> onChosen;
 
   /// The icon on the button, or, on an icon button, its whole face.
@@ -84,6 +99,18 @@ class BgeChoiceMenu<T> extends StatefulWidget {
   /// never disposed here. Without one the menu makes its own, and disposes it.
   final FocusNode? focusNode;
 
+  /// Whether the button can be pressed: false for a reason no press of its own
+  /// causes, such as being offline, where a `BgeOnlineOnly` round the menu
+  /// says why and holds its focus (#49).
+  final bool enabled;
+
+  /// For a menu whose own pick starts work: true holds it, as a
+  /// [BgeInertButton] is held, so the button keeps its focus, reads as not
+  /// enabled and opens nothing (#607). A text button without an [icon] then
+  /// shows a spinner where its arrow was; the caller's [buttonLabel] says what
+  /// it is doing. Null for a menu that is never held.
+  final bool? inert;
+
   @override
   State<BgeChoiceMenu<T>> createState() => _BgeChoiceMenuState<T>();
 }
@@ -91,8 +118,36 @@ class BgeChoiceMenu<T> extends StatefulWidget {
 class _BgeChoiceMenuState<T> extends State<BgeChoiceMenu<T>> {
   FocusNode? _own;
 
-  FocusNode get _button =>
+  final MenuController _controller = MenuController();
+
+  FocusNode get _node =>
       widget.focusNode ?? (_own ??= FocusNode(debugLabel: 'BgeChoiceMenu'));
+
+  bool get _usable => widget.enabled && !(widget.inert ?? false);
+
+  @override
+  void didUpdateWidget(BgeChoiceMenu<T> oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // Closing rebuilds the anchor, which cannot happen mid-build.
+    if (!_usable && _controller.isOpen) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _controller.isOpen) _closeUnusable();
+      });
+    }
+  }
+
+  /// Closes a menu whose choices can do nothing any more. Closing alone would
+  /// drop focus that was in it: the button it returns to may be disabled.
+  void _closeUnusable() {
+    final focused = FocusManager.instance.primaryFocus;
+    // The menu's items are under this state, though not under the button.
+    final inMenu =
+        focused != _node &&
+        focused?.context?.findAncestorStateOfType<_BgeChoiceMenuState<T>>() ==
+            this;
+    _controller.close();
+    if (inMenu) BgeFocusPark.orParked(_node)?.requestFocus();
+  }
 
   @override
   void dispose() {
@@ -118,9 +173,10 @@ class _BgeChoiceMenuState<T> extends State<BgeChoiceMenu<T>> {
     final itemKey = widget.itemKey;
 
     return MenuAnchor(
+      controller: _controller,
       // The button's own node, as `BgeDropdownField` passes its field's
       // (#475): the menu gives focus back to it on Escape or a pick.
-      childFocusNode: _button,
+      childFocusNode: _node,
       // Within the screen, or as wide as the button that opens it. Left
       // unconstrained, the menu takes its widest entry's width and clips past
       // the edge.
@@ -143,7 +199,7 @@ class _BgeChoiceMenuState<T> extends State<BgeChoiceMenu<T>> {
             // read a list over, losing the pages shown. The press arrives
             // after a frame, by when the menu may be gone.
             onPressed: () {
-              if (!mounted || choice == widget.chosen) return;
+              if (!mounted || !_usable || choice == widget.chosen) return;
               widget.onChosen(choice);
             },
             // The check is only drawn, so the label says it is chosen.
@@ -167,28 +223,53 @@ class _BgeChoiceMenuState<T> extends State<BgeChoiceMenu<T>> {
   }
 
   Widget _face(MenuController controller) {
-    void toggle() => controller.isOpen ? controller.close() : controller.open();
+    final press = widget.enabled
+        ? () => controller.isOpen ? controller.close() : controller.open()
+        : null;
+    final inert = widget.inert;
+    if (inert == null) return _button(controller, _node, press);
+
+    return BgeInertButton(
+      inert: inert,
+      label: widget.tooltip ?? _label,
+      expanded: controller.isOpen,
+      focusNode: _node,
+      onPressed: press,
+      builder: (context, focusNode, onPressed) =>
+          _button(controller, focusNode, onPressed),
+    );
+  }
+
+  String get _label => widget.buttonLabel!(widget.labelOf(widget.chosen));
+
+  Widget _button(
+    MenuController controller,
+    FocusNode focusNode,
+    VoidCallback? onPressed,
+  ) {
+    final held = widget.inert ?? false;
+    final style = held ? BgeInertButton.heldStyle(context, muted: false) : null;
 
     final tooltip = widget.tooltip;
     final icon = widget.icon;
     if (tooltip != null) {
       return IconButton(
         key: widget.buttonKey,
-        focusNode: _button,
+        focusNode: focusNode,
+        style: style,
         tooltip: tooltip,
         icon: Icon(icon),
-        onPressed: toggle,
+        onPressed: onPressed,
       );
     }
 
-    final label = Text(
-      widget.buttonLabel!(widget.labelOf(widget.chosen)),
-    );
+    final label = Text(_label);
     if (icon != null) {
       return OutlinedButton.icon(
         key: widget.buttonKey,
-        focusNode: _button,
-        onPressed: toggle,
+        focusNode: focusNode,
+        style: style,
+        onPressed: onPressed,
         icon: Icon(icon),
         // The button holds its content at its least width, and the label is
         // what takes the rest when it fills the pane.
@@ -198,25 +279,28 @@ class _BgeChoiceMenuState<T> extends State<BgeChoiceMenu<T>> {
       );
     }
 
-    final arrow = Icon(
-      controller.isOpen ? Icons.arrow_drop_up : Icons.arrow_drop_down,
-    );
+    final trailing = held
+        ? const BgeSpinner.icon()
+        : Icon(
+            controller.isOpen ? Icons.arrow_drop_up : Icons.arrow_drop_down,
+          );
     return OutlinedButton(
       key: widget.buttonKey,
-      focusNode: _button,
-      onPressed: toggle,
+      focusNode: focusNode,
+      style: style,
+      onPressed: onPressed,
       child: widget.fillsWidth
           ? Row(
               children: [
                 Expanded(child: label),
-                arrow,
+                trailing,
               ],
             )
           : Row(
               mainAxisSize: MainAxisSize.min,
               children: [
                 Flexible(child: label),
-                arrow,
+                trailing,
               ],
             ),
     );

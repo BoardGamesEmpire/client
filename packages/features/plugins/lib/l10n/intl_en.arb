@@ -482,6 +482,156 @@
   "@pluginAddSendAgain": {
     "description": "Submit of the Add plugin page after a send that got no answer."
   },
+  "pluginNotRunning": "Not running",
+  "@pluginNotRunning": {
+    "description": "On a plugin that is switched on but that the server isn't running. The server's own words on why follow."
+  },
+  "pluginNotRunningApi": "Not running in the server's API process",
+  "@pluginNotRunningApi": {
+    "description": "On a plugin's screen: the server's API process is not running this switched-on plugin."
+  },
+  "pluginNotRunningCoordinator": "Not running in the server's coordinator process",
+  "@pluginNotRunningCoordinator": {
+    "description": "On a plugin's screen: the server's coordinator process is not running this switched-on plugin."
+  },
+  "pluginRunsHeading": "How it runs",
+  "@pluginRunsHeading": {
+    "description": "Heading over how the server runs a plugin's code."
+  },
+  "pluginRunsSeparate": "Runs in its own process",
+  "@pluginRunsSeparate": {
+    "description": "The server runs this plugin's code in a process of its own, apart from the server's."
+  },
+  "pluginRunsInServer": "Runs inside the server",
+  "@pluginRunsInServer": {
+    "description": "The server runs this plugin's code inside its own process."
+  },
+  "pluginRunsUnknown": "The app doesn't know how this plugin runs.",
+  "@pluginRunsUnknown": {
+    "description": "The server names a way of running the plugin that this version of the app does not know."
+  },
+  "pluginRunsAuthorAsked": "The author asked for the other way.",
+  "@pluginRunsAuthorAsked": {
+    "description": "Under how a plugin runs, when the plugin's author asked for the other of the two ways."
+  },
+  "pluginRunsAdminChose": "A server admin chose this.",
+  "@pluginRunsAdminChose": {
+    "description": "Under how a plugin runs, when a server admin chose it rather than leaving it to the server."
+  },
+  "pluginModeButton": "Execution mode: {choice}",
+  "@pluginModeButton": {
+    "description": "Button that opens the menu of ways to run a plugin. It says the choice made now.",
+    "placeholders": {
+      "choice": {
+        "type": "String",
+        "example": "Server's choice"
+      }
+    }
+  },
+  "pluginModeChanging": "Changing how it runs…",
+  "@pluginModeChanging": {
+    "description": "The execution mode button while a choice is being saved."
+  },
+  "pluginModeServerChoice": "Server's choice",
+  "@pluginModeServerChoice": {
+    "description": "Menu choice: leave it to the server how the plugin runs."
+  },
+  "pluginModeSeparate": "Run in its own process",
+  "@pluginModeSeparate": {
+    "description": "Menu choice: run the plugin's code in a process of its own."
+  },
+  "pluginModeInServer": "Run inside the server",
+  "@pluginModeInServer": {
+    "description": "Menu choice: run the plugin's code inside the server's own process. Also the confirming button of the dialog that asks first."
+  },
+  "pluginModeUnknown": "Another way",
+  "@pluginModeUnknown": {
+    "description": "On the execution mode button, when the choice made is one this version of the app does not know."
+  },
+  "pluginModeInServerConfirmTitle": "Run {name} inside the server?",
+  "@pluginModeInServerConfirmTitle": {
+    "description": "Title of the dialog that asks before a plugin is moved inside the server.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "BoardGameGeek"
+      }
+    }
+  },
+  "pluginModeInServerConfirmBody": "It will share the server's process, its environment and its network.",
+  "@pluginModeInServerConfirmBody": {
+    "description": "Body of the dialog that asks before a plugin is moved inside the server. Its environment is the settings the server process was started with."
+  },
+  "pluginModeSetSeparate": "{name} is set to run in its own process.",
+  "@pluginModeSetSeparate": {
+    "description": "Banner after a choice of how a plugin runs was saved.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "BoardGameGeek"
+      }
+    }
+  },
+  "pluginModeSetInServer": "{name} is set to run inside the server.",
+  "@pluginModeSetInServer": {
+    "description": "Banner after a choice of how a plugin runs was saved.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "BoardGameGeek"
+      }
+    }
+  },
+  "pluginModeSetServerChoice": "The server now chooses how {name} runs.",
+  "@pluginModeSetServerChoice": {
+    "description": "Banner after a server admin's choice of how a plugin runs was cleared.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "BoardGameGeek"
+      }
+    }
+  },
+  "pluginModeKeptSeparate": "We couldn't change how {name} runs. It's set to run in its own process.",
+  "@pluginModeKeptSeparate": {
+    "description": "Banner after asking to change how a plugin runs, when the server does not have the choice asked for.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "BoardGameGeek"
+      }
+    }
+  },
+  "pluginModeKeptInServer": "We couldn't change how {name} runs. It's set to run inside the server.",
+  "@pluginModeKeptInServer": {
+    "description": "Banner after asking to change how a plugin runs, when the server does not have the choice asked for.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "BoardGameGeek"
+      }
+    }
+  },
+  "pluginModeKeptServerChoice": "We couldn't change how {name} runs. It's set to the server's choice.",
+  "@pluginModeKeptServerChoice": {
+    "description": "Banner after asking to change how a plugin runs, when the server leaves it to itself, which was not asked for.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "BoardGameGeek"
+      }
+    }
+  },
+  "pluginModeKeptUnknown": "We couldn't change how {name} runs.",
+  "@pluginModeKeptUnknown": {
+    "description": "Banner after asking to change how a plugin runs, when the server has a choice this version of the app does not know.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "BoardGameGeek"
+      }
+    }
+  },
   "pluginRefusedChecksum": "The plugin doesn't have this checksum, so the server didn't keep it. Check that you copied the whole checksum, and that this is the right link or file.",
   "@pluginRefusedChecksum": {
     "description": "Said when the server refused a plugin: its checksum isn't the one given."
@@ -713,6 +863,10 @@
   "pluginRefusedAuthority": "Only a server admin can install a plugin.",
   "@pluginRefusedAuthority": {
     "description": "Said when the server refused a plugin: the user may not install plugins."
+  },
+  "pluginRefusedExecutionMode": "Plugins of this kind can't run in their own process.",
+  "@pluginRefusedExecutionMode": {
+    "description": "Said when the server refused to run a plugin in a process of its own, because its kind of plugin can't run that way."
   },
   "pluginRefusedUnknown": "The server refused this plugin for a reason this app doesn't know. An update of the app may help.",
   "@pluginRefusedUnknown": {

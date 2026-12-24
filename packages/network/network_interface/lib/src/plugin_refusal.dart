@@ -103,6 +103,9 @@ enum PluginRefusalCode {
   /// for.
   installAuthority,
 
+  /// The plugin is of a kind that can't run in a process of its own (#1267).
+  executionModeUnsupported,
+
   /// A refusal whose code this client has no words for.
   unknown,
 }

@@ -67,6 +67,7 @@ final _bgg = InstalledPlugin(
   installedAt: DateTime.utc(2026, 12),
   provenance: const PluginProvenance(sha256: 'abc'),
   state: PluginUnitState.on,
+  effectiveMode: PluginExecutionMode.separateProcess,
 );
 
 /// One DataGateway, which the plugin provides, with no language links.

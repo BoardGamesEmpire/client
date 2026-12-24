@@ -4,6 +4,7 @@ import 'package:bge_test_support/access.dart';
 import 'package:bge_test_support/widgets.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:models/domain.dart';
 import 'package:network_interface/network_interface.dart';
@@ -527,7 +528,8 @@ void main() {
     await pumpScreen(tester, offline: offline);
 
     expect(tester.widget<ButtonStyleButton>(switchButton).enabled, isFalse);
-    expect(find.text(onlineOnlyCopy), findsOneWidget);
+    // One under the switch, and one under the choice of execution mode.
+    expect(find.text(onlineOnlyCopy), findsNWidgets(2));
   });
 
   testWidgets('an answer that lands after the page closes changes nothing', (
@@ -548,10 +550,744 @@ void main() {
     expect(remote.calls, ['fetchOne(bgg)', 'setEnabled(bgg, true)']);
   });
 
+  group('how it runs (#1267)', () {
+    const separate = PluginExecutionMode.separateProcess;
+    const inside = PluginExecutionMode.inProcess;
+    const ownProcess = 'Runs in its own process';
+    const inServer = 'Runs inside the server';
+    const otherWay = 'The author asked for the other way.';
+    const adminChose = 'A server admin chose this.';
+    const serverChoice = "Execution mode: Server's choice";
+
+    /// The plugin with [mode] chosen, as the server would answer it.
+    InstalledPlugin chosen(PluginExecutionMode? mode) =>
+        plugin('bgg', overrideMode: mode, effectiveMode: mode ?? separate);
+
+    setUp(() {
+      server = chosen(null);
+      remote.onSetExecutionMode = (_, mode) async => server = chosen(mode);
+    });
+
+    final modeButton = find.byKey(PluginDetailScreen.modeKey);
+    Finder item(PluginExecutionMode? mode) =>
+        find.byKey(PluginDetailScreen.modeItemKey(mode));
+
+    Future<void> openMenu(WidgetTester tester) async {
+      await tester.ensureVisible(modeButton);
+      await tester.pumpAndSettle();
+      await tester.tap(modeButton);
+      await tester.pumpAndSettle();
+    }
+
+    /// Picks [mode] from the menu, and answers the dialog when [confirm] is
+    /// given.
+    Future<void> pick(
+      WidgetTester tester,
+      PluginExecutionMode? mode, {
+      String? confirm,
+    }) async {
+      await openMenu(tester);
+      await tester.tap(item(mode));
+      await tester.pumpAndSettle();
+      if (confirm == null) return;
+      await tester.tap(
+        find.descendant(
+          of: find.byType(AlertDialog),
+          matching: find.widgetWithText(TextButton, confirm),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    BgeBannerTone tone(WidgetTester tester) => tester
+        .widget<BgeInlineBanner>(
+          find.descendant(of: outcome, matching: find.byType(BgeInlineBanner)),
+        )
+        .tone;
+
+    for (final (name, effective, override, requested, lines) in [
+      ('its own process', separate, null, null, [ownProcess]),
+      ('inside the server', inside, null, null, [inServer]),
+      ('as the author asked', separate, null, separate, [ownProcess]),
+      (
+        'its own process though the author asked otherwise',
+        separate,
+        null,
+        inside,
+        [ownProcess, otherWay],
+      ),
+      (
+        'inside the server by an admin, against the author',
+        inside,
+        inside,
+        separate,
+        [inServer, otherWay, adminChose],
+      ),
+      (
+        'its own process by an admin',
+        separate,
+        separate,
+        null,
+        [ownProcess, adminChose],
+      ),
+      (
+        'a way this app does not know',
+        PluginExecutionMode.unknown,
+        null,
+        inside,
+        ["The app doesn't know how this plugin runs."],
+      ),
+    ]) {
+      testWidgets('says it runs in $name', (tester) async {
+        server = plugin(
+          'bgg',
+          effectiveMode: effective,
+          overrideMode: override,
+          requestedMode: requested,
+        );
+
+        await pumpScreen(tester);
+        await useWholePage(tester);
+
+        headingNode(tester, 'How it runs', level: 2);
+        for (final line in [
+          ownProcess,
+          inServer,
+          otherWay,
+          adminChose,
+          "The app doesn't know how this plugin runs.",
+        ]) {
+          expect(
+            find.text(line),
+            lines.contains(line) ? findsOneWidget : findsNothing,
+            reason: line,
+          );
+        }
+      });
+    }
+
+    testWidgets('names a choice this app does not know as another way, and '
+        'can clear it', (tester) async {
+      server = plugin('bgg', overrideMode: PluginExecutionMode.unknown);
+      await pumpScreen(tester);
+      await tester.ensureVisible(modeButton);
+
+      expect(find.text('Execution mode: Another way'), findsOneWidget);
+
+      await pick(tester, null);
+
+      expect(remote.calls, contains('setExecutionMode(bgg, null)'));
+      expect(find.text(serverChoice), findsOneWidget);
+    });
+
+    testWidgets('offers no choice without manage on every plugin', (
+      tester,
+    ) async {
+      access.current = pluginAccess(manage: AccessExtent.some);
+
+      await pumpScreen(tester);
+      await useWholePage(tester);
+
+      expect(find.text(ownProcess), findsOneWidget);
+      expect(modeButton, findsNothing);
+    });
+
+    testWidgets('offers the three choices', (tester) async {
+      await pumpScreen(tester);
+
+      await openMenu(tester);
+
+      for (final (mode, words) in [
+        (null, "Server's choice"),
+        (separate, 'Run in its own process'),
+        (inside, 'Run inside the server'),
+      ]) {
+        expect(
+          find.descendant(of: item(mode), matching: find.text(words)),
+          findsOneWidget,
+        );
+      }
+    });
+
+    testWidgets('asks before moving a plugin inside the server, and writes '
+        'once confirmed', (tester) async {
+      await pumpScreen(tester);
+
+      await pick(tester, inside);
+      expect(
+        find.text('Run BoardGameGeek inside the server?'),
+        findsOneWidget,
+      );
+      expect(
+        find.text(
+          "It will share the server's process, its environment and its "
+          'network.',
+        ),
+        findsOneWidget,
+      );
+      expect(remote.calls, ['fetchOne(bgg)']);
+
+      await tester.tap(
+        find.widgetWithText(TextButton, 'Run inside the server'),
+      );
+      await tester.pumpAndSettle();
+
+      expect(remote.calls, contains('setExecutionMode(bgg, inProcess)'));
+      expect(
+        banner('BoardGameGeek is set to run inside the server.'),
+        findsOneWidget,
+      );
+      expect(tone(tester), BgeBannerTone.success);
+      expect(
+        find.text('Execution mode: Run inside the server'),
+        findsOneWidget,
+      );
+      expect(find.text(inServer), findsOneWidget);
+    });
+
+    for (final answer in ['Cancel', 'Run inside the server']) {
+      testWidgets('answering the dialog with $answer leaves focus on the '
+          'menu', (tester) async {
+        await pumpScreen(tester);
+        await tester.ensureVisible(modeButton);
+        final node = buttonNode(tester, modeButton)..requestFocus();
+        await tester.pumpAndSettle();
+
+        await pick(tester, inside, confirm: answer);
+
+        expect(FocusManager.instance.primaryFocus, node);
+      });
+    }
+
+    testWidgets('writes nothing when the dialog is cancelled', (tester) async {
+      await pumpScreen(tester);
+
+      await pick(tester, inside, confirm: 'Cancel');
+
+      expect(remote.calls, ['fetchOne(bgg)']);
+      expect(find.text(serverChoice), findsOneWidget);
+      expect(outcome, findsNothing);
+    });
+
+    testWidgets('asks nothing before a choice that leaves it in its own '
+        'process', (tester) async {
+      await pumpScreen(tester);
+
+      await pick(tester, separate);
+
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(
+        banner('BoardGameGeek is set to run in its own process.'),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('asks nothing of a plugin that runs inside the server '
+        'already', (tester) async {
+      server = plugin('bgg', effectiveMode: inside);
+      await pumpScreen(tester);
+
+      await pick(tester, inside);
+
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(remote.calls, contains('setExecutionMode(bgg, inProcess)'));
+    });
+
+    testWidgets('says the server chooses again once a choice is cleared', (
+      tester,
+    ) async {
+      server = chosen(inside);
+      await pumpScreen(tester);
+
+      await pick(tester, null);
+
+      expect(
+        banner('The server now chooses how BoardGameGeek runs.'),
+        findsOneWidget,
+      );
+      expect(find.text(serverChoice), findsOneWidget);
+    });
+
+    testWidgets('a choice that needs a restart says of which process', (
+      tester,
+    ) async {
+      remote.onSetExecutionMode = (_, mode) async {
+        server = plugin(
+          'bgg',
+          overrideMode: mode,
+          restartRequired: true,
+          roles: [PluginProcessRole.coordinator],
+        );
+      };
+      await pumpScreen(tester);
+
+      await pick(tester, separate);
+      await useWholePage(tester);
+
+      const restart = "Restart required: the server's coordinator process";
+      expect(find.text(restart), findsOneWidget);
+      expect(banner(restart), findsOneWidget);
+    });
+
+    testWidgets('a kind of plugin that cannot run that way says so, and the '
+        'menu stays as it was', (tester) async {
+      server = plugin('bgg', effectiveMode: inside);
+      remote.onSetExecutionMode = (_, _) async =>
+          throw const PluginRefusedException(
+            PluginRefusal(code: PluginRefusalCode.executionModeUnsupported),
+          );
+      await pumpScreen(tester);
+
+      await pick(tester, separate);
+
+      expect(
+        banner("Plugins of this kind can't run in their own process."),
+        findsOneWidget,
+      );
+      expect(tone(tester), BgeBannerTone.error);
+      expect(find.text(serverChoice), findsOneWidget);
+    });
+
+    testWidgets('a lost answer reads again and says what the server now '
+        'says', (tester) async {
+      remote.onSetExecutionMode = (_, mode) async {
+        server = chosen(mode);
+        throw unreachable();
+      };
+      await pumpScreen(tester);
+
+      await pick(tester, separate);
+
+      expect(
+        banner('BoardGameGeek is set to run in its own process.'),
+        findsOneWidget,
+      );
+    });
+
+    for (final (override, asked, message) in [
+      (
+        null,
+        separate,
+        "We couldn't change how BoardGameGeek runs. It's set to the "
+            "server's choice.",
+      ),
+      (
+        separate,
+        null,
+        "We couldn't change how BoardGameGeek runs. It's set to run in its "
+            'own process.',
+      ),
+      (
+        inside,
+        null,
+        "We couldn't change how BoardGameGeek runs. It's set to run inside "
+            'the server.',
+      ),
+    ]) {
+      testWidgets('a choice that left it at $override says it failed, as a '
+          'warning', (tester) async {
+        server = chosen(override);
+        remote.onSetExecutionMode = (_, _) async => throw unreachable();
+        await pumpScreen(tester);
+
+        await pick(tester, asked);
+
+        expect(banner(message), findsOneWidget);
+        expect(tone(tester), BgeBannerTone.warning);
+      });
+    }
+
+    testWidgets('a refused choice says so, asks access again and leaves the '
+        'menu as it was', (tester) async {
+      remote.onSetExecutionMode = (_, _) async => throw forbidden();
+      await pumpScreen(tester);
+
+      await pick(tester, separate);
+
+      expect(banner("Your role can't change plugins."), findsOneWidget);
+      expect(access.refreshCount, 1);
+      expect(find.text(serverChoice), findsOneWidget);
+    });
+
+    for (final (name, error) in <(String, PluginRemoteException)>[
+      ('404', const PluginNotFoundException('gone', statusCode: 404)),
+      ('410', const PluginUninstalledException('gone', statusCode: 410)),
+    ]) {
+      testWidgets('a choice answered $name shows the plugin is no longer '
+          'installed', (tester) async {
+        remote.onSetExecutionMode = (_, _) async => throw error;
+        await pumpScreen(tester);
+
+        await pick(tester, separate);
+
+        expect(find.byKey(PluginDetailScreen.goneKey), findsOneWidget);
+      });
+    }
+
+    testWidgets('while a choice is on its way the menu says so and keeps '
+        'focus, shows the mode last read, and the switch waits', (
+      tester,
+    ) async {
+      final write = Completer<void>();
+      remote.onSetExecutionMode = (_, _) => write.future;
+      await pumpScreen(tester);
+      await tester.ensureVisible(modeButton);
+      final node = buttonNode(tester, modeButton)..requestFocus();
+      await tester.pumpAndSettle();
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+
+      expect(find.text('Changing how it runs…'), findsOneWidget);
+      expect(FocusManager.instance.primaryFocus, node);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pump();
+      expect(find.byType(MenuItemButton), findsNothing);
+
+      server = chosen(separate);
+      write.complete();
+      await tester.pumpAndSettle();
+
+      expect(FocusManager.instance.primaryFocus, node);
+      expect(
+        remote.calls.where((call) => call.startsWith('setExecutionMode')),
+        ['setExecutionMode(bgg, separateProcess)'],
+      );
+    });
+
+    testWidgets('a choice on its way leaves the switch named for what it '
+        'does, and unavailable', (tester) async {
+      final write = Completer<void>();
+      remote.onSetExecutionMode = (_, _) => write.future;
+      await pumpScreen(tester);
+      await useWholePage(tester);
+
+      await tester.tap(modeButton);
+      await tester.pumpAndSettle();
+      await tester.tap(item(separate));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+
+      expect(find.text('Switching off…'), findsNothing);
+      expect(tester.widget<ButtonStyleButton>(switchButton).enabled, isFalse);
+      expect(find.text('Changing how it runs…'), findsOneWidget);
+
+      server = chosen(separate);
+      write.complete();
+      await tester.pumpAndSettle();
+
+      expect(tester.widget<ButtonStyleButton>(switchButton).enabled, isTrue);
+      expect(
+        find.text('Execution mode: Run in its own process'),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('a switch on its way leaves the menu showing the mode, and '
+        'unavailable', (tester) async {
+      final write = Completer<void>();
+      remote.onSetEnabled = (_, {required enabled}) => write.future;
+      server = plugin('bgg', enabled: false);
+      await pumpScreen(tester);
+      await useWholePage(tester);
+
+      await tester.tap(switchButton);
+      await tester.pump();
+
+      expect(find.text('Switching on…'), findsOneWidget);
+      expect(find.text(serverChoice), findsOneWidget);
+      expect(tester.widget<ButtonStyleButton>(modeButton).enabled, isFalse);
+
+      server = plugin('bgg');
+      write.complete();
+      await tester.pumpAndSettle();
+
+      expect(tester.widget<ButtonStyleButton>(modeButton).enabled, isTrue);
+    });
+
+    testWidgets('offline, the menu is disabled and says why', (tester) async {
+      final offline = ValueNotifier(true);
+      addTearDown(offline.dispose);
+
+      await pumpScreen(tester, offline: offline);
+      await useWholePage(tester);
+
+      expect(tester.widget<ButtonStyleButton>(modeButton).enabled, isFalse);
+      // One under each of the two controls' sections.
+      expect(find.text(onlineOnlyCopy), findsNWidgets(2));
+    });
+
+    for (final (name, error) in <(String, PluginRemoteException)>[
+      (
+        'a kind that cannot run that way',
+        const PluginRefusedException(
+          PluginRefusal(code: PluginRefusalCode.executionModeUnsupported),
+        ),
+      ),
+      ('a refusal of the role', forbidden()),
+    ]) {
+      testWidgets('$name says nothing of a restart that was due already', (
+        tester,
+      ) async {
+        server = plugin(
+          'bgg',
+          effectiveMode: inside,
+          restartRequired: true,
+          roles: [PluginProcessRole.coordinator],
+        );
+        remote.onSetExecutionMode = (_, _) async => throw error;
+        await pumpScreen(tester);
+
+        await pick(tester, separate);
+
+        expect(outcome, findsOneWidget);
+        expect(banner('Restart required'), findsNothing);
+      });
+    }
+
+    /// Where keyboard focus is kept for [node]: on it, or parked for it
+    /// while it can't take focus.
+    void expectPlace(FocusNode node) =>
+        expect(BgeFocusPark.hasFocusOf(node), isTrue);
+
+    for (final withBanner in [false, true]) {
+      testWidgets('focus on the menu stays there while the switch writes, '
+          '${withBanner ? 'with' : 'without'} a banner to hand it to', (
+        tester,
+      ) async {
+        server = plugin('bgg', enabled: false);
+        final write = Completer<void>();
+        remote
+          ..onSetExecutionMode = (_, mode) async {
+            server = plugin('bgg', enabled: false, overrideMode: mode);
+          }
+          ..onSetEnabled = (_, {required enabled}) => write.future;
+        await pumpScreen(tester);
+        await useWholePage(tester);
+        if (withBanner) await pick(tester, separate);
+        expect(outcome, withBanner ? findsOneWidget : findsNothing);
+        final node = buttonNode(tester, modeButton)..requestFocus();
+        await tester.pumpAndSettle();
+
+        await tester.tap(switchButton);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 300));
+
+        expect(find.text('Switching on…'), findsOneWidget);
+        expectPlace(node);
+
+        server = plugin('bgg');
+        write.complete();
+        await tester.pumpAndSettle();
+
+        expect(FocusManager.instance.primaryFocus, node);
+      });
+    }
+
+    /// Picks running in its own process as a screen reader does, which
+    /// leaves input focus where it was.
+    Future<void> pickWithoutFocus(WidgetTester tester) async {
+      tester
+          .element(modeButton)
+          .read<PluginDetailBloc>()
+          .add(const PluginDetailModeRequested(separate));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+    }
+
+    testWidgets('focus on the switch stays there while a choice of mode is '
+        'written', (tester) async {
+      final write = Completer<void>();
+      remote.onSetExecutionMode = (_, _) => write.future;
+      await pumpScreen(tester);
+      await useWholePage(tester);
+      await focusSwitch(tester);
+      final node = buttonNode(tester, switchButton);
+
+      await pickWithoutFocus(tester);
+
+      expect(find.text('Changing how it runs…'), findsOneWidget);
+      expectPlace(node);
+
+      server = chosen(separate);
+      write.complete();
+      await tester.pumpAndSettle();
+
+      expect(FocusManager.instance.primaryFocus, node);
+    });
+
+    testWidgets('focus kept for the switch goes to the heading when the '
+        'write finds the plugin gone', (tester) async {
+      final write = Completer<void>();
+      remote.onSetExecutionMode = (_, _) => write.future;
+      await pumpScreen(tester);
+      await useWholePage(tester);
+      await focusSwitch(tester);
+
+      await pickWithoutFocus(tester);
+      write.completeError(
+        const PluginNotFoundException('gone', statusCode: 404),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(PluginDetailScreen.goneKey), findsOneWidget);
+      // With no plugin, the app bar is titled for the list.
+      expect(
+        FocusManager.instance.primaryFocus,
+        Focus.of(
+          tester.element(
+            find.descendant(
+              of: find.byType(AppBar),
+              matching: find.text('Plugins'),
+            ),
+          ),
+        ),
+      );
+    });
+
+    /// Opens the menu by the keyboard, which puts focus on an item.
+    Future<FocusNode> openByKey(WidgetTester tester) async {
+      await tester.ensureVisible(modeButton);
+      final node = buttonNode(tester, modeButton)..requestFocus();
+      await tester.pumpAndSettle();
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(FocusManager.instance.primaryFocus, isNot(node));
+      return node;
+    }
+
+    testWidgets('focus in the menu as the connection drops is kept at the '
+        'menu button', (tester) async {
+      final offline = ValueNotifier(false);
+      addTearDown(offline.dispose);
+      await pumpScreen(tester, offline: offline);
+      await useWholePage(tester);
+      final node = await openByKey(tester);
+
+      offline.value = true;
+      await tester.pumpAndSettle();
+
+      expect(find.byType(MenuItemButton), findsNothing);
+      expectPlace(node);
+
+      offline.value = false;
+      await tester.pumpAndSettle();
+
+      expect(FocusManager.instance.primaryFocus, node);
+    });
+
+    testWidgets('focus in the menu that access takes goes to the heading', (
+      tester,
+    ) async {
+      await pumpScreen(tester);
+      await openByKey(tester);
+
+      access.current = pluginAccess(manage: AccessExtent.none);
+      await tester.pumpAndSettle();
+
+      expect(FocusManager.instance.primaryFocus, headingNodeOf(tester));
+    });
+
+    testWidgets('focus on a menu that access takes goes to the heading', (
+      tester,
+    ) async {
+      await pumpScreen(tester);
+      await tester.ensureVisible(modeButton);
+      buttonNode(tester, modeButton).requestFocus();
+      await tester.pumpAndSettle();
+
+      access.current = pluginAccess(manage: AccessExtent.none);
+      await tester.pumpAndSettle();
+
+      expect(FocusManager.instance.primaryFocus, headingNodeOf(tester));
+    });
+  });
+
+  group('not running (#1267)', () {
+    InstalledPlugin stuck(List<PluginProcessRole> roles) => plugin(
+      'bgg',
+      notRunning: [for (final role in roles) notRunningIn(role)],
+    );
+
+    for (final (role, title) in [
+      (PluginProcessRole.api, "Not running in the server's API process"),
+      (
+        PluginProcessRole.coordinator,
+        "Not running in the server's coordinator process",
+      ),
+      (PluginProcessRole.unknown, 'Not running'),
+    ]) {
+      testWidgets('says so first, naming the ${role.name} process', (
+        tester,
+      ) async {
+        server = stuck([role]);
+
+        await pumpScreen(tester);
+
+        expect(find.text(title), findsOneWidget);
+        expect(
+          find.text('Run the server on Node.js 25 or later.'),
+          findsOneWidget,
+        );
+        expect(find.byIcon(Icons.warning_amber_outlined), findsOneWidget);
+        expect(
+          tester.getTopLeft(find.text(title)).dy,
+          lessThan(
+            tester.getTopLeft(find.text('Game data from BoardGameGeek')).dy,
+          ),
+        );
+      });
+    }
+
+    testWidgets('names each process that is not running it', (tester) async {
+      server = stuck([PluginProcessRole.api, PluginProcessRole.coordinator]);
+
+      await pumpScreen(tester);
+
+      expect(find.textContaining('Not running in'), findsNWidgets(2));
+    });
+
+    testWidgets('a running plugin has no such note', (tester) async {
+      server = plugin('bgg');
+
+      await pumpScreen(tester);
+
+      expect(find.textContaining('Not running'), findsNothing);
+      expect(find.byIcon(Icons.warning_amber_outlined), findsNothing);
+    });
+
+    testWidgets('a screen reader hears the state and the reason as one', (
+      tester,
+    ) async {
+      final handle = tester.ensureSemantics();
+      server = stuck([PluginProcessRole.coordinator]);
+
+      await pumpScreen(tester);
+
+      expect(
+        tester.getSemantics(find.textContaining('Not running in')).label,
+        "Not running in the server's coordinator process\n"
+        'Run the server on Node.js 25 or later.',
+      );
+      handle.dispose();
+    });
+  });
+
   group('accessibility audit', () {
     /// Every section there is, for a switched-on plugin.
     InstalledPlugin everything() => plugin(
       'bgg',
+      overrideMode: PluginExecutionMode.separateProcess,
+      requestedMode: PluginExecutionMode.inProcess,
+      notRunning: [
+        notRunningIn(PluginProcessRole.api),
+        notRunningIn(PluginProcessRole.coordinator),
+      ],
       scope: PluginScope.household,
       state: PluginUnitState.reviewPending,
       needsServerSettings: true,
@@ -630,6 +1366,8 @@ void main() {
         await useWholePage(tester);
         expect(switchButton, findsOneWidget);
         expect(find.text('Game search'), findsOneWidget);
+        expect(find.textContaining('Not running in'), findsNWidgets(2));
+        expect(find.byKey(PluginDetailScreen.modeKey), findsOneWidget);
         expectWholePage(tester);
       },
     );
@@ -639,9 +1377,69 @@ void main() {
       pump: screen(offline: true),
       arrange: (tester) async {
         await useWholePage(tester);
-        expect(find.text(onlineOnlyCopy), findsOneWidget);
+        expect(find.text(onlineOnlyCopy), findsNWidgets(2));
       },
     );
+
+    auditScreen(
+      'the execution mode menu',
+      pump: screen(),
+      arrange: (tester) async {
+        await useWholePage(tester);
+        await tester.tap(find.byKey(PluginDetailScreen.modeKey));
+        await tester.pumpAndSettle();
+        expect(find.byType(MenuItemButton), findsNWidgets(3));
+      },
+    );
+
+    for (final (name, then) in [
+      ('the dialog that asks before running inside the server', 'dialog'),
+      ('a choice of mode on its way', 'write'),
+      ('the banner of a choice of mode', 'banner'),
+    ]) {
+      auditScreen(
+        name,
+        pump: screen(
+          seed: () {
+            server = plugin('bgg');
+            remote.onSetExecutionMode = (_, mode) => then == 'write'
+                ? Completer<void>().future
+                : Future(() {
+                    server = plugin(
+                      'bgg',
+                      overrideMode: mode,
+                      effectiveMode: mode!,
+                    );
+                  });
+          },
+        ),
+        settle: then != 'write',
+        arrange: (tester) async {
+          await useWholePage(tester);
+          await tester.tap(find.byKey(PluginDetailScreen.modeKey));
+          await tester.pumpAndSettle();
+          await tester.tap(
+            find.byKey(
+              PluginDetailScreen.modeItemKey(PluginExecutionMode.inProcess),
+            ),
+          );
+          await tester.pumpAndSettle();
+          expect(find.byType(AlertDialog), findsOneWidget);
+          if (then == 'dialog') return;
+          await tester.tap(
+            find.widgetWithText(TextButton, 'Run inside the server'),
+          );
+          if (then == 'write') {
+            await tester.pump();
+            await tester.pump(const Duration(seconds: 1));
+            expect(find.text('Changing how it runs…'), findsOneWidget);
+          } else {
+            await tester.pumpAndSettle();
+            expect(outcome, findsOneWidget);
+          }
+        },
+      );
+    }
 
     auditScreen(
       'a switch on its way',

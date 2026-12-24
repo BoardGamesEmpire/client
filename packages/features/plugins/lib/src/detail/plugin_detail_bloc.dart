@@ -9,30 +9,34 @@ import 'package:plugins/src/access/read_allowed_since.dart';
 import 'package:plugins/src/detail/plugin_detail_event.dart';
 import 'package:plugins/src/detail/plugin_detail_state.dart';
 
-/// Drives a plugin's page (#238): the plugin, and its Server switch.
+/// Drives a plugin's page (#238): the plugin, its Server switch, and a server
+/// admin's choice of execution mode (#1267).
 ///
 /// Nothing is cached. The plugin is read whenever the screen opens, whenever
 /// it comes back into view, and after every change.
 ///
 /// ## A change
 ///
-/// One goes at a time, and is busy until the plugin has been read back, so a
-/// second press sends nothing. A read the screen asks for meanwhile is left
-/// out, and one already out is dropped, as the server may have answered it
-/// before it made the change: the read after the change stands for both.
+/// One goes at a time, a switch or a choice of mode, and is busy until the
+/// plugin has been read back, so a second press sends nothing. A read the
+/// screen asks for meanwhile is left out, and one already out is dropped, as
+/// the server may have answered it before it made the change: the read after
+/// the change stands for both.
 ///
 /// The banner reports what that read says, whether the change answered or its
-/// answer was lost, because a lost answer may have applied. A refusal is
-/// reported as one, and asks `access` again. A 404 or a 410 is the server's
-/// last word: [PluginDetailGone], and nothing is read. If the read after a
-/// change fails, the report waits for the read that brings the plugin back. A
-/// later read that finds the switch other than a report says takes the report
-/// down, so that the banner never contradicts the page.
+/// answer was lost, because a lost answer may have applied. A refusal for the
+/// user's role is reported as one, and asks `access` again; so is a choice of
+/// a mode the plugin's kind can't run in. A 404 or a 410 is the server's last
+/// word: [PluginDetailGone], and nothing is read. If the read after a change
+/// fails, the report waits for the read that brings the plugin back. A later
+/// read that finds the plugin other than a report says takes the report down,
+/// so that the banner never contradicts the page.
 ///
 /// ## Access
 ///
-/// The switch is offered while the caller manages every plugin, as the server
-/// answers it (#456): a key scoped to some plugins can't use it. A refused
+/// The switch and the choice of mode are offered while the caller manages
+/// every plugin, as the server answers it (#456): a key scoped to some plugins
+/// can't use them. A refused
 /// read is [PluginDetailDenied], which reads again once a changed answer
 /// allows read. A read that succeeds while the answer is still unknown asks
 /// `access` again, because the server has just answered this caller.
@@ -50,6 +54,7 @@ class PluginDetailBloc extends Bloc<PluginDetailEvent, PluginDetailState> {
        super(const PluginDetailLoading()) {
     on<PluginDetailLoadRequested>(_onLoadRequested);
     on<PluginDetailSwitchRequested>(_onSwitchRequested);
+    on<PluginDetailModeRequested>(_onModeRequested);
     on<PluginDetailOutcomeDismissed>(_onOutcomeDismissed);
     on<PluginDetailAccessChanged>(_onAccessChanged);
     _accessChanges = access?.changes.listen((_) {
@@ -67,8 +72,13 @@ class PluginDetailBloc extends Bloc<PluginDetailEvent, PluginDetailState> {
   /// succeeds, and again after one fails, is refused or finds it gone.
   InstalledPlugin? _plugin;
 
-  bool _busy = false;
+  /// The change in flight, until the plugin has been read back.
+  PluginDetailWrite? _writing;
   PluginDetailOutcome? _outcome;
+
+  /// The choice of mode the last read had when a report of one was made, which
+  /// that report speaks of.
+  PluginExecutionMode? _reportedMode;
   int _answers = 0;
 
   /// What to report once the plugin is read after a change. Null with no
@@ -87,7 +97,7 @@ class PluginDetailBloc extends Bloc<PluginDetailEvent, PluginDetailState> {
     Emitter<PluginDetailState> emit,
   ) async {
     // The change in flight reads when it is done.
-    if (_busy) return;
+    if (_writing != null) return;
     await _read(emit);
   }
 
@@ -96,10 +106,14 @@ class PluginDetailBloc extends Bloc<PluginDetailEvent, PluginDetailState> {
     Emitter<PluginDetailState> emit,
   ) async {
     final plugin = _plugin;
-    if (plugin == null || _busy || !_mayManage || plugin.enabled == event.on) {
+    if (plugin == null ||
+        _writing != null ||
+        !_mayManage ||
+        plugin.enabled == event.on) {
       return;
     }
     await _change(
+      PluginDetailWrite.serverSwitch,
       () => _remote.setEnabled(_slug, enabled: event.on),
       report: (read) => switch ((event.on, read.enabled)) {
         (true, true) => PluginDetailOutcome.switchedOn,
@@ -111,14 +125,38 @@ class PluginDetailBloc extends Bloc<PluginDetailEvent, PluginDetailState> {
     );
   }
 
+  Future<void> _onModeRequested(
+    PluginDetailModeRequested event,
+    Emitter<PluginDetailState> emit,
+  ) async {
+    final plugin = _plugin;
+    final mode = event.mode;
+    if (plugin == null ||
+        _writing != null ||
+        !_mayManage ||
+        mode == PluginExecutionMode.unknown ||
+        plugin.overrideMode == mode) {
+      return;
+    }
+    await _change(
+      PluginDetailWrite.executionMode,
+      () => _remote.setExecutionMode(_slug, mode),
+      report: (read) => read.overrideMode == mode
+          ? PluginDetailOutcome.modeChanged
+          : PluginDetailOutcome.modeKept,
+      emit: emit,
+    );
+  }
+
   /// Sends one change and settles what it answered, as [PluginDetailBloc]
   /// says under A change. [report] words the plugin read back.
   Future<void> _change(
+    PluginDetailWrite write,
     Future<void> Function() send, {
     required PluginDetailOutcome Function(InstalledPlugin read) report,
     required Emitter<PluginDetailState> emit,
   }) async {
-    _busy = true;
+    _writing = write;
     _readSequence++;
     _emitReady(emit);
     try {
@@ -135,12 +173,21 @@ class PluginDetailBloc extends Bloc<PluginDetailEvent, PluginDetailState> {
       if (!isClosed) _gone(emit);
       return;
     } on Object catch (error, stackTrace) {
-      _logger.warn(
-        'Plugin change failed',
-        error: error,
-        stackTrace: stackTrace,
-      );
-      _report = report;
+      if (error case PluginRefusedException(
+        refusal: PluginRefusal(
+          code: PluginRefusalCode.executionModeUnsupported,
+        ),
+      )) {
+        _report = null;
+        _answer(PluginDetailOutcome.modeUnsupported);
+      } else {
+        _logger.warn(
+          'Plugin change failed',
+          error: error,
+          stackTrace: stackTrace,
+        );
+        _report = report;
+      }
     }
     if (!isClosed) await _read(emit);
   }
@@ -154,10 +201,11 @@ class PluginDetailBloc extends Bloc<PluginDetailEvent, PluginDetailState> {
     try {
       final plugin = await _remote.fetchOne(_slug);
       if (read != _readSequence || isClosed) return;
-      _busy = false;
+      _writing = null;
       _plugin = plugin;
       if (_report case final report?) {
         _report = null;
+        _reportedMode = plugin.overrideMode;
         _answer(report(plugin));
       } else if (_contradicts(_outcome, plugin)) {
         _outcome = null;
@@ -167,7 +215,7 @@ class PluginDetailBloc extends Bloc<PluginDetailEvent, PluginDetailState> {
     } on PluginForbiddenException {
       unawaited(_access?.refresh());
       if (read != _readSequence || isClosed) return;
-      _busy = false;
+      _writing = null;
       _plugin = null;
       _report = null;
       emit(const PluginDetailDenied());
@@ -183,15 +231,15 @@ class PluginDetailBloc extends Bloc<PluginDetailEvent, PluginDetailState> {
     } on Object catch (error, stackTrace) {
       if (read != _readSequence || isClosed) return;
       _logger.warn('Plugin read failed', error: error, stackTrace: stackTrace);
-      _busy = false;
+      _writing = null;
       _plugin = null;
       emit(const PluginDetailFailed());
     }
   }
 
-  /// Whether [outcome] says the switch stands other than [plugin] has it, as
-  /// after someone else has turned it since.
-  static bool _contradicts(
+  /// Whether [outcome] says the plugin stands other than [plugin] has it, as
+  /// after someone else has changed it since.
+  bool _contradicts(
     PluginDetailOutcome? outcome,
     InstalledPlugin plugin,
   ) => switch (outcome) {
@@ -199,11 +247,15 @@ class PluginDetailBloc extends Bloc<PluginDetailEvent, PluginDetailState> {
     PluginDetailOutcome.stayedOn => !plugin.enabled,
     PluginDetailOutcome.switchedOff ||
     PluginDetailOutcome.stayedOff => plugin.enabled,
-    PluginDetailOutcome.refused || null => false,
+    PluginDetailOutcome.modeChanged ||
+    PluginDetailOutcome.modeKept => plugin.overrideMode != _reportedMode,
+    PluginDetailOutcome.modeUnsupported ||
+    PluginDetailOutcome.refused ||
+    null => false,
   };
 
   void _gone(Emitter<PluginDetailState> emit) {
-    _busy = false;
+    _writing = null;
     _plugin = null;
     _report = null;
     _outcome = null;
@@ -246,7 +298,7 @@ class PluginDetailBloc extends Bloc<PluginDetailEvent, PluginDetailState> {
       PluginDetailReady(
         plugin: plugin,
         mayManage: _mayManage,
-        busy: _busy,
+        writing: _writing,
         outcome: _outcome,
         answers: _answers,
       ),

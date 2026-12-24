@@ -14,6 +14,7 @@ import 'package:models/domain.dart';
 InstalledPlugin installedPluginFromJson(Map<String, dynamic> json) {
   final provenance = requireObject(json['provenance'], 'provenance');
   final unit = requireObject(json['unit'], 'unit');
+  final mode = requireObject(json['executionMode'], 'executionMode');
   final pendingUpdate = json['pendingUpdate'] as Map<String, dynamic>?;
   return InstalledPlugin(
     id: json['id'] as String,
@@ -29,6 +30,13 @@ InstalledPlugin installedPluginFromJson(Map<String, dynamic> json) {
       registrySlug: provenance['registrySlug'] as String?,
     ),
     state: PluginUnitState.fromWire(unit['state'] as String),
+    effectiveMode: PluginExecutionMode.fromWire(mode['effective'] as String),
+    requestedMode: _modeOrNull(mode['requested']),
+    overrideMode: _modeOrNull(mode['override']),
+    notRunning: [
+      for (final entry in json['notRunning'] as List? ?? const [])
+        _notRunningFromJson(entry as Map<String, dynamic>),
+    ],
     displayName: json['displayName'] as String?,
     description: json['description'] as String?,
     manifestUnreadable: json['manifestUnreadable'] as bool,
@@ -46,6 +54,16 @@ InstalledPlugin installedPluginFromJson(Map<String, dynamic> json) {
     ],
   );
 }
+
+PluginExecutionMode? _modeOrNull(Object? name) =>
+    name == null ? null : PluginExecutionMode.fromWire(name as String);
+
+PluginNotRunning _notRunningFromJson(Map<String, dynamic> json) =>
+    PluginNotRunning(
+      processRole: PluginProcessRole.fromWire(json['processRole'] as String),
+      code: json['code'] as String,
+      message: json['message'] as String,
+    );
 
 PluginFeature pluginFeatureFromJson(Map<String, dynamic> json) => PluginFeature(
   name: json['name'] as String,

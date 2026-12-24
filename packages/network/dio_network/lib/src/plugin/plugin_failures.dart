@@ -90,6 +90,9 @@ final Map<String, _Worded> _wordedCodes = {
     subject: 'permissionSlug',
   ),
   'PLUGIN_INSTALL_AUTHORITY': _worded(PluginRefusalCode.installAuthority),
+  'PLUGIN_EXECUTION_MODE_UNSUPPORTED': _worded(
+    PluginRefusalCode.executionModeUnsupported,
+  ),
 };
 
 /// The statuses that say nothing about the request, whatever their body says:

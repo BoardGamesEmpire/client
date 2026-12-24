@@ -71,6 +71,35 @@ enum PluginProcessRole {
   };
 }
 
+/// How a plugin's code is run (#1267): inside the server's own process, or in
+/// a child process of the server's. A separate process is not a security
+/// boundary.
+enum PluginExecutionMode {
+  inProcess,
+  separateProcess,
+
+  /// A mode this client does not know.
+  unknown;
+
+  static PluginExecutionMode fromWire(String? name) => switch (name) {
+    'InProcess' => PluginExecutionMode.inProcess,
+    'SeparateProcess' => PluginExecutionMode.separateProcess,
+    _ => PluginExecutionMode.unknown,
+  };
+
+  /// The mode as the server spells it.
+  ///
+  /// [unknown] has none and throws: a client must not send a mode it could not
+  /// read.
+  String get wireName => switch (this) {
+    PluginExecutionMode.inProcess => 'InProcess',
+    PluginExecutionMode.separateProcess => 'SeparateProcess',
+    PluginExecutionMode.unknown => throw StateError(
+      'An unknown execution mode has no wire name',
+    ),
+  };
+}
+
 /// Where a plugin stands for the whole server: the server's own reading of the
 /// Server switch, the permissions agreed to and the settings (#238).
 enum PluginUnitState {

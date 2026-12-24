@@ -141,6 +141,12 @@ Map<String, dynamic> _pluginJson() => {
   'manifestUnreadable': false,
   'version': '1.2.0',
   'enabled': false,
+  'executionMode': {
+    'effective': 'SeparateProcess',
+    'override': null,
+    'requested': null,
+  },
+  'notRunning': <Object>[],
   'uninstalledAt': null,
   'restartRequired': false,
   'restartProcessRoles': <Object>[],

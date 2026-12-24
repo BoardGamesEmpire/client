@@ -1,3 +1,6 @@
+import 'dart:convert';
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:l10n_test_support/l10n_test_support.dart';
 
@@ -26,6 +29,20 @@ void main() {
           'pluginStateUnavailable',
         ]),
       );
+    });
+
+    // A separate process is not a security boundary, and no copy may read as
+    // though it were one (#1267).
+    test('no copy calls a plugin sandboxed, secure or isolated', () {
+      final arb = jsonDecode(
+        File('lib/l10n/intl_en.arb').readAsStringSync(),
+      ) as Map<String, dynamic>;
+      final claims = RegExp('sandbox|secure|isolat', caseSensitive: false);
+
+      expect([
+        for (final MapEntry(:key, :value) in arb.entries)
+          if (!key.startsWith('@') && claims.hasMatch(value as String)) key,
+      ], isEmpty);
     });
 
     test('every template key carries a translator description', () {

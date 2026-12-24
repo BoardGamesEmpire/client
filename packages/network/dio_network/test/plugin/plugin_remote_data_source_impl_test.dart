@@ -11,6 +11,7 @@ const _list = '/api/plugins';
 const _one = '/api/plugins/bgg';
 const _enable = '/api/plugins/bgg/enable';
 const _disable = '/api/plugins/bgg/disable';
+const _mode = '/api/plugins/bgg/execution-mode';
 
 /// An entry as `GET /api/plugins` sends it, with [overrides] on top.
 Map<String, dynamic> _pluginJson([Map<String, dynamic> overrides = const {}]) =>
@@ -125,7 +126,57 @@ void main() {
       expect(plugin.state, PluginUnitState.needsConfiguration);
       expect(plugin.needsServerSettings, isTrue);
       expect(plugin.features, isEmpty);
+      expect(plugin.effectiveMode, PluginExecutionMode.separateProcess);
+      expect(plugin.requestedMode, isNull);
+      expect(plugin.overrideMode, isNull);
+      expect(plugin.notRunning, isEmpty);
       expect(page.meta.total, 1);
+    });
+
+    test('reads how a plugin runs, and why it is not running', () async {
+      server.json(
+        'GET',
+        _list,
+        _pageJson([
+          _pluginJson({
+            'executionMode': {
+              'effective': 'InProcess',
+              'override': 'InProcess',
+              'requested': 'SeparateProcess',
+            },
+            'notRunning': [
+              {
+                'processRole': 'coordinator',
+                'reason': 'SeparateProcessUnavailable',
+                'code': 'PLUGIN_NOT_RUNNING_SEPARATE_PROCESS_UNAVAILABLE',
+                'message': 'Run the server on Node.js 25 or later.',
+              },
+            ],
+          }),
+        ]),
+      );
+
+      final plugin = (await remoteWith().fetchPage()).items.single;
+
+      expect(plugin.effectiveMode, PluginExecutionMode.inProcess);
+      expect(plugin.overrideMode, PluginExecutionMode.inProcess);
+      expect(plugin.requestedMode, PluginExecutionMode.separateProcess);
+      expect(plugin.notRunning, const [
+        PluginNotRunning(
+          processRole: PluginProcessRole.coordinator,
+          code: 'PLUGIN_NOT_RUNNING_SEPARATE_PROCESS_UNAVAILABLE',
+          message: 'Run the server on Node.js 25 or later.',
+        ),
+      ]);
+    });
+
+    test('reads a row that says nothing of what is not running', () async {
+      final row = _pluginJson()..remove('notRunning');
+      server.json('GET', _list, _pageJson([row]));
+
+      final plugin = (await remoteWith().fetchPage()).items.single;
+
+      expect(plugin.notRunning, isEmpty);
     });
 
     test('reads an uninstalled row with nothing staged', () async {
@@ -174,6 +225,14 @@ void main() {
             'scope': 'Galaxy',
             'restartProcessRoles': ['scheduler'],
             'unit': {'state': 'sleeping', 'dormancy': 'dreaming'},
+            'executionMode': {
+              'effective': 'Remote',
+              'override': 'Remote',
+              'requested': 'Remote',
+            },
+            'notRunning': [
+              {'processRole': 'scheduler', 'code': 'NEW', 'message': 'Why.'},
+            ],
           }),
         ]),
       );
@@ -185,6 +244,10 @@ void main() {
       expect(plugin.restartProcessRoles, [PluginProcessRole.unknown]);
       expect(plugin.state, PluginUnitState.unknown);
       expect(plugin.needsServerSettings, isFalse);
+      expect(plugin.effectiveMode, PluginExecutionMode.unknown);
+      expect(plugin.overrideMode, PluginExecutionMode.unknown);
+      expect(plugin.requestedMode, PluginExecutionMode.unknown);
+      expect(plugin.notRunning.single.processRole, PluginProcessRole.unknown);
     });
 
     test('a plugin whose manifest cannot be read is labelled by its '
@@ -470,6 +533,85 @@ void main() {
 
       await expectLater(
         remoteWith().setEnabled('bgg', enabled: false),
+        throwsA(isA<PluginUninstalledException>()),
+      );
+    });
+  });
+
+  group('setExecutionMode', () {
+    for (final (mode, sent) in [
+      (PluginExecutionMode.inProcess, 'InProcess'),
+      (PluginExecutionMode.separateProcess, 'SeparateProcess'),
+      (null, null),
+    ]) {
+      test('patches the mode as $sent, and reads nothing back', () async {
+        // The answer is the plugin's database row, not an inventory entry.
+        server.json('PATCH', _mode, {
+          'message': 'Updated.',
+          'plugin': <String, Object>{},
+        });
+
+        await remoteWith().setExecutionMode('bgg', mode);
+
+        // Sent when null too: the server refuses a body without it.
+        expect(server.requestsTo('PATCH', _mode).single.data, {'mode': sent});
+      });
+    }
+
+    test('a slug with a slash is encoded', () async {
+      const path = '/api/plugins/a%2Fb/execution-mode';
+      server.json('PATCH', path, {'message': 'ok'});
+
+      await remoteWith().setExecutionMode('a/b', null);
+
+      expect(server.requestsTo('PATCH', path), hasLength(1));
+    });
+
+    test('refuses a mode this client does not know before sending', () async {
+      await expectLater(
+        remoteWith().setExecutionMode('bgg', PluginExecutionMode.unknown),
+        throwsArgumentError,
+      );
+      expect(server.requests, isEmpty);
+    });
+
+    test('a mode the category cannot run in is a refusal', () async {
+      server.json(
+        'PATCH',
+        _mode,
+        _refusal(
+          409,
+          code: 'PLUGIN_EXECUTION_MODE_UNSUPPORTED',
+          fields: {'slug': 'bgg', 'category': 'StorageDriver'},
+        ),
+        status: 409,
+      );
+
+      await expectLater(
+        remoteWith().setExecutionMode(
+          'bgg',
+          PluginExecutionMode.separateProcess,
+        ),
+        throwsA(
+          isA<PluginRefusedException>().having(
+            (e) => e.refusal.code,
+            'code',
+            PluginRefusalCode.executionModeUnsupported,
+          ),
+        ),
+      );
+    });
+
+    test('a 410 says the plugin was uninstalled', () async {
+      server.json(
+        'PATCH',
+        _mode,
+        _refusal(410, code: 'PLUGIN_LIFECYCLE_TOMBSTONED'),
+        status: 410,
+      );
+
+      await expectLater(
+        remoteWith().setExecutionMode('bgg', null),
         throwsA(isA<PluginUninstalledException>()),
       );
     });
