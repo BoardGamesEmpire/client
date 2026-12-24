@@ -38,6 +38,7 @@ final class DataGatewayDetailReady extends DataGatewayDetailState {
     this.busy,
     this.interviewWaiting = false,
     this.outcome,
+    this.failure,
   });
 
   final DataGateway gateway;
@@ -59,6 +60,10 @@ final class DataGatewayDetailReady extends DataGatewayDetailState {
   /// the last outcome down when it answers.
   final DataGatewayDetailOutcome? outcome;
 
+  /// The cause the server named for the failure [outcome] reports, or null
+  /// (#962).
+  final DataGatewayCallFailure? failure;
+
   @override
   List<Object?> get props => [
     gateway,
@@ -66,6 +71,7 @@ final class DataGatewayDetailReady extends DataGatewayDetailState {
     busy,
     interviewWaiting,
     outcome,
+    failure,
   ];
 }
 
@@ -100,6 +106,10 @@ enum DataGatewayDetailOutcome {
   /// Since #456 a refusal takes nothing away by itself: it asks the caller's
   /// access again, and the controls follow that answer.
   refused,
+
+  /// The server refused the change because the DataGateway is a plugin's
+  /// (#962).
+  pluginRow,
 }
 
 /// The names to show a switch for: the union of what [gateway] declares and

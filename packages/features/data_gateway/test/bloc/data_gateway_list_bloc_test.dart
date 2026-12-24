@@ -46,6 +46,77 @@ void main() {
     outcome: outcome,
   );
 
+  group("a plugin's row (#962)", () {
+    final plugin = pluginGateway('dg_2', name: 'Steam');
+
+    blocTest<DataGatewayListBloc, DataGatewayListState>(
+      'carries the cause the server named for a failed connect',
+      setUp: () => remote
+        ..listing([plugin])
+        ..onConnect = (_) async => changed(
+          plugin,
+          attempted: DataGatewayConnectionAction.connect,
+          succeeded: false,
+          failure: DataGatewayCallFailure.pluginNotLoaded,
+        ),
+      build: build,
+      act: (bloc) async {
+        bloc.add(const DataGatewayListLoadRequested());
+        await pumpEventQueue();
+        bloc.add(
+          const DataGatewayListActionRequested(
+            DataGatewayRowAction.connect,
+            'dg_2',
+          ),
+        );
+      },
+      skip: 3,
+      expect: () => [
+        ready(
+          [plugin],
+          outcome: const DataGatewayListOutcome(
+            action: DataGatewayRowAction.connect,
+            result: DataGatewayActionResult.attemptFailed,
+            failure: DataGatewayCallFailure.pluginNotLoaded,
+            name: 'Steam',
+          ),
+        ),
+      ],
+    );
+
+    blocTest<DataGatewayListBloc, DataGatewayListState>(
+      "keeps the row the server refuses to delete as a plugin's",
+      setUp: () => remote
+        ..listing([plugin])
+        ..onDelete = (_) async => throw const DataGatewayPluginRowException(
+          'plugin row',
+          statusCode: 409,
+        ),
+      build: build,
+      act: (bloc) async {
+        bloc.add(const DataGatewayListLoadRequested());
+        await pumpEventQueue();
+        bloc.add(
+          const DataGatewayListActionRequested(
+            DataGatewayRowAction.delete,
+            'dg_2',
+          ),
+        );
+      },
+      skip: 3,
+      expect: () => [
+        ready(
+          [plugin],
+          outcome: const DataGatewayListOutcome(
+            action: DataGatewayRowAction.delete,
+            result: DataGatewayActionResult.pluginRow,
+            name: 'Steam',
+          ),
+        ),
+      ],
+    );
+  });
+
   group('loading', () {
     blocTest<DataGatewayListBloc, DataGatewayListState>(
       'shows every DataGateway the server lists',

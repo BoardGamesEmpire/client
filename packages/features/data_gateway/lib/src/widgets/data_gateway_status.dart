@@ -26,6 +26,26 @@ String dataGatewayInterviewFailureLabel(
     l10n.dataGatewayInterviewFailureUnknown,
 };
 
+/// What to say of a connect or an interview the server named a cause for, when
+/// [failure] is one an admin can act on (#962), or null when it names none this
+/// client knows, which leaves the caller's own words for the outcome.
+///
+/// A function for the reason [dataGatewayInterviewFailureLabel] is one: the
+/// list and a DataGateway's own page say it in the same words.
+String? dataGatewayCallFailureMessage(
+  DataGatewayLocalizations l10n,
+  DataGatewayCallFailure? failure,
+  String name,
+) => switch (failure) {
+  DataGatewayCallFailure.pluginNotServed => l10n.dataGatewayPluginNotServed(
+    name,
+  ),
+  DataGatewayCallFailure.pluginNotLoaded => l10n.dataGatewayPluginNotLoaded(
+    name,
+  ),
+  DataGatewayCallFailure.unknown || null => null,
+};
+
 /// The icon and color of an interview's current failure, wherever a screen
 /// reports it, so that one failure never reads as two severities (#457).
 ///

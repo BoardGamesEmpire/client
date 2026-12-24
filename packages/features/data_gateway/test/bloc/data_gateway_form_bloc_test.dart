@@ -295,6 +295,115 @@ void main() {
     );
   });
 
+  group("a plugin's DataGateway (#962)", () {
+    final plugin = pluginGateway(
+      'dg_1',
+      name: 'Steam',
+      description: 'The Steam catalogue',
+    );
+
+    DataGatewayFormEditing open({
+      bool submitting = false,
+      DataGatewayFormFailure? failure,
+    }) => DataGatewayFormEditing(
+      original: plugin,
+      submitting: submitting,
+      maySave: true,
+      accessKnown: true,
+      failure: failure,
+    );
+
+    Future<void> submitDetails(
+      DataGatewayFormBloc bloc, {
+      required String name,
+    }) async {
+      bloc.add(const DataGatewayFormStarted());
+      await pumpEventQueue();
+      bloc.add(
+        DataGatewayFormDetailsSubmitted(
+          name: name,
+          description: 'The Steam catalogue',
+        ),
+      );
+    }
+
+    blocTest<DataGatewayFormBloc, DataGatewayFormState>(
+      'sends the changed name alone',
+      setUp: () => remote
+        ..onFetchOne = ((_) async => plugin)
+        ..onUpdate = (_, changes) async {
+          expect(changes, const DataGatewayChanges(name: 'Steam 2'));
+          return changed(plugin);
+        },
+      build: () => editing('dg_1'),
+      act: (bloc) => submitDetails(bloc, name: 'Steam 2'),
+      skip: 2,
+      expect: () => [
+        open(submitting: true),
+        DataGatewayFormSaved(result: changed(plugin), created: false),
+      ],
+    );
+
+    blocTest<DataGatewayFormBloc, DataGatewayFormState>(
+      'sends nothing when nothing changed',
+      setUp: () => remote.onFetchOne = (_) async => plugin,
+      build: () => editing('dg_1'),
+      act: (bloc) => submitDetails(bloc, name: 'Steam'),
+      skip: 2,
+      expect: () => [open(failure: DataGatewayFormFailure.nothingChanged)],
+      verify: (_) => expect(remote.calls, ['fetchOne(dg_1)']),
+    );
+
+    blocTest<DataGatewayFormBloc, DataGatewayFormState>(
+      'a save with no answer reads as saved when the row holds the name (#566)',
+      setUp: () {
+        var reads = 0;
+        remote
+          ..onFetchOne = ((_) async =>
+              reads++ == 0 ? plugin : plugin.copyWith(name: 'Steam 2'))
+          ..onUpdate = (_, _) async => throw unreachable();
+      },
+      build: () => editing('dg_1'),
+      act: (bloc) => submitDetails(bloc, name: 'Steam 2'),
+      skip: 3,
+      expect: () => [
+        DataGatewayFormSaved(
+          result: DataGatewayChangeResult(
+            dataGateway: plugin.copyWith(name: 'Steam 2'),
+          ),
+          created: false,
+        ),
+      ],
+    );
+
+    test("a lost add isn't found in a plugin's row of the same name", () async {
+      // Given the auth type an add sends, so that only its plugin tells the
+      // row apart from the one the add made.
+      final sameName = pluginGateway(
+        'dg_2',
+        name: 'BGG',
+      ).copyWith(authType: DataGatewayAuthType.none);
+      remote
+        ..onCreate = ((_) async => throw unreachable())
+        ..listing([sameName, bgg]);
+      final bloc = creating();
+      addTearDown(bloc.close);
+
+      bloc.add(const DataGatewayFormStarted());
+      await pumpEventQueue();
+      bloc.add(const DataGatewayFormSubmitted(input));
+      await pumpEventQueue();
+
+      expect(
+        bloc.state,
+        DataGatewayFormSaved(
+          result: DataGatewayChangeResult(dataGateway: bgg),
+          created: true,
+        ),
+      );
+    });
+  });
+
   group('a save with no answer (#566)', () {
     const noAnswers = <int?>[null, 502, 503, 504];
 

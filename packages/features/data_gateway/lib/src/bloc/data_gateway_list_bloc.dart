@@ -190,7 +190,7 @@ class DataGatewayListBloc
     _emitReady(emit);
     final answeredBefore = _readAnswered;
 
-    final (after, result) = await _attempt(event.action, row);
+    final (after, result, failure) = await _attempt(event.action, row);
 
     // Settled against the rows as they are now, not as they were when the
     // action started: a reload or another row's action may have landed. A
@@ -208,6 +208,7 @@ class DataGatewayListBloc
     _outcome = DataGatewayListOutcome(
       action: event.action,
       result: result,
+      failure: failure,
       name: row.name,
     );
     _emitReady(emit);
@@ -226,13 +227,17 @@ class DataGatewayListBloc
     DataGatewayActionResult.done ||
     DataGatewayActionResult.attemptFailed ||
     DataGatewayActionResult.gone => true,
-    DataGatewayActionResult.refused || DataGatewayActionResult.failed => false,
+    DataGatewayActionResult.refused ||
+    DataGatewayActionResult.failed ||
+    DataGatewayActionResult.pluginRow => false,
   };
 
-  /// Runs [action] on [row]. Answers with the row as the server left it and
-  /// how the action ended. The row is null when it is gone, and when the
-  /// action failed or was refused, which says nothing about it. Never throws.
-  Future<(DataGateway?, DataGatewayActionResult)> _attempt(
+  /// Runs [action] on [row]. Answers with the row as the server left it, how
+  /// the action ended and the cause the server named for a failed attempt. The
+  /// row is null when it is gone, and when the action failed or was refused,
+  /// which says nothing about it. Never throws.
+  Future<(DataGateway?, DataGatewayActionResult, DataGatewayCallFailure?)>
+  _attempt(
     DataGatewayRowAction action,
     DataGateway row,
   ) async {
@@ -246,26 +251,33 @@ class DataGatewayListBloc
         // A delete is done once the row is gone. Its disconnect attempt is
         // the server tidying up, and the registry drops the DataGateway on
         // the delete's own config event either way.
-        DataGatewayRowAction.delete => (null, DataGatewayActionResult.done),
+        DataGatewayRowAction.delete => (
+          null,
+          DataGatewayActionResult.done,
+          null,
+        ),
         DataGatewayRowAction.connect || DataGatewayRowAction.disconnect => (
           answer.dataGateway,
           answer.connectionAttempt?.succeeded == false
               ? DataGatewayActionResult.attemptFailed
               : DataGatewayActionResult.done,
+          answer.connectionAttempt?.failure,
         ),
       };
     } on DataGatewayForbiddenException {
       unawaited(_access?.refresh());
-      return (null, DataGatewayActionResult.refused);
+      return (null, DataGatewayActionResult.refused, null);
     } on DataGatewayNotFoundException {
-      return (null, DataGatewayActionResult.gone);
+      return (null, DataGatewayActionResult.gone, null);
+    } on DataGatewayPluginRowException {
+      return (null, DataGatewayActionResult.pluginRow, null);
     } on Object catch (error, stackTrace) {
       _logger.warn(
         'DataGateway ${action.name} failed',
         error: error,
         stackTrace: stackTrace,
       );
-      return (null, DataGatewayActionResult.failed);
+      return (null, DataGatewayActionResult.failed, null);
     }
   }
 

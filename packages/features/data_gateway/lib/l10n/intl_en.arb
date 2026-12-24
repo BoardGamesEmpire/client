@@ -837,5 +837,43 @@
         "example": "Czech"
       }
     }
+  },
+  "dataGatewayFromPlugin": "Comes from a plugin",
+  "@dataGatewayFromPlugin": {
+    "description": "Line on a data gateway row, in place of its address, saying that a plugin installed on the server provides it, so it has no address."
+  },
+  "dataGatewayFromPluginNote": "This data gateway comes from a plugin, so it has no address to edit and can't be deleted here.",
+  "@dataGatewayFromPluginNote": {
+    "description": "Note on the page and the edit form of a data gateway that a plugin provides. It has no address or port, and only removing the plugin removes it."
+  },
+  "dataGatewayPluginNotServed": "{name}'s plugin is switched off or isn't available on this server. Switch the plugin on, or install it again.",
+  "@dataGatewayPluginNotServed": {
+    "description": "Banner after a connect or interview of a plugin's data gateway that did not work because its plugin is switched off, uninstalled or failed to load. {name} is the data gateway's name.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "BoardGameGeek"
+      }
+    }
+  },
+  "dataGatewayPluginNotLoaded": "The server hasn't loaded {name}'s plugin yet. If the plugin needs settings, those have to be saved first. Then restart the server's coordinator process and try again.",
+  "@dataGatewayPluginNotLoaded": {
+    "description": "Banner after a connect or interview of a plugin's data gateway that did not work because the server has not loaded its plugin yet. A plugin whose settings need attention is not loaded by a restart alone, so those are saved first. {name} is the data gateway's name. The coordinator is the server process that talks to data gateways.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "BoardGameGeek"
+      }
+    }
+  },
+  "dataGatewayPluginRowRefused": "{name} comes from a plugin, so it can't be deleted and its address can't be changed.",
+  "@dataGatewayPluginRowRefused": {
+    "description": "Banner when the server refused to delete a data gateway, or change its address, because a plugin provides it. {name} is the data gateway's name.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "BoardGameGeek"
+      }
+    }
   }
 }

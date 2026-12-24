@@ -99,6 +99,51 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  group("editing a plugin's DataGateway (#962)", () {
+    final plugin = pluginGateway(
+      'dg_1',
+      name: 'Steam',
+      description: 'The Steam catalogue',
+    );
+
+    testWidgets('has a name, a description and the note, and no address or '
+        'port', (tester) async {
+      remote.onFetchOne = (_) async => plugin;
+
+      await pumpForm(tester, editingId: 'dg_1');
+
+      expect(find.byKey(DataGatewayForm.nameFieldKey), findsOneWidget);
+      expect(find.byKey(DataGatewayForm.descriptionFieldKey), findsOneWidget);
+      expect(find.byKey(DataGatewayForm.addressFieldKey), findsNothing);
+      expect(find.byKey(DataGatewayForm.portFieldKey), findsNothing);
+      expect(
+        find.text(
+          'This data gateway comes from a plugin, so it has no address to edit '
+          "and can't be deleted here.",
+        ),
+        findsOneWidget,
+      );
+      expect(find.textContaining('credentials'), findsNothing);
+    });
+
+    testWidgets('saving a new name sends the name alone', (tester) async {
+      DataGatewayChanges? sent;
+      remote
+        ..onFetchOne = ((_) async => plugin)
+        ..onUpdate = (_, changes) async {
+          sent = changes;
+          return changed(plugin.copyWith(name: 'Steam 2'));
+        };
+      await pumpForm(tester, editingId: 'dg_1');
+
+      await enter(tester, DataGatewayForm.nameFieldKey, 'Steam 2');
+      await submit(tester);
+
+      expect(sent, const DataGatewayChanges(name: 'Steam 2'));
+      expect(doneCount, 1);
+    });
+  });
+
   group('adding', () {
     testWidgets('has no credentials field, and says why (#41)', (tester) async {
       await pumpForm(tester);
@@ -1589,6 +1634,22 @@ void main() {
       pump: edit((_) async => bgg),
       arrange: (tester) async {
         expect(find.text('bgg.internal'), findsOneWidget);
+        expect(find.byKey(DataGatewayForm.submitKey), findsOneWidget);
+      },
+    );
+
+    // A plugin's DataGateway has no address or port to edit (#962).
+    auditScreen(
+      "editing a plugin's DataGateway",
+      pump: edit(
+        (_) async => pluginGateway(
+          'dg_1',
+          name: 'Steam',
+          description: 'The Steam catalogue',
+        ),
+      ),
+      arrange: (tester) async {
+        expect(find.byKey(DataGatewayForm.addressFieldKey), findsNothing);
         expect(find.byKey(DataGatewayForm.submitKey), findsOneWidget);
       },
     );

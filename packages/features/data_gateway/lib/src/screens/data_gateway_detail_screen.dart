@@ -21,7 +21,8 @@ import 'package:ui_tokens/ui_tokens.dart';
 ///
 /// Decoupled from DI like the list screen: the caller resolves the per-server
 /// [DataGatewayRemoteDataSource] and the session's [CallerAccessRepository].
-/// The screen takes an id rather than a row, and reads the row itself.
+/// The screen takes an id rather than a row, and reads the row itself. A
+/// plugin's DataGateway says where it comes from under its name (#962).
 ///
 /// The row and the worklist are read again whenever the screen comes back into
 /// view, and from the refresh control. [DataGatewayDetailBloc] and
@@ -359,6 +360,7 @@ class _DataGatewayDetailViewState extends State<_DataGatewayDetailView> {
                     ) =>
                       [
                         _NameHeading(name: gateway.name),
+                        if (gateway.isFromPlugin) const _FromPluginNote(),
                         _StatusSection(gateway: gateway),
                         Focus(
                           focusNode: _controls,
@@ -457,6 +459,24 @@ class _NameHeading extends StatelessWidget {
         style: Theme.of(context).textTheme.headlineSmall,
       ),
     ),
+  );
+}
+
+/// That a plugin provides the DataGateway, so it has no address and can't be
+/// deleted (#962).
+class _FromPluginNote extends StatelessWidget {
+  const _FromPluginNote();
+
+  @override
+  Widget build(BuildContext context) => _Section(
+    children: [
+      BgeInlineBanner(
+        message: DataGatewayLocalizations.of(context).dataGatewayFromPluginNote,
+        // Standing context, not news: nothing to announce on arrival.
+        announce: false,
+        reveal: false,
+      ),
+    ],
   );
 }
 
@@ -990,11 +1010,19 @@ class _OutcomeFooterState extends State<_OutcomeFooter> {
 
   @override
   Widget build(BuildContext context) {
-    final (shown, own) = context
-        .select<DataGatewayDetailBloc, (bool, DataGatewayDetailOutcome?)>(
+    final (shown, own, failure, name) = context
+        .select<
+          DataGatewayDetailBloc,
+          (bool, DataGatewayDetailOutcome?, DataGatewayCallFailure?, String)
+        >(
           (bloc) => switch (bloc.state) {
-            DataGatewayDetailReady(:final outcome) => (true, outcome),
-            _ => (false, null),
+            DataGatewayDetailReady(
+              :final outcome,
+              :final failure,
+              :final gateway,
+            ) =>
+              (true, outcome, failure, gateway.name),
+            _ => (false, null, null, ''),
           },
         );
     final links = context.select<LanguageLinkListBloc, LanguageLinkOutcome?>(
@@ -1040,6 +1068,8 @@ class _OutcomeFooterState extends State<_OutcomeFooter> {
                       key: ValueKey('own $_ownAnswers'),
                       child: _OwnOutcomeBanner(
                         outcome: own,
+                        failure: failure,
+                        name: name,
                         dismissFocus: _dismiss,
                       ),
                     ),
@@ -1061,9 +1091,20 @@ class _OutcomeFooterState extends State<_OutcomeFooter> {
 
 /// What the last action on the DataGateway itself answered.
 class _OwnOutcomeBanner extends StatelessWidget {
-  const _OwnOutcomeBanner({required this.outcome, required this.dismissFocus});
+  const _OwnOutcomeBanner({
+    required this.outcome,
+    required this.failure,
+    required this.name,
+    required this.dismissFocus,
+  });
 
   final DataGatewayDetailOutcome outcome;
+
+  /// The cause the server named for a failed [outcome] (#962).
+  final DataGatewayCallFailure? failure;
+
+  /// The DataGateway's name, for the words that say it.
+  final String name;
 
   /// For the Dismiss, which takes focus from a control that goes while the
   /// banner shows.
@@ -1080,7 +1121,8 @@ class _OwnOutcomeBanner extends StatelessWidget {
       ),
       DataGatewayDetailOutcome.interviewFailed => (
         BgeBannerTone.warning,
-        l10n.dataGatewayOutcomeInterviewFailed,
+        dataGatewayCallFailureMessage(l10n, failure, name) ??
+            l10n.dataGatewayOutcomeInterviewFailed,
       ),
       DataGatewayDetailOutcome.interviewUnknown => (
         BgeBannerTone.info,
@@ -1101,6 +1143,10 @@ class _OwnOutcomeBanner extends StatelessWidget {
       DataGatewayDetailOutcome.refused => (
         BgeBannerTone.info,
         l10n.dataGatewayChangeRefused,
+      ),
+      DataGatewayDetailOutcome.pluginRow => (
+        BgeBannerTone.info,
+        l10n.dataGatewayPluginRowRefused(name),
       ),
     };
 

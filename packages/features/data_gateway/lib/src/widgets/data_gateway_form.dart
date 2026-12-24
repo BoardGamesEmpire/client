@@ -19,6 +19,9 @@ import 'package:ui_tokens/ui_tokens.dart';
 /// trimmed, validated values. For an edit, [initial] fills the fields; which
 /// of them changed is the caller's question, not the form's.
 ///
+/// A plugin's DataGateway has no address or port (#962), so an edit of one has
+/// no field for either, says why, and hands [onSubmitDetails] the rest.
+///
 /// When [maySave] is false the fields are read-only and the submit goes. Once
 /// [accessKnown] says the caller's access has answered, the reason takes its
 /// place: the user's role may not change DataGateways. While it has not,
@@ -28,6 +31,7 @@ import 'package:ui_tokens/ui_tokens.dart';
 class DataGatewayForm extends StatefulWidget {
   const DataGatewayForm({
     required this.onSubmit,
+    required this.onSubmitDetails,
     required this.submitLabel,
     required this.maySave,
     required this.accessKnown,
@@ -46,6 +50,12 @@ class DataGatewayForm extends StatefulWidget {
   static const Key refusedKey = Key('data_gateway_form.refused');
 
   final void Function(DataGatewayInput input) onSubmit;
+
+  /// An edit of a plugin's DataGateway, which has no address or port to send.
+  /// The description is empty when the field was left blank.
+  final void Function({required String name, required String description})
+  onSubmitDetails;
+
   final String submitLabel;
   final DataGateway? initial;
   final bool submitting;
@@ -68,19 +78,25 @@ class DataGatewayForm extends StatefulWidget {
 class _DataGatewayFormState extends State<DataGatewayForm> {
   static const String _portError = 'port';
 
+  /// Whether the row being edited is a plugin's, which the fields are built
+  /// for once, with the [FormGroup].
+  late final bool _fromPlugin = widget.initial?.isFromPlugin ?? false;
+
   late final FormGroup _form = FormGroup({
     'name': FormControl<String>(
       value: widget.initial?.name,
       validators: [Validators.required],
     ),
-    'address': FormControl<String>(
-      value: widget.initial?.connectionUrl,
-      validators: [Validators.required],
-    ),
-    'port': FormControl<String>(
-      value: widget.initial?.connectionPort.toString(),
-      validators: [Validators.delegate(_validPort)],
-    ),
+    if (!_fromPlugin) ...{
+      'address': FormControl<String>(
+        value: widget.initial?.connectionUrl,
+        validators: [Validators.required],
+      ),
+      'port': FormControl<String>(
+        value: widget.initial?.connectionPort?.toString(),
+        validators: [Validators.delegate(_validPort)],
+      ),
+    },
     'description': FormControl<String>(value: widget.initial?.description),
   });
 
@@ -166,6 +182,10 @@ class _DataGatewayFormState extends State<DataGatewayForm> {
       return;
     }
     final description = _text('description');
+    if (_fromPlugin) {
+      widget.onSubmitDetails(name: _text('name'), description: description);
+      return;
+    }
     widget.onSubmit(
       DataGatewayInput(
         name: _text('name'),
@@ -197,34 +217,36 @@ class _DataGatewayFormState extends State<DataGatewayForm> {
                   l10n.dataGatewayFormNameRequired,
             },
           ),
-          const BgeGap.md(),
-          BgeTextField(
-            key: DataGatewayForm.addressFieldKey,
-            formControlName: 'address',
-            label: l10n.dataGatewayFormAddressLabel,
-            helper: l10n.dataGatewayFormAddressHelper,
-            keyboardType: TextInputType.url,
-            autocorrect: false,
-            enableSuggestions: false,
-            readOnly: readOnly,
-            validationMessages: {
-              ValidationMessage.required: (_) =>
-                  l10n.dataGatewayFormAddressRequired,
-            },
-          ),
-          const BgeGap.md(),
-          BgeTextField(
-            key: DataGatewayForm.portFieldKey,
-            formControlName: 'port',
-            label: l10n.dataGatewayFormPortLabel,
-            keyboardType: TextInputType.number,
-            autocorrect: false,
-            enableSuggestions: false,
-            readOnly: readOnly,
-            validationMessages: {
-              _portError: (_) => l10n.dataGatewayFormPortInvalid,
-            },
-          ),
+          if (!_fromPlugin) ...[
+            const BgeGap.md(),
+            BgeTextField(
+              key: DataGatewayForm.addressFieldKey,
+              formControlName: 'address',
+              label: l10n.dataGatewayFormAddressLabel,
+              helper: l10n.dataGatewayFormAddressHelper,
+              keyboardType: TextInputType.url,
+              autocorrect: false,
+              enableSuggestions: false,
+              readOnly: readOnly,
+              validationMessages: {
+                ValidationMessage.required: (_) =>
+                    l10n.dataGatewayFormAddressRequired,
+              },
+            ),
+            const BgeGap.md(),
+            BgeTextField(
+              key: DataGatewayForm.portFieldKey,
+              formControlName: 'port',
+              label: l10n.dataGatewayFormPortLabel,
+              keyboardType: TextInputType.number,
+              autocorrect: false,
+              enableSuggestions: false,
+              readOnly: readOnly,
+              validationMessages: {
+                _portError: (_) => l10n.dataGatewayFormPortInvalid,
+              },
+            ),
+          ],
           const BgeGap.md(),
           BgeTextField(
             key: DataGatewayForm.descriptionFieldKey,
@@ -241,14 +263,18 @@ class _DataGatewayFormState extends State<DataGatewayForm> {
             // A row created elsewhere with another auth type keeps it: an edit
             // sends only the fields that changed, and the auth type is not
             // one of them. So the note must not claim it has no credentials.
-            message: switch (widget.initial?.authType ??
-                DataGatewayAuthType.none) {
-              DataGatewayAuthType.none => l10n.dataGatewayFormNoCredentials,
-              DataGatewayAuthType.bearer ||
-              DataGatewayAuthType.mutualTls ||
-              DataGatewayAuthType.unknown =>
-                l10n.dataGatewayFormKeepsCredentials,
-            },
+            // A plugin's row has no auth type, and says where it comes from.
+            message: _fromPlugin
+                ? l10n.dataGatewayFromPluginNote
+                : switch (widget.initial?.authType ??
+                      DataGatewayAuthType.none) {
+                    DataGatewayAuthType.none =>
+                      l10n.dataGatewayFormNoCredentials,
+                    DataGatewayAuthType.bearer ||
+                    DataGatewayAuthType.mutualTls ||
+                    DataGatewayAuthType.unknown =>
+                      l10n.dataGatewayFormKeepsCredentials,
+                  },
             // Standing context, not news: nothing to announce on arrival.
             announce: false,
             reveal: false,

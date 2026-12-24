@@ -15,6 +15,7 @@ export 'src/domain/common/language_tag_ref.dart';
 export 'src/domain/common/reach.dart';
 export 'src/domain/data_gateway/data_gateway.dart';
 export 'src/domain/data_gateway/data_gateway_auth_type.dart';
+export 'src/domain/data_gateway/data_gateway_call_failure.dart';
 export 'src/domain/data_gateway/data_gateway_change_result.dart';
 export 'src/domain/data_gateway/data_gateway_input.dart';
 export 'src/domain/data_gateway/data_gateway_interview.dart';

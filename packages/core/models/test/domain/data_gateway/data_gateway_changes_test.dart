@@ -12,6 +12,78 @@ void main() {
     description: 'The BGG bridge',
   );
 
+  // A plugin's row has no address, port or auth type (#962).
+  const pluginRow = DataGateway(
+    id: 'dg_2',
+    name: 'Steam',
+    connectionUrl: null,
+    connectionPort: null,
+    enabled: true,
+    authType: null,
+    pluginId: 'p1',
+    description: 'The Steam plugin',
+  );
+
+  group("a plugin's row (#962)", () {
+    test('is told apart by its plugin', () {
+      expect(pluginRow.isFromPlugin, isTrue);
+      expect(row.isFromPlugin, isFalse);
+    });
+
+    test('cannot be diffed against the add and edit values: its missing '
+        'address would read as one to send', () {
+      expect(
+        () => DataGatewayChanges.between(
+          pluginRow,
+          const DataGatewayInput(
+            name: 'Steam',
+            connectionUrl: 'steam.internal',
+            connectionPort: 50051,
+          ),
+        ),
+        throwsArgumentError,
+      );
+    });
+
+    test('holds no address or port that was set, and holds a name', () {
+      expect(
+        const DataGatewayChanges(connectionUrl: 'x').heldBy(pluginRow),
+        isFalse,
+      );
+      expect(
+        const DataGatewayChanges(connectionPort: 50051).heldBy(pluginRow),
+        isFalse,
+      );
+      expect(
+        DataGatewayChanges(name: pluginRow.name).heldBy(pluginRow),
+        isTrue,
+      );
+    });
+
+    test('detailsBetween changes only the name and description', () {
+      expect(
+        DataGatewayChanges.detailsBetween(
+          pluginRow,
+          name: 'Steam 2',
+          description: '',
+        ),
+        const DataGatewayChanges(name: 'Steam 2', description: ''),
+      );
+      // Compared trimmed, as `between` reads the row.
+      expect(
+        DataGatewayChanges.detailsBetween(
+          pluginRow.copyWith(
+            name: ' Steam ',
+            description: 'The Steam plugin ',
+          ),
+          name: 'Steam',
+          description: 'The Steam plugin',
+        ).isEmpty,
+        isTrue,
+      );
+    });
+  });
+
   group('DataGatewayChanges.heldBy', () {
     test('compares only what was changed, trimmed, and an empty description '
         'matches none (#566)', () {

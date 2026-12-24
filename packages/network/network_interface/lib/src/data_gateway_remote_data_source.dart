@@ -35,7 +35,13 @@ import 'package:network_interface/src/paginated_result.dart';
 /// with `success: false` in its response. That is a
 /// [DataGatewayConnectionAttempt] that did not succeed, not an exception. An
 /// [interview] it could not complete answers the same way, as a
-/// [DataGatewayInterviewResult] that did not succeed.
+/// [DataGatewayInterviewResult] that did not succeed. Where the server names a
+/// cause an admin can fix, the attempt or result carries it as a
+/// [DataGatewayCallFailure] (#962).
+///
+/// A plugin's DataGateway ([DataGateway.isFromPlugin]) is listed with the
+/// others. It has no address, port or auth type, it can't be deleted, and an
+/// update to it may not name a connection field (#962).
 ///
 /// A response row carries no stored credentials since backend#753, only
 /// `hasAuthParameters`. Implementations must not read even that;
@@ -71,10 +77,16 @@ import 'package:network_interface/src/paginated_result.dart';
 ///   it cannot be a name clash: [interview], which answers it for a DataGateway
 ///   that is disabled, and [acceptLanguageLink], which answers it for a link
 ///   that cannot be accepted, are the ones known to.
+/// - [DataGatewayPluginRowException]: a 409
+///   `DATA_GATEWAY_PLUGIN_ROW_DELETE` from [delete], or a 422
+///   `DATA_GATEWAY_PLUGIN_CONNECTION_FIELDS` from [update], each carrying the
+///   envelope (#962). Both refuse a plugin's row.
 /// - [DataGatewayPermanentException]: any other 4xx the transient rule below
 ///   leaves out (a 400 carrying the envelope for a value the server rejects,
 ///   mostly, such as the tag [linkLanguageLink] names not existing), and a 2xx
-///   whose body cannot be read as the contract above.
+///   whose body cannot be read as the contract above. A 422
+///   `DATA_GATEWAY_CONNECTION_FIELD_REQUIRED`, for a remote DataGateway's
+///   address or port cleared, is one of these: the forms require both.
 /// - [DataGatewayTimedOutException]: no answer to an [interview] in time. The
 ///   server may keep interviewing after the caller gives up, so this says
 ///   nothing about the outcome. Outside a browser, an [interview] that could
@@ -120,7 +132,8 @@ abstract class DataGatewayRemoteDataSource {
   /// Creates a DataGateway with the "None" auth type and no credentials (#41).
   ///
   /// It is created enabled, the server's default, so the server tries to
-  /// connect to it before answering; the result carries that attempt.
+  /// connect to it before answering; the result carries that attempt. That
+  /// takes a first interview, so this waits as long as [interview] does.
   Future<DataGatewayChangeResult> create(DataGatewayInput input);
 
   /// Sends [changes] alone. Throws [ArgumentError] when it is empty, because
@@ -150,6 +163,9 @@ abstract class DataGatewayRemoteDataSource {
   Future<DataGatewayChangeResult> delete(String id);
 
   /// Enables the DataGateway and tries to connect to it.
+  ///
+  /// The server interviews a plugin's DataGateway each time, and a remote one
+  /// it hasn't interviewed yet, so this waits as long as [interview] does.
   Future<DataGatewayChangeResult> connect(String id);
 
   /// Disables the DataGateway and tries to disconnect from it.
@@ -278,6 +294,16 @@ final class DataGatewayConflictException extends DataGatewayRemoteException {
 /// The server refused the request, and sending it again will not change that.
 final class DataGatewayPermanentException extends DataGatewayRemoteException {
   const DataGatewayPermanentException(
+    super.message, {
+    super.statusCode,
+    super.cause,
+  });
+}
+
+/// The server refused the request because the DataGateway is a plugin's: it
+/// can't be deleted, and it has no connection fields to change (#962).
+final class DataGatewayPluginRowException extends DataGatewayRemoteException {
+  const DataGatewayPluginRowException(
     super.message, {
     super.statusCode,
     super.cause,

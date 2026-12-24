@@ -42,14 +42,22 @@ abstract class DataGateway with _$DataGateway {
     /// Unique across the server's live DataGateways.
     required String name,
 
-    /// The host the server dials. Not validated as a URL by the backend.
-    required String connectionUrl,
+    /// The host the server dials. Not validated as a URL by the backend. Null
+    /// for a plugin's DataGateway.
+    required String? connectionUrl,
 
-    /// 1–65535.
-    required int connectionPort,
+    /// 1–65535. Null for a plugin's DataGateway.
+    required int? connectionPort,
     required bool enabled,
-    required DataGatewayAuthType authType,
+
+    /// Null for a plugin's DataGateway.
+    required DataGatewayAuthType? authType,
     String? description,
+
+    /// The plugin a plugin's DataGateway belongs to, and null for a remote one
+    /// (#962). The server builds that DataGateway itself, so it has no address
+    /// to dial, and its row can't be deleted.
+    String? pluginId,
 
     /// Whether the server uses this DataGateway yet, and how its interviews
     /// went.
@@ -71,4 +79,8 @@ abstract class DataGateway with _$DataGateway {
     /// The server does not route them, and no interview changes this list.
     @Default(<String>[]) List<String> disabledCapabilities,
   }) = _DataGateway;
+  const DataGateway._();
+
+  /// Whether a plugin provides this DataGateway (#962).
+  bool get isFromPlugin => pluginId != null;
 }

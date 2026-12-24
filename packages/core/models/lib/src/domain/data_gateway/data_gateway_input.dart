@@ -48,32 +48,59 @@ abstract class DataGatewayChanges with _$DataGatewayChanges {
   /// server keeps a value as sent, so a row saved elsewhere can have spaces
   /// around one; compared as stored, a field the form left alone would read
   /// as changed and be sent.
+  ///
+  /// Throws [ArgumentError] for a plugin's row (#962). It has no address, and
+  /// reading a missing one as empty would send a connection field the server
+  /// refuses. Its edit changes only what [DataGatewayChanges.detailsBetween]
+  /// does.
   factory DataGatewayChanges.between(
     DataGateway original,
     DataGatewayInput input,
   ) {
-    final before = original.description?.trim() ?? '';
-    final after = input.description ?? '';
-    return DataGatewayChanges(
-      name: input.name == original.name.trim() ? null : input.name,
-      connectionUrl: input.connectionUrl == original.connectionUrl.trim()
+    if (original.isFromPlugin) {
+      throw ArgumentError.value(
+        original,
+        'original',
+        "a plugin's DataGateway has no connection fields to change",
+      );
+    }
+    return DataGatewayChanges.detailsBetween(
+      original,
+      name: input.name,
+      description: input.description ?? '',
+    ).copyWith(
+      connectionUrl: input.connectionUrl == original.connectionUrl?.trim()
           ? null
           : input.connectionUrl,
       connectionPort: input.connectionPort == original.connectionPort
           ? null
           : input.connectionPort,
-      description: after == before ? null : after,
     );
   }
+
+  /// What a new [name] and [description] change about [original], and nothing
+  /// about where it is (#962). An empty [description] is a blank one.
+  ///
+  /// Text is compared as [DataGatewayChanges.between] compares it.
+  factory DataGatewayChanges.detailsBetween(
+    DataGateway original, {
+    required String name,
+    required String description,
+  }) => DataGatewayChanges(
+    name: name == original.name.trim() ? null : name,
+    description: description == (original.description?.trim() ?? '')
+        ? null
+        : description,
+  );
 
   /// Whether [row] holds every value these changes set (#566).
   ///
   /// A null field isn't compared. Text is compared trimmed, as in
   /// [DataGatewayChanges.between], and an empty description matches a row
-  /// with none.
+  /// with none. An address or port a row lacks matches no value set for it.
   bool heldBy(DataGateway row) =>
       (name == null || name == row.name.trim()) &&
-      (connectionUrl == null || connectionUrl == row.connectionUrl.trim()) &&
+      (connectionUrl == null || connectionUrl == row.connectionUrl?.trim()) &&
       (connectionPort == null || connectionPort == row.connectionPort) &&
       (description == null || description == (row.description?.trim() ?? ''));
 

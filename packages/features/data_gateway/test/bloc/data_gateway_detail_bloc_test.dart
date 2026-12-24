@@ -104,6 +104,42 @@ void main() {
     await pumpEventQueue();
   }
 
+  group("a plugin's DataGateway (#962)", () {
+    blocTest<DataGatewayDetailBloc, DataGatewayDetailState>(
+      'carries the cause the server named for a failed interview, until the '
+      'outcome goes',
+      setUp: () => remote
+        ..onFetchOne = ((_) async => row)
+        ..onInterview = (_) async => DataGatewayInterviewResult(
+          dataGateway: row,
+          succeeded: false,
+          failure: DataGatewayCallFailure.pluginNotServed,
+        ),
+      build: () => DataGatewayDetailBloc(
+        remote: remote,
+        id: 'dg_1',
+        access: access,
+      ),
+      act: (bloc) async {
+        bloc.add(load);
+        await pumpEventQueue();
+        bloc.add(interview);
+        await pumpEventQueue();
+        bloc.add(dismiss);
+      },
+      skip: 3,
+      expect: () => [
+        DataGatewayDetailReady(
+          gateway: row,
+          mayUpdate: true,
+          outcome: DataGatewayDetailOutcome.interviewFailed,
+          failure: DataGatewayCallFailure.pluginNotServed,
+        ),
+        ready(gateway: row),
+      ],
+    );
+  });
+
   group('reading', () {
     blocTest<DataGatewayDetailBloc, DataGatewayDetailState>(
       'reads the row',

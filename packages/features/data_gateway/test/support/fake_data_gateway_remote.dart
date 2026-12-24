@@ -172,6 +172,25 @@ DataGateway gateway(
   disabledCapabilities: disabledCapabilities,
 );
 
+/// A plugin's DataGateway, which has no address, port or auth type (#962).
+DataGateway pluginGateway(
+  String id, {
+  String? name,
+  bool enabled = true,
+  String? description,
+  List<String> capabilities = const [],
+}) => DataGateway(
+  id: id,
+  name: name ?? 'Gateway $id',
+  description: description,
+  connectionUrl: null,
+  connectionPort: null,
+  enabled: enabled,
+  authType: null,
+  pluginId: 'plugin_$id',
+  capabilities: capabilities,
+);
+
 PaginatedResult<DataGateway> pageOf(
   List<DataGateway> rows, {
   int page = 1,
@@ -229,11 +248,16 @@ DataGatewayChangeResult changed(
   DataGateway row, {
   DataGatewayConnectionAction? attempted,
   bool succeeded = true,
+  DataGatewayCallFailure? failure,
 }) => DataGatewayChangeResult(
   dataGateway: row,
   connectionAttempt: attempted == null
       ? null
-      : DataGatewayConnectionAttempt(action: attempted, succeeded: succeeded),
+      : DataGatewayConnectionAttempt(
+          action: attempted,
+          succeeded: succeeded,
+          failure: failure,
+        ),
 );
 
 DataGatewayForbiddenException forbidden() =>

@@ -165,6 +165,123 @@ void main() {
     expect(find.text('Disabled'), findsOneWidget);
   });
 
+  group("a plugin's row (#962)", () {
+    final plugin = pluginGateway('dg_2', name: 'Steam');
+
+    testWidgets('says it comes from a plugin where a remote row has its '
+        'address', (tester) async {
+      remote.listing([bgg, plugin]);
+
+      await pumpScreen(tester);
+
+      expect(find.text('bgg.internal:50051'), findsOneWidget);
+      expect(find.text('Comes from a plugin'), findsOneWidget);
+      expect(find.textContaining('null'), findsNothing);
+    });
+
+    testWidgets('its menu has Edit, Connect and Disconnect, and no Delete', (
+      tester,
+    ) async {
+      remote.listing([plugin]);
+      await pumpScreen(tester);
+
+      await tester.tap(find.byKey(DataGatewayListScreen.rowMenuKey('dg_2')));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(DataGatewayListScreen.editKey), findsOneWidget);
+      expect(find.byKey(DataGatewayListScreen.connectKey), findsOneWidget);
+      expect(find.byKey(DataGatewayListScreen.disconnectKey), findsOneWidget);
+      expect(find.byKey(DataGatewayListScreen.deleteKey), findsNothing);
+    });
+
+    testWidgets('has no menu when delete is all the caller may do', (
+      tester,
+    ) async {
+      access.current = FakeCallerAccessRepository.dataGateway(
+        read: AccessExtent.all,
+        delete: AccessExtent.all,
+      );
+      remote.listing([bgg, plugin]);
+
+      await pumpScreen(tester);
+
+      expect(
+        find.byKey(DataGatewayListScreen.rowMenuKey('dg_1')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(DataGatewayListScreen.rowMenuKey('dg_2')),
+        findsNothing,
+      );
+    });
+
+    for (final (failure, copy) in <(DataGatewayCallFailure?, String)>[
+      (
+        DataGatewayCallFailure.pluginNotServed,
+        "Steam's plugin is switched off or isn't available on this server. "
+            'Switch the plugin on, or install it again.',
+      ),
+      (
+        DataGatewayCallFailure.pluginNotLoaded,
+        "The server hasn't loaded Steam's plugin yet. If the plugin needs "
+            'settings, those have to be saved first. Then restart the '
+            "server's coordinator process and try again.",
+      ),
+      (
+        DataGatewayCallFailure.unknown,
+        "Steam is enabled, but the server couldn't connect to it.",
+      ),
+      (null, "Steam is enabled, but the server couldn't connect to it."),
+    ]) {
+      testWidgets('a failed connect says why: ${failure?.name}', (
+        tester,
+      ) async {
+        remote
+          ..listing([plugin])
+          ..onConnect = (_) async => changed(
+            plugin,
+            attempted: DataGatewayConnectionAction.connect,
+            succeeded: false,
+            failure: failure,
+          );
+        await pumpScreen(tester);
+
+        await choose(tester, 'dg_2', DataGatewayListScreen.connectKey);
+
+        final shown = tester.widget<BgeInlineBanner>(
+          find.byKey(DataGatewayListScreen.outcomeKey),
+        );
+        expect(shown.message, copy);
+        expect(shown.tone, BgeBannerTone.warning);
+      });
+    }
+
+    testWidgets("a refusal of a plugin's row says so, and keeps the row", (
+      tester,
+    ) async {
+      remote
+        ..listing([bgg])
+        ..onDelete = (_) async => throw const DataGatewayPluginRowException(
+          'plugin row',
+          statusCode: 409,
+        );
+      await pumpScreen(tester);
+
+      await choose(tester, 'dg_1', DataGatewayListScreen.deleteKey);
+      await tester.tap(find.byKey(DataGatewayListScreen.deleteConfirmKey));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.text(
+          "BGG comes from a plugin, so it can't be deleted and its address "
+          "can't be changed.",
+        ),
+        findsOneWidget,
+      );
+      expect(find.byKey(DataGatewayListScreen.rowKey('dg_1')), findsOneWidget);
+    });
+  });
+
   testWidgets('every row is outlined (#647)', (tester) async {
     remote.listing([bgg, steam]);
 
@@ -1667,6 +1784,52 @@ void main() {
     );
 
     auditScreen('row menu open', pump: ready, arrange: openBggsMenu);
+
+    /// A plugin's DataGateway, whose connect fails for its plugin (#962).
+    void pluginListed() {
+      final plugin = pluginGateway(
+        'dg_6',
+        name: 'Steam catalogue plugin',
+        description: 'The Steam catalogue',
+      );
+      remote
+        ..listing([plugin])
+        ..onConnect = (_) async => changed(
+          plugin,
+          attempted: DataGatewayConnectionAction.connect,
+          succeeded: false,
+          failure: DataGatewayCallFailure.pluginNotServed,
+        );
+    }
+
+    auditScreen(
+      "ready, a plugin's row",
+      pump: screen(seed: pluginListed),
+      arrange: (tester) async {
+        expect(find.text('Comes from a plugin'), findsOneWidget);
+      },
+    );
+
+    auditScreen(
+      "a plugin's row, its plugin not served",
+      pump: screen(seed: pluginListed),
+      arrange: (tester) async {
+        tester
+            .element(find.text('Comes from a plugin'))
+            .read<DataGatewayListBloc>()
+            .add(
+              const DataGatewayListActionRequested(
+                DataGatewayRowAction.connect,
+                'dg_6',
+              ),
+            );
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(DataGatewayListScreen.outcomeKey),
+          findsOneWidget,
+        );
+      },
+    );
 
     auditScreen(
       'delete confirm',

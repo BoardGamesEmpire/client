@@ -24,6 +24,23 @@ final class DataGatewayFormSubmitted extends DataGatewayFormEvent {
   List<Object?> get props => [input];
 }
 
+/// The user submitted valid values for a plugin's DataGateway, which has no
+/// address or port to edit (#962).
+final class DataGatewayFormDetailsSubmitted extends DataGatewayFormEvent {
+  const DataGatewayFormDetailsSubmitted({
+    required this.name,
+    required this.description,
+  });
+
+  final String name;
+
+  /// Empty when the field was left blank.
+  final String description;
+
+  @override
+  List<Object?> get props => [name, description];
+}
+
 /// The user edited the form, which retires a failure it showed: the banner
 /// describes the values being replaced (#191).
 final class DataGatewayFormFailureCleared extends DataGatewayFormEvent {
