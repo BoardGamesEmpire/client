@@ -487,6 +487,21 @@ abstract final class AppRoutes {
   static String eventAvailabilityOf(String eventId) =>
       '${eventDetailOf(eventId)}/$_eventAvailabilitySegment';
 
+  /// One event's chat (#1128), beneath its detail. Build a concrete location
+  /// with [eventChatOf].
+  static const eventChat = '$eventDetail/$_eventChatSegment';
+
+  static const _eventChatSegment = 'chat';
+
+  /// The location of one event's chat, on the date [date] names as its
+  /// [eventDateParam]. Null leaves it out, and shows the whole chat.
+  static String eventChatOf(String eventId, {String? date}) {
+    final location = '${eventDetailOf(eventId)}/$_eventChatSegment';
+    return date == null
+        ? location
+        : '$location?$eventDateParam=${Uri.encodeQueryComponent(date)}';
+  }
+
   /// The page for editing one event (#500), beneath its detail, as
   /// [householdEdit] is beneath its household. Build a concrete location
   /// with [eventEditOf].
@@ -1319,6 +1334,20 @@ typedef EventAvailabilityScreenBuilder = Widget? Function(
   String eventId,
 );
 
+/// Builds one event's chat (#1128) for the [AppRoutes.eventChat] route,
+/// given the `:eventId` the path carried and the date its
+/// [AppRoutes.eventDateParam] names, or null for the whole chat. Same null
+/// contract as [EventOverviewScreenBuilder].
+///
+/// The id and the date reach the builder unvalidated, and the route isn't
+/// gated on whether the viewer has a chat: the page says where they have
+/// none, and shows every date in place of one that isn't the event's.
+typedef EventChatScreenBuilder = Widget? Function(
+  BuildContext context,
+  String eventId,
+  String? date,
+);
+
 /// Builds the page for editing one event (#500) for the
 /// [AppRoutes.eventEdit] route, given the `:eventId` the path carried. Same
 /// null contract as [EventOverviewScreenBuilder], and null too without the
@@ -1609,6 +1638,7 @@ GoRouter buildAppRouter({
   EventCreateScreenBuilder? eventCreateBuilder,
   EventDetailScreenBuilder? eventDetailBuilder,
   EventAvailabilityScreenBuilder? eventAvailabilityBuilder,
+  EventChatScreenBuilder? eventChatBuilder,
   EventEditScreenBuilder? eventEditBuilder,
   EventDateScreenBuilder? eventDateBuilder,
   EventDateRulesScreenBuilder? eventDateRulesBuilder,
@@ -2686,6 +2716,9 @@ GoRouter buildAppRouter({
                     // #1302: a date's own page, beside its rules page rather
                     // than above it, so back from either is the event it was
                     // opened from.
+                    //
+                    // #1128: the event's chat, nested the same way, on the
+                    // date the location names.
                     routes: [
                       GoRoute(
                         path: AppRoutes._eventAvailabilitySegment,
@@ -2698,6 +2731,25 @@ GoRouter buildAppRouter({
                             MovableId.event,
                             id,
                             eventAvailabilityBuilder?.call(context, id),
+                          );
+                        },
+                      ),
+                      GoRoute(
+                        path: AppRoutes._eventChatSegment,
+                        pageBuilder: (context, state) {
+                          final id =
+                              state.pathParameters[AppRoutes.eventIdParam] ??
+                              '';
+                          return movablePage(
+                            state,
+                            MovableId.event,
+                            id,
+                            eventChatBuilder?.call(
+                              context,
+                              id,
+                              state.uri.queryParameters[AppRoutes
+                                  .eventDateParam],
+                            ),
                           );
                         },
                       ),

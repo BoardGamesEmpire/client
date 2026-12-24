@@ -260,6 +260,9 @@ each control is online-only: offline it stays, disabled, saying why.
   dialog that names the person. `EventInvitesBloc` drives both, and the
   screen offers neither unless the server has both invite clients.
 
+*Open the chat*, at the end of the event's own facts, opens its chat (#1128,
+below) wherever `offersChat` says the viewer has one.
+
 Delete, the date writes and the status writes each wait for a running read
 and for a request already out, disabled meanwhile rather than hidden, since a
 read's answer landing after a write would put back what it changed (#589).
@@ -299,6 +302,28 @@ after a date write, and the list and the event after a check-in or an undo,
 since the first check-in makes the date live. The event is read even once the
 page has been left. An event that isn't on the server yet has no *Check-in*,
 and its date's page, reached by address, reads nothing and says so.
+
+## The chat
+
+`EventChatScreen` is an event's chat (#1128), at `/events/:eventId/chat`, or
+on one of its dates with `?date=`. Nothing of it is cached: the messages are
+read from the server and followed live, and leave the device's memory with the
+page. The event's name, its dates and its roster come from the cache, and the
+chat works without them.
+
+- **`ChatTimeline`** holds the messages, merges what REST and the live topic
+  bring by each message's revision, and finds what is missing. It is a pure
+  class, as are the readers of the live topic's frames in `chat_topic.dart`.
+- **`EventChatBloc`** reads, follows and sends. Its class doc says when it
+  reads and what each refusal does.
+- **The page** reads from the foot up. A message that arrives while the reader
+  has scrolled up is held back and counted. When the chat closes to the
+  viewer, everyone's words leave the page.
+
+`offersChat` decides who is offered the chat, from the viewer's row on the
+event and the event's rules, and the server decides who may read and post.
+Message text is never logged and never put in analytics or a crash report, so
+every class that carries it has a `toString` that names ids alone.
 
 ## Creating an event
 

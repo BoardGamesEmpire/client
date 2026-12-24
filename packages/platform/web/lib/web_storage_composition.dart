@@ -40,6 +40,7 @@ library;
 
 export 'src/data_export/download_user_data_export_sink.dart';
 export 'src/feedback/indexed_db_feedback_sink.dart';
+export 'src/input/browser_input_method_monitor.dart';
 export 'src/plugins/browser_plugin_artifact_picker.dart';
 export 'src/session/web_provider_sign_in_bindings.dart';
 export 'src/session/web_session_bindings.dart';

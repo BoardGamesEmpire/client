@@ -30,6 +30,41 @@ class _Mention extends md.Element {
   final String textContent;
 }
 
+/// [nodes] as one run of plain text: see `BgeMarkdown.plainText`.
+String markdownPlainText(
+  List<md.Node> nodes, {
+  required String Function(String alt) imageAltLabel,
+  required String Function(String userId)? mentionName,
+}) {
+  final words = StringBuffer();
+  void write(md.Node node) {
+    if (node is! md.Element) {
+      words.write(node.textContent);
+      return;
+    }
+    switch (node.tag) {
+      case MarkdownMentionSyntax.tag when mentionName != null:
+        words.write('@${mentionName(node.attributes['id']!)}');
+      case 'img':
+        // With no description, one that isn't fetched draws nothing.
+        final alt = node.attributes['alt'] ?? '';
+        if (alt.isNotEmpty) words.write(imageAltLabel(alt));
+      case 'br' || 'hr':
+        words.write(' ');
+      default:
+        final inline = _inlineTags.contains(node.tag);
+        if (!inline) words.write(' ');
+        node.children?.forEach(write);
+        if (!inline) words.write(' ');
+    }
+  }
+
+  nodes.forEach(write);
+  return words.toString().replaceAll(RegExp(r'\s+'), ' ').trim();
+}
+
+const Set<String> _inlineTags = {'a', 'code', 'del', 'em', 'strong'};
+
 /// A run of inline Markdown that `BgeMarkdown` draws itself, in place of the
 /// renderer (#1391).
 ///

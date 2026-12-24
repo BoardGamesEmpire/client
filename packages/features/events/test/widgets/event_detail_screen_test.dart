@@ -293,6 +293,7 @@ void main() {
     DateTime Function()? clock,
     ThemeData? theme,
     void Function(BuildContext context, UserProfileSeed person)? onOpenPerson,
+    void Function(BuildContext context)? onOpenChat,
     void Function(BuildContext context)? onIdMoved,
   }) => MaterialApp(
     theme: theme ?? BgeTheme.light(),
@@ -347,6 +348,7 @@ void main() {
       confirmSession: confirmSession,
       now: clock ?? () => now,
       onOpenPerson: onOpenPerson,
+      onOpenChat: onOpenChat,
       onIdMoved: onIdMoved,
       analytics: analytics.recorder,
     ),
@@ -11279,6 +11281,7 @@ void main() {
           onInvite: (_, _) async => null,
           onEdit: (_) async {},
           onOpenPerson: (_, _) {},
+          onOpenChat: (_) {},
           offline: isOffline ? offline : null,
         );
 
@@ -11292,6 +11295,7 @@ void main() {
 
     void expectHostsControls() {
       for (final key in [
+        EventDetailScreen.chatKey,
         EventDetailScreen.moreActionsKey,
         EventDetailScreen.dateMenuKey('o-1'),
         EventDetailScreen.dateMenuKey('o-3'),

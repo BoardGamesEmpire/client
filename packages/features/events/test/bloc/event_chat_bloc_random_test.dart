@@ -1,0 +1,246 @@
+import 'dart:async';
+import 'dart:math';
+
+import 'package:events/src/bloc/event_chat_bloc.dart';
+import 'package:events/src/bloc/event_chat_event.dart';
+import 'package:events/src/bloc/event_chat_state.dart';
+import 'package:events/src/chat/chat_timeline.dart';
+import 'package:fake_async/fake_async.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:models/domain.dart';
+import 'package:network_interface/network_interface.dart';
+
+import '../support/fake_event_chat_server.dart';
+import '../support/fake_live_topics.dart';
+
+const _dates = ['o1', 'o2'];
+
+/// A chat used at random: by its viewer, by others, and over a connection
+/// that is slow, that loses frames and answers, and that drops.
+class _Run {
+  _Run(this.async, int seed) : random = Random(seed) {
+    server
+      ..fill(random.nextInt(130))
+      ..hold = _delay
+      ..onFrame = _deliver;
+    bloc = EventChatBloc(
+      eventId: 'e1',
+      remote: server,
+      liveTopics: topics,
+      viewerUserId: () => 'me',
+      moderatesByRole: () => false,
+      now: () => FakeEventChatServer.start.add(async.elapsed),
+      newKey: () => 'key-${++keys}',
+    );
+    bloc.stream.listen(_check);
+  }
+
+  final FakeAsync async;
+  final Random random;
+  final FakeEventChatServer server = FakeEventChatServer();
+  final FakeLiveTopics topics = FakeLiveTopics();
+  late final EventChatBloc bloc;
+  int keys = 0;
+  int texts = 0;
+  bool up = false;
+  int arrived = 0;
+
+  /// The texts of deleted messages, and those an edit replaced.
+  final Set<String> gone = {};
+
+  String text() => '<text ${++texts}>';
+  bool chance(double of) => random.nextDouble() < of;
+
+  Future<void> _delay() =>
+      Future.delayed(Duration(milliseconds: random.nextInt(3000)));
+
+  /// Frames arrive late, out of order, or never.
+  void _deliver(LiveTopicFrame frame) {
+    if (!up || chance(0.15)) return;
+    Timer(Duration(milliseconds: random.nextInt(2500)), () {
+      if (up) topics.hear(frame);
+    });
+  }
+
+  void _check(EventChatState state) {
+    final sequences = [for (final m in state.timeline.messages) m.sequence];
+    expect(sequences, sequences.toSet().toList()..sort());
+
+    final shown = {
+      for (final message in state.timeline.messages)
+        if (message.author?.id == 'me') message.clientRequestId,
+    };
+    for (final message in state.pending) {
+      expect(shown, isNot(contains(message.key)), reason: 'shown twice');
+    }
+    expect(state.arrived, greaterThanOrEqualTo(arrived));
+    arrived = state.arrived;
+  }
+
+  void step() {
+    final rows = server.rows;
+    final date = chance(0.5) ? null : _dates[random.nextInt(2)];
+    switch (random.nextInt(14)) {
+      case 0 || 1:
+        final held = bloc.state.timeline.messages;
+        bloc.add(
+          EventChatSent(
+            text(),
+            replyTo: held.isEmpty || chance(0.5)
+                ? null
+                : chatQuoteOf(held[random.nextInt(held.length)]),
+          ),
+        );
+      case 2:
+        server.lostAnswers++;
+      case 3 || 4:
+        server.post(
+          text(),
+          date: date,
+          replyTo: rows.isEmpty || chance(0.5)
+              ? null
+              : rows[random.nextInt(rows.length)].id,
+        );
+      case 5 when rows.isNotEmpty:
+        final row = rows[random.nextInt(rows.length)];
+        if (row.isDeleted) return;
+        gone.add(row.body!);
+        server.edit(row.sequence, text());
+      case 6 when rows.isNotEmpty:
+        final row = rows[random.nextInt(rows.length)];
+        if (row.isDeleted) return;
+        gone.add(row.body!);
+        server.delete(row.sequence);
+      case 7:
+        server.readErrors.add(const EventChatTransientException('offline'));
+      case 8:
+        if (up) topics.hear(const LiveTopicInterrupted());
+        up = false;
+      case 9:
+        up = true;
+        topics.hear(LiveTopicJoined(state: chatTopicJson(), resumed: true));
+      case 10:
+        bloc.add(EventChatDateChosen(date));
+      case 11:
+        bloc.add(const EventChatOlderRequested());
+      case 12:
+        for (final message in bloc.state.pending) {
+          bloc.add(
+            chance(0.8)
+                ? EventChatSendRetried(message.key)
+                : EventChatSendDiscarded(message.key),
+          );
+        }
+      case 13 when chance(0.2):
+        // Enough to miss that catching up gives up and starts again.
+        server.fill(520);
+    }
+  }
+
+  void settle() {
+    server
+      ..readErrors.clear()
+      ..lostAnswers = 0;
+    up = true;
+    topics.hear(LiveTopicJoined(state: chatTopicJson(), resumed: true));
+    async.elapse(const Duration(minutes: 2));
+  }
+}
+
+/// Every text [timeline] holds, its quotes' included.
+List<String> _textsOf(ChatTimeline timeline) => [
+  for (final message in timeline.messages) ...[
+    ?message.body,
+    ?message.replyTo?.body,
+  ],
+];
+
+void main() {
+  test('ends equal to the server, with nothing twice, nothing deleted, and '
+      'nothing waiting that was sent', () {
+    var restarts = 0;
+    var settledPending = 0;
+    for (var seed = 0; seed < 150; seed++) {
+      fakeAsync((async) {
+        final run = _Run(async, seed);
+        run.bloc.stream.listen((state) => restarts += state.restarted ? 1 : 0);
+        run.bloc.add(const EventChatOpened());
+        async.flushMicrotasks();
+        for (var step = 0; step < 120; step++) {
+          run.step();
+          async.elapse(Duration(milliseconds: run.random.nextInt(1500)));
+        }
+        run.settle();
+
+        final state = run.bloc.state;
+        final date = state.occurrenceId;
+        final reason = 'seed $seed';
+        expect(state.readFailure, isNull, reason: reason);
+        expect(state.reading, isFalse, reason: reason);
+        expect(state.readingOlder, isFalse, reason: reason);
+        expect(
+          state.timeline.messages,
+          [
+            for (final ChatMessage row in run.server.rows)
+              if ((date == null || row.occurrence?.id == date) &&
+                  row.sequence >= (state.timeline.oldest ?? 0))
+                row,
+          ],
+          reason: reason,
+        );
+        expect(
+          state.timeline.hasOlder,
+          run.server.rows.any(
+            (row) =>
+                (date == null || row.occurrence?.id == date) &&
+                row.sequence < (state.timeline.oldest ?? 0),
+          ),
+          reason: reason,
+        );
+
+        final sent = {for (final row in run.server.rows) row.clientRequestId};
+        for (final message in state.pending) {
+          settledPending++;
+          expect(message.failure, isNotNull, reason: reason);
+          // One of another date, or above the oldest held, can't be seen to
+          // have arrived.
+          final row = run.server.rows
+              .where((row) => row.clientRequestId == message.key)
+              .firstOrNull;
+          expect(
+            sent.contains(message.key) &&
+                (date == null || row!.occurrence?.id == date) &&
+                row!.sequence >= state.timeline.oldest!,
+            isFalse,
+            reason: reason,
+          );
+        }
+        final quoted = [
+          for (final message in state.pending) ?message.replyTo?.body,
+        ];
+        expect(
+          {
+            ..._textsOf(state.timeline),
+            ...quoted,
+          }.intersection(run.gone),
+          isEmpty,
+          reason: reason,
+        );
+        expect(
+          state.arrived,
+          lessThanOrEqualTo(
+            run.server.rows.where((row) => row.author?.id != 'me').length,
+          ),
+          reason: reason,
+        );
+
+        unawaited(run.bloc.close());
+        async.elapse(const Duration(minutes: 1));
+        expect(async.pendingTimers, isEmpty, reason: reason);
+      });
+    }
+    // The runs reached what they are for.
+    expect(restarts, isPositive);
+    expect(settledPending, isPositive);
+  });
+}

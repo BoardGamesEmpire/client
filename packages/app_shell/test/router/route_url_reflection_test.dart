@@ -214,6 +214,7 @@ void main() {
       collectionRatingsBuilder: (_, id) => page('ratings $id'),
       eventDetailBuilder: (_, id, tab, date) => page('event $id $tab $date'),
       eventAvailabilityBuilder: (_, id) => page('availability $id'),
+      eventChatBuilder: (_, id, date) => page('chat of $id $date'),
       eventEditBuilder: (_, id) => page('edit event $id'),
       eventDateBuilder: (_, id, dateId) => page('date $dateId of $id'),
       eventDateRulesBuilder: (_, id, dateId) => page('rules $dateId of $id'),
@@ -309,6 +310,12 @@ void main() {
         AppRoutes.eventAvailabilityOf('local'),
         AppRoutes.eventAvailabilityOf(event),
         'availability $event',
+        null,
+      ),
+      (
+        AppRoutes.eventChatOf('local', date: 'o 1'),
+        AppRoutes.eventChatOf(event, date: 'o 1'),
+        'chat of $event o 1',
         null,
       ),
       (

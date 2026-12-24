@@ -17,6 +17,7 @@ import 'package:web_network/web_network.dart';
 import 'package:web_platform/src/data_export/download_user_data_export_sink.dart';
 import 'package:web_platform/src/device_info/web_device_info_reader.dart';
 import 'package:web_platform/src/feedback/indexed_db_feedback_sink.dart';
+import 'package:web_platform/src/input/browser_input_method_monitor.dart';
 import 'package:web_platform/src/plugins/browser_plugin_artifact_picker.dart';
 import 'package:web_platform/src/session/web_provider_sign_in_bindings.dart';
 import 'package:web_platform/src/session/web_session_bindings.dart';
@@ -279,8 +280,8 @@ final class WasmServerDatabaseReset implements WebStorageReset {
 
 /// The production web **root** module: [registerWebRootModule] with the
 /// durable feedback sink (#292), the browser's device reader (#324), the
-/// export's download sink (#92) and the plugin artifact picker (#236) composed
-/// in.
+/// export's download sink (#92), the plugin artifact picker (#236) and the
+/// input method monitor (#1128) composed in.
 ///
 /// Here for the same reason [buildWebServerScope] is: `web_root_module.dart`
 /// is on the VM-compilable side of this package and cannot name a type that
@@ -299,6 +300,7 @@ Future<void> buildWebRootModule(DependencyContainer container) async {
       deviceInfoReader: _browserDeviceInfoReader(),
       userDataExportSink: DownloadUserDataExportSink(),
       pluginArtifactPicker: BrowserPluginArtifactPicker(),
+      inputMethodMonitor: BrowserInputMethodMonitor(),
     );
   } on Object {
     // Ownership transfers at registration, and this throw means it never

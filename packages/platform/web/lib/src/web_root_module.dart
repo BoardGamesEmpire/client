@@ -61,7 +61,8 @@ import 'package:profile/profile.dart';
 /// when [userDataExportSink] supplies one, the [UserDataExportSink] (#92)
 /// that saves a finished bundle. The sink is a composition seam like
 /// [feedbackSink]: the browser's download sink reaches `package:web`. A caller
-/// that passes none, as every VM test does, registers none.
+/// that passes none, as every VM test does, registers none. So is
+/// [inputMethodMonitor] (#1128), which listens to the page.
 ///
 /// The [PluginArtifactPicker] (#236), when [pluginArtifactPicker] supplies
 /// one: a composition seam for the same reason. Without it, the Add plugin
@@ -93,6 +94,7 @@ Future<void> registerWebRootModule(
   DeviceInfoReader? deviceInfoReader,
   UserDataExportSink? userDataExportSink,
   PluginArtifactPicker? pluginArtifactPicker,
+  InputMethodMonitor? inputMethodMonitor,
 }) async {
   final reader = buildInfoReader ?? PackageInfoBuildInfoReader();
   // Resolved before the read is awaited, so a caller's in-flight open is not
@@ -136,5 +138,9 @@ Future<void> registerWebRootModule(
   // #236: as is the browser's file picker.
   if (pluginArtifactPicker != null) {
     container.registerSingleton<PluginArtifactPicker>(pluginArtifactPicker);
+  }
+  // #1128: read from the page's own events, which this library cannot name.
+  if (inputMethodMonitor != null) {
+    container.registerSingleton<InputMethodMonitor>(inputMethodMonitor);
   }
 }

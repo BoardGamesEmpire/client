@@ -23,6 +23,7 @@ import 'package:events/src/bloc/event_nominations_state.dart';
 import 'package:events/src/bloc/event_poll_bloc.dart';
 import 'package:events/src/bloc/event_poll_event.dart';
 import 'package:events/src/bloc/event_poll_state.dart';
+import 'package:events/src/chat/chat_offer.dart';
 import 'package:events/src/date_rules/date_rules_controls.dart'
     show DateRule, ownRulesOf;
 import 'package:events/src/detail/event_actions.dart';
@@ -551,6 +552,7 @@ class EventDetailScreen extends StatefulWidget {
     this.householdRole,
     this.onBack,
     this.onWhoAnswered,
+    this.onOpenChat,
     this.onEdit,
     this.onEditDateRules,
     this.onOpenDate,
@@ -568,6 +570,9 @@ class EventDetailScreen extends StatefulWidget {
     this.onIdMoved,
     super.key,
   });
+
+  /// Key on *Chat*, the way to the event's chat (#1128).
+  static const Key chatKey = Key('event_detail.chat');
 
   /// Key on the first-read spinner.
   static const Key loadingKey = Key('event_detail.loading');
@@ -1208,6 +1213,10 @@ class EventDetailScreen extends StatefulWidget {
   /// visible.
   final void Function(BuildContext context)? onWhoAnswered;
 
+  /// Opens the event's chat (#1128), with this screen's context. Null offers
+  /// no *Chat*, as does an event with none for the viewer ([offersChat]).
+  final void Function(BuildContext context)? onOpenChat;
+
   /// Opens the page for editing the event (#500), with this screen's
   /// context, and completes once it has closed, when the screen reads the
   /// event again: the feature package doesn't know the route table. Null
@@ -1469,6 +1478,8 @@ class _EventDetailBlocsState extends State<_EventDetailBlocs> {
     final view = _EventDetailView(
       onBack: screen.onBack,
       onWhoAnswered: screen.onWhoAnswered,
+      onOpenChat: screen.onOpenChat,
+      viewerUserId: screen.viewerUserId,
       onEdit: screen.onEdit,
       onEditDateRules: screen.onEditDateRules,
       onOpenDate: screen.onOpenDate,
@@ -1924,6 +1935,8 @@ class _EventDetailView extends StatelessWidget {
     required this.screenTab,
     this.onBack,
     this.onWhoAnswered,
+    this.onOpenChat,
+    this.viewerUserId,
     this.onEdit,
     this.onEditDateRules,
     this.onOpenDate,
@@ -1938,6 +1951,10 @@ class _EventDetailView extends StatelessWidget {
   final DateTime Function() now;
   final void Function(BuildContext context)? onBack;
   final void Function(BuildContext context)? onWhoAnswered;
+  final void Function(BuildContext context)? onOpenChat;
+
+  /// [EventDetailScreen.viewerUserId].
+  final String? Function()? viewerUserId;
   final Future<void> Function(BuildContext context)? onEdit;
   final Future<void> Function(BuildContext context, String occurrenceId)?
   onEditDateRules;
@@ -2010,6 +2027,8 @@ class _EventDetailView extends StatelessWidget {
               hasActions: hasActions,
               hasInvites: hasInvites,
               onWhoAnswered: onWhoAnswered,
+              onOpenChat: onOpenChat,
+              viewerUserId: viewerUserId,
               onEdit: onEdit,
               onEditDateRules: onEditDateRules,
               onOpenDate: openDate,
@@ -2830,6 +2849,8 @@ class _ReadyPage extends StatelessWidget {
     required this.hasActions,
     required this.hasInvites,
     this.onWhoAnswered,
+    this.onOpenChat,
+    this.viewerUserId,
     this.onEdit,
     this.onEditDateRules,
     this.onOpenDate,
@@ -2861,6 +2882,10 @@ class _ReadyPage extends StatelessWidget {
   /// too (#1119).
   final bool hasInvites;
   final void Function(BuildContext context)? onWhoAnswered;
+  final void Function(BuildContext context)? onOpenChat;
+
+  /// [EventDetailScreen.viewerUserId].
+  final String? Function()? viewerUserId;
   final Future<void> Function(BuildContext context)? onEdit;
   final Future<void> Function(BuildContext context, String occurrenceId)?
   onEditDateRules;
@@ -3272,6 +3297,11 @@ class _ReadyPage extends StatelessWidget {
           now: now,
           householdName: state.householdName,
           role: state.detail.attendance?.role,
+          onOpenChat:
+              onOpenChat != null &&
+                  offersChat(state.detail, viewerUserId: viewerUserId?.call())
+              ? () => onOpenChat?.call(context)
+              : null,
         ),
         const BgeGap.xl(),
         _Dates(

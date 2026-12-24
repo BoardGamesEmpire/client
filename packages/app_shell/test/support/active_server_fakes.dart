@@ -269,6 +269,8 @@ ActiveServer buildActiveServer(
   EventHydrationStatus? eventHydrationStatus,
   EventRefresher? eventRefresher,
   EventRemoteDataSource? eventRemoteDataSource,
+  EventChatRemoteDataSource? eventChatRemoteDataSource,
+  LiveTopics? liveTopics,
   HouseholdEventsSync? householdEventsSync,
   HouseholdGamePoolRepository? householdGamePoolRepository,
   HouseholdGamePoolSync? householdGamePoolSync,
@@ -381,6 +383,14 @@ ActiveServer buildActiveServer(
   }
   if (eventRefresher != null) {
     container.registerSingleton<EventRefresher>(eventRefresher);
+  }
+  if (eventChatRemoteDataSource != null) {
+    container.registerSingleton<EventChatRemoteDataSource>(
+      eventChatRemoteDataSource,
+    );
+  }
+  if (liveTopics != null) {
+    container.registerSingleton<LiveTopics>(liveTopics);
   }
   if (eventRemoteDataSource != null) {
     container.registerSingleton<EventRemoteDataSource>(eventRemoteDataSource);

@@ -1,0 +1,307 @@
+import 'dart:async';
+
+import 'package:models/domain.dart';
+import 'package:network_interface/network_interface.dart';
+
+/// One read of a chat's messages, as it was asked for.
+typedef ChatRead = ({int? before, int? after, String? occurrenceId, int limit});
+
+/// One send, as it was asked for.
+typedef ChatSend = ({
+  String body,
+  String key,
+  String? replyToId,
+  String? occurrenceId,
+});
+
+/// The server's side of one event's chat (#1128). It holds the messages, and
+/// answers as the backend does.
+///
+/// Each write tells [onFrame] of its frame.
+class FakeEventChatServer implements EventChatRemoteDataSource {
+  FakeEventChatServer({this.eventId = 'e1', this.viewer = me});
+
+  static const me = ChatAuthor(id: 'me', username: 'me', displayName: 'Mei');
+  static const ada = ChatAuthor(
+    id: 'ada',
+    username: 'ada',
+    displayName: 'Ada',
+  );
+  static const bo = ChatAuthor(id: 'bo', username: 'bo');
+  static final DateTime start = DateTime.utc(2026, 12, 20, 10);
+
+  final String eventId;
+
+  /// Whose session sends.
+  final ChatAuthor viewer;
+
+  void Function(LiveTopicFrame frame)? onFrame;
+
+  /// Every message as it now stands, by sequence.
+  final List<ChatMessage> rows = [];
+
+  final List<ChatRead> reads = [];
+  final List<ChatSend> sends = [];
+
+  /// What the next reads, and the next sends, throw instead of answering. A
+  /// null answers.
+  final List<Object?> readErrors = [];
+  final List<Object?> sendErrors = [];
+
+  /// What every read, and every send, throws until it is null again.
+  Object? readsRefused;
+  Object? sendsRefused;
+
+  /// Sends written whose answer never comes.
+  int lostAnswers = 0;
+
+  /// Holds each answer until it completes. The answer is what the server had
+  /// when the request arrived.
+  Future<void> Function()? hold;
+
+  /// Holds each send until it completes, before the server has it: no message
+  /// is written, and no frame goes out.
+  Future<void> Function()? holdSend;
+
+  Future<T> _answer<T>(T value) async {
+    await hold?.call();
+    return value;
+  }
+
+  Future<Never> _fail(Object error) async {
+    await hold?.call();
+    // Whatever a test scripts, errors the source doesn't document included.
+    // ignore: only_throw_errors
+    throw error;
+  }
+
+  @override
+  Future<ChatPage> fetchMessages(
+    String eventId, {
+    int? before,
+    int? after,
+    String? occurrenceId,
+    int limit = 50,
+  }) {
+    reads.add((
+      before: before,
+      after: after,
+      occurrenceId: occurrenceId,
+      limit: limit,
+    ));
+    final error = readErrors.isEmpty ? null : readErrors.removeAt(0);
+    if (readsRefused ?? error case final error?) return _fail(error);
+
+    final matching = [
+      for (final row in rows)
+        if ((before == null || row.sequence < before) &&
+            (after == null || row.sequence > after) &&
+            (occurrenceId == null || row.occurrence?.id == occurrenceId))
+          row,
+    ];
+    final ordered = after == null ? matching.reversed.toList() : matching;
+    return _answer((
+      messages: ordered.take(limit).toList(),
+      hasMore: ordered.length > limit,
+    ));
+  }
+
+  @override
+  Future<ChatMessage> send(
+    String eventId, {
+    required String body,
+    required String clientRequestId,
+    String? replyToId,
+    String? occurrenceId,
+  }) async {
+    sends.add((
+      body: body,
+      key: clientRequestId,
+      replyToId: replyToId,
+      occurrenceId: occurrenceId,
+    ));
+    if (holdSend case final hold?) await hold();
+    final error = sendErrors.isEmpty ? null : sendErrors.removeAt(0);
+    if (sendsRefused ?? error case final error?) return _fail(error);
+
+    final already = rows
+        .where((row) => row.clientRequestId == clientRequestId)
+        .firstOrNull;
+    final sent =
+        already ??
+        post(
+          body,
+          by: viewer,
+          key: clientRequestId,
+          replyTo: replyToId,
+          date: occurrenceId,
+        );
+    if (lostAnswers > 0) {
+      lostAnswers--;
+      return _fail(const EventChatTransientException('lost'));
+    }
+    return _answer(sent);
+  }
+
+  /// Writes a message, and answers it.
+  ChatMessage post(
+    String body, {
+    ChatAuthor? by = ada,
+    String? key,
+    String? replyTo,
+    String? date,
+    bool frame = true,
+    DateTime? at,
+  }) {
+    final sequence = rows.length + 1;
+    final message = ChatMessage(
+      id: 'm$sequence',
+      eventId: eventId,
+      sequence: sequence,
+      revision: 1,
+      body: body,
+      author: by,
+      replyTo: replyTo == null ? null : _quoteOf(replyTo),
+      occurrence: date == null
+          ? null
+          : ChatOccurrenceTag(id: date, label: date, removed: false),
+      mentions: const [],
+      clientRequestId: key,
+      createdAt: at ?? start.add(Duration(minutes: sequence)),
+    );
+    rows.add(message);
+    if (frame) _publish('chat:message_created', message);
+    return message;
+  }
+
+  /// Writes [count] messages with no frame for any.
+  void fill(int count, {ChatAuthor? by = ada, String? date}) {
+    for (var i = 0; i < count; i++) {
+      post('text ${rows.length + 1}', by: by, date: date, frame: false);
+    }
+  }
+
+  ChatMessage edit(int sequence, String body, {bool frame = true}) => _change(
+    rows[sequence - 1].copyWith(
+      body: body,
+      editedAt: start.add(const Duration(days: 1)),
+    ),
+    'chat:message_edited',
+    frame: frame,
+  );
+
+  ChatMessage delete(int sequence, {bool frame = true}) => _change(
+    rows[sequence - 1].copyWith(
+      body: null,
+      mentions: const [],
+      deletedAt: start.add(const Duration(days: 1)),
+    ),
+    'chat:message_deleted',
+    frame: frame,
+  );
+
+  ChatMessage _change(ChatMessage next, String event, {required bool frame}) {
+    final changed = next.copyWith(revision: next.revision + 1);
+    rows[changed.sequence - 1] = changed;
+    for (final (index, row) in rows.indexed) {
+      if (row.replyTo?.id == changed.id) {
+        rows[index] = row.copyWith(replyTo: _quoteOf(changed.id));
+      }
+    }
+    if (frame) _publish(event, changed);
+    return changed;
+  }
+
+  ChatQuote _quoteOf(String id) {
+    final row = rows.firstWhere((row) => row.id == id);
+    return ChatQuote(
+      id: row.id,
+      sequence: row.sequence,
+      revision: row.revision,
+      body: row.body,
+      author: row.author,
+      deletedAt: row.deletedAt,
+    );
+  }
+
+  void _publish(String event, ChatMessage message) =>
+      onFrame?.call(chatFrame(event, message));
+}
+
+/// The frame [event] of [message], as `LiveTopics` hands it over.
+LiveTopicFrame chatFrame(String event, ChatMessage message) =>
+    LiveTopicFrame(event: event, data: chatMessageJson(message));
+
+/// [message] as the server writes it.
+Map<String, Object?> chatMessageJson(ChatMessage message) => {
+  'id': message.id,
+  'eventId': message.eventId,
+  'sequence': message.sequence,
+  'revision': message.revision,
+  'body': message.body,
+  'author': _authorJson(message.author),
+  'replyTo': switch (message.replyTo) {
+    null => null,
+    final quote => {
+      'id': quote.id,
+      'sequence': quote.sequence,
+      'revision': quote.revision,
+      'body': quote.body,
+      'author': _authorJson(quote.author),
+      'deletedAt': quote.deletedAt?.toIso8601String(),
+    },
+  },
+  'occurrence': switch (message.occurrence) {
+    null => null,
+    final tag => {
+      'id': tag.id,
+      'label': tag.label,
+      'startDate': tag.startDate?.toIso8601String(),
+      'removed': tag.removed,
+    },
+  },
+  'mentions': [
+    for (final mention in message.mentions)
+      {
+        'userId': mention.userId,
+        'username': mention.username,
+        'displayName': mention.displayName,
+      },
+  ],
+  'clientRequestId': message.clientRequestId,
+  'createdAt': message.createdAt.toIso8601String(),
+  'editedAt': message.editedAt?.toIso8601String(),
+  'deletedAt': message.deletedAt?.toIso8601String(),
+};
+
+Map<String, Object?>? _authorJson(ChatAuthor? author) => author == null
+    ? null
+    : {
+        'id': author.id,
+        'username': author.username,
+        'displayName': author.displayName,
+        'avatarUrl': author.avatarUrl,
+      };
+
+/// The state a join and `topic:state` carry.
+Map<String, Object?> chatTopicJson({
+  String? postRefusal,
+  String? editRefusal,
+  DateTime? mutedUntil,
+  bool mayDeleteOwn = true,
+  bool moderates = false,
+}) {
+  Map<String, Object?> permission(String? refusal) => refusal == null
+      ? {'allowed': true}
+      : {
+          'allowed': false,
+          'refusal': refusal,
+          'mutedUntil': mutedUntil?.toIso8601String(),
+        };
+  return {
+    'post': permission(postRefusal),
+    'edit': permission(editRefusal ?? postRefusal),
+    'mayDeleteOwn': mayDeleteOwn,
+    'moderates': moderates,
+  };
+}

@@ -656,7 +656,14 @@ The pages that pin, and this list is where a new one is added:
   execution mode went (#238, #1267);
 - the review of a plugin before it is installed, a long review whose footer
   holds Install and how the last press went, or says why there is no Install,
-  over a button that reads the review again (#236).
+  over a button that reads the review again (#236);
+- an event's chat, whose footer holds the field a message is written in, the
+  message being answered, the count of messages that arrived while the reader
+  was scrolled up, and how the chat's live updates and reads are going. The
+  list is of any length, and the field belongs beside its newest message
+  (#1128). It is the one page that reads from the foot up:
+  `BgePage.slivers(reverse: true)`, which takes no `header` and no
+  `onRefresh`, so it refreshes from the app bar.
 
 A pop-up has no `BgePage`, so the quick look pins through
 `QuickLookLayout.footer`, not `BgePage.footer`, and keeps its rules, save

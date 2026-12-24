@@ -1,0 +1,170 @@
+import 'package:models/domain.dart';
+
+import 'package:network_interface/src/remote_failure.dart';
+
+/// A page of an event chat's history. `hasMore` is about the direction the
+/// page was read in.
+typedef ChatPage = ({List<ChatMessage> messages, bool hasMore});
+
+/// Remote data source for one event chat's messages (#1128). Online-only:
+/// nothing here is stored on the device.
+///
+/// Implementations run over a **per-server** authenticated transport.
+///
+/// ## Wire contract
+///
+/// Backend `libs/api/event/src/lib/chat`, under the `api` global prefix:
+///
+/// | Method | Path | Answer |
+/// |---|---|---|
+/// | [fetchMessages] | `GET /api/events/:eventId/chat/messages` | `{ messages, pagination: { hasMore, limit } }` |
+/// | [send] | `POST /api/events/:eventId/chat/messages` | `{ message, chatMessage }` |
+///
+/// ## Failure classification
+///
+/// Every transport failure is wrapped as an [EventChatException]:
+///
+/// - [EventChatRefusedException]: a 400, 403, 404 or 409 carrying the API's
+///   error envelope and a `code` starting `EVENT_CHAT_`.
+/// - [EventChatTransientException]: no response, 401, 407, 408, 429, every
+///   5xx, a 409 saying `retryable: true`, a 403 without the envelope, and a
+///   404 with no such code, which a server without the route also answers.
+/// - [EventChatPermanentException]: any other 4xx, and a 2xx whose body can't
+///   be read.
+///
+/// A call that cannot produce a valid request throws [ArgumentError]
+/// unwrapped. No error or exception here carries a message's text in what it
+/// prints.
+abstract interface class EventChatRemoteDataSource {
+  /// The most messages one page holds.
+  static const int maxPageSize = 100;
+
+  /// The most characters a message may be sent with, counted the server's way:
+  /// see `serverStringLength`.
+  static const int maxBodyLength = 4000;
+
+  /// A page of [eventId]'s chat: the newest messages, newest first, with no
+  /// cursor; those before the sequence [before], newest first; or those after
+  /// [after], oldest first. [occurrenceId] keeps the messages sent from that
+  /// date.
+  Future<ChatPage> fetchMessages(
+    String eventId, {
+    int? before,
+    int? after,
+    String? occurrenceId,
+    int limit = 50,
+  });
+
+  /// Sends [body], Markdown. A repeat with the same [clientRequestId] answers
+  /// the message already sent, and sends nothing.
+  Future<ChatMessage> send(
+    String eventId, {
+    required String body,
+    required String clientRequestId,
+    String? replyToId,
+    String? occurrenceId,
+  });
+}
+
+/// Why an event chat request failed (#1128).
+sealed class EventChatException implements RemoteFailure {
+  const EventChatException(this.message, {this.statusCode, this.cause});
+
+  /// A description for logs, written by this client. Never shown to the user,
+  /// and never holds a message's text.
+  final String message;
+
+  @override
+  final int? statusCode;
+
+  /// The underlying error, when there was one. It can hold the request or the
+  /// response, text included, so [toString] leaves it out.
+  final Object? cause;
+
+  @override
+  RemoteFailureKind get kind => remoteFailureKind(
+    statusCode: statusCode,
+    transient: this is EventChatTransientException,
+  );
+
+  @override
+  String toString() =>
+      // toString names the concrete subclass, so it needs the runtime type.
+      // ignore: no_runtimetype_tostring
+      '$runtimeType(message: $message, statusCode: $statusCode)';
+}
+
+/// The request got no answer that says anything about it. Trying again later
+/// may work.
+final class EventChatTransientException extends EventChatException {
+  const EventChatTransientException(
+    super.message, {
+    super.statusCode,
+    super.cause,
+  });
+}
+
+/// The server refused the request in a way the contract doesn't describe, or
+/// answered one the client can't read. Sending it again won't change that.
+final class EventChatPermanentException extends EventChatException {
+  const EventChatPermanentException(
+    super.message, {
+    super.statusCode,
+    super.cause,
+  });
+}
+
+/// The chat refused the request, saying why with a [code].
+final class EventChatRefusedException extends EventChatException {
+  const EventChatRefusedException(
+    super.message, {
+    required int super.statusCode,
+    this.code,
+    this.mutedUntil,
+    this.max,
+    super.cause,
+  });
+
+  /// The chat is turned off.
+  static const String off = 'EVENT_CHAT_OFF';
+
+  /// The reader may not read the chat.
+  static const String readNotAllowed = 'EVENT_CHAT_READ_NOT_ALLOWED';
+
+  /// The caller isn't a user signed in as themself.
+  static const String userRequired = 'EVENT_CHAT_USER_REQUIRED';
+
+  /// There is no such chat for this reader to find.
+  static const String notFound = 'EVENT_CHAT_NOT_FOUND';
+
+  /// The event is cancelled or archived.
+  static const String readOnly = 'EVENT_CHAT_READ_ONLY';
+
+  /// The reader's role or answer doesn't let them post.
+  static const String postNotAllowed = 'EVENT_CHAT_POST_NOT_ALLOWED';
+
+  /// The reader is under a host mute, until [mutedUntil].
+  static const String muted = 'EVENT_CHAT_MUTED';
+
+  /// Nothing of the text can be shown.
+  static const String messageEmpty = 'EVENT_CHAT_MESSAGE_EMPTY';
+
+  /// More than [max] people are mentioned.
+  static const String tooManyMentions = 'EVENT_CHAT_TOO_MANY_MENTIONS';
+
+  /// The message replied to isn't in this chat, or can't be read.
+  static const String replyNotFound = 'EVENT_CHAT_REPLY_NOT_FOUND';
+
+  /// The date sent from isn't one of the event's.
+  static const String occurrenceNotFound = 'EVENT_CHAT_OCCURRENCE_NOT_FOUND';
+
+  /// The body's `code`.
+  final String? code;
+
+  /// When a host mute ends, or null while it holds until lifted, and for
+  /// every other refusal.
+  final DateTime? mutedUntil;
+
+  /// The limit a [tooManyMentions] refusal names.
+  final int? max;
+}

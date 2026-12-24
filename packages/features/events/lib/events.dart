@@ -46,6 +46,7 @@ export 'src/screens/create_event_screen.dart';
 export 'src/screens/edit_date_rules_screen.dart' show EditDateRulesScreen;
 export 'src/screens/edit_event_screen.dart' show EditEventScreen;
 export 'src/screens/event_availability_screen.dart';
+export 'src/screens/event_chat_screen.dart' show EventChatScreen;
 export 'src/screens/event_date_screen.dart';
 export 'src/screens/event_detail_screen.dart';
 export 'src/screens/event_group_screen.dart';

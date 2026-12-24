@@ -10,6 +10,7 @@ export 'src/auth/sign_in_methods_wire.dart';
 
 export 'src/data_gateway/data_gateway_remote_data_source_impl.dart';
 
+export 'src/event/event_chat_remote_data_source_impl.dart';
 export 'src/event/event_check_in_remote_data_source_impl.dart';
 export 'src/event/event_invite_remote_data_source_impl.dart';
 export 'src/event/event_remote_data_source_impl.dart';

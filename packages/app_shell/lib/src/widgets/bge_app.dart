@@ -593,6 +593,7 @@ class _BgeAppState extends State<BgeApp> {
       eventCreateBuilder: _buildEventCreateRoute,
       eventDetailBuilder: _buildEventDetailRoute,
       eventAvailabilityBuilder: _buildEventAvailabilityRoute,
+      eventChatBuilder: _buildEventChatRoute,
       eventEditBuilder: _buildEventEditRoute,
       eventDateBuilder: _buildEventDateRoute,
       eventDateRulesBuilder: _buildEventDateRulesRoute,
@@ -3572,6 +3573,11 @@ class _BgeAppState extends State<BgeApp> {
       onOpenPerson: _openPerson,
       onWhoAnswered: (ctx) =>
           unawaited(ctx.push<void>(AppRoutes.eventAvailabilityOf(eventId))),
+      // #1128: where the server has a chat client. The screen offers it only
+      // for an event with a chat for the viewer.
+      onOpenChat: _eventChatRemote(container) == null
+          ? null
+          : (ctx) => unawaited(ctx.push<void>(AppRoutes.eventChatOf(eventId))),
       onEdit: _eventRemote(container) == null
           ? null
           : (ctx) => ctx.push<void>(AppRoutes.eventEditOf(eventId)),
@@ -3621,6 +3627,39 @@ class _BgeAppState extends State<BgeApp> {
       repository: container.get<EventRepository>(),
       remote: _eventRemote(container),
       confirmSession: _confirmSession(container),
+    );
+  }
+
+  /// The chat of the event [eventId] (#1128), on [date] or on every date,
+  /// behind [_eventsContainer]'s gate, as the detail beneath it is.
+  ///
+  /// The live topics are the session's, and only a server with a socket has
+  /// them: without them the page reads when it is asked to.
+  Widget? _buildEventChatRoute(
+    BuildContext context,
+    String eventId,
+    String? date,
+  ) {
+    final container = _eventsContainer();
+    if (container == null) return null;
+    final inputMethod = _rootService<InputMethodMonitor>();
+
+    return EventChatScreen(
+      eventId: eventId,
+      repository: container.get<EventRepository>(),
+      remote: _eventChatRemote(container),
+      liveTopics: container.isRegistered<LiveTopics>()
+          ? container.get<LiveTopics>()
+          : null,
+      confirmSession: _confirmSession(container),
+      viewerUserId: _sessionViewer(container) ?? () => null,
+      date: date,
+      onDateChanged: (ctx, chosen) => _replaceChatDate(ctx, eventId, chosen),
+      onOpenLink: (uri) => unawaited(GameDetailScreen.openLinkExternally(uri)),
+      onOpenPerson: _openPerson,
+      inputMethodComposing: inputMethod == null
+          ? null
+          : () => inputMethod.composing,
     );
   }
 
@@ -3768,6 +3807,14 @@ class _BgeAppState extends State<BgeApp> {
       args: args,
     );
   }
+
+  /// The server's event chat client, or null where this composition has
+  /// none.
+  static EventChatRemoteDataSource? _eventChatRemote(
+    DependencyContainer container,
+  ) => container.isRegistered<EventChatRemoteDataSource>()
+      ? container.get<EventChatRemoteDataSource>()
+      : null;
 
   /// The server's event client, or null where this composition has none.
   static EventRemoteDataSource? _eventRemote(DependencyContainer container) =>
@@ -6838,6 +6885,27 @@ void _replaceEventLocation(
     () => context.replace(
       AppRoutes.eventDetailOf(eventId, tab: tab.query, date: date),
     ),
+  );
+}
+
+/// Puts [date], the date the chat of the event [eventId] at [context] now
+/// shows, in its location in place of the one it has (#1128). Null leaves it
+/// out, for every date.
+///
+/// A replace under [Router.neglect], and only while the chat is the router's
+/// top location, both for the reasons [_replaceEventLocation] gives.
+void _replaceChatDate(BuildContext context, String eventId, String? date) {
+  final router = GoRouter.of(context);
+  // The not-found page matches no route, so there is no top to read.
+  if (router.routerDelegate.currentConfiguration.isEmpty) return;
+  final top = router.state;
+  if (top.fullPath != AppRoutes.eventChat ||
+      top.pathParameters[AppRoutes.eventIdParam] != eventId) {
+    return;
+  }
+  Router.neglect(
+    context,
+    () => context.replace(AppRoutes.eventChatOf(eventId, date: date)),
   );
 }
 

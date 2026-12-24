@@ -21,6 +21,7 @@ import 'package:network_interface/network_interface.dart'
         ApiKeyRemoteDataSource,
         CollectionSharingRemoteDataSource,
         DataGatewayRemoteDataSource,
+        EventChatRemoteDataSource,
         EventCheckInRemoteDataSource,
         EventInviteRemoteDataSource,
         EventRemoteDataSource,
@@ -216,6 +217,12 @@ void registerServerNetwork({
     // and stateless; the container owns the Dio.
     ..registerSingleton<EventInviteRemoteDataSource>(
       EventInviteRemoteDataSourceImpl(dio),
+    )
+    // #1128: the per-server event chat remote, for reading and sending an
+    // event's messages. Same convention and placement as the event invite
+    // remote above. Const and stateless; the container owns the Dio.
+    ..registerSingleton<EventChatRemoteDataSource>(
+      EventChatRemoteDataSourceImpl(dio),
     )
     // #1302: the per-server event check-in remote, for who has arrived at a
     // date: reading them, checking someone in and undoing one. Same convention

@@ -74,6 +74,9 @@ dev_dependencies:
   # a pass removes.
   drift_storage:
     path: ../../storage/drift_storage
+  # The event chat's timers: a gap's wait, and a host mute's end days away
+  # (#1128).
+  fake_async: ^1.3.3
   flutter_test:
     sdk: flutter
   l10n_test_support:

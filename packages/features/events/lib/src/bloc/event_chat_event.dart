@@ -1,0 +1,105 @@
+import 'package:equatable/equatable.dart';
+import 'package:models/domain.dart';
+import 'package:network_interface/network_interface.dart';
+
+/// Events of `EventChatBloc` (#1128).
+sealed class EventChatEvent extends Equatable {
+  const EventChatEvent();
+
+  @override
+  List<Object?> get props => [];
+}
+
+/// The chat is on screen: follow it, and read its newest messages.
+final class EventChatOpened extends EventChatEvent {
+  const EventChatOpened();
+}
+
+/// The reader wants the messages before the oldest held.
+final class EventChatOlderRequested extends EventChatEvent {
+  const EventChatOlderRequested();
+}
+
+/// The reader asked for the chat again: a refresh, or a Try again.
+final class EventChatRefreshed extends EventChatEvent {
+  const EventChatRefreshed();
+}
+
+/// The reader chose one date's messages, or, with null, the whole chat.
+final class EventChatDateChosen extends EventChatEvent {
+  const EventChatDateChosen(this.occurrenceId);
+
+  final String? occurrenceId;
+
+  @override
+  List<Object?> get props => [occurrenceId];
+}
+
+/// The viewer sent [body], Markdown, tagged with [occurrenceId], or else with
+/// the date shown.
+final class EventChatSent extends EventChatEvent {
+  const EventChatSent(this.body, {this.replyTo, this.occurrenceId});
+
+  final String body;
+
+  /// The message it answers.
+  final ChatQuote? replyTo;
+
+  /// The date it is about, where that isn't the one shown.
+  final String? occurrenceId;
+
+  @override
+  List<Object?> get props => [body, replyTo, occurrenceId];
+
+  /// Leaves out what was typed.
+  @override
+  String toString() => 'EventChatSent(replyTo: ${replyTo?.id})';
+}
+
+/// The viewer asked for a failed message to be sent again.
+final class EventChatSendRetried extends EventChatEvent {
+  const EventChatSendRetried(this.key);
+
+  /// Its `PendingChatMessage.key`.
+  final String key;
+
+  @override
+  List<Object?> get props => [key];
+}
+
+/// The viewer gave up a failed message.
+final class EventChatSendDiscarded extends EventChatEvent {
+  const EventChatSendDiscarded(this.key);
+
+  /// Its `PendingChatMessage.key`.
+  final String key;
+
+  @override
+  List<Object?> get props => [key];
+}
+
+// The rest are how the bloc's own subscription and timers reach its handlers.
+
+/// The live topic said [heard], or ended, with null.
+///
+/// [follow] is the subscription it came from: one the bloc has let go of can
+/// still have events queued.
+final class EventChatLiveHeard extends EventChatEvent {
+  const EventChatLiveHeard(this.heard, {required this.follow});
+
+  final LiveTopicEvent? heard;
+  final Object follow;
+
+  @override
+  List<Object?> get props => [heard, follow];
+}
+
+/// Messages have been missing between two held for long enough to read them.
+final class EventChatGapDue extends EventChatEvent {
+  const EventChatGapDue();
+}
+
+/// A step of the wait for a host mute's end is over.
+final class EventChatMuteStepDue extends EventChatEvent {
+  const EventChatMuteStepDue();
+}
