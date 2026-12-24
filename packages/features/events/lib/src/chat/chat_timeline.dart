@@ -95,6 +95,13 @@ final class ChatTimeline extends Equatable {
     return draft.build(hasOlder: hasOlder ?? _hasOlder);
   }
 
+  /// With no messages held and no history read, as for another date.
+  ///
+  /// What is known of every message is kept: the answer to a send from before
+  /// a delete can still bring the deleted text, in its quote.
+  ChatTimeline withoutRows() =>
+      (_Draft(this)..held.clear()).build(hasOlder: null);
+
   /// With one message, from a frame or a write.
   ///
   /// It adds no row below [oldest] while older messages remain unread, nor any

@@ -78,6 +78,10 @@ void main() {
       );
       expect(plain('<@u1>'), '<@u1>');
     });
+
+    test('leaves out an image with no description, as the drawing does', () {
+      expect(plain('before![](https://e.com/a.png)after'), 'beforeafter');
+    });
   });
 
   String rendered(WidgetTester tester) => find

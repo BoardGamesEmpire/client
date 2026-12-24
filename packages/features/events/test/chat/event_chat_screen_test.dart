@@ -1227,6 +1227,40 @@ void main() {
       await chat.close(tester);
     });
 
+    testWidgets('one taken back that was for no date, and no reply, leaves '
+        'those of the text it joins', (tester) async {
+      const refused = EventChatRefusedException(
+        'x',
+        statusCode: 400,
+        code: EventChatRefusedException.tooManyMentions,
+      );
+      final chat = twoDates();
+      chat.server.post('for one', date: 'o1');
+      await chat.open(tester);
+      chat.server.sendErrors.addAll([refused, refused]);
+      await write(tester, 'plain');
+      await tester.pumpWidget(chat.page(date: 'o1'));
+      await tester.pumpAndSettle();
+      await reply(tester, 'm1');
+      await write(tester, 'mine');
+      await tester.pumpWidget(chat.page());
+      await tester.pumpAndSettle();
+      final [plain, mine] = [for (final send in chat.server.sends) send.key];
+
+      for (final key in [mine, plain]) {
+        final edit = find.byKey(PendingMessageRow.editKey(key));
+        await tester.ensureVisible(edit);
+        await tester.pumpAndSettle();
+        await tester.tap(edit);
+        await tester.pumpAndSettle();
+      }
+      expect(tester.widget<TextField>(field).controller!.text, 'plain\nmine');
+      // Said over the field, before it is sent.
+      expect(find.textContaining('Sending for Sat, Jan 9'), findsOneWidget);
+      expect(find.byKey(ChatComposer.cancelReplyKey), findsOneWidget);
+      await chat.close(tester);
+    });
+
     testWidgets('a date chosen since takes the place of the one a message '
         'taken back was for', (tester) async {
       final chat = twoDates();

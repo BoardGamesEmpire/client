@@ -360,6 +360,10 @@ class _ChatPageState extends State<_ChatPage> {
 
   /// Puts a message that wasn't sent back in the field, still for the date it
   /// was for, and still an answer to what it answered.
+  ///
+  /// Text typed since is joined to it, and goes as one message with it. Where
+  /// the one put back was for no date, or answered nothing, that text's own
+  /// date or reply stays, and the composer shows both before it is sent.
   void _edit(PendingChatMessage message) {
     final typed = _text.text;
     final text = typed.trim().isEmpty

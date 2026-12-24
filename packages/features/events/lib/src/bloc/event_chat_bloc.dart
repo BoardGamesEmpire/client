@@ -238,7 +238,7 @@ class EventChatBloc extends Bloc<EventChatEvent, EventChatState> {
     if (_closing || event.occurrenceId == state.occurrenceId) return;
 
     _changeView(event.occurrenceId);
-    const timeline = ChatTimeline.empty();
+    final timeline = state.timeline.withoutRows();
     emit(
       state.copyWith(
         occurrenceId: () => event.occurrenceId,

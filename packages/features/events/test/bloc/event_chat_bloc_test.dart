@@ -640,6 +640,26 @@ void main() {
       expect(chat.state.timeline.messages.single.replyTo!.body, isNull);
     });
 
+    _chatTest('keeps a delete heard before it, for the answer to a send from '
+        'before that', (chat) {
+      final parent = chat.server.post('SECRET');
+      chat.open();
+      final release = chat.hold();
+      chat.send('reply', replyTo: parent, date: 'o1');
+      chat.server.hold = null;
+      chat.server.delete(1);
+      chat.async.flushMicrotasks();
+      // No page tells of the delete again.
+      chat.server.readErrors.add(_offline);
+      chat.add(const EventChatDateChosen('o1'));
+      expect(chat.state.timeline.messages, isEmpty);
+
+      release();
+      expect(chat.state.pending, isEmpty);
+      expect(chat.shown, [2]);
+      expect(chat.state.timeline.messages.single.replyTo!.body, isNull);
+    });
+
     _chatTest('drops what was read for the last one, and does not wait', (
       chat,
     ) {

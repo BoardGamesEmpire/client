@@ -407,6 +407,24 @@ void main() {
     });
   });
 
+  test('without its rows, it starts unread, and a delete it heard still '
+      'holds', () {
+    final timeline = empty
+        .withPage([_message(1, body: 'SECRET')], hasOlder: true)
+        .withMessage(_message(1, revision: 2, deleted: true))
+        .withoutRows();
+
+    expect(timeline.messages, isEmpty);
+    expect(timeline.hasRead, isFalse);
+    expect(timeline.hasOlder, isFalse);
+
+    final after = timeline.withMessage(
+      _message(2, replyTo: _quote(1, body: 'SECRET')),
+    );
+    expect(_sequences(after), [2]);
+    expect(_quoteAt(after, 2).body, isNull);
+  });
+
   test('toString names ids, and no text', () {
     final timeline = empty.withMessage(
       _message(

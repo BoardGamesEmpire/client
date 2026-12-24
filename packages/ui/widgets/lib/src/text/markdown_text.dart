@@ -46,7 +46,9 @@ String markdownPlainText(
       case MarkdownMentionSyntax.tag when mentionName != null:
         words.write('@${mentionName(node.attributes['id']!)}');
       case 'img':
-        words.write(imageAltLabel(node.attributes['alt'] ?? ''));
+        // With no description, one that isn't fetched draws nothing.
+        final alt = node.attributes['alt'] ?? '';
+        if (alt.isNotEmpty) words.write(imageAltLabel(alt));
       case 'br' || 'hr':
         words.write(' ');
       default:
