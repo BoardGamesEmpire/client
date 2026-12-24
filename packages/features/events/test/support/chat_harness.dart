@@ -101,8 +101,11 @@ class ChatHarness {
     Map<String, Object?>? state,
     ThemeData? theme,
     bool highContrast = false,
+    bool offline = false,
   }) async {
-    await tester.pumpWidget(page(theme: theme, highContrast: highContrast));
+    await tester.pumpWidget(
+      page(theme: theme, highContrast: highContrast, offline: offline),
+    );
     await tester.pump();
     if (topics != null) await join(tester, state: state);
     await tester.pumpAndSettle();

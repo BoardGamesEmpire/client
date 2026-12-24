@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:events/l10n/events_localizations.dart';
 import 'package:events/src/bloc/event_chat_state.dart';
 import 'package:events/src/chat/chat_names.dart';
@@ -17,6 +19,8 @@ final class ChatRowAction {
     required this.icon,
     required this.label,
     required this.onPressed,
+    this.onlineOnly = false,
+    this.enabled = true,
   });
 
   /// Key on the menu's item.
@@ -24,6 +28,12 @@ final class ChatRowAction {
   final IconData icon;
   final String label;
   final VoidCallback onPressed;
+
+  /// Whether it asks the server at once, and so waits for a connection.
+  final bool onlineOnly;
+
+  /// False while something else that is under way has to end first.
+  final bool enabled;
 }
 
 /// One message in an event's chat (#1128).
@@ -42,6 +52,9 @@ class ChatMessageRow extends StatefulWidget {
     required this.showsDate,
     required this.onOpenLink,
     this.actions = const [],
+    this.menuNode,
+    this.onMenuLost,
+    this.updating = false,
     this.onOpenPerson,
     super.key,
   });
@@ -52,8 +65,11 @@ class ChatMessageRow extends StatefulWidget {
   /// Key on the button that opens the message's menu.
   static Key menuKey(String id) => Key('event_chat.menu_$id');
 
-  /// Key on the menu's Reply.
+  /// Keys on the menu's items.
   static Key replyKey(String id) => Key('event_chat.reply_$id');
+  static Key editKey(String id) => Key('event_chat.edit_message_$id');
+  static Key deleteKey(String id) => Key('event_chat.delete_$id');
+  static Key muteKey(String id) => Key('event_chat.mute_author_$id');
 
   final ChatMessage message;
   final ChatNames names;
@@ -70,6 +86,15 @@ class ChatMessageRow extends StatefulWidget {
   /// What the menu lists, in order. Without any there is no menu.
   final List<ChatRowAction> actions;
 
+  /// The focus node of the menu's button. Needed with any [actions].
+  final FocusNode? menuNode;
+
+  /// Called during a build that takes the menu away with keyboard focus on it.
+  final VoidCallback? onMenuLost;
+
+  /// Whether a change to the message is on its way. The menu waits for it.
+  final bool updating;
+
   final void Function(BuildContext context, UserProfileSeed person)?
   onOpenPerson;
 
@@ -78,7 +103,6 @@ class ChatMessageRow extends StatefulWidget {
 }
 
 class _ChatMessageRowState extends State<ChatMessageRow> {
-  final FocusNode _button = FocusNode(debugLabel: 'ChatMessageRow.menu');
   final MenuController _menu = MenuController();
 
   @override
@@ -87,15 +111,9 @@ class _ChatMessageRowState extends State<ChatMessageRow> {
     // The menu goes in this build, and the focus on it would go nowhere.
     if (widget.actions.isEmpty &&
         oldWidget.actions.isNotEmpty &&
-        (_button.hasFocus || _menu.isOpen)) {
-      _button.nextFocus();
+        ((oldWidget.menuNode?.hasFocus ?? false) || _menu.isOpen)) {
+      widget.onMenuLost?.call();
     }
-  }
-
-  @override
-  void dispose() {
-    _button.dispose();
-    super.dispose();
   }
 
   @override
@@ -123,10 +141,13 @@ class _ChatMessageRowState extends State<ChatMessageRow> {
             order: 3,
             child: _MessageMenu(
               message: message,
-              label: l10n.eventsChatActions(author, when),
+              label: widget.updating
+                  ? l10n.eventsChatUpdating
+                  : l10n.eventsChatActions(author, when),
               actions: widget.actions,
               controller: _menu,
-              focusNode: _button,
+              focusNode: widget.menuNode,
+              updating: widget.updating,
             ),
           );
 
@@ -217,7 +238,7 @@ class _Part extends StatelessWidget {
 /// A message the viewer sent that isn't in the chat yet: on its way, or not
 /// sent, with what to do about it (#1128).
 ///
-/// It draws what was typed, not the Markdown it stands for. The server hasn't
+/// It draws what was typed, not the Markdown it is sent as. The server hasn't
 /// read it, and Markdown can draw nothing at all, as for a line of HTML.
 class PendingMessageRow extends StatefulWidget {
   const PendingMessageRow({
@@ -239,8 +260,9 @@ class PendingMessageRow extends StatefulWidget {
   final VoidCallback onRetry;
   final VoidCallback onDiscard;
 
-  /// Puts the text back in the field, and gives this message up.
-  final VoidCallback onEdit;
+  /// Puts the text back in the field, and gives this message up. Null while
+  /// the field is busy.
+  final VoidCallback? onEdit;
 
   /// Called when a press takes away the button that had keyboard focus.
   final VoidCallback onFocusLost;
@@ -332,7 +354,7 @@ class _PendingMessageRowState extends State<PendingMessageRow> {
               if (message.replyTo case final quote?)
                 ChatQuoteBlock(quote: quote, names: widget.names),
               const BgeGap.xs(),
-              Text(message.body, style: theme.textTheme.bodyMedium),
+              Text(message.draft.text, style: theme.textTheme.bodyMedium),
             ],
           ),
         ),
@@ -345,7 +367,10 @@ class _PendingMessageRowState extends State<PendingMessageRow> {
                 if (_isFinal(failure))
                   TextButton(
                     key: PendingMessageRow.editKey(message.key),
-                    onPressed: () => _press(widget.onEdit),
+                    onPressed: switch (widget.onEdit) {
+                      null => null,
+                      final onEdit => () => _press(onEdit),
+                    },
                     child: Text(l10n.eventsChatEdit),
                   )
                 else
@@ -582,40 +607,57 @@ class _MessageMenu extends StatelessWidget {
     required this.actions,
     required this.controller,
     required this.focusNode,
+    required this.updating,
   });
 
   final ChatMessage message;
   final String label;
   final List<ChatRowAction> actions;
   final MenuController controller;
-  final FocusNode focusNode;
+  final FocusNode? focusNode;
+  final bool updating;
 
   @override
-  Widget build(BuildContext context) => MenuAnchor(
-    controller: controller,
-    // Without it, and the item's autofocus, the arrows skip the open menu.
-    childFocusNode: focusNode,
-    menuChildren: [
-      for (final (index, action) in actions.indexed)
-        MenuItemButton(
-          key: action.key,
-          autofocus: index == 0,
-          leadingIcon: Icon(action.icon),
-          onPressed: action.onPressed,
-          child: Text(action.label),
-        ),
-    ],
-    builder: (context, controller, _) => MergeSemantics(
-      child: Semantics(
-        expanded: controller.isOpen,
-        child: IconButton(
-          key: ChatMessageRow.menuKey(message.id),
+  Widget build(BuildContext context) {
+    final offline = BgeConnectivityScope.offlineOf(context);
+    bool pressable(ChatRowAction action) =>
+        action.enabled && !(action.onlineOnly && offline);
+    final first = actions.indexWhere(pressable);
+    return BgeOnlineOnlyMenu(
+      controller: controller,
+      builder: (context, controller) => MenuAnchor(
+        controller: controller,
+        // Without it, and the item's autofocus, the arrows skip the open menu.
+        childFocusNode: focusNode,
+        menuChildren: [
+          for (final (index, action) in actions.indexed)
+            MenuItemButton(
+              key: action.key,
+              autofocus: index == math.max(0, first),
+              leadingIcon: Icon(action.icon),
+              onPressed: pressable(action) ? action.onPressed : null,
+              child: action.onlineOnly
+                  ? BgeOnlineOnlyLabel(action.label)
+                  : Text(action.label),
+            ),
+        ],
+        builder: (context, controller, _) => BgeInertButton(
+          inert: updating,
+          label: label,
+          expanded: controller.isOpen,
           focusNode: focusNode,
-          icon: const Icon(Icons.more_vert),
-          tooltip: label,
           onPressed: controller.isOpen ? controller.close : controller.open,
+          builder: (context, focusNode, onPressed) => IconButton(
+            key: ChatMessageRow.menuKey(message.id),
+            focusNode: focusNode,
+            icon: updating
+                ? const BgeSpinner.icon()
+                : const Icon(Icons.more_vert),
+            tooltip: label,
+            onPressed: onPressed,
+          ),
         ),
       ),
-    ),
-  );
+    );
+  }
 }

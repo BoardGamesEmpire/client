@@ -6,8 +6,8 @@ import 'package:network_interface/src/remote_failure.dart';
 /// page was read in.
 typedef ChatPage = ({List<ChatMessage> messages, bool hasMore});
 
-/// Remote data source for one event chat's messages (#1128). Online-only:
-/// nothing here is stored on the device.
+/// Remote data source for one event chat's messages, and the host mutes in it
+/// (#1128). Online-only: nothing here is stored on the device.
 ///
 /// Implementations run over a **per-server** authenticated transport.
 ///
@@ -19,6 +19,11 @@ typedef ChatPage = ({List<ChatMessage> messages, bool hasMore});
 /// |---|---|---|
 /// | [fetchMessages] | `GET /api/events/:eventId/chat/messages` | `{ messages, pagination: { hasMore, limit } }` |
 /// | [send] | `POST /api/events/:eventId/chat/messages` | `{ message, chatMessage }` |
+/// | [edit] | `PATCH /api/events/:eventId/chat/messages/:messageId` | `{ message, chatMessage }` |
+/// | [delete] | `DELETE /api/events/:eventId/chat/messages/:messageId` | `{ message, chatMessage }` |
+/// | [fetchMutes] | `GET /api/events/:eventId/chat/mutes` | `{ mutes }` |
+/// | [mute] | `PUT /api/events/:eventId/chat/mutes/:attendeeId` | `{ message, mute }` |
+/// | [unmute] | `DELETE /api/events/:eventId/chat/mutes/:attendeeId` | `{ message }` |
 ///
 /// ## Failure classification
 ///
@@ -64,6 +69,34 @@ abstract interface class EventChatRemoteDataSource {
     String? replyToId,
     String? occurrenceId,
   });
+
+  /// Replaces the text of the caller's own message with [body], Markdown, and
+  /// answers the message as it then stands. Sending the text it already has
+  /// changes nothing, so a repeat is safe.
+  Future<ChatMessage> edit(
+    String eventId,
+    String messageId, {
+    required String body,
+  });
+
+  /// Deletes a message, and answers what is left of it: no text, and when it
+  /// was deleted. A repeat answers the same.
+  Future<ChatMessage> delete(String eventId, String messageId);
+
+  /// The host mutes that hold now, newest first. Like [mute] and [unmute],
+  /// only for someone who moderates the chat.
+  Future<List<ChatMute>> fetchMutes(String eventId);
+
+  /// Mutes an attendee until [until], or until a host lifts it, and answers
+  /// the mute as it stands. On someone who is muted it moves the end alone,
+  /// so a repeat is safe.
+  ///
+  /// [attendeeId] is the person's row on the event, not their user id.
+  Future<ChatMute> mute(String eventId, String attendeeId, {DateTime? until});
+
+  /// Lifts an attendee's host mute. One that isn't there is no failure, so a
+  /// repeat is safe.
+  Future<void> unmute(String eventId, String attendeeId);
 }
 
 /// Why an event chat request failed (#1128).
@@ -157,6 +190,33 @@ final class EventChatRefusedException extends EventChatException {
 
   /// The date sent from isn't one of the event's.
   static const String occurrenceNotFound = 'EVENT_CHAT_OCCURRENCE_NOT_FOUND';
+
+  /// The caller's role on the event doesn't let them edit their messages.
+  static const String editNotAllowed = 'EVENT_CHAT_EDIT_NOT_ALLOWED';
+
+  /// The message to edit is someone else's.
+  static const String notAuthor = 'EVENT_CHAT_NOT_AUTHOR';
+
+  /// The message isn't the caller's to delete.
+  static const String deleteNotAllowed = 'EVENT_CHAT_DELETE_NOT_ALLOWED';
+
+  /// The message to edit or delete isn't in this chat.
+  static const String messageNotFound = 'EVENT_CHAT_MESSAGE_NOT_FOUND';
+
+  /// The message to edit was deleted.
+  static const String messageDeleted = 'EVENT_CHAT_MESSAGE_DELETED';
+
+  /// The caller doesn't moderate the chat, so has no mutes to see or set.
+  static const String muteNotAllowed = 'EVENT_CHAT_MUTE_NOT_ALLOWED';
+
+  /// The person to mute or unmute isn't on the event, or has no account.
+  static const String attendeeNotFound = 'EVENT_CHAT_ATTENDEE_NOT_FOUND';
+
+  /// The person to mute or unmute moderates the chat.
+  static const String attendeeNotMutable = 'EVENT_CHAT_ATTENDEE_NOT_MUTABLE';
+
+  /// The end of the mute has passed.
+  static const String muteEndPast = 'EVENT_CHAT_MUTE_END_PAST';
 
   /// The body's `code`.
   final String? code;

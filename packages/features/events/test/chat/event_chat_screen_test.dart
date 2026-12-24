@@ -164,7 +164,7 @@ void main() {
       chat.server
         ..post('orphan', by: null)
         ..post('SECRET', by: FakeEventChatServer.bo)
-        ..delete(2)
+        ..remove(2)
         ..post('answer', replyTo: 'm2');
       chat.server.rows.add(
         chat.server
@@ -191,7 +191,7 @@ void main() {
         ..event = chatEvent(dates: [chatDate('o1'), chatDate('o2', day: 16)]);
       chat.server
         ..post('one', date: 'o1')
-        ..edit(1, 'one more');
+        ..rewrite(1, 'one more');
       await chat.open(tester);
 
       expect(find.textContaining('For o1 · Edited'), findsOneWidget);
@@ -584,7 +584,7 @@ void main() {
       chat.server.post('SECRET');
       await tester.pumpAndSettle();
       expect(find.textContaining('SECRET', findRichText: true), findsNothing);
-      chat.server.delete(41);
+      chat.server.remove(41);
       await tester.pumpAndSettle();
       await tester.tap(newMessages);
       await tester.pumpAndSettle();
@@ -667,9 +667,9 @@ void main() {
       final before = tester.getTopLeft(row(34));
 
       for (final change in [
-        () => chat.server.edit(39, 'one\n\nmuch\n\ntaller\n\nmessage'),
-        () => chat.server.delete(39),
-        () => chat.server.edit(40, 'two\n\nlines'),
+        () => chat.server.rewrite(39, 'one\n\nmuch\n\ntaller\n\nmessage'),
+        () => chat.server.remove(39),
+        () => chat.server.rewrite(40, 'two\n\nlines'),
       ]) {
         change();
         for (var i = 0; i < 4; i++) {
@@ -1109,7 +1109,7 @@ void main() {
       chat.server.post('SECRET');
       await chat.open(tester);
       await reply(tester, 'm1');
-      chat.server.delete(1);
+      chat.server.remove(1);
       await tester.pumpAndSettle();
 
       expect(find.textContaining('SECRET', findRichText: true), findsNothing);
@@ -1124,7 +1124,7 @@ void main() {
       chat.server
         ..post('one')
         ..post('two')
-        ..delete(1);
+        ..remove(1);
       await chat.open(tester);
 
       expect(find.byKey(ChatMessageRow.menuKey('m1')), findsNothing);
@@ -1145,7 +1145,7 @@ void main() {
           find.byKey(ChatMessageRow.menuKey('m1')),
         );
         if (open) await pressKeyAndSettle(tester, LogicalKeyboardKey.enter);
-        chat.server.delete(1);
+        chat.server.remove(1);
         await tester.pumpAndSettle();
 
         expect(find.byKey(ChatMessageRow.replyKey('m1')), findsNothing);
@@ -1383,6 +1383,42 @@ void main() {
       await chat.close(tester);
     });
 
+    testWidgets('emptying the field of an edit keeps the date of the message '
+        'taken back', (tester) async {
+      final chat = twoDates();
+      chat.server.post('said', by: FakeEventChatServer.me);
+      await chat.open(tester);
+      await tester.pumpWidget(chat.page(date: 'o1'));
+      await tester.pumpAndSettle();
+      chat.server.sendErrors.add(
+        const EventChatRefusedException(
+          'x',
+          statusCode: 400,
+          code: EventChatRefusedException.tooManyMentions,
+        ),
+      );
+      await write(tester, 'mine');
+      final key = chat.server.sends.single.key;
+      await tester.pumpWidget(chat.page());
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(PendingMessageRow.editKey(key)));
+      await tester.pumpAndSettle();
+
+      final menu = find.byKey(ChatMessageRow.menuKey('m1'));
+      await tester.ensureVisible(menu);
+      await tester.pumpAndSettle();
+      await tester.tap(menu);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(ChatMessageRow.editKey('m1')));
+      await tester.pumpAndSettle();
+      await type(tester, '');
+      await tester.tap(find.byKey(ChatComposer.cancelEditKey));
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining('Sending for Sat, Jan 9'), findsOneWidget);
+      await chat.close(tester);
+    });
+
     testWidgets('a date chosen since takes the place of the one a message '
         'taken back was for', (tester) async {
       final chat = twoDates();
@@ -1423,7 +1459,7 @@ void main() {
       await tester.pumpAndSettle();
       await scrollUp(tester);
       // Has the page drawn again.
-      chat.server.edit(40, 'edited');
+      chat.server.rewrite(40, 'edited');
       await tester.pumpAndSettle();
 
       expect(newMessages, findsNothing);
@@ -1572,9 +1608,9 @@ void main() {
         ..post('Who is bringing the **expansion**, <@bo>?')
         ..post('A second line from the same person')
         ..post('I am', by: FakeEventChatServer.bo, replyTo: 'm1', date: 'o1')
-        ..edit(3, 'I can')
+        ..rewrite(3, 'I can')
         ..post('Never mind', by: FakeEventChatServer.bo)
-        ..delete(4)
+        ..remove(4)
         ..post('Old account', by: null);
       return chat;
     }

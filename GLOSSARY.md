@@ -335,7 +335,9 @@ The date a chat message was sent from, set automatically. It never controls who 
 the message. On screen it is "For" and the date.
 
 **Host mute**:
-A host, co-host or event moderator stopping one attendee from posting in an event chat.
+A host, co-host or event moderator stopping one attendee from posting in an event chat,
+until a time or until a host lifts it. On screen it is "mute", and those under one are
+"Muted people".
 _Avoid_: mute on its own
 
 ### Live topics

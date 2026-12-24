@@ -35,6 +35,21 @@
 
   <title>Board Games Empire</title>
   <link rel="manifest" href="manifest.json">
+
+  <!--
+    With semantics on, a button's or a link's name is text in its element, which
+    is as big as the control is drawn. A name that needs more room runs past
+    it, and would take the clicks meant for what is there (#1128). Flutter makes
+    a link an <a>, and most else an <flt-semantics>. A browser without "clip"
+    goes by "hidden", which would let the element scroll.
+  -->
+  <style>
+    flt-semantics[role="button"],
+    flt-semantics-host a {
+      overflow: hidden !important;
+      overflow: clip !important;
+    }
+  </style>
 </head>
 <body>
   <script src="flutter_bootstrap.js" async></script>

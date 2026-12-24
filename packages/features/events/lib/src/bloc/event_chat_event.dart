@@ -1,4 +1,5 @@
 import 'package:equatable/equatable.dart';
+import 'package:events/src/chat/chat_draft.dart';
 import 'package:models/domain.dart';
 import 'package:network_interface/network_interface.dart';
 
@@ -35,12 +36,12 @@ final class EventChatDateChosen extends EventChatEvent {
   List<Object?> get props => [occurrenceId];
 }
 
-/// The viewer sent [body], Markdown, tagged with [occurrenceId], or else with
-/// the date shown.
+/// The viewer sent [draft], tagged with [occurrenceId], or else with the date
+/// shown.
 final class EventChatSent extends EventChatEvent {
-  const EventChatSent(this.body, {this.replyTo, this.occurrenceId});
+  const EventChatSent(this.draft, {this.replyTo, this.occurrenceId});
 
-  final String body;
+  final ChatDraft draft;
 
   /// The message it answers.
   final ChatQuote? replyTo;
@@ -49,7 +50,7 @@ final class EventChatSent extends EventChatEvent {
   final String? occurrenceId;
 
   @override
-  List<Object?> get props => [body, replyTo, occurrenceId];
+  List<Object?> get props => [draft, replyTo, occurrenceId];
 
   /// Leaves out what was typed.
   @override
@@ -76,6 +77,36 @@ final class EventChatSendDiscarded extends EventChatEvent {
 
   @override
   List<Object?> get props => [key];
+}
+
+/// The viewer changed the text of their message [id] to [body], Markdown.
+final class EventChatEdited extends EventChatEvent {
+  const EventChatEdited(this.id, this.body);
+
+  final String id;
+  final String body;
+
+  @override
+  List<Object?> get props => [id, body];
+
+  /// Leaves out what was typed.
+  @override
+  String toString() => 'EventChatEdited($id)';
+}
+
+/// The viewer deleted the message [id], theirs or, as a moderator, anyone's.
+final class EventChatDeleted extends EventChatEvent {
+  const EventChatDeleted(this.id);
+
+  final String id;
+
+  @override
+  List<Object?> get props => [id];
+}
+
+/// The viewer has read why a write failed, or gave the write up.
+final class EventChatWriteFailureDismissed extends EventChatEvent {
+  const EventChatWriteFailureDismissed();
 }
 
 // The rest are how the bloc's own subscription and timers reach its handlers.

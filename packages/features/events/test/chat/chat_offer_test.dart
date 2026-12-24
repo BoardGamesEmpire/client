@@ -124,4 +124,58 @@ void main() {
     );
     expect(moderatesChat(null, viewerUserId: 'me'), isFalse);
   });
+
+  group('mutableAttendee', () {
+    ChatMessage by(String? id) => ChatMessage(
+      id: 'm1',
+      eventId: 'e1',
+      sequence: 1,
+      revision: 1,
+      author: id == null ? null : ChatAuthor(id: id, username: id),
+      mentions: const [],
+      createdAt: kItemInstant,
+    );
+    final roster = chatEvent(role: EventRole.host).snapshot.attendees!;
+
+    test("is the author's row on the event", () {
+      expect(
+        mutableAttendee(by('bo'), roster, viewerUserId: 'me')?.id,
+        'att-bo',
+      );
+    });
+
+    test('is null for the viewer, for no author, for someone removed, and '
+        'with the roster unread', () {
+      for (final (author, rows, viewer) in [
+        ('me', chatEvent().snapshot.attendees!, 'me'),
+        (null, roster, 'me'),
+        ('gone', roster, 'me'),
+        ('bo', const <EventAttendee>[], 'me'),
+        ('bo', roster, null),
+      ]) {
+        expect(
+          mutableAttendee(by(author), rows, viewerUserId: viewer),
+          isNull,
+          reason: '$author to $viewer',
+        );
+      }
+    });
+
+    for (final role in EventRole.values) {
+      final runs = switch (role) {
+        EventRole.host || EventRole.coHost || EventRole.moderator => true,
+        _ => false,
+      };
+      test('${runs ? 'is null for' : 'takes'} a ${role.name}', () {
+        final rows = [
+          for (final row in roster)
+            if (row.userId == 'bo') row.copyWith(role: role) else row,
+        ];
+        expect(
+          mutableAttendee(by('bo'), rows, viewerUserId: 'me'),
+          runs ? isNull : isNotNull,
+        );
+      });
+    }
+  });
 }

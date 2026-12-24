@@ -3,7 +3,7 @@ import 'package:network_interface/network_interface.dart';
 
 /// What was asked of the server (#1128). One code can mean something else to
 /// the reader of one than to the sender of another.
-enum ChatRequest { read, send }
+enum ChatRequest { read, send, edit, delete, mute }
 
 /// Why the [request] that ended in [e] was refused, or failed, as a sentence
 /// (#1128): the one place a code of the event chat's becomes words.
@@ -30,14 +30,29 @@ String chatRefusalCopy(
             l10n.eventsChatReplyNotFound,
           EventChatRefusedException.occurrenceNotFound => switch (request) {
             ChatRequest.read => l10n.eventsChatReadDateNotFound,
-            ChatRequest.send => l10n.eventsChatDateNotFound,
+            _ => l10n.eventsChatDateNotFound,
           },
+          EventChatRefusedException.notAuthor => l10n.eventsChatNotAuthor,
+          EventChatRefusedException.deleteNotAllowed =>
+            l10n.eventsChatDeleteNotAllowed,
+          EventChatRefusedException.messageNotFound =>
+            l10n.eventsChatMessageNotFound,
+          EventChatRefusedException.messageDeleted =>
+            l10n.eventsChatMessageDeleted,
+          EventChatRefusedException.muteNotAllowed =>
+            l10n.eventsChatMuteNotAllowed,
+          EventChatRefusedException.attendeeNotFound =>
+            l10n.eventsChatAttendeeNotFound,
+          EventChatRefusedException.attendeeNotMutable =>
+            l10n.eventsChatAttendeeNotMutable,
+          EventChatRefusedException.muteEndPast => l10n.eventsChatMuteEndPast,
           _ => l10n.eventsChatFailed,
         },
 };
 
-/// Why the viewer may not post, for the [code] of a send's refusal or of the
-/// live topic's state, or null for one that isn't about posting.
+/// Why the viewer may not post, or edit what they posted, for the [code] of a
+/// write's refusal or of the live topic's state, or null for one that is about
+/// neither.
 ///
 /// [until] is when a host mute ends, in words, where that is known.
 String? chatPostingRefusal(
@@ -49,5 +64,6 @@ String? chatPostingRefusal(
     until == null ? l10n.eventsChatMuted : l10n.eventsChatMutedUntil(until),
   EventChatRefusedException.readOnly => l10n.eventsChatReadOnly,
   EventChatRefusedException.postNotAllowed => l10n.eventsChatPostNotAllowed,
+  EventChatRefusedException.editNotAllowed => l10n.eventsChatEditNotAllowed,
   _ => null,
 };
