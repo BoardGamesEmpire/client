@@ -2050,7 +2050,7 @@ void main() {
       // before the session scope has registered its access reader.
       final starting = Completer<void>();
       access.current = _mayEditGames;
-      final scope = _StartingUserSessionScope(starting.future);
+      final scope = StartingUserSessionScope(starting.future);
       await pumpHome(
         tester,
         lease: FakeSessionLease(),
@@ -2084,7 +2084,7 @@ void main() {
         'starting offers Edit once it is live', (tester) async {
       final starting = Completer<void>();
       access.current = _mayEditGames;
-      final scope = _StartingUserSessionScope(starting.future);
+      final scope = StartingUserSessionScope(starting.future);
       await pumpHome(
         tester,
         lease: FakeSessionLease(),
@@ -2371,24 +2371,4 @@ void main() {
       expect(find.text('Game updated'), findsNothing);
     });
   });
-}
-
-/// A user scope whose activation lands only once [_started] completes, as a
-/// session still being installed.
-class _StartingUserSessionScope implements UserSessionScope {
-  _StartingUserSessionScope(this._started);
-
-  final Future<void> _started;
-
-  @override
-  String? activeUserId;
-
-  @override
-  Future<void> activate(String userId) async {
-    await _started;
-    activeUserId = userId;
-  }
-
-  @override
-  Future<void> deactivate() async => activeUserId = null;
 }

@@ -341,6 +341,29 @@ void main() {
     expect(access.refreshCount, 1);
   });
 
+  // The refusal changed nothing, so its banner doesn't read as if a restart
+  // would finish the job. The status section still says one is due.
+  testWidgets('a refused switch says nothing in its banner of a restart that '
+      'was due already', (tester) async {
+    server = plugin(
+      'bgg',
+      enabled: false,
+      restartRequired: true,
+      roles: [PluginProcessRole.api],
+    );
+    remote.onSetEnabled = (_, {required enabled}) async => throw forbidden();
+    await pumpScreen(tester);
+
+    await pressSwitch(tester);
+
+    expect(banner("Your role can't change plugins."), findsOneWidget);
+    expect(banner('Restart required'), findsNothing);
+    expect(
+      find.text("Restart required: the server's API process"),
+      findsOneWidget,
+    );
+  });
+
   for (final (name, error) in <(String, PluginRemoteException)>[
     ('404', const PluginNotFoundException('gone', statusCode: 404)),
     ('410', const PluginUninstalledException('gone', statusCode: 410)),

@@ -3905,7 +3905,10 @@ class _BgeAppState extends State<BgeApp> {
   /// resolvable or it has no DataGateway client.
   ///
   /// Guarded on the client alone, not on access: a deep link by a user the
-  /// server refuses reaches the screen, which says so (#41).
+  /// server refuses reaches the screen, which says so (#41). The access is
+  /// resolved late here and on every admin route: a deep link on a cold start
+  /// builds it, and the pages beneath it, before the session scope has
+  /// registered the reader ([_lateCallerAccess]).
   ///
   /// The forms and a DataGateway's own page are pushed. The list reads itself
   /// again whenever it comes back into view, including the list go_router
@@ -3917,10 +3920,11 @@ class _BgeAppState extends State<BgeApp> {
     final container = active.container;
     if (!container.isRegistered<DataGatewayRemoteDataSource>()) return null;
 
+    final access = _lateCallerAccess(container, _homeSession);
     return DataGatewayListScreen(
       remote: container.get<DataGatewayRemoteDataSource>(),
-      access: _callerAccess(container),
-      pluginNames: _pluginNames(container),
+      access: access,
+      pluginNames: _pluginNames(container, access),
       onAdd: (ctx) => unawaited(ctx.push<void>(AppRoutes.dataGatewayAdd)),
       onEdit: (ctx, id) =>
           unawaited(ctx.push<void>(AppRoutes.dataGatewayEditOf(id))),
@@ -3948,7 +3952,7 @@ class _BgeAppState extends State<BgeApp> {
     return DataGatewayFormScreen(
       remote: container.get<DataGatewayRemoteDataSource>(),
       session: session,
-      access: _callerAccess(container),
+      access: _lateCallerAccess(container, _homeSession),
       editingId: dataGatewayId,
       // Runs after the frame the save lands in, so it asks the lease then
       // (#928).
@@ -3972,25 +3976,27 @@ class _BgeAppState extends State<BgeApp> {
       return null;
     }
 
+    final access = _lateCallerAccess(container, _homeSession);
     return DataGatewayDetailScreen(
       remote: container.get<DataGatewayRemoteDataSource>(),
       languages: container.get<LanguageRemoteDataSource>(),
-      access: _callerAccess(container),
+      access: access,
       id: dataGatewayId,
-      pluginNames: _pluginNames(container),
+      pluginNames: _pluginNames(container, access),
     );
   }
 
-  /// Reads the plugins' names for the DataGateway screens (#962). Null where
-  /// there is no plugin client to read them with, or no session access to ask.
+  /// Reads the plugins' names for the DataGateway screens (#962), asking
+  /// [access], the screen's own. Null where there is no plugin client to read
+  /// them with, or no session access to ask.
   ///
   /// The read answers with no names unless the caller reads every plugin,
   /// which is asked at the read: the answer may not be in when the route is
   /// built. A refused read asks it again.
   static Future<Map<String, String>> Function()? _pluginNames(
     DependencyContainer container,
+    CallerAccessRepository? access,
   ) {
-    final access = _callerAccess(container);
     if (access == null || !container.isRegistered<PluginRemoteDataSource>()) {
       return null;
     }
@@ -4023,7 +4029,7 @@ class _BgeAppState extends State<BgeApp> {
 
     return PluginListScreen(
       remote: container.get<PluginRemoteDataSource>(),
-      access: _callerAccess(container),
+      access: _lateCallerAccess(container, _homeSession),
       onOpen: (ctx, slug) =>
           unawaited(ctx.push<void>(AppRoutes.pluginDetailOf(slug))),
     );
@@ -4040,7 +4046,7 @@ class _BgeAppState extends State<BgeApp> {
 
     return PluginDetailScreen(
       remote: container.get<PluginRemoteDataSource>(),
-      access: _callerAccess(container),
+      access: _lateCallerAccess(container, _homeSession),
       slug: slug,
     );
   }
@@ -4116,7 +4122,7 @@ class _BgeAppState extends State<BgeApp> {
     final container = active.container;
     return AdminDashboardScreen(
       sections: _adminSections(context, container),
-      access: _callerAccess(container),
+      access: _lateCallerAccess(container, _homeSession),
       onGoHome: (ctx) => ctx.go(AppRoutes.home),
     );
   }
@@ -4139,7 +4145,7 @@ class _BgeAppState extends State<BgeApp> {
 
     return AdminHouseholdListScreen(
       remote: container.get<AdminHouseholdRemoteDataSource>(),
-      access: _callerAccess(container),
+      access: _lateCallerAccess(container, _homeSession),
       onOpen: (ctx, id) =>
           unawaited(ctx.push<void>(AppRoutes.adminHouseholdDetailOf(id))),
     );
@@ -4339,7 +4345,7 @@ class _BgeAppState extends State<BgeApp> {
     return ServerSettingsScreen(
       remote: container.get<SystemSettingsRemoteDataSource>(),
       notifications: container.get<NotificationRemoteDataSource>(),
-      access: _callerAccess(container),
+      access: _lateCallerAccess(container, _homeSession),
     );
   }
 
@@ -4357,7 +4363,7 @@ class _BgeAppState extends State<BgeApp> {
 
     return AdminHouseholdDetailScreen(
       remote: container.get<AdminHouseholdRemoteDataSource>(),
-      access: _callerAccess(container),
+      access: _lateCallerAccess(container, _homeSession),
       id: householdId,
     );
   }
