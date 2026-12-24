@@ -936,11 +936,11 @@
   },
   "catalogExpansionsFailedBody": "Check your connection and try again.",
   "@catalogExpansionsFailedBody": {
-    "description": "Body under catalogExpansionsFailedTitle when the read itself failed: the server could not be reached, or did not answer in a way the app can read."
+    "description": "Body under catalogExpansionsFailedTitle or catalogFamiliesFailedTitle when the read itself failed: the server could not be reached, or did not answer in a way the app can read."
   },
   "catalogExpansionsUnansweredBody": "The data source didn't answer. Try again.",
   "@catalogExpansionsUnansweredBody": {
-    "description": "Body under catalogExpansionsFailedTitle when the server answered but found no expansions because a data source failed, was rate limited or could not be reached."
+    "description": "Body under catalogExpansionsFailedTitle or catalogFamiliesFailedTitle when the server answered but found no expansions, or no families, because a data source failed, was rate limited or could not be reached."
   },
   "catalogExpansionsMissing": "{source} didn't answer, so some expansions may be missing.",
   "@catalogExpansionsMissing": {
@@ -1219,7 +1219,7 @@
   },
   "catalogFamiliesFailedTitle": "Couldn't load related games",
   "@catalogFamiliesFailedTitle": {
-    "description": "Title of the failure shown in a search result's quick look when the game's families couldn't be read, so which series and universes it is in isn't known. Followed by catalogExpansionsUnansweredBody and a catalogRetry button."
+    "description": "Title of the failure shown in a search result's quick look when the game's families couldn't be read, so which series and universes it is in isn't known. Followed by catalogExpansionsFailedBody when the read failed, or catalogExpansionsUnansweredBody when the data source didn't answer, and a catalogRetry button."
   },
   "catalogFamilyPageFailed": "Couldn't load more games. Try again.",
   "@catalogFamilyPageFailed": {

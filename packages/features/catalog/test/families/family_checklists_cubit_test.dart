@@ -64,6 +64,14 @@ void main() {
       hit.externalId,
   ];
 
+  /// The games of [family] listed as on the server.
+  List<String> held(FamilyChecklistsCubit cubit, String family) => [
+    for (final hit in ready(
+      cubit,
+    ).families.singleWhere((f) => f.externalId == family).games)
+      if (hit.isOnServer) hit.externalId,
+  ];
+
   FamilyPaging paging(FamilyChecklistsCubit cubit, String family) => ready(
     cubit,
   ).families.singleWhere((f) => f.externalId == family).paging;
@@ -121,7 +129,7 @@ void main() {
       remote.onFetchFamilies = (_, _) async => throw unreachable();
       final cubit = make();
       await cubit.load();
-      expect(cubit.state, const FamilyChecklistsFailed());
+      expect(cubit.state, const FamilyChecklistsFailed(unanswered: false));
 
       final answer = Completer<GameFamilies>();
       remote.onFetchFamilies = (_, _) => answer.future;
@@ -144,7 +152,7 @@ void main() {
 
       await cubit.load();
 
-      expect(cubit.state, const FamilyChecklistsFailed());
+      expect(cubit.state, const FamilyChecklistsFailed(unanswered: true));
     });
 
     test('unanswered beside some families lists them', () async {
@@ -316,6 +324,33 @@ void main() {
 
       expect(rows(cubit, 'catan'), ['1', '2', '3']);
       expect(ticked(cubit), ['1', '2']);
+    });
+
+    test('a listed game a page says the server holds by now is marked in every '
+        'family, in its place, and loses its tick', () async {
+      final cubit = await loaded([
+        _page('a', ['1', '2', '3']),
+        _page('b', ['2', '4'], hasMore: true),
+      ]);
+      cubit
+        ..setAll('a', ticked: true)
+        ..setAll('b', ticked: true);
+      // Cut short, so the same page is asked for again.
+      remote.onFetchFamilyPage = (_, _, _) async =>
+          _page('b', ['5'], hasMore: null);
+      await cubit.showMore('b');
+      cubit.toggle('5');
+
+      remote.onFetchFamilyPage = (_, _, _) async =>
+          _page('b', ['5', '1', '6'], held: {'5', '1'});
+      await cubit.showMore('b');
+
+      expect(rows(cubit, 'a'), ['1', '2', '3']);
+      expect(rows(cubit, 'b'), ['2', '4', '5', '1', '6']);
+      expect(held(cubit, 'a'), ['1']);
+      expect(held(cubit, 'b'), ['5', '1']);
+      expect(ready(cubit).ticked, {'2', '3', '4'});
+      expect(ticked(cubit), ['2', '3', '4']);
     });
 
     test('a 403 is recorded on the grant', () async {

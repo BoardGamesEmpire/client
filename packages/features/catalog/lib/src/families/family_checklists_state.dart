@@ -23,7 +23,14 @@ final class FamilyChecklistsRefused extends FamilyChecklistsState {
 /// The families couldn't be read, so which the game is in isn't known.
 /// Reading again may recover.
 final class FamilyChecklistsFailed extends FamilyChecklistsState {
-  const FamilyChecklistsFailed();
+  const FamilyChecklistsFailed({required this.unanswered});
+
+  /// Whether the server answered, and it was the DataGateway that couldn't
+  /// say. False where the read itself failed.
+  final bool unanswered;
+
+  @override
+  List<Object?> get props => [unanswered];
 }
 
 /// The server answered: the game's [families], none where it is in none, and

@@ -534,6 +534,34 @@ void main() {
       expect(focused(tester, heading(section('a'))), isTrue);
     });
 
+    testWidgets('a families read that failed blames no data source, also while '
+        'it is tried again', (tester) async {
+      remote.onFetchFamilies = (_, _) async => throw unreachable();
+      await pumpSections(tester);
+      final body = find.text('Check your connection and try again.');
+
+      expect(find.text("Couldn't load related games"), findsOneWidget);
+      expect(body, findsOneWidget);
+      expect(find.textContaining("data source didn't answer"), findsNothing);
+
+      final held = Completer<GameFamilies>();
+      remote.onFetchFamilies = (_, _) => held.future;
+      await tester.ensureVisible(find.byKey(FamilyChecklistSections.retryKey));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(FamilyChecklistSections.retryKey));
+      await tester.pump();
+      expect(body, findsOneWidget);
+
+      // Another cause this time, and so another body.
+      held.complete(const GameFamilies(unanswered: true));
+      await tester.pumpAndSettle();
+      expect(body, findsNothing);
+      expect(
+        find.text("The data source didn't answer. Try again."),
+        findsOneWidget,
+      );
+    });
+
     testWidgets('families that fail to load take no focus, so Tab starts '
         'where it would have', (tester) async {
       final held = Completer<GameFamilies>();
@@ -730,6 +758,52 @@ void main() {
 
       expect(showMore('a'), findsNothing);
       expect(focused(tester, row('a', 'a3')), isTrue);
+    });
+
+    testWidgets("another family's page in the same frame leaves focus on the "
+        "last page's first new row", (tester) async {
+      answer([_page('a', 2, hasMore: true), _page('b', 2, hasMore: true)]);
+      final pages = {
+        'a': Completer<GameFamilyPage>(),
+        'b': Completer<GameFamilyPage>(),
+      };
+      remote.onFetchFamilyPage = (_, family, _) => pages[family]!.future;
+      await pumpSections(tester);
+      await unfold(tester, 'a');
+      unawaited(families.showMore('b'));
+      await focus(tester, showMore('a'));
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pump();
+
+      pages['a']!.complete(_page('a', 1, from: 3));
+      pages['b']!.complete(_page('b', 1, from: 3));
+      await tester.pumpAndSettle();
+
+      expect(row('a', 'a3'), findsOneWidget);
+      expect(showMore('a'), findsNothing);
+      expect(focused(tester, row('a', 'a3')), isTrue);
+    });
+
+    testWidgets("a last page's first new row that turns out to be an expansion "
+        'in the same frame hands focus to the heading', (tester) async {
+      remote.onFetchExpansions = (_) async => throw unreachable();
+      answer([_page('a', 2, hasMore: true)]);
+      final page = Completer<GameFamilyPage>();
+      remote.onFetchFamilyPage = (_, _, _) => page.future;
+      await pumpSections(tester);
+      await unfold(tester, 'a');
+      await focus(tester, showMore('a'));
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pump();
+
+      final heard = families.stream.first;
+      page.complete(_page('a', 1, from: 3));
+      await heard;
+      families.hideExpansions({'a3'});
+      await tester.pumpAndSettle();
+
+      expect(row('a', 'a3'), findsNothing);
+      expect(focused(tester, heading(section('a'))), isTrue);
     });
 
     testWidgets('a last page that adds nothing hands focus to the heading', (

@@ -153,9 +153,9 @@ class _FamilyChecklistSectionsState extends State<FamilyChecklistSections> {
   /// The families as last heard of.
   late FamilyChecklistsState _heard;
 
-  /// Whether the families couldn't be read, last time they answered, so a
-  /// read since is a retry.
-  late bool _failed;
+  /// Why the families couldn't be read, last time they answered, so a read
+  /// since is a retry. Null where they could.
+  late FamilyChecklistsFailed? _failed;
 
   /// Waits to bring a focused control back into view: see [_keepInView].
   Timer? _reveal;
@@ -166,7 +166,7 @@ class _FamilyChecklistSectionsState extends State<FamilyChecklistSections> {
     // Now, not when first read: by then the state has changed, and what it
     // changed from is lost.
     _heard = widget.families.state;
-    _failed = widget.families.state is FamilyChecklistsFailed;
+    _failed = _failureIn(_heard);
   }
 
   @override
@@ -181,6 +181,9 @@ class _FamilyChecklistSectionsState extends State<FamilyChecklistSections> {
     }
     super.dispose();
   }
+
+  static FamilyChecklistsFailed? _failureIn(FamilyChecklistsState state) =>
+      state is FamilyChecklistsFailed ? state : null;
 
   _FamilyNodes _nodesOf(String familyExternalId) =>
       _nodes.putIfAbsent(familyExternalId, _FamilyNodes.new);
@@ -232,7 +235,7 @@ class _FamilyChecklistSectionsState extends State<FamilyChecklistSections> {
     final before = _heard;
     _heard = state;
     if (state is FamilyChecklistsLoading) return;
-    _failed = state is FamilyChecklistsFailed;
+    _failed = _failureIn(state);
 
     if (before is! FamilyChecklistsReady) {
       // Try again goes, unless it failed again.
@@ -285,6 +288,9 @@ class _FamilyChecklistSectionsState extends State<FamilyChecklistSections> {
       _keepInView(nodes.section);
       return;
     }
+    // Show more is going already, and the last page has handed its focus on:
+    // another family's answer in the same frame must not send it elsewhere.
+    if (nodes.showMore.hasFocus && old.paging == FamilyPaging.complete) return;
     // A row that goes, or a Select all left with nothing to tick.
     handFocusOnAfterFrame(
       context,
@@ -392,8 +398,9 @@ class _FamilyChecklistSectionsState extends State<FamilyChecklistSections> {
   ) {
     final l10n = GameCatalogLocalizations.of(context);
     // A retry keeps the error and its button, and so the button's focus.
-    final retrying = state is FamilyChecklistsLoading && _failed;
-    if (state is FamilyChecklistsFailed || retrying) {
+    final retrying = state is FamilyChecklistsLoading;
+    final failure = _failureIn(state) ?? (retrying ? _failed : null);
+    if (failure != null) {
       return [
         Focus(
           focusNode: _failure,
@@ -405,7 +412,9 @@ class _FamilyChecklistSectionsState extends State<FamilyChecklistSections> {
             child: BgeErrorState(
               icon: Icons.cloud_off_outlined,
               title: l10n.catalogFamiliesFailedTitle,
-              body: l10n.catalogExpansionsUnansweredBody,
+              body: failure.unanswered
+                  ? l10n.catalogExpansionsUnansweredBody
+                  : l10n.catalogExpansionsFailedBody,
               retryLabel: l10n.catalogRetry,
               retryProgressLabel: l10n.catalogRetrying,
               retryKey: FamilyChecklistSections.retryKey,

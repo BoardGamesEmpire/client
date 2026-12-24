@@ -14,10 +14,13 @@ export 'package:game_catalog/src/families/family_checklists_state.dart';
 /// retry. [showMore] reads one family's next page, and asks again for one that
 /// failed. A 403 is recorded on the grant, as the expansions' read records
 /// it, and nothing asks again this session. A read that a later [load] has
-/// overtaken changes nothing when it answers.
+/// overtaken changes nothing when it answers, unless it was refused: that
+/// holds for every read.
 ///
 /// **One set of ticks** serves all the families, so a game listed in two of
-/// them is ticked in both and imported once. Rows arrive unticked.
+/// them is ticked in both and imported once. Rows arrive unticked. A page can
+/// list a game again, in its family or another's: one the server holds by then
+/// is marked so wherever it is listed, and loses its tick.
 ///
 /// **Some games are never listed:** the searched game, which the server leaves
 /// out of the first page of a family but not of a later one, and those named
@@ -75,7 +78,7 @@ class FamilyChecklistsCubit extends Cubit<FamilyChecklistsState> {
       if (isClosed || load != _loads) return;
       // Which families the game is in isn't known, which is not none.
       if (answer.unanswered && answer.families.isEmpty) {
-        emit(const FamilyChecklistsFailed());
+        emit(const FamilyChecklistsFailed(unanswered: true));
         return;
       }
       _families.clear();
@@ -101,7 +104,7 @@ class FamilyChecklistsCubit extends Cubit<FamilyChecklistsState> {
         stackTrace: stackTrace,
       );
       if (isClosed || load != _loads) return;
-      emit(const FamilyChecklistsFailed());
+      emit(const FamilyChecklistsFailed(unanswered: false));
     }
   }
 
@@ -124,6 +127,7 @@ class FamilyChecklistsCubit extends Cubit<FamilyChecklistsState> {
       );
       if (_overtaken(load)) return;
       _offsets[familyExternalId] = _offsetAfter(offset, page);
+      _relist(page.games);
       _update(
         familyExternalId,
         games: _merged(_families[familyExternalId]!.games, page.games),
@@ -220,6 +224,21 @@ class FamilyChecklistsCubit extends Cubit<FamilyChecklistsState> {
     _grant?.refuse(refusal.apiMessage);
     if (isClosed) return;
     emit(const FamilyChecklistsRefused());
+  }
+
+  /// Puts the games [read] just now in the place of the same ones listed
+  /// before, in every family, and unticks those the server holds by now.
+  void _relist(List<GameSearchHit> read) {
+    final latest = {for (final hit in read) hit.externalId: hit};
+    _families.updateAll(
+      (_, family) => family.copyWith(
+        games: [for (final hit in family.games) latest[hit.externalId] ?? hit],
+      ),
+    );
+    _ticked.removeWhere((externalId) {
+      final hit = latest[externalId];
+      return hit != null && !isTickable(hit);
+    });
   }
 
   void _update(
