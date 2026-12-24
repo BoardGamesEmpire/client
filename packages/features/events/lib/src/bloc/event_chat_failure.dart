@@ -7,6 +7,19 @@ const EventChatException chatSessionNotConfirmed = EventChatTransientException(
   'The session could not be confirmed',
 );
 
+/// Whether the server may have done what was asked all the same, though the
+/// request ended in [failure]: its answer was lost, or can't be read.
+bool chatMayBeDone(EventChatException failure) => switch (failure.kind) {
+  RemoteFailureKind.noAnswer ||
+  RemoteFailureKind.serverError ||
+  RemoteFailureKind.retryableConflict ||
+  RemoteFailureKind.unreadableSuccess => true,
+  RemoteFailureKind.sessionRejected ||
+  RemoteFailureKind.throttled ||
+  RemoteFailureKind.notTheApi ||
+  RemoteFailureKind.refused => false,
+};
+
 /// Logs [error], which a request to an event's chat ended in, and answers it
 /// as a failure to show (#1128). [what] says what didn't happen.
 EventChatException chatFailureOf(

@@ -1666,21 +1666,56 @@ void main() {
       build: (async) => _Chat(async, moderatesByRole: true),
     );
 
-    _chatTest('a refusal answered after the unmute it crossed ends with a '
+    _chatTest("a refusal that crossed the topic's unmute stops neither posting "
+        'nor editing', (chat) {
+      chat.server.post('one', by: FakeEventChatServer.me);
+      for (final (errors, write) in [
+        (chat.server.sendErrors, () => chat.send('hi')),
+        (
+          chat.server.changeErrors,
+          () => chat.add(const EventChatEdited('m1', 'two')),
+        ),
+      ]) {
+        chat
+          ..open()
+          ..hear(
+            LiveTopicStateChanged(state: chatTopicJson(postRefusal: muted)),
+          );
+        errors.add(_refused(muted));
+        final release = chat.hold();
+        write();
+        chat.hear(LiveTopicStateChanged(state: chatTopicJson()));
+        release();
+        expect(chat.state.post.allowed, isTrue);
+        expect(chat.state.edit.allowed, isTrue);
+      }
+      expect(chat.state.pending.single.failure, isNotNull);
+      expect(chat.state.writeFailure, isNotNull);
+    });
+
+    _chatTest('a refusal newer than what the topic said counts, until a '
         'refresh', (chat) {
-      chat
-        ..open()
-        ..hear(LiveTopicStateChanged(state: chatTopicJson(postRefusal: muted)));
+      chat.open();
+      chat.server.sendErrors.add(_refused(muted));
+      chat.send('hi');
+      expect(chat.state.post.refusal, muted);
+      expect(chat.state.edit.refusal, muted);
+
+      chat.add(const EventChatRefreshed());
+      expect(chat.state.post.allowed, isTrue);
+    });
+
+    _chatTest('a refusal counts where the topic spoke during the send and was '
+        'then interrupted', (chat) {
+      chat.open();
       chat.server.sendErrors.add(_refused(muted));
       final release = chat.hold();
       chat
         ..send('hi')
-        ..hear(LiveTopicStateChanged(state: chatTopicJson()));
+        ..hear(LiveTopicStateChanged(state: chatTopicJson()))
+        ..hear(const LiveTopicInterrupted());
       release();
       expect(chat.state.post.refusal, muted);
-
-      chat.add(const EventChatRefreshed());
-      expect(chat.state.post.allowed, isTrue);
     });
 
     _chatTest('a refresh keeps the end of the mute the topic told of', (chat) {

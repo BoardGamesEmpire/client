@@ -411,6 +411,34 @@ void main() {
     await page.close(tester);
   });
 
+  testWidgets('a mute or an unmute whose answer was lost says it may not have '
+      'been made', (tester) async {
+    final page = chat();
+    await page.open(tester, state: moderating);
+    await askToMute(tester, 'm2');
+    page.server.muteErrors.add(const EventChatTransientException('x'));
+    await tap(tester, confirm);
+    expect(
+      find.text(
+        "bo may not have been muted. The server couldn't be reached.",
+      ),
+      findsOneWidget,
+    );
+    await tap(tester, cancel);
+
+    page.server.muteOf('att-bo');
+    await openPeople(tester);
+    page.server.muteErrors.add(const EventChatTransientException('x'));
+    await tap(tester, unmute('att-bo'));
+    expect(
+      find.text(
+        "Unmuting may not have worked. The server couldn't be reached.",
+      ),
+      findsOneWidget,
+    );
+    await page.close(tester);
+  });
+
   testWidgets('Mute and Unmute wait for a connection', (tester) async {
     final page = chat()..server.muteOf('att-bo');
     await page.open(tester, state: moderating, offline: true);

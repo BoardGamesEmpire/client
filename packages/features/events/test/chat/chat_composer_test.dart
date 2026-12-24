@@ -730,6 +730,10 @@ void main() {
         find.text('You can mention up to 20 people.'),
         findsOneWidget,
       );
+
+      text.write(ChatDraft([for (var i = 0; i < 21; i++) '<@p$i>'].join(' ')));
+      await tester.pump();
+      expect(sendWorks(tester), isFalse, reason: 'pasted');
       field.requestFocus();
       await tester.pump();
       await pressKeyAndPump(tester, LogicalKeyboardKey.enter);

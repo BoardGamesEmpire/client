@@ -173,17 +173,38 @@ final class ChatDraft extends Equatable {
   /// one is sent as the text it shows.
   Iterable<DraftMention> get _written {
     if (mentions.isEmpty) return const [];
-    // A name's own characters aren't Markdown's: they are sent escaped.
+    final literal = _Literal(_plain);
+    return mentions.where((mention) => !literal.has(mention.start));
+  }
+
+  /// [text] with letters for its mentions' names, whose own characters aren't
+  /// Markdown's: they are sent escaped.
+  String get _plain {
     var plain = text;
     for (final (:start, :end, userId: _, name: _) in mentions) {
       plain = plain.replaceRange(start, end, 'x' * (end - start));
     }
-    final literal = _Literal(plain);
-    return mentions.where((mention) => !literal.has(mention.start));
+    return plain;
   }
 
-  /// How many people it names. The server counts each once.
-  int get people => {for (final mention in _written) mention.userId}.length;
+  /// How many people it names. The server counts each once, one typed or
+  /// pasted as `<@id>` included.
+  int get people {
+    final plain = _plain;
+    final literal = _Literal(plain);
+    return {
+      for (final mention in mentions)
+        if (!literal.has(mention.start)) mention.userId,
+      for (final token in _typed.allMatches(plain))
+        if (!literal.has(token.start)) token[1],
+    }.length;
+  }
+
+  /// A mention as the server reads one from what was typed. One with an escape
+  /// in its label is left for the server to count.
+  static final RegExp _typed = RegExp(
+    r'<@([A-Za-z0-9]{1,64})(?:\\?\|[^<>|\\\r\n]{1,100})?>',
+  );
 
   /// The Markdown the server is sent. The bar before a name is escaped, as it
   /// would end the cell of a table otherwise, and reads the same elsewhere.
@@ -277,7 +298,11 @@ class _Literal {
     // quote.
     final open = <int?>[];
     int? paragraph;
-    var table = false;
+    // The line before, where the paragraph goes on from it: a table's header,
+    // should a delimiter row follow.
+    ({int at, String text})? above;
+    // Where the paragraph's rows start, once it has a table.
+    int? rows;
     // Whether the last item opened has had nothing in it.
     var empty = false;
     // Whether the line before was indented code, which a list interrupts by the
@@ -287,9 +312,13 @@ class _Literal {
     var at = 0;
 
     void endParagraph() {
-      if (paragraph case final start?) _spans(start, at);
+      if (paragraph case final start?) {
+        _spans(start, rows ?? at);
+        if (rows case final rows?) _rowSpans(rows, at);
+      }
       paragraph = null;
-      table = false;
+      above = null;
+      rows = null;
     }
 
     for (final source in _text.split('\n')) {
@@ -327,7 +356,7 @@ class _Literal {
         continue;
       }
 
-      final follows = indented || (paragraph != null && !table);
+      final follows = indented || (paragraph != null && rows == null);
       indented = false;
       var opened = false;
       void opens(int? container) {
@@ -370,7 +399,7 @@ class _Literal {
         // Nothing to read.
       } else if (underlines) {
         endParagraph();
-      } else if (line.indent >= 4 && (paragraph == null || table)) {
+      } else if (line.indent >= 4 && (paragraph == null || rows != null)) {
         endParagraph();
         if (!opened) open.length = kept;
         indented = true;
@@ -386,11 +415,20 @@ class _Literal {
         endParagraph();
         if (!opened) open.length = kept;
         _spans(at, end);
-      } else if (paragraph == null) {
-        if (!opened) open.length = kept;
-        paragraph = at;
-      } else if (line.indent < 4 && _tableRule.hasMatch(rest)) {
-        table = true;
+      } else {
+        // A table's rows don't go on past the end of its quote or item.
+        if (rows != null && kept < open.length) endParagraph();
+        if (paragraph == null) {
+          if (!opened) open.length = kept;
+          paragraph = at;
+        } else if (above case final header?
+            when rows == null &&
+                line.indent < 4 &&
+                _tableRule.hasMatch(rest.trimRight()) &&
+                _columns(header.text) == _columns(rest)) {
+          rows = header.at;
+        }
+        above = (at: at, text: rest);
       }
       at = end + 1;
     }
@@ -398,8 +436,42 @@ class _Literal {
     endParagraph();
   }
 
+  /// How many cells the table row [row] has.
+  static int _columns(String row) {
+    final text = row.trim();
+    final bars = _bars(text).toList();
+    return bars.length +
+        1 -
+        (bars.contains(0) ? 1 : 0) -
+        (text.length > 1 && bars.contains(text.length - 1) ? 1 : 0);
+  }
+
+  /// Where [row]'s cells are parted: at each bar with no backslash before it,
+  /// in code too.
+  static Iterable<int> _bars(String row) => _bar
+      .allMatches(row)
+      .where((match) => match[0] == '|')
+      .map((match) => match.start);
+
+  static final RegExp _bar = RegExp(r'\\[\\|]|\|');
+
+  /// Adds the code in each cell of the table's rows from [start] to [end].
+  /// None goes on into another cell.
+  void _rowSpans(int start, int end) {
+    var at = start;
+    for (final row in _text.substring(start, end).split('\n')) {
+      var cell = at;
+      for (final bar in _bars(row)) {
+        _spans(cell, at + bar);
+        cell = at + bar + 1;
+      }
+      _spans(cell, at + row.length);
+      at += row.length + 1;
+    }
+  }
+
   /// Adds the code between runs of backticks of one length, from [start] to
-  /// [end], a paragraph.
+  /// [end], a paragraph or a cell of a table.
   void _spans(int start, int end) {
     int run(int from) {
       var to = from;

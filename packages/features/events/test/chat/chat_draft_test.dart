@@ -182,6 +182,10 @@ void main() {
         ('- one\n\n  ```\n  ', '\n  ```'),
         ('-\n\n\n    ', ''),
         ('    one\n12) two\n\n      ', ''),
+        ('| a | b |\n|---|---|\n| `', '` | c |'),
+        ('| a |\n|---|\n| ` \\| ', '` |'),
+        ('| a | b |\n|---|\n| ` | ', ' ` |'),
+        ('> | a |\n> |---|\n| ` | ', ' ` |'),
       ]) {
         expect(
           around(before, after).toBody(),
@@ -209,6 +213,14 @@ void main() {
         ('- one\n  - two\n\n    ', ''),
         ('> ```\n', ''),
         ('- ```\n\n', ''),
+        ('| a | b | c |\n| --- | --- | --- |\n| ` | ', ' | ` |'),
+        ('| ` | ', ' | ` |\n|---|---|---|'),
+        ('| a |\n|---|\n| ` |\n| ', ' ` |'),
+        ('| a | b |\n|---|---|\n| ` \\\\| ', ' ` |'),
+        ('a | b\n--- | ---  \n` | ', ' `'),
+        ('intro `\n| a | b |\n|---|---|\n| ', ' ` | b |'),
+        ('> | a | b |\n> |---|---|\n> | ` | ', ' ` |'),
+        ('- | a | b |\n  |---|---|\n  | ` | ', ' ` |'),
       ]) {
         expect(
           around(before, after).toBody(),
@@ -224,6 +236,21 @@ void main() {
       expect(twice.mentions, hasLength(2));
       expect(twice.people, 1);
       expect(twice.followedBy(_named('Bo', userId: 'bo')).people, 2);
+    });
+
+    test('counts those typed as the server is sent them', () {
+      for (final (text, people) in [
+        (r'<@bo> <@cy|Cy> <@di\|Di>', 3),
+        ('<@bo> <@bo|Bo>', 1),
+        (r'`<@bo>` \<@cy>', 0),
+        ('<@> <@b-o> <@bo|a<b>', 0),
+      ]) {
+        final typed = ChatDraft(text);
+        expect(typed.people, people, reason: text);
+        expect(typed.toBody(), text);
+      }
+      expect(const ChatDraft('<@ana>').followedBy(_named('Ada')).people, 1);
+      expect(const ChatDraft('<@bo>').followedBy(_named('Ada')).people, 2);
     });
   });
 

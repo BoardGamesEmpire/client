@@ -4,6 +4,7 @@ import 'package:events/l10n/events_localizations.dart';
 import 'package:events/src/bloc/chat_mutes_cubit.dart';
 import 'package:events/src/bloc/event_chat_bloc.dart';
 import 'package:events/src/bloc/event_chat_event.dart';
+import 'package:events/src/bloc/event_chat_failure.dart';
 import 'package:events/src/bloc/event_chat_state.dart';
 import 'package:events/src/chat/chat_composer.dart';
 import 'package:events/src/chat/chat_date_choice.dart';
@@ -1071,13 +1072,16 @@ class _ChatPageState extends State<_ChatPage> {
         ChatWrite.delete => ChatRequest.delete,
       },
     );
+    final maybe = chatMayBeDone(failure.exception);
     return BgeInlineBanner(
       key: EventChatScreen.writeFailedKey,
       tone: failure.exception is EventChatRefusedException
           ? BgeBannerTone.warning
           : BgeBannerTone.error,
       message: switch (failure.write) {
+        ChatWrite.edit when maybe => l10n.eventsChatEditMaybeFailed(reason),
         ChatWrite.edit => l10n.eventsChatEditFailed(reason),
+        ChatWrite.delete when maybe => l10n.eventsChatDeleteMaybeFailed(reason),
         ChatWrite.delete => l10n.eventsChatDeleteFailed(reason),
       },
       action: TextButton(

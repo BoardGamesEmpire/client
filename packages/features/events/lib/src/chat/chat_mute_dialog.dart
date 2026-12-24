@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:events/l10n/events_localizations.dart';
 import 'package:events/src/bloc/chat_mutes_cubit.dart';
+import 'package:events/src/bloc/event_chat_failure.dart';
 import 'package:events/src/chat/chat_refusal_copy.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -159,10 +160,13 @@ class _ChatMuteDialogState extends State<ChatMuteDialog> {
                 tone: failure is EventChatRefusedException
                     ? BgeBannerTone.warning
                     : BgeBannerTone.error,
-                message: l10n.eventsChatMuteFailed(
-                  widget.name,
-                  chatRefusalCopy(l10n, failure, request: ChatRequest.mute),
-                ),
+                message:
+                    (chatMayBeDone(failure)
+                    ? l10n.eventsChatMuteMaybeFailed
+                    : l10n.eventsChatMuteFailed)(
+                      widget.name,
+                      chatRefusalCopy(l10n, failure, request: ChatRequest.mute),
+                    ),
               ),
             ],
           ],

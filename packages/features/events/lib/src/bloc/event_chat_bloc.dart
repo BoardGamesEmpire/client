@@ -54,7 +54,7 @@ import 'package:session_check/session_check.dart';
 ///
 /// They go at once, one at a time for each message. The answer is a copy of
 /// the message like any other, so the newest revision holds, whichever comes
-/// first. One whose answer was lost has failed as far as anyone can tell, and
+/// first. One whose answer was lost may have been made ([chatMayBeDone]), and
 /// can be made again: the server changes nothing twice.
 ///
 /// ## Access
@@ -146,6 +146,9 @@ class EventChatBloc extends Bloc<EventChatEvent, EventChatState> {
 
   /// Names the subscription followed, for [EventChatLiveHeard.follow].
   Object? _follow;
+
+  /// How often the live topic has told of its state.
+  int _topicStates = 0;
 
   /// The edits asked for and not known to be made: each message's revision as
   /// it was asked, and the text asked for.
@@ -364,6 +367,7 @@ class EventChatBloc extends Bloc<EventChatEvent, EventChatState> {
   void _applyTopicState(Object? said, Emitter<EventChatState> emit) {
     final topicState = ChatTopicState.tryParse(said);
     if (topicState == null) return;
+    _topicStates++;
     emit(
       state.copyWith(
         topicState: () => topicState,
@@ -882,11 +886,13 @@ class EventChatBloc extends Bloc<EventChatEvent, EventChatState> {
     final opening = _opening;
     ChatMessage? sent;
     late final EventChatException failure;
+    var topicStates = _topicStates;
     try {
       if (!await _confirmed('Chat message not sent')) {
         throw chatSessionNotConfirmed;
       }
       if (_closing || opening != _opening) return;
+      topicStates = _topicStates;
       final answer = await _remote.send(
         _eventId,
         body: message.draft.toBody(),
@@ -922,13 +928,19 @@ class EventChatBloc extends Bloc<EventChatEvent, EventChatState> {
         ]),
       ),
     );
-    _applyRefusal(failure, emit);
+    _applyRefusal(failure, emit, topicStates: topicStates);
   }
 
   /// Notes what [failure], a write's, says the viewer may no longer do. The
   /// server refuses an edit for whatever refuses a post, and for a reason of
   /// its own.
-  void _applyRefusal(EventChatException failure, Emitter<EventChatState> emit) {
+  ///
+  /// [topicStates] is [_topicStates] as the write was sent.
+  void _applyRefusal(
+    EventChatException failure,
+    Emitter<EventChatState> emit, {
+    required int topicStates,
+  }) {
     if (failure case EventChatRefusedException(
       code: final code &&
           (EventChatRefusedException.muted ||
@@ -937,9 +949,11 @@ class EventChatBloc extends Bloc<EventChatEvent, EventChatState> {
               EventChatRefusedException.editNotAllowed),
       :final mutedUntil,
     )) {
-      // A followed topic that says no tells of every change to why, and the
-      // refusal can be from before its last word.
+      // A followed topic tells of every change. Once it has spoken since the
+      // write was sent, the refusal can be from before its last word, and if
+      // it isn't, the topic will say so. Where it says no, it says why.
       final followed = state.live == ChatLive.live ? state.topicState : null;
+      if (followed != null && topicStates != _topicStates) return;
       final refused = ChatPermission(
         allowed: false,
         refusal: code,
@@ -965,17 +979,7 @@ class EventChatBloc extends Bloc<EventChatEvent, EventChatState> {
   /// else, so a refusal of the chat's own says that there is none.
   static bool _mayBeSent(EventChatException failure, {required bool before}) =>
       failure is! EventChatRefusedException &&
-      (before ||
-          switch (failure.kind) {
-            RemoteFailureKind.noAnswer ||
-            RemoteFailureKind.serverError ||
-            RemoteFailureKind.retryableConflict ||
-            RemoteFailureKind.unreadableSuccess => true,
-            RemoteFailureKind.sessionRejected ||
-            RemoteFailureKind.throttled ||
-            RemoteFailureKind.notTheApi ||
-            RemoteFailureKind.refused => false,
-          });
+      (before || chatMayBeDone(failure));
 
   // ── Edits and deletes ────────────────────────────────────────────────
 
@@ -1032,9 +1036,11 @@ class EventChatBloc extends Bloc<EventChatEvent, EventChatState> {
 
     ChatMessage? written;
     late final EventChatException failure;
+    var topicStates = _topicStates;
     try {
       if (!await _confirmed(what)) throw chatSessionNotConfirmed;
       if (_closing || opening != _opening) return;
+      topicStates = _topicStates;
       final answer = await request();
       if (!await _confirmed('Chat answer dropped')) {
         throw chatSessionNotConfirmed;
@@ -1063,7 +1069,7 @@ class EventChatBloc extends Bloc<EventChatEvent, EventChatState> {
       ),
     );
     if (failed == null) return;
-    _applyRefusal(failure, emit);
+    _applyRefusal(failure, emit, topicStates: topicStates);
     if (failure case EventChatRefusedException(
       code: EventChatRefusedException.messageDeleted,
     )) {

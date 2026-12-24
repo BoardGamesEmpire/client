@@ -270,7 +270,8 @@ void main() {
 
       expect(
         find.text(
-          "Your change wasn't saved. The server couldn't be reached.",
+          "Your change may not have been saved. The server couldn't be "
+          'reached.',
         ),
         findsOneWidget,
       );
@@ -652,6 +653,26 @@ void main() {
       );
       expect(said('mine'), findsOneWidget);
       expect(focusIsWithin(menu('m1')), isTrue);
+      await chat.close(tester);
+    });
+
+    testWidgets('one whose answer was lost says it may not have been', (
+      tester,
+    ) async {
+      final chat = two()..server.onFrame = null;
+      await chat.open(tester);
+      chat.server.lostAnswers = 1;
+      await delete(tester, 'm1');
+      await tester.tap(confirm);
+      await tester.pumpAndSettle();
+
+      expect(
+        find.text(
+          "The message may not have been deleted. The server couldn't be "
+          'reached.',
+        ),
+        findsOneWidget,
+      );
       await chat.close(tester);
     });
 

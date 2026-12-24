@@ -226,6 +226,9 @@ void main() {
         );
 
         writes += run.writes;
+        for (final (:id, :body) in run.server.changes) {
+          if (body != null) expect(id, run.edited[body], reason: reason);
+        }
         expect(state.writing, isEmpty, reason: reason);
         final failure = state.writeFailure;
         expect(
