@@ -264,4 +264,135 @@ void main() {
       expect(() => build(maxPageSize: 1), throwsA(isA<AssertionError>()));
     });
   });
+
+  group('a read that may keep the rows shown (#1229):', () {
+    bool unreachable(Object error) => error is StateError;
+
+    /// A read, keeping the rows on a [StateError], whose one request answers
+    /// when the test says.
+    (Future<bool>, Completer<PaginatedResult<_Row>>) heldRead() {
+      final held = Completer<PaginatedResult<_Row>>();
+      answers.add(held.future);
+      return (pages.load(keepsRowsOn: unreachable), held);
+    }
+
+    /// Fails [read] with [error], and waits for it to have thrown.
+    Future<void> fail(
+      Future<bool> read,
+      Completer<PaginatedResult<_Row>> held,
+      Object error,
+    ) async {
+      final thrown = expectLater(read, throwsA(same(error)));
+      await _settle();
+      held.completeError(error);
+      await thrown;
+    }
+
+    test('keeps them, and More goes on from there', () async {
+      await show(2);
+      final (read, held) = heldRead();
+
+      await fail(read, held, StateError('down'));
+
+      expect(pages.rows, _rows('abcd'));
+      expect(pages.hasMore, isTrue);
+      expect(pages.reading, isFalse);
+      answers.add(_page(_rows('ef')));
+      await pages.more(() {});
+      expect(asked.last, (3, 2));
+      expect(pages.rows, _rows('abcdef'));
+    });
+
+    test('forgets them on a failure it is not to keep them on', () async {
+      await show(2);
+      final (read, held) = heldRead();
+
+      await fail(read, held, ArgumentError('refused'));
+
+      expect(pages.rows, isNull);
+    });
+
+    test('keeps them whole when a later request fails', () async {
+      pages = build(maxPageSize: 2);
+      await show(2);
+      final held = Completer<PaginatedResult<_Row>>();
+      answers
+        ..add(_page(_rows('xy'), hasMore: true))
+        ..add(held.future);
+
+      await fail(
+        pages.load(keepsRowsOn: unreachable),
+        held,
+        StateError('down'),
+      );
+
+      expect(pages.rows, _rows('abcd'));
+    });
+
+    test('a More asked for during it is still to be sent', () async {
+      await show(2);
+      final (read, held) = heldRead();
+      await pages.more(() {});
+      expect(pages.moreWaiting, isTrue);
+
+      await fail(read, held, StateError('down'));
+
+      expect(pages.moreWaiting, isTrue);
+      answers.add(_page(_rows('ef')));
+      await pages.more(() {});
+      expect(pages.moreWaiting, isFalse);
+      expect(pages.loadingMore, isFalse);
+      expect(pages.rows, _rows('abcdef'));
+    });
+
+    test(
+      'a More out as it began is dropped, and can be asked for again',
+      () async {
+        await show(2);
+        final out = Completer<PaginatedResult<_Row>>();
+        answers.add(out.future);
+        final more = pages.more(() {});
+        final (read, held) = heldRead();
+
+        await fail(read, held, StateError('down'));
+        out.complete(_page(_rows('ef')));
+        await more;
+
+        expect(pages.loadingMore, isFalse);
+        expect(pages.rows, _rows('abcd'));
+        answers.add(_page(_rows('ef')));
+        await pages.more(() {});
+        expect(asked.last, (3, 2));
+        expect(pages.rows, _rows('abcdef'));
+      },
+    );
+
+    test('a More that added nothing is still moved past', () async {
+      await show(2);
+      answers.add(_page(_rows('cd'), hasMore: true));
+      await pages.more(() {});
+      final (read, held) = heldRead();
+
+      await fail(read, held, StateError('down'));
+      answers.add(_page(_rows('gh')));
+      await pages.more(() {});
+
+      expect(asked.last, (4, 2));
+    });
+
+    test(
+      'overtaken, its failure is dropped and the later read decides',
+      () async {
+        await show(2);
+        final (first, held) = heldRead();
+        answers.add(_page(_rows('xy')));
+
+        expect(await pages.load(), isTrue);
+        held.completeError(StateError('down'));
+
+        expect(await first, isFalse);
+        expect(pages.rows, _rows('xy'));
+      },
+    );
+  });
 }

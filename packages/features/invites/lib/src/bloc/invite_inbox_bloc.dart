@@ -48,7 +48,7 @@ class InviteInboxBloc extends Bloc<InviteInboxEvent, InviteInboxState> {
       pageSize: _pageSize,
       logger: _logger,
     );
-    on<InviteInboxLoadRequested>((_, emit) => _load(emit));
+    on<InviteInboxLoadRequested>(_load);
     on<InviteInboxMoreRequested>(_onMoreRequested);
     on<InviteInboxAnswerRequested>(_onAnswerRequested);
     on<InviteInboxOutcomeDismissed>(_onOutcomeDismissed);
@@ -64,18 +64,28 @@ class InviteInboxBloc extends Bloc<InviteInboxEvent, InviteInboxState> {
   final Set<String> _busy = {};
   InviteAnswerOutcome? _outcome;
 
-  Future<void> _load(Emitter<InviteInboxState> emit) async {
+  Future<void> _load(
+    InviteInboxLoadRequested event,
+    Emitter<InviteInboxState> emit,
+  ) async {
     if (_pages.rows == null) emit(const InviteInboxLoading());
     try {
-      if (!await _pages.load()) return;
+      final answered = await _pages.load(
+        keepsRowsOn: event.keepsRows
+            ? (error) => error is InviteTransientException
+            : null,
+      );
+      if (!answered) return;
     } on Object catch (error, stackTrace) {
       _logger.warn(
         'Invite inbox read failed',
         error: error,
         stackTrace: stackTrace,
       );
-      emit(const InviteInboxFailed());
-      return;
+      if (_pages.rows == null) {
+        emit(const InviteInboxFailed());
+        return;
+      }
     }
     _emitReady(emit);
     if (_pages.moreWaiting && !isClosed) add(const InviteInboxMoreRequested());

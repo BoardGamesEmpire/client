@@ -37,6 +37,9 @@ void main() {
   Widget harness({
     void Function(BuildContext context)? onOpenSent,
     void Function(BuildContext context, String householdId)? onOpenHousehold,
+    void Function(BuildContext context, String eventId)? onOpenEvent,
+    Stream<void>? answered,
+    bool opensEvents = true,
     TextScaler? textScaler,
     ValueListenable<bool>? offline,
     ThemeData? theme,
@@ -68,8 +71,11 @@ void main() {
       onAccepted: (_) async {},
       onOpenHousehold:
           onOpenHousehold ?? (_, householdId) => opened.add(householdId),
-      onOpenEvent: (_, eventId) => openedEvents.add(eventId),
+      onOpenEvent: opensEvents
+          ? onOpenEvent ?? (_, eventId) => openedEvents.add(eventId)
+          : null,
       onOpenSent: onOpenSent,
+      answered: answered,
       analytics: noAnalytics,
     ),
   );
@@ -584,6 +590,460 @@ void main() {
     expect(find.byKey(InviteInboxScreen.sentLinkKey), findsNothing);
   });
 
+  group('View event (#1229)', () {
+    const eventScreen = 'The event screen';
+    final dismiss = find.widgetWithText(TextButton, 'Dismiss');
+
+    Finder viewEvent(String id) =>
+        find.byKey(InviteInboxScreen.viewEventKey(id));
+
+    /// As the shell opens an event: a page over the inbox.
+    void push(BuildContext context, String eventId) {
+      openedEvents.add(eventId);
+      Navigator.of(context)
+          .push(
+            MaterialPageRoute<void>(
+              builder: (_) => const Scaffold(body: Text(eventScreen)),
+            ),
+          )
+          .ignore();
+    }
+
+    Future<void> goBack(WidgetTester tester) async {
+      Navigator.of(tester.element(find.text(eventScreen))).pop();
+      await tester.pumpAndSettle();
+    }
+
+    /// The focused node's name, where it has one.
+    String? focused() => FocusManager.instance.primaryFocus?.debugLabel;
+
+    /// An invite to Game night, `i_2`, between two household invites.
+    List<PartyInvite> three() => [
+      _received('i_1'),
+      eventInvite('i_2'),
+      _received('i_3'),
+    ];
+
+    testWidgets("is on an event invite's row and no other", (tester) async {
+      remote.listing([
+        _received('i_1'),
+        eventInvite('i_2'),
+        unknownInvite('i_x'),
+      ]);
+      await tester.pumpWidget(harness());
+      await tester.pumpAndSettle();
+
+      expect(viewEvent('i_2'), findsOneWidget);
+      expect(find.text('View event'), findsOneWidget);
+      expect(viewEvent('i_1'), findsNothing);
+      expect(viewEvent('i_x'), findsNothing);
+    });
+
+    testWidgets('is not offered where nothing opens events', (tester) async {
+      remote.listing([eventInvite('i_1')]);
+      await tester.pumpWidget(harness(opensEvents: false));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(InviteInboxScreen.acceptKey('i_1')), findsOneWidget);
+      expect(viewEvent('i_1'), findsNothing);
+      expect(find.text('View event'), findsNothing);
+    });
+
+    testWidgets('opens the event, and its name says which', (tester) async {
+      final semantics = tester.ensureSemantics();
+      try {
+        remote.listing([eventInvite('i_1')]);
+        await tester.pumpWidget(harness());
+        await tester.pumpAndSettle();
+
+        expect(
+          tester.getSemantics(viewEvent('i_1')),
+          matchesSemantics(
+            label: 'View event: Game night',
+            isButton: true,
+            hasEnabledState: true,
+            isEnabled: true,
+            isFocusable: true,
+            hasTapAction: true,
+            hasFocusAction: true,
+          ),
+        );
+
+        await tester.tap(viewEvent('i_1'));
+        expect(openedEvents, ['e1']);
+      } finally {
+        semantics.dispose();
+      }
+    });
+
+    testWidgets('opens offline, where Accept is disabled', (tester) async {
+      final offline = ValueNotifier(true);
+      addTearDown(offline.dispose);
+      remote.listing([eventInvite('i_1')]);
+      await tester.pumpWidget(harness(offline: offline));
+      await tester.pumpAndSettle();
+
+      expect(
+        tester
+            .widget<ButtonStyleButton>(
+              find.byKey(InviteInboxScreen.acceptKey('i_1')),
+            )
+            .onPressed,
+        isNull,
+      );
+      await tester.tap(viewEvent('i_1'));
+      expect(openedEvents, ['e1']);
+    });
+
+    testWidgets('reads the inbox once more on return, keeping the rows Load '
+        'more added', (tester) async {
+      final rows = [
+        eventInvite('i_0'),
+        for (var i = 1; i < 30; i++) _received('i_$i'),
+      ];
+      remote.onFetchInbox = (page, limit) async => pageOf(
+        rows.skip((page - 1) * limit).take(limit).toList(),
+        page: page,
+        limit: limit,
+        hasMore: page * limit < rows.length,
+      );
+      await tester.pumpWidget(harness(onOpenEvent: push));
+      await tester.pumpAndSettle();
+      final more = find.byKey(InviteInboxScreen.moreKey);
+      await scrollListToEnd(tester, more);
+      await tester.tap(more);
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(viewEvent('i_0'), -600);
+      await tester.pumpAndSettle();
+      await tester.tap(viewEvent('i_0'));
+      await tester.pumpAndSettle();
+      expect(remote.calls, ['fetchInbox(1, 25)', 'fetchInbox(2, 25)']);
+
+      await goBack(tester);
+
+      expect(remote.calls.skip(2), ['fetchInbox(1, 50)']);
+      await tester.scrollUntilVisible(
+        find.byKey(InviteInboxScreen.rowKey('i_29')),
+        600,
+      );
+    });
+
+    for (final late in const [false, true]) {
+      testWidgets('hands focus to the heading once the invite has gone, not '
+          "to a neighbour's Accept, by keyboard"
+          '${late ? ', the read landing late' : ''}', (tester) async {
+        remote.listing(three());
+        await tester.pumpWidget(harness(onOpenEvent: push));
+        await tester.pumpAndSettle();
+        await tabToButton(tester, viewEvent('i_2'));
+        await pressKeyAndSettle(tester, LogicalKeyboardKey.enter);
+        expect(find.text(eventScreen), findsOneWidget);
+
+        // Answered on the event's screen.
+        final read = Completer<PaginatedResult<PartyInvite>>();
+        final left = pageOf([_received('i_1'), _received('i_3')]);
+        remote.onFetchInbox = (_, _) => late ? read.future : Future.value(left);
+        await goBack(tester);
+        if (late) {
+          read.complete(left);
+          await tester.pumpAndSettle();
+        }
+
+        expect(viewEvent('i_2'), findsNothing);
+        expect(focused(), 'InviteInboxScreen.heading');
+
+        await pressKeyAndSettle(tester, LogicalKeyboardKey.enter);
+        expect(
+          remote.calls.where((call) => !call.startsWith('fetch')),
+          isEmpty,
+        );
+      });
+    }
+
+    testWidgets('leaves focus back on View event while the invite is listed', (
+      tester,
+    ) async {
+      remote.listing(three());
+      await tester.pumpWidget(harness(onOpenEvent: push));
+      await tester.pumpAndSettle();
+      await tabToButton(tester, viewEvent('i_2'));
+      await pressKeyAndSettle(tester, LogicalKeyboardKey.enter);
+
+      await goBack(tester);
+
+      expect(remote.calls, hasLength(2), reason: 'it was read again');
+      expect(
+        focusNodeOfButton(tester, viewEvent('i_2')).hasPrimaryFocus,
+        isTrue,
+      );
+    });
+
+    testWidgets('hands focus to the Dismiss again for an answer given after '
+        'the return', (tester) async {
+      remote
+        ..listing(three())
+        ..onAccept = (id) async => acceptanceOf(_received(id));
+      await tester.pumpWidget(harness(onOpenEvent: push));
+      await tester.pumpAndSettle();
+      await tabToButton(tester, viewEvent('i_2'));
+      await pressKeyAndSettle(tester, LogicalKeyboardKey.enter);
+      await goBack(tester);
+
+      // Moving on ends the watch, so focus is the inbox's to hand on again.
+      await tabToButton(
+        tester,
+        find.byKey(InviteInboxScreen.acceptKey('i_2')),
+        backwards: true,
+      );
+      await pressKeyAndSettle(tester, LogicalKeyboardKey.enter);
+
+      expect(focusNodeOfButton(tester, dismiss).hasPrimaryFocus, isTrue);
+    });
+
+    testWidgets('offline, keeps the rows and the banner on return, and focus '
+        'goes back to View event', (tester) async {
+      final isOffline = ValueNotifier(false);
+      addTearDown(isOffline.dispose);
+      remote
+        ..listing(three())
+        ..onAccept = (id) async => acceptanceOf(_received(id));
+      await tester.pumpWidget(harness(offline: isOffline, onOpenEvent: push));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(InviteInboxScreen.acceptKey('i_1')));
+      await tester.pumpAndSettle();
+      isOffline.value = true;
+      remote.onFetchInbox = (_, _) async => throw offline();
+      await tester.pumpAndSettle();
+      await tabToButton(tester, viewEvent('i_2'));
+      await pressKeyAndSettle(tester, LogicalKeyboardKey.enter);
+
+      await goBack(tester);
+
+      expect(remote.calls.last, 'fetchInbox(1, 25)', reason: 'it tried');
+      expect(find.byKey(InviteInboxScreen.failedKey), findsNothing);
+      expect(find.text('You joined Sunday Crew.'), findsOneWidget);
+      expect(find.byKey(InviteInboxScreen.rowKey('i_3')), findsOneWidget);
+      expect(
+        focusNodeOfButton(tester, viewEvent('i_2')).hasPrimaryFocus,
+        isTrue,
+      );
+    });
+
+    testWidgets('opens while its row has an answer out', (tester) async {
+      final answer = Completer<InviteAcceptance>();
+      remote
+        ..listing([eventInvite('i_1')])
+        ..onAccept = (_) => answer.future;
+      await tester.pumpWidget(harness());
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(InviteInboxScreen.acceptKey('i_1')));
+      await tester.pump();
+      expect(find.byType(InviteBusyIndicator), findsOneWidget);
+
+      await tester.tap(viewEvent('i_1'));
+
+      expect(openedEvents, ['e1']);
+      answer.complete(acceptanceOf(eventInvite('i_1')));
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('keeps the outcome of an earlier answer through the return', (
+      tester,
+    ) async {
+      remote
+        ..listing(three())
+        ..onAccept = (id) async => acceptanceOf(_received(id));
+      await tester.pumpWidget(harness(onOpenEvent: push));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(InviteInboxScreen.acceptKey('i_1')));
+      await tester.pumpAndSettle();
+      await tester.tap(viewEvent('i_2'));
+      await tester.pumpAndSettle();
+
+      remote.listing([eventInvite('i_2'), _received('i_3')]);
+      await goBack(tester);
+
+      expect(find.text('You joined Sunday Crew.'), findsOneWidget);
+    });
+
+    testWidgets('hands focus to the heading, not to the Dismiss of an earlier '
+        'answer, by keyboard', (tester) async {
+      // The read lands once the page is back, as a server's does: focus is on
+      // View event by then, in a row, with the banner still up.
+      final read = Completer<PaginatedResult<PartyInvite>>();
+      remote
+        ..listing(three())
+        ..onAccept = (id) async => acceptanceOf(_received(id));
+      await tester.pumpWidget(harness(onOpenEvent: push));
+      await tester.pumpAndSettle();
+      await tabToButton(tester, find.byKey(InviteInboxScreen.acceptKey('i_1')));
+      await pressKeyAndSettle(tester, LogicalKeyboardKey.enter);
+      expect(focusNodeOfButton(tester, dismiss).hasPrimaryFocus, isTrue);
+      await tabToButton(tester, viewEvent('i_2'));
+      await pressKeyAndSettle(tester, LogicalKeyboardKey.enter);
+
+      remote.onFetchInbox = (_, _) => read.future;
+      await goBack(tester);
+      read.complete(pageOf([_received('i_3')]));
+      await tester.pumpAndSettle();
+
+      expect(viewEvent('i_2'), findsNothing);
+      expect(dismiss, findsOneWidget, reason: 'the banner is still up');
+      expect(focused(), 'InviteInboxScreen.heading');
+    });
+
+    group(
+      "an answer given on the event's screen that ends after the return",
+      () {
+        late StreamController<void> answered;
+
+        setUp(() => answered = StreamController<void>.broadcast());
+        tearDown(() => unawaited(answered.close()));
+
+        /// The inbox, back from i_2's event with its answer still out, so i_2
+        /// is listed again.
+        Future<void> back(WidgetTester tester) async {
+          remote.listing(three());
+          await tester.pumpWidget(
+            harness(onOpenEvent: push, answered: answered.stream),
+          );
+          await tester.pumpAndSettle();
+          await tabToButton(tester, viewEvent('i_2'));
+          await pressKeyAndSettle(tester, LogicalKeyboardKey.enter);
+          await goBack(tester);
+          expect(remote.calls, hasLength(2));
+          expect(viewEvent('i_2'), findsOneWidget);
+        }
+
+        /// The server has taken the answer, and the event's screen says so.
+        Future<void> ends(WidgetTester tester) async {
+          remote.listing([_received('i_1'), _received('i_3')]);
+          answered.add(null);
+          await tester.pumpAndSettle();
+        }
+
+        testWidgets(
+          'has the inbox read again, which drops the invite and hands '
+          'focus to the heading',
+          (tester) async {
+            await back(tester);
+            await ends(tester);
+
+            expect(remote.calls, hasLength(3));
+            expect(viewEvent('i_2'), findsNothing);
+            expect(focused(), 'InviteInboxScreen.heading');
+          },
+        );
+
+        testWidgets('hands focus to the heading from the Accept the user had '
+            "gone on to, not to a neighbour's", (tester) async {
+          await back(tester);
+          await tabToButton(
+            tester,
+            find.byKey(InviteInboxScreen.acceptKey('i_2')),
+            backwards: true,
+          );
+          await ends(tester);
+
+          expect(viewEvent('i_2'), findsNothing);
+          expect(focused(), 'InviteInboxScreen.heading');
+          await pressKeyAndSettle(tester, LogicalKeyboardKey.enter);
+          expect(
+            remote.calls.where((call) => !call.startsWith('fetch')),
+            isEmpty,
+          );
+        });
+
+        testWidgets('leaves focus on another row where the user has gone on to '
+            'one', (tester) async {
+          await back(tester);
+          final other = find.byKey(InviteInboxScreen.acceptKey('i_3'));
+          await tabToButton(tester, other);
+          await ends(tester);
+
+          expect(viewEvent('i_2'), findsNothing);
+          expect(focusNodeOfButton(tester, other).hasPrimaryFocus, isTrue);
+        });
+
+        testWidgets('keeps the rows where the read fails to reach the server', (
+          tester,
+        ) async {
+          await back(tester);
+          remote.onFetchInbox = (_, _) async => throw offline();
+          answered.add(null);
+          await tester.pumpAndSettle();
+
+          expect(remote.calls, hasLength(3));
+          expect(viewEvent('i_2'), findsOneWidget);
+          expect(find.byKey(InviteInboxScreen.failedKey), findsNothing);
+        });
+
+        testWidgets('is read for once, on the return, where it ends before '
+            'that', (tester) async {
+          remote.listing(three());
+          await tester.pumpWidget(
+            harness(onOpenEvent: push, answered: answered.stream),
+          );
+          await tester.pumpAndSettle();
+          await tester.tap(viewEvent('i_2'));
+          await tester.pumpAndSettle();
+
+          await ends(tester);
+          expect(remote.calls, hasLength(1));
+          await goBack(tester);
+
+          expect(remote.calls, hasLength(2));
+          expect(viewEvent('i_2'), findsNothing);
+        });
+
+        testWidgets('is heard on the stream a later build brings, and not once '
+            'the inbox has gone', (tester) async {
+          await back(tester);
+          final later = StreamController<void>.broadcast();
+          addTearDown(later.close);
+          await tester.pumpWidget(
+            harness(onOpenEvent: push, answered: later.stream),
+          );
+          answered.add(null);
+          await tester.pumpAndSettle();
+          expect(remote.calls, hasLength(2));
+          later.add(null);
+          await tester.pumpAndSettle();
+          expect(remote.calls, hasLength(3));
+
+          await tester.pumpWidget(const SizedBox.shrink());
+          expect(later.hasListener, isFalse);
+        });
+      },
+    );
+
+    testWidgets('a refused Accept whose row the next read drops still hands '
+        'focus to the Dismiss', (tester) async {
+      final read = Completer<PaginatedResult<PartyInvite>>();
+      remote
+        ..listing([eventInvite('i_1'), _received('i_2')])
+        ..onAccept = (_) async => throw refused(404);
+      await tester.pumpWidget(harness(onOpenEvent: push));
+      await tester.pumpAndSettle();
+      final accept = find.byKey(InviteInboxScreen.acceptKey('i_1'));
+      await tabToButton(tester, accept);
+
+      remote.onFetchInbox = (_, _) => read.future;
+      await pressKeyAndPump(tester, LogicalKeyboardKey.enter);
+      await pumpFocusHandOff(tester);
+      expect(
+        focusNodeOfButton(tester, accept).hasPrimaryFocus,
+        isTrue,
+        reason: 'the outcome is here, and the row not gone yet',
+      );
+      read.complete(pageOf([_received('i_2')]));
+      await tester.pumpAndSettle();
+
+      expect(accept, findsNothing);
+      expect(focusNodeOfButton(tester, dismiss).hasPrimaryFocus, isTrue);
+    });
+  });
+
   group('accessibility audit', () {
     /// The screen over the fake as [seed] leaves it; `build` runs before the
     /// first read, so the state is chosen here.
@@ -646,6 +1106,18 @@ void main() {
         await shown(tester);
         expect(find.byKey(InviteInboxScreen.acceptKey('i_1')), findsOneWidget);
         expect(find.byKey(InviteInboxScreen.sentKey), findsOneWidget);
+      },
+    );
+
+    auditScreen(
+      "an event invite's row",
+      build: screenWith(() => remote.listing([eventInvite('i_2')])),
+      arrange: (tester) async {
+        await shown(tester);
+        expect(
+          find.byKey(InviteInboxScreen.viewEventKey('i_2')),
+          findsOneWidget,
+        );
       },
     );
 

@@ -62,7 +62,7 @@ class InvitePages<T extends Object> {
   final BgeLogger _logger;
 
   /// The rows on screen. Null until a read succeeds, and again after one
-  /// fails or is refused.
+  /// fails or is refused, unless [load] was told to keep them.
   List<T>? rows;
 
   /// Whether the server has more rows past the ones shown.
@@ -160,7 +160,12 @@ class InvitePages<T extends Object> {
   /// Answers false when a later read was asked for meanwhile, whose answer
   /// stands instead. Throws what a request threw, leaving [rows] null, unless
   /// a later read was asked for.
-  Future<bool> load() async {
+  ///
+  /// Where [keepsRowsOn] answers true for what was thrown, the rows stay as
+  /// they were, for a read whose failure is no reason to take them away. A
+  /// More waiting for it is then still [moreWaiting], and is to be asked for
+  /// again as after a read that answered.
+  Future<bool> load({bool Function(Object error)? keepsRowsOn}) async {
     final read = ++_readSequence;
     // A More in flight answers for rows this read replaces; it is dropped
     // when it lands.
@@ -187,9 +192,9 @@ class InvitePages<T extends Object> {
       _stalled = false;
       if (!_hasMore) _moreWaiting = false;
       return true;
-    } on Object {
+    } on Object catch (error) {
       if (read != _readSequence) return false;
-      clear();
+      if (keepsRowsOn == null || !keepsRowsOn(error)) clear();
       rethrow;
     } finally {
       if (read == _readSequence) _readAnswered = read;

@@ -101,6 +101,172 @@ void main() {
     expect(ready(bloc).invites, rows);
   });
 
+  group('the read as the inbox is uncovered (#1229):', () {
+    const uncovered = InviteInboxLoadRequested(keepsRows: true);
+    final rows = [_received('i_1'), eventInvite('i_2')];
+
+    /// An inbox showing [rows], with more to load, and the banner of an
+    /// accept of `i_0`.
+    Future<InviteInboxBloc> shown() async {
+      remote
+        ..onFetchInbox = ((_, limit) async => pageOf(
+          [_received('i_0'), ...rows],
+          limit: limit,
+          hasMore: true,
+        ))
+        ..onAccept = (id) async => acceptanceOf(_received(id));
+      final bloc = build()..add(const InviteInboxLoadRequested());
+      addTearDown(bloc.close);
+      await _settle();
+      bloc.add(const InviteInboxAnswerRequested(InviteAnswer.accept, 'i_0'));
+      await _settle();
+      expect(ready(bloc).invites, rows);
+      return bloc;
+    }
+
+    /// Scripts the next inbox read to answer when the test says, and every
+    /// later one with [then].
+    Completer<PaginatedResult<PartyInvite>> holdNextRead([
+      Future<PaginatedResult<PartyInvite>> Function()? then,
+    ]) {
+      final held = Completer<PaginatedResult<PartyInvite>>();
+      var reads = 0;
+      remote.onFetchInbox = (_, _) => ++reads == 1 ? held.future : then!();
+      return held;
+    }
+
+    for (final (name, failure) in [
+      ('gets no answer', offline()),
+      (
+        'is throttled',
+        const InviteTransientException('throttled', statusCode: 429),
+      ),
+      (
+        'finds the server down',
+        const InviteTransientException('down', statusCode: 500),
+      ),
+    ]) {
+      test('keeps the rows, the banner and Load more when it $name', () async {
+        final bloc = await shown();
+        final before = ready(bloc);
+        remote.onFetchInbox = (_, _) async => throw failure;
+
+        bloc.add(uncovered);
+        await _settle();
+
+        expect(bloc.state, before);
+        expect(before.outcome, isNotNull);
+        expect(before.hasMore, isTrue);
+      });
+    }
+
+    for (final (name, failure) in [
+      ('a refusal', refused(403)),
+      (
+        "an answer it can't read",
+        const InvitePermanentException('unreadable', statusCode: 200),
+      ),
+    ]) {
+      test('still clears the list on $name', () async {
+        final bloc = await shown();
+        remote.onFetchInbox = (_, _) async => throw failure;
+
+        bloc.add(uncovered);
+        await _settle();
+
+        expect(bloc.state, const InviteInboxFailed());
+      });
+    }
+
+    test('any other read that gets no answer still clears the list', () async {
+      final bloc = await shown();
+      remote.onFetchInbox = (_, _) async => throw offline();
+
+      bloc.add(const InviteInboxLoadRequested());
+      await _settle();
+
+      expect(bloc.state, const InviteInboxFailed());
+    });
+
+    test('with no rows to keep it fails as any read does', () async {
+      remote.onFetchInbox = (_, _) async => throw offline();
+      final bloc = build()..add(const InviteInboxLoadRequested());
+      addTearDown(bloc.close);
+      await _settle();
+
+      bloc.add(uncovered);
+      await _settle();
+
+      expect(bloc.state, const InviteInboxFailed());
+    });
+
+    test('a More asked for meanwhile is sent once it has failed', () async {
+      final bloc = await shown();
+      final read = holdNextRead(
+        () async => pageOf([_received('i_3')], page: 2),
+      );
+      bloc.add(uncovered);
+      await _settle();
+      bloc.add(const InviteInboxMoreRequested());
+      await _settle();
+      expect(ready(bloc).loadingMore, isTrue);
+
+      read.completeError(offline());
+      await _settle();
+
+      expect(ready(bloc).loadingMore, isFalse);
+      expect(ready(bloc).invites, [...rows, _received('i_3')]);
+    });
+
+    test(
+      'a More out as it began leaves Load more to be pressed again',
+      () async {
+        final bloc = await shown();
+        final more = holdNextRead(() async => throw offline());
+        bloc.add(const InviteInboxMoreRequested());
+        await _settle();
+        expect(ready(bloc).loadingMore, isTrue);
+
+        bloc.add(uncovered);
+        await _settle();
+        more.complete(pageOf([_received('i_3')], page: 2));
+        await _settle();
+
+        expect(ready(bloc).loadingMore, isFalse);
+        expect(ready(bloc).hasMore, isTrue);
+        expect(ready(bloc).invites, rows);
+      },
+    );
+
+    test('overtaking another read, it keeps the rows for both', () async {
+      final bloc = await shown();
+      final first = holdNextRead(() async => throw offline());
+      bloc.add(const InviteInboxLoadRequested());
+      await _settle();
+
+      bloc.add(uncovered);
+      await _settle();
+      first.completeError(offline());
+      await _settle();
+
+      expect(ready(bloc).invites, rows);
+    });
+
+    test('overtaken by another read, that one decides', () async {
+      final bloc = await shown();
+      final first = holdNextRead(() async => throw offline());
+      bloc.add(uncovered);
+      await _settle();
+
+      bloc.add(const InviteInboxLoadRequested());
+      await _settle();
+      first.completeError(offline());
+      await _settle();
+
+      expect(bloc.state, const InviteInboxFailed());
+    });
+  });
+
   group('analytics (#976):', () {
     /// Gives [answer] to [invite], once the inbox lists it.
     Future<InviteInboxBloc> answered(

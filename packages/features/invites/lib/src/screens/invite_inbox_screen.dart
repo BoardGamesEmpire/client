@@ -33,6 +33,12 @@ import 'package:ui_tokens/ui_tokens.dart';
 /// The page names its heading for a screen that leaves over it by itself
 /// (`BgeHeadingAnchor`, #743): a household opened from here and then left or
 /// deleted puts focus on the heading, not back on "Open household".
+///
+/// An invite to an event can be answered on the event's own screen too
+/// (#1229), so the inbox is read again whenever a page over it closes. The
+/// user can come back before the server has taken that answer, and the read
+/// then still lists the invite, so [answered] has the inbox read again as the
+/// answer ends. Neither read takes the rows away if it can't reach the server.
 class InviteInboxScreen extends StatelessWidget {
   const InviteInboxScreen({
     required this.remote,
@@ -41,6 +47,7 @@ class InviteInboxScreen extends StatelessWidget {
     this.onOpenHousehold,
     this.onOpenEvent,
     this.onOpenSent,
+    this.answered,
     super.key,
   });
 
@@ -67,6 +74,8 @@ class InviteInboxScreen extends StatelessWidget {
   static Key acceptKey(String inviteId) => Key('invite_inbox.accept_$inviteId');
   static Key declineKey(String inviteId) =>
       Key('invite_inbox.decline_$inviteId');
+  static Key viewEventKey(String inviteId) =>
+      Key('invite_inbox.view_event_$inviteId');
 
   final PartyInviteRemoteDataSource remote;
 
@@ -82,12 +91,17 @@ class InviteInboxScreen extends StatelessWidget {
   final void Function(BuildContext context, String householdId)?
   onOpenHousehold;
 
-  /// Opens an event whose invite was just accepted. Null offers no such
+  /// Opens an event: one whose invite was just accepted, or one the user is
+  /// invited to, to read it before answering (#1229). Null offers neither
   /// button.
   final void Function(BuildContext context, String eventId)? onOpenEvent;
 
   /// Opens the invites the user sent (#487). Null offers no way there.
   final void Function(BuildContext context)? onOpenSent;
+
+  /// Tells of each answer to an invite that ends on another screen, such as an
+  /// event's (#1229). Null where nothing else answers one.
+  final Stream<void>? answered;
 
   @override
   Widget build(BuildContext context) => BlocProvider<InviteInboxBloc>(
@@ -96,10 +110,18 @@ class InviteInboxScreen extends StatelessWidget {
       analytics: analytics,
       onAccepted: onAccepted,
     )..add(const InviteInboxLoadRequested()),
-    child: _InviteInboxView(
-      onOpenHousehold: onOpenHousehold,
-      onOpenEvent: onOpenEvent,
-      onOpenSent: onOpenSent,
+    child: Builder(
+      builder: (context) => ReadAgainWhenUncovered(
+        onUncovered: () => context.read<InviteInboxBloc>().add(
+          const InviteInboxLoadRequested(keepsRows: true),
+        ),
+        child: _InviteInboxView(
+          onOpenHousehold: onOpenHousehold,
+          onOpenEvent: onOpenEvent,
+          onOpenSent: onOpenSent,
+          answered: answered,
+        ),
+      ),
     ),
   );
 }
@@ -109,12 +131,14 @@ class _InviteInboxView extends StatefulWidget {
     this.onOpenHousehold,
     this.onOpenEvent,
     this.onOpenSent,
+    this.answered,
   });
 
   final void Function(BuildContext context, String householdId)?
   onOpenHousehold;
   final void Function(BuildContext context, String eventId)? onOpenEvent;
   final void Function(BuildContext context)? onOpenSent;
+  final Stream<void>? answered;
 
   @override
   State<_InviteInboxView> createState() => _InviteInboxViewState();
@@ -125,10 +149,82 @@ class _InviteInboxViewState extends State<_InviteInboxView>
   @override
   String get focusLabel => 'InviteInboxScreen';
 
-  void _onState(BuildContext context, InviteInboxState state) {
-    if (state is InviteInboxReady && state.outcome != null) {
-      handRowFocusOn<_InboxRow>();
+  /// On the invite whose View event is open over the inbox. An answer given
+  /// there takes the row away on return, and focus then goes to the heading,
+  /// not to a neighbour, whose Accept a second Enter would press (#1229).
+  late final BgeOpenedRowWatch<String> _watch = BgeOpenedRowWatch(
+    page: this,
+    standingOf: (inviteId) => switch (context.read<InviteInboxBloc>().state) {
+      InviteInboxReady(:final invites) =>
+        invites.any((invite) => invite.id == inviteId)
+            ? BgeRowStanding.listed
+            : BgeRowStanding.gone,
+      _ => BgeRowStanding.unknown,
+    },
+    target: (_) => headingFocus,
+  );
+
+  /// Hears [InviteInboxScreen.answered], from [initState] until [dispose].
+  StreamSubscription<void>? _answered;
+
+  @override
+  void initState() {
+    super.initState();
+    _answered = widget.answered?.listen(_onAnsweredElsewhere);
+  }
+
+  @override
+  void didUpdateWidget(_InviteInboxView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.answered != oldWidget.answered) {
+      unawaited(_answered?.cancel());
+      _answered = widget.answered?.listen(_onAnsweredElsewhere);
     }
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _watch.didChangeDependencies();
+  }
+
+  @override
+  void dispose() {
+    unawaited(_answered?.cancel());
+    _watch.dispose();
+    super.dispose();
+  }
+
+  /// Reads the inbox again for an answer that ended on another screen, whose
+  /// invite a read from before then still lists. Not under a page: the read as
+  /// that page closes comes after the answer.
+  void _onAnsweredElsewhere(void _) {
+    if (!mounted || !TickerMode.getValuesNotifier(context).value.enabled) {
+      return;
+    }
+    context.read<InviteInboxBloc>().add(
+      const InviteInboxLoadRequested(keepsRows: true),
+    );
+  }
+
+  void _onState(BuildContext context, InviteInboxState state) {
+    // While a row's View event is watched, focus is the watch's to hand on:
+    // an earlier answer's banner can still be up, and its Dismiss would take
+    // the focus the heading is due. Any state with an outcome, not only a new
+    // one, otherwise: after a refusal the re-read that drops the row comes
+    // later, with the same outcome. And with none to dismiss, to the heading:
+    // a read for an answer given on the event's screen can drop a row the
+    // user has since gone on to.
+    final watched = _watch.opened != null;
+    _watch.listChanged();
+    if (!watched && state is InviteInboxReady) {
+      handRowFocusOn<_InboxRow>(orHeading: state.outcome == null);
+    }
+  }
+
+  void _viewEvent(String inviteId, String eventId) {
+    _watch.open(inviteId);
+    widget.onOpenEvent!(context, eventId);
   }
 
   void _dismissOutcome(InviteInboxBloc bloc) {
@@ -226,6 +322,12 @@ class _InviteInboxViewState extends State<_InviteInboxView>
                 itemBuilder: (context, invite) => _InboxRow(
                   invite: invite,
                   busy: ready.busy.contains(invite.id),
+                  onViewEvent: switch (invite.context) {
+                    EventInviteContext(:final eventId)
+                        when widget.onOpenEvent != null =>
+                      () => _viewEvent(invite.id, eventId),
+                    _ => null,
+                  },
                 ),
               ),
             },
@@ -250,10 +352,18 @@ class _InviteInboxViewState extends State<_InviteInboxView>
 }
 
 class _InboxRow extends StatelessWidget {
-  const _InboxRow({required this.invite, required this.busy});
+  const _InboxRow({
+    required this.invite,
+    required this.busy,
+    this.onViewEvent,
+  });
 
   final PartyInvite invite;
   final bool busy;
+
+  /// Opens the event the invite is to. Null offers no button: the invite is
+  /// to something else, or nothing opens events.
+  final VoidCallback? onViewEvent;
 
   /// Declining asks first: it cannot be taken back, and joining later takes
   /// a new invite. Accepting does not ask: it is what the invite is for.
@@ -284,6 +394,7 @@ class _InboxRow extends StatelessWidget {
     );
     final answers = inviteAnswersFor(invite.context);
     final offline = BgeConnectivityScope.offlineOf(context);
+    final viewEvent = onViewEvent;
 
     return BgeOutlinedRow(
       child: Column(
@@ -357,6 +468,19 @@ class _InboxRow extends StatelessWidget {
                         child: Text(l10n.inviteInboxDecline),
                       ),
                     ),
+                    // It opens a page and writes nothing, so it stays offline
+                    // and while the row is busy.
+                    if (viewEvent != null)
+                      TextButton(
+                        key: InviteInboxScreen.viewEventKey(invite.id),
+                        onPressed: viewEvent,
+                        child: Text(
+                          l10n.inviteInboxViewEvent,
+                          semanticsLabel: l10n.inviteInboxViewEventOf(
+                            inviteContextName(l10n, invite.context),
+                          ),
+                        ),
+                      ),
                   ],
                 ),
                 // Only offline: online it would still take the Column's gap.

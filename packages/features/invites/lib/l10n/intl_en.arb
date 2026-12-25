@@ -154,6 +154,20 @@
   "@inviteInboxOpenEvent": {
     "description": "Button on the attending banner that opens the event whose invite the user just accepted."
   },
+  "inviteInboxViewEvent": "View event",
+  "@inviteInboxViewEvent": {
+    "description": "Button on the row of an invite to an event, in the invite inbox, that opens the event so it can be read before answering."
+  },
+  "inviteInboxViewEventOf": "View event: {event}",
+  "@inviteInboxViewEventOf": {
+    "description": "Screen reader name of the View event button on an invite's row, which says which event. It starts with the button's visible words.",
+    "placeholders": {
+      "event": {
+        "type": "String",
+        "example": "Game night"
+      }
+    }
+  },
   "inviteInboxDeclined": "Invite declined.",
   "@inviteInboxDeclined": {
     "description": "Shown when the user declined an invite."
