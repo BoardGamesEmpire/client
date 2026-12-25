@@ -621,6 +621,13 @@ The same flows as the keyboard tests, plus the screens they don't reach:
     the pop-up's heading. Stop the server and add one there: why it failed is
     read once, there, and not again as the pop-up closes. No automated check
     hears any of this on a device.
+15. The same chat, for who is typing (#1438), with a second account writing
+    in it. Stay on the field or a message while they start and stop: nothing
+    is announced, and focus doesn't move. Swipe or arrow to the line over the
+    field: it is read as one whole sentence, though the screen may cut it
+    short, and there is nothing to stop on while nobody is typing. Send from
+    the second account: the line empties at once. No automated check hears
+    any of this on a device.
 
 ### TalkBack (Android)
 
