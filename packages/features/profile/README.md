@@ -3,7 +3,9 @@
 People's profiles on the active server. The user's own opens at `/profile`,
 as the page everyone else's profile uses (#1477). The form that edits it, and
 chooses its reach and whether search finds them, is a page of Settings, at
-`/settings/profile` (#547), which that page's *Edit* opens too.
+`/settings/profile` (#547), which that page's *Edit* opens too. Their first and
+last name are changed on a page of their own beside it, at `/settings/name`
+(#1478).
 
 ## Nothing is cached
 
@@ -42,6 +44,13 @@ disabled and says why, and the fields are read-only.
 - `ProfileSection`: what draws under the profile there, in the order given
   and whatever the profile's read says. Each has an id and is a widget of the
   feature that owns its data, so the shell composes them.
+
+- `YourNameScreen` and `YourNameCubit`: the first and last name. They are the
+  session's, not the profile's, so the shell passes in the auth repository's
+  save and its session read. Only a name that differs from what the server
+  holds is sent, trimmed, and an emptied one is cleared. The session is read
+  again after a save, and after one that may have landed. What that read
+  answers never changes what the page says of the save.
 
 The remote is `UserProfileRemoteDataSource` in `network_interface`.
 

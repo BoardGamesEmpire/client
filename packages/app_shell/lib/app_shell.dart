@@ -66,6 +66,7 @@ export 'src/settings/entries/data_export_settings_entry.dart';
 export 'src/settings/entries/home_layout_settings_entry.dart';
 export 'src/settings/entries/language_settings_entry.dart';
 export 'src/settings/entries/linked_accounts_settings_entry.dart';
+export 'src/settings/entries/name_settings_entry.dart';
 export 'src/settings/entries/privacy_policy_settings_entry.dart';
 export 'src/settings/entries/privacy_settings_entry.dart';
 export 'src/settings/entries/profile_settings_entry.dart';

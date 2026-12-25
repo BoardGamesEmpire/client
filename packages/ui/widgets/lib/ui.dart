@@ -40,8 +40,9 @@
 /// the household list, detail and invite list, the DataGateway list, detail
 /// and worklist, the notifications list and row, and the catalog's search
 /// (#745, #741),
-/// `keepFocusShownAfterFrame` by `BgeFormActions`, the profile form and the
-/// settings groups, whose notices arrive above a focused Save (#741),
+/// `keepFocusShownAfterFrame` by `BgeFormActions`, the profile form, the name
+/// page and the settings groups, whose notices arrive above a focused Save
+/// (#741, #1478),
 /// `nodeTakesFocus` by the hand-offs that pick among controls that may have
 /// gone, at 8 call sites in `lib/`, and `nodeIsBuilt` by those that ask only
 /// whether a control is still in its place, at 7, one of them in

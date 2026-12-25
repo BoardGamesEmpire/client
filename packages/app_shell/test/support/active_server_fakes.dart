@@ -72,6 +72,10 @@ class FakeAuthRepository implements AuthRepository {
     _setState(const AuthStateUnauthenticated());
   }
 
+  /// Ends the session as the server does, which nothing here hears of until
+  /// the next [getSession].
+  void endSessionOnServer() => _session = null;
+
   /// How far [endSessionHere] answers that it ended the session (#541).
   SessionEndScope endScope = SessionEndScope.everywhere;
 

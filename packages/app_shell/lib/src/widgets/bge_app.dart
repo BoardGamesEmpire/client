@@ -38,6 +38,7 @@ import 'package:app_shell/src/settings/entries/api_keys_settings_entry.dart';
 import 'package:app_shell/src/settings/entries/data_export_settings_entry.dart';
 import 'package:app_shell/src/settings/entries/home_layout_settings_entry.dart';
 import 'package:app_shell/src/settings/entries/linked_accounts_settings_entry.dart';
+import 'package:app_shell/src/settings/entries/name_settings_entry.dart';
 import 'package:app_shell/src/settings/entries/privacy_policy_settings_entry.dart';
 import 'package:app_shell/src/settings/entries/privacy_settings_entry.dart';
 import 'package:app_shell/src/settings/entries/profile_settings_entry.dart';
@@ -589,6 +590,7 @@ class _BgeAppState extends State<BgeApp> {
       feedbackBuilder: _buildFeedbackRoute,
       settingsBuilder: _buildSettingsRoute,
       profileFormBuilder: _buildProfileFormRoute,
+      yourNameBuilder: _buildYourNameRoute,
       dataExportBuilder: _buildDataExportRoute,
       signInMethodsBuilder: _buildSignInMethodsRoute,
       linkedAccountsBuilder: _buildLinkedAccountsRoute,
@@ -4605,6 +4607,44 @@ class _BgeAppState extends State<BgeApp> {
     );
   }
 
+  /// What the page that changes the user's first and last name (#1478) needs,
+  /// or null when it cannot be offered: no active server, its container lacks
+  /// the [AuthRepository], or no one is signed in ([_signedInUser]). One check
+  /// for the Settings entry and the route, so the entry is never offered for a
+  /// route that would fall back.
+  ({ActiveServer active, AuthRepository auth, AuthUser user})? _yourNameDeps() {
+    final active = widget.bootstrapCubit.activeServerScope?.active;
+    if (active == null) return null;
+    final user = _signedInUser(active.container);
+    if (user == null) return null;
+    return (
+      active: active,
+      auth: active.container.get<AuthRepository>(),
+      user: user,
+    );
+  }
+
+  /// The page that changes the user's first and last name (#1478), filled in
+  /// from the session. Reading the session again is what puts the new names
+  /// in the auth state.
+  ///
+  /// Keyed and session-checked as [_buildSignInMethodsRoute]'s screen is, as
+  /// it sends over the same ungated client. A new session gets a new page, so
+  /// one user's names are never compared with another's.
+  Widget? _buildYourNameRoute(BuildContext context) {
+    final deps = _yourNameDeps();
+    if (deps == null) return null;
+    final container = deps.active.container;
+    return YourNameScreen(
+      key: ValueKey((deps.active, _sessionLease(container))),
+      firstName: deps.user.firstName,
+      lastName: deps.user.lastName,
+      save: deps.auth.updateOwnNames,
+      reloadSession: deps.auth.getSession,
+      confirmSession: _confirmSession(container),
+    );
+  }
+
   /// Whether [userId] is the active session's own user, or the server's
   /// alias for them, `me`, which `GET /users/me/profile` reads as the
   /// caller (#540). While the session scope holds no one, they are whoever is
@@ -5099,8 +5139,9 @@ class _BgeAppState extends State<BgeApp> {
   /// only when >1 supported locale) and passes the active server's alias
   /// so the per-server section is shown/omitted correctly. The per-server
   /// section holds the profile entry (#1477) while [_profileFormDeps]
-  /// answers, the privacy entry (#1438) while [_privacySettingsDeps]
-  /// does, the sign-in methods entry (#582) while
+  /// answers, the name entry (#1478) while [_yourNameDeps] does, the privacy
+  /// entry (#1438) while [_privacySettingsDeps] does, the sign-in methods
+  /// entry (#582) while
   /// [_signInMethodsDeps] does, the linked accounts entry (#1051) while
   /// [_linkedAccountsDeps] does, the API keys entry (#1028) while
   /// [_apiKeysDeps] does, the export entry (#93) while [_dataExportDeps]
@@ -5112,6 +5153,7 @@ class _BgeAppState extends State<BgeApp> {
     final localeCubit = _localeCubit;
     if (themeModeCubit == null || localeCubit == null) return null;
     final profile = _profileFormDeps();
+    final yourName = _yourNameDeps();
     final privacy = _privacySettingsDeps();
     final signInMethods = _signInMethodsDeps();
     final linkedAccounts = _linkedAccountsDeps();
@@ -5126,6 +5168,8 @@ class _BgeAppState extends State<BgeApp> {
         perServerEntries: [
           if (profile != null)
             ProfileSettingsEntry(serverName: profile.active.identity.name),
+          if (yourName != null)
+            NameSettingsEntry(serverName: yourName.active.identity.name),
           if (privacy != null)
             PrivacySettingsEntry(serverName: privacy.active.identity.name),
           if (signInMethods != null)

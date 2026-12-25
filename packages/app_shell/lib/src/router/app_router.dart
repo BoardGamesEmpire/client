@@ -50,6 +50,11 @@ abstract final class AppRoutes {
   static const settingsProfile = '$settings/$_settingsProfileSegment';
   static const _settingsProfileSegment = 'profile';
 
+  /// The page that changes the user's first and last name (#1478): a child of
+  /// [settings], beside [settingsProfile].
+  static const settingsName = '$settings/$_settingsNameSegment';
+  static const _settingsNameSegment = 'name';
+
   /// Export your data (#93): a child of [settings], so Back returns there.
   static const settingsExport = '$settings/$_settingsExportSegment';
   static const _settingsExportSegment = 'export';
@@ -1082,6 +1087,14 @@ typedef ProfileScreenBuilder = Widget? Function(BuildContext context);
 /// the entry is never shown for a route that would fall back.
 typedef ProfileFormScreenBuilder = Widget? Function(BuildContext context);
 
+/// Builds the page that changes the current user's first and last name
+/// (#1478) for the [AppRoutes.settingsName] route. Supplied by `BgeApp`;
+/// returns null when no active server is resolvable, its container lacks the
+/// `AuthRepository`, or no one is signed in to it, in which case the route
+/// falls back to [NotYetAvailableScreen]. The Settings entry that opens it is
+/// offered under the same conditions.
+typedef YourNameScreenBuilder = Widget? Function(BuildContext context);
+
 /// Builds another user's profile (#540) for the [AppRoutes.user] route,
 /// given the [userId] from the path and the [seed] the opener passed as the
 /// push's `extra`, null for a link, a restored page or a notification.
@@ -1631,6 +1644,7 @@ GoRouter buildAppRouter({
   FeedbackScreenBuilder? feedbackBuilder,
   SettingsScreenBuilder? settingsBuilder,
   ProfileFormScreenBuilder? profileFormBuilder,
+  YourNameScreenBuilder? yourNameBuilder,
   DataExportScreenBuilder? dataExportBuilder,
   SignInMethodsScreenBuilder? signInMethodsBuilder,
   LinkedAccountsScreenBuilder? linkedAccountsBuilder,
@@ -2073,6 +2087,16 @@ GoRouter buildAppRouter({
                     pageBuilder: (context, state) => _materialPage(
                       state,
                       profileFormBuilder?.call(context) ??
+                          const NotYetAvailableScreen(),
+                    ),
+                  ),
+                  // #1478: your first and last name, beside your profile and
+                  // for the same reason not a [BgeTopLevelRoute].
+                  GoRoute(
+                    path: AppRoutes._settingsNameSegment,
+                    pageBuilder: (context, state) => _materialPage(
+                      state,
+                      yourNameBuilder?.call(context) ??
                           const NotYetAvailableScreen(),
                     ),
                   ),
