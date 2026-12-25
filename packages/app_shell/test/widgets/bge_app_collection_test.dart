@@ -162,6 +162,55 @@ class _UserSessionScope implements UserSessionScope {
   Future<void> deactivate() async => activeUserId = null;
 }
 
+/// A user scope whose sessions each have a lease, ended as they are.
+class _LeasedUserSessionScope implements UserSessionScope {
+  FakeSessionLease? lease;
+
+  @override
+  String? activeUserId;
+
+  @override
+  Future<void> activate(String userId) async {
+    lease = FakeSessionLease();
+    activeUserId = userId;
+  }
+
+  @override
+  Future<void> deactivate() async {
+    lease?.isLive = false;
+    activeUserId = null;
+  }
+}
+
+/// A server's privacy settings, each read waiting until the test answers it.
+class _HeldSettings implements UserSettingsRemoteDataSource {
+  final reads = <Completer<UserSettings>>[];
+
+  @override
+  Future<UserSettings> fetch() {
+    final read = Completer<UserSettings>();
+    reads.add(read);
+    return read.future;
+  }
+
+  @override
+  Future<UserSettings> update(UserSettingsPatch patch) =>
+      throw UnimplementedError('nothing changes a setting here');
+
+  void answer(int read, {required bool showCollectionToFriends}) =>
+      reads[read].complete(
+        UserSettings(
+          shareTyping: true,
+          showCollectionToFriends: showCollectionToFriends,
+          allowFriendRequests: true,
+          allowHouseholdInvitesFrom: Reach.public,
+          allowEventInvitesFrom: Reach.public,
+          householdInviteLimit: Reach.public,
+          eventInviteLimit: Reach.public,
+        ),
+      );
+}
+
 /// The entry [id], of its own game unless [gameId] names one.
 GameCollectionListItem _item(
   String id, {
@@ -584,6 +633,86 @@ void main() {
         findsOneWidget,
       );
       expect(settings.reads, 1);
+    });
+
+    testWidgets('an edit sheet open across a sign-out hears nothing more of '
+        "the settings, and the next user's reads their own (#1332)", (
+      tester,
+    ) async {
+      final repository = _MockGameCollectionRepository();
+      when(repository.watchCollectionListItems).thenAnswer(
+        (_) => Stream.value([_item('e-1')]),
+      );
+      when(() => repository.watchCollectionListItem(any())).thenAnswer(
+        (_) => Stream.value(_item('e-1')),
+      );
+      when(() => repository.watchCopies(any()))
+          .thenAnswer((_) => Stream.value(const []));
+      final repo = FakeAuthRepository(initialSession: testAuthResponse());
+      final scope = _LeasedUserSessionScope();
+      final settings = _HeldSettings();
+      final active = buildActiveServer(
+        repo,
+        gameCollectionRepository: repository,
+        syncOperationSender: _MockSyncOperationSender(),
+        userSessionScope: scope,
+      );
+      active.container
+        ..registerFactory<SessionLease>(() => scope.lease!)
+        ..registerSingleton<UserSettingsRemoteDataSource>(settings);
+      final app = AppBootstrapCubit(
+        platformBootstrap: FakePlatformBootstrap(
+          activeServerScope: FakeActiveServerScope(active),
+        ),
+        hydratedStorageInitializer: (_) async {},
+      );
+      addTearDown(app.close);
+      await tester.pumpWidget(BgeApp(bootstrapCubit: app));
+      await app.initialize();
+      await tester.pumpAndSettle();
+      final note = find.textContaining(
+        'Your privacy settings hide your collection from friends',
+      );
+
+      Future<void> openTheSheet() async {
+        await openTheList(tester);
+        await tester.tap(find.byKey(GameCollectionListScreen.rowKey('e-1')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(CollectionEntryScreen.editKey));
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(EditCollectionEntrySheet.sheetKey),
+          findsOneWidget,
+        );
+      }
+
+      await openTheSheet();
+      expect(settings.reads, hasLength(1));
+
+      repo.emitAuthState(const AuthStateUnauthenticated());
+      await tester.pumpAndSettle();
+      expect(find.byKey(EditCollectionEntrySheet.sheetKey), findsNothing);
+      repo.emitAuthState(
+        AuthStateAuthenticated(
+          session: testAuthResponse()
+              .copyWith(token: null)
+              .copyWith
+              .user(id: 'u2', username: 'other', email: 'u2@example.com'),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await openTheSheet();
+      expect(settings.reads, hasLength(2));
+
+      // The first user's answer, which hides the collection, arrives now.
+      settings.answer(0, showCollectionToFriends: false);
+      await tester.pumpAndSettle();
+      expect(note, findsNothing);
+      expect(tester.takeException(), isNull);
+
+      settings.answer(1, showCollectionToFriends: false);
+      await tester.pumpAndSettle();
+      expect(note, findsOneWidget);
     });
 
     testWidgets('a container with no lease gives the entry the unscoped one', (

@@ -1,6 +1,7 @@
 import 'package:models/domain.dart';
 import 'package:network_interface/network_interface.dart';
 import 'package:privacy_settings/l10n/privacy_settings_localizations.dart';
+import 'package:privacy_settings/src/privacy_settings_state.dart';
 import 'package:ui/ui.dart';
 
 /// The rungs an invite setting offers. The server's invite gate admits nobody
@@ -63,8 +64,8 @@ String readFailureWords(
   UserSettingsRemoteException failure,
 ) => _reason(l10n, failure, refused: l10n.privacySettingsNotPermittedRead);
 
-/// What a failed save says. Without an answer that says what happened, the
-/// server may have saved it all the same, and the words don't claim otherwise.
+/// What a failed save says. Where the server may have saved it all the same,
+/// the words don't claim otherwise.
 String saveFailureWords(
   PrivacySettingsLocalizations l10n,
   UserSettingsRemoteException failure,
@@ -74,13 +75,9 @@ String saveFailureWords(
     failure,
     refused: l10n.privacySettingsNotPermitted,
   );
-  final turnedDown = switch (failure.statusCode) {
-    final status? => status >= 400 && status < 500,
-    null => false,
-  };
-  return turnedDown
-      ? l10n.privacySettingsNotSaved(reason)
-      : l10n.privacySettingsMaybeNotSaved(reason);
+  return saveMayBeDone(failure)
+      ? l10n.privacySettingsMaybeNotSaved(reason)
+      : l10n.privacySettingsNotSaved(reason);
 }
 
 String _reason(

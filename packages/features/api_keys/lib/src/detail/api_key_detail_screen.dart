@@ -787,7 +787,7 @@ class _ApiKeyDetailState extends State<_ApiKeyDetail> {
           banner(ApiKeyDetailScreen.toggleFailedKey, failed!),
           const BgeGap.md(),
         ],
-        _SavingBar(saving: toggling),
+        BgeSavingBar(saving: toggling, label: l10n.apiKeySaving),
         // Keyed, so it keeps its element and focus as a banner comes and
         // goes above it. The park keeps its place while it is disabled
         // (#741).
@@ -1040,29 +1040,6 @@ class _Facts extends StatelessWidget {
       ],
     );
   }
-}
-
-/// The busy cue while enabling or disabling is on its way, read out as
-/// "Saving…".
-///
-/// Its slot keeps its height whether the bar shows or not, so the switch
-/// doesn't move under the pointer that just pressed it.
-class _SavingBar extends StatelessWidget {
-  const _SavingBar({required this.saving});
-
-  final bool saving;
-
-  @override
-  Widget build(BuildContext context) => SizedBox(
-    height: BgeTokens.of(context).spaceXs,
-    child: saving
-        ? Semantics(
-            liveRegion: true,
-            label: ApiKeysLocalizations.of(context).apiKeySaving,
-            child: const ExcludeSemantics(child: LinearProgressIndicator()),
-          )
-        : null,
-  );
 }
 
 /// "Change permissions" or "Keep permissions as they were", which swap the

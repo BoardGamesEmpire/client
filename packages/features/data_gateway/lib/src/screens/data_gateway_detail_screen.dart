@@ -730,7 +730,10 @@ class _CapabilitiesSection extends StatelessWidget {
     return _Section(
       heading: l10n.dataGatewayCapabilitiesHeading,
       children: [
-        _SavingBar(saving: busy == DataGatewayDetailBusy.capabilities),
+        BgeSavingBar(
+          saving: busy == DataGatewayDetailBusy.capabilities,
+          label: l10n.dataGatewayCapabilitySaving,
+        ),
         if (names.isEmpty) Text(l10n.dataGatewayCapabilitiesNone),
         for (final name in names)
           MergeSemantics(
@@ -773,29 +776,6 @@ class _CapabilitiesSection extends StatelessWidget {
       ],
     );
   }
-}
-
-/// The busy cue while a capability write runs.
-///
-/// Its slot keeps its height whether the bar shows or not, so the switches
-/// don't move under the pointer that just pressed one.
-class _SavingBar extends StatelessWidget {
-  const _SavingBar({required this.saving});
-
-  final bool saving;
-
-  @override
-  Widget build(BuildContext context) => SizedBox(
-    height: BgeTokens.of(context).spaceXs,
-    child: saving
-        ? Semantics(
-            liveRegion: true,
-            label: DataGatewayLocalizations.of(context)
-                .dataGatewayCapabilitySaving,
-            child: const ExcludeSemantics(child: LinearProgressIndicator()),
-          )
-        : null,
-  );
 }
 
 /// What the last actions answered (#457), for the page's footer: the

@@ -12,6 +12,26 @@ const _collectionOff = UserSettingsPatch(showCollectionToFriends: false);
 
 const _unreachable = UserSettingsTransientException('down');
 
+/// Counts who listens to its states.
+class _ListenedCubit extends PrivacySettingsCubit {
+  _ListenedCubit({required super.remote, required super.sessionIsLive});
+
+  int listening = 0;
+
+  @override
+  Stream<PrivacySettingsState> get stream {
+    final states = super.stream;
+    return Stream.multi((listener) {
+      listening++;
+      final changes = states.listen(listener.add, onDone: listener.close);
+      listener.onCancel = () {
+        listening--;
+        return changes.cancel();
+      };
+    });
+  }
+}
+
 void main() {
   late FakeUserSettingsRemote remote;
   late bool live;
@@ -291,17 +311,6 @@ void main() {
       expect(cubit.state.saving, isEmpty);
     });
 
-    test('a second change of one still saving is ignored', () async {
-      final cubit = await read();
-      unawaited(cubit.change(_typingOff));
-      await pumpEventQueue();
-
-      await cubit.change(const UserSettingsPatch(shareTyping: true));
-
-      expect(remote.writes, hasLength(1));
-      expect(cubit.state.shown!.shareTyping, isFalse);
-    });
-
     test('two saves answered in the other order each keep their '
         'value', () async {
       final cubit = await read();
@@ -347,6 +356,165 @@ void main() {
       await cubit.change(_typingOff);
 
       expect(remote.writes, isEmpty);
+    });
+  });
+
+  group('changing a setting that is still saving', () {
+    const setting = PrivacySetting.eventInvites;
+    const toFriendsOfFriends = UserSettingsPatch(
+      allowEventInvitesFrom: Reach.friendsOfFriends,
+    );
+    const toFriends = UserSettingsPatch(allowEventInvitesFrom: Reach.friends);
+    const toEveryone = UserSettingsPatch(allowEventInvitesFrom: Reach.public);
+    const typingOn = UserSettingsPatch(shareTyping: true);
+    const refused = UserSettingsPermanentException('no', statusCode: 400);
+
+    UserSettings events(Reach reach) =>
+        settingsFixture(allowEventInvitesFrom: reach);
+
+    /// A cubit with [first] on its way, then [next] wished for.
+    Future<PrivacySettingsCubit> wished(
+      UserSettingsPatch first,
+      List<UserSettingsPatch> next, {
+      UserSettings? settings,
+    }) async {
+      final cubit = await read(settings);
+      unawaited(cubit.change(first));
+      await pumpEventQueue();
+      for (final patch in next) {
+        unawaited(cubit.change(patch));
+      }
+      await pumpEventQueue();
+      return cubit;
+    }
+
+    test('shows the wish at once, and sends it once the first is '
+        'answered', () async {
+      final cubit = await wished(toFriendsOfFriends, [toFriends]);
+
+      expect(remote.writes, hasLength(1));
+      expect(cubit.state.shown!.allowEventInvitesFrom, Reach.friends);
+
+      await answerWrite(0, events(Reach.friendsOfFriends));
+
+      expect(remote.writes, hasLength(2));
+      expect(remote.writes.last.argument, toFriends);
+      expect(cubit.state.settings, events(Reach.friendsOfFriends));
+      expect(cubit.state.shown!.allowEventInvitesFrom, Reach.friends);
+      expect(cubit.state.saving.keys, [setting]);
+
+      await answerWrite(1, events(Reach.friends));
+
+      expect(remote.writes, hasLength(2));
+      expect(cubit.state.settings, events(Reach.friends));
+      expect(cubit.state.saving, isEmpty);
+    });
+
+    test('a wish back at what is on its way sends nothing more', () async {
+      final cubit = await wished(typingOn, [
+        _typingOff,
+        typingOn,
+      ], settings: settingsFixture(shareTyping: false));
+
+      await answerWrite(0, settingsFixture());
+
+      expect(remote.writes, hasLength(1));
+      expect(cubit.state.shown!.shareTyping, isTrue);
+      expect(cubit.state.saving, isEmpty);
+    });
+
+    test('off, then on again, while the first is out, sends on after '
+        'it', () async {
+      final cubit = await wished(_typingOff, [typingOn]);
+      expect(cubit.state.shown!.shareTyping, isTrue);
+
+      await answerWrite(0, settingsFixture(shareTyping: false));
+      expect(remote.writes.last.argument, typingOn);
+      await answerWrite(1, settingsFixture());
+
+      expect(cubit.state.settings!.shareTyping, isTrue);
+      expect(cubit.state.saving, isEmpty);
+    });
+
+    test('a first that fails after the wish changed goes round with the new '
+        'one, and says nothing', () async {
+      final cubit = await wished(toFriendsOfFriends, [toFriends]);
+
+      await failWrite(0, refused);
+
+      expect(remote.writes.last.argument, toFriends);
+      expect(cubit.state.failures, isEmpty);
+      expect(cubit.state.shown!.allowEventInvitesFrom, Reach.friends);
+
+      await answerWrite(1, events(Reach.friends));
+      expect(cubit.state.settings, events(Reach.friends));
+      expect(cubit.state.saving, isEmpty);
+    });
+
+    test('a first refused, with the wish back at what is stored, sends '
+        'nothing and says nothing', () async {
+      final cubit = await wished(toFriendsOfFriends, [toEveryone]);
+
+      await failWrite(0, refused);
+
+      expect(remote.writes, hasLength(1));
+      expect(cubit.state.failures, isEmpty);
+      expect(cubit.state.saving, isEmpty);
+      expect(cubit.state.shown, settingsFixture());
+    });
+
+    test('a first with no answer, with the wish back at what was stored, '
+        'sends it, as the server may hold the other', () async {
+      final cubit = await wished(_typingOff, [typingOn]);
+
+      await failWrite(0);
+
+      expect(remote.writes, hasLength(2));
+      expect(remote.writes.last.argument, typingOn);
+      await answerWrite(1, settingsFixture());
+      expect(cubit.state.failures, isEmpty);
+      expect(cubit.state.saving, isEmpty);
+    });
+
+    test('a doubt stays through a refusal of the next', () async {
+      final cubit = await wished(toFriendsOfFriends, [toFriends]);
+      await failWrite(0);
+      unawaited(cubit.change(toEveryone));
+      await pumpEventQueue();
+
+      await failWrite(1, refused);
+
+      expect(remote.writes.last.argument, toEveryone);
+      expect(remote.writes, hasLength(3));
+      await answerWrite(2, events(Reach.public));
+      expect(cubit.state.saving, isEmpty);
+    });
+
+    test('an answer ends the doubt', () async {
+      final cubit = await wished(toFriendsOfFriends, [toFriends]);
+      await failWrite(0);
+      unawaited(cubit.change(toEveryone));
+      await answerWrite(1, events(Reach.friends));
+      unawaited(cubit.change(toFriends));
+
+      await failWrite(2, refused);
+
+      expect(remote.writes, hasLength(3));
+      expect(cubit.state.shown, events(Reach.friends));
+      expect(cubit.state.failures, isEmpty);
+      expect(cubit.state.saving, isEmpty);
+    });
+
+    test('a last that fails puts back what the server last answered, and '
+        'speaks for itself', () async {
+      final cubit = await wished(toFriendsOfFriends, [toFriends]);
+      await answerWrite(0, events(Reach.friendsOfFriends));
+
+      await failWrite(1, refused);
+
+      expect(cubit.state.shown, events(Reach.friendsOfFriends));
+      expect(cubit.state.failures, {setting: refused});
+      expect(cubit.state.saving, isEmpty);
     });
   });
 
@@ -445,6 +613,158 @@ void main() {
       await reading;
 
       expect(cubit.state.settings!.shareTyping, isTrue);
+    });
+
+    test('one that began before a chain of saves, answered after a failed '
+        'last one, leaves what the first stored', () async {
+      final cubit = await read();
+      final reading = cubit.read();
+      await pumpEventQueue();
+      unawaited(cubit.change(_typingOff));
+      await pumpEventQueue();
+      unawaited(cubit.change(const UserSettingsPatch(shareTyping: true)));
+      await answerWrite(0, settingsFixture(shareTyping: false));
+      await failWrite(
+        1,
+        const UserSettingsPermanentException('no', statusCode: 400),
+      );
+
+      await answerRead(settingsFixture());
+      await reading;
+
+      expect(cubit.state.settings!.shareTyping, isFalse);
+    });
+
+    test('one that began before a save that failed says what the setting '
+        'is', () async {
+      final cubit = await read();
+      final reading = cubit.read();
+      await pumpEventQueue();
+      unawaited(cubit.change(_typingOff));
+      await pumpEventQueue();
+      await failWrite(0);
+
+      // Changed elsewhere, or saved after all.
+      await answerRead(settingsFixture(shareTyping: false));
+      await reading;
+
+      expect(cubit.state.settings!.shareTyping, isFalse);
+    });
+
+    test("one that answers with newer limits keeps them over an older save's "
+        'answer', () async {
+      final cubit = await read();
+      unawaited(cubit.change(_typingOff));
+      await pumpEventQueue();
+      final reading = cubit.read();
+      await pumpEventQueue();
+      await answerRead(settingsFixture(eventInviteLimit: Reach.friends));
+      await reading;
+
+      await answerWrite(0, settingsFixture(shareTyping: false));
+
+      expect(cubit.state.settings!.eventInviteLimit, Reach.friends);
+    });
+
+    test("one older than the limits held doesn't let an older save's answer "
+        'undo them', () async {
+      final cubit = await read();
+      final reading = cubit.read();
+      await pumpEventQueue();
+      unawaited(cubit.change(_typingOff));
+      unawaited(cubit.change(_collectionOff));
+      await pumpEventQueue();
+      await answerWrite(
+        1,
+        settingsFixture(
+          showCollectionToFriends: false,
+          eventInviteLimit: Reach.friends,
+        ),
+      );
+      await answerRead(settingsFixture());
+      await reading;
+
+      await answerWrite(0, settingsFixture(shareTyping: false));
+
+      expect(cubit.state.settings!.eventInviteLimit, Reach.friends);
+    });
+
+    for (final (name, failure) in <(String, UserSettingsRemoteException)>[
+      ('no answer', _unreachable),
+      (
+        'a server error',
+        const UserSettingsTransientException('boom', statusCode: 500),
+      ),
+    ]) {
+      test('one that began after a save with $name, and succeeded, drops '
+          'its failure', () async {
+        final cubit = await read();
+        unawaited(cubit.change(_typingOff));
+        await pumpEventQueue();
+        await failWrite(0, failure);
+
+        final reading = cubit.read();
+        await pumpEventQueue();
+        expect(cubit.state.failures, isNotEmpty);
+        await answerRead(settingsFixture());
+        await reading;
+
+        expect(cubit.state.failures, isEmpty);
+      });
+    }
+
+    test('one that began after a refusal keeps it', () async {
+      const refused = UserSettingsPermanentException('no', statusCode: 403);
+      final cubit = await read();
+      unawaited(cubit.change(_typingOff));
+      await pumpEventQueue();
+      await failWrite(0, refused);
+
+      final reading = cubit.read();
+      await pumpEventQueue();
+      await answerRead(settingsFixture());
+      await reading;
+
+      expect(cubit.state.failures, {PrivacySetting.shareTyping: refused});
+    });
+
+    test(
+      'one that began before the failure, or that fails, keeps it',
+      () async {
+        final cubit = await read();
+        final before = cubit.read();
+        await pumpEventQueue();
+        unawaited(cubit.change(_typingOff));
+        await pumpEventQueue();
+        await failWrite(0);
+        await answerRead(settingsFixture());
+        await before;
+        expect(cubit.state.failures, isNotEmpty);
+
+        final after = cubit.read();
+        await pumpEventQueue();
+        remote.reads.last.answer.completeError(_unreachable);
+        await after;
+        expect(cubit.state.failures, isNotEmpty);
+      },
+    );
+
+    test("one that began before a second failure doesn't drop it for the "
+        'first', () async {
+      final cubit = await read();
+      unawaited(cubit.change(_typingOff));
+      await pumpEventQueue();
+      await failWrite(0);
+      final reading = cubit.read();
+      await pumpEventQueue();
+      unawaited(cubit.change(_typingOff));
+      await pumpEventQueue();
+      await failWrite(1);
+
+      await answerRead(settingsFixture());
+      await reading;
+
+      expect(cubit.state.failures, isNotEmpty);
     });
 
     test("one that began before a save doesn't undo its limits", () async {
@@ -552,7 +872,23 @@ void main() {
 
       expect(remote.writes, isEmpty);
       expect(cubit.state.shown!.shareTyping, isTrue);
-      expect(cubit.state.failures.keys, [PrivacySetting.shareTyping]);
+      expect(cubit.state.failures, {
+        PrivacySetting.shareTyping: privacySessionNotConfirmed,
+      });
+    });
+
+    test('one that ends while a read is being checked reads '
+        'nothing', () async {
+      final asked = Completer<bool>();
+      final cubit = build(confirmSession: () => asked.future);
+      final reading = cubit.read();
+      await pumpEventQueue();
+
+      live = false;
+      asked.complete(true);
+      await reading;
+
+      expect(remote.reads, isEmpty);
     });
 
     test('one that ends while it is being checked sends nothing', () async {
@@ -666,6 +1002,18 @@ void main() {
       await answerWrite(0, settingsFixture(shareTyping: false));
 
       expect(heard, hasLength(1));
+    });
+
+    test('lets go of the cubit once cancelled', () async {
+      final cubit = _ListenedCubit(remote: remote, sessionIsLive: () => live);
+      addTearDown(cubit.close);
+      final listening = cubit.watch().listen((_) {});
+      await pumpEventQueue();
+      expect(cubit.listening, 1);
+
+      await listening.cancel();
+
+      expect(cubit.listening, 0);
     });
   });
 }

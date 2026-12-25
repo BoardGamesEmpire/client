@@ -8,25 +8,25 @@ import 'package:observability/observability.dart';
 import 'package:privacy_settings/src/privacy_settings_state.dart';
 import 'package:session_check/session_check.dart';
 
-/// What a request fails with when the session can't be confirmed to be the
-/// same user's (#432). Nothing was sent.
-const _notConfirmed = UserSettingsTransientException(
-  'The session could not be confirmed',
-);
-
 /// Reads and changes one user session's privacy settings on a server (#1332).
 ///
 /// One serves a whole session: the Privacy page, and whatever else needs a
 /// setting. Nothing is stored on the device.
 ///
+/// ## Saving
+///
+/// A change shows at once. Each setting has one request out at a time, and
+/// what is chosen meanwhile is sent once that is answered, so the last choice
+/// wins. A failed one is sent on in the same way, unless nothing has to be: the
+/// server refused it, and holds what is now chosen. Where the last request
+/// fails, the value goes back to what the server last answered.
+///
 /// ## Answers out of order
 ///
-/// A save shows at once and keeps its setting until it is answered, and a
-/// second change of that setting is ignored until then. An older answer never
-/// undoes a newer one. A save's answer changes its own setting and the
-/// server's limits, and no other setting, since two saves can answer in either
-/// order. A read's answer leaves alone any setting being saved, or saved since
-/// the read began.
+/// An older answer never undoes a newer one. A save's answer changes its own
+/// setting and the server's limits, and no other setting, since two saves can
+/// answer in either order. A read's answer leaves alone any setting being
+/// saved, or saved since the read began.
 ///
 /// ## The session
 ///
@@ -50,12 +50,16 @@ class PrivacySettingsCubit extends Cubit<PrivacySettingsState> {
   final Future<bool> Function()? _confirmSession;
   final BgeLogger _logger;
 
-  /// How often each setting's save has started or succeeded. A read compares
-  /// these with what they were as it began.
+  /// How often each setting has been saved. A read compares these with what
+  /// they were as it began.
   final Map<PrivacySetting, int> _saves = {};
 
-  /// How many requests have been made, so that each knows its place.
+  /// How many requests and failed saves there have been, so that each knows its
+  /// place among them.
   int _asked = 0;
+
+  /// The place of each failed save in [PrivacySettingsState.failures].
+  final Map<PrivacySetting, int> _failedAt = {};
 
   /// The place of the request whose answer gave the limits now held.
   int _limitsFrom = 0;
@@ -97,54 +101,79 @@ class PrivacySettingsCubit extends Cubit<PrivacySettingsState> {
     unawaited(ensureRead());
   });
 
-  /// Saves [patch], which changes one setting. Ignored before the settings are
-  /// read, and while that setting is being saved.
+  /// Saves [patch], which changes one setting. While that setting is being
+  /// saved, [patch] is shown in place of what was chosen before, and sent after
+  /// the request that is out. Ignored before the settings are read.
   Future<void> change(UserSettingsPatch patch) async {
     final setting = _settingOf(patch);
-    if (_over || state.settings == null || state.saving.containsKey(setting)) {
-      return;
-    }
-    final asked = ++_asked;
-    _count(setting);
+    if (_over || state.settings == null) return;
+    final isOut = state.saving.containsKey(setting);
     emit(
       state.copyWith(
         saving: {...state.saving, setting: patch},
         failures: {...state.failures}..remove(setting),
       ),
     );
+    // The request that is out sends this once it is answered.
+    if (!isOut) await _save(setting);
+  }
 
-    UserSettings? answer;
-    UserSettingsRemoteException failure = _notConfirmed;
-    try {
-      if (await _confirmed('Privacy setting not sent') && !_over) {
-        answer = await _remote.update(patch);
+  /// Sends what is chosen for [setting] until the server holds it, or the
+  /// request for the latest choice fails.
+  Future<void> _save(PrivacySetting setting) async {
+    // Whether a request since the server's last answer may have been made, so
+    // that nobody knows what it holds.
+    var unsure = false;
+    while (true) {
+      final sent = state.saving[setting]!;
+      final asked = ++_asked;
+
+      UserSettings? answer;
+      UserSettingsRemoteException failure = privacySessionNotConfirmed;
+      try {
+        if (await _confirmed('Privacy setting not sent') && !_over) {
+          answer = await _remote.update(sent);
+        }
+      } on Object catch (error, stackTrace) {
+        failure = _failureOf(error, stackTrace, 'Saving a setting failed');
       }
-    } on Object catch (error, stackTrace) {
-      failure = _failureOf(
-        error,
-        stackTrace,
-        'Saving a setting failed',
-      );
-    }
-    if (_over) return;
+      if (_over) return;
 
-    final saving = {...state.saving}..remove(setting);
-    if (answer == null) {
+      final wished = state.saving[setting]!;
+      final changed = wished != sent;
+      final saving = {...state.saving}..remove(setting);
+      if (answer != null) {
+        unsure = false;
+        _saves.update(setting, (count) => count + 1, ifAbsent: () => 1);
+        var settings = _take(state.settings!, setting, from: answer);
+        if (asked > _limitsFrom) {
+          settings = _takeLimits(settings, from: answer);
+          _limitsFrom = asked;
+        }
+        emit(
+          state.copyWith(settings: settings, saving: changed ? null : saving),
+        );
+        if (changed) continue;
+        return;
+      }
+
+      unsure = unsure || saveMayBeDone(failure);
+      final held = state.settings!;
+      if (changed &&
+          (unsure || PrivacySettingsState.withChange(held, wished) != held)) {
+        continue;
+      }
+      if (!changed) _failedAt[setting] = ++_asked;
       emit(
         state.copyWith(
           saving: saving,
-          failures: {...state.failures, setting: failure},
+          // Where the choice has changed, what failed leaves the server as the
+          // user now wants it.
+          failures: changed ? null : {...state.failures, setting: failure},
         ),
       );
       return;
     }
-    _count(setting);
-    var settings = _take(state.settings!, setting, from: answer);
-    if (asked > _limitsFrom) {
-      settings = _takeLimits(settings, from: answer);
-      _limitsFrom = asked;
-    }
-    emit(state.copyWith(settings: settings, saving: saving));
   }
 
   /// Drops the failed saves, for a page that showed them and is going. One
@@ -160,7 +189,7 @@ class PrivacySettingsCubit extends Cubit<PrivacySettingsState> {
     emit(state.copyWith(reading: true, readFailure: () => null));
 
     UserSettings? answer;
-    UserSettingsRemoteException failure = _notConfirmed;
+    UserSettingsRemoteException failure = privacySessionNotConfirmed;
     try {
       if (await _confirmed('Privacy settings not read') && !_over) {
         answer = await _remote.fetch();
@@ -176,9 +205,21 @@ class PrivacySettingsCubit extends Cubit<PrivacySettingsState> {
           : state.copyWith(
               settings: _merged(answer, since: since, asked: asked),
               reading: false,
+              failures: _standingAfter(asked),
             ),
     );
   }
+
+  /// The failed saves a read that was made at [asked], and succeeded, leaves to
+  /// be shown: those the server refused, and those that failed after it began.
+  /// It says what the server holds for any other.
+  Map<PrivacySetting, UserSettingsRemoteException> _standingAfter(
+    int asked,
+  ) => {
+    for (final MapEntry(key: setting, value: failure) in state.failures.entries)
+      if (refusedByServer(failure) || _failedAt[setting]! > asked)
+        setting: failure,
+  };
 
   /// A read's [answer], keeping what a save has had a say in since the read
   /// began.
@@ -200,9 +241,6 @@ class PrivacySettingsCubit extends Cubit<PrivacySettingsState> {
     _limitsFrom = max(_limitsFrom, asked);
     return merged;
   }
-
-  void _count(PrivacySetting setting) =>
-      _saves.update(setting, (count) => count + 1, ifAbsent: () => 1);
 
   Future<bool> _confirmed(String stopped) =>
       sessionConfirmed(_confirmSession, logger: _logger, stopped: stopped);

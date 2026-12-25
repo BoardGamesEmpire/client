@@ -182,7 +182,7 @@ _Avoid_: third degree, network on its own
 A choice a user makes that the app or a server keeps and goes by. A _privacy setting_ is
 one the server keeps about who can reach the user and what others see of them: whether
 others see them typing, whether friends see their collection, who may invite them to a
-household or add them to an event, and who may send them friend requests. Where the
+household or to an event, and who may send them friend requests. Where the
 server's operator allows less than the user chose, the operator's limit applies.
 _Avoid_: preference
 

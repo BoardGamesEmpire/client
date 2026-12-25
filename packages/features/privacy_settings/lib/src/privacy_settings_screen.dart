@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show ScrollDirection;
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:models/domain.dart';
 import 'package:privacy_settings/l10n/privacy_settings_localizations.dart';
@@ -17,13 +18,20 @@ import 'package:ui_tokens/ui_tokens.dart';
 /// closes it. The page reads each time it opens, and keeps showing what was
 /// read while it does.
 ///
-/// Each control saves as it changes and shows the new value at once. While it
-/// saves it is read-only, so it keeps the user's place. A failed save puts the
-/// old value back, with a banner under that control. The others stay usable.
+/// Each control saves as it changes and shows the new value at once, with a
+/// bar over it until the server has answered. It can be changed again
+/// meanwhile, and the last choice wins. A failed save puts back what the
+/// server last answered, with a banner under that control. The banner comes
+/// into view only where its control already is, so one that arrives late
+/// doesn't take the page from what the user is doing.
+///
+/// Where a read over settings already shown fails, a banner above them says
+/// so, and reads again.
 ///
 /// Who may invite the user is limited by the server's own policy. A rung past
 /// it is disabled, and says why; one stored before the policy narrowed stays
-/// the choice, and says that the policy applies.
+/// the choice, and says that the policy applies. A stored choice this app
+/// doesn't offer is shown as an option that leaves it as it is.
 ///
 /// Every control writes to the server, so offline each is disabled, and one
 /// note under the page says why.
@@ -31,6 +39,9 @@ class PrivacySettingsScreen extends StatefulWidget {
   const PrivacySettingsScreen({required this.cubit, super.key});
 
   static const Key retryKey = Key('privacy_settings.retry');
+
+  /// The retry of the banner over settings that couldn't be read again.
+  static const Key refreshRetryKey = Key('privacy_settings.refresh_retry');
 
   /// A setting's control and, under it, how its last save went.
   static Key blockKey(PrivacySetting setting) =>
@@ -61,6 +72,17 @@ class _PrivacySettingsScreenState extends State<PrivacySettingsScreen> {
     skipTraversal: true,
   );
 
+  /// Holds the banner over settings that couldn't be read again, to ask whether
+  /// focus is in it.
+  final FocusNode _stale = FocusNode(
+    debugLabel: 'privacy settings stale banner',
+    canRequestFocus: false,
+    skipTraversal: true,
+  );
+
+  /// Whether a read the user asked for from that banner is running.
+  bool _retrying = false;
+
   /// How many saves of each setting were started here. A failure's banner is
   /// keyed by it, so the same failure twice is a new banner, announced again,
   /// even where the second comes before a frame has shown the save going out.
@@ -76,6 +98,7 @@ class _PrivacySettingsScreenState extends State<PrivacySettingsScreen> {
   void didUpdateWidget(PrivacySettingsScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (identical(oldWidget.cubit, widget.cubit)) return;
+    _retrying = false;
     oldWidget.cubit.forgetFailures();
     unawaited(widget.cubit.read());
   }
@@ -84,6 +107,7 @@ class _PrivacySettingsScreenState extends State<PrivacySettingsScreen> {
   void dispose() {
     widget.cubit.forgetFailures();
     _heading.dispose();
+    _stale.dispose();
     super.dispose();
   }
 
@@ -93,9 +117,19 @@ class _PrivacySettingsScreenState extends State<PrivacySettingsScreen> {
     unawaited(widget.cubit.read());
   }
 
+  Future<void> _readAgain() async {
+    final cubit = widget.cubit;
+    setState(() => _retrying = true);
+    await cubit.read();
+    if (!mounted || !identical(cubit, widget.cubit)) return;
+    // The banner goes, and its retry with it.
+    if (cubit.state.readFailure == null && _stale.hasFocus) {
+      _heading.requestFocus();
+    }
+    setState(() => _retrying = false);
+  }
+
   void _change(PrivacySetting setting, UserSettingsPatch patch) {
-    // Read-only while it saves.
-    if (widget.cubit.state.saving.containsKey(setting)) return;
     _attempts.update(setting, (count) => count + 1, ifAbsent: () => 1);
     unawaited(widget.cubit.change(patch));
   }
@@ -168,8 +202,6 @@ class _PrivacySettingsScreenState extends State<PrivacySettingsScreen> {
             title: Text(name),
             subtitle: Text(detail),
             value: value,
-            // Through its own save it stays enabled and ignores presses, so
-            // it keeps focus (STYLE_GUIDE §5).
             onChanged: offline ? null : (on) => _change(setting, patch(on: on)),
           ),
         ),
@@ -182,30 +214,55 @@ class _PrivacySettingsScreenState extends State<PrivacySettingsScreen> {
       required Reach stored,
       required Reach limit,
       required UserSettingsPatch Function(Reach reach) patch,
-    }) => _block(
-      l10n,
-      state,
-      setting,
-      BgeReachOptions(
-        keyPrefix: PrivacySettingsScreen._rungPrefix(setting),
-        value: value,
-        offered: inviteReaches,
-        copy: (reach) =>
-            inviteReachWords(l10n, reach, stored: stored, limit: limit),
-        isDisabled: (reach) =>
-            offline || (reach != stored && reach.reachesFurtherThan(limit)),
-        disabledReason: BgeConnectivityScope.onlineOnlyReasonOf(context),
-        readOnly: state.saving.containsKey(setting),
-        onChanged: (reach) {
-          if (reach != null) _change(setting, patch(reach));
-        },
-      ),
-    );
+    }) {
+      final isOffered = inviteReaches.contains(value);
+      bool pastLimit(Reach reach) =>
+          reach != stored && reach.reachesFurtherThan(limit);
+      return _block(
+        l10n,
+        state,
+        setting,
+        BgeReachOptions(
+          keyPrefix: PrivacySettingsScreen._rungPrefix(setting),
+          value: isOffered ? value : null,
+          offered: inviteReaches,
+          unchanged: isOffered
+              ? null
+              : (
+                  label: l10n.privacySettingsUnchanged,
+                  detail: l10n.privacySettingsUnchangedDetail,
+                ),
+          copy: (reach) =>
+              inviteReachWords(l10n, reach, stored: stored, limit: limit),
+          isDisabled: (reach) => offline || pastLimit(reach),
+          disabledReason: BgeConnectivityScope.onlineOnlyReasonOf(context),
+          detailSaysWhy: pastLimit,
+          onChanged: (reach) {
+            if (reach != null) _change(setting, patch(reach));
+          },
+        ),
+      );
+    }
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
       children: [
+        if (_retrying || (state.readFailure != null && !state.reading)) ...[
+          Focus(
+            focusNode: _stale,
+            includeSemantics: false,
+            child: BgeRefreshBanner(
+              retryKey: PrivacySettingsScreen.refreshRetryKey,
+              failedMessage: l10n.privacySettingsRefreshFailed,
+              inProgressLabel: l10n.privacySettingsRefreshing,
+              retryLabel: l10n.privacySettingsRetry,
+              refreshing: _retrying,
+              onRetry: () => unawaited(_readAgain()),
+            ),
+          ),
+          const BgeGap.md(),
+        ],
         BgeHeading(l10n.privacySettingsSeenHeading, headingLevel: 2),
         toggle(
           PrivacySetting.shareTyping,
@@ -261,25 +318,127 @@ class _PrivacySettingsScreenState extends State<PrivacySettingsScreen> {
     );
   }
 
-  /// [control], with its failed save's banner under it. The control keeps its
-  /// place, and its focus, as the banner comes and goes.
   Widget _block(
     PrivacySettingsLocalizations l10n,
     PrivacySettingsState state,
     PrivacySetting setting,
     Widget control,
-  ) => Column(
-    key: PrivacySettingsScreen.blockKey(setting),
+  ) {
+    final failure = state.failures[setting];
+    return _SettingBlock(
+      key: PrivacySettingsScreen.blockKey(setting),
+      saving: state.saving.containsKey(setting),
+      savingLabel: l10n.privacySettingsSaving,
+      failure: failure == null ? null : saveFailureWords(l10n, failure),
+      attempt: _attempts[setting],
+      control: control,
+    );
+  }
+}
+
+/// A setting's control, with the bar of its save over it and its failed save's
+/// banner under it. The control keeps its place, and its focus, as they come
+/// and go.
+///
+/// A failure that arrives while the control is on screen brings its banner
+/// into view, by the least that shows it. One that arrives while it isn't
+/// leaves the page where it is, as `BgeLoadMoreFooter` does; the banner is a
+/// live region either way.
+class _SettingBlock extends StatefulWidget {
+  const _SettingBlock({
+    required this.saving,
+    required this.savingLabel,
+    required this.failure,
+    required this.attempt,
+    required this.control,
+    super.key,
+  });
+
+  final bool saving;
+  final String savingLabel;
+
+  /// What the failed save's banner says, or null for none.
+  final String? failure;
+
+  /// Which save of the setting this is, which keys the banner.
+  final int? attempt;
+
+  final Widget control;
+
+  @override
+  State<_SettingBlock> createState() => _SettingBlockState();
+}
+
+class _SettingBlockState extends State<_SettingBlock> {
+  final GlobalKey _control = GlobalKey(debugLabel: 'privacy setting');
+  final GlobalKey _banner = GlobalKey(debugLabel: 'privacy setting failure');
+
+  @override
+  void didUpdateWidget(_SettingBlock oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final arrives =
+        widget.failure != null &&
+        (oldWidget.failure != widget.failure ||
+            oldWidget.attempt != widget.attempt);
+    // Asked now, before this frame's layout: the control is where the user
+    // saw it.
+    if (arrives && _controlIsOnScreen()) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _reveal());
+    }
+  }
+
+  ScrollableState? get _scrollable =>
+      Scrollable.maybeOf(context, axis: Axis.vertical);
+
+  bool _controlIsOnScreen() {
+    final box = _control.currentContext?.findRenderObject();
+    final viewport = _scrollable?.context.findRenderObject();
+    if (box is! RenderBox ||
+        viewport is! RenderBox ||
+        !box.hasSize ||
+        !viewport.hasSize) {
+      return false;
+    }
+    final top = box.localToGlobal(Offset.zero, ancestor: viewport).dy;
+    return top < viewport.size.height && top + box.size.height > 0;
+  }
+
+  void _reveal() {
+    if (!mounted) return;
+    // Never fights a scroll the user is driving.
+    if (_scrollable?.position.userScrollDirection != ScrollDirection.idle) {
+      return;
+    }
+    final banner = _banner.currentContext?.findRenderObject();
+    if (banner is! RenderBox || !banner.hasSize) return;
+    final tokens = BgeTokens.of(context);
+    banner.showOnScreen(
+      rect: (Offset.zero & banner.size).inflate(tokens.spaceMd),
+      duration: BgeMotion.durationOf(context, tokens.motionShort),
+      curve: BgeMotion.enter,
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     mainAxisSize: MainAxisSize.min,
     children: [
-      control,
-      if (state.failures[setting] case final failure?) ...[
+      BgeSavingBar(saving: widget.saving, label: widget.savingLabel),
+      KeyedSubtree(key: _control, child: widget.control),
+      if (widget.failure case final failure?) ...[
         const BgeGap.sm(),
-        BgeInlineBanner(
-          key: ValueKey(_attempts[setting]),
-          tone: BgeBannerTone.error,
-          message: saveFailureWords(l10n, failure),
+        KeyedSubtree(
+          key: _banner,
+          child: BgeInlineBanner(
+            key: ValueKey(widget.attempt),
+            tone: BgeBannerTone.error,
+            message: failure,
+            // This page can show several outcomes at once, so each comes into
+            // view only where the user is (STYLE_GUIDE, "Error and outcome
+            // surfaces").
+            reveal: false,
+          ),
         ),
       ],
     ],

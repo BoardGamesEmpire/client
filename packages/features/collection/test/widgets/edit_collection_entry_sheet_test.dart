@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:bge_test_support/analytics.dart';
 import 'package:bge_test_support/widgets.dart';
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -134,6 +135,7 @@ void main() {
     bool reopen = false,
     bool nested = false,
     Stream<bool> Function()? watchFriendsSeeCollection,
+    ValueListenable<bool>? offline,
   }) async {
     if (!reopen) {
       bloc = CollectionEntryBloc(
@@ -167,9 +169,17 @@ void main() {
         localizationsDelegates:
             GameCollectionLocalizations.localizationsDelegates,
         supportedLocales: GameCollectionLocalizations.supportedLocales,
-        builder: (context, child) => MediaQuery(
-          data: MediaQuery.of(context).copyWith(textScaler: textScaler),
-          child: child!,
+        builder: (context, child) => ValueListenableBuilder<bool>(
+          valueListenable: offline ?? ValueNotifier(false),
+          builder: (context, offline, _) => BgeConnectivityScope(
+            offline: offline,
+            noticeShowing: offline,
+            onlineOnlyReason: 'Needs a connection to the server',
+            child: MediaQuery(
+              data: MediaQuery.of(context).copyWith(textScaler: textScaler),
+              child: child!,
+            ),
+          ),
         ),
         home: nested
             ? Navigator(
@@ -790,6 +800,43 @@ void main() {
         await open(tester, item: row(reach: Reach.friends));
 
         expect(hidden, findsNothing);
+      });
+
+      testWidgets('says nothing offline, and says it again once back, with '
+          'focus kept', (tester) async {
+        final offline = ValueNotifier(false);
+        addTearDown(offline.dispose);
+        await open(
+          tester,
+          item: row(reach: Reach.friends),
+          watchFriendsSeeCollection: () => setting.stream,
+          offline: offline,
+        );
+        await tell(tester, sees: false);
+        await tester.ensureVisible(option(Reach.friends));
+        await tester.pumpAndSettle();
+        final node = Focus.of(
+          tester.element(
+            find
+                .descendant(
+                  of: option(Reach.friends),
+                  matching: find.byType(Text),
+                )
+                .first,
+          ),
+        )..requestFocus();
+        await tester.pump();
+        expect(hidden, findsOneWidget);
+
+        offline.value = true;
+        await tester.pumpAndSettle();
+        expect(hidden, findsNothing);
+        expect(node.hasPrimaryFocus, isTrue);
+
+        offline.value = false;
+        await tester.pumpAndSettle();
+        expect(hidden, findsOneWidget);
+        expect(node.hasPrimaryFocus, isTrue);
       });
 
       testWidgets('leaves the form as it was where the read fails', (

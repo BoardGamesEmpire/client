@@ -5206,8 +5206,7 @@ class _BgeAppState extends State<BgeApp> {
   Stream<bool> _friendsSeeCollection(DependencyContainer container) =>
       _privacySettings(container)
           ?.watch()
-          .map((settings) => settings.showCollectionToFriends)
-          .distinct() ??
+          .map((settings) => settings.showCollectionToFriends) ??
       const Stream.empty();
 
   /// What the Privacy page (#1438) needs, or null when it cannot be offered:

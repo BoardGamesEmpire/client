@@ -27,7 +27,7 @@ abstract class UserSettings with _$UserSettings {
     /// Who may invite the user to a household, as the user chose it.
     required Reach allowHouseholdInvitesFrom,
 
-    /// Who may place the user on an event, as the user chose it.
+    /// Who may invite the user to an event, as the user chose it.
     required Reach allowEventInvitesFrom,
 
     /// The server's policy on household invites. It only narrows

@@ -64,7 +64,7 @@
   },
   "privacySettingsEventHeading": "Who can add me to an event",
   "@privacySettingsEventHeading": {
-    "description": "Heading over four options: everyone, friends of friends, friends, no one. Adding covers inviting the user and putting them on an event directly."
+    "description": "Heading over four options: everyone, friends of friends, friends, no one. It covers who may invite the user to an event: nobody can put a registered user on one without an invite."
   },
   "privacySettingsEveryone": "Everyone",
   "@privacySettingsEveryone": {
@@ -97,6 +97,26 @@
   "privacySettingsNoOneDetail": "Not even your friends.",
   "@privacySettingsNoOneDetail": {
     "description": "Line under the option privacySettingsNoOne."
+  },
+  "privacySettingsUnchanged": "Leave it as it is",
+  "@privacySettingsUnchanged": {
+    "description": "Option of who may invite the user, offered only while the current choice is one this app can't show. It sends no change."
+  },
+  "privacySettingsUnchangedDetail": "This app can't show the current choice. It stays until you choose another.",
+  "@privacySettingsUnchangedDetail": {
+    "description": "Line under the option privacySettingsUnchanged."
+  },
+  "privacySettingsSaving": "Saving\u2026",
+  "@privacySettingsSaving": {
+    "description": "Read by screen readers while a change is on its way to the server."
+  },
+  "privacySettingsRefreshFailed": "These settings may be out of date \u2014 we couldn't refresh them.",
+  "@privacySettingsRefreshFailed": {
+    "description": "Banner above the settings when reading them again failed, for any reason. What was read before stays. It names no cause."
+  },
+  "privacySettingsRefreshing": "Refreshing\u2026",
+  "@privacySettingsRefreshing": {
+    "description": "Said by the banner, and its button, while the read the user asked for runs."
   },
   "privacySettingsNotAllowed": "This server doesn't allow it.",
   "@privacySettingsNotAllowed": {

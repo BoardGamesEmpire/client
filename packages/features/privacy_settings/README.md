@@ -2,15 +2,15 @@
 
 The Privacy page under a server's section of Settings (#1332, #491, #1438):
 whether others see that the user is typing, whether friends see their
-collection, who may invite them to a household or add them to an event, and
-who may send them friend requests.
+collection, who may invite them to a household or to an event, and who may
+send them friend requests.
 
 ## Shape
 
 - `PrivacySettingsCubit`: one user session's settings on a server. It reads
-  them and saves one setting at a time. The page listens to it, and so can
-  anything else that needs a setting, through `watch`, so whoever holds it
-  closes it.
+  them and saves each setting on its own, one request out at a time, and the
+  last choice wins. The page listens to it, and so can anything else that needs
+  a setting, through `watch`, so whoever holds it closes it.
 - `PrivacySettingsScreen`: the page. It is given the cubit, and reads through
   it each time it opens.
 - `PrivacySettingsState`: what the session has read, with the changes being

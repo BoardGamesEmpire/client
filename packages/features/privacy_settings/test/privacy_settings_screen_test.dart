@@ -3,6 +3,7 @@ import 'dart:ui' show Tristate;
 
 import 'package:bge_test_support/widgets.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -28,6 +29,10 @@ const _failed = "This wasn't saved. Something went wrong.";
 const _unreachable =
     "This may not have been saved. The server couldn't be reached.";
 const _loadFailed = "Couldn't load your privacy settings";
+const _refreshFailed =
+    "These settings may be out of date \u2014 we couldn't refresh them.";
+const _saving = 'Saving\u2026';
+const _unchanged = 'Leave it as it is';
 
 /// The three switches, by name, and the patch each sends from its stored
 /// `true`.
@@ -137,10 +142,11 @@ void main() {
   setUp(() => remote = FakeUserSettingsRemote());
 
   /// A cubit made inside the test, so its stream delivers as the test pumps.
-  PrivacySettingsCubit cubit() {
+  PrivacySettingsCubit cubit({Future<bool> Function()? confirmSession}) {
     final made = PrivacySettingsCubit(
       remote: remote,
       sessionIsLive: () => true,
+      confirmSession: confirmSession,
     );
     addTearDown(() => unawaited(made.close()));
     return made;
@@ -151,8 +157,9 @@ void main() {
     UserSettings? settings,
     ThemeData? theme,
     bool offline = false,
+    Future<bool> Function()? confirmSession,
   }) async {
-    final made = cubit();
+    final made = cubit(confirmSession: confirmSession);
     await tester.pumpWidget(
       _app(
         PrivacySettingsScreen(cubit: made),
@@ -166,9 +173,17 @@ void main() {
     return made;
   }
 
+  /// Frames enough for anything to finish but the bar of a save still out,
+  /// which never does.
+  Future<void> settle(WidgetTester tester) async {
+    for (var frame = 0; frame < 6; frame++) {
+      await tester.pump(const Duration(milliseconds: 200));
+    }
+  }
+
   Future<void> press(WidgetTester tester, Finder finder) async {
     await tester.ensureVisible(finder);
-    await tester.pumpAndSettle();
+    await tester.pump();
     await tester.tap(finder);
     await tester.pump();
   }
@@ -179,7 +194,7 @@ void main() {
     int? write,
   }) async {
     remote.writes[write ?? remote.writes.length - 1].answer.complete(settings);
-    await tester.pumpAndSettle();
+    await settle(tester);
   }
 
   Future<void> fail(
@@ -193,7 +208,7 @@ void main() {
     remote.writes[write ?? remote.writes.length - 1].answer.completeError(
       failure,
     );
-    await tester.pumpAndSettle();
+    await settle(tester);
   }
 
   group('PrivacySettingsScreen (#1332, #491, #1438)', () {
@@ -351,8 +366,8 @@ void main() {
         expect(remote.writes, isEmpty);
       });
 
-      testWidgets('a switch that is saving is read-only, keeps focus, and '
-          'stays enabled', (tester) async {
+      testWidgets('a switch pressed while it saves shows the new value at '
+          'once, sends it after the first, and keeps focus', (tester) async {
         final handle = tester.ensureSemantics();
         await pumpScreen(tester);
         const setting = PrivacySetting.shareTyping;
@@ -360,52 +375,181 @@ void main() {
 
         await tester.sendKeyEvent(LogicalKeyboardKey.space);
         await tester.pump();
-        expect(remote.writes, hasLength(1));
-        expect(_on(tester, setting), isFalse);
-
         await tester.sendKeyEvent(LogicalKeyboardKey.space);
         await tester.pump();
 
         expect(remote.writes, hasLength(1));
-        expect(_on(tester, setting), isFalse);
+        expect(_on(tester, setting), isTrue);
         expect(_hasFocus(tester, _switch(setting)), isTrue);
-        expect(
-          tester.widget<SwitchListTile>(_switch(setting)).onChanged,
-          isNotNull,
-        );
         expect(
           _node(tester, _switch(setting)).flagsCollection.isEnabled,
           Tristate.isTrue,
         );
+
         await answer(tester, settingsFixture(shareTyping: false));
+        expect(remote.writes, hasLength(2));
+        expect(
+          remote.writes.last.argument,
+          const UserSettingsPatch(shareTyping: true),
+        );
+        expect(_on(tester, setting), isTrue);
+        await answer(tester, settingsFixture());
+
+        expect(remote.writes, hasLength(2));
+        expect(_on(tester, setting), isTrue);
         expect(_hasFocus(tester, _switch(setting)), isTrue);
         handle.dispose();
       });
 
-      testWidgets('rungs that are saving are read-only, and keep focus', (
+      testWidgets('on, off and on again while the first is out sends it '
+          'once', (tester) async {
+        await pumpScreen(
+          tester,
+          settings: settingsFixture(shareTyping: false),
+        );
+        const setting = PrivacySetting.shareTyping;
+
+        await press(tester, _switch(setting));
+        await press(tester, _switch(setting));
+        await press(tester, _switch(setting));
+        await answer(tester, settingsFixture());
+
+        expect(remote.writes, hasLength(1));
+        expect(_on(tester, setting), isTrue);
+      });
+
+      /// Focuses the rung chosen of the event invites, Everyone.
+      Future<void> focusEveryone(WidgetTester tester) async {
+        final everyone = _rung(PrivacySetting.eventInvites, Reach.public);
+        await tester.ensureVisible(everyone);
+        await tester.pump();
+        await _focus(tester, everyone);
+      }
+
+      testWidgets('two quick arrows store the rung focus ends on', (
         tester,
       ) async {
         await pumpScreen(tester);
         const setting = PrivacySetting.eventInvites;
-        final friends = _rung(setting, Reach.friends);
-        await tester.ensureVisible(friends);
-        await _focus(tester, friends);
-        await tester.sendKeyEvent(LogicalKeyboardKey.space);
-        await tester.pump();
+        await focusEveryone(tester);
 
-        await press(tester, _rung(setting, Reach.private));
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+        await tester.pump();
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+        await tester.pump();
 
         expect(remote.writes, hasLength(1));
         expect(_chosen(tester, setting), Reach.friends);
-        expect(
-          tester.widget<RadioListTile<Reach?>>(friends).enabled,
-          isNot(isFalse),
+        expect(_hasFocus(tester, _rung(setting, Reach.friends)), isTrue);
+
+        await answer(
+          tester,
+          settingsFixture(allowEventInvitesFrom: Reach.friendsOfFriends),
         );
-        expect(_hasFocus(tester, friends), isTrue);
+        expect(remote.writes, hasLength(2));
+        expect(
+          remote.writes.last.argument,
+          const UserSettingsPatch(allowEventInvitesFrom: Reach.friends),
+        );
+        expect(_chosen(tester, setting), Reach.friends);
         await answer(
           tester,
           settingsFixture(allowEventInvitesFrom: Reach.friends),
         );
+
+        expect(remote.writes, hasLength(2));
+        expect(_chosen(tester, setting), Reach.friends);
+        expect(_hasFocus(tester, _rung(setting, Reach.friends)), isTrue);
+        expect(find.byType(BgeInlineBanner), findsNothing);
+      });
+
+      testWidgets('a held arrow has one request out at a time, and ends on '
+          'the last rung it reached', (tester) async {
+        await pumpScreen(tester);
+        const setting = PrivacySetting.eventInvites;
+        await focusEveryone(tester);
+
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.arrowUp);
+        await tester.pump();
+        for (var i = 0; i < 5; i++) {
+          await tester.sendKeyRepeatEvent(LogicalKeyboardKey.arrowUp);
+          await tester.pump();
+        }
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.arrowUp);
+        await tester.pump();
+
+        expect(remote.writes, hasLength(1));
+        final last = _chosen(tester, setting)!;
+        expect(_hasFocus(tester, _rung(setting, last)), isTrue);
+
+        while (!remote.writes.last.answer.isCompleted) {
+          await answer(
+            tester,
+            settingsFixture(
+              allowEventInvitesFrom:
+                  remote.writes.last.argument.allowEventInvitesFrom!,
+            ),
+          );
+        }
+
+        expect(remote.writes, hasLength(2));
+        expect(remote.writes.last.argument.allowEventInvitesFrom, last);
+        expect(_chosen(tester, setting), last);
+      });
+
+      testWidgets('says Saving once under the control pressed, through every '
+          'request it takes, in a slot kept for it', (tester) async {
+        final handle = tester.ensureSemantics();
+        await pumpScreen(tester);
+        await _wholePage(tester);
+        const setting = PrivacySetting.showCollectionToFriends;
+        final resting = tester.getRect(_switch(setting));
+        final next = tester.getRect(
+          _switch(PrivacySetting.allowFriendRequests),
+        );
+        for (final each in PrivacySetting.values) {
+          expect(
+            find.descendant(
+              of: _block(each),
+              matching: find.byType(BgeSavingBar),
+            ),
+            findsOneWidget,
+            reason: each.name,
+          );
+        }
+        expect(find.bySemanticsLabel(_saving), findsNothing);
+
+        await press(tester, _switch(setting));
+
+        final cue = find.bySemanticsLabel(_saving);
+        expect(cue, findsOneWidget);
+        expect(
+          find.descendant(
+            of: _block(setting),
+            matching: find.byType(LinearProgressIndicator),
+          ),
+          findsOneWidget,
+        );
+        expect(tester.getSemantics(cue), isSemantics(isLiveRegion: true));
+        expect(tester.getRect(_switch(setting)), resting);
+        expect(
+          tester.getRect(_switch(PrivacySetting.allowFriendRequests)),
+          next,
+        );
+        final said = tester.getSemantics(cue).id;
+
+        await tester.tap(_switch(setting));
+        await tester.pump();
+        remote.writes.last.answer.complete(
+          settingsFixture(showCollectionToFriends: false),
+        );
+        await tester.pump();
+
+        expect(remote.writes, hasLength(2));
+        expect(tester.getSemantics(cue).id, said);
+        await answer(tester, settingsFixture());
+        expect(cue, findsNothing);
+        handle.dispose();
       });
 
       testWidgets('one still saving leaves the others usable', (tester) async {
@@ -484,6 +628,117 @@ void main() {
         });
       }
 
+      testWidgets("says a save wasn't made where the session couldn't be "
+          'confirmed, as nothing was sent', (tester) async {
+        var confirmed = true;
+        await pumpScreen(tester, confirmSession: () async => confirmed);
+        confirmed = false;
+
+        await press(tester, _switch(PrivacySetting.shareTyping));
+        await tester.pumpAndSettle();
+
+        expect(remote.writes, isEmpty);
+        expect(
+          find.text("This wasn't saved. The server couldn't be reached."),
+          findsOneWidget,
+        );
+      });
+
+      testWidgets('that may have been made is gone once a later read says '
+          'what is held', (tester) async {
+        final made = await pumpScreen(tester);
+        await press(tester, _switch(PrivacySetting.shareTyping));
+        await fail(tester, const UserSettingsTransientException('down'));
+        expect(find.text(_unreachable), findsOneWidget);
+
+        unawaited(made.read());
+        await tester.pump();
+        remote.reads.last.answer.complete(settingsFixture());
+        await tester.pumpAndSettle();
+
+        expect(find.byType(BgeInlineBanner), findsNothing);
+      });
+
+      testWidgets('leaves the page where the user has scrolled it, and is '
+          'still heard', (tester) async {
+        final handle = tester.ensureSemantics();
+        useViewSize(tester, const Size(320, 640));
+        tester.platformDispatcher.textScaleFactorTestValue = 2;
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        await pumpScreen(tester);
+        await press(tester, _switch(PrivacySetting.shareTyping));
+        final position = Scrollable.of(
+          tester.element(_block(PrivacySetting.shareTyping)),
+        ).position;
+        position.jumpTo(position.maxScrollExtent);
+        await tester.pump();
+        final left = position.pixels;
+
+        await fail(tester);
+
+        expect(position.pixels, left);
+        expect(
+          find.semantics.byPredicate(
+            (node) =>
+                node.label.contains(_failed) &&
+                node.flagsCollection.isLiveRegion,
+          ),
+          findsOne,
+        );
+        handle.dispose();
+      });
+
+      testWidgets('is brought into view where its control is on screen, by '
+          'no more than it takes', (tester) async {
+        useViewSize(tester, const Size(360, 640));
+        await pumpScreen(tester);
+        const setting = PrivacySetting.allowFriendRequests;
+        await press(tester, _switch(setting));
+        final position = Scrollable.of(
+          tester.element(_block(setting)),
+        ).position;
+        // The control at the foot of the view, so that a banner under it is
+        // past the end.
+        position.jumpTo(
+          position.pixels + tester.getRect(_switch(setting)).bottom - 640,
+        );
+        await tester.pump();
+
+        await fail(tester);
+
+        final banner = tester.getRect(_bannerIn(setting));
+        expect(banner.bottom, lessThanOrEqualTo(640));
+        expect(banner.bottom, greaterThan(640 - 32));
+        expect(tester.getRect(_switch(setting)).bottom, lessThan(banner.top));
+        expect(tester.getRect(_switch(setting)).bottom, greaterThan(0));
+      });
+
+      testWidgets('never takes a scroll from the user who is driving it', (
+        tester,
+      ) async {
+        useViewSize(tester, const Size(360, 640));
+        await pumpScreen(tester);
+        const setting = PrivacySetting.allowFriendRequests;
+        await press(tester, _switch(setting));
+        final position = Scrollable.of(
+          tester.element(_block(setting)),
+        ).position;
+        position.jumpTo(
+          position.pixels + tester.getRect(_switch(setting)).bottom - 640,
+        );
+        await tester.pump();
+
+        final drag = await tester.startGesture(const Offset(8, 300));
+        await drag.moveBy(const Offset(0, 40));
+        await drag.moveBy(const Offset(0, 10));
+        await tester.pump();
+        final held = position.pixels;
+        await fail(tester);
+
+        expect(position.pixels, held);
+        await drag.up();
+      });
+
       testWidgets('the same failure again is a new banner, even with no frame '
           'between', (tester) async {
         final made = await pumpScreen(tester);
@@ -506,8 +761,8 @@ void main() {
         expect(tester.element(_bannerIn(setting)), isNot(same(first)));
       });
 
-      testWidgets('is gone when the page is left, one that arrives after that '
-          'is shown when it opens again', (tester) async {
+      testWidgets('is gone when the page is left; a refusal that arrives '
+          'after that is shown when it opens again', (tester) async {
         final made = await pumpScreen(tester);
         await press(tester, _switch(PrivacySetting.shareTyping));
         await fail(tester);
@@ -516,7 +771,7 @@ void main() {
         await tester.pumpWidget(_app(const SizedBox()));
         expect(made.state.failures, isEmpty);
         remote.writes.last.answer.completeError(
-          const UserSettingsTransientException('down'),
+          const UserSettingsPermanentException('no', statusCode: 400),
         );
         await tester.pump();
 
@@ -531,6 +786,154 @@ void main() {
           findsOneWidget,
         );
       });
+    });
+
+    group('a failed re-read', () {
+      /// The page, open, after a read over what it shows failed.
+      Future<PrivacySettingsCubit> stale(
+        WidgetTester tester, {
+        ThemeData? theme,
+      }) async {
+        final made = await pumpScreen(
+          tester,
+          theme: theme,
+          settings: settingsFixture(shareTyping: false),
+        );
+        unawaited(made.read());
+        await tester.pump();
+        remote.reads.last.answer.completeError(
+          const UserSettingsTransientException('down'),
+        );
+        await tester.pumpAndSettle();
+        return made;
+      }
+
+      final retry = find.byKey(PrivacySettingsScreen.refreshRetryKey);
+
+      testWidgets('says so above the settings, which stay', (tester) async {
+        await stale(tester);
+
+        expect(find.text(_refreshFailed), findsOneWidget);
+        expect(retry, findsOneWidget);
+        expect(_on(tester, PrivacySetting.shareTyping), isFalse);
+        expect(
+          tester.getBottomLeft(find.byType(BgeRefreshBanner)).dy,
+          lessThan(tester.getTopLeft(find.text(_seenHeading)).dy),
+        );
+      });
+
+      testWidgets('reads again from its retry, which stays while it does', (
+        tester,
+      ) async {
+        await stale(tester);
+
+        await tester.tap(retry);
+        await tester.pump();
+
+        expect(remote.reads, hasLength(3));
+        expect(find.text('Refreshing\u2026'), findsWidgets);
+        expect(retry, findsOneWidget);
+        await tester.tap(retry);
+        await tester.pump();
+        expect(remote.reads, hasLength(3));
+
+        remote.reads.last.answer.completeError(
+          const UserSettingsTransientException('down'),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text(_refreshFailed), findsOneWidget);
+      });
+
+      testWidgets('hands focus on its retry to the title once a read '
+          'succeeds', (tester) async {
+        await stale(tester);
+        Focus.of(
+          tester.element(
+            find.descendant(of: retry, matching: find.byType(Text)),
+          ),
+        ).requestFocus();
+        await tester.pump();
+
+        await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+        await tester.pump();
+        remote.reads.last.answer.complete(settingsFixture());
+        await tester.pumpAndSettle();
+
+        expect(find.byType(BgeRefreshBanner), findsNothing);
+        expect(_on(tester, PrivacySetting.shareTyping), isTrue);
+        expect(
+          FocusManager.instance.primaryFocus!.debugLabel,
+          'privacy settings heading',
+        );
+      });
+
+      testWidgets('leaves focus that has moved on where it is', (
+        tester,
+      ) async {
+        await stale(tester);
+        await tester.tap(retry);
+        await tester.pump();
+        await _focus(tester, _switch(PrivacySetting.shareTyping));
+
+        remote.reads.last.answer.complete(settingsFixture());
+        await tester.pumpAndSettle();
+
+        expect(
+          _hasFocus(tester, _switch(PrivacySetting.shareTyping)),
+          isTrue,
+        );
+      });
+
+      testWidgets('a read the page opens with is not narrated', (tester) async {
+        final made = await stale(tester);
+        await tester.pumpWidget(_app(const SizedBox()));
+
+        await tester.pumpWidget(_app(PrivacySettingsScreen(cubit: made)));
+        await tester.pump();
+
+        expect(find.byType(BgeRefreshBanner), findsNothing);
+      });
+
+      auditScreen(
+        'PrivacySettingsScreen with a failed re-read',
+        pump: (tester, theme) async {
+          await stale(tester, theme: theme);
+        },
+        arrange: (tester) async {
+          await _wholePage(tester);
+          expect(find.text(_refreshFailed), findsOneWidget);
+        },
+      );
+    });
+
+    group('a stored choice this app does not know', () {
+      for (final stored in [Reach.unknown, Reach.extendedNetwork]) {
+        testWidgets('${stored.name} is shown as an option that leaves it, '
+            'until another is chosen', (tester) async {
+          await pumpScreen(
+            tester,
+            settings: settingsFixture(allowEventInvitesFrom: stored),
+          );
+          await _wholePage(tester);
+          const setting = PrivacySetting.eventInvites;
+          final kept = find.descendant(
+            of: _block(setting),
+            matching: find.text(_unchanged),
+          );
+
+          expect(kept, findsOneWidget);
+          expect(find.text(_unchanged), findsOneWidget);
+          expect(_chosen(tester, setting), isNull);
+
+          await press(tester, _rung(setting, Reach.friends));
+          expect(
+            remote.writes.single.argument,
+            const UserSettingsPatch(allowEventInvitesFrom: Reach.friends),
+          );
+          expect(kept, findsNothing);
+          expect(_chosen(tester, setting), Reach.friends);
+        });
+      }
     });
 
     group("the server's limit", () {
@@ -581,6 +984,39 @@ void main() {
           isNot(isFalse),
         );
         handle.dispose();
+      });
+
+      testWidgets('keeps a looser choice stored as it was while a stricter '
+          'one saves', (tester) async {
+        await pumpScreen(tester, settings: limited(stored: Reach.public));
+        await _wholePage(tester);
+
+        await press(tester, _rung(setting, Reach.private));
+
+        expect(_chosen(tester, setting), Reach.private);
+        expect(tile(tester, Reach.public).enabled, isNot(isFalse));
+        expect(
+          find.descendant(
+            of: _rung(setting, Reach.public),
+            matching: find.text(_friendsAtMost),
+          ),
+          findsOneWidget,
+        );
+      });
+
+      testWidgets('draws why a rung is not allowed legibly', (tester) async {
+        await pumpScreen(tester, settings: limited());
+        await _wholePage(tester);
+
+        final line = find.descendant(
+          of: _rung(setting, Reach.public),
+          matching: find.text(_notAllowed),
+        );
+
+        expect(
+          tester.renderObject<RenderParagraph>(line).text.style!.color,
+          BgeTheme.light().colorScheme.onSurfaceVariant,
+        );
       });
 
       testWidgets('keeps a looser choice stored as the choice, with a note '
@@ -692,6 +1128,25 @@ void main() {
           await wholePage(tester);
           expect(find.text(_failed), findsOneWidget);
           expect(find.text(_friendsAtMost), findsOneWidget);
+        },
+      );
+
+      auditScreen(
+        'PrivacySettingsScreen saving, whole page',
+        pump: (tester, theme) async {
+          await pumpScreen(tester, theme: theme);
+          await press(tester, _switch(PrivacySetting.shareTyping));
+        },
+        // The bar never settles.
+        settle: false,
+        arrange: (tester) async {
+          tester.view.physicalSize = Size(
+            tester.view.physicalSize.width,
+            12000 * tester.view.devicePixelRatio,
+          );
+          await tester.pump();
+          expectWholePage(tester);
+          expect(find.byType(LinearProgressIndicator), findsOneWidget);
         },
       );
 

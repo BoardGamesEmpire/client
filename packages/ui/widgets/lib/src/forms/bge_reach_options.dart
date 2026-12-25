@@ -26,7 +26,9 @@ typedef ReachWords = ({String label, String detail});
 /// with its name and its line, read as not enabled, passed over by a tap and
 /// by the arrow keys. A focused rung that becomes disabled keeps the user's
 /// place through a `BgeFocusPark` (#741). The caller says why under the group,
-/// and passes the same words as [disabledReason] for a screen reader.
+/// and passes the same words as [disabledReason] for a screen reader. Or a
+/// rung's own line says why, and [detailSaysWhy] picks it, which draws that
+/// line legibly rather than dimmed with the rung.
 ///
 /// [readOnly] is for a form whose submission is in flight (STYLE_GUIDE §4,
 /// "In-flight forms"): every option stays enabled and in the focus order,
@@ -42,6 +44,7 @@ class BgeReachOptions extends StatelessWidget {
     this.unchanged,
     this.isDisabled,
     this.disabledReason,
+    this.detailSaysWhy,
     this.readOnly = false,
     super.key,
   });
@@ -79,6 +82,10 @@ class BgeReachOptions extends StatelessWidget {
   /// Why a rung [isDisabled] picks is unavailable, read as that rung's hint.
   /// The caller's line under the group says it on screen.
   final String? disabledReason;
+
+  /// Which disabled rungs have a line that says why they are disabled. That
+  /// line is drawn in the note colour, not the disabled one.
+  final bool Function(Reach reach)? detailSaysWhy;
 
   /// Whether a submission is in flight: every option stays focusable, and a
   /// change is ignored.
@@ -129,6 +136,7 @@ class BgeReachOptions extends StatelessWidget {
           for (final reach in _listed)
             if (copy(reach) case final words?)
               _option(
+                context,
                 reach,
                 words,
                 disabled: isDisabled?.call(reach) ?? false,
@@ -141,6 +149,7 @@ class BgeReachOptions extends StatelessWidget {
   /// One rung. Built in one shape, enabled or not, so that a rung another
   /// control disables keeps its element, its focus and its semantics node.
   Widget _option(
+    BuildContext context,
     Reach reach,
     ReachWords words, {
     required bool disabled,
@@ -166,7 +175,14 @@ class BgeReachOptions extends StatelessWidget {
             enabled: !disabled,
             contentPadding: EdgeInsets.zero,
             title: Text(words.label),
-            subtitle: Text(words.detail),
+            subtitle: Text(
+              words.detail,
+              style: disabled && (detailSaysWhy?.call(reach) ?? false)
+                  ? TextStyle(
+                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    )
+                  : null,
+            ),
           ),
         ),
       ),

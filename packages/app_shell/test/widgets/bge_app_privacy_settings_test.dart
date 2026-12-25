@@ -104,6 +104,17 @@ class _Lease implements SessionLease {
   }
 }
 
+/// A guard that finds every session to be someone else's.
+class _RefusingGuard implements SessionIdentityGuard {
+  final asked = <String>[];
+
+  @override
+  Future<SessionConfirmation> confirm(String userId) async {
+    asked.add(userId);
+    return SessionConfirmation.notThisUser;
+  }
+}
+
 /// One server, signed in as the first user.
 class _Server {
   _Server({String id = 'server-uuid-1', bool withRemote = true}) {
@@ -342,6 +353,47 @@ void main() {
     expect(cubitShown(tester), isNot(same(firstCubit)));
     expect(firstCubit.isClosed, isTrue);
     expect(typingSwitch(), findsNothing);
+  });
+
+  // The session before can end after the next one has its cubit.
+  testWidgets("an earlier session's end leaves the later one its "
+      'cubit', (tester) async {
+    final server = _Server();
+    final router = await pumpApp(tester, server);
+    final earlier = server.session.lease!;
+    await goTo(tester, router, AppRoutes.settingsPrivacy);
+    server.remote.reads.single.complete(_settings());
+    await tester.pumpAndSettle();
+
+    server.session.lease = _Lease();
+    await goTo(tester, router, AppRoutes.settings);
+    await goTo(tester, router, AppRoutes.settingsPrivacy);
+    server.remote.reads.last.complete(_settings(shareTyping: false));
+    await tester.pumpAndSettle();
+    final later = cubitShown(tester);
+
+    earlier.end();
+    await goTo(tester, router, AppRoutes.settings);
+    await goTo(tester, router, AppRoutes.settingsPrivacy);
+
+    expect(cubitShown(tester), same(later));
+    expect(later.isClosed, isFalse);
+  });
+
+  testWidgets('asks nothing of the server for a session it cannot confirm is '
+      "still this user's", (tester) async {
+    final server = _Server();
+    final guard = _RefusingGuard();
+    (server.active.container as DependencyContainerImpl)
+        .registerSingleton<SessionIdentityGuard>(guard);
+    final router = await pumpApp(tester, server);
+
+    await goTo(tester, router, AppRoutes.settingsPrivacy);
+    await tester.pumpAndSettle();
+
+    expect(guard.asked, [testAuthResponse().user.id]);
+    expect(server.remote.reads, isEmpty);
+    expect(find.byKey(PrivacySettingsScreen.retryKey), findsOneWidget);
   });
 
   group('servers', () {

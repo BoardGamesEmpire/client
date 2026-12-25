@@ -1,5 +1,6 @@
 import 'package:bge_test_support/widgets.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -64,6 +65,7 @@ void main() {
     bool readOnly = false,
     String? disabledReason,
     ThemeData? theme,
+    bool Function(Reach)? detailSaysWhy,
   }) {
     var chosen = value;
     final disabled = isDisabled ?? ValueNotifier<bool Function(Reach)?>(null);
@@ -84,6 +86,7 @@ void main() {
                 isDisabled: isDisabled,
                 readOnly: readOnly,
                 disabledReason: disabledReason,
+                detailSaysWhy: detailSaysWhy,
                 copy: _words,
                 onChanged: (reach) {
                   changes.add(reach);
@@ -272,6 +275,40 @@ void main() {
 
       handle.dispose();
     });
+
+    for (final (name, theme) in [
+      ('light', BgeTheme.light()),
+      ('dark', BgeTheme.dark()),
+      ('high contrast light', BgeTheme.highContrastLight()),
+      ('high contrast dark', BgeTheme.highContrastDark()),
+    ]) {
+      testWidgets('draws a line that says why its rung is disabled legibly, '
+          'in $name', (tester) async {
+        await tester.pumpWidget(
+          harness(
+            theme: theme,
+            offered: const [Reach.private, Reach.friends, Reach.public],
+            isDisabled: ValueNotifier((reach) => reach != Reach.private),
+            detailSaysWhy: (reach) => reach == Reach.friends,
+          ),
+        );
+
+        Color drawn(Reach reach) => tester
+            .renderObject<RenderParagraph>(find.text(_words(reach)!.detail))
+            .text
+            .style!
+            .color!;
+
+        final colors = theme.colorScheme;
+        expect(drawn(Reach.friends), colors.onSurfaceVariant);
+        final ink = Color.alphaBlend(drawn(Reach.friends), colors.surface);
+        final a = ink.computeLuminance() + 0.05;
+        final b = colors.surface.computeLuminance() + 0.05;
+        expect(a > b ? a / b : b / a, greaterThanOrEqualTo(4.5));
+        // A disabled rung with its own line keeps the disabled look.
+        expect(drawn(Reach.public), isNot(colors.onSurfaceVariant));
+      });
+    }
 
     testWidgets('a disabled rung carries the reason as its hint', (
       tester,

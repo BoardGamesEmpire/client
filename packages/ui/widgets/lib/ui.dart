@@ -245,6 +245,7 @@ export 'src/routes/session_messenger.dart';
 export 'src/states/bge_empty_state.dart';
 export 'src/states/bge_error_state.dart';
 export 'src/states/bge_loading_state.dart';
+export 'src/states/bge_saving_bar.dart';
 export 'src/states/bge_spinner.dart';
 export 'src/states/bge_state_sliver.dart';
 export 'src/sync/bge_sync_badge.dart';
