@@ -385,6 +385,8 @@ in the list of them on the entry's page, a copy it no longer has, under "Past
 copies", and each of a copy's earlier versions, on the copy's page (#1134);
 and each change in a game's rating history, with each of a change's earlier
 versions indented under it (#1134).
+One record outside a list is outlined too where it carries its own actions:
+the viewer's invite at the top of an event's Details (#1229).
 These stay plain: settings and drawer rows, a detail page's action and
 navigation rows, read-only fact rows, switch rows, rows in sheets and dialogs,
 and user search results, which are a picker inside a form. Event rows are
