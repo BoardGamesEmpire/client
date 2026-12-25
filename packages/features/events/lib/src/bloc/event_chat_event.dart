@@ -104,6 +104,27 @@ final class EventChatDeleted extends EventChatEvent {
   List<Object?> get props => [id];
 }
 
+/// The viewer added their reaction with [emoji] to the message
+/// [messageId], or, where not [on], took it back (#1437).
+final class EventChatReactionToggled extends EventChatEvent {
+  const EventChatReactionToggled(
+    this.messageId,
+    this.emoji, {
+    required this.on,
+  });
+
+  final String messageId;
+  final String emoji;
+  final bool on;
+
+  @override
+  List<Object?> get props => [messageId, emoji, on];
+
+  /// Leaves out what they reacted with.
+  @override
+  String toString() => 'EventChatReactionToggled($messageId, on: $on)';
+}
+
 /// The viewer has read why a write failed, or gave the write up.
 final class EventChatWriteFailureDismissed extends EventChatEvent {
   const EventChatWriteFailureDismissed();

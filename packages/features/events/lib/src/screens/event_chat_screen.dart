@@ -4,13 +4,15 @@ import 'package:events/l10n/events_localizations.dart';
 import 'package:events/src/bloc/chat_mutes_cubit.dart';
 import 'package:events/src/bloc/event_chat_bloc.dart';
 import 'package:events/src/bloc/event_chat_event.dart';
-import 'package:events/src/bloc/event_chat_failure.dart';
 import 'package:events/src/bloc/event_chat_state.dart';
 import 'package:events/src/chat/chat_composer.dart';
 import 'package:events/src/chat/chat_date_choice.dart';
 import 'package:events/src/chat/chat_draft.dart';
 import 'package:events/src/chat/chat_draft_controller.dart';
+import 'package:events/src/chat/chat_emoji_button.dart';
+import 'package:events/src/chat/chat_emoji_popup.dart';
 import 'package:events/src/chat/chat_mention_suggestions.dart';
+import 'package:events/src/chat/chat_message_menu.dart';
 import 'package:events/src/chat/chat_message_row.dart';
 import 'package:events/src/chat/chat_modal_guard.dart';
 import 'package:events/src/chat/chat_more_actions.dart';
@@ -19,9 +21,12 @@ import 'package:events/src/chat/chat_muted_banner.dart';
 import 'package:events/src/chat/chat_mutes_popup.dart';
 import 'package:events/src/chat/chat_names.dart';
 import 'package:events/src/chat/chat_offer.dart';
+import 'package:events/src/chat/chat_reactions.dart';
+import 'package:events/src/chat/chat_reactors_popup.dart';
 import 'package:events/src/chat/chat_refusal_copy.dart';
 import 'package:events/src/chat/chat_status_line.dart';
 import 'package:events/src/chat/chat_timeline.dart';
+import 'package:events/src/chat/chat_write_failed_banner.dart';
 import 'package:events/src/widgets/confirm_dialog.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
@@ -93,7 +98,7 @@ class EventChatScreen extends StatelessWidget {
   static const Key staleRetryKey = Key('event_chat.stale_retry');
   static const Key restartedKey = Key('event_chat.restarted');
 
-  /// Keys on the banner about an edit or a delete that failed.
+  /// Keys on the banner about an edit, a delete or a reaction that failed.
   static const Key writeFailedKey = Key('event_chat.write_failed');
   static const Key writeFailedDismissKey = Key(
     'event_chat.write_failed_dismiss',
@@ -217,13 +222,21 @@ class _ChatPageState extends State<_ChatPage> {
     debugLabel: 'EventChatScreen.menu',
   );
 
+  /// Around the reactions to each message, by its id.
+  final BgeFocusNodeRegistry<String> _reactions = BgeFocusNodeRegistry(
+    debugLabel: 'EventChatScreen.reactions',
+    canRequestFocus: false,
+    skipTraversal: true,
+  );
+
   /// The event's id, as the server knows it.
   late final String _eventId;
   late final EventChatBloc _bloc;
   late final StreamSubscription<EventDetail?> _watching;
 
   /// The cached event, or null while the cache holds none.
-  EventDetail? _event;
+  EventDetail? get _event => _cached.value;
+  final ValueNotifier<EventDetail?> _cached = ValueNotifier(null);
 
   /// While the reader has scrolled up, the last sequence the list shows. Null
   /// shows everything.
@@ -252,6 +265,13 @@ class _ChatPageState extends State<_ChatPage> {
 
   /// The mute the viewer has just set, until they have seen it or gone on.
   ChatMute? _muted;
+
+  /// The viewer's last reaction from this page, for a screen reader.
+  ({int count, String words})? _reacted;
+
+  /// The last failure that a pop-up over the page told of. Once it has gone,
+  /// the page's own banner of it would be read again.
+  ChatWriteFailure? _failureTold;
 
   /// The state's `writing` as the page last saw it.
   Set<String> _writing = const {};
@@ -322,6 +342,8 @@ class _ChatPageState extends State<_ChatPage> {
     _more.dispose();
     _corner.dispose();
     _menus.dispose();
+    _reactions.dispose();
+    _cached.dispose();
     super.dispose();
   }
 
@@ -348,7 +370,7 @@ class _ChatPageState extends State<_ChatPage> {
       !_dates.any((each) => each.id == date);
 
   void _onEvent(EventDetail? event) {
-    setState(() => _event = event);
+    setState(() => _cached.value = event);
     if (_isNoChoice(_bloc.state.occurrenceId)) _choose(null);
   }
 
@@ -479,10 +501,19 @@ class _ChatPageState extends State<_ChatPage> {
     });
     // The field has it until this frame is built.
     WidgetsBinding.instance.addPostFrameCallback((_) => edit.text.dispose());
-    if (_bloc.state.writeFailure?.messageId == edit.id) {
+    if (_failedToChange(_bloc.state, edit.id)) {
       _bloc.add(const EventChatWriteFailureDismissed());
     }
   }
+
+  /// Whether the last write to fail was an edit or a delete of the message
+  /// with [id]. A reaction to it is neither, and says nothing of the edit.
+  static bool _failedToChange(EventChatState state, String id) =>
+      switch (state.writeFailure) {
+        ChatWriteFailure(:final messageId, :final write) =>
+          messageId == id && !write.isReaction,
+        null => false,
+      };
 
   /// Whether an edit is on its way. The field is its until the answer: should
   /// it fail, the text is still there to send again.
@@ -526,6 +557,137 @@ class _ChatPageState extends State<_ChatPage> {
     }
     // The button that opened it can have gone.
     _handOnFrom(message.sequence);
+  }
+
+  /// [message]'s reactions as they are shown, or null where its server has
+  /// none.
+  List<ChatReaction>? _reactionsTo(ChatMessage message, EventChatState state) =>
+      shownReactions(
+        message,
+        viewerId: _screen.viewerUserId(),
+        reacting: state.reacting,
+      );
+
+  /// What the viewer can do with emoji to [message], or null for nothing: it is
+  /// gone, its server has no reactions, or nobody knows whose they would be.
+  ///
+  /// The page tells a screen reader of each reaction that [tells] is true of,
+  /// which without one is all of them.
+  ChatEmojiRow? _emojiOn(
+    BuildContext context,
+    ChatMessage? message,
+    EventChatState state, {
+    bool Function({required bool on})? tells,
+  }) {
+    final viewer = _screen.viewerUserId();
+    if (viewer == null ||
+        message == null ||
+        message.isDeleted ||
+        state.access.isClosed) {
+      return null;
+    }
+    final shown = _reactionsTo(message, state);
+    if (shown == null) return null;
+    return ChatEmojiRow(
+      own: {
+        for (final reaction in shown)
+          if (reaction.userIds.contains(viewer)) reaction.emoji,
+      },
+      enabled: state.post.allowed,
+      why: _whyNoPosts(context, state),
+      onToggle: (emoji, {required on}) => _react(
+        message.id,
+        emoji,
+        on: on,
+        tell: tells == null || tells(on: on),
+      ),
+      onMore: () => unawaited(_moreEmoji(message)),
+    );
+  }
+
+  /// Why the viewer may not post, and so not react either. Null while they
+  /// may.
+  String? _whyNoPosts(BuildContext context, EventChatState state) {
+    final post = state.post;
+    if (post.allowed) return null;
+    final l10n = EventsLocalizations.of(context);
+    final until = post.mutedUntil;
+    return chatPostingRefusal(
+          l10n,
+          post.refusal,
+          until: until == null ? null : _names(state).when(context, until),
+        ) ??
+        l10n.eventsChatPostNotAllowed;
+  }
+
+  void _react(
+    String id,
+    String emoji, {
+    required bool on,
+    required bool tell,
+  }) {
+    if (!mounted) return;
+    _bloc.add(EventChatReactionToggled(id, emoji, on: on));
+    if (!tell) return;
+    final l10n = EventsLocalizations.of(context);
+    setState(
+      () => _reacted = (
+        count: (_reacted?.count ?? 0) + 1,
+        words: chatReactedWords(l10n, emoji, on: on),
+      ),
+    );
+  }
+
+  Future<void> _moreEmoji(ChatMessage message) async {
+    if (!mounted) return;
+    await showChatEmoji(
+      context,
+      bloc: _bloc,
+      emoji: (context, state) =>
+          _emojiOn(context, _held(state.timeline, message.id), state),
+    );
+    if (mounted) _handOnFrom(message.sequence);
+  }
+
+  Future<void> _openReaction(ChatMessage message, String emoji) async {
+    ChatMessage? held(EventChatState state) =>
+        state.access.isClosed ? null : _held(state.timeline, message.id);
+    List<ChatReaction> reactions(EventChatState state) => switch (held(state)) {
+      null => const [],
+      final message => _reactionsTo(message, state) ?? const [],
+    };
+    ChatWriteFailure? failure(EventChatState state) =>
+        switch (state.writeFailure) {
+          final failure?
+              when failure.write.isReaction &&
+                  failure.messageId == message.id =>
+            failure,
+          _ => null,
+        };
+    if (failure(_bloc.state) case final failure?) _onFailureTold(failure);
+    await showChatReactors(
+      context,
+      bloc: _bloc,
+      pressed: emoji,
+      viewerId: _screen.viewerUserId(),
+      names: _names,
+      reactions: reactions,
+      row: (context, state) => _emojiOn(
+        context,
+        held(state),
+        state,
+        tells: ({required on}) => closesReactors(reactions(state), on: on),
+      ),
+      roster: _cached,
+      failure: failure,
+      onFailureTold: _onFailureTold,
+    );
+    // The reaction that opened it can have gone.
+    if (mounted) _handOnFrom(message.sequence);
+  }
+
+  void _onFailureTold(ChatWriteFailure failure) {
+    if (mounted) setState(() => _failureTold = failure);
   }
 
   /// The host mutes of this chat, for one dialog or pop-up, which closes them.
@@ -673,7 +835,7 @@ class _ChatPageState extends State<_ChatPage> {
       final made =
           _writing.contains(id) &&
           !state.writing.contains(id) &&
-          state.writeFailure?.messageId != id &&
+          !_failedToChange(state, id) &&
           !(_held(state.timeline, id)?.isDeleted ?? false);
       if (state.access.isClosed || made || _isShown(state)) _endEdit();
     }
@@ -715,20 +877,22 @@ class _ChatPageState extends State<_ChatPage> {
         state.timeline.showsEdit(edit.id, since: asked.since, body: asked.body);
   }
 
-  /// Lets go of the menus of messages that have left the page, and hands on
-  /// the focus one had. A message that was deleted stays, and its row hands
-  /// focus on.
+  /// Lets go of the menus and the reactions of messages that have left the
+  /// page, and hands on the focus one had. A message that was deleted stays,
+  /// and its row hands focus on.
   void _keepMenus(EventChatState state) {
-    final focused = _menus.focused;
+    final focused = _menus.focused ?? _reactions.focused;
     if (focused != null && _held(state.timeline, focused) == null) {
       handFocusOnAfterFrame(
         context,
         to: () => _bloc.state.access.isClosed ? null : _field,
       );
     }
-    _menus.keepOnly(
-      () => {for (final message in _bloc.state.timeline.messages) message.id},
-    );
+    Set<String> held() => {
+      for (final message in _bloc.state.timeline.messages) message.id,
+    };
+    _menus.keepOnly(held);
+    _reactions.keepOnly(held);
   }
 
   @override
@@ -922,7 +1086,11 @@ class _ChatPageState extends State<_ChatPage> {
         Stack(
           children: [
             const Divider(height: 1),
-            ChatAnnouncer(arrived: state.arrived, failed: failed),
+            ChatAnnouncer(
+              arrived: state.arrived,
+              failed: failed,
+              reacted: _reacted,
+            ),
           ],
         ),
         // With nothing read and nothing shown, the page itself says so.
@@ -1058,7 +1226,7 @@ class _ChatPageState extends State<_ChatPage> {
     );
   }
 
-  /// Why the last edit or delete to fail did.
+  /// Why the last edit, delete or reaction to fail did.
   Widget? _writeFailed(
     BuildContext context,
     EventsLocalizations l10n,
@@ -1070,26 +1238,10 @@ class _ChatPageState extends State<_ChatPage> {
         (failure.messageId == _editing?.id && _isGone(state, _editing!.id))) {
       return null;
     }
-    final reason = chatRefusalCopy(
-      l10n,
-      failure.exception,
-      request: switch (failure.write) {
-        ChatWrite.edit => ChatRequest.edit,
-        ChatWrite.delete => ChatRequest.delete,
-      },
-    );
-    final maybe = chatMayBeDone(failure.exception);
-    return BgeInlineBanner(
+    return ChatWriteFailedBanner(
       key: EventChatScreen.writeFailedKey,
-      tone: failure.exception is EventChatRefusedException
-          ? BgeBannerTone.warning
-          : BgeBannerTone.error,
-      message: switch (failure.write) {
-        ChatWrite.edit when maybe => l10n.eventsChatEditMaybeFailed(reason),
-        ChatWrite.edit => l10n.eventsChatEditFailed(reason),
-        ChatWrite.delete when maybe => l10n.eventsChatDeleteMaybeFailed(reason),
-        ChatWrite.delete => l10n.eventsChatDeleteFailed(reason),
-      },
+      failure: failure,
+      announce: !identical(failure, _failureTold),
       action: TextButton(
         key: EventChatScreen.writeFailedDismissKey,
         focusNode: _dismiss,
@@ -1249,9 +1401,17 @@ class _ChatPageState extends State<_ChatPage> {
           startsRun: startsRun,
           showsDate: state.occurrenceId == null,
           onOpenLink: _screen.onOpenLink,
+          reactions: _reactionsTo(message, state) ?? const [],
+          viewerId: _screen.viewerUserId(),
+          onOpenReaction: (emoji) => unawaited(_openReaction(message, emoji)),
+          emoji: _emojiOn(context, message, state),
           actions: _actionsOn(message, state),
           menuNode: _menus.of(message.id),
+          reactionsNode: _reactions.of(message.id),
           onMenuLost: () => _handOnFrom(message.sequence),
+          onReply: message.isDeleted || _isSaving(state)
+              ? null
+              : () => _reply(message),
           updating: state.writing.contains(message.id),
           onOpenPerson: _screen.onOpenPerson,
         ),

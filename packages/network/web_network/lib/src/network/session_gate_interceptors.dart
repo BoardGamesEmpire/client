@@ -227,9 +227,9 @@ class NoSessionGate extends Interceptor {
 /// [event].
 ///
 /// The record carries the method, the address as every network record
-/// carries it ([redactUri]: no query, fragment or userInfo), and the guard's
-/// answer. It names no user: not the one the gate was built for, and not the
-/// one the session turned out to be.
+/// carries it ([redactUri]: no query, fragment, userInfo or reaction's
+/// emoji), and the guard's answer. It names no user: not the one the gate was
+/// built for, and not the one the session turned out to be.
 DioException _refusal(
   RequestOptions options,
   SessionConfirmation answer,

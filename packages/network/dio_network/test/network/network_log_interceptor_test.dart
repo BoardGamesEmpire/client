@@ -3,7 +3,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
-import 'package:dio_network/src/network/network_log_interceptor.dart';
+import 'package:dio_network/dio_network.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:logging/logging.dart';
 import 'package:observability/observability.dart';
@@ -266,6 +266,72 @@ void main() {
         allOf(contains('SocketException'), contains('Connection refused')),
       );
     });
+  });
+
+  group("a chat reaction's emoji is never logged (#1437)", () {
+    const emoji = '\u{1F44D}';
+    const encoded = '%F0%9F%91%8D';
+
+    /// Everything logged by a reaction sent through [adapter].
+    Future<String> loggedBy(_StubAdapter adapter) async {
+      final chat = EventChatRemoteDataSourceImpl(buildDio(adapter));
+      await expectLater(
+        chat.react('e1', 'm1', emoji),
+        throwsA(
+          isA<Exception>().having(
+            (e) => '$e',
+            'printed',
+            isNot(anyOf(contains(emoji), contains(encoded))),
+          ),
+        ),
+      );
+      return records
+          .map(
+            (record) =>
+                '${record.message} ${record.error} '
+                '${LogRecordFormatter.contextOf(record)}',
+          )
+          .join('\n');
+    }
+
+    void expectNoEmoji(String logged) {
+      expect(logged, contains('/chat/messages/m1/reactions/'));
+      expect(logged, isNot(contains(emoji)));
+      expect(logged.toUpperCase(), isNot(contains(encoded)));
+    }
+
+    test('by the debug trace', () async {
+      // An answer that doesn't read, so the trace is all there is.
+      final logged = await loggedBy(_StubAdapter());
+
+      expect(records.map((r) => r.level).toSet(), {Level.FINE});
+      expectNoEmoji(logged);
+    });
+
+    test('by a 5xx', () async {
+      final logged = await loggedBy(_StubAdapter()..status = 503);
+
+      expect(records.map((r) => r.level), contains(Level.WARNING));
+      expectNoEmoji(logged);
+    });
+
+    for (final (form, written) in [('encoded', encoded), ('bare', emoji)]) {
+      test('by a transport failure whose text names the URI, $form', () async {
+        const reactions = 'https://api.test/api/events/e1/chat/messages/m1';
+        final logged = await loggedBy(
+          _StubAdapter()
+            ..error = DioException.connectionError(
+              requestOptions: RequestOptions(path: '/session'),
+              reason: 'closed',
+              error: Exception('closed, uri = $reactions/reactions/$written.'),
+            ),
+        );
+
+        expect(records.map((r) => r.level), contains(Level.SEVERE));
+        expect(logged, contains('closed, uri = $reactions/reactions/'));
+        expectNoEmoji(logged);
+      });
+    }
   });
 
   test(

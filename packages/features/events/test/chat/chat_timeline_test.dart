@@ -14,6 +14,7 @@ ChatMessage _message(
   String? body,
   ChatAuthor? author = _ana,
   ChatQuote? replyTo,
+  List<ChatReaction>? reactions,
   bool deleted = false,
 }) => ChatMessage(
   id: 'm$sequence',
@@ -24,6 +25,7 @@ ChatMessage _message(
   author: author,
   replyTo: replyTo,
   mentions: const [],
+  reactions: reactions,
   createdAt: _sent,
   deletedAt: deleted ? _later : null,
 );
@@ -77,6 +79,37 @@ void main() {
     expect(timeline.newest, 4);
     expect(timeline.hasOlder, isTrue);
     expect(timeline.hasRead, isTrue);
+  });
+
+  group('the reactions of a deleted message are gone', () {
+    const thumbs = [
+      ChatReaction(emoji: '\u{1F44D}', userIds: ['u1']),
+    ];
+
+    test('once an older copy that has them arrives', () {
+      final timeline = empty
+          .withPage([
+            _message(1, revision: 3, reactions: const [], deleted: true),
+          ], hasOlder: false)
+          .withMessage(_message(1, revision: 2, reactions: thumbs));
+
+      expect(_at(timeline, 1).reactions, isEmpty);
+    });
+
+    test('where only a reply to it says that it was deleted', () {
+      final timeline = empty.withPage([
+        _message(2, replyTo: _quote(1, revision: 3, deleted: true)),
+        _message(1, revision: 2, reactions: thumbs),
+      ], hasOlder: false);
+
+      expect(_at(timeline, 1).reactions, isEmpty);
+    });
+
+    test('and stay unserved where the server serves none', () {
+      final timeline = empty.withMessage(_message(1, deleted: true));
+
+      expect(_at(timeline, 1).reactions, isNull);
+    });
   });
 
   test('is a value that no change alters', () {

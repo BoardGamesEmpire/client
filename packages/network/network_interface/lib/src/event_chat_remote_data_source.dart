@@ -21,6 +21,8 @@ typedef ChatPage = ({List<ChatMessage> messages, bool hasMore});
 /// | [send] | `POST /api/events/:eventId/chat/messages` | `{ message, chatMessage }` |
 /// | [edit] | `PATCH /api/events/:eventId/chat/messages/:messageId` | `{ message, chatMessage }` |
 /// | [delete] | `DELETE /api/events/:eventId/chat/messages/:messageId` | `{ message, chatMessage }` |
+/// | [react] | `PUT /api/events/:eventId/chat/messages/:messageId/reactions/:emoji` | `{ message, chatMessage }` |
+/// | [unreact] | `DELETE /api/events/:eventId/chat/messages/:messageId/reactions/:emoji` | `{ message, chatMessage }` |
 /// | [fetchMutes] | `GET /api/events/:eventId/chat/mutes` | `{ mutes }` |
 /// | [mute] | `PUT /api/events/:eventId/chat/mutes/:attendeeId` | `{ message, mute }` |
 /// | [unmute] | `DELETE /api/events/:eventId/chat/mutes/:attendeeId` | `{ message }` |
@@ -38,8 +40,8 @@ typedef ChatPage = ({List<ChatMessage> messages, bool hasMore});
 ///   be read.
 ///
 /// A call that cannot produce a valid request throws [ArgumentError]
-/// unwrapped. No error or exception here carries a message's text in what it
-/// prints.
+/// unwrapped. No error or exception here carries a message's text, or the
+/// emoji of a reaction, in what it prints.
 abstract interface class EventChatRemoteDataSource {
   /// The most messages one page holds.
   static const int maxPageSize = 100;
@@ -82,6 +84,18 @@ abstract interface class EventChatRemoteDataSource {
   /// Deletes a message, and answers what is left of it: no text, and when it
   /// was deleted. A repeat answers the same.
   Future<ChatMessage> delete(String eventId, String messageId);
+
+  /// Adds the caller's reaction with [emoji] to a message, and answers the
+  /// message as it then stands (#1437). The caller may have several on one.
+  ///
+  /// The server stores one form of each emoji, so the one it answers with can
+  /// differ from the one sent. A reaction the caller already has is no
+  /// failure, so a repeat is safe.
+  Future<ChatMessage> react(String eventId, String messageId, String emoji);
+
+  /// Takes back the caller's own reaction with [emoji], and answers the
+  /// message. One that isn't there is no failure, so a repeat is safe.
+  Future<ChatMessage> unreact(String eventId, String messageId, String emoji);
 
   /// The host mutes that hold now, newest first. Like [mute] and [unmute],
   /// only for someone who moderates the chat.
@@ -200,11 +214,18 @@ final class EventChatRefusedException extends EventChatException {
   /// The message isn't the caller's to delete.
   static const String deleteNotAllowed = 'EVENT_CHAT_DELETE_NOT_ALLOWED';
 
-  /// The message to edit or delete isn't in this chat.
+  /// The message to edit, delete or react to isn't in this chat.
   static const String messageNotFound = 'EVENT_CHAT_MESSAGE_NOT_FOUND';
 
-  /// The message to edit was deleted.
+  /// The message to edit, or to react to, was deleted.
   static const String messageDeleted = 'EVENT_CHAT_MESSAGE_DELETED';
+
+  /// The reaction isn't one emoji that the server knows.
+  static const String reactionInvalid = 'EVENT_CHAT_REACTION_INVALID';
+
+  /// The message has [max] different emoji already. Adding one of those still
+  /// works.
+  static const String tooManyReactions = 'EVENT_CHAT_TOO_MANY_REACTIONS';
 
   /// The caller doesn't moderate the chat, so has no mutes to see or set.
   static const String muteNotAllowed = 'EVENT_CHAT_MUTE_NOT_ALLOWED';
@@ -225,6 +246,6 @@ final class EventChatRefusedException extends EventChatException {
   /// every other refusal.
   final DateTime? mutedUntil;
 
-  /// The limit a [tooManyMentions] refusal names.
+  /// The limit a [tooManyMentions] or a [tooManyReactions] refusal names.
   final int? max;
 }

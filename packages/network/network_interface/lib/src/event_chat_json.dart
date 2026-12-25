@@ -21,6 +21,12 @@ ChatMessage mapChatMessage(Object? raw) {
     mentions: [
       for (final mention in _list(json, 'mentions')) _mention(mention),
     ],
+    reactions: json['reactions'] == null
+        ? null
+        : [
+            for (final reaction in _list(json, 'reactions'))
+              _reaction(reaction),
+          ],
     clientRequestId: _stringOrNull(json, 'clientRequestId'),
     createdAt: _date(json, 'createdAt'),
     editedAt: _dateOrNull(json, 'editedAt'),
@@ -78,6 +84,17 @@ ChatMention _mention(Object? raw) {
     userId: _string(json, 'userId'),
     username: _string(json, 'username'),
     displayName: _stringOrNull(json, 'displayName'),
+  );
+}
+
+ChatReaction _reaction(Object? raw) {
+  final json = _object(raw, 'reactions');
+  return ChatReaction(
+    emoji: _string(json, 'emoji'),
+    userIds: [
+      for (final id in _list(json, 'userIds'))
+        if (id is String) id else _refuse('userIds', 'a list of strings'),
+    ],
   );
 }
 

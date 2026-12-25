@@ -670,8 +670,8 @@ The pages that pin, and this list is where a new one is added:
 - an event's chat, whose footer holds the field a message is written in, the
   message being answered, the count of messages that arrived while the reader
   was scrolled up, how the chat's live updates and reads are going, that
-  someone is now muted, and that an edit or a delete failed. The list is of
-  any length, and the field belongs beside its newest message (#1128). It is
+  someone is now muted, and that an edit, a delete or a reaction failed. The
+  list is of any length, and the field belongs beside its newest message (#1128). It is
   the one page that reads from the foot up: `BgePage.slivers(reverse: true)`,
   which takes no `header` and no `onRefresh`, so it refreshes from the app
   bar.
@@ -1070,6 +1070,15 @@ These are not aspirations; each is enforced somewhere.
 - **48dp minimum tap target** (`minTapTarget`, WCAG 2.5.5). Theme-wide via
   `MaterialTapTargetSize.padded`, on desktop too — pointer precision does not
   remove the motor-accessibility need.
+- **A hold or a drag is never the only way** to do something (WCAG 2.5.1 and
+  2.5.7). Neither can be found by a screen reader or done from a keyboard, so
+  each stands for a control that is on the screen: holding a chat message opens
+  the menu its button opens, and dragging one replies as that menu's Reply does
+  (#1437). Both stay out of the semantics tree. **A drag that acts takes no
+  mouse where the text under it can be selected**: the recognizer's
+  `supportedDevices` are touch and the two styluses, and a mouse's drag goes on
+  selecting. Such a surface is then not wrapped in
+  `SelectionContainer.disabled`, which would take the selection away.
 - **AA contrast** on every authored pair (4.5:1; 7:1 in high contrast), and on
   body text against **every** surface-family role.
 - **200% text scale** (`BgeTextScale.maxScaleFactor`, WCAG 1.4.4). Test new
@@ -1294,7 +1303,9 @@ legible body text on every surface role.
 - [ ] A drag-interactive surface (a scroller the mouse can drag, a reorderable
       list, a slider, a swipe to dismiss) wraps itself in
       `SelectionContainer.disabled`, and is checked with a mouse on a desktop
-      platform (#338)
+      platform (#338). A drag that acts on text that can be selected takes no
+      mouse instead, and isn't wrapped (§5)
+- [ ] What a hold or a drag does, a control on the screen does too (§5)
 - [ ] Spacing from `BgeGap` / `BgeTokens`; no literals
 - [ ] Colors from `Theme.of(context).colorScheme`; no `Colors.*`
 - [ ] Type from `Theme.of(context).textTheme`

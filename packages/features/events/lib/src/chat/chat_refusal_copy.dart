@@ -3,7 +3,7 @@ import 'package:network_interface/network_interface.dart';
 
 /// What was asked of the server (#1128). One code can mean something else to
 /// the reader of one than to the sender of another.
-enum ChatRequest { read, send, edit, delete, mute }
+enum ChatRequest { read, send, edit, delete, mute, react }
 
 /// Why the [request] that ended in [e] was refused, or failed, as a sentence
 /// (#1128): the one place a code of the event chat's becomes words.
@@ -35,10 +35,21 @@ String chatRefusalCopy(
           EventChatRefusedException.notAuthor => l10n.eventsChatNotAuthor,
           EventChatRefusedException.deleteNotAllowed =>
             l10n.eventsChatDeleteNotAllowed,
-          EventChatRefusedException.messageNotFound =>
-            l10n.eventsChatMessageNotFound,
-          EventChatRefusedException.messageDeleted =>
-            l10n.eventsChatMessageDeleted,
+          // After a line about the reaction, "it" would be the reaction.
+          EventChatRefusedException.messageNotFound => switch (request) {
+            ChatRequest.react => l10n.eventsChatReactMessageNotFound,
+            _ => l10n.eventsChatMessageNotFound,
+          },
+          EventChatRefusedException.messageDeleted => switch (request) {
+            ChatRequest.react => l10n.eventsChatReactMessageDeleted,
+            _ => l10n.eventsChatMessageDeleted,
+          },
+          EventChatRefusedException.reactionInvalid =>
+            l10n.eventsChatReactionInvalid,
+          EventChatRefusedException.tooManyReactions =>
+            max == null
+                ? l10n.eventsChatTooManyReactionsUnknown
+                : l10n.eventsChatTooManyReactions(max),
           EventChatRefusedException.muteNotAllowed =>
             l10n.eventsChatMuteNotAllowed,
           EventChatRefusedException.attendeeNotFound =>

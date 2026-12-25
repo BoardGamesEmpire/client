@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:events/l10n/events_localizations.dart';
 import 'package:events/src/bloc/event_chat_state.dart';
+import 'package:events/src/chat/chat_emoji.dart';
 import 'package:flutter/widgets.dart';
 import 'package:ui/ui.dart';
 
@@ -63,13 +64,72 @@ class _ChatStatusLineState extends State<ChatStatusLine> {
   }
 }
 
+/// The words for a reaction of the viewer's own, added or taken back.
+String chatReactedWords(
+  EventsLocalizations l10n,
+  String emoji, {
+  required bool on,
+}) {
+  final name = ChatEmoji.nameOf(l10n, emoji);
+  return on ? l10n.eventsChatReacted(name) : l10n.eventsChatUnreacted(name);
+}
+
+/// Tells a screen reader, as it changes, that a reaction of the viewer's own
+/// was added or taken back (#1437): the press that did it leaves nothing
+/// focused that says so.
+class ChatReactedAnnouncer extends StatefulWidget {
+  const ChatReactedAnnouncer({required this.reacted, super.key});
+
+  /// The last reaction, in words, and how many there were before it here. Null
+  /// before the first.
+  final ({int count, String words})? reacted;
+
+  @override
+  State<ChatReactedAnnouncer> createState() => _ChatReactedAnnouncerState();
+}
+
+class _ChatReactedAnnouncerState extends State<ChatReactedAnnouncer> {
+  Timer? _timer;
+  bool _saying = false;
+
+  @override
+  void didUpdateWidget(ChatReactedAnnouncer oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.reacted?.count == widget.reacted?.count) return;
+    _saying = true;
+    _timer?.cancel();
+    _timer = Timer(ChatAnnouncer.stay, () => setState(() => _saying = false));
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => switch (widget.reacted) {
+    (:final count, :final words) when _saying =>
+      // A region of its own for each: one that says the same words again, for
+      // another message, is silent.
+      LiveErrorRegion(key: ValueKey(count), message: words),
+    _ => const SizedBox.shrink(),
+  };
+}
+
 /// Tells a screen reader how many messages by other people have arrived, and
-/// that some of the viewer's weren't sent (#1128). Never what they say.
+/// that some of the viewer's weren't sent (#1128). Never what they say. And
+/// of the viewer's own reactions, as [ChatReactedAnnouncer] does.
 ///
 /// It gathers arrivals for [gather], so a busy chat is heard as one number
 /// and not one message at a time.
 class ChatAnnouncer extends StatefulWidget {
-  const ChatAnnouncer({required this.arrived, required this.failed, super.key});
+  const ChatAnnouncer({
+    required this.arrived,
+    required this.failed,
+    this.reacted,
+    super.key,
+  });
 
   static const Duration gather = Duration(seconds: 3);
 
@@ -84,6 +144,9 @@ class ChatAnnouncer extends StatefulWidget {
   /// How many messages of the viewer's failed to send and still wait, in
   /// words, or null for none.
   final String? failed;
+
+  /// See [ChatReactedAnnouncer.reacted].
+  final ({int count, String words})? reacted;
 
   @override
   State<ChatAnnouncer> createState() => _ChatAnnouncerState();
@@ -146,6 +209,7 @@ class _ChatAnnouncerState extends State<ChatAnnouncer> {
           },
         ),
         LiveErrorRegion(message: widget.failed),
+        ChatReactedAnnouncer(reacted: widget.reacted),
       ],
     );
   }

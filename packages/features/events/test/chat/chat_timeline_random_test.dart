@@ -14,8 +14,16 @@ class _Row {
   String? authorId;
   final int? parent;
   String? date;
+
+  /// Who reacted, by emoji.
+  final Map<String, List<String>> reactions = {};
   DateTime? editedAt;
   DateTime? deletedAt;
+
+  void unreact(String emoji, String userId) {
+    final users = reactions[emoji]!..remove(userId);
+    if (users.isEmpty) reactions.remove(emoji);
+  }
 }
 
 /// The server's side of one event chat. Every text it ever holds starts
@@ -66,7 +74,23 @@ class _Server {
     row
       ..revision += 1
       ..body = null
-      ..deletedAt = DateTime.utc(2026, 12, 22);
+      ..deletedAt = DateTime.utc(2026, 12, 22)
+      ..reactions.clear();
+    return row;
+  }
+
+  /// Someone adds a reaction, or takes theirs back.
+  _Row? react() {
+    final row = pick((r) => r.deletedAt == null);
+    if (row == null || accounts.isEmpty) return null;
+    final emoji = 'emoji-${random.nextInt(3)}';
+    final user = accounts.elementAt(random.nextInt(accounts.length));
+    if (row.reactions[emoji]?.contains(user) ?? false) {
+      row.unreact(emoji, user);
+    } else {
+      (row.reactions[emoji] ??= []).add(user);
+    }
+    row.revision += 1;
     return row;
   }
 
@@ -75,9 +99,18 @@ class _Server {
     if (accounts.isEmpty) return const [];
     final gone = accounts.elementAt(random.nextInt(accounts.length));
     accounts.remove(gone);
-    final changed = rows.where((r) => r.authorId == gone).toList();
+    final changed = rows
+        .where(
+          (r) =>
+              r.authorId == gone ||
+              r.reactions.values.any((users) => users.contains(gone)),
+        )
+        .toList();
     for (final row in changed) {
-      row.authorId = null;
+      if (row.authorId == gone) row.authorId = null;
+      for (final emoji in [...row.reactions.keys]) {
+        row.unreact(emoji, gone);
+      }
     }
     return changed;
   }
@@ -116,6 +149,10 @@ class _Server {
     replyTo: row.parent == null ? null : _quote(rows[row.parent! - 1]),
     occurrence: ChatOccurrenceTag(id: row.date, removed: row.date == null),
     mentions: const [],
+    reactions: [
+      for (final MapEntry(key: emoji, value: users) in row.reactions.entries)
+        ChatReaction(emoji: emoji, userIds: [...users]),
+    ],
     createdAt: DateTime.utc(2026, 12, 20),
     editedAt: row.editedAt,
     deletedAt: row.deletedAt,
@@ -221,8 +258,10 @@ class _Run {
       }
 
       final roll = random.nextInt(100);
-      if (roll < 35) {
+      if (roll < 30) {
         frame(server.send());
+      } else if (roll < 40) {
+        if (server.react() case final row?) frame(row);
       } else if (roll < 55) {
         if (server.edit() case final row?) frame(row);
       } else if (roll < 75) {
@@ -320,7 +359,7 @@ class _Run {
 
 void main() {
   test('ends equal to the server, whatever order copies arrive in, and never '
-      "shows a deleted message's text", () {
+      "shows a deleted message's text or reactions", () {
     for (var seed = 0; seed < 3000; seed++) {
       final run = _Run(seed);
       final deleted = <String>{};
@@ -347,6 +386,14 @@ void main() {
           shown.nonNulls,
           isEmpty,
           reason: 'deleted text shown: seed $seed, step $step',
+        );
+        expect(
+          [
+            for (final message in timeline.messages)
+              if (deleted.contains(message.id)) ...?message.reactions,
+          ],
+          isEmpty,
+          reason: 'deleted reactions shown: seed $seed, step $step',
         );
       }
 

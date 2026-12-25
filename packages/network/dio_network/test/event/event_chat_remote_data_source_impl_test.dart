@@ -487,6 +487,86 @@ void main() {
     });
   });
 
+  group('reactions', () {
+    final reacted = _message(revision: 2)
+      ..['reactions'] = [
+        {
+          'emoji': '\u{2764}\u{FE0F}',
+          'userIds': ['u_1'],
+        },
+      ];
+
+    test(
+      'one is put with its emoji encoded, and answers the message',
+      () async {
+        final remote = answering(_sent(reacted));
+
+        final message = await remote.react('e1', 'm1', '\u{2764}\u{FE0F}');
+
+        expect(adapter.sent.single.method, 'PUT');
+        expect(
+          adapter.sent.single.path,
+          '/api/events/e1/chat/messages/m1/reactions/%E2%9D%A4%EF%B8%8F',
+        );
+        expect(adapter.sent.single.data, isNull);
+        expect(message.revision, 2);
+        expect(message.reactions, const [
+          ChatReaction(emoji: '\u{2764}\u{FE0F}', userIds: ['u_1']),
+        ]);
+      },
+    );
+
+    test('one is taken back the same way', () async {
+      final remote = answering(_sent(_message()..['reactions'] = <Object?>[]));
+
+      final message = await remote.unreact('a/b', 'm/1', '\u{1F44D}');
+
+      expect(adapter.sent.single.method, 'DELETE');
+      expect(
+        adapter.sent.single.path,
+        '/api/events/a%2Fb/chat/messages/m%2F1/reactions/%F0%9F%91%8D',
+      );
+      expect(adapter.sent.single.data, isNull);
+      expect(message.reactions, isEmpty);
+    });
+
+    test('refuse an emoji or an id that would name another route', () {
+      final remote = answering(_sent(_message()));
+
+      for (final send in [remote.react, remote.unreact]) {
+        for (final emoji in ['', '.', '..']) {
+          expect(() => send('e1', 'm1', emoji), throwsArgumentError);
+        }
+        expect(() => send('..', 'm1', '\u{1F44D}'), throwsArgumentError);
+        expect(() => send('e1', '..', '\u{1F44D}'), throwsArgumentError);
+      }
+      expect(adapter.sent, isEmpty);
+    });
+
+    test('too many different ones is a refusal that says how many', () async {
+      final error = await failureOf(
+        answering(
+          _refusal(409, EventChatRefusedException.tooManyReactions, {
+            'max': 20,
+          }),
+          status: 409,
+        ).react('e1', 'm1', '\u{1F44D}'),
+      );
+
+      expect(
+        error,
+        isA<EventChatRefusedException>()
+            .having(
+              (e) => e.code,
+              'code',
+              'EVENT_CHAT_TOO_MANY_REACTIONS',
+            )
+            .having((e) => e.max, 'max', 20),
+      );
+      expect('$error', isNot(contains('\u{1F44D}')));
+    });
+  });
+
   group('the host mutes', () {
     Map<String, dynamic> mute({String? until}) => {
       'attendeeId': 'att_1',

@@ -1,11 +1,15 @@
 /// Reduces a request URI to `scheme://host[:port]/path` for diagnostic
-/// logging.
+/// logging, with the emoji of a chat reaction taken out of the path.
 ///
 /// [Uri.toString] includes the query string, fragment, and userInfo — any of
 /// which can carry tokens or PII. Rebuilding from the safe components only
 /// upholds the "never log query parameters / userInfo / tokens" contract the
 /// network diagnostics share, while still surfacing an empty or malformed
 /// baseUrl (a missing scheme/host means the baseUrl never resolved).
+///
+/// A path holds ids and route names, which are safe to log, with one
+/// exception: the segment after `reactions` is what the user reacted to a
+/// message with, so `redacted` stands in for it (#1437).
 ///
 /// Shared by `NetworkLogInterceptor` and the auth diagnostics
 /// (`AuthRepositoryImpl`, `requireEmailPasswordStrategy`) so they all redact
@@ -15,5 +19,18 @@ String redactUri(Uri uri) => Uri(
   scheme: uri.hasScheme ? uri.scheme : null,
   host: uri.host.isEmpty ? null : uri.host,
   port: uri.hasPort ? uri.port : null,
-  path: uri.path,
+  path: _withoutEmoji(uri.path),
 ).toString();
+
+/// Works on the text of [path], not `pathSegments`: those are decoded, and
+/// throw where the encoding was cut short.
+String _withoutEmoji(String path) {
+  final segments = path.split('/');
+  return [
+    for (final (index, segment) in segments.indexed)
+      if (index > 0 && segments[index - 1] == 'reactions' && segment.isNotEmpty)
+        'redacted'
+      else
+        segment,
+  ].join('/');
+}

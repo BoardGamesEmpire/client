@@ -142,6 +142,27 @@ void main() {
     });
   });
 
+  group('checkPathEmoji', () {
+    test('refuses empty, dot and dot-dot, and prints none of them', () {
+      for (final emoji in ['', '.', '..']) {
+        expect(
+          () => checkPathEmoji(emoji),
+          throwsA(
+            isA<ArgumentError>()
+                .having((e) => e.name, 'name', 'emoji')
+                .having((e) => e.invalidValue, 'invalidValue', isNull)
+                .having((e) => '$e', 'printed', isNot(contains('.'))),
+          ),
+          reason: '"$emoji"',
+        );
+      }
+    });
+
+    test('accepts an emoji', () {
+      expect(() => checkPathEmoji('\u{2764}\u{FE0F}'), returnsNormally);
+    });
+  });
+
   group('checkIdNotEmpty', () {
     test('refuses only an empty id', () {
       expect(

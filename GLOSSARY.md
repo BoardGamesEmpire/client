@@ -330,6 +330,9 @@ A chat message's naming of a user by `<@id>`, kept only for a user who can read 
 chat.
 _Avoid_: tag (that is the occurrence tag)
 
+**Reaction**:
+One emoji a user puts on a chat message. Deleting the message erases its reactions.
+
 **Occurrence tag**:
 The date a chat message was sent from, set automatically. It never controls who can read
 the message. On screen it is "For" and the date.

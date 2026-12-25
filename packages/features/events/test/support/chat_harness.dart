@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:bge_test_support/widgets.dart';
 import 'package:events/l10n/events_localizations.dart';
 import 'package:events/src/screens/event_chat_screen.dart';
 import 'package:flutter/material.dart';
@@ -61,11 +62,15 @@ class ChatHarness {
   /// Puts [next] in the cache.
   void cache(EventDetail? next) => _cache.add(event = next);
 
+  /// The words on the page under this one, where it was `pushed`.
+  static const String beneath = 'the page beneath';
+
   Widget page({
     ThemeData? theme,
     bool highContrast = false,
     bool offline = false,
     String? date,
+    bool pushed = false,
   }) => MaterialApp(
     debugShowCheckedModeBanner: false,
     theme: theme ?? BgeTheme.light(),
@@ -78,21 +83,31 @@ class ChatHarness {
         offline: offline,
         noticeShowing: offline,
         onlineOnlyReason: 'Needs a connection',
-        child: child!,
+        // Draws nothing but its child on a touch platform.
+        child: underSelectionRegion(context, child),
       ),
     ),
-    home: EventChatScreen(
-      eventId: 'e1',
-      repository: repository,
-      remote: server,
-      liveTopics: topics,
-      viewerUserId: () => viewer,
-      date: date ?? this.date,
-      onDateChanged: (_, date) => datesChosen.add(date),
-      onOpenLink: opened.add,
-      onOpenPerson: (_, person) => people.add(person),
-      now: now ?? () => today,
-    ),
+    home: pushed ? null : _screen(date),
+    initialRoute: pushed ? '/chat' : null,
+    routes: {
+      if (pushed) ...{
+        '/': (_) => const Text(beneath),
+        '/chat': (_) => _screen(date),
+      },
+    },
+  );
+
+  Widget _screen(String? date) => EventChatScreen(
+    eventId: 'e1',
+    repository: repository,
+    remote: server,
+    liveTopics: topics,
+    viewerUserId: () => viewer,
+    date: date ?? this.date,
+    onDateChanged: (_, date) => datesChosen.add(date),
+    onOpenLink: opened.add,
+    onOpenPerson: (_, person) => people.add(person),
+    now: now ?? () => today,
   );
 
   /// Shows the page, and joins its live topic with [state].
