@@ -39,6 +39,9 @@ import 'package:ui_tokens/ui_tokens.dart';
 /// header stays the same element through the swap, so an action in it keeps
 /// focus.
 ///
+/// [headingFocus] parks focus on the heading, for when the control that held
+/// it goes with the row or the placeholder: the next Tab goes on from there.
+///
 /// [note] is a line between the header and the row, such as one saying where
 /// the row's children come from. It goes in and out without the row losing
 /// its place or its focus.
@@ -59,6 +62,7 @@ class BgeShelf extends StatefulWidget {
     this.equalHeights = false,
     this.resetToken,
     this.headingKey,
+    this.headingFocus,
     this.headingLevel = 2,
     super.key,
   });
@@ -103,6 +107,12 @@ class BgeShelf extends StatefulWidget {
 
   /// Put on the heading, for a test or to reach it.
   final Key? headingKey;
+
+  /// A node that can take focus on the heading, or null for none.
+  ///
+  /// The caller owns it and should create it with `skipTraversal: true`, so
+  /// that the heading is no Tab stop.
+  final FocusNode? headingFocus;
 
   /// The [heading]'s level in the page outline, from 1 to 6 (#1101).
   ///
@@ -267,12 +277,7 @@ class _BgeShelfState extends State<BgeShelf> {
     alignment: WrapAlignment.spaceBetween,
     crossAxisAlignment: WrapCrossAlignment.center,
     children: [
-      BgeHeading(
-        widget.heading,
-        key: widget.headingKey,
-        headingLevel: widget.headingLevel,
-        style: Theme.of(context).textTheme.titleLarge,
-      ),
+      _heading(context),
       Wrap(
         crossAxisAlignment: WrapCrossAlignment.center,
         // The actions last: they match by their place from the end, so they
@@ -299,6 +304,17 @@ class _BgeShelfState extends State<BgeShelf> {
       ),
     ],
   );
+
+  Widget _heading(BuildContext context) {
+    final heading = BgeHeading(
+      widget.heading,
+      key: widget.headingKey,
+      headingLevel: widget.headingLevel,
+      style: Theme.of(context).textTheme.titleLarge,
+    );
+    final focus = widget.headingFocus;
+    return focus == null ? heading : Focus(focusNode: focus, child: heading);
+  }
 
   // Out of the app's selection region (#338): a row that fits has no drag
   // recognizer, so without this a mouse drag over it would select the

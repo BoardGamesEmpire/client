@@ -21,8 +21,14 @@ export 'src/bloc/game_search_state.dart';
 export 'src/edit/game_edit_leave_guard.dart';
 export 'src/edit/game_edit_rules.dart'
     show GameEditControls, GameEditPatch, mayEditGame;
+export 'src/home/added_shelf_name.dart' show addedShelfName;
+export 'src/home/added_shelf_section.dart';
+export 'src/home/added_shelf_state.dart';
+export 'src/home/collection_shelf_cubit.dart';
 export 'src/home/newest_games_cubit.dart';
 export 'src/home/newest_games_section.dart';
+export 'src/home/random_games_dealer.dart';
+export 'src/home/server_shelf_cubit.dart';
 export 'src/home/shelf_form.dart' show ShelfFormKeys, showShelfForm;
 export 'src/home/shelf_loading.dart' show ShelfLoadingScope;
 export 'src/home/something_to_play_cubit.dart';

@@ -137,15 +137,15 @@
   },
   "catalogReshuffle": "Reshuffle",
   "@catalogReshuffle": {
-    "description": "Button on the home page's catalogSomethingToPlayHeading row that replaces its games with a new random pick."
+    "description": "Button on the home page's catalogSomethingToPlayHeading row, and on a shelf the user added that shows random games (#1481), that replaces its games with a new random pick."
   },
   "catalogReshuffleOffline": "You're offline, so these games stay.",
   "@catalogReshuffleOffline": {
-    "description": "Shown and announced under the heading of the home page's catalogSomethingToPlayHeading row when its catalogReshuffle button is pressed offline and there is nothing else to pick, so the games already shown stay."
+    "description": "Shown and announced under the heading of the home page's catalogSomethingToPlayHeading row, or of a shelf the user added that shows random games, when its catalogReshuffle button is pressed offline and there is nothing else to pick, so the games already shown stay."
   },
   "catalogReshuffled": "New games to play",
   "@catalogReshuffled": {
-    "description": "Announced to screen readers, and never shown, when the home page's catalogSomethingToPlayHeading row has a new random pick of games."
+    "description": "Announced to screen readers, and never shown, when the home page's catalogSomethingToPlayHeading row, or a shelf the user added that shows random games, has a new random pick of games."
   },
   "catalogRetry": "Try again",
   "@catalogRetry": {
@@ -153,7 +153,7 @@
   },
   "catalogRetrying": "Trying again…",
   "@catalogRetrying": {
-    "description": "Replaces catalogRetry on a retry button while the server is being asked again, and is announced. On the banner over games saved on this device, and after catalogNewestFailed on the home page, whatever was shown stays shown meanwhile."
+    "description": "Replaces catalogRetry on a retry button while the server is being asked again, and is announced. On the banner over games saved on this device, and after catalogNewestFailed, catalogShelfFailed or catalogShelfFailedCollection on the home page, whatever was shown stays shown meanwhile."
   },
   "catalogDeniedTitle": "You don't have access to this server's games",
   "@catalogDeniedTitle": {
@@ -1244,6 +1244,118 @@
       "games": { "type": "int", "example": "3" }
     }
   },
+  "catalogShelfSourceServerRandom": "Random games",
+  "@catalogShelfSourceServerRandom": {
+    "description": "A shelf of games the user added to the home page: random games from the server (#1481). Its name when the user gave it no title, and its choice in the Shows field of the shelf's pop-up."
+  },
+  "catalogShelfSourceHouseholdsRandom": "Random from my households",
+  "@catalogShelfSourceHouseholdsRandom": {
+    "description": "A shelf the user added: random games from the households the user is in. Its name and its choice in the Shows field (#1481)."
+  },
+  "catalogShelfSourceCollectionRecent": "Recently added to my collection",
+  "@catalogShelfSourceCollectionRecent": {
+    "description": "A shelf the user added: the games most recently added to the user's collection. Its name and its choice in the Shows field (#1481)."
+  },
+  "catalogShelfSourceCollectionRandom": "Random from my collection",
+  "@catalogShelfSourceCollectionRandom": {
+    "description": "A shelf the user added: random games from the user's collection. Its name and its choice in the Shows field (#1481). A name that says how the games are narrowed adds to it, as catalogShelfNameNarrowed."
+  },
+  "catalogShelfSourceCollectionUnrated": "Owned but not rated",
+  "@catalogShelfSourceCollectionUnrated": {
+    "description": "A shelf the user added: games the user owns and has not rated. Its name and its choice in the Shows field (#1481)."
+  },
+  "catalogShelfSourceCollectionTopRated": "My top rated",
+  "@catalogShelfSourceCollectionTopRated": {
+    "description": "A shelf the user added: the games the user rates highest. Its name and its choice in the Shows field (#1481)."
+  },
+  "catalogShelfNameNarrowed": "{name}: {narrowing}",
+  "@catalogShelfNameNarrowed": {
+    "description": "The name of a shelf of random games from the collection that is narrowed: name is catalogShelfSourceCollectionRandom, and narrowing is catalogShelfPlayers, catalogShelfNameUpTo, or both as catalogShelfNameNarrowedBoth (#1481).",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "Random from my collection"
+      },
+      "narrowing": {
+        "type": "String",
+        "example": "4 players, up to 60 min"
+      }
+    }
+  },
+  "catalogShelfNameNarrowedBoth": "{players}, {time}",
+  "@catalogShelfNameNarrowedBoth": {
+    "description": "The two parts of a narrowed shelf's name together, catalogShelfPlayers and then catalogShelfNameUpTo (#1481).",
+    "placeholders": {
+      "players": {
+        "type": "String",
+        "example": "4 players"
+      },
+      "time": {
+        "type": "String",
+        "example": "up to 60 min"
+      }
+    }
+  },
+  "catalogShelfPlayers": "{count, plural, =1{1 player} other{{count} players}}",
+  "@catalogShelfPlayers": {
+    "description": "A number of players a shelf's games must take: a choice of the Players field in the shelf's pop-up, and part of a narrowed shelf's name (#1481).",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "4"
+      }
+    }
+  },
+  "catalogShelfNameUpTo": "up to {minutes} min",
+  "@catalogShelfNameUpTo": {
+    "description": "The longest a shelf's games may play, as part of a narrowed shelf's name, after catalogShelfNameNarrowed's colon or after the players (#1481).",
+    "placeholders": {
+      "minutes": {
+        "type": "int",
+        "example": "60"
+      }
+    }
+  },
+  "catalogShelfNoGamesServer": "This server has no games yet.",
+  "@catalogShelfNoGamesServer": {
+    "description": "Shown and announced under a shelf's heading on the home page, for a shelf of random games from a server that has none (#1481)."
+  },
+  "catalogShelfNoGamesHouseholds": "Your households aren't sharing any games yet.",
+  "@catalogShelfNoGamesHouseholds": {
+    "description": "Shown and announced under a shelf's heading, for a shelf of random games from the user's households when they share none (#1481)."
+  },
+  "catalogShelfNoGamesCollection": "Your collection is empty.",
+  "@catalogShelfNoGamesCollection": {
+    "description": "Shown and announced under a shelf's heading, for a shelf reading the user's collection when it holds no games (#1481)."
+  },
+  "catalogShelfNotSynced": "Your collection hasn't synced to this device yet.",
+  "@catalogShelfNotSynced": {
+    "description": "Shown and announced under a shelf's heading, for a shelf reading the user's collection when this device holds none of it and no sync has finished (#1481)."
+  },
+  "catalogShelfNothingFits": "No games in your collection fit these settings.",
+  "@catalogShelfNothingFits": {
+    "description": "Shown and announced under a shelf's heading, for random games from the collection when none takes the number of players or fits the play time chosen (#1481)."
+  },
+  "catalogShelfAllRated": "You've rated every game you own.",
+  "@catalogShelfAllRated": {
+    "description": "Shown and announced under a shelf's heading, for owned but not rated games when there are none left to rate (#1481)."
+  },
+  "catalogShelfNoneRated": "You haven't rated any games yet.",
+  "@catalogShelfNoneRated": {
+    "description": "Shown and announced under a shelf's heading, for the user's top rated games when they have rated none (#1481)."
+  },
+  "catalogShelfFailed": "Couldn't load these games.",
+  "@catalogShelfFailed": {
+    "description": "Shown and announced under a shelf's heading when its games could not be read from the server. Followed by a catalogRetry button (#1481)."
+  },
+  "catalogShelfFailedCollection": "Couldn't read your collection.",
+  "@catalogShelfFailedCollection": {
+    "description": "Shown and announced under a shelf's heading when the collection saved on the device could not be read. Followed by a catalogRetry button (#1481)."
+  },
+  "catalogShelfRefused": "You don't have access to these games.",
+  "@catalogShelfRefused": {
+    "description": "Shown and announced under a shelf's heading when the server refuses this user its games (#1481)."
+  },
   "catalogShelfSettingsTitle": "Shelf settings",
   "@catalogShelfSettingsTitle": {
     "description": "Heading and screen-reader name of the pop-up that sets what one of the home page's shelves of games shows (#1480). Opened from the Customize home page screen."
@@ -1262,5 +1374,57 @@
   "catalogShelfSettingsSave": "Save",
   "@catalogShelfSettingsSave": {
     "description": "Button of the Shelf settings pop-up that keeps the choice and closes it (#1480)."
+  },
+  "catalogShelfAddTitle": "Add a shelf",
+  "@catalogShelfAddTitle": {
+    "description": "Heading and screen-reader name of the pop-up that adds a shelf of games to the home page (#1481). Opened from the Customize home page screen."
+  },
+  "catalogShelfAdd": "Add",
+  "@catalogShelfAdd": {
+    "description": "Button of the Add a shelf pop-up that adds the shelf and closes it (#1481)."
+  },
+  "catalogShelfSettingsSource": "Shows",
+  "@catalogShelfSettingsSource": {
+    "description": "Label of the field in a shelf's pop-up that chooses which games the shelf shows (#1481). Its choices are the catalogShelfSource names."
+  },
+  "catalogShelfSettingsPlayers": "Players",
+  "@catalogShelfSettingsPlayers": {
+    "description": "Label of the field in a shelf's pop-up that narrows random games from the collection to those that take a number of players (#1481). Its choices are catalogShelfSettingsAny and catalogShelfPlayers."
+  },
+  "catalogShelfSettingsPlayTime": "Time to play",
+  "@catalogShelfSettingsPlayTime": {
+    "description": "Label of the field in a shelf's pop-up that narrows random games from the collection by how long they take (#1481). Its choices are catalogShelfSettingsAny and catalogShelfSettingsUpTo."
+  },
+  "catalogShelfSettingsAny": "Any",
+  "@catalogShelfSettingsAny": {
+    "description": "The choice of the Players and Time to play fields that narrows nothing (#1481)."
+  },
+  "catalogShelfSettingsUpTo": "Up to {minutes, plural, =1{1 minute} other{{minutes} minutes}}",
+  "@catalogShelfSettingsUpTo": {
+    "description": "A choice of the Time to play field: games whose whole play time is within this many minutes (#1481).",
+    "placeholders": {
+      "minutes": {
+        "type": "int",
+        "example": "60"
+      }
+    }
+  },
+  "catalogShelfSettingsName": "Title (optional)",
+  "@catalogShelfSettingsName": {
+    "description": "Label of the text field in a shelf's pop-up for the user's own title of the shelf, which may be left empty (#1481)."
+  },
+  "catalogShelfSettingsNameTooLong": "That's {count} characters. At most {max} fit.",
+  "@catalogShelfSettingsNameTooLong": {
+    "description": "Error under the Title field of a shelf's pop-up when the title is too long (#1481).",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "61"
+      },
+      "max": {
+        "type": "int",
+        "example": "60"
+      }
+    }
   }
 }

@@ -1090,6 +1090,58 @@ void main() {
       handle.dispose();
     });
 
+    testWidgets('a retry that answers with games gives its focus to the '
+        'heading, and Tab goes on from there', (tester) async {
+      await showFailed(tester);
+      await focusRetry(tester);
+
+      final answer = await pressRetry(tester);
+      answer.complete(pageOf(_newest(2)));
+      await tester.pump(NewestGamesCubit.retryDwell);
+      await tester.pumpAndSettle();
+
+      Finder textIn(Key key) =>
+          find.descendant(of: find.byKey(key), matching: find.byType(Text));
+      bool focused(Key key) =>
+          Focus.of(tester.element(textIn(key))).hasPrimaryFocus;
+      expect(focused(NewestGamesSection.headingKey), isTrue);
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pump();
+      expect(focused(NewestGamesSection.linkKey), isTrue);
+    });
+
+    for (final (name, connect, key) in [
+      ('message', null, NewestGamesSection.emptyKey),
+      (
+        "card's button",
+        (BuildContext _) {},
+        NewestGamesSection.emptyActionKey,
+      ),
+    ]) {
+      testWidgets('a retry that finds no games gives its focus to the '
+          '$name', (tester) async {
+        remote.onFetchPage = (_, _) async => throw unreachable();
+        await show(tester, onConnectDataGateway: connect);
+        await focusRetry(tester);
+
+        final answer = await pressRetry(tester);
+        answer.complete(pageOf(const []));
+        await tester.pump(NewestGamesCubit.retryDwell);
+        await tester.pumpAndSettle();
+
+        final focus = FocusManager.instance.primaryFocus;
+        expect(focus, isNot(isA<FocusScopeNode>()));
+        final at = find.byElementPredicate((e) => e == focus!.context);
+        final target = find.byKey(key);
+        expect(
+          connect == null
+              ? find.ancestor(of: target, matching: at)
+              : find.descendant(of: target, matching: at),
+          findsOneWidget,
+        );
+      });
+    }
+
     testWidgets('a read that answers shows the games', (tester) async {
       await showFailed(tester);
 
