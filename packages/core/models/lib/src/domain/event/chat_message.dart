@@ -81,11 +81,29 @@ abstract class ChatMention with _$ChatMention {
       personName(displayName: displayName, username: username) ?? username;
 }
 
+/// One emoji on a chat message, and who reacted with it (#1437).
+@freezed
+abstract class ChatReaction with _$ChatReaction {
+  const factory ChatReaction({
+    /// As the server stores it, which can differ from the one sent.
+    required String emoji,
+
+    /// Whoever reacted with it, in the order they did.
+    required List<String> userIds,
+  }) = _ChatReaction;
+  const ChatReaction._();
+
+  /// Says how many reacted, and neither who nor with what.
+  @override
+  String toString() => 'ChatReaction(count: ${userIds.length})';
+}
+
 /// One message of an event chat (#1128).
 ///
 /// Its [sequence] is its place in the chat. Its [revision] rises with every
-/// edit and delete, but not when its author's account is deleted or its date
-/// is removed, so of two copies with the same revision the later one holds.
+/// edit, reaction and delete, but not when an account is deleted, its
+/// author's or that of someone who reacted, or when its date is removed. So of
+/// two copies with the same revision the later one holds.
 @freezed
 abstract class ChatMessage with _$ChatMessage {
   const factory ChatMessage({
@@ -103,6 +121,10 @@ abstract class ChatMessage with _$ChatMessage {
     ChatAuthor? author,
     ChatQuote? replyTo,
     ChatOccurrenceTag? occurrence,
+
+    /// One entry for each emoji, in the order the server gives them. Empty for
+    /// a deleted message, and null where the server serves no reactions.
+    List<ChatReaction>? reactions,
 
     /// The key it was sent with, which tells the sender their own.
     String? clientRequestId,

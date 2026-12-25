@@ -17,6 +17,9 @@ typedef ChatSend = ({
 /// One edit, or with a null body one delete, as it was asked for.
 typedef ChatChange = ({String id, String? body});
 
+/// One reaction added, or taken back, as it was asked for (#1437).
+typedef ChatReacted = ({String id, String emoji, bool on});
+
 /// One mute, as it was asked for.
 typedef ChatMuteAsked = ({String attendeeId, DateTime? until});
 
@@ -56,14 +59,23 @@ class FakeEventChatServer implements EventChatRemoteDataSource {
   final List<ChatSend> sends = [];
   final List<ChatChange> changes = [];
 
+  final List<ChatReacted> reacted = [];
+
+  /// Whether it serves reactions. An older server's messages carry none.
+  bool servesReactions = true;
+
+  /// The most different emoji on one message.
+  static const int maxReactions = 20;
+
   /// Whether [viewer] may delete anyone's message.
   bool moderates = false;
 
-  /// What the next reads, the next sends, and the next edits and deletes,
-  /// throw instead of answering. A null answers.
+  /// What the next reads, the next sends, the next edits and deletes, and the
+  /// next reactions, throw instead of answering. A null answers.
   final List<Object?> readErrors = [];
   final List<Object?> sendErrors = [];
   final List<Object?> changeErrors = [];
+  final List<Object?> reactionErrors = [];
 
   /// The host mutes that hold, newest first.
   final List<ChatMute> mutes = [];
@@ -90,6 +102,9 @@ class FakeEventChatServer implements EventChatRemoteDataSource {
   /// Holds each send until it completes, before the server has it: no message
   /// is written, and no frame goes out.
   Future<void> Function()? holdSend;
+
+  /// Holds each reaction until it completes, before the server has it.
+  Future<void> Function()? holdReaction;
 
   Future<T> _answer<T>(T value) async {
     await hold?.call();
@@ -210,6 +225,37 @@ class FakeEventChatServer implements EventChatRemoteDataSource {
   }
 
   @override
+  Future<ChatMessage> react(String eventId, String messageId, String emoji) =>
+      _reacting(messageId, emoji, on: true);
+
+  @override
+  Future<ChatMessage> unreact(String eventId, String messageId, String emoji) =>
+      _reacting(messageId, emoji, on: false);
+
+  Future<ChatMessage> _reacting(
+    String messageId,
+    String emoji, {
+    required bool on,
+  }) async {
+    reacted.add((id: messageId, emoji: emoji, on: on));
+    final error = reactionErrors.isEmpty ? null : reactionErrors.removeAt(0);
+    if (holdReaction case final hold?) await hold();
+    if (error != null) return _fail(error);
+
+    final row = rows.where((row) => row.id == messageId).firstOrNull;
+    if (row == null) return _refuse(404, 'EVENT_CHAT_MESSAGE_NOT_FOUND');
+    final reactions = row.reactions ?? const [];
+    final here = reactions.where((each) => each.emoji == emoji).firstOrNull;
+    if (on && !(here?.userIds.contains(viewer.id) ?? false)) {
+      if (row.isDeleted) return _refuse(409, 'EVENT_CHAT_MESSAGE_DELETED');
+      if (here == null && reactions.length >= maxReactions) {
+        return _refuse(409, 'EVENT_CHAT_TOO_MANY_REACTIONS', max: maxReactions);
+      }
+    }
+    return _written(reactAs(row.sequence, viewer.id, emoji, on: on));
+  }
+
+  @override
   Future<List<ChatMute>> fetchMutes(String eventId) {
     muteReads++;
     return _aboutMutes(() => List.of(mutes));
@@ -249,8 +295,13 @@ class FakeEventChatServer implements EventChatRemoteDataSource {
     return mute;
   }
 
-  Future<Never> _refuse(int status, String code) => _fail(
-    EventChatRefusedException('refused', statusCode: status, code: code),
+  Future<Never> _refuse(int status, String code, {int? max}) => _fail(
+    EventChatRefusedException(
+      'refused',
+      statusCode: status,
+      code: code,
+      max: max,
+    ),
   );
 
   /// Writes a message, and answers it.
@@ -276,6 +327,7 @@ class FakeEventChatServer implements EventChatRemoteDataSource {
           ? null
           : ChatOccurrenceTag(id: date, label: date, removed: false),
       mentions: const [],
+      reactions: servesReactions ? const [] : null,
       clientRequestId: key,
       createdAt: at ?? start.add(Duration(minutes: sequence)),
     );
@@ -302,11 +354,51 @@ class FakeEventChatServer implements EventChatRemoteDataSource {
         frame: frame,
       );
 
+  /// Adds or takes back a reaction, whoever's it is, and answers the message.
+  /// Where it changes nothing there is no new revision, and no frame.
+  ChatMessage reactAs(
+    int sequence,
+    String userId,
+    String emoji, {
+    bool on = true,
+    bool frame = true,
+  }) {
+    final row = rows[sequence - 1];
+    final held = row.reactions ?? const <ChatReaction>[];
+    final has = held.any(
+      (each) => each.emoji == emoji && each.userIds.contains(userId),
+    );
+    if (has == on) return row;
+    final others = [
+      for (final each in held)
+        if (each.emoji != emoji)
+          each
+        else if (on)
+          each.copyWith(userIds: [...each.userIds, userId])
+        else if (each.userIds.length > 1)
+          each.copyWith(
+            userIds: [...each.userIds]..remove(userId),
+          ),
+    ];
+    return _change(
+      row.copyWith(
+        reactions: [
+          ...others,
+          if (on && !held.any((each) => each.emoji == emoji))
+            ChatReaction(emoji: emoji, userIds: [userId]),
+        ],
+      ),
+      'chat:reaction_changed',
+      frame: frame,
+    );
+  }
+
   /// Deletes a message, whoever wrote it, and answers what is left.
   ChatMessage remove(int sequence, {bool frame = true}) => _change(
     rows[sequence - 1].copyWith(
       body: null,
       mentions: const [],
+      reactions: rows[sequence - 1].reactions == null ? null : const [],
       deletedAt: start.add(const Duration(days: 1)),
     ),
     'chat:message_deleted',
@@ -315,7 +407,8 @@ class FakeEventChatServer implements EventChatRemoteDataSource {
 
   ChatMessage _change(ChatMessage next, String event, {required bool frame}) {
     final changed = next.copyWith(revision: next.revision + 1);
-    onChange?.call(rows[changed.sequence - 1]);
+    final before = rows[changed.sequence - 1];
+    if (before.body != changed.body) onChange?.call(before);
     rows[changed.sequence - 1] = changed;
     for (final (index, row) in rows.indexed) {
       if (row.replyTo?.id == changed.id) {
@@ -382,6 +475,11 @@ Map<String, Object?> chatMessageJson(ChatMessage message) => {
         'displayName': mention.displayName,
       },
   ],
+  if (message.reactions case final reactions?)
+    'reactions': [
+      for (final reaction in reactions)
+        {'emoji': reaction.emoji, 'userIds': reaction.userIds},
+    ],
   'clientRequestId': message.clientRequestId,
   'createdAt': message.createdAt.toIso8601String(),
   'editedAt': message.editedAt?.toIso8601String(),

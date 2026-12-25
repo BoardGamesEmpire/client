@@ -101,6 +101,17 @@ void checkPathId(String id, {String name = 'id'}) {
   }
 }
 
+/// Refuses an emoji that would take its request to another route, as
+/// [checkPathId] does an id: a `DELETE` of the reaction `..` would delete the
+/// message.
+///
+/// Its error leaves the emoji out, since what someone reacted with is theirs.
+void checkPathEmoji(String emoji) {
+  if (emoji.isEmpty || emoji == '.' || emoji == '..') {
+    throw ArgumentError('would name another route', 'emoji');
+  }
+}
+
 /// Refuses an empty id that goes in a request body or query rather than the
 /// path. There `.` and `..` are only values, so emptiness is the one check.
 /// [name] is the argument the error names.

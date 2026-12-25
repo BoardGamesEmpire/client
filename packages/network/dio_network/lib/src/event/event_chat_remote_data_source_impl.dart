@@ -138,6 +138,28 @@ class EventChatRemoteDataSourceImpl implements EventChatRemoteDataSource {
   }
 
   @override
+  Future<ChatMessage> react(String eventId, String messageId, String emoji) {
+    final path = _reaction(eventId, messageId, emoji);
+    return sendForParsed(
+      () => _dio.put<String>(path, options: _plainBody),
+      action: 'Event chat reaction',
+      family: _failures,
+      map: _written,
+    );
+  }
+
+  @override
+  Future<ChatMessage> unreact(String eventId, String messageId, String emoji) {
+    final path = _reaction(eventId, messageId, emoji);
+    return sendForParsed(
+      () => _dio.delete<String>(path, options: _plainBody),
+      action: 'Event chat reaction removal',
+      family: _failures,
+      map: _written,
+    );
+  }
+
+  @override
   Future<List<ChatMute>> fetchMutes(String eventId) {
     checkPathId(eventId, name: 'eventId');
     return sendForParsed(
@@ -202,6 +224,14 @@ class EventChatRemoteDataSourceImpl implements EventChatRemoteDataSource {
 
   static String _message(String eventId, String messageId) =>
       '${_messages(eventId)}/${Uri.encodeComponent(messageId)}';
+
+  static String _reaction(String eventId, String messageId, String emoji) {
+    checkPathId(eventId, name: 'eventId');
+    checkPathId(messageId, name: 'messageId');
+    checkPathEmoji(emoji);
+    return '${_message(eventId, messageId)}/reactions/'
+        '${Uri.encodeComponent(emoji)}';
+  }
 
   static String _messages(String eventId) => '${_chat(eventId)}/messages';
 
