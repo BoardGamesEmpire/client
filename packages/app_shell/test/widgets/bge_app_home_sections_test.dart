@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:app_shell/app_shell.dart';
+import 'package:app_shell/src/home/added_shelf_builder.dart';
 import 'package:bge_test_support/access.dart';
 import 'package:bge_test_support/domain.dart';
 import 'package:bge_test_support/session.dart';
@@ -120,11 +121,14 @@ class _GamesRemote implements GamesRemoteDataSource {
       throw UnimplementedError('${invocation.memberName}');
 }
 
-/// The households' shared pool: [gameCount] games, none of them sampled, so
-/// that a shelf falls through to the server's random ones.
+/// The households' shared pool: [gameCount] games, none of them sampled
+/// unless [sampled] says, so that a shelf falls through to the server's
+/// random ones.
 class _Pool implements HouseholdRemoteDataSource {
-  _Pool({this.gameCount = 0});
+  _Pool({this.gameCount = 0, this.sampled = const []});
 
+  /// The ids of the games a sample holds.
+  final List<String> sampled;
   int gameCount;
   int reads = 0;
 
@@ -137,7 +141,12 @@ class _Pool implements HouseholdRemoteDataSource {
   }) async {
     reads++;
     sizes.add(size);
-    return (games: const <GameSummary>[], gameCount: gameCount);
+    return (
+      games: [
+        for (final id in sampled) GameSummary(id: id, title: 'Game $id'),
+      ],
+      gameCount: gameCount,
+    );
   }
 
   @override
@@ -486,6 +495,26 @@ class _Session {
   final _Households households;
   final int poolCount;
 }
+
+/// The id of the shelf the user added that shows [source], in [_oneOfEach].
+String _shelfId(HomeShelfSource source) =>
+    '${HomeSectionIds.addedShelfPrefix}${source.wire}';
+
+/// An added shelf (#1481) of [source].
+HomeLayoutEntry _shelf(
+  HomeShelfSource source, {
+  int count = 5,
+  bool hidden = false,
+  String? id,
+}) => HomeLayoutEntry(
+  id ?? _shelfId(source),
+  hidden: hidden,
+  settings: HomeShelfSettings(source: source, count: count).writeOver(null),
+);
+
+final List<HomeLayoutEntry> _oneOfEach = [
+  for (final source in HomeShelfSource.values) _shelf(source),
+];
 
 /// `BgeApp` composing home's sections (#614, #615, #616, #617, #707): what
 /// each is given, and when. What the sections do with it is pinned in
@@ -1239,69 +1268,76 @@ void main() {
     });
   }
 
-  testWidgets("the layout's first word, landing as the user signs out, "
-      'resolves nothing from the popped scope (#456, #1369)', (tester) async {
-    useViewSize(tester, const Size(800, 2000));
-    final layouts = _HomeLayouts.unanswered();
-    final lease = FakeSessionLease();
-    late final _TieredContainer container;
-    final scope = _UserSessionScope(
-      (userId) {
-        container
-          ..registerSingleton<SessionLease>(lease)
-          ..registerSingleton<HomeLayoutRepository>(
-            layouts,
-            dispose: (layouts) => (layouts as _HomeLayouts).close(),
-          )
-          ..registerSingleton<GameCollectionRepository>(_Collection())
-          ..registerSingleton<HouseholdRepository>(_Households())
-          ..registerSingleton<GameRepository>(_GameCache());
-      },
-      onDeactivate: () {
-        // As the real lease does: it ends as deactivate starts, before the
-        // user's services go.
-        lease.isLive = false;
-        return container.popUser();
-      },
-    );
-    final server = buildActiveServer(
-      FakeAuthRepository(initialSession: testAuthResponse()),
-      userSessionScope: scope,
-      gamesRemoteDataSource: _GamesRemote(const []),
-      householdRemoteDataSource: _Pool(),
-    );
-    container = _TieredContainer(server.container);
-    final app = AppBootstrapCubit(
-      platformBootstrap: FakePlatformBootstrap(
-        activeServerScope: FakeActiveServerScope(
-          ActiveServer(
-            serverId: server.serverId,
-            displayName: server.displayName,
-            identity: server.identity,
-            container: container,
+  for (final (what, word) in [
+    ('', null),
+    (', with a shelf of each source (#1481)', HomeLayout(_oneOfEach)),
+  ]) {
+    testWidgets("the layout's first word, landing as the user signs out, "
+        'resolves nothing from the popped scope (#456, #1369)$what', (
+      tester,
+    ) async {
+      useViewSize(tester, const Size(800, 2000));
+      final layouts = _HomeLayouts.unanswered();
+      final lease = FakeSessionLease();
+      late final _TieredContainer container;
+      final scope = _UserSessionScope(
+        (userId) {
+          container
+            ..registerSingleton<SessionLease>(lease)
+            ..registerSingleton<HomeLayoutRepository>(
+              layouts,
+              dispose: (layouts) => (layouts as _HomeLayouts).close(),
+            )
+            ..registerSingleton<GameCollectionRepository>(_Collection())
+            ..registerSingleton<HouseholdRepository>(_Households())
+            ..registerSingleton<GameRepository>(_GameCache());
+        },
+        onDeactivate: () {
+          // As the real lease does: it ends as deactivate starts, before the
+          // user's services go.
+          lease.isLive = false;
+          return container.popUser();
+        },
+      );
+      final server = buildActiveServer(
+        FakeAuthRepository(initialSession: testAuthResponse()),
+        userSessionScope: scope,
+        gamesRemoteDataSource: _GamesRemote(const []),
+        householdRemoteDataSource: _Pool(),
+      );
+      container = _TieredContainer(server.container);
+      final app = AppBootstrapCubit(
+        platformBootstrap: FakePlatformBootstrap(
+          activeServerScope: FakeActiveServerScope(
+            ActiveServer(
+              serverId: server.serverId,
+              displayName: server.displayName,
+              identity: server.identity,
+              container: container,
+            ),
           ),
         ),
-      ),
-      hydratedStorageInitializer: (_) async {},
-    );
-    addTearDown(app.close);
-    await tester.pumpWidget(BgeApp(bootstrapCubit: app));
-    await app.initialize();
-    await tester.pumpAndSettle();
-    expect(find.byType(HomeScreen), findsOneWidget);
-    expect(find.byKey(StatsCard.headingKey), findsNothing);
+        hydratedStorageInitializer: (_) async {},
+      );
+      addTearDown(app.close);
+      await tester.pumpWidget(BgeApp(bootstrapCubit: app));
+      await app.initialize();
+      await tester.pumpAndSettle();
+      expect(find.byType(HomeScreen), findsOneWidget);
+      expect(find.byKey(StatsCard.headingKey), findsNothing);
 
-    await tester.tap(find.byIcon(Icons.menu));
-    await tester.pumpAndSettle();
-    // The same turn: the layout's word marks home to draw its sections, and
-    // the sign-out pops the scope before that frame.
-    layouts.answer(null);
-    await tester.tap(find.byKey(MenuDrawer.entryKey('sign_out')));
-    await tester.pumpAndSettle();
+      await tester.tap(find.byIcon(Icons.menu));
+      await tester.pumpAndSettle();
+      // The same turn: the layout's word marks home to draw its sections, and
+      // the sign-out pops the scope before that frame.
+      layouts.answer(word);
+      await tester.tap(find.byKey(MenuDrawer.entryKey('sign_out')));
+      await tester.pumpAndSettle();
 
-    expect(tester.takeException(), isNull);
-    expect(find.byType(HomeScreen), findsNothing);
-  });
+      expect(tester.takeException(), isNull);
+      expect(find.byType(HomeScreen), findsNothing);
+    });
+  }
 
   group('another user on the same server', () {
     const cover = NewestGamesSection.coverKey;
@@ -1602,6 +1638,40 @@ void main() {
       expect(find.byType(SomethingToPlaySection), findsNothing);
       expect(topOf(StatsCard), lessThan(topOf(NewestGamesSection)));
       expect((second.layouts! as _HomeLayouts).watches, greaterThan(0));
+    });
+
+    // Under one id, the worst case: only the session tells them apart.
+    testWidgets('another user on the same server gets their own added shelves '
+        '(#1481)', (tester) async {
+      const server = HomeShelfSource.serverRandom;
+      const recent = HomeShelfSource.collectionRecent;
+      final layout = HomeLayout([_shelf(server), _shelf(recent)]);
+      await signedInAsFirstUser(
+        tester,
+        withLayouts: true,
+        firstLayout: layout,
+        secondLayout: layout,
+      );
+      Finder shown(HomeShelfSource source, String game) => find.byKey(
+        AddedShelfSection.coverKey(_shelfId(source), game),
+      );
+      AddedShelfCubit cubitOf(HomeShelfSource source) => tester
+          .element(find.byKey(AddedShelfSection.headingKey(_shelfId(source))))
+          .read<AddedShelfCubit>();
+      expect(shown(server, 'first'), findsOneWidget);
+      expect(shown(recent, 'first-too'), findsOneWidget);
+      final old = [cubitOf(server), cubitOf(recent)];
+
+      switchToSecondUser();
+      await tester.pumpAndSettle();
+      await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+
+      for (final source in [server, recent]) {
+        expect(shown(source, 'first'), findsNothing);
+        expect(shown(source, 'second'), findsOneWidget);
+      }
+      expect(shown(recent, 'first-too'), findsNothing);
+      expect(old.map((cubit) => cubit.isClosed), everyElement(isTrue));
     });
 
     testWidgets("an open Customize screen never keeps the last user's "
@@ -2094,6 +2164,429 @@ void main() {
 
         expect(games.pageLimits, [10]);
         expect(pool.sizes, [10]);
+      });
+    });
+
+    group('shelves the user added (#1481)', () {
+      const server = HomeShelfSource.serverRandom;
+      const households = HomeShelfSource.householdsRandom;
+      const recent = HomeShelfSource.collectionRecent;
+
+      Finder shelf(HomeShelfSource source) =>
+          find.byKey(AddedShelfSection.headingKey(_shelfId(source)));
+      Finder cover(HomeShelfSource source, String game) =>
+          find.byKey(AddedShelfSection.coverKey(_shelfId(source), game));
+      String message(WidgetTester tester, HomeShelfSource source) => tester
+          .widget<Text>(
+            find.byKey(AddedShelfSection.messageKey(_shelfId(source))),
+          )
+          .data!;
+      AddedShelfCubit cubitOf(WidgetTester tester, HomeShelfSource source) =>
+          tester.element(shelf(source)).read<AddedShelfCubit>();
+
+      /// A layout with every built-in section hidden, and [shelves] shown.
+      HomeLayout only(List<HomeLayoutEntry> shelves) => HomeLayout([
+        for (final id in HomeSectionIds.defaultOrder)
+          HomeLayoutEntry(id, hidden: true),
+        ...shelves,
+      ]);
+
+      test('a session offers the sources it can read', () {
+        Set<HomeShelfSource> sourcesOf(
+          void Function(DependencyContainerImpl container) register,
+        ) {
+          final container = DependencyContainerImpl();
+          register(container);
+          return AddedShelfBuilder.sourcesOf(container);
+        }
+
+        expect(sourcesOf((_) {}), isEmpty);
+        expect(
+          sourcesOf(
+            (container) => container.registerSingleton<GamesRemoteDataSource>(
+              _GamesRemote(const []),
+            ),
+          ),
+          {server},
+        );
+        expect(
+          sourcesOf(
+            (container) =>
+                container.registerSingleton<HouseholdRemoteDataSource>(_Pool()),
+          ),
+          {households},
+        );
+        expect(
+          sourcesOf(
+            (container) => container
+                .registerSingleton<GameCollectionRepository>(_Collection()),
+          ),
+          {
+            recent,
+            HomeShelfSource.collectionRandom,
+            HomeShelfSource.collectionUnrated,
+            HomeShelfSource.collectionTopRated,
+          },
+        );
+      });
+
+      // The remotes outlive a user on native, so a shelf keyed on one would
+      // keep the last user's games.
+      test('a shelf is keyed on what the session has of its own, and alike '
+          'by each builder made in it', () {
+        final games = _GamesRemote(const []);
+        final pool = _Pool();
+        Key? keyFor({
+          GameCollectionRepository? collection,
+          GameRepository? cache,
+          GamesRemoteDataSource? remote,
+        }) {
+          final container = DependencyContainerImpl()
+            ..registerSingleton<HouseholdRemoteDataSource>(pool);
+          if (remote != null) {
+            container.registerSingleton<GamesRemoteDataSource>(remote);
+          }
+          if (collection != null) {
+            container.registerSingleton<GameCollectionRepository>(collection);
+          }
+          if (cache != null) container.registerSingleton<GameRepository>(cache);
+          return AddedShelfBuilder(
+            container,
+            connectivity: null,
+            gone: const Stream.empty(),
+            onOpen: null,
+          ).build(_shelf(households)).key;
+        }
+
+        final mine = _Collection();
+        final cache = _GameCache();
+        expect(
+          keyFor(collection: mine, cache: cache, remote: games),
+          keyFor(collection: mine, cache: _GameCache(), remote: games),
+        );
+        expect(
+          keyFor(collection: mine, cache: cache, remote: games),
+          isNot(keyFor(collection: _Collection(), cache: cache, remote: games)),
+        );
+        expect(
+          keyFor(cache: cache, remote: games),
+          isNot(keyFor(cache: _GameCache(), remote: games)),
+        );
+        expect(keyFor(remote: games), ObjectKey(games));
+        expect(keyFor(), ObjectKey(pool));
+      });
+
+      testWidgets('one of each source draws six, each asking for as many as it '
+          'shows', (tester) async {
+        final games = _GamesRemote([_game('a')]);
+        final pool = _Pool(sampled: ['pooled']);
+        await pumpHome(
+          tester,
+          games: games,
+          pool: pool,
+          collection: _Collection(['mine']),
+          homeLayouts: _HomeLayouts(
+            only([
+              for (final source in HomeShelfSource.values)
+                _shelf(source, count: source == households ? 20 : 15),
+            ]),
+          ),
+        );
+
+        expect(find.byType(AddedShelfSection), findsNWidgets(6));
+        expect(games.randomSizes, [15]);
+        expect(pool.sizes, [20]);
+        expect(cover(server, 'a'), findsOneWidget);
+        expect(cover(households, 'pooled'), findsOneWidget);
+        for (final source in [
+          recent,
+          HomeShelfSource.collectionRandom,
+          HomeShelfSource.collectionUnrated,
+        ]) {
+          expect(cover(source, 'mine'), findsOneWidget);
+        }
+        expect(
+          message(tester, HomeShelfSource.collectionTopRated),
+          "You haven't rated any games yet.",
+        );
+        expect(find.text('Random from my households'), findsOneWidget);
+      });
+
+      testWidgets('shelves of one source share a read, on entry and when the '
+          'connection comes back', (tester) async {
+        final games = _GamesRemote([for (var n = 0; n < 60; n++) _game('g$n')]);
+        final pool = _Pool(sampled: ['pooled']);
+        final connectivity = _Connectivity(ConnectivityState.online);
+        games.holdRandom = Future.error(StateError('down'))..ignore();
+        await pumpHome(
+          tester,
+          games: games,
+          pool: pool,
+          connectivity: connectivity,
+          homeLayouts: _HomeLayouts(
+            only([
+              for (var n = 0; n < 4; n++)
+                _shelf(server, id: '${_shelfId(server)}_$n', count: 10),
+              for (var n = 0; n < 2; n++)
+                _shelf(households, id: '${_shelfId(households)}_$n'),
+            ]),
+          ),
+        );
+        expect(games.randomSizes, [40]);
+        expect(pool.sizes, [10]);
+
+        games.holdRandom = null;
+        connectivity
+          ..change(ConnectivityState.offline)
+          ..change(ConnectivityState.online);
+        await tester.pumpAndSettle();
+
+        expect(games.randomSizes, [40, 40]);
+        expect(find.text("Couldn't load these games."), findsNothing);
+      });
+
+      testWidgets('offline, the collection ones draw and the others ask '
+          'nothing until the connection comes back', (tester) async {
+        final games = _GamesRemote([_game('a')]);
+        final connectivity = _Connectivity(ConnectivityState.offline);
+        await pumpHome(
+          tester,
+          games: games,
+          collection: _Collection(['mine']),
+          connectivity: connectivity,
+          homeLayouts: _HomeLayouts(only([_shelf(server), _shelf(recent)])),
+        );
+
+        expect(cover(recent, 'mine'), findsOneWidget);
+        expect(message(tester, server), "Couldn't load these games.");
+        expect(games.randomReads, 0);
+
+        connectivity.change(ConnectivityState.online);
+        await tester.pumpAndSettle();
+        expect(cover(server, 'a'), findsOneWidget);
+      });
+
+      testWidgets('a hidden one reads nothing', (tester) async {
+        final games = _GamesRemote([_game('a')]);
+        final pool = _Pool(sampled: ['pooled']);
+        final collection = _Collection(['mine']);
+        await pumpHome(
+          tester,
+          games: games,
+          pool: pool,
+          collection: collection,
+          homeLayouts: _HomeLayouts(
+            only([
+              for (final source in HomeShelfSource.values)
+                _shelf(source, hidden: true),
+            ]),
+          ),
+        );
+
+        expect(find.byType(AddedShelfSection), findsNothing);
+        expect(games.randomReads, 0);
+        expect(pool.reads, 0);
+        expect(collection.watches, 0);
+        expect(find.text('Your home page is empty'), findsOneWidget);
+      });
+
+      testWidgets('an empty collection is not called empty until a sync has '
+          'landed, for each mount of the shelf', (tester) async {
+        final hydration = GameCollectionHydrationStatus()..started();
+        addTearDown(hydration.close);
+        final layouts = _HomeLayouts(only([_shelf(recent)]));
+        await pumpHome(
+          tester,
+          collection: _Collection(),
+          collectionHydration: hydration,
+          homeLayouts: layouts,
+        );
+        const notSynced = "Your collection hasn't synced to this device yet.";
+        expect(message(tester, recent), notSynced);
+
+        // Another count is another cubit, and shown again another mount: each
+        // needs a watch of its own.
+        layouts.answer(only([_shelf(recent, count: 20)]));
+        await tester.pumpAndSettle();
+        layouts.answer(only([_shelf(recent, hidden: true)]));
+        await tester.pumpAndSettle();
+        expect(shelf(recent), findsNothing);
+        layouts.answer(only([_shelf(recent)]));
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        expect(message(tester, recent), notSynced);
+
+        hydration.finished(CollectionHydrateOutcome.complete);
+        await tester.pumpAndSettle();
+        expect(message(tester, recent), 'Your collection is empty.');
+      });
+
+      testWidgets('a cover opens the quick look, and a game found gone there '
+          'comes down from every shelf', (tester) async {
+        final games = _GamesRemote([_game('a'), _game('b')])..gone.add('a');
+        await pumpHome(
+          tester,
+          games: games,
+          collection: _Collection(['a', 'b']),
+          homeLayouts: _HomeLayouts(only([_shelf(server), _shelf(recent)])),
+        );
+
+        await tester.tap(cover(server, 'a'));
+        await tester.pumpAndSettle();
+
+        expect(find.byType(GameQuickLook), findsOneWidget);
+        expect(cover(server, 'a'), findsNothing);
+        expect(cover(recent, 'a'), findsNothing);
+        expect(cover(server, 'b'), findsOneWidget);
+        expect(cover(recent, 'b'), findsOneWidget);
+      });
+
+      testWidgets('with no games remote, a households shelf draws, and its '
+          'covers open nothing', (tester) async {
+        final layouts = _HomeLayouts(HomeLayout([_shelf(households)]));
+        await pumpHome(
+          tester,
+          pool: _Pool(sampled: ['pooled']),
+          homeLayouts: layouts,
+        );
+
+        expect(cover(households, 'pooled'), findsOneWidget);
+        expect(
+          tester.widget<BgeCoverTile>(cover(households, 'pooled')).onTap,
+          isNull,
+        );
+      });
+
+      testWidgets('a session that can draw no section, and could add a shelf, '
+          'is offered Customize', (tester) async {
+        final layouts = _HomeLayouts();
+        await pumpHome(
+          tester,
+          pool: _Pool(sampled: ['pooled']),
+          homeLayouts: layouts,
+        );
+        expect(find.text(welcome), findsOneWidget);
+
+        await press(tester, find.byKey(HomeScreen.customizeButtonKey));
+
+        expect(find.byKey(HomeCustomizeScreen.addShelfKey), findsOneWidget);
+      });
+
+      testWidgets('added on the Customize screen, it is on Home, and edited '
+          'there it reads what it now shows', (tester) async {
+        final games = _GamesRemote([_game('a')]);
+        final pool = _Pool(sampled: ['pooled']);
+        final layouts = _HomeLayouts();
+        await pumpHome(tester, games: games, pool: pool, homeLayouts: layouts);
+        await press(tester, find.byKey(HomeScreen.customizeButtonKey));
+
+        await tester.tap(find.byKey(HomeCustomizeScreen.addShelfKey));
+        await tester.pumpAndSettle();
+        // Named for a new shelf, and offering what the session can read.
+        expect(find.text('Add'), findsOneWidget);
+        await tester.tap(find.byKey(ShelfFormKeys.source));
+        await tester.pumpAndSettle();
+        expect(find.byType(MenuItemButton), findsNWidgets(2));
+        await tester.tap(
+          find.descendant(
+            of: find.byType(MenuItemButton),
+            matching: find.text('Random from my households'),
+          ),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(ShelfFormKeys.submit));
+        await tester.pumpAndSettle();
+
+        final entries = layouts.stored!.entries;
+        expect(entries.take(2), const [
+          HomeLayoutEntry(newest),
+          HomeLayoutEntry(toPlay),
+        ]);
+        final added = entries.last;
+        expect(
+          added.id,
+          matches(RegExp(r'^core\.[a-z][a-z0-9_-]*$')),
+        );
+        expect(
+          HomeShelfSettings.parse(added.settings),
+          const HomeShelfSettings(source: households),
+        );
+        expect(find.text('Random from my households added'), findsOneWidget);
+
+        await press(
+          tester,
+          find.byKey(
+            HomeCustomizeScreen.buttonKey(
+              added.id,
+              HomeCustomizeButton.settings,
+            ),
+          ),
+        );
+        expect(find.byKey(ShelfFormKeys.source), findsOneWidget);
+        await tester.enterText(find.byKey(ShelfFormKeys.title), 'Ours');
+        await tester.tap(find.byKey(ShelfFormKeys.submit));
+        await tester.pumpAndSettle();
+        expect(find.text('Ours updated'), findsOneWidget);
+
+        routerOf(tester).pop();
+        await tester.pumpAndSettle();
+        expect(find.byType(AddedShelfSection), findsOneWidget);
+        expect(find.text('Ours'), findsOneWidget);
+        expect(
+          find.byKey(AddedShelfSection.coverKey(added.id, 'pooled')),
+          findsOneWidget,
+        );
+      });
+
+      testWidgets('one whose source the session cannot read is named under Not '
+          'available, and not drawn', (tester) async {
+        await pumpHome(
+          tester,
+          games: _GamesRemote([_game('a')]),
+          homeLayouts: _HomeLayouts(HomeLayout([_shelf(recent)])),
+        );
+        expect(find.byType(AddedShelfSection), findsNothing);
+        expect(find.byType(NewestGamesSection), findsOneWidget);
+
+        await press(tester, find.byKey(HomeScreen.customizeButtonKey));
+
+        expect(find.text('Not available'), findsOneWidget);
+        expect(find.text('Recently added to my collection'), findsOneWidget);
+      });
+
+      testWidgets("Home's route built again in one session keeps every "
+          "shelf's cubit and reads nothing", (tester) async {
+        final games = _GamesRemote([_game('a')]);
+        final pool = _Pool(sampled: ['pooled']);
+        final collection = _Collection(['mine']);
+        await pumpHome(
+          tester,
+          games: games,
+          pool: pool,
+          collection: collection,
+          homeLayouts: _HomeLayouts(only(_oneOfEach)),
+        );
+        HomeLayoutView view() =>
+            tester.widget<HomeLayoutView>(find.byType(HomeLayoutView));
+        final built = view().buildSection;
+        final cubits = [
+          for (final source in HomeShelfSource.values) cubitOf(tester, source),
+        ];
+        final watches = collection.watches;
+
+        // A page over Home and back: the router builds Home's again.
+        unawaited(routerOf(tester).push<void>(AppRoutes.homeCustomize));
+        await tester.pumpAndSettle();
+        routerOf(tester).pop();
+        await tester.pumpAndSettle();
+
+        expect(view().buildSection, isNot(same(built)));
+        expect([
+          for (final source in HomeShelfSource.values) cubitOf(tester, source),
+        ], cubits);
+        expect(games.randomReads, 1);
+        expect(pool.reads, 1);
+        expect(collection.watches, watches);
       });
     });
 

@@ -12,6 +12,7 @@ import 'package:app_shell/src/deep_links/deep_link_failure.dart';
 import 'package:app_shell/src/deep_links/deep_link_handler.dart';
 import 'package:app_shell/src/deep_links/deep_link_normalizer.dart';
 import 'package:app_shell/src/deep_links/pending_deep_link_holder.dart';
+import 'package:app_shell/src/home/added_shelf_builder.dart';
 import 'package:app_shell/src/home/home_layout_view.dart';
 import 'package:app_shell/src/home/home_section_access.dart';
 import 'package:app_shell/src/home/home_section_ids.dart';
@@ -1436,6 +1437,7 @@ class _BgeAppState extends State<BgeApp> {
     Widget Function({required bool canConnect, required int count})?
     newestGames;
     Widget Function({required int count})? somethingToPlay;
+    AddedShelfBuilder? addedShelves;
 
     /// [built], or what [build] makes while the session lasts.
     T? once<T>(T? built, T Function() build) =>
@@ -1466,13 +1468,18 @@ class _BgeAppState extends State<BgeApp> {
               somethingToPlay,
               () => _buildSomethingToPlay(container),
             ))?.call(count: _shelfCount(entry)),
+            final id when HomeSectionIds.isAddedShelf(id) =>
+              (addedShelves = once(
+                addedShelves,
+                () => _buildAddedShelves(container),
+              ))?.build(entry),
             _ => null,
           } ??
           const SizedBox.shrink(),
       notice: notice,
       // A push, so Back returns to Home. Offered, as the route and the
       // Settings entry are ([_homeCustomizeDeps]), only when there is a
-      // section to arrange.
+      // section to arrange or something a shelf could be added to show.
       onCustomize: sections.isEmpty
           ? null
           : () => unawaited(context.push<void>(AppRoutes.homeCustomize)),
@@ -1647,6 +1654,17 @@ class _BgeAppState extends State<BgeApp> {
       onOpen: openQuickLook,
     );
   }
+
+  /// Home's shelves that the user added (#1481), for [container]'s session. A
+  /// cover opens the game's quick look where there is a
+  /// [GamesRemoteDataSource] to read it from: see [_openQuickLook].
+  AddedShelfBuilder _buildAddedShelves(DependencyContainer container) =>
+      AddedShelfBuilder(
+        container,
+        connectivity: _rootConnectivity(),
+        gone: _gamesFoundGone.stream,
+        onOpen: _canBrowseGames(container) ? _openQuickLook(container) : null,
+      );
 
   /// How many games the shelf [entry] places shows (#1480).
   static int _shelfCount(HomeLayoutEntry entry) =>
@@ -3058,8 +3076,9 @@ class _BgeAppState extends State<BgeApp> {
       : null;
 
   /// The Home sections [container]'s session may draw (#1369), each under
-  /// the gate it has always stood on. Home and the Customize screen both
-  /// read it, so the screen offers what Home can draw.
+  /// the gate it has always stood on, and what a shelf the user added may
+  /// show (#1481). Home and the Customize screen both read it, so the screen
+  /// offers what Home can draw.
   static HomeSectionAccess _homeSectionAccess(DependencyContainer container) =>
       HomeSectionAccess({
         if (_canReadEvents(container)) HomeSectionIds.upcomingEvents,
@@ -3068,10 +3087,11 @@ class _BgeAppState extends State<BgeApp> {
           HomeSectionIds.newestGames,
           HomeSectionIds.somethingToPlay,
         ],
-      });
+      }, shelfSources: AddedShelfBuilder.sourcesOf(container));
 
   /// A Home section's name on the Customize screen (#1369): the heading
-  /// the section itself shows. Null for an id this app doesn't know.
+  /// the section itself shows. Null for an id this app doesn't know, and for
+  /// an added shelf whose settings name nothing it can show.
   static String? _homeSectionLabel(
     BuildContext context,
     HomeLayoutEntry entry,
@@ -3088,15 +3108,20 @@ class _BgeAppState extends State<BgeApp> {
     HomeSectionIds.somethingToPlay => GameCatalogLocalizations.of(
       context,
     ).catalogSomethingToPlayHeading,
+    final id when HomeSectionIds.isAddedShelf(id) => addedShelfName(
+      GameCatalogLocalizations.of(context),
+      HomeShelfSettings.parse(entry.settings),
+    ),
     _ => null,
   };
 
   /// Whether a Home section has settings on the Customize screen (#1480): the
-  /// shelves of games do, how many they show.
+  /// shelves of games do, how many they show and, for one the user added,
+  /// what (#1481).
   static bool _homeSectionHasSettings(HomeLayoutEntry entry) =>
       switch (entry.id) {
         HomeSectionIds.newestGames || HomeSectionIds.somethingToPlay => true,
-        _ => false,
+        final id => HomeSectionIds.isAddedShelf(id),
       };
 
   /// Opens one game from a catalog screen (#42). A push, so leaving the
@@ -4939,9 +4964,10 @@ class _BgeAppState extends State<BgeApp> {
 
   /// What the Customize home page screen (#1369) needs, or null when it
   /// cannot be offered: no active server, no user session keeping a home
-  /// layout, or no section the session can draw, which would leave the
-  /// screen nothing to arrange. One check for the Settings entry and the
-  /// route, so the entry is never offered for a route that would fall back.
+  /// layout, or no section the session can draw and nothing a shelf could be
+  /// added to show, which would leave the screen nothing to arrange or add.
+  /// One check for the Settings entry and the route, so the entry is never
+  /// offered for a route that would fall back.
   /// Home's Customize stands on the same two session checks.
   ({ActiveServer active, HomeLayoutRepository layouts})? _homeCustomizeDeps() {
     final active = widget.bootstrapCubit.activeServerScope?.active;
@@ -4962,17 +4988,28 @@ class _BgeAppState extends State<BgeApp> {
     final deps = _homeCustomizeDeps();
     if (deps == null) return null;
     final container = deps.active.container;
+    final access = _homeSectionAccess(container);
+    final sources = access.shelfSources;
     return HomeCustomizeScreen(
       key: ValueKey((deps.active, _sessionLease(container))),
       repository: deps.layouts,
       known: HomeSectionIds.defaultOrder,
-      access: _homeSectionAccess(container),
+      access: access,
       labelOf: _homeSectionLabel,
       hasSettings: _homeSectionHasSettings,
       openSettings: (context, entry) => showShelfForm(
         context,
         settings: HomeShelfSettings.parse(entry.settings),
+        sources: HomeSectionIds.isAddedShelf(entry.id) ? sources : const {},
       ),
+      addShelf: sources.isEmpty
+          ? null
+          : (context) => showShelfForm(
+              context,
+              settings: const HomeShelfSettings(),
+              sources: sources,
+              adding: true,
+            ),
     );
   }
 
