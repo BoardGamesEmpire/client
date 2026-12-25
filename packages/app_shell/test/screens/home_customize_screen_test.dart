@@ -21,6 +21,42 @@ const _pluginY = 'plugin.y.news';
 
 final HomeSectionAccess _all = HomeSectionAccess(_known.toSet());
 
+/// The ids of shelves the user added (#1481), in layouts and as minted.
+final List<String> _shelves = [
+  for (var i = 0; i < 12; i++) '${HomeSectionIds.addedShelfPrefix}$i',
+];
+final String _shelfA = _shelves[0];
+final String _shelfB = _shelves[1];
+final String _shelfC = _shelves[2];
+final String _minted = _shelves.last;
+
+/// [_all], for a session that can add shelves of random games.
+final HomeSectionAccess _withShelves = HomeSectionAccess(
+  _known.toSet(),
+  shelfSources: const {
+    HomeShelfSource.serverRandom,
+    HomeShelfSource.collectionRandom,
+  },
+);
+
+const String _random = '{"count":10,"shows":"server_random"}';
+
+/// An added shelf of random games, called [title] if it has one.
+HomeLayoutEntry _shelf(String id, {String? title, bool hidden = false}) =>
+    HomeLayoutEntry(
+      id,
+      hidden: hidden,
+      settings: HomeShelfSettings(
+        source: HomeShelfSource.serverRandom,
+        title: title,
+      ).writeOver(null),
+    );
+
+/// The four built-in sections, shown.
+final List<HomeLayoutEntry> _builtIn = [
+  for (final id in _known) HomeLayoutEntry(id),
+];
+
 const Map<String, String> _labels = {
   _events: 'Events',
   _stats: 'Stats',
@@ -29,20 +65,44 @@ const Map<String, String> _labels = {
 };
 
 String? _labelOf(BuildContext context, HomeLayoutEntry entry) =>
-    _labels[entry.id];
+    _labels[entry.id] ?? _shelfLabel(HomeShelfSettings.parse(entry.settings));
+
+String? _shelfLabel(HomeShelfSettings settings) => switch (settings.source) {
+  null => null,
+  final source => settings.title ?? _sourceLabels[source] ?? source.wire,
+};
+
+const Map<HomeShelfSource, String> _sourceLabels = {
+  HomeShelfSource.serverRandom: 'Random games',
+  HomeShelfSource.collectionRandom: 'Random from mine',
+};
 
 bool _hasSettings(HomeLayoutEntry entry) =>
-    entry.id == _newest || entry.id == _toPlay;
+    entry.id == _newest ||
+    entry.id == _toPlay ||
+    HomeSectionIds.isAddedShelf(entry.id);
 
 /// Stands in for the shelf settings form: a pop-up holding focus, which the
 /// test closes with an answer.
 class _Forms {
   /// The entries a form was opened for.
   final List<HomeLayoutEntry> opened = [];
+
+  /// How many times the form for a new shelf was opened.
+  int added = 0;
   late BuildContext _popup;
 
   Future<HomeShelfSettings?> open(BuildContext context, HomeLayoutEntry entry) {
     opened.add(entry);
+    return _show(context);
+  }
+
+  Future<HomeShelfSettings?> add(BuildContext context) {
+    added++;
+    return _show(context);
+  }
+
+  Future<HomeShelfSettings?> _show(BuildContext context) {
     return showBgePopup<HomeShelfSettings>(
       context,
       semanticLabel: 'Form',
@@ -136,6 +196,7 @@ Widget _screen(
   HomeLayoutRepository repository, {
   HomeSectionAccess? access,
   _Forms? forms,
+  bool canAdd = false,
 }) => HomeCustomizeScreen(
   repository: repository,
   known: _known,
@@ -143,6 +204,8 @@ Widget _screen(
   labelOf: _labelOf,
   hasSettings: _hasSettings,
   openSettings: (forms ?? _Forms()).open,
+  addShelf: canAdd ? (forms ?? _Forms()).add : null,
+  newShelfId: () => _minted,
 );
 
 Widget _app(Widget home, {ThemeData? theme}) => MaterialApp(
@@ -160,11 +223,14 @@ Future<_FakeHomeLayouts> _pump(
   HomeSectionAccess? access,
   _FakeHomeLayouts? fake,
   _Forms? forms,
+  bool canAdd = false,
 }) async {
   final layouts = fake ?? _FakeHomeLayouts();
   addTearDown(layouts.close);
   useViewSize(tester, const Size(400, 1600));
-  await tester.pumpWidget(_app(_screen(layouts, access: access, forms: forms)));
+  await tester.pumpWidget(
+    _app(_screen(layouts, access: access, forms: forms, canAdd: canAdd)),
+  );
   if (emit) {
     layouts.emit(stored);
     await tester.pump();
@@ -189,11 +255,15 @@ Future<void> _press(WidgetTester tester, Key key) async {
   await tester.pump();
 }
 
-Future<void> _pressUseDefault(WidgetTester tester) async {
+Future<void> _pressUseDefault(WidgetTester tester) =>
+    _pressText(tester, HomeCustomizeScreen.useDefaultKey);
+
+/// As [_press], for a button named by its text.
+Future<void> _pressText(WidgetTester tester, Key key) async {
   Focus.of(
     tester.element(
       find.descendant(
-        of: find.byKey(HomeCustomizeScreen.useDefaultKey),
+        of: find.byKey(key),
         matching: find.byType(Text),
       ),
     ),
@@ -234,7 +304,7 @@ List<String> _group(WidgetTester tester, String heading) {
       ? tester.getRect(find.text(headings[next])).top
       : double.infinity;
   final rows = <(double, String)>[];
-  for (final id in [..._known, _pluginX, _pluginY]) {
+  for (final id in [..._known, _pluginX, _pluginY, ..._shelves]) {
     final finder = find.byKey(HomeCustomizeScreen.rowKey(id));
     if (finder.evaluate().isEmpty) continue;
     final y = tester.getRect(finder).top;
@@ -1304,6 +1374,820 @@ void main() {
     });
   });
 
+  group('shelves the user adds (#1481)', () {
+    const addKey = HomeCustomizeScreen.addShelfKey;
+    const useDefaultKey = HomeCustomizeScreen.useDefaultKey;
+    const settings = HomeCustomizeButton.settings;
+    const remove = HomeCustomizeButton.remove;
+    const randomGames = HomeShelfSettings(source: HomeShelfSource.serverRandom);
+    const limit = 'You can add up to 10 shelves. Remove one to add another.';
+
+    /// The screen for a session that can add shelves, over [stored].
+    Future<(_FakeHomeLayouts, _Forms)> pump(
+      WidgetTester tester, {
+      List<HomeLayoutEntry>? stored,
+      _FakeHomeLayouts? fake,
+      HomeSectionAccess? access,
+      bool canAdd = true,
+    }) async {
+      final forms = _Forms();
+      final layouts = await _pump(
+        tester,
+        stored: stored == null ? null : HomeLayout(stored),
+        fake: fake,
+        access: access ?? _withShelves,
+        forms: forms,
+        canAdd: canAdd,
+      );
+      return (layouts, forms);
+    }
+
+    Future<void> openAddForm(WidgetTester tester) async {
+      await _pressText(tester, addKey);
+      await tester.pumpAndSettle();
+      expect(find.text('In the form'), findsOneWidget);
+    }
+
+    /// The name the row of the section [id] shows.
+    String nameOf(WidgetTester tester, String id) => tester
+        .widget<Text>(
+          find
+              .descendant(
+                of: find.byKey(HomeCustomizeScreen.rowKey(id)),
+                matching: find.byType(Text),
+              )
+              .first,
+        )
+        .data!;
+
+    List<HomeLayoutEntry> tenShelves({bool lastHidden = false}) => [
+      ..._builtIn,
+      for (var i = 0; i < 10; i++)
+        _shelf(_shelves[i], title: 'Shelf $i', hidden: lastHidden && i == 9),
+    ];
+
+    testWidgets('with nothing a shelf could show, there is no Add a shelf', (
+      tester,
+    ) async {
+      await pump(tester, access: _all, canAdd: false);
+
+      expect(find.byKey(addKey), findsNothing);
+      expect(find.byKey(useDefaultKey), findsOneWidget);
+    });
+
+    testWidgets('adding, on the default: the built-in sections are written '
+        'first, then the shelf, shown; it says so and focuses its settings', (
+      tester,
+    ) async {
+      final (layouts, forms) = await pump(tester);
+
+      await openAddForm(tester);
+      await forms.close(tester, randomGames);
+
+      expect(layouts.writes.single.entries, [
+        ..._builtIn,
+        HomeLayoutEntry(_minted, settings: _random),
+      ]);
+      expect(_group(tester, 'On your home page'), [..._known, _minted]);
+      expect(_status(tester), 'Random games added');
+      expect(_hasFocus(tester, _button(_minted, settings)), isTrue);
+      expect(find.text("You've customized your home page"), findsOneWidget);
+    });
+
+    testWidgets('adding to a saved layout puts the shelf after everything in '
+        'it', (tester) async {
+      final stored = [
+        const HomeLayoutEntry(_toPlay, settings: '{"count":5}'),
+        const HomeLayoutEntry(_stats, hidden: true),
+        const HomeLayoutEntry(_newest),
+        const HomeLayoutEntry(_events),
+        const HomeLayoutEntry(_pluginX),
+      ];
+      final (layouts, forms) = await pump(tester, stored: stored);
+
+      await openAddForm(tester);
+      await forms.close(tester, randomGames);
+
+      expect(layouts.writes.single.entries, [
+        ...stored,
+        HomeLayoutEntry(_minted, settings: _random),
+      ]);
+    });
+
+    testWidgets('dismissing the form writes and says nothing, and gives focus '
+        'back', (tester) async {
+      final (layouts, forms) = await pump(tester);
+      await _press(tester, _button(_events, HomeCustomizeButton.moveUp));
+      expect(_status(tester), isNotEmpty);
+
+      // By a tap, which gives the button no focus for the framework to give
+      // back.
+      await tester.tap(find.byKey(addKey));
+      await tester.pumpAndSettle();
+      await forms.close(tester);
+
+      expect(layouts.writes, isEmpty);
+      expect(_status(tester), isEmpty);
+      expect(_hasFocus(tester, addKey), isTrue);
+    });
+
+    testWidgets('two presses in one frame open one form', (tester) async {
+      final (_, forms) = await pump(tester);
+      final button = tester.widget<OutlinedButton>(find.byKey(addKey));
+
+      button.onPressed!();
+      button.onPressed!();
+      await tester.pumpAndSettle();
+
+      expect(forms.added, 1);
+    });
+
+    testWidgets('with 10 added, one hidden, Add a shelf opens nothing and says '
+        'the limit; with one removed it opens', (tester) async {
+      final (layouts, forms) = await pump(
+        tester,
+        stored: tenShelves(lastHidden: true),
+      );
+
+      await _pressText(tester, addKey);
+      await tester.pumpAndSettle();
+      expect(forms.added, 0);
+      expect(layouts.writes, isEmpty);
+      expect(_status(tester), limit);
+      expect(_hasFocus(tester, addKey), isTrue);
+      expect(
+        tester.widget<OutlinedButton>(find.byKey(addKey)).enabled,
+        isTrue,
+      );
+
+      await _press(tester, _button(_shelfA, remove));
+      await openAddForm(tester);
+      expect(forms.added, 1);
+    });
+
+    testWidgets('another writer adding the tenth while the form is open: '
+        'saving adds nothing and says the limit', (tester) async {
+      final (layouts, forms) = await pump(
+        tester,
+        stored: tenShelves().take(13).toList(),
+      );
+
+      await openAddForm(tester);
+      layouts.emit(HomeLayout(tenShelves()));
+      await tester.pump();
+      await forms.close(tester, randomGames);
+
+      expect(layouts.writes, isEmpty);
+      expect(_status(tester), limit);
+      expect(_hasFocus(tester, addKey), isTrue);
+    });
+
+    testWidgets('a shelf whose source went while the form was open is not '
+        'added, and the screen says so', (tester) async {
+      final (layouts, forms) = await pump(tester);
+
+      await openAddForm(tester);
+      await tester.pumpWidget(
+        _app(_screen(layouts, forms: forms, access: _all)),
+      );
+      await forms.close(tester, randomGames);
+
+      expect(layouts.writes, isEmpty);
+      expect(_status(tester), "That change wasn't saved.");
+      expect(_hasFocus(tester, useDefaultKey), isTrue);
+    });
+
+    testWidgets('editing a shelf to a source that went while the form was open '
+        'writes nothing, says so, and keeps focus on its settings', (
+      tester,
+    ) async {
+      final (layouts, forms) = await pump(
+        tester,
+        stored: [..._builtIn, _shelf(_shelfA)],
+      );
+
+      await _press(tester, _button(_shelfA, settings));
+      await tester.pumpAndSettle();
+      expect(find.text('In the form'), findsOneWidget);
+
+      final onlyServerRandom = HomeSectionAccess(
+        _known.toSet(),
+        shelfSources: const {HomeShelfSource.serverRandom},
+      );
+      await tester.pumpWidget(
+        _app(
+          _screen(
+            layouts,
+            forms: forms,
+            access: onlyServerRandom,
+            canAdd: true,
+          ),
+        ),
+      );
+      await forms.close(
+        tester,
+        const HomeShelfSettings(source: HomeShelfSource.collectionRandom),
+      );
+
+      expect(layouts.writes, isEmpty);
+      expect(_status(tester), "That change wasn't saved.");
+      expect(
+        _hasFocus(tester, _button(_shelfA, HomeCustomizeButton.settings)),
+        isTrue,
+      );
+    });
+
+    testWidgets("another user's store swapped in while the add form is open "
+        'gets no write from it', (tester) async {
+      final (first, forms) = await pump(tester);
+      final second = _FakeHomeLayouts();
+      addTearDown(second.close);
+
+      await openAddForm(tester);
+      await tester.pumpWidget(
+        _app(
+          _screen(second, forms: forms, access: _withShelves, canAdd: true),
+        ),
+      );
+      second.emit(null);
+      await tester.pump();
+      await forms.close(tester, randomGames);
+
+      expect(first.writes, isEmpty);
+      expect(second.writes, isEmpty);
+      expect(_status(tester), isEmpty);
+    });
+
+    testWidgets('leaving with the add form open writes nothing', (
+      tester,
+    ) async {
+      final (layouts, forms) = await pump(tester);
+
+      await openAddForm(tester);
+      await tester.pumpWidget(_app(const Scaffold(body: Text('Home'))));
+      await forms.close(tester, randomGames);
+
+      expect(layouts.writes, isEmpty);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('an add that fails takes the shelf away again, and says it '
+        "wasn't saved", (tester) async {
+      final (layouts, forms) = await pump(
+        tester,
+        fake: _FakeHomeLayouts()..failNext = true,
+      );
+
+      await openAddForm(tester);
+      await forms.close(tester, randomGames);
+
+      expect(layouts.writes, hasLength(1));
+      expect(_group(tester, 'On your home page'), _known);
+      expect(_status(tester), "That change wasn't saved.");
+      expect(_hasFocus(tester, useDefaultKey), isTrue);
+    });
+
+    testWidgets('added rows, shown and hidden, have Settings and Remove; '
+        'built-in ones have no Remove', (tester) async {
+      await pump(
+        tester,
+        stored: [
+          const HomeLayoutEntry(_events),
+          const HomeLayoutEntry(_stats, hidden: true),
+          const HomeLayoutEntry(_newest, hidden: true),
+          const HomeLayoutEntry(_toPlay),
+          _shelf(_shelfA),
+          _shelf(_shelfB, title: 'Mine', hidden: true),
+        ],
+      );
+
+      expect(_group(tester, 'On your home page'), [_events, _toPlay, _shelfA]);
+      expect(_group(tester, 'Hidden'), [_stats, _newest, _shelfB]);
+      for (final id in [_shelfA, _shelfB]) {
+        expect(find.byKey(_button(id, settings)), findsOneWidget);
+        expect(find.byKey(_button(id, remove)), findsOneWidget);
+      }
+      for (final id in _known) {
+        expect(find.byKey(_button(id, remove)), findsNothing);
+      }
+    });
+
+    group('Remove hands focus', () {
+      /// Every built-in section but [keep] in the group the shelf isn't in.
+      List<HomeLayoutEntry> onlyNeighbour(
+        List<HomeLayoutEntry> group, {
+        required bool hidden,
+      }) => [
+        ...group,
+        for (final id in _known)
+          if (!group.any((entry) => entry.id == id))
+            HomeLayoutEntry(id, hidden: !hidden),
+      ];
+
+      for (final hidden in [false, true]) {
+        final where = hidden ? 'Hidden' : 'On your home page';
+
+        testWidgets('to the next row under $where: its Settings', (
+          tester,
+        ) async {
+          final (layouts, _) = await pump(
+            tester,
+            stored: onlyNeighbour([
+              HomeLayoutEntry(_stats, hidden: hidden),
+              _shelf(_shelfA, title: 'A', hidden: hidden),
+              _shelf(_shelfB, title: 'B', hidden: hidden),
+            ], hidden: hidden),
+          );
+
+          await _press(tester, _button(_shelfA, remove));
+
+          expect(_group(tester, where), [_stats, _shelfB]);
+          expect(
+            layouts.writes.single.entries.map((entry) => entry.id),
+            isNot(contains(_shelfA)),
+          );
+          expect(_status(tester), 'A removed');
+          expect(_hasFocus(tester, _button(_shelfB, settings)), isTrue);
+        });
+
+        testWidgets('to the row before, under $where, from the last one', (
+          tester,
+        ) async {
+          await pump(
+            tester,
+            stored: onlyNeighbour([
+              _shelf(_shelfA, title: 'A', hidden: hidden),
+              _shelf(_shelfB, title: 'B', hidden: hidden),
+            ], hidden: hidden),
+          );
+
+          await _press(tester, _button(_shelfB, remove));
+
+          expect(_hasFocus(tester, _button(_shelfA, settings)), isTrue);
+        });
+
+        testWidgets('under $where, to a row with no Settings: its '
+            '${hidden ? 'Add' : 'Hide'}', (tester) async {
+          await pump(
+            tester,
+            stored: onlyNeighbour([
+              HomeLayoutEntry(_stats, hidden: hidden),
+              _shelf(_shelfA, hidden: hidden),
+            ], hidden: hidden),
+          );
+
+          await _press(tester, _button(_shelfA, remove));
+
+          expect(_group(tester, where), [_stats]);
+          expect(
+            _hasFocus(
+              tester,
+              _button(
+                _stats,
+                hidden ? HomeCustomizeButton.add : HomeCustomizeButton.hide,
+              ),
+            ),
+            isTrue,
+          );
+        });
+
+        for (final canAdd in [true, false]) {
+          testWidgets('from the only row under $where to '
+              '${canAdd ? 'Add a shelf' : 'Use the default'}', (tester) async {
+            await pump(
+              tester,
+              stored: onlyNeighbour([
+                _shelf(_shelfA, hidden: hidden),
+              ], hidden: hidden),
+              canAdd: canAdd,
+            );
+            expect(_group(tester, where), [_shelfA]);
+
+            await _press(tester, _button(_shelfA, remove));
+            await tester.pumpAndSettle();
+
+            expect(find.text(where), findsNothing);
+            expect(
+              _hasFocus(tester, canAdd ? addKey : useDefaultKey),
+              isTrue,
+            );
+          });
+        }
+      }
+    });
+
+    testWidgets('a shelf whose source this version does not know is under Not '
+        'available with Remove alone, which keeps its focus rule', (
+      tester,
+    ) async {
+      final newer = HomeLayoutEntry(
+        _shelfA,
+        settings: '{"shows":"wishlist","title":"Wishes"}',
+      );
+      final (layouts, _) = await pump(
+        tester,
+        stored: [
+          ..._builtIn,
+          newer,
+          const HomeLayoutEntry(_pluginX),
+        ],
+      );
+      expect(_group(tester, 'Not available'), [_shelfA, _pluginX]);
+      expect(find.byKey(_button(_shelfA, settings)), findsNothing);
+
+      // Moving another row keeps it as it was.
+      await _press(tester, _button(_events, HomeCustomizeButton.moveDown));
+      expect(layouts.writes.single.entries, contains(newer));
+
+      await _press(tester, _button(_shelfA, remove));
+      expect(_hasFocus(tester, _button(_pluginX, remove)), isTrue);
+      expect(_status(tester), 'Unknown section ($_shelfA) removed');
+
+      await _press(tester, _button(_pluginX, remove));
+      expect(_hasFocus(tester, useDefaultKey), isTrue);
+    });
+
+    for (final (what, chosen, name) in [
+      (
+        'title',
+        const HomeShelfSettings(
+          source: HomeShelfSource.collectionRandom,
+          title: 'Ours',
+          players: 4,
+          maxMinutes: 60,
+        ),
+        'Ours',
+      ),
+      ('source', randomGames, 'Random games'),
+      (
+        'players',
+        const HomeShelfSettings(
+          source: HomeShelfSource.collectionRandom,
+          players: 2,
+          maxMinutes: 60,
+        ),
+        'Random from mine',
+      ),
+      (
+        'minutes',
+        const HomeShelfSettings(
+          source: HomeShelfSource.collectionRandom,
+          players: 4,
+          maxMinutes: 90,
+        ),
+        'Random from mine',
+      ),
+    ]) {
+      testWidgets('editing only the $what writes it over the entry, and says '
+          'the shelf is updated by its new name', (tester) async {
+        final (layouts, forms) = await pump(
+          tester,
+          stored: [
+            HomeLayoutEntry(
+              _shelfA,
+              settings:
+                  '{"z":1,"count":10,"shows":"collection_random",'
+                  '"players":4,"maxMinutes":60}',
+            ),
+            ..._builtIn,
+          ],
+        );
+
+        await _press(tester, _button(_shelfA, settings));
+        await tester.pumpAndSettle();
+        await forms.close(tester, chosen);
+
+        final written = layouts.writes.single.entries.first;
+        expect(written.id, _shelfA);
+        expect(HomeShelfSettings.parse(written.settings), chosen);
+        expect(written.settings, contains('"z":1'));
+        expect(_status(tester), '$name updated');
+        expect(nameOf(tester, _shelfA), name);
+        expect(_hasFocus(tester, _button(_shelfA, settings)), isTrue);
+      });
+    }
+
+    for (final saved in [true, false]) {
+      testWidgets('another writer removing the shelf while its form is open, '
+          '${saved ? 'then Save' : 'then dismissed'}: no write, and focus goes '
+          'to Use the default', (tester) async {
+        final (layouts, forms) = await pump(
+          tester,
+          stored: [..._builtIn, _shelf(_shelfA)],
+        );
+
+        await _press(tester, _button(_shelfA, settings));
+        await tester.pumpAndSettle();
+        layouts.emit(HomeLayout(_builtIn));
+        await tester.pump();
+        await tester.pump();
+        expect(find.byKey(HomeCustomizeScreen.rowKey(_shelfA)), findsNothing);
+        await forms.close(
+          tester,
+          saved
+              ? const HomeShelfSettings(
+                  count: 5,
+                  source: HomeShelfSource.serverRandom,
+                )
+              : null,
+        );
+
+        expect(layouts.writes, isEmpty);
+        expect(_status(tester), saved ? "That change wasn't saved." : '');
+        expect(_hasFocus(tester, useDefaultKey), isTrue);
+      });
+    }
+
+    group('rows with one name', () {
+      testWidgets('are numbered, in their buttons too, and removing the second '
+          "keeps the first's id", (tester) async {
+        final semantics = tester.ensureSemantics();
+        final (layouts, _) = await pump(
+          tester,
+          stored: [..._builtIn, _shelf(_shelfA), _shelf(_shelfB)],
+        );
+
+        expect(nameOf(tester, _shelfA), 'Random games');
+        expect(nameOf(tester, _shelfB), 'Random games (2)');
+        for (final label in [
+          'Move Random games up',
+          'Move Random games (2) up',
+          'Hide Random games (2)',
+          'Settings for Random games (2)',
+          'Remove Random games',
+          'Remove Random games (2)',
+        ]) {
+          expect(find.bySemanticsLabel(label), findsOneWidget, reason: label);
+        }
+
+        await tester.tap(find.bySemanticsLabel('Remove Random games (2)'));
+        await tester.pumpAndSettle();
+        expect(layouts.writes.single.entries, [..._builtIn, _shelf(_shelfA)]);
+        expect(_status(tester), 'Random games (2) removed');
+        expect(nameOf(tester, _shelfA), 'Random games');
+        semantics.dispose();
+      });
+
+      testWidgets('whichever group they are in, a built-in one included', (
+        tester,
+      ) async {
+        await pump(
+          tester,
+          stored: [
+            _shelf(_shelfA, title: 'Stats', hidden: true),
+            ..._builtIn,
+            HomeLayoutEntry(
+              _shelfB,
+              settings: '{"shows":"households_random","title":"Stats"}',
+            ),
+          ],
+        );
+        expect(_group(tester, 'Not available'), [_shelfB]);
+
+        // In the layout's order, not the groups'.
+        expect(nameOf(tester, _shelfA), 'Stats');
+        expect(nameOf(tester, _stats), 'Stats (2)');
+        expect(nameOf(tester, _shelfB), 'Stats (3)');
+      });
+
+      testWidgets('keep their numbers as they move, hide and leave', (
+        tester,
+      ) async {
+        final (_, forms) = await pump(
+          tester,
+          stored: [
+            ..._builtIn,
+            _shelf(_shelfA),
+            _shelf(_shelfB),
+            _shelf(_shelfC),
+          ],
+        );
+        void expectNames() {
+          expect(nameOf(tester, _shelfB), 'Random games (2)');
+          expect(nameOf(tester, _shelfC), 'Random games (3)');
+        }
+
+        await _press(tester, _button(_shelfB, HomeCustomizeButton.moveUp));
+        expect(_status(tester), startsWith('Random games (2) moved'));
+        expect(nameOf(tester, _shelfA), 'Random games');
+        expectNames();
+
+        await _press(tester, _button(_shelfA, HomeCustomizeButton.hide));
+        expect(nameOf(tester, _shelfA), 'Random games');
+        expectNames();
+
+        await _press(tester, _button(_shelfA, remove));
+        expectNames();
+
+        // The number that left is free again.
+        await openAddForm(tester);
+        await forms.close(tester, randomGames);
+        expect(nameOf(tester, _minted), 'Random games');
+        expect(_status(tester), 'Random games added');
+        expectNames();
+      });
+
+      testWidgets('a shelf added under a name in use is said by its number, '
+          'and one renamed gives its number up', (tester) async {
+        final (_, forms) = await pump(
+          tester,
+          stored: [..._builtIn, _shelf(_shelfA)],
+        );
+
+        await openAddForm(tester);
+        await forms.close(tester, randomGames);
+        expect(_status(tester), 'Random games (2) added');
+
+        await _press(tester, _button(_minted, settings));
+        await tester.pumpAndSettle();
+        await forms.close(
+          tester,
+          const HomeShelfSettings(
+            source: HomeShelfSource.serverRandom,
+            title: 'Stats',
+          ),
+        );
+        expect(_status(tester), 'Stats (2) updated');
+        expect(nameOf(tester, _stats), 'Stats');
+        expect(nameOf(tester, _shelfA), 'Random games');
+      });
+
+      testWidgets('a title that looks like a number is still told apart', (
+        tester,
+      ) async {
+        await pump(
+          tester,
+          stored: [
+            ..._builtIn,
+            _shelf(_shelfA, title: 'Random games (2)'),
+            _shelf(_shelfB),
+            _shelf(_shelfC),
+          ],
+        );
+
+        expect(nameOf(tester, _shelfA), 'Random games (2)');
+        expect(nameOf(tester, _shelfB), 'Random games');
+        expect(nameOf(tester, _shelfC), 'Random games (3)');
+      });
+    });
+
+    group('Use the default', () {
+      const confirmKey = HomeCustomizeScreen.confirmDefaultKey;
+      const cancelKey = HomeCustomizeScreen.cancelDefaultKey;
+      const title = 'Use the default home page?';
+
+      for (final (count, body) in [
+        (1, 'This deletes the shelf you added.'),
+        (3, 'This deletes the 3 shelves you added.'),
+      ]) {
+        testWidgets('asks before it deletes $count, hidden and not available '
+            'ones included, and Cancel changes nothing', (tester) async {
+          final (layouts, _) = await pump(
+            tester,
+            stored: [
+              ..._builtIn,
+              _shelf(_shelfA, hidden: true),
+              if (count == 3) ...[
+                _shelf(_shelfB),
+                HomeLayoutEntry(_shelfC, settings: '{"shows":"wishlist"}'),
+              ],
+            ],
+          );
+          await _press(tester, _button(_events, HomeCustomizeButton.moveUp));
+
+          await tester.tap(find.byKey(useDefaultKey));
+          await tester.pumpAndSettle();
+          expect(find.text(title), findsOneWidget);
+          expect(find.text(body), findsOneWidget);
+          expect(layouts.clears, 0);
+
+          await tester.tap(find.byKey(cancelKey));
+          await tester.pumpAndSettle();
+          expect(find.text(title), findsNothing);
+          expect(layouts.clears, 0);
+          expect(layouts.writes, isEmpty);
+          expect(_status(tester), isEmpty);
+          expect(
+            find.byKey(HomeCustomizeScreen.rowKey(_shelfA)),
+            findsOneWidget,
+          );
+          expect(_hasFocus(tester, useDefaultKey), isTrue);
+        });
+      }
+
+      testWidgets('confirmed, clears the layout, says so and keeps focus', (
+        tester,
+      ) async {
+        final (layouts, _) = await pump(
+          tester,
+          stored: [_shelf(_shelfA), ..._builtIn],
+        );
+
+        await _pressUseDefault(tester);
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(confirmKey));
+        await tester.pumpAndSettle();
+
+        expect(layouts.clears, 1);
+        expect(layouts.writes, isEmpty);
+        expect(_group(tester, 'On your home page'), _known);
+        expect(_status(tester), 'Using the default home page');
+        expect(_hasFocus(tester, useDefaultKey), isTrue);
+      });
+
+      testWidgets('asks nothing with no added shelf in the layout', (
+        tester,
+      ) async {
+        final (layouts, _) = await pump(
+          tester,
+          stored: _builtIn.reversed.toList(),
+        );
+
+        await _pressUseDefault(tester);
+
+        expect(find.text(title), findsNothing);
+        expect(layouts.clears, 1);
+      });
+
+      testWidgets("another user's store swapped in under the question is not "
+          'cleared', (tester) async {
+        final (first, forms) = await pump(
+          tester,
+          stored: [..._builtIn, _shelf(_shelfA)],
+        );
+        final second = _FakeHomeLayouts();
+        addTearDown(second.close);
+
+        await _pressUseDefault(tester);
+        await tester.pumpAndSettle();
+        await tester.pumpWidget(
+          _app(
+            _screen(second, forms: forms, access: _withShelves, canAdd: true),
+          ),
+        );
+        second.emit(HomeLayout([_shelf(_shelfB)]));
+        await tester.pump();
+        await tester.tap(find.byKey(confirmKey));
+        await tester.pumpAndSettle();
+
+        expect(first.clears, 0);
+        expect(second.clears, 0);
+        expect(
+          find.byKey(HomeCustomizeScreen.rowKey(_shelfB)),
+          findsOneWidget,
+        );
+      });
+
+      testWidgets('the question fits at 320dp and 2.0 text', (tester) async {
+        await pump(tester, stored: [..._builtIn, _shelf(_shelfA)]);
+        useViewSize(tester, const Size(320, 640));
+        tester.platformDispatcher.textScaleFactorTestValue = 2;
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        await tester.pump();
+
+        await _pressUseDefault(tester);
+        await tester.pumpAndSettle();
+
+        expect(find.byKey(confirmKey).hitTestable(), findsOneWidget);
+        expect(find.byKey(cancelKey).hitTestable(), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      });
+    });
+
+    testWidgets('keyboard only: Tab goes from Add a shelf to Use the default, '
+        "and an added row's buttons end with Settings and Remove", (
+      tester,
+    ) async {
+      await pump(
+        tester,
+        stored: [_shelf(_shelfA), ..._builtIn],
+      );
+      final expected = [
+        addKey,
+        useDefaultKey,
+        for (final button in [
+          HomeCustomizeButton.moveUp,
+          HomeCustomizeButton.moveDown,
+          HomeCustomizeButton.hide,
+          settings,
+          remove,
+        ])
+          _button(_shelfA, button),
+      ];
+      await _pressText(tester, addKey);
+      await tester.pumpAndSettle();
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      for (final (i, key) in expected.indexed) {
+        if (i > 0) {
+          await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+          await tester.pump();
+        }
+        expect(_hasFocus(tester, key), isTrue, reason: '$key');
+      }
+    });
+  });
+
   testWidgets('each row is an item of the list, counted across the groups', (
     tester,
   ) async {
@@ -1428,6 +2312,24 @@ void main() {
             ]),
           ),
           access: const HomeSectionAccess({_stats, _events, _toPlay}),
+        ),
+        theme: theme,
+      ),
+    );
+    auditScreen(
+      '10 added shelves',
+      build: (theme) => _app(
+        _screen(
+          _Emits(
+            HomeLayout([
+              ..._builtIn,
+              for (var i = 0; i < 8; i++) _shelf(_shelves[i], hidden: i > 5),
+              _shelf(_shelves[8], title: 'Games for the whole family'),
+              HomeLayoutEntry(_shelves[9], settings: '{"shows":"wishlist"}'),
+            ]),
+          ),
+          access: _withShelves,
+          canAdd: true,
         ),
         theme: theme,
       ),

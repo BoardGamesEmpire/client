@@ -37,9 +37,14 @@ class FakeGamePool implements HouseholdRemoteDataSource {
 class FakeOwnGames implements GameCollectionRepository {
   final _items = StreamController<List<GameCollectionListItem>>.broadcast();
 
+  /// How many times the collection has been asked for.
+  int watches = 0;
+
   @override
-  Stream<List<GameCollectionListItem>> watchCollectionListItems() =>
-      _items.stream;
+  Stream<List<GameCollectionListItem>> watchCollectionListItems() {
+    watches++;
+    return _items.stream;
+  }
 
   /// The collection now holds [items].
   void emit(List<GameCollectionListItem> items) => _items.add(items);
@@ -62,7 +67,7 @@ GamePoolSample poolOf(List<String> ids) =>
     (games: [for (final id in ids) summary(id)], gameCount: ids.length);
 
 /// One collection entry of the game [gameId]. Name [entryId] for a second entry
-/// of the same game.
+/// of the same game. [addedOn] is the day of January 2026 it was added.
 GameCollectionListItem ownItem(
   String gameId, {
   String? entryId,
@@ -70,15 +75,28 @@ GameCollectionListItem ownItem(
   String? title,
   String? subtitle,
   String? thumbnail,
+  int addedOn = 1,
+  int? rating,
+  int quantity = 1,
+  int? minPlayers,
+  int? maxPlayers,
+  int? minPlayTime,
+  int? maxPlayTime,
 }) => GameCollectionListItem(
   entry: GameCollection(
     id: entryId ?? 'entry-$gameId',
     userId: 'user-1',
     platformGameId: 'pg-$gameId',
     medium: medium,
-    createdAt: DateTime.utc(2026),
+    createdAt: DateTime.utc(2026, 1, addedOn),
     updatedAt: DateTime.utc(2026),
+    rating: rating,
+    quantity: quantity,
   ),
+  minPlayers: minPlayers,
+  maxPlayers: maxPlayers,
+  minPlayTime: minPlayTime,
+  maxPlayTime: maxPlayTime,
   gameId: gameId,
   title: title ?? 'Game $gameId',
   subtitle: subtitle,

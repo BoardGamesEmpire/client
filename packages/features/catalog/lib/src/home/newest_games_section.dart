@@ -3,6 +3,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:game_catalog/l10n/game_catalog_localizations.dart';
 import 'package:game_catalog/src/home/empty_server_card.dart';
 import 'package:game_catalog/src/home/newest_games_cubit.dart';
+import 'package:game_catalog/src/home/shelf_failed.dart';
 import 'package:game_catalog/src/home/shelf_loading.dart';
 import 'package:game_catalog/src/quick_look/game_quick_look_seed.dart';
 import 'package:game_catalog/src/widgets/catalog_facts.dart';
@@ -11,7 +12,6 @@ import 'package:interfaces/services.dart';
 import 'package:models/domain.dart';
 import 'package:network_interface/network_interface.dart';
 import 'package:ui/ui.dart';
-import 'package:ui_tokens/ui_tokens.dart';
 
 /// The home page's "Recently added" row (#615): the games most recently added
 /// to the server, newest first, in a row that moves side to side.
@@ -59,7 +59,8 @@ import 'package:ui_tokens/ui_tokens.dart';
 /// enabled and inert ([BgeInertButton]), because a button that goes disabled
 /// drops the focus it holds (#607). Its label says "Trying again…" meanwhile,
 /// and a live region beside it says so, so that a press has a result: see
-/// [NewestGamesCubit.retry].
+/// [NewestGamesCubit.retry]. An answer takes the retry away, and focus on it
+/// goes to the heading, or to what says that the server has no games.
 ///
 /// The cubit is created with the section, and lives as long as it does with
 /// one [count]. It reads when the section is uncovered, as the other readers
@@ -169,6 +170,20 @@ class _Section extends StatefulWidget {
 }
 
 class _SectionState extends State<_Section> {
+  /// Around the row, to know whether focus is on anything in it. It takes none
+  /// itself.
+  final FocusNode _inRow = FocusNode(
+    debugLabel: 'newest games',
+    canRequestFocus: false,
+    skipTraversal: true,
+  );
+
+  /// On the heading, which takes focus only when sent there.
+  final FocusNode _heading = FocusNode(
+    debugLabel: 'newest games heading',
+    skipTraversal: true,
+  );
+
   /// On the empty card's button.
   final FocusNode _connect = FocusNode(debugLabel: 'newest games connect');
 
@@ -215,8 +230,22 @@ class _SectionState extends State<_Section> {
     });
   }
 
+  /// Hands focus on if the state just heard takes away the control in the row
+  /// that has it, as an answer does the retry. Runs before the frame that does
+  /// so. A refusal takes the whole section away, and leaves nowhere to go.
+  void _keepFocus(BuildContext context, NewestGamesState state) {
+    if (!_inRow.hasFocus) return;
+    handFocusOnAfterFrame(
+      context,
+      to: () =>
+          [_connect, _message, _heading].where(nodeTakesFocus).firstOrNull,
+    );
+  }
+
   @override
   void dispose() {
+    _inRow.dispose();
+    _heading.dispose();
     _connect.dispose();
     _message.dispose();
     super.dispose();
@@ -230,7 +259,8 @@ class _SectionState extends State<_Section> {
 
     return ReadAgainWhenUncovered(
       onUncovered: cubit.load,
-      child: BlocBuilder<NewestGamesCubit, NewestGamesState>(
+      child: BlocConsumer<NewestGamesCubit, NewestGamesState>(
+        listener: _keepFocus,
         builder: (context, state) => switch (state) {
           NewestGamesDenied() => const SizedBox.shrink(),
           NewestGamesEmpty() when onConnect != null => EmptyServerCard(
@@ -251,7 +281,15 @@ class _SectionState extends State<_Section> {
           ),
           NewestGamesFailed(:final retrying) => _shelf(
             context,
-            placeholder: _Failed(retrying: retrying, onRetry: cubit.retry),
+            placeholder: ShelfFailed(
+              message: GameCatalogLocalizations.of(
+                context,
+              ).catalogNewestFailed,
+              messageKey: NewestGamesSection.failedKey,
+              retryKey: NewestGamesSection.retryKey,
+              retrying: retrying,
+              onRetry: cubit.retry,
+            ),
           ),
           NewestGamesReady(:final games) => _shelf(
             context,
@@ -284,96 +322,29 @@ class _SectionState extends State<_Section> {
     Widget? placeholder,
   }) {
     final l10n = GameCatalogLocalizations.of(context);
-    return BgeShelf(
-      heading: l10n.catalogNewestHeading,
-      headingKey: NewestGamesSection.headingKey,
-      previousLabel: l10n.catalogShelfPrevious,
-      nextLabel: l10n.catalogShelfNext,
-      actions: [
-        TextButton(
-          key: NewestGamesSection.linkKey,
-          onPressed: () => widget.onSeeAll(context),
-          child: Text(
-            l10n.catalogNewestSeeAll,
-            // "See all" alone doesn't say of what.
-            semanticsLabel: l10n.catalogNewestSeeAllSpoken,
-          ),
-        ),
-      ],
-      placeholder: placeholder,
-      children: children,
-    );
-  }
-}
-
-/// The message and its retry, side by side where both fit. A [Wrap] so that the
-/// retry drops below the message rather than overflowing, as at 200% text on a
-/// narrow window.
-///
-/// The retry is the same button throughout, so that it keeps focus (#607).
-/// While [retrying] it is inert, reads as not available, and its label says
-/// so. It is no live region itself: a region of its own beside it says the
-/// retry, on a node that is new each time, as `BgeErrorState`'s does (#854).
-///
-/// The message is a live region, because it takes the place of the spinner,
-/// which said it was loading. It is announced when the row first fails and
-/// again when a retry fails, but not when a retry starts, when it is already
-/// there. That is a node keyed on [retrying] and live only when [retrying] is
-/// false, so a fresh live node appears on the way back and none on the way in.
-class _Failed extends StatelessWidget {
-  const _Failed({required this.retrying, required this.onRetry});
-
-  final bool retrying;
-  final VoidCallback onRetry;
-
-  @override
-  Widget build(BuildContext context) {
-    final l10n = GameCatalogLocalizations.of(context);
-    return Wrap(
-      crossAxisAlignment: WrapCrossAlignment.center,
-      spacing: BgeTokens.of(context).spaceSm,
-      children: [
-        KeyedSubtree(
-          key: ValueKey(retrying),
-          child: Semantics(
-            container: true,
-            liveRegion: !retrying,
+    return Focus(
+      focusNode: _inRow,
+      includeSemantics: false,
+      child: BgeShelf(
+        heading: l10n.catalogNewestHeading,
+        headingKey: NewestGamesSection.headingKey,
+        headingFocus: _heading,
+        previousLabel: l10n.catalogShelfPrevious,
+        nextLabel: l10n.catalogShelfNext,
+        actions: [
+          TextButton(
+            key: NewestGamesSection.linkKey,
+            onPressed: () => widget.onSeeAll(context),
             child: Text(
-              l10n.catalogNewestFailed,
-              key: NewestGamesSection.failedKey,
-              style: Theme.of(context).textTheme.bodyMedium,
+              l10n.catalogNewestSeeAll,
+              // "See all" alone doesn't say of what.
+              semanticsLabel: l10n.catalogNewestSeeAllSpoken,
             ),
           ),
-        ),
-        Stack(
-          children: [
-            BgeInertButton(
-              inert: retrying,
-              label: retrying ? l10n.catalogRetrying : l10n.catalogRetry,
-              onPressed: onRetry,
-              builder: (context, focusNode, onPressed) => TextButton(
-                key: NewestGamesSection.retryKey,
-                focusNode: focusNode,
-                style: retrying
-                    ? BgeInertButton.heldStyle(context, muted: false)
-                    : null,
-                onPressed: onPressed,
-                child: Text(
-                  retrying ? l10n.catalogRetrying : l10n.catalogRetry,
-                ),
-              ),
-            ),
-            // Positioned, so it takes no room.
-            PositionedDirectional(
-              start: 0,
-              top: 0,
-              child: LiveErrorRegion(
-                message: retrying ? l10n.catalogRetrying : null,
-              ),
-            ),
-          ],
-        ),
-      ],
+        ],
+        placeholder: placeholder,
+        children: children,
+      ),
     );
   }
 }

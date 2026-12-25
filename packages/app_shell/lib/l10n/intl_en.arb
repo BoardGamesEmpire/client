@@ -306,7 +306,7 @@
   },
   "homeCustomizeRemove": "Remove {name}",
   "@homeCustomizeRemove": {
-    "description": "Tooltip and screen-reader name of the button that removes a section the app can't show from the user's layout (#1369).",
+    "description": "Tooltip and screen-reader name of the button that removes a section from the user's layout: one the app can't show (#1369), or a shelf the user added (#1481).",
     "placeholders": {
       "name": {
         "type": "String",
@@ -372,7 +372,7 @@
   },
   "homeCustomizeRemoved": "{name} removed",
   "@homeCustomizeRemoved": {
-    "description": "Said after a section the app can't show is removed from the user's layout (#1369).",
+    "description": "Said after a section is removed from the user's layout: one the app can't show (#1369), or a shelf the user added (#1481).",
     "placeholders": {
       "name": {
         "type": "String",
@@ -382,7 +382,7 @@
   },
   "homeCustomizeSettings": "Settings for {name}",
   "@homeCustomizeSettings": {
-    "description": "Tooltip and screen-reader name of the button that opens a home shelf's settings on the Customize home page screen, such as how many games it shows (#1480).",
+    "description": "Tooltip and screen-reader name of the button that opens a home shelf's settings on the Customize home page screen, such as how many games it shows (#1480) or, for one the user added, what it shows (#1481).",
     "placeholders": {
       "name": {
         "type": "String",
@@ -392,7 +392,7 @@
   },
   "homeCustomizeSettingsSaved": "{count, plural, =1{{name} shows 1 game} other{{name} shows {count} games}}",
   "@homeCustomizeSettingsSaved": {
-    "description": "Said after a home shelf's settings are saved on the Customize home page screen (#1480): how many games it shows, which is 5, 10, 15 or 20.",
+    "description": "Said after a built-in home shelf's settings are saved on the Customize home page screen (#1480): how many games it shows, which is 5, 10, 15 or 20.",
     "placeholders": {
       "name": {
         "type": "String",
@@ -404,9 +404,75 @@
       }
     }
   },
+  "homeCustomizeAddShelf": "Add a shelf",
+  "@homeCustomizeAddShelf": {
+    "description": "Button on the Customize home page screen that opens a form for a new shelf of games: what it shows, how many, and a title (#1481)."
+  },
+  "homeCustomizeShelfAdded": "{name} added",
+  "@homeCustomizeShelfAdded": {
+    "description": "Said after the user adds a shelf to Home on the Customize home page screen (#1481). homeCustomizeAdded is for a hidden section brought back.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "Random games"
+      }
+    }
+  },
+  "homeCustomizeShelfUpdated": "{name} updated",
+  "@homeCustomizeShelfUpdated": {
+    "description": "Said after the settings of a shelf the user added are saved on the Customize home page screen (#1481), by its new name.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "Family games"
+      }
+    }
+  },
+  "homeCustomizeShelfLimit": "{count, plural, =1{You can add 1 shelf. Remove it to add another.} other{You can add up to {count} shelves. Remove one to add another.}}",
+  "@homeCustomizeShelfLimit": {
+    "description": "Said when Add a shelf is pressed, or its form saved, while the user has as many shelves of their own as they can add, which is 10, hidden ones included (#1481).",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "10"
+      }
+    }
+  },
+  "homeCustomizeNumbered": "{name} ({n})",
+  "@homeCustomizeNumbered": {
+    "description": "Name of a row on the Customize home page screen when an earlier row has the same name (#1481): its number tells them apart, from 2. Used in its buttons' names too.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "Random games"
+      },
+      "n": {
+        "type": "int",
+        "example": "2"
+      }
+    }
+  },
+  "homeCustomizeDefaultConfirmTitle": "Use the default home page?",
+  "@homeCustomizeDefaultConfirmTitle": {
+    "description": "Title of the question asked when Use the default would delete shelves the user added (#1481)."
+  },
+  "homeCustomizeDefaultConfirmBody": "{count, plural, =1{This deletes the shelf you added.} other{This deletes the {count} shelves you added.}}",
+  "@homeCustomizeDefaultConfirmBody": {
+    "description": "Body under homeCustomizeDefaultConfirmTitle: how many shelves the user added would be deleted, hidden ones included (#1481). There is no undo.",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "2"
+      }
+    }
+  },
+  "homeCustomizeDefaultCancel": "Cancel",
+  "@homeCustomizeDefaultCancel": {
+    "description": "Button that closes the question under homeCustomizeDefaultConfirmTitle and changes nothing (#1481). The other button is homeCustomizeUseDefault."
+  },
   "homeCustomizeNotSaved": "That change wasn't saved.",
   "@homeCustomizeNotSaved": {
-    "description": "Said when the Customize home page screen couldn't save a change, and has put the sections back as they were stored (#1369). Also when a shelf's settings were saved but the shelf had gone meanwhile (#1480)."
+    "description": "Said when the Customize home page screen couldn't save a change, and has put the sections back as they were stored (#1369). Also when a shelf's settings were saved but the shelf had gone meanwhile (#1480), or a new shelf's when what it shows had (#1481)."
   },
   "homeCustomizeReadFailedTitle": "Couldn't read your home page layout",
   "@homeCustomizeReadFailedTitle": {

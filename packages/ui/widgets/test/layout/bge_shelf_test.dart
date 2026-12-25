@@ -1108,6 +1108,52 @@ void main() {
     });
   });
 
+  group('headingFocus', () {
+    testWidgets('takes focus on the heading, which is no Tab stop, and Tab '
+        'goes on to the header', (tester) async {
+      final handle = tester.ensureSemantics();
+      useViewSize(tester, _roomForAll);
+      final heading = FocusNode(skipTraversal: true);
+      final action = FocusNode();
+      addTearDown(heading.dispose);
+      addTearDown(action.dispose);
+      await _show(
+        tester,
+        _app(
+          BgeShelf(
+            heading: 'Heading',
+            headingFocus: heading,
+            previousLabel: 'Previous',
+            nextLabel: 'Next',
+            actions: [
+              TextButton(
+                focusNode: action,
+                onPressed: () {},
+                child: const Text('All'),
+              ),
+            ],
+            children: _covers(),
+          ),
+        ),
+      );
+
+      heading.requestFocus();
+      await tester.pump();
+      expect(heading.hasPrimaryFocus, isTrue);
+      // The semantics follow a frame after the focus.
+      await tester.pump();
+      expect(
+        headingNode(tester, 'Heading', level: 2).flagsCollection.isFocused,
+        Tristate.isTrue,
+      );
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pump();
+      expect(action.hasPrimaryFocus, isTrue);
+      handle.dispose();
+    });
+  });
+
   group('placeholder', () {
     testWidgets('placeholder replaces the row, and the same header element '
         'stays', (tester) async {

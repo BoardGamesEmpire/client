@@ -369,9 +369,18 @@ an id that says where it comes from: `core.<name>` for the app's own, and
 `plugin.<pluginId>.<key>` for a plugin's. The user can hide one, or move it up or down.
 A section the app can't draw, because this version doesn't know it, its plugin is off
 or the user may not read it, stays in their layout and isn't drawn. A section that is a
-shelf of games has settings, starting with how many games it shows.
+shelf of games has settings, starting with how many games it shows. The id says what a
+section shows for all but an **Added shelf**, whose settings say it.
 _Avoid_: widget, card, tile; section on its own where it could be the backend's
 **Section**, which is one vocabulary a DataGateway lists
+
+**Added shelf**:
+A home section the user made: a shelf of games from a source they chose, such as random
+games from the server or the ones they rate highest. Its id is `core.shelf_<random>`,
+made once as it is added, and says nothing of what the shelf shows. Its settings do: the
+source, how many games, a title, and what it is narrowed to. The user can remove one,
+which they can't a section of the app's own, and can add up to 10.
+_Avoid_: custom shelf, user shelf; shelf for a collection (see **Collection**)
 
 **Home layout**:
 A user's chosen order of home sections, each shown or hidden, and with its settings
