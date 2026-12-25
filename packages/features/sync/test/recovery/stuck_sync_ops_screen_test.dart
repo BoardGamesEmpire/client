@@ -4,6 +4,7 @@ import 'package:bge_test_support/widgets.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:models/domain.dart';
 import 'package:sync_queue/l10n/sync_localizations.dart';
 import 'package:sync_queue/sync_queue.dart';
 import 'package:ui/ui.dart';
@@ -392,6 +393,176 @@ void main() {
     });
   });
 
+  group('why a change was refused (#1498)', () {
+    StuckSyncOp refused(StuckSyncReason? reason, {String id = 'q6'}) =>
+        StuckSyncOp(
+          entryId: id,
+          kind: StuckSyncOpKind.createEvent,
+          subject: 'Game night',
+          reason: reason,
+        );
+
+    for (final (name, reason, text) in <(String, StuckSyncReason, String)>[
+      (
+        'the event invite limit',
+        const StuckByLimit(
+          QuotaRefusal(
+            resource: QuotaRefusal.eventInvites,
+            scope: QuotaRefusal.scopeUser,
+            limit: 1500,
+          ),
+        ),
+        "You can't send that many event invites for now: your limit is 1,500.",
+      ),
+      (
+        'an event invite limit of 0',
+        const StuckByLimit(
+          QuotaRefusal(
+            resource: QuotaRefusal.eventInvites,
+            scope: QuotaRefusal.scopeUser,
+            limit: 0,
+          ),
+        ),
+        'A limit on the server was reached.',
+      ),
+      (
+        'an event invite limit that says no number',
+        const StuckByLimit(
+          QuotaRefusal(
+            resource: QuotaRefusal.eventInvites,
+            scope: QuotaRefusal.scopeUser,
+          ),
+        ),
+        'A limit on the server was reached.',
+      ),
+      (
+        "a household's event invite limit",
+        const StuckByLimit(
+          QuotaRefusal(
+            resource: QuotaRefusal.eventInvites,
+            scope: QuotaRefusal.scopeHousehold,
+            limit: 3,
+          ),
+        ),
+        'A limit on the server was reached.',
+      ),
+      (
+        "another resource's limit",
+        const StuckByLimit(
+          QuotaRefusal(
+            resource: QuotaRefusal.householdInvites,
+            scope: QuotaRefusal.scopeUser,
+            limit: 3,
+          ),
+        ),
+        'A limit on the server was reached.',
+      ),
+      (
+        'a named invitee',
+        const StuckByInvitee('Bea'),
+        "Bea can't be invited.",
+      ),
+      (
+        'an invitee with no name',
+        const StuckByInvitee(null),
+        "Someone you invited can't be invited.",
+      ),
+      (
+        'who was invited',
+        const StuckEventRefused(invited: true, inHousehold: false),
+        'Someone you invited may not accept invites from you.',
+      ),
+      (
+        'the household',
+        const StuckEventRefused(invited: false, inHousehold: true),
+        'You may no longer be allowed to create events in its household.',
+      ),
+      (
+        'who was invited, or the household',
+        const StuckEventRefused(invited: true, inHousehold: true),
+        'Someone you invited may not accept invites from you, or you may no '
+            'longer be allowed to create events in its household.',
+      ),
+      (
+        'an event refused with neither',
+        const StuckEventRefused(invited: false, inHousehold: false),
+        "The server didn't accept it.",
+      ),
+      (
+        'any other refusal',
+        const StuckRefused(),
+        "The server didn't accept it.",
+      ),
+    ]) {
+      testWidgets('its row says $name, under its status and read with it', (
+        tester,
+      ) async {
+        final handle = tester.ensureSemantics();
+        await show(tester, [refused(reason)]);
+
+        final row = find.byKey(StuckSyncOpsScreen.rowKey('q6'));
+        final line = find.descendant(of: row, matching: find.text(text));
+        final badge = find.descendant(
+          of: row,
+          matching: find.byType(BgeSyncBadge),
+        );
+        expect(line, findsOneWidget);
+        expect(
+          tester.getTopLeft(line).dy,
+          greaterThanOrEqualTo(tester.getBottomLeft(badge).dy),
+        );
+        expect(
+          tester.getSemantics(find.text('Create the event “Game night”')).label,
+          "Create the event “Game night”\nCouldn't sync\n$text",
+        );
+        handle.dispose();
+      });
+    }
+
+    testWidgets('a row with no reason shows its status alone', (tester) async {
+      final handle = tester.ensureSemantics();
+      await show(tester, [refused(null)]);
+
+      expect(
+        tester.getSemantics(find.text('Create the event “Game night”')).label,
+        "Create the event “Game night”\nCouldn't sync",
+      );
+      handle.dispose();
+    });
+
+    testWidgets('the longest reason wraps, at 320dp and 2x text', (
+      tester,
+    ) async {
+      useViewSize(tester, const Size(320, 4000));
+      await tester.pumpWidget(harness(textScaler: const TextScaler.linear(2)));
+      stuck.add([
+        refused(const StuckEventRefused(invited: true, inHousehold: true)),
+      ]);
+      await tester.pumpAndSettle();
+
+      expect(tester.takeException(), isNull);
+      final line = find.textContaining('or you may no longer be allowed');
+      expect(tester.widget<Text>(line).maxLines, isNull);
+      expect(tester.getRect(line).right, lessThanOrEqualTo(320));
+    });
+
+    testWidgets('the discard dialog names the change and no reason', (
+      tester,
+    ) async {
+      await show(tester, [refused(const StuckRefused())]);
+
+      await tester.tap(find.byKey(StuckSyncOpsScreen.discardKey('q6')));
+      await tester.pumpAndSettle();
+
+      Finder inDialog(String text) => find.descendant(
+        of: find.byType(AlertDialog),
+        matching: find.text(text),
+      );
+      expect(inDialog('Create the event “Game night”'), findsOneWidget);
+      expect(inDialog("The server didn't accept it."), findsNothing);
+    });
+  });
+
   testWidgets('tells a screen reader how many stuck ops there are, and '
       'numbers only them', (tester) async {
     await show(tester, _ops.take(2).toList());
@@ -673,6 +844,26 @@ void main() {
         await scrollListToEnd(
           tester,
           find.byKey(StuckSyncOpsScreen.discardKey('s5')),
+        );
+      },
+    );
+
+    auditScreen(
+      'ready, with a reason (#1498)',
+      build: build,
+      arrange: (tester) async {
+        await ready(tester, const [
+          StuckSyncOp(
+            entryId: 'q6',
+            kind: StuckSyncOpKind.createEvent,
+            subject: 'Game night',
+            reason: StuckEventRefused(invited: true, inHousehold: true),
+          ),
+        ]);
+        await scrollListToEnd(
+          tester,
+          find.byKey(StuckSyncOpsScreen.discardKey('q6')),
+          mustScroll: false,
         );
       },
     );

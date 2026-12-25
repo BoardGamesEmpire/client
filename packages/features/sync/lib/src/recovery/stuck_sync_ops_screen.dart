@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:models/domain.dart';
 import 'package:sync_queue/l10n/sync_localizations.dart';
 import 'package:sync_queue/src/recovery/stuck_sync_op.dart';
 import 'package:sync_queue/src/recovery/stuck_sync_ops_bloc.dart';
 import 'package:sync_queue/src/recovery/stuck_sync_ops_event.dart';
 import 'package:sync_queue/src/recovery/stuck_sync_ops_state.dart';
+import 'package:sync_queue/src/recovery/stuck_sync_reason.dart';
 import 'package:sync_queue/src/recovery/sync_recovery.dart';
 import 'package:ui/ui.dart';
 import 'package:ui_tokens/ui_tokens.dart';
@@ -13,9 +15,10 @@ import 'package:ui_tokens/ui_tokens.dart';
 ///
 /// Lists every stuck op in queue order, described in plain words. A copy's add
 /// has a second line of what was said about the copy, so two of one game can be
-/// told apart (#1134). The error the queue recorded is never shown: it can hold
-/// server messages and URLs, and the app can't tell a refusal from an op that
-/// ran out of retries, so one status line serves both.
+/// told apart (#1134). One status line serves a refusal and an op that ran out
+/// of retries, and under it an op with a refusal on record says why (#1498).
+/// The error the queue recorded is never shown: it can hold server messages
+/// and URLs.
 ///
 /// A discard asks first, because it can delete what the op created on this
 /// device, such as a household that only exists here.
@@ -147,14 +150,16 @@ class _StuckRow extends StatelessWidget {
     final l10n = SyncLocalizations.of(context);
     final tokens = BgeTokens.of(context);
     final bloc = context.read<StuckSyncOpsBloc>();
+    final theme = Theme.of(context);
+    final reason = op.reason;
 
     return Padding(
       padding: EdgeInsets.symmetric(vertical: tokens.spaceSm),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // One node for the description, its detail and its status, read
-          // together.
+          // One node for the description, its detail, its status and the
+          // reason, read together.
           MergeSemantics(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -165,6 +170,15 @@ class _StuckRow extends StatelessWidget {
                   state: BgeSyncState.stuck,
                   label: l10n.syncStuckStatus,
                 ),
+                if (reason != null) ...[
+                  const BgeGap.xs(),
+                  Text(
+                    _why(l10n, reason),
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                ],
               ],
             ),
           ),
@@ -205,6 +219,30 @@ class _StuckRow extends StatelessWidget {
       ),
     );
   }
+
+  /// [reason] in words. The event invite limit is named with its number only
+  /// above 0: a limit of 0 is invites turned off, not used up.
+  static String _why(SyncLocalizations l10n, StuckSyncReason reason) =>
+      switch (reason) {
+        StuckByLimit(
+          quota: QuotaRefusal(
+            resource: QuotaRefusal.eventInvites,
+            scope: QuotaRefusal.scopeUser,
+            :final limit?,
+          ),
+        )
+            when limit > 0 =>
+          l10n.syncStuckReasonInviteLimit(limit),
+        StuckByLimit() => l10n.syncStuckReasonLimit,
+        StuckByInvitee(:final name?) when name.trim().isNotEmpty =>
+          l10n.syncStuckReasonInvitee(name),
+        StuckByInvitee() => l10n.syncStuckReasonInviteeUnnamed,
+        StuckEventRefused(invited: true, inHousehold: true) =>
+          l10n.syncStuckReasonInvitedOrHousehold,
+        StuckEventRefused(invited: true) => l10n.syncStuckReasonInvited,
+        StuckEventRefused(inHousehold: true) => l10n.syncStuckReasonHousehold,
+        StuckEventRefused() || StuckRefused() => l10n.syncStuckReasonRefused,
+      };
 
   /// Asks before [op] is discarded, naming it as its row does: two of one kind
   /// and game are told apart here too.
