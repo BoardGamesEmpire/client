@@ -124,7 +124,9 @@ final class SomethingToPlayReady extends SomethingToPlayState {
 ///
 /// A game that the server no longer has, or this user may no longer read, is
 /// taken down when `gone` says so, with no redraw, and is left out of later
-/// draws. Losing the last row is [SomethingToPlayNothing].
+/// draws. Losing the last row is [SomethingToPlayNothing]. The caller's own
+/// games can still name it, so a cubit that takes over from another is given
+/// the same `goneIds`, and leaves out what that one was told of too.
 class SomethingToPlayCubit extends Cubit<SomethingToPlayState> {
   /// Starts the first draw: at once with no [collection], or when it answers.
   SomethingToPlayCubit({
@@ -135,9 +137,11 @@ class SomethingToPlayCubit extends Cubit<SomethingToPlayState> {
     Stream<List<Household>>? households,
     this._connectivity,
     Stream<String>? gone,
+    Set<String>? goneIds,
     Random? random,
     BgeLogger? logger,
   }) : _lastConnectivity = _connectivity?.current,
+       _gone = goneIds ?? {},
        _random = random ?? Random(),
        _logger = logger ?? BgeLogger('bge.catalog.something_to_play'),
        super(const SomethingToPlayLoading()) {
@@ -214,8 +218,9 @@ class SomethingToPlayCubit extends Cubit<SomethingToPlayState> {
   /// is set before any random read, so that a change during one starts over.
   bool _nothingOfTheirs = false;
 
-  /// Games found gone since this row was made, never shown again.
-  final Set<String> _gone = {};
+  /// Games found gone, never shown again. The caller's own set where it gave
+  /// one, added to here.
+  final Set<String> _gone;
 
   /// Draws again, discarding any draw already out, and leaving the rows up
   /// until the answer lands.

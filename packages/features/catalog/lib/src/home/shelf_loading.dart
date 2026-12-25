@@ -50,7 +50,9 @@ class _ShelfLoadingMarker extends InheritedWidget {
 ///
 /// Whether it is announced when it appears is the [ShelfLoadingScope]'s to
 /// say, and is settled as it appears: a quiet one stays quiet though the one
-/// that spoke has gone. A quiet spinner can still be read by moving to it.
+/// that spoke has gone. An announced one goes quiet only if it is moved, and
+/// another takes its place on the way. A quiet spinner can still be read by
+/// moving to it.
 class ShelfLoading extends StatefulWidget {
   const ShelfLoading({super.key});
 
@@ -83,11 +85,12 @@ class _ShelfLoadingState extends State<ShelfLoading> {
     super.deactivate();
   }
 
-  // Moved, and not replaced: it takes its place back, deciding nothing again.
+  // Moved, and not replaced: it takes its place back. Where another shelf was
+  // built on the way and has taken it, that one speaks, and this goes quiet.
   @override
   void activate() {
     super.activate();
-    if (_live ?? false) _scope?.claim(this);
+    if (_live ?? false) _live = _scope?.claim(this) ?? true;
   }
 
   @override

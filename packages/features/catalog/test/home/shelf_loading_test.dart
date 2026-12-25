@@ -150,6 +150,41 @@ void main() {
     handle.dispose();
   });
 
+  testWidgets(
+    'one moved while loading is quiet where another took its place on '
+    'the way',
+    (tester) async {
+      final handle = tester.ensureSemantics();
+      final moved = GlobalKey();
+      Widget at({required bool below}) {
+        final shelf = ShelfLoading(key: moved);
+        return app(
+          ShelfLoadingScope(
+            child: Column(
+              children: [
+                // Built first, so the shelf has left before its new place is.
+                SizedBox(child: below ? null : shelf),
+                Column(
+                  children: [
+                    if (below) ...[const ShelfLoading(key: third), shelf],
+                  ],
+                ),
+              ],
+            ),
+          ),
+        );
+      }
+
+      await tester.pumpWidget(at(below: false));
+      expect(isLive(tester, moved), isTrue);
+      await tester.pumpWidget(at(below: true));
+
+      expect(isLive(tester, third), isTrue);
+      expect(isLive(tester, moved), isFalse);
+      handle.dispose();
+    },
+  );
+
   testWidgets('once every one has gone, the next is announced', (tester) async {
     final handle = tester.ensureSemantics();
     await tester.pumpWidget(page([first, second]));

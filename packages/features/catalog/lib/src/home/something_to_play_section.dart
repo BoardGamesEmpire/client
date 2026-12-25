@@ -51,8 +51,8 @@ import 'package:ui/ui.dart';
 ///
 /// A new [count] starts over with no rows to keep. So for a user with no games
 /// of their own who changes it while offline, the section draws nothing until
-/// the connection returns.
-class SomethingToPlaySection extends StatelessWidget {
+/// the connection returns. Games found gone stay down across it.
+class SomethingToPlaySection extends StatefulWidget {
   const SomethingToPlaySection({
     required this.remote,
     this.pool,
@@ -109,21 +109,32 @@ class SomethingToPlaySection extends StatelessWidget {
   final int count;
 
   @override
+  State<SomethingToPlaySection> createState() => _SomethingToPlaySectionState();
+}
+
+class _SomethingToPlaySectionState extends State<SomethingToPlaySection> {
+  /// The games found gone since the section was made. Kept here because a new
+  /// count is a new cubit, and the user's collection still holds a game of
+  /// theirs that was found gone.
+  final Set<String> _goneIds = {};
+
+  @override
   Widget build(BuildContext context) {
     return BlocProvider<SomethingToPlayCubit>(
-      key: ValueKey(count),
+      key: ValueKey(widget.count),
       // Not lazy, so that the first draw doesn't wait on a first reader.
       lazy: false,
       create: (_) => SomethingToPlayCubit(
-        count: count,
-        remote: remote,
-        pool: pool,
-        collection: collection,
-        households: households?.call(),
-        connectivity: connectivity,
-        gone: gone,
+        count: widget.count,
+        remote: widget.remote,
+        pool: widget.pool,
+        collection: widget.collection,
+        households: widget.households?.call(),
+        connectivity: widget.connectivity,
+        gone: widget.gone,
+        goneIds: _goneIds,
       ),
-      child: _Section(onOpen: onOpen),
+      child: _Section(onOpen: widget.onOpen),
     );
   }
 }

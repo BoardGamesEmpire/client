@@ -709,6 +709,32 @@ void main() {
     expect(pool.reads, hasLength(1));
   });
 
+  testWidgets('a game found gone stays down when the count changes, though the '
+      'user still has it in their collection (#1480)', (tester) async {
+    final own = FakeOwnGames();
+    addTearDown(own.close);
+    final gone = StreamController<String>.broadcast();
+    addTearDown(gone.close);
+    Future<void> showFor(int count) async {
+      await tester.pumpWidget(
+        harness(collection: own, gone: gone.stream, count: count),
+      );
+      own.emit([ownItem('o-1'), ownItem('o-2')]);
+      await tester.pumpAndSettle();
+    }
+
+    await showFor(10);
+    gone.add('o-1');
+    await tester.pumpAndSettle();
+    expect(cover('o-1'), findsNothing);
+
+    await showFor(5);
+
+    expect(pool.reads, [10, 5]);
+    expect(cover('o-2'), findsOneWidget);
+    expect(cover('o-1'), findsNothing);
+  });
+
   testWidgets('Nothing draws nothing', (tester) async {
     pool.onSample = (_) async => throw StateError('no pool');
     remote.onFetchRandom = (_) async => throw unreachable();
