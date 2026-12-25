@@ -43,6 +43,15 @@ void main() {
       );
       expect(hidden.copyWith(), hidden);
     });
+
+    test('copyWith changes settings and keeps the id and hidden', () {
+      const entry = HomeLayoutEntry('core.stats', hidden: true);
+
+      expect(
+        entry.copyWith(settings: '{"a":1}'),
+        const HomeLayoutEntry('core.stats', hidden: true, settings: '{"a":1}'),
+      );
+    });
   });
 
   group('HomeLayout', () {

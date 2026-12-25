@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:app_shell/l10n/shell_localizations.dart';
 import 'package:app_shell/src/home/home_layout_resolution.dart';
+import 'package:app_shell/src/home/home_section_access.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
@@ -38,7 +39,7 @@ class HomeCustomizeScreen extends StatefulWidget {
   const HomeCustomizeScreen({
     required this.repository,
     required this.known,
-    required this.available,
+    required this.access,
     required this.labelOf,
     super.key,
   });
@@ -49,11 +50,11 @@ class HomeCustomizeScreen extends StatefulWidget {
   /// Every section id the app can build, in the default order.
   final List<String> known;
 
-  /// The ids this session may draw: a subset of [known].
-  final Set<String> available;
+  /// The sections this session may draw, each one of [known].
+  final HomeSectionAccess access;
 
-  /// The section's name, or null for an id this app doesn't know.
-  final String? Function(BuildContext context, String id) labelOf;
+  /// The section's name, or null for one this app doesn't know.
+  final String? Function(BuildContext context, HomeLayoutEntry entry) labelOf;
 
   /// Key on the row for the section [id].
   static Key rowKey(String id) => ValueKey('home_customize.row.$id');
@@ -161,7 +162,7 @@ class _HomeCustomizeScreenState extends State<HomeCustomizeScreen> {
       _subscribe();
     } else if (_loaded &&
         (!listEquals(widget.known, oldWidget.known) ||
-            !setEquals(widget.available, oldWidget.available))) {
+            widget.access != oldWidget.access)) {
       // Laid over what the rows stand for, not what the store last said,
       // which a change still on its way, or just landed, has outrun.
       _show(_basis);
@@ -241,7 +242,7 @@ class _HomeCustomizeScreenState extends State<HomeCustomizeScreen> {
     _entries = homeEditorEntries(
       saved: layout,
       known: widget.known,
-      available: widget.available,
+      access: widget.access,
     );
     _customized = layout != null;
   }
@@ -316,9 +317,10 @@ class _HomeCustomizeScreenState extends State<HomeCustomizeScreen> {
 
   // ── Actions ─────────────────────────────────────────────────────────────
 
-  void _move(String id, HomeEntryMove move) {
+  void _move(HomeLayoutEntry entry, HomeEntryMove move) {
     final l10n = ShellLocalizations.of(context);
-    final name = _name(context, id);
+    final id = entry.id;
+    final name = _name(context, entry);
     final button = move == HomeEntryMove.up
         ? HomeCustomizeButton.moveUp
         : HomeCustomizeButton.moveDown;
@@ -326,7 +328,7 @@ class _HomeCustomizeScreenState extends State<HomeCustomizeScreen> {
       _entries,
       id,
       move,
-      available: widget.available,
+      access: widget.access,
     );
     if (identical(moved, _entries)) {
       _say(
@@ -346,9 +348,10 @@ class _HomeCustomizeScreenState extends State<HomeCustomizeScreen> {
     _focusAfterFrame(() => _node(id, button));
   }
 
-  void _setHidden(String id, {required bool hidden}) {
+  void _setHidden(HomeLayoutEntry entry, {required bool hidden}) {
     final l10n = ShellLocalizations.of(context);
-    final name = _name(context, id);
+    final id = entry.id;
+    final name = _name(context, entry);
     _change(setHomeEntryHidden(_entries, id, hidden: hidden));
     _say(
       hidden ? l10n.homeCustomizeHidden(name) : l10n.homeCustomizeAdded(name),
@@ -361,11 +364,12 @@ class _HomeCustomizeScreenState extends State<HomeCustomizeScreen> {
     );
   }
 
-  void _remove(String id) {
-    final name = _name(context, id);
+  void _remove(HomeLayoutEntry entry) {
+    final id = entry.id;
+    final name = _name(context, entry);
     final unavailable = [
-      for (final entry in _entries)
-        if (!widget.available.contains(entry.id)) entry.id,
+      for (final other in _entries)
+        if (!widget.access.draws(other)) other.id,
     ];
     final at = unavailable.indexOf(id);
     final String? next;
@@ -452,7 +456,7 @@ class _HomeCustomizeScreenState extends State<HomeCustomizeScreen> {
   /// The row buttons the rows as they stand build.
   Set<_ButtonId> _offered() => {
     for (final entry in _entries)
-      if (!widget.available.contains(entry.id))
+      if (!widget.access.draws(entry))
         (entry.id, HomeCustomizeButton.remove)
       else if (entry.hidden)
         (entry.id, HomeCustomizeButton.add)
@@ -502,11 +506,11 @@ class _HomeCustomizeScreenState extends State<HomeCustomizeScreen> {
   }
 
   bool _isShown(HomeLayoutEntry entry) =>
-      !entry.hidden && widget.available.contains(entry.id);
+      !entry.hidden && widget.access.draws(entry);
 
-  String _name(BuildContext context, String id) =>
-      widget.labelOf(context, id) ??
-      ShellLocalizations.of(context).homeCustomizeUnknownSection(id);
+  String _name(BuildContext context, HomeLayoutEntry entry) =>
+      widget.labelOf(context, entry) ??
+      ShellLocalizations.of(context).homeCustomizeUnknownSection(entry.id);
 
   // ── Build ───────────────────────────────────────────────────────────────
 
@@ -547,7 +551,7 @@ class _HomeCustomizeScreenState extends State<HomeCustomizeScreen> {
     final hidden = <HomeLayoutEntry>[];
     final unavailable = <HomeLayoutEntry>[];
     for (final entry in _entries) {
-      if (!widget.available.contains(entry.id)) {
+      if (!widget.access.draws(entry)) {
         unavailable.add(entry);
       } else if (entry.hidden) {
         hidden.add(entry);
@@ -557,18 +561,18 @@ class _HomeCustomizeScreenState extends State<HomeCustomizeScreen> {
     }
 
     Widget row(
-      String id,
-      List<_RowButton> Function(String id, String name) buttons,
+      HomeLayoutEntry entry,
+      List<_RowButton> Function(HomeLayoutEntry entry, String name) buttons,
     ) {
-      final name = _name(context, id);
-      return _Row(name: name, buttons: buttons(id, name));
+      final name = _name(context, entry);
+      return _Row(name: name, buttons: buttons(entry, name));
     }
 
     var offset = 0;
     List<Widget> group(
       String heading,
       List<HomeLayoutEntry> entries,
-      List<_RowButton> Function(String id, String name) buttons,
+      List<_RowButton> Function(HomeLayoutEntry entry, String name) buttons,
     ) {
       if (entries.isEmpty) return const [];
       final start = offset;
@@ -579,7 +583,7 @@ class _HomeCustomizeScreenState extends State<HomeCustomizeScreen> {
           start: start,
           rows: [
             for (final entry in entries)
-              (HomeCustomizeScreen.rowKey(entry.id), row(entry.id, buttons)),
+              (HomeCustomizeScreen.rowKey(entry.id), row(entry, buttons)),
           ],
         ),
       ];
@@ -599,62 +603,68 @@ class _HomeCustomizeScreenState extends State<HomeCustomizeScreen> {
         ...group(
           l10n.homeCustomizeShownHeading,
           shown,
-          (id, name) => [
+          (entry, name) => [
             _RowButton(
               key: HomeCustomizeScreen.buttonKey(
-                id,
+                entry.id,
                 HomeCustomizeButton.moveUp,
               ),
-              focusNode: _node(id, HomeCustomizeButton.moveUp),
+              focusNode: _node(entry.id, HomeCustomizeButton.moveUp),
               icon: Icons.arrow_upward,
               label: l10n.homeCustomizeMoveUp(name),
-              onPressed: () => _move(id, HomeEntryMove.up),
+              onPressed: () => _move(entry, HomeEntryMove.up),
             ),
             _RowButton(
               key: HomeCustomizeScreen.buttonKey(
-                id,
+                entry.id,
                 HomeCustomizeButton.moveDown,
               ),
-              focusNode: _node(id, HomeCustomizeButton.moveDown),
+              focusNode: _node(entry.id, HomeCustomizeButton.moveDown),
               icon: Icons.arrow_downward,
               label: l10n.homeCustomizeMoveDown(name),
-              onPressed: () => _move(id, HomeEntryMove.down),
+              onPressed: () => _move(entry, HomeEntryMove.down),
             ),
             _RowButton(
-              key: HomeCustomizeScreen.buttonKey(id, HomeCustomizeButton.hide),
-              focusNode: _node(id, HomeCustomizeButton.hide),
+              key: HomeCustomizeScreen.buttonKey(
+                entry.id,
+                HomeCustomizeButton.hide,
+              ),
+              focusNode: _node(entry.id, HomeCustomizeButton.hide),
               icon: Icons.visibility_off_outlined,
               label: l10n.homeCustomizeHide(name),
-              onPressed: () => _setHidden(id, hidden: true),
+              onPressed: () => _setHidden(entry, hidden: true),
             ),
           ],
         ),
         ...group(
           l10n.homeCustomizeHiddenHeading,
           hidden,
-          (id, name) => [
+          (entry, name) => [
             _RowButton(
-              key: HomeCustomizeScreen.buttonKey(id, HomeCustomizeButton.add),
-              focusNode: _node(id, HomeCustomizeButton.add),
+              key: HomeCustomizeScreen.buttonKey(
+                entry.id,
+                HomeCustomizeButton.add,
+              ),
+              focusNode: _node(entry.id, HomeCustomizeButton.add),
               icon: Icons.add,
               label: l10n.homeCustomizeAdd(name),
-              onPressed: () => _setHidden(id, hidden: false),
+              onPressed: () => _setHidden(entry, hidden: false),
             ),
           ],
         ),
         ...group(
           l10n.homeCustomizeUnavailableHeading,
           unavailable,
-          (id, name) => [
+          (entry, name) => [
             _RowButton(
               key: HomeCustomizeScreen.buttonKey(
-                id,
+                entry.id,
                 HomeCustomizeButton.remove,
               ),
-              focusNode: _node(id, HomeCustomizeButton.remove),
+              focusNode: _node(entry.id, HomeCustomizeButton.remove),
               icon: Icons.delete_outline,
               label: l10n.homeCustomizeRemove(name),
-              onPressed: () => _remove(id),
+              onPressed: () => _remove(entry),
             ),
           ],
         ),

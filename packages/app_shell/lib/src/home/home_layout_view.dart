@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:app_shell/src/home/home_layout_resolution.dart';
+import 'package:app_shell/src/home/home_section_access.dart';
 import 'package:app_shell/src/screens/home_screen.dart';
 import 'package:app_shell/src/screens/home_sections.dart';
 import 'package:flutter/widgets.dart';
@@ -31,8 +32,9 @@ import 'package:observability/observability.dart';
 class HomeLayoutView extends StatefulWidget {
   const HomeLayoutView({
     required this.repository,
-    required this.available,
+    required this.access,
     required this.known,
+    required this.buildSection,
     this.notice,
     this.onCustomize,
     this.headerAction,
@@ -43,12 +45,15 @@ class HomeLayoutView extends StatefulWidget {
   /// no Customize.
   final HomeLayoutRepository? repository;
 
-  /// The builder of each section this session may draw, by id. Called only
-  /// for the ids Home draws.
-  final Map<String, Widget Function()> available;
+  /// The sections this session may draw.
+  final HomeSectionAccess access;
 
   /// Every section id the app can build, in the default order.
   final List<String> known;
+
+  /// Builds an entry's section, given the settings it was saved with. Called
+  /// only for the entries Home draws.
+  final Widget Function(HomeLayoutEntry entry) buildSection;
 
   /// As [HomeScreen.notice].
   final Widget? notice;
@@ -146,22 +151,21 @@ class _HomeLayoutViewState extends State<HomeLayoutView> {
         headerAction: widget.headerAction,
       );
     }
-    final available = widget.available.keys.toSet();
-    final order = homePageOrder(
+    final entries = homePageEntries(
       saved: _saved,
       known: widget.known,
-      available: available,
+      access: widget.access,
     );
     return HomeScreen(
       notice: widget.notice,
       sections: [
-        for (final id in order)
-          HomeSection(id: id, child: widget.available[id]!()),
+        for (final entry in entries)
+          HomeSection(id: entry.id, child: widget.buildSection(entry)),
       ],
       everySectionHidden: homeEverySectionHidden(
         saved: _saved,
         known: widget.known,
-        available: available,
+        access: widget.access,
       ),
       onCustomize: onCustomize,
       headerAction: widget.headerAction,

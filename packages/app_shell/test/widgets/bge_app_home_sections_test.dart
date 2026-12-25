@@ -2081,12 +2081,13 @@ void main() {
     });
 
     group('HomeLayoutView', () {
-      Map<String, Widget Function()> sections([Map<String, int>? builds]) => {
-        for (final id in HomeSectionIds.defaultOrder)
-          id: () {
-            builds?.update(id, (count) => count + 1, ifAbsent: () => 1);
-            return SizedBox(key: ValueKey('section.$id'), height: 50);
-          },
+      final access = HomeSectionAccess(HomeSectionIds.defaultOrder.toSet());
+
+      Widget Function(HomeLayoutEntry entry) sections([
+        Map<String, int>? builds,
+      ]) => (entry) {
+        builds?.update(entry.id, (count) => count + 1, ifAbsent: () => 1);
+        return SizedBox(key: ValueKey('section.${entry.id}'), height: 50);
       };
 
       Future<void> pumpView(
@@ -2101,7 +2102,8 @@ void main() {
             supportedLocales: ShellLocalizations.supportedLocales,
             home: HomeLayoutView(
               repository: repository,
-              available: sections(builds),
+              access: access,
+              buildSection: sections(builds),
               known: HomeSectionIds.defaultOrder,
               onCustomize: () {},
             ),
@@ -2157,7 +2159,8 @@ void main() {
             supportedLocales: ShellLocalizations.supportedLocales,
             home: HomeLayoutView(
               repository: null,
-              available: sections(),
+              access: access,
+              buildSection: sections(),
               known: HomeSectionIds.defaultOrder,
               onCustomize: () {},
             ),

@@ -17,17 +17,21 @@ class HomeLayoutEntry {
   /// place in the order.
   final bool hidden;
 
-  /// The entry's settings as JSON text (`jsonEncode` of the value), opaque to
-  /// the app. It must be exactly that text, for a value other than null: a
+  /// The entry's settings as JSON text (`jsonEncode` of the value), opaque
+  /// here. It must be exactly that text, for a value other than null: a
   /// repository refuses to write a layout whose settings aren't, so what it
   /// reads back is equal. Storage keeps the value nested, not as an escaped
-  /// string, so the wire format of #1371 needs no data migration. No core
-  /// section has settings.
+  /// string, so the wire format of #1371 needs no data migration. The app's
+  /// own shelves read theirs as `HomeShelfSettings` (#1480).
   final String? settings;
 
-  /// This entry with [hidden] changed. The id and settings carry over.
-  HomeLayoutEntry copyWith({bool? hidden}) =>
-      HomeLayoutEntry(id, hidden: hidden ?? this.hidden, settings: settings);
+  /// This entry with [hidden] or [settings] changed. The id carries over, and
+  /// so does whichever isn't given.
+  HomeLayoutEntry copyWith({bool? hidden, String? settings}) => HomeLayoutEntry(
+    id,
+    hidden: hidden ?? this.hidden,
+    settings: settings ?? this.settings,
+  );
 
   @override
   bool operator ==(Object other) =>

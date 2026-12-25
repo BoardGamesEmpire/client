@@ -13,6 +13,7 @@ import 'package:app_shell/src/deep_links/deep_link_handler.dart';
 import 'package:app_shell/src/deep_links/deep_link_normalizer.dart';
 import 'package:app_shell/src/deep_links/pending_deep_link_holder.dart';
 import 'package:app_shell/src/home/home_layout_view.dart';
+import 'package:app_shell/src/home/home_section_access.dart';
 import 'package:app_shell/src/home/home_section_ids.dart';
 import 'package:app_shell/src/i18n/active_locale.dart';
 import 'package:app_shell/src/navigation/nav_destination.dart';
@@ -1398,7 +1399,7 @@ class _BgeAppState extends State<BgeApp> {
 
   Widget _buildHome(BuildContext context, ActiveServer active) {
     final container = active.container;
-    final sectionIds = _homeSectionsAvailable(container);
+    final sections = _homeSectionAccess(container);
 
     // Everything home shows is resolved here, once, and not in the access
     // builder below (#456). The session's access closes its changes when the
@@ -1445,38 +1446,33 @@ class _BgeAppState extends State<BgeApp> {
     HomeLayoutView home({bool canConnect = false}) => HomeLayoutView(
       repository: layouts,
       known: HomeSectionIds.defaultOrder,
-      available: {
-        if (sectionIds.contains(HomeSectionIds.upcomingEvents))
-          HomeSectionIds.upcomingEvents: () =>
-              (upcomingEvents = once(
-                upcomingEvents,
-                () => _buildUpcomingEvents(container),
-              ))?.call() ??
-              const SizedBox.shrink(),
-        if (sectionIds.contains(HomeSectionIds.stats))
-          HomeSectionIds.stats: () =>
-              (stats = once(stats, () => _buildStats(container)))?.call() ??
-              const SizedBox.shrink(),
-        if (sectionIds.contains(HomeSectionIds.newestGames))
-          HomeSectionIds.newestGames: () =>
-              (newestGames = once(
-                newestGames,
-                () => _buildNewestGames(container),
-              ))?.call(canConnect: canConnect) ??
-              const SizedBox.shrink(),
-        if (sectionIds.contains(HomeSectionIds.somethingToPlay))
-          HomeSectionIds.somethingToPlay: () =>
-              (somethingToPlay = once(
-                somethingToPlay,
-                () => _buildSomethingToPlay(container),
-              )) ??
-              const SizedBox.shrink(),
-      },
+      access: sections,
+      buildSection: (entry) =>
+          switch (entry.id) {
+            HomeSectionIds.upcomingEvents => (upcomingEvents = once(
+              upcomingEvents,
+              () => _buildUpcomingEvents(container),
+            ))?.call(),
+            HomeSectionIds.stats => (stats = once(
+              stats,
+              () => _buildStats(container),
+            ))?.call(),
+            HomeSectionIds.newestGames => (newestGames = once(
+              newestGames,
+              () => _buildNewestGames(container),
+            ))?.call(canConnect: canConnect),
+            HomeSectionIds.somethingToPlay => somethingToPlay = once(
+              somethingToPlay,
+              () => _buildSomethingToPlay(container),
+            ),
+            _ => null,
+          } ??
+          const SizedBox.shrink(),
       notice: notice,
       // A push, so Back returns to Home. Offered, as the route and the
       // Settings entry are ([_homeCustomizeDeps]), only when there is a
       // section to arrange.
-      onCustomize: sectionIds.isEmpty
+      onCustomize: sections.isEmpty
           ? null
           : () => unawaited(context.push<void>(AppRoutes.homeCustomize)),
       headerAction: bell,
@@ -3048,33 +3044,36 @@ class _BgeAppState extends State<BgeApp> {
   /// The Home sections [container]'s session may draw (#1369), each under
   /// the gate it has always stood on. Home and the Customize screen both
   /// read it, so the screen offers what Home can draw.
-  static Set<String> _homeSectionsAvailable(DependencyContainer container) => {
-    if (_canReadEvents(container)) HomeSectionIds.upcomingEvents,
-    if (_canReadCollection(container)) HomeSectionIds.stats,
-    if (_canBrowseGames(container)) ...[
-      HomeSectionIds.newestGames,
-      HomeSectionIds.somethingToPlay,
-    ],
-  };
+  static HomeSectionAccess _homeSectionAccess(DependencyContainer container) =>
+      HomeSectionAccess({
+        if (_canReadEvents(container)) HomeSectionIds.upcomingEvents,
+        if (_canReadCollection(container)) HomeSectionIds.stats,
+        if (_canBrowseGames(container)) ...[
+          HomeSectionIds.newestGames,
+          HomeSectionIds.somethingToPlay,
+        ],
+      });
 
   /// A Home section's name on the Customize screen (#1369): the heading
   /// the section itself shows. Null for an id this app doesn't know.
-  static String? _homeSectionLabel(BuildContext context, String id) =>
-      switch (id) {
-        HomeSectionIds.upcomingEvents => EventsLocalizations.of(
-          context,
-        ).eventsHomeHeading,
-        HomeSectionIds.stats => GameCollectionLocalizations.of(
-          context,
-        ).collectionStatsHeading,
-        HomeSectionIds.newestGames => GameCatalogLocalizations.of(
-          context,
-        ).catalogNewestHeading,
-        HomeSectionIds.somethingToPlay => GameCatalogLocalizations.of(
-          context,
-        ).catalogSomethingToPlayHeading,
-        _ => null,
-      };
+  static String? _homeSectionLabel(
+    BuildContext context,
+    HomeLayoutEntry entry,
+  ) => switch (entry.id) {
+    HomeSectionIds.upcomingEvents => EventsLocalizations.of(
+      context,
+    ).eventsHomeHeading,
+    HomeSectionIds.stats => GameCollectionLocalizations.of(
+      context,
+    ).collectionStatsHeading,
+    HomeSectionIds.newestGames => GameCatalogLocalizations.of(
+      context,
+    ).catalogNewestHeading,
+    HomeSectionIds.somethingToPlay => GameCatalogLocalizations.of(
+      context,
+    ).catalogSomethingToPlayHeading,
+    _ => null,
+  };
 
   /// Opens one game from a catalog screen (#42). A push, so leaving the
   /// detail returns to the list or the search the user came from.
@@ -4925,7 +4924,7 @@ class _BgeAppState extends State<BgeApp> {
     if (active == null) return null;
     final container = active.container;
     final layouts = _homeLayouts(container);
-    if (layouts == null || _homeSectionsAvailable(container).isEmpty) {
+    if (layouts == null || _homeSectionAccess(container).isEmpty) {
       return null;
     }
     return (active: active, layouts: layouts);
@@ -4943,7 +4942,7 @@ class _BgeAppState extends State<BgeApp> {
       key: ValueKey((deps.active, _sessionLease(container))),
       repository: deps.layouts,
       known: HomeSectionIds.defaultOrder,
-      available: _homeSectionsAvailable(container),
+      access: _homeSectionAccess(container),
       labelOf: _homeSectionLabel,
     );
   }

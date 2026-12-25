@@ -1,81 +1,69 @@
+import 'package:app_shell/src/home/home_section_access.dart';
 import 'package:models/domain.dart';
 
 // How a user's saved Home layout becomes the page and the Customize screen's
 // rows (#1369).
 //
 // [known] is every section id this app can build, in the default order.
-// [available] is the ones this session may draw: a section the user may not
-// read, or one whose plugin is off, is known but not available. A saved
+// [access] says which this session may draw: a section the user may not
+// read, or one whose plugin is off, is known but not drawable. A saved
 // layout may also name ids that aren't known at all, from a newer build or a
 // removed plugin. Those are kept and not drawn, so they survive a round trip.
 
-/// The ids Home draws, in order.
+/// The entries Home draws, in order, each with its settings.
 ///
-/// With no saved layout, [known] in its order, less what isn't [available].
-/// Otherwise the saved entries that are shown and available, the first entry
-/// per id deciding, then each available [known] id the layout never listed,
-/// shown or hidden, at the end in [known]'s order. That last rule is what
-/// lets a section new to the app reach a user who customized before it came.
-List<String> homePageOrder({
+/// With no saved layout, [known] in its order, less what [access] doesn't
+/// draw. Otherwise the saved entries that are shown and drawable, the first
+/// entry per id deciding, then each drawable [known] id the layout never
+/// listed, shown or hidden, at the end in [known]'s order. That last rule is
+/// what lets a section new to the app reach a user who customized before it
+/// came. An entry the layout doesn't hold has no settings.
+List<HomeLayoutEntry> homePageEntries({
   required HomeLayout? saved,
   required List<String> known,
-  required Set<String> available,
-}) {
-  assert(
-    known.toSet().containsAll(available),
-    'Every available section must be a known one.',
-  );
-  if (saved == null) {
-    return [
-      for (final id in known)
-        if (available.contains(id)) id,
-    ];
-  }
-  final listed = <String>{};
-  final order = <String>[];
-  for (final entry in saved.entries) {
-    if (!listed.add(entry.id)) continue;
-    if (!entry.hidden && available.contains(entry.id)) order.add(entry.id);
-  }
-  for (final id in known) {
-    if (listed.add(id) && available.contains(id)) order.add(id);
-  }
-  return order;
-}
+  required HomeSectionAccess access,
+}) => [
+  for (final entry in homeEditorEntries(
+    saved: saved,
+    known: known,
+    access: access,
+  ))
+    if (!entry.hidden && access.draws(entry)) entry,
+];
 
 /// Whether the user has hidden every section they could see.
 ///
-/// False with no saved layout, and false when nothing is [available], where
+/// False with no saved layout, and false when [access] draws nothing, where
 /// Home's welcome line says more than "you hid everything" would.
 bool homeEverySectionHidden({
   required HomeLayout? saved,
   required List<String> known,
-  required Set<String> available,
+  required HomeSectionAccess access,
 }) =>
     saved != null &&
-    available.isNotEmpty &&
-    homePageOrder(saved: saved, known: known, available: available).isEmpty;
+    !access.isEmpty &&
+    homePageEntries(saved: saved, known: known, access: access).isEmpty;
 
 /// The entries the Customize screen starts from.
 ///
-/// With no saved layout, the [available] ids of [known], shown. Otherwise the
-/// saved entries, the first per id kept, then each [known] id they don't list
-/// that is [available], shown. A section the user may not read therefore
-/// never joins a layout it wasn't already in, and one the user removed stays
-/// removed.
+/// With no saved layout, the ids of [known] that [access] draws, shown.
+/// Otherwise the saved entries, the first per id kept, then each [known] id
+/// they don't list that [access] draws, shown. A section the user may not
+/// read therefore never joins a layout it wasn't already in, and one the user
+/// removed stays removed.
 List<HomeLayoutEntry> homeEditorEntries({
   required HomeLayout? saved,
   required List<String> known,
-  required Set<String> available,
+  required HomeSectionAccess access,
 }) {
   assert(
-    known.toSet().containsAll(available),
-    'Every available section must be a known one.',
+    known.toSet().containsAll(access.ids),
+    'Every section the session may draw must be a known one.',
   );
   if (saved == null) {
     return [
       for (final id in known)
-        if (available.contains(id)) HomeLayoutEntry(id),
+        if (access.ids.contains(id)) HomeLayoutEntry(id),
     ];
   }
   final listed = <String>{};
@@ -84,7 +72,7 @@ List<HomeLayoutEntry> homeEditorEntries({
       if (listed.add(entry.id)) entry,
   ];
   for (final id in known) {
-    if (available.contains(id) && listed.add(id)) {
+    if (access.ids.contains(id) && listed.add(id)) {
       entries.add(HomeLayoutEntry(id));
     }
   }
@@ -96,7 +84,7 @@ enum HomeEntryMove { up, down }
 
 /// [entries] with [id] swapped with the nearest entry before it
 /// ([HomeEntryMove.up]) or after it ([HomeEntryMove.down]) that is shown and
-/// [available], which is the row next to it on the page.
+/// that [access] draws, which is the row next to it on the page.
 ///
 /// Hidden and unavailable entries between the two keep their places. At an
 /// edge, with no such entry that way, returns [entries] itself.
@@ -104,14 +92,14 @@ List<HomeLayoutEntry> moveHomeEntry(
   List<HomeLayoutEntry> entries,
   String id,
   HomeEntryMove move, {
-  required Set<String> available,
+  required HomeSectionAccess access,
 }) {
   final from = entries.indexWhere((entry) => entry.id == id);
   if (from < 0) return entries;
   final step = move == HomeEntryMove.up ? -1 : 1;
   for (var to = from + step; to >= 0 && to < entries.length; to += step) {
     final other = entries[to];
-    if (other.hidden || !available.contains(other.id)) continue;
+    if (other.hidden || !access.draws(other)) continue;
     final moved = [...entries];
     moved[to] = entries[from];
     moved[from] = other;
@@ -128,6 +116,16 @@ List<HomeLayoutEntry> setHomeEntryHidden(
 }) => [
   for (final entry in entries)
     if (entry.id == id) entry.copyWith(hidden: hidden) else entry,
+];
+
+/// [entries] with [id]'s entry holding [settings], in the same place.
+List<HomeLayoutEntry> setHomeEntrySettings(
+  List<HomeLayoutEntry> entries,
+  String id,
+  String settings,
+) => [
+  for (final entry in entries)
+    if (entry.id == id) entry.copyWith(settings: settings) else entry,
 ];
 
 /// [entries] without [id]'s entry, the rest in order.

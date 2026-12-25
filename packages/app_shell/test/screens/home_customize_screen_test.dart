@@ -19,7 +19,7 @@ const List<String> _known = HomeSectionIds.defaultOrder;
 const _pluginX = 'plugin.x.news';
 const _pluginY = 'plugin.y.news';
 
-final Set<String> _all = _known.toSet();
+final HomeSectionAccess _all = HomeSectionAccess(_known.toSet());
 
 const Map<String, String> _labels = {
   _events: 'Events',
@@ -28,7 +28,8 @@ const Map<String, String> _labels = {
   _toPlay: 'To play',
 };
 
-String? _labelOf(BuildContext context, String id) => _labels[id];
+String? _labelOf(BuildContext context, HomeLayoutEntry entry) =>
+    _labels[entry.id];
 
 /// A layout store the test drives: [emit] is what `watch` says, and each
 /// `write` or `clear` is recorded at once, then waits for the next of
@@ -98,11 +99,11 @@ class _FakeHomeLayouts implements HomeLayoutRepository {
   Future<void> close() => _controller.close();
 }
 
-Widget _screen(HomeLayoutRepository repository, {Set<String>? available}) =>
+Widget _screen(HomeLayoutRepository repository, {HomeSectionAccess? access}) =>
     HomeCustomizeScreen(
       repository: repository,
       known: _known,
-      available: available ?? _all,
+      access: access ?? _all,
       labelOf: _labelOf,
     );
 
@@ -118,13 +119,13 @@ Future<_FakeHomeLayouts> _pump(
   WidgetTester tester, {
   HomeLayout? stored,
   bool emit = true,
-  Set<String>? available,
+  HomeSectionAccess? access,
   _FakeHomeLayouts? fake,
 }) async {
   final layouts = fake ?? _FakeHomeLayouts();
   addTearDown(layouts.close);
   useViewSize(tester, const Size(400, 1600));
-  await tester.pumpWidget(_app(_screen(layouts, available: available)));
+  await tester.pumpWidget(_app(_screen(layouts, access: access)));
   if (emit) {
     layouts.emit(stored);
     await tester.pump();
@@ -227,7 +228,7 @@ void main() {
         HomeLayoutEntry(_newest),
         HomeLayoutEntry(_events),
       ]),
-      available: {_events, _stats, _toPlay},
+      access: const HomeSectionAccess({_events, _stats, _toPlay}),
     );
 
     expect(find.byType(BgeLoadingState), findsNothing);
@@ -625,7 +626,12 @@ void main() {
     ]);
 
     await tester.pumpWidget(
-      _app(_screen(layouts, available: {_events, _stats, _newest})),
+      _app(
+        _screen(
+          layouts,
+          access: const HomeSectionAccess({_events, _stats, _newest}),
+        ),
+      ),
     );
     expect(_group(tester, 'On your home page'), [_stats, _events, _newest]);
     await tester.pump(const Duration(milliseconds: 60));
@@ -856,8 +862,8 @@ void main() {
         HomeCustomizeScreen(
           repository: layouts,
           known: known,
-          available: known.toSet(),
-          labelOf: (_, id) => id,
+          access: HomeSectionAccess(known.toSet()),
+          labelOf: (_, entry) => entry.id,
         ),
       ),
     );
@@ -888,8 +894,8 @@ void main() {
         HomeCustomizeScreen(
           repository: layouts,
           known: known,
-          available: known.toSet(),
-          labelOf: (_, id) => id,
+          access: HomeSectionAccess(known.toSet()),
+          labelOf: (_, entry) => entry.id,
         ),
       ),
     );
@@ -950,7 +956,7 @@ void main() {
         HomeLayoutEntry(_newest, hidden: true),
         HomeLayoutEntry(_pluginX),
       ]),
-      available: {_stats, _events, _newest},
+      access: const HomeSectionAccess({_stats, _events, _newest}),
     );
 
     final expected = <Key>[
@@ -1037,7 +1043,7 @@ void main() {
               HomeLayoutEntry(_newest),
             ]),
           ),
-          available: {_stats, _events, _toPlay},
+          access: const HomeSectionAccess({_stats, _events, _toPlay}),
         ),
         theme: theme,
       ),
