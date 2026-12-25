@@ -2005,6 +2005,26 @@ void main() {
       });
     });
 
+    test("create never sends its invitees' names (#590)", () async {
+      final remote = answering(_createdBody(created()), status: 201);
+
+      await remote.createEvent(
+        const EventDraft(
+          title: 'Game night',
+          inviteUserIds: ['u-2'],
+          inviteeNames: {'u-2': 'Beatrix'},
+        ),
+        clientRequestId: 'local-1',
+      );
+
+      expect(adapter.sent.single.body, {
+        'title': 'Game night',
+        'clientRequestId': 'local-1',
+        'schedulingMode': 'Fixed',
+        'inviteUserIds': ['u-2'],
+      });
+    });
+
     test('create sends policy.allowMemberInvites false', () async {
       final remote = answering(_createdBody(created()), status: 201);
 

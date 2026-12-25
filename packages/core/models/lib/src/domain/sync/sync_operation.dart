@@ -798,6 +798,7 @@ final class CreateEventOperation extends SyncOperation {
           for (final id in json['invite_user_ids'] as List<dynamic>)
             id as String,
         ],
+        inviteeNames: _namesFromJson(json['invitee_names']),
       ),
     );
   }
@@ -876,6 +877,15 @@ final class CreateEventOperation extends SyncOperation {
         'chat_spectators_may_post': ?policy.chatSpectatorsMayPost,
       },
     'invite_user_ids': draft.inviteUserIds,
+    if (draft.inviteeNames.isNotEmpty) 'invitee_names': draft.inviteeNames,
+  };
+
+  /// The invitees' names [json] holds. A name only shows who is invited, so
+  /// one that can't be read is dropped rather than failing the create.
+  static Map<String, String> _namesFromJson(Object? json) => {
+    if (json case final Map<String, dynamic> names)
+      for (final MapEntry(:key, :value) in names.entries)
+        if (value is String && value.trim().isNotEmpty) key: value,
   };
 
   static EventOccurrenceDraft _occurrenceFromJson(Map<String, dynamic> json) =>
