@@ -79,6 +79,28 @@ void main() {
     ],
   );
 
+  test('a reload reads as many rows as More had shown (#835)', () async {
+    final rows = [for (var i = 0; i < 30; i++) _received('i_$i')];
+    remote.onFetchInbox = (page, limit) async => pageOf(
+      rows.skip((page - 1) * limit).take(limit).toList(),
+      page: page,
+      limit: limit,
+      hasMore: page * limit < rows.length,
+    );
+    final bloc = build()..add(const InviteInboxLoadRequested());
+    addTearDown(bloc.close);
+    await _settle();
+    bloc.add(const InviteInboxMoreRequested());
+    await _settle();
+    expect(ready(bloc).invites, rows);
+
+    bloc.add(const InviteInboxLoadRequested());
+    await _settle();
+
+    expect(remote.calls.last, 'fetchInbox(1, 50)');
+    expect(ready(bloc).invites, rows);
+  });
+
   group('analytics (#976):', () {
     /// Gives [answer] to [invite], once the inbox lists it.
     Future<InviteInboxBloc> answered(

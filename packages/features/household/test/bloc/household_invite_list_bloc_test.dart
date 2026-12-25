@@ -656,6 +656,28 @@ void main() {
   });
 
   group('more', () {
+    test('a reload reads as many rows as More had shown (#835)', () async {
+      final rows = [for (var i = 0; i < 30; i++) invite('i_$i')];
+      remote.onFetchHouseholdInvites = (_, _, page, limit) async => pageOf(
+        rows.skip((page - 1) * limit).take(limit).toList(),
+        page: page,
+        limit: limit,
+        hasMore: page * limit < rows.length,
+      );
+      final bloc = build()..add(const HouseholdInviteListLoadRequested());
+      addTearDown(bloc.close);
+      await _settle();
+      bloc.add(const HouseholdInviteListMoreRequested());
+      await _settle();
+      expect(ready(bloc).invites, rows);
+
+      bloc.add(const HouseholdInviteListLoadRequested());
+      await _settle();
+
+      expect(remote.calls.last, 'fetchHouseholdInvites(hh_1, null, 1, 50)');
+      expect(ready(bloc).invites, rows);
+    });
+
     test('appends the next page', () async {
       remote.onFetchHouseholdInvites = (_, _, page, limit) async => page == 1
           ? pageOf([invite('i_1'), invite('i_2')], limit: limit, hasMore: true)

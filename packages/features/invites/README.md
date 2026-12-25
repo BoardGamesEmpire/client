@@ -59,9 +59,11 @@ never the reverse.
 - `InvitePages<T>` — one paged list of invites of type `T`, read through the
   `fetch` the bloc gives it, with `idOf` to tell rows apart. It keeps the
   rows rather than leaving them to a bloc's state, so an action that ends
-  after a reload still has a row to settle. The latest read wins, More asks
-  for the page holding the first row not shown, and `settle` says when an
-  action's answer means the list must be read again. `actionMark` is the
+  after a reload still has a row to settle. A read covers every row shown,
+  not just the first page, in several requests past the largest page size, so
+  reading again keeps the rows More added (#835). The latest read wins, More
+  asks for the page holding the first row not shown, and `settle` says when
+  an action's answer means the list must be read again. `actionMark` is the
   `InviteActionMark` an action takes as it starts, for `settle`.
 - `inviteExpiryLine` and `inviteSettledLabel` — the line under a row that
   says when an outstanding invite expires or an expired one did, and the

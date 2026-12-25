@@ -104,6 +104,31 @@ void main() {
           .called(1);
     });
 
+    test('a reload reads as many rows as Show more had shown (#835)', () async {
+      listing(
+        [restorable('h_3'), restorable('h_2')],
+        more: [restorable('h_1')],
+        limit: 2,
+      );
+      final bloc = build(pageSize: 2)
+        ..add(const RecentlyDeletedLoadRequested());
+      addTearDown(bloc.close);
+      await _settle();
+      bloc.add(const RecentlyDeletedMoreRequested());
+      await _settle();
+      expect(ids(bloc), ['h_3', 'h_2', 'h_1']);
+
+      listing(
+        [restorable('h_3'), restorable('h_2'), restorable('h_1')],
+        limit: 4,
+      );
+      bloc.add(const RecentlyDeletedLoadRequested());
+      await _settle();
+
+      verify(() => remote.fetchRestorableHouseholds(limit: 4)).called(1);
+      expect(ids(bloc), ['h_3', 'h_2', 'h_1']);
+    });
+
     blocTest<RecentlyDeletedBloc, RecentlyDeletedState>(
       'a read nothing answered is offline, never empty',
       setUp: () => when(

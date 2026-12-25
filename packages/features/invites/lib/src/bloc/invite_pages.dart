@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:network_interface/network_interface.dart';
 import 'package:observability/observability.dart';
 
@@ -17,6 +19,10 @@ typedef InviteActionMark = ({int mores, int clears});
 /// in a bloc's emitted state, so an action that ends after a reload still
 /// has a row to settle. Of two overlapping reads, the one asked for last
 /// wins, whichever answers first.
+///
+/// A read covers every row shown, not just the first page, so that reading
+/// the list again keeps the rows More added (#835). Past `maxPageSize` rows,
+/// it takes several requests.
 ///
 /// More asks for the page holding the first row not shown yet. That is the
 /// next page until an action drops a row: the server's rows then move up,
@@ -41,11 +47,18 @@ class InvitePages<T extends Object> {
     required this._idOf,
     required this._pageSize,
     required this._logger,
-  });
+    this._maxPageSize = PartyInviteRemoteDataSource.maxPageSize,
+  }) : assert(
+         _pageSize > 0 && _maxPageSize >= _pageSize,
+         'a page has rows, and fits the largest one',
+       );
 
   final Future<PaginatedResult<T>> Function(int page, int limit) _fetch;
   final String Function(T invite) _idOf;
   final int _pageSize;
+
+  /// The most rows the server answers one request with.
+  final int _maxPageSize;
   final BgeLogger _logger;
 
   /// The rows on screen. Null until a read succeeds, and again after one
@@ -65,7 +78,7 @@ class InvitePages<T extends Object> {
   bool get moreWaiting => _moreWaiting;
   bool _moreWaiting = false;
 
-  /// The last page read.
+  /// The last page read, counted in pages of [_pageSize].
   int _page = 0;
 
   /// The last More added nothing new, though the server said there was
@@ -78,7 +91,7 @@ class InvitePages<T extends Object> {
   /// The latest read that has answered.
   int _readAnswered = 0;
 
-  /// Whether a read of the first page is in flight.
+  /// Whether a read of the list is in flight.
   bool get reading => _readAnswered != _readSequence;
 
   /// How many Mores have asked the server.
@@ -136,22 +149,41 @@ class InvitePages<T extends Object> {
     return reading || skipped || refiltered;
   }
 
-  /// Reads the first page into [rows].
+  /// Reads into [rows] as many rows as are shown, in whole pages, or one
+  /// page where none are.
+  ///
+  /// Up to the largest page size that is one request. Past it, requests run
+  /// one after another, so the last can read more rows than were shown, and
+  /// [rows] changes only once it has answered. A row a later request answers
+  /// again, as when the server's rows moved down between them, is dropped.
   ///
   /// Answers false when a later read was asked for meanwhile, whose answer
-  /// stands instead. Throws what the read threw, leaving [rows] null, unless
+  /// stands instead. Throws what a request threw, leaving [rows] null, unless
   /// a later read was asked for.
   Future<bool> load() async {
     final read = ++_readSequence;
     // A More in flight answers for rows this read replaces; it is dropped
     // when it lands.
     _loadingMore = false;
+    final shown = rows?.length ?? 0;
+    final extent = math.max(1, (shown / _pageSize).ceil()) * _pageSize;
+    // A multiple of the page size either way, so each request starts where
+    // the last ended, and More's page after them does too.
+    final limit = math.min(extent, _maxPageSize ~/ _pageSize * _pageSize);
     try {
-      final result = await _fetch(1, _pageSize);
-      if (read != _readSequence) return false;
-      rows = result.items;
-      _page = 1;
-      _hasMore = result.meta.hasMore;
+      final found = <T>[];
+      final ids = <String>{};
+      var requests = 0;
+      var hasMore = true;
+      while (hasMore && requests * limit < extent) {
+        final result = await _fetch(++requests, limit);
+        if (read != _readSequence) return false;
+        found.addAll(result.items.where((invite) => ids.add(_idOf(invite))));
+        hasMore = result.meta.hasMore;
+      }
+      rows = found;
+      _page = requests * limit ~/ _pageSize;
+      _hasMore = hasMore;
       _stalled = false;
       if (!_hasMore) _moreWaiting = false;
       return true;
