@@ -1378,6 +1378,9 @@ class _ChatPageState extends State<_ChatPage> {
           actions: _actionsOn(message, state),
           menuNode: _menus.of(message.id),
           onMenuLost: () => _handOnFrom(message.sequence),
+          onReply: message.isDeleted || _isSaving(state)
+              ? null
+              : () => _reply(message),
           updating: state.writing.contains(message.id),
           onOpenPerson: _screen.onOpenPerson,
         ),

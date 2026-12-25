@@ -7,6 +7,7 @@ import 'package:events/src/chat/chat_message_menu.dart';
 import 'package:events/src/chat/chat_names.dart';
 import 'package:events/src/chat/chat_reaction_chips.dart';
 import 'package:events/src/chat/chat_refusal_copy.dart';
+import 'package:events/src/chat/chat_swipe_to_reply.dart';
 import 'package:events/src/widgets/event_detail_sections.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
@@ -28,7 +29,8 @@ import 'package:ui_tokens/ui_tokens.dart';
 ///
 /// Holding the message anywhere, by finger, pen or mouse, opens the menu there
 /// (#1437). The menu's button is the way to it for a keyboard and a screen
-/// reader.
+/// reader. Dragging it replies, which the menu offers too: see
+/// [ChatSwipeToReply].
 class ChatMessageRow extends StatefulWidget {
   const ChatMessageRow({
     required this.message,
@@ -43,6 +45,7 @@ class ChatMessageRow extends StatefulWidget {
     this.actions = const [],
     this.menuNode,
     this.onMenuLost,
+    this.onReply,
     this.updating = false,
     this.onOpenPerson,
     super.key,
@@ -105,7 +108,11 @@ class ChatMessageRow extends StatefulWidget {
   /// or on a reaction, which goes with it.
   final VoidCallback? onMenuLost;
 
-  /// Whether a change to the message is on its way. The menu waits for it.
+  /// Answers the message, as dragging it does. Null while that can't be done.
+  final VoidCallback? onReply;
+
+  /// Whether a change to the message is on its way. The menu waits for it, and
+  /// so does [onReply].
   final bool updating;
 
   final void Function(BuildContext context, UserProfileSeed person)?
@@ -208,86 +215,92 @@ class _ChatMessageRowState extends State<ChatMessageRow> {
             ),
           );
 
-    return RawGestureDetector(
-      // Between the parts too.
-      behavior: HitTestBehavior.translucent,
-      excludeFromSemantics: true,
-      gestures: {
-        if (menu != null && !widget.updating)
-          LongPressGestureRecognizer:
-              GestureRecognizerFactoryWithHandlers<LongPressGestureRecognizer>(
-                () => LongPressGestureRecognizer(debugOwner: this),
-                (recognizer) => recognizer.onLongPressStart = _onHeld,
-              ),
-      },
-      child: Semantics(
-        container: true,
-        explicitChildNodes: true,
-        child: FocusTraversalGroup(
-          policy: OrderedTraversalPolicy(),
-          child: widget.startsRun
-              ? Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Row(
-                      children: [
-                        Expanded(
-                          child: _Part(
-                            order: 1,
-                            child: _Header(
-                              message: message,
-                              name: author,
-                              details: details,
-                              onOpenPerson: widget.onOpenPerson,
-                            ),
-                          ),
-                        ),
-                        ?menu,
-                      ],
-                    ),
-                    _Part(order: 2, child: text),
-                    ?reactions,
-                  ],
-                )
-              : Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
+    return ChatSwipeToReply(
+      onReply: widget.updating ? null : widget.onReply,
+      child: RawGestureDetector(
+        // Between the parts too.
+        behavior: HitTestBehavior.translucent,
+        excludeFromSemantics: true,
+        gestures: {
+          if (menu != null && !widget.updating)
+            LongPressGestureRecognizer:
+                GestureRecognizerFactoryWithHandlers<
+                  LongPressGestureRecognizer
+                >(
+                  () => LongPressGestureRecognizer(debugOwner: this),
+                  (recognizer) => recognizer.onLongPressStart = _onHeld,
+                ),
+        },
+        child: Semantics(
+          container: true,
+          explicitChildNodes: true,
+          child: FocusTraversalGroup(
+            policy: OrderedTraversalPolicy(),
+            child: widget.startsRun
+                ? Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Row(
                         children: [
-                          _Part(
-                            order: 2,
-                            label: l10n.eventsChatRowSpoken(
-                              author,
-                              details.join(l10n.eventsDetailSpokenSeparator),
-                            ),
-                            // Level with the button beside it, while it is no
-                            // taller.
-                            child: ConstrainedBox(
-                              constraints: BoxConstraints(
-                                minHeight: BgeTokens.of(context).minTapTarget,
-                              ),
-                              child: Column(
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                crossAxisAlignment: CrossAxisAlignment.stretch,
-                                children: [
-                                  text,
-                                  if (edited)
-                                    ExcludeSemantics(
-                                      child: _Quiet(l10n.eventsChatEdited),
-                                    ),
-                                ],
+                          Expanded(
+                            child: _Part(
+                              order: 1,
+                              child: _Header(
+                                message: message,
+                                name: author,
+                                details: details,
+                                onOpenPerson: widget.onOpenPerson,
                               ),
                             ),
                           ),
-                          ?reactions,
+                          ?menu,
                         ],
                       ),
-                    ),
-                    ?menu,
-                  ],
-                ),
+                      _Part(order: 2, child: text),
+                      ?reactions,
+                    ],
+                  )
+                : Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            _Part(
+                              order: 2,
+                              label: l10n.eventsChatRowSpoken(
+                                author,
+                                details.join(l10n.eventsDetailSpokenSeparator),
+                              ),
+                              // Level with the button beside it, while it is no
+                              // taller.
+                              child: ConstrainedBox(
+                                constraints: BoxConstraints(
+                                  minHeight: BgeTokens.of(context).minTapTarget,
+                                ),
+                                child: Column(
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.stretch,
+                                  children: [
+                                    text,
+                                    if (edited)
+                                      ExcludeSemantics(
+                                        child: _Quiet(l10n.eventsChatEdited),
+                                      ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                            ?reactions,
+                          ],
+                        ),
+                      ),
+                      ?menu,
+                    ],
+                  ),
+          ),
         ),
       ),
     );
