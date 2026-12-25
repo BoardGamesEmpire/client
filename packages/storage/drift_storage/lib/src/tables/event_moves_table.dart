@@ -4,6 +4,12 @@ import 'package:drift/drift.dart';
 /// (#499): the client-issued [localId] and the id the server assigned,
 /// [serverId].
 ///
+/// Also where a stuck create went when the user changed it (#590): the
+/// [localId] of the event it replaced, and in [serverId] the new event's
+/// local id, which has a row of its own once its create lands. A row like
+/// that goes when the new event is discarded or turns out deleted, so
+/// following the rows never ends on an event that was never made.
+///
 /// Written in the same transaction that deletes the optimistic row, and
 /// only when the two ids differ, so a reader that can no longer find
 /// [localId] in `events` can find where it went. It lives in the database
@@ -17,8 +23,8 @@ import 'package:drift/drift.dart';
 ///   Event reads already require the event to be recorded for the current
 ///   user, so a move recorded in another user's session leads to an event
 ///   this user cannot read.
-/// - **Never pruned.** One row per event created on this device, and no age
-///   tells when the last route holding a local id has gone.
+/// - **Never pruned by age.** One row per event created on this device, and
+///   no age tells when the last route holding a local id has gone.
 class EventMovesTable extends Table {
   TextColumn get localId => text()();
   TextColumn get serverId => text()();

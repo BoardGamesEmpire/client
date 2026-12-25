@@ -25,6 +25,38 @@ enum EventAccessSource {
   household,
 }
 
+/// A create as [EventRepository.create] queued it: the local-only event, its
+/// entry in the sync queue, and the op that entry holds.
+typedef QueuedEventCreate = ({
+  Event event,
+  String syncQueueId,
+  CreateEventOperation operation,
+});
+
+/// What [EventRepository.replaceQueuedCreate] did.
+sealed class EventCreateReplacement {
+  const EventCreateReplacement();
+}
+
+/// The draft was created, and is queued to be sent.
+final class EventCreateReplaced extends EventCreateReplacement {
+  const EventCreateReplaced(this.created);
+
+  final QueuedEventCreate created;
+}
+
+/// The create stands, sent or changed from somewhere else since it was
+/// refused, so nothing was written.
+final class EventCreateStands extends EventCreateReplacement {
+  const EventCreateStands({required this.eventId, required this.synced});
+
+  /// The id the event is under now.
+  final String eventId;
+
+  /// Whether the server has it.
+  final bool synced;
+}
+
 /// Read cache of the events the server sent each user, for a single server,
 /// read as one user (#496), and the local half of creating one (#499).
 ///
@@ -753,8 +785,37 @@ abstract class EventRepository {
   /// of. A household confirmed since, under the server's id, is sent and
   /// cached under that id. The url is the one field left to the caller to
   /// check, as [EventDraft.checkSendable] explains.
-  Future<({Event event, String syncQueueId, CreateEventOperation operation})>
-  create(EventDraft draft);
+  Future<QueuedEventCreate> create(EventDraft draft);
+
+  /// Creates the event [draft] describes in place of the stuck create
+  /// [syncQueueId] names, whose local event is [localId] (#590).
+  ///
+  /// The discard ([discardQueuedOp]) and the [create] are one transaction. If
+  /// either fails, the stuck create and its event stay as they were, so what
+  /// the user had saved is never lost to a change of it.
+  ///
+  /// Where [localId] went is recorded with them, for every tab over this
+  /// database. So a second form open on the same stuck create finds the event
+  /// the first one made, and doesn't make another.
+  ///
+  /// Where [syncQueueId] can't be discarded, as when another tab retried,
+  /// replaced or discarded it, or a hydrate settled it, this looks for what
+  /// became of [localId]:
+  ///
+  /// - the event is there, under [localId] or the id it went to →
+  ///   [EventCreateStands], and nothing is written;
+  /// - it was discarded → [draft] is created all the same.
+  ///
+  /// [counted] is kept on the new op, as [CreateEventOperation.counted].
+  ///
+  /// Throws as [create] does, and as [discardQueuedOp] does for another
+  /// repository's op. Either way nothing is written.
+  Future<EventCreateReplacement> replaceQueuedCreate({
+    required String syncQueueId,
+    required String localId,
+    required EventDraft draft,
+    required bool counted,
+  });
 
   /// Replaces the local event [create] wrote under [localId] with [server],
   /// the event the server made of it, in one transaction.
@@ -808,6 +869,10 @@ abstract class EventRepository {
   /// before the reconcile, when the server kept the local id, when the event
   /// was deleted before the create was answered, and when a reconcile rolled
   /// back.
+  ///
+  /// Also the local id of the event [replaceQueuedCreate] put in [localId]'s
+  /// place, which moves on in turn once its own create lands. A caller that
+  /// follows a move asks again of the id it was given.
   ///
   /// For a screen that holds an event by its local id when the id changes
   /// under it: one open during the reconcile, or one opened on the local id
