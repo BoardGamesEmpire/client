@@ -23,7 +23,8 @@ import 'package:dio_network/dio_network.dart'
         SystemSettingsRemoteDataSourceImpl,
         UpstreamAccountRemoteDataSourceImpl,
         UserProfileRemoteDataSourceImpl,
-        UserRemoteDataSourceImpl;
+        UserRemoteDataSourceImpl,
+        UserSettingsRemoteDataSourceImpl;
 import 'package:interfaces/orchestration.dart';
 import 'package:network_interface/network_interface.dart'
     show
@@ -49,7 +50,8 @@ import 'package:network_interface/network_interface.dart'
         SystemSettingsRemoteDataSource,
         UpstreamAccountRemoteDataSource,
         UserProfileRemoteDataSource,
-        UserRemoteDataSource;
+        UserRemoteDataSource,
+        UserSettingsRemoteDataSource;
 
 /// Registers the remote data sources the web client reads and writes
 /// through, each over [dio], into [container] (#587).
@@ -120,6 +122,10 @@ void registerSessionRemotes(DependencyContainer container, Dio dio) {
     // #547: the caller's own profile remote.
     ..registerSingleton<UserProfileRemoteDataSource>(
       UserProfileRemoteDataSourceImpl(dio),
+    )
+    // #1332: the per-origin settings remote.
+    ..registerSingleton<UserSettingsRemoteDataSource>(
+      UserSettingsRemoteDataSourceImpl(dio),
     )
     // #368: the per-origin collection remote. The collection hydrate reads
     // through it on both platforms (#259), and the sync queue's sender writes

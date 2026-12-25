@@ -61,5 +61,6 @@ export 'src/upstream_account/upstream_account_remote_data_source_impl.dart';
 
 export 'src/user/user_profile_remote_data_source_impl.dart';
 export 'src/user/user_remote_data_source_impl.dart';
+export 'src/user/user_settings_remote_data_source_impl.dart';
 
 export 'src/well_known/well_known_client_impl.dart';

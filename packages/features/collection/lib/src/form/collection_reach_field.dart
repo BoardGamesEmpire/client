@@ -19,6 +19,12 @@ import 'package:ui_tokens/ui_tokens.dart';
 /// With [readOnly], for a form whose submission is in flight, the options
 /// stay enabled and in the focus order and ignore a change (STYLE_GUIDE §4).
 ///
+/// Where [friendsSeeCollection] is false, a second note says that the user's
+/// privacy settings keep friends, and those further out, from the whole
+/// collection (#1332). It isn't announced: it says how things stand, not
+/// what the user just did. Offline it isn't shown: the setting can't be
+/// checked, and the form is as it is without it.
+///
 /// The heading is a heading at level 2: a pop-up's own title is level 1, and
 /// its body's headings are 2 and deeper (STYLE_GUIDE §5).
 class CollectionReachField extends StatelessWidget {
@@ -28,6 +34,7 @@ class CollectionReachField extends StatelessWidget {
     this.offerUnchanged = false,
     this.readOnly = false,
     this.onPicked,
+    this.friendsSeeCollection,
     super.key,
   });
 
@@ -48,10 +55,17 @@ class CollectionReachField extends StatelessWidget {
   /// itself to the control is not.
   final ValueChanged<Reach?>? onPicked;
 
+  /// Whether the user's privacy settings let friends see their collection, or
+  /// null while that isn't known.
+  final bool? friendsSeeCollection;
+
   @override
   Widget build(BuildContext context) {
     final l10n = GameCollectionLocalizations.of(context);
     final theme = Theme.of(context);
+    final noteStyle = theme.textTheme.bodySmall?.copyWith(
+      color: theme.colorScheme.onSurfaceVariant,
+    );
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -81,12 +95,17 @@ class CollectionReachField extends StatelessWidget {
           ),
         ),
         const BgeGap.sm(),
-        Text(
-          l10n.collectionReachNote,
-          style: theme.textTheme.bodySmall?.copyWith(
-            color: theme.colorScheme.onSurfaceVariant,
+        Text(l10n.collectionReachNote, style: noteStyle),
+        if (friendsSeeCollection == false &&
+            !BgeConnectivityScope.offlineOf(context)) ...[
+          const BgeGap.sm(),
+          Text(
+            l10n.collectionReachHiddenFromFriends(
+              collectionReachCopy(l10n, Reach.public)!.label,
+            ),
+            style: noteStyle,
           ),
-        ),
+        ],
       ],
     );
   }

@@ -2050,6 +2050,16 @@
   "@collectionReachNote": {
     "description": "Note under the choice of a collection entry's reach: households that share the owner's games see the entry whatever is picked, and what anyone else it reaches sees of it besides the game."
   },
+  "collectionReachHiddenFromFriends": "Your privacy settings hide your collection from friends, friends of friends and your extended network. Until you change that, only {everyone} shows this entry to anyone besides your households and this server's staff.",
+  "@collectionReachHiddenFromFriends": {
+    "description": "Second note under the choice of a collection entry's reach, shown while the owner's privacy setting hides their collection from friends. The server's staff see every entry whatever is picked, so the note names them.",
+    "placeholders": {
+      "everyone": {
+        "type": "String",
+        "example": "Everyone"
+      }
+    }
+  },
   "collectionEntryReach": "Who can see it: {label}",
   "@collectionEntryReach": {
     "description": "The line on a collection entry's page that says who can see the entry, for example \"Who can see it: Friends\". It opens the edit sheet.",

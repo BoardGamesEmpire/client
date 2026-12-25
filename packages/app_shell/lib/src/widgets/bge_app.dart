@@ -39,6 +39,7 @@ import 'package:app_shell/src/settings/entries/data_export_settings_entry.dart';
 import 'package:app_shell/src/settings/entries/home_layout_settings_entry.dart';
 import 'package:app_shell/src/settings/entries/linked_accounts_settings_entry.dart';
 import 'package:app_shell/src/settings/entries/privacy_policy_settings_entry.dart';
+import 'package:app_shell/src/settings/entries/privacy_settings_entry.dart';
 import 'package:app_shell/src/settings/entries/sign_in_methods_settings_entry.dart';
 import 'package:app_shell/src/settings/locale_cubit.dart';
 import 'package:app_shell/src/settings/settings_sections_builder.dart';
@@ -99,6 +100,7 @@ import 'package:observability/observability.dart';
 import 'package:plugins/l10n/plugins_localizations.dart';
 import 'package:plugins/plugins.dart';
 import 'package:privacy_policy/privacy_policy.dart';
+import 'package:privacy_settings/privacy_settings.dart';
 import 'package:profile/profile.dart';
 import 'package:server_onboarding/server_onboarding.dart';
 import 'package:server_settings/server_settings.dart';
@@ -141,6 +143,7 @@ const List<LocalizationsDelegate<dynamic>> bgeFeatureLocalizationsDelegates = [
   ApiKeysLocalizations.delegate,
   PrivacyPolicyLocalizations.delegate,
   LinkedAccountsLocalizations.delegate,
+  PrivacySettingsLocalizations.delegate,
   NotificationsLocalizations.delegate,
   FriendsLocalizations.delegate,
 ];
@@ -516,6 +519,13 @@ class _BgeAppState extends State<BgeApp> {
   /// Null when there is no holder.
   DeepLinkConsumer? _deepLinkConsumer;
 
+  /// Each server's [_privacySettings], with the lease of the session it is of.
+  final Map<
+    DependencyContainer,
+    ({SessionLease lease, PrivacySettingsCubit cubit})
+  >
+  _privacyCubits = Map.identity();
+
   /// The server [_AuthScope]'s mounted bloc is signed in on, or null (#985).
   /// [_deepLinkConsumer] reads it after a server switch. Null from a switch
   /// away until that server's session is open again (#1021), so a link
@@ -569,6 +579,7 @@ class _BgeAppState extends State<BgeApp> {
       dataExportBuilder: _buildDataExportRoute,
       signInMethodsBuilder: _buildSignInMethodsRoute,
       linkedAccountsBuilder: _buildLinkedAccountsRoute,
+      privacySettingsBuilder: _buildPrivacySettingsRoute,
       apiKeysBuilder: _buildApiKeysRoute,
       apiKeyDetailBuilder: _buildApiKeyDetailRoute,
       apiKeyCreateBuilder: _buildApiKeyCreateRoute,
@@ -2789,6 +2800,7 @@ class _BgeAppState extends State<BgeApp> {
       session: _sessionLease(container),
       analytics: _analytics(container),
       entryId: entryId,
+      watchFriendsSeeCollection: () => _friendsSeeCollection(container),
       hydration: container.isRegistered<GameCollectionHydrationStatus>()
           ? container.get<GameCollectionHydrationStatus>().watch()
           : null,
@@ -2976,6 +2988,7 @@ class _BgeAppState extends State<BgeApp> {
             game: game,
             options: options,
             platformGameId: platformGameId,
+            watchFriendsSeeCollection: () => _friendsSeeCollection(current),
           ),
         );
       },
@@ -4898,8 +4911,9 @@ class _BgeAppState extends State<BgeApp> {
   /// controllers exist. Composes the app-level section (theme; language
   /// only when >1 supported locale) and passes the active server's alias
   /// so the per-server section is shown/omitted correctly. The per-server
-  /// section holds the sign-in methods entry (#582) while
-  /// [_signInMethodsDeps] answers, the linked accounts entry (#1051) while
+  /// section holds the privacy entry (#1438) while [_privacySettingsDeps]
+  /// answers, the sign-in methods entry (#582) while
+  /// [_signInMethodsDeps] does, the linked accounts entry (#1051) while
   /// [_linkedAccountsDeps] does, the API keys entry (#1028) while
   /// [_apiKeysDeps] does, the export entry (#93) while [_dataExportDeps]
   /// does, the home page entry (#1369) while [_homeCustomizeDeps] does, and the
@@ -4909,6 +4923,7 @@ class _BgeAppState extends State<BgeApp> {
     final themeModeCubit = _themeModeCubit;
     final localeCubit = _localeCubit;
     if (themeModeCubit == null || localeCubit == null) return null;
+    final privacy = _privacySettingsDeps();
     final signInMethods = _signInMethodsDeps();
     final linkedAccounts = _linkedAccountsDeps();
     final apiKeys = _apiKeysDeps();
@@ -4920,6 +4935,8 @@ class _BgeAppState extends State<BgeApp> {
         localeCubit: localeCubit,
         supportedLocales: ShellLocalizations.supportedLocales,
         perServerEntries: [
+          if (privacy != null)
+            PrivacySettingsEntry(serverName: privacy.active.identity.name),
           if (signInMethods != null)
             SignInMethodsSettingsEntry(
               serverName: signInMethods.active.identity.name,
@@ -5189,6 +5206,68 @@ class _BgeAppState extends State<BgeApp> {
     );
   }
 
+  /// The privacy settings of [container]'s user session (#1332), or null
+  /// where its server's can't be read or no session is open.
+  ///
+  /// Made when first asked for, and one for as long as the session lasts, so
+  /// every screen that shows a setting hears a change made on another. Held
+  /// per container, not per [ActiveServer]: a new identity for the same
+  /// server replaces the latter under whatever is open.
+  PrivacySettingsCubit? _privacySettings(DependencyContainer container) {
+    if (!container.isRegistered<UserSettingsRemoteDataSource>()) return null;
+    final lease = _sessionLease(container);
+    if (!lease.isLive) return null;
+    final held = _privacyCubits[container];
+    if (identical(held?.lease, lease)) return held!.cubit;
+    unawaited(held?.cubit.close());
+    final cubit = PrivacySettingsCubit(
+      remote: container.get<UserSettingsRemoteDataSource>(),
+      sessionIsLive: () => lease.isLive,
+      confirmSession: _confirmSession(container),
+    );
+    _privacyCubits[container] = (lease: lease, cubit: cubit);
+    unawaited(
+      lease.ended.then((_) {
+        if (identical(_privacyCubits[container]?.cubit, cubit)) {
+          _privacyCubits.remove(container);
+        }
+        return cubit.close();
+      }),
+    );
+    return cubit;
+  }
+
+  /// Whether friends see the collection of [container]'s user, as their
+  /// privacy settings have it (#1332): for the collection's add and edit
+  /// sheets. Nothing where there is no way to the settings.
+  Stream<bool> _friendsSeeCollection(DependencyContainer container) =>
+      _privacySettings(container)
+          ?.watch()
+          .map((settings) => settings.showCollectionToFriends) ??
+      const Stream.empty();
+
+  /// What the Privacy page (#1438) needs, or null when it cannot be offered:
+  /// no active server, or no [_privacySettings] for it. One check for the
+  /// Settings entry and the route, so the entry is never offered for a route
+  /// that would fall back.
+  ({ActiveServer active, PrivacySettingsCubit cubit})? _privacySettingsDeps() {
+    final active = widget.bootstrapCubit.activeServerScope?.active;
+    if (active == null) return null;
+    final cubit = _privacySettings(active.container);
+    return cubit == null ? null : (active: active, cubit: cubit);
+  }
+
+  /// The Privacy page (#1438), keyed by the server and the user session's
+  /// lease ([_sessionLease]) for [_buildApiKeysRoute]'s reasons.
+  Widget? _buildPrivacySettingsRoute(BuildContext context) {
+    final deps = _privacySettingsDeps();
+    if (deps == null) return null;
+    return PrivacySettingsScreen(
+      key: ValueKey((deps.active, _sessionLease(deps.active.container))),
+      cubit: deps.cubit,
+    );
+  }
+
   /// What the API key screens (#1028) need, or null when they cannot be
   /// offered: no active server, or its container lacks the
   /// [ApiKeyRemoteDataSource]. One check for the Settings entry and the
@@ -5289,6 +5368,9 @@ class _BgeAppState extends State<BgeApp> {
     unawaited(_gamesFoundGone.close());
     unawaited(_gamesEdited.close());
     unawaited(_eventInvitesAnswered.close());
+    for (final held in _privacyCubits.values) {
+      unawaited(held.cubit.close());
+    }
     final deepLinkHandler = widget.deepLinkHandler;
     if (widget.disposeDeepLinkHandlerOnDispose && deepLinkHandler != null) {
       unawaited(deepLinkHandler.dispose());

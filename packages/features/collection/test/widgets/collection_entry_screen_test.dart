@@ -186,7 +186,9 @@ void main() {
   Widget screen({
     void Function(BuildContext, String)? onOpenGame,
     void Function(BuildContext, String)? onOpenCopy,
+    Stream<bool> Function()? watchFriendsSeeCollection,
   }) => CollectionEntryScreen(
+    watchFriendsSeeCollection: watchFriendsSeeCollection,
     repository: repository,
     sender: sender,
     session: lease,
@@ -630,6 +632,26 @@ void main() {
 
       expect(
         find.descendant(of: line(), matching: find.text(friendsLine)),
+        findsOneWidget,
+      );
+    });
+
+    // #1332: the edit the page opens hears of the setting too.
+    testWidgets('its edit sheet says where the collection is hidden from '
+        'friends', (tester) async {
+      watch.add(fullRow());
+      await tester.pumpWidget(
+        app(screen(watchFriendsSeeCollection: () => Stream.value(false))),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(CollectionEntryScreen.editKey));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.textContaining(
+          'Your privacy settings hide your collection from friends',
+        ),
         findsOneWidget,
       );
     });

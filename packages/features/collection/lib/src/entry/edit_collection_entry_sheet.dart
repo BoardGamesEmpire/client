@@ -23,9 +23,14 @@ import 'package:ui_tokens/ui_tokens.dart';
 /// The sheet closes itself when the save lands. [bloc] belongs to the caller,
 /// who closes it; the screen beneath says what became of the save, since the
 /// sheet can be dismissed while it is under way.
+///
+/// [watchFriendsSeeCollection] says whether the user's privacy settings let
+/// friends see their collection (#1332), for the note under the reach. The
+/// sheet listens while it is open, and doesn't wait for it.
 Future<void> showEditCollectionEntrySheet(
   BuildContext context, {
   required CollectionEntryBloc bloc,
+  Stream<bool> Function()? watchFriendsSeeCollection,
 }) async {
   final item = bloc.state.item;
   if (item == null) return;
@@ -36,7 +41,9 @@ Future<void> showEditCollectionEntrySheet(
     ).editCollectionTitle(item.title),
     builder: (_) => BlocProvider<CollectionEntryBloc>.value(
       value: bloc,
-      child: const _EditCollectionEntrySheet(),
+      child: _EditCollectionEntrySheet(
+        watchFriendsSeeCollection: watchFriendsSeeCollection,
+      ),
     ),
   );
 }
@@ -110,7 +117,9 @@ abstract final class EditCollectionEntrySheet {
 }
 
 class _EditCollectionEntrySheet extends StatefulWidget {
-  const _EditCollectionEntrySheet();
+  const _EditCollectionEntrySheet({required this.watchFriendsSeeCollection});
+
+  final Stream<bool> Function()? watchFriendsSeeCollection;
 
   @override
   State<_EditCollectionEntrySheet> createState() =>
@@ -158,11 +167,15 @@ class _EditCollectionEntrySheetState extends State<_EditCollectionEntrySheet> {
 
   StreamSubscription<Object?>? _subscription;
 
+  /// Whether friends see the collection, or null where nothing says.
+  Stream<bool>? _friendsSee;
+
   CollectionEntryBloc get _bloc => context.read<CollectionEntryBloc>();
 
   @override
   void initState() {
     super.initState();
+    _friendsSee = widget.watchFriendsSeeCollection?.call();
     final action = _bloc.state.action;
     if (action == CollectionEntryAction.saved ||
         action == CollectionEntryAction.saveFailed) {
@@ -288,11 +301,15 @@ class _EditCollectionEntrySheetState extends State<_EditCollectionEntrySheet> {
             readOnly: busy,
           ),
           const BgeGap.lg(),
-          CollectionReachField(
-            formControlName: _reach,
-            keyPrefix: EditCollectionEntrySheet.reachKeyPrefix,
-            offerUnchanged: _opened.reach == Reach.unknown,
-            readOnly: busy,
+          StreamBuilder<bool>(
+            stream: _friendsSee,
+            builder: (context, friendsSee) => CollectionReachField(
+              formControlName: _reach,
+              keyPrefix: EditCollectionEntrySheet.reachKeyPrefix,
+              offerUnchanged: _opened.reach == Reach.unknown,
+              readOnly: busy,
+              friendsSeeCollection: friendsSee.data,
+            ),
           ),
           const BgeGap.lg(),
           BgeFormActions(

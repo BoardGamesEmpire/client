@@ -54,6 +54,10 @@ import 'package:ui_tokens/ui_tokens.dart';
 /// throws. [session] is the lease of that same session, taken at the press,
 /// and [analytics] records for it (#976). The add is sent through [sender] at
 /// once.
+///
+/// [watchFriendsSeeCollection] says whether the user's privacy settings let
+/// friends see their collection (#1332), for the note under the reach. The
+/// sheet listens while it is open, and doesn't wait for it.
 Future<CollectionSync?> showAddToCollectionSheet(
   BuildContext context, {
   required GameCollectionRepository repository,
@@ -63,6 +67,7 @@ Future<CollectionSync?> showAddToCollectionSheet(
   required Game game,
   required List<CollectionAddOption> options,
   String? platformGameId,
+  Stream<bool> Function()? watchFriendsSeeCollection,
 }) async {
   assert(options.isNotEmpty, 'The sheet needs a platform to offer.');
   assert(
@@ -98,6 +103,7 @@ Future<CollectionSync?> showAddToCollectionSheet(
           game: game,
           options: options,
           platformGameId: platformGameId,
+          watchFriendsSeeCollection: watchFriendsSeeCollection,
         ),
       ),
     );
@@ -246,8 +252,10 @@ class _AddToCollectionSheet extends StatefulWidget {
     required this.game,
     required this.options,
     required this.platformGameId,
+    required this.watchFriendsSeeCollection,
   });
 
+  final Stream<bool> Function()? watchFriendsSeeCollection;
   final Game game;
   final List<CollectionAddOption> options;
   final String? platformGameId;
@@ -321,9 +329,13 @@ class _AddToCollectionSheetState extends State<_AddToCollectionSheet> {
   FormControl<GameMedium> get _mediumControl =>
       _form.control(_medium) as FormControl<GameMedium>;
 
+  /// Whether friends see the collection, or null where nothing says.
+  Stream<bool>? _friendsSee;
+
   @override
   void initState() {
     super.initState();
+    _friendsSee = widget.watchFriendsSeeCollection?.call();
     final chosen =
         widget.platformGameId ??
         (widget.options.length == 1
@@ -729,12 +741,16 @@ class _AddToCollectionSheetState extends State<_AddToCollectionSheet> {
             onSubmitted: _submit,
           ),
           const BgeGap.lg(),
-          CollectionReachField(
-            formControlName: _reach,
-            keyPrefix: AddToCollectionSheet.reachKeyPrefix,
-            offerUnchanged: _startReach(existing) == null,
-            readOnly: busy,
-            onPicked: (_) => _reachPicked = true,
+          StreamBuilder<bool>(
+            stream: _friendsSee,
+            builder: (context, friendsSee) => CollectionReachField(
+              formControlName: _reach,
+              keyPrefix: AddToCollectionSheet.reachKeyPrefix,
+              offerUnchanged: _startReach(existing) == null,
+              readOnly: busy,
+              onPicked: (_) => _reachPicked = true,
+              friendsSeeCollection: friendsSee.data,
+            ),
           ),
           const BgeGap.lg(),
           BgeFormActions(

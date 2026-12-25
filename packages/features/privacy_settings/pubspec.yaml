@@ -1,0 +1,42 @@
+name: privacy_settings
+description: "Your privacy settings on a server (#1332): who can reach you, and what they see"
+publish_to: none
+
+environment:
+  sdk: ^3.13.0
+  flutter: ">=3.47.1"
+resolution: workspace
+
+dependencies:
+  equatable: ^2.1.0
+  flutter:
+    sdk: flutter
+  flutter_bloc: ^9.1.1
+  flutter_localizations:
+    sdk: flutter
+  intl: ^0.20.2
+  models:
+    path: ../../core/models
+  # The remote comes in as a parameter. Nothing under `lib/` names `di`.
+  network_interface:
+    path: ../../network/network_interface
+  observability:
+    path: ../../core/observability
+  session_check:
+    path: ../../core/session_check
+  ui:
+    path: ../../ui/widgets
+  ui_tokens:
+    path: ../../ui/tokens
+
+dev_dependencies:
+  bge_test_support:
+    path: ../../testing/support
+  flutter_test:
+    sdk: flutter
+  l10n_test_support:
+    path: ../../testing/l10n
+
+flutter:
+  uses-material-design: true
+  generate: true

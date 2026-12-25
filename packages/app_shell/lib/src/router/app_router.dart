@@ -61,6 +61,11 @@ abstract final class AppRoutes {
       '$settings/$_settingsLinkedAccountsSegment';
   static const _settingsLinkedAccountsSegment = 'linked-accounts';
 
+  /// The Privacy page (#1438): who can reach the user on the active server,
+  /// and what others see.
+  static const settingsPrivacy = '$settings/$_settingsPrivacySegment';
+  static const _settingsPrivacySegment = 'privacy';
+
   /// The signed-in user's API keys on the active server (#1028): a child of
   /// [settings], beside [settingsSignInMethods].
   static const settingsApiKeys = '$settings/$_settingsApiKeysSegment';
@@ -923,6 +928,15 @@ typedef SignInMethodsScreenBuilder = Widget? Function(BuildContext context);
 /// the entry is never shown for a route that would fall back.
 typedef LinkedAccountsScreenBuilder = Widget? Function(BuildContext context);
 
+/// Builds the Privacy page (#1438) for the [AppRoutes.settingsPrivacy] route.
+/// Supplied by `BgeApp`; returns null when there is no active server, its
+/// container lacks the `UserSettingsRemoteDataSource`, or no user session is
+/// open, in which case the route falls back to [NotYetAvailableScreen].
+///
+/// The Settings entry that opens it is offered under the same conditions, so
+/// the entry is never shown for a route that would fall back.
+typedef PrivacySettingsScreenBuilder = Widget? Function(BuildContext context);
+
 /// Builds the API key list (#1028) for the [AppRoutes.settingsApiKeys] route.
 /// Supplied by `BgeApp`; returns null when there is no active server or its
 /// container lacks the `ApiKeyRemoteDataSource`, in which case the route
@@ -1602,6 +1616,7 @@ GoRouter buildAppRouter({
   DataExportScreenBuilder? dataExportBuilder,
   SignInMethodsScreenBuilder? signInMethodsBuilder,
   LinkedAccountsScreenBuilder? linkedAccountsBuilder,
+  PrivacySettingsScreenBuilder? privacySettingsBuilder,
   ApiKeysScreenBuilder? apiKeysBuilder,
   ApiKeyDetailScreenBuilder? apiKeyDetailBuilder,
   ApiKeyCreateScreenBuilder? apiKeyCreateBuilder,
@@ -2059,6 +2074,16 @@ GoRouter buildAppRouter({
                     pageBuilder: (context, state) => _materialPage(
                       state,
                       linkedAccountsBuilder?.call(context) ??
+                          const NotYetAvailableScreen(),
+                    ),
+                  ),
+                  // #1438: privacy, beside linked accounts and for the same
+                  // reason not a [BgeTopLevelRoute].
+                  GoRoute(
+                    path: AppRoutes._settingsPrivacySegment,
+                    pageBuilder: (context, state) => _materialPage(
+                      state,
+                      privacySettingsBuilder?.call(context) ??
                           const NotYetAvailableScreen(),
                     ),
                   ),
