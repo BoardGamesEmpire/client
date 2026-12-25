@@ -125,6 +125,7 @@ workspace:
   - packages/features/notifications
   - packages/features/plugins
   - packages/features/privacy_policy
+  - packages/features/privacy_settings
   - packages/features/profile
   - packages/features/server_onboarding
   - packages/features/server_settings

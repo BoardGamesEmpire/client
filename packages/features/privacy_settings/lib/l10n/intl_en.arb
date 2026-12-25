@@ -1,0 +1,145 @@
+{
+  "@@locale": "en",
+  "privacySettingsTitle": "Privacy",
+  "@privacySettingsTitle": {
+    "description": "Title of the page where the user chooses who can reach them on a server, and what others see."
+  },
+  "privacySettingsLoading": "Loading your privacy settings",
+  "@privacySettingsLoading": {
+    "description": "Read by screen readers while the settings load."
+  },
+  "privacySettingsLoadFailed": "Couldn't load your privacy settings",
+  "@privacySettingsLoadFailed": {
+    "description": "Title shown when the settings can't be read. The line under it says why."
+  },
+  "privacySettingsRetry": "Try again",
+  "@privacySettingsRetry": {
+    "description": "Button that reads the settings again."
+  },
+  "privacySettingsSeenHeading": "What others see",
+  "@privacySettingsSeenHeading": {
+    "description": "Heading over the two switches: whether others see that the user is typing, and whether friends see their collection."
+  },
+  "privacySettingsShareTyping": "Show when I'm typing",
+  "@privacySettingsShareTyping": {
+    "description": "Name of a switch."
+  },
+  "privacySettingsShareTypingDetail": "In event chats, others see that you are writing a message.",
+  "@privacySettingsShareTypingDetail": {
+    "description": "Line under the switch named privacySettingsShareTyping, saying what it shows while it is on."
+  },
+  "privacySettingsShowCollection": "Show my collection to friends",
+  "@privacySettingsShowCollection": {
+    "description": "Name of a switch over the user's game collection."
+  },
+  "privacySettingsShowCollectionDetail": "Friends, friends of friends and your extended network see each game as far as you let them. When this is off, your households still see games you share with them, and everyone still sees the ones you show to everyone.",
+  "@privacySettingsShowCollectionDetail": {
+    "description": "Line under the switch named privacySettingsShowCollection. Turning it off does not hide the whole collection, so it must not promise that nobody else sees it. 'Show to everyone' is an entry's own reach, chosen on the collection form."
+  },
+  "privacySettingsFriendRequestsHeading": "Who can send me friend requests",
+  "@privacySettingsFriendRequestsHeading": {
+    "description": "Heading over one switch."
+  },
+  "privacySettingsAllowFriendRequests": "Allow friend requests",
+  "@privacySettingsAllowFriendRequests": {
+    "description": "Name of a switch."
+  },
+  "privacySettingsAllowFriendRequestsDetail": "When this is off, no one can send you a friend request.",
+  "@privacySettingsAllowFriendRequestsDetail": {
+    "description": "Line under the switch named privacySettingsAllowFriendRequests."
+  },
+  "privacySettingsHouseholdHeading": "Who can invite me to a household",
+  "@privacySettingsHouseholdHeading": {
+    "description": "Heading over four options: everyone, friends of friends, friends, no one."
+  },
+  "privacySettingsEventHeading": "Who can add me to an event",
+  "@privacySettingsEventHeading": {
+    "description": "Heading over four options: everyone, friends of friends, friends, no one. Adding covers inviting the user and putting them on an event directly."
+  },
+  "privacySettingsEveryone": "Everyone",
+  "@privacySettingsEveryone": {
+    "description": "An option of who may invite the user: anyone with an account on this server."
+  },
+  "privacySettingsEveryoneDetail": "Anyone on this server.",
+  "@privacySettingsEveryoneDetail": {
+    "description": "Line under the option privacySettingsEveryone."
+  },
+  "privacySettingsFriendsOfFriends": "Friends of friends",
+  "@privacySettingsFriendsOfFriends": {
+    "description": "An option of who may invite the user: their friends and those friends' friends."
+  },
+  "privacySettingsFriendsOfFriendsDetail": "Your friends, and their friends.",
+  "@privacySettingsFriendsOfFriendsDetail": {
+    "description": "Line under the option privacySettingsFriendsOfFriends."
+  },
+  "privacySettingsFriends": "Friends",
+  "@privacySettingsFriends": {
+    "description": "An option of who may invite the user: only their friends."
+  },
+  "privacySettingsFriendsDetail": "Only your friends.",
+  "@privacySettingsFriendsDetail": {
+    "description": "Line under the option privacySettingsFriends."
+  },
+  "privacySettingsNoOne": "No one",
+  "@privacySettingsNoOne": {
+    "description": "An option of who may invite the user: nobody at all."
+  },
+  "privacySettingsNoOneDetail": "Not even your friends.",
+  "@privacySettingsNoOneDetail": {
+    "description": "Line under the option privacySettingsNoOne."
+  },
+  "privacySettingsNotAllowed": "This server doesn't allow it.",
+  "@privacySettingsNotAllowed": {
+    "description": "Line under an option the user can't choose, because the server's own policy lets in fewer people than it would."
+  },
+  "privacySettingsLimitApplies": "This server allows {limit} at most, so that is what applies.",
+  "@privacySettingsLimitApplies": {
+    "description": "Line under the option the user chose earlier, where the server's policy now lets in fewer people. The choice stays stored.",
+    "placeholders": {
+      "limit": {
+        "type": "String",
+        "example": "Friends"
+      }
+    }
+  },
+  "privacySettingsNotSaved": "This wasn't saved. {reason}",
+  "@privacySettingsNotSaved": {
+    "description": "Banner under a control whose change the server turned down. The control shows its old value again.",
+    "placeholders": {
+      "reason": {
+        "type": "String",
+        "example": "You aren't allowed to change this."
+      }
+    }
+  },
+  "privacySettingsMaybeNotSaved": "This may not have been saved. {reason}",
+  "@privacySettingsMaybeNotSaved": {
+    "description": "Banner under a control whose change got no answer that says what happened, so the copy must not say it wasn't saved. The control shows its old value again.",
+    "placeholders": {
+      "reason": {
+        "type": "String",
+        "example": "The server couldn't be reached."
+      }
+    }
+  },
+  "privacySettingsUnreachable": "The server couldn't be reached.",
+  "@privacySettingsUnreachable": {
+    "description": "Why the settings could not be read, or a change not saved."
+  },
+  "privacySettingsNotPermitted": "You aren't allowed to change this.",
+  "@privacySettingsNotPermitted": {
+    "description": "Why a change was not saved: the server refuses the user."
+  },
+  "privacySettingsNotPermittedRead": "You aren't allowed to see these.",
+  "@privacySettingsNotPermittedRead": {
+    "description": "Why the settings could not be read: the server refuses the user."
+  },
+  "privacySettingsTooMany": "Too many requests. Wait a minute, then try again.",
+  "@privacySettingsTooMany": {
+    "description": "Why the settings could not be read, or a change not saved: the server limits how often it may be asked."
+  },
+  "privacySettingsFailed": "Something went wrong.",
+  "@privacySettingsFailed": {
+    "description": "Why the settings could not be read, or a change not saved, when nothing more is known."
+  }
+}
