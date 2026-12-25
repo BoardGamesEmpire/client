@@ -44,6 +44,35 @@
       }
     }
   },
+  "ownEventsHeading": "Upcoming events",
+  "@ownEventsHeading": {
+    "description": "Heading of the section of your own profile that lists the upcoming events you created."
+  },
+  "ownEventsPrivate": "{count, plural, =1{1 event set to {reach}} other{{count} events set to {reach}}}",
+  "@ownEventsPrivate": {
+    "description": "On your own profile's events section: how many of your upcoming events are set to the narrowest reach, for example '2 events set to Private'. It says how they are set, not who can see them.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "reach": {
+        "type": "String",
+        "example": "Private"
+      }
+    }
+  },
+  "ownEventsEmpty": "Nothing to show",
+  "@ownEventsEmpty": {
+    "description": "Shown in your own profile's events section when you have created no upcoming events."
+  },
+  "ownEventsLoadFailed": "Couldn't load your events.",
+  "@ownEventsLoadFailed": {
+    "description": "Banner in your own profile's events section when your events couldn't be read or fetched."
+  },
+  "ownEventsSeeAll": "See all",
+  "@ownEventsSeeAll": {
+    "description": "Button under your own profile's events section that opens the events screen."
+  },
   "eventsHomeHeading": "Upcoming events",
   "@eventsHomeHeading": {
     "description": "Heading of the upcoming events section on the home page (#613). The same whether it lists the user's own events or what's coming up that they aren't going to."

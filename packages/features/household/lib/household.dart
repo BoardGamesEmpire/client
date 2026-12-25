@@ -41,6 +41,7 @@ export 'src/members/delete_message.dart';
 export 'src/members/leave_message.dart';
 export 'src/members/member_action_message.dart';
 export 'src/members/send_member_request.dart' show MemberRequestOutcome;
+export 'src/people/own_households_section.dart';
 export 'src/permissions/household_actions.dart';
 export 'src/pool/game_pool_filter_keys.dart';
 export 'src/pool/game_pool_filter_sheet.dart'
@@ -81,3 +82,4 @@ export 'src/widgets/create_household_form.dart';
 export 'src/widgets/edit_household_form.dart';
 export 'src/widgets/household_invite_tile.dart';
 export 'src/widgets/household_reach_copy.dart';
+export 'src/widgets/household_row.dart';

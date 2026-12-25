@@ -1,5 +1,38 @@
 {
   "@@locale": "en",
+  "ownHouseholdsHeading": "Households",
+  "@ownHouseholdsHeading": {
+    "description": "Heading of the section of your own profile that lists your households."
+  },
+  "ownHouseholdsPrivate": "{count, plural, =1{1 household set to {reach}} other{{count} households set to {reach}}}",
+  "@ownHouseholdsPrivate": {
+    "description": "On your own profile's households section: how many of your households are set to the narrowest reach, for example '1 household set to Members only'. It says how they are set, not who can see them.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "reach": {
+        "type": "String",
+        "example": "Members only"
+      }
+    }
+  },
+  "ownHouseholdsEmpty": "Nothing to show",
+  "@ownHouseholdsEmpty": {
+    "description": "Shown in your own profile's households section when you belong to no household."
+  },
+  "ownHouseholdsLoadFailed": "Couldn't load your households.",
+  "@ownHouseholdsLoadFailed": {
+    "description": "Banner in your own profile's households section when your households couldn't be read."
+  },
+  "ownHouseholdsRetry": "Try again",
+  "@ownHouseholdsRetry": {
+    "description": "Button on your own profile's households section that reads your households again after a failure."
+  },
+  "ownHouseholdsSeeAll": "See all",
+  "@ownHouseholdsSeeAll": {
+    "description": "Button under your own profile's households section that opens the households screen."
+  },
   "householdListTitle": "Households",
   "@householdListTitle": {
     "description": "Title of the screen listing the households the user belongs to, and the label of the drawer entry that opens it."
