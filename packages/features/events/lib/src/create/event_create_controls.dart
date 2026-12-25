@@ -205,13 +205,20 @@ bool showsEveryEventDate(EventSchedulingMode? mode) =>
     mode == EventSchedulingMode.multiDay || mode == EventSchedulingMode.poll;
 
 /// The ids of the people the form invites, in the order they were picked.
-List<String> inviteeIdsOf(FormGroup form) {
-  final invitees = controlOf<List<UserSummary>>(
-    form,
-    EventCreateControls.invitees,
-  ).value;
-  return [for (final user in invitees ?? const <UserSummary>[]) user.id];
-}
+List<String> inviteeIdsOf(FormGroup form) => [
+  for (final user in _inviteesOf(form)) user.id,
+];
+
+/// The name the form shows each invitee by, by their id, leaving out a blank
+/// one (#590).
+Map<String, String> inviteeNamesOf(FormGroup form) => {
+  for (final user in _inviteesOf(form))
+    if (user.label.trim().isNotEmpty) user.id: user.label,
+};
+
+List<UserSummary> _inviteesOf(FormGroup form) =>
+    controlOf<List<UserSummary>>(form, EventCreateControls.invitees).value ??
+    const <UserSummary>[];
 
 /// The rules the form sends (#499), or null to leave them all to the
 /// server.
@@ -306,7 +313,8 @@ EventPolicyDraft rulesOf(FormGroup form) {
 /// The draft the form sends (#499): its basics trimmed, with an empty one
 /// sent as none, and its dates, people and rules as [occurrencesOf],
 /// [inviteeIdsOf] and [policyOf] send them. What is untouched is left out,
-/// so the server's defaults apply.
+/// so the server's defaults apply. The people's names go in the draft too,
+/// to be queued with it and never sent ([inviteeNamesOf]).
 ///
 /// Read it from a valid form, as those are.
 EventDraft draftOf(FormGroup form) {
@@ -327,6 +335,7 @@ EventDraft draftOf(FormGroup form) {
     occurrences: occurrencesOf(form),
     policy: policyOf(form),
     inviteUserIds: inviteeIdsOf(form),
+    inviteeNames: inviteeNamesOf(form),
   );
 }
 

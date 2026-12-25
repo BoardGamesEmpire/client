@@ -41,6 +41,11 @@ abstract class EventDraft with _$EventDraft {
 
     /// The users invited with the event, at most [maxInvitees].
     @Default(<String>[]) List<String> inviteUserIds,
+
+    /// The name the create form showed each invitee by, by their id, so a
+    /// parked create can be opened again with its people named (#590). It
+    /// stays on this device: no request sends it. A blank name is never kept.
+    @Default(<String, String>{}) Map<String, String> inviteeNames,
   }) = _EventDraft;
   const EventDraft._();
 

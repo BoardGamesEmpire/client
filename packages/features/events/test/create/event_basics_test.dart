@@ -182,8 +182,25 @@ void main() {
           reach: Reach.public,
           occurrences: [EventOccurrenceDraft(startDate: start.toUtc())],
           inviteUserIds: const ['u_2', 'u_1'],
+          inviteeNames: const {'u_2': 'bo', 'u_1': 'ana'},
         ),
       );
+    });
+
+    test("keeps the invitees' names by id, leaving out a blank one (#590)", () {
+      final form = dated();
+      textOf(form, EventCreateControls.title).value = 'Game night';
+      form.control(EventCreateControls.invitees).value = const [
+        UserSummary(id: 'u_1', username: 'ana', displayName: 'Ana B'),
+        UserSummary(id: 'u_2', username: 'bo'),
+        UserSummary(id: 'u_3', username: 'cy', displayName: '  '),
+        UserSummary(id: 'u_4', username: ''),
+      ];
+
+      final draft = draftOf(form);
+
+      expect(draft.inviteUserIds, ['u_1', 'u_2', 'u_3', 'u_4']);
+      expect(draft.inviteeNames, {'u_1': 'Ana B', 'u_2': 'bo'});
     });
 
     test('an untouched form leaves the server its defaults', () {

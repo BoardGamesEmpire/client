@@ -438,6 +438,7 @@ void main() {
         householdId: 'h_2',
         occurrences: [EventOccurrenceDraft(startDate: now.toUtc())],
         inviteUserIds: const ['u_2'],
+        inviteeNames: const {'u_2': 'Bo C'},
       ),
     );
     expect(draft.occurrences.single.startDate!.isUtc, isTrue);

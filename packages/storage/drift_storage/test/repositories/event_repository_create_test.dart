@@ -177,6 +177,20 @@ void main() {
       expect(created.operation.serialized, pending.single.payload);
     });
 
+    test("create queues the invitees' names with their ids (#590)", () async {
+      await repo.create(
+        fixedDraft().copyWith(
+          inviteUserIds: const [_kUserB],
+          inviteeNames: const {_kUserB: 'Beatrix'},
+        ),
+      );
+
+      final op =
+          (await queue.getPendingEntries()).single.operation
+              as CreateEventOperation;
+      expect(op.draft.inviteeNames, {_kUserB: 'Beatrix'});
+    });
+
     test('create writes its fields, and no policy and no invitees', () async {
       final created = await repo.create(
         fixedDraft().copyWith(
