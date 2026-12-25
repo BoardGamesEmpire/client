@@ -45,8 +45,8 @@ typedef GamePoolSample = ({List<GameSummary> games, int gameCount});
 ///
 /// [createHousehold] (#39), [fetchHouseholds] (#266), [updateHousehold]
 /// (#476), [deleteHousehold] (#477), [restoreHousehold] (#413),
-/// [fetchRestorableHouseholds] (#461), [fetchGamePoolSample] (#615) and
-/// [fetchGamePool] (#492).
+/// [fetchRestorableHouseholds] (#461), [fetchGamePoolSample] (#615),
+/// [fetchGamePool] (#492) and [fetchUserHouseholds] (#1330).
 /// Membership changes have their own online-only source,
 /// `HouseholdMemberRemoteDataSource` (#122).
 ///
@@ -167,11 +167,11 @@ abstract class HouseholdRemoteDataSource {
   /// `GET /households` returns the households the caller holds a member row
   /// for, and nothing else, whoever the caller is (backend#417). It used to
   /// widen by role — an admin received every household on the server — and
-  /// no longer does. A friend's household is read by id; listing another
-  /// user's households (backend#485) and every household (backend#419) are
-  /// tracked as surfaces of their own, never a widening of this one. So for
-  /// a user session, a cached household missing from the **complete** list
-  /// is one the user was removed from or one that was deleted (#268).
+  /// no longer does. A friend's household is read by id. Listing another
+  /// user's households ([fetchUserHouseholds]) and every household
+  /// (backend#419) are surfaces of their own, never a widening of this one.
+  /// So for a user session, a cached household missing from the **complete**
+  /// list is one the user was removed from or one that was deleted (#268).
   ///
   /// Only a first page with `hasMore: false` is complete. A walk across
   /// pages is not one snapshot: a household removed between two requests
@@ -180,6 +180,30 @@ abstract class HouseholdRemoteDataSource {
   ///
   /// Throws [HouseholdRemoteException] (see class doc for classification).
   Future<PaginatedResult<HouseholdWithMembers>> fetchHouseholds({
+    int page = 1,
+    int limit = maxPageSize,
+  });
+
+  /// Fetches **one page** of the households [userId] is a member of that the
+  /// acting user may read, newest first, with the members each row embeds, as
+  /// far as the acting user may read them (#1330).
+  ///
+  /// Wire contract (backend `libs/api/household`, backend#485): `GET
+  /// /api/users/:id/households?page=&limit=` → 200 the shared list envelope
+  /// with the rows under `households`, each the `GET /api/households` row. A
+  /// user who shows the caller none, and an id that names no user, answer an
+  /// empty page.
+  ///
+  /// These are someone else's rows: they are never cached, and
+  /// `HouseholdWithMembers.createKey` is null on every one.
+  ///
+  /// [userId], [page] and [limit] are checked before any request: an id that
+  /// is no path segment, or a page or limit outside what [fetchHouseholds]
+  /// takes, throws [ArgumentError]. The route is never absent for a person, so
+  /// a 404 is transient whatever it carries (see the class doc). Throws
+  /// [HouseholdRemoteException] for every failure of the request itself.
+  Future<PaginatedResult<HouseholdWithMembers>> fetchUserHouseholds(
+    String userId, {
     int page = 1,
     int limit = maxPageSize,
   });

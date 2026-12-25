@@ -22,8 +22,9 @@ typedef CreatedEvent = ({EventSnapshot snapshot, DateTime? deletedAt});
 /// The event hydrate pages through [fetchEvents] to cache the user's events,
 /// and [fetchEvent] reads one event whole, roster included, which the list
 /// does not carry. [browseEvents] reads what's coming up that the user doesn't
-/// attend, which nothing caches (#613), and [fetchHouseholdEvents] lists a
-/// household's events (#503). [createEvent] sends a new event and
+/// attend, which nothing caches (#613), [fetchHouseholdEvents] lists a
+/// household's events (#503) and [fetchUserEvents] another user's (#1330).
+/// [createEvent] sends a new event and
 /// [deleteEvent] removes one. [cancelEvent], [reopenEvent], [archiveEvent]
 /// and [unarchiveEvent] change its status, and [addOccurrence],
 /// [updateOccurrence], [confirmOccurrence], [declineOccurrence],
@@ -58,6 +59,7 @@ typedef CreatedEvent = ({EventSnapshot snapshot, DateTime? deletedAt});
 /// | [fetchEvents] | `GET /api/events` | `{ events: [...], pagination }` |
 /// | [browseEvents] | `GET /api/events/browse` | `{ events: [...], pagination }` |
 /// | [fetchHouseholdEvents] | `GET /api/households/:householdId/events` | `{ events: [...], pagination }` |
+/// | [fetchUserEvents] | `GET /api/users/:userId/events` | `{ events: [...], pagination }` |
 /// | [fetchEvent] | `GET /api/events/:id` | `{ event }` |
 /// | [createEvent] | `POST /api/events` | `{ message, event }` |
 /// | [deleteEvent] | `DELETE /api/events/:id` | `{ message, event }`, not read |
@@ -202,10 +204,10 @@ typedef CreatedEvent = ({EventSnapshot snapshot, DateTime? deletedAt});
 ///   above, such as a detail or a create with no roster.
 /// - [EventRemoteTransientException]: no response at all, 401, 407, 408, 429,
 ///   every 5xx, a 403 or 404 without the envelope (a proxy answered, not the
-///   API), a 404 from [fetchEvents] or [browseEvents] even with it (a list
-///   route is never absent, so the route is not deployed), a 409 saying
-///   `retryable: true` (a deadlock the server asks the caller to retry), and a
-///   2xx body this device could not decode at all.
+///   API), a 404 from [fetchEvents], [browseEvents] or [fetchUserEvents] even
+///   with it (a list route is never absent, so the route is not deployed), a
+///   409 saying `retryable: true` (a deadlock the server asks the caller to
+///   retry), and a 2xx body this device could not decode at all.
 ///
 /// The envelope requirement is the household and collection rule (#350, #365,
 /// #253): only the application's own answer licenses a conclusion about the
@@ -372,6 +374,22 @@ abstract class EventRemoteDataSource {
   /// [EventRemoteForbiddenException]. Without the envelope either is transient.
   Future<PaginatedResult<EventSnapshot>> fetchHouseholdEvents(
     String householdId, {
+    int page = 1,
+    int limit = maxPageSize,
+  });
+
+  /// `GET /api/users/:userId/events`: one page of the upcoming events [userId]
+  /// created that the caller may read, soonest first (#1330, backend#485).
+  /// Rows have the shape of [fetchEvents]' rows, each snapshot with
+  /// `attendees: null` and no create key, and the caller's own answer as
+  /// `attendance`, not the user's. A user who shows the caller none, and an id
+  /// that names no user, answer an empty page.
+  ///
+  /// [userId] must be a path segment. [page] is 1-based and [limit] is in
+  /// `1..maxPageSize`. Failures classify as [fetchEvents]' do, so a 404 is
+  /// transient.
+  Future<PaginatedResult<EventSnapshot>> fetchUserEvents(
+    String userId, {
     int page = 1,
     int limit = maxPageSize,
   });

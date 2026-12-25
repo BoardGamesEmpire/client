@@ -86,6 +86,37 @@ class HouseholdRemoteDataSourceImpl implements HouseholdRemoteDataSource {
   Future<PaginatedResult<HouseholdWithMembers>> fetchHouseholds({
     int page = 1,
     int limit = HouseholdRemoteDataSource.maxPageSize,
+  }) => _fetchList(
+    _basePath,
+    page: page,
+    limit: limit,
+    action: 'Household list',
+    carriesCreateKey: true,
+  );
+
+  @override
+  Future<PaginatedResult<HouseholdWithMembers>> fetchUserHouseholds(
+    String userId, {
+    int page = 1,
+    int limit = HouseholdRemoteDataSource.maxPageSize,
+  }) async {
+    checkPathId(userId, name: 'userId');
+    return _fetchList(
+      '/api/users/${Uri.encodeComponent(userId)}/households',
+      page: page,
+      limit: limit,
+      action: 'User household list',
+    );
+  }
+
+  /// One page of household rows from the list route at [path]. Their create
+  /// keys are read only with [carriesCreateKey].
+  Future<PaginatedResult<HouseholdWithMembers>> _fetchList(
+    String path, {
+    required int page,
+    required int limit,
+    required String action,
+    bool carriesCreateKey = false,
   }) async {
     checkPage(
       page: page,
@@ -94,11 +125,12 @@ class HouseholdRemoteDataSourceImpl implements HouseholdRemoteDataSource {
       maxDepth: HouseholdRemoteDataSource.maxPageDepth,
     );
 
-    const action = 'Household list';
+    // A fixed route for any user: one who shows nothing is an empty page, so
+    // an enveloped 404 is no statement about a row, and stays transient.
     const failures = _HouseholdFailures();
     return sendForParsed(
       () => _dio.get<String>(
-        _basePath,
+        path,
         options: _plainBody,
         queryParameters: {'page': page, 'limit': limit},
       ),
@@ -107,7 +139,10 @@ class HouseholdRemoteDataSourceImpl implements HouseholdRemoteDataSource {
       map: (body) => PaginatedResult.fromEnvelope(
         body,
         key: 'households',
-        item: (json) => _mapHouseholdWithMembers(json, carriesCreateKey: true),
+        item: (json) => _mapHouseholdWithMembers(
+          json,
+          carriesCreateKey: carriesCreateKey,
+        ),
       ),
     );
   }
