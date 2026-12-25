@@ -1960,6 +1960,43 @@
   "@ratingSheetSaveFailedTitle": {
     "description": "Heading of the banner above the correction sheet's button when correcting a change in the rating history failed. The sheet stays open with what the user entered."
   },
+  "ownCollectionStatsHeading": "Stats",
+  "@ownCollectionStatsHeading": {
+    "description": "Heading of the section of your own profile that counts your games and expansions."
+  },
+  "ownCollectionHeading": "Game collection",
+  "@ownCollectionHeading": {
+    "description": "Heading of the section of your own profile that lists the games you changed most recently."
+  },
+  "ownCollectionOnlyMe": "{count, plural, =1{1 game set to {reach}} other{{count} games set to {reach}}}",
+  "@ownCollectionOnlyMe": {
+    "description": "Under the count on your own profile's collection section: how many of your games are set to the narrowest reach, for example '3 games set to Only me'. It says how they are set, not who can see them.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "reach": {
+        "type": "String",
+        "example": "Only me"
+      }
+    }
+  },
+  "ownCollectionEmpty": "Nothing to show",
+  "@ownCollectionEmpty": {
+    "description": "Shown in your own profile's collection section when your collection holds no games."
+  },
+  "ownCollectionLoadFailed": "Couldn't load your collection.",
+  "@ownCollectionLoadFailed": {
+    "description": "Banner in your own profile's collection section when your collection couldn't be read."
+  },
+  "ownCollectionRetry": "Try again",
+  "@ownCollectionRetry": {
+    "description": "Button on your own profile's collection section that reads your collection again after a failure."
+  },
+  "ownCollectionSeeAll": "See all",
+  "@ownCollectionSeeAll": {
+    "description": "Button under your own profile's collection section that opens your whole collection."
+  },
   "userCollectionHeading": "Game collection",
   "@userCollectionHeading": {
     "description": "Heading of the section on another person's profile that previews the games they own."

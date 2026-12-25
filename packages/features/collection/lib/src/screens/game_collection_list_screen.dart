@@ -822,6 +822,7 @@ class _CollectionListState extends State<_CollectionList> {
           child: collectionRowFor(
             item,
             onOpen: onOpen,
+            updates: collectionListEntriesOf,
             expansions: nested.isEmpty
                 ? null
                 : BgeCoverExpansions(
@@ -853,7 +854,11 @@ class _CollectionListState extends State<_CollectionList> {
     key: key,
     identity: _gameIdOf(row),
     place: row.parentGameId,
-    child: collectionRowFor(row, onOpen: widget.onOpen),
+    child: collectionRowFor(
+      row,
+      onOpen: widget.onOpen,
+      updates: collectionListEntriesOf,
+    ),
   );
 
   /// More expansions than the list lays out, in a box that scrolls inside
