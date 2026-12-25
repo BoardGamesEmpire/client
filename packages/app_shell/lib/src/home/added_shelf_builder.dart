@@ -99,10 +99,14 @@ class AddedShelfBuilder {
     onOpen: _onOpen,
   );
 
-  AddedShelfCubit _read(HomeShelfSettings settings) =>
+  AddedShelfCubit _read(HomeShelfSettings settings, Set<String> goneIds) =>
       switch (settings.source!) {
-        HomeShelfSource.serverRandom => _ask(_games!, settings),
-        HomeShelfSource.householdsRandom => _ask(_households!, settings),
+        HomeShelfSource.serverRandom => _ask(_games!, settings, goneIds),
+        HomeShelfSource.householdsRandom => _ask(
+          _households!,
+          settings,
+          goneIds,
+        ),
         HomeShelfSource.collectionRecent ||
         HomeShelfSource.collectionRandom ||
         HomeShelfSource.collectionUnrated ||
@@ -114,15 +118,18 @@ class AddedShelfBuilder {
             (hydration) => hydration.everConfirmed,
           ),
           gone: _gone,
+          goneIds: goneIds,
         ),
       };
 
   ServerShelfCubit _ask(
     RandomGamesDealer dealer,
     HomeShelfSettings settings,
+    Set<String> goneIds,
   ) => ServerShelfCubit(
     read: () => dealer.deal(settings.count),
     connectivity: _connectivity,
     gone: _gone,
+    goneIds: goneIds,
   );
 }

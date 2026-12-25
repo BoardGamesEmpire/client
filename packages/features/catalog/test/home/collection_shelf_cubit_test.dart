@@ -21,6 +21,7 @@ void main() {
     int? players,
     Stream<bool>? confirmed,
     Stream<String>? gone,
+    Set<String>? goneIds,
   }) {
     final made = CollectionShelfCubit(
       collection: own,
@@ -31,6 +32,7 @@ void main() {
       ),
       confirmed: confirmed,
       gone: gone,
+      goneIds: goneIds,
       random: Random(1),
     );
     addTearDown(made.close);
@@ -697,6 +699,31 @@ void main() {
         ),
       );
       expect(draw(made), 2);
+    });
+
+    test('one that takes over from another leaves out what that one was told '
+        'of', () async {
+      final goneIds = <String>{};
+      final first = cubit(
+        HomeShelfSource.collectionRecent,
+        gone: gone.stream,
+        goneIds: goneIds,
+      );
+      await holds(games(2));
+      gone.add('g-0');
+      await pumpEventQueue();
+      expect(ids(first), ['g-1']);
+      await first.close();
+
+      final second = cubit(
+        HomeShelfSource.collectionRecent,
+        count: 5,
+        gone: gone.stream,
+        goneIds: goneIds,
+      );
+      await holds(games(2));
+
+      expect(ids(second), ['g-1']);
     });
 
     test('gone before the answer, it is never shown', () async {

@@ -19,8 +19,8 @@ import 'package:ui/ui.dart';
 ///
 /// The cubit [create] makes lives as long as the section does with the same
 /// games to read. A new title keeps it, and a new source, count or narrowing
-/// makes another, which reads at once. A shelf of random games has
-/// [ReshuffleAction] while it has games up.
+/// makes another, which reads at once. Games found gone stay down across it. A
+/// shelf of random games has [ReshuffleAction] while it has games up.
 ///
 /// A state can take away the control that has focus: a retry that is answered
 /// takes its button, and so does a reshuffle that finds no games. Focus then
@@ -29,7 +29,7 @@ import 'package:ui/ui.dart';
 /// from there. Neither does anything on a second Enter.
 ///
 /// Every key carries [id], so two added shelves on one page are told apart.
-class AddedShelfSection extends StatelessWidget {
+class AddedShelfSection extends StatefulWidget {
   const AddedShelfSection({
     required this.id,
     required this.settings,
@@ -64,15 +64,31 @@ class AddedShelfSection extends StatelessWidget {
   /// The entry's settings. With no source the section draws nothing.
   final HomeShelfSettings settings;
 
-  /// Makes the cubit that reads what [settings] say.
-  final AddedShelfCubit Function(HomeShelfSettings settings) create;
+  /// Makes the cubit that reads what [settings] say. It leaves out the games
+  /// in `goneIds`, and adds to them each one it hears is gone.
+  final AddedShelfCubit Function(
+    HomeShelfSettings settings,
+    Set<String> goneIds,
+  )
+  create;
 
   /// Opens one game's quick look from its cover, or null where there is
   /// nowhere to open it (#707).
   final void Function(BuildContext context, GameQuickLookSeed seed)? onOpen;
 
   @override
+  State<AddedShelfSection> createState() => _AddedShelfSectionState();
+}
+
+class _AddedShelfSectionState extends State<AddedShelfSection> {
+  /// The games found gone since the section was made. Kept here because new
+  /// settings are a new cubit, and the user's collection still holds a game of
+  /// theirs that was found gone.
+  final Set<String> _goneIds = {};
+
+  @override
   Widget build(BuildContext context) {
+    final settings = widget.settings;
     final source = settings.source;
     if (source == null) return const SizedBox.shrink();
     return BlocProvider<AddedShelfCubit>(
@@ -85,12 +101,12 @@ class AddedShelfSection extends StatelessWidget {
       )),
       // Not lazy, so that the first read doesn't wait on a first reader.
       lazy: false,
-      create: (_) => create(settings),
+      create: (_) => widget.create(settings, _goneIds),
       child: _Section(
-        id: id,
+        id: widget.id,
         source: source,
         settings: settings,
-        onOpen: onOpen,
+        onOpen: widget.onOpen,
       ),
     );
   }

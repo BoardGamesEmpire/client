@@ -2441,6 +2441,26 @@ void main() {
         expect(cover(recent, 'b'), findsOneWidget);
       });
 
+      testWidgets('a game found gone stays down when the shelf is edited, '
+          'though the user still has it in their collection', (tester) async {
+        final layouts = _HomeLayouts(only([_shelf(recent)]));
+        await pumpHome(
+          tester,
+          games: _GamesRemote([_game('a'), _game('b')])..gone.add('a'),
+          collection: _Collection(['a', 'b']),
+          homeLayouts: layouts,
+        );
+        await tester.tap(cover(recent, 'a'));
+        await tester.pumpAndSettle();
+        expect(cover(recent, 'a'), findsNothing);
+
+        layouts.answer(only([_shelf(recent, count: 20)]));
+        await tester.pumpAndSettle();
+
+        expect(cover(recent, 'b'), findsOneWidget);
+        expect(cover(recent, 'a'), findsNothing);
+      });
+
       testWidgets('with no games remote, a households shelf draws, and its '
           'covers open nothing', (tester) async {
         final layouts = _HomeLayouts(HomeLayout([_shelf(households)]));

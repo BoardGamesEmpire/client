@@ -48,11 +48,12 @@ void main() {
 
   tearDown(() => connectivity.close());
 
-  ServerShelfCubit cubit({Stream<String>? gone}) {
+  ServerShelfCubit cubit({Stream<String>? gone, Set<String>? goneIds}) {
     final made = ServerShelfCubit(
       read: read,
       connectivity: connectivity,
       gone: gone,
+      goneIds: goneIds,
     );
     addTearDown(made.close);
     return made;
@@ -549,6 +550,14 @@ void main() {
       expect(states.last, const AddedShelfFailed());
       expect(states, isNot(contains(const AddedShelfLoading())));
       expect(reads, 1);
+    });
+
+    test('one that takes over from another leaves out what that one was told '
+        'of', () async {
+      final made = cubit(goneIds: {'g-1'});
+      await pumpEventQueue();
+
+      expect(ids(made), ['g-2']);
     });
 
     test('an answer whose games are all gone is a failure, never no games, '

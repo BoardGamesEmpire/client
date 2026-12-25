@@ -29,6 +29,7 @@ class ServerShelfCubit extends AddedShelfCubit {
     required this._read,
     required this._connectivity,
     super.gone,
+    super.goneIds,
     super.logger,
   }) : _lastConnectivity = _connectivity?.current {
     _connectivityUpdates = _connectivity?.watch().listen(

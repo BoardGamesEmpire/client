@@ -42,15 +42,20 @@ void main() {
   /// The settings each was made with.
   late List<HomeShelfSettings> madeWith;
 
+  /// The games found gone each was given.
+  late List<Set<String>> madeWithout;
+
   setUp(() {
     made = [];
     madeWith = [];
+    madeWithout = [];
   });
 
-  AddedShelfCubit create(HomeShelfSettings settings) {
+  AddedShelfCubit create(HomeShelfSettings settings, Set<String> goneIds) {
     final cubit = _ScriptedShelf();
     made.add(cubit);
     madeWith.add(settings);
+    madeWithout.add(goneIds);
     return cubit;
   }
 
@@ -632,6 +637,31 @@ void main() {
       expect(madeWith.last, settings);
       expect(made[index].isClosed, isTrue);
     }
+  });
+
+  testWidgets('every cubit a shelf makes is given the same games found gone, '
+      'and another shelf its own', (tester) async {
+    const collection = HomeShelfSettings(
+      source: HomeShelfSource.collectionRecent,
+    );
+    await tester.pumpWidget(
+      page([section(collection), section(server, id: 'core.shelf_b')]),
+    );
+    await tester.pumpWidget(
+      page([
+        section(
+          const HomeShelfSettings(
+            source: HomeShelfSource.collectionRandom,
+            count: 5,
+          ),
+        ),
+        section(server, id: 'core.shelf_b'),
+      ]),
+    );
+
+    expect(made, hasLength(3));
+    expect(madeWithout[2], same(madeWithout[0]));
+    expect(madeWithout[1], isNot(same(madeWithout[0])));
   });
 
   testWidgets('two shelves on a page are told apart by their keys, and one '

@@ -33,6 +33,7 @@ class CollectionShelfCubit extends AddedShelfCubit {
     required this._settings,
     Stream<bool>? confirmed,
     super.gone,
+    super.goneIds,
     Random? random,
     super.logger,
   }) : assert(

@@ -107,14 +107,20 @@ enum AddedShelfEmptyReason {
 /// are a new cubit.
 ///
 /// A game named by `gone` comes down, and stays down for as long as the cubit
-/// lives.
+/// lives. The user's collection can still hold it, so a cubit that takes over
+/// from another is given the same `goneIds`, and leaves out what that one was
+/// told of too.
 abstract class AddedShelfCubit extends Cubit<AddedShelfState> {
-  AddedShelfCubit({Stream<String>? gone, BgeLogger? logger})
-    : logger = logger ?? BgeLogger('bge.catalog.added_shelf'),
-      super(const AddedShelfLoading()) {
+  AddedShelfCubit({
+    Stream<String>? gone,
+    Set<String>? goneIds,
+    BgeLogger? logger,
+  }) : goneIds = goneIds ?? {},
+       logger = logger ?? BgeLogger('bge.catalog.added_shelf'),
+       super(const AddedShelfLoading()) {
     _goneUpdates = gone?.listen((gameId) {
       if (closing) return;
-      goneIds.add(gameId);
+      this.goneIds.add(gameId);
       onGone(gameId);
     });
   }
@@ -127,9 +133,10 @@ abstract class AddedShelfCubit extends Cubit<AddedShelfState> {
   @protected
   final BgeLogger logger;
 
-  /// Games found gone since this cubit was made.
+  /// Games found gone, never shown again. The caller's own set where it gave
+  /// one, added to here.
   @protected
-  final Set<String> goneIds = {};
+  final Set<String> goneIds;
 
   StreamSubscription<String>? _goneUpdates;
   Completer<void> _dwell = Completer<void>()..complete();
