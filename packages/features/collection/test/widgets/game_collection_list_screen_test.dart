@@ -377,6 +377,145 @@ void main() {
     expect(await alignmentAt(2), ListTileTitleAlignment.titleHeight);
   });
 
+  group('the totals (#1210)', () {
+    final totals = find.byKey(GameCollectionListScreen.countKey);
+    final filtered = find.byKey(GameCollectionListScreen.resultCountKey);
+    final search = find.byKey(GameCollectionListScreen.searchKey);
+
+    /// Two games on three entries, and one expansion.
+    List<GameCollectionListItem> owned() => [
+      listItem('w-1', gameId: 'g-wingspan', title: 'Wingspan'),
+      listItem(
+        'w-2',
+        gameId: 'g-wingspan',
+        title: 'Wingspan',
+        medium: GameMedium.digital,
+      ),
+      listItem('e-1', title: 'Azul'),
+      listItem('x-1', title: 'Oceania', contentType: ContentType.expansion),
+    ];
+
+    String? textOf(WidgetTester tester, Finder finder) =>
+        tester.widget<Text>(finder).data;
+
+    testWidgets('shows the totals above the list', (tester) async {
+      final handle = tester.ensureSemantics();
+      await show(tester, owned());
+
+      expect(textOf(tester, totals), '2 games, 1 expansion');
+      expect(filtered, findsNothing);
+      expect(
+        tester.getSemantics(totals),
+        isSemantics(label: '2 games, 1 expansion', isLiveRegion: false),
+      );
+      expect(
+        tester.getBottomLeft(totals).dy,
+        lessThanOrEqualTo(tester.getTopLeft(find.text('Azul')).dy),
+      );
+      handle.dispose();
+    });
+
+    testWidgets('keeps the totals while a filter narrows the list, and says '
+        'how many show', (tester) async {
+      final handle = tester.ensureSemantics();
+      await show(tester, owned());
+
+      await tester.enterText(search, 'wing');
+      await tester.pumpAndSettle();
+
+      expect(textOf(tester, totals), '2 games, 1 expansion');
+      expect(textOf(tester, filtered), 'Showing 1 of 3');
+      expect(
+        tester.getSemantics(filtered),
+        isSemantics(label: 'Showing 1 of 3', isLiveRegion: true),
+      );
+      expect(
+        tester.getSemantics(totals),
+        isSemantics(label: '2 games, 1 expansion', isLiveRegion: false),
+      );
+      expect(
+        tester.getBottomLeft(filtered).dy,
+        lessThanOrEqualTo(tester.getTopLeft(totals).dy),
+      );
+
+      // Every game fits this one, and the filter still narrows.
+      await tester.enterText(search, 'a');
+      await tester.pumpAndSettle();
+
+      expect(textOf(tester, filtered), 'Showing 3 of 3');
+      handle.dispose();
+    });
+
+    testWidgets('shows no total during the first sync', (tester) async {
+      await tester.pumpWidget(harness());
+      status.started();
+      items.add(owned());
+      await tester.pump();
+      await tester.pump();
+
+      expect(find.text('Azul'), findsOneWidget);
+      expect(totals, findsNothing);
+
+      await tester.enterText(search, 'azul');
+      await tester.pump();
+      await tester.pump();
+
+      expect(filtered, findsNothing);
+
+      status.finished(CollectionHydrateOutcome.complete);
+      await tester.pumpAndSettle();
+
+      expect(textOf(tester, totals), '2 games, 1 expansion');
+      expect(textOf(tester, filtered), 'Showing 1 of 3');
+    });
+
+    testWidgets('shows no total for an empty collection', (tester) async {
+      await show(tester, const []);
+
+      expect(find.byKey(GameCollectionListScreen.emptyKey), findsOneWidget);
+      expect(totals, findsNothing);
+    });
+
+    testWidgets('shows no total while loading', (tester) async {
+      await tester.pumpWidget(harness());
+      status.started();
+      items.add(const []);
+      await tester.pump();
+
+      expect(find.byKey(GameCollectionListScreen.loadingKey), findsOneWidget);
+      expect(totals, findsNothing);
+    });
+
+    testWidgets('shows no total on an error', (tester) async {
+      await show(tester, owned());
+      expect(totals, findsOneWidget);
+
+      items.addError(StateError('the read failed'));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(GameCollectionListScreen.errorKey), findsOneWidget);
+      expect(totals, findsNothing);
+    });
+
+    testWidgets('the totals fit at 320dp and 2.0 text', (tester) async {
+      useViewSize(tester, const Size(320, 640));
+      tester.platformDispatcher.textScaleFactorTestValue = 2;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+
+      await show(tester, [
+        for (var i = 0; i < 120; i++) listItem('g$i'),
+        for (var i = 0; i < 40; i++)
+          listItem('x$i', contentType: ContentType.expansion),
+      ]);
+
+      expect(textOf(tester, totals), '120 games, 40 expansions');
+      final rect = tester.getRect(totals);
+      expect(rect.left, greaterThanOrEqualTo(0));
+      expect(rect.right, lessThanOrEqualTo(320));
+      expect(tester.takeException(), isNull);
+    });
+  });
+
   group('a row (#44)', () {
     testWidgets('shows the title alone when there is no subtitle', (
       tester,
@@ -1747,7 +1886,7 @@ void main() {
       expect(row('e-2'), findsOneWidget);
       expect(row('e-1'), findsNothing);
       expect(row('e-3'), findsNothing);
-      expect(countText(tester), '1 game of 3');
+      expect(countText(tester), 'Showing 1 of 3');
       expect(listBloc(tester).state, isA<GameCollectionListReady>());
     });
 
@@ -1768,7 +1907,7 @@ void main() {
       await tester.enterText(search, 'wing');
       await tester.pumpAndSettle();
 
-      expect(countText(tester), '1 game of 3');
+      expect(countText(tester), 'Showing 1 of 3');
     });
 
     testWidgets('the count is a live region', (tester) async {
@@ -1778,10 +1917,10 @@ void main() {
       await tester.enterText(search, 'a');
       await tester.pumpAndSettle();
 
-      expect(countText(tester), '3 games of 3');
+      expect(countText(tester), 'Showing 3 of 3');
       expect(
         tester.getSemantics(count),
-        isSemantics(label: '3 games of 3', isLiveRegion: true),
+        isSemantics(label: 'Showing 3 of 3', isLiveRegion: true),
       );
       handle.dispose();
     });
@@ -1832,7 +1971,7 @@ void main() {
 
       expect(row('e-2'), findsOneWidget);
       expect(row('e-1'), findsNothing);
-      expect(countText(tester), '1 game of 3');
+      expect(countText(tester), 'Showing 1 of 3');
       expect(find.text('Filters (1)'), findsOneWidget);
       // No other Filters button is on this screen, so it keeps its own text
       // for its name (#919).
@@ -1886,7 +2025,7 @@ void main() {
         expect(row('e-1'), findsOneWidget);
         expect(row('e-2'), findsOneWidget);
         expect(row('e-3'), findsNothing);
-        expect(countText(tester), '2 games of 3');
+        expect(countText(tester), 'Showing 2 of 3');
         expect(find.text('Filters (1)'), findsOneWidget);
       });
     }
@@ -2194,7 +2333,7 @@ void main() {
           findsOneWidget,
         );
         expect(find.byKey(GameCollectionListScreen.emptyKey), findsNothing);
-        expect(countText(tester), '0 games of 3');
+        expect(countText(tester), 'Showing 0 of 3');
         // The header stays above it.
         expect(
           tester.getBottomLeft(search).dy,
@@ -3652,7 +3791,7 @@ void main() {
         find.byKey(GameFilterKeys.inUse('medium_physical')),
         findsOneWidget,
       );
-      expect(find.text('29 games of 30'), findsOneWidget);
+      expect(find.text('Showing 29 of 30'), findsOneWidget);
       expect(find.text('Sort: Recently added'), findsOneWidget);
     }
 
@@ -3737,7 +3876,7 @@ void main() {
         await tester.pumpAndSettle();
         if (store == null) await unfold(tester, baseRow);
 
-        expect(find.text('6 games of 9'), findsOneWidget);
+        expect(find.text('Showing 6 of 9'), findsOneWidget);
         expect(
           find.byKey(GameCollectionListScreen.rowKey('orphan-1')),
           findsNothing,
@@ -3811,11 +3950,19 @@ void main() {
       for (final MapEntry(key: what, value: control) in controls.entries) {
         expectWhole(what, control);
       }
+      // On screen, as Android hears no live region out of its view.
       expectWithin(
         tester.getRect(find.byKey(GameCollectionListScreen.resultCountKey)),
         screenRect,
         'count',
       );
+      // The totals close the header, which the page scrolls: they can be
+      // below the fold at this size, and are held to the width.
+      final totals = tester.getRect(
+        find.byKey(GameCollectionListScreen.countKey, skipOffstage: false),
+      );
+      expect(totals.left, greaterThanOrEqualTo(0), reason: 'totals');
+      expect(totals.right, lessThanOrEqualTo(320), reason: 'totals');
 
       // And floating, once there is text: whole, on one line, across the
       // field. An outlined field floats its label onto its top border, so
@@ -4779,6 +4926,13 @@ void main() {
           ...expansionsOf('g-wingspan', 'x', 6),
           for (var i = 0; i < 4; i++) listItem('f-$i', title: 'Filler $i'),
         ], onOpen: (_, _) {});
+        // The header fills this window, so the row is built only once the
+        // page is scrolled to it.
+        await tester.scrollUntilVisible(
+          controlOf(wingspanRow),
+          100,
+          scrollable: find.byType(Scrollable).first,
+        );
         await unfold(tester, wingspanRow);
 
         final page = _pagePosition(tester);

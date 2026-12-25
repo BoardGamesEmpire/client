@@ -57,7 +57,8 @@ List<K> rowsAround<K>(List<K> ids, K id) {
 /// A list's `State` owns one, calls [open] as a row is tapped,
 /// [didChangeDependencies] and [dispose] from its own, and [listChanged] as its
 /// list changes. The admin dashboard, the staff households list, the household
-/// list, the friends lists, a collection entry's copies and the invite inbox
+/// list, the friends lists, a collection entry's copies, the invite inbox and
+/// the profile page's sections of households, events and collection entries
 /// use it. A list whose row can be taken away by a control the user has gone on
 /// to, as "Past copies" has its retry, keeps a watch of its own (#1361). A row
 /// that goes while the page is on top with focus in it is the list's own to

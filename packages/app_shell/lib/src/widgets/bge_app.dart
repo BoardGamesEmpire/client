@@ -40,6 +40,7 @@ import 'package:app_shell/src/settings/entries/home_layout_settings_entry.dart';
 import 'package:app_shell/src/settings/entries/linked_accounts_settings_entry.dart';
 import 'package:app_shell/src/settings/entries/privacy_policy_settings_entry.dart';
 import 'package:app_shell/src/settings/entries/privacy_settings_entry.dart';
+import 'package:app_shell/src/settings/entries/profile_settings_entry.dart';
 import 'package:app_shell/src/settings/entries/sign_in_methods_settings_entry.dart';
 import 'package:app_shell/src/settings/locale_cubit.dart';
 import 'package:app_shell/src/settings/settings_sections_builder.dart';
@@ -52,6 +53,7 @@ import 'package:app_shell/src/widgets/feedback_review_screen.dart';
 import 'package:app_shell/src/widgets/late_caller_access.dart';
 import 'package:app_shell/src/widgets/leave_after_save.dart';
 import 'package:app_shell/src/widgets/offline_strip_host.dart';
+import 'package:app_shell/src/widgets/once_found.dart';
 import 'package:app_shell/src/widgets/ownership_once_refreshed.dart';
 import 'package:app_shell/src/widgets/router_back_interceptor.dart';
 import 'package:app_shell/src/widgets/session_rehydrate_trigger.dart';
@@ -485,6 +487,16 @@ class _BgeAppState extends State<BgeApp> {
   final StreamController<void> _eventInvitesAnswered =
       StreamController<void>.broadcast();
 
+  /// Each save of the user's own profile that ended (#1477), told to their
+  /// profile page, which reads itself again. The user can be back there
+  /// before the server has taken the save, and the read made on the way still
+  /// has the old profile.
+  ///
+  /// Told only while the session that saved it is live, as [_gamesFoundGone]
+  /// is: the stream outlives sessions.
+  final StreamController<void> _profileSavesEnded =
+      StreamController<void>.broadcast();
+
   /// Whose session home is built for, and on which server, set by
   /// [_AuthScope] (#432, #134).
   ///
@@ -576,6 +588,7 @@ class _BgeAppState extends State<BgeApp> {
       navigationShellBuilder: _buildNavigationShell,
       feedbackBuilder: _buildFeedbackRoute,
       settingsBuilder: _buildSettingsRoute,
+      profileFormBuilder: _buildProfileFormRoute,
       dataExportBuilder: _buildDataExportRoute,
       signInMethodsBuilder: _buildSignInMethodsRoute,
       linkedAccountsBuilder: _buildLinkedAccountsRoute,
@@ -4399,42 +4412,210 @@ class _BgeAppState extends State<BgeApp> {
     );
   }
 
-  /// The current user's own profile (#547), under the menu entry's gate: the
-  /// profile remote, and the household repository, which keeps it to a live
-  /// user session, as the invite inbox is kept. The remote is registered
-  /// per server, so without the session the screen would read as a failure
-  /// rather than not yet available. Null otherwise, which the route shows
-  /// as not yet available.
+  /// The user signed in to [container]'s server, or null.
   ///
-  /// The save goes to whoever the session is, so it confirms the session
-  /// first, as the event screens' writes do (#432).
+  /// The auth state's, which names them from sign-in on.
+  /// [UserSessionScope.activeUserId] is set only once the scope's installers
+  /// have finished, and nothing builds a page made before that again.
+  static AuthUser? _signedInUser(DependencyContainer container) {
+    if (!container.isRegistered<AuthRepository>()) return null;
+    return switch (container.get<AuthRepository>().currentAuthState) {
+      AuthStateAuthenticated(:final session) => session.user,
+      _ => null,
+    };
+  }
+
+  /// The user [container]'s session scope holds, or null while it holds none
+  /// and where there is no such scope.
+  static String? _scopedUserId(DependencyContainer container) =>
+      container.isRegistered<UserSessionScope>()
+      ? container.get<UserSessionScope>().activeUserId
+      : null;
+
+  /// The user's own profile page (#1477): the page everyone's profile uses,
+  /// with the user's own sections. Null, which the route shows as not yet
+  /// available, without the profile client, with no one signed in, or while
+  /// the session scope holds another user, whose cache the sections would
+  /// read.
+  ///
+  /// Seeded with the signed-in user, so the header names them offline too.
+  /// Keyed by the server and the user session's lease, as
+  /// [_buildNotificationsRoute]'s page is, so a new session is a new page.
+  ///
+  /// A page built while that session is still being installed, as the
+  /// browser's Forward can after another tab signs in as someone else, has no
+  /// sections until the session is live, and then gains them ([OnceFound]).
   Widget? _buildProfileRoute(BuildContext context) {
     final active = widget.bootstrapCubit.activeServerScope?.active;
     if (active == null) return null;
 
     final container = active.container;
+    if (!container.isRegistered<UserProfileRemoteDataSource>()) return null;
+    final user = _signedInUser(container);
+    if (user == null) return null;
+    final scoped = _scopedUserId(container);
+    if (scoped != null && scoped != user.id) return null;
+
+    final remote = container.get<UserProfileRemoteDataSource>();
+    return OnceFound<List<ProfileSection>>(
+      key: ValueKey((active, _sessionLease(container))),
+      sessionLive: _homeSession,
+      // Whole or not at all: the scope names its user only once everything a
+      // section reads is registered, its hydrate's status included.
+      find: () =>
+          container.isRegistered<UserSessionScope>() &&
+              _scopedUserId(container) != user.id
+          ? null
+          : _ownProfileSections(container, userId: user.id),
+      builder: (context, sections) => UserProfileScreen.own(
+        remote: remote,
+        userId: user.id,
+        seed: UserProfileSeed(userId: user.id, username: user.username),
+        onOpenLink: (uri) =>
+            unawaited(GameDetailScreen.openLinkExternally(uri)),
+        onEdit: () => unawaited(context.push<void>(AppRoutes.settingsProfile)),
+        edited: _profileSavesEnded.stream,
+        sections: sections ?? const [],
+      ),
+    );
+  }
+
+  /// The sections of the user's own profile (#1477), each there where the
+  /// session has the cache it reads.
+  ///
+  /// What they read is resolved now, and not as each is built: the page
+  /// builds them again as its read lands, which can be during the exit after
+  /// the user scope has closed. A section listens to its hydrate's watch
+  /// once, so each gets one of its own.
+  List<ProfileSection> _ownProfileSections(
+    DependencyContainer container, {
+    required String userId,
+  }) {
+    final collection = container.isRegistered<GameCollectionRepository>()
+        ? container.get<GameCollectionRepository>()
+        : null;
+    final collectionHydration =
+        container.isRegistered<GameCollectionHydrationStatus>()
+        ? container.get<GameCollectionHydrationStatus>()
+        : null;
+    final households = container.isRegistered<HouseholdRepository>()
+        ? container.get<HouseholdRepository>()
+        : null;
+    final householdHydration =
+        container.isRegistered<HouseholdHydrationStatus>()
+        ? container.get<HouseholdHydrationStatus>()
+        : null;
+    final events = container.isRegistered<EventRepository>()
+        ? container.get<EventRepository>()
+        : null;
+    final eventHydration = container.isRegistered<EventHydrationStatus>()
+        ? container.get<EventHydrationStatus>()
+        : null;
+    final onEventsRetry = _eventsRetry(container);
+
+    // Pushes, so Back returns to the profile.
+    VoidCallback seeAll(BuildContext context, String location) =>
+        () => unawaited(context.push<void>(location));
+
+    return [
+      if (collection != null) ...[
+        ProfileSection(
+          id: 'stats',
+          build: (_, _) => OwnCollectionStats(
+            repository: collection,
+            hydration: collectionHydration?.watch(),
+          ),
+        ),
+        ProfileSection(
+          id: 'collection',
+          build: (context, _) => OwnCollectionSection(
+            repository: collection,
+            hydration: collectionHydration?.watch(),
+            onOpen: _openCollectionEntry,
+            onSeeAll: seeAll(context, AppRoutes.collection),
+          ),
+        ),
+      ],
+      if (households != null)
+        ProfileSection(
+          id: 'households',
+          build: (context, _) => OwnHouseholdsSection(
+            repository: households,
+            hydration: householdHydration?.watch(),
+            onOpen: (ctx, id) =>
+                unawaited(ctx.push<void>(AppRoutes.householdDetailOf(id))),
+            onSeeAll: seeAll(context, AppRoutes.household),
+          ),
+        ),
+      if (events != null)
+        ProfileSection(
+          id: 'events',
+          build: (context, _) => OwnEventsSection(
+            repository: events,
+            userId: userId,
+            households: () => households?.watchHouseholds(),
+            hydration: eventHydration?.watch(),
+            onRetry: onEventsRetry,
+            onOpen: _openEvent,
+            onSeeAll: seeAll(context, AppRoutes.events),
+          ),
+        ),
+    ];
+  }
+
+  /// What the form that edits the user's profile (#547) needs, or null when
+  /// it cannot be offered: no active server, or its container lacks the
+  /// profile client or the household repository, which keeps it to a live
+  /// user session, as the invite inbox is kept. The remote is registered per
+  /// server, so without the session the form would read as a failure rather
+  /// than not yet available. One check for the Settings entry and the route,
+  /// so the entry is never offered for a route that would fall back.
+  ({ActiveServer active, UserProfileRemoteDataSource remote})?
+  _profileFormDeps() {
+    final active = widget.bootstrapCubit.activeServerScope?.active;
+    if (active == null) return null;
+    final container = active.container;
     if (!container.isRegistered<UserProfileRemoteDataSource>() ||
         !container.isRegistered<HouseholdRepository>()) {
       return null;
     }
-
-    return ProfileScreen(
+    return (
+      active: active,
       remote: container.get<UserProfileRemoteDataSource>(),
-      confirmSession: _confirmSession(container),
+    );
+  }
+
+  /// The form that edits the user's profile (#547), in Settings since #1477.
+  ///
+  /// The save goes to whoever the session is, so it confirms the session
+  /// first, as the event screens' writes do (#432). Each save's end is told
+  /// to the user's profile page: see [_profileSavesEnded].
+  Widget? _buildProfileFormRoute(BuildContext context) {
+    final deps = _profileFormDeps();
+    if (deps == null) return null;
+    final session = _sessionLease(deps.active.container);
+    return ProfileScreen(
+      remote: deps.remote,
+      confirmSession: _confirmSession(deps.active.container),
+      onSaveEnded: () {
+        if (session.isLive && !_profileSavesEnded.isClosed) {
+          _profileSavesEnded.add(null);
+        }
+      },
     );
   }
 
   /// Whether [userId] is the active session's own user, or the server's
   /// alias for them, `me`, which `GET /users/me/profile` reads as the
-  /// caller (#540).
+  /// caller (#540). While the session scope holds no one, they are whoever is
+  /// signed in ([_signedInUser]).
   static bool _isOwnUser(DependencyContainer container, String userId) {
     if (userId == 'me') return true;
-    if (!container.isRegistered<UserSessionScope>()) return false;
-    final own = container.get<UserSessionScope>().activeUserId;
+    final own = _scopedUserId(container) ?? _signedInUser(container)?.id;
     return own != null && own == userId;
   }
 
-  /// Another user's profile (#540), under [_buildProfileRoute]'s gate, and
+  /// Another user's profile (#540), under [_profileFormDeps]'s gate, and
   /// null under the same conditions. Their own id, as from a link, builds
   /// what [_buildProfileRoute] builds, never the other-user view of
   /// themselves.
@@ -4453,11 +4634,11 @@ class _BgeAppState extends State<BgeApp> {
     if (active == null) return null;
 
     final container = active.container;
+    if (_isOwnUser(container, userId)) return _buildProfileRoute(context);
     if (!container.isRegistered<UserProfileRemoteDataSource>() ||
         !container.isRegistered<HouseholdRepository>()) {
       return null;
     }
-    if (_isOwnUser(container, userId)) return _buildProfileRoute(context);
 
     final collections = container.isRegistered<GameCollectionRemoteDataSource>()
         ? container.get<GameCollectionRemoteDataSource>()
@@ -4474,19 +4655,23 @@ class _BgeAppState extends State<BgeApp> {
       userId: userId,
       seed: seed,
       onOpenLink: (uri) => unawaited(GameDetailScreen.openLinkExternally(uri)),
-      friendSection: friendships != null
-          ? (context, person) => ProfileFriendSection(
+      sections: [
+        if (friendships != null)
+          ProfileSection(
+            id: 'friends',
+            build: (context, person) => ProfileFriendSection(
               store: friendships,
               person: UserSummary(
                 id: person.userId,
                 username: person.username ?? '',
                 displayName: person.displayName,
               ),
-            )
-          : null,
-      collectionSection: collections == null
-          ? null
-          : (context, person) => UserCollectionPreview(
+            ),
+          ),
+        if (collections != null)
+          ProfileSection(
+            id: 'collection',
+            build: (context, person) => UserCollectionPreview(
               remote: collections,
               userId: userId,
               onSeeAll: () => unawaited(
@@ -4496,11 +4681,13 @@ class _BgeAppState extends State<BgeApp> {
                 ),
               ),
             ),
+          ),
+      ],
     );
   }
 
   /// Another user's whole collection (#540): the collection client, under
-  /// [_buildProfileRoute]'s session gate. Null otherwise, which the route
+  /// [_profileFormDeps]'s session gate. Null otherwise, which the route
   /// shows as not yet available. Named by the seed the profile passed, and
   /// by no one on a link or a restored page. Their own id, and `me`, build
   /// what [_buildCollectionListRoute] builds: the user's own collection,
@@ -4911,8 +5098,9 @@ class _BgeAppState extends State<BgeApp> {
   /// controllers exist. Composes the app-level section (theme; language
   /// only when >1 supported locale) and passes the active server's alias
   /// so the per-server section is shown/omitted correctly. The per-server
-  /// section holds the privacy entry (#1438) while [_privacySettingsDeps]
-  /// answers, the sign-in methods entry (#582) while
+  /// section holds the profile entry (#1477) while [_profileFormDeps]
+  /// answers, the privacy entry (#1438) while [_privacySettingsDeps]
+  /// does, the sign-in methods entry (#582) while
   /// [_signInMethodsDeps] does, the linked accounts entry (#1051) while
   /// [_linkedAccountsDeps] does, the API keys entry (#1028) while
   /// [_apiKeysDeps] does, the export entry (#93) while [_dataExportDeps]
@@ -4923,6 +5111,7 @@ class _BgeAppState extends State<BgeApp> {
     final themeModeCubit = _themeModeCubit;
     final localeCubit = _localeCubit;
     if (themeModeCubit == null || localeCubit == null) return null;
+    final profile = _profileFormDeps();
     final privacy = _privacySettingsDeps();
     final signInMethods = _signInMethodsDeps();
     final linkedAccounts = _linkedAccountsDeps();
@@ -4935,6 +5124,8 @@ class _BgeAppState extends State<BgeApp> {
         localeCubit: localeCubit,
         supportedLocales: ShellLocalizations.supportedLocales,
         perServerEntries: [
+          if (profile != null)
+            ProfileSettingsEntry(serverName: profile.active.identity.name),
           if (privacy != null)
             PrivacySettingsEntry(serverName: privacy.active.identity.name),
           if (signInMethods != null)
@@ -5371,6 +5562,7 @@ class _BgeAppState extends State<BgeApp> {
     for (final held in _privacyCubits.values) {
       unawaited(held.cubit.close());
     }
+    unawaited(_profileSavesEnded.close());
     final deepLinkHandler = widget.deepLinkHandler;
     if (widget.disposeDeepLinkHandlerOnDispose && deepLinkHandler != null) {
       unawaited(deepLinkHandler.dispose());

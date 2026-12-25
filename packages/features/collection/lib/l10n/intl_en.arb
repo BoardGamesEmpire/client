@@ -214,9 +214,42 @@
       }
     }
   },
-  "collectionStatsHouseholds": "{count, plural, =1{1 game across your households} other{{count} games across your households}}",
+  "collectionStatsOwnedWithExpansions": "{games, plural, =1{1 game} other{{games} games}} and {expansions, plural, =1{1 expansion} other{{expansions} expansions}} in your collection",
+  "@collectionStatsOwnedWithExpansions": {
+    "description": "On the home page's stats card: how many different games and how many different expansions the user's collection holds, the expansions counted apart from the games.",
+    "placeholders": {
+      "games": {
+        "type": "int"
+      },
+      "expansions": {
+        "type": "int"
+      }
+    }
+  },
+  "collectionCountGames": "{games, plural, =1{1 game} other{{games} games}}",
+  "@collectionCountGames": {
+    "description": "How many different games a collection holds, where it holds no expansions, for example '42 games'. A game owned more than once counts once.",
+    "placeholders": {
+      "games": {
+        "type": "int"
+      }
+    }
+  },
+  "collectionCountGamesAndExpansions": "{games, plural, =1{1 game} other{{games} games}}, {expansions, plural, =1{1 expansion} other{{expansions} expansions}}",
+  "@collectionCountGamesAndExpansions": {
+    "description": "How many different games and how many different expansions a collection holds, the expansions counted apart from the games, for example '42 games, 17 expansions'.",
+    "placeholders": {
+      "games": {
+        "type": "int"
+      },
+      "expansions": {
+        "type": "int"
+      }
+    }
+  },
+  "collectionStatsHouseholds": "{count, plural, =1{1 game or expansion across your households} other{{count} games and expansions across your households}}",
   "@collectionStatsHouseholds": {
-    "description": "On the home page's stats card: how many different games the members of the user's households have shared with those households, the user's own included. A game several members own counts once.",
+    "description": "On the home page's stats card: how many different games and expansions, counted together, the members of the user's households have shared with those households, the user's own included. The server gives one number for both, where the line above it counts them apart. One that several members own counts once.",
     "placeholders": {
       "count": {
         "type": "int"
@@ -1305,9 +1338,9 @@
   "@collectionSortRating": {
     "description": "An order the collection list can be shown in: by the rating the user gave each game, the highest first. A choice in the sort menu, and the {sort} of collectionSortButton while chosen."
   },
-  "collectionResultCount": "{count, plural, =1{1 game} other{{count} games}} of {total}",
+  "collectionResultCount": "Showing {count} of {total}",
   "@collectionResultCount": {
-    "description": "Shown under the collection's search field and filters while they narrow the list, and read out by screen readers as it changes: how many games are shown, of how many the user owns, for example '3 games of 42'. A game owned more than once counts once.",
+    "description": "Shown under the collection's search field and filters while they narrow the list, and read out by screen readers as it changes: how many are shown, of how many the user owns, for example 'Showing 3 of 42'. Both count games and expansions together, so no noun is named; the line below names them apart. A game owned more than once counts once.",
     "placeholders": {
       "count": {
         "type": "int",
@@ -1926,6 +1959,76 @@
   "ratingSheetSaveFailedTitle": "Couldn't save the change",
   "@ratingSheetSaveFailedTitle": {
     "description": "Heading of the banner above the correction sheet's button when correcting a change in the rating history failed. The sheet stays open with what the user entered."
+  },
+  "ownCollectionStatsHeading": "Stats",
+  "@ownCollectionStatsHeading": {
+    "description": "Heading of the section of your own profile that counts your games and expansions."
+  },
+  "ownCollectionHeading": "Game collection",
+  "@ownCollectionHeading": {
+    "description": "Heading of the section of your own profile that lists the games you changed most recently."
+  },
+  "ownCollectionOnlyMe": "{count, plural, =1{1 game set to {reach}} other{{count} games set to {reach}}}",
+  "@ownCollectionOnlyMe": {
+    "description": "Under the count on your own profile's collection section: how many of your games are set to the narrowest reach, for example '3 games set to Only me'. It says how they are set, not who can see them.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "reach": {
+        "type": "String",
+        "example": "Only me"
+      }
+    }
+  },
+  "ownCollectionOnlyMeExpansions": "{count, plural, =1{1 expansion set to {reach}} other{{count} expansions set to {reach}}}",
+  "@ownCollectionOnlyMeExpansions": {
+    "description": "In place of ownCollectionOnlyMe where only expansions are set to the narrowest reach, for example '3 expansions set to Only me'.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "reach": {
+        "type": "String",
+        "example": "Only me"
+      }
+    }
+  },
+  "ownCollectionOnlyMeWithExpansions": "{games, plural, =1{1 game} other{{games} games}} and {expansions, plural, =1{1 expansion} other{{expansions} expansions}} set to {reach}",
+  "@ownCollectionOnlyMeWithExpansions": {
+    "description": "In place of ownCollectionOnlyMe where both games and expansions are set to the narrowest reach, for example '3 games and 2 expansions set to Only me'.",
+    "placeholders": {
+      "games": {
+        "type": "int"
+      },
+      "expansions": {
+        "type": "int"
+      },
+      "reach": {
+        "type": "String",
+        "example": "Only me"
+      }
+    }
+  },
+  "ownCollectionPartLoaded": "Some of your collection may be missing. We couldn't load all of it.",
+  "@ownCollectionPartLoaded": {
+    "description": "Banner over the games in your own profile's collection section, when this device has never loaded the whole collection and the last try failed part way. The games it did load are shown under it, with no count."
+  },
+  "ownCollectionEmpty": "Nothing to show",
+  "@ownCollectionEmpty": {
+    "description": "Shown in your own profile's collection section when your collection holds no games."
+  },
+  "ownCollectionLoadFailed": "Couldn't load your collection.",
+  "@ownCollectionLoadFailed": {
+    "description": "Banner in your own profile's collection section when your collection couldn't be read."
+  },
+  "ownCollectionRetry": "Try again",
+  "@ownCollectionRetry": {
+    "description": "Button on your own profile's collection section that reads your collection again after a failure."
+  },
+  "ownCollectionSeeAll": "See all",
+  "@ownCollectionSeeAll": {
+    "description": "Button under your own profile's collection section that opens your whole collection."
   },
   "userCollectionHeading": "Game collection",
   "@userCollectionHeading": {

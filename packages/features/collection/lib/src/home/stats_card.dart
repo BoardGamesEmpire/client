@@ -10,9 +10,9 @@ import 'package:network_interface/network_interface.dart';
 import 'package:ui/ui.dart';
 import 'package:ui_tokens/ui_tokens.dart';
 
-/// The home page's "Your stats" card (#614): how many games are in the user's
-/// collection, and how many their households share. See [StatsCubit] for what
-/// each number is, and when it is read.
+/// The home page's "Your stats" card (#614): how many games and expansions are
+/// in the user's collection, and how many games their households share. See
+/// [StatsCubit] for what each number is, and when it is read.
 ///
 /// ## The household line
 ///
@@ -140,7 +140,7 @@ class _Card extends StatelessWidget {
         builder: (context, state) {
           // A heading with nothing under it says nothing, so the card waits
           // for a line. The cubit is above this, and keeps reading.
-          if (state.collectionGames == null &&
+          if (state.collection == null &&
               state.households is HouseholdStatHidden) {
             return const SizedBox.shrink();
           }
@@ -171,13 +171,18 @@ class _Card extends StatelessWidget {
                       style: textTheme.titleLarge,
                     ),
                   ),
-                  if (state.collectionGames case final games?) ...[
+                  if (state.collection case final counts?) ...[
                     const BgeGap.sm(),
                     Padding(
                       key: const ValueKey(StatsCard.ownedKey),
                       padding: side,
                       child: Text(
-                        l10n.collectionStatsOwned(games),
+                        counts.expansions == 0
+                            ? l10n.collectionStatsOwned(counts.games)
+                            : l10n.collectionStatsOwnedWithExpansions(
+                                counts.games,
+                                counts.expansions,
+                              ),
                         key: StatsCard.ownedKey,
                         style: textTheme.bodyMedium,
                       ),

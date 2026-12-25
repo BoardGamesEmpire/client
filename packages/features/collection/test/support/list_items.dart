@@ -25,6 +25,8 @@ GameCollectionListItem listItem(
   int? maxPlayTime,
   bool isDirty = false,
   bool isLocalOnly = false,
+  Reach reach = Reach.unknown,
+  DateTime? updatedAt,
 }) => GameCollectionListItem(
   entry: GameCollection(
     id: id,
@@ -36,7 +38,8 @@ GameCollectionListItem listItem(
     favorite: favorite,
     lastPlayed: lastPlayed,
     createdAt: DateTime.utc(2026),
-    updatedAt: DateTime.utc(2026),
+    updatedAt: updatedAt ?? DateTime.utc(2026),
+    reach: reach,
     isDirty: isDirty,
     isLocalOnly: isLocalOnly,
   ),

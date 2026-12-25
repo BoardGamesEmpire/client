@@ -51,6 +51,7 @@ GameCollectionWithSummary userEntry(
   String? subtitle,
   GameMedium medium = GameMedium.physical,
   List<CollectionCopy>? copies,
+  bool? favorite,
 }) => (
   snapshot: CollectionEntrySnapshot(
     entry: GameCollection(
@@ -59,6 +60,7 @@ GameCollectionWithSummary userEntry(
       platformGameId: 'pg-$id',
       medium: medium,
       quantity: copies?.length ?? 1,
+      favorite: favorite,
       createdAt: DateTime.utc(2026),
       updatedAt: DateTime.utc(2026),
     ),

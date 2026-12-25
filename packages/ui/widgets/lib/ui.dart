@@ -33,7 +33,8 @@
 /// `BgeUnfoldingCoverGrid` by the same two grids, which open a base game's
 /// expansions under its row (#711),
 /// `BgeFocusHandoffScope` and `BgeFocusHandoff` by the Games and Collection
-/// lists and grids, whose games change form (#769, #711),
+/// lists and grids and your profile's collection section, whose games change
+/// form (#769, #711, #1477),
 /// `handFocusOnAfterFrame` and `focusAndShow` by the 16 post-frame hand-offs
 /// and 6 direct ones of the admin dashboard, the staff households list,
 /// the household list, detail and invite list, the DataGateway list, detail
@@ -54,10 +55,13 @@
 /// admin dashboard, the staff households list, a household's roster, its
 /// excluded games, Recently deleted, the DataGateway list and its language
 /// worklist (#875),
-/// `BgeOpenedRowWatch` by the 3 lists whose rows open a route that can take
-/// the row away: the admin dashboard, the staff households list and the
-/// household list. `rowsAround` by the first two, for a row that goes with
-/// focus in it (#1170),
+/// `BgeOpenedRowWatch` by the 9 lists whose rows open a route that can take
+/// the row away: the admin dashboard, the staff households list, the
+/// household list, the friends lists, a collection entry's copies, the invite
+/// inbox, and your profile's collection, households and events.
+/// `rowsAround` by the admin dashboard, the staff
+/// households list, the copies and your profile's three, for a row that goes
+/// with focus in it (#1170),
 /// `BgeHeadingAnchor` by the household list, the invite inbox and the
 /// notifications page, whose headings the household screen asks for with
 /// `handFocusToHeadingBeneath` as it leaves after a Leave or a Delete (#743),
@@ -172,6 +176,9 @@
 /// `BgeTitleLink` came out of the catalog's quick look with #1279, for its
 /// second call site: the event game quick look, whose title opens the
 /// game's page in place of a View game button, as Home's does (#798).
+/// `BgeGapAboveUnlessEmpty` came out of the catalog's quick look with #1477,
+/// for its second call site: the profile page, whose sections read for
+/// themselves and may draw nothing, as the quick look's may.
 library;
 
 export 'src/banners/bge_inline_banner.dart';
@@ -221,6 +228,7 @@ export 'src/images/bge_image_source.dart';
 export 'src/images/bge_stack_marker.dart';
 export 'src/images/bge_thumbnail.dart';
 export 'src/layout/bge_danger_zone.dart';
+export 'src/layout/bge_gap_above_unless_empty.dart' show BgeGapAboveUnlessEmpty;
 export 'src/layout/bge_heading.dart';
 export 'src/layout/bge_keyed_sliver_grid.dart';
 export 'src/layout/bge_keyed_sliver_list.dart';

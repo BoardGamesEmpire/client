@@ -1,7 +1,7 @@
 import 'package:equatable/equatable.dart';
 import 'package:models/domain.dart';
 
-/// Where the read of another person's profile stands (#540).
+/// Where the read of a person's profile stands (#540).
 sealed class UserProfileState extends Equatable {
   const UserProfileState();
 
@@ -15,19 +15,32 @@ final class UserProfileLoading extends UserProfileState {
 }
 
 /// The server answered with the profile, as a viewer may read it: the
-/// owner-only fields are null.
+/// owner-only fields are null, unless it is the viewer's own.
 final class UserProfileShown extends UserProfileState {
-  const UserProfileShown(this.profile);
+  const UserProfileShown(
+    this.profile, {
+    this.outdated = false,
+    this.refreshing = false,
+  });
 
   final UserProfile profile;
 
+  /// Whether the last read to finish failed, so that [profile] is what an
+  /// earlier one gave (#1477).
+  final bool outdated;
+
+  /// Whether a read the user asked for is running. One the page started by
+  /// itself is not said.
+  final bool refreshing;
+
   @override
-  List<Object?> get props => [profile];
+  List<Object?> get props => [profile, outdated, refreshing];
 }
 
 /// The server has no profile the viewer may read: the person is hidden from
-/// them, or does not exist, and the server does not say which. An answer,
-/// not a failure.
+/// them, or does not exist, and the server does not say which. For the
+/// viewer's own, it has none yet, as for a brand-new account. An answer, not
+/// a failure.
 final class UserProfileHidden extends UserProfileState {
   const UserProfileHidden();
 }

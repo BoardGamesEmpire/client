@@ -7,7 +7,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:hydrated_bloc/hydrated_bloc.dart';
+import 'package:interfaces/repositories.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:models/domain.dart';
+import 'package:network_interface/network_interface.dart';
+import 'package:profile/profile.dart';
 
 import '../support/active_server_fakes.dart';
 import '../support/no_later_recoveries.dart';
@@ -17,6 +21,15 @@ class _MockAppBootstrapCubit extends MockCubit<AppBootstrapState>
     implements AppBootstrapCubit {}
 
 class _MockStorage extends Mock implements Storage {}
+
+class _MockHouseholdRepository extends Mock implements HouseholdRepository {}
+
+/// Has no profile for the user yet.
+class _MockProfileRemote extends Mock implements UserProfileRemoteDataSource {
+  @override
+  Future<UserProfile> fetchOwn() async =>
+      throw const UserProfileNotFoundException('none');
+}
 
 /// Exercises the #120 settings wiring that lives inside [BgeApp] —
 /// `_createSettingsControllers`, `_buildSettingsRoute`, and the reactive
@@ -48,6 +61,8 @@ void main() {
     WidgetTester tester, {
     ThemeMode themeMode = ThemeMode.system,
     Locale? locale,
+    HouseholdRepository? households,
+    UserProfileRemoteDataSource? profiles,
   }) async {
     // A faithful Ready state carries an active-server scope: the bootstrap
     // attempt sets the scope before it can emit NeedsAuth, and
@@ -59,6 +74,8 @@ void main() {
       FakeActiveServerScope(
         buildActiveServer(
           FakeAuthRepository(initialSession: testAuthResponse()),
+          householdRepository: households,
+          userProfileRemoteDataSource: profiles,
         ),
       ),
     );
@@ -129,6 +146,63 @@ void main() {
 
       final after = tester.element(find.byType(MaterialApp));
       expect(identical(before, after), isTrue);
+    });
+  });
+
+  group('Your profile (#1477)', () {
+    final row = find.byKey(const Key('settings_profile'));
+
+    Future<GoRouter> openSettings(
+      WidgetTester tester, {
+      bool session = true,
+      bool remote = true,
+    }) async {
+      final households = _MockHouseholdRepository();
+      when(households.watchHouseholds).thenAnswer((_) => Stream.value([]));
+      await pumpBooting(
+        tester,
+        households: session ? households : null,
+        profiles: remote ? _MockProfileRemote() : null,
+      );
+      states.add(const AppBootstrapReady());
+      await tester.pumpAndSettle();
+      final router = (materialApp(tester).routerConfig! as GoRouter)
+        ..go(AppRoutes.settings);
+      await tester.pumpAndSettle();
+      return router;
+    }
+
+    testWidgets("is the first of the server's rows, and opens the form", (
+      tester,
+    ) async {
+      final router = await openSettings(tester);
+
+      expect(row, findsOneWidget);
+      expect(
+        tester.getTopLeft(row).dy,
+        lessThan(
+          tester
+              .getTopLeft(find.byKey(const Key('settings_sign_in_methods')))
+              .dy,
+        ),
+      );
+
+      await tester.tap(row);
+      await tester.pumpAndSettle();
+      expect(router.state.uri.path, AppRoutes.settingsProfile);
+      expect(find.byType(ProfileScreen), findsOneWidget);
+    });
+
+    testWidgets('has no row without a session', (tester) async {
+      await openSettings(tester, session: false);
+      expect(find.byType(SettingsScreen), findsOneWidget);
+      expect(row, findsNothing);
+    });
+
+    testWidgets('has no row without the profile client', (tester) async {
+      await openSettings(tester, remote: false);
+      expect(find.byType(SettingsScreen), findsOneWidget);
+      expect(row, findsNothing);
     });
   });
 }

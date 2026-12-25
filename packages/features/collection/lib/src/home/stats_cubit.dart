@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:equatable/equatable.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:game_collection/src/values/collection_counts.dart';
 import 'package:hydration/hydration.dart';
 import 'package:interfaces/repositories.dart';
 import 'package:interfaces/services.dart';
@@ -46,28 +47,27 @@ final class HouseholdStatCount extends HouseholdStat {
 /// What the stats card holds (#614).
 final class StatsState extends Equatable {
   const StatsState({
-    this.collectionGames,
+    this.collection,
     this.households = const HouseholdStatHidden(),
   });
 
-  /// How many different games the user's collection holds, or null where that
-  /// isn't known: the cache hasn't answered, its read failed, or it is empty
-  /// and only a failed pass has looked.
-  final int? collectionGames;
+  /// What the user's collection holds, or null where that isn't known: the
+  /// cache hasn't answered, its read failed, or it is empty and only a failed
+  /// pass has looked.
+  final CollectionCounts? collection;
 
   final HouseholdStat households;
 
   @override
-  List<Object?> get props => [collectionGames, households];
+  List<Object?> get props => [collection, households];
 }
 
 /// Reads the numbers on the home page's "Your stats" card (#614).
 ///
 /// ## The collection half
 ///
-/// The number of different games in the user's collection, from the local
-/// cache. It counts distinct game ids, because an entry is per game and medium:
-/// a game owned both boxed and digital is one game.
+/// The different games and expansions in the user's collection, from the local
+/// cache, by [countCollection]'s rule (#1210).
 ///
 /// A list with rows always counts. An empty one is 0 where there is no
 /// `collectionHydration` to wait for, or once a pass on this device, in this
@@ -191,9 +191,9 @@ class StatsCubit extends Cubit<StatsState> {
   Hydration _collectionHydration = const Hydration();
   Hydration _householdHydration = const Hydration();
 
-  /// The distinct games in the cache, or null before it answers and after its
-  /// read fails. 0 is an empty cache, which [_collectionGames] weighs.
-  int? _ownedGames;
+  /// The count of the cache, or null before it answers and after its read
+  /// fails. Nothing at all is an empty cache, which [_collection] weighs.
+  CollectionCounts? _owned;
 
   /// Whether the cache holds a household, or null where that isn't known.
   bool? _inHouseholds;
@@ -255,7 +255,7 @@ class StatsCubit extends Cubit<StatsState> {
   }
 
   void _onOwn(List<GameCollectionListItem> items) {
-    _ownedGames = {for (final item in items) item.gameId}.length;
+    _owned = countCollection(items);
     _publish();
   }
 
@@ -265,7 +265,7 @@ class StatsCubit extends Cubit<StatsState> {
       error: error,
       stackTrace: stackTrace,
     );
-    _ownedGames = null;
+    _owned = null;
     _publish();
   }
 
@@ -303,21 +303,21 @@ class StatsCubit extends Cubit<StatsState> {
 
   void _publish() {
     final next = StatsState(
-      collectionGames: _collectionGames,
+      collection: _collection,
       households: _householdStat,
     );
     // Not left to the cubit, which lets a state equal to the first one through.
     if (next != state) emit(next);
   }
 
-  int? get _collectionGames {
-    final games = _ownedGames;
-    if (games == null) return null;
+  CollectionCounts? get _collection {
+    final counts = _owned;
+    if (counts == null) return null;
     // Rows always count.
-    if (games > 0) return games;
+    if (counts.total > 0) return counts;
     final unconfirmed =
         _collectionHydrationGiven && !_collectionHydration.everConfirmed;
-    return unconfirmed ? null : 0;
+    return unconfirmed ? null : counts;
   }
 
   HouseholdStat get _householdStat {

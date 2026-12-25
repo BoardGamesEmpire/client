@@ -486,6 +486,16 @@
   "@homeCustomizeRetry": {
     "description": "Button that reads the user's home page layout again after a read that failed (#1369)."
   },
+  "profileSettingsSubtitle": "How you appear on {serverName}",
+  "@profileSettingsSubtitle": {
+    "description": "Subtitle of the per-server Settings row titled 'Your profile', which opens the form that edits the user's profile on that server: their name, bio, how they play, and who the profile is shown to.",
+    "placeholders": {
+      "serverName": {
+        "type": "String",
+        "example": "Game Night HQ"
+      }
+    }
+  },
   "homeLayoutSettingsTitle": "Home page",
   "@homeLayoutSettingsTitle": {
     "description": "Title of the per-server Settings row that opens the Customize home page screen (#1369)."
