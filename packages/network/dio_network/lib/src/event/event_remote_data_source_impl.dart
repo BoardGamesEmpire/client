@@ -74,6 +74,22 @@ class EventRemoteDataSourceImpl implements EventRemoteDataSource {
     );
   }
 
+  @override
+  Future<PaginatedResult<EventSnapshot>> fetchUserEvents(
+    String userId, {
+    int page = 1,
+    int limit = EventRemoteDataSource.maxPageSize,
+  }) async {
+    checkPathId(userId, name: 'userId');
+    return _fetchList(
+      '/api/users/${Uri.encodeComponent(userId)}/events',
+      page: page,
+      limit: limit,
+      action: 'User event list',
+      route: _Route.list,
+    );
+  }
+
   /// One page of event rows from the list route at [path]. Their create keys
   /// are read only with [carriesCreateKey] (see [mapListRow]).
   Future<PaginatedResult<EventSnapshot>> _fetchList(
@@ -1290,8 +1306,10 @@ final class _EventFailures extends RemoteFailureFamily<EventRemoteException> {
 /// What a request's path names, which decides what an application 403 or 404
 /// from it means.
 enum _Route {
-  /// `GET /api/events`, a route that is never absent for a caller who reached
-  /// it.
+  /// `GET /api/events`, `browse` under it and
+  /// `GET /api/users/:userId/events`, routes that are never absent for a
+  /// caller who reached them: a user who shows the caller nothing is an empty
+  /// page (#1330).
   list,
 
   /// `GET /api/households/:householdId/events`, whose path names a household:
