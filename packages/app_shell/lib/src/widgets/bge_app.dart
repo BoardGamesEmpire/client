@@ -2782,6 +2782,7 @@ class _BgeAppState extends State<BgeApp> {
       session: _sessionLease(container),
       analytics: _analytics(container),
       entryId: entryId,
+      watchFriendsSeeCollection: () => _friendsSeeCollection(container),
       hydration: container.isRegistered<GameCollectionHydrationStatus>()
           ? container.get<GameCollectionHydrationStatus>().watch()
           : null,
@@ -2969,6 +2970,7 @@ class _BgeAppState extends State<BgeApp> {
             game: game,
             options: options,
             platformGameId: platformGameId,
+            watchFriendsSeeCollection: () => _friendsSeeCollection(current),
           ),
         );
       },
@@ -5197,6 +5199,16 @@ class _BgeAppState extends State<BgeApp> {
     );
     return cubit;
   }
+
+  /// Whether friends see the collection of [container]'s user, as their
+  /// privacy settings have it (#1332): for the collection's add and edit
+  /// sheets. Nothing where there is no way to the settings.
+  Stream<bool> _friendsSeeCollection(DependencyContainer container) =>
+      _privacySettings(container)
+          ?.watch()
+          .map((settings) => settings.showCollectionToFriends)
+          .distinct() ??
+      const Stream.empty();
 
   /// What the Privacy page (#1438) needs, or null when it cannot be offered:
   /// no active server, or no [_privacySettings] for it. One check for the

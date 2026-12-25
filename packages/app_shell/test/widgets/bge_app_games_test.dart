@@ -24,6 +24,7 @@ import '../support/active_server_fakes.dart';
 import '../support/fake_browser_history.dart';
 import '../support/fake_platform_bootstrap.dart';
 import '../support/fake_user_session_scope.dart';
+import '../support/hidden_collection_settings.dart';
 import '../support/navigation.dart';
 import '../support/no_later_recoveries.dart';
 
@@ -1550,6 +1551,33 @@ void main() {
     /// The entry page open now.
     CollectionEntryScreen entryPage(WidgetTester tester) => tester
         .widget<CollectionEntryScreen>(find.byType(CollectionEntryScreen));
+
+    testWidgets('the add sheet says where the privacy settings hide the '
+        'collection from friends, reading them once (#1332)', (tester) async {
+      await pumpHome(
+        tester,
+        collection: _collection(),
+        sender: _deliveringSender(),
+      );
+      final settings = HiddenCollectionSettings();
+      cubit.activeServerScope!.active!.container
+          .registerSingleton<UserSettingsRemoteDataSource>(settings);
+      await openCatan(tester);
+      final note = find.textContaining(
+        'Your privacy settings hide your collection from friends',
+      );
+
+      for (var opening = 0; opening < 2; opening++) {
+        await tester.tap(addButton);
+        await tester.pumpAndSettle();
+        expect(note, findsOneWidget);
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
+        expect(note, findsNothing);
+      }
+
+      expect(settings.reads, 1);
+    });
 
     testWidgets('Add opens the add sheet, which adds through the session', (
       tester,

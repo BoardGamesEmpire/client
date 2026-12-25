@@ -575,4 +575,97 @@ void main() {
       expect(remote.writes, isEmpty);
     });
   });
+  group('watching the settings', () {
+    PrivacySettingsCubit unread() => PrivacySettingsCubit(
+      remote: remote,
+      sessionIsLive: () => live,
+    );
+
+    test('reads them where they are unread, then tells each change', () async {
+      final cubit = unread();
+      addTearDown(cubit.close);
+      final heard = <bool>[];
+      final listening = cubit.watch().listen(
+        (settings) => heard.add(settings.shareTyping),
+      );
+      addTearDown(listening.cancel);
+      await pumpEventQueue();
+      expect(remote.reads, hasLength(1));
+      expect(heard, isEmpty);
+
+      await answerRead(settingsFixture());
+      expect(heard.last, isTrue);
+
+      unawaited(cubit.change(_typingOff));
+      await pumpEventQueue();
+      // What the server holds, not the change still being saved.
+      expect(heard.last, isTrue);
+      await answerWrite(0, settingsFixture(shareTyping: false));
+      expect(heard.last, isFalse);
+    });
+
+    test('tells what is held at once, without reading again', () async {
+      final cubit = await read(settingsFixture(shareTyping: false));
+
+      expect(await cubit.watch().first, isA<UserSettings>());
+      expect(remote.reads, hasLength(1));
+    });
+
+    test('two listeners read once', () async {
+      final cubit = unread();
+      addTearDown(cubit.close);
+      final first = cubit.watch().listen((_) {});
+      final second = cubit.watch().listen((_) {});
+      addTearDown(first.cancel);
+      addTearDown(second.cancel);
+      await pumpEventQueue();
+
+      expect(remote.reads, hasLength(1));
+    });
+
+    test('a failed read tells nothing', () async {
+      final cubit = unread();
+      addTearDown(cubit.close);
+      final heard = <UserSettings>[];
+      final errors = <Object>[];
+      final listening = cubit.watch().listen(heard.add, onError: errors.add);
+      addTearDown(listening.cancel);
+      await pumpEventQueue();
+
+      remote.reads.single.answer.completeError(
+        const UserSettingsTransientException('offline'),
+      );
+      await pumpEventQueue();
+
+      expect(heard, isEmpty);
+      expect(errors, isEmpty);
+    });
+
+    test('ends as the cubit closes, one already closed at once', () async {
+      final cubit = unread();
+      var ended = false;
+      cubit.watch().listen((_) {}, onDone: () => ended = true);
+      await pumpEventQueue();
+
+      await cubit.close();
+      await pumpEventQueue();
+
+      expect(ended, isTrue);
+      await expectLater(cubit.watch(), emitsDone);
+    });
+
+    test('stops hearing changes once cancelled', () async {
+      final cubit = await read();
+      final heard = <UserSettings>[];
+      final listening = cubit.watch().listen(heard.add);
+      await pumpEventQueue();
+      await listening.cancel();
+
+      unawaited(cubit.change(_typingOff));
+      await pumpEventQueue();
+      await answerWrite(0, settingsFixture(shareTyping: false));
+
+      expect(heard, hasLength(1));
+    });
+  });
 }

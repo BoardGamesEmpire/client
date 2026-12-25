@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math';
 
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -76,6 +77,25 @@ class PrivacySettingsCubit extends Cubit<PrivacySettingsState> {
   /// Reads the settings, unless a read has succeeded. One already out is
   /// waited for.
   Future<void> ensureRead() => state.settings == null ? read() : Future.value();
+
+  /// The settings as the server holds them: what is held now, then each
+  /// change. A change being saved isn't in them until it is answered.
+  ///
+  /// Listening reads them where no read has succeeded, and a read that fails
+  /// sends nothing. Done once this closes.
+  Stream<UserSettings> watch() => Stream.multi((listener) {
+    UserSettings? told;
+    void tell(PrivacySettingsState state) {
+      final settings = state.settings;
+      if (settings == null || settings == told) return;
+      listener.add(told = settings);
+    }
+
+    final changes = stream.listen(tell, onDone: listener.close);
+    listener.onCancel = changes.cancel;
+    tell(state);
+    unawaited(ensureRead());
+  });
 
   /// Saves [patch], which changes one setting. Ignored before the settings are
   /// read, and while that setting is being saved.

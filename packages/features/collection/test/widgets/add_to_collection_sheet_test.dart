@@ -57,6 +57,11 @@ const _failedTitle = "Couldn't add the game";
 /// The most copies an entry can own.
 const _storedMax = 100;
 
+const _hidden =
+    'Your privacy settings hide your collection from friends, friends of '
+    'friends and your extended network. Until you change that, only '
+    'Everyone shows this entry to people outside your households.';
+
 void main() {
   late _MockGameCollectionRepository repository;
   late _MockSyncOperationSender sender;
@@ -229,6 +234,7 @@ void main() {
     ThemeData? theme,
     bool pushed = false,
     bool nested = false,
+    Stream<bool> Function()? watchFriendsSeeCollection,
   }) async {
     final opener = Scaffold(
       body: Builder(
@@ -244,6 +250,7 @@ void main() {
               options: options ?? [option(onSwitch)],
               platformGameId: platformGameId,
               analytics: noAnalytics,
+              watchFriendsSeeCollection: watchFriendsSeeCollection,
             );
             resolved = true;
           },
@@ -2272,6 +2279,44 @@ void main() {
         greaterThan(tester.getTopLeft(rung(Reach.public)).dy),
       );
       semantics.dispose();
+    });
+  });
+
+  // #1332: the privacy setting that hides the collection from friends.
+  group('where friends are kept from the collection', () {
+    final hidden = find.text(_hidden);
+
+    late StreamController<bool> setting;
+
+    setUp(() => setting = StreamController<bool>());
+    // Not awaited: closing a stream nothing listened to never completes.
+    tearDown(() => unawaited(setting.close()));
+
+    testWidgets('opens without waiting, says so once it is known, and stops '
+        'listening as it closes', (tester) async {
+      await open(tester, watchFriendsSeeCollection: () => setting.stream);
+      expect(find.byKey(AddToCollectionSheet.sheetKey), findsOneWidget);
+      expect(hidden, findsNothing);
+
+      setting.add(false);
+      await tester.pump();
+      await tester.pump();
+      expect(hidden, findsOneWidget);
+
+      Navigator.of(
+        tester.element(find.byKey(AddToCollectionSheet.sheetKey)),
+      ).pop();
+      await tester.pumpAndSettle();
+      expect(setting.hasListener, isFalse);
+    });
+
+    testWidgets('says nothing where they see it', (tester) async {
+      await open(tester, watchFriendsSeeCollection: () => setting.stream);
+      setting.add(true);
+      await tester.pump();
+      await tester.pump();
+
+      expect(hidden, findsNothing);
     });
   });
 

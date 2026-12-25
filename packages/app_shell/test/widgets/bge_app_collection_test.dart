@@ -29,6 +29,7 @@ import 'package:network_interface/network_interface.dart';
 import '../support/active_server_fakes.dart';
 import '../support/fake_browser_history.dart';
 import '../support/fake_platform_bootstrap.dart';
+import '../support/hidden_collection_settings.dart';
 import '../support/navigation.dart';
 import '../support/no_later_recoveries.dart';
 import '../support/unused_fakes.dart';
@@ -560,6 +561,29 @@ void main() {
         find.byType(CollectionEntryScreen),
       );
       expect(screen.session, same(lease));
+    });
+
+    testWidgets("the entry's edit sheet says where the privacy settings "
+        'hide the collection from friends (#1332)', (tester) async {
+      await pumpHome(tester, withSender: true);
+      final settings = HiddenCollectionSettings();
+      cubit.activeServerScope!.active!.container
+          .registerSingleton<UserSettingsRemoteDataSource>(settings);
+      await openTheList(tester);
+      await tester.tap(find.byKey(GameCollectionListScreen.rowKey('e-1')));
+      await tester.pumpAndSettle();
+      expect(settings.reads, 0);
+
+      await tester.tap(find.byKey(CollectionEntryScreen.editKey));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.textContaining(
+          'Your privacy settings hide your collection from friends',
+        ),
+        findsOneWidget,
+      );
+      expect(settings.reads, 1);
     });
 
     testWidgets('a container with no lease gives the entry the unscoped one', (

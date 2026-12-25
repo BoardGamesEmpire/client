@@ -9,7 +9,8 @@ who may send them friend requests.
 
 - `PrivacySettingsCubit`: one user session's settings on a server. It reads
   them and saves one setting at a time. The page listens to it, and so can
-  anything else that needs a setting, so whoever holds it closes it.
+  anything else that needs a setting, through `watch`, so whoever holds it
+  closes it.
 - `PrivacySettingsScreen`: the page. It is given the cubit, and reads through
   it each time it opens.
 - `PrivacySettingsState`: what the session has read, with the changes being

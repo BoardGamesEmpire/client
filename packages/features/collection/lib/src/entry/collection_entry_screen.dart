@@ -144,6 +144,7 @@ class CollectionEntryScreen extends StatefulWidget {
     this.onOpenPastCopy,
     this.onOpenRatingHistory,
     this.onIdMoved,
+    this.watchFriendsSeeCollection,
     super.key,
   });
 
@@ -231,6 +232,9 @@ class CollectionEntryScreen extends StatefulWidget {
   /// followed it (#1077). Its location still names the old one. A later build
   /// with the new [entryId] changes nothing the screen shows.
   final void Function(BuildContext context)? onIdMoved;
+
+  /// See [showEditCollectionEntrySheet].
+  final Stream<bool> Function()? watchFriendsSeeCollection;
 
   @override
   State<CollectionEntryScreen> createState() => _CollectionEntryScreenState();
@@ -387,7 +391,11 @@ class _CollectionEntryScreenState extends State<CollectionEntryScreen> {
     if (_sheetOpen) return;
     _sheetOpen = true;
     try {
-      await showEditCollectionEntrySheet(context, bloc: _bloc);
+      await showEditCollectionEntrySheet(
+        context,
+        bloc: _bloc,
+        watchFriendsSeeCollection: widget.watchFriendsSeeCollection,
+      );
     } finally {
       _sheetOpen = false;
     }

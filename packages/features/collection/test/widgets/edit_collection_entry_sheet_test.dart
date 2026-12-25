@@ -33,6 +33,11 @@ const _updateOp = UpdateCollectionOperation(
 const _openKey = Key('test.open_sheet');
 const _failedTitle = "Couldn't save your changes";
 
+const _hidden =
+    'Your privacy settings hide your collection from friends, friends of '
+    'friends and your extended network. Until you change that, only '
+    'Everyone shows this entry to people outside your households.';
+
 void main() {
   late _MockGameCollectionRepository repository;
   late _MockSyncOperationSender sender;
@@ -128,6 +133,7 @@ void main() {
     TextScaler textScaler = TextScaler.noScaling,
     bool reopen = false,
     bool nested = false,
+    Stream<bool> Function()? watchFriendsSeeCollection,
   }) async {
     if (!reopen) {
       bloc = CollectionEntryBloc(
@@ -146,7 +152,11 @@ void main() {
       body: Builder(
         builder: (context) => TextButton(
           key: _openKey,
-          onPressed: () => showEditCollectionEntrySheet(context, bloc: bloc),
+          onPressed: () => showEditCollectionEntrySheet(
+            context,
+            bloc: bloc,
+            watchFriendsSeeCollection: watchFriendsSeeCollection,
+          ),
           child: const Text('Open'),
         ),
       ),
@@ -723,6 +733,124 @@ void main() {
         .groupValue;
 
     bool chosen(WidgetTester tester, Reach reach) => held(tester) == reach;
+
+    // #1332: the privacy setting that hides the collection from friends.
+    group('where friends are kept from the collection', () {
+      final hidden = find.text(_hidden);
+
+      late StreamController<bool> setting;
+
+      setUp(() => setting = StreamController<bool>());
+      // Not awaited: closing a stream nothing listened to never completes.
+      tearDown(() => unawaited(setting.close()));
+
+      Future<void> openWatching(WidgetTester tester) => open(
+        tester,
+        item: row(reach: Reach.friends),
+        watchFriendsSeeCollection: () => setting.stream,
+      );
+
+      Future<void> tell(WidgetTester tester, {required bool sees}) async {
+        setting.add(sees);
+        await tester.pump();
+        await tester.pump();
+      }
+
+      testWidgets('says so under the note', (tester) async {
+        await openWatching(tester);
+        await tell(tester, sees: false);
+
+        expect(hidden, findsOneWidget);
+        expect(
+          tester.getTopLeft(hidden).dy,
+          greaterThan(
+            tester
+                .getBottomLeft(
+                  find.textContaining('Households you share your games with'),
+                )
+                .dy,
+          ),
+        );
+      });
+
+      testWidgets('says nothing where they see it, or before that is known', (
+        tester,
+      ) async {
+        await openWatching(tester);
+        expect(find.byKey(EditCollectionEntrySheet.sheetKey), findsOneWidget);
+        expect(hidden, findsNothing);
+
+        await tell(tester, sees: true);
+        expect(hidden, findsNothing);
+      });
+
+      testWidgets('says nothing where there is no way to know', (
+        tester,
+      ) async {
+        await open(tester, item: row(reach: Reach.friends));
+
+        expect(hidden, findsNothing);
+      });
+
+      testWidgets('leaves the form as it was where the read fails', (
+        tester,
+      ) async {
+        await openWatching(tester);
+        setting.addError(StateError('unreachable'));
+        await tester.pump();
+
+        expect(tester.takeException(), isNull);
+        expect(hidden, findsNothing);
+        expect(chosen(tester, Reach.friends), isTrue);
+      });
+
+      testWidgets('follows a change while open, keeping focus, unannounced', (
+        tester,
+      ) async {
+        final semantics = tester.ensureSemantics();
+        await openWatching(tester);
+        await tester.ensureVisible(option(Reach.friends));
+        await tester.pumpAndSettle();
+        final node = Focus.of(
+          tester.element(
+            find
+                .descendant(
+                  of: option(Reach.friends),
+                  matching: find.byType(Text),
+                )
+                .first,
+          ),
+        )..requestFocus();
+        await tester.pump();
+        expect(node.hasPrimaryFocus, isTrue);
+
+        await tell(tester, sees: false);
+        expect(hidden, findsOneWidget);
+        expect(node.hasPrimaryFocus, isTrue);
+        expect(
+          tester.getSemantics(hidden).flagsCollection.isLiveRegion,
+          isFalse,
+        );
+        expect(tester.takeAnnouncements(), isEmpty);
+
+        await tell(tester, sees: true);
+        expect(hidden, findsNothing);
+        expect(node.hasPrimaryFocus, isTrue);
+        semantics.dispose();
+      });
+
+      testWidgets('stops listening as the sheet closes', (tester) async {
+        await openWatching(tester);
+        expect(setting.hasListener, isTrue);
+
+        Navigator.of(
+          tester.element(find.byKey(EditCollectionEntrySheet.sheetKey)),
+        ).pop();
+        await tester.pumpAndSettle();
+
+        expect(setting.hasListener, isFalse);
+      });
+    });
 
     testWidgets('an entry that reaches friends opens on Friends, with no '
         'unchanged option', (tester) async {
