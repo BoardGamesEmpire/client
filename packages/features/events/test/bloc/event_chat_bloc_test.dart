@@ -2645,6 +2645,240 @@ void main() {
     });
   });
 
+  group('typing', () {
+    LiveTopicFrame typing(String userId) =>
+        LiveTopicFrame(event: 'chat:typing', data: {'userId': userId});
+
+    List<String> sent(_Chat chat) => chat.topics!.current.signals;
+
+    void typed(_Chat chat) => chat.add(const EventChatTyped());
+
+    _chatTest("tells of the viewer's typing at most every 3 s", (chat) {
+      chat.open();
+      typed(chat);
+      expect(sent(chat), ['typing']);
+
+      chat.async.elapse(const Duration(milliseconds: 2900));
+      typed(chat);
+      expect(sent(chat), ['typing']);
+
+      chat.async.elapse(const Duration(milliseconds: 100));
+      typed(chat);
+      expect(sent(chat), ['typing', 'typing']);
+    });
+
+    _chatTest('tells of none before the join, nor while interrupted', (chat) {
+      chat.add(const EventChatOpened());
+      typed(chat);
+      expect(sent(chat), isEmpty);
+
+      chat.join();
+      typed(chat);
+      expect(sent(chat), ['typing'], reason: 'the one before cost nothing');
+
+      chat
+        ..hear(const LiveTopicInterrupted())
+        ..async.elapse(const Duration(seconds: 3));
+      typed(chat);
+      expect(sent(chat), ['typing']);
+    });
+
+    _chatTest('tells of none while the topic has not said they may post', (
+      chat,
+    ) {
+      chat
+        ..add(const EventChatOpened())
+        ..hear(const LiveTopicJoined(state: null, resumed: false));
+      expect(chat.state.live, ChatLive.live);
+
+      typed(chat);
+      expect(sent(chat), isEmpty);
+    });
+
+    _chatTest('throws nothing with no live topic to tell', (chat) {
+      chat.open();
+      typed(chat);
+      expect(chat.state.live, ChatLive.none);
+    }, build: (async) => _Chat(async, live: false));
+
+    _chatTest('tells of none once the live topic is lost', (chat) {
+      chat.open();
+      final followed = chat.topics!.current;
+      chat.hear(const LiveTopicLost(code: 'LIVE_TOPIC_LIMIT_REACHED'));
+      typed(chat);
+      expect(followed.signals, isEmpty);
+    });
+
+    _chatTest('a muted viewer tells of none', (chat) {
+      chat
+        ..open()
+        ..hear(
+          LiveTopicStateChanged(
+            state: chatTopicJson(
+              postRefusal: EventChatRefusedException.muted,
+              mutedUntil: chat.now().add(const Duration(hours: 1)),
+            ),
+          ),
+        );
+      typed(chat);
+      expect(sent(chat), isEmpty);
+
+      chat.async.elapse(const Duration(hours: 1));
+      typed(chat);
+      expect(sent(chat), ['typing'], reason: 'the mute has ended');
+    });
+
+    _chatTest('nor one a send was refused as muted, though the topic still '
+        'says they may post', (chat) {
+      chat.open();
+      chat.server.sendErrors.add(_refused(EventChatRefusedException.muted));
+      chat.send('hi');
+      expect(chat.state.topicState!.post.allowed, isTrue);
+
+      typed(chat);
+      expect(sent(chat), isEmpty);
+    });
+
+    _chatTest('shows someone for 6 s from their last frame', (chat) {
+      chat
+        ..open()
+        ..hear(typing('ada'));
+      expect(chat.state.typing, ['ada']);
+
+      chat.async.elapse(const Duration(seconds: 5));
+      chat.hear(typing('ada'));
+      expect(chat.state.typing, ['ada'], reason: 'one entry');
+
+      chat.async.elapse(const Duration(milliseconds: 5999));
+      expect(chat.state.typing, ['ada']);
+
+      chat.async.elapse(const Duration(milliseconds: 1));
+      expect(chat.state.typing, isEmpty);
+      expect(chat.async.pendingTimers, isEmpty);
+    });
+
+    _chatTest('keeps them in the order they began', (chat) {
+      chat
+        ..open()
+        ..hear(typing('bo'))
+        ..hear(typing('ada'))
+        ..hear(typing('bo'));
+      expect(chat.state.typing, ['bo', 'ada']);
+
+      chat.async.elapse(const Duration(seconds: 3));
+      chat.hear(typing('ada'));
+      chat.async.elapse(const Duration(seconds: 3));
+      expect(chat.state.typing, ['ada']);
+
+      chat.hear(typing('bo'));
+      expect(chat.state.typing, ['ada', 'bo']);
+    });
+
+    _chatTest('the end of an earlier frame ends nothing', (chat) {
+      chat
+        ..open()
+        ..hear(typing('ada'))
+        ..hear(typing('ada'))
+        ..add(const EventChatTypingEnded('ada', 1));
+      expect(chat.state.typing, ['ada']);
+    });
+
+    _chatTest('a message of theirs ends it at once', (chat) {
+      chat
+        ..open()
+        ..hear(typing('ada'))
+        ..hear(typing('bo'));
+      chat.server.post('done');
+      chat.async.flushMicrotasks();
+
+      expect(chat.state.typing, ['bo']);
+      expect(chat.shown, [1]);
+      expect(chat.async.pendingTimers, hasLength(1));
+    });
+
+    _chatTest('an edit of theirs ends nothing', (chat) {
+      chat.server.post('one');
+      chat
+        ..open()
+        ..hear(typing('ada'))
+        ..server.rewrite(1, 'two')
+        ..async.flushMicrotasks();
+
+      expect(chat.state.typing, ['ada']);
+    });
+
+    _chatTest("ignores the viewer's own, and one that doesn't read", (chat) {
+      chat
+        ..open()
+        ..hear(typing('me'))
+        ..hear(const LiveTopicFrame(event: 'chat:typing', data: null))
+        ..hear(
+          const LiveTopicFrame(event: 'chat:typing', data: {'userId': 3}),
+        );
+
+      expect(chat.state.typing, isEmpty);
+      expect(chat.async.pendingTimers, isEmpty);
+    });
+
+    for (final (name, end) in <(String, void Function(_Chat chat))>[
+      (
+        'an interruption',
+        (chat) => chat.hear(const LiveTopicInterrupted()),
+      ),
+      (
+        'a lost topic',
+        (chat) => chat.hear(const LiveTopicLost(code: 'X')),
+      ),
+      (
+        'a shut chat',
+        (chat) => chat.hear(
+          const LiveTopicLost(code: EventChatRefusedException.off),
+        ),
+      ),
+      (
+        'a closed bloc',
+        (chat) {
+          unawaited(chat.bloc.close());
+          chat.async.flushMicrotasks();
+        },
+      ),
+    ]) {
+      _chatTest('$name leaves no timer, and nobody typing', (chat) {
+        chat
+          ..open()
+          ..hear(typing('ada'))
+          ..hear(typing('bo'));
+        end(chat);
+
+        expect(chat.async.pendingTimers, isEmpty);
+        if (!chat.bloc.isClosed) expect(chat.state.typing, isEmpty);
+      });
+    }
+
+    _chatTest('one heard while the topic is interrupted is not shown', (chat) {
+      chat
+        ..open()
+        ..hear(const LiveTopicInterrupted())
+        ..hear(typing('ada'));
+
+      expect(chat.state.typing, isEmpty);
+      expect(chat.async.pendingTimers, isEmpty);
+    });
+
+    _chatTest('prints no ids of who is typing', (chat) {
+      chat
+        ..open()
+        ..hear(typing('SECRET'));
+
+      expect('${chat.state}', contains('typing: 1'));
+      expect('${chat.state}', isNot(contains('SECRET')));
+      expect(
+        '${const EventChatTypingEnded('SECRET', 1)}',
+        isNot(contains('SECRET')),
+      );
+    });
+  });
+
   group('closing the bloc', () {
     _chatTest('an answer after close emits nothing', (chat) {
       chat.server.fill(2);

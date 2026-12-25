@@ -155,6 +155,7 @@ final class EventChatState extends Equatable {
     this.pending = const [],
     this.writing = const {},
     this.reacting = const {},
+    this.typing = const [],
     this.writeFailure,
     this.post = const ChatPermission(allowed: true),
     this.edit = const ChatPermission(allowed: true),
@@ -184,6 +185,9 @@ final class EventChatState extends Equatable {
   /// The viewer's reactions that are on their way: whether they last wished
   /// for each to be there. `shownReactions` lays them over a message's own.
   final Map<ReactionKey, bool> reacting;
+
+  /// The other people who are typing, by user id, in the order they began.
+  final List<String> typing;
 
   /// Why the last write to fail did. It stays until another is made, the
   /// viewer dismisses it, or it turns out to have been made after all. A
@@ -236,6 +240,7 @@ final class EventChatState extends Equatable {
     List<PendingChatMessage>? pending,
     Set<String>? writing,
     Map<ReactionKey, bool>? reacting,
+    List<String>? typing,
     ChatWriteFailure? Function()? writeFailure,
     ChatPermission? post,
     ChatPermission? edit,
@@ -255,6 +260,7 @@ final class EventChatState extends Equatable {
     pending: pending ?? this.pending,
     writing: writing ?? this.writing,
     reacting: reacting ?? this.reacting,
+    typing: typing ?? this.typing,
     writeFailure: writeFailure == null ? this.writeFailure : writeFailure(),
     post: post ?? this.post,
     edit: edit ?? this.edit,
@@ -277,6 +283,7 @@ final class EventChatState extends Equatable {
     pending,
     writing,
     reacting,
+    typing,
     writeFailure,
     post,
     edit,
@@ -296,7 +303,7 @@ final class EventChatState extends Equatable {
   String toString() =>
       'EventChatState(access: ${access.name}, live: ${live.name}, '
       'timeline: $timeline, pending: $pending, writing: $writing, '
-      'reacting: ${reacting.length}, '
+      'reacting: ${reacting.length}, typing: ${typing.length}, '
       'writeFailure: $writeFailure, post: $post, edit: $edit, '
       'occurrenceId: $occurrenceId, reading: $reading, '
       'readingOlder: $readingOlder, readFailure: $readFailure, '

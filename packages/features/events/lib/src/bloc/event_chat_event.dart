@@ -125,6 +125,12 @@ final class EventChatReactionToggled extends EventChatEvent {
   String toString() => 'EventChatReactionToggled($messageId, on: $on)';
 }
 
+/// The viewer typed in a new message, which those following the chat may be
+/// told of (#1438). It holds nothing of what was typed.
+final class EventChatTyped extends EventChatEvent {
+  const EventChatTyped();
+}
+
 /// The viewer has read why a write failed, or gave the write up.
 final class EventChatWriteFailureDismissed extends EventChatEvent {
   const EventChatWriteFailureDismissed();
@@ -149,6 +155,24 @@ final class EventChatLiveHeard extends EventChatEvent {
 /// Messages have been missing between two held for long enough to read them.
 final class EventChatGapDue extends EventChatEvent {
   const EventChatGapDue();
+}
+
+/// The frame numbered [heard] has shown [userId] as typing for long enough.
+final class EventChatTypingEnded extends EventChatEvent {
+  const EventChatTypingEnded(this.userId, this.heard);
+
+  final String userId;
+
+  /// A later frame of theirs has another number, and this one then ends
+  /// nothing.
+  final int heard;
+
+  @override
+  List<Object?> get props => [userId, heard];
+
+  /// Without [userId]: Equatable prints its `props` in debug builds.
+  @override
+  String toString() => 'EventChatTypingEnded($heard)';
 }
 
 /// A step of the wait for a host mute's end is over.

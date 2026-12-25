@@ -15,7 +15,8 @@ import 'package:observability/observability.dart';
 import 'package:session_check/session_check.dart';
 
 /// Follows one event's chat live, reads its history, sends to it, edits and
-/// deletes messages in it (#1128), and reacts to them (#1437).
+/// deletes messages in it (#1128), reacts to them (#1437), and tells who is
+/// typing (#1438).
 ///
 /// Nothing is stored on the device, and nothing here logs a message's text or
 /// what anyone reacted with.
@@ -72,6 +73,16 @@ import 'package:session_check/session_check.dart';
 /// reaction, still waits for it: one that reached the server late would undo
 /// it.
 ///
+/// ## Typing
+///
+/// Another's frame shows them in [EventChatState.typing] for [typingShown]
+/// from then, as nothing says that they stopped, or until a message of theirs
+/// arrives. Nobody is shown while the live topic isn't live.
+///
+/// The viewer's own is signalled on the live topic, at most once in
+/// [typingEvery], while that is live and says that they may post. The server
+/// answers only to refuse it, and no one is told of that.
+///
 /// ## Access
 ///
 /// A refusal that says there is no chat for this reader closes it: nothing of
@@ -121,6 +132,8 @@ class EventChatBloc extends Bloc<EventChatEvent, EventChatState> {
     on<EventChatWriteFailureDismissed>(_onWriteFailureDismissed);
     on<EventChatLiveHeard>(_onLiveHeard);
     on<EventChatGapDue>(_onGapDue);
+    on<EventChatTyped>(_onTyped);
+    on<EventChatTypingEnded>(_onTypingEnded);
     on<EventChatMuteStepDue>(_onMuteStepDue);
   }
 
@@ -137,6 +150,16 @@ class EventChatBloc extends Bloc<EventChatEvent, EventChatState> {
   /// The longest one timer waits for a host mute's end. A browser's timer
   /// can't be set for longer than about 24 days: it fires at once.
   static const Duration muteStep = Duration(hours: 24);
+
+  /// How long a frame shows its sender as typing.
+  static const Duration typingShown = Duration(seconds: 6);
+
+  /// The least time between two signals of the viewer's typing. The server
+  /// drops one sent much sooner.
+  static const Duration typingEvery = Duration(seconds: 3);
+
+  /// The signal the chat's live topic takes.
+  static const String _typingSignal = 'typing';
 
   /// The live topic's code for a chat this reader can't find.
   static const String _topicNotFound = 'LIVE_TOPIC_NOT_FOUND';
@@ -158,6 +181,8 @@ class EventChatBloc extends Bloc<EventChatEvent, EventChatState> {
   /// closed is dropped.
   int _opening = 0;
 
+  /// The follow of the live topic, and the listen on it.
+  LiveTopicSubscription? _topic;
   StreamSubscription<LiveTopicEvent>? _following;
 
   /// Names the subscription followed, for [EventChatLiveHeard.follow].
@@ -179,6 +204,16 @@ class EventChatBloc extends Bloc<EventChatEvent, EventChatState> {
   /// edit or a delete, and by its [ReactionKey] for a reaction. Closing the
   /// chat keeps them, as the server may still make them.
   final Map<Object, Future<void>> _out = {};
+
+  /// The others shown as typing, in the order they began: the number of the
+  /// latest frame of each, and the timer that ends it.
+  final Map<String, ({int frame, Timer ends})> _typists = {};
+
+  /// How many typing frames have been heard.
+  int _typingFrames = 0;
+
+  /// When the viewer's typing was last signalled.
+  DateTime? _typingSent;
 
   bool _sending = false;
   bool _closing = false;
@@ -329,13 +364,16 @@ class EventChatBloc extends Bloc<EventChatEvent, EventChatState> {
     }
 
     _follow = follow;
+    _topic = subscription;
     // Cancelling the listen ends the follow.
     _following = subscription.events.listen(hear, onDone: () => hear(null));
     return true;
   }
 
   void _stopFollowing() {
+    _forgetTypists();
     _follow = null;
+    _topic = null;
     _following?.cancel().ignore();
     _following = null;
   }
@@ -359,10 +397,20 @@ class EventChatBloc extends Bloc<EventChatEvent, EventChatState> {
       case LiveTopicStateChanged(state: final said):
         _applyTopicState(said, emit);
       case LiveTopicFrame() && final frame:
-        final message = chatFrameMessage(frame, eventId: _eventId);
-        if (message != null) _takeOne(message, emit);
+        if (chatTypingUser(frame) case final userId?) {
+          _showTyping(userId, emit);
+        } else if (chatFrameMessage(frame, eventId: _eventId)
+            case final message?) {
+          if (frame.event == 'chat:message_created') {
+            _endTyping(message.author?.id, emit);
+          }
+          _takeOne(message, emit);
+        }
       case LiveTopicInterrupted():
-        emit(state.copyWith(live: ChatLive.interrupted));
+        _forgetTypists();
+        emit(
+          state.copyWith(live: ChatLive.interrupted, typing: const []),
+        );
       case LiveTopicLost(code: EventChatRefusedException.off):
         _shut(ChatAccess.off, emit);
       case LiveTopicLost(code: _topicNotFound):
@@ -385,6 +433,7 @@ class EventChatBloc extends Bloc<EventChatEvent, EventChatState> {
         live: ChatLive.none,
         topicState: () => null,
         moderates: _moderatesByRole(),
+        typing: const [],
       ),
     );
   }
@@ -403,6 +452,63 @@ class EventChatBloc extends Bloc<EventChatEvent, EventChatState> {
       ),
     );
     _watchMute(emit);
+  }
+
+  // ── Typing ───────────────────────────────────────────────────────────
+
+  void _onTyped(EventChatTyped event, Emitter<EventChatState> emit) {
+    // A write's refusal turns off `post` before the topic says so.
+    if (_closing ||
+        state.live != ChatLive.live ||
+        !state.post.allowed ||
+        state.topicState?.post.allowed != true) {
+      return;
+    }
+    final now = _now();
+    // Either way round, so that a clock set back stops nothing for long.
+    if (_typingSent case final sent?
+        when now.difference(sent).abs() < typingEvery) {
+      return;
+    }
+    _typingSent = now;
+    _topic?.signal(_typingSignal);
+  }
+
+  void _showTyping(String userId, Emitter<EventChatState> emit) {
+    if (state.live != ChatLive.live || userId == _viewerUserId()) return;
+    _typists[userId]?.ends.cancel();
+    final frame = ++_typingFrames;
+    // Put back under the same key, it keeps its place.
+    _typists[userId] = (
+      frame: frame,
+      ends: Timer(typingShown, () {
+        if (!_closing) add(EventChatTypingEnded(userId, frame));
+      }),
+    );
+    emit(state.copyWith(typing: List.unmodifiable(_typists.keys)));
+  }
+
+  void _onTypingEnded(
+    EventChatTypingEnded event,
+    Emitter<EventChatState> emit,
+  ) {
+    if (_closing || _typists[event.userId]?.frame != event.heard) return;
+    _endTyping(event.userId, emit);
+  }
+
+  void _endTyping(String? userId, Emitter<EventChatState> emit) {
+    final typist = _typists.remove(userId);
+    if (typist == null) return;
+    typist.ends.cancel();
+    emit(state.copyWith(typing: List.unmodifiable(_typists.keys)));
+  }
+
+  /// Lets go of everyone shown as typing, and of their timers.
+  void _forgetTypists() {
+    for (final typist in _typists.values) {
+      typist.ends.cancel();
+    }
+    _typists.clear();
   }
 
   // ── The end of a host mute ───────────────────────────────────────────

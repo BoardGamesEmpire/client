@@ -24,6 +24,11 @@ abstract final class LiveWire {
   /// `unsubscribe {topic, correlationId}`: unsubscribe from a live topic.
   static const String unsubscribe = 'unsubscribe';
 
+  /// `signal {topic, name, correlationId}`: a short-lived notice to the others
+  /// following a live topic the socket follows, such as that its user is
+  /// typing (#1438). Answered only when refused, on [exception].
+  static const String signal = 'signal';
+
   // Heard.
 
   /// `topic:subscribed {topic, correlationId, state}`: the server took a
@@ -57,6 +62,7 @@ abstract final class LiveWire {
   static const Set<String> events = {
     subscribe,
     unsubscribe,
+    signal,
     subscribed,
     state,
     revoked,

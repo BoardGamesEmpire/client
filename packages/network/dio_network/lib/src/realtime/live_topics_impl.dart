@@ -173,6 +173,15 @@ import 'package:observability/observability.dart';
 /// it off: one cancelled before its subscribe went out leaves the server
 /// still to be told. [retry] leaves these alone.
 ///
+/// ## Signals
+///
+/// A follower's signal (#1438) goes out once, as `signal {topic, name,
+/// correlationId}`, if its live topic is joined on a connected namespace and
+/// it still follows, and is otherwise dropped. On web it asks the session
+/// guard first, as a subscribe does, and goes out only for a session
+/// confirmed, on the same connect. Nothing is kept of it: a refusal carries
+/// an id no live topic waits on, and changes nothing.
+///
 /// ## The end
 ///
 /// [close] ends every subscription's events and lets go of the lease, and
@@ -791,6 +800,66 @@ final class LiveTopicsImpl implements LiveTopics {
     unawaited(_askAfresh());
   }
 
+  /// Sends the signal [name] on [subscription]'s live topic, or drops it: see
+  /// [LiveTopicSubscription.signal].
+  void _signal(_Subscription subscription, String name) {
+    // Looked at before the guard is asked, so that a signal with nowhere to
+    // go costs no ask.
+    if (_signalLease(subscription) == null) return;
+    final guard = _guard;
+    if (guard == null) {
+      _sendSignal(subscription, name);
+    } else if (subscription.entry.signalling.add(name)) {
+      unawaited(_confirmThenSignal(subscription, guard, name));
+    }
+  }
+
+  /// The lease a signal of [subscription]'s can go out on now, and null when
+  /// none can.
+  RealtimeLease? _signalLease(_Subscription subscription) {
+    final lease = _lease;
+    if (lease == null ||
+        !_connected ||
+        !lease.connected ||
+        subscription.ended ||
+        !subscription.entry.joined) {
+      return null;
+    }
+    return lease;
+  }
+
+  /// Asks [guard] whether the session is still [_userId]'s, and sends the
+  /// signal if it is. One whose connect ended meanwhile is dropped: it would
+  /// go out late, on another socket.
+  Future<void> _confirmThenSignal(
+    _Subscription subscription,
+    SessionIdentityGuard guard,
+    String name,
+  ) async {
+    final connect = _connectEpoch;
+    final userId = _userId;
+    final answer = userId == null
+        ? SessionConfirmation.unanswered
+        : await askSessionGuard(guard, userId, log: _log);
+    subscription.entry.signalling.remove(name);
+    if (answer != SessionConfirmation.confirmed || _connectEpoch != connect) {
+      return;
+    }
+    _sendSignal(subscription, name);
+  }
+
+  void _sendSignal(_Subscription subscription, String name) {
+    final lease = _signalLease(subscription);
+    if (lease == null) return;
+    _send(
+      lease,
+      LiveWire.signal,
+      subscription.topic,
+      _newCorrelationId(),
+      name: name,
+    );
+  }
+
   /// Sends a subscribe for each of [topics], on [lease], and waits up to
   /// [_answerWait] for each one's answer. One the socket can't take is
   /// interrupted at once. Either is tried again after its backoff.
@@ -831,13 +900,19 @@ final class LiveTopicsImpl implements LiveTopics {
     _resubscribeLater(topic);
   }
 
-  /// Sends `event {topic, correlationId}` on [lease], and says whether the
-  /// socket took it. A frame it can't take is logged and dropped, never
-  /// thrown: most go out at the end of a turn or from a timer, where nothing
-  /// would catch it.
-  bool _send(RealtimeLease lease, String event, String topic, String id) {
+  /// Sends `event {topic, correlationId}` on [lease], with a signal's [name]
+  /// beside them, and says whether the socket took it. A frame it can't take
+  /// is logged and dropped, never thrown: most go out at the end of a turn or
+  /// from a timer, where nothing would catch it.
+  bool _send(
+    RealtimeLease lease,
+    String event,
+    String topic,
+    String id, {
+    String? name,
+  }) {
     try {
-      lease.emit(event, {'topic': topic, 'correlationId': id});
+      lease.emit(event, {'topic': topic, 'name': ?name, 'correlationId': id});
       return true;
     } on Object catch (error) {
       _log.debug(
@@ -1222,6 +1297,11 @@ final class _Topic {
   bool joined = false;
   Object? state;
 
+  /// The signals waiting on the session guard, by name. One of a name already
+  /// here is dropped, so that none pile up behind a slow ask and go out
+  /// together.
+  final Set<String> signalling = {};
+
   /// What the followers were last told of the gap the live topic is in.
   /// Null while it isn't interrupted.
   LiveTopicInterrupted? interruption;
@@ -1298,6 +1378,12 @@ final class _Subscription implements LiveTopicSubscription {
 
   @override
   Stream<LiveTopicEvent> get events => _events.stream;
+
+  /// Whether the follow is over: cancelled, lost or closed.
+  bool get ended => _events.isClosed;
+
+  @override
+  void signal(String name) => _live._signal(this, name);
 
   /// Idempotent: [end] closes the events, whose done then cancels the
   /// listen, which calls this again.

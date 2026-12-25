@@ -5055,6 +5055,38 @@
   "@eventsChatSend": {
     "description": "Name and tooltip of the icon button that sends the message written in an event's chat."
   },
+  "eventsChatTyping": "{name} is typing",
+  "@eventsChatTyping": {
+    "description": "Line over the field in an event's chat while one other person is writing a message there.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "Ada"
+      }
+    }
+  },
+  "eventsChatTwoTyping": "{first} and {second} are typing",
+  "@eventsChatTwoTyping": {
+    "description": "As eventsChatTyping, while two other people are writing.",
+    "placeholders": {
+      "first": {
+        "type": "String",
+        "example": "Ada"
+      },
+      "second": {
+        "type": "String",
+        "example": "Bo"
+      }
+    }
+  },
+  "eventsChatSeveralTyping": "Several people are typing",
+  "@eventsChatSeveralTyping": {
+    "description": "As eventsChatTyping, while three or more other people are writing, or two of whom this device knows no name for one."
+  },
+  "eventsChatSomeoneTyping": "Someone is typing",
+  "@eventsChatSomeoneTyping": {
+    "description": "As eventsChatTyping, for one person this device knows no name for."
+  },
   "eventsChatSendingFor": "Sending for {date}",
   "@eventsChatSendingFor": {
     "description": "Under the field for a message in an event's chat while one date's messages are shown: the message will be about that date.",

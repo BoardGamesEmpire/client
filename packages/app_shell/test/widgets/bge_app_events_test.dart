@@ -104,6 +104,9 @@ class _QuietTopic implements LiveTopicSubscription {
   final Stream<LiveTopicEvent> events = Stream.multi((_) {});
 
   @override
+  void signal(String name) {}
+
+  @override
   Future<void> cancel() async {}
 }
 

@@ -24,12 +24,14 @@ void main() {
   late FocusNode field;
   late List<String> sent;
   late int cancelled;
+  late int typed;
 
   setUp(() {
     text = ChatDraftController();
     field = FocusNode();
     sent = [];
     cancelled = 0;
+    typed = 0;
   });
   tearDown(() {
     text.dispose();
@@ -80,6 +82,7 @@ void main() {
                 people: people,
                 onCancelReply: () => cancelled++,
                 onCancelEdit: () => cancelled++,
+                onTyping: () => typed++,
                 inputMethodComposing: inputMethodComposing,
                 inBrowser: inBrowser,
               ),
@@ -95,6 +98,51 @@ void main() {
 
   bool sendWorks(WidgetTester tester) =>
       tester.widget<IconButton>(sendFinder).onPressed != null;
+
+  group('typing', () {
+    testWidgets('is told of as the viewer writes a new message', (
+      tester,
+    ) async {
+      await show(tester);
+      await tester.enterText(fieldFinder, 'h');
+      await tester.enterText(fieldFinder, 'hi');
+
+      expect(typed, 2);
+    });
+
+    testWidgets('is not told of for blank text', (tester) async {
+      await show(tester);
+      await tester.enterText(fieldFinder, 'hi');
+      typed = 0;
+
+      await tester.enterText(fieldFinder, '  \n ');
+      await tester.enterText(fieldFinder, '');
+
+      expect(typed, 0);
+    });
+
+    testWidgets('is not told of for an edit', (tester) async {
+      await show(tester, edit: (saving: false, deleted: false));
+      await tester.enterText(fieldFinder, 'changed');
+
+      expect(typed, 0);
+    });
+
+    testWidgets('is not told of for what the app writes, or sends', (
+      tester,
+    ) async {
+      await show(tester);
+      text.write(const ChatDraft('put back'));
+      await tester.pump();
+      expect(typed, 0);
+
+      await tester.tap(sendFinder);
+      await tester.pump();
+
+      expect(sent, ['put back']);
+      expect(typed, 0);
+    });
+  });
 
   group('Enter', () {
     testWidgets('sends what was typed, trimmed, and keeps focus', (

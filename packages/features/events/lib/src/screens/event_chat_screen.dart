@@ -26,6 +26,7 @@ import 'package:events/src/chat/chat_reactors_popup.dart';
 import 'package:events/src/chat/chat_refusal_copy.dart';
 import 'package:events/src/chat/chat_status_line.dart';
 import 'package:events/src/chat/chat_timeline.dart';
+import 'package:events/src/chat/chat_typing_line.dart';
 import 'package:events/src/chat/chat_write_failed_banner.dart';
 import 'package:events/src/widgets/confirm_dialog.dart';
 import 'package:flutter/material.dart';
@@ -1142,6 +1143,7 @@ class _ChatPageState extends State<_ChatPage> {
           BgeNoteText(
             l10n.eventsChatShowing(names.date(context, state.occurrenceId!)),
           ),
+        ChatTypingLine(typing: state.typing, names: names),
         ChatComposer(
           controller: editing?.text ?? _text,
           focusNode: _field,
@@ -1162,6 +1164,7 @@ class _ChatPageState extends State<_ChatPage> {
           onSend: _send,
           onCancelReply: () => setState(() => _replyToId = null),
           onCancelEdit: _cancelEdit,
+          onTyping: () => _bloc.add(const EventChatTyped()),
           inputMethodComposing: widget.screen.inputMethodComposing,
         ),
       ],

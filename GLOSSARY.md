@@ -364,6 +364,11 @@ last of them ends.
 _Avoid_: subscribe, for a feature's hold (a subscribe is the frame the client sends on
 the live namespace)
 
+**Signal**:
+A short-lived notice one user sends to the others following a live topic, such as that
+they are typing. It is relayed and never written to the database.
+_Avoid_: domain event, notification
+
 ### Home
 
 **Home section**:

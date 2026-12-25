@@ -47,11 +47,17 @@ class FakeLiveTopicSubscription implements LiveTopicSubscription {
   );
   bool cancelled = false;
 
+  /// Every signal sent, in order, one sent after [cancel] included.
+  final List<String> signals = [];
+
   @override
   final String topic;
 
   @override
   Stream<LiveTopicEvent> get events => _events.stream;
+
+  @override
+  void signal(String name) => signals.add(name);
 
   @override
   Future<void> cancel() async {

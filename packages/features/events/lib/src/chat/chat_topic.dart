@@ -107,3 +107,13 @@ ChatMessage? chatFrameMessage(LiveTopicFrame frame, {required String eventId}) {
     return null;
   }
 }
+
+/// Who a `chat:typing` frame says is typing (#1438), by user id, or null for
+/// any other frame and for one that doesn't read.
+String? chatTypingUser(LiveTopicFrame frame) {
+  if (frame.event != 'chat:typing') return null;
+  return switch (frame.data) {
+    {'userId': final String userId} when userId.isNotEmpty => userId,
+    _ => null,
+  };
+}

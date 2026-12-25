@@ -105,6 +105,34 @@ void main() {
     });
   });
 
+  group('chatTypingUser', () {
+    String? read(String event, Object? data) =>
+        chatTypingUser(LiveTopicFrame(event: event, data: data));
+
+    test('reads who is typing', () {
+      expect(read('chat:typing', {'userId': 'u1'}), 'u1');
+    });
+
+    test('gives null for another frame name', () {
+      expect(read('chat:message_created', {'userId': 'u1'}), isNull);
+    });
+
+    test('gives null for one that does not read', () {
+      for (final data in <Object?>[
+        null,
+        'u1',
+        <String, dynamic>{},
+        {'userId': 1},
+        {'userId': ''},
+        {
+          'data': {'userId': 'u1'},
+        },
+      ]) {
+        expect(read('chat:typing', data), isNull, reason: '$data');
+      }
+    });
+  });
+
   group('chatFrameMessage', () {
     ChatMessage? read(String event, Object? data) => chatFrameMessage(
       LiveTopicFrame(event: event, data: data),
