@@ -2,6 +2,7 @@ import 'package:dio/dio.dart';
 import 'package:dio_network/src/event/event_json.dart';
 import 'package:dio_network/src/network/api_error_envelope.dart';
 import 'package:dio_network/src/network/json_reads.dart';
+import 'package:dio_network/src/network/quota_refusal_reader.dart';
 import 'package:dio_network/src/network/read_all_pages.dart';
 import 'package:dio_network/src/network/remote_failure.dart';
 import 'package:dio_network/src/network/request_guards.dart';
@@ -1221,6 +1222,7 @@ final class _EventFailures extends RemoteFailureFamily<EventRemoteException> {
         cause: cause,
         statusCode: status,
         apiMessage: apiErrorField(body, 'message'),
+        quota: readQuotaRefusal(refusal),
       );
     }
     if (status == 404) {

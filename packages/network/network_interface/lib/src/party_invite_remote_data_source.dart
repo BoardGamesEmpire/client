@@ -2,7 +2,7 @@ import 'package:meta/meta.dart';
 import 'package:models/domain.dart';
 
 import 'package:network_interface/src/household_invite_remote_data_source.dart'
-    show HouseholdInviteRemoteDataSource, InviteQuota;
+    show HouseholdInviteRemoteDataSource;
 import 'package:network_interface/src/paginated_result.dart';
 
 /// What accepting an invite made of the caller: a member of a household, or
@@ -106,7 +106,7 @@ enum PartyInviteKind { household, event }
 ///
 /// - [InviteRefusedException]: a 400, 402, 403, 409 or 410 carrying the
 ///   API's error envelope, or such a 404 from a route naming one invite. It
-///   keeps the body's `code` when there is one, and a 402's [InviteQuota].
+///   keeps the body's `code` when there is one, and a 402's [QuotaRefusal].
 /// - [InviteTransientException]: no response, 401, 407, 408, 429, every
 ///   5xx, a 409 saying `retryable: true`, a 403 or 404 without the envelope,
 ///   and an enveloped 404 from the inbox or the sent list.
@@ -218,8 +218,8 @@ final class InviteRefusedException extends InviteRemoteException {
   /// withdrawn, revoked or has expired (#1119).
   static const String inviteNotOutstanding = 'INVITE_NOT_OUTSTANDING';
 
-  /// Which limit a 402 hit, when its body says.
-  final InviteQuota? quota;
+  /// The limit a 402 hit, or null for any other refusal.
+  final QuotaRefusal? quota;
 }
 
 /// The server refused the request in a way the API's contract does not

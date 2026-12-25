@@ -2,13 +2,14 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:household/household.dart';
 import 'package:household/l10n/household_localizations.dart';
+import 'package:models/domain.dart';
 import 'package:network_interface/network_interface.dart';
 
 HouseholdInviteRefusedException _refused(
   int status, {
   String? code,
   String? state,
-  InviteQuota? quota,
+  QuotaRefusal? quota,
 }) => HouseholdInviteRefusedException(
   'refused',
   statusCode: status,
@@ -93,7 +94,7 @@ void main() {
           HouseholdInviteAction.approve,
           _refused(
             402,
-            quota: const InviteQuota(
+            quota: const QuotaRefusal(
               resource: 'household_member_count',
               scope: 'Household',
             ),
@@ -109,7 +110,7 @@ void main() {
           HouseholdInviteAction.send,
           _refused(
             402,
-            quota: const InviteQuota(
+            quota: const QuotaRefusal(
               resource: 'household_invite_daily_count',
               scope: 'User',
             ),
@@ -128,7 +129,7 @@ void main() {
           HouseholdInviteAction.send,
           _refused(
             402,
-            quota: const InviteQuota(
+            quota: const QuotaRefusal(
               resource: 'household_invite_daily_count',
               scope: 'Household',
             ),

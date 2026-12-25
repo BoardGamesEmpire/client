@@ -1,3 +1,5 @@
+import 'package:models/domain.dart';
+
 /// What a failed request's answer means, whichever family raised it (#727).
 enum RemoteFailureKind {
   /// No answer, or one that says nothing about the request: no response, a
@@ -110,3 +112,13 @@ RemoteFailureKind remoteFailureKind({
     _ => RemoteFailureKind.serverError,
   };
 }
+
+/// A remote exception that can be a refusal by a limit (#1498).
+abstract interface class QuotaRefusedFailure {
+  /// The limit that refused the request, or null when none did.
+  QuotaRefusal? get quota;
+}
+
+/// The limit that refused [error]'s request, or null when none did.
+QuotaRefusal? quotaRefusalOf(Object error) =>
+    error is QuotaRefusedFailure ? error.quota : null;

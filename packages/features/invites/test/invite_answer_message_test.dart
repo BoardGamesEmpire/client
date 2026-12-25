@@ -93,7 +93,7 @@ void main() {
           InviteAnswer.accept,
           refused(
             402,
-            quota: const InviteQuota(
+            quota: const QuotaRefusal(
               resource: 'household_member_count',
               scope: 'Household',
             ),
@@ -111,7 +111,7 @@ void main() {
             action,
             refused(
               402,
-              quota: const InviteQuota(
+              quota: const QuotaRefusal(
                 resource: 'household_invite_daily_count',
                 scope: 'User',
               ),
@@ -129,7 +129,7 @@ void main() {
           InviteAnswer.accept,
           refused(
             402,
-            quota: const InviteQuota(
+            quota: const QuotaRefusal(
               resource: 'household_member_count',
               scope: 'Household',
             ),

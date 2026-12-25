@@ -1565,18 +1565,25 @@ final class EventRemoteForbiddenException extends EventRemoteException {
 }
 
 /// The API refused this create, and the same request will be refused again: a
-/// 403 or 404 carrying its error envelope (#499).
+/// 402, 403 or 404 carrying its error envelope (#499, #1119).
 ///
-/// A missing household grant, a refused invitee, an unknown household and an
-/// unknown invitee all read this way. It is not [EventRemoteForbiddenException]
-/// or [EventRemoteNotFoundException], which are about reading events.
-final class EventCreateRefusedException extends EventRemoteException {
+/// A limit, a missing household grant, a refused invitee, an unknown household
+/// and an unknown invitee all read this way. It is not
+/// [EventRemoteForbiddenException] or [EventRemoteNotFoundException], which
+/// are about reading events.
+final class EventCreateRefusedException extends EventRemoteException
+    implements QuotaRefusedFailure {
   const EventCreateRefusedException(
     super.message, {
     super.statusCode,
     super.cause,
     this.apiMessage,
+    this.quota,
   });
+
+  /// The limit a 402 hit, or null for any other refusal (#1498).
+  @override
+  final QuotaRefusal? quota;
 
   /// The `message` of the API's error envelope, when it is a string. The
   /// server's 404 for an invitee it has no account for names their id there

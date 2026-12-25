@@ -1,4 +1,5 @@
 import 'package:household/l10n/household_localizations.dart';
+import 'package:models/domain.dart';
 import 'package:network_interface/network_interface.dart';
 
 /// Something a person does with a household's invite, for wording its
@@ -39,7 +40,7 @@ String _refusal(
   int status,
   String? code,
   String? state,
-  InviteQuota? quota,
+  QuotaRefusal? quota,
 ) {
   const settles = {
     HouseholdInviteAction.withdraw,
@@ -79,11 +80,14 @@ String _refusal(
 /// household. A 402 the client cannot place, a limit added later or a body
 /// without its quota, is worded as the household's daily limit, the most
 /// general of the three.
-String _quota(HouseholdLocalizations l10n, InviteQuota? quota) =>
+String _quota(HouseholdLocalizations l10n, QuotaRefusal? quota) =>
     switch (quota) {
-      InviteQuota(resource: 'household_member_count') =>
+      QuotaRefusal(resource: QuotaRefusal.householdMembers, scope: _?) =>
         l10n.inviteErrorHouseholdFull,
-      InviteQuota(resource: 'household_invite_daily_count', scope: 'User') =>
+      QuotaRefusal(
+        resource: QuotaRefusal.householdInvites,
+        scope: QuotaRefusal.scopeUser,
+      ) =>
         l10n.inviteErrorDailyLimitYou,
       _ => l10n.inviteErrorDailyLimitHousehold,
     };
