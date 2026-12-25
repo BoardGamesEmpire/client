@@ -1095,6 +1095,8 @@ void main() {
         find.byKey(ChatMessageRow.menuKey('m1')),
       );
       await pressKeyAndSettle(tester, LogicalKeyboardKey.enter);
+      // Past the emoji.
+      await pressKeyAndSettle(tester, LogicalKeyboardKey.arrowDown);
       await pressKeyAndSettle(tester, LogicalKeyboardKey.enter);
       await tester.pumpAndSettle();
 

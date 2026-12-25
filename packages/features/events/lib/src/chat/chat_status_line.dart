@@ -64,12 +64,19 @@ class _ChatStatusLineState extends State<ChatStatusLine> {
 }
 
 /// Tells a screen reader how many messages by other people have arrived, and
-/// that some of the viewer's weren't sent (#1128). Never what they say.
+/// that some of the viewer's weren't sent (#1128). Never what they say. And
+/// that a reaction of the viewer's own was added or taken back (#1437), since
+/// the press that did it leaves nothing focused that says so.
 ///
 /// It gathers arrivals for [gather], so a busy chat is heard as one number
 /// and not one message at a time.
 class ChatAnnouncer extends StatefulWidget {
-  const ChatAnnouncer({required this.arrived, required this.failed, super.key});
+  const ChatAnnouncer({
+    required this.arrived,
+    required this.failed,
+    this.reacted,
+    super.key,
+  });
 
   static const Duration gather = Duration(seconds: 3);
 
@@ -85,6 +92,10 @@ class ChatAnnouncer extends StatefulWidget {
   /// words, or null for none.
   final String? failed;
 
+  /// The viewer's last reaction, in words, and which of theirs on this page it
+  /// was. Null before the first.
+  final ({int count, String words})? reacted;
+
   @override
   State<ChatAnnouncer> createState() => _ChatAnnouncerState();
 }
@@ -95,6 +106,9 @@ class _ChatAnnouncerState extends State<ChatAnnouncer> {
   /// How many of [ChatAnnouncer.arrived] have been said, or were there before.
   late int _said;
   int? _saying;
+
+  Timer? _reactedTimer;
+  ({int count, String words})? _reacted;
 
   @override
   void initState() {
@@ -107,6 +121,15 @@ class _ChatAnnouncerState extends State<ChatAnnouncer> {
   @override
   void didUpdateWidget(ChatAnnouncer oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (widget.reacted case final reacted?
+        when reacted.count != oldWidget.reacted?.count) {
+      _reacted = reacted;
+      _reactedTimer?.cancel();
+      _reactedTimer = Timer(
+        ChatAnnouncer.stay,
+        () => setState(() => _reacted = null),
+      );
+    }
     _gather();
   }
 
@@ -130,6 +153,7 @@ class _ChatAnnouncerState extends State<ChatAnnouncer> {
   @override
   void dispose() {
     _timer?.cancel();
+    _reactedTimer?.cancel();
     super.dispose();
   }
 
@@ -146,6 +170,10 @@ class _ChatAnnouncerState extends State<ChatAnnouncer> {
           },
         ),
         LiveErrorRegion(message: widget.failed),
+        // A region of its own for each: one that says the same words again,
+        // for another message, is silent.
+        if (_reacted case (:final count, :final words))
+          LiveErrorRegion(key: ValueKey(count), message: words),
       ],
     );
   }

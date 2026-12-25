@@ -1,40 +1,19 @@
-import 'dart:math' as math;
+import 'dart:async';
 
 import 'package:events/l10n/events_localizations.dart';
 import 'package:events/src/bloc/event_chat_state.dart';
+import 'package:events/src/chat/chat_emoji_button.dart';
+import 'package:events/src/chat/chat_message_menu.dart';
 import 'package:events/src/chat/chat_names.dart';
 import 'package:events/src/chat/chat_refusal_copy.dart';
 import 'package:events/src/widgets/event_detail_sections.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart' show OrdinalSortKey;
 import 'package:models/domain.dart';
 import 'package:network_interface/network_interface.dart';
 import 'package:ui/ui.dart';
 import 'package:ui_tokens/ui_tokens.dart';
-
-/// One thing the viewer can do to a message, as its menu lists it (#1128).
-final class ChatRowAction {
-  const ChatRowAction({
-    required this.key,
-    required this.icon,
-    required this.label,
-    required this.onPressed,
-    this.onlineOnly = false,
-    this.enabled = true,
-  });
-
-  /// Key on the menu's item.
-  final Key key;
-  final IconData icon;
-  final String label;
-  final VoidCallback onPressed;
-
-  /// Whether it asks the server at once, and so waits for a connection.
-  final bool onlineOnly;
-
-  /// False while something else that is under way has to end first.
-  final bool enabled;
-}
 
 /// One message in an event's chat (#1128).
 ///
@@ -44,6 +23,10 @@ final class ChatRowAction {
 ///
 /// Either way a screen reader and Tab meet the author, then the text and its
 /// links, then the menu, though the menu is drawn level with the author.
+///
+/// Holding the message anywhere, by finger, pen or mouse, opens the menu there
+/// (#1437). The menu's button is the way to it for a keyboard and a screen
+/// reader.
 class ChatMessageRow extends StatefulWidget {
   const ChatMessageRow({
     required this.message,
@@ -51,6 +34,7 @@ class ChatMessageRow extends StatefulWidget {
     required this.startsRun,
     required this.showsDate,
     required this.onOpenLink,
+    this.emoji,
     this.actions = const [],
     this.menuNode,
     this.onMenuLost,
@@ -71,6 +55,12 @@ class ChatMessageRow extends StatefulWidget {
   static Key deleteKey(String id) => Key('event_chat.delete_$id');
   static Key muteKey(String id) => Key('event_chat.mute_author_$id');
 
+  /// Keys on the emoji over them, on each one, and on the button to the rest.
+  static Key emojiRowKey(String id) => Key('event_chat.emoji_row_$id');
+  static Key emojiKey(String id, String character) =>
+      Key('event_chat.emoji_${id}_$character');
+  static Key moreEmojiKey(String id) => Key('event_chat.more_emoji_$id');
+
   final ChatMessage message;
   final ChatNames names;
 
@@ -82,6 +72,9 @@ class ChatMessageRow extends StatefulWidget {
   final bool showsDate;
 
   final void Function(Uri uri) onOpenLink;
+
+  /// The emoji the menu offers over [actions], or null for none.
+  final ChatEmojiRow? emoji;
 
   /// What the menu lists, in order. Without any there is no menu.
   final List<ChatRowAction> actions;
@@ -104,6 +97,7 @@ class ChatMessageRow extends StatefulWidget {
 
 class _ChatMessageRowState extends State<ChatMessageRow> {
   final MenuController _menu = MenuController();
+  final GlobalKey _anchor = GlobalKey(debugLabel: 'ChatMessageRow.menu');
 
   @override
   void didUpdateWidget(ChatMessageRow oldWidget) {
@@ -114,6 +108,13 @@ class _ChatMessageRowState extends State<ChatMessageRow> {
         ((oldWidget.menuNode?.hasFocus ?? false) || _menu.isOpen)) {
       widget.onMenuLost?.call();
     }
+  }
+
+  void _onHeld(LongPressStartDetails details) {
+    final anchor = _anchor.currentContext?.findRenderObject();
+    if (anchor is! RenderBox) return;
+    unawaited(Feedback.forLongPress(context));
+    _menu.open(position: anchor.globalToLocal(details.globalPosition));
   }
 
   @override
@@ -139,79 +140,94 @@ class _ChatMessageRowState extends State<ChatMessageRow> {
         ? null
         : _Part(
             order: 3,
-            child: _MessageMenu(
-              message: message,
+            child: ChatMessageMenu(
+              messageId: message.id,
               label: widget.updating
                   ? l10n.eventsChatUpdating
                   : l10n.eventsChatActions(author, when),
+              emoji: widget.emoji,
               actions: widget.actions,
               controller: _menu,
+              anchorKey: _anchor,
               focusNode: widget.menuNode,
               updating: widget.updating,
             ),
           );
 
-    return Semantics(
-      container: true,
-      explicitChildNodes: true,
-      child: FocusTraversalGroup(
-        policy: OrderedTraversalPolicy(),
-        child: widget.startsRun
-            ? Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Row(
-                    children: [
-                      Expanded(
-                        child: _Part(
-                          order: 1,
-                          child: _Header(
-                            message: message,
-                            name: author,
-                            details: details,
-                            onOpenPerson: widget.onOpenPerson,
+    return RawGestureDetector(
+      // Between the parts too.
+      behavior: HitTestBehavior.translucent,
+      excludeFromSemantics: true,
+      gestures: {
+        if (menu != null && !widget.updating)
+          LongPressGestureRecognizer:
+              GestureRecognizerFactoryWithHandlers<LongPressGestureRecognizer>(
+                () => LongPressGestureRecognizer(debugOwner: this),
+                (recognizer) => recognizer.onLongPressStart = _onHeld,
+              ),
+      },
+      child: Semantics(
+        container: true,
+        explicitChildNodes: true,
+        child: FocusTraversalGroup(
+          policy: OrderedTraversalPolicy(),
+          child: widget.startsRun
+              ? Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: _Part(
+                            order: 1,
+                            child: _Header(
+                              message: message,
+                              name: author,
+                              details: details,
+                              onOpenPerson: widget.onOpenPerson,
+                            ),
+                          ),
+                        ),
+                        ?menu,
+                      ],
+                    ),
+                    _Part(order: 2, child: text),
+                  ],
+                )
+              : Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(
+                      child: _Part(
+                        order: 2,
+                        label: l10n.eventsChatRowSpoken(
+                          author,
+                          details.join(l10n.eventsDetailSpokenSeparator),
+                        ),
+                        // Level with the button beside it, while it is no
+                        // taller.
+                        child: ConstrainedBox(
+                          constraints: BoxConstraints(
+                            minHeight: BgeTokens.of(context).minTapTarget,
+                          ),
+                          child: Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              text,
+                              if (edited)
+                                ExcludeSemantics(
+                                  child: _Quiet(l10n.eventsChatEdited),
+                                ),
+                            ],
                           ),
                         ),
                       ),
-                      ?menu,
-                    ],
-                  ),
-                  _Part(order: 2, child: text),
-                ],
-              )
-            : Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(
-                    child: _Part(
-                      order: 2,
-                      label: l10n.eventsChatRowSpoken(
-                        author,
-                        details.join(l10n.eventsDetailSpokenSeparator),
-                      ),
-                      // Level with the button beside it, while it is no
-                      // taller.
-                      child: ConstrainedBox(
-                        constraints: BoxConstraints(
-                          minHeight: BgeTokens.of(context).minTapTarget,
-                        ),
-                        child: Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            text,
-                            if (edited)
-                              ExcludeSemantics(
-                                child: _Quiet(l10n.eventsChatEdited),
-                              ),
-                          ],
-                        ),
-                      ),
                     ),
-                  ),
-                  ?menu,
-                ],
-              ),
+                    ?menu,
+                  ],
+                ),
+        ),
       ),
     );
   }
@@ -596,68 +612,6 @@ class _MessageText extends StatelessWidget {
             mentionName: names.mention,
           ),
       ],
-    );
-  }
-}
-
-class _MessageMenu extends StatelessWidget {
-  const _MessageMenu({
-    required this.message,
-    required this.label,
-    required this.actions,
-    required this.controller,
-    required this.focusNode,
-    required this.updating,
-  });
-
-  final ChatMessage message;
-  final String label;
-  final List<ChatRowAction> actions;
-  final MenuController controller;
-  final FocusNode? focusNode;
-  final bool updating;
-
-  @override
-  Widget build(BuildContext context) {
-    final offline = BgeConnectivityScope.offlineOf(context);
-    bool pressable(ChatRowAction action) =>
-        action.enabled && !(action.onlineOnly && offline);
-    final first = actions.indexWhere(pressable);
-    return BgeOnlineOnlyMenu(
-      controller: controller,
-      builder: (context, controller) => MenuAnchor(
-        controller: controller,
-        // Without it, and the item's autofocus, the arrows skip the open menu.
-        childFocusNode: focusNode,
-        menuChildren: [
-          for (final (index, action) in actions.indexed)
-            MenuItemButton(
-              key: action.key,
-              autofocus: index == math.max(0, first),
-              leadingIcon: Icon(action.icon),
-              onPressed: pressable(action) ? action.onPressed : null,
-              child: action.onlineOnly
-                  ? BgeOnlineOnlyLabel(action.label)
-                  : Text(action.label),
-            ),
-        ],
-        builder: (context, controller, _) => BgeInertButton(
-          inert: updating,
-          label: label,
-          expanded: controller.isOpen,
-          focusNode: focusNode,
-          onPressed: controller.isOpen ? controller.close : controller.open,
-          builder: (context, focusNode, onPressed) => IconButton(
-            key: ChatMessageRow.menuKey(message.id),
-            focusNode: focusNode,
-            icon: updating
-                ? const BgeSpinner.icon()
-                : const Icon(Icons.more_vert),
-            tooltip: label,
-            onPressed: onPressed,
-          ),
-        ),
-      ),
     );
   }
 }

@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:bge_test_support/widgets.dart';
 import 'package:events/l10n/events_localizations.dart';
 import 'package:events/src/screens/event_chat_screen.dart';
 import 'package:flutter/material.dart';
@@ -78,7 +79,8 @@ class ChatHarness {
         offline: offline,
         noticeShowing: offline,
         onlineOnlyReason: 'Needs a connection',
-        child: child!,
+        // Draws nothing but its child on a touch platform.
+        child: underSelectionRegion(context, child),
       ),
     ),
     home: EventChatScreen(

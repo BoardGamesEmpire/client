@@ -5354,6 +5354,130 @@
   "@eventsChatReactMessageNotFound": {
     "description": "Why a reaction to a message in an event's chat wasn't added or removed, after eventsChatReactFailed or eventsChatUnreactFailed."
   },
+  "eventsChatMoreEmoji": "More emoji",
+  "@eventsChatMoreEmoji": {
+    "description": "Name of the button, after a few emoji in the menu of a message in an event's chat, that opens the rest of them."
+  },
+  "eventsChatReactTitle": "Add a reaction",
+  "@eventsChatReactTitle": {
+    "description": "Title of the pop-up with the emoji to react to a message in an event's chat with."
+  },
+  "eventsChatReacted": "Added {emoji}",
+  "@eventsChatReacted": {
+    "description": "Told to a screen reader once the reader has reacted to a message in an event's chat. {emoji} is the emoji's name, such as eventsChatEmojiThumbsUp.",
+    "placeholders": {
+      "emoji": {
+        "type": "String",
+        "example": "thumbs up"
+      }
+    }
+  },
+  "eventsChatUnreacted": "Removed {emoji}",
+  "@eventsChatUnreacted": {
+    "description": "As eventsChatReacted, for a reaction taken back.",
+    "placeholders": {
+      "emoji": {
+        "type": "String",
+        "example": "thumbs up"
+      }
+    }
+  },
+  "eventsChatEmojiRedHeart": "red heart",
+  "@eventsChatEmojiRedHeart": {
+    "description": "Name of the emoji ❤️, as a reaction to a message in an event's chat. Read by a screen reader, and shown as the button's tooltip."
+  },
+  "eventsChatEmojiThumbsUp": "thumbs up",
+  "@eventsChatEmojiThumbsUp": {
+    "description": "Name of the emoji 👍, as a reaction to a message in an event's chat. Read by a screen reader, and shown as the button's tooltip."
+  },
+  "eventsChatEmojiThumbsDown": "thumbs down",
+  "@eventsChatEmojiThumbsDown": {
+    "description": "Name of the emoji 👎, as a reaction to a message in an event's chat. Read by a screen reader, and shown as the button's tooltip."
+  },
+  "eventsChatEmojiTearsOfJoy": "tears of joy",
+  "@eventsChatEmojiTearsOfJoy": {
+    "description": "Name of the emoji 😂, as a reaction to a message in an event's chat. Read by a screen reader, and shown as the button's tooltip."
+  },
+  "eventsChatEmojiSurprised": "surprised",
+  "@eventsChatEmojiSurprised": {
+    "description": "Name of the emoji 😮, as a reaction to a message in an event's chat. Read by a screen reader, and shown as the button's tooltip."
+  },
+  "eventsChatEmojiCrying": "crying",
+  "@eventsChatEmojiCrying": {
+    "description": "Name of the emoji 😢, as a reaction to a message in an event's chat. Read by a screen reader, and shown as the button's tooltip."
+  },
+  "eventsChatEmojiAngry": "angry",
+  "@eventsChatEmojiAngry": {
+    "description": "Name of the emoji 😡, as a reaction to a message in an event's chat. Read by a screen reader, and shown as the button's tooltip."
+  },
+  "eventsChatEmojiPartyPopper": "party popper",
+  "@eventsChatEmojiPartyPopper": {
+    "description": "Name of the emoji 🎉, as a reaction to a message in an event's chat. Read by a screen reader, and shown as the button's tooltip."
+  },
+  "eventsChatEmojiFoldedHands": "folded hands",
+  "@eventsChatEmojiFoldedHands": {
+    "description": "Name of the emoji 🙏, as a reaction to a message in an event's chat. Read by a screen reader, and shown as the button's tooltip."
+  },
+  "eventsChatEmojiClapping": "clapping",
+  "@eventsChatEmojiClapping": {
+    "description": "Name of the emoji 👏, as a reaction to a message in an event's chat. Read by a screen reader, and shown as the button's tooltip."
+  },
+  "eventsChatEmojiFire": "fire",
+  "@eventsChatEmojiFire": {
+    "description": "Name of the emoji 🔥, as a reaction to a message in an event's chat. Read by a screen reader, and shown as the button's tooltip."
+  },
+  "eventsChatEmojiEyes": "eyes",
+  "@eventsChatEmojiEyes": {
+    "description": "Name of the emoji 👀, as a reaction to a message in an event's chat. Read by a screen reader, and shown as the button's tooltip."
+  },
+  "eventsChatEmojiThinking": "thinking",
+  "@eventsChatEmojiThinking": {
+    "description": "Name of the emoji 🤔, as a reaction to a message in an event's chat. Read by a screen reader, and shown as the button's tooltip."
+  },
+  "eventsChatEmojiHeartEyes": "heart eyes",
+  "@eventsChatEmojiHeartEyes": {
+    "description": "Name of the emoji 😍, as a reaction to a message in an event's chat. Read by a screen reader, and shown as the button's tooltip."
+  },
+  "eventsChatEmojiSunglasses": "sunglasses",
+  "@eventsChatEmojiSunglasses": {
+    "description": "Name of the emoji 😎, as a reaction to a message in an event's chat. Read by a screen reader, and shown as the button's tooltip."
+  },
+  "eventsChatEmojiPartying": "partying",
+  "@eventsChatEmojiPartying": {
+    "description": "Name of the emoji 🥳, as a reaction to a message in an event's chat. Read by a screen reader, and shown as the button's tooltip."
+  },
+  "eventsChatEmojiNervousLaugh": "nervous laugh",
+  "@eventsChatEmojiNervousLaugh": {
+    "description": "Name of the emoji 😅, as a reaction to a message in an event's chat. Read by a screen reader, and shown as the button's tooltip."
+  },
+  "eventsChatEmojiSobbing": "sobbing",
+  "@eventsChatEmojiSobbing": {
+    "description": "Name of the emoji 😭, as a reaction to a message in an event's chat. Read by a screen reader, and shown as the button's tooltip."
+  },
+  "eventsChatEmojiRaisedHands": "raised hands",
+  "@eventsChatEmojiRaisedHands": {
+    "description": "Name of the emoji 🙌, as a reaction to a message in an event's chat. Read by a screen reader, and shown as the button's tooltip."
+  },
+  "eventsChatEmojiHundredPoints": "hundred points",
+  "@eventsChatEmojiHundredPoints": {
+    "description": "Name of the emoji 💯, as a reaction to a message in an event's chat. Read by a screen reader, and shown as the button's tooltip."
+  },
+  "eventsChatEmojiCheckMark": "check mark",
+  "@eventsChatEmojiCheckMark": {
+    "description": "Name of the emoji ✅, as a reaction to a message in an event's chat. Read by a screen reader, and shown as the button's tooltip."
+  },
+  "eventsChatEmojiCrossMark": "cross mark",
+  "@eventsChatEmojiCrossMark": {
+    "description": "Name of the emoji ❌, as a reaction to a message in an event's chat. Read by a screen reader, and shown as the button's tooltip."
+  },
+  "eventsChatEmojiDice": "dice",
+  "@eventsChatEmojiDice": {
+    "description": "Name of the emoji 🎲, as a reaction to a message in an event's chat. Read by a screen reader, and shown as the button's tooltip."
+  },
+  "eventsChatEmojiTrophy": "trophy",
+  "@eventsChatEmojiTrophy": {
+    "description": "Name of the emoji 🏆, as a reaction to a message in an event's chat. Read by a screen reader, and shown as the button's tooltip."
+  },
   "eventsChatUpdating": "Updating this message",
   "@eventsChatUpdating": {
     "description": "Name of a message's menu button in an event's chat while a change to it, or its delete, is on its way. The button does nothing then."
