@@ -762,7 +762,11 @@ final class RestoreExcludedGameOperation extends CollectionSharingOperation {
 /// wire name, so the send could never put it on the wire. The sender counts
 /// the entry as an op it can't read instead.
 final class CreateEventOperation extends SyncOperation {
-  const CreateEventOperation({required this.localId, required this.draft});
+  const CreateEventOperation({
+    required this.localId,
+    required this.draft,
+    this.counted = false,
+  });
 
   factory CreateEventOperation.fromJson(Map<String, dynamic> json) {
     final policy = json['policy'] as Map<String, dynamic>?;
@@ -800,6 +804,7 @@ final class CreateEventOperation extends SyncOperation {
         ],
         inviteeNames: _namesFromJson(json['invitee_names']),
       ),
+      counted: json['counted'] == true,
     );
   }
 
@@ -838,6 +843,12 @@ final class CreateEventOperation extends SyncOperation {
   /// default applies.
   final EventDraft draft;
 
+  /// Whether the user's create was already counted in analytics (#976) when
+  /// this op was queued: it replaces a create that was, so its own delivery
+  /// must not count it again (#590). Kept on this device, and left out of the
+  /// JSON while false.
+  final bool counted;
+
   @override
   String get recordId => localId;
 
@@ -845,6 +856,7 @@ final class CreateEventOperation extends SyncOperation {
   Map<String, dynamic> toJson() => {
     'type': type,
     'local_id': localId,
+    if (counted) 'counted': true,
     'title': draft.title,
     'household_id': ?draft.householdId,
     'description': ?draft.description,

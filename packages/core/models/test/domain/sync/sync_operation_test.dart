@@ -296,6 +296,24 @@ void main() {
       });
     });
 
+    test('keeps that it was counted, and says nothing of it where it was not '
+        '(#590)', () {
+      final counted = CreateEventOperation(
+        localId: titleOnly.localId,
+        draft: titleOnly.draft,
+        counted: true,
+      );
+
+      final round = SyncOperation.deserialize(counted.serialized);
+
+      expect((round as CreateEventOperation).counted, isTrue);
+      expect(titleOnly.toJson(), isNot(contains('counted')));
+      expect(
+        CreateEventOperation.fromJson(titleOnly.toJson()).counted,
+        isFalse,
+      );
+    });
+
     group("its invitees' names (#590)", () {
       const named = CreateEventOperation(
         localId: 'ev_local_3',
