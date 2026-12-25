@@ -40,7 +40,8 @@ import 'package:network_interface/network_interface.dart'
         SystemSettingsRemoteDataSource,
         UpstreamAccountRemoteDataSource,
         UserProfileRemoteDataSource,
-        UserRemoteDataSource;
+        UserRemoteDataSource,
+        UserSettingsRemoteDataSource;
 import 'package:observability/observability.dart' show FeedbackTransport;
 
 /// Registers the mobile/desktop network stack for [config] into the per-server
@@ -281,6 +282,11 @@ void registerServerNetwork({
     // stateless; the container owns the Dio.
     ..registerSingleton<UserProfileRemoteDataSource>(
       UserProfileRemoteDataSourceImpl(dio),
+    )
+    // #1332: the caller's settings on this server, over the shared per-server
+    // Dio, as the profile remote above. Const and stateless.
+    ..registerSingleton<UserSettingsRemoteDataSource>(
+      UserSettingsRemoteDataSourceImpl(dio),
     )
     // #253: the per-server collection remote — the network seam the collection
     // slice had none of. Same convention and the same placement as the

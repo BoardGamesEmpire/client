@@ -34,5 +34,6 @@ export 'src/system_settings_remote_data_source.dart';
 export 'src/upstream_account_remote_data_source.dart';
 export 'src/user_profile_remote_data_source.dart';
 export 'src/user_remote_data_source.dart';
+export 'src/user_settings_remote_data_source.dart';
 export 'src/uuid_v4.dart';
 export 'src/well_known_client.dart';
