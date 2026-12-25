@@ -1,6 +1,7 @@
 import 'package:freezed_annotation/freezed_annotation.dart';
 
 import 'package:models/src/domain/sync/sync_operation.dart';
+import 'package:models/src/domain/sync/sync_refusal.dart';
 import 'package:models/src/domain/sync/sync_status.dart';
 
 part 'sync_queue_entry.freezed.dart';
@@ -30,6 +31,10 @@ abstract class SyncQueueEntry with _$SyncQueueEntry {
     /// Last error message for diagnostics. Null on first attempt.
     String? lastError,
     DateTime? lastAttemptAt,
+
+    /// Why the server refused this change, when it is parked for a refusal
+    /// (#1498).
+    @SyncRefusalConverter() SyncRefusal? refusal,
   }) = _SyncQueueEntry;
   const SyncQueueEntry._();
 
@@ -67,10 +72,10 @@ abstract class SyncQueueEntry with _$SyncQueueEntry {
   /// (#190). The rule `SyncQueueRepository.watchStuckEntries` lists by.
   bool get isStuck => isExhausted && status != SyncStatus.completed;
 
-  /// Names the entry and where it stands, and leaves out [payload] and
-  /// [lastError]. A payload holds what its owner alone may read, such as a
-  /// copy's price and note (#1134), and a printed object can reach a log or a
-  /// crash report.
+  /// Names the entry and where it stands, and leaves out [payload],
+  /// [lastError] and [refusal], which can name an invitee. A payload holds
+  /// what its owner alone may read, such as a copy's price and note (#1134),
+  /// and a printed object can reach a log or a crash report.
   @override
   String toString() =>
       'SyncQueueEntry(id: $id, createdAt: $createdAt, status: ${status.name}, '
