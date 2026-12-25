@@ -17,7 +17,7 @@ _Avoid_: Group, family, house, team
 
 **Household Member**:
 The record binding one user to one household, carrying their role and their
-game-sharing preference. A user is a member or they are not; there is no partial or
+**collection sharing** setting. A user is a member or they are not; there is no partial or
 pending membership outside an invitation.
 _Avoid_: Participant, user (unqualified, in a household context)
 
@@ -175,6 +175,16 @@ _Avoid_: Visibility, audience
 A user's accepted friends and everyone up to three friendship steps from them,
 unless a block stands between them.
 _Avoid_: third degree, network on its own
+
+### Settings
+
+**Setting**:
+A choice a user makes that the app or a server keeps and goes by. A _privacy setting_ is
+one the server keeps about who can reach the user and what others see of them: whether
+others see them typing, whether friends see their collection, who may invite them to a
+household or add them to an event, and who may send them friend requests. Where the
+server's operator allows less than the user chose, the operator's limit applies.
+_Avoid_: preference
 
 ### Analytics
 

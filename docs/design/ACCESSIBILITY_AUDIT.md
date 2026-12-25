@@ -628,6 +628,17 @@ The same flows as the keyboard tests, plus the screens they don't reach:
     short, and there is nothing to stop on while nobody is typing. Send from
     the second account: the line empties at once. No automated check hears
     any of this on a device.
+16. Settings, then Privacy (#1332, #1438). Change a switch and a choice:
+    each is read with its new value, and focus stays on it while it saves.
+    With the server stopped, change one: the control goes back, and the
+    banner under it is read once, not again as the page rebuilds. On a server
+    whose policy allows only friends to invite, each wider choice is read as
+    disabled with why, and a wider one stored earlier as checked, with the
+    line that the limit applies. Offline, every control is read as disabled
+    with the reason. Then, with "Show my collection to friends" off, open a
+    game's add sheet: the second note under "Who can see it" is found by
+    swiping or arrowing to it, and is not announced. No automated check hears
+    any of this on a device.
 
 ### TalkBack (Android)
 
@@ -1078,6 +1089,7 @@ count them; they are listed after the audited screens.
 | `PluginDetailScreen` | `packages/features/plugins/test/detail/plugin_detail_screen_test.dart` (#238) | audited: loading, load failed, access denied, no longer installed, every section whole with a plugin that isn't running, offline, a switch on its way, the switched-off banner with its restart line, the switch-off dialog, and for the execution mode its menu, its dialog, a choice on its way and its banner (#1267) |
 | `PluginListScreen` | `packages/features/plugins/test/list/plugin_list_screen_test.dart` (#238) | audited: loading, empty, load failed, access denied, and rows covering every state line, one with a restart line and one not running (#1267) |
 | `PluginReviewScreen` | `packages/features/plugins/test/review/plugin_review_screen_test.dart` (#236) | audited: loading, load failed, load refused with manifest problems, access denied, gone, a review with something to confirm in every section at three places down the page, a rejected Install, one that can't be installed, one that can't be installed or read again, and an install with no answer |
+| `PrivacySettingsScreen` | `packages/features/privacy_settings/test/privacy_settings_screen_test.dart` (#1332, #491, #1438) | audited: loaded; a stored choice past the server's limit with a save that failed; offline; loading; and load failed. The first three are scrolled whole. `privacy_settings_screen_fit_test.dart` beside it holds clipping and the Tab order |
 | `RatingHistoryScreen` | `packages/features/collection/test/history/rating_history_screen_test.dart` (#1134) | audited |
 | `RouteNotFoundScreen` | `packages/app_shell/test/screens/shell_screens_test.dart` | audited |
 | `SendHouseholdInviteScreen` | `packages/features/household/test/widgets/send_household_invite_screen_test.dart` | audited |
