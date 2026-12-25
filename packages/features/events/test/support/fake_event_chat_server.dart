@@ -106,6 +106,9 @@ class FakeEventChatServer implements EventChatRemoteDataSource {
   /// Holds each reaction until it completes, before the server has it.
   Future<void> Function()? holdReaction;
 
+  /// Holds each edit and delete until it completes, before the server has it.
+  Future<void> Function()? holdChange;
+
   Future<T> _answer<T>(T value) async {
     await hold?.call();
     return value;
@@ -195,9 +198,10 @@ class FakeEventChatServer implements EventChatRemoteDataSource {
     String eventId,
     String messageId, {
     required String body,
-  }) {
+  }) async {
     changes.add((id: messageId, body: body));
     final error = changeErrors.isEmpty ? null : changeErrors.removeAt(0);
+    if (holdChange case final hold?) await hold();
     if (error != null) return _fail(error);
 
     final row = rows.where((row) => row.id == messageId).firstOrNull;
@@ -211,9 +215,10 @@ class FakeEventChatServer implements EventChatRemoteDataSource {
   }
 
   @override
-  Future<ChatMessage> delete(String eventId, String messageId) {
+  Future<ChatMessage> delete(String eventId, String messageId) async {
     changes.add((id: messageId, body: null));
     final error = changeErrors.isEmpty ? null : changeErrors.removeAt(0);
+    if (holdChange case final hold?) await hold();
     if (error != null) return _fail(error);
 
     final row = rows.where((row) => row.id == messageId).firstOrNull;

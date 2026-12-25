@@ -67,6 +67,11 @@ import 'package:session_check/session_check.dart';
 /// meanwhile is sent after it, so the last one wins. A failure drops the wish,
 /// which shows the reaction as the server last had it.
 ///
+/// A request can outlast the chat it was made in, when that closes and opens
+/// again. The next edit or delete of its message, or the next request for its
+/// reaction, still waits for it: one that reached the server late would undo
+/// it.
+///
 /// ## Access
 ///
 /// A refusal that says there is no chat for this reader closes it: nothing of
@@ -169,6 +174,11 @@ class EventChatBloc extends Bloc<EventChatEvent, EventChatState> {
   /// been made: the message's revision as it was then held. That copy, or an
   /// older one, can be from before the request, and says nothing of it.
   final Map<ReactionKey, int> _unsureSince = {};
+
+  /// The writes that are out, each until it settles: by a message's id for an
+  /// edit or a delete, and by its [ReactionKey] for a reaction. Closing the
+  /// chat keeps them, as the server may still make them.
+  final Map<Object, Future<void>> _out = {};
 
   bool _sending = false;
   bool _closing = false;
@@ -1065,7 +1075,8 @@ class EventChatBloc extends Bloc<EventChatEvent, EventChatState> {
       ),
     );
 
-    final answer = await _ask(request, what: what);
+    if (!await _untilFree(id)) return;
+    final answer = await _ask(request, about: id, what: what);
     if (answer == null) return;
     final (:message, :failure, :topicStates) = answer;
     if (message != null) {
@@ -1119,12 +1130,14 @@ class EventChatBloc extends Bloc<EventChatEvent, EventChatState> {
     // what it has.
     var unsure = false;
     _unsureSince.remove(key);
+    if (!await _untilFree(key)) return;
     while (true) {
       final on = state.reacting[key]!;
       final answer = await _ask(
         () => on
             ? _remote.react(_eventId, messageId, emoji)
             : _remote.unreact(_eventId, messageId, emoji),
+        about: key,
         what: on ? 'Chat reaction not added' : 'Chat reaction not removed',
       );
       if (answer == null) return;
@@ -1170,14 +1183,24 @@ class EventChatBloc extends Bloc<EventChatEvent, EventChatState> {
     }
   }
 
-  /// Asks the server for a change to a message. Answers the message as it then
-  /// stands, or why it wasn't made, with [_topicStates] as it was asked; or
-  /// null once the chat has closed, though it may have opened again.
+  /// Waits for the write [about] the same thing that an earlier opening of the
+  /// chat left out. Answers false once this one has closed.
+  Future<bool> _untilFree(Object about) async {
+    final opening = _opening;
+    await _out[about];
+    return !_closing && opening == _opening;
+  }
+
+  /// Asks the server for a change to a message, noted in [_out] as [about]
+  /// until it settles. Answers the message as it then stands, or why it wasn't
+  /// made, with [_topicStates] as it was asked; or null once the chat has
+  /// closed, though it may have opened again.
   Future<
     ({ChatMessage? message, EventChatException? failure, int topicStates})?
   >
   _ask(
     Future<ChatMessage> Function() request, {
+    required Object about,
     required String what,
   }) async {
     final opening = _opening;
@@ -1190,7 +1213,15 @@ class EventChatBloc extends Bloc<EventChatEvent, EventChatState> {
       if (!await _confirmed(what)) throw chatSessionNotConfirmed;
       if (ended()) return null;
       topicStates = _topicStates;
-      final answer = await request();
+      final settled = Completer<void>();
+      _out[about] = settled.future;
+      final ChatMessage answer;
+      try {
+        answer = await request();
+      } finally {
+        _out.remove(about)?.ignore();
+        settled.complete();
+      }
       if (!await _confirmed('Chat answer dropped')) {
         throw chatSessionNotConfirmed;
       }
