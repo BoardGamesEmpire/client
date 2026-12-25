@@ -650,9 +650,20 @@
   "@eventsInviteWithdrawn": {
     "description": "Banner on an event's screen once the server has taken back an invite the user sent, after they confirmed the withdraw dialog (eventsInviteWithdrawTitle). The invite leaves the Invites section."
   },
-  "eventsInviteDailyLimit": "You've reached today's limit on event invites. Try again tomorrow.",
-  "@eventsInviteDailyLimit": {
-    "description": "Banner on an event's screen when the server refused an invite because the user has sent as many event invites as their account may send in a day. A warning, not an error."
+  "eventsInviteLimit": "You can't send more event invites for now: your limit is {limit}. Try again later.",
+  "@eventsInviteLimit": {
+    "description": "Banner on an event's screen when the server refused an invite because the user has sent as many event invites as their account may for now. {limit} is how many that is. Names no period: the app doesn't know when the limit frees up. A warning, not an error.",
+    "placeholders": {
+      "limit": {
+        "type": "int",
+        "format": "decimalPattern",
+        "example": "50"
+      }
+    }
+  },
+  "eventsInviteLimitOther": "A limit on this server was reached, so the invite wasn't sent. Try again later, or ask an admin of the server.",
+  "@eventsInviteLimitOther": {
+    "description": "Banner on an event's screen when the server refused an invite because of a limit the app can't name. A warning, not an error."
   },
   "eventsInviteMembersOff": "The host has turned off invites from members.",
   "@eventsInviteMembersOff": {
@@ -3866,13 +3877,28 @@
   "@eventCreateRefusedLate": {
     "description": "Brief message over whatever page the user went to, when they left the create form while the create was on its way and the server refused it (#464). The refused event stays on this device until it is retried or discarded, so this points the user at the notice on the home screen, which opens the screen where changes that couldn't sync can be retried or discarded (#190). Must not promise that it will sync later."
   },
+  "eventCreateRefusedLateLimit": "A limit on this server was reached, so it didn't accept this event. It's saved on this device: review it from the home screen to try again or discard it.",
+  "@eventCreateRefusedLateLimit": {
+    "description": "As eventCreateRefusedLate, shown in its place when the server refused the event because a limit was reached. 'It' first is the server."
+  },
   "eventCreateRefused": "Someone you invited may not accept invites from you. Change who's invited and try again.",
   "@eventCreateRefused": {
     "description": "Error above the Create event button, under the heading Couldn't create the event, when the server refused to create the event without saying why. The likely reason is someone invited whose settings refuse invites from the person. Gives only the reason: the heading says the event wasn't created. The form stays filled in."
   },
-  "eventCreateRefusedInviteLimit": "You've reached today's limit on event invites. Remove some people, or try again tomorrow.",
+  "eventCreateRefusedInviteLimit": "You can't send that many event invites for now: your limit is {limit}. Remove some people, or try again later.",
   "@eventCreateRefusedInviteLimit": {
-    "description": "Error above the Create event button, under the heading Couldn't create the event, when the server refused to create the event because the person has used up the invites they may send to events today. Every person invited takes one, so taking some off can bring the create under the limit, and the limit resets each day. Gives only the reason: the heading says the event wasn't created. The form stays filled in."
+    "description": "Error above the Create event button, under the heading Couldn't create the event, when the server refused to create the event because it would send more event invites than the person may for now. {limit} is how many they may. Every person invited takes one, so taking some off can bring the create under the limit. Names no period: the app doesn't know when the limit frees up. Gives only the reason: the heading says the event wasn't created. The form stays filled in.",
+    "placeholders": {
+      "limit": {
+        "type": "int",
+        "format": "decimalPattern",
+        "example": "50"
+      }
+    }
+  },
+  "eventCreateRefusedLimit": "A limit on this server was reached. Try again later, or ask an admin of the server.",
+  "@eventCreateRefusedLimit": {
+    "description": "Error above the Create event button, under the heading Couldn't create the event, when the server refused to create the event because of a limit the app can't name. Gives only the reason: the heading says the event wasn't created. The form stays filled in."
   },
   "eventCreateRefusedInvitee": "{name} can't be invited. Take them off and try again.",
   "@eventCreateRefusedInvitee": {

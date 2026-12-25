@@ -15,6 +15,7 @@ import 'package:interfaces/repositories.dart';
 import 'package:interfaces/sync.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:models/domain.dart';
+import 'package:network_interface/network_interface.dart';
 import 'package:ui/ui.dart';
 import 'package:ui_tokens/ui_tokens.dart';
 
@@ -62,6 +63,15 @@ const _hidden =
     'friends and your extended network. Until you change that, only '
     'Everyone shows this entry to anyone besides your households and this '
     "server's staff.";
+
+/// The server refusing a change by a limit, as the sender parks it.
+const _overLimit = SyncParked(
+  GameCollectionRemotePermanentException(
+    'Collection add failed with status 402',
+    statusCode: 402,
+    quota: QuotaRefusal(resource: 'game_collection_count'),
+  ),
+);
 
 void main() {
   late _MockGameCollectionRepository repository;
@@ -809,6 +819,14 @@ void main() {
           const SyncParked('400'),
           "The server didn't accept Wingspan. It's saved on this device: "
               'review it from the home screen to try again or discard it.',
+          CollectionSync.refused,
+        ),
+        (
+          'refused by a limit',
+          _overLimit,
+          "A limit on this server was reached, so it didn't accept Wingspan. "
+              "It's saved on this device: review it from the home screen to "
+              'try again or discard it.',
           CollectionSync.refused,
         ),
       ]) {
@@ -1944,6 +1962,14 @@ void main() {
           "The server didn't accept everything you added for Wingspan. It's "
               'saved on this device: review it from the home screen to try '
               'again or discard it.',
+          CollectionSync.refused,
+        ),
+        (
+          'one refused by a limit',
+          const [SyncDelivered(), _overLimit, SyncDelivered()],
+          "A limit on this server was reached, so it didn't accept everything "
+              "you added for Wingspan. It's saved on this device: review it "
+              'from the home screen to try again or discard it.',
           CollectionSync.refused,
         ),
       ]) {

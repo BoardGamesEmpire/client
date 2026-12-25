@@ -1,7 +1,5 @@
 import 'package:models/domain.dart';
 
-import 'package:network_interface/src/household_invite_remote_data_source.dart'
-    show InviteQuota;
 import 'package:network_interface/src/paginated_result.dart';
 import 'package:network_interface/src/party_invite_remote_data_source.dart'
     show
@@ -111,7 +109,7 @@ final class EventInviteDraft {
 ///   `code`: for [send], [InviteRefusedException.memberInvitesOff] on a 403,
 ///   and on a 409 the user already attending or already invited; for
 ///   [revoke], [InviteRefusedException.inviteNotOutstanding] on a 409. A 402
-///   keeps its [InviteQuota].
+///   keeps its [QuotaRefusal].
 /// - [InviteTransientException]: no response, 401, 407, 408, 429, every
 ///   5xx, a 409 saying `retryable: true`, a 403 or 404 without the
 ///   envelope, and an enveloped 404 from [fetchEventInvites]: a deleted

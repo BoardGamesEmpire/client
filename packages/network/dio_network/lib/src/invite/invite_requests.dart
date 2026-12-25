@@ -3,7 +3,6 @@
 /// way (#455, #1118).
 library;
 
-import 'package:dio_network/src/network/api_error_envelope.dart';
 import 'package:dio_network/src/network/remote_failure.dart';
 import 'package:dio_network/src/network/request_guards.dart';
 import 'package:models/domain.dart';
@@ -50,16 +49,6 @@ const int maxInvitePageSize = PartyInviteRemoteDataSource.maxPageSize;
 /// envelope. 404 is apart, because it depends on the route: see
 /// [InviteFailures.rowRoute].
 const Set<int> inviteRefusalStatuses = {400, 402, 403, 409, 410};
-
-/// The limit a 402 hit, or null for any other refusal, or a 402 whose body
-/// does not say.
-InviteQuota? inviteRefusalQuota(RemoteRefusal refusal) {
-  if (refusal.status != 402) return null;
-  final resource = apiErrorField(refusal.body, 'resource');
-  final scope = apiErrorField(refusal.body, 'scope');
-  if (resource == null || scope == null) return null;
-  return InviteQuota(resource: resource, scope: scope);
-}
 
 /// How an invite source builds its failures for the shared classifier.
 ///

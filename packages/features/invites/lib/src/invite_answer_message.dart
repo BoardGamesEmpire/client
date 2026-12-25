@@ -57,7 +57,7 @@ String _refusal(
   int status,
   String? code,
   String? state,
-  InviteQuota? quota, {
+  QuotaRefusal? quota, {
   required String settled,
 }) => switch (status) {
   410 => l10n.inviteErrorExpired,
@@ -71,7 +71,8 @@ String _refusal(
   // other 402 is one the client can't place.
   402
       when context is HouseholdInviteContext &&
-          quota?.resource == 'household_member_count' =>
+          quota?.resource == QuotaRefusal.householdMembers &&
+          quota?.scope != null =>
     l10n.inviteErrorHouseholdFull,
   403 => l10n.inviteAnswerErrorNotYours,
   // The invite's own status refuses the answer: it expired, or it was

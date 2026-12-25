@@ -3,6 +3,7 @@ import 'package:dio_network/src/invite/invite_requests.dart';
 import 'package:dio_network/src/invite/party_invite_json.dart';
 import 'package:dio_network/src/network/api_error_envelope.dart';
 import 'package:dio_network/src/network/json_reads.dart';
+import 'package:dio_network/src/network/quota_refusal_reader.dart';
 import 'package:dio_network/src/network/remote_failure.dart';
 import 'package:dio_network/src/network/request_guards.dart';
 import 'package:models/domain.dart';
@@ -48,7 +49,7 @@ class PartyInviteRemoteDataSourceImpl implements PartyInviteRemoteDataSource {
         statusCode: refusal.status,
         code: apiErrorField(refusal.body, 'code'),
         state: apiErrorField(refusal.body, 'state'),
-        quota: inviteRefusalQuota(refusal),
+        quota: readQuotaRefusal(refusal),
         cause: refusal.cause,
       );
 

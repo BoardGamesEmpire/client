@@ -8,6 +8,7 @@ import 'package:interfaces/repositories.dart';
 import 'package:interfaces/sync.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:models/domain.dart';
+import 'package:network_interface/network_interface.dart';
 import 'package:observability/observability.dart';
 
 class _MockGameCollectionRepository extends Mock
@@ -481,6 +482,38 @@ void main() {
       ],
     );
   }
+
+  blocTest<AddToCollectionBloc, AddToCollectionState>(
+    'a send a limit refuses says so, with the limit (#1498)',
+    setUp: () {
+      answerAdd(() async => entry(quantity: 3));
+      answerSend(
+        () async => const SyncParked(
+          GameCollectionRemotePermanentException(
+            'Collection add failed with status 402',
+            statusCode: 402,
+            quota: QuotaRefusal(resource: 'game_collection_count'),
+          ),
+        ),
+      );
+    },
+    build: build,
+    act: (bloc) => bloc.add(
+      const AddToCollectionSubmitted(
+        platformGameId: 'pg_1',
+        medium: GameMedium.physical,
+        quantity: 3,
+      ),
+    ),
+    expect: () => [
+      const AddToCollectionState(status: AddToCollectionStatus.submitting),
+      const AddToCollectionState(
+        status: AddToCollectionStatus.added,
+        sync: CollectionSync.refused,
+        quota: QuotaRefusal(resource: 'game_collection_count'),
+      ),
+    ],
+  );
 
   blocTest<AddToCollectionBloc, AddToCollectionState>(
     'a claim that throws leaves it queued, and nothing is thrown',

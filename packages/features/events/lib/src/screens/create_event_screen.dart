@@ -214,10 +214,14 @@ class _CreateEventScreenState extends State<CreateEventScreen> {
   ///
   /// A refusal says more than the heading. Its create stays parked with its
   /// local-only event, and with the form gone no next submit will discard
-  /// them, so it sends the user to the home screen's review list (#190).
+  /// them, so it sends the user to the home screen's review list (#190). It
+  /// says when a limit refused it (#1498).
   String? _lateOutcome(CreateEventState state) => switch (state) {
     CreateEventSuccess(:final sync) => _createdMessage(_l10n, sync),
-    CreateEventRefused() => _l10n.eventCreateRefusedLate,
+    CreateEventRefused(:final quota) =>
+      quota == null
+          ? _l10n.eventCreateRefusedLate
+          : _l10n.eventCreateRefusedLateLimit,
     CreateEventFailure() => _l10n.eventCreateFailedTitle,
     CreateEventInitial() || CreateEventSubmitting() => null,
   };

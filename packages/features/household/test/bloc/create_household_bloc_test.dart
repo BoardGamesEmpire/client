@@ -8,6 +8,7 @@ import 'package:interfaces/repositories.dart';
 import 'package:interfaces/sync.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:models/domain.dart';
+import 'package:network_interface/network_interface.dart';
 
 class MockHouseholdRepository extends Mock implements HouseholdRepository {}
 
@@ -202,10 +203,36 @@ void main() {
                 delivery is SyncParked
                     ? CreateHouseholdSync.refused
                     : CreateHouseholdSync.queued,
-              ),
+              )
+              .having((s) => s.quota, 'quota', isNull),
         ],
       );
     }
+
+    blocTest<CreateHouseholdBloc, CreateHouseholdState>(
+      'a create a limit refused -> Success(refused) carrying the limit (#1498)',
+      setUp: () => stubDelivery(
+        const SyncParked(
+          HouseholdRemotePermanentException(
+            'Household create failed with status 402',
+            statusCode: 402,
+            quota: QuotaRefusal(resource: 'household_count'),
+          ),
+        ),
+      ),
+      build: build,
+      act: (bloc) => bloc.add(const CreateHouseholdSubmitted(name: 'HQ')),
+      expect: () => [
+        isA<CreateHouseholdSubmitting>(),
+        isA<CreateHouseholdSuccess>()
+            .having((s) => s.sync, 'sync', CreateHouseholdSync.refused)
+            .having(
+              (s) => s.quota,
+              'quota',
+              const QuotaRefusal(resource: 'household_count'),
+            ),
+      ],
+    );
 
     // The claim is the one thing the sender lets throw (a queue disposed with
     // its session). The household is written and queued all the same, so it

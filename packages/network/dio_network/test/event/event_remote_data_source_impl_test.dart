@@ -2255,6 +2255,36 @@ void main() {
       },
     );
 
+    test('a 402 on create carries the limit it hit (#1498)', () async {
+      final remote = answering(
+        jsonEncode({
+          'statusCode': 402,
+          'error': 'Payment Required',
+          'message': 'translated',
+          'code': 'QUOTA_EXCEEDED',
+          'resource': 'event_invite_daily_count',
+          'scope': 'User',
+          'limit': '50',
+        }),
+        status: 402,
+      );
+
+      await expectLater(
+        create(remote),
+        throwsA(
+          isA<EventCreateRefusedException>().having(
+            (e) => e.quota,
+            'quota',
+            const QuotaRefusal(
+              resource: QuotaRefusal.eventInvites,
+              scope: QuotaRefusal.scopeUser,
+              limit: 50,
+            ),
+          ),
+        ),
+      );
+    });
+
     test('a 403 without the envelope is transient', () async {
       final remote = answering(
         '<html>Blocked by corporate proxy</html>',

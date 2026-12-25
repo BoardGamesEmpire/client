@@ -188,7 +188,7 @@ class _CreateHouseholdScreenState extends State<CreateHouseholdScreen> {
   /// it was going (#464): a success as the listener says it, and a failure,
   /// whose banner went with the form, in the banner's words.
   String? _lateOutcome(CreateHouseholdState state) => switch (state) {
-    CreateHouseholdSuccess(:final sync) => _createdMessage(_l10n, sync),
+    final CreateHouseholdSuccess created => _createdMessage(_l10n, created),
     CreateHouseholdFailure() => _l10n.createHouseholdError,
     CreateHouseholdInitial() || CreateHouseholdSubmitting() => null,
   };
@@ -205,14 +205,14 @@ class _CreateHouseholdScreenState extends State<CreateHouseholdScreen> {
       return;
     }
     // A failure stays: the form draws it as a banner.
-    if (state case CreateHouseholdSuccess(:final householdId, :final sync)) {
+    if (state case final CreateHouseholdSuccess created) {
       // Deliberately a SnackBar: the next line takes this screen off the
       // stack, so an inline banner would be destroyed before it could be
       // read. The ScaffoldMessenger outlives the route. No
       // `Semantics(liveRegion:)` wrapper — SnackBar already is one
       // (`snack_bar.dart`), and nesting them makes screen readers stutter
       // (#191).
-      _messenger.say(_createdMessage(_l10n, sync));
+      _messenger.say(_createdMessage(_l10n, created));
       // Shown first, navigated second, and in that order: the messenger has
       // to receive the SnackBar while this route's context is still current.
       //
@@ -220,7 +220,7 @@ class _CreateHouseholdScreenState extends State<CreateHouseholdScreen> {
       // root route it no-opped and left the user on the spent form. Handing
       // the id upward instead means the caller decides where to go, and can
       // do it with a replace that has no such failure mode.
-      _onCreated(context, householdId);
+      _onCreated(context, created.householdId);
     }
   }
 
@@ -243,13 +243,16 @@ class _CreateHouseholdScreenState extends State<CreateHouseholdScreen> {
 /// outcome for a create that lands once the user has left (#464).
 String _createdMessage(
   HouseholdLocalizations l10n,
-  CreateHouseholdSync sync,
-) => switch (sync) {
+  CreateHouseholdSuccess created,
+) => switch (created.sync) {
   CreateHouseholdSync.synced => l10n.createHouseholdSynced,
   CreateHouseholdSync.queued => l10n.createHouseholdQueued,
   // No later sync sends it, so say where the user can retry or discard it
-  // instead (#190).
-  CreateHouseholdSync.refused => l10n.createHouseholdRefused,
+  // instead (#190), and that a limit refused it, when one did (#1498).
+  CreateHouseholdSync.refused =>
+    created.quota == null
+        ? l10n.createHouseholdRefused
+        : l10n.createHouseholdRefusedLimit,
 };
 
 class _CreateHouseholdView extends StatelessWidget {

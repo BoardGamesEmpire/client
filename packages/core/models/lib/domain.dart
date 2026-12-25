@@ -12,6 +12,7 @@ export 'src/domain/api_key/grantable_permission.dart';
 export 'src/domain/api_key/risk_level.dart';
 export 'src/domain/common/create_key.dart';
 export 'src/domain/common/language_tag_ref.dart';
+export 'src/domain/common/quota_refusal.dart';
 export 'src/domain/common/reach.dart';
 export 'src/domain/data_gateway/data_gateway.dart';
 export 'src/domain/data_gateway/data_gateway_auth_type.dart';

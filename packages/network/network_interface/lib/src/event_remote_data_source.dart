@@ -1565,18 +1565,25 @@ final class EventRemoteForbiddenException extends EventRemoteException {
 }
 
 /// The API refused this create, and the same request will be refused again: a
-/// 403 or 404 carrying its error envelope (#499).
+/// 402, 403 or 404 carrying its error envelope (#499, #1119).
 ///
-/// A missing household grant, a refused invitee, an unknown household and an
-/// unknown invitee all read this way. It is not [EventRemoteForbiddenException]
-/// or [EventRemoteNotFoundException], which are about reading events.
-final class EventCreateRefusedException extends EventRemoteException {
+/// A limit, a missing household grant, a refused invitee, an unknown household
+/// and an unknown invitee all read this way. It is not
+/// [EventRemoteForbiddenException] or [EventRemoteNotFoundException], which
+/// are about reading events.
+final class EventCreateRefusedException extends EventRemoteException
+    implements QuotaRefusedFailure {
   const EventCreateRefusedException(
     super.message, {
     super.statusCode,
     super.cause,
     this.apiMessage,
+    this.quota,
   });
+
+  /// The limit a 402 hit, or null for any other refusal (#1498).
+  @override
+  final QuotaRefusal? quota;
 
   /// The `message` of the API's error envelope, when it is a string. The
   /// server's 404 for an invitee it has no account for names their id there
@@ -1585,6 +1592,17 @@ final class EventCreateRefusedException extends EventRemoteException {
   /// The server translates it into the request's locale, so it is for
   /// finding an id it names, never for showing.
   final String? apiMessage;
+
+  /// The first of [inviteUserIds] that a 404's [apiMessage] names, or null.
+  ///
+  /// Only the API's 404 is read: the server answers an invitee it has no
+  /// account for with their id in its message. Its 403 won't say which
+  /// invitee it refused, or why.
+  String? refusedInvitee(List<String> inviteUserIds) {
+    final text = apiMessage;
+    if (statusCode != 404 || text == null) return null;
+    return inviteUserIds.where(text.contains).firstOrNull;
+  }
 }
 
 /// The API refused this write to an existing event, and the same request will

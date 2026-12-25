@@ -6,6 +6,7 @@ import 'package:household/src/bloc/create_household_state.dart';
 import 'package:interfaces/repositories.dart';
 import 'package:interfaces/sync.dart';
 import 'package:models/domain.dart';
+import 'package:network_interface/network_interface.dart';
 import 'package:observability/observability.dart';
 
 /// Drives household creation (#27/#39/#40), coordinating the local write
@@ -120,11 +121,12 @@ class CreateHouseholdBloc
             sync: CreateHouseholdSync.synced,
           ),
         );
-      case SyncParked():
+      case SyncParked(:final error):
         emit(
           CreateHouseholdSuccess(
             householdId: draft.household.id,
             sync: CreateHouseholdSync.refused,
+            quota: quotaRefusalOf(error),
           ),
         );
       case SyncNotClaimed() || SyncFailed():

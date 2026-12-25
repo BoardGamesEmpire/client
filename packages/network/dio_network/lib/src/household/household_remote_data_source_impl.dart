@@ -4,6 +4,7 @@ import 'package:dio_network/src/household/game_pool_json.dart';
 import 'package:dio_network/src/household/household_member_json.dart';
 import 'package:dio_network/src/network/api_error_envelope.dart';
 import 'package:dio_network/src/network/json_reads.dart';
+import 'package:dio_network/src/network/quota_refusal_reader.dart';
 import 'package:dio_network/src/network/read_all_pages.dart';
 import 'package:dio_network/src/network/remote_failure.dart';
 import 'package:dio_network/src/network/request_guards.dart';
@@ -571,7 +572,8 @@ final class _HouseholdFailures
   /// Any other refusal that names a code this build knows carries it, so a
   /// caller can answer it by what was refused. The code is read off the body
   /// whether or not it is the whole envelope: a coded body need not carry
-  /// `statusCode` and `error`.
+  /// `statusCode` and `error`. A refusal by a limit carries the limit
+  /// (#1498), which does take the envelope.
   @override
   HouseholdRemoteException? refused(RemoteRefusal refusal) {
     if (refusal.status == 404 && rowRoute) {
@@ -591,13 +593,15 @@ final class _HouseholdFailures
     final code = HouseholdErrorCode.fromWire(
       apiErrorField(refusal.body, 'code'),
     );
-    return code == null
+    final quota = readQuotaRefusal(refusal);
+    return code == null && quota == null
         ? null
         : HouseholdRemotePermanentException(
             refusal.message,
             statusCode: refusal.status,
             cause: refusal.cause,
             code: code,
+            quota: quota,
           );
   }
 }
