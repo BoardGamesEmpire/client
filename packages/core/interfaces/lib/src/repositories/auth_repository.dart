@@ -332,6 +332,22 @@ abstract class AuthRepository {
   /// day or more old as [ProviderLinkFailureReason.needsRecentSignIn].
   Future<void> unlinkSignInMethod(String id);
 
+  /// Changes the signed-in user's own first and last name (#1478).
+  ///
+  /// Posts what [patch] changes to `update-user`, with the same session auth
+  /// as [listSignInMethods]. Neither the display name nor the username
+  /// changes.
+  ///
+  /// The session is not read here, so [currentAuthState] keeps the old names
+  /// until the caller calls [getSession].
+  ///
+  /// Throws [AuthRateLimitedException] for a 429, with the wait the server
+  /// named, and [AuthNetworkException] when nothing answered. Any other
+  /// non-2xx is an [AuthServerException] with its `statusCode`, 401 and 403
+  /// included, whatever code its body carries. Throws [ArgumentError] for an
+  /// empty [patch], and sends nothing.
+  Future<void> updateOwnNames(OwnNamesPatch patch);
+
   /// The result of a link attempt that arrived with this page load, or null.
   ///
   /// Web only: it is present only when this browser tab left the page for a

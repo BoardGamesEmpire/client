@@ -99,6 +99,10 @@ class _FakeAuthRepository implements AuthRepository {
   Future<void> unlinkSignInMethod(String id) => throw UnimplementedError();
 
   @override
+  Future<void> updateOwnNames(OwnNamesPatch patch) =>
+      throw UnimplementedError();
+
+  @override
   ProviderLinkReturn? takeProviderLinkReturn() => null;
 
   @override

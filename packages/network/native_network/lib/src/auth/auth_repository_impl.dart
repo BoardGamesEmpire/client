@@ -947,6 +947,10 @@ class AuthRepositoryImpl implements AuthRepository, Disposable {
     );
   }
 
+  @override
+  Future<void> updateOwnNames(OwnNamesPatch patch) =>
+      postOwnNames(_dio, _identity, patch, options: _plainBody);
+
   /// Always null: a native link never leaves the app.
   @override
   ProviderLinkReturn? takeProviderLinkReturn() => null;
