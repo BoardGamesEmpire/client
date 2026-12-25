@@ -201,7 +201,7 @@ void main() {
       expect(accepted, [joined]);
       expect(
         ready(bloc).outcome,
-        InviteInboxOutcome(
+        InviteAnswerOutcome(
           action: InviteAnswer.accept,
           result: InviteAnswerResult.done,
           context: _received('i_1').context,

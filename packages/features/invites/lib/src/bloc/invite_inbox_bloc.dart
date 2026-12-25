@@ -6,6 +6,8 @@ import 'package:invites/src/bloc/invite_inbox_event.dart';
 import 'package:invites/src/bloc/invite_inbox_state.dart';
 import 'package:invites/src/bloc/invite_pages.dart';
 import 'package:invites/src/invite_answer.dart';
+import 'package:invites/src/invite_answer_outcome.dart';
+import 'package:invites/src/send_invite_answer.dart';
 import 'package:models/domain.dart';
 import 'package:network_interface/network_interface.dart';
 import 'package:observability/observability.dart';
@@ -23,21 +25,14 @@ import 'package:observability/observability.dart';
 /// An invite of a kind this app doesn't know can be declined but not
 /// accepted ([inviteAnswersFor]): an accept on it is ignored.
 ///
-/// After an accept, `onAccepted` brings what was joined onto the device. It
-/// is not awaited: the inbox has its answer, and that pass reports through
-/// its own status.
+/// The answer itself is [sendInviteAnswer]'s. After an accept, `onAccepted`
+/// brings what was joined onto the device, and after one that may have gone
+/// through, what would have been (#560). It is not awaited: the inbox has
+/// its answer, and that pass reports through its own status.
 ///
-/// It runs after an accept that may have gone through too (#560): one
-/// refused 409, one that got no answer, or one answered 2xx with a body the
-/// client can't read, since its answer may have been lost or unusable. One
-/// the server never processed, such as a throttled one or one a proxy
-/// stopped, doesn't run it: the pass reads every page of a list again. The
-/// outcome keeps its refusal or failure. The pass is safe when the user
-/// didn't join: it finds nothing new. A 409 coded as already accepted
-/// settles as a done accept instead, built from the row, since the refusal
-/// carries no acceptance. It still reads the inbox again, as any 409 does:
-/// the server dropped the row before the inbox knew, so a More read since
-/// may have skipped one. A decline never runs it.
+/// An accept refused as already accepted settles as a done one. It still
+/// reads the inbox again, as any 409 does: the server dropped the row before
+/// the inbox knew, so a More read since may have skipped one.
 class InviteInboxBloc extends Bloc<InviteInboxEvent, InviteInboxState> {
   InviteInboxBloc({
     required this._remote,
@@ -67,7 +62,7 @@ class InviteInboxBloc extends Bloc<InviteInboxEvent, InviteInboxState> {
 
   late final InvitePages<PartyInvite> _pages;
   final Set<String> _busy = {};
-  InviteInboxOutcome? _outcome;
+  InviteAnswerOutcome? _outcome;
 
   Future<void> _load(Emitter<InviteInboxState> emit) async {
     if (_pages.rows == null) emit(const InviteInboxLoading());
@@ -105,45 +100,19 @@ class InviteInboxBloc extends Bloc<InviteInboxEvent, InviteInboxState> {
     _emitReady(emit);
     final more = _pages.moreMark;
 
-    InviteAcceptance? accepted;
-    InviteAnswerResult result;
-    Object? failure;
-    var settledUnseen = false;
-    try {
-      switch (event.action) {
-        case InviteAnswer.accept:
-          accepted = await _remote.accept(id);
-        case InviteAnswer.decline:
-          await _remote.decline(id, context: row.context);
-      }
-      result = InviteAnswerResult.done;
-    } on InviteRefusedException catch (error) {
-      final settled =
-          event.action == InviteAnswer.accept && _alreadyAccepted(error)
-          ? _acceptanceOf(row)
-          : null;
-      if (settled != null) {
-        accepted = settled;
-        result = InviteAnswerResult.done;
-        settledUnseen = true;
-      } else {
-        result = InviteAnswerResult.refused;
-        failure = error;
-      }
-    } on Object catch (error, stackTrace) {
-      _logger.warn(
-        'Invite ${event.action.name} failed',
-        error: error,
-        stackTrace: stackTrace,
-      );
-      result = InviteAnswerResult.failed;
-      failure = error;
-    }
+    final sent = await sendInviteAnswer(
+      remote: _remote,
+      invite: row,
+      answer: event.action,
+      logger: _logger,
+    );
+    final outcome = sent.outcome;
 
     // Not one the server had already accepted (#976): that may have been
     // counted on the device that accepted it. Where that was this one, and the
     // answer was lost, it goes uncounted rather than risk counting it twice.
-    if (accepted case final JoinedHousehold joined when !settledUnseen) {
+    if (outcome.accepted case final JoinedHousehold joined
+        when !sent.alreadyAccepted) {
       _analytics.record(
         () => HouseholdInviteAccepted(role: _joinedAs(joined, row)),
       );
@@ -155,41 +124,28 @@ class InviteInboxBloc extends Bloc<InviteInboxEvent, InviteInboxState> {
     // read again below, which drops it if the server no longer lists it, as
     // when an event was deleted after the inbox was read.
     final rows = _pages.rows;
-    if (rows != null && result == InviteAnswerResult.done) {
+    if (rows != null && outcome.result == InviteAnswerResult.done) {
       _pages.rows = [
         for (final invite in rows)
           if (invite.id != id) invite,
       ];
     }
-    _outcome = InviteInboxOutcome(
-      action: event.action,
-      result: result,
-      context: row.context,
-      accepted: accepted,
-      error: failure,
-    );
+    _outcome = outcome;
     _emitReady(emit);
 
     final onAccepted = _onAccepted;
-    final joined =
-        accepted ??
-        (event.action == InviteAnswer.accept && _mayHaveGoneThrough(failure)
-            ? _acceptanceOf(row)
-            : null);
+    final joined = sent.joined;
     if (joined != null && onAccepted != null) {
       unawaited(onAccepted(joined));
     }
 
-    // An invite already accepted left the server's inbox at some earlier
-    // point the inbox never saw, so any More since may have skipped a row.
-    final outOfDate =
-        settledUnseen ||
-        failure is InviteRefusedException &&
-            const {404, 409, 410}.contains(failure.statusCode);
     // An answered invite leaves the server's inbox too, so a More out
     // meanwhile may have skipped a row.
-    final skipped = result == InviteAnswerResult.done && _pages.moreSince(more);
-    if ((_pages.reading || outOfDate || skipped) && !isClosed) {
+    final skipped =
+        outcome.result == InviteAnswerResult.done && _pages.moreSince(more);
+    // An invite already accepted left the server's inbox at some earlier
+    // point the inbox never saw, so any More since may have skipped a row.
+    if ((_pages.reading || sent.outOfDate || skipped) && !isClosed) {
       add(const InviteInboxLoadRequested());
     }
   }
@@ -201,51 +157,6 @@ class InviteInboxBloc extends Bloc<InviteInboxEvent, InviteInboxState> {
       if (context case HouseholdInviteContext(:final role?)) return role;
     }
     return HouseholdRole.unknown;
-  }
-
-  /// A 409 saying the invite is no longer outstanding because it was
-  /// accepted.
-  static bool _alreadyAccepted(InviteRefusedException error) =>
-      error.statusCode == 409 &&
-      error.code == InviteRefusedException.inviteNotOutstanding &&
-      error.state == 'Accepted';
-
-  /// Whether an accept that ended in [failure] may have created the
-  /// membership: any 409, no answer from the server, a 5xx, or a 2xx whose
-  /// body couldn't be read. A refused session, a throttle and an answer from
-  /// something in front of the API each say the accept was not processed.
-  static bool _mayHaveGoneThrough(Object? failure) => switch (failure) {
-    InviteRefusedException(:final statusCode) => statusCode == 409,
-    InviteTransientException(:final statusCode) => switch (remoteFailureKind(
-      statusCode: statusCode,
-      transient: true,
-    )) {
-      RemoteFailureKind.sessionRejected ||
-      RemoteFailureKind.throttled ||
-      RemoteFailureKind.notTheApi ||
-      RemoteFailureKind.refused => false,
-      RemoteFailureKind.noAnswer ||
-      RemoteFailureKind.serverError ||
-      RemoteFailureKind.retryableConflict ||
-      RemoteFailureKind.unreadableSuccess => true,
-    },
-    InvitePermanentException(:final statusCode?) =>
-      statusCode >= 200 && statusCode < 300,
-    _ => false,
-  };
-
-  /// What accepting [row] joins, from the row alone, with the invite as an
-  /// accept leaves it. Null when the row doesn't say.
-  static InviteAcceptance? _acceptanceOf(PartyInvite row) {
-    final invite = row.copyWith(status: HouseholdInviteStatus.accepted);
-    return switch (row.context) {
-      HouseholdInviteContext(:final householdId?) => JoinedHousehold(
-        invite,
-        householdId,
-      ),
-      EventInviteContext(:final eventId) => JoinedEvent(invite, eventId),
-      _ => null,
-    };
   }
 
   void _onOutcomeDismissed(

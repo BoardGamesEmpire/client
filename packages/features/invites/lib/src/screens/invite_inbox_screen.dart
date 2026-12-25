@@ -8,10 +8,11 @@ import 'package:invites/src/bloc/invite_inbox_bloc.dart';
 import 'package:invites/src/bloc/invite_inbox_event.dart';
 import 'package:invites/src/bloc/invite_inbox_state.dart';
 import 'package:invites/src/invite_answer.dart';
-import 'package:invites/src/invite_answer_message.dart';
+import 'package:invites/src/invite_answer_outcome.dart';
 import 'package:invites/src/invite_context_name.dart';
 import 'package:invites/src/invite_role_label.dart';
 import 'package:invites/src/invites/invite_expiry_line.dart';
+import 'package:invites/src/widgets/confirm_invite_decline.dart';
 import 'package:invites/src/widgets/invite_busy_indicator.dart';
 import 'package:models/domain.dart';
 import 'package:network_interface/network_interface.dart';
@@ -257,35 +258,14 @@ class _InboxRow extends StatelessWidget {
   /// Declining asks first: it cannot be taken back, and joining later takes
   /// a new invite. Accepting does not ask: it is what the invite is for.
   Future<void> _decline(BuildContext context) async {
-    final l10n = InvitesLocalizations.of(context);
     // Read before the dialog opens: a reload meanwhile can take this row,
     // and its context, off the screen.
     final bloc = context.read<InviteInboxBloc>();
-    final title = l10n.inviteInboxDeclineConfirmTitle;
-    final confirmed = await showBgeDialog<bool>(
+    final confirmed = await confirmInviteDecline(
       context,
-      semanticLabel: title,
-      builder: (dialogContext) => AlertDialog(
-        semanticLabel: title,
-        title: Text(title),
-        content: Text(l10n.inviteInboxDeclineConfirmBody),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(false),
-            child: Text(l10n.inviteCancel),
-          ),
-          TextButton(
-            key: InviteInboxScreen.declineConfirmKey,
-            style: TextButton.styleFrom(
-              foregroundColor: Theme.of(dialogContext).colorScheme.error,
-            ),
-            onPressed: () => Navigator.of(dialogContext).pop(true),
-            child: Text(l10n.inviteInboxDecline),
-          ),
-        ],
-      ),
+      confirmKey: InviteInboxScreen.declineConfirmKey,
     );
-    if ((confirmed ?? false) && !bloc.isClosed) {
+    if (confirmed && !bloc.isClosed) {
       bloc.add(InviteInboxAnswerRequested(InviteAnswer.decline, invite.id));
     }
   }
@@ -399,7 +379,7 @@ class _OutcomeBanner extends StatelessWidget {
     this.onOpenEvent,
   });
 
-  final InviteInboxOutcome outcome;
+  final InviteAnswerOutcome outcome;
   final FocusNode dismissFocus;
   final VoidCallback onDismiss;
   final void Function(BuildContext context, String householdId)?
@@ -409,45 +389,14 @@ class _OutcomeBanner extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = InvitesLocalizations.of(context);
-    final name = inviteContextName(l10n, outcome.context);
     final accepted = outcome.accepted;
     final openHousehold = onOpenHousehold;
     final openEvent = onOpenEvent;
 
-    final (tone, message) = switch (outcome.result) {
-      InviteAnswerResult.done => (
-        BgeBannerTone.success,
-        switch (accepted) {
-          JoinedHousehold() => l10n.inviteInboxJoined(name),
-          JoinedEvent() => l10n.inviteInboxAttending(name),
-          // A decline: an accept that was done always says what it joined.
-          null => l10n.inviteInboxDeclined,
-        },
-      ),
-      InviteAnswerResult.refused => (
-        BgeBannerTone.warning,
-        inviteAnswerMessage(
-          l10n,
-          outcome.action,
-          outcome.error ?? outcome,
-          context: outcome.context,
-        ),
-      ),
-      InviteAnswerResult.failed => (
-        BgeBannerTone.error,
-        inviteAnswerMessage(
-          l10n,
-          outcome.action,
-          outcome.error ?? outcome,
-          context: outcome.context,
-        ),
-      ),
-    };
-
     return BgeInlineBanner(
       key: InviteInboxScreen.outcomeKey,
-      tone: tone,
-      message: message,
+      tone: inviteAnswerOutcomeTone(outcome.result),
+      message: inviteAnswerOutcomeMessage(l10n, outcome),
       action: Wrap(
         // The banner puts its action at the end edge. Once the two buttons
         // no longer fit on one line, this keeps the second one there too.
