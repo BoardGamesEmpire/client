@@ -141,6 +141,33 @@ class FakeAuthRepository implements AuthRepository {
   @override
   Future<void> unlinkSignInMethod(String id) => throw UnimplementedError();
 
+  /// Each change [updateOwnNames] was given.
+  final List<OwnNamesPatch> namePatches = [];
+
+  /// When non-null, [updateOwnNames] throws it and stores nothing.
+  Exception? updateNamesError;
+
+  /// Stores the names as the server does: [currentAuthState] keeps the old
+  /// ones until the next [getSession].
+  @override
+  Future<void> updateOwnNames(OwnNamesPatch patch) async {
+    namePatches.add(patch);
+    if (updateNamesError case final error?) throw error;
+    String? stored(SettingValue<String>? change, String? old) =>
+        switch (change) {
+          null => old,
+          SettingSet(:final value) => value,
+          SettingClear() => null,
+        };
+    final session = _session!;
+    _session = session.copyWith(
+      user: session.user.copyWith(
+        firstName: stored(patch.firstName, session.user.firstName),
+        lastName: stored(patch.lastName, session.user.lastName),
+      ),
+    );
+  }
+
   @override
   ProviderLinkReturn? takeProviderLinkReturn() => null;
 

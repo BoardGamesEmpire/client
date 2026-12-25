@@ -20,6 +20,7 @@ import 'package:dio_network/dio_network.dart'
         linkProviderPath,
         listSignInMethodsPath,
         mapAuthDioException,
+        postOwnNames,
         postSignIn,
         postSignUp,
         rateLimitedFrom,
@@ -1543,6 +1544,11 @@ class WebAuthRepositoryImpl implements AuthRepository, Disposable {
       context: 'unlinking a sign-in method',
     );
   }
+
+  /// `update-user`, which the cookie authenticates (#1478).
+  @override
+  Future<void> updateOwnNames(OwnNamesPatch patch) =>
+      postOwnNames(_dio, _identity, patch, options: _plainBody);
 
   /// How the link this page load came back from ended, once (#582).
   ///
