@@ -54,11 +54,13 @@ class PartyInviteRemoteDataSourceImpl implements PartyInviteRemoteDataSource {
 
   @override
   Future<PaginatedResult<PartyInvite>> fetchInbox({
+    PartyInviteKind? kind,
     int page = 1,
     int limit = PartyInviteRemoteDataSource.defaultPageSize,
   }) => _fetchPage(
     '/api/invites',
     action: 'Invite inbox',
+    kind: kind,
     page: page,
     limit: limit,
   );
@@ -82,8 +84,14 @@ class PartyInviteRemoteDataSourceImpl implements PartyInviteRemoteDataSource {
     required int page,
     required int limit,
     HouseholdInviteStatus? status,
+    PartyInviteKind? kind,
   }) async {
-    final query = invitePageQuery(page: page, limit: limit, status: status);
+    final query = invitePageQuery(
+      page: page,
+      limit: limit,
+      status: status,
+      kind: kind,
+    );
     return sendForParsed(
       () => _dio.get<String>(path, options: _plainBody, queryParameters: query),
       action: action,

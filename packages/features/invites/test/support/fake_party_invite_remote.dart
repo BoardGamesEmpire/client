@@ -30,10 +30,15 @@ class FakePartyInviteRemote implements PartyInviteRemoteDataSource {
 
   @override
   Future<PaginatedResult<PartyInvite>> fetchInbox({
+    PartyInviteKind? kind,
     int page = 1,
     int limit = PartyInviteRemoteDataSource.defaultPageSize,
   }) {
-    calls.add('fetchInbox($page, $limit)');
+    calls.add(
+      kind == null
+          ? 'fetchInbox($page, $limit)'
+          : 'fetchInbox($page, $limit, ${kind.name})',
+    );
     return _run(onFetchInbox, 'fetchInbox')(page, limit);
   }
 
