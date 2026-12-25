@@ -438,6 +438,20 @@
       }
     }
   },
+  "addToCollectionRefusedLimit": "{changes, plural, =1{A limit on this server was reached, so it didn't accept {title}. It's saved on this device: review it from the home screen to try again or discard it.} other{A limit on this server was reached, so it didn't accept everything you added for {title}. It's saved on this device: review it from the home screen to try again or discard it.}}",
+  "@addToCollectionRefusedLimit": {
+    "description": "As addToCollectionRefused, shown in its place when the server refused the add, or one of its changes, because a limit was reached. 'It' first is the server.",
+    "placeholders": {
+      "title": {
+        "type": "String",
+        "example": "Wingspan"
+      },
+      "changes": {
+        "type": "int",
+        "example": "3"
+      }
+    }
+  },
   "addToCollectionAdded": "Added {title} to your collection.",
   "@addToCollectionAdded": {
     "description": "Shown briefly on the game's screen after the add sheet closes with the game added, every copy of it, and confirmed by the server. For a game the user owned already, addToCollectionCopiesAdded is shown instead.",

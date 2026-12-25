@@ -47,7 +47,8 @@ import 'package:observability/observability.dart';
 /// a rating or comment on a game already owned (#1134). The bloc sends them at
 /// once, in the order they were queued ([SendQueuedOps.sendEachNow]), as every
 /// write that queues one does. [AddToCollectionState.sync] is the worst of
-/// their outcomes, and [AddToCollectionState.changes] how many there were.
+/// their outcomes, [AddToCollectionState.quota] the limit that refused one, if
+/// one did, and [AddToCollectionState.changes] how many there were.
 /// [AddToCollectionState.copiesAdded] says whether they added the game or only
 /// copies of it, going by what was queued: the repository decides that over
 /// the entry as stored, which the one shown may be older than.
@@ -221,7 +222,7 @@ class AddToCollectionBloc
 
     // From here the entry is written and queued, so every outcome is an add;
     // only `sync` varies.
-    final sync = await _sender.sendEachNow(
+    final (:sync, :quota) = await _sender.sendEachNow(
       added.queued,
       onClaimFailed: (error, stackTrace) => _logger.error(
         'Could not claim the queued add; left queued',
@@ -245,6 +246,7 @@ class AddToCollectionBloc
       state.withStatus(
         AddToCollectionStatus.added,
         sync: sync,
+        quota: quota,
         changes: added.queued.length,
         copiesAdded: copiesAdded,
       ),

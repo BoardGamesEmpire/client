@@ -173,6 +173,10 @@
   "@createHouseholdRefused": {
     "description": "Confirmation shown when the household was created locally but the server refused it, so it will not sync on its own (#190). Points the user at the notice on the home screen, which opens the screen where changes that couldn't sync can be retried or discarded. Must not promise that it will sync later. Also shown when the user left the create form while the create was in flight, over whatever page they went to (#464)."
   },
+  "createHouseholdRefusedLimit": "A limit on this server was reached, so it didn't accept this household. It's saved on this device: review it from the home screen to try again or discard it.",
+  "@createHouseholdRefusedLimit": {
+    "description": "As createHouseholdRefused, shown in its place when the server refused the household because a limit was reached. 'It' first is the server."
+  },
   "createHouseholdError": "Something went wrong creating your household. Please try again.",
   "@createHouseholdError": {
     "description": "Error shown when the household could not be created locally. Also a SnackBar over whatever page the user went to, when they left the create form while the create was in flight and it then failed (#464)."

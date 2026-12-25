@@ -554,7 +554,7 @@ class CollectionEntryBloc
       return emit(state.withAction(CollectionEntryAction.removed));
     }
 
-    final sync = await _sender.sendEachNow(
+    final (:sync, quota: _) = await _sender.sendEachNow(
       removed,
       onClaimFailed: (error, stackTrace) => _logger.error(
         'Could not claim the queued removal; left queued',

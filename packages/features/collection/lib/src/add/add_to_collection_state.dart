@@ -34,6 +34,7 @@ final class AddToCollectionState extends Equatable {
     this.held,
     this.status = AddToCollectionStatus.editing,
     this.sync,
+    this.quota,
     this.changes = 1,
     this.copiesAdded,
   });
@@ -64,6 +65,10 @@ final class AddToCollectionState extends Equatable {
   /// [AddToCollectionStatus.added].
   final CollectionSync? sync;
 
+  /// The limit that refused one of the add's sends, or null when none did
+  /// (#1498). Set with [AddToCollectionStatus.added].
+  final QuotaRefusal? quota;
+
   /// How many changes the add queued, each with a send of its own (#1134), set
   /// with [AddToCollectionStatus.added]. With more than one, [sync] may be
   /// true of some and not of the rest.
@@ -74,10 +79,12 @@ final class AddToCollectionState extends Equatable {
   final int? copiesAdded;
 
   /// This state at [next], keeping the choice and what is owned. [sync],
-  /// [changes] and [copiesAdded] go with [AddToCollectionStatus.added].
+  /// [quota], [changes] and [copiesAdded] go with
+  /// [AddToCollectionStatus.added].
   AddToCollectionState withStatus(
     AddToCollectionStatus next, {
     CollectionSync? sync,
+    QuotaRefusal? quota,
     int changes = 1,
     int? copiesAdded,
   }) => AddToCollectionState(
@@ -87,6 +94,7 @@ final class AddToCollectionState extends Equatable {
     held: held,
     status: next,
     sync: sync,
+    quota: quota,
     changes: changes,
     copiesAdded: copiesAdded,
   );
@@ -114,6 +122,7 @@ final class AddToCollectionState extends Equatable {
     held,
     status,
     sync,
+    quota,
     changes,
     copiesAdded,
   ];
