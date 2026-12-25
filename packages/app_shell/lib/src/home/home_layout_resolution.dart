@@ -1,14 +1,16 @@
 import 'package:app_shell/src/home/home_section_access.dart';
+import 'package:app_shell/src/home/home_section_ids.dart';
 import 'package:models/domain.dart';
 
 // How a user's saved Home layout becomes the page and the Customize screen's
 // rows (#1369).
 //
-// [known] is every section id this app can build, in the default order.
-// [access] says which this session may draw: a section the user may not
-// read, or one whose plugin is off, is known but not drawable. A saved
-// layout may also name ids that aren't known at all, from a newer build or a
-// removed plugin. Those are kept and not drawn, so they survive a round trip.
+// [known] is every built-in section id this app can build, in the default
+// order. [access] says which entries this session may draw: a section the user
+// may not read, or one whose plugin is off, is known but not drawable. A saved
+// layout also names the shelves the user added (#1481), which are never known
+// and draw by what they show. It may name ids from a newer build or a removed
+// plugin. Those are kept and not drawn, so they survive a round trip.
 
 /// The entries Home draws, in order, each with its settings.
 ///
@@ -33,16 +35,21 @@ List<HomeLayoutEntry> homePageEntries({
 
 /// Whether the user has hidden every section they could see.
 ///
-/// False with no saved layout, and false when [access] draws nothing, where
-/// Home's welcome line says more than "you hid everything" would.
+/// False with no saved layout, and false when nothing [access] draws was
+/// hidden, where Home's welcome line says more than "you hid everything"
+/// would.
 bool homeEverySectionHidden({
   required HomeLayout? saved,
   required List<String> known,
   required HomeSectionAccess access,
 }) =>
     saved != null &&
-    !access.isEmpty &&
-    homePageEntries(saved: saved, known: known, access: access).isEmpty;
+    homePageEntries(saved: saved, known: known, access: access).isEmpty &&
+    homeEditorEntries(
+      saved: saved,
+      known: known,
+      access: access,
+    ).any((entry) => entry.hidden && access.draws(entry));
 
 /// The entries the Customize screen starts from.
 ///
@@ -136,3 +143,14 @@ List<HomeLayoutEntry> removeHomeEntry(
   for (final entry in entries)
     if (entry.id != id) entry,
 ];
+
+/// How many shelves [entries] hold that the user added, hidden ones included
+/// (#1481).
+int homeAddedShelfCount(List<HomeLayoutEntry> entries) =>
+    entries.where((entry) => HomeSectionIds.isAddedShelf(entry.id)).length;
+
+/// [entries] with [shelf] at the end.
+List<HomeLayoutEntry> addHomeShelf(
+  List<HomeLayoutEntry> entries,
+  HomeLayoutEntry shelf,
+) => [...entries, shelf];

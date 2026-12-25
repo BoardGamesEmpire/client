@@ -272,6 +272,191 @@ void main() {
     });
   });
 
+  group('added shelves (#1481)', () {
+    const households = '{"shows":"households_random"}';
+    const server = '{"shows":"server_random"}';
+    const shelf = HomeLayoutEntry('core.shelf_a', settings: households);
+    final access = HomeSectionAccess(
+      _known.toSet(),
+      shelfSources: const {HomeShelfSource.householdsRandom},
+    );
+
+    test('one whose source may be read is drawn where it was put', () {
+      final saved = _layout(const [HomeLayoutEntry(_stats), shelf]);
+
+      expect(access.draws(shelf), isTrue);
+      expect(
+        _ids(homePageEntries(saved: saved, known: _known, access: access)),
+        [_stats, 'core.shelf_a', _events, _newest, _toPlay],
+      );
+    });
+
+    for (final (why, settings) in [
+      ('unknown', '{"shows":"wishlist"}'),
+      ('missing', '{"count":5}'),
+      ('not one the session may read', server),
+      ('unreadable', 'nope'),
+    ]) {
+      test('one whose source is $why is kept and not drawn', () {
+        final entry = HomeLayoutEntry('core.shelf_a', settings: settings);
+        final saved = _layout([entry]);
+
+        expect(access.draws(entry), isFalse);
+        expect(
+          _ids(homePageEntries(saved: saved, known: _known, access: access)),
+          _known,
+        );
+        expect(
+          homeEditorEntries(saved: saved, known: _known, access: access),
+          contains(entry),
+        );
+      });
+    }
+
+    test('one with no settings is not drawn', () {
+      expect(access.draws(const HomeLayoutEntry('core.shelf_a')), isFalse);
+    });
+
+    test("a section that isn't an added shelf isn't drawn for its "
+        'settings', () {
+      expect(
+        access.draws(const HomeLayoutEntry(_plugin, settings: households)),
+        isFalse,
+      );
+    });
+
+    test('access is equal by its sources too', () {
+      final a = HomeSectionAccess(
+        _known.toSet(),
+        shelfSources: const {HomeShelfSource.householdsRandom},
+      );
+
+      expect(a, access);
+      expect(a.hashCode, access.hashCode);
+      expect(a, isNot(_all));
+    });
+
+    test('there is something to draw with a source to add a shelf of', () {
+      expect(
+        const HomeSectionAccess(
+          {},
+          shelfSources: {HomeShelfSource.householdsRandom},
+        ).isEmpty,
+        isFalse,
+      );
+    });
+
+    test('the count takes in hidden ones, and no other section', () {
+      expect(
+        homeAddedShelfCount(const [
+          HomeLayoutEntry(_stats),
+          HomeLayoutEntry(_plugin),
+          shelf,
+          HomeLayoutEntry('core.shelf_b', hidden: true),
+        ]),
+        2,
+      );
+      expect(homeAddedShelfCount(const []), 0);
+    });
+
+    test('a shelf is added at the end', () {
+      const entries = [HomeLayoutEntry(_stats), HomeLayoutEntry(_events)];
+
+      expect(addHomeShelf(entries, shelf), [...entries, shelf]);
+      expect(entries, hasLength(2));
+    });
+
+    test('a layout holding more than a user may add draws them all', () {
+      final saved = _layout([
+        for (var n = 0; n < 12; n++)
+          HomeLayoutEntry('core.shelf_$n', settings: households),
+      ]);
+
+      expect(
+        _ids(homePageEntries(saved: saved, known: _known, access: access))
+            .where(HomeSectionIds.isAddedShelf),
+        hasLength(12),
+      );
+    });
+
+    test('a removed one does not come back', () {
+      final entries = homeEditorEntries(
+        saved: _layout(const [HomeLayoutEntry(_stats), shelf]),
+        known: _known,
+        access: access,
+      );
+      final written = HomeLayout(removeHomeEntry(entries, 'core.shelf_a'));
+
+      expect(
+        _ids(homePageEntries(saved: written, known: _known, access: access)),
+        isNot(contains('core.shelf_a')),
+      );
+      expect(
+        _ids(homeEditorEntries(saved: written, known: _known, access: access)),
+        isNot(contains('core.shelf_a')),
+      );
+    });
+
+    group('every section hidden', () {
+      bool hidden(List<HomeLayoutEntry> entries, HomeSectionAccess access) =>
+          homeEverySectionHidden(
+            saved: _layout(entries),
+            known: _known,
+            access: access,
+          );
+      final builtInHidden = [
+        for (final id in _known) HomeLayoutEntry(id, hidden: true),
+      ];
+      const shelvesOnly = HomeSectionAccess(
+        {},
+        shelfSources: {HomeShelfSource.householdsRandom},
+      );
+
+      test('counts added shelves with the built-in sections', () {
+        expect(
+          hidden([...builtInHidden, shelf.copyWith(hidden: true)], access),
+          isTrue,
+        );
+        expect(hidden([...builtInHidden, shelf], access), isFalse);
+      });
+
+      test('true over a hidden shelf that is all there is to draw', () {
+        expect(hidden([shelf.copyWith(hidden: true)], shelvesOnly), isTrue);
+      });
+
+      test('false when the layout holds nothing drawable that was hidden', () {
+        expect(
+          hidden(const [HomeLayoutEntry(_plugin)], shelvesOnly),
+          isFalse,
+        );
+        expect(
+          hidden(
+            const [HomeLayoutEntry(_plugin, hidden: true)],
+            shelvesOnly,
+          ),
+          isFalse,
+        );
+        expect(hidden(const [], shelvesOnly), isFalse);
+      });
+
+      test('false over a hidden shelf that may not be read', () {
+        expect(
+          hidden(
+            const [
+              HomeLayoutEntry(
+                'core.shelf_a',
+                hidden: true,
+                settings: server,
+              ),
+            ],
+            shelvesOnly,
+          ),
+          isFalse,
+        );
+      });
+    });
+  });
+
   group('homeEditorEntries (#1369)', () {
     test('no saved layout gives the available known ids, shown', () {
       expect(
