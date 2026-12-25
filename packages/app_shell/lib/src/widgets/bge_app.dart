@@ -3091,6 +3091,14 @@ class _BgeAppState extends State<BgeApp> {
     _ => null,
   };
 
+  /// Whether a Home section has settings on the Customize screen (#1480): the
+  /// shelves of games do, how many they show.
+  static bool _homeSectionHasSettings(HomeLayoutEntry entry) =>
+      switch (entry.id) {
+        HomeSectionIds.newestGames || HomeSectionIds.somethingToPlay => true,
+        _ => false,
+      };
+
   /// Opens one game from a catalog screen (#42). A push, so leaving the
   /// detail returns to the list or the search the user came from.
   static void _openGame(BuildContext context, String gameId) =>
@@ -4960,6 +4968,11 @@ class _BgeAppState extends State<BgeApp> {
       known: HomeSectionIds.defaultOrder,
       access: _homeSectionAccess(container),
       labelOf: _homeSectionLabel,
+      hasSettings: _homeSectionHasSettings,
+      openSettings: (context, entry) => showShelfForm(
+        context,
+        settings: HomeShelfSettings.parse(entry.settings),
+      ),
     );
   }
 

@@ -13,7 +13,7 @@ import 'package:ui/ui.dart';
 import 'package:ui_tokens/ui_tokens.dart';
 
 /// A button on one of [HomeCustomizeScreen]'s rows.
-enum HomeCustomizeButton { moveUp, moveDown, hide, add, remove }
+enum HomeCustomizeButton { moveUp, moveDown, hide, add, remove, settings }
 
 /// Where the user chooses and arranges Home's sections (#1369).
 ///
@@ -21,6 +21,11 @@ enum HomeCustomizeButton { moveUp, moveDown, hide, add, remove }
 /// order, each with Move up, Move down and Hide; the ones the user hid, each
 /// with Add; and saved ones this app can't draw, each with Remove. "Use the
 /// default" deletes the user's layout.
+///
+/// A shown or hidden section with something to set also has Settings (#1480),
+/// which opens a form ([openSettings]). The form only answers; this screen
+/// saves the answer, over the entry as it stands by then, not as it stood
+/// when the form opened, since another writer may have changed it meanwhile.
 ///
 /// Nothing is offered until [repository] has said what is stored, so nothing
 /// is written over a layout the screen hasn't read, and nothing is written
@@ -41,6 +46,8 @@ class HomeCustomizeScreen extends StatefulWidget {
     required this.known,
     required this.access,
     required this.labelOf,
+    required this.hasSettings,
+    required this.openSettings,
     super.key,
   });
 
@@ -55,6 +62,18 @@ class HomeCustomizeScreen extends StatefulWidget {
 
   /// The section's name, or null for one this app doesn't know.
   final String? Function(BuildContext context, HomeLayoutEntry entry) labelOf;
+
+  /// Whether an entry has settings to edit. Not asked for one [access]
+  /// doesn't draw, which offers none.
+  final bool Function(HomeLayoutEntry entry) hasSettings;
+
+  /// Opens an entry's settings over the screen. Gives the ones to save, or
+  /// null when it was dismissed.
+  final Future<HomeShelfSettings?> Function(
+    BuildContext context,
+    HomeLayoutEntry entry,
+  )
+  openSettings;
 
   /// Key on the row for the section [id].
   static Key rowKey(String id) => ValueKey('home_customize.row.$id');
@@ -125,6 +144,9 @@ class _HomeCustomizeScreenState extends State<HomeCustomizeScreen> {
   /// Bumped on each new repository, so that the last one's writes and words
   /// change nothing here.
   int _generation = 0;
+
+  /// Whether a section's settings are open over the screen.
+  bool _settingsOpen = false;
 
   String _status = '';
   int _statusToken = 0;
@@ -389,6 +411,53 @@ class _HomeCustomizeScreenState extends State<HomeCustomizeScreen> {
     );
   }
 
+  Future<void> _editSettings(HomeLayoutEntry opened) async {
+    // A second press before the first one's form is up.
+    if (_settingsOpen) return;
+    final generation = _generation;
+    // Emptied, or a screen reader hears the last action's word again as the
+    // screen comes back from under the form.
+    setState(() {
+      _statusToken++;
+      _status = '';
+    });
+    final HomeShelfSettings? chosen;
+    _settingsOpen = true;
+    try {
+      chosen = await widget.openSettings(context, opened);
+    } finally {
+      _settingsOpen = false;
+    }
+    if (!mounted || generation != _generation || _readFailed) return;
+
+    final button = (opened.id, HomeCustomizeButton.settings);
+    if (!_offered().contains(button)) {
+      // The section went while its form was open.
+      if (chosen != null) {
+        _say(ShellLocalizations.of(context).homeCustomizeNotSaved);
+      }
+      _afterRowsChange(button);
+      return;
+    }
+    _focusAfterFrame(() => _node(opened.id, HomeCustomizeButton.settings));
+    if (chosen == null) return;
+    final entry = _entries.firstWhere((entry) => entry.id == opened.id);
+    if (chosen != HomeShelfSettings.parse(entry.settings)) {
+      _change(
+        setHomeEntrySettings(
+          _entries,
+          entry.id,
+          chosen.writeOver(entry.settings),
+        ),
+      );
+    }
+    _say(
+      ShellLocalizations.of(
+        context,
+      ).homeCustomizeSettingsSaved(_name(context, entry), chosen.count),
+    );
+  }
+
   void _useDefault() {
     final l10n = ShellLocalizations.of(context);
     _focusAfterFrame(() => _useDefaultNode);
@@ -458,12 +527,15 @@ class _HomeCustomizeScreenState extends State<HomeCustomizeScreen> {
     for (final entry in _entries)
       if (!widget.access.draws(entry))
         (entry.id, HomeCustomizeButton.remove)
-      else if (entry.hidden)
-        (entry.id, HomeCustomizeButton.add)
       else ...[
-        (entry.id, HomeCustomizeButton.moveUp),
-        (entry.id, HomeCustomizeButton.moveDown),
-        (entry.id, HomeCustomizeButton.hide),
+        if (entry.hidden)
+          (entry.id, HomeCustomizeButton.add)
+        else ...[
+          (entry.id, HomeCustomizeButton.moveUp),
+          (entry.id, HomeCustomizeButton.moveDown),
+          (entry.id, HomeCustomizeButton.hide),
+        ],
+        if (widget.hasSettings(entry)) (entry.id, HomeCustomizeButton.settings),
       ],
   };
 
@@ -589,6 +661,17 @@ class _HomeCustomizeScreenState extends State<HomeCustomizeScreen> {
       ];
     }
 
+    _RowButton settingsButton(HomeLayoutEntry entry, String name) => _RowButton(
+      key: HomeCustomizeScreen.buttonKey(
+        entry.id,
+        HomeCustomizeButton.settings,
+      ),
+      focusNode: _node(entry.id, HomeCustomizeButton.settings),
+      icon: Icons.tune,
+      label: l10n.homeCustomizeSettings(name),
+      onPressed: () => unawaited(_editSettings(entry)),
+    );
+
     return BgePage.slivers(
       title: Text(l10n.homeCustomizeTitle),
       width: BgePageWidth.pane,
@@ -634,6 +717,7 @@ class _HomeCustomizeScreenState extends State<HomeCustomizeScreen> {
               label: l10n.homeCustomizeHide(name),
               onPressed: () => _setHidden(entry, hidden: true),
             ),
+            if (widget.hasSettings(entry)) settingsButton(entry, name),
           ],
         ),
         ...group(
@@ -650,6 +734,7 @@ class _HomeCustomizeScreenState extends State<HomeCustomizeScreen> {
               label: l10n.homeCustomizeAdd(name),
               onPressed: () => _setHidden(entry, hidden: false),
             ),
+            if (widget.hasSettings(entry)) settingsButton(entry, name),
           ],
         ),
         ...group(
@@ -749,7 +834,7 @@ class _GroupHeading extends StatelessWidget {
 }
 
 /// A section's name above its buttons. Stacked, not side by side: at 320dp
-/// and 200% text a name beside three buttons breaks a word to a line.
+/// and 200% text a name beside its buttons breaks a word to a line.
 class _Row extends StatelessWidget {
   const _Row({required this.name, required this.buttons});
 

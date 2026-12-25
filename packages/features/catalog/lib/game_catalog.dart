@@ -23,6 +23,7 @@ export 'src/edit/game_edit_rules.dart'
     show GameEditControls, GameEditPatch, mayEditGame;
 export 'src/home/newest_games_cubit.dart';
 export 'src/home/newest_games_section.dart';
+export 'src/home/shelf_form.dart' show ShelfFormKeys, showShelfForm;
 export 'src/home/shelf_loading.dart' show ShelfLoadingScope;
 export 'src/home/something_to_play_cubit.dart';
 export 'src/home/something_to_play_section.dart';

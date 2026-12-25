@@ -380,9 +380,33 @@
       }
     }
   },
+  "homeCustomizeSettings": "Settings for {name}",
+  "@homeCustomizeSettings": {
+    "description": "Tooltip and screen-reader name of the button that opens a home shelf's settings on the Customize home page screen, such as how many games it shows (#1480).",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "Something to play"
+      }
+    }
+  },
+  "homeCustomizeSettingsSaved": "{count, plural, =1{{name} shows 1 game} other{{name} shows {count} games}}",
+  "@homeCustomizeSettingsSaved": {
+    "description": "Said after a home shelf's settings are saved on the Customize home page screen (#1480): how many games it shows, which is 5, 10, 15 or 20.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "Something to play"
+      },
+      "count": {
+        "type": "int",
+        "example": "15"
+      }
+    }
+  },
   "homeCustomizeNotSaved": "That change wasn't saved.",
   "@homeCustomizeNotSaved": {
-    "description": "Said when the Customize home page screen couldn't save a change, and has put the sections back as they were stored (#1369)."
+    "description": "Said when the Customize home page screen couldn't save a change, and has put the sections back as they were stored (#1369). Also when a shelf's settings were saved but the shelf had gone meanwhile (#1480)."
   },
   "homeCustomizeReadFailedTitle": "Couldn't read your home page layout",
   "@homeCustomizeReadFailedTitle": {

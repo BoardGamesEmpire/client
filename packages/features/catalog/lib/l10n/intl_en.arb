@@ -1243,5 +1243,24 @@
       "expansions": { "type": "int", "example": "2" },
       "games": { "type": "int", "example": "3" }
     }
+  },
+  "catalogShelfSettingsTitle": "Shelf settings",
+  "@catalogShelfSettingsTitle": {
+    "description": "Heading and screen-reader name of the pop-up that sets what one of the home page's shelves of games shows (#1480). Opened from the Customize home page screen."
+  },
+  "catalogShelfSettingsCount": "Games to show",
+  "@catalogShelfSettingsCount": {
+    "description": "Label of the field in the Shelf settings pop-up that chooses how many games the shelf shows (#1480). Its choices are catalogShelfSettingsCountChoice."
+  },
+  "catalogShelfSettingsCountChoice": "{count, plural, =1{1 game} other{{count} games}}",
+  "@catalogShelfSettingsCountChoice": {
+    "description": "A choice of the Shelf settings pop-up's Games to show field: 5, 10, 15 or 20 games (#1480).",
+    "placeholders": {
+      "count": { "type": "int", "example": "10" }
+    }
+  },
+  "catalogShelfSettingsSave": "Save",
+  "@catalogShelfSettingsSave": {
+    "description": "Button of the Shelf settings pop-up that keeps the choice and closes it (#1480)."
   }
 }

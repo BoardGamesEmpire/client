@@ -1992,6 +1992,70 @@ void main() {
         expect(newestShelf(), same(before));
       });
 
+      testWidgets('set on the Customize screen, it is saved with the layout '
+          'and reaches that shelf alone', (tester) async {
+        final games = _GamesRemote([_game('a')]);
+        final pool = _Pool(gameCount: 3);
+        final layouts = _HomeLayouts();
+        await pumpHome(tester, games: games, pool: pool, homeLayouts: layouts);
+        unawaited(routerOf(tester).push<void>(AppRoutes.homeCustomize));
+        await tester.pumpAndSettle();
+        final button = HomeCustomizeScreen.buttonKey(
+          toPlay,
+          HomeCustomizeButton.settings,
+        );
+
+        await press(tester, find.byKey(button));
+        expect(find.byKey(ShelfFormKeys.submit), findsOneWidget);
+        await tester.tap(find.byKey(ShelfFormKeys.count));
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.descendant(
+            of: find.byType(MenuItemButton),
+            matching: find.text('15 games'),
+          ),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(ShelfFormKeys.submit));
+        await tester.pumpAndSettle();
+
+        expect(find.byKey(ShelfFormKeys.submit), findsNothing);
+        expect(layouts.stored!.entries, const [
+          HomeLayoutEntry(newest),
+          HomeLayoutEntry(toPlay, settings: '{"count":15}'),
+        ]);
+        expect(find.text('Something to play shows 15 games'), findsOneWidget);
+        expect(
+          Focus.of(
+            tester.element(
+              find.descendant(
+                of: find.byKey(button),
+                matching: find.byType(Icon),
+              ),
+            ),
+          ).hasPrimaryFocus,
+          isTrue,
+        );
+        // Home is still up beneath.
+        expect(pool.sizes, [10, 15]);
+        expect(games.pageLimits, [10]);
+      });
+
+      testWidgets('only the two shelves have settings', (tester) async {
+        await pumpFullHome(tester, _HomeLayouts());
+        unawaited(routerOf(tester).push<void>(AppRoutes.homeCustomize));
+        await tester.pumpAndSettle();
+
+        for (final id in HomeSectionIds.defaultOrder) {
+          expect(
+            find.byKey(
+              HomeCustomizeScreen.buttonKey(id, HomeCustomizeButton.settings),
+            ),
+            id == newest || id == toPlay ? findsOneWidget : findsNothing,
+          );
+        }
+      });
+
       testWidgets('each shelf asks for its own', (tester) async {
         final games = _GamesRemote([_game('a')]);
         final pool = _Pool(gameCount: 3);

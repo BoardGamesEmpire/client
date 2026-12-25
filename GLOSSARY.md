@@ -366,14 +366,16 @@ One part of the home page, such as upcoming events or the newest games shelf, na
 an id that says where it comes from: `core.<name>` for the app's own, and
 `plugin.<pluginId>.<key>` for a plugin's. The user can hide one, or move it up or down.
 A section the app can't draw, because this version doesn't know it, its plugin is off
-or the user may not read it, stays in their layout and isn't drawn.
+or the user may not read it, stays in their layout and isn't drawn. A section that is a
+shelf of games has settings, starting with how many games it shows.
 _Avoid_: widget, card, tile; section on its own where it could be the backend's
 **Section**, which is one vocabulary a DataGateway lists
 
 **Home layout**:
-A user's chosen order of home sections, each shown or hidden. Kept per user on the
-device for now. A user with no layout follows the default, and "Use the default"
-deletes theirs rather than copying the default into it. Syncing it through the
-server, and an admin's default, come with backend#1830, which will add the server's
-entries for both terms.
-_Avoid_: dashboard, home config; layout on its own where it could be a list's layout (#710)
+A user's chosen order of home sections, each shown or hidden, and with its settings
+where it has any. Kept per user on the device for now. A user with no layout follows the
+default, and "Use the default" deletes theirs rather than copying the default into it.
+Syncing it through the server, and an admin's default, come with backend#1830, which
+will add the server's entries for both terms.
+_Avoid_: dashboard, home config; layout on its own where it could be a list's layout
+(#710)

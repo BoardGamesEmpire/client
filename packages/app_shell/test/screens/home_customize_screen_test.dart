@@ -31,6 +31,39 @@ const Map<String, String> _labels = {
 String? _labelOf(BuildContext context, HomeLayoutEntry entry) =>
     _labels[entry.id];
 
+bool _hasSettings(HomeLayoutEntry entry) =>
+    entry.id == _newest || entry.id == _toPlay;
+
+/// Stands in for the shelf settings form: a pop-up holding focus, which the
+/// test closes with an answer.
+class _Forms {
+  /// The entries a form was opened for.
+  final List<HomeLayoutEntry> opened = [];
+  late BuildContext _popup;
+
+  Future<HomeShelfSettings?> open(BuildContext context, HomeLayoutEntry entry) {
+    opened.add(entry);
+    return showBgePopup<HomeShelfSettings>(
+      context,
+      semanticLabel: 'Form',
+      builder: (popup) {
+        _popup = popup;
+        return TextButton(
+          autofocus: true,
+          onPressed: () {},
+          child: const Text('In the form'),
+        );
+      },
+    );
+  }
+
+  /// Closes the form with [settings], or, given none, dismisses it.
+  Future<void> close(WidgetTester tester, [HomeShelfSettings? settings]) async {
+    Navigator.of(_popup).pop(settings);
+    await tester.pumpAndSettle();
+  }
+}
+
 /// A layout store the test drives: [emit] is what `watch` says, and each
 /// `write` or `clear` is recorded at once, then waits for the next of
 /// [holds] if any, then throws if [failNext] is set, then stores and emits,
@@ -99,13 +132,18 @@ class _FakeHomeLayouts implements HomeLayoutRepository {
   Future<void> close() => _controller.close();
 }
 
-Widget _screen(HomeLayoutRepository repository, {HomeSectionAccess? access}) =>
-    HomeCustomizeScreen(
-      repository: repository,
-      known: _known,
-      access: access ?? _all,
-      labelOf: _labelOf,
-    );
+Widget _screen(
+  HomeLayoutRepository repository, {
+  HomeSectionAccess? access,
+  _Forms? forms,
+}) => HomeCustomizeScreen(
+  repository: repository,
+  known: _known,
+  access: access ?? _all,
+  labelOf: _labelOf,
+  hasSettings: _hasSettings,
+  openSettings: (forms ?? _Forms()).open,
+);
 
 Widget _app(Widget home, {ThemeData? theme}) => MaterialApp(
   theme: theme ?? BgeTheme.light(),
@@ -121,11 +159,12 @@ Future<_FakeHomeLayouts> _pump(
   bool emit = true,
   HomeSectionAccess? access,
   _FakeHomeLayouts? fake,
+  _Forms? forms,
 }) async {
   final layouts = fake ?? _FakeHomeLayouts();
   addTearDown(layouts.close);
   useViewSize(tester, const Size(400, 1600));
-  await tester.pumpWidget(_app(_screen(layouts, access: access)));
+  await tester.pumpWidget(_app(_screen(layouts, access: access, forms: forms)));
   if (emit) {
     layouts.emit(stored);
     await tester.pump();
@@ -864,6 +903,8 @@ void main() {
           known: known,
           access: HomeSectionAccess(known.toSet()),
           labelOf: (_, entry) => entry.id,
+          hasSettings: _hasSettings,
+          openSettings: _Forms().open,
         ),
       ),
     );
@@ -896,6 +937,8 @@ void main() {
           known: known,
           access: HomeSectionAccess(known.toSet()),
           labelOf: (_, entry) => entry.id,
+          hasSettings: _hasSettings,
+          openSettings: _Forms().open,
         ),
       ),
     );
@@ -919,6 +962,346 @@ void main() {
     final top = tester.getRect(find.byKey(HomeCustomizeScreen.rowKey(first)));
     expect(top.top, greaterThanOrEqualTo(0));
     expect(top.top, lessThan(600));
+  });
+
+  group("a shelf's settings (#1480)", () {
+    const settings = HomeCustomizeButton.settings;
+
+    /// The screen with the form's stand-in, over [stored].
+    Future<(_FakeHomeLayouts, _Forms)> pump(
+      WidgetTester tester, {
+      HomeLayout? stored,
+      _FakeHomeLayouts? fake,
+      HomeSectionAccess? access,
+    }) async {
+      final forms = _Forms();
+      final layouts = await _pump(
+        tester,
+        stored: stored,
+        fake: fake,
+        forms: forms,
+        access: access,
+      );
+      return (layouts, forms);
+    }
+
+    /// Opens the settings of the section [id] from the keyboard.
+    Future<void> openForm(WidgetTester tester, String id) async {
+      await _press(tester, _button(id, settings));
+      await tester.pumpAndSettle();
+      expect(find.text('In the form'), findsOneWidget);
+    }
+
+    testWidgets('only the shelves have the button, shown and hidden, and '
+        'never one that is not available', (tester) async {
+      final semantics = tester.ensureSemantics();
+      final stored = HomeLayout(const [
+        HomeLayoutEntry(_events),
+        HomeLayoutEntry(_stats, hidden: true),
+        HomeLayoutEntry(_newest, hidden: true),
+        HomeLayoutEntry(_toPlay),
+        HomeLayoutEntry(_pluginX),
+      ]);
+      final (layouts, _) = await pump(tester, stored: stored);
+
+      for (final id in [_newest, _toPlay]) {
+        expect(find.byKey(_button(id, settings)), findsOneWidget);
+      }
+      for (final id in [_events, _stats, _pluginX]) {
+        expect(find.byKey(_button(id, settings)), findsNothing);
+      }
+      expect(find.bySemanticsLabel('Settings for To play'), findsOneWidget);
+      expect(find.bySemanticsLabel('Settings for Newest'), findsOneWidget);
+
+      await tester.pumpWidget(
+        _app(
+          _screen(
+            layouts,
+            access: const HomeSectionAccess({_events, _stats, _newest}),
+          ),
+        ),
+      );
+      expect(_group(tester, 'Not available'), [_toPlay, _pluginX]);
+      expect(find.byKey(_button(_toPlay, settings)), findsNothing);
+      semantics.dispose();
+    });
+
+    testWidgets("saving writes that entry's settings and no other, says so "
+        'and keeps focus on the button', (tester) async {
+      final (layouts, forms) = await pump(
+        tester,
+        stored: HomeLayout(const [
+          HomeLayoutEntry(_newest, settings: '{"count":20}'),
+          HomeLayoutEntry(_toPlay),
+          HomeLayoutEntry(_events, hidden: true),
+          HomeLayoutEntry(_stats),
+        ]),
+      );
+
+      await openForm(tester, _toPlay);
+      expect(forms.opened, [const HomeLayoutEntry(_toPlay)]);
+      expect(_hasFocus(tester, _button(_toPlay, settings)), isFalse);
+      await forms.close(tester, const HomeShelfSettings(count: 15));
+
+      expect(layouts.writes.single.entries, const [
+        HomeLayoutEntry(_newest, settings: '{"count":20}'),
+        HomeLayoutEntry(_toPlay, settings: '{"count":15}'),
+        HomeLayoutEntry(_events, hidden: true),
+        HomeLayoutEntry(_stats),
+      ]);
+      expect(_status(tester), 'To play shows 15 games');
+      expect(_hasFocus(tester, _button(_toPlay, settings)), isTrue);
+    });
+
+    // A tap, a screen reader's included, moves no focus to the button, so
+    // there is none for the framework to give back.
+    testWidgets('opened by a tap, focus is on the button after it closes', (
+      tester,
+    ) async {
+      final (_, forms) = await pump(tester);
+
+      await tester.tap(find.byKey(_button(_toPlay, settings)));
+      await tester.pumpAndSettle();
+      await forms.close(tester, const HomeShelfSettings(count: 15));
+
+      expect(_hasFocus(tester, _button(_toPlay, settings)), isTrue);
+    });
+
+    testWidgets('a hidden shelf is set in its place, and stays hidden', (
+      tester,
+    ) async {
+      final (layouts, forms) = await pump(
+        tester,
+        stored: HomeLayout([
+          for (final id in _known) HomeLayoutEntry(id, hidden: id == _newest),
+        ]),
+      );
+
+      await openForm(tester, _newest);
+      await forms.close(tester, const HomeShelfSettings(count: 5));
+
+      expect(
+        layouts.writes.single.entries[_known.indexOf(_newest)],
+        const HomeLayoutEntry(
+          _newest,
+          hidden: true,
+          settings: '{"count":5}',
+        ),
+      );
+      expect(_hasFocus(tester, _button(_newest, settings)), isTrue);
+    });
+
+    testWidgets('dismissing writes and says nothing, and gives focus back', (
+      tester,
+    ) async {
+      final (layouts, forms) = await pump(tester);
+      await _press(tester, _button(_events, HomeCustomizeButton.moveUp));
+      expect(_status(tester), isNotEmpty);
+
+      await openForm(tester, _toPlay);
+      await forms.close(tester);
+
+      expect(layouts.writes, isEmpty);
+      // Emptied as the form opened, or a screen reader would hear the last
+      // action's word again as the page comes back.
+      expect(_status(tester), isEmpty);
+      expect(_hasFocus(tester, _button(_toPlay, settings)), isTrue);
+    });
+
+    // Equal as read, whatever the text says.
+    for (final (stored, saved) in [
+      (null, 10),
+      ('{"count":7}', 10),
+      ('{"x":1,"count":15}', 15),
+    ]) {
+      testWidgets('saving $saved over $stored writes nothing', (tester) async {
+        final (layouts, forms) = await pump(
+          tester,
+          stored: HomeLayout([HomeLayoutEntry(_toPlay, settings: stored)]),
+        );
+
+        await openForm(tester, _toPlay);
+        await forms.close(tester, HomeShelfSettings(count: saved));
+
+        expect(layouts.writes, isEmpty);
+        expect(_status(tester), 'To play shows $saved games');
+        expect(_hasFocus(tester, _button(_toPlay, settings)), isTrue);
+      });
+    }
+
+    testWidgets('a save keeps the keys this version does not know, as '
+        'another writer left them while the form was open', (tester) async {
+      final (layouts, forms) = await pump(
+        tester,
+        stored: HomeLayout(const [
+          HomeLayoutEntry(_toPlay, settings: '{"x":1,"count":5}'),
+        ]),
+      );
+
+      await openForm(tester, _toPlay);
+      layouts.emit(
+        HomeLayout(const [
+          HomeLayoutEntry(_stats),
+          HomeLayoutEntry(_toPlay, settings: '{"x":2,"y":[3],"count":5}'),
+        ]),
+      );
+      await tester.pump();
+      await forms.close(tester, const HomeShelfSettings(count: 20));
+
+      expect(layouts.writes.single.entries, const [
+        HomeLayoutEntry(_stats),
+        HomeLayoutEntry(_toPlay, settings: '{"x":2,"y":[3],"count":20}'),
+        HomeLayoutEntry(_events),
+        HomeLayoutEntry(_newest),
+      ]);
+    });
+
+    testWidgets('a write that fails puts the old settings back and says it '
+        "wasn't saved", (tester) async {
+      final layouts = _FakeHomeLayouts()..failNext = true;
+      final (_, forms) = await pump(
+        tester,
+        fake: layouts,
+        stored: HomeLayout(const [
+          HomeLayoutEntry(_toPlay, settings: '{"count":5}'),
+        ]),
+      );
+
+      await openForm(tester, _toPlay);
+      await forms.close(tester, const HomeShelfSettings(count: 15));
+
+      expect(layouts.writes, hasLength(1));
+      expect(_status(tester), "That change wasn't saved.");
+      expect(_hasFocus(tester, _button(_toPlay, settings)), isTrue);
+      await openForm(tester, _toPlay);
+      expect(forms.opened.last.settings, '{"count":5}');
+    });
+
+    testWidgets("another user's store swapped in while the form is open gets "
+        'no write from it', (tester) async {
+      final (first, forms) = await pump(tester);
+      final second = _FakeHomeLayouts();
+      addTearDown(second.close);
+
+      await openForm(tester, _toPlay);
+      await tester.pumpWidget(_app(_screen(second, forms: forms)));
+      second.emit(null);
+      await tester.pump();
+      await forms.close(tester, const HomeShelfSettings(count: 15));
+
+      expect(first.writes, isEmpty);
+      expect(second.writes, isEmpty);
+      expect(_status(tester), isEmpty);
+    });
+
+    for (final (what, stored) in [
+      ('gone', HomeLayout(const [HomeLayoutEntry(_events)])),
+      (
+        'listed as not available',
+        HomeLayout(const [HomeLayoutEntry(_events), HomeLayoutEntry(_toPlay)]),
+      ),
+    ]) {
+      testWidgets('a shelf $what by the time its form is saved gets no write, '
+          'and focus goes to a control still there', (tester) async {
+        final (layouts, forms) = await pump(tester);
+
+        await openForm(tester, _toPlay);
+        layouts.emit(stored);
+        await tester.pumpWidget(
+          _app(
+            _screen(
+              layouts,
+              forms: forms,
+              access: const HomeSectionAccess({_events, _stats, _newest}),
+            ),
+          ),
+        );
+        await tester.pump();
+        expect(find.byKey(_button(_toPlay, settings)), findsNothing);
+        await forms.close(tester, const HomeShelfSettings(count: 15));
+
+        expect(layouts.writes, isEmpty);
+        expect(_status(tester), "That change wasn't saved.");
+        expect(
+          _hasFocus(
+            tester,
+            what == 'gone'
+                ? HomeCustomizeScreen.useDefaultKey
+                : _button(_toPlay, HomeCustomizeButton.remove),
+          ),
+          isTrue,
+        );
+      });
+    }
+
+    testWidgets('a read that fails while the form is open gets no write', (
+      tester,
+    ) async {
+      final (layouts, forms) = await pump(tester);
+
+      await openForm(tester, _toPlay);
+      layouts.fail();
+      await tester.pump();
+      await forms.close(tester, const HomeShelfSettings(count: 15));
+
+      expect(layouts.writes, isEmpty);
+      expect(find.byType(BgeErrorState), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('leaving the screen with the form open writes nothing', (
+      tester,
+    ) async {
+      final (layouts, forms) = await pump(tester);
+
+      await openForm(tester, _toPlay);
+      await tester.pumpWidget(_app(const Scaffold(body: Text('Home'))));
+      await forms.close(tester, const HomeShelfSettings(count: 15));
+
+      expect(layouts.writes, isEmpty);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('two presses in one frame open one form', (tester) async {
+      final (_, forms) = await pump(tester);
+      final button = tester.widget<IconButton>(
+        find.descendant(
+          of: find.byKey(_button(_toPlay, settings)),
+          matching: find.byType(IconButton),
+        ),
+      );
+
+      button.onPressed!();
+      button.onPressed!();
+      await tester.pumpAndSettle();
+
+      expect(forms.opened, hasLength(1));
+    });
+
+    testWidgets('focus stays on the button as another writer hides the '
+        'shelf', (tester) async {
+      final (layouts, _) = await pump(tester);
+      final button = _button(_toPlay, settings);
+      Focus.of(
+        tester.element(
+          find.descendant(
+            of: find.byKey(button),
+            matching: find.byType(Icon),
+          ),
+        ),
+      ).requestFocus();
+      await tester.pump();
+
+      layouts.emit(
+        HomeLayout([
+          for (final id in _known) HomeLayoutEntry(id, hidden: id == _toPlay),
+        ]),
+      );
+      await tester.pumpAndSettle();
+
+      expect(_group(tester, 'Hidden'), [_toPlay]);
+      expect(_hasFocus(tester, button), isTrue);
+    });
   });
 
   testWidgets('each row is an item of the list, counted across the groups', (
@@ -969,6 +1352,7 @@ void main() {
         ])
           _button(id, button),
       _button(_newest, HomeCustomizeButton.add),
+      _button(_newest, HomeCustomizeButton.settings),
       _button(_pluginX, HomeCustomizeButton.remove),
     ];
     final reached = <Key>[];
