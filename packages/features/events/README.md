@@ -263,7 +263,9 @@ each control is online-only: offline it stays, disabled, saying why.
   before they answer, so where a read shows that the viewer doesn't attend,
   the screen looks for their open invite and shows it at the top of Details,
   with Accept and Decline, or Decline alone on an event that takes no more
-  writes. `EventReceivedInviteBloc` finds and answers it, with the same two
+  writes. An accept is checked against that once more after the web's session
+  check, and not sent to an event cancelled or archived meanwhile.
+  `EventReceivedInviteBloc` finds and answers it, with the same two
   clients. A decline can take the event away from the viewer, and an answer
   refused because the invite is gone can find it taken already. The screen
   reads the event again after either, and where it is gone says how the answer

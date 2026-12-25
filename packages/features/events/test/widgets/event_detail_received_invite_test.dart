@@ -28,6 +28,9 @@ class _MockEventRepository extends Mock implements EventRepository {}
 
 const _onlineOnlyCopy = "Available when you're online";
 const _attendingCopy = "You're attending Game night.";
+const _changedCopy =
+    'This event changed before your answer went through. Check it below '
+    'before trying again.';
 const _declinedCopy = 'Invite declined.';
 const _settledCopy = 'This invite was already settled.';
 const _message = 'Bring dice';
@@ -255,15 +258,20 @@ void main() {
 
   /// Opens the screen over another page, which [EventDetailScreen.onBack]
   /// pops back to as the app's does.
-  Future<GlobalKey<NavigatorState>> push(WidgetTester tester) async {
+  Future<GlobalKey<NavigatorState>> push(
+    WidgetTester tester, {
+    Future<bool> Function()? confirmSession,
+  }) async {
     final navigator = GlobalKey<NavigatorState>();
     await tester.pumpWidget(
       app(const Scaffold(body: Text('Home')), navigator: navigator),
     );
     navigator.currentState!.push(
       MaterialPageRoute<void>(
-        builder: (_) =>
-            screen(onBack: (context) => Navigator.of(context).pop()),
+        builder: (_) => screen(
+          confirmSession: confirmSession,
+          onBack: (context) => Navigator.of(context).pop(),
+        ),
       ),
     );
     await animate(tester);
@@ -579,6 +587,56 @@ void main() {
       expect(accepted, 0);
       expect(toneOf(tester), BgeBannerTone.error);
       expect(card, findsOneWidget);
+    });
+
+    testWidgets('is not sent once a sync calls the event off while the '
+        'session is checked', (tester) async {
+      for (final status in [EventStatus.cancelled, EventStatus.archived]) {
+        Completer<bool>? check;
+        await show(
+          tester,
+          confirmSession: () => check?.future ?? Future.value(true),
+        );
+        check = Completer<bool>();
+        await press(tester, accept);
+
+        cached = _viewed(status: status);
+        cache.add(cached);
+        await settle(tester);
+        check.complete(true);
+        await animate(tester);
+
+        expect(server.writes, isEmpty, reason: status.name);
+        expect(accepted, 0, reason: status.name);
+        expect(inOutcome(_changedCopy), findsOneWidget, reason: status.name);
+        expect(toneOf(tester), BgeBannerTone.warning, reason: status.name);
+        expect(accept, findsNothing, reason: status.name);
+        expect(offered(tester, decline), isTrue, reason: status.name);
+        await tester.pumpWidget(const SizedBox.shrink());
+        await settle(tester);
+      }
+    });
+
+    testWidgets('is sent still once the screen is left while the session is '
+        'checked', (tester) async {
+      joins();
+      Completer<bool>? check;
+      final navigator = await push(
+        tester,
+        confirmSession: () => check?.future ?? Future.value(true),
+      );
+      check = Completer<bool>();
+      await press(tester, accept);
+
+      navigator.currentState!.pop();
+      await animate(tester);
+      expect(find.byType(EventDetailScreen), findsNothing);
+      check.complete(true);
+      await animate(tester);
+
+      expect(server.writes, ['accept(i_1)']);
+      expect(inSnackBar(_attendingCopy), findsOneWidget);
+      expect(tester.takeException(), isNull);
     });
 
     testWidgets('one that failed is not said to have, once the viewer turns '

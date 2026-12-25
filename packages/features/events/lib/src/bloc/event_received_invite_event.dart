@@ -30,12 +30,23 @@ final class EventReceivedInviteLookupRequested
 /// it.
 final class EventReceivedInviteAnswerRequested
     extends EventReceivedInviteEvent {
-  const EventReceivedInviteAnswerRequested(this.answer, this.invite);
+  const EventReceivedInviteAnswerRequested(
+    this.answer,
+    this.invite, {
+    this.stillTakesAccept,
+  });
 
   final InviteAnswer answer;
 
   /// The invite as it was shown when the answer was asked for.
   final PartyInvite invite;
+
+  /// Whether the event still takes an accept, asked once the session is
+  /// confirmed: a sync can cancel the event while the check is out, and the
+  /// server would still seat whoever accepted. A no sends nothing, and the
+  /// accept ends refused, with no error. Null asks nothing, and a decline
+  /// never asks.
+  final bool Function()? stillTakesAccept;
 
   @override
   List<Object?> get props => [answer, invite];

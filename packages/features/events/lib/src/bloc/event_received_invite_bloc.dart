@@ -63,6 +63,11 @@ import 'package:session_check/session_check.dart';
 /// out, as the event's other invite writes ask it (`EventInvitesBloc`). A no
 /// fails the answer with no error, and nothing is read again: nothing
 /// reached the server.
+///
+/// An accept is asked about once more after that check
+/// ([EventReceivedInviteAnswerRequested.stillTakesAccept]). One the event no
+/// longer takes is dropped: it ends refused, with no error, and nothing is
+/// read again, since what said so is already on the screen.
 class EventReceivedInviteBloc
     extends Bloc<EventReceivedInviteEvent, EventReceivedInviteState> {
   EventReceivedInviteBloc({
@@ -168,12 +173,18 @@ class EventReceivedInviteBloc
       logger: _logger,
       stopped: 'Event invite ${answer.name} not sent',
     );
-    if (!confirmed) {
+    final dropped =
+        confirmed &&
+        answer == InviteAnswer.accept &&
+        event.stillTakesAccept?.call() == false;
+    if (!confirmed || dropped) {
       _settle(
         invite,
         InviteAnswerOutcome(
           action: answer,
-          result: InviteAnswerResult.failed,
+          result: dropped
+              ? InviteAnswerResult.refused
+              : InviteAnswerResult.failed,
           context: invite.context,
         ),
         emit,

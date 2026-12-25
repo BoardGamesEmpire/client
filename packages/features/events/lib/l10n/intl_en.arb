@@ -330,7 +330,7 @@
   },
   "eventsRsvpChanged": "This event changed before your answer went through. Check it below before trying again.",
   "@eventsRsvpChanged": {
-    "description": "Banner on an event's screen when the user's answer to the invitation wasn't sent or was turned down because the event had changed since the screen showed it: for example, it was cancelled or archived, or the user was taken off it, on another device while the Not going or note dialog was open. The screen may be reading the event again as it shows, and the copy must not say the event below is up to date. A warning, not an error."
+    "description": "Banner on an event's screen when the user's answer to the invitation wasn't sent or was turned down because the event had changed since the screen showed it: for example, it was cancelled or archived, or the user was taken off it, on another device while the Not going or note dialog was open, or while an Accept of their invite was on its way. The screen may be reading the event again as it shows, and the copy must not say the event below is up to date. A warning, not an error."
   },
   "eventsRsvpFailed": "An error occurred while sending your answer. You may need to try again.",
   "@eventsRsvpFailed": {

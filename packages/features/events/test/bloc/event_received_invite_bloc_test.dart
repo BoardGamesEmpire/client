@@ -529,6 +529,45 @@ void main() {
       }
     });
 
+    test('no accept where the event stops taking it while the session is '
+        'checked, though a decline is', () async {
+      for (final answer in InviteAnswer.values) {
+        final check = Completer<bool>();
+        var takes = true;
+        final bloc = await found(confirmSession: () => check.future);
+        server.calls.clear();
+        server.onDecline = (_) async => throw inviteOffline();
+        bloc.add(
+          EventReceivedInviteAnswerRequested(
+            answer,
+            _invite,
+            stillTakesAccept: () => takes,
+          ),
+        );
+        await _settle();
+
+        takes = false;
+        check.complete(true);
+        await _settle();
+
+        if (answer == InviteAnswer.decline) {
+          expect(server.writes, ['decline(i_1)']);
+          continue;
+        }
+        expect(server.writes, isEmpty);
+        expect(
+          bloc.state,
+          EventReceivedInviteState(
+            invite: _invite,
+            outcome: _outcome(answer, InviteAnswerResult.refused),
+          ),
+        );
+        expect(accepted, 0);
+        expect(answered, 0);
+        expect(rereads, 0);
+      }
+    });
+
     test('a new one clears the last outcome', () async {
       final bloc = await found();
       server.onDecline = (_) async => throw inviteOffline();

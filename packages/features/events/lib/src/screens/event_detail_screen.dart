@@ -546,7 +546,9 @@ typedef OpenEventGame = void Function(BuildContext context, String gameId);
 /// invite among those sent to them ([EventReceivedInviteBloc]), and shows it
 /// at the top of Details ([EventReceivedInviteCard]) with Accept and Decline,
 /// or Decline alone once the event is cancelled or archived. A lookup that
-/// fails shows nothing.
+/// fails shows nothing. On web the session is checked before an answer goes
+/// out, and an accept of an event that turns cancelled or archived meanwhile
+/// is not sent: the banner says the event changed.
 ///
 /// After an accept the event is read again, which brings the viewer's own
 /// row and takes the card away, and [onInviteAccepted] brings the event onto
@@ -1546,7 +1548,7 @@ class _EventDetailBlocsState extends State<_EventDetailBlocs> {
             states: received.stream,
             underWay: (state) =>
                 state.phase == EventReceivedInvitePhase.sending,
-            outcomeOf: (state) => _lateAnswer(_invitesL10n, state),
+            outcomeOf: (state) => _lateAnswer(_l10n, _invitesL10n, state),
             say: _messenger.say,
             close: received.close,
           ),
@@ -1561,7 +1563,7 @@ class _EventDetailBlocsState extends State<_EventDetailBlocs> {
   void _sayAnswer(InviteAnswerOutcome outcome) {
     if (identical(outcome, _answerSaid)) return;
     _answerSaid = outcome;
-    _messenger.say(_answerMessage(_invitesL10n, outcome));
+    _messenger.say(_answerMessage(_l10n, _invitesL10n, outcome));
   }
 
   /// Makes the actions' bloc from this build's server, and takes this
@@ -2206,8 +2208,23 @@ class _ReceivedInviteHostState extends State<_ReceivedInviteHost> {
     final invite = widget.bloc.state.invite;
     if (invite == null) return;
     widget.bloc.add(
-      EventReceivedInviteAnswerRequested(InviteAnswer.accept, invite),
+      EventReceivedInviteAnswerRequested(
+        InviteAnswer.accept,
+        invite,
+        stillTakesAccept: _stillTakesAccept,
+      ),
     );
+  }
+
+  /// Whether an accept asked for may still go out: not once the screen shows
+  /// that the event takes no writes. A screen that has gone says yes: the
+  /// accept was pressed while Accept was offered, and nothing here says
+  /// otherwise since.
+  bool _stillTakesAccept() {
+    if (!mounted) return true;
+    final detail = context.read<EventDetailBloc>().state;
+    return detail is! EventDetailReady ||
+        takesDateWrites(detail.detail.snapshot.event);
   }
 
   /// Asks, then declines the invite that was in hand as it asked. The invite
@@ -5181,7 +5198,11 @@ class _AnswerOutcomeBanner extends StatelessWidget {
   Widget build(BuildContext context) => BgeInlineBanner(
     key: EventDetailScreen.receivedInviteOutcomeKey,
     tone: inviteAnswerOutcomeTone(outcome.result),
-    message: _answerMessage(InvitesLocalizations.of(context), outcome),
+    message: _answerMessage(
+      EventsLocalizations.of(context),
+      InvitesLocalizations.of(context),
+      outcome,
+    ),
     action: TextButton(
       key: EventDetailScreen.receivedInviteOutcomeDismissKey,
       focusNode: host.dismissFocus,
@@ -5192,16 +5213,26 @@ class _AnswerOutcomeBanner extends StatelessWidget {
 }
 
 /// The inbox's words for [outcome], without its list, which this screen has
-/// none of.
-String _answerMessage(InvitesLocalizations l10n, InviteAnswerOutcome outcome) =>
-    inviteAnswerOutcomeMessage(l10n, outcome, inList: false);
+/// none of. An accept this screen dropped, which the inbox never does and
+/// which carries no error, is said in the words of a dropped RSVP.
+String _answerMessage(
+  EventsLocalizations l10n,
+  InvitesLocalizations invitesL10n,
+  InviteAnswerOutcome outcome,
+) => outcome.result == InviteAnswerResult.refused && outcome.error == null
+    ? l10n.eventsRsvpChanged
+    : inviteAnswerOutcomeMessage(invitesL10n, outcome, inList: false);
 
 /// What is said of an answer to the viewer's invite that ends once they have
 /// left the screen (#1229), in the words the banner would have had. Null where
 /// none has ended.
-String? _lateAnswer(InvitesLocalizations l10n, EventReceivedInviteState state) {
+String? _lateAnswer(
+  EventsLocalizations l10n,
+  InvitesLocalizations invitesL10n,
+  EventReceivedInviteState state,
+) {
   final outcome = state.held ?? state.outcome;
-  return outcome == null ? null : _answerMessage(l10n, outcome);
+  return outcome == null ? null : _answerMessage(l10n, invitesL10n, outcome);
 }
 
 /// How the last action went (#501, #502, #506, #508, #510), or the last vote
