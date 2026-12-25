@@ -4,6 +4,7 @@ import 'dart:ui' show SemanticsAction;
 import 'package:app_shell/app_shell.dart';
 import 'package:bge_test_support/domain.dart';
 import 'package:bloc_test/bloc_test.dart';
+import 'package:events/events.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:friends/friends.dart';
@@ -27,7 +28,135 @@ class _MockAppBootstrapCubit extends MockCubit<AppBootstrapState>
 
 class _MockStorage extends Mock implements Storage {}
 
-class _MockHouseholdRepository extends Mock implements HouseholdRepository {}
+/// Records what is called on it, to show that nothing is written.
+class _MockHouseholdRepository extends Mock implements HouseholdRepository {
+  final called = <Symbol>[];
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) {
+    called.add(invocation.memberName);
+    return super.noSuchMethod(invocation);
+  }
+}
+
+/// As [_MockHouseholdRepository], for events.
+class _MockEventRepository extends Mock implements EventRepository {
+  final called = <Symbol>[];
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) {
+    called.add(invocation.memberName);
+    return super.noSuchMethod(invocation);
+  }
+}
+
+/// The members of [called] that are not reads.
+Iterable<Symbol> _writes(List<Symbol> called) => called.where(
+  (name) => !['Symbol("watch', 'Symbol("get'].any('$name'.startsWith),
+);
+
+const _onePage = PaginationMeta(
+  page: 1,
+  limit: 5,
+  total: 2,
+  totalPages: 1,
+  hasMore: false,
+);
+
+/// Zed is in the viewer's household [_hh], and in one the viewer isn't.
+class _FakeHouseholdRemote implements HouseholdRemoteDataSource {
+  final asked = <String>[];
+
+  @override
+  Future<PaginatedResult<HouseholdWithMembers>> fetchUserHouseholds(
+    String userId, {
+    int page = 1,
+    int limit = HouseholdRemoteDataSource.maxPageSize,
+  }) async {
+    asked.add(userId);
+    return PaginatedResult(
+      items: [
+        for (final (id, name) in [(_hh, 'Sunday Crew'), ('hh_2', 'Theirs')])
+          (
+            household: Household(
+              id: id,
+              name: name,
+              createdAt: DateTime.utc(2026),
+              updatedAt: DateTime.utc(2026),
+            ),
+            members: const <HouseholdMember>[],
+            createKey: null,
+          ),
+      ],
+      meta: _onePage,
+    );
+  }
+
+  /// Home samples the game pool.
+  @override
+  Future<GamePoolSample> fetchGamePoolSample({
+    int size = GamesRemoteDataSource.defaultSampleSize,
+  }) async => (games: const <GameSummary>[], gameCount: 0);
+
+  @override
+  Object? noSuchMethod(Invocation invocation) =>
+      throw UnimplementedError('${invocation.memberName}');
+}
+
+final _event = EventSnapshot(
+  event: Event(
+    id: 'ev_1',
+    title: "Zed's night",
+    createdById: 'u-2',
+    type: EventType.casualGathering,
+    reach: Reach.friends,
+    status: EventStatus.scheduled,
+    schedulingMode: EventSchedulingMode.fixed,
+    createdAt: DateTime.utc(2026),
+    updatedAt: DateTime.utc(2026),
+  ),
+  occurrences: [
+    EventOccurrence(
+      id: 'o-1',
+      eventId: 'ev_1',
+      startDate: DateTime.utc(2099, 1, 1, 19),
+      status: OccurrenceStatus.confirmed,
+      sortOrder: 0,
+      createdAt: DateTime.utc(2026),
+      updatedAt: DateTime.utc(2026),
+    ),
+  ],
+);
+
+/// Zed's one upcoming event.
+class _FakeEventRemote implements EventRemoteDataSource {
+  final asked = <String>[];
+
+  @override
+  Future<PaginatedResult<EventSnapshot>> fetchUserEvents(
+    String userId, {
+    int page = 1,
+    int limit = EventRemoteDataSource.maxPageSize,
+  }) async {
+    asked.add(userId);
+    return PaginatedResult(items: [_event], meta: _onePage);
+  }
+
+  /// The event's own screen reads it.
+  @override
+  Future<EventSnapshot> fetchEvent(String id) async => _event;
+
+  /// Home reads what is coming up.
+  @override
+  Future<PaginatedResult<EventSnapshot>> browseEvents({
+    int page = 1,
+    int limit = EventRemoteDataSource.maxPageSize,
+  }) async => const PaginatedResult(items: [], meta: _onePage);
+
+  @override
+  Object? noSuchMethod(Invocation invocation) =>
+      throw UnimplementedError('${invocation.memberName}');
+}
 
 class _MockFriendshipRemote extends Mock
     implements FriendshipRemoteDataSource {}
@@ -160,12 +289,25 @@ void main() {
   late _MockAppBootstrapCubit cubit;
   late _FakeProfileRemote profiles;
   late _FakeCollectionRemote collections;
+  late _FakeHouseholdRemote householdRemote;
+  late _FakeEventRemote eventRemote;
+  late _MockHouseholdRepository households;
+  late _MockEventRepository events;
   late _MockFriendshipRemote friendships;
   late FriendshipStore store;
 
   const zed = UserSummary(id: 'u-2', username: 'zed', displayName: 'Zed');
 
+  setUpAll(() {
+    registerFallbackValue(_event);
+    registerFallbackValue(EventAccessSource.read);
+  });
+
   setUp(() {
+    householdRemote = _FakeHouseholdRemote();
+    eventRemote = _FakeEventRemote();
+    households = _MockHouseholdRepository();
+    events = _MockEventRepository();
     cubit = _MockAppBootstrapCubit();
     profiles = _FakeProfileRemote({'u-2': _profile('u-2', displayName: 'Zed')});
     collections = _FakeCollectionRemote();
@@ -207,11 +349,36 @@ void main() {
     HydratedBloc.storage = storage;
   });
 
+  /// The events' cache, as far as an event's own screen needs it.
+  void stubEventCache() {
+    when(events.watchAttendingEventListItems)
+        .thenAnswer((_) => Stream.value(const []));
+    when(() => events.watchHouseholdEventListItems(any()))
+        .thenAnswer((_) => Stream.value(const []));
+    when(() => events.watchEvent(any())).thenAnswer(
+      (_) => Stream.multi((cache) => cache.add(EventDetail(snapshot: _event))),
+    );
+    when(
+      () => events.cacheEvent(
+        any(),
+        source: any(named: 'source'),
+        ticket: any(named: 'ticket'),
+      ),
+    ).thenAnswer((_) async => true);
+    when(() => events.getEvent(any())).thenAnswer((_) async => _event);
+    when(() => events.lastWrite(any())).thenAnswer((_) async => 7);
+  }
+
   /// Pumps home in a live session on a server with the profile client, the
-  /// collection client, the friendship store and a household [_hh] whose
-  /// roster is the viewer and Zed.
-  Future<GoRouter> pumpApp(WidgetTester tester) async {
-    final households = _MockHouseholdRepository();
+  /// collection client, the household and event clients unless left out, the
+  /// friendship store and a household [_hh] whose roster is the viewer and
+  /// Zed.
+  Future<GoRouter> pumpApp(
+    WidgetTester tester, {
+    bool withHouseholdRemote = true,
+    bool withEventRemote = true,
+  }) async {
+    stubEventCache();
     when(households.watchHouseholds).thenAnswer(
       (_) => Stream.value([
         Household(
@@ -236,6 +403,9 @@ void main() {
     final server = buildActiveServer(
       FakeAuthRepository(initialSession: testAuthResponse()),
       householdRepository: households,
+      householdRemoteDataSource: withHouseholdRemote ? householdRemote : null,
+      eventRepository: events,
+      eventRemoteDataSource: withEventRemote ? eventRemote : null,
       userProfileRemoteDataSource: profiles,
       userSessionScope: FakeUserSessionScope()..activeUserId = _me,
       friendshipStore: store,
@@ -245,6 +415,9 @@ void main() {
       collections,
     );
     addTearDown(server.container.dispose);
+    // Stubbing records calls too.
+    households.called.clear();
+    events.called.clear();
     when(
       () => cubit.activeServerScope,
     ).thenReturn(FakeActiveServerScope(server));
@@ -386,6 +559,115 @@ void main() {
       expect(find.byType(UserCollectionScreen), findsNothing, reason: id);
     }
     expect(collections.asked, isEmpty);
+  });
+
+  group('households and events (#1330)', () {
+    List<String> sections(WidgetTester tester) => [
+      for (final section in shownProfile(tester).sections) section.id,
+    ];
+
+    /// `/users/u-2`, opened.
+    Future<GoRouter> openZed(
+      WidgetTester tester, {
+      bool withHouseholdRemote = true,
+      bool withEventRemote = true,
+    }) async {
+      final router = await pumpApp(
+        tester,
+        withHouseholdRemote: withHouseholdRemote,
+        withEventRemote: withEventRemote,
+      );
+      router.go(AppRoutes.userOf('u-2'));
+      await tester.pumpAndSettle();
+      return router;
+    }
+
+    Future<void> tap(WidgetTester tester, Finder finder) async {
+      await tester.ensureVisible(finder);
+      await tester.pumpAndSettle();
+      await tester.tap(finder);
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('come after the friendship and the collection', (tester) async {
+      await openZed(tester);
+
+      expect(sections(tester), [
+        'friends',
+        'collection',
+        'households',
+        'events',
+      ]);
+      expect(householdRemote.asked, ['u-2']);
+      expect(eventRemote.asked, ['u-2']);
+      expect(find.text('Theirs'), findsOneWidget);
+      expect(find.text("Zed's night"), findsOneWidget);
+    });
+
+    testWidgets('a server without the household client has no households', (
+      tester,
+    ) async {
+      await openZed(tester, withHouseholdRemote: false);
+
+      expect(sections(tester), ['friends', 'collection', 'events']);
+    });
+
+    testWidgets('a server without the event client has no events', (
+      tester,
+    ) async {
+      await openZed(tester, withEventRemote: false);
+
+      expect(sections(tester), ['friends', 'collection', 'households']);
+    });
+
+    testWidgets('nothing read reaches either cache', (tester) async {
+      await openZed(tester);
+
+      expect(_writes(households.called), isEmpty);
+      expect(_writes(events.called), isEmpty);
+    });
+
+    testWidgets('a hidden profile still shows both', (tester) async {
+      final router = await pumpApp(tester);
+
+      router.go(AppRoutes.userOf('u-3'));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(UserProfileScreen.hiddenKey), findsOneWidget);
+      expect(find.byType(UserHouseholdsSection), findsOneWidget);
+      expect(find.byType(UserEventsSection), findsOneWidget);
+    });
+
+    testWidgets('a household you belong to opens, and Back returns', (
+      tester,
+    ) async {
+      final router = await openZed(tester);
+
+      await tap(tester, find.byKey(UserHouseholdsSection.rowKey(_hh)));
+
+      expect(router.state.uri.path, AppRoutes.householdDetailOf(_hh));
+
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+
+      expect(router.state.uri.path, AppRoutes.userOf('u-2'));
+    });
+
+    testWidgets('an event row opens the event, and Back returns to the '
+        'profile', (tester) async {
+      final router = await openZed(tester);
+
+      await tap(tester, find.text("Zed's night"));
+
+      expect(router.state.uri.path, AppRoutes.eventDetailOf('ev_1'));
+      expect(find.byType(EventDetailScreen), findsOneWidget);
+
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+
+      expect(router.state.uri.path, AppRoutes.userOf('u-2'));
+      expect(find.byType(EventDetailScreen), findsNothing);
+    });
   });
 
   group('rows that open it', () {
