@@ -68,14 +68,14 @@ String readFailureWords(
 /// the words don't claim otherwise.
 String saveFailureWords(
   PrivacySettingsLocalizations l10n,
-  UserSettingsRemoteException failure,
+  PrivacySaveFailure failure,
 ) {
   final reason = _reason(
     l10n,
-    failure,
+    failure.cause,
     refused: l10n.privacySettingsNotPermitted,
   );
-  return saveMayBeDone(failure)
+  return failure.inDoubt
       ? l10n.privacySettingsMaybeNotSaved(reason)
       : l10n.privacySettingsNotSaved(reason);
 }

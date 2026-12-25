@@ -28,6 +28,9 @@ class _FakeRemote implements UserSettingsRemoteDataSource {
   final reads = <Completer<UserSettings>>[];
   final writes = <UserSettingsPatch>[];
 
+  /// Set, the writes are answered by it.
+  Completer<UserSettings>? heldWrite;
+
   @override
   Future<UserSettings> fetch() {
     final read = Completer<UserSettings>();
@@ -36,9 +39,10 @@ class _FakeRemote implements UserSettingsRemoteDataSource {
   }
 
   @override
-  Future<UserSettings> update(UserSettingsPatch patch) async {
+  Future<UserSettings> update(UserSettingsPatch patch) {
     writes.add(patch);
-    return _settings(shareTyping: patch.shareTyping ?? true);
+    return heldWrite?.future ??
+        Future.value(_settings(shareTyping: patch.shareTyping ?? true));
   }
 }
 
@@ -91,7 +95,9 @@ class _SessionScope implements UserSessionScope {
 }
 
 class _Lease implements SessionLease {
-  final _ended = Completer<void>.sync();
+  // Not a sync one, as UserScopeHost's isn't: the lease is over a turn before
+  // what hangs on its end runs.
+  final _ended = Completer<void>();
 
   @override
   bool get isLive => !_ended.isCompleted;
@@ -378,6 +384,29 @@ void main() {
 
     expect(cubitShown(tester), same(later));
     expect(later.isClosed, isFalse);
+  });
+
+  testWidgets('an answer that is in as the session ends is not taken', (
+    tester,
+  ) async {
+    final server = _Server();
+    final router = await pumpApp(tester, server);
+    await goTo(tester, router, AppRoutes.settingsPrivacy);
+    server.remote.reads.single.complete(_settings());
+    await tester.pumpAndSettle();
+    final cubit = cubitShown(tester);
+    final write = server.remote.heldWrite = Completer<UserSettings>();
+    await tester.tap(typingSwitch());
+    await tester.pump();
+    expect(server.remote.writes, hasLength(1));
+
+    // In one turn: the answer is queued ahead of what closes the cubit.
+    write.complete(_settings(shareTyping: false));
+    server.session.lease!.end();
+    await tester.pump();
+
+    expect(cubit.isClosed, isTrue);
+    expect(cubit.state.settings!.shareTyping, isTrue);
   });
 
   testWidgets('asks nothing of the server for a session it cannot confirm is '

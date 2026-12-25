@@ -28,6 +28,7 @@ const _friendsAtMost =
 const _failed = "This wasn't saved. Something went wrong.";
 const _unreachable =
     "This may not have been saved. The server couldn't be reached.";
+const _notSaved = "This wasn't saved. The server couldn't be reached.";
 const _loadFailed = "Couldn't load your privacy settings";
 const _refreshFailed =
     "These settings may be out of date \u2014 we couldn't refresh them.";
@@ -638,26 +639,123 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(remote.writes, isEmpty);
+        expect(find.text(_notSaved), findsOneWidget);
+      });
+
+      testWidgets('says a save may not have been made where one before it in '
+          'the chain got no answer', (tester) async {
+        await pumpScreen(tester);
+        const setting = PrivacySetting.eventInvites;
+        await press(tester, _rung(setting, Reach.friendsOfFriends));
+        await press(tester, _rung(setting, Reach.friends));
+        await fail(tester, const UserSettingsTransientException('down'), 0);
+
+        await fail(
+          tester,
+          const UserSettingsTransientException('slow', statusCode: 429),
+        );
+
         expect(
-          find.text("This wasn't saved. The server couldn't be reached."),
+          find.text(
+            'This may not have been saved. Too many requests. Wait a minute, '
+            'then try again.',
+          ),
           findsOneWidget,
         );
       });
 
-      testWidgets('that may have been made is gone once a later read says '
-          'what is held', (tester) async {
-        final made = await pumpScreen(tester);
-        await press(tester, _switch(PrivacySetting.shareTyping));
-        await fail(tester, const UserSettingsTransientException('down'));
-        expect(find.text(_unreachable), findsOneWidget);
+      for (final (name, typing, banners) in [
+        ('is gone once a later read shows what was asked', false, 0),
+        ("says it wasn't saved once a later read shows otherwise", true, 1),
+      ]) {
+        testWidgets('that may have been made $name', (tester) async {
+          final made = await pumpScreen(tester);
+          await press(tester, _switch(PrivacySetting.shareTyping));
+          await fail(tester, const UserSettingsTransientException('down'));
+          expect(find.text(_unreachable), findsOneWidget);
 
-        unawaited(made.read());
+          unawaited(made.read());
+          await tester.pump();
+          remote.reads.last.answer.complete(
+            settingsFixture(shareTyping: typing),
+          );
+          await tester.pumpAndSettle();
+
+          expect(find.byType(BgeInlineBanner), findsNWidgets(banners));
+          expect(find.text(_notSaved), findsNWidgets(banners));
+          expect(_on(tester, PrivacySetting.shareTyping), typing);
+        });
+      }
+
+      testWidgets('lost after the page was left is still said once the page '
+          'has read again', (tester) async {
+        final made = await pumpScreen(tester);
+        const setting = PrivacySetting.shareTyping;
+        await press(tester, _switch(setting));
+        await tester.pumpWidget(_app(const SizedBox()));
+        remote.writes.last.answer.completeError(
+          const UserSettingsTransientException('down'),
+        );
         await tester.pump();
+
+        await tester.pumpWidget(_app(PrivacySettingsScreen(cubit: made)));
+        await tester.pump();
+        expect(find.text(_unreachable), findsOneWidget);
         remote.reads.last.answer.complete(settingsFixture());
         await tester.pumpAndSettle();
 
-        expect(find.byType(BgeInlineBanner), findsNothing);
+        expect(_on(tester, setting), isTrue);
+        expect(
+          find.descendant(
+            of: _bannerIn(setting),
+            matching: find.text(_notSaved),
+          ),
+          findsOneWidget,
+        );
       });
+
+      for (final (name, offline) in [
+        ('the page opens', false),
+        ('it opens and cannot read, as offline', true),
+      ]) {
+        testWidgets('kept from after the last visit, the first is brought into '
+            'view as $name', (tester) async {
+          useViewSize(tester, const Size(360, 400));
+          final made = await pumpScreen(tester);
+          await press(tester, _switch(PrivacySetting.allowFriendRequests));
+          await press(
+            tester,
+            _rung(PrivacySetting.eventInvites, Reach.friends),
+          );
+          await tester.pumpWidget(_app(const SizedBox()));
+          for (final write in remote.writes) {
+            write.answer.completeError(
+              const UserSettingsPermanentException('no', statusCode: 400),
+            );
+          }
+          await tester.pump();
+
+          await tester.pumpWidget(_app(PrivacySettingsScreen(cubit: made)));
+          // Before the next frame, where it fails at once.
+          if (offline) {
+            remote.reads.last.answer.completeError(
+              const UserSettingsTransientException('down'),
+            );
+          }
+          await settle(tester);
+
+          expect(
+            find.byType(BgeRefreshBanner, skipOffstage: false),
+            offline ? findsOne : findsNothing,
+          );
+          final first = tester.getRect(
+            _bannerIn(PrivacySetting.allowFriendRequests),
+          );
+          expect(first.top, greaterThanOrEqualTo(0));
+          expect(first.bottom, lessThanOrEqualTo(400));
+          expect(_bannerIn(PrivacySetting.eventInvites), findsOne);
+        });
+      }
 
       testWidgets('leaves the page where the user has scrolled it, and is '
           'still heard', (tester) async {
@@ -739,18 +837,25 @@ void main() {
         await drag.up();
       });
 
-      testWidgets('the same failure again is a new banner, even with no frame '
-          'between', (tester) async {
+      testWidgets('the same failure again is a new banner, brought into view '
+          'again, even with no frame between', (tester) async {
+        useViewSize(tester, const Size(360, 640));
         final made = await pumpScreen(tester);
-        const setting = PrivacySetting.shareTyping;
+        const setting = PrivacySetting.allowFriendRequests;
         await press(tester, _switch(setting));
         await fail(tester);
         final first = tester.element(_bannerIn(setting));
+        final position = Scrollable.of(
+          tester.element(_block(setting)),
+        ).position;
+        // The control at the foot of the view again, its banner past the end.
+        position.jumpTo(
+          position.pixels + tester.getRect(_switch(setting)).bottom - 640,
+        );
+        await tester.pump();
 
         // The press and its failure, before any frame shows the save going
         // out.
-        await tester.ensureVisible(_switch(setting));
-        await tester.pumpAndSettle();
         await tester.tap(_switch(setting));
         remote.writes.last.answer.completeError(
           const UserSettingsPermanentException('no', statusCode: 400),
@@ -759,6 +864,10 @@ void main() {
 
         expect(made.state.failures, isNotEmpty);
         expect(tester.element(_bannerIn(setting)), isNot(same(first)));
+        expect(
+          tester.getRect(_bannerIn(setting)).bottom,
+          lessThanOrEqualTo(640),
+        );
       });
 
       testWidgets('is gone when the page is left; a refusal that arrives '
@@ -785,6 +894,26 @@ void main() {
           _bannerIn(PrivacySetting.allowFriendRequests),
           findsOneWidget,
         );
+      });
+
+      testWidgets('stays as another page of the same session takes over, and '
+          'goes with the last', (tester) async {
+        final made = await pumpScreen(tester);
+        const setting = PrivacySetting.shareTyping;
+        await press(tester, _switch(setting));
+        await fail(tester);
+
+        // The new page starts before the old one is disposed of.
+        await tester.pumpWidget(
+          _app(PrivacySettingsScreen(key: const Key('new'), cubit: made)),
+        );
+        await tester.pump();
+        remote.reads.last.answer.complete(settingsFixture());
+        await tester.pumpAndSettle();
+        expect(_bannerIn(setting), findsOneWidget);
+
+        await tester.pumpWidget(_app(const SizedBox()));
+        expect(made.state.failures, isEmpty);
       });
     });
 
@@ -904,6 +1033,79 @@ void main() {
           expect(find.text(_refreshFailed), findsOneWidget);
         },
       );
+    });
+
+    group('a failed re-read arriving over a scrolled page', () {
+      /// The page with a read out, scrolled to the household's Friends, and
+      /// where it is scrolled.
+      Future<ScrollPosition> reading(WidgetTester tester) async {
+        useViewSize(tester, const Size(360, 640));
+        final made = await pumpScreen(tester);
+        unawaited(made.read());
+        await tester.pump();
+        final rung = _rung(PrivacySetting.householdInvites, Reach.friends);
+        await tester.ensureVisible(rung);
+        await tester.pumpAndSettle();
+        final position = Scrollable.of(tester.element(rung)).position;
+        expect(position.pixels, greaterThan(0));
+        return position;
+      }
+
+      Future<void> failRead(WidgetTester tester) async {
+        remote.reads.last.answer.completeError(
+          const UserSettingsTransientException('down'),
+        );
+        await settle(tester);
+      }
+
+      testWidgets('leaves what is on screen where it is', (tester) async {
+        await reading(tester);
+        final rung = _rung(PrivacySetting.householdInvites, Reach.friends);
+        final was = tester.getRect(rung);
+
+        await failRead(tester);
+
+        expect(tester.getRect(rung), was);
+        expect(
+          find.byKey(
+            PrivacySettingsScreen.refreshRetryKey,
+            skipOffstage: false,
+          ),
+          findsOneWidget,
+        );
+      });
+
+      testWidgets('never takes a scroll from the user who is driving it', (
+        tester,
+      ) async {
+        final position = await reading(tester);
+        final drag = await tester.startGesture(const Offset(8, 300));
+        await drag.moveBy(const Offset(0, 40));
+        await drag.moveBy(const Offset(0, 10));
+        await tester.pump();
+        final held = position.pixels;
+
+        await failRead(tester);
+
+        expect(position.pixels, held);
+        await drag.up();
+      });
+
+      testWidgets('is shown where it arrives on a page at its top', (
+        tester,
+      ) async {
+        useViewSize(tester, const Size(360, 640));
+        final made = await pumpScreen(tester);
+        unawaited(made.read());
+        await tester.pump();
+
+        await failRead(tester);
+
+        final retry = find.byKey(PrivacySettingsScreen.refreshRetryKey);
+        expect(Scrollable.of(tester.element(retry)).position.pixels, 0);
+        expect(tester.getRect(retry).top, greaterThan(0));
+        expect(tester.getRect(retry).bottom, lessThan(640));
+      });
     });
 
     group('a stored choice this app does not know', () {

@@ -134,7 +134,7 @@
   },
   "privacySettingsNotSaved": "This wasn't saved. {reason}",
   "@privacySettingsNotSaved": {
-    "description": "Banner under a control whose change the server turned down. The control shows its old value again.",
+    "description": "Banner under a control whose change was not made: the server turned it down, or nothing was sent, or the settings read since show otherwise. The control shows what the server holds.",
     "placeholders": {
       "reason": {
         "type": "String",
@@ -144,7 +144,7 @@
   },
   "privacySettingsMaybeNotSaved": "This may not have been saved. {reason}",
   "@privacySettingsMaybeNotSaved": {
-    "description": "Banner under a control whose change got no answer that says what happened, so the copy must not say it wasn't saved. The control shows its old value again.",
+    "description": "Banner under a control whose change failed where a request for it, or one before it, got no answer that says what happened, so the copy must not say it wasn't saved. The control shows the last value the server answered.",
     "placeholders": {
       "reason": {
         "type": "String",

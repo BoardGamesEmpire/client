@@ -18,15 +18,27 @@ import 'package:session_check/session_check.dart';
 /// A change shows at once. Each setting has one request out at a time, and
 /// what is chosen meanwhile is sent once that is answered, so the last choice
 /// wins. A failed one is sent on in the same way, unless nothing has to be: the
-/// server refused it, and holds what is now chosen. Where the last request
-/// fails, the value goes back to what the server last answered.
+/// server is known to hold what is now chosen. Where the last request fails,
+/// the value goes back to what the server last answered.
+///
+/// ## Doubt
+///
+/// A request with no answer that says what happened may have been made, so
+/// nobody knows what the server holds for that setting until a save of it is
+/// answered, or a read begun since succeeds. Meanwhile a wish is sent even
+/// where it is what was last answered, and a failure doesn't say the change
+/// wasn't made.
+///
+/// A read that succeeds drops a failed save where it shows what was asked for.
+/// Where it shows something else, and began after the failure, the change
+/// wasn't made.
 ///
 /// ## Answers out of order
 ///
 /// An older answer never undoes a newer one. A save's answer changes its own
 /// setting and the server's limits, and no other setting, since two saves can
-/// answer in either order. A read's answer leaves alone any setting being
-/// saved, or saved since the read began.
+/// answer in either order. A read's answer leaves alone any setting saved since
+/// the read began. One being saved takes it, under the choice on its way.
 ///
 /// ## The session
 ///
@@ -54,15 +66,22 @@ class PrivacySettingsCubit extends Cubit<PrivacySettingsState> {
   /// they were as it began.
   final Map<PrivacySetting, int> _saves = {};
 
-  /// How many requests and failed saves there have been, so that each knows its
-  /// place among them.
+  /// How many requests, doubts and failed saves there have been, so that each
+  /// knows its place among them.
   int _asked = 0;
+
+  /// The place of the latest doubt about what the server holds for a setting.
+  /// None where there is none.
+  final Map<PrivacySetting, int> _doubtedAt = {};
 
   /// The place of each failed save in [PrivacySettingsState.failures].
   final Map<PrivacySetting, int> _failedAt = {};
 
   /// The place of the request whose answer gave the limits now held.
   int _limitsFrom = 0;
+
+  /// How many pages show the failed saves.
+  int _pages = 0;
 
   /// The read that is out, or null.
   Future<void>? _reading;
@@ -83,7 +102,8 @@ class PrivacySettingsCubit extends Cubit<PrivacySettingsState> {
   Future<void> ensureRead() => state.settings == null ? read() : Future.value();
 
   /// The settings as the server holds them: what is held now, then each
-  /// change. A change being saved isn't in them until it is answered.
+  /// change. A change being saved isn't laid over them: they have it once it is
+  /// answered, or a read shows it.
   ///
   /// Listening reads them where no read has succeeded, and a read that fails
   /// sends nothing. Done once this closes.
@@ -121,9 +141,6 @@ class PrivacySettingsCubit extends Cubit<PrivacySettingsState> {
   /// Sends what is chosen for [setting] until the server holds it, or the
   /// request for the latest choice fails.
   Future<void> _save(PrivacySetting setting) async {
-    // Whether a request since the server's last answer may have been made, so
-    // that nobody knows what it holds.
-    var unsure = false;
     while (true) {
       final sent = state.saving[setting]!;
       final asked = ++_asked;
@@ -143,7 +160,7 @@ class PrivacySettingsCubit extends Cubit<PrivacySettingsState> {
       final changed = wished != sent;
       final saving = {...state.saving}..remove(setting);
       if (answer != null) {
-        unsure = false;
+        _doubtedAt.remove(setting);
         _saves.update(setting, (count) => count + 1, ifAbsent: () => 1);
         var settings = _take(state.settings!, setting, from: answer);
         if (asked > _limitsFrom) {
@@ -157,29 +174,46 @@ class PrivacySettingsCubit extends Cubit<PrivacySettingsState> {
         return;
       }
 
-      unsure = unsure || saveMayBeDone(failure);
+      if (_mayBeMade(failure)) _doubtedAt[setting] = ++_asked;
+      final inDoubt = _doubtedAt.containsKey(setting);
       final held = state.settings!;
-      if (changed &&
-          (unsure || PrivacySettingsState.withChange(held, wished) != held)) {
-        continue;
-      }
-      if (!changed) _failedAt[setting] = ++_asked;
+      // The server holds what is now chosen: there is nothing to send, or to
+      // say.
+      final settled =
+          !inDoubt && PrivacySettingsState.withChange(held, wished) == held;
+      if (changed && !settled) continue;
+      if (!settled) _failedAt[setting] = ++_asked;
       emit(
         state.copyWith(
           saving: saving,
-          // Where the choice has changed, what failed leaves the server as the
-          // user now wants it.
-          failures: changed ? null : {...state.failures, setting: failure},
+          failures: settled
+              ? null
+              : {
+                  ...state.failures,
+                  setting: PrivacySaveFailure(
+                    cause: failure,
+                    patch: sent,
+                    inDoubt: inDoubt,
+                  ),
+                },
         ),
       );
       return;
     }
   }
 
-  /// Drops the failed saves, for a page that showed them and is going. One
-  /// that fails later is kept for the next.
-  void forgetFailures() {
-    if (_over || state.failures.isEmpty) return;
+  /// Says that a page shows the failed saves, until its [pageClosed].
+  void pageOpened() => _pages++;
+
+  /// Drops the failed saves as the last page that showed them goes. One that
+  /// fails later is kept for the next.
+  ///
+  /// A page can open before the one it replaces is gone, and shows the same
+  /// failures: they stay for it.
+  void pageClosed() {
+    assert(_pages > 0, 'a page closes once, after it opened');
+    _pages--;
+    if (_pages > 0 || _over || state.failures.isEmpty) return;
     emit(state.copyWith(failures: const {}));
   }
 
@@ -199,30 +233,42 @@ class PrivacySettingsCubit extends Cubit<PrivacySettingsState> {
     }
     if (_over) return;
 
+    if (answer == null) {
+      emit(state.copyWith(reading: false, readFailure: () => failure));
+      return;
+    }
+    // It says what the server holds, for any doubt older than it.
+    _doubtedAt.removeWhere((_, doubted) => doubted < asked);
+    final settings = _merged(answer, since: since, asked: asked);
     emit(
-      answer == null
-          ? state.copyWith(reading: false, readFailure: () => failure)
-          : state.copyWith(
-              settings: _merged(answer, since: since, asked: asked),
-              reading: false,
-              failures: _standingAfter(asked),
-            ),
+      state.copyWith(
+        settings: settings,
+        reading: false,
+        failures: _standingBeside(settings, asked: asked),
+      ),
     );
   }
 
-  /// The failed saves a read that was made at [asked], and succeeded, leaves to
-  /// be shown: those the server refused, and those that failed after it began.
-  /// It says what the server holds for any other.
-  Map<PrivacySetting, UserSettingsRemoteException> _standingAfter(
-    int asked,
-  ) => {
-    for (final MapEntry(key: setting, value: failure) in state.failures.entries)
-      if (refusedByServer(failure) || _failedAt[setting]! > asked)
-        setting: failure,
+  /// The failed saves to be told beside [settings], which a read made at
+  /// [asked] brought: those it doesn't show the change of. One that failed
+  /// after it began stays as it was told.
+  Map<PrivacySetting, PrivacySaveFailure> _standingBeside(
+    UserSettings settings, {
+    required int asked,
+  }) => {
+    for (final MapEntry(key: setting, value: failed) in state.failures.entries)
+      if (PrivacySettingsState.withChange(settings, failed.patch) != settings)
+        setting: _failedAt[setting]! > asked
+            ? failed
+            : PrivacySaveFailure(
+                cause: failed.cause,
+                patch: failed.patch,
+                inDoubt: false,
+              ),
   };
 
-  /// A read's [answer], keeping what a save has had a say in since the read
-  /// began.
+  /// A read's [answer], keeping what a save has been answered for since the
+  /// read began.
   UserSettings _merged(
     UserSettings answer, {
     required Map<PrivacySetting, int> since,
@@ -231,8 +277,7 @@ class PrivacySettingsCubit extends Cubit<PrivacySettingsState> {
     var merged = answer;
     if (state.settings case final held?) {
       for (final setting in PrivacySetting.values) {
-        if (state.saving.containsKey(setting) ||
-            _saves[setting] != since[setting]) {
+        if (_saves[setting] != since[setting]) {
           merged = _take(merged, setting, from: held);
         }
       }
@@ -240,6 +285,15 @@ class PrivacySettingsCubit extends Cubit<PrivacySettingsState> {
     }
     _limitsFrom = max(_limitsFrom, asked);
     return merged;
+  }
+
+  /// Whether a save that failed as [failure] may have been made all the same:
+  /// nothing that came back says what happened. The server's refusal, a 4xx,
+  /// changed nothing, and a session that couldn't be confirmed sent nothing.
+  static bool _mayBeMade(UserSettingsRemoteException failure) {
+    if (identical(failure, privacySessionNotConfirmed)) return false;
+    final status = failure.statusCode;
+    return status == null || status < 400 || status >= 500;
   }
 
   Future<bool> _confirmed(String stopped) =>

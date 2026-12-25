@@ -23,10 +23,11 @@ import 'package:ui_tokens/ui_tokens.dart';
 /// meanwhile, and the last choice wins. A failed save puts back what the
 /// server last answered, with a banner under that control. The banner comes
 /// into view only where its control already is, so one that arrives late
-/// doesn't take the page from what the user is doing.
+/// doesn't take the page from what the user is doing. One that arrived after
+/// the page was left is brought into view as it opens again.
 ///
 /// Where a read over settings already shown fails, a banner above them says
-/// so, and reads again.
+/// so, and reads again. A page scrolled as it arrives stays where the user is.
 ///
 /// Who may invite the user is limited by the server's own policy. A rung past
 /// it is disabled, and says why; one stored before the policy narrowed stays
@@ -88,9 +89,18 @@ class _PrivacySettingsScreenState extends State<PrivacySettingsScreen> {
   /// even where the second comes before a frame has shown the save going out.
   final Map<PrivacySetting, int> _attempts = {};
 
+  /// The first setting, down the page, with a failed save as the page opened:
+  /// one that arrived after the page was left.
+  late final PrivacySetting? _failedWhileAway;
+
   @override
   void initState() {
     super.initState();
+    widget.cubit.pageOpened();
+    final failures = widget.cubit.state.failures;
+    _failedWhileAway = PrivacySetting.values
+        .where(failures.containsKey)
+        .firstOrNull;
     unawaited(widget.cubit.read());
   }
 
@@ -99,13 +109,14 @@ class _PrivacySettingsScreenState extends State<PrivacySettingsScreen> {
     super.didUpdateWidget(oldWidget);
     if (identical(oldWidget.cubit, widget.cubit)) return;
     _retrying = false;
-    oldWidget.cubit.forgetFailures();
+    oldWidget.cubit.pageClosed();
+    widget.cubit.pageOpened();
     unawaited(widget.cubit.read());
   }
 
   @override
   void dispose() {
-    widget.cubit.forgetFailures();
+    widget.cubit.pageClosed();
     _heading.dispose();
     _stale.dispose();
     super.dispose();
@@ -248,21 +259,28 @@ class _PrivacySettingsScreenState extends State<PrivacySettingsScreen> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
       children: [
-        if (_retrying || (state.readFailure != null && !state.reading)) ...[
-          Focus(
-            focusNode: _stale,
-            includeSemantics: false,
-            child: BgeRefreshBanner(
-              retryKey: PrivacySettingsScreen.refreshRetryKey,
-              failedMessage: l10n.privacySettingsRefreshFailed,
-              inProgressLabel: l10n.privacySettingsRefreshing,
-              retryLabel: l10n.privacySettingsRetry,
-              refreshing: _retrying,
-              onRetry: () => unawaited(_readAgain()),
+        if (_retrying || (state.readFailure != null && !state.reading))
+          _ArrivesAbove(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Focus(
+                  focusNode: _stale,
+                  includeSemantics: false,
+                  child: BgeRefreshBanner(
+                    retryKey: PrivacySettingsScreen.refreshRetryKey,
+                    failedMessage: l10n.privacySettingsRefreshFailed,
+                    inProgressLabel: l10n.privacySettingsRefreshing,
+                    retryLabel: l10n.privacySettingsRetry,
+                    refreshing: _retrying,
+                    onRetry: () => unawaited(_readAgain()),
+                  ),
+                ),
+                const BgeGap.md(),
+              ],
             ),
           ),
-          const BgeGap.md(),
-        ],
         BgeHeading(l10n.privacySettingsSeenHeading, headingLevel: 2),
         toggle(
           PrivacySetting.shareTyping,
@@ -331,9 +349,48 @@ class _PrivacySettingsScreenState extends State<PrivacySettingsScreen> {
       savingLabel: l10n.privacySettingsSaving,
       failure: failure == null ? null : saveFailureWords(l10n, failure),
       attempt: _attempts[setting],
+      revealOnOpen: setting == _failedWhileAway,
       control: control,
     );
   }
+}
+
+/// A notice that arrives above what the user is reading. A page scrolled as it
+/// does is scrolled on by the notice's height, so that what is on screen stays
+/// put: a press there stores at once.
+class _ArrivesAbove extends StatefulWidget {
+  const _ArrivesAbove({required this.child});
+
+  final Widget child;
+
+  @override
+  State<_ArrivesAbove> createState() => _ArrivesAboveState();
+}
+
+class _ArrivesAboveState extends State<_ArrivesAbove> {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _hold());
+  }
+
+  void _hold() {
+    if (!mounted) return;
+    final position = Scrollable.maybeOf(context, axis: Axis.vertical)?.position;
+    final box = context.findRenderObject();
+    // A page at its top shows the notice. Never fights a scroll the user is
+    // driving.
+    if (position == null ||
+        position.pixels <= 0 ||
+        position.userScrollDirection != ScrollDirection.idle ||
+        box is! RenderBox) {
+      return;
+    }
+    position.jumpTo(position.pixels + box.size.height);
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
 }
 
 /// A setting's control, with the bar of its save over it and its failed save's
@@ -343,13 +400,15 @@ class _PrivacySettingsScreenState extends State<PrivacySettingsScreen> {
 /// A failure that arrives while the control is on screen brings its banner
 /// into view, by the least that shows it. One that arrives while it isn't
 /// leaves the page where it is, as `BgeLoadMoreFooter` does; the banner is a
-/// live region either way.
+/// live region either way. With [revealOnOpen], a failure there from the start
+/// is brought into view too.
 class _SettingBlock extends StatefulWidget {
   const _SettingBlock({
     required this.saving,
     required this.savingLabel,
     required this.failure,
     required this.attempt,
+    required this.revealOnOpen,
     required this.control,
     super.key,
   });
@@ -363,6 +422,8 @@ class _SettingBlock extends StatefulWidget {
   /// Which save of the setting this is, which keys the banner.
   final int? attempt;
 
+  final bool revealOnOpen;
+
   final Widget control;
 
   @override
@@ -372,6 +433,18 @@ class _SettingBlock extends StatefulWidget {
 class _SettingBlockState extends State<_SettingBlock> {
   final GlobalKey _control = GlobalKey(debugLabel: 'privacy setting');
   final GlobalKey _banner = GlobalKey(debugLabel: 'privacy setting failure');
+
+  @override
+  void initState() {
+    super.initState();
+    // At once, so the page opens there, and a notice that arrives above it
+    // next finds it already scrolled.
+    if (widget.revealOnOpen) {
+      WidgetsBinding.instance.addPostFrameCallback(
+        (_) => _reveal(animated: false),
+      );
+    }
+  }
 
   @override
   void didUpdateWidget(_SettingBlock oldWidget) {
@@ -403,7 +476,7 @@ class _SettingBlockState extends State<_SettingBlock> {
     return top < viewport.size.height && top + box.size.height > 0;
   }
 
-  void _reveal() {
+  void _reveal({bool animated = true}) {
     if (!mounted) return;
     // Never fights a scroll the user is driving.
     if (_scrollable?.position.userScrollDirection != ScrollDirection.idle) {
@@ -414,7 +487,9 @@ class _SettingBlockState extends State<_SettingBlock> {
     final tokens = BgeTokens.of(context);
     banner.showOnScreen(
       rect: (Offset.zero & banner.size).inflate(tokens.spaceMd),
-      duration: BgeMotion.durationOf(context, tokens.motionShort),
+      duration: animated
+          ? BgeMotion.durationOf(context, tokens.motionShort)
+          : Duration.zero,
       curve: BgeMotion.enter,
     );
   }

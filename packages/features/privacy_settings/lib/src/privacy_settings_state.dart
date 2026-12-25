@@ -8,21 +8,6 @@ const privacySessionNotConfirmed = UserSettingsTransientException(
   'The session could not be confirmed',
 );
 
-/// Whether the server turned down the request [failure] answers, by a 4xx, so
-/// that it changed nothing.
-bool refusedByServer(UserSettingsRemoteException failure) =>
-    switch (failure.statusCode) {
-      final status? => status >= 400 && status < 500,
-      null => false,
-    };
-
-/// Whether a save that failed as [failure] may have been made all the same:
-/// nothing that came back says what happened. A refusal changed nothing, and a
-/// session that couldn't be confirmed sent nothing.
-bool saveMayBeDone(UserSettingsRemoteException failure) =>
-    !identical(failure, privacySessionNotConfirmed) &&
-    !refusedByServer(failure);
-
 /// One setting of the Privacy page, each saved on its own.
 enum PrivacySetting {
   shareTyping,
@@ -30,6 +15,29 @@ enum PrivacySetting {
   allowFriendRequests,
   householdInvites,
   eventInvites,
+}
+
+/// A save that failed, as the page is to tell it.
+final class PrivacySaveFailure extends Equatable {
+  const PrivacySaveFailure({
+    required this.cause,
+    required this.patch,
+    required this.inDoubt,
+  });
+
+  /// What the last request failed with.
+  final UserSettingsRemoteException cause;
+
+  /// The change the user asked for.
+  final UserSettingsPatch patch;
+
+  /// Whether the server may hold something other than what is put back, as a
+  /// request for the setting got no answer that says what happened. A read
+  /// begun after the failure ends it.
+  final bool inDoubt;
+
+  @override
+  List<Object?> get props => [cause, patch, inDoubt];
 }
 
 /// What a session knows of its user's privacy settings on a server (#1332).
@@ -43,7 +51,7 @@ final class PrivacySettingsState extends Equatable {
   });
 
   /// The settings as the server last answered them, or null until one read
-  /// has succeeded. A change being saved isn't in them: see [shown].
+  /// has succeeded. A change being saved is laid over them: see [shown].
   final UserSettings? settings;
 
   /// Whether a read is out.
@@ -56,9 +64,9 @@ final class PrivacySettingsState extends Equatable {
   /// way, or what is sent once that is answered.
   final Map<PrivacySetting, UserSettingsPatch> saving;
 
-  /// The saves that failed, each until its setting is changed again, or, unless
-  /// the server refused it, until a read begun after it succeeds.
-  final Map<PrivacySetting, UserSettingsRemoteException> failures;
+  /// The saves that failed, each until its setting is changed again, or a
+  /// read shows what was asked for.
+  final Map<PrivacySetting, PrivacySaveFailure> failures;
 
   /// The settings to show: [settings], with each change being saved already
   /// made. A failed save is dropped from [saving], which puts back what the
@@ -93,7 +101,7 @@ final class PrivacySettingsState extends Equatable {
     bool? reading,
     UserSettingsRemoteException? Function()? readFailure,
     Map<PrivacySetting, UserSettingsPatch>? saving,
-    Map<PrivacySetting, UserSettingsRemoteException>? failures,
+    Map<PrivacySetting, PrivacySaveFailure>? failures,
   }) => PrivacySettingsState(
     settings: settings ?? this.settings,
     reading: reading ?? this.reading,

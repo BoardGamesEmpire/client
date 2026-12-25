@@ -635,10 +635,11 @@ The same flows as the keyboard tests, plus the screens they don't reach:
     is not read again. With the server stopped, change one: the control goes
     back, and the banner under it is read once, not again as the page
     rebuilds. Change one and scroll far from it before it fails: the page
-    stays where it is, and the banner is still read. Leave the page, open it
-    again with the server stopped: the banner above the settings and its "Try
-    again" are found and read, and a retry that succeeds leaves focus on the
-    title. On a server whose policy allows only friends to invite, each wider
+    stays where it is, and the banner is still read. Leave the page before a
+    save fails, and open it again: the page opens at that banner, and it is
+    read. Leave the page, open it again with the server stopped: the banner
+    above the settings and its "Try again" are found and read, and a retry that
+    succeeds leaves focus on the title. On a server whose policy allows only friends to invite, each wider
     choice is read as disabled with why, and a wider one stored earlier as
     checked, with the line that the limit applies. Offline, every control is
     read as disabled with the reason. Then, with "Show my collection to
