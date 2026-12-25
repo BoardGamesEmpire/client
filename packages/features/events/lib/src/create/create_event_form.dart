@@ -6,8 +6,10 @@ import 'package:events/src/create/create_refusal_message.dart';
 import 'package:events/src/create/event_basics_section.dart';
 import 'package:events/src/create/event_create_controls.dart';
 import 'package:events/src/create/event_create_dates_section.dart';
+import 'package:events/src/create/event_create_parts.dart';
 import 'package:events/src/create/event_invitees_section.dart';
 import 'package:events/src/create/event_rules_section.dart';
+import 'package:events/src/create/parked_event_create.dart';
 import 'package:events/src/screens/create_event_screen.dart';
 import 'package:flutter/foundation.dart' show setEquals;
 import 'package:flutter/material.dart';
@@ -53,6 +55,26 @@ import 'package:ui_tokens/ui_tokens.dart';
 /// the list dropped. After an addition the menu closes all the same,
 /// though nothing in it went stale.
 ///
+/// ## A parked create
+///
+/// Opened on one ([reopened], #590), the form is filled from its draft
+/// before anything is edited. The household is set as queued, not through
+/// [householdId], so a submit that beats the first list still goes out in
+/// it. Until a list arrives, and if none ever does, the picker shows it as the
+/// event's own household and offers it and no household, so the user sees what
+/// the form would send and can take the event out of it.
+///
+/// A list that drops that household unpicks it, as any other, and says so
+/// under the picker until a household is picked or a list offers it again.
+/// Offered again, it is picked again, unless the user has picked from the
+/// menu or submitted since, so it never replaces a choice of theirs.
+///
+/// Why the server refused it shows at the top, where the page opens, until
+/// the first submit the form takes. It is titled as the form's own refusals
+/// are (#211). It is there from the start, so it neither announces itself
+/// nor scrolls itself into view. Not by the submit, where the form's own
+/// failures go: there it would be at the far end of a page just opened.
+///
 /// ## While a create is on its way
 ///
 /// [state] is what became of the last submit. While a create is on its way,
@@ -67,6 +89,7 @@ class CreateEventForm extends StatefulWidget {
     required this.onEdited,
     this.households,
     this.householdId,
+    this.reopened,
     this.now,
     super.key,
   });
@@ -89,6 +112,9 @@ class CreateEventForm extends StatefulWidget {
   /// See [CreateEventScreen.householdId]. Read once.
   final String? householdId;
 
+  /// See [CreateEventScreen.reopened]. Read once.
+  final ParkedEventCreate? reopened;
+
   /// See [CreateEventScreen.now].
   final DateTime Function()? now;
 
@@ -109,7 +135,7 @@ class _CreateEventFormState extends State<CreateEventForm> {
   late String? _prefill = widget.householdId;
 
   /// The households the picker offers, or null until the first list
-  /// arrives.
+  /// arrives: until then it offers [_parkedIn] alone.
   List<Household>? _offered;
 
   /// Counts each change to which households [_offered] holds. The picker is
@@ -120,12 +146,28 @@ class _CreateEventFormState extends State<CreateEventForm> {
   /// is about.
   EventDraft? _sent;
 
+  /// Whether why the parked create was refused still shows: until a submit
+  /// the form takes.
+  late bool _showsReason = widget.reopened != null;
+
+  /// Whether a list has unpicked the parked create's own household, and since
+  /// then no list has offered it and no household has been picked.
+  bool _householdGone = false;
+
+  /// Whether that household is picked again once a list offers it: it was
+  /// unpicked, and the user has neither picked from the menu nor submitted
+  /// since.
+  bool _repicksHousehold = false;
+
   FormControl<String> get _household =>
       _form.control(EventCreateControls.household) as FormControl<String>;
 
   FormControl<List<UserSummary>> get _invitees =>
       _form.control(EventCreateControls.invitees)
           as FormControl<List<UserSummary>>;
+
+  /// The household the parked create was queued in.
+  String? get _parkedIn => widget.reopened?.draft.householdId;
 
   /// Whether a create is on its way, or done with the form about to close.
   bool get _busy => switch (widget.state) {
@@ -138,10 +180,15 @@ class _CreateEventFormState extends State<CreateEventForm> {
   @override
   void initState() {
     super.initState();
+    // Before anything listens: filling the form is no edit of the user's.
+    if (widget.reopened case final reopened?) {
+      fillEventCreateForm(_form, reopened.draft);
+    }
     _householdsSubscription = widget.households?.listen(
       _onHouseholds,
-      // The picker keeps what it offers. Before a first list, the event
-      // joins no household.
+      // The picker keeps what it offers. Before a first list, a new event
+      // joins no household, and a parked one keeps its own, unless the user
+      // takes it off.
       onError: (Object error, StackTrace stackTrace) => _logger.warn(
         'Could not read the households an event can be created in',
         error: error,
@@ -155,6 +202,15 @@ class _CreateEventFormState extends State<CreateEventForm> {
     });
     // Whoever set the household, the prefill has nothing left to do.
     _pickSubscription = _household.valueChanges.listen((_) => _prefill = null);
+  }
+
+  /// The user picked from the household menu, what it showed already
+  /// included.
+  void _onHouseholdPicked(String? householdId) {
+    _repicksHousehold = false;
+    if (householdId != null && _householdGone) {
+      setState(() => _householdGone = false);
+    }
   }
 
   @override
@@ -172,28 +228,40 @@ class _CreateEventFormState extends State<CreateEventForm> {
   void _onHouseholds(List<Household> households) {
     if (!mounted) return;
     final offered = {for (final household in households) household.id};
-    final before = {
-      for (final household in _offered ?? const <Household>[]) household.id,
+    final before = switch (_offered) {
+      null => {?_parkedIn},
+      final offered => {for (final household in offered) household.id},
     };
     final picked = _household.value;
     final prefill = _prefill;
+    final parkedIn = _parkedIn;
     if (prefill != null && offered.contains(prefill)) {
       _prefill = null;
       _household.value = prefill;
     } else if (picked != null && !offered.contains(picked)) {
-      // In the same turn as the list below, so the picker is never drawn
-      // without the household the form would send. Silently: the unpick is
-      // the form's, not an edit, so it must not take a refusal down, and
-      // the list no longer offers what it did, so the picker is drawn anew
-      // from the control. The form is updated apart, as a control's update
-      // emits on its parent whatever its own emitEvent says.
-      _household.updateValue(null, updateParent: false, emitEvent: false);
-      _form.updateValueAndValidity(emitEvent: false);
+      _setHousehold(null);
+      if (picked == parkedIn) _householdGone = _repicksHousehold = true;
+    }
+    // Offered again, so no longer gone, whatever is picked now.
+    if (parkedIn != null && offered.contains(parkedIn)) {
+      if (_repicksHousehold) _setHousehold(parkedIn);
+      _householdGone = _repicksHousehold = false;
     }
     setState(() {
       if (!setEquals(offered, before)) _offerVersion++;
       _offered = households;
     });
+  }
+
+  /// Sets the household as the form's own doing, not an edit of the user's,
+  /// so it takes no refusal down. In the same turn as the list it follows, so
+  /// the picker is never drawn without the household the form would send: the
+  /// list offers other households than before, so the picker is drawn anew
+  /// from the control. The form is updated apart, as a control's update emits
+  /// on its parent whatever its own emitEvent says.
+  void _setHousehold(String? householdId) {
+    _household.updateValue(householdId, updateParent: false, emitEvent: false);
+    _form.updateValueAndValidity(emitEvent: false);
   }
 
   void _submit() {
@@ -205,7 +273,9 @@ class _CreateEventFormState extends State<CreateEventForm> {
     final draft = draftOf(_form);
     // The user submitted the household they saw.
     _prefill = null;
+    _repicksHousehold = false;
     _sent = draft;
+    if (_showsReason) setState(() => _showsReason = false);
     widget.onSubmit(draft);
   }
 
@@ -247,11 +317,34 @@ class _CreateEventFormState extends State<CreateEventForm> {
     return createRefusalMessage(
       l10n,
       status: refused.statusCode,
-      inviteeName: named?.label,
+      inviteeName: named == null ? null : inviteeLabel(l10n, named),
       quota: refused.quota,
       // With nothing sent to go by, who's invited stays the likeliest cause.
       invited: sent == null || sent.inviteUserIds.isNotEmpty,
       inHousehold: sent?.householdId != null,
+    );
+  }
+
+  /// Why the server refused [parked], in the words a refusal of the form's
+  /// own send takes, about the draft it judged.
+  String _reason(EventsLocalizations l10n, ParkedEventCreate parked) {
+    final ParkedEventCreate(:draft, :refusal) = parked;
+    final inviteeId = refusal.inviteeId;
+    return createRefusalMessage(
+      l10n,
+      status: refusal.status,
+      inviteeName: inviteeId == null
+          ? null
+          : inviteeLabel(
+              l10n,
+              UserSummary(
+                id: inviteeId,
+                username: draft.inviteeNames[inviteeId] ?? '',
+              ),
+            ),
+      quota: refusal.quota,
+      invited: draft.inviteUserIds.isNotEmpty,
+      inHousehold: draft.householdId != null,
     );
   }
 
@@ -266,11 +359,28 @@ class _CreateEventFormState extends State<CreateEventForm> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
         children: [
+          if (widget.reopened case final parked? when _showsReason) ...[
+            BgeInlineBanner(
+              key: CreateEventScreen.reasonKey,
+              tone: BgeBannerTone.warning,
+              announce: false,
+              reveal: false,
+              title: l10n.eventCreateFailedTitle,
+              message: _reason(l10n, parked),
+            ),
+            const BgeGap.lg(),
+          ],
           EventBasicsSection(
             readOnly: busy,
-            offersHouseholds: widget.households != null,
+            // A parked create's own shows even where there are none to read.
+            offersHouseholds: widget.households != null || _parkedIn != null,
             offered: _offered,
             offerVersion: _offerVersion,
+            ownHousehold: _parkedIn,
+            householdNote: _householdGone
+                ? l10n.eventCreateHouseholdGone
+                : null,
+            onHouseholdPicked: _onHouseholdPicked,
           ),
           const BgeGap.xl(),
           EventCreateDatesSection(readOnly: busy, now: widget.now),

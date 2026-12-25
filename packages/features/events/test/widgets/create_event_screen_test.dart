@@ -99,6 +99,9 @@ const _titleRequired = 'Give the event a title.';
 const _linkInvalid = 'Enter a full link, starting with https://';
 const _syncedCopy = 'Event created.';
 const _queuedCopy = "Event saved. It'll be sent when you're back online.";
+const _earlierStandsCopy =
+    "This event was already sent again or changed, so your changes weren't "
+    'saved.';
 
 /// The heading of every banner a create that failed shows: some of their
 /// messages give only a cause.
@@ -127,6 +130,41 @@ const _refusedOtherCopy =
     'again.';
 const _errorCopy = "It couldn't be saved on this device. Try again.";
 
+const _reopenedTitle = 'Change event';
+
+/// The household menu's words for the parked event's own, before a list names
+/// it.
+const _ownHousehold = "This event's household";
+
+const _householdGoneCopy =
+    "You can't create events in this event's household any more. Pick another "
+    'one, or it will be created outside a household.';
+const _unnamed = 'Unnamed person';
+const _unnamedRefusedCopy =
+    "Unnamed person can't be invited. Take them off and try again.";
+
+/// The draft of an event create the server parked (#590): in a household,
+/// inviting one person it was queued with a name for, and one it wasn't.
+final _parkedDraft = EventDraft(
+  title: 'Parked night',
+  householdId: 'h_1',
+  occurrences: [
+    EventOccurrenceDraft(startDate: DateTime(2026, 11, 14, 19).toUtc()),
+  ],
+  inviteUserIds: const ['u_1', 'u_9'],
+  inviteeNames: const {'u_1': 'Ana B'},
+);
+
+/// The parked create [_parkedDraft] left, with [refusal] as why.
+ParkedEventCreate _parked([
+  SyncRefusal refusal = const SyncRefusal(status: 400),
+]) => ParkedEventCreate(
+  syncQueueId: 'q0',
+  localId: 'ev_local_0',
+  draft: _parkedDraft,
+  refusal: refusal,
+);
+
 /// Pins the event create screen (#499) end to end over a mocked repository
 /// and sender: the draft a filled-in form sends, the households it may
 /// join, and what each outcome of the send shows.
@@ -153,14 +191,14 @@ void main() {
 
   /// Answers a create as the repository does: `ev_local_1` under `q1`, then
   /// `ev_local_2` under `q2`.
-  _Created answerCreate(Invocation invocation) {
+  _Created answerCreate(EventDraft draft) {
     final n = creates.length + 1;
     final result = (
       event: _localEvent('ev_local_$n'),
       syncQueueId: 'q$n',
       operation: CreateEventOperation(
         localId: 'ev_local_$n',
-        draft: invocation.positionalArguments.single as EventDraft,
+        draft: draft,
       ),
     );
     creates.add(result);
@@ -169,6 +207,22 @@ void main() {
 
   /// The drafts the repository was asked to create, in order.
   List<EventDraft> sent() => [for (final c in creates) c.operation.draft];
+
+  /// A replace of the create parked under [entry], for a stub or a verify.
+  Future<EventCreateReplacement> replaces(String entry) =>
+      repo.replaceQueuedCreate(
+        syncQueueId: any(named: 'syncQueueId', that: equals(entry)),
+        localId: any(named: 'localId'),
+        draft: any(named: 'draft'),
+        counted: any(named: 'counted'),
+      );
+
+  Future<EventCreateReplacement> anyReplace() => repo.replaceQueuedCreate(
+    syncQueueId: any(named: 'syncQueueId'),
+    localId: any(named: 'localId'),
+    draft: any(named: 'draft'),
+    counted: any(named: 'counted'),
+  );
 
   setUpAll(() {
     registerFallbackValue(const EventDraft(title: 'x'));
@@ -188,9 +242,16 @@ void main() {
     creates = [];
     created = [];
 
-    when(() => repo.create(any()))
-        .thenAnswer((invocation) async => answerCreate(invocation));
-    when(() => repo.discardQueuedOp(any())).thenAnswer((_) async => true);
+    when(() => repo.create(any())).thenAnswer(
+      (invocation) async => answerCreate(
+        invocation.positionalArguments.single as EventDraft,
+      ),
+    );
+    when(anyReplace).thenAnswer(
+      (invocation) async => EventCreateReplaced(
+        answerCreate(invocation.namedArguments[#draft] as EventDraft),
+      ),
+    );
     // The common case: the sender delivers it, and the cache holds the
     // event under the server's id.
     when(() => sender.deliver(any(), any()))
@@ -213,6 +274,7 @@ void main() {
     TextScaler? textScaler,
     bool offline = false,
     ThemeData? theme,
+    ParkedEventCreate? reopened,
   }) => MaterialApp(
     theme: theme ?? BgeTheme.light(),
     localizationsDelegates: const [
@@ -243,6 +305,7 @@ void main() {
                 session: lease,
                 households: households,
                 householdId: householdId,
+                reopened: reopened,
                 now: () => now,
                 onCreated: (_, eventId) => created.add(eventId),
                 analytics: noAnalytics,
@@ -262,6 +325,7 @@ void main() {
     TextScaler? textScaler,
     bool offline = false,
     ThemeData? theme,
+    ParkedEventCreate? reopened,
   }) async {
     await tester.pumpWidget(
       harness(
@@ -270,6 +334,7 @@ void main() {
         textScaler: textScaler,
         offline: offline,
         theme: theme,
+        reopened: reopened,
       ),
     );
     await tester.tap(find.text('open'));
@@ -969,12 +1034,10 @@ void main() {
       await submit(tester);
       await landed(tester);
 
-      // The refused create goes, then the form as it stands now is created
-      // afresh.
+      // The form as it stands now takes the refused create's place.
       verifyInOrder([
         () => repo.create(any()),
-        () => repo.discardQueuedOp('q1'),
-        () => repo.create(any()),
+        () => replaces('q1'),
       ]);
       expect(sent().map((draft) => draft.inviteUserIds), [
         ['u_1', 'u_2'],
@@ -1391,6 +1454,389 @@ void main() {
     });
   });
 
+  group('reopened on a parked event (#590)', () {
+    final reason = find.byKey(CreateEventScreen.reasonKey);
+    final gone = find.text(_householdGoneCopy);
+    Finder chip(String userId) =>
+        find.byKey(EventInviteesSection.inviteeKey(userId));
+    Finder inReason(String copy) =>
+        find.descendant(of: reason, matching: find.text(copy));
+
+    /// The households, sent by hand.
+    StreamController<List<Household>> heldHouseholds() {
+      final households = StreamController<List<Household>>.broadcast();
+      addTearDown(households.close);
+      return households;
+    }
+
+    testWidgets('is titled for a change, filled in, and says why at the top '
+        'of the page', (tester) async {
+      useViewSize(tester, const Size(320, 568));
+
+      await open(
+        tester,
+        reopened: _parked(const SyncRefusal(status: 404, inviteeId: 'u_1')),
+      );
+
+      expect(find.text(_reopenedTitle), findsOneWidget);
+      expect(
+        textField(tester, CreateEventScreen.titleKey).controller!.text,
+        'Parked night',
+      );
+      expect(inReason(_failedTitle), findsOneWidget);
+      expect(
+        inReason("Ana B can't be invited. Take them off and try again."),
+        findsOneWidget,
+      );
+      expect(
+        tester.getBottomLeft(reason).dy,
+        lessThan(
+          tester.getTopLeft(find.byKey(CreateEventScreen.titleKey)).dy,
+        ),
+      );
+      final page = Scrollable.of(tester.element(reason)).position;
+      expect(page.maxScrollExtent, greaterThan(0));
+      expect(page.pixels, 0);
+      verifyNever(() => repo.create(any()));
+    });
+
+    for (final (name, refusal, copy) in <(String, SyncRefusal, String)>[
+      ('400', const SyncRefusal(status: 400), _refusedOtherCopy),
+      (
+        '402 with nothing said of the limit',
+        const SyncRefusal(
+          status: 402,
+          code: QuotaRefusal.code,
+          quota: QuotaRefusal(),
+        ),
+        _refusedLimitCopy,
+      ),
+    ]) {
+      testWidgets('a $name is worded as the form words it', (tester) async {
+        await open(tester, reopened: _parked(refusal));
+
+        expect(inReason(copy), findsOneWidget);
+      });
+    }
+
+    testWidgets('a submit replaces the parked create, and sends the draft '
+        'as it was queued', (tester) async {
+      await open(tester, reopened: _parked());
+
+      await submit(tester);
+      await landed(tester);
+
+      verify(() => replaces('q0')).called(1);
+      verifyNever(() => repo.create(any()));
+      // With no households to read, it goes out in the one it had.
+      expect(sent().single, _parkedDraft);
+      expect(created, ['ev_server']);
+    });
+
+    testWidgets('submitted before the household list arrives, it goes out in '
+        'its own household', (tester) async {
+      final households = heldHouseholds();
+      await open(tester, households: households.stream, reopened: _parked());
+
+      await submit(tester);
+      await landed(tester);
+
+      expect(sent().single.householdId, 'h_1');
+    });
+
+    testWidgets('until a list arrives the picker shows its own household, and '
+        'the event can be taken out of it', (tester) async {
+      final households = heldHouseholds();
+      await open(tester, households: households.stream, reopened: _parked());
+
+      expect(pickerShows(_ownHousehold), findsOneWidget);
+      await choose(tester, CreateEventScreen.householdKey, 'No household');
+      // A list that offers it is no reason to put it back.
+      households.add([_home, _club]);
+      await tester.pumpAndSettle();
+
+      expect(pickerShows('No household'), findsOneWidget);
+      expect(gone, findsNothing);
+      await submit(tester);
+      await landed(tester);
+      expect(sent().single.householdId, isNull);
+    });
+
+    testWidgets('households that cannot be read leave its own to be kept or '
+        'taken off', (tester) async {
+      await open(
+        tester,
+        households: Stream.error(StateError('database locked')),
+        reopened: _parked(),
+      );
+
+      await choose(tester, CreateEventScreen.householdKey, 'No household');
+      await choose(tester, CreateEventScreen.householdKey, _ownHousehold);
+      expect(pickerShows(_ownHousehold), findsOneWidget);
+      await choose(tester, CreateEventScreen.householdKey, 'No household');
+      await submit(tester);
+      await landed(tester);
+
+      expect(sent().single.householdId, isNull);
+    });
+
+    testWidgets('with no households to read, its own can be taken off', (
+      tester,
+    ) async {
+      await open(tester, reopened: _parked());
+
+      await choose(tester, CreateEventScreen.householdKey, 'No household');
+      await submit(tester);
+      await landed(tester);
+
+      expect(sent().single.householdId, isNull);
+    });
+
+    testWidgets('a first list that is empty unpicks it and says so', (
+      tester,
+    ) async {
+      final households = heldHouseholds();
+      await open(tester, households: households.stream, reopened: _parked());
+
+      households.add(const []);
+      await tester.pumpAndSettle();
+
+      expect(pickerShows('No household'), findsOneWidget);
+      expect(gone, findsOneWidget);
+    });
+
+    testWidgets('a list with its household keeps it, and says nothing of it', (
+      tester,
+    ) async {
+      final households = heldHouseholds();
+      await open(tester, households: households.stream, reopened: _parked());
+
+      households.add([_home, _club]);
+      await tester.pumpAndSettle();
+
+      expect(pickerShows('Home'), findsOneWidget);
+      expect(gone, findsNothing);
+    });
+
+    testWidgets('a list without its household unpicks it and says so, until '
+        'a household is picked', (tester) async {
+      final handle = tester.ensureSemantics();
+      final households = heldHouseholds();
+      await open(tester, households: households.stream, reopened: _parked());
+
+      households.add([_club]);
+      await tester.pumpAndSettle();
+
+      expect(pickerShows('No household'), findsOneWidget);
+      await reveal(tester, gone);
+      expect(
+        tester.getSemantics(gone),
+        isSemantics(label: _householdGoneCopy, isLiveRegion: true),
+      );
+      expect(
+        tester.getTopLeft(gone).dy,
+        greaterThan(
+          tester
+              .getBottomLeft(
+                find.byKey(CreateEventScreen.householdKey),
+              )
+              .dy,
+        ),
+      );
+
+      await choose(tester, CreateEventScreen.householdKey, 'Club');
+
+      expect(gone, findsNothing);
+      handle.dispose();
+    });
+
+    /// Opens on a parked create whose household the first list lacks, and
+    /// gives back the lists still to be sent.
+    Future<StreamController<List<Household>>> openUnpicked(
+      WidgetTester tester,
+    ) async {
+      final households = heldHouseholds();
+      await open(tester, households: households.stream, reopened: _parked());
+      households.add([_club]);
+      await tester.pumpAndSettle();
+      expect(gone, findsOneWidget);
+      return households;
+    }
+
+    testWidgets('a later list that offers its household again picks it again '
+        'and says no more', (tester) async {
+      final households = await openUnpicked(tester);
+
+      households.add([_home, _club]);
+      await tester.pumpAndSettle();
+
+      expect(pickerShows('Home'), findsOneWidget);
+      expect(gone, findsNothing);
+      await submit(tester);
+      await landed(tester);
+      expect(sent().single.householdId, 'h_1');
+    });
+
+    testWidgets('one the user picked meanwhile is left as they left it', (
+      tester,
+    ) async {
+      final households = await openUnpicked(tester);
+      await choose(tester, CreateEventScreen.householdKey, 'Club');
+
+      households.add([_home, _club]);
+      await tester.pumpAndSettle();
+
+      expect(pickerShows('Club'), findsOneWidget);
+      expect(gone, findsNothing);
+    });
+
+    testWidgets('No household, picked meanwhile, is left too', (tester) async {
+      final households = await openUnpicked(tester);
+      // What the picker shows already, which the control hears nothing of.
+      await choose(tester, CreateEventScreen.householdKey, 'No household');
+
+      households.add([_home, _club]);
+      await tester.pumpAndSettle();
+
+      expect(pickerShows('No household'), findsOneWidget);
+      expect(gone, findsNothing);
+    });
+
+    testWidgets('a create submitted outside it meanwhile is not moved back '
+        'into it', (tester) async {
+      stubDeliveries([_refusedQuietly]);
+      final households = await openUnpicked(tester);
+      await submit(tester);
+      await tester.pumpAndSettle();
+
+      households.add([_home, _club]);
+      await tester.pumpAndSettle();
+
+      expect(pickerShows('No household'), findsOneWidget);
+      expect(gone, findsNothing);
+    });
+
+    const standing = EventCreateStands(eventId: 'ev_local_0', synced: false);
+
+    testWidgets('one that turns out to stand says the changes were not saved, '
+        'and opens it', (tester) async {
+      when(anyReplace).thenAnswer((_) async => standing);
+      await open(tester, reopened: _parked());
+
+      await submit(tester);
+      await landed(tester);
+
+      expect(inSnackBar(_earlierStandsCopy), findsOneWidget);
+      expect(inSnackBar(_queuedCopy), findsNothing);
+      expect(inSnackBar(_syncedCopy), findsNothing);
+      expect(created, ['ev_local_0']);
+      verifyNever(() => repo.create(any()));
+    });
+
+    testWidgets('one found to stand after the form was left says the same', (
+      tester,
+    ) async {
+      final replacement = Completer<EventCreateReplacement>();
+      when(anyReplace).thenAnswer((_) => replacement.future);
+      await open(tester, reopened: _parked());
+      await submit(tester);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+
+      replacement.complete(standing);
+      await tester.pumpAndSettle();
+
+      expect(inSnackBar(_earlierStandsCopy), findsOneWidget);
+      expect(created, isEmpty);
+    });
+
+    testWidgets('a household the user picked, dropped later, is not said to '
+        "be the event's", (tester) async {
+      final households = heldHouseholds();
+      await open(tester, households: households.stream, reopened: _parked());
+      households.add([_home, _club]);
+      await tester.pumpAndSettle();
+      await choose(tester, CreateEventScreen.householdKey, 'Club');
+
+      households.add([_home]);
+      await tester.pumpAndSettle();
+
+      expect(pickerShows('No household'), findsOneWidget);
+      expect(gone, findsNothing);
+    });
+
+    testWidgets('the reason stays after a submit the form refuses, and goes '
+        'on the first it takes', (tester) async {
+      final delivery = Completer<SyncDelivery>();
+      when(() => sender.deliver(any(), any()))
+          .thenAnswer((_) => delivery.future);
+      await open(
+        tester,
+        reopened: _parked(),
+      );
+
+      await enterText(tester, CreateEventScreen.titleKey, '   ');
+      await submit(tester);
+      await tester.pumpAndSettle();
+
+      expect(find.text(_titleRequired), findsOneWidget);
+      expect(reason, findsOneWidget);
+
+      await enterText(tester, CreateEventScreen.titleKey, 'Game night');
+      // An edit is not a submit.
+      expect(reason, findsOneWidget);
+      await submit(tester);
+      await tester.pump();
+
+      expect(reason, findsNothing);
+      delivery.complete(const SyncDelivered(eventId: 'ev_server'));
+      await landed(tester);
+    });
+
+    testWidgets('an invitee queued with no name shows as an unnamed person, '
+        'and can be taken off', (tester) async {
+      await open(tester, reopened: _parked());
+
+      await reveal(tester, chip('u_9'));
+      expect(
+        find.descendant(of: chip('u_9'), matching: find.text(_unnamed)),
+        findsOneWidget,
+      );
+      await tester.tap(find.byTooltip('Remove $_unnamed'));
+      await tester.pumpAndSettle();
+
+      expect(chip('u_9'), findsNothing);
+      expect(chip('u_1'), findsOneWidget);
+    });
+
+    testWidgets('left on and refused again, the unnamed person is named as '
+        'one, and still queued with no name', (tester) async {
+      stubDeliveries([_unknownInvitee('u_9')]);
+      await open(tester, reopened: _parked());
+
+      await submit(tester);
+      await tester.pumpAndSettle();
+
+      expect(
+        inBanner(CreateEventScreen.refusedKey, _unnamedRefusedCopy),
+        findsOneWidget,
+      );
+      expect(sent().single.inviteUserIds, ['u_1', 'u_9']);
+      expect(sent().single.inviteeNames, const {'u_1': 'Ana B'});
+    });
+
+    testWidgets('the reason names the unnamed person the same way', (
+      tester,
+    ) async {
+      await open(
+        tester,
+        reopened: _parked(const SyncRefusal(status: 404, inviteeId: 'u_9')),
+      );
+
+      expect(inReason(_unnamedRefusedCopy), findsOneWidget);
+    });
+  });
+
   testWidgets('the form fits at 320dp wide at 2.0 text scale', (tester) async {
     useViewSize(tester, const Size(320, 568));
     stubDeliveries([_unknownInvitee('u_1')]);
@@ -1513,6 +1959,28 @@ void main() {
     }
 
     auditScreen('ready', build: build, arrange: show);
+
+    // Reopened on a parked create (#590): its reason, an invitee with no
+    // name, and the note for a household it may no longer be created in.
+    Widget reopenedForm(ThemeData theme) => harness(
+      households: Stream.value([_club]),
+      reopened: _parked(const SyncRefusal(status: 404, inviteeId: 'u_9')),
+      theme: theme,
+    );
+
+    Future<void> showReopened(WidgetTester tester) async {
+      await show(tester);
+      expect(find.byKey(CreateEventScreen.reasonKey), findsOneWidget);
+      expect(find.text(_householdGoneCopy), findsOneWidget);
+    }
+
+    auditScreen('reopened', build: reopenedForm, arrange: showReopened);
+
+    auditScreen(
+      'reopened, whole page',
+      build: reopenedForm,
+      arrange: (tester) => wholePage(tester, showReopened),
+    );
 
     auditScreen(
       'ready, whole page',

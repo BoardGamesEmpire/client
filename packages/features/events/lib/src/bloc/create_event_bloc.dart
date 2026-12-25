@@ -4,10 +4,10 @@ import 'package:analytics/analytics.dart';
 import 'package:bloc_concurrency/bloc_concurrency.dart';
 import 'package:events/src/bloc/create_event_event.dart';
 import 'package:events/src/bloc/create_event_state.dart';
+import 'package:events/src/create/parked_event_create.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:interfaces/repositories.dart';
 import 'package:interfaces/sync.dart';
-import 'package:models/domain.dart';
 import 'package:network_interface/network_interface.dart';
 import 'package:observability/observability.dart';
 
@@ -47,46 +47,38 @@ import 'package:observability/observability.dart';
 ///
 /// A refused create stays parked with its local-only event, so the bloc
 /// keeps its queue entry and local id. The next submit, with the invitee
-/// taken off say, first discards the parked create and its local-only event
-/// ([EventRepository.discardQueuedOp]), then creates afresh under a new
-/// local id:
+/// taken off say, has the repository put the new draft in its place
+/// ([EventRepository.replaceQueuedCreate]), under a new local id:
 ///
-/// - discarded → the bloc forgets them, and the submit goes on as any other.
-///   Another refusal keeps the new create in their place.
-/// - declined → another tab has retried the parked create since, or
-///   discarded it from the sync queue's surface (#190). The bloc reads the
-///   event under the kept local id ([EventRepository.watchEvent]), and then
-///   the move a reconcile recorded for it
-///   ([EventRepository.reconciledEventId]):
-///   - the event is there → a retry stands, on its way or landed under the
-///     local id → [CreateEventSuccess] under that id, queued or synced as
-///     the event is still local-only or not. Nothing new is created.
-///   - it moved → a retry landed under the server's id →
-///     [CreateEventSuccess] with [CreateEventSync.synced] under that id.
-///     Nothing new is created.
-///   - neither → it was discarded, and the submit goes on as any other.
-///   - the read throws → [CreateEventFailure], and nothing is created. The
-///     bloc keeps the parked create, and the next submit tries again.
-/// - throws → [CreateEventFailure], and nothing is created. The create may
-///   still be parked, so the bloc keeps it, and the next submit tries the
-///   discard again.
-///
-/// The move is read only after the watch has emitted: the repository reads
-/// a move another tab recorded before it delivers each emission, and not
-/// before. Asked any earlier, a retry that landed would read as a discard,
-/// and the draft would become a second event.
+/// - replaced → the submit goes on as any other. Another refusal keeps the
+///   new create in place of the old. A parked create discarded from the sync
+///   queue's surface since (#190) is replaced all the same.
+/// - it stands → it was sent or changed from somewhere else since, such as
+///   another tab → [CreateEventSuccess] under the id its event has now,
+///   queued or synced as the event is still local-only or not. Nothing new is
+///   created.
+/// - throws → [CreateEventFailure]. The parked create and its event are as
+///   they were, so the bloc keeps them, and the next submit tries again.
 ///
 /// [CreateEventFailureCleared] keeps the parked create too: the screen sends
 /// it on every edit, and an edit is what a refusal asks for before the next
 /// submit.
+///
+/// A form opened on a create that was already parked (`reopened`, #590)
+/// starts out keeping it, so its first submit does all of the above.
 class CreateEventBloc extends Bloc<CreateEventEvent, CreateEventState> {
   CreateEventBloc({
     required this._repository,
     required this._sender,
     required this._analytics,
     this._onRefresh,
+    ParkedEventCreate? reopened,
     BgeLogger? logger,
   }) : _logger = logger ?? BgeLogger('bge.events.create'),
+       _parked = reopened == null
+           ? null
+           : (syncQueueId: reopened.syncQueueId, localId: reopened.localId),
+       _counted = reopened?.counted ?? false,
        super(const CreateEventInitial()) {
     on<CreateEventSubmitted>(_onSubmitted, transformer: droppable());
     on<CreateEventFailureCleared>(_onFailureCleared);
@@ -101,9 +93,13 @@ class CreateEventBloc extends Bloc<CreateEventEvent, CreateEventState> {
   final Future<void> Function()? _onRefresh;
   final BgeLogger _logger;
 
-  /// The queue entry and local id of the create a send left parked, until a
-  /// submit discards it.
+  /// The queue entry and local id of the parked create, the one a send left
+  /// or the one the form was opened on, until a submit discards it.
   ({String syncQueueId, String localId})? _parked;
+
+  /// Whether the event this form makes was counted (#976) before the form was
+  /// opened on it: see [ParkedEventCreate.counted].
+  final bool _counted;
 
   /// Takes a refusal or a failure down once the user edits the form. A
   /// stray event can't wipe a submit in flight or a success, and the parked
@@ -123,58 +119,43 @@ class CreateEventBloc extends Bloc<CreateEventEvent, CreateEventState> {
   ) async {
     emit(const CreateEventSubmitting());
 
-    if (_parked case final parked?) {
-      final bool discarded;
-      try {
-        discarded = await _repository.discardQueuedOp(parked.syncQueueId);
-      } on Object catch (error, stackTrace) {
-        _logger.error(
-          'Could not discard the refused event create; kept for the next '
-          'submit',
-          error: error,
-          stackTrace: stackTrace,
-        );
-        emit(const CreateEventFailure());
-        return;
-      }
-      if (!discarded) {
-        final CreateEventSuccess? retried;
-        try {
-          retried = await _retriedElsewhere(parked.localId);
-        } on Object catch (error, stackTrace) {
-          _logger.error(
-            'Could not read what became of the refused event create; kept '
-            'for the next submit',
-            error: error,
-            stackTrace: stackTrace,
-          );
-          emit(const CreateEventFailure());
-          return;
-        }
-        if (retried != null) {
-          _parked = null;
-          _logger.info(
-            'Discard of the refused event create declined: retried '
-            'elsewhere since; nothing new created',
-          );
-          emit(retried);
-          return;
-        }
-        _logger.info(
-          'Discard of the refused event create declined: discarded '
-          'elsewhere since; creating the draft',
-        );
-      }
-      _parked = null;
-    }
-
-    final ({Event event, String syncQueueId, CreateEventOperation operation})
-    created;
+    final parked = _parked;
+    final QueuedEventCreate created;
     try {
-      created = await _repository.create(event.draft);
+      if (parked == null) {
+        created = await _repository.create(event.draft);
+      } else {
+        final replacement = await _repository.replaceQueuedCreate(
+          syncQueueId: parked.syncQueueId,
+          localId: parked.localId,
+          draft: event.draft,
+          counted: _counted,
+        );
+        _parked = null;
+        switch (replacement) {
+          case EventCreateStands(:final eventId, :final synced):
+            _logger.info(
+              'The refused event create was sent or changed elsewhere since; '
+              'nothing new created',
+            );
+            emit(
+              CreateEventSuccess(
+                eventId: eventId,
+                sync: synced ? CreateEventSync.synced : CreateEventSync.queued,
+                earlierStands: true,
+              ),
+            );
+            return;
+          case EventCreateReplaced(created: final replaced):
+            created = replaced;
+        }
+      }
     } on Object catch (error, stackTrace) {
       _logger.error(
-        'Local event create failed',
+        parked == null
+            ? 'Local event create failed'
+            : 'Could not replace the refused event create; kept for the next '
+                  'submit',
         error: error,
         stackTrace: stackTrace,
       );
@@ -203,8 +184,9 @@ class CreateEventBloc extends Bloc<CreateEventEvent, CreateEventState> {
     );
 
     // Not a refused one (#976): the form keeps it to be corrected and sent
-    // again, which would count it twice.
-    if (delivery is! SyncParked) {
+    // again, which would count it twice. Nor one that takes the place of a
+    // create counted when it was first queued (#590).
+    if (delivery is! SyncParked && !_counted) {
       _analytics.record(
         () => EventCreated(
           type: created.event.type,
@@ -240,27 +222,6 @@ class CreateEventBloc extends Bloc<CreateEventEvent, CreateEventState> {
       case SyncNotClaimed() || SyncFailed():
         emit(queued);
     }
-  }
-
-  /// What a retry made of the parked create under [localId], as success,
-  /// or null if nothing did: it was discarded.
-  ///
-  /// The watch's first emission comes after the repository has read the
-  /// event's move, so [EventRepository.reconciledEventId] answers for a
-  /// reconcile another tab made too.
-  Future<CreateEventSuccess?> _retriedElsewhere(String localId) async {
-    final detail = await _repository.watchEvent(localId).first;
-    if (detail != null) {
-      return CreateEventSuccess(
-        eventId: localId,
-        sync: detail.snapshot.event.isLocalOnly
-            ? CreateEventSync.queued
-            : CreateEventSync.synced,
-      );
-    }
-    final movedTo = _repository.reconciledEventId(localId);
-    if (movedTo == null) return null;
-    return CreateEventSuccess(eventId: movedTo, sync: CreateEventSync.synced);
   }
 
   void _refresh() {

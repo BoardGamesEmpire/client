@@ -174,10 +174,13 @@ class _Picked extends StatelessWidget {
                   chipAnimationStyle: BgeMotion.chipAnimationStyleOf(context),
                   // A chip keeps to one line: a long name ends in an
                   // ellipsis, and is whole in its row and its button's name.
-                  label: Text(user.label, overflow: TextOverflow.ellipsis),
+                  label: Text(
+                    inviteeLabel(l10n, user),
+                    overflow: TextOverflow.ellipsis,
+                  ),
                   onDeleted: readOnly ? null : () => _drop(invitees, user),
                   deleteButtonTooltipMessage: l10n.eventCreateInviteeRemove(
-                    user.label,
+                    inviteeLabel(l10n, user),
                   ),
                 ),
             ],

@@ -8,6 +8,7 @@ import 'package:events/src/bloc/create_event_state.dart';
 import 'package:events/src/create/create_event_form.dart';
 import 'package:events/src/create/event_basics_section.dart';
 import 'package:events/src/create/event_create_households.dart';
+import 'package:events/src/create/parked_event_create.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:interfaces/orchestration.dart';
@@ -37,7 +38,11 @@ import 'package:user_search/user_search.dart';
 ///   down. Its heading says the event wasn't created, and its message why
 ///   (#211). A refusal names the invitee the server refused, when it says
 ///   which, or the household, when the create was in one and invited no
-///   one. The refused create stays parked until the next submit discards it.
+///   one. The refused create stays parked until the next submit replaces it.
+///
+/// Opened on a create the server parked ([reopened], #590), the form starts
+/// filled in as it was queued and says why it was refused, and its first
+/// submit replaces the parked create.
 ///
 /// The screen holds its create's bloc, not a `BlocProvider`, so a create the
 /// user walks away from still ends (#464). Left while one is on its way, the
@@ -62,6 +67,7 @@ class CreateEventScreen extends StatefulWidget {
     required this.onCreated,
     this.households,
     this.householdId,
+    this.reopened,
     this.onRefresh,
     this.now,
     super.key,
@@ -86,6 +92,9 @@ class CreateEventScreen extends StatefulWidget {
 
   /// Key on the banner saying the create failed on this device.
   static const Key errorKey = Key('event_create.error');
+
+  /// Key on the banner saying why the server refused a [reopened] create.
+  static const Key reasonKey = Key('event_create.parked_reason');
 
   /// The user-session event repository the create is written to.
   final EventRepository repository;
@@ -134,6 +143,11 @@ class CreateEventScreen extends StatefulWidget {
   /// server doesn't know, is never sent.
   final String? householdId;
 
+  /// The parked create the form is opened on, or null for a new event (#590).
+  ///
+  /// Read once, when the screen is built.
+  final ParkedEventCreate? reopened;
+
   /// Reads the user's households again, or null where there is no way to.
   /// Started after the server refuses a create in a household with 403, so
   /// [households] stops offering one the user may no longer create in.
@@ -180,6 +194,7 @@ class _CreateEventScreenState extends State<CreateEventScreen> {
       sender: widget.sender,
       analytics: widget.analytics,
       onRefresh: widget.onRefresh,
+      reopened: widget.reopened,
     );
   }
 
@@ -213,11 +228,11 @@ class _CreateEventScreenState extends State<CreateEventScreen> {
   /// in its banner's heading, since the banner went with the form.
   ///
   /// A refusal says more than the heading. Its create stays parked with its
-  /// local-only event, and with the form gone no next submit will discard
+  /// local-only event, and with the form gone no next submit will replace
   /// them, so it sends the user to the home screen's review list (#190). It
   /// says when a limit refused it (#1498).
   String? _lateOutcome(CreateEventState state) => switch (state) {
-    CreateEventSuccess(:final sync) => _createdMessage(_l10n, sync),
+    final CreateEventSuccess success => _createdMessage(_l10n, success),
     CreateEventRefused(:final quota) =>
       quota == null
           ? _l10n.eventCreateRefusedLate
@@ -238,14 +253,14 @@ class _CreateEventScreenState extends State<CreateEventScreen> {
       return;
     }
     // A refusal or a failure stays: the form draws it as a banner.
-    if (state case CreateEventSuccess(:final eventId, :final sync)) {
+    if (state case final CreateEventSuccess success) {
       // A SnackBar, which outlives the route `onCreated` takes the user off,
       // and is already a live region (#191).
-      _messenger.say(_createdMessage(_l10n, sync));
+      _messenger.say(_createdMessage(_l10n, success));
       // Shown first, then handed on, while this route's context is still
       // current. No `maybePop`: where the event is shown is the caller's to
       // decide (#162).
-      _onCreated(context, eventId);
+      _onCreated(context, success.eventId);
     }
   }
 
@@ -265,6 +280,7 @@ class _CreateEventScreenState extends State<CreateEventScreen> {
         child: _CreateEventView(
           households: widget.households,
           householdId: widget.householdId,
+          reopened: widget.reopened,
           now: widget.now,
         ),
       ),
@@ -273,22 +289,28 @@ class _CreateEventScreenState extends State<CreateEventScreen> {
 }
 
 /// What the SnackBar says once a create has succeeded: whether the server
-/// has the event. Said by the listener as the form goes, or as a late
-/// outcome for a create that lands once the user has left (#464).
-String _createdMessage(EventsLocalizations l10n, CreateEventSync sync) =>
-    switch (sync) {
-      CreateEventSync.synced => l10n.eventCreateSynced,
-      // Also a refused create another tab retried or discarded since. After
-      // a discard its local id names nothing, and the detail says so (see
-      // CreateEventSuccess).
-      CreateEventSync.queued => l10n.eventCreateQueued,
-    };
+/// has the event, or, where the parked create turned out to stand, that what
+/// was just submitted wasn't saved. Said by the listener as the form goes, or
+/// as a late outcome for a create that lands once the user has left (#464).
+String _createdMessage(EventsLocalizations l10n, CreateEventSuccess success) =>
+    success.earlierStands
+    ? l10n.eventCreateEarlierStands
+    : switch (success.sync) {
+        CreateEventSync.synced => l10n.eventCreateSynced,
+        CreateEventSync.queued => l10n.eventCreateQueued,
+      };
 
 class _CreateEventView extends StatelessWidget {
-  const _CreateEventView({this.households, this.householdId, this.now});
+  const _CreateEventView({
+    this.households,
+    this.householdId,
+    this.reopened,
+    this.now,
+  });
 
   final Stream<List<Household>>? households;
   final String? householdId;
+  final ParkedEventCreate? reopened;
   final DateTime Function()? now;
 
   @override
@@ -297,11 +319,16 @@ class _CreateEventView extends StatelessWidget {
 
     return BlocBuilder<CreateEventBloc, CreateEventState>(
       builder: (context, state) => BgePage(
-        title: Text(l10n.eventCreateTitle),
+        title: Text(
+          reopened == null
+              ? l10n.eventCreateTitle
+              : l10n.eventCreateReopenedTitle,
+        ),
         child: CreateEventForm(
           state: state,
           households: households,
           householdId: householdId,
+          reopened: reopened,
           now: now,
           onSubmit: (draft) =>
               context.read<CreateEventBloc>().add(CreateEventSubmitted(draft)),

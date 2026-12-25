@@ -34,6 +34,7 @@ export 'src/bloc/event_received_invite_bloc.dart';
 export 'src/bloc/event_received_invite_event.dart';
 export 'src/bloc/event_received_invite_state.dart';
 export 'src/create/event_create_households.dart';
+export 'src/create/parked_event_create.dart';
 export 'src/detail/event_actions.dart';
 export 'src/detail/event_game_offers.dart';
 export 'src/detail/event_games_pool.dart';
