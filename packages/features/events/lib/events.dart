@@ -57,6 +57,7 @@ export 'src/screens/event_group_screen.dart';
 export 'src/screens/event_overview_screen.dart';
 export 'src/screens/invite_to_event_screen.dart';
 export 'src/screens/offer_games_screen.dart';
+export 'src/screens/parked_event_create_screen.dart';
 export 'src/sync/event_hydrate_installer.dart';
 export 'src/sync/event_hydration_status.dart';
 export 'src/sync/event_hydrator.dart';

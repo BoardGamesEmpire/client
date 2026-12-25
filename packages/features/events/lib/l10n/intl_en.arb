@@ -4026,6 +4026,18 @@
   "@eventCreateReopenedTitle": {
     "description": "Title of the screen for changing an event the server didn't accept and sending it again."
   },
+  "eventParkedLoading": "Loading event…",
+  "@eventParkedLoading": {
+    "description": "Screen-reader label while an event the server didn't accept is read, before its form for changing it opens."
+  },
+  "eventParkedGone": "This event isn't waiting any more. It may have been sent or discarded.",
+  "@eventParkedGone": {
+    "description": "Shown in place of the form for changing an event the server didn't accept, when it is no longer waiting on this device to be sent."
+  },
+  "eventParkedError": "Couldn't read this event.",
+  "@eventParkedError": {
+    "description": "Heading shown in place of the form for changing an event the server didn't accept, when reading it from this device failed."
+  },
   "eventCreateInviteeRemove": "Remove {name}",
   "@eventCreateInviteeRemove": {
     "description": "Tooltip and screen-reader name of the button on a person picked to invite to a new event, which takes them off the list.",
