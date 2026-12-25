@@ -339,6 +339,66 @@ EventDraft draftOf(FormGroup form) {
   );
 }
 
+/// Fills [form], as [buildEventCreateForm] built it, with [draft], so that
+/// [draftOf] reads [draft] back from it (#590): a parked create is shown as
+/// it was queued.
+///
+/// What the draft leaves to the server stays at the form's own default.
+/// Dates go in as local times, as the pickers give them. Each invitee goes
+/// by the name queued with them, or by none.
+void fillEventCreateForm(FormGroup form, EventDraft draft) {
+  void fill<T>(String name, T? value) {
+    if (value != null) controlOf<T>(form, name).value = value;
+  }
+
+  fill(EventCreateControls.title, draft.title);
+  fill(EventCreateControls.household, draft.householdId);
+  fill(EventCreateControls.type, draft.type);
+  fill(EventCreateControls.reach, draft.reach);
+  fill(EventCreateControls.description, draft.description);
+  fill(EventCreateControls.location, draft.location);
+  fill(EventCreateControls.url, draft.url);
+  fill(EventCreateControls.mode, draft.schedulingMode);
+
+  // One row per date. The form starts with one, which stays when there are
+  // none.
+  final dates = _datesOf(form);
+  for (final (index, occurrence) in draft.occurrences.indexed) {
+    if (index == dates.controls.length) dates.add(buildEventDateRow());
+    final row = dates.controls[index] as FormGroup;
+    row.control(EventCreateControls.start).value = occurrence.startDate
+        ?.toLocal();
+    row.control(EventCreateControls.end).value = occurrence.endDate?.toLocal();
+    row.control(EventCreateControls.label).value = occurrence.label;
+  }
+
+  fill(EventCreateControls.invitees, <UserSummary>[
+    for (final id in draft.inviteUserIds)
+      UserSummary(id: id, username: draft.inviteeNames[id] ?? ''),
+  ]);
+
+  if (draft.policy case final policy?) {
+    fill(EventCreateControls.memberInvites, policy.allowMemberInvites);
+    // In this order: setting a type to another starts its number over at
+    // the type's default, so each number is set after its type.
+    fill(EventCreateControls.gameAddition, policy.gameAdditionMode);
+    fill(EventCreateControls.threshold, policy.voteThresholdType);
+    fill(
+      EventCreateControls.thresholdValue,
+      policy.voteThresholdValue?.toString(),
+    );
+    fill(EventCreateControls.quorum, policy.voteQuorumType);
+    fill(EventCreateControls.quorumValue, policy.voteQuorumValue?.toString());
+    fill(EventCreateControls.windowHours, policy.votingWindowHours?.toString());
+    fill(EventCreateControls.chatEnabled, policy.chatEnabled);
+    // Who posts first: filled after who reads, a narrower stored pair would
+    // pass for a change the form made.
+    fill(EventCreateControls.chatPost, policy.chatPostAccess);
+    fill(EventCreateControls.chatRead, policy.chatReadAccess);
+    fill(EventCreateControls.chatSpectators, policy.chatSpectatorsMayPost);
+  }
+}
+
 /// The control [name] of [form], as the one control it is: for the create
 /// form and the edit form (#500), which share these names.
 FormControl<T> controlOf<T>(FormGroup form, String name) =>

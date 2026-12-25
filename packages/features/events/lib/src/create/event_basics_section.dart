@@ -27,6 +27,9 @@ class EventBasicsSection extends StatelessWidget {
     this.offersHouseholds = false,
     this.offered,
     this.offerVersion = 0,
+    this.ownHousehold,
+    this.householdNote,
+    this.onHouseholdPicked,
     this.hintsDefaults = true,
     super.key,
   });
@@ -54,6 +57,19 @@ class EventBasicsSection extends StatelessWidget {
   /// Changes each time [offered] changes which households it holds.
   final int offerVersion;
 
+  /// A line under the household picker, said as it appears, or null for
+  /// none.
+  final String? householdNote;
+
+  /// The household the event is in already, by id, or null where it is in
+  /// none. Until there are households [offered], it and no household are what
+  /// there is to pick, so the picker shows it and it can be taken off (#590).
+  final String? ownHousehold;
+
+  /// Called on every pick from the household menu, one of what it shows
+  /// already included, which the control's `valueChanges` doesn't report.
+  final ValueChanged<String?>? onHouseholdPicked;
+
   /// Whether a write is on its way: nothing here takes an edit.
   final bool readOnly;
 
@@ -69,6 +85,7 @@ class EventBasicsSection extends StatelessWidget {
   Widget build(BuildContext context) {
     final l10n = EventsLocalizations.of(context);
     final offered = this.offered;
+    final own = ownHousehold;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -101,13 +118,25 @@ class EventBasicsSection extends StatelessWidget {
                   value: null,
                   label: l10n.eventCreateNoHousehold,
                 ),
+                if (offered == null && own != null)
+                  // Its name isn't known until the households answer.
+                  BgeDropdownItem(
+                    value: own,
+                    label: l10n.eventCreateOwnHousehold,
+                  ),
                 for (final household in offered ?? const <Household>[])
                   BgeDropdownItem(value: household.id, label: household.name),
               ],
-              // Nothing to pick until the households answer.
-              readOnly: readOnly || offered == null,
+              // Nothing to pick until the households answer, but for the
+              // event's own.
+              readOnly: readOnly || (offered == null && own == null),
+              onPicked: onHouseholdPicked,
             ),
           ),
+          if (householdNote case final note?) ...[
+            const BgeGap.sm(),
+            BgeNoteText(note),
+          ],
         ],
         const BgeGap.md(),
         EventCreateMenu<EventType>(
