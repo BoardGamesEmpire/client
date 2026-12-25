@@ -32,10 +32,12 @@ const _ops = [
   StuckSyncOp(entryId: 'q5', kind: StuckSyncOpKind.unreadable),
 ];
 
+/// A create the server refused.
 const _eventCreate = StuckSyncOp(
   entryId: 'q6',
   kind: StuckSyncOpKind.createEvent,
   subject: 'Game night',
+  reason: StuckRefused(),
 );
 
 const _copyOps = [
@@ -157,7 +159,11 @@ void main() {
   tearDown(() => unawaited(stuck.close()));
 
   /// [textScaler], when given, overrides the scale the view gives the app.
-  Widget harness({ThemeData? theme, TextScaler? textScaler}) => MaterialApp(
+  Widget harness({
+    ThemeData? theme,
+    TextScaler? textScaler,
+    void Function(BuildContext context, String entryId)? onChangeEvent,
+  }) => MaterialApp(
     theme: theme ?? BgeTheme.light(),
     localizationsDelegates: SyncLocalizations.localizationsDelegates,
     supportedLocales: SyncLocalizations.supportedLocales,
@@ -167,11 +173,18 @@ void main() {
             data: MediaQuery.of(context).copyWith(textScaler: textScaler),
             child: child!,
           ),
-    home: StuckSyncOpsScreen(recovery: recovery),
+    home: StuckSyncOpsScreen(
+      recovery: recovery,
+      onChangeEvent: onChangeEvent,
+    ),
   );
 
-  Future<void> show(WidgetTester tester, List<StuckSyncOp> ops) async {
-    await tester.pumpWidget(harness());
+  Future<void> show(
+    WidgetTester tester,
+    List<StuckSyncOp> ops, {
+    void Function(BuildContext context, String entryId)? onChangeEvent,
+  }) async {
+    await tester.pumpWidget(harness(onChangeEvent: onChangeEvent));
     stuck.add(ops);
     await tester.pumpAndSettle();
   }
@@ -653,6 +666,73 @@ void main() {
     expect(find.byKey(StuckSyncOpsScreen.discardKey('q5')), findsOneWidget);
   });
 
+  group('changing a stuck event create (#590)', () {
+    final change = find.byKey(StuckSyncOpsScreen.changeKey('q6'));
+
+    /// Records what each tap asks to change.
+    late List<String> changed;
+    void onChange(BuildContext context, String entryId) => changed.add(entryId);
+
+    setUp(() => changed = []);
+
+    testWidgets('is offered on an event create alone, before Try again', (
+      tester,
+    ) async {
+      await show(tester, [
+        _eventCreate,
+        _ops.first,
+        _ops[3],
+      ], onChangeEvent: onChange);
+
+      expect(find.text('Change event'), findsOneWidget);
+      expect(
+        tester.getTopLeft(change).dx,
+        lessThan(
+          tester.getTopLeft(find.byKey(StuckSyncOpsScreen.retryKey('q6'))).dx,
+        ),
+      );
+
+      await tester.tap(change);
+      expect(changed, ['q6']);
+    });
+
+    // Its retries ran out: the server may have it, and a change would send a
+    // second event.
+    testWidgets('is not offered on one with no reason on record', (
+      tester,
+    ) async {
+      await show(tester, const [
+        StuckSyncOp(
+          entryId: 'q6',
+          kind: StuckSyncOpKind.createEvent,
+          subject: 'Game night',
+        ),
+      ], onChangeEvent: onChange);
+
+      expect(change, findsNothing);
+      expect(find.byKey(StuckSyncOpsScreen.retryKey('q6')), findsOneWidget);
+    });
+
+    testWidgets('is not offered where nothing can change one', (tester) async {
+      await show(tester, const [_eventCreate]);
+
+      expect(change, findsNothing);
+      expect(find.text('Change event'), findsNothing);
+    });
+
+    testWidgets('takes no press while the row is busy', (tester) async {
+      final held = Completer<bool>();
+      addTearDown(() => held.complete(true));
+      when(() => recovery.retry(any())).thenAnswer((_) => held.future);
+      await show(tester, const [_eventCreate], onChangeEvent: onChange);
+
+      await tester.tap(find.byKey(StuckSyncOpsScreen.retryKey('q6')));
+      await tester.pump();
+
+      expect(tester.widget<TextButton>(change).onPressed, isNull);
+    });
+  });
+
   group('discard', () {
     testWidgets('asks first, and keeping it changes nothing', (tester) async {
       await show(tester, _ops.take(1).toList());
@@ -844,6 +924,19 @@ void main() {
         await scrollListToEnd(
           tester,
           find.byKey(StuckSyncOpsScreen.discardKey('s5')),
+        );
+      },
+    );
+
+    auditScreen(
+      'ready, with an event to change (#590)',
+      build: (theme) => harness(theme: theme, onChangeEvent: (_, _) {}),
+      arrange: (tester) async {
+        await ready(tester, const [_eventCreate]);
+        await scrollListToEnd(
+          tester,
+          find.byKey(StuckSyncOpsScreen.discardKey('q6')),
+          mustScroll: false,
         );
       },
     );

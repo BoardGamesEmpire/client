@@ -284,6 +284,10 @@
   "@syncStuckStatus": {
     "description": "Status shown under each stuck change (#190). Paired with an icon, so the state isn't conveyed by colour alone."
   },
+  "syncStuckChangeEvent": "Change event",
+  "@syncStuckChangeEvent": {
+    "description": "Button on an event that couldn't sync, in the list of changes that couldn't sync. Opens the event's form filled in, to change it and send it again."
+  },
   "syncStuckRetry": "Try again",
   "@syncStuckRetry": {
     "description": "Button that sends one stuck change to the server again (#190)."
