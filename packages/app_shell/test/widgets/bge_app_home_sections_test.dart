@@ -66,6 +66,11 @@ class _GamesRemote implements GamesRemoteDataSource {
 
   int randomReads = 0;
 
+  /// What a random read waits on, and what a list read does, so that a test
+  /// can leave one running.
+  Future<void>? holdRandom;
+  Future<void>? holdPage;
+
   @override
   Future<PaginatedResult<Game>> fetchPage({
     int page = 1,
@@ -73,6 +78,7 @@ class _GamesRemote implements GamesRemoteDataSource {
     GameSort sort = GameSort.title,
   }) async {
     sorts.add(sort);
+    await holdPage;
     return PaginatedResult(
       items: games,
       meta: PaginationMeta(
@@ -90,6 +96,7 @@ class _GamesRemote implements GamesRemoteDataSource {
     int size = GamesRemoteDataSource.defaultSampleSize,
   }) async {
     randomReads++;
+    await holdRandom;
     return [
       for (final game in games) GameSummary(id: game.id, title: game.title),
     ];
@@ -1718,6 +1725,53 @@ void main() {
       expect(find.text(welcome), findsOneWidget);
       expect(find.byKey(HomeScreen.customizeButtonKey), findsNothing);
     });
+
+    for (final hidden in [false, true]) {
+      testWidgets(
+        hidden
+            ? 'with Recently added hidden, Something to play announces that it '
+                  'is loading (#1410)'
+            : 'with both shelves loading, one of them announces it (#1410)',
+        (tester) async {
+          final handle = tester.ensureSemantics();
+          final hold = Completer<void>();
+          await pumpHome(
+            tester,
+            games: _GamesRemote([_game('a')])
+              ..holdRandom = hold.future
+              ..holdPage = hold.future,
+            pool: _Pool(),
+            homeLayouts: _HomeLayouts(
+              HomeLayout([HomeLayoutEntry(newest, hidden: hidden)]),
+            ),
+            settle: false,
+          );
+
+          bool isLive(Key spinner) => tester
+              .getSemantics(
+                find.descendant(
+                  of: find.byKey(spinner),
+                  matching: find.byType(CircularProgressIndicator),
+                ),
+              )
+              .getSemanticsData()
+              .flagsCollection
+              .isLiveRegion;
+
+          if (hidden) {
+            expect(find.byType(NewestGamesSection), findsNothing);
+            expect(isLive(SomethingToPlaySection.loadingKey), isTrue);
+          } else {
+            expect(isLive(NewestGamesSection.loadingKey), isTrue);
+            expect(isLive(SomethingToPlaySection.loadingKey), isFalse);
+          }
+
+          hold.complete();
+          await tester.pumpAndSettle();
+          handle.dispose();
+        },
+      );
+    }
 
     testWidgets("a saved layout's order is honoured", (tester) async {
       await pumpFullHome(

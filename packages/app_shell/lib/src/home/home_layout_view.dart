@@ -4,6 +4,7 @@ import 'package:app_shell/src/home/home_layout_resolution.dart';
 import 'package:app_shell/src/screens/home_screen.dart';
 import 'package:app_shell/src/screens/home_sections.dart';
 import 'package:flutter/widgets.dart';
+import 'package:game_catalog/game_catalog.dart';
 import 'package:interfaces/repositories.dart';
 import 'package:models/domain.dart';
 import 'package:observability/observability.dart';
@@ -130,8 +131,12 @@ class _HomeLayoutViewState extends State<HomeLayoutView> {
     _subscription = subscription;
   }
 
+  // One loading shelf speaks for the page, whichever shelves it shows
+  // (#1410).
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => ShelfLoadingScope(child: _home());
+
+  Widget _home() {
     final onCustomize = widget.repository == null ? null : widget.onCustomize;
     if (!_known) {
       return HomeScreen(

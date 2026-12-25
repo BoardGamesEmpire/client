@@ -238,7 +238,6 @@ class _SectionState extends State<_Section> {
             context,
             placeholder: const ShelfLoading(
               key: NewestGamesSection.loadingKey,
-              live: true,
             ),
           ),
           NewestGamesFailed(:final retrying) => _shelf(

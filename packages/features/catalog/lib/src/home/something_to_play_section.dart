@@ -134,9 +134,6 @@ class _Section extends StatelessWidget {
             context,
             placeholder: const ShelfLoading(
               key: SomethingToPlaySection.loadingKey,
-              // "Recently added" is offered with this section, and announces
-              // it.
-              live: false,
             ),
           ),
           SomethingToPlayReady(

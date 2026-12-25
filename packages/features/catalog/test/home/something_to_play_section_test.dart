@@ -323,10 +323,8 @@ void main() {
     expect(reshuffle, findsOneWidget);
   });
 
-  testWidgets('the spinner can be read, and is not announced: this section is '
-      'offered together with "Recently added", which announces it', (
-    tester,
-  ) async {
+  testWidgets('the spinner is announced, with no other shelf on the page to '
+      'speak for it', (tester) async {
     final handle = tester.ensureSemantics();
     final answer = Completer<GamePoolSample>();
     pool.onSample = (_) => answer.future;
@@ -335,7 +333,7 @@ void main() {
     await tester.pump();
 
     final node = nodesLabelled(tester, 'Loading games\u{2026}').single;
-    expect(node, isSemantics(isLiveRegion: false));
+    expect(node, isSemantics(isLiveRegion: true));
 
     answer.complete(poolOf(['g-1']));
     await tester.pumpAndSettle();
