@@ -93,7 +93,7 @@ class EventChatScreen extends StatelessWidget {
   static const Key staleRetryKey = Key('event_chat.stale_retry');
   static const Key restartedKey = Key('event_chat.restarted');
 
-  /// Keys on the banner about an edit or a delete that failed.
+  /// Keys on the banner about an edit, a delete or a reaction that failed.
   static const Key writeFailedKey = Key('event_chat.write_failed');
   static const Key writeFailedDismissKey = Key(
     'event_chat.write_failed_dismiss',
@@ -1058,7 +1058,7 @@ class _ChatPageState extends State<_ChatPage> {
     );
   }
 
-  /// Why the last edit or delete to fail did.
+  /// Why the last edit, delete or reaction to fail did.
   Widget? _writeFailed(
     BuildContext context,
     EventsLocalizations l10n,
@@ -1076,6 +1076,7 @@ class _ChatPageState extends State<_ChatPage> {
       request: switch (failure.write) {
         ChatWrite.edit => ChatRequest.edit,
         ChatWrite.delete => ChatRequest.delete,
+        ChatWrite.react || ChatWrite.unreact => ChatRequest.react,
       },
     );
     final maybe = chatMayBeDone(failure.exception);
@@ -1089,6 +1090,12 @@ class _ChatPageState extends State<_ChatPage> {
         ChatWrite.edit => l10n.eventsChatEditFailed(reason),
         ChatWrite.delete when maybe => l10n.eventsChatDeleteMaybeFailed(reason),
         ChatWrite.delete => l10n.eventsChatDeleteFailed(reason),
+        ChatWrite.react when maybe => l10n.eventsChatReactMaybeFailed(reason),
+        ChatWrite.react => l10n.eventsChatReactFailed(reason),
+        ChatWrite.unreact when maybe => l10n.eventsChatUnreactMaybeFailed(
+          reason,
+        ),
+        ChatWrite.unreact => l10n.eventsChatUnreactFailed(reason),
       },
       action: TextButton(
         key: EventChatScreen.writeFailedDismissKey,

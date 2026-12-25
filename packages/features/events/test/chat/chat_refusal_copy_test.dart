@@ -43,11 +43,13 @@ void main() {
         EventChatRefusedException.attendeeNotFound,
         EventChatRefusedException.attendeeNotMutable,
         EventChatRefusedException.muteEndPast,
+        EventChatRefusedException.reactionInvalid,
+        EventChatRefusedException.tooManyReactions,
       ])
         copy(code),
     };
 
-    expect(said, hasLength(19));
+    expect(said, hasLength(21));
     expect(said, isNot(contains(l10n.eventsChatFailed)));
   });
 
@@ -62,6 +64,30 @@ void main() {
       expect(copy(null), l10n.eventsChatFailed);
     },
   );
+
+  test('says how many emoji a message takes, and which still can be added', () {
+    const code = EventChatRefusedException.tooManyReactions;
+    final known = copy(code, max: 20, request: ChatRequest.react);
+    final unknown = copy(code, request: ChatRequest.react);
+
+    expect(known, contains('20'));
+    for (final said in [known, unknown]) {
+      expect(said, contains('one that is already there'));
+    }
+  });
+
+  test('a reaction names the message that is gone, not "it"', () {
+    for (final code in [
+      EventChatRefusedException.messageDeleted,
+      EventChatRefusedException.messageNotFound,
+    ]) {
+      expect(
+        copy(code, request: ChatRequest.react),
+        startsWith('The message'),
+        reason: code,
+      );
+    }
+  });
 
   test('says before a retry what it leaves out', () {
     expect(

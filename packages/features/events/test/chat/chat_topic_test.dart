@@ -111,11 +111,13 @@ void main() {
       eventId: 'e1',
     );
 
-    test('reads the message of a created, edited or deleted frame', () {
+    test('reads the message of a created, edited, deleted or reacted-to '
+        'frame', () {
       for (final event in [
         'chat:message_created',
         'chat:message_edited',
         'chat:message_deleted',
+        'chat:reaction_changed',
       ]) {
         final message = read(event, _message())!;
 

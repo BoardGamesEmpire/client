@@ -1,5 +1,6 @@
 import 'package:equatable/equatable.dart';
 import 'package:events/src/chat/chat_draft.dart';
+import 'package:events/src/chat/chat_reactions.dart';
 import 'package:events/src/chat/chat_timeline.dart';
 import 'package:events/src/chat/chat_topic.dart';
 import 'package:models/domain.dart';
@@ -106,7 +107,18 @@ final class PendingChatMessage extends Equatable {
 }
 
 /// What the viewer does to a message that is in the chat (#1128).
-enum ChatWrite { edit, delete }
+enum ChatWrite {
+  edit,
+  delete,
+  react,
+  unreact;
+
+  /// Whether it is about the viewer's reaction, and not the message itself.
+  bool get isReaction => switch (this) {
+    react || unreact => true,
+    edit || delete => false,
+  };
+}
 
 /// Why a change to a message wasn't made (#1128).
 final class ChatWriteFailure extends Equatable {
@@ -114,14 +126,24 @@ final class ChatWriteFailure extends Equatable {
     required this.messageId,
     required this.write,
     required this.exception,
+    this.emoji,
   });
 
   final String messageId;
   final ChatWrite write;
   final EventChatException exception;
 
+  /// What a reaction was with. Null for any other [write].
+  final String? emoji;
+
   @override
-  List<Object?> get props => [messageId, write, exception];
+  List<Object?> get props => [messageId, write, exception, emoji];
+
+  /// Leaves out [emoji].
+  @override
+  String toString() =>
+      'ChatWriteFailure(messageId: $messageId, write: ${write.name}, '
+      'exception: $exception)';
 }
 
 /// The state of `EventChatBloc` (#1128).
@@ -132,6 +154,7 @@ final class EventChatState extends Equatable {
     this.timeline = const ChatTimeline.empty(),
     this.pending = const [],
     this.writing = const {},
+    this.reacting = const {},
     this.writeFailure,
     this.post = const ChatPermission(allowed: true),
     this.edit = const ChatPermission(allowed: true),
@@ -158,9 +181,13 @@ final class EventChatState extends Equatable {
   /// The messages, by id, with an edit or a delete on its way.
   final Set<String> writing;
 
-  /// Why the last edit or delete to fail did. It stays until another is made,
-  /// the viewer dismisses it, or the message turns out to be deleted after
-  /// all.
+  /// The viewer's reactions that are on their way: whether they last wished
+  /// for each to be there. `shownReactions` lays them over a message's own.
+  final Map<ReactionKey, bool> reacting;
+
+  /// Why the last write to fail did. It stays until another is made, the
+  /// viewer dismisses it, or it turns out to have been made after all. A
+  /// reaction leaves an edit's and a delete's.
   final ChatWriteFailure? writeFailure;
 
   /// Whether the viewer may post, as far as anything has said. Allowed until
@@ -208,6 +235,7 @@ final class EventChatState extends Equatable {
     ChatTimeline? timeline,
     List<PendingChatMessage>? pending,
     Set<String>? writing,
+    Map<ReactionKey, bool>? reacting,
     ChatWriteFailure? Function()? writeFailure,
     ChatPermission? post,
     ChatPermission? edit,
@@ -226,6 +254,7 @@ final class EventChatState extends Equatable {
     timeline: timeline ?? this.timeline,
     pending: pending ?? this.pending,
     writing: writing ?? this.writing,
+    reacting: reacting ?? this.reacting,
     writeFailure: writeFailure == null ? this.writeFailure : writeFailure(),
     post: post ?? this.post,
     edit: edit ?? this.edit,
@@ -247,6 +276,7 @@ final class EventChatState extends Equatable {
     timeline,
     pending,
     writing,
+    reacting,
     writeFailure,
     post,
     edit,
@@ -261,11 +291,12 @@ final class EventChatState extends Equatable {
     arrived,
   ];
 
-  /// Names what is held, and never anyone's words.
+  /// Names what is held, and never anyone's words or reactions.
   @override
   String toString() =>
       'EventChatState(access: ${access.name}, live: ${live.name}, '
       'timeline: $timeline, pending: $pending, writing: $writing, '
+      'reacting: ${reacting.length}, '
       'writeFailure: $writeFailure, post: $post, edit: $edit, '
       'occurrenceId: $occurrenceId, reading: $reading, '
       'readingOlder: $readingOlder, readFailure: $readFailure, '

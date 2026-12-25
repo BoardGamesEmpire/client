@@ -5289,6 +5289,71 @@
       }
     }
   },
+  "eventsChatReactFailed": "Your reaction wasn't added. {reason}",
+  "@eventsChatReactFailed": {
+    "description": "Banner over the field in an event's chat when an emoji the user reacted to a message with wasn't added (#1437). The reason is a sentence of its own.",
+    "placeholders": {
+      "reason": {
+        "type": "String",
+        "example": "The server couldn't be reached."
+      }
+    }
+  },
+  "eventsChatReactMaybeFailed": "Your reaction may not have been added. {reason}",
+  "@eventsChatReactMaybeFailed": {
+    "description": "As eventsChatReactFailed, where the server may have done it all the same, as when its answer was lost. Trying again is safe.",
+    "placeholders": {
+      "reason": {
+        "type": "String",
+        "example": "The server couldn't be reached."
+      }
+    }
+  },
+  "eventsChatUnreactFailed": "Your reaction wasn't removed. {reason}",
+  "@eventsChatUnreactFailed": {
+    "description": "Banner over the field in an event's chat when an emoji the user reacted to a message with wasn't taken back (#1437). The reason is a sentence of its own.",
+    "placeholders": {
+      "reason": {
+        "type": "String",
+        "example": "The server couldn't be reached."
+      }
+    }
+  },
+  "eventsChatUnreactMaybeFailed": "Your reaction may not have been removed. {reason}",
+  "@eventsChatUnreactMaybeFailed": {
+    "description": "As eventsChatUnreactFailed, where the server may have done it all the same, as when its answer was lost. Trying again is safe.",
+    "placeholders": {
+      "reason": {
+        "type": "String",
+        "example": "The server couldn't be reached."
+      }
+    }
+  },
+  "eventsChatReactionInvalid": "This server doesn't take that emoji.",
+  "@eventsChatReactionInvalid": {
+    "description": "Why a reaction to a message in an event's chat wasn't added, after eventsChatReactFailed: the server is older than the emoji."
+  },
+  "eventsChatTooManyReactions": "{max, plural, =1{A message can have 1 emoji. You can still add the one that is already there.} other{A message can have {max} different emoji. You can still add one that is already there.}}",
+  "@eventsChatTooManyReactions": {
+    "description": "Why a reaction to a message in an event's chat wasn't added, after eventsChatReactFailed. Adding an emoji that someone else has already added still works.",
+    "placeholders": {
+      "max": {
+        "type": "int"
+      }
+    }
+  },
+  "eventsChatTooManyReactionsUnknown": "This message has as many different emoji as it can. You can still add one that is already there.",
+  "@eventsChatTooManyReactionsUnknown": {
+    "description": "As eventsChatTooManyReactions, where the server didn't say how many it takes."
+  },
+  "eventsChatReactMessageDeleted": "The message was deleted.",
+  "@eventsChatReactMessageDeleted": {
+    "description": "Why a reaction to a message in an event's chat wasn't added, after eventsChatReactFailed."
+  },
+  "eventsChatReactMessageNotFound": "The message can't be found.",
+  "@eventsChatReactMessageNotFound": {
+    "description": "Why a reaction to a message in an event's chat wasn't added or removed, after eventsChatReactFailed or eventsChatUnreactFailed."
+  },
   "eventsChatUpdating": "Updating this message",
   "@eventsChatUpdating": {
     "description": "Name of a message's menu button in an event's chat while a change to it, or its delete, is on its way. The button does nothing then."

@@ -13,10 +13,11 @@ import 'package:network_interface/network_interface.dart';
 import 'package:observability/observability.dart';
 import 'package:session_check/session_check.dart';
 
-/// Follows one event's chat live, reads its history, sends to it, and edits
-/// and deletes messages in it (#1128).
+/// Follows one event's chat live, reads its history, sends to it, edits and
+/// deletes messages in it (#1128), and reacts to them (#1437).
 ///
-/// Nothing is stored on the device, and nothing here logs a message's text.
+/// Nothing is stored on the device, and nothing here logs a message's text or
+/// what anyone reacted with.
 ///
 /// ## Reads
 ///
@@ -56,6 +57,14 @@ import 'package:session_check/session_check.dart';
 /// the message like any other, so the newest revision holds, whichever comes
 /// first. One whose answer was lost may have been made ([chatMayBeDone]), and
 /// can be made again: the server changes nothing twice.
+///
+/// ## Reactions
+///
+/// One is shown as the viewer wishes it at once: [EventChatState.reacting]
+/// holds the wish, over what the server has, until a request settles it. Each
+/// message and emoji has one request out at a time, and a wish changed
+/// meanwhile is sent after it, so the last one wins. A failure drops the wish,
+/// which shows the reaction as the server last had it.
 ///
 /// ## Access
 ///
@@ -102,6 +111,7 @@ class EventChatBloc extends Bloc<EventChatEvent, EventChatState> {
     on<EventChatSendDiscarded>(_onSendDiscarded);
     on<EventChatEdited>(_onEdited);
     on<EventChatDeleted>(_onDeleted);
+    on<EventChatReactionToggled>(_onReactionToggled);
     on<EventChatWriteFailureDismissed>(_onWriteFailureDismissed);
     on<EventChatLiveHeard>(_onLiveHeard);
     on<EventChatGapDue>(_onGapDue);
@@ -753,15 +763,23 @@ class EventChatBloc extends Bloc<EventChatEvent, EventChatState> {
     );
   }
 
-  /// Whether [timeline] says that what [failure] is about was made after all.
-  /// Its answer was lost, or someone else deleted the message too.
+  /// Whether [timeline] says that what [failure] is about was made after all,
+  /// or no longer matters. Its answer was lost, or someone else deleted the
+  /// message.
   bool _isDone(ChatWriteFailure? failure, ChatTimeline timeline) {
     if (failure == null) return false;
     final id = failure.messageId;
+    final message = _heldIn(timeline, id);
+    final deleted = message?.isDeleted ?? false;
+    bool reacted() =>
+        message != null &&
+        (message.reactions ?? const []).any(
+          (each) =>
+              each.emoji == failure.emoji &&
+              each.userIds.contains(_viewerUserId()),
+        );
     return switch (failure.write) {
-      ChatWrite.delete => timeline.messages.any(
-        (message) => message.id == id && message.isDeleted,
-      ),
+      ChatWrite.delete => deleted,
       ChatWrite.edit => switch (_edits[id]) {
         (:final since, :final body) => timeline.showsEdit(
           id,
@@ -770,8 +788,13 @@ class EventChatBloc extends Bloc<EventChatEvent, EventChatState> {
         ),
         null => false,
       },
+      ChatWrite.react => deleted || reacted(),
+      ChatWrite.unreact => deleted || (message != null && !reacted()),
     };
   }
+
+  static ChatMessage? _heldIn(ChatTimeline timeline, String id) =>
+      timeline.messages.where((message) => message.id == id).firstOrNull;
 
   /// [pending], each quoting the message it answers as [timeline] holds it.
   static List<PendingChatMessage> _requoted(
@@ -981,12 +1004,10 @@ class EventChatBloc extends Bloc<EventChatEvent, EventChatState> {
       failure is! EventChatRefusedException &&
       (before || chatMayBeDone(failure));
 
-  // ── Edits and deletes ────────────────────────────────────────────────
+  // ── Edits, deletes and reactions ─────────────────────────────────────
 
   Future<void> _onEdited(EventChatEdited event, Emitter<EventChatState> emit) {
-    final held = state.timeline.messages
-        .where((message) => message.id == event.id)
-        .firstOrNull;
+    final held = _heldIn(state.timeline, event.id);
     if (held != null && !state.writing.contains(event.id)) {
       _edits[event.id] = (since: held.revision, body: event.body);
     }
@@ -995,6 +1016,7 @@ class EventChatBloc extends Bloc<EventChatEvent, EventChatState> {
       ChatWrite.edit,
       () => _remote.edit(_eventId, event.id, body: event.body),
       emit,
+      what: 'Chat message not edited',
     );
   }
 
@@ -1006,6 +1028,7 @@ class EventChatBloc extends Bloc<EventChatEvent, EventChatState> {
     ChatWrite.delete,
     () => _remote.delete(_eventId, event.id),
     emit,
+    what: 'Chat message not deleted',
   );
 
   void _onWriteFailureDismissed(
@@ -1019,14 +1042,10 @@ class EventChatBloc extends Bloc<EventChatEvent, EventChatState> {
     String id,
     ChatWrite write,
     Future<ChatMessage> Function() request,
-    Emitter<EventChatState> emit,
-  ) async {
+    Emitter<EventChatState> emit, {
+    required String what,
+  }) async {
     if (_closing || state.access.isClosed || state.writing.contains(id)) return;
-    final opening = _opening;
-    final what = switch (write) {
-      ChatWrite.edit => 'Chat message not edited',
-      ChatWrite.delete => 'Chat message not deleted',
-    };
     emit(
       state.copyWith(
         writing: Set.unmodifiable({...state.writing, id}),
@@ -1034,41 +1053,154 @@ class EventChatBloc extends Bloc<EventChatEvent, EventChatState> {
       ),
     );
 
-    ChatMessage? written;
-    late final EventChatException failure;
+    final answer = await _ask(request, what: what);
+    if (answer == null) return;
+    final (:message, :failure, :topicStates) = answer;
+    if (message != null) {
+      _edits.remove(id);
+      _takeOne(message, emit);
+    } else if (_shutBy(failure!, emit)) {
+      return;
+    }
+    emit(
+      state.copyWith(
+        writing: Set.unmodifiable({...state.writing}..remove(id)),
+        writeFailure: _failureToShow(
+          failure,
+          (exception) => ChatWriteFailure(
+            messageId: id,
+            write: write,
+            exception: exception,
+          ),
+        ),
+      ),
+    );
+    if (failure != null) {
+      await _learnFrom(failure, emit, topicStates: topicStates);
+    }
+  }
+
+  Future<void> _onReactionToggled(
+    EventChatReactionToggled event,
+    Emitter<EventChatState> emit,
+  ) async {
+    if (_closing || state.access.isClosed || _viewerUserId() == null) return;
+    final EventChatReactionToggled(:messageId, :emoji) = event;
+    final message = _heldIn(state.timeline, messageId);
+    if (message == null || message.isDeleted || message.reactions == null) {
+      return;
+    }
+    final key = (messageId: messageId, emoji: emoji);
+    final isOut = state.reacting.containsKey(key);
+    emit(
+      state.copyWith(
+        reacting: Map.unmodifiable({...state.reacting, key: event.on}),
+        writeFailure: (state.writeFailure?.write.isReaction ?? false)
+            ? () => null
+            : null,
+      ),
+    );
+    // The request that is out sends the new wish once it is answered.
+    if (isOut) return;
+
+    // Whether an answer since the server's last was lost, so that nobody knows
+    // what it has.
+    var unsure = false;
+    while (true) {
+      final on = state.reacting[key]!;
+      final answer = await _ask(
+        () => on
+            ? _remote.react(_eventId, messageId, emoji)
+            : _remote.unreact(_eventId, messageId, emoji),
+        what: on ? 'Chat reaction not added' : 'Chat reaction not removed',
+      );
+      if (answer == null) return;
+      final (message: written, :failure, :topicStates) = answer;
+      if (written != null) {
+        _takeOne(written, emit);
+      } else if (_shutBy(failure!, emit)) {
+        return;
+      }
+
+      unsure = failure != null && (unsure || chatMayBeDone(failure));
+      final changed = state.reacting[key] != on;
+      if (changed && (failure == null || unsure)) continue;
+      emit(
+        state.copyWith(
+          reacting: Map.unmodifiable({...state.reacting}..remove(key)),
+          // Where the wish has changed, what failed leaves the server as the
+          // viewer now wants it.
+          writeFailure: changed
+              ? null
+              : _failureToShow(
+                  failure,
+                  (exception) => ChatWriteFailure(
+                    messageId: messageId,
+                    write: on ? ChatWrite.react : ChatWrite.unreact,
+                    exception: exception,
+                    emoji: emoji,
+                  ),
+                ),
+        ),
+      );
+      if (failure != null) {
+        await _learnFrom(failure, emit, topicStates: topicStates);
+      }
+      return;
+    }
+  }
+
+  /// Asks the server for a change to a message. Answers the message as it then
+  /// stands, or why it wasn't made, with [_topicStates] as it was asked; or
+  /// null once the chat has closed, though it may have opened again.
+  Future<
+    ({ChatMessage? message, EventChatException? failure, int topicStates})?
+  >
+  _ask(
+    Future<ChatMessage> Function() request, {
+    required String what,
+  }) async {
+    final opening = _opening;
+    bool ended() => _closing || opening != _opening;
+
+    ChatMessage? message;
+    EventChatException? failure;
     var topicStates = _topicStates;
     try {
       if (!await _confirmed(what)) throw chatSessionNotConfirmed;
-      if (_closing || opening != _opening) return;
+      if (ended()) return null;
       topicStates = _topicStates;
       final answer = await request();
       if (!await _confirmed('Chat answer dropped')) {
         throw chatSessionNotConfirmed;
       }
-      written = answer;
+      message = answer;
     } on Object catch (error, stackTrace) {
       failure = _asFailure(error, stackTrace, what);
     }
-    if (_closing || opening != _opening) return;
-
-    if (written != null) {
-      _edits.remove(id);
-      _takeOne(written, emit);
-    } else if (_shutBy(failure, emit)) {
-      return;
-    }
-    final failed = written != null
+    return ended()
         ? null
-        : ChatWriteFailure(messageId: id, write: write, exception: failure);
-    emit(
-      state.copyWith(
-        writing: Set.unmodifiable({...state.writing}..remove(id)),
-        writeFailure: failed == null || _isDone(failed, state.timeline)
-            ? null
-            : () => failed,
-      ),
-    );
-    if (failed == null) return;
+        : (message: message, failure: failure, topicStates: topicStates);
+  }
+
+  /// For [EventChatState.copyWith]: what [describe] makes of [failure], or
+  /// null to leave the one there, as when nothing failed or the chat shows
+  /// that it was made after all.
+  ChatWriteFailure Function()? _failureToShow(
+    EventChatException? failure,
+    ChatWriteFailure Function(EventChatException exception) describe,
+  ) {
+    if (failure == null) return null;
+    final described = describe(failure);
+    return _isDone(described, state.timeline) ? null : () => described;
+  }
+
+  /// Notes what [failure], a write's, says of the viewer and of the message.
+  Future<void> _learnFrom(
+    EventChatException failure,
+    Emitter<EventChatState> emit, {
+    required int topicStates,
+  }) async {
     _applyRefusal(failure, emit, topicStates: topicStates);
     if (failure case EventChatRefusedException(
       code: EventChatRefusedException.messageDeleted,

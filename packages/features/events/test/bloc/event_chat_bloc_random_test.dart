@@ -5,6 +5,7 @@ import 'package:events/src/bloc/event_chat_bloc.dart';
 import 'package:events/src/bloc/event_chat_event.dart';
 import 'package:events/src/bloc/event_chat_state.dart';
 import 'package:events/src/chat/chat_draft.dart';
+import 'package:events/src/chat/chat_reactions.dart';
 import 'package:events/src/chat/chat_timeline.dart';
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -15,6 +16,49 @@ import '../support/fake_event_chat_server.dart';
 import '../support/fake_live_topics.dart';
 
 const _dates = ['o1', 'o2'];
+
+const _emoji = ['\u{1F44D}', '\u{1F3B2}'];
+
+/// A chat's server that notes the reactions of the viewer's that are out.
+class _Server extends FakeEventChatServer {
+  final Set<(String, String)> _out = {};
+
+  /// The reactions a request for failed, whatever the server made of it.
+  final Set<(String, String)> troubled = {};
+
+  Future<ChatMessage> _noting(
+    String messageId,
+    String emoji,
+    Future<ChatMessage> Function() request,
+  ) async {
+    final key = (messageId, emoji);
+    expect(_out.add(key), isTrue, reason: 'two requests at once');
+    try {
+      return await request();
+    } on Object {
+      troubled.add(key);
+      rethrow;
+    } finally {
+      _out.remove(key);
+    }
+  }
+
+  @override
+  Future<ChatMessage> react(String eventId, String messageId, String emoji) =>
+      _noting(
+        messageId,
+        emoji,
+        () => super.react(eventId, messageId, emoji),
+      );
+
+  @override
+  Future<ChatMessage> unreact(String eventId, String messageId, String emoji) =>
+      _noting(
+        messageId,
+        emoji,
+        () => super.unreact(eventId, messageId, emoji),
+      );
+}
 
 /// A chat used at random: by its viewer, by others, and over a connection
 /// that is slow, that loses frames and answers, and that drops.
@@ -39,7 +83,7 @@ class _Run {
 
   final FakeAsync async;
   final Random random;
-  final FakeEventChatServer server = FakeEventChatServer();
+  final _Server server = _Server();
   final FakeLiveTopics topics = FakeLiveTopics();
   late final EventChatBloc bloc;
   int keys = 0;
@@ -52,6 +96,9 @@ class _Run {
 
   String text() => '<text ${++texts}>';
   int writes = 0;
+
+  /// What the viewer last wished of each reaction.
+  final Map<(String, String), bool> wished = {};
 
   /// The message each of the viewer's edits was of, by its text.
   final Map<String, String> edited = {};
@@ -87,7 +134,7 @@ class _Run {
   void step() {
     final rows = server.rows;
     final date = chance(0.5) ? null : _dates[random.nextInt(2)];
-    switch (random.nextInt(17)) {
+    switch (random.nextInt(21)) {
       case 0 || 1:
         final held = bloc.state.timeline.messages;
         bloc.add(
@@ -156,12 +203,39 @@ class _Run {
         } else {
           bloc.add(EventChatDeleted(message.id));
         }
+      case 17 || 18:
+        final held = [
+          for (final message in bloc.state.timeline.messages.reversed.take(4))
+            if (!message.isDeleted) message,
+        ];
+        if (held.isEmpty) return;
+        final message = held[random.nextInt(held.length)];
+        final emoji = _emoji[random.nextInt(_emoji.length)];
+        final on = !shownReactions(
+          message,
+          viewerId: 'me',
+          reacting: bloc.state.reacting,
+        )!.any((each) => each.emoji == emoji && each.userIds.contains('me'));
+        wished[(message.id, emoji)] = on;
+        bloc.add(EventChatReactionToggled(message.id, emoji, on: on));
+      case 19 when rows.isNotEmpty:
+        final row = rows[random.nextInt(rows.length)];
+        if (row.isDeleted) return;
+        server.reactAs(
+          row.sequence,
+          'ada',
+          _emoji[random.nextInt(_emoji.length)],
+          on: random.nextBool(),
+        );
+      case 20 when chance(0.3):
+        server.reactionErrors.add(const EventChatTransientException('lost'));
     }
   }
 
   void settle() {
     server
       ..readErrors.clear()
+      ..reactionErrors.clear()
       ..lostAnswers = 0;
     up = true;
     topics.hear(LiveTopicJoined(state: chatTopicJson(), resumed: true));
@@ -183,6 +257,7 @@ void main() {
     var restarts = 0;
     var settledPending = 0;
     var writes = 0;
+    var kept = 0;
     var failures = 0;
     for (var seed = 0; seed < 150; seed++) {
       fakeAsync((async) {
@@ -230,6 +305,22 @@ void main() {
           if (body != null) expect(id, run.edited[body], reason: reason);
         }
         expect(state.writing, isEmpty, reason: reason);
+        expect(state.reacting, isEmpty, reason: reason);
+        for (final MapEntry(key: (id, emoji), value: on)
+            in run.wished.entries) {
+          final row = run.server.rows.firstWhere((row) => row.id == id);
+          if (row.isDeleted || run.server.troubled.contains((id, emoji))) {
+            continue;
+          }
+          kept++;
+          expect(
+            row.reactions!.any(
+              (each) => each.emoji == emoji && each.userIds.contains('me'),
+            ),
+            on,
+            reason: '$reason: the last wish of a reaction',
+          );
+        }
         final failure = state.writeFailure;
         expect(
           failure != null &&
@@ -287,6 +378,7 @@ void main() {
     expect(restarts, isPositive);
     expect(settledPending, isPositive);
     expect(writes, greaterThan(500));
+    expect(kept, greaterThan(500));
     expect(failures, isPositive);
   });
 }

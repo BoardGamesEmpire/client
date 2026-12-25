@@ -17,7 +17,7 @@ ChatQuote chatQuoteOf(ChatMessage message) => ChatQuote(
 /// Copies of a message arrive from pages, live frames and writes, in any order,
 /// and each reply carries a copy of the message it quotes. Whichever says a
 /// message is deleted, its text goes from the message and from every quote of
-/// it, and no older copy brings it back.
+/// it, its reactions go too, and no older copy brings any of it back.
 final class ChatTimeline extends Equatable {
   const ChatTimeline.empty()
     : messages = const [],
@@ -229,6 +229,10 @@ class _Draft {
       return copy.copyWith(
         body: deletedAt == null ? copy.body : null,
         mentions: deletedAt == null ? copy.mentions : const [],
+        // Null says that the server serves none, deleted or not.
+        reactions: deletedAt == null || copy.reactions == null
+            ? copy.reactions
+            : const [],
         deletedAt: deletedAt,
         replyTo: replyTo == null ? null : quotes[replyTo.id],
       );

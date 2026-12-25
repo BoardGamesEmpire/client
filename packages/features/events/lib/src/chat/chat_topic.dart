@@ -90,10 +90,12 @@ const Set<String> _messageFrames = {
   'chat:message_created',
   'chat:message_edited',
   'chat:message_deleted',
+  'chat:reaction_changed',
 };
 
-/// The message in a `chat:message_created|edited|deleted` frame, or null for
-/// any other frame, another event's message, or one that doesn't read.
+/// The message in a `chat:message_created|edited|deleted` frame or a
+/// `chat:reaction_changed` one, or null for any other frame, another event's
+/// message, or one that doesn't read.
 ///
 /// The frame's `data` is the message as REST serves it.
 ChatMessage? chatFrameMessage(LiveTopicFrame frame, {required String eventId}) {
