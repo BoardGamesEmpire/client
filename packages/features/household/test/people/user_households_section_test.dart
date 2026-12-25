@@ -629,6 +629,20 @@ void main() {
       await tester.pumpAndSettle();
     }
 
+    testWidgets('left and joined again there, focus is back on its row', (
+      tester,
+    ) async {
+      await openFromRow(tester, 'b');
+
+      mine.belongsTo(['a']);
+      await tester.pumpAndSettle();
+      mine.belongsTo(['a', 'b']);
+      await tester.pumpAndSettle();
+      await back(tester);
+
+      expect(focusIn(row('b')), isTrue);
+    });
+
     testWidgets('left there, focus is on the heading', (tester) async {
       await openFromRow(tester, 'a');
 
