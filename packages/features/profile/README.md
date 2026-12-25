@@ -48,7 +48,9 @@ disabled and says why, and the fields are read-only.
 - `YourNameScreen` and `YourNameCubit`: the first and last name. They are the
   session's, not the profile's, so the shell passes in the auth repository's
   save and its session read. Only a name that differs from what the server
-  holds is sent, trimmed, and an emptied one is cleared. The session is read
+  holds is sent, trimmed, and an emptied one is cleared. With nothing changed,
+  the names no save there has stored are sent as shown, since the session can
+  be behind the server. The session is read
   again after a save, and after one that may have landed. What that read
   answers never changes what the page says of the save.
 
