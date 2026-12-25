@@ -9,10 +9,10 @@ import 'package:observability/observability.dart';
 /// Installed first in every per-server Dio stack so it observes each
 /// outgoing request and its resolution. Redaction is strict and
 /// non-negotiable: it logs the method, the fully resolved URI (baseUrl +
-/// path) with query, fragment, and userInfo stripped (see [redactUri]),
-/// and either the response status or the transport error type — and NEVER
-/// request/response bodies, headers, query parameters, passwords, or
-/// tokens.
+/// path) with query, fragment, userInfo and the emoji of a chat reaction
+/// stripped (see [redactUri]), and either the response status or the
+/// transport error type — and NEVER request/response bodies, headers, query
+/// parameters, reactions, passwords, or tokens.
 ///
 /// Levels follow the #100 buckets. Note the per-server Dio sets
 /// `validateStatus: (_) => true`, so a 4xx/5xx comes back as a normal
@@ -125,8 +125,8 @@ class NetworkLogInterceptor extends Interceptor {
 /// the rest of a query that held one would stay in the text.
 final RegExp _uriInText = RegExp(r'[A-Za-z][A-Za-z0-9+.\-]*://[^\s"<>]+');
 
-/// [error] as something a sink can print without the query, fragment or
-/// userInfo of any URI its text names, or null when there is no error.
+/// [error] as something a sink can print without what [redactUri] takes out
+/// of any URI its text names, or null when there is no error.
 ///
 /// `dart:io`'s `HttpException` prints `uri = <the whole request URI>`, query
 /// included, and a request's query can carry what the caller keeps private (a
