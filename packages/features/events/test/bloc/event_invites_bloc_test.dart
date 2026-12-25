@@ -242,6 +242,28 @@ void main() {
       expect(ready(bloc).hasMore, isFalse);
     });
 
+    test('a reload reads as many rows as More had shown (#835)', () async {
+      final rows = [for (var i = 0; i < 30; i++) theirs('i_$i')];
+      server.onFetch = (_, page, limit) async => invitePageOf(
+        rows.skip((page - 1) * limit).take(limit).toList(),
+        page: page,
+        limit: limit,
+        hasMore: page * limit < rows.length,
+      );
+      final bloc = build()..add(const EventInvitesLoadRequested());
+      addTearDown(bloc.close);
+      await _settle();
+      bloc.add(const EventInvitesMoreRequested());
+      await _settle();
+      expect(ready(bloc).invites, rows);
+
+      bloc.add(const EventInvitesLoadRequested());
+      await _settle();
+
+      expect(server.reads.last, 'fetchEventInvites(e1, null, 1, 50)');
+      expect(ready(bloc).invites, rows);
+    });
+
     test('a More refused with 403 is Failed and forbidden, as a read is; '
         'one that fails otherwise keeps the rows', () async {
       InviteRemoteException? more;

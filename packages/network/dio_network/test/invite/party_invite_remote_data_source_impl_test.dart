@@ -164,6 +164,23 @@ void main() {
       expect(page.meta.hasMore, isFalse);
     });
 
+    test('asks for one kind of invite by its wire name', () async {
+      for (final (kind, wire) in [
+        (PartyInviteKind.event, 'Event'),
+        (PartyInviteKind.household, 'Household'),
+      ]) {
+        final remote = answering(_list([]));
+
+        await remote.fetchInbox(kind: kind, limit: 100);
+
+        expect(adapter.sent.single.query, {
+          'page': 1,
+          'limit': 100,
+          'type': wire,
+        }, reason: kind.name);
+      }
+    });
+
     test('an enveloped 404 from the inbox is transient', () {
       final remote = answering(_envelope(404), status: 404);
 

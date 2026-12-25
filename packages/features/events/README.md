@@ -259,6 +259,19 @@ each control is online-only: offline it stays, disabled, saying why.
   an invite the viewer sent and *Revoke* on another person's, each after a
   dialog that names the person. `EventInvitesBloc` drives both, and the
   screen offers neither unless the server has both invite clients.
+- **The viewer's own invite** (#1229). Someone invited can read the event
+  before they answer, so where a read shows that the viewer doesn't attend,
+  the screen looks for their open invite and shows it at the top of Details,
+  with Accept and Decline, or Decline alone on an event that takes no more
+  writes. An accept is checked against that once more after the web's session
+  check, and not sent to an event cancelled or archived meanwhile.
+  `EventReceivedInviteBloc` finds and answers it, with the same two
+  clients. A decline can take the event away from the viewer, and an answer
+  refused because the invite is gone can find it taken already. The screen
+  reads the event again after either, and where it is gone says how the answer
+  went in a snackbar and leaves. The shell tells the invite inbox of each
+  answer's end (`onInviteAnswered`). An open invite lives here and in the invite inbox alone: the
+  overview has no group for it (#568).
 
 *Open the chat*, at the end of the event's own facts, opens its chat (#1128,
 below) wherever `offersChat` says the viewer has one.
@@ -378,12 +391,11 @@ Run `melos run generate` once after checkout: the localizations under
 `lib/l10n/` are generated and gitignored. The app registers
 `EventsLocalizations.delegate`, and also `InvitesLocalizations.delegate`
 from `packages/features/invites`: a row of the event screen's *Invites*
-section words its expiry from the invites package's copy, and fails to
-build without it.
+section, and the viewer's own invite there, are worded from the invites
+package's copy, and fail to build without it.
 
 ## Not here yet
 
-- **Other writes.** Editing an event is #500, and answering an invitation or
-  voting is #527. Fixing a refused create from the sync queue's surface is
-  #590.
-- **Invitations.** Whether invited events get a group of their own is #568.
+- **Writes offline.** An RSVP and a vote go straight to the server, as every
+  write but a create does. Queueing them for when the device is back online
+  is #527. Fixing a refused create from the sync queue's surface is #590.

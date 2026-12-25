@@ -470,6 +470,16 @@ class _BgeAppState extends State<BgeApp> {
   final StreamController<String> _gamesEdited =
       StreamController<String>.broadcast();
 
+  /// Each answer to an event invite that ended on the event's screen (#1229),
+  /// told to the invite inbox, which reads itself again. The user can be back
+  /// there before the server has taken the answer, and the read made on the
+  /// way still lists the invite.
+  ///
+  /// Told only while the session that answered is live, as [_gamesFoundGone]
+  /// is: the stream outlives sessions.
+  final StreamController<void> _eventInvitesAnswered =
+      StreamController<void>.broadcast();
+
   /// Whose session home is built for, and on which server, set by
   /// [_AuthScope] (#432, #134).
   ///
@@ -2479,6 +2489,7 @@ class _BgeAppState extends State<BgeApp> {
           unawaited(ctx.push<void>(AppRoutes.householdDetailOf(id))),
       onOpenEvent: _openEvent,
       onOpenSent: (ctx) => unawaited(ctx.push<void>(AppRoutes.invitesSent)),
+      answered: _eventInvitesAnswered.stream,
     );
   }
 
@@ -3312,11 +3323,12 @@ class _BgeAppState extends State<BgeApp> {
       ? container.get<EventRefresher>().refresh
       : null;
 
-  /// What runs after an event invite's accept (#511): the session-scoped
-  /// [EventRefresher]'s pass after a change, which waits out a pass already
-  /// running and then starts its own. Joining that pass, as [_eventsRetry]
-  /// does, could miss the new event, because it may have read the events
-  /// before the accept. Null where this composition runs no event hydrate.
+  /// What runs after an event invite's accept, in the inbox (#511) or on the
+  /// event's screen (#1229): the session-scoped [EventRefresher]'s pass after
+  /// a change, which waits out a pass already running and then starts its
+  /// own. Joining that pass, as [_eventsRetry] does, could miss the new
+  /// event, because it may have read the events before the accept. Null where
+  /// this composition runs no event hydrate.
   ///
   /// Resolved when the route builds, not when the accept answers, for
   /// [_afterMembershipChange]'s reason.
@@ -3527,6 +3539,12 @@ class _BgeAppState extends State<BgeApp> {
   /// with each thing the event shows. While it names nobody, the screen
   /// reads the viewer from their own row on the event.
   ///
+  /// The viewer's own open invite is found and answered on the screen, with
+  /// the same two clients (#1229). An accept there brings the event onto the
+  /// device as one in the inbox does: see [_afterAttending]. Every answer's
+  /// end is told to the inbox, which can be beneath the screen, or on top by
+  /// then: see [_eventInvitesAnswered].
+  ///
   /// *Offer games*, on the Games tab, pushes the Offer games page above it
   /// the same way (#516), with what the page leaves out as the push's
   /// `extra`, and the detail sends the games the page pops with. Offered
@@ -3552,6 +3570,7 @@ class _BgeAppState extends State<BgeApp> {
     final container = _eventsContainer();
     if (container == null) return null;
 
+    final session = _sessionLease(container);
     return EventDetailScreen(
       eventId: eventId,
       tab: tab,
@@ -3562,7 +3581,7 @@ class _BgeAppState extends State<BgeApp> {
       // and the date it names.
       onIdMoved: MovedIdLocation.recheck,
       repository: container.get<EventRepository>(),
-      session: _sessionLease(container),
+      session: session,
       analytics: _analytics(container),
       remote: _eventRemote(container),
       confirmSession: _confirmSession(container),
@@ -3602,6 +3621,14 @@ class _BgeAppState extends State<BgeApp> {
               extra: args,
             )
           : null,
+      // #1229: resolved here, as the inbox's is, for when the accept answers
+      // after the session has ended.
+      onInviteAccepted: _afterAttending(container),
+      onInviteAnswered: () {
+        if (session.isLive && !_eventInvitesAnswered.isClosed) {
+          _eventInvitesAnswered.add(null);
+        }
+      },
       onOfferGames: container.isRegistered<GameCollectionRepository>()
           ? (ctx, args) => ctx.push<List<OfferPick>>(
               AppRoutes.eventOfferGamesOf(eventId, date: args.date),
@@ -5196,6 +5223,7 @@ class _BgeAppState extends State<BgeApp> {
     unawaited(_localeCubit?.close());
     unawaited(_gamesFoundGone.close());
     unawaited(_gamesEdited.close());
+    unawaited(_eventInvitesAnswered.close());
     final deepLinkHandler = widget.deepLinkHandler;
     if (widget.disposeDeepLinkHandlerOnDispose && deepLinkHandler != null) {
       unawaited(deepLinkHandler.dispose());

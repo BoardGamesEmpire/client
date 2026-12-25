@@ -8,8 +8,8 @@ sealed class RecentlyDeletedEvent extends Equatable {
   List<Object?> get props => [];
 }
 
-/// Read the list from the server, from its first page. The rows on screen
-/// stay while it runs.
+/// Read the list from the server: every row shown again, or its first page
+/// where none are. The rows on screen stay while it runs.
 final class RecentlyDeletedLoadRequested extends RecentlyDeletedEvent {
   const RecentlyDeletedLoadRequested();
 }

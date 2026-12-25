@@ -26,6 +26,12 @@ never the reverse.
     offers Open household or Open event through `onOpenHousehold` and
     `onOpenEvent`.
   - **Decline** asks first.
+  - **View event**, on an invite to an event, opens it through `onOpenEvent`
+    to be read before answering (#1229). It writes nothing, so it works
+    offline and while the row has an answer out. The inbox is read again as a
+    page over it closes, and again when an answer given on the event's screen
+    ends after that (`answered`). Neither read takes the rows away if it can't
+    reach the server.
   - An invite of a kind this app doesn't know shows as one it can't open,
     and offers only Decline (`inviteAnswersFor`).
 - `InviteInboxBloc` — the rows, through `InvitePages<PartyInvite>`, and the
@@ -33,8 +39,20 @@ never the reverse.
   keeps its row and reads the inbox again, so an invite whose event was
   deleted meanwhile leaves once the server stops listing it, and no empty
   event opens.
+
+## Answering an invite
+
+The inbox and an event's own screen (#1229) answer an invite the same way.
+
+- `sendInviteAnswer` — sends an accept or a decline and says how it ended,
+  without throwing: the `InviteAnswerOutcome`, what to bring onto the device,
+  and whether the invite as read is out of date. Whether the invite takes the
+  answer is the caller's to check (`inviteAnswersFor`).
+- `InviteAnswerOutcome` — how the answer went, worded by
+  `inviteAnswerOutcomeMessage` and toned by `inviteAnswerOutcomeTone`.
 - `inviteAnswerMessage` — the words for a refused or failed answer, by its
   status and the invite's kind.
+- `confirmInviteDecline` — the dialog that asks before a decline.
 
 ## The sent invites
 
@@ -59,9 +77,11 @@ never the reverse.
 - `InvitePages<T>` — one paged list of invites of type `T`, read through the
   `fetch` the bloc gives it, with `idOf` to tell rows apart. It keeps the
   rows rather than leaving them to a bloc's state, so an action that ends
-  after a reload still has a row to settle. The latest read wins, More asks
-  for the page holding the first row not shown, and `settle` says when an
-  action's answer means the list must be read again. `actionMark` is the
+  after a reload still has a row to settle. A read covers every row shown,
+  not just the first page, in several requests past the largest page size, so
+  reading again keeps the rows More added (#835). The latest read wins, More
+  asks for the page holding the first row not shown, and `settle` says when
+  an action's answer means the list must be read again. `actionMark` is the
   `InviteActionMark` an action takes as it starts, for `settle`.
 - `inviteExpiryLine` and `inviteSettledLabel` — the line under a row that
   says when an outstanding invite expires or an expired one did, and the

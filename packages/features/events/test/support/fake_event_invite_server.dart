@@ -2,15 +2,18 @@ import 'package:models/domain.dart';
 import 'package:network_interface/network_interface.dart';
 
 /// The server an event's invites are written and read on (#1119), whose
-/// every answer the test scripts: the event's own routes, and the withdraw,
-/// which is the party invite route an inviter takes their own invite back
-/// through.
+/// every answer the test scripts: the event's own routes, and the party
+/// invite routes the event screen uses. Those are the withdraw, which an
+/// inviter takes their own invite back through, and the invitee's inbox
+/// read, accept and decline (#1229).
 ///
 /// One fake for both sources, so [calls] holds every request in the order
 /// the bloc sent it. Each method records its call and then runs the
 /// matching handler. An unscripted call throws [StateError], so a test can't
 /// pass by reaching a route it never meant to, and so does every party
-/// invite route the event screen never uses.
+/// invite route the event screen never uses. The inbox read is the one
+/// exception: unscripted, it answers an empty page, since every event shown
+/// to someone who doesn't attend it looks there for their invite.
 class FakeEventInviteServer
     implements EventInviteRemoteDataSource, PartyInviteRemoteDataSource {
   final List<String> calls = [];
@@ -18,7 +21,7 @@ class FakeEventInviteServer
   /// The drafts [send] was given, in order.
   final List<EventInviteDraft> drafts = [];
 
-  /// The contexts [withdraw] was told, in order.
+  /// The contexts [withdraw] and [decline] were told, in order.
   final List<InviteContext> contexts = [];
 
   Future<PartyInvite> Function(String eventId, EventInviteDraft draft)? onSend;
@@ -30,6 +33,14 @@ class FakeEventInviteServer
   onFetch;
   Future<PartyInvite> Function(String inviteId)? onRevoke;
   Future<PartyInvite> Function(String inviteId)? onWithdraw;
+  Future<PaginatedResult<PartyInvite>> Function(
+    PartyInviteKind? kind,
+    int page,
+    int limit,
+  )?
+  onFetchInbox;
+  Future<InviteAcceptance> Function(String inviteId)? onAccept;
+  Future<PartyInvite> Function(String inviteId)? onDecline;
 
   /// Answers every list read with [rows] on one page.
   void listing(List<PartyInvite> rows) =>
@@ -40,9 +51,18 @@ class FakeEventInviteServer
   List<String> get reads =>
       calls.where((c) => c.startsWith('fetchEventInvites')).toList();
 
-  /// Every call but the list reads.
-  List<String> get writes =>
-      calls.where((c) => !c.startsWith('fetchEventInvites')).toList();
+  /// The inbox reads sent, as their `calls` entries: how the event screen
+  /// looks for the viewer's own invite.
+  List<String> get lookups =>
+      calls.where((c) => c.startsWith('fetchInbox')).toList();
+
+  /// Every call but the list reads and the lookups.
+  List<String> get writes => calls
+      .where(
+        (c) =>
+            !c.startsWith('fetchEventInvites') && !c.startsWith('fetchInbox'),
+      )
+      .toList();
 
   @override
   Future<PartyInvite> send(String eventId, EventInviteDraft draft) {
@@ -80,9 +100,16 @@ class FakeEventInviteServer
 
   @override
   Future<PaginatedResult<PartyInvite>> fetchInbox({
+    PartyInviteKind? kind,
     int page = 1,
     int limit = PartyInviteRemoteDataSource.defaultPageSize,
-  }) => _unused('fetchInbox');
+  }) {
+    calls.add('fetchInbox(${kind?.name}, $page, $limit)');
+    final handler = onFetchInbox;
+    return handler != null
+        ? handler(kind, page, limit)
+        : Future.value(invitePageOf(const [], page: page, limit: limit));
+  }
 
   @override
   Future<PaginatedResult<PartyInvite>> fetchSent({
@@ -92,13 +119,20 @@ class FakeEventInviteServer
   }) => _unused('fetchSent');
 
   @override
-  Future<InviteAcceptance> accept(String inviteId) => _unused('accept');
+  Future<InviteAcceptance> accept(String inviteId) {
+    calls.add('accept($inviteId)');
+    return _run(onAccept, 'accept')(inviteId);
+  }
 
   @override
   Future<PartyInvite> decline(
     String inviteId, {
     required InviteContext context,
-  }) => _unused('decline');
+  }) {
+    calls.add('decline($inviteId)');
+    contexts.add(context);
+    return _run(onDecline, 'decline')(inviteId);
+  }
 
   Never _unused(String name) {
     calls.add(name);

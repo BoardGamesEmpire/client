@@ -460,6 +460,31 @@ void main() {
     expect(router.state.uri.toString(), AppRoutes.eventDetailOf('ev_7'));
   });
 
+  testWidgets('View event goes to the event, and Back reads the inbox again '
+      '(#1229)', (tester) async {
+    Future<PaginatedResult<PartyInvite>> read() => party.fetchInbox(
+      page: any(named: 'page'),
+      limit: any(named: 'limit'),
+    );
+    when(read).thenAnswer((_) async => _page([_receivedToEvent('i_e')]));
+    final router = await pumpApp(tester);
+    await openDrawer(tester);
+    await tester.tap(find.byKey(MenuDrawer.entryKey('invites')));
+    await tester.pumpAndSettle();
+    verify(read).called(1);
+
+    await tester.tap(find.byKey(InviteInboxScreen.viewEventKey('i_e')));
+    await tester.pumpAndSettle();
+    expect(router.state.uri.toString(), AppRoutes.eventDetailOf('ev_7'));
+    verifyNever(read);
+
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+
+    expect(find.byType(InviteInboxScreen), findsOneWidget);
+    verify(read).called(1);
+  });
+
   testWidgets('an event accept that answers after the session ended '
       'refreshes the session that sent it', (tester) async {
     when(

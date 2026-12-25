@@ -98,7 +98,7 @@ class RecentlyDeletedBloc
   /// Whether a restore is on its way.
   bool get restoring => _busy.isNotEmpty;
 
-  /// Whether a read of the list's first page is on its way.
+  /// Whether a read of the list is on its way.
   bool get reading => _pages.reading;
 
   /// Each restore's answer, as it lands: its outcome, or null for one asked

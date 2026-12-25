@@ -60,6 +60,9 @@ final class JoinedEvent extends InviteAcceptance {
   String toString() => 'JoinedEvent(eventId: $eventId, invite: ${invite.id})';
 }
 
+/// What an invite is to, for a read that asks for one kind of them (#1229).
+enum PartyInviteKind { household, event }
+
 /// Remote data source for a party's side of an invite of any kind: the
 /// invites the caller received or sent, and accepting, declining or
 /// withdrawing one (#1118, #511).
@@ -125,9 +128,10 @@ abstract class PartyInviteRemoteDataSource {
   /// not clamped.
   static const int maxPageSize = 100;
 
-  /// One page of the pending invites sent to the caller, of every kind,
-  /// newest first.
+  /// One page of the pending invites sent to the caller, newest first: those
+  /// of one [kind] when it is given, and of every kind when it is null.
   Future<PaginatedResult<PartyInvite>> fetchInbox({
+    PartyInviteKind? kind,
     int page = 1,
     int limit = defaultPageSize,
   });

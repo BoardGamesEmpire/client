@@ -29,6 +29,12 @@ class _ListState extends State<_List> with BgeOutcomeFocus {
     });
   }
 
+  /// The list is read again, with no outcome.
+  void readAgain({required Set<String> actions}) {
+    handRowFocusOn<_Row>(orHeading: true);
+    setState(() => this.actions = actions);
+  }
+
   /// Another state takes the outcome away, with no press.
   void forget() => setState(() => outcome = null);
 
@@ -136,6 +142,34 @@ void main() {
     await tester.pump();
 
     expect(list.currentState!.dismissFocus.hasFocus, isFalse);
+  });
+
+  testWidgets('with no outcome, a row whose action goes hands focus to the '
+      'heading where asked to, and one that stays keeps it', (tester) async {
+    await pump(tester);
+    await tabTo(tester, 'withdraw a');
+
+    list.currentState!.readAgain(actions: {'a'});
+    await tester.pump();
+    expect(_hasFocus(tester, 'withdraw a'), isTrue);
+
+    list.currentState!.readAgain(actions: {'b'});
+    await tester.pump();
+    expect(list.currentState!.headingFocus.hasPrimaryFocus, isTrue);
+  });
+
+  testWidgets('with an outcome up, the Dismiss comes before the heading', (
+    tester,
+  ) async {
+    await pump(tester);
+    list.currentState!.land('withdrawn', actions: {'a', 'b'});
+    await tester.pump();
+    await tabTo(tester, 'withdraw a');
+
+    list.currentState!.readAgain(actions: {'b'});
+    await tester.pump();
+
+    expect(list.currentState!.dismissFocus.hasPrimaryFocus, isTrue);
   });
 
   testWidgets('pressing Dismiss with focus on it hands focus to the heading', (

@@ -14,11 +14,16 @@ import 'package:network_interface/network_interface.dart';
 /// no longer open, whatever its kind: expired, when its `state` says so, or
 /// settled otherwise. The body's own `message` is never shown: the server
 /// translates it, and it may not be in the app's language.
+///
+/// [inList] is whether the words show over a list of invites, which a settled
+/// invite's words say is up to date. False on a screen that lists none, such
+/// as an event's own (#1229).
 String inviteAnswerMessage(
   InvitesLocalizations l10n,
   InviteAnswer action,
   Object error, {
   required InviteContext context,
+  bool inList = true,
 }) => switch (error) {
   // The server answered and refused the session (#484), so "couldn't reach
   // the server" would be false.
@@ -30,7 +35,18 @@ String inviteAnswerMessage(
     :final state,
     :final quota,
   ) =>
-    _refusal(l10n, action, context, statusCode!, code, state, quota),
+    _refusal(
+      l10n,
+      action,
+      context,
+      statusCode!,
+      code,
+      state,
+      quota,
+      settled: inList
+          ? l10n.inviteErrorAlreadySettled
+          : l10n.inviteErrorSettled,
+    ),
   _ => l10n.inviteErrorUnexpected,
 };
 
@@ -41,8 +57,9 @@ String _refusal(
   int status,
   String? code,
   String? state,
-  InviteQuota? quota,
-) => switch (status) {
+  InviteQuota? quota, {
+  required String settled,
+}) => switch (status) {
   410 => l10n.inviteErrorExpired,
   404 => switch (context) {
     HouseholdInviteContext() => l10n.inviteErrorGoneHousehold,
@@ -62,12 +79,12 @@ String _refusal(
   // as the server tells no more.
   409 when code == 'INVITE_NOT_OUTSTANDING' => switch (state) {
     'Expired' => l10n.inviteErrorExpired,
-    _ => l10n.inviteErrorAlreadySettled,
+    _ => settled,
   },
   // Uncoded: the invite is open, but the invitee already attends or belongs,
   // a household's awaits approval, or a write raced this one.
   409 => switch ((action, context)) {
-    (InviteAnswer.decline, _) => l10n.inviteErrorAlreadySettled,
+    (InviteAnswer.decline, _) => settled,
     (InviteAnswer.accept, HouseholdInviteContext()) =>
       l10n.inviteAcceptErrorConflictHousehold,
     (InviteAnswer.accept, EventInviteContext()) =>

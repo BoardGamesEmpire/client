@@ -9,8 +9,8 @@ import 'package:dio_network/src/network/request_guards.dart';
 import 'package:models/domain.dart';
 import 'package:network_interface/network_interface.dart';
 
-/// The query for one page of an invite list, narrowed to [status] when one
-/// is given.
+/// The query for one page of an invite list, narrowed to [status] and to
+/// [kind] when they are given. Only the inbox takes a kind.
 ///
 /// Throws [ArgumentError] for a page the server would reject, and for a
 /// [status] of [HouseholdInviteStatus.unknown], which has no wire name. The
@@ -19,6 +19,7 @@ Map<String, Object> invitePageQuery({
   required int page,
   required int limit,
   HouseholdInviteStatus? status,
+  PartyInviteKind? kind,
 }) {
   checkPage(
     page: page,
@@ -29,7 +30,16 @@ Map<String, Object> invitePageQuery({
   if (status == HouseholdInviteStatus.unknown) {
     throw ArgumentError.value(status, 'status', 'has no wire name');
   }
-  return {'page': page, 'limit': limit, 'status': ?status?.toWire()};
+  return {
+    'page': page,
+    'limit': limit,
+    'status': ?status?.toWire(),
+    'type': ?switch (kind) {
+      PartyInviteKind.household => 'Household',
+      PartyInviteKind.event => 'Event',
+      null => null,
+    },
+  };
 }
 
 /// The backend's `limit` ceiling on every invite list, the household's own

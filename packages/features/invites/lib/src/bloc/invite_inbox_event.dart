@@ -12,7 +12,16 @@ sealed class InviteInboxEvent extends Equatable {
 
 /// Read the inbox again. The rows on screen stay while it runs.
 final class InviteInboxLoadRequested extends InviteInboxEvent {
-  const InviteInboxLoadRequested();
+  const InviteInboxLoadRequested({this.keepsRows = false});
+
+  /// Whether the rows stay on screen when the read can't reach the server
+  /// too. For the reads the person didn't ask for (#1229), as the inbox is
+  /// uncovered and as an answer ends on an event's screen: offline, the first
+  /// would take the list away on the way back from any page.
+  final bool keepsRows;
+
+  @override
+  List<Object?> get props => [keepsRows];
 }
 
 /// Read the next page and add it below the rows on screen.

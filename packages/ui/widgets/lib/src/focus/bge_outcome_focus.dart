@@ -50,7 +50,11 @@ mixin BgeOutcomeFocus<W extends StatefulWidget> on State<W> {
   ///
   /// A row's action that is still there keeps its focus, and a user who has
   /// gone on stays where they are.
-  void handRowFocusOn<RowWidget extends Widget>() {
+  ///
+  /// With [orHeading], focus goes to the heading where no Dismiss is built,
+  /// for a state with no outcome that can take a row away all the same, as a
+  /// read of the list again does (#1229).
+  void handRowFocusOn<RowWidget extends Widget>({bool orHeading = false}) {
     final control = FocusManager.instance.primaryFocus?.context;
     if (control == null ||
         !control.mounted ||
@@ -60,7 +64,11 @@ mixin BgeOutcomeFocus<W extends StatefulWidget> on State<W> {
     handFocusOnAfterFrame(
       context,
       // The outcome can have gone again by then.
-      to: () => nodeIsBuilt(dismissFocus) ? dismissFocus : null,
+      to: () => nodeIsBuilt(dismissFocus)
+          ? dismissFocus
+          : orHeading && nodeIsBuilt(headingFocus)
+          ? headingFocus
+          : null,
     );
   }
 

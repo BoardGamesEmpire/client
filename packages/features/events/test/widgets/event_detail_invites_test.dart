@@ -1350,10 +1350,12 @@ void main() {
         onInvite: (_, _) async => null,
       );
 
-      // Nobody yet: no Invite, no list, and no request.
+      // Nobody yet: no Invite, no list, and no request but the lookup of an
+      // invite of their own, as for anyone who doesn't attend (#1229).
       expect(invite(), findsNothing);
       expect(section(), findsNothing);
-      expect(server.calls, isEmpty);
+      expect(server.calls, server.lookups);
+      expect(server.lookups, hasLength(1));
 
       role.complete(HouseholdRole.householdOwner);
       await settle(tester);

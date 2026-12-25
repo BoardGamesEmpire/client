@@ -1,7 +1,6 @@
 import 'package:equatable/equatable.dart';
-import 'package:invites/src/invite_answer.dart';
+import 'package:invites/src/invite_answer_outcome.dart';
 import 'package:models/domain.dart';
-import 'package:network_interface/network_interface.dart';
 
 /// What the invite inbox is showing (#455, #511).
 sealed class InviteInboxState extends Equatable {
@@ -40,35 +39,8 @@ final class InviteInboxReady extends InviteInboxState {
   final Set<String> busy;
 
   /// How the last answer went, until dismissed or replaced.
-  final InviteInboxOutcome? outcome;
+  final InviteAnswerOutcome? outcome;
 
   @override
   List<Object?> get props => [invites, hasMore, loadingMore, busy, outcome];
-}
-
-/// How an answer to an invite went, for the banner above the inbox.
-final class InviteInboxOutcome extends Equatable {
-  const InviteInboxOutcome({
-    required this.action,
-    required this.result,
-    required this.context,
-    this.accepted,
-    this.error,
-  });
-
-  final InviteAnswer action;
-  final InviteAnswerResult result;
-
-  /// What the invite was to, as its row named it.
-  final InviteContext context;
-
-  /// The household joined or the event now attended. Set only after an
-  /// accept that was done.
-  final InviteAcceptance? accepted;
-
-  /// What the answer failed with, for `inviteAnswerMessage`.
-  final Object? error;
-
-  @override
-  List<Object?> get props => [action, result, context, accepted, error];
 }

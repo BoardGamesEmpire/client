@@ -19,6 +19,7 @@ import 'package:interfaces/orchestration.dart';
 import 'package:interfaces/repositories.dart';
 import 'package:interfaces/services.dart';
 import 'package:interfaces/sync.dart';
+import 'package:invites/invites.dart' show InviteInboxScreen;
 import 'package:mocktail/mocktail.dart';
 import 'package:models/domain.dart';
 import 'package:network_interface/network_interface.dart';
@@ -2004,6 +2005,47 @@ void main() {
         return invites;
       }
 
+      /// The viewer's invite client, whose event invites are what [open]
+      /// answers, for the inbox's read and for the event screen's lookup of
+      /// their own (#1229).
+      _MockPartyInviteRemote receiving([
+        List<PartyInvite> Function()? open,
+      ]) {
+        final party = _MockPartyInviteRemote();
+        for (final kind in [null, PartyInviteKind.event]) {
+          when(
+            () => party.fetchInbox(
+              kind: kind,
+              page: any(named: 'page'),
+              limit: any(named: 'limit'),
+            ),
+          ).thenAnswer((_) async {
+            final items = open?.call() ?? const <PartyInvite>[];
+            return PaginatedResult(
+              items: items,
+              meta: PaginationMeta(
+                page: 1,
+                limit: PartyInviteRemoteDataSource.maxPageSize,
+                total: items.length,
+                totalPages: 1,
+                hasMore: false,
+              ),
+            );
+          });
+        }
+        return party;
+      }
+
+      /// An event client whose read of e-0, which nobody is on, is what
+      /// [read] answers.
+      _MockEventRemote unattended([EventSnapshot Function()? read]) {
+        final remote = _MockEventRemote();
+        when(() => remote.fetchEvent(any())).thenAnswer(
+          (_) async => read == null ? _detail('e-0').snapshot : read(),
+        );
+        return remote;
+      }
+
       /// A user search that finds Cy.
       _MockUserRemote finding() {
         final users = _MockUserRemote();
@@ -2166,7 +2208,7 @@ void main() {
           remote: remote,
           users: finding(),
           eventInvites: invites,
-          partyInvites: _MockPartyInviteRemote(),
+          partyInvites: receiving(),
           withHouseholds: true,
           householdRole: HouseholdRole.householdAdmin,
           withSessionScope: true,
@@ -2183,6 +2225,239 @@ void main() {
           find.byKey(EventDetailScreen.inviteRevokeKey('theirs')),
           findsOneWidget,
         );
+      });
+
+      testWidgets("an accept on the event's screen runs the events' pass "
+          'after a change (#1229)', (tester) async {
+        final mine = inviteOf('mine', inviterId: 'u2', invitee: 'Me');
+        final open = [mine];
+        final party = receiving(() => [...open]);
+        when(() => party.accept('mine')).thenAnswer((_) async {
+          open.clear();
+          return JoinedEvent(
+            mine.copyWith(status: HouseholdInviteStatus.accepted),
+            'e-0',
+          );
+        });
+        var joining = 0;
+        var changes = 0;
+        await pumpHome(
+          tester,
+          remote: unattended(),
+          eventInvites: inviting(),
+          partyInvites: party,
+          refresher: EventRefresher(
+            () async => joining++,
+            afterChange: () async => changes++,
+          ),
+        );
+        await openTheOverview(tester);
+        await openRow(tester, 'e-0');
+        await tapShown(
+          tester,
+          find.byKey(EventDetailScreen.receivedInviteAcceptKey),
+        );
+
+        expect(
+          find.text("You're attending Game night e-0.", skipOffstage: false),
+          findsOneWidget,
+        );
+        // Not one that joins a pass already running, which may have read the
+        // events before the accept.
+        expect(changes, 1);
+        expect(joining, 0);
+      });
+
+      testWidgets('a decline that takes the event away goes back to the '
+          'inbox it was opened from (#1229)', (tester) async {
+        final mine = inviteOf('mine', inviterId: 'u2', invitee: 'Me');
+        final open = [mine];
+        final party = receiving(() => [...open]);
+        when(
+          () => party.decline('mine', context: mine.context),
+        ).thenAnswer((_) async {
+          open.clear();
+          return mine.copyWith(status: HouseholdInviteStatus.declined);
+        });
+        await pumpHome(
+          tester,
+          // The open invite is what lets them read it.
+          remote: unattended(
+            () => open.isEmpty
+                ? throw const EventRemoteNotFoundException(
+                    'gone',
+                    statusCode: 404,
+                  )
+                : _detail('e-0').snapshot,
+          ),
+          eventInvites: inviting(),
+          partyInvites: party,
+          withHouseholds: true,
+        );
+        await openMenu(tester);
+        await tester.tap(find.byKey(MenuDrawer.entryKey('invites')));
+        await tester.pumpAndSettle();
+        await tapShown(
+          tester,
+          find.byKey(InviteInboxScreen.viewEventKey('mine')),
+        );
+        expect(find.byType(EventDetailScreen), findsOneWidget);
+
+        await tapShown(
+          tester,
+          find.byKey(EventDetailScreen.receivedInviteDeclineKey),
+        );
+        await tapShown(
+          tester,
+          find.byKey(EventDetailScreen.receivedInviteDeclineConfirmKey),
+        );
+
+        expect(find.byType(EventDetailScreen), findsNothing);
+        expect(find.byType(InviteInboxScreen), findsOneWidget);
+        expect(
+          find.descendant(
+            of: find.byType(SnackBar),
+            matching: find.text('Invite declined.'),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(InviteInboxScreen.viewEventKey('mine')),
+          findsNothing,
+        );
+      });
+
+      group("an answer still out as the user goes back from the event's "
+          'screen to the inbox (#1229)', () {
+        /// Opens the event of the viewer's invite from the inbox, answers it
+        /// by [answer], and goes back before [go] lets the server take it.
+        /// The inbox then still lists it.
+        Future<void> leaves(
+          WidgetTester tester, {
+          required Future<void> Function() answer,
+          required Completer<void> go,
+          SessionLease? lease,
+        }) async {
+          final mine = inviteOf('mine', inviterId: 'u2', invitee: 'Me');
+          final open = [mine];
+          final party = receiving(() => [...open]);
+          when(() => party.accept('mine')).thenAnswer((_) async {
+            await go.future;
+            open.clear();
+            return JoinedEvent(
+              mine.copyWith(status: HouseholdInviteStatus.accepted),
+              'e-0',
+            );
+          });
+          when(
+            () => party.decline('mine', context: mine.context),
+          ).thenAnswer((_) async {
+            await go.future;
+            open.clear();
+            return mine.copyWith(status: HouseholdInviteStatus.declined);
+          });
+          await pumpHome(
+            tester,
+            remote: unattended(),
+            eventInvites: inviting(),
+            partyInvites: party,
+            withHouseholds: true,
+            lease: lease,
+          );
+          await openMenu(tester);
+          await tester.tap(find.byKey(MenuDrawer.entryKey('invites')));
+          await tester.pumpAndSettle();
+          await tapShown(
+            tester,
+            find.byKey(InviteInboxScreen.viewEventKey('mine')),
+          );
+          await answer();
+          await tester.pageBack();
+          // Not to settle: the card's spinner turns until the page is gone.
+          await tester.pump();
+          await tester.pump(const Duration(seconds: 1));
+          await tester.pumpAndSettle();
+          expect(find.byType(EventDetailScreen), findsNothing);
+          expect(
+            find.byKey(InviteInboxScreen.rowKey('mine')),
+            findsOneWidget,
+          );
+        }
+
+        /// Presses [finder] on a page whose spinner may never settle.
+        Future<void> press(WidgetTester tester, Finder finder) async {
+          await tester.ensureVisible(finder);
+          await tester.pump();
+          await tester.tap(finder);
+          await tester.pump();
+          await tester.pump(const Duration(seconds: 1));
+        }
+
+        for (final (name, said) in [
+          ('accept', "You're attending Game night e-0."),
+          ('decline', 'Invite declined.'),
+        ]) {
+          testWidgets('$name: the invite leaves the inbox as the answer ends', (
+            tester,
+          ) async {
+            final go = Completer<void>();
+            await leaves(
+              tester,
+              go: go,
+              answer: () async {
+                if (name == 'accept') {
+                  await press(
+                    tester,
+                    find.byKey(EventDetailScreen.receivedInviteAcceptKey),
+                  );
+                  return;
+                }
+                await press(
+                  tester,
+                  find.byKey(EventDetailScreen.receivedInviteDeclineKey),
+                );
+                await press(
+                  tester,
+                  find.byKey(EventDetailScreen.receivedInviteDeclineConfirmKey),
+                );
+              },
+            );
+
+            go.complete();
+            await tester.pumpAndSettle();
+
+            expect(find.byKey(InviteInboxScreen.rowKey('mine')), findsNothing);
+            expect(
+              find.descendant(
+                of: find.byType(SnackBar),
+                matching: find.text(said),
+              ),
+              findsOneWidget,
+            );
+          });
+        }
+
+        testWidgets('one that ends after its session has says nothing to the '
+            'inbox', (tester) async {
+          final lease = FakeSessionLease();
+          final go = Completer<void>();
+          await leaves(
+            tester,
+            go: go,
+            lease: lease,
+            answer: () => press(
+              tester,
+              find.byKey(EventDetailScreen.receivedInviteAcceptKey),
+            ),
+          );
+
+          lease.isLive = false;
+          go.complete();
+          await tester.pumpAndSettle();
+
+          expect(find.byKey(InviteInboxScreen.rowKey('mine')), findsOneWidget);
+          expect(find.byType(SnackBar), findsNothing);
+        });
       });
 
       group('a session that names its user only once the event is open', () {
@@ -2218,7 +2493,7 @@ void main() {
             remote: remote,
             users: finding(),
             eventInvites: invites,
-            partyInvites: _MockPartyInviteRemote(),
+            partyInvites: receiving(),
             withHouseholds: true,
             householdRole: HouseholdRole.householdAdmin,
             sessionScope: scope,
