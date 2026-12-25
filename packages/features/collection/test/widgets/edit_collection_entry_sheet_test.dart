@@ -37,7 +37,8 @@ const _failedTitle = "Couldn't save your changes";
 const _hidden =
     'Your privacy settings hide your collection from friends, friends of '
     'friends and your extended network. Until you change that, only '
-    'Everyone shows this entry to people outside your households.';
+    'Everyone shows this entry to anyone besides your households and this '
+    "server's staff.";
 
 void main() {
   late _MockGameCollectionRepository repository;
