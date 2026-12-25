@@ -256,6 +256,18 @@
       }
     }
   },
+  "userProfileEdit": "Edit profile",
+  "@userProfileEdit": {
+    "description": "Button on the user's own profile page, under their name, that opens the form that edits the profile."
+  },
+  "userProfileOutdated": "This may be out of date.",
+  "@userProfileOutdated": {
+    "description": "Warning shown on the user's own profile page, above the profile, when reading it again failed: what shows is what the last successful read gave. The button beside it tries again."
+  },
+  "userProfileRefreshing": "Refreshing…",
+  "@userProfileRefreshing": {
+    "description": "Shown in place of userProfileOutdated, and as its button's label, while the retry the user asked for is running."
+  },
   "userProfileMetaSeparator": " · ",
   "@userProfileMetaSeparator": {
     "description": "Joins the parts of the line under a person's name on their profile page, such as their username and their pronouns, for example '@ada · she/her'. Keep or drop the surrounding spaces as the language's punctuation needs."
@@ -266,7 +278,7 @@
   },
   "userProfileFact": "{label}: {value}",
   "@userProfileFact": {
-    "description": "A fact on another person's profile page that has a name and a value, such as their location or their preferred number of players. The label is one of the profile's field labels, for example 'Location: York' or 'Preferred number of players: 4'.",
+    "description": "A fact on a person's profile page, the user's own included, that has a name and a value, such as their location or their preferred number of players. The label is one of the profile's field labels, for example 'Location: York' or 'Preferred number of players: 4'. On the user's own page it also says who the profile is set to be shown to, from profileReachLabel and the choice's name: 'Shown to: Friends'.",
     "placeholders": {
       "label": {
         "type": "String",

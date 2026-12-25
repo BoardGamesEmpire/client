@@ -4474,19 +4474,23 @@ class _BgeAppState extends State<BgeApp> {
       userId: userId,
       seed: seed,
       onOpenLink: (uri) => unawaited(GameDetailScreen.openLinkExternally(uri)),
-      friendSection: friendships != null
-          ? (context, person) => ProfileFriendSection(
+      sections: [
+        if (friendships != null)
+          ProfileSection(
+            id: 'friends',
+            build: (context, person) => ProfileFriendSection(
               store: friendships,
               person: UserSummary(
                 id: person.userId,
                 username: person.username ?? '',
                 displayName: person.displayName,
               ),
-            )
-          : null,
-      collectionSection: collections == null
-          ? null
-          : (context, person) => UserCollectionPreview(
+            ),
+          ),
+        if (collections != null)
+          ProfileSection(
+            id: 'collection',
+            build: (context, person) => UserCollectionPreview(
               remote: collections,
               userId: userId,
               onSeeAll: () => unawaited(
@@ -4496,6 +4500,8 @@ class _BgeAppState extends State<BgeApp> {
                 ),
               ),
             ),
+          ),
+      ],
     );
   }
 

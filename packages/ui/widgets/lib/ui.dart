@@ -176,6 +176,9 @@
 /// `BgeTitleLink` came out of the catalog's quick look with #1279, for its
 /// second call site: the event game quick look, whose title opens the
 /// game's page in place of a View game button, as Home's does (#798).
+/// `BgeGapAboveUnlessEmpty` came out of the catalog's quick look with #1477,
+/// for its second call site: the profile page, whose sections read for
+/// themselves and may draw nothing, as the quick look's may.
 library;
 
 export 'src/banners/bge_inline_banner.dart';
@@ -225,6 +228,7 @@ export 'src/images/bge_image_source.dart';
 export 'src/images/bge_stack_marker.dart';
 export 'src/images/bge_thumbnail.dart';
 export 'src/layout/bge_danger_zone.dart';
+export 'src/layout/bge_gap_above_unless_empty.dart' show BgeGapAboveUnlessEmpty;
 export 'src/layout/bge_heading.dart';
 export 'src/layout/bge_keyed_sliver_grid.dart';
 export 'src/layout/bge_keyed_sliver_list.dart';

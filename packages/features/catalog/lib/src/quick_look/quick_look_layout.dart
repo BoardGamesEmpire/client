@@ -1,7 +1,4 @@
-import 'dart:math' as math;
-
 import 'package:flutter/material.dart';
-import 'package:flutter/rendering.dart';
 import 'package:game_catalog/l10n/game_catalog_localizations.dart';
 import 'package:game_catalog/src/widgets/catalog_facts.dart';
 import 'package:game_catalog/src/widgets/catalog_slivers.dart';
@@ -238,7 +235,7 @@ class QuickLookLayout extends StatelessWidget {
             ),
           ],
           if (sections.isNotEmpty)
-            _GapAboveUnlessEmpty(
+            BgeGapAboveUnlessEmpty(
               gap: tokens.spaceMd,
               child: Column(
                 mainAxisSize: MainAxisSize.min,
@@ -343,85 +340,6 @@ class QuickLookLayout extends StatelessWidget {
       titleInset: onViewDetails == null
           ? 0
           : BgeTitleLink.insetOf(BgeTokens.of(context)).horizontal,
-    );
-  }
-}
-
-/// [child] with [gap] above it, unless [child] has no height: then neither
-/// it nor the gap takes any room, so sections that draw nothing leave no
-/// strip under the description.
-///
-/// A render object, as a widget can't know before layout whether its child
-/// draws anything, and the footer's band does the same with its insets
-/// (`BgePinnedFooter`).
-class _GapAboveUnlessEmpty extends SingleChildRenderObjectWidget {
-  const _GapAboveUnlessEmpty({required this.gap, required super.child});
-
-  final double gap;
-
-  @override
-  _RenderGapAboveUnlessEmpty createRenderObject(BuildContext context) =>
-      _RenderGapAboveUnlessEmpty(gap);
-
-  @override
-  void updateRenderObject(
-    BuildContext context,
-    _RenderGapAboveUnlessEmpty renderObject,
-  ) => renderObject.gap = gap;
-}
-
-class _RenderGapAboveUnlessEmpty extends RenderShiftedBox {
-  _RenderGapAboveUnlessEmpty(this._gap) : super(null);
-
-  double get gap => _gap;
-  double _gap;
-
-  set gap(double value) {
-    if (value == _gap) return;
-    _gap = value;
-    markNeedsLayout();
-  }
-
-  /// The child's constraints: the room below the gap.
-  BoxConstraints _inner(BoxConstraints constraints) => constraints.copyWith(
-    minHeight: 0,
-    maxHeight: math.max(0, constraints.maxHeight - _gap),
-  );
-
-  /// The size for a child of [child]'s size.
-  Size _outer(BoxConstraints constraints, Size child) => constraints.constrain(
-    Size(child.width, child.height == 0 ? 0 : child.height + _gap),
-  );
-
-  @override
-  Size computeDryLayout(BoxConstraints constraints) {
-    final child = this.child;
-    if (child == null) return constraints.smallest;
-    return _outer(constraints, child.getDryLayout(_inner(constraints)));
-  }
-
-  @override
-  double computeMinIntrinsicHeight(double width) =>
-      _withGap(super.computeMinIntrinsicHeight(width));
-
-  @override
-  double computeMaxIntrinsicHeight(double width) =>
-      _withGap(super.computeMaxIntrinsicHeight(width));
-
-  double _withGap(double height) => height == 0 ? 0 : height + _gap;
-
-  @override
-  void performLayout() {
-    final child = this.child;
-    if (child == null) {
-      size = constraints.smallest;
-      return;
-    }
-    child.layout(_inner(constraints), parentUsesSize: true);
-    size = _outer(constraints, child.size);
-    (child.parentData! as BoxParentData).offset = Offset(
-      0,
-      child.size.height == 0 ? 0 : _gap,
     );
   }
 }

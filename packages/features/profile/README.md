@@ -32,6 +32,15 @@ disabled and says why, and the fields are read-only.
   spaces can be structure, so it is kept as typed. Lengths are measured as
   the server measures them, by `serverStringLength`.
 
+- `UserProfileScreen`: the page everyone's profile uses, another person's
+  (#540) or, with `UserProfileScreen.own`, the user's (#1477): avatar and
+  names, bio, and how they play. The user's own has *Edit*, says how the
+  profile is set, and is read again as whatever covered it leaves. A failed
+  one keeps the profile and says it may be out of date.
+- `ProfileSection`: what draws under the profile there, in the order given
+  and whatever the profile's read says. Each has an id and is a widget of the
+  feature that owns its data, so the shell composes them.
+
 The remote is `UserProfileRemoteDataSource` in `network_interface`.
 
 ## Export

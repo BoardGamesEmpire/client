@@ -5,22 +5,17 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:models/domain.dart';
 import 'package:network_interface/network_interface.dart';
 import 'package:profile/l10n/profile_localizations.dart';
+import 'package:profile/src/form/profile_reach.dart';
+import 'package:profile/src/people/profile_section.dart';
 import 'package:profile/src/people/user_profile_cubit.dart';
 import 'package:profile/src/people/user_profile_details.dart';
 import 'package:profile/src/people/user_profile_state.dart';
 import 'package:ui/ui.dart';
 import 'package:ui_tokens/ui_tokens.dart';
 
-/// A section drawn under the profile for [person], built by the caller: the
-/// friendship section and the collection preview come from other features,
-/// which this one does not depend on (#540).
-typedef UserProfileSlot = Widget Function(
-  BuildContext context,
-  UserProfileSeed person,
-);
-
-/// Another person's profile (#540): their avatar and name, their bio, and
-/// how they play, as far as they have shared it with the viewer.
+/// A person's profile (#540): their avatar and name, their bio, and how they
+/// play, as far as they have shared it with the viewer. With
+/// [UserProfileScreen.own] it is the user's own (#1477).
 ///
 /// The page is the viewer's read of one person, held in memory: nothing is
 /// stored, and it is read again each time the page opens.
@@ -29,7 +24,8 @@ typedef UserProfileSlot = Widget Function(
 ///
 /// The name is the profile's, or, until it arrives or where there is none to
 /// read, the [seed]'s: what the row that opened the page already knew. With
-/// neither, the page says "This person". The avatar follows the same order.
+/// neither, the page says "This person", or "Your profile" on the user's own.
+/// The avatar follows the same order.
 ///
 /// ## States
 ///
@@ -38,31 +34,66 @@ typedef UserProfileSlot = Widget Function(
 /// an answer and not an error, and says so under the header. Failed: the
 /// shared error state, with a retry, in place of the profile part only.
 ///
-/// ## The slots
+/// ## Your own
 ///
-/// [friendSection] and [collectionSection] draw under the profile part in
-/// every state, loading, hidden and failed too: they read for themselves, so
-/// a person whose profile is hidden can still be added as a friend. They are
+/// It has *Edit* under the header in every state, and says how the profile is
+/// set, not who can see it: the server decides that for each viewer. A
+/// profile the server doesn't have yet is one still being set up, with Try
+/// again.
+///
+/// It is read again as whatever covered the page leaves, so an edit shows
+/// (#1477). The profile stays on screen meanwhile. If that read fails it
+/// still stays, under a banner that says it may be out of date and tries
+/// again.
+///
+/// ## The sections
+///
+/// [sections] draw under the profile part, in the order given, in every
+/// state, loading, hidden and failed too: they read for themselves, so a
+/// person whose profile is hidden can still be added as a friend. They are
 /// given the seed, or, with none, one made of the user id and, once the
-/// profile has shown, its names.
+/// profile has shown, its names. One that draws nothing takes no room.
 ///
 /// ## Keeping keyboard focus
 ///
-/// Try again goes as the read starts, and would take focus with it, so it
-/// hands focus to the page's name, which is no Tab stop but is always there.
+/// Try again goes as the read starts, and would take focus with it, so focus
+/// goes to the page's name, which is no Tab stop but is always there. The
+/// same goes for the read as the user's own page is uncovered over a failure.
+/// The banner's keeps its place while the read runs, and hands focus to the
+/// name if it had it when the banner goes.
 class UserProfileScreen extends StatelessWidget {
+  /// Another person's profile.
   const UserProfileScreen({
     required this.remote,
     required this.userId,
     required this.onOpenLink,
     this.seed,
-    this.friendSection,
-    this.collectionSection,
+    this.sections = const [],
+    super.key,
+  }) : onEdit = null;
+
+  /// The user's own profile, which [userId] names to the sections.
+  const UserProfileScreen.own({
+    required this.remote,
+    required this.userId,
+    required this.onOpenLink,
+    required VoidCallback this.onEdit,
+    this.seed,
+    this.sections = const [],
     super.key,
   });
 
   /// Key on the header: the avatar, the name and the lines under it.
   static const Key headerKey = Key('user_profile.header');
+
+  /// Key on *Edit*, on the user's own page.
+  static const Key editKey = Key('user_profile.edit');
+
+  /// Key on the retry of the banner that says the profile may be out of date.
+  static const Key refreshKey = Key('user_profile.refresh');
+
+  /// Key on the line that says how the user's own profile is set.
+  static const Key reachKey = Key('user_profile.reach');
 
   /// Key on the bio.
   static const Key bioKey = Key('user_profile.bio');
@@ -79,6 +110,9 @@ class UserProfileScreen extends StatelessWidget {
   /// Key on the line that says the profile is not shared.
   static const Key hiddenKey = Key('user_profile.hidden');
 
+  /// Key on the state of a user whose own profile isn't there yet.
+  static const Key notReadyKey = Key('user_profile.not_ready');
+
   final UserProfileRemoteDataSource remote;
   final String userId;
 
@@ -89,15 +123,20 @@ class UserProfileScreen extends StatelessWidget {
   /// Opens a link in the bio.
   final void Function(Uri uri) onOpenLink;
 
-  final UserProfileSlot? friendSection;
-  final UserProfileSlot? collectionSection;
+  /// What draws under the profile part. The ids are unique.
+  final List<ProfileSection> sections;
+
+  /// Opens the form that edits the profile. Null on another person's page.
+  final VoidCallback? onEdit;
 
   @override
   Widget build(BuildContext context) => BlocProvider<UserProfileCubit>(
     // Another person, or another server's read, is another page.
     key: ValueKey<(UserProfileRemoteDataSource, String)>((remote, userId)),
     create: (_) {
-      final cubit = UserProfileCubit(remote: remote, userId: userId);
+      final cubit = UserProfileCubit(
+        read: onEdit == null ? () => remote.fetchById(userId) : remote.fetchOwn,
+      );
       unawaited(cubit.load());
       return cubit;
     },
@@ -105,8 +144,8 @@ class UserProfileScreen extends StatelessWidget {
       userId: userId,
       seed: seed,
       onOpenLink: onOpenLink,
-      friendSection: friendSection,
-      collectionSection: collectionSection,
+      sections: sections,
+      onEdit: onEdit,
     ),
   );
 }
@@ -116,15 +155,17 @@ class _View extends StatefulWidget {
     required this.userId,
     required this.seed,
     required this.onOpenLink,
-    required this.friendSection,
-    required this.collectionSection,
+    required this.sections,
+    required this.onEdit,
   });
 
   final String userId;
   final UserProfileSeed? seed;
   final void Function(Uri uri) onOpenLink;
-  final UserProfileSlot? friendSection;
-  final UserProfileSlot? collectionSection;
+  final List<ProfileSection> sections;
+  final VoidCallback? onEdit;
+
+  bool get own => onEdit != null;
 
   @override
   State<_View> createState() => _ViewState();
@@ -138,9 +179,27 @@ class _ViewState extends State<_View> {
     skipTraversal: true,
   );
 
+  /// Round the banner: it says whether focus is inside it, and takes none
+  /// itself.
+  final FocusNode _bannerArea = FocusNode(
+    debugLabel: 'user profile banner',
+    skipTraversal: true,
+    canRequestFocus: false,
+  );
+
+  /// Round what stands in for a profile that couldn't be read, or isn't there
+  /// yet, as [_bannerArea] is round the banner.
+  final FocusNode _failureArea = FocusNode(
+    debugLabel: 'user profile failure',
+    skipTraversal: true,
+    canRequestFocus: false,
+  );
+
   @override
   void dispose() {
     _name.dispose();
+    _bannerArea.dispose();
+    _failureArea.dispose();
     super.dispose();
   }
 
@@ -149,92 +208,155 @@ class _ViewState extends State<_View> {
     unawaited(context.read<UserProfileCubit>().load());
   }
 
-  @override
-  Widget build(BuildContext context) {
-    final l10n = ProfileLocalizations.of(context);
-    final tokens = BgeTokens.of(context);
+  void _refresh({bool asked = false}) =>
+      unawaited(context.read<UserProfileCubit>().refresh(asked: asked));
 
-    return BlocBuilder<UserProfileCubit, UserProfileState>(
-      builder: (context, state) {
-        final profile = state is UserProfileShown ? state.profile : null;
-        final seed = widget.seed;
-        final knownName = profile == null
-            ? seed?.name
-            : personName(
-                    displayName: profile.displayName,
-                    username: profile.username,
-                  ) ??
-                  seed?.name;
-        final name = knownName ?? l10n.userProfileUnnamed;
-        // Once the profile has shown, it is the person's own word: a display
-        // name or an avatar they have since removed is not the seed's.
-        final person = profile == null
-            ? UserProfileSeed(
-                userId: widget.userId,
-                username: seed?.username,
-                displayName: seed?.displayName,
-                avatarUrl: seed?.avatarUrl,
-              )
-            : UserProfileSeed(
-                userId: widget.userId,
-                username: profile.username,
-                displayName: profile.displayName,
-                avatarUrl: profile.avatarUrl,
-              );
-        final friendSection = widget.friendSection;
-        final collectionSection = widget.collectionSection;
+  /// With no profile on show the read puts the spinner in the failure's
+  /// place, and its Try again, which may have the focus, goes.
+  void _uncovered() {
+    if (_failureArea.hasFocus) _name.requestFocus();
+    _refresh();
+  }
 
-        return BgePage(
-          title: Text(name),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            mainAxisSize: MainAxisSize.min,
-            spacing: tokens.spaceXl,
-            children: [
-              _Header(
-                key: UserProfileScreen.headerKey,
-                name: name,
-                known: knownName != null,
-                profile: profile,
-                avatarUrl: person.avatarUrl,
-                nameFocus: _name,
-              ),
-              ..._profilePart(context, state),
-              // Keyed, so each keeps its element, and what it holds, as the
-              // profile part above it comes and goes.
-              if (friendSection != null)
-                KeyedSubtree(
-                  key: const ValueKey('user_profile.friends'),
-                  child: friendSection(context, person),
-                ),
-              if (collectionSection != null)
-                KeyedSubtree(
-                  key: const ValueKey('user_profile.collection'),
-                  child: collectionSection(context, person),
-                ),
-            ],
-          ),
-        );
-      },
+  static bool _outdated(UserProfileState state) =>
+      state is UserProfileShown && state.outdated;
+
+  /// Before the frame that takes the banner away, while its button may have
+  /// the focus.
+  void _bannerGoes(BuildContext context, UserProfileState state) {
+    if (!_bannerArea.hasFocus) return;
+    handFocusOnAfterFrame(
+      context,
+      untouched: FocusManager.instance.primaryFocus,
+      to: () => _name,
     );
   }
 
-  /// What the read shows under the header: its own widgets, none when the
-  /// profile has nothing to say.
+  @override
+  Widget build(BuildContext context) {
+    final page = BlocConsumer<UserProfileCubit, UserProfileState>(
+      listenWhen: (previous, current) =>
+          _outdated(previous) && !_outdated(current),
+      listener: _bannerGoes,
+      builder: _buildState,
+    );
+    if (!widget.own) return page;
+    return ReadAgainWhenUncovered(onUncovered: _uncovered, child: page);
+  }
+
+  Widget _buildState(BuildContext context, UserProfileState state) {
+    final l10n = ProfileLocalizations.of(context);
+    final tokens = BgeTokens.of(context);
+    final profile = state is UserProfileShown ? state.profile : null;
+    final seed = widget.seed;
+    final knownName = profile == null
+        ? seed?.name
+        : personName(
+                displayName: profile.displayName,
+                username: profile.username,
+              ) ??
+              seed?.name;
+    final name =
+        knownName ?? (widget.own ? l10n.profileTitle : l10n.userProfileUnnamed);
+    // Once the profile has shown, it is the person's own word: a display
+    // name or an avatar they have since removed is not the seed's.
+    final person = profile == null
+        ? UserProfileSeed(
+            userId: widget.userId,
+            username: seed?.username,
+            displayName: seed?.displayName,
+            avatarUrl: seed?.avatarUrl,
+          )
+        : UserProfileSeed(
+            userId: widget.userId,
+            username: profile.username,
+            displayName: profile.displayName,
+            avatarUrl: profile.avatarUrl,
+          );
+    final onEdit = widget.onEdit;
+
+    return BgePage(
+      title: Text(name),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          _Header(
+            key: UserProfileScreen.headerKey,
+            name: name,
+            known: knownName != null,
+            profile: profile,
+            avatarUrl: person.avatarUrl,
+            nameFocus: _name,
+          ),
+          if (onEdit != null)
+            Padding(
+              key: const ValueKey('user_profile.edit_row'),
+              padding: EdgeInsets.only(top: tokens.spaceMd),
+              child: Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: OutlinedButton.icon(
+                  key: UserProfileScreen.editKey,
+                  onPressed: onEdit,
+                  icon: const Icon(Icons.edit_outlined),
+                  label: Text(l10n.userProfileEdit),
+                ),
+              ),
+            ),
+          for (final part in _profilePart(context, state))
+            Padding(
+              key: ValueKey(('user_profile.part', part.key)),
+              padding: EdgeInsets.only(top: tokens.spaceXl),
+              child: part,
+            ),
+          // Keyed, so each keeps its element, and what it holds, as the
+          // profile part above it comes and goes.
+          for (final section in widget.sections)
+            BgeGapAboveUnlessEmpty(
+              key: ValueKey('user_profile.${section.id}'),
+              gap: tokens.spaceXl,
+              child: section.build(context, person),
+            ),
+        ],
+      ),
+    );
+  }
+
+  /// What the read shows under the header: its own widgets, each with a key,
+  /// and none when the profile has nothing to say.
   List<Widget> _profilePart(BuildContext context, UserProfileState state) {
     final l10n = ProfileLocalizations.of(context);
     final theme = Theme.of(context);
+    final quiet = theme.textTheme.bodyMedium?.copyWith(
+      color: theme.colorScheme.onSurfaceVariant,
+    );
 
     return switch (state) {
       UserProfileLoading() => [
         Center(
+          key: const ValueKey('loading'),
           child: BgeLoadingState(
             key: UserProfileScreen.loadingKey,
-            label: l10n.userProfileLoading,
+            label: widget.own ? l10n.profileLoading : l10n.userProfileLoading,
           ),
         ),
       ],
-      UserProfileShown(:final profile) => [
+      UserProfileShown(:final profile, :final outdated, :final refreshing) => [
+        if (outdated)
+          Focus(
+            key: const ValueKey('banner'),
+            focusNode: _bannerArea,
+            child: BgeRefreshBanner(
+              retryKey: UserProfileScreen.refreshKey,
+              failedMessage: l10n.userProfileOutdated,
+              inProgressLabel: l10n.userProfileRefreshing,
+              retryLabel: l10n.profileRetry,
+              refreshing: refreshing,
+              onRetry: () => _refresh(asked: true),
+            ),
+          ),
+        if (_reachLine(l10n, profile) case final reach?)
+          Text(reach, key: UserProfileScreen.reachKey, style: quiet),
         if (profile.bio?.trim().isNotEmpty ?? false)
           BgeMarkdown(
             key: UserProfileScreen.bioKey,
@@ -251,28 +373,62 @@ class _ViewState extends State<_View> {
             profile: profile,
           ),
       ],
+      UserProfileHidden() when widget.own => [
+        Focus(
+          key: const ValueKey('failure'),
+          focusNode: _failureArea,
+          child: BgeEmptyState(
+            key: UserProfileScreen.notReadyKey,
+            icon: Icons.hourglass_empty,
+            title: l10n.profileNotReady,
+            body: l10n.profileNotReadyBody,
+            action: FilledButton(
+              onPressed: _retry,
+              child: Text(l10n.profileRetry),
+            ),
+          ),
+        ),
+      ],
       UserProfileHidden() => [
         Text(
           l10n.userProfileHidden,
           key: UserProfileScreen.hiddenKey,
-          style: theme.textTheme.bodyMedium?.copyWith(
-            color: theme.colorScheme.onSurfaceVariant,
-          ),
+          style: quiet,
         ),
       ],
       UserProfileFailed(:final refused) => [
-        BgeErrorState(
-          key: UserProfileScreen.errorKey,
-          icon: Icons.cloud_off_outlined,
-          title: l10n.userProfileLoadFailed,
-          body: refused
-              ? l10n.userProfileRefusedBody
-              : l10n.userProfileLoadFailedBody,
-          retryLabel: l10n.profileRetry,
-          onRetry: _retry,
+        Focus(
+          key: const ValueKey('failure'),
+          focusNode: _failureArea,
+          child: BgeErrorState(
+            key: UserProfileScreen.errorKey,
+            icon: Icons.cloud_off_outlined,
+            title: widget.own
+                ? l10n.profileLoadFailed
+                : l10n.userProfileLoadFailed,
+            body: widget.own
+                ? l10n.profileLoadFailedBody
+                : refused
+                ? l10n.userProfileRefusedBody
+                : l10n.userProfileLoadFailedBody,
+            retryLabel: l10n.profileRetry,
+            onRetry: _retry,
+            // Focus taken here would pass over Edit, which is above it.
+            autofocus: !widget.own,
+          ),
         ),
       ],
     };
+  }
+
+  /// "Shown to: Friends", on the user's own page: how the profile is set, in
+  /// the form's own words. Null for a reach this app doesn't know.
+  String? _reachLine(ProfileLocalizations l10n, UserProfile profile) {
+    final reach = profile.reach;
+    if (!widget.own || reach == null) return null;
+    final copy = profileReachCopy(l10n, reach);
+    if (copy == null) return null;
+    return l10n.userProfileFact(l10n.profileReachLabel, copy.label);
   }
 }
 
