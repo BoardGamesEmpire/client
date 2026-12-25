@@ -5,6 +5,7 @@ import 'package:game_catalog/src/home/empty_server_card.dart';
 import 'package:game_catalog/src/home/newest_games_cubit.dart';
 import 'package:game_catalog/src/home/shelf_loading.dart';
 import 'package:game_catalog/src/quick_look/game_quick_look_seed.dart';
+import 'package:game_catalog/src/widgets/catalog_facts.dart';
 import 'package:interfaces/repositories.dart';
 import 'package:interfaces/services.dart';
 import 'package:network_interface/network_interface.dart';
@@ -53,11 +54,11 @@ import 'package:ui_tokens/ui_tokens.dart';
 /// ## A failed read
 ///
 /// With no games saved on the device to show instead, a short message in a
-/// live region and a retry. The retry stays enabled and ignores a press while
-/// a read runs, because a button that goes disabled drops the focus it holds
-/// (#607). It stays the same widget across the read for the same reason, and
-/// its label says "Trying again…" meanwhile, so that a press has a result:
-/// see [NewestGamesCubit.retry].
+/// live region and a retry. While a read runs the retry stays in place,
+/// enabled and inert ([BgeInertButton]), because a button that goes disabled
+/// drops the focus it holds (#607). Its label says "Trying again…" meanwhile,
+/// and a live region beside it says so, so that a press has a result: see
+/// [NewestGamesCubit.retry].
 ///
 /// The cubit lives as long as the section, is created when it is, and reads
 /// when the section is uncovered, as the other readers of the server do.
@@ -250,7 +251,11 @@ class _SectionState extends State<_Section> {
               for (final game in games)
                 BgeCoverTile(
                   key: NewestGamesSection.coverKey(game.id),
-                  label: game.title,
+                  label: gameTitle(
+                    GameCatalogLocalizations.of(context),
+                    game.title,
+                    game.subtitle,
+                  ),
                   imageUrl: game.thumbnail,
                   onTap: onOpen == null
                       ? null
@@ -297,9 +302,10 @@ class _SectionState extends State<_Section> {
 /// retry drops below the message rather than overflowing, as at 200% text on a
 /// narrow window.
 ///
-/// The retry is the same button throughout, and enabled, so that it keeps focus
-/// (#607). While [retrying] its label says so, in a live region, and the
-/// cubit ignores a press.
+/// The retry is the same button throughout, so that it keeps focus (#607).
+/// While [retrying] it is inert, reads as not available, and its label says
+/// so. It is no live region itself: a region of its own beside it says the
+/// retry, on a node that is new each time, as `BgeErrorState`'s does (#854).
 ///
 /// The message is a live region, because it takes the place of the spinner,
 /// which said it was loading. It is announced when the row first fails and
@@ -331,16 +337,33 @@ class _Failed extends StatelessWidget {
             ),
           ),
         ),
-        TextButton(
-          key: NewestGamesSection.retryKey,
-          onPressed: onRetry,
-          // Inside the button, so that the live flag lands on the button's own
-          // node, which carries the label that changes. Around it, the flag
-          // lands on an empty node above, which has nothing to announce.
-          child: Semantics(
-            liveRegion: retrying,
-            child: Text(retrying ? l10n.catalogRetrying : l10n.catalogRetry),
-          ),
+        Stack(
+          children: [
+            BgeInertButton(
+              inert: retrying,
+              label: retrying ? l10n.catalogRetrying : l10n.catalogRetry,
+              onPressed: onRetry,
+              builder: (context, focusNode, onPressed) => TextButton(
+                key: NewestGamesSection.retryKey,
+                focusNode: focusNode,
+                style: retrying
+                    ? BgeInertButton.heldStyle(context, muted: false)
+                    : null,
+                onPressed: onPressed,
+                child: Text(
+                  retrying ? l10n.catalogRetrying : l10n.catalogRetry,
+                ),
+              ),
+            ),
+            // Positioned, so it takes no room.
+            PositionedDirectional(
+              start: 0,
+              top: 0,
+              child: LiveErrorRegion(
+                message: retrying ? l10n.catalogRetrying : null,
+              ),
+            ),
+          ],
         ),
       ],
     );

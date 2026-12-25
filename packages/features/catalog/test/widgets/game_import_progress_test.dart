@@ -173,6 +173,31 @@ void main() {
         as Border?;
   }
 
+  /// Holds [button]'s style to the one an inert button takes, with no busy
+  /// label: the status line says the stage.
+  void expectHeld(WidgetTester tester, Finder button) {
+    final style = tester.widget<TextButton>(button).style;
+    expect(style, isNotNull);
+    final held = BgeInertButton.heldStyle(tester.element(button));
+    for (final states in <Set<WidgetState>>[
+      {},
+      {WidgetState.hovered},
+      {WidgetState.pressed},
+      {WidgetState.focused},
+    ]) {
+      expect(
+        style!.overlayColor!.resolve(states),
+        held.overlayColor!.resolve(states),
+        reason: '$states',
+      );
+    }
+    expect(
+      style!.foregroundColor!.resolve({}),
+      held.foregroundColor!.resolve({}),
+    );
+    expect(style.mouseCursor!.resolve({}), SystemMouseCursors.basic);
+  }
+
   testWidgets('the status says each stage in one live region', (tester) async {
     final handle = tester.ensureSemantics();
     startAt(const GameImportStarting());
@@ -1018,6 +1043,16 @@ void main() {
       handle.dispose();
     });
 
+    testWidgets('looks held while the poll runs, and only then', (
+      tester,
+    ) async {
+      await pressCheckAgain(tester);
+      expectHeld(tester, checkAgain);
+
+      await move(tester, const GameImportStillRunning(jobs: [_requested]));
+      expect(tester.widget<TextButton>(checkAgain).style, isNull);
+    });
+
     testWidgets('live again, with its focus, when the poll runs out again', (
       tester,
     ) async {
@@ -1105,6 +1140,19 @@ void main() {
         expect(bloc.sent, [const GameImportRequested()], reason: '$state');
       }
       handle.dispose();
+    });
+
+    testWidgets('looks held while the start runs, and only then', (
+      tester,
+    ) async {
+      await pressTryAgain(tester);
+      expectHeld(tester, tryAgain);
+
+      await move(
+        tester,
+        const GameImportFailed(failure: GameImportFailure.unreachable),
+      );
+      expect(tester.widget<TextButton>(tryAgain).style, isNull);
     });
 
     testWidgets('live again, with its focus, when the start fails again', (

@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:game_catalog/l10n/game_catalog_localizations.dart';
+import 'package:game_catalog/src/home/reshuffle_action.dart';
 import 'package:game_catalog/src/home/shelf_loading.dart';
 import 'package:game_catalog/src/home/something_to_play_cubit.dart';
 import 'package:game_catalog/src/quick_look/game_quick_look_seed.dart';
+import 'package:game_catalog/src/widgets/catalog_facts.dart';
 import 'package:interfaces/repositories.dart';
 import 'package:interfaces/services.dart';
 import 'package:models/domain.dart';
@@ -27,12 +29,13 @@ import 'package:ui/ui.dart';
 ///
 /// Draws again. It stays enabled and stays the same widget while the draw runs,
 /// because a button that goes disabled drops the focus it holds (#607), and a
-/// second press starts a newer draw. The old rows stay up until the answer
-/// lands, when the row returns to its start and a screen reader hears that
-/// there are new games: see [_ReshuffleAction].
+/// second press starts a newer draw. It shows a spinner meanwhile. The old
+/// rows stay up until the answer lands, when the row returns to its start and
+/// a screen reader hears that there are new games: see [ReshuffleAction].
 ///
-/// A draw that finds nothing because it couldn't ask, as offline, leaves the
-/// rows and the button as they were.
+/// A press that finds nothing because it couldn't ask leaves the rows as they
+/// were. Where that is because the app is offline, a note says so, each time,
+/// until a draw lands or the connection returns: see [ReshuffleOfflineNote].
 ///
 /// With nothing to show the section draws nothing, heading included. A
 /// reshuffle comes to that only when the server says it has no games and the
@@ -136,30 +139,48 @@ class _Section extends StatelessWidget {
               live: false,
             ),
           ),
-          SomethingToPlayReady(:final games, :final draw) => _shelf(
-            context,
-            actions: [
-              _ReshuffleAction(
-                draw: draw,
-                onPressed: context.read<SomethingToPlayCubit>().reshuffle,
-              ),
-            ],
-            resetToken: draw,
-            children: [
-              for (final game in games)
-                BgeCoverTile(
-                  key: SomethingToPlaySection.coverKey(game.id),
-                  label: game.title,
-                  imageUrl: game.thumbnail,
-                  onTap: onOpen == null
-                      ? null
-                      : () => onOpen(
-                          context,
-                          GameQuickLookSeed.fromSummary(game),
-                        ),
+          SomethingToPlayReady(
+            :final games,
+            :final draw,
+            :final drawing,
+            :final offlineKept,
+          ) =>
+            _shelf(
+              context,
+              actions: [
+                ReshuffleAction(
+                  buttonKey: SomethingToPlaySection.reshuffleKey,
+                  draw: draw,
+                  drawing: drawing,
+                  drawnMessage: GameCatalogLocalizations.of(
+                    context,
+                  ).catalogReshuffled,
+                  onPressed: context.read<SomethingToPlayCubit>().reshuffle,
                 ),
-            ],
-          ),
+              ],
+              note: offlineKept > 0
+                  ? ReshuffleOfflineNote(offlineKept: offlineKept)
+                  : null,
+              resetToken: draw,
+              children: [
+                for (final game in games)
+                  BgeCoverTile(
+                    key: SomethingToPlaySection.coverKey(game.id),
+                    label: gameTitle(
+                      GameCatalogLocalizations.of(context),
+                      game.title,
+                      game.subtitle,
+                    ),
+                    imageUrl: game.thumbnail,
+                    onTap: onOpen == null
+                        ? null
+                        : () => onOpen(
+                            context,
+                            GameQuickLookSeed.fromSummary(game),
+                          ),
+                  ),
+              ],
+            ),
         },
       ),
     );
@@ -170,6 +191,7 @@ class _Section extends StatelessWidget {
     List<Widget> actions = const [],
     List<Widget> children = const [],
     Widget? placeholder,
+    Widget? note,
     Object? resetToken,
   }) {
     final l10n = GameCatalogLocalizations.of(context);
@@ -180,55 +202,9 @@ class _Section extends StatelessWidget {
       nextLabel: l10n.catalogShelfNext,
       actions: actions,
       placeholder: placeholder,
+      note: note,
       resetToken: resetToken,
       children: children,
-    );
-  }
-}
-
-/// The reshuffle button, and the live region that says a new draw has landed.
-///
-/// A live region speaks when its node appears, so each draw after the first
-/// gets a node of its own, keyed on [draw], and the first draw gets none. It
-/// isn't an announcement call because Android has deprecated those.
-///
-/// The node is [_announcementExtent] square, because a node with no size is
-/// dropped from the semantics tree. It is positioned, so it takes no room from
-/// the header and moves nothing, and it paints nothing and has no focus node,
-/// so it is no one's stop on the way past with the keyboard. The button comes
-/// first in the stack, and keeps its element, and so its focus, as the node
-/// changes.
-class _ReshuffleAction extends StatelessWidget {
-  const _ReshuffleAction({required this.draw, required this.onPressed});
-
-  static const double _announcementExtent = 1;
-
-  final int draw;
-  final VoidCallback onPressed;
-
-  @override
-  Widget build(BuildContext context) {
-    final l10n = GameCatalogLocalizations.of(context);
-    return Stack(
-      children: [
-        TextButton(
-          key: SomethingToPlaySection.reshuffleKey,
-          onPressed: onPressed,
-          child: Text(l10n.catalogReshuffle),
-        ),
-        if (draw > 1)
-          PositionedDirectional(
-            key: ValueKey(draw),
-            start: 0,
-            top: 0,
-            child: Semantics(
-              container: true,
-              liveRegion: true,
-              label: l10n.catalogReshuffled,
-              child: const SizedBox.square(dimension: _announcementExtent),
-            ),
-          ),
-      ],
     );
   }
 }

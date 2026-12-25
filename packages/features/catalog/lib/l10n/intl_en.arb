@@ -139,6 +139,10 @@
   "@catalogReshuffle": {
     "description": "Button on the home page's catalogSomethingToPlayHeading row that replaces its games with a new random pick."
   },
+  "catalogReshuffleOffline": "You're offline, so these games stay.",
+  "@catalogReshuffleOffline": {
+    "description": "Shown and announced under the heading of the home page's catalogSomethingToPlayHeading row when its catalogReshuffle button is pressed offline and there is nothing else to pick, so the games already shown stay."
+  },
   "catalogReshuffled": "New games to play",
   "@catalogReshuffled": {
     "description": "Announced to screen readers, and never shown, when the home page's catalogSomethingToPlayHeading row has a new random pick of games."
