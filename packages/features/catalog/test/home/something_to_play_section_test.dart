@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:game_catalog/game_catalog.dart';
 import 'package:game_catalog/l10n/game_catalog_localizations.dart';
+import 'package:game_catalog/src/widgets/catalog_facts.dart';
 import 'package:interfaces/repositories.dart';
 import 'package:interfaces/services.dart';
 import 'package:models/domain.dart';
@@ -19,6 +20,7 @@ import '../support/fake_game_pool.dart';
 import '../support/fake_games_remote.dart';
 
 const _reshuffled = 'New games to play';
+const _offlineNote = "You're offline, so these games stay.";
 
 void main() {
   late FakeGamesRemote remote;
@@ -49,6 +51,7 @@ void main() {
     Stream<String>? gone,
     void Function(BuildContext context, GameQuickLookSeed seed)? onOpen,
     ThemeData? theme,
+    int count = HomeShelfSettings.defaultCount,
   }) => MaterialApp(
     navigatorKey: navigatorKey,
     theme: theme ?? BgeTheme.light(),
@@ -64,6 +67,7 @@ void main() {
             child: const Text('Before'),
           ),
           SomethingToPlaySection(
+            count: count,
             remote: remote,
             pool: pool,
             collection: collection,
@@ -123,6 +127,24 @@ void main() {
     return found;
   }
 
+  testWidgets('a new count draws again for that many, and the same one '
+      'draws nothing (#1480)', (tester) async {
+    pool.onSample = (size) async =>
+        poolOf([for (var n = 0; n < size; n++) 'g-$n']);
+    await tester.pumpWidget(harness());
+    await tester.pumpAndSettle();
+    expect(pool.reads, [10]);
+
+    await tester.pumpWidget(harness());
+    await tester.pumpAndSettle();
+    expect(pool.reads, [10]);
+
+    await tester.pumpWidget(harness(count: 5));
+    await tester.pumpAndSettle();
+    expect(pool.reads, [10, 5]);
+    expect(find.byType(BgeCoverTile, skipOffstage: false), findsNWidgets(5));
+  });
+
   testWidgets('heading, covers, Reshuffle', (tester) async {
     final handle = tester.ensureSemantics();
     poolHolds(['g-1', 'g-2']);
@@ -153,6 +175,155 @@ void main() {
     handle.dispose();
   });
 
+  testWidgets('a cover is named with its subtitle, so two editions read '
+      'apart', (tester) async {
+    final handle = tester.ensureSemantics();
+    pool.onSample = (_) async => (
+      games: [
+        const GameSummary(id: 'g-1', title: 'Pandemic', subtitle: 'Legacy'),
+      ],
+      gameCount: 1,
+    );
+
+    await show(tester);
+
+    final l10n = GameCatalogLocalizations.of(tester.element(cover('g-1')));
+    expect(
+      tester.widget<BgeCoverTile>(cover('g-1')).label,
+      gameTitle(l10n, 'Pandemic', 'Legacy'),
+    );
+    expect(
+      find.bySemanticsLabel(gameTitle(l10n, 'Pandemic', 'Legacy')),
+      findsOneWidget,
+    );
+    handle.dispose();
+  });
+
+  group('while a draw runs', () {
+    final spinner = find.descendant(
+      of: reshuffle,
+      matching: find.byType(BgeSpinner),
+    );
+
+    testWidgets('a spinner shows in the button, which keeps its label, focus '
+        'and press', (tester) async {
+      final handle = tester.ensureSemantics();
+      poolHolds(['g-1']);
+      await show(tester);
+      expect(spinner, findsNothing);
+      final focused = await focusReshuffle(tester);
+
+      final first = Completer<GamePoolSample>();
+      final second = Completer<GamePoolSample>();
+      final answers = [first, second];
+      pool.onSample = (_) => answers.removeAt(0).future;
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pump();
+
+      expect(spinner, findsOneWidget);
+      expect(
+        find.descendant(of: reshuffle, matching: find.text('Reshuffle')),
+        findsOneWidget,
+      );
+      expect(FocusManager.instance.primaryFocus, same(focused));
+      expect(tester.widget<TextButton>(reshuffle).onPressed, isNotNull);
+      expect(
+        tester.getSemantics(reshuffle),
+        isSemantics(
+          label: 'Reshuffle',
+          isButton: true,
+          isEnabled: true,
+          hasTapAction: true,
+          isLiveRegion: false,
+        ),
+      );
+
+      // A second press starts a newer draw, and its answer is the one shown.
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pump();
+      expect(pool.reads, hasLength(3));
+
+      second.complete(poolOf(['last']));
+      await tester.pumpAndSettle();
+      expect(spinner, findsNothing);
+      expect(cover('last'), findsOneWidget);
+      expect(FocusManager.instance.primaryFocus, same(focused));
+
+      first.complete(poolOf(['older']));
+      await tester.pumpAndSettle();
+      expect(cover('older'), findsNothing);
+      handle.dispose();
+    });
+
+    testWidgets('at 320dp and 2.0 text, the header has room for it', (
+      tester,
+    ) async {
+      useViewSize(tester, const Size(320, 640));
+      tester.platformDispatcher.textScaleFactorTestValue = 2;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      poolHolds([for (var n = 0; n < 10; n++) 'g-$n']);
+      await show(tester);
+
+      pool.onSample = (_) => Completer<GamePoolSample>().future;
+      await tester.tap(reshuffle);
+      await tester.pump();
+
+      expect(spinner, findsOneWidget);
+      expect(tester.takeException(), isNull);
+      expect(tester.getRect(reshuffle).right, lessThanOrEqualTo(320));
+    });
+  });
+
+  group('a press offline that changes nothing', () {
+    final note = find.text(_offlineNote);
+
+    Future<void> showOffline(WidgetTester tester) async {
+      poolHolds(['g-1']);
+      await show(tester);
+      connectivity.change(ConnectivityState.offline);
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('says why, in a live region, and says it again on each press', (
+      tester,
+    ) async {
+      final handle = tester.ensureSemantics();
+      await showOffline(tester);
+      expect(note, findsNothing, reason: 'nothing was pressed');
+
+      await tester.tap(reshuffle);
+      await tester.pumpAndSettle();
+
+      expect(note, findsOneWidget);
+      expect(cover('g-1'), findsOneWidget);
+      final first = nodesLabelled(tester, _offlineNote).single;
+      expect(first.getSemanticsData().flagsCollection.isLiveRegion, isTrue);
+      final firstId = first.id;
+
+      await tester.tap(reshuffle);
+      await tester.pumpAndSettle();
+
+      final second = nodesLabelled(tester, _offlineNote).single;
+      expect(second.id, isNot(firstId));
+      expect(second.getSemanticsData().flagsCollection.isLiveRegion, isTrue);
+      handle.dispose();
+    });
+
+    testWidgets('a draw that lands takes it down', (tester) async {
+      await showOffline(tester);
+      await tester.tap(reshuffle);
+      await tester.pumpAndSettle();
+      expect(note, findsOneWidget);
+
+      poolHolds(['g-2']);
+      connectivity.change(ConnectivityState.online);
+      await tester.pumpAndSettle();
+
+      expect(cover('g-2'), findsOneWidget);
+      expect(note, findsNothing);
+    });
+  });
+
   testWidgets('a spinner under the heading while the first draw runs, and no '
       'Reshuffle yet', (tester) async {
     final answer = Completer<GamePoolSample>();
@@ -172,10 +343,8 @@ void main() {
     expect(reshuffle, findsOneWidget);
   });
 
-  testWidgets('the spinner can be read, and is not announced: this section is '
-      'offered together with "Recently added", which announces it', (
-    tester,
-  ) async {
+  testWidgets('the spinner is announced, with no other shelf on the page to '
+      'speak for it', (tester) async {
     final handle = tester.ensureSemantics();
     final answer = Completer<GamePoolSample>();
     pool.onSample = (_) => answer.future;
@@ -184,7 +353,7 @@ void main() {
     await tester.pump();
 
     final node = nodesLabelled(tester, 'Loading games\u{2026}').single;
-    expect(node, isSemantics(isLiveRegion: false));
+    expect(node, isSemantics(isLiveRegion: true));
 
     answer.complete(poolOf(['g-1']));
     await tester.pumpAndSettle();
@@ -540,6 +709,32 @@ void main() {
     expect(pool.reads, hasLength(1));
   });
 
+  testWidgets('a game found gone stays down when the count changes, though the '
+      'user still has it in their collection (#1480)', (tester) async {
+    final own = FakeOwnGames();
+    addTearDown(own.close);
+    final gone = StreamController<String>.broadcast();
+    addTearDown(gone.close);
+    Future<void> showFor(int count) async {
+      await tester.pumpWidget(
+        harness(collection: own, gone: gone.stream, count: count),
+      );
+      own.emit([ownItem('o-1'), ownItem('o-2')]);
+      await tester.pumpAndSettle();
+    }
+
+    await showFor(10);
+    gone.add('o-1');
+    await tester.pumpAndSettle();
+    expect(cover('o-1'), findsNothing);
+
+    await showFor(5);
+
+    expect(pool.reads, [10, 5]);
+    expect(cover('o-2'), findsOneWidget);
+    expect(cover('o-1'), findsNothing);
+  });
+
   testWidgets('Nothing draws nothing', (tester) async {
     pool.onSample = (_) async => throw StateError('no pool');
     remote.onFetchRandom = (_) async => throw unreachable();
@@ -679,6 +874,38 @@ void main() {
         await tester.pumpAndSettle();
         expect(cover('g-1'), findsOneWidget);
         expect(reshuffle, findsOneWidget);
+      },
+    );
+
+    // A press that is still out puts a spinner in the button.
+    auditScreen(
+      'ready, drawing',
+      build: answering(() async => poolOf(['g-1'])),
+      arrange: (tester) async {
+        await tester.pumpAndSettle();
+        pool.onSample = (_) => Completer<GamePoolSample>().future;
+        await tester.tap(reshuffle);
+        await tester.pump();
+        expect(
+          find.descendant(of: reshuffle, matching: find.byType(BgeSpinner)),
+          findsOneWidget,
+        );
+      },
+      settle: false,
+    );
+
+    auditScreen(
+      'ready, offline after a press',
+      build: answering(() async => poolOf(['g-1'])),
+      arrange: (tester) async {
+        await tester.pumpAndSettle();
+        connectivity.change(ConnectivityState.offline);
+        await tester.pumpAndSettle();
+        await tester.tap(reshuffle);
+        await tester.pumpAndSettle();
+        expect(find.text(_offlineNote), findsOneWidget);
+        // Back for the next cell, which reads it as it is built.
+        connectivity.current = ConnectivityState.online;
       },
     );
 

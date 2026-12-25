@@ -88,8 +88,10 @@ void main() {
     bool withCache = true,
     bool withConnectivity = true,
     Stream<String>? gone,
+    int count = HomeShelfSettings.defaultCount,
   }) {
     final cubit = NewestGamesCubit(
+      count: count,
       remote: remote,
       cache: withCache ? cache : null,
       connectivity: withConnectivity ? connectivity : null,
@@ -121,10 +123,25 @@ void main() {
     cubit.load();
     await _settle();
 
-    expect(NewestGamesCubit.shelfSize, 10);
     expect(remote.calls, ['fetchPage(1, 10, newest)']);
     expect(cubit.state, NewestGamesReady(games: _newest(3)));
   });
+
+  for (final count in [5, 15, 20]) {
+    test('asked for $count: the server and the cache are each asked for that '
+        'many (#1480)', () async {
+      cache = _RecordingCache(_newest(30));
+      remote.onFetchPage = (_, _) async => throw unreachable();
+      final cubit = build(count: count)..load();
+      await _settle();
+
+      expect(remote.calls, ['fetchPage(1, $count, newest)']);
+      expect(cache.pageReads, [
+        (offset: 0, limit: count, sort: GameSort.newest),
+      ]);
+      expect(_ids(cubit.state), hasLength(count));
+    });
+  }
 
   test('writes nothing to the cache, on any path', () async {
     final paths = <String, void Function()>{

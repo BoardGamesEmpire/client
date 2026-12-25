@@ -139,6 +139,10 @@
   "@catalogReshuffle": {
     "description": "Button on the home page's catalogSomethingToPlayHeading row that replaces its games with a new random pick."
   },
+  "catalogReshuffleOffline": "You're offline, so these games stay.",
+  "@catalogReshuffleOffline": {
+    "description": "Shown and announced under the heading of the home page's catalogSomethingToPlayHeading row when its catalogReshuffle button is pressed offline and there is nothing else to pick, so the games already shown stay."
+  },
   "catalogReshuffled": "New games to play",
   "@catalogReshuffled": {
     "description": "Announced to screen readers, and never shown, when the home page's catalogSomethingToPlayHeading row has a new random pick of games."
@@ -1239,5 +1243,24 @@
       "expansions": { "type": "int", "example": "2" },
       "games": { "type": "int", "example": "3" }
     }
+  },
+  "catalogShelfSettingsTitle": "Shelf settings",
+  "@catalogShelfSettingsTitle": {
+    "description": "Heading and screen-reader name of the pop-up that sets what one of the home page's shelves of games shows (#1480). Opened from the Customize home page screen."
+  },
+  "catalogShelfSettingsCount": "Games to show",
+  "@catalogShelfSettingsCount": {
+    "description": "Label of the field in the Shelf settings pop-up that chooses how many games the shelf shows (#1480). Its choices are catalogShelfSettingsCountChoice."
+  },
+  "catalogShelfSettingsCountChoice": "{count, plural, =1{1 game} other{{count} games}}",
+  "@catalogShelfSettingsCountChoice": {
+    "description": "A choice of the Shelf settings pop-up's Games to show field: 5, 10, 15 or 20 games (#1480).",
+    "placeholders": {
+      "count": { "type": "int", "example": "10" }
+    }
+  },
+  "catalogShelfSettingsSave": "Save",
+  "@catalogShelfSettingsSave": {
+    "description": "Button of the Shelf settings pop-up that keeps the choice and closes it (#1480)."
   }
 }

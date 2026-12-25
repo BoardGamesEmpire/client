@@ -30,7 +30,12 @@ final class SomethingToPlayNothing extends SomethingToPlayState {
 
 /// The games to show, in the order drawn.
 final class SomethingToPlayReady extends SomethingToPlayState {
-  const SomethingToPlayReady({required this.games, required this.draw});
+  const SomethingToPlayReady({
+    required this.games,
+    required this.draw,
+    this.drawing = false,
+    this.offlineKept = 0,
+  });
 
   final List<GameSummary> games;
 
@@ -38,8 +43,29 @@ final class SomethingToPlayReady extends SomethingToPlayState {
   /// new set of games, and a game coming down keeps it.
   final int draw;
 
+  /// Whether a draw the user asked for is running. A draw the page starts
+  /// itself never sets it.
+  final bool drawing;
+
+  /// How many of the user's presses in a row have left the games as they were
+  /// because the app is offline. A landed draw, or a connection, puts it back
+  /// to 0.
+  final int offlineKept;
+
+  /// These rows, with what is said about them changed.
+  SomethingToPlayReady copyWith({
+    List<GameSummary>? games,
+    bool? drawing,
+    int? offlineKept,
+  }) => SomethingToPlayReady(
+    games: games ?? this.games,
+    draw: draw,
+    drawing: drawing ?? this.drawing,
+    offlineKept: offlineKept ?? this.offlineKept,
+  );
+
   @override
-  List<Object?> get props => [games, draw];
+  List<Object?> get props => [games, draw, drawing, offlineKept];
 }
 
 /// Draws a random pick of games, for the home page's "Something to play" row
@@ -49,7 +75,7 @@ final class SomethingToPlayReady extends SomethingToPlayState {
 ///
 /// A sample of the pool the caller's households share, merged with the caller's
 /// own games from the local cache, one row per game, shuffled, and cut to
-/// [shelfSize]. With nothing from either, the server's random games. The
+/// [count]. With nothing from either, the server's random games. The
 /// sampled rows stop here: nothing is written to any cache.
 ///
 /// A failed pool read leaves the caller's own games, with no error. With
@@ -61,13 +87,17 @@ final class SomethingToPlayReady extends SomethingToPlayState {
 /// press doesn't take away the button it was made on. Only an answer from every
 /// source, with no games in it, replaces rows with nothing.
 ///
+/// While a press's draw is out, the rows say [SomethingToPlayReady.drawing],
+/// and a press that leaves them up offline is counted in
+/// [SomethingToPlayReady.offlineKept], so that the row can say why (#1410).
+///
 /// The first draw waits for the collection's first answer, so that a user with
 /// games in the cache doesn't see the server's random ones flash up first. A
 /// stream that errors or closes before answering counts as nothing own.
 ///
 /// ## Drawing again
 ///
-/// A draw leaves the state as it is until its answer lands, so the old rows
+/// A draw leaves the games as they are until its answer lands, so the old rows
 /// stay up meanwhile, and a newer draw discards an older one, whenever that
 /// answers. It runs on entry and on [reshuffle], and:
 ///
@@ -94,19 +124,24 @@ final class SomethingToPlayReady extends SomethingToPlayState {
 ///
 /// A game that the server no longer has, or this user may no longer read, is
 /// taken down when `gone` says so, with no redraw, and is left out of later
-/// draws. Losing the last row is [SomethingToPlayNothing].
+/// draws. Losing the last row is [SomethingToPlayNothing]. The caller's own
+/// games can still name it, so a cubit that takes over from another is given
+/// the same `goneIds`, and leaves out what that one was told of too.
 class SomethingToPlayCubit extends Cubit<SomethingToPlayState> {
   /// Starts the first draw: at once with no [collection], or when it answers.
   SomethingToPlayCubit({
     required this._remote,
+    this.count = HomeShelfSettings.defaultCount,
     this._pool,
     GameCollectionRepository? collection,
     Stream<List<Household>>? households,
     this._connectivity,
     Stream<String>? gone,
+    Set<String>? goneIds,
     Random? random,
     BgeLogger? logger,
   }) : _lastConnectivity = _connectivity?.current,
+       _gone = goneIds ?? {},
        _random = random ?? Random(),
        _logger = logger ?? BgeLogger('bge.catalog.something_to_play'),
        super(const SomethingToPlayLoading()) {
@@ -140,7 +175,7 @@ class SomethingToPlayCubit extends Cubit<SomethingToPlayState> {
   }
 
   /// How many games the row asks each source for, and shows.
-  static const int shelfSize = 10;
+  final int count;
 
   final GamesRemoteDataSource _remote;
   final HouseholdRemoteDataSource? _pool;
@@ -183,8 +218,9 @@ class SomethingToPlayCubit extends Cubit<SomethingToPlayState> {
   /// is set before any random read, so that a change during one starts over.
   bool _nothingOfTheirs = false;
 
-  /// Games found gone since this row was made, never shown again.
-  final Set<String> _gone = {};
+  /// Games found gone, never shown again. The caller's own set where it gave
+  /// one, added to here.
+  final Set<String> _gone;
 
   /// Draws again, discarding any draw already out, and leaving the rows up
   /// until the answer lands.
@@ -192,7 +228,10 @@ class SomethingToPlayCubit extends Cubit<SomethingToPlayState> {
   /// Before the collection has answered, there is a first draw to come, and
   /// that will be the newest.
   void reshuffle() {
-    if (_ownAnswered) _begin();
+    if (isClosed || !_ownAnswered) return;
+    final shown = state;
+    if (shown is SomethingToPlayReady) emit(shown.copyWith(drawing: true));
+    _begin();
   }
 
   /// Draws again if the row is [SomethingToPlayNothing], as on uncovering the
@@ -248,10 +287,7 @@ class SomethingToPlayCubit extends Cubit<SomethingToPlayState> {
     if (pool == null) return (sample: null, incomplete: false);
     if (offline) return (sample: null, incomplete: true);
     try {
-      // The argument must follow the constant the surrounding arithmetic
-      // also uses.
-      // ignore: avoid_redundant_argument_values
-      final sample = await pool.fetchGamePoolSample(size: shelfSize);
+      final sample = await pool.fetchGamePoolSample(size: count);
       return (sample: sample, incomplete: false);
     } on Object catch (error, stackTrace) {
       _logger.warn(
@@ -267,10 +303,7 @@ class SomethingToPlayCubit extends Cubit<SomethingToPlayState> {
   /// reconnecting could bring them.
   Future<({List<GameSummary>? games, bool incomplete})> _readRandom() async {
     try {
-      // The argument must follow the constant the surrounding arithmetic
-      // also uses.
-      // ignore: avoid_redundant_argument_values
-      final games = await _remote.fetchRandom(size: shelfSize);
+      final games = await _remote.fetchRandom(size: count);
       return (games: games, incomplete: false);
     } on Object catch (error, stackTrace) {
       _logger.warn(
@@ -304,12 +337,25 @@ class SomethingToPlayCubit extends Cubit<SomethingToPlayState> {
   }) {
     _reading = false;
     _incomplete = incomplete;
-    if (games.isEmpty && !answered && state is SomethingToPlayReady) return;
+    final shown = state;
+    if (games.isEmpty && !answered && shown is SomethingToPlayReady) {
+      // The rows stay. `drawing` says a press is waiting on this answer, even
+      // where a draw the page started has replaced the press's own.
+      final offline =
+          shown.drawing && _connectivity?.current == ConnectivityState.offline;
+      emit(
+        shown.copyWith(
+          drawing: false,
+          offlineKept: offline ? shown.offlineKept + 1 : null,
+        ),
+      );
+      return;
+    }
     emit(
       games.isEmpty
           ? const SomethingToPlayNothing()
           : SomethingToPlayReady(
-              games: games.take(shelfSize).toList(),
+              games: games.take(count).toList(),
               draw: ++_draws,
             ),
     );
@@ -377,6 +423,9 @@ class SomethingToPlayCubit extends Cubit<SomethingToPlayState> {
     final previous = _lastConnectivity;
     _lastConnectivity = next;
     if (next == previous || next != ConnectivityState.online) return;
+    // At once, so the row never says it is offline while it isn't.
+    final shown = state;
+    if (shown is SomethingToPlayReady) emit(shown.copyWith(offlineKept: 0));
     if (_incomplete || _reading) _begin();
   }
 
@@ -392,7 +441,7 @@ class SomethingToPlayCubit extends Cubit<SomethingToPlayState> {
     emit(
       games.isEmpty
           ? const SomethingToPlayNothing()
-          : SomethingToPlayReady(games: games, draw: shown.draw),
+          : shown.copyWith(games: games),
     );
   }
 

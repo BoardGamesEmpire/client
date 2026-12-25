@@ -2,11 +2,13 @@ import 'dart:async';
 
 import 'package:bge_test_support/widgets.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:game_catalog/game_catalog.dart';
 import 'package:game_catalog/l10n/game_catalog_localizations.dart';
+import 'package:game_catalog/src/widgets/catalog_facts.dart';
 import 'package:interfaces/services.dart';
 import 'package:models/domain.dart';
 import 'package:network_interface/network_interface.dart';
@@ -54,6 +56,7 @@ void main() {
     void Function(BuildContext context)? onConnectDataGateway,
     Widget? above,
     ThemeData? theme,
+    int count = HomeShelfSettings.defaultCount,
   }) => MaterialApp(
     navigatorKey: navigatorKey,
     theme: theme ?? BgeTheme.light(),
@@ -65,6 +68,7 @@ void main() {
         children: [
           ?above,
           NewestGamesSection(
+            count: count,
             remote: source ?? remote,
             cache: cache,
             connectivity: connectivity,
@@ -99,6 +103,76 @@ void main() {
     );
     await tester.pumpAndSettle();
   }
+
+  testWidgets('a new count reads again for that many, and the same one '
+      'reads nothing (#1480)', (tester) async {
+    remote.onFetchPage = (_, limit) async => pageOf(_newest(limit));
+    await tester.pumpWidget(harness());
+    await tester.pumpAndSettle();
+    expect(remote.calls, ['fetchPage(1, 10, newest)']);
+
+    await tester.pumpWidget(harness());
+    await tester.pumpAndSettle();
+    expect(remote.calls, hasLength(1));
+
+    await tester.pumpWidget(harness(count: 5));
+    await tester.pumpAndSettle();
+    expect(remote.calls, [
+      'fetchPage(1, 10, newest)',
+      'fetchPage(1, 5, newest)',
+    ]);
+    expect(find.byType(BgeCoverTile, skipOffstage: false), findsNWidgets(5));
+  });
+
+  // Each count has a cubit of its own, so the row's spinner is a new one.
+  testWidgets('a count changed while it reads leaves its spinner the one '
+      'announced (#1410, #1480)', (tester) async {
+    final handle = tester.ensureSemantics();
+    remote
+      ..onFetchPage = ((_, _) => Completer<PaginatedResult<Game>>().future)
+      ..onFetchRandom = (_) => Completer<List<GameSummary>>().future;
+    Widget home(int count) => MaterialApp(
+      localizationsDelegates: GameCatalogLocalizations.localizationsDelegates,
+      supportedLocales: GameCatalogLocalizations.supportedLocales,
+      home: Scaffold(
+        body: ShelfLoadingScope(
+          child: Column(
+            children: [
+              NewestGamesSection(
+                count: count,
+                remote: remote,
+                onSeeAll: (_) {},
+              ),
+              SomethingToPlaySection(remote: remote),
+            ],
+          ),
+        ),
+      ),
+    );
+    bool isLive(Key spinner) => tester
+        .getSemantics(
+          find.descendant(
+            of: find.byKey(spinner),
+            matching: find.byType(CircularProgressIndicator),
+          ),
+        )
+        .getSemanticsData()
+        .flagsCollection
+        .isLiveRegion;
+
+    await tester.pumpWidget(home(10));
+    await tester.pump();
+    expect(isLive(NewestGamesSection.loadingKey), isTrue);
+    expect(isLive(SomethingToPlaySection.loadingKey), isFalse);
+
+    await tester.pumpWidget(home(5));
+    await tester.pump();
+
+    expect(remote.calls, contains('fetchPage(1, 5, newest)'));
+    expect(isLive(NewestGamesSection.loadingKey), isTrue);
+    expect(isLive(SomethingToPlaySection.loadingKey), isFalse);
+    handle.dispose();
+  });
 
   testWidgets('shows the heading, the covers in order, and See all', (
     tester,
@@ -157,6 +231,26 @@ void main() {
 
     await tester.tap(find.byKey(NewestGamesSection.linkKey));
     expect(seen, 1);
+    handle.dispose();
+  });
+
+  testWidgets('a cover is named with its subtitle, so two editions read '
+      'apart', (tester) async {
+    final handle = tester.ensureSemantics();
+    remote.onFetchPage = (_, _) async =>
+        pageOf([game('g-0', title: 'Pandemic').copyWith(subtitle: 'Legacy')]);
+
+    await show(tester);
+
+    final l10n = GameCatalogLocalizations.of(tester.element(cover(0)));
+    expect(
+      tester.widget<BgeCoverTile>(cover(0)).label,
+      gameTitle(l10n, 'Pandemic', 'Legacy'),
+    );
+    expect(
+      find.bySemanticsLabel(gameTitle(l10n, 'Pandemic', 'Legacy')),
+      findsOneWidget,
+    );
     handle.dispose();
   });
 
@@ -761,6 +855,77 @@ void main() {
       await show(tester);
     }
 
+    BgeInertButton inertButtonOf(WidgetTester tester, Finder button) =>
+        tester.widget<BgeInertButton>(
+          find.ancestor(of: button, matching: find.byType(BgeInertButton)),
+        );
+
+    /// Holds [button]'s style to the one a button busy with its own press
+    /// takes: no answer to a press or a hover, and its own colours.
+    void expectHeld(WidgetTester tester, Finder button) {
+      final style = tester.widget<TextButton>(button).style!;
+      final held = BgeInertButton.heldStyle(
+        tester.element(button),
+        muted: false,
+      );
+      for (final states in <Set<WidgetState>>[
+        {},
+        {WidgetState.hovered},
+        {WidgetState.pressed},
+        {WidgetState.focused},
+      ]) {
+        expect(
+          style.overlayColor!.resolve(states),
+          held.overlayColor!.resolve(states),
+          reason: '$states',
+        );
+      }
+      expect(style.foregroundColor, isNull);
+      expect(style.mouseCursor!.resolve({}), SystemMouseCursors.basic);
+    }
+
+    /// Every node in the semantics tree, walked.
+    List<SemanticsData> semanticsData(WidgetTester tester) {
+      final found = <SemanticsData>[];
+      bool walk(SemanticsNode node) {
+        found.add(node.getSemanticsData());
+        node.visitChildren(walk);
+        return true;
+      }
+
+      tester.binding.rootPipelineOwner.visitChildren((owner) {
+        final root = owner.semanticsOwner?.rootSemanticsNode;
+        if (root != null) walk(root);
+      });
+      return found;
+    }
+
+    List<SemanticsNode> liveNodesLabelled(WidgetTester tester, String label) {
+      final found = <SemanticsNode>[];
+      bool walk(SemanticsNode node) {
+        final data = node.getSemanticsData();
+        if (data.label == label && data.flagsCollection.isLiveRegion) {
+          found.add(node);
+        }
+        node.visitChildren(walk);
+        return true;
+      }
+
+      tester.binding.rootPipelineOwner.visitChildren((owner) {
+        final root = owner.semanticsOwner?.rootSemanticsNode;
+        if (root != null) walk(root);
+      });
+      return found;
+    }
+
+    /// The nodes that are both a button and a live region, which none should
+    /// be: a live region is read as it appears.
+    List<SemanticsData> liveButtons(WidgetTester tester) => [
+      for (final data in semanticsData(tester))
+        if (data.flagsCollection.isButton && data.flagsCollection.isLiveRegion)
+          data,
+    ];
+
     testWidgets('says so in a live region, with a retry', (tester) async {
       final handle = tester.ensureSemantics();
 
@@ -823,12 +988,20 @@ void main() {
       expect(remote.calls, hasLength(2));
       expect(find.text('Try again'), findsNothing);
       expect(
+        find.descendant(of: retry, matching: find.text('Trying again…')),
+        findsOneWidget,
+      );
+      expect(inertButtonOf(tester, retry).inert, isTrue);
+      expect(
         tester.getSemantics(retry),
         isSemantics(
           label: 'Trying again…',
-          isLiveRegion: true,
+          isLiveRegion: false,
           isButton: true,
-          isEnabled: true,
+          hasEnabledState: true,
+          isEnabled: false,
+          hasTapAction: false,
+          isFocused: true,
         ),
       );
       expect(
@@ -836,6 +1009,9 @@ void main() {
         isNotNull,
         reason: 'a disabled button would drop the focus it holds',
       );
+      expectHeld(tester, retry);
+      expect(liveNodesLabelled(tester, 'Trying again…'), hasLength(1));
+      expect(liveButtons(tester), isEmpty);
       expect(FocusManager.instance.primaryFocus, same(focused));
       expect(
         tester.getSemantics(find.byKey(NewestGamesSection.failedKey)),
@@ -866,6 +1042,7 @@ void main() {
 
       final answer = await pressRetry(tester);
       final duringRetry = tester.getSemantics(message).id;
+      final said = liveNodesLabelled(tester, 'Trying again…').single.id;
       answer.completeError(unreachable());
       await tester.pump(NewestGamesCubit.retryDwell);
       await tester.pumpAndSettle();
@@ -885,13 +1062,26 @@ void main() {
       );
       expect(
         tester.getSemantics(retry),
-        isSemantics(label: 'Try again', isLiveRegion: false),
+        isSemantics(
+          label: 'Try again',
+          isLiveRegion: false,
+          isEnabled: true,
+          hasTapAction: true,
+        ),
       );
+      expect(inertButtonOf(tester, retry).inert, isFalse);
+      expect(tester.widget<TextButton>(retry).style, isNull);
+      expect(liveNodesLabelled(tester, 'Trying again…'), isEmpty);
       expect(FocusManager.instance.primaryFocus, same(focused));
 
-      // And it works again.
+      // And it works again, and says so on a node of its own.
       remote.onFetchPage = (_, _) async => pageOf(_newest(2));
       await tester.tap(retry);
+      await tester.pump();
+      expect(
+        liveNodesLabelled(tester, 'Trying again…').single.id,
+        isNot(said),
+      );
       await tester.pump(NewestGamesCubit.retryDwell);
       await tester.pumpAndSettle();
       expect(remote.calls, hasLength(3));
@@ -938,11 +1128,13 @@ void main() {
           tester.getSemantics(retry),
           isSemantics(
             label: 'Trying again…',
-            isLiveRegion: true,
+            isLiveRegion: false,
             isButton: true,
-            isEnabled: true,
+            isEnabled: false,
           ),
         );
+        expect(liveNodesLabelled(tester, 'Trying again…'), hasLength(1));
+        expect(liveButtons(tester), isEmpty);
         expect(remote.calls, isEmpty, reason: 'offline asks nothing');
 
         await tester.pump(NewestGamesCubit.retryDwell);
@@ -1030,6 +1222,21 @@ void main() {
         expect(find.byKey(NewestGamesSection.failedKey), findsOneWidget);
         expect(find.byKey(NewestGamesSection.retryKey), findsOneWidget);
       },
+    );
+
+    // The retry's own read, which never answers: the button is held.
+    auditScreen(
+      'failure, retrying',
+      build: answering(() async => throw unreachable()),
+      arrange: (tester) async {
+        await tester.pumpAndSettle();
+        remote.onFetchPage = (_, _) =>
+            Completer<PaginatedResult<Game>>().future;
+        await tester.tap(find.byKey(NewestGamesSection.retryKey));
+        await tester.pump();
+        expect(find.text('Trying again…'), findsOneWidget);
+      },
+      settle: false,
     );
 
     // A server with no games, to a user who can connect a DataGateway: the

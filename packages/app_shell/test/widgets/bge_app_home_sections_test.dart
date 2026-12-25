@@ -26,6 +26,7 @@ import 'package:logging/logging.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:models/domain.dart';
 import 'package:network_interface/network_interface.dart';
+import 'package:ui/ui.dart';
 
 import '../support/active_server_fakes.dart';
 import '../support/fake_platform_bootstrap.dart';
@@ -64,7 +65,16 @@ class _GamesRemote implements GamesRemoteDataSource {
   /// The order each list read asked for.
   final List<GameSort> sorts = [];
 
+  /// How many games each list read asked for, and each random one.
+  final List<int> pageLimits = [];
+  final List<int> randomSizes = [];
+
   int randomReads = 0;
+
+  /// What a random read waits on, and what a list read does, so that a test
+  /// can leave one running.
+  Future<void>? holdRandom;
+  Future<void>? holdPage;
 
   @override
   Future<PaginatedResult<Game>> fetchPage({
@@ -73,6 +83,8 @@ class _GamesRemote implements GamesRemoteDataSource {
     GameSort sort = GameSort.title,
   }) async {
     sorts.add(sort);
+    pageLimits.add(limit);
+    await holdPage;
     return PaginatedResult(
       items: games,
       meta: PaginationMeta(
@@ -90,6 +102,8 @@ class _GamesRemote implements GamesRemoteDataSource {
     int size = GamesRemoteDataSource.defaultSampleSize,
   }) async {
     randomReads++;
+    randomSizes.add(size);
+    await holdRandom;
     return [
       for (final game in games) GameSummary(id: game.id, title: game.title),
     ];
@@ -114,11 +128,15 @@ class _Pool implements HouseholdRemoteDataSource {
   int gameCount;
   int reads = 0;
 
+  /// How many games each read asked for.
+  final List<int> sizes = [];
+
   @override
   Future<GamePoolSample> fetchGamePoolSample({
     int size = GamesRemoteDataSource.defaultSampleSize,
   }) async {
     reads++;
+    sizes.add(size);
     return (games: const <GameSummary>[], gameCount: gameCount);
   }
 
@@ -1719,6 +1737,53 @@ void main() {
       expect(find.byKey(HomeScreen.customizeButtonKey), findsNothing);
     });
 
+    for (final hidden in [false, true]) {
+      testWidgets(
+        hidden
+            ? 'with Recently added hidden, Something to play announces that it '
+                  'is loading (#1410)'
+            : 'with both shelves loading, one of them announces it (#1410)',
+        (tester) async {
+          final handle = tester.ensureSemantics();
+          final hold = Completer<void>();
+          await pumpHome(
+            tester,
+            games: _GamesRemote([_game('a')])
+              ..holdRandom = hold.future
+              ..holdPage = hold.future,
+            pool: _Pool(),
+            homeLayouts: _HomeLayouts(
+              HomeLayout([HomeLayoutEntry(newest, hidden: hidden)]),
+            ),
+            settle: false,
+          );
+
+          bool isLive(Key spinner) => tester
+              .getSemantics(
+                find.descendant(
+                  of: find.byKey(spinner),
+                  matching: find.byType(CircularProgressIndicator),
+                ),
+              )
+              .getSemanticsData()
+              .flagsCollection
+              .isLiveRegion;
+
+          if (hidden) {
+            expect(find.byType(NewestGamesSection), findsNothing);
+            expect(isLive(SomethingToPlaySection.loadingKey), isTrue);
+          } else {
+            expect(isLive(NewestGamesSection.loadingKey), isTrue);
+            expect(isLive(SomethingToPlaySection.loadingKey), isFalse);
+          }
+
+          hold.complete();
+          await tester.pumpAndSettle();
+          handle.dispose();
+        },
+      );
+    }
+
     testWidgets("a saved layout's order is honoured", (tester) async {
       await pumpFullHome(
         tester,
@@ -1896,6 +1961,142 @@ void main() {
       expect(find.byType(HomeCustomizeScreen), findsOneWidget);
     });
 
+    group("a shelf's count (#1480)", () {
+      testWidgets('saved while Home is up, it reads that shelf again and '
+          'leaves the other as it is', (tester) async {
+        final games = _GamesRemote([_game('a')]);
+        final pool = _Pool(gameCount: 3);
+        final layouts = _HomeLayouts();
+        await pumpHome(tester, games: games, pool: pool, homeLayouts: layouts);
+        State<StatefulWidget> newestShelf() => tester.state(
+          find.descendant(
+            of: find.byType(NewestGamesSection),
+            matching: find.byType(BgeShelf),
+          ),
+        );
+        final before = newestShelf();
+        expect(pool.sizes, [10]);
+        expect(games.pageLimits, [10]);
+
+        layouts.answer(
+          HomeLayout(const [
+            HomeLayoutEntry(newest),
+            HomeLayoutEntry(toPlay, settings: '{"count":5}'),
+          ]),
+        );
+        await tester.pumpAndSettle();
+
+        expect(pool.sizes, [10, 5]);
+        expect(games.randomSizes, [10, 5]);
+        expect(games.pageLimits, [10]);
+        expect(newestShelf(), same(before));
+      });
+
+      testWidgets('set on the Customize screen, it is saved with the layout '
+          'and reaches that shelf alone', (tester) async {
+        final games = _GamesRemote([_game('a')]);
+        final pool = _Pool(gameCount: 3);
+        final layouts = _HomeLayouts();
+        await pumpHome(tester, games: games, pool: pool, homeLayouts: layouts);
+        unawaited(routerOf(tester).push<void>(AppRoutes.homeCustomize));
+        await tester.pumpAndSettle();
+        final button = HomeCustomizeScreen.buttonKey(
+          toPlay,
+          HomeCustomizeButton.settings,
+        );
+
+        await press(tester, find.byKey(button));
+        expect(find.byKey(ShelfFormKeys.submit), findsOneWidget);
+        await tester.tap(find.byKey(ShelfFormKeys.count));
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.descendant(
+            of: find.byType(MenuItemButton),
+            matching: find.text('15 games'),
+          ),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(ShelfFormKeys.submit));
+        await tester.pumpAndSettle();
+
+        expect(find.byKey(ShelfFormKeys.submit), findsNothing);
+        expect(layouts.stored!.entries, const [
+          HomeLayoutEntry(newest),
+          HomeLayoutEntry(toPlay, settings: '{"count":15}'),
+        ]);
+        expect(find.text('Something to play shows 15 games'), findsOneWidget);
+        expect(
+          Focus.of(
+            tester.element(
+              find.descendant(
+                of: find.byKey(button),
+                matching: find.byType(Icon),
+              ),
+            ),
+          ).hasPrimaryFocus,
+          isTrue,
+        );
+        // Home is still up beneath.
+        expect(pool.sizes, [10, 15]);
+        expect(games.pageLimits, [10]);
+      });
+
+      testWidgets('only the two shelves have settings', (tester) async {
+        await pumpFullHome(tester, _HomeLayouts());
+        unawaited(routerOf(tester).push<void>(AppRoutes.homeCustomize));
+        await tester.pumpAndSettle();
+
+        for (final id in HomeSectionIds.defaultOrder) {
+          expect(
+            find.byKey(
+              HomeCustomizeScreen.buttonKey(id, HomeCustomizeButton.settings),
+            ),
+            id == newest || id == toPlay ? findsOneWidget : findsNothing,
+          );
+        }
+      });
+
+      testWidgets('each shelf asks for its own', (tester) async {
+        final games = _GamesRemote([_game('a')]);
+        final pool = _Pool(gameCount: 3);
+        await pumpHome(
+          tester,
+          games: games,
+          pool: pool,
+          homeLayouts: _HomeLayouts(
+            HomeLayout(const [
+              HomeLayoutEntry(newest, settings: '{"count":20}'),
+              HomeLayoutEntry(toPlay, settings: '{"count":15}'),
+            ]),
+          ),
+        );
+
+        expect(games.pageLimits, [20]);
+        expect(pool.sizes, [15]);
+      });
+
+      testWidgets('one this version cannot offer is the default', (
+        tester,
+      ) async {
+        final games = _GamesRemote([_game('a')]);
+        final pool = _Pool(gameCount: 3);
+        await pumpHome(
+          tester,
+          games: games,
+          pool: pool,
+          homeLayouts: _HomeLayouts(
+            HomeLayout(const [
+              HomeLayoutEntry(newest, settings: '{"count":7}'),
+              HomeLayoutEntry(toPlay, settings: '{"count":7}'),
+            ]),
+          ),
+        );
+
+        expect(games.pageLimits, [10]);
+        expect(pool.sizes, [10]);
+      });
+    });
+
     // A hydrate's watch is a single-subscription stream. A section hidden
     // and shown again is a new mount whose readers listen afresh, so each
     // mount needs a watch of its own: one kept from the first mount throws
@@ -2027,12 +2228,13 @@ void main() {
     });
 
     group('HomeLayoutView', () {
-      Map<String, Widget Function()> sections([Map<String, int>? builds]) => {
-        for (final id in HomeSectionIds.defaultOrder)
-          id: () {
-            builds?.update(id, (count) => count + 1, ifAbsent: () => 1);
-            return SizedBox(key: ValueKey('section.$id'), height: 50);
-          },
+      final access = HomeSectionAccess(HomeSectionIds.defaultOrder.toSet());
+
+      Widget Function(HomeLayoutEntry entry) sections([
+        Map<String, int>? builds,
+      ]) => (entry) {
+        builds?.update(entry.id, (count) => count + 1, ifAbsent: () => 1);
+        return SizedBox(key: ValueKey('section.${entry.id}'), height: 50);
       };
 
       Future<void> pumpView(
@@ -2047,7 +2249,8 @@ void main() {
             supportedLocales: ShellLocalizations.supportedLocales,
             home: HomeLayoutView(
               repository: repository,
-              available: sections(builds),
+              access: access,
+              buildSection: sections(builds),
               known: HomeSectionIds.defaultOrder,
               onCustomize: () {},
             ),
@@ -2103,7 +2306,8 @@ void main() {
             supportedLocales: ShellLocalizations.supportedLocales,
             home: HomeLayoutView(
               repository: null,
-              available: sections(),
+              access: access,
+              buildSection: sections(),
               known: HomeSectionIds.defaultOrder,
               onCustomize: () {},
             ),

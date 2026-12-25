@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:app_shell/l10n/shell_localizations.dart';
 import 'package:app_shell/src/home/home_layout_resolution.dart';
+import 'package:app_shell/src/home/home_section_access.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
@@ -12,7 +13,7 @@ import 'package:ui/ui.dart';
 import 'package:ui_tokens/ui_tokens.dart';
 
 /// A button on one of [HomeCustomizeScreen]'s rows.
-enum HomeCustomizeButton { moveUp, moveDown, hide, add, remove }
+enum HomeCustomizeButton { moveUp, moveDown, hide, add, remove, settings }
 
 /// Where the user chooses and arranges Home's sections (#1369).
 ///
@@ -20,6 +21,11 @@ enum HomeCustomizeButton { moveUp, moveDown, hide, add, remove }
 /// order, each with Move up, Move down and Hide; the ones the user hid, each
 /// with Add; and saved ones this app can't draw, each with Remove. "Use the
 /// default" deletes the user's layout.
+///
+/// A shown or hidden section with something to set also has Settings (#1480),
+/// which opens a form ([openSettings]). The form only answers; this screen
+/// saves the answer, over the entry as it stands by then, not as it stood
+/// when the form opened, since another writer may have changed it meanwhile.
 ///
 /// Nothing is offered until [repository] has said what is stored, so nothing
 /// is written over a layout the screen hasn't read, and nothing is written
@@ -38,8 +44,10 @@ class HomeCustomizeScreen extends StatefulWidget {
   const HomeCustomizeScreen({
     required this.repository,
     required this.known,
-    required this.available,
+    required this.access,
     required this.labelOf,
+    required this.hasSettings,
+    required this.openSettings,
     super.key,
   });
 
@@ -49,11 +57,23 @@ class HomeCustomizeScreen extends StatefulWidget {
   /// Every section id the app can build, in the default order.
   final List<String> known;
 
-  /// The ids this session may draw: a subset of [known].
-  final Set<String> available;
+  /// The sections this session may draw, each one of [known].
+  final HomeSectionAccess access;
 
-  /// The section's name, or null for an id this app doesn't know.
-  final String? Function(BuildContext context, String id) labelOf;
+  /// The section's name, or null for one this app doesn't know.
+  final String? Function(BuildContext context, HomeLayoutEntry entry) labelOf;
+
+  /// Whether an entry has settings to edit. Not asked for one [access]
+  /// doesn't draw, which offers none.
+  final bool Function(HomeLayoutEntry entry) hasSettings;
+
+  /// Opens an entry's settings over the screen. Gives the ones to save, or
+  /// null when it was dismissed.
+  final Future<HomeShelfSettings?> Function(
+    BuildContext context,
+    HomeLayoutEntry entry,
+  )
+  openSettings;
 
   /// Key on the row for the section [id].
   static Key rowKey(String id) => ValueKey('home_customize.row.$id');
@@ -125,6 +145,9 @@ class _HomeCustomizeScreenState extends State<HomeCustomizeScreen> {
   /// change nothing here.
   int _generation = 0;
 
+  /// Whether a section's settings are open over the screen.
+  bool _settingsOpen = false;
+
   String _status = '';
   int _statusToken = 0;
 
@@ -161,7 +184,7 @@ class _HomeCustomizeScreenState extends State<HomeCustomizeScreen> {
       _subscribe();
     } else if (_loaded &&
         (!listEquals(widget.known, oldWidget.known) ||
-            !setEquals(widget.available, oldWidget.available))) {
+            widget.access != oldWidget.access)) {
       // Laid over what the rows stand for, not what the store last said,
       // which a change still on its way, or just landed, has outrun.
       _show(_basis);
@@ -241,7 +264,7 @@ class _HomeCustomizeScreenState extends State<HomeCustomizeScreen> {
     _entries = homeEditorEntries(
       saved: layout,
       known: widget.known,
-      available: widget.available,
+      access: widget.access,
     );
     _customized = layout != null;
   }
@@ -316,9 +339,10 @@ class _HomeCustomizeScreenState extends State<HomeCustomizeScreen> {
 
   // ── Actions ─────────────────────────────────────────────────────────────
 
-  void _move(String id, HomeEntryMove move) {
+  void _move(HomeLayoutEntry entry, HomeEntryMove move) {
     final l10n = ShellLocalizations.of(context);
-    final name = _name(context, id);
+    final id = entry.id;
+    final name = _name(context, entry);
     final button = move == HomeEntryMove.up
         ? HomeCustomizeButton.moveUp
         : HomeCustomizeButton.moveDown;
@@ -326,7 +350,7 @@ class _HomeCustomizeScreenState extends State<HomeCustomizeScreen> {
       _entries,
       id,
       move,
-      available: widget.available,
+      access: widget.access,
     );
     if (identical(moved, _entries)) {
       _say(
@@ -346,9 +370,10 @@ class _HomeCustomizeScreenState extends State<HomeCustomizeScreen> {
     _focusAfterFrame(() => _node(id, button));
   }
 
-  void _setHidden(String id, {required bool hidden}) {
+  void _setHidden(HomeLayoutEntry entry, {required bool hidden}) {
     final l10n = ShellLocalizations.of(context);
-    final name = _name(context, id);
+    final id = entry.id;
+    final name = _name(context, entry);
     _change(setHomeEntryHidden(_entries, id, hidden: hidden));
     _say(
       hidden ? l10n.homeCustomizeHidden(name) : l10n.homeCustomizeAdded(name),
@@ -361,11 +386,12 @@ class _HomeCustomizeScreenState extends State<HomeCustomizeScreen> {
     );
   }
 
-  void _remove(String id) {
-    final name = _name(context, id);
+  void _remove(HomeLayoutEntry entry) {
+    final id = entry.id;
+    final name = _name(context, entry);
     final unavailable = [
-      for (final entry in _entries)
-        if (!widget.available.contains(entry.id)) entry.id,
+      for (final other in _entries)
+        if (!widget.access.draws(other)) other.id,
     ];
     final at = unavailable.indexOf(id);
     final String? next;
@@ -382,6 +408,53 @@ class _HomeCustomizeScreenState extends State<HomeCustomizeScreen> {
       () => next == null
           ? _useDefaultNode
           : _node(next, HomeCustomizeButton.remove),
+    );
+  }
+
+  Future<void> _editSettings(HomeLayoutEntry opened) async {
+    // A second press before the first one's form is up.
+    if (_settingsOpen) return;
+    final generation = _generation;
+    // Emptied, or a screen reader hears the last action's word again as the
+    // screen comes back from under the form.
+    setState(() {
+      _statusToken++;
+      _status = '';
+    });
+    final HomeShelfSettings? chosen;
+    _settingsOpen = true;
+    try {
+      chosen = await widget.openSettings(context, opened);
+    } finally {
+      _settingsOpen = false;
+    }
+    if (!mounted || generation != _generation || _readFailed) return;
+
+    final button = (opened.id, HomeCustomizeButton.settings);
+    if (!_offered().contains(button)) {
+      // The section went while its form was open.
+      if (chosen != null) {
+        _say(ShellLocalizations.of(context).homeCustomizeNotSaved);
+      }
+      _afterRowsChange(button);
+      return;
+    }
+    _focusAfterFrame(() => _node(opened.id, HomeCustomizeButton.settings));
+    if (chosen == null) return;
+    final entry = _entries.firstWhere((entry) => entry.id == opened.id);
+    if (chosen != HomeShelfSettings.parse(entry.settings)) {
+      _change(
+        setHomeEntrySettings(
+          _entries,
+          entry.id,
+          chosen.writeOver(entry.settings),
+        ),
+      );
+    }
+    _say(
+      ShellLocalizations.of(
+        context,
+      ).homeCustomizeSettingsSaved(_name(context, entry), chosen.count),
     );
   }
 
@@ -452,14 +525,17 @@ class _HomeCustomizeScreenState extends State<HomeCustomizeScreen> {
   /// The row buttons the rows as they stand build.
   Set<_ButtonId> _offered() => {
     for (final entry in _entries)
-      if (!widget.available.contains(entry.id))
+      if (!widget.access.draws(entry))
         (entry.id, HomeCustomizeButton.remove)
-      else if (entry.hidden)
-        (entry.id, HomeCustomizeButton.add)
       else ...[
-        (entry.id, HomeCustomizeButton.moveUp),
-        (entry.id, HomeCustomizeButton.moveDown),
-        (entry.id, HomeCustomizeButton.hide),
+        if (entry.hidden)
+          (entry.id, HomeCustomizeButton.add)
+        else ...[
+          (entry.id, HomeCustomizeButton.moveUp),
+          (entry.id, HomeCustomizeButton.moveDown),
+          (entry.id, HomeCustomizeButton.hide),
+        ],
+        if (widget.hasSettings(entry)) (entry.id, HomeCustomizeButton.settings),
       ],
   };
 
@@ -502,11 +578,11 @@ class _HomeCustomizeScreenState extends State<HomeCustomizeScreen> {
   }
 
   bool _isShown(HomeLayoutEntry entry) =>
-      !entry.hidden && widget.available.contains(entry.id);
+      !entry.hidden && widget.access.draws(entry);
 
-  String _name(BuildContext context, String id) =>
-      widget.labelOf(context, id) ??
-      ShellLocalizations.of(context).homeCustomizeUnknownSection(id);
+  String _name(BuildContext context, HomeLayoutEntry entry) =>
+      widget.labelOf(context, entry) ??
+      ShellLocalizations.of(context).homeCustomizeUnknownSection(entry.id);
 
   // ── Build ───────────────────────────────────────────────────────────────
 
@@ -547,7 +623,7 @@ class _HomeCustomizeScreenState extends State<HomeCustomizeScreen> {
     final hidden = <HomeLayoutEntry>[];
     final unavailable = <HomeLayoutEntry>[];
     for (final entry in _entries) {
-      if (!widget.available.contains(entry.id)) {
+      if (!widget.access.draws(entry)) {
         unavailable.add(entry);
       } else if (entry.hidden) {
         hidden.add(entry);
@@ -557,33 +633,44 @@ class _HomeCustomizeScreenState extends State<HomeCustomizeScreen> {
     }
 
     Widget row(
-      String id,
-      List<_RowButton> Function(String id, String name) buttons,
+      HomeLayoutEntry entry,
+      List<_RowButton> Function(HomeLayoutEntry entry, String name) buttons,
     ) {
-      final name = _name(context, id);
-      return _Row(name: name, buttons: buttons(id, name));
+      final name = _name(context, entry);
+      return _Row(name: name, buttons: buttons(entry, name));
     }
 
     var offset = 0;
     List<Widget> group(
       String heading,
       List<HomeLayoutEntry> entries,
-      List<_RowButton> Function(String id, String name) buttons,
+      List<_RowButton> Function(HomeLayoutEntry entry, String name) buttons,
     ) {
       if (entries.isEmpty) return const [];
       final start = offset;
       offset += entries.length;
       return [
         SliverToBoxAdapter(child: _GroupHeading(heading)),
-        _EagerRows(
-          start: start,
+        BgeShortSliverList(
+          firstIndex: start,
           rows: [
             for (final entry in entries)
-              (HomeCustomizeScreen.rowKey(entry.id), row(entry.id, buttons)),
+              (HomeCustomizeScreen.rowKey(entry.id), row(entry, buttons)),
           ],
         ),
       ];
     }
+
+    _RowButton settingsButton(HomeLayoutEntry entry, String name) => _RowButton(
+      key: HomeCustomizeScreen.buttonKey(
+        entry.id,
+        HomeCustomizeButton.settings,
+      ),
+      focusNode: _node(entry.id, HomeCustomizeButton.settings),
+      icon: Icons.tune,
+      label: l10n.homeCustomizeSettings(name),
+      onPressed: () => unawaited(_editSettings(entry)),
+    );
 
     return BgePage.slivers(
       title: Text(l10n.homeCustomizeTitle),
@@ -599,62 +686,70 @@ class _HomeCustomizeScreenState extends State<HomeCustomizeScreen> {
         ...group(
           l10n.homeCustomizeShownHeading,
           shown,
-          (id, name) => [
+          (entry, name) => [
             _RowButton(
               key: HomeCustomizeScreen.buttonKey(
-                id,
+                entry.id,
                 HomeCustomizeButton.moveUp,
               ),
-              focusNode: _node(id, HomeCustomizeButton.moveUp),
+              focusNode: _node(entry.id, HomeCustomizeButton.moveUp),
               icon: Icons.arrow_upward,
               label: l10n.homeCustomizeMoveUp(name),
-              onPressed: () => _move(id, HomeEntryMove.up),
+              onPressed: () => _move(entry, HomeEntryMove.up),
             ),
             _RowButton(
               key: HomeCustomizeScreen.buttonKey(
-                id,
+                entry.id,
                 HomeCustomizeButton.moveDown,
               ),
-              focusNode: _node(id, HomeCustomizeButton.moveDown),
+              focusNode: _node(entry.id, HomeCustomizeButton.moveDown),
               icon: Icons.arrow_downward,
               label: l10n.homeCustomizeMoveDown(name),
-              onPressed: () => _move(id, HomeEntryMove.down),
+              onPressed: () => _move(entry, HomeEntryMove.down),
             ),
             _RowButton(
-              key: HomeCustomizeScreen.buttonKey(id, HomeCustomizeButton.hide),
-              focusNode: _node(id, HomeCustomizeButton.hide),
+              key: HomeCustomizeScreen.buttonKey(
+                entry.id,
+                HomeCustomizeButton.hide,
+              ),
+              focusNode: _node(entry.id, HomeCustomizeButton.hide),
               icon: Icons.visibility_off_outlined,
               label: l10n.homeCustomizeHide(name),
-              onPressed: () => _setHidden(id, hidden: true),
+              onPressed: () => _setHidden(entry, hidden: true),
             ),
+            if (widget.hasSettings(entry)) settingsButton(entry, name),
           ],
         ),
         ...group(
           l10n.homeCustomizeHiddenHeading,
           hidden,
-          (id, name) => [
+          (entry, name) => [
             _RowButton(
-              key: HomeCustomizeScreen.buttonKey(id, HomeCustomizeButton.add),
-              focusNode: _node(id, HomeCustomizeButton.add),
+              key: HomeCustomizeScreen.buttonKey(
+                entry.id,
+                HomeCustomizeButton.add,
+              ),
+              focusNode: _node(entry.id, HomeCustomizeButton.add),
               icon: Icons.add,
               label: l10n.homeCustomizeAdd(name),
-              onPressed: () => _setHidden(id, hidden: false),
+              onPressed: () => _setHidden(entry, hidden: false),
             ),
+            if (widget.hasSettings(entry)) settingsButton(entry, name),
           ],
         ),
         ...group(
           l10n.homeCustomizeUnavailableHeading,
           unavailable,
-          (id, name) => [
+          (entry, name) => [
             _RowButton(
               key: HomeCustomizeScreen.buttonKey(
-                id,
+                entry.id,
                 HomeCustomizeButton.remove,
               ),
-              focusNode: _node(id, HomeCustomizeButton.remove),
+              focusNode: _node(entry.id, HomeCustomizeButton.remove),
               icon: Icons.delete_outline,
               label: l10n.homeCustomizeRemove(name),
-              onPressed: () => _remove(id),
+              onPressed: () => _remove(entry),
             ),
           ],
         ),
@@ -719,33 +814,6 @@ class _Header extends StatelessWidget {
   }
 }
 
-/// A group's rows, every one built at once, where a sliver list builds
-/// them as they scroll near the view. Focus handed to a row far off screen,
-/// as Add's to its row's Hide, lands only on a row that is built, and there
-/// are at most a few dozen.
-///
-/// What `BgeKeyedSliverList` gives a list, kept: each row is keyed by its
-/// section, so it keeps its state as rows above it come and go (#549), and
-/// each is an item of the page's list, counted on from the groups above it
-/// ([start]), so a screen reader says "3 of 9".
-class _EagerRows extends StatelessWidget {
-  const _EagerRows({required this.start, required this.rows});
-
-  final int start;
-  final List<(Key, Widget)> rows;
-
-  @override
-  Widget build(BuildContext context) => SliverToBoxAdapter(
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        for (final (index, (key, row)) in rows.indexed)
-          IndexedSemantics(key: key, index: start + index, child: row),
-      ],
-    ),
-  );
-}
-
 class _GroupHeading extends StatelessWidget {
   const _GroupHeading(this.text);
 
@@ -766,7 +834,7 @@ class _GroupHeading extends StatelessWidget {
 }
 
 /// A section's name above its buttons. Stacked, not side by side: at 320dp
-/// and 200% text a name beside three buttons breaks a word to a line.
+/// and 200% text a name beside its buttons breaks a word to a line.
 class _Row extends StatelessWidget {
   const _Row({required this.name, required this.buttons});
 

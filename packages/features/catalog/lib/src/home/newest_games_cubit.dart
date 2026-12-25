@@ -76,7 +76,7 @@ final class NewestGamesReady extends NewestGamesState {
 ///
 /// ## Page 1 of the newest, and nothing written
 ///
-/// The row is the first [shelfSize] games of `GET /games?sort=newest`. They
+/// The row is the first [count] games of `GET /games?sort=newest`. They
 /// stop here: nothing is written to the games cache, so a game the user only
 /// saw on the home page is not saved on the device, and a refusal forgets
 /// nothing. The browse screen is what fills and empties that cache.
@@ -122,6 +122,7 @@ final class NewestGamesReady extends NewestGamesState {
 class NewestGamesCubit extends Cubit<NewestGamesState> {
   NewestGamesCubit({
     required this._remote,
+    this.count = HomeShelfSettings.defaultCount,
     this._cache,
     ConnectivityService? connectivity,
     Stream<String>? gone,
@@ -142,7 +143,7 @@ class NewestGamesCubit extends Cubit<NewestGamesState> {
   }
 
   /// How many games the row asks for and shows.
-  static const int shelfSize = 10;
+  final int count;
 
   /// How long [retry]'s state stays up before an answer replaces it, whatever
   /// the answer and however soon it comes.
@@ -222,7 +223,7 @@ class NewestGamesCubit extends Cubit<NewestGamesState> {
     final List<Game> answer;
     try {
       final page = await _remote.fetchPage(
-        limit: shelfSize,
+        limit: count,
         sort: GameSort.newest,
       );
       answer = page.items;
@@ -274,7 +275,7 @@ class NewestGamesCubit extends Cubit<NewestGamesState> {
     final cache = _cache;
     if (cache == null) return const [];
     try {
-      return await cache.getGamesPage(limit: shelfSize, sort: GameSort.newest);
+      return await cache.getGamesPage(limit: count, sort: GameSort.newest);
     } on Object catch (error, stackTrace) {
       // A session ending mid-read lands here, as a disposed cache.
       _logger.warn(

@@ -36,8 +36,10 @@ void main() {
     GameCollectionRepository? collection,
     Stream<List<Household>>? households,
     Stream<String>? gone,
+    int count = HomeShelfSettings.defaultCount,
   }) {
     final made = SomethingToPlayCubit(
+      count: count,
       remote: remote,
       pool: pool,
       collection: collection,
@@ -75,6 +77,15 @@ void main() {
 
   int draw(SomethingToPlayCubit cubit) =>
       (cubit.state as SomethingToPlayReady).draw;
+
+  SomethingToPlayReady ready(SomethingToPlayState state) =>
+      state as SomethingToPlayReady;
+
+  /// What a press that left the rows up emitted: under way, and then not.
+  List<Matcher> keptRows() => [
+    isA<SomethingToPlayReady>().having((s) => s.drawing, 'drawing', isTrue),
+    isA<SomethingToPlayReady>().having((s) => s.drawing, 'drawing', isFalse),
+  ];
 
   Future<GamePoolSample> poolFails(int _) async => throw StateError('no pool');
   Future<List<GameSummary>> randomFails(int _) async => throw unreachable();
@@ -302,8 +313,31 @@ void main() {
 
       final made = await drawn();
 
-      expect(ids(made), hasLength(SomethingToPlayCubit.shelfSize));
+      expect(ids(made), hasLength(HomeShelfSettings.defaultCount));
     });
+
+    for (final count in [5, 15, 20]) {
+      test('asked for $count: each source is asked for that many, and no more '
+          'are shown (#1480)', () async {
+        remote.onFetchRandom = (_) async => [
+          for (var n = 0; n < 30; n++) summary('r-$n'),
+        ];
+
+        final fromRandom = cubit(pool: pool, count: count);
+        await pumpEventQueue();
+
+        expect(pool.reads, [count]);
+        expect(remote.calls, ['fetchRandom($count)']);
+        expect(ids(fromRandom), hasLength(count));
+
+        pool.onSample = (_) async =>
+            poolOf([for (var n = 0; n < 30; n++) 'p-$n']);
+        final fromPool = cubit(pool: pool, count: count);
+        await pumpEventQueue();
+
+        expect(ids(fromPool), hasLength(count));
+      });
+    }
 
     test('the first draw is draw 1', () async {
       final made = await drawn(items: [ownItem('o-1')]);
@@ -357,7 +391,14 @@ void main() {
         first.complete(poolOf(['p-1']));
         await pumpEventQueue();
         expect(made.state, same(shown));
-        expect(seen, [shown]);
+        expect(seen, [
+          isA<SomethingToPlayReady>().having(
+            (s) => s.drawing,
+            'drawing',
+            isTrue,
+          ),
+          shown,
+        ]);
       },
     );
 
@@ -401,7 +442,8 @@ void main() {
       made.reshuffle();
       await pumpEventQueue();
 
-      expect(made.state, same(shown));
+      expect(ready(made.state).games, ready(shown).games);
+      expect(draw(made), 1);
 
       answer.complete(poolOf(['p-2']));
       await pumpEventQueue();
@@ -536,7 +578,7 @@ void main() {
 
         expect(ids(made), ['p-1']);
         expect(draw(made), 1, reason: 'nothing to announce, no row to reset');
-        expect(seen, isEmpty);
+        expect(seen, keptRows());
         expect(pool.reads, hasLength(1));
         expect(remote.calls, isEmpty);
       });
@@ -551,7 +593,7 @@ void main() {
 
         expect(ids(made), ['p-1']);
         expect(draw(made), 1);
-        expect(seen, isEmpty);
+        expect(seen, keptRows());
       });
 
       test('a failed pool read and an empty random answer keep the rows: the '
@@ -591,7 +633,7 @@ void main() {
             await pumpEventQueue();
 
             expect(ids(made), ['r-1']);
-            expect(seen, isEmpty);
+            expect(seen, keptRows());
 
             // Still not worth asking again on a reconnect.
             connectivity.change(ConnectivityState.offline);
@@ -749,6 +791,181 @@ void main() {
           expect(made.state, const SomethingToPlayNothing());
         },
       );
+    });
+
+    group("while a press's draw is out", () {
+      /// A cubit showing pool rows, and no own games.
+      Future<SomethingToPlayCubit> showing({Stream<String>? gone}) async {
+        pool.onSample = (_) async => poolOf(['p-1', 'p-2']);
+        final made = await drawn(gone: gone);
+        expect(made.state, isA<SomethingToPlayReady>());
+        return made;
+      }
+
+      /// Records what [made] emits from here on.
+      List<SomethingToPlayState> watch(SomethingToPlayCubit made) {
+        final seen = <SomethingToPlayState>[];
+        final subscription = made.stream.listen(seen.add);
+        addTearDown(subscription.cancel);
+        return seen;
+      }
+
+      Future<void> goOffline() async {
+        connectivity.change(ConnectivityState.offline);
+        await pumpEventQueue();
+      }
+
+      Future<void> press(SomethingToPlayCubit made) async {
+        made.reshuffle();
+        await pumpEventQueue();
+      }
+
+      test('a press says so at once, over the same rows, and the landed draw '
+          'does not', () async {
+        final made = await showing();
+        final shown = ready(made.state);
+        expect(shown.drawing, isFalse);
+        expect(shown.offlineKept, 0);
+
+        final answer = Completer<GamePoolSample>();
+        pool.onSample = (_) => answer.future;
+        await press(made);
+
+        expect(
+          made.state,
+          SomethingToPlayReady(games: shown.games, draw: 1, drawing: true),
+        );
+
+        answer.complete(poolOf(['p-3']));
+        await pumpEventQueue();
+
+        expect(ids(made), ['p-3']);
+        expect(ready(made.state).drawing, isFalse);
+        expect(ready(made.state).offlineKept, 0);
+      });
+
+      test(
+        'offline with nothing of their own, each press ends counted',
+        () async {
+          final made = await showing();
+          await goOffline();
+
+          for (final kept in [1, 2, 3]) {
+            await press(made);
+            expect(ready(made.state).drawing, isFalse);
+            expect(ready(made.state).offlineKept, kept);
+            expect(draw(made), 1);
+          }
+        },
+      );
+
+      test('a landed draw starts the count again', () async {
+        final made = await drawn(items: [ownItem('o-1')]);
+        await goOffline();
+        own.emit(const []);
+        await pumpEventQueue();
+        await press(made);
+        expect(ready(made.state).offlineKept, 1);
+
+        own.emit([ownItem('o-2')]);
+        await pumpEventQueue();
+        await press(made);
+
+        expect(ids(made), ['o-2']);
+        expect(ready(made.state).drawing, isFalse);
+        expect(ready(made.state).offlineKept, 0);
+      });
+
+      test('a draw on reconnecting is never one of theirs', () async {
+        pool.onSample = poolFails;
+        final made = await drawn(items: [ownItem('o-1')]);
+        final seen = watch(made);
+
+        final answer = Completer<GamePoolSample>();
+        pool.onSample = (_) => answer.future;
+        await goOffline();
+        connectivity.change(ConnectivityState.online);
+        await pumpEventQueue();
+        expect(pool.reads, hasLength(2), reason: 'a draw is out');
+        expect(seen, isEmpty);
+
+        answer.complete(poolOf(['p-1']));
+        await pumpEventQueue();
+        expect(seen.map((s) => ready(s).drawing), [false]);
+      });
+
+      test('nor is a draw when the collection fills', () async {
+        remote.onFetchRandom = randomGames;
+        final made = await drawn();
+        final seen = watch(made);
+
+        final answer = Completer<GamePoolSample>();
+        pool.onSample = (_) => answer.future;
+        own.emit([ownItem('o-1')]);
+        await pumpEventQueue();
+        expect(pool.reads, hasLength(2), reason: 'a draw is out');
+        expect(seen, isEmpty);
+
+        answer.complete(poolOf(const []));
+        await pumpEventQueue();
+        expect(seen.map((s) => ready(s).drawing), [false]);
+      });
+
+      test('a game found gone leaves both as they were', () async {
+        final gone = StreamController<String>.broadcast();
+        addTearDown(gone.close);
+        final made = await showing(gone: gone.stream);
+        await goOffline();
+        await press(made);
+
+        connectivity.current = ConnectivityState.online;
+        final answer = Completer<GamePoolSample>();
+        pool.onSample = (_) => answer.future;
+        await press(made);
+        gone.add('p-1');
+        await pumpEventQueue();
+
+        expect(ids(made), ['p-2']);
+        expect(ready(made.state).drawing, isTrue);
+        expect(ready(made.state).offlineKept, 1);
+      });
+
+      test(
+        'a press online whose reads fail leaves the count as it was',
+        () async {
+          final made = await showing();
+          await goOffline();
+          await press(made);
+          // Online again with no word of it yet, so nothing resets the count.
+          connectivity.current = ConnectivityState.online;
+          pool.onSample = poolFails;
+          remote.onFetchRandom = randomFails;
+
+          await press(made);
+
+          expect(ready(made.state).drawing, isFalse);
+          expect(ready(made.state).offlineKept, 1);
+        },
+      );
+
+      test('regaining a connection drops the count at once', () async {
+        final made = await showing();
+        await goOffline();
+        await press(made);
+        expect(ready(made.state).offlineKept, 1);
+
+        final answer = Completer<GamePoolSample>();
+        pool.onSample = (_) => answer.future;
+        connectivity.change(ConnectivityState.online);
+        await pumpEventQueue();
+
+        expect(ready(made.state).offlineKept, 0);
+        expect(draw(made), 1, reason: 'no answer yet');
+
+        answer.complete(poolOf(['p-3']));
+        await pumpEventQueue();
+        expect(ids(made), ['p-3']);
+      });
     });
 
     group('reconnecting', () {

@@ -380,6 +380,10 @@ class _GameImportProgressState extends State<GameImportProgress> {
                   builder: (context, focusNode, onPressed) => TextButton(
                     key: GameImportProgress.checkAgainKey,
                     focusNode: focusNode,
+                    // No busy label: the status line says the stage.
+                    style: pressed == GameImportRetry.checkAgain
+                        ? BgeInertButton.heldStyle(context)
+                        : null,
                     onPressed: onPressed,
                     child: Text(l10n.catalogImportCheckAgain),
                   ),
@@ -403,6 +407,9 @@ class _GameImportProgressState extends State<GameImportProgress> {
                     builder: (context, focusNode, onPressed) => TextButton(
                       key: GameImportProgress.tryAgainKey,
                       focusNode: focusNode,
+                      style: pressed == GameImportRetry.tryAgain
+                          ? BgeInertButton.heldStyle(context)
+                          : null,
                       onPressed: onPressed,
                       child: Text(l10n.catalogImportTryAgain),
                     ),

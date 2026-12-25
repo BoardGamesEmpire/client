@@ -9,7 +9,7 @@ const String _toPlay = HomeSectionIds.somethingToPlay;
 const List<String> _known = HomeSectionIds.defaultOrder;
 const _plugin = 'plugin.x.news';
 
-final Set<String> _all = _known.toSet();
+final HomeSectionAccess _all = HomeSectionAccess(_known.toSet());
 
 HomeLayout _layout(List<HomeLayoutEntry> entries) => HomeLayout(entries);
 
@@ -28,18 +28,20 @@ void main() {
     ]);
   });
 
-  group('homePageOrder (#1369)', () {
+  group('homePageEntries (#1369)', () {
     test('no saved layout gives the default order, minus what is not '
         'available', () {
       expect(
-        homePageOrder(saved: null, known: _known, available: _all),
+        _ids(homePageEntries(saved: null, known: _known, access: _all)),
         _known,
       );
       expect(
-        homePageOrder(
-          saved: null,
-          known: _known,
-          available: {_toPlay, _stats},
+        _ids(
+          homePageEntries(
+            saved: null,
+            known: _known,
+            access: const HomeSectionAccess({_toPlay, _stats}),
+          ),
         ),
         [_stats, _toPlay],
       );
@@ -53,7 +55,7 @@ void main() {
         HomeLayoutEntry(_events),
       ]);
       expect(
-        homePageOrder(saved: saved, known: _known, available: _all),
+        _ids(homePageEntries(saved: saved, known: _known, access: _all)),
         [_toPlay, _newest, _stats, _events],
       );
     });
@@ -66,7 +68,7 @@ void main() {
         HomeLayoutEntry(_toPlay),
       ]);
       expect(
-        homePageOrder(saved: saved, known: _known, available: _all),
+        _ids(homePageEntries(saved: saved, known: _known, access: _all)),
         [_events, _newest, _toPlay],
       );
     });
@@ -80,7 +82,7 @@ void main() {
         HomeLayoutEntry(_toPlay),
       ]);
       expect(
-        homePageOrder(saved: saved, known: _known, available: _all),
+        _ids(homePageEntries(saved: saved, known: _known, access: _all)),
         _known,
       );
     });
@@ -92,7 +94,7 @@ void main() {
         HomeLayoutEntry(_events),
       ]);
       expect(
-        homePageOrder(saved: saved, known: _known, available: _all),
+        _ids(homePageEntries(saved: saved, known: _known, access: _all)),
         [_toPlay, _events, _stats, _newest],
       );
     });
@@ -103,7 +105,7 @@ void main() {
         HomeLayoutEntry(_events, hidden: true),
       ]);
       expect(
-        homePageOrder(saved: saved, known: _known, available: _all),
+        _ids(homePageEntries(saved: saved, known: _known, access: _all)),
         [_toPlay, _stats, _newest],
       );
     });
@@ -115,7 +117,7 @@ void main() {
         HomeLayoutEntry(_newest),
       ]);
       expect(
-        homePageOrder(saved: saved, known: _known, available: _all),
+        _ids(homePageEntries(saved: saved, known: _known, access: _all)),
         [_newest, _events, _stats, _toPlay],
       );
     });
@@ -126,7 +128,7 @@ void main() {
         HomeLayoutEntry(_newest),
       ]);
       expect(
-        homePageOrder(saved: saved, known: _known, available: _all),
+        _ids(homePageEntries(saved: saved, known: _known, access: _all)),
         [_events, _stats, _toPlay],
       );
     });
@@ -137,7 +139,13 @@ void main() {
         HomeLayoutEntry(_events),
       ]);
       expect(
-        homePageOrder(saved: saved, known: _known, available: {_events}),
+        _ids(
+          homePageEntries(
+            saved: saved,
+            known: _known,
+            access: const HomeSectionAccess({_events}),
+          ),
+        ),
         [_events],
       );
     });
@@ -145,13 +153,60 @@ void main() {
     test('a known id that is not available is not appended', () {
       final saved = _layout(const [HomeLayoutEntry(_toPlay)]);
       expect(
-        homePageOrder(
-          saved: saved,
-          known: _known,
-          available: {_toPlay, _stats},
+        _ids(
+          homePageEntries(
+            saved: saved,
+            known: _known,
+            access: const HomeSectionAccess({_toPlay, _stats}),
+          ),
         ),
         [_toPlay, _stats],
       );
+    });
+  });
+
+  group('homePageEntries with settings (#1480)', () {
+    test('a saved entry comes with its settings, an appended one with '
+        'none', () {
+      final saved = _layout(const [
+        HomeLayoutEntry(_toPlay, settings: '{"count":15}'),
+        HomeLayoutEntry(_events),
+      ]);
+      expect(
+        homePageEntries(saved: saved, known: _known, access: _all),
+        const [
+          HomeLayoutEntry(_toPlay, settings: '{"count":15}'),
+          HomeLayoutEntry(_events),
+          HomeLayoutEntry(_stats),
+          HomeLayoutEntry(_newest),
+        ],
+      );
+    });
+
+    test('a default entry comes with none', () {
+      expect(homePageEntries(saved: null, known: _known, access: _all), [
+        for (final id in _known) HomeLayoutEntry(id),
+      ]);
+    });
+  });
+
+  group('HomeSectionAccess', () {
+    test('draws an entry whose id it holds', () {
+      const access = HomeSectionAccess({_stats});
+
+      expect(access.draws(const HomeLayoutEntry(_stats)), isTrue);
+      expect(access.draws(const HomeLayoutEntry(_plugin)), isFalse);
+      expect(access.isEmpty, isFalse);
+      expect(const HomeSectionAccess({}).isEmpty, isTrue);
+    });
+
+    test('equal by value, whatever the order', () {
+      final a = HomeSectionAccess(_known.toSet());
+      final b = HomeSectionAccess(_known.reversed.toSet());
+
+      expect(a, b);
+      expect(a.hashCode, b.hashCode);
+      expect(a, isNot(const HomeSectionAccess({_stats})));
     });
   });
 
@@ -165,7 +220,7 @@ void main() {
         homeEverySectionHidden(
           saved: everyHidden,
           known: _known,
-          available: _all,
+          access: _all,
         ),
         isTrue,
       );
@@ -182,7 +237,7 @@ void main() {
         homeEverySectionHidden(
           saved: saved,
           known: _known,
-          available: {_stats},
+          access: const HomeSectionAccess({_stats}),
         ),
         isTrue,
       );
@@ -193,7 +248,7 @@ void main() {
         homeEverySectionHidden(
           saved: everyHidden,
           known: _known,
-          available: const {},
+          access: const HomeSectionAccess({}),
         ),
         isFalse,
       );
@@ -201,7 +256,7 @@ void main() {
 
     test('false with no saved layout', () {
       expect(
-        homeEverySectionHidden(saved: null, known: _known, available: _all),
+        homeEverySectionHidden(saved: null, known: _known, access: _all),
         isFalse,
       );
     });
@@ -211,7 +266,7 @@ void main() {
         for (final id in _known) HomeLayoutEntry(id, hidden: id != _newest),
       ]);
       expect(
-        homeEverySectionHidden(saved: saved, known: _known, available: _all),
+        homeEverySectionHidden(saved: saved, known: _known, access: _all),
         isFalse,
       );
     });
@@ -220,7 +275,7 @@ void main() {
   group('homeEditorEntries (#1369)', () {
     test('no saved layout gives the available known ids, shown', () {
       expect(
-        homeEditorEntries(saved: null, known: _known, available: _all),
+        homeEditorEntries(saved: null, known: _known, access: _all),
         [for (final id in _known) HomeLayoutEntry(id)],
       );
     });
@@ -232,7 +287,7 @@ void main() {
           homeEditorEntries(
             saved: null,
             known: _known,
-            available: {_events, _toPlay},
+            access: const HomeSectionAccess({_events, _toPlay}),
           ),
         ),
         [_events, _toPlay],
@@ -247,7 +302,7 @@ void main() {
       final entries = homeEditorEntries(
         saved: saved,
         known: _known,
-        available: _all,
+        access: _all,
       );
       expect(_ids(entries), [_stats, _plugin, _events, _newest, _toPlay]);
       expect(entries[1].settings, '{"a":1}');
@@ -260,7 +315,7 @@ void main() {
         HomeLayoutEntry(_events, hidden: true),
       ]);
       expect(
-        homeEditorEntries(saved: saved, known: _known, available: _all),
+        homeEditorEntries(saved: saved, known: _known, access: _all),
         const [
           HomeLayoutEntry(_toPlay),
           HomeLayoutEntry(_events, hidden: true),
@@ -279,7 +334,7 @@ void main() {
       final entries = homeEditorEntries(
         saved: saved,
         known: _known,
-        available: _all,
+        access: _all,
       );
       expect(_ids(entries), [_newest, _events, _stats, _toPlay]);
       expect(entries.first.hidden, isTrue);
@@ -293,7 +348,7 @@ void main() {
           homeEditorEntries(
             saved: saved,
             known: _known,
-            available: {_toPlay, _stats},
+            access: const HomeSectionAccess({_toPlay, _stats}),
           ),
         ),
         [_toPlay, _stats],
@@ -306,11 +361,11 @@ void main() {
         HomeLayoutEntry(_stats),
         HomeLayoutEntry(_events),
       ]);
-      const available = {_events, _newest, _toPlay};
+      const access = HomeSectionAccess({_events, _newest, _toPlay});
       final entries = homeEditorEntries(
         saved: saved,
         known: _known,
-        available: available,
+        access: access,
       );
       expect(_ids(entries), [_stats, _events, _newest, _toPlay]);
 
@@ -320,7 +375,7 @@ void main() {
           homeEditorEntries(
             saved: written,
             known: _known,
-            available: available,
+            access: access,
           ),
         ),
         [_events, _newest, _toPlay],
@@ -341,7 +396,7 @@ void main() {
         'and unavailable ones', () {
       expect(
         _ids(
-          moveHomeEntry(entries, _events, HomeEntryMove.down, available: _all),
+          moveHomeEntry(entries, _events, HomeEntryMove.down, access: _all),
         ),
         [_newest, _stats, _plugin, _events, _toPlay],
       );
@@ -351,7 +406,7 @@ void main() {
         'and unavailable ones', () {
       expect(
         _ids(
-          moveHomeEntry(entries, _newest, HomeEntryMove.up, available: _all),
+          moveHomeEntry(entries, _newest, HomeEntryMove.up, access: _all),
         ),
         [_newest, _stats, _plugin, _events, _toPlay],
       );
@@ -360,7 +415,7 @@ void main() {
     test('a plain neighbour swaps', () {
       expect(
         _ids(
-          moveHomeEntry(entries, _newest, HomeEntryMove.down, available: _all),
+          moveHomeEntry(entries, _newest, HomeEntryMove.down, access: _all),
         ),
         [_events, _stats, _plugin, _toPlay, _newest],
       );
@@ -368,11 +423,11 @@ void main() {
 
     test('returns the same list at either edge', () {
       expect(
-        moveHomeEntry(entries, _events, HomeEntryMove.up, available: _all),
+        moveHomeEntry(entries, _events, HomeEntryMove.up, access: _all),
         same(entries),
       );
       expect(
-        moveHomeEntry(entries, _toPlay, HomeEntryMove.down, available: _all),
+        moveHomeEntry(entries, _toPlay, HomeEntryMove.down, access: _all),
         same(entries),
       );
     });
@@ -383,7 +438,7 @@ void main() {
           entries,
           _newest,
           HomeEntryMove.up,
-          available: {_newest, _toPlay, _stats},
+          access: const HomeSectionAccess({_newest, _toPlay, _stats}),
         ),
         same(entries),
       );
@@ -399,7 +454,7 @@ void main() {
           withSettings,
           _events,
           HomeEntryMove.down,
-          available: _all,
+          access: _all,
         ),
         const [
           HomeLayoutEntry(_stats, settings: '2'),
@@ -409,7 +464,8 @@ void main() {
     });
   });
 
-  group('setHomeEntryHidden and removeHomeEntry (#1369)', () {
+  group('setHomeEntryHidden, setHomeEntrySettings and removeHomeEntry '
+      '(#1369)', () {
     const entries = [
       HomeLayoutEntry(_events),
       HomeLayoutEntry(_stats),
@@ -426,6 +482,15 @@ void main() {
         HomeLayoutEntry(_newest),
       ]);
       expect(setHomeEntryHidden(hidden, _stats, hidden: false), entries);
+    });
+
+    test('new settings go to that entry alone, in its place', () {
+      expect(setHomeEntrySettings(entries, _stats, '{"count":5}'), const [
+        HomeLayoutEntry(_events),
+        HomeLayoutEntry(_stats, settings: '{"count":5}'),
+        HomeLayoutEntry(_plugin),
+        HomeLayoutEntry(_newest),
+      ]);
     });
 
     test('removing keeps the others in order', () {
