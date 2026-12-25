@@ -67,6 +67,8 @@ dependencies:
     path: ../features/plugins
   privacy_policy:
     path: ../features/privacy_policy
+  privacy_settings:
+    path: ../features/privacy_settings
   profile:
     path: ../features/profile
   server_onboarding:

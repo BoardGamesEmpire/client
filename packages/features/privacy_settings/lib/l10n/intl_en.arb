@@ -4,6 +4,16 @@
   "@privacySettingsTitle": {
     "description": "Title of the page where the user chooses who can reach them on a server, and what others see."
   },
+  "privacySettingsEntrySubtitle": "Who can reach you on {server}, and what they see",
+  "@privacySettingsEntrySubtitle": {
+    "description": "Line under the Settings row that opens the Privacy page",
+    "placeholders": {
+      "server": {
+        "type": "String",
+        "example": "Game Night HQ"
+      }
+    }
+  },
   "privacySettingsLoading": "Loading your privacy settings",
   "@privacySettingsLoading": {
     "description": "Read by screen readers while the settings load."
