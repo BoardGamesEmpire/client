@@ -143,13 +143,18 @@ void main() {
     expect(textOf(tester, first), 'Grace');
   });
 
-  testWidgets('with nothing changed, Save sends nothing and says it is '
-      'saved', (tester) async {
+  testWidgets('with nothing changed, Save sends the names shown and says they '
+      'are saved', (tester) async {
     await tester.pumpWidget(app());
     await tester.pumpAndSettle();
     await tapSave(tester);
 
-    expect(sent, isEmpty);
+    expect(sent, const [
+      OwnNamesPatch(
+        firstName: SettingValue.set('Ada'),
+        lastName: SettingValue.set('Lovelace'),
+      ),
+    ]);
     expect(find.text(_savedCopy), findsOneWidget);
   });
 

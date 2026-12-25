@@ -23,9 +23,10 @@ import 'package:ui_tokens/ui_tokens.dart';
 ///
 /// While saving, and while offline, the fields are read-only and Save is
 /// disabled. Offline, Save says why: saving is a direct write (#49).
-/// Otherwise Save is always enabled, and with nothing changed it says the
-/// names are saved. No name is refused here: either can be empty, and the
-/// server sets no limit on their length.
+/// Otherwise Save is always enabled, and with nothing changed it saves the
+/// names as they are shown, since the session may be behind the server. No name
+/// is refused here: either can be empty, and the server sets no limit on their
+/// length.
 class YourNameScreen extends StatefulWidget {
   const YourNameScreen({
     required this.firstName,
