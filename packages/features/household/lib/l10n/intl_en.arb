@@ -33,6 +33,38 @@
   "@ownHouseholdsSeeAll": {
     "description": "Button under your own profile's households section that opens the households screen."
   },
+  "userHouseholdsHeading": "Households",
+  "@userHouseholdsHeading": {
+    "description": "Heading of the section of another person's profile that lists their households."
+  },
+  "userHouseholdsLoading": "Loading their households…",
+  "@userHouseholdsLoading": {
+    "description": "Announced while another person's households are being fetched for their profile."
+  },
+  "userHouseholdsEmpty": "Nothing to show",
+  "@userHouseholdsEmpty": {
+    "description": "Shown in the households section of another person's profile when there is none the viewer may see. Not an error: the person may have none, or share none."
+  },
+  "userHouseholdsLoadFailed": "Couldn't load their households.",
+  "@userHouseholdsLoadFailed": {
+    "description": "Banner in the households section of another person's profile when they couldn't be read from the server. Its button reads them again."
+  },
+  "userHouseholdsRetry": "Try again",
+  "@userHouseholdsRetry": {
+    "description": "Button in the households section of another person's profile that reads them, or the next page of them, again after a failure."
+  },
+  "userHouseholdsShowMore": "Show more",
+  "@userHouseholdsShowMore": {
+    "description": "Button under the households section of another person's profile that reads the next page of them and adds it below."
+  },
+  "userHouseholdsShowingMore": "Loading more…",
+  "@userHouseholdsShowingMore": {
+    "description": "Replaces userHouseholdsShowMore while the next page is being read, and is the busy button's accessible name meanwhile."
+  },
+  "userHouseholdsMoreFailed": "Couldn't load more households.",
+  "@userHouseholdsMoreFailed": {
+    "description": "Banner above the userHouseholdsShowMore button when the next page couldn't be read. The households already shown stay."
+  },
   "householdListTitle": "Households",
   "@householdListTitle": {
     "description": "Title of the screen listing the households the user belongs to, and the label of the drawer entry that opens it."

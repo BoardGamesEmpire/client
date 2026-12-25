@@ -46,6 +46,8 @@ export 'src/home/upcoming_fallback_cubit.dart';
 export 'src/household/household_events_section.dart';
 export 'src/overview/event_groups.dart';
 export 'src/people/own_events_section.dart';
+export 'src/people/user_events_cubit.dart';
+export 'src/people/user_events_section.dart';
 export 'src/screens/create_event_screen.dart';
 export 'src/screens/edit_date_rules_screen.dart' show EditDateRulesScreen;
 export 'src/screens/edit_event_screen.dart' show EditEventScreen;
