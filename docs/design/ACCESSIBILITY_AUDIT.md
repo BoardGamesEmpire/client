@@ -609,6 +609,16 @@ The same flows as the keyboard tests, plus the screens they don't reach:
     Members only: check the line saying the game pool narrows to match is
     read once. Open the picker again and close it: the line is not read
     again.
+14. An event's chat, for its reactions (#1437). Open a message's menu from its
+    button: check that each emoji is read by its name and as checked or not,
+    never as a bare character or twice, that swiping and the arrows go along
+    them, to "More emoji" and on to Reply, and that one picked is told of once
+    ("Added thumbs up") with focus back on the menu's button. Open More emoji
+    and pick one there: the same. Then the reactions under the message: each is
+    read as its name, how many, "including you" where that is so, and "Shows
+    who reacted". Open one, take yours back and add another, and check that
+    each is told of once, and that taking back the last of an emoji leads to
+    the pop-up's heading. No automated check hears any of this on a device.
 
 ### TalkBack (Android)
 
@@ -946,6 +956,30 @@ at 320dp and 200% text.
   with every filter in use: each chip's label scales down rather than
   clips, and the pop-up scrolls clear of the keyboard.
 
+### #1437's gestures in the chat
+
+`flutter test` holds and drags by touch, pen and mouse under each platform's
+theme. It has no browser and no operating system, which have gestures of their
+own.
+
+- **The web on a phone**, in Safari on iOS and Chrome on Android: hold a
+  message's text, a link in one, and who wrote it. The message's menu opens,
+  and the browser's own (its text selection, its link preview, its context
+  menu) doesn't open over it. Drag a message to the right: it replies, and the
+  page doesn't go back.
+- **iOS, native**: a swipe that begins at the screen's edge goes back, and one
+  that begins on a message replies.
+- **Android with gesture navigation**: a swipe from either edge goes back, and
+  starts no reply.
+- **A laptop with a touchscreen** (Windows, native and in a browser): a
+  finger's hold opens the menu and its drag replies, while the mouse and the
+  trackpad still select a message's text by dragging.
+- **With a screen reader on**, no hold or drag is needed: each message's menu
+  has everything they do.
+- **Colour emoji**: every emoji offered is drawn, and none as a box, on the
+  oldest version of each platform the app supports. A browser gets them from
+  fonts.gstatic.com (#421): note what it draws where it can't reach that.
+
 ### #322's selection and copy checks
 
 - **Pointer platforms** (macOS, Windows, Linux, native and in a browser): a
@@ -955,7 +989,8 @@ at 320dp and 200% text.
   accepted, not a defect. Do this in Firefox on each desktop OS, as the
   platform is read from the browser.
 - **Touch platforms** (Android and iOS, native and in a browser): there is no
-  selection region, so long-pressing text selects nothing. That is correct.
+  selection region, so long-pressing text selects nothing. That is correct. On
+  a chat message it opens the message's menu.
   Check the explicit copy affordance instead: on the crash and feedback
   review, "Copy report" puts the whole report on the clipboard and says so.
   It isn't gated by platform, so check it wherever it ships, pointer
