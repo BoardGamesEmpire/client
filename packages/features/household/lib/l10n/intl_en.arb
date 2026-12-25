@@ -59,7 +59,7 @@
   },
   "householdListRefreshFailed": "This list may be out of date \u2014 we couldn't refresh it.",
   "@householdListRefreshFailed": {
-    "description": "Banner shown when the household list, or a household's game pool page (#492), or the user's excluded games in the Your sharing block of the household screen (#493), could not be refreshed from the server, for ANY reason: the server was unreachable, or it answered with an error. The cached households, or the cached games, are still shown. Deliberately does not name a cause \u2014 the screen does not know which one it was."
+    "description": "Banner shown when the household list, or your own profile's households section (#1477), or a household's game pool page (#492), or the user's excluded games in the Your sharing block of the household screen (#493), could not be refreshed from the server, for ANY reason: the server was unreachable, or it answered with an error. The cached households, or the cached games, are still shown. Deliberately does not name a cause \u2014 the screen does not know which one it was."
   },
   "householdRefreshRetry": "Try again",
   "@householdRefreshRetry": {

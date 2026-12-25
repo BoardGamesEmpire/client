@@ -447,25 +447,36 @@ void main() {
       expect(find.byKey(OwnEventsSection.rowKey('e-1')), findsOneWidget);
     });
 
-    testWidgets('a page built before the scope names its user is still yours', (
-      tester,
-    ) async {
+    testWidgets('a page built while the session is being installed is still '
+        'yours, and gains your sections once it is live', (tester) async {
       for (final location in [AppRoutes.profile, AppRoutes.userOf('u1')]) {
         final events = _Events([_event('e-1'), _event('e-2', by: 'u-2')]);
+        final starting = Completer<void>();
+        final reads = profiles.reads;
         await tester.pumpWidget(const SizedBox());
         final router = await pumpApp(
           tester,
           events: events,
-          scope: _OtherwiseNamedScope(null),
+          scope: StartingUserSessionScope(starting.future),
         );
         await go(tester, router, location);
 
+        // What the session has registered so far is no answer: without its
+        // hydrate, an unsynced cache would read as empty.
         expect(page(tester).onEdit, isNotNull, reason: location);
+        expect(sectionIds(tester), isEmpty, reason: location);
+
+        starting.complete();
+        await tester.pumpAndSettle();
+
+        expect(sectionIds(tester), ['households', 'events'], reason: location);
         // From the one emission: the section was given its user as it was
         // made, and nothing builds it again.
         expect(events.listened, 1);
         expect(find.byKey(OwnEventsSection.rowKey('e-1')), findsOneWidget);
         expect(find.byKey(OwnEventsSection.rowKey('e-2')), findsNothing);
+        // The same page, so the profile isn't read again.
+        expect(profiles.reads, reads + 1, reason: location);
       }
     });
 

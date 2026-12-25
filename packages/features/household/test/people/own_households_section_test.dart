@@ -233,6 +233,21 @@ void main() {
     expect(find.byKey(OwnHouseholdsSection.retryKey), findsNothing);
   });
 
+  testWidgets('a first pass that failed part way shows the rows it got, and '
+      'says they may be out of date', (tester) async {
+    const copy =
+        "This list may be out of date \u{2014} we couldn't refresh it.";
+    await tester.pumpWidget(section());
+
+    await answer(tester, status: _failedFirst, households: [_household('a')]);
+    expect(find.byType(HouseholdRow), findsOneWidget);
+    expect(find.text(copy), findsOneWidget);
+
+    await answer(tester, status: _landed);
+    expect(find.byType(HouseholdRow), findsOneWidget);
+    expect(find.text(copy), findsNothing);
+  });
+
   testWidgets('a failed read says so, and Try again listens afresh and moves '
       'focus to the heading', (tester) async {
     await tester.pumpWidget(section(hydrate: false));

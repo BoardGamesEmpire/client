@@ -134,7 +134,7 @@ void main() {
       expect(textOf(tester, StatsCard.ownedKey), '2 games in your collection');
       expect(
         textOf(tester, StatsCard.householdsKey),
-        '7 games across your households',
+        '7 games and expansions across your households',
       );
       expect(byKey(StatsCard.promptKey), findsNothing);
       expect(pool.reads, [1]);
@@ -152,7 +152,7 @@ void main() {
       expect(textOf(tester, StatsCard.ownedKey), '1 game in your collection');
       expect(
         textOf(tester, StatsCard.householdsKey),
-        '1 game across your households',
+        '1 game or expansion across your households',
       );
     });
 
@@ -180,7 +180,7 @@ void main() {
       expect(textOf(tester, StatsCard.ownedKey), '0 games in your collection');
       expect(
         textOf(tester, StatsCard.householdsKey),
-        '0 games across your households',
+        '0 games and expansions across your households',
       );
     });
 
@@ -215,7 +215,10 @@ void main() {
       );
       expect(
         households,
-        isSemantics(label: '7 games across your households', isHeader: false),
+        isSemantics(
+          label: '7 games and expansions across your households',
+          isHeader: false,
+        ),
       );
       expect({heading.id, owned.id, households.id}, hasLength(3));
       handle.dispose();
@@ -319,7 +322,7 @@ void main() {
       expect(byKey(StatsCard.ownedKey), findsNothing);
       expect(
         textOf(tester, StatsCard.householdsKey),
-        '7 games across your households',
+        '7 games and expansions across your households',
       );
     });
 
@@ -355,7 +358,7 @@ void main() {
       expect(pool.reads, [1, 1]);
       expect(
         textOf(tester, StatsCard.householdsKey),
-        '8 games across your households',
+        '8 games and expansions across your households',
       );
       expect(textOf(tester, StatsCard.headingKey), 'Your stats');
     });
@@ -605,7 +608,7 @@ void main() {
       expect(pool.reads, [1, 1]);
       expect(
         textOf(tester, StatsCard.householdsKey),
-        '8 games across your households',
+        '8 games and expansions across your households',
       );
     });
 
@@ -622,7 +625,7 @@ void main() {
       expect(pool.reads, [1]);
       expect(
         textOf(tester, StatsCard.householdsKey),
-        '7 games across your households',
+        '7 games and expansions across your households',
       );
     });
 

@@ -322,6 +322,82 @@ void main() {
     expect(find.text(_emptyCopy), findsOneWidget);
   });
 
+  testWidgets('a cache read before the first pass starts reads Nothing to '
+      'show once the pass lands', (tester) async {
+    final status = EventHydrationStatus();
+    addTearDown(status.close);
+    await tester.pumpWidget(
+      app(
+        OwnEventsSection(
+          repository: repository,
+          userId: _me,
+          hydration: status.watch(),
+          onOpen: (_, _) {},
+          onSeeAll: () {},
+          now: () => time,
+        ),
+      ),
+    );
+    await answer(tester, items: const []);
+    expect(find.byType(BgeLoadingState), findsOneWidget);
+
+    // Both before a frame, as a pass that is quick may be.
+    status
+      ..started()
+      ..finished(EventHydrateOutcome.complete);
+    await settle(tester);
+
+    expect(find.text(_emptyCopy), findsOneWidget);
+    expect(find.byType(BgeLoadingState), findsNothing);
+  });
+
+  testWidgets('a first pass that failed part way shows the rows it got, says '
+      'they may be out of date, and can be retried', (tester) async {
+    const copy =
+        "Couldn't refresh your events. What's shown may be out of date.";
+    final pass = Completer<void>();
+    var retries = 0;
+    await tester.pumpWidget(
+      section(
+        onRetry: () {
+          retries++;
+          return pass.future;
+        },
+      ),
+    );
+    await answer(tester, status: _failedFirst, items: [mine('a', day(25))]);
+
+    expect(shownTitles(tester), ['Event a']);
+    expect(find.text(copy), findsOneWidget);
+
+    // By keyboard, so that the button has focus.
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await settle(tester);
+    expect(retries, 1);
+
+    // The button keeps its place and its focus while the pass runs.
+    await answer(tester, status: _runningAfterFailure);
+    expect(shownTitles(tester), ['Event a']);
+    expect(find.byKey(OwnEventsSection.retryKey), findsOneWidget);
+    expect(
+      FocusManager.instance.primaryFocus?.debugLabel,
+      isNot(OwnEventsSection.headingFocusLabel),
+    );
+
+    await answer(tester, status: _landed);
+    pass.complete();
+    await settle(tester);
+
+    expect(shownTitles(tester), ['Event a']);
+    expect(find.byKey(OwnEventsSection.retryKey), findsNothing);
+    expect(
+      FocusManager.instance.primaryFocus?.debugLabel,
+      OwnEventsSection.headingFocusLabel,
+    );
+  });
+
   testWidgets('Try again runs the pass and reads the cache again, stays in '
       'place while it runs, and leaves focus on the heading', (tester) async {
     final pass = Completer<void>();

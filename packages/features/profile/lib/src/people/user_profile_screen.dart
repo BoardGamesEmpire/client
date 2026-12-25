@@ -137,8 +137,13 @@ class UserProfileScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => BlocProvider<UserProfileCubit>(
-    // Another person, or another server's read, is another page.
-    key: ValueKey<(UserProfileRemoteDataSource, String)>((remote, userId)),
+    // Another person, another server's read, or the user's own page in place
+    // of the one others see, is another page.
+    key: ValueKey<(UserProfileRemoteDataSource, String, bool)>((
+      remote,
+      userId,
+      onEdit != null,
+    )),
     create: (_) {
       final cubit = UserProfileCubit(
         read: onEdit == null ? () => remote.fetchById(userId) : remote.fetchOwn,

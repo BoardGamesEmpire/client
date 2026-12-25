@@ -135,7 +135,7 @@
   },
   "eventsRefreshFailed": "Couldn't refresh your events. What's shown may be out of date.",
   "@eventsRefreshFailed": {
-    "description": "Banner shown when the user's events could not be refreshed from the server, for ANY reason: the server was unreachable, or it answered with an error. The events already on this device are still shown. Deliberately does not name a cause, because the screen does not know which one it was."
+    "description": "Banner shown on the events screens, and on your own profile's events section (#1477), when the user's events could not be refreshed from the server, for ANY reason: the server was unreachable, or it answered with an error. The events already on this device are still shown. Deliberately does not name a cause, because the screen does not know which one it was."
   },
   "eventsRefreshRetry": "Try again",
   "@eventsRefreshRetry": {

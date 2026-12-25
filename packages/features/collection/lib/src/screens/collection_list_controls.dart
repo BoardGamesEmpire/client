@@ -26,9 +26,9 @@ const collectionFilterOptions = GameFilterOptions(
 
 /// The head of the collection list (#715), top to bottom: the search field;
 /// the Filters button and the sort button, with the refresh button and the
-/// layout toggle at the end (#475); a chip for each filter in use; how many
-/// games and expansions are owned (#1210); and, while anything narrows the
-/// list, how many of those it shows.
+/// layout toggle at the end (#475); a chip for each filter in use; while
+/// anything narrows the list, how many of the whole it shows; and how many
+/// games and expansions are owned (#1210).
 ///
 /// Built in every state of the list, so each control keeps its place and its
 /// focus as the list below changes. The filter and the sort live in the

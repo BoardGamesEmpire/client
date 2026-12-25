@@ -53,6 +53,7 @@ import 'package:app_shell/src/widgets/feedback_review_screen.dart';
 import 'package:app_shell/src/widgets/late_caller_access.dart';
 import 'package:app_shell/src/widgets/leave_after_save.dart';
 import 'package:app_shell/src/widgets/offline_strip_host.dart';
+import 'package:app_shell/src/widgets/once_found.dart';
 import 'package:app_shell/src/widgets/ownership_once_refreshed.dart';
 import 'package:app_shell/src/widgets/router_back_interceptor.dart';
 import 'package:app_shell/src/widgets/session_rehydrate_trigger.dart';
@@ -4440,6 +4441,10 @@ class _BgeAppState extends State<BgeApp> {
   /// Seeded with the signed-in user, so the header names them offline too.
   /// Keyed by the server and the user session's lease, as
   /// [_buildNotificationsRoute]'s page is, so a new session is a new page.
+  ///
+  /// A page built while that session is still being installed, as the
+  /// browser's Forward can after another tab signs in as someone else, has no
+  /// sections until the session is live, and then gains them ([OnceFound]).
   Widget? _buildProfileRoute(BuildContext context) {
     final active = widget.bootstrapCubit.activeServerScope?.active;
     if (active == null) return null;
@@ -4451,15 +4456,27 @@ class _BgeAppState extends State<BgeApp> {
     final scoped = _scopedUserId(container);
     if (scoped != null && scoped != user.id) return null;
 
-    return UserProfileScreen.own(
+    final remote = container.get<UserProfileRemoteDataSource>();
+    return OnceFound<List<ProfileSection>>(
       key: ValueKey((active, _sessionLease(container))),
-      remote: container.get<UserProfileRemoteDataSource>(),
-      userId: user.id,
-      seed: UserProfileSeed(userId: user.id, username: user.username),
-      onOpenLink: (uri) => unawaited(GameDetailScreen.openLinkExternally(uri)),
-      onEdit: () => unawaited(context.push<void>(AppRoutes.settingsProfile)),
-      edited: _profileSavesEnded.stream,
-      sections: _ownProfileSections(container, userId: user.id),
+      sessionLive: _homeSession,
+      // Whole or not at all: the scope names its user only once everything a
+      // section reads is registered, its hydrate's status included.
+      find: () =>
+          container.isRegistered<UserSessionScope>() &&
+              _scopedUserId(container) != user.id
+          ? null
+          : _ownProfileSections(container, userId: user.id),
+      builder: (context, sections) => UserProfileScreen.own(
+        remote: remote,
+        userId: user.id,
+        seed: UserProfileSeed(userId: user.id, username: user.username),
+        onOpenLink: (uri) =>
+            unawaited(GameDetailScreen.openLinkExternally(uri)),
+        onEdit: () => unawaited(context.push<void>(AppRoutes.settingsProfile)),
+        edited: _profileSavesEnded.stream,
+        sections: sections ?? const [],
+      ),
     );
   }
 

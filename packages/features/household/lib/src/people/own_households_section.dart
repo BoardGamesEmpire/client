@@ -271,6 +271,14 @@ class _OwnHouseholdsSectionState extends State<OwnHouseholdsSection> {
 
     final private = households.where((h) => h.reach == Reach.private).length;
     return [
+      if (state.passFailed) ...[
+        BgeInlineBanner(
+          tone: BgeBannerTone.warning,
+          message: l10n.householdListRefreshFailed,
+          reveal: false,
+        ),
+        const BgeGap.sm(),
+      ],
       if (state.known && private > 0) ...[
         Text(
           l10n.ownHouseholdsPrivate(private, l10n.householdReachPrivate),
@@ -324,7 +332,8 @@ final class _OwnHouseholdsState extends Equatable {
   /// Whether [households] is all of them, so that they may be counted.
   final bool known;
 
-  /// Whether the last hydrate pass to finish failed.
+  /// Whether the last hydrate pass to finish failed, with none that landed
+  /// this session: [households] may be stale, or part of them.
   final bool passFailed;
 
   @override
@@ -417,12 +426,13 @@ class _OwnHouseholdsCubit extends Cubit<_OwnHouseholdsState> {
   void _publish() {
     if (isClosed) return;
     final failed = _reads.readFailed;
+    final hydration = _reads.hydration;
     emit(
       _OwnHouseholdsState(
         households: failed ? null : _reads.rows,
         readFailed: failed,
         known: !failed && _known,
-        passFailed: _reads.hydration.lastPassFailed,
+        passFailed: hydration.lastPassFailed && !hydration.everConfirmed,
       ),
     );
   }

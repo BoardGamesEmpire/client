@@ -111,6 +111,24 @@ void main() {
     expectSections();
   });
 
+  testWidgets("your own page in the place of the same person's page as others "
+      'see it reads your own profile', (tester) async {
+    await tester.pumpWidget(
+      _app(
+        UserProfileScreen(
+          remote: remote,
+          userId: 'user-1',
+          onOpenLink: (_) {},
+        ),
+      ),
+    );
+    expect(remote.fetchedIds, ['user-1']);
+
+    await open(tester);
+
+    expect(remote.fetches, hasLength(1));
+  });
+
   testWidgets('leaves your dietary restrictions and accessibility needs to '
       'the form', (tester) async {
     await open(tester);

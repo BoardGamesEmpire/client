@@ -24,6 +24,9 @@ const _failedFirst = Hydration(
   lastPassFailed: true,
 );
 
+const _partCopy =
+    "Some of your collection may be missing. We couldn't load all of it.";
+
 /// A collection whose every listener gets a stream of its own, as the real
 /// repository hands them out, so that a retry's listen is seen.
 class _Repository implements GameCollectionRepository {
@@ -153,6 +156,16 @@ void main() {
       await answer(tester, status: _landed);
       expect(textOf(tester, OwnCollectionStats.countKey), '1 game');
       expect(find.byKey(OwnCollectionStats.headingKey), findsOneWidget);
+    });
+
+    testWidgets('draws nothing after a first sync that failed part way', (
+      tester,
+    ) async {
+      await tester.pumpWidget(stats());
+
+      await answer(tester, status: _failedFirst, items: [listItem('a')]);
+
+      expect(find.byType(Text), findsNothing);
     });
 
     testWidgets('a known empty collection reads 0 games', (tester) async {
@@ -317,6 +330,49 @@ void main() {
       );
     });
 
+    // The line names games and expansions apart, as the count above it does.
+    for (final (what, base, expansions, line) in [
+      ('both', Reach.private, 3, '1 game and 3 expansions set to Only me'),
+      ('only an expansion', Reach.public, 1, '1 expansion set to Only me'),
+    ]) {
+      testWidgets('with $what set to Only me, it counts expansions apart', (
+        tester,
+      ) async {
+        await show(tester, [
+          listItem('base', reach: base),
+          for (var i = 0; i < expansions; i++)
+            listItem(
+              'x$i',
+              reach: Reach.private,
+              contentType: ContentType.expansion,
+            ),
+        ]);
+
+        expect(textOf(tester, OwnCollectionSection.onlyMeKey), line);
+      });
+    }
+
+    testWidgets('a game one platform calls an expansion is the game it is '
+        'counted as above, though only that entry is set to Only me', (
+      tester,
+    ) async {
+      await show(tester, [
+        listItem('a', gameId: 'g1', reach: Reach.public),
+        listItem(
+          'b',
+          gameId: 'g1',
+          reach: Reach.private,
+          contentType: ContentType.expansion,
+        ),
+      ]);
+
+      expect(textOf(tester, OwnCollectionSection.countKey), '1 game');
+      expect(
+        textOf(tester, OwnCollectionSection.onlyMeKey),
+        '1 game set to Only me',
+      );
+    });
+
     for (final reach in [Reach.friends, Reach.unknown]) {
       testWidgets('with none set to Only me there is no line ($reach)', (
         tester,
@@ -403,6 +459,51 @@ void main() {
       await answer(tester, status: _landed);
       expect(find.text('Nothing to show'), findsOneWidget);
       expect(find.text("Couldn't load your collection."), findsNothing);
+    });
+
+    testWidgets('a first sync that failed part way shows the rows it got, says '
+        'some may be missing, and counts none', (tester) async {
+      await tester.pumpWidget(section());
+
+      await answer(tester, status: _failedFirst, items: privateGames(2));
+
+      expect(find.byType(ListTile), findsNWidgets(2));
+      expect(find.text(_partCopy), findsOneWidget);
+      expect(find.byKey(OwnCollectionSection.countKey), findsNothing);
+      expect(find.byKey(OwnCollectionSection.onlyMeKey), findsNothing);
+
+      // The next pass, while it runs, has established no more.
+      await answer(
+        tester,
+        status: const Hydration(
+          state: HydrationState.running,
+          lastPassFailed: true,
+        ),
+      );
+      expect(find.text(_partCopy), findsOneWidget);
+      expect(find.byKey(OwnCollectionSection.countKey), findsNothing);
+
+      await answer(tester, status: _landed);
+      expect(find.text(_partCopy), findsNothing);
+      expect(textOf(tester, OwnCollectionSection.countKey), '2 games');
+    });
+
+    testWidgets('a collection confirmed earlier is counted after a pass '
+        'fails, with nothing said to be missing', (tester) async {
+      await tester.pumpWidget(section());
+
+      await answer(
+        tester,
+        status: const Hydration(
+          state: HydrationState.failed,
+          lastPassFailed: true,
+          everConfirmed: true,
+        ),
+        items: privateGames(2),
+      );
+
+      expect(textOf(tester, OwnCollectionSection.countKey), '2 games');
+      expect(find.text(_partCopy), findsNothing);
     });
 
     testWidgets('a failed read says so, and Try again listens afresh and '

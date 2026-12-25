@@ -32,7 +32,8 @@ import 'package:ui_tokens/ui_tokens.dart';
 /// - **A spinner** until the cache answers, and while it holds none of your
 ///   upcoming events and no pass has landed to say there are none.
 /// - **The rows**, as they land, with no number beside them during a first
-///   fill.
+///   fill. When a pass failed before any had landed, a banner over them says
+///   they may be out of date, with the failed read's retry.
 /// - **"Nothing to show"** once a pass has confirmed there are none.
 /// - **The failed read**, with a retry where a pass can run, when the cache
 ///   couldn't be read, or when a pass failed before any had landed and there
@@ -229,6 +230,20 @@ class _OwnEventsSectionState extends State<OwnEventsSection> {
     _ => null,
   };
 
+  /// The banner over the rows [state] shows after a pass failed with none
+  /// landed, so that they may be part of the list, with whether its retry is
+  /// running. Null where there is none.
+  ({bool retrying})? _outdated(EventOverviewState state) => switch (state) {
+    EventOverviewReady(
+      :final groups,
+      refreshFailed: true,
+      :final refreshing,
+    )
+        when groups.stillHappening.isNotEmpty && !_confirmed =>
+      (retrying: refreshing),
+    _ => null,
+  };
+
   /// The events [state] shows a row for, or null where it can't say: they are
   /// being read, or the read failed.
   List<String>? _shownIds(EventOverviewState state) {
@@ -262,7 +277,9 @@ class _OwnEventsSectionState extends State<OwnEventsSection> {
   /// frame that does, while the control still has it.
   void _follow(BuildContext context, EventOverviewState state) {
     _watch.listChanged(before: _listed);
-    if (_retryArea.hasFocus && _failedRead(state) == null) {
+    if (_retryArea.hasFocus &&
+        _failedRead(state) == null &&
+        _outdated(state) == null) {
       handFocusOnAfterFrame(
         context,
         untouched: FocusManager.instance.primaryFocus,
@@ -321,22 +338,21 @@ class _OwnEventsSectionState extends State<OwnEventsSection> {
     EventOverviewState state,
   ) {
     _listed = _shownIds(state) ?? const [];
+    Widget banner(String message, {required bool retrying}) => Focus(
+      focusNode: _retryArea,
+      child: BgeRefreshBanner(
+        retryKey: OwnEventsSection.retryKey,
+        failedMessage: message,
+        inProgressLabel: l10n.eventsRefreshInProgress,
+        retryLabel: l10n.eventsRefreshRetry,
+        refreshing: retrying,
+        onRetry: _bloc.canRetry
+            ? () => _bloc.add(const EventOverviewRetryRequested())
+            : null,
+      ),
+    );
     if (_failedRead(state) case (:final retrying)) {
-      return [
-        Focus(
-          focusNode: _retryArea,
-          child: BgeRefreshBanner(
-            retryKey: OwnEventsSection.retryKey,
-            failedMessage: l10n.ownEventsLoadFailed,
-            inProgressLabel: l10n.eventsRefreshInProgress,
-            retryLabel: l10n.eventsRefreshRetry,
-            refreshing: retrying,
-            onRetry: _bloc.canRetry
-                ? () => _bloc.add(const EventOverviewRetryRequested())
-                : null,
-          ),
-        ),
-      ];
+      return [banner(l10n.ownEventsLoadFailed, retrying: retrying)];
     }
 
     final rows = switch (state) {
@@ -359,6 +375,10 @@ class _OwnEventsSectionState extends State<OwnEventsSection> {
     final shown = rows.take(OwnEventsSection.previewCount).toList();
     final now = widget.now ?? DateTime.now;
     return [
+      if (_outdated(state) case (:final retrying)) ...[
+        banner(l10n.eventsRefreshFailed, retrying: retrying),
+        const BgeGap.sm(),
+      ],
       if (!firstFill && private > 0) ...[
         Text(
           l10n.ownEventsPrivate(private, l10n.eventsReachPrivate),

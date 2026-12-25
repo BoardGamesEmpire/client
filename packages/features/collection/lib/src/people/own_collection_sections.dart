@@ -78,10 +78,11 @@ class OwnCollectionStats extends StatelessWidget {
 /// collection list's, with their sync badge, heart and tap.
 ///
 /// Rows show as they land during the first sync, with no number beside them:
-/// the collection isn't all here to count. A read that failed says so, with
-/// its own retry, and is never mistaken for empty. So is a first sync that
-/// failed over an empty cache, which has no retry, as nothing here runs a
-/// pass.
+/// the collection isn't all here to count. Nor is it after a first sync that
+/// failed part way, which says some may be missing. A read that failed says
+/// so, with its own retry, and is never mistaken for empty. So is a first
+/// sync that failed over an empty cache, which has no retry, as nothing here
+/// runs a pass.
 ///
 /// ## Keeping keyboard focus
 ///
@@ -351,20 +352,25 @@ class _OwnCollectionSectionState extends State<OwnCollectionSection> {
 
     final textStyle = Theme.of(context).textTheme.bodyMedium;
     final games = groupByGame(items).length;
-    final onlyMe = {
-      for (final item in items)
-        if (item.entry.reach == Reach.private) item.gameId,
-    }.length;
+    final onlyMe = _onlyMe(items);
     return [
+      if (state.passFailed) ...[
+        BgeInlineBanner(
+          tone: BgeBannerTone.warning,
+          message: l10n.ownCollectionPartLoaded,
+          reveal: false,
+        ),
+        const BgeGap.sm(),
+      ],
       if (state.known) ...[
         Text(
           collectionCountLabel(l10n, countCollection(items)),
           key: OwnCollectionSection.countKey,
           style: textStyle,
         ),
-        if (onlyMe > 0)
+        if (onlyMe.total > 0)
           Text(
-            l10n.ownCollectionOnlyMe(onlyMe, l10n.collectionReachPrivate),
+            _onlyMeLabel(l10n, onlyMe),
             key: OwnCollectionSection.onlyMeKey,
             style: textStyle,
           ),
@@ -384,6 +390,28 @@ class _OwnCollectionSectionState extends State<OwnCollectionSection> {
       ],
     ];
   }
+}
+
+/// How many of [items]' games and expansions have an entry set to Only me.
+///
+/// Each is counted with all its entries, so that it is the game or the
+/// expansion it is in the count of the whole collection.
+CollectionCounts _onlyMe(List<GameCollectionListItem> items) {
+  final private = {
+    for (final item in items)
+      if (item.entry.reach == Reach.private) item.gameId,
+  };
+  return countCollection(
+    items.where((item) => private.contains(item.gameId)),
+  );
+}
+
+String _onlyMeLabel(GameCollectionLocalizations l10n, CollectionCounts counts) {
+  final CollectionCounts(:games, :expansions) = counts;
+  final reach = l10n.collectionReachPrivate;
+  if (expansions == 0) return l10n.ownCollectionOnlyMe(games, reach);
+  if (games == 0) return l10n.ownCollectionOnlyMeExpansions(expansions, reach);
+  return l10n.ownCollectionOnlyMeWithExpansions(games, expansions, reach);
 }
 
 /// [games] by the newest change among each one's entries, newest first. Games
@@ -492,7 +520,8 @@ final class _OwnCollectionState extends Equatable {
   /// Whether [items] is the whole collection, so that it may be counted.
   final bool known;
 
-  /// Whether the last hydrate pass to finish failed.
+  /// Whether the last hydrate pass to finish failed, with none that ever
+  /// landed on this device: [items] may be part of the collection.
   final bool passFailed;
 
   @override
@@ -505,7 +534,6 @@ class _OwnCollectionCubit extends Cubit<_OwnCollectionState> {
     required this._repository,
     Stream<Hydration>? hydration,
   }) : _hydrates = hydration != null,
-       _heard = hydration == null,
        super(const _OwnCollectionState()) {
     // Before the cache, so that its first reading is in hand before rows are.
     _hydrationUpdates = hydration?.listen(
@@ -524,10 +552,6 @@ class _OwnCollectionCubit extends Cubit<_OwnCollectionState> {
 
   /// Whether there is a hydrate to wait for, as against none.
   final bool _hydrates;
-
-  /// Whether the hydrate has said anything yet. Until it has, rows may be
-  /// those of a first sync.
-  bool _heard;
 
   var _reads = CachedListReads<GameCollectionListItem>();
   StreamSubscription<List<GameCollectionListItem>>? _cache;
@@ -564,34 +588,29 @@ class _OwnCollectionCubit extends Cubit<_OwnCollectionState> {
   }
 
   void _onHydration(Hydration hydration) {
-    _heard = true;
     _reads.hydration = hydration;
     _publish();
   }
 
-  /// The rows are all there to count (#810): the device's first sync isn't
-  /// running, and there are some, or a pass has confirmed there are none.
-  bool get _known {
-    final rows = _reads.rows;
-    if (rows == null || !_heard) return false;
-    final hydration = _reads.hydration;
-    final firstSync =
-        hydration.state == HydrationState.running &&
-        !hydration.everConfirmed &&
-        !hydration.lastPassFailed;
-    if (firstSync) return false;
-    return rows.isNotEmpty || !_hydrates || hydration.everConfirmed;
-  }
+  /// The rows are all there to count: a pass has landed on this device, in
+  /// this session or an earlier one, or there is no hydrate to wait for.
+  ///
+  /// Not merely that the first sync has stopped, as the collection list has
+  /// it (#810): one that failed part way leaves some of the rows, and here
+  /// the number would stand for them all.
+  bool get _known =>
+      _reads.rows != null && (!_hydrates || _reads.hydration.everConfirmed);
 
   void _publish() {
     if (isClosed) return;
     final failed = _reads.readFailed;
+    final hydration = _reads.hydration;
     emit(
       _OwnCollectionState(
         items: failed ? null : _reads.rows,
         readFailed: failed,
         known: !failed && _known,
-        passFailed: _reads.hydration.lastPassFailed,
+        passFailed: hydration.lastPassFailed && !hydration.everConfirmed,
       ),
     );
   }
