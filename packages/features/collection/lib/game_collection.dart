@@ -38,3 +38,4 @@ export 'src/sync/game_collection_hydrate_installer.dart';
 export 'src/sync/game_collection_hydration_status.dart';
 export 'src/sync/game_collection_hydrator.dart';
 export 'src/sync/game_collection_refresher.dart';
+export 'src/values/collection_counts.dart';

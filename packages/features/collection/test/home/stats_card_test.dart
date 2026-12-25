@@ -156,6 +156,22 @@ void main() {
       );
     });
 
+    testWidgets('expansions are named beside the games', (tester) async {
+      await show(
+        tester,
+        games: [
+          for (var i = 0; i < 42; i++) listItem('g$i'),
+          for (var i = 0; i < 17; i++)
+            listItem('x$i', contentType: ContentType.expansion),
+        ],
+      );
+
+      expect(
+        textOf(tester, StatsCard.ownedKey),
+        '42 games and 17 expansions in your collection',
+      );
+    });
+
     testWidgets('0 is a count, and says so', (tester) async {
       pool.answer(0);
 

@@ -214,6 +214,39 @@
       }
     }
   },
+  "collectionStatsOwnedWithExpansions": "{games, plural, =1{1 game} other{{games} games}} and {expansions, plural, =1{1 expansion} other{{expansions} expansions}} in your collection",
+  "@collectionStatsOwnedWithExpansions": {
+    "description": "On the home page's stats card: how many different games and how many different expansions the user's collection holds, the expansions counted apart from the games.",
+    "placeholders": {
+      "games": {
+        "type": "int"
+      },
+      "expansions": {
+        "type": "int"
+      }
+    }
+  },
+  "collectionCountGames": "{games, plural, =1{1 game} other{{games} games}}",
+  "@collectionCountGames": {
+    "description": "How many different games a collection holds, where it holds no expansions, for example '42 games'. A game owned more than once counts once.",
+    "placeholders": {
+      "games": {
+        "type": "int"
+      }
+    }
+  },
+  "collectionCountGamesAndExpansions": "{games, plural, =1{1 game} other{{games} games}}, {expansions, plural, =1{1 expansion} other{{expansions} expansions}}",
+  "@collectionCountGamesAndExpansions": {
+    "description": "How many different games and how many different expansions a collection holds, the expansions counted apart from the games, for example '42 games, 17 expansions'.",
+    "placeholders": {
+      "games": {
+        "type": "int"
+      },
+      "expansions": {
+        "type": "int"
+      }
+    }
+  },
   "collectionStatsHouseholds": "{count, plural, =1{1 game across your households} other{{count} games across your households}}",
   "@collectionStatsHouseholds": {
     "description": "On the home page's stats card: how many different games the members of the user's households have shared with those households, the user's own included. A game several members own counts once.",
