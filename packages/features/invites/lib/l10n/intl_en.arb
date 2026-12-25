@@ -327,5 +327,9 @@
   "inviteErrorAlreadySettled": "This invite was already settled. The list is up to date.",
   "@inviteErrorAlreadySettled": {
     "description": "Shown when declining or withdrawing an invite failed because it was no longer open: already answered, withdrawn, revoked or expired. The list reloads alongside."
+  },
+  "inviteErrorSettled": "This invite was already settled.",
+  "@inviteErrorSettled": {
+    "description": "Shown in place of inviteErrorAlreadySettled on a screen that lists no invites, such as an event's own: answering the invite failed because it was no longer open."
   }
 }

@@ -35,11 +35,13 @@ final class InviteAnswerOutcome extends Equatable {
   List<Object?> get props => [action, result, context, accepted, error];
 }
 
-/// The words for [outcome]: what was joined or declined, or why not.
+/// The words for [outcome]: what was joined or declined, or why not. [inList]
+/// is [inviteAnswerMessage]'s.
 String inviteAnswerOutcomeMessage(
   InvitesLocalizations l10n,
-  InviteAnswerOutcome outcome,
-) {
+  InviteAnswerOutcome outcome, {
+  bool inList = true,
+}) {
   switch (outcome.result) {
     case InviteAnswerResult.done:
       final name = inviteContextName(l10n, outcome.context);
@@ -55,6 +57,7 @@ String inviteAnswerOutcomeMessage(
         outcome.action,
         outcome.error ?? outcome,
         context: outcome.context,
+        inList: inList,
       );
   }
 }
