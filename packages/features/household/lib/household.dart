@@ -42,6 +42,8 @@ export 'src/members/leave_message.dart';
 export 'src/members/member_action_message.dart';
 export 'src/members/send_member_request.dart' show MemberRequestOutcome;
 export 'src/people/own_households_section.dart';
+export 'src/people/user_households_cubit.dart';
+export 'src/people/user_households_section.dart';
 export 'src/permissions/household_actions.dart';
 export 'src/pool/game_pool_filter_keys.dart';
 export 'src/pool/game_pool_filter_sheet.dart'
