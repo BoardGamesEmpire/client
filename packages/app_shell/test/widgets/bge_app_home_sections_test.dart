@@ -26,6 +26,7 @@ import 'package:logging/logging.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:models/domain.dart';
 import 'package:network_interface/network_interface.dart';
+import 'package:ui/ui.dart';
 
 import '../support/active_server_fakes.dart';
 import '../support/fake_platform_bootstrap.dart';
@@ -64,6 +65,10 @@ class _GamesRemote implements GamesRemoteDataSource {
   /// The order each list read asked for.
   final List<GameSort> sorts = [];
 
+  /// How many games each list read asked for, and each random one.
+  final List<int> pageLimits = [];
+  final List<int> randomSizes = [];
+
   int randomReads = 0;
 
   /// What a random read waits on, and what a list read does, so that a test
@@ -78,6 +83,7 @@ class _GamesRemote implements GamesRemoteDataSource {
     GameSort sort = GameSort.title,
   }) async {
     sorts.add(sort);
+    pageLimits.add(limit);
     await holdPage;
     return PaginatedResult(
       items: games,
@@ -96,6 +102,7 @@ class _GamesRemote implements GamesRemoteDataSource {
     int size = GamesRemoteDataSource.defaultSampleSize,
   }) async {
     randomReads++;
+    randomSizes.add(size);
     await holdRandom;
     return [
       for (final game in games) GameSummary(id: game.id, title: game.title),
@@ -121,11 +128,15 @@ class _Pool implements HouseholdRemoteDataSource {
   int gameCount;
   int reads = 0;
 
+  /// How many games each read asked for.
+  final List<int> sizes = [];
+
   @override
   Future<GamePoolSample> fetchGamePoolSample({
     int size = GamesRemoteDataSource.defaultSampleSize,
   }) async {
     reads++;
+    sizes.add(size);
     return (games: const <GameSummary>[], gameCount: gameCount);
   }
 
@@ -1948,6 +1959,78 @@ void main() {
       await tester.tap(find.byKey(HomeScreen.emptiedCustomizeKey));
       await tester.pumpAndSettle();
       expect(find.byType(HomeCustomizeScreen), findsOneWidget);
+    });
+
+    group("a shelf's count (#1480)", () {
+      testWidgets('saved while Home is up, it reads that shelf again and '
+          'leaves the other as it is', (tester) async {
+        final games = _GamesRemote([_game('a')]);
+        final pool = _Pool(gameCount: 3);
+        final layouts = _HomeLayouts();
+        await pumpHome(tester, games: games, pool: pool, homeLayouts: layouts);
+        State<StatefulWidget> newestShelf() => tester.state(
+          find.descendant(
+            of: find.byType(NewestGamesSection),
+            matching: find.byType(BgeShelf),
+          ),
+        );
+        final before = newestShelf();
+        expect(pool.sizes, [10]);
+        expect(games.pageLimits, [10]);
+
+        layouts.answer(
+          HomeLayout(const [
+            HomeLayoutEntry(newest),
+            HomeLayoutEntry(toPlay, settings: '{"count":5}'),
+          ]),
+        );
+        await tester.pumpAndSettle();
+
+        expect(pool.sizes, [10, 5]);
+        expect(games.randomSizes, [10, 5]);
+        expect(games.pageLimits, [10]);
+        expect(newestShelf(), same(before));
+      });
+
+      testWidgets('each shelf asks for its own', (tester) async {
+        final games = _GamesRemote([_game('a')]);
+        final pool = _Pool(gameCount: 3);
+        await pumpHome(
+          tester,
+          games: games,
+          pool: pool,
+          homeLayouts: _HomeLayouts(
+            HomeLayout(const [
+              HomeLayoutEntry(newest, settings: '{"count":20}'),
+              HomeLayoutEntry(toPlay, settings: '{"count":15}'),
+            ]),
+          ),
+        );
+
+        expect(games.pageLimits, [20]);
+        expect(pool.sizes, [15]);
+      });
+
+      testWidgets('one this version cannot offer is the default', (
+        tester,
+      ) async {
+        final games = _GamesRemote([_game('a')]);
+        final pool = _Pool(gameCount: 3);
+        await pumpHome(
+          tester,
+          games: games,
+          pool: pool,
+          homeLayouts: _HomeLayouts(
+            HomeLayout(const [
+              HomeLayoutEntry(newest, settings: '{"count":7}'),
+              HomeLayoutEntry(toPlay, settings: '{"count":7}'),
+            ]),
+          ),
+        );
+
+        expect(games.pageLimits, [10]);
+        expect(pool.sizes, [10]);
+      });
     });
 
     // A hydrate's watch is a single-subscription stream. A section hidden

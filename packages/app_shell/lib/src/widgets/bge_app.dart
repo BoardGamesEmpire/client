@@ -1433,8 +1433,9 @@ class _BgeAppState extends State<BgeApp> {
     final lease = _sessionLease(container);
     Widget Function()? upcomingEvents;
     Widget Function()? stats;
-    Widget Function({required bool canConnect})? newestGames;
-    Widget? somethingToPlay;
+    Widget Function({required bool canConnect, required int count})?
+    newestGames;
+    Widget Function({required int count})? somethingToPlay;
 
     /// [built], or what [build] makes while the session lasts.
     T? once<T>(T? built, T Function() build) =>
@@ -1460,11 +1461,11 @@ class _BgeAppState extends State<BgeApp> {
             HomeSectionIds.newestGames => (newestGames = once(
               newestGames,
               () => _buildNewestGames(container),
-            ))?.call(canConnect: canConnect),
-            HomeSectionIds.somethingToPlay => somethingToPlay = once(
+            ))?.call(canConnect: canConnect, count: _shelfCount(entry)),
+            HomeSectionIds.somethingToPlay => (somethingToPlay = once(
               somethingToPlay,
               () => _buildSomethingToPlay(container),
-            ),
+            ))?.call(count: _shelfCount(entry)),
             _ => null,
           } ??
           const SizedBox.shrink(),
@@ -1584,21 +1585,22 @@ class _BgeAppState extends State<BgeApp> {
   /// on the session's games cache: another user's session is a new row.
   /// `canConnect` offers the #617 card on a server with no games.
   ///
-  /// Resolves what the row reads now, and returns it for a `canConnect`. That
-  /// follows the session's access, so home builds the row again as the answer
-  /// changes, and by then the user scope may have popped (#456).
+  /// Resolves what the row reads now, and returns it for a `canConnect` and a
+  /// `count` (#1480). Those follow the session's access and the user's layout,
+  /// so home builds the row again as either changes, and by then the user
+  /// scope may have popped (#456).
   ///
   /// "See all" is a push, because the browse screen reads its sort once, when
   /// it mounts. A cover opens the game's quick look: see [_openQuickLook].
-  Widget Function({required bool canConnect}) _buildNewestGames(
-    DependencyContainer container,
-  ) {
+  Widget Function({required bool canConnect, required int count})
+  _buildNewestGames(DependencyContainer container) {
     final remote = container.get<GamesRemoteDataSource>();
     final cache = _gamesCache(container);
     final connectivity = _rootConnectivity();
     final openQuickLook = _openQuickLook(container);
-    return ({required canConnect}) => NewestGamesSection(
+    return ({required canConnect, required count}) => NewestGamesSection(
       key: ObjectKey(cache ?? remote),
+      count: count,
       remote: remote,
       cache: cache,
       connectivity: connectivity,
@@ -1619,22 +1621,36 @@ class _BgeAppState extends State<BgeApp> {
   /// user's session is a new row. Without one, on the session's games cache
   /// as [_buildNewestGames]'s is, and without that, on the remote.
   /// A cover opens the game's quick look: see [_openQuickLook].
-  Widget _buildSomethingToPlay(DependencyContainer container) {
+  ///
+  /// Resolves what the row reads now, and returns it for a `count`, for the
+  /// reason [_buildNewestGames] gives.
+  Widget Function({required int count}) _buildSomethingToPlay(
+    DependencyContainer container,
+  ) {
     final remote = container.get<GamesRemoteDataSource>();
     final collection = container.isRegistered<GameCollectionRepository>()
         ? container.get<GameCollectionRepository>()
         : null;
-    return SomethingToPlaySection(
-      key: ObjectKey(collection ?? _gamesCache(container) ?? remote),
+    final key = ObjectKey(collection ?? _gamesCache(container) ?? remote);
+    final pool = _householdRemote(container);
+    final connectivity = _rootConnectivity();
+    final openQuickLook = _openQuickLook(container);
+    return ({required count}) => SomethingToPlaySection(
+      key: key,
+      count: count,
       remote: remote,
-      pool: _householdRemote(container),
+      pool: pool,
       collection: collection,
       households: () => _eventHouseholds(container),
-      connectivity: _rootConnectivity(),
+      connectivity: connectivity,
       gone: _gamesFoundGone.stream,
-      onOpen: _openQuickLook(container),
+      onOpen: openQuickLook,
     );
   }
+
+  /// How many games the shelf [entry] places shows (#1480).
+  static int _shelfCount(HomeLayoutEntry entry) =>
+      HomeShelfSettings.parse(entry.settings).count;
 
   /// The #300 retry, for both household screens: the session-scoped
   /// [HouseholdRefresher] the hydrate installer registers, or null where

@@ -51,6 +51,7 @@ void main() {
     Stream<String>? gone,
     void Function(BuildContext context, GameQuickLookSeed seed)? onOpen,
     ThemeData? theme,
+    int count = HomeShelfSettings.defaultCount,
   }) => MaterialApp(
     navigatorKey: navigatorKey,
     theme: theme ?? BgeTheme.light(),
@@ -66,6 +67,7 @@ void main() {
             child: const Text('Before'),
           ),
           SomethingToPlaySection(
+            count: count,
             remote: remote,
             pool: pool,
             collection: collection,
@@ -124,6 +126,24 @@ void main() {
     });
     return found;
   }
+
+  testWidgets('a new count draws again for that many, and the same one '
+      'draws nothing (#1480)', (tester) async {
+    pool.onSample = (size) async =>
+        poolOf([for (var n = 0; n < size; n++) 'g-$n']);
+    await tester.pumpWidget(harness());
+    await tester.pumpAndSettle();
+    expect(pool.reads, [10]);
+
+    await tester.pumpWidget(harness());
+    await tester.pumpAndSettle();
+    expect(pool.reads, [10]);
+
+    await tester.pumpWidget(harness(count: 5));
+    await tester.pumpAndSettle();
+    expect(pool.reads, [10, 5]);
+    expect(find.byType(BgeCoverTile, skipOffstage: false), findsNWidgets(5));
+  });
 
   testWidgets('heading, covers, Reshuffle', (tester) async {
     final handle = tester.ensureSemantics();

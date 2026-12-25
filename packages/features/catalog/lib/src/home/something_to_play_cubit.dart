@@ -75,7 +75,7 @@ final class SomethingToPlayReady extends SomethingToPlayState {
 ///
 /// A sample of the pool the caller's households share, merged with the caller's
 /// own games from the local cache, one row per game, shuffled, and cut to
-/// [shelfSize]. With nothing from either, the server's random games. The
+/// [count]. With nothing from either, the server's random games. The
 /// sampled rows stop here: nothing is written to any cache.
 ///
 /// A failed pool read leaves the caller's own games, with no error. With
@@ -129,6 +129,7 @@ class SomethingToPlayCubit extends Cubit<SomethingToPlayState> {
   /// Starts the first draw: at once with no [collection], or when it answers.
   SomethingToPlayCubit({
     required this._remote,
+    this.count = HomeShelfSettings.defaultCount,
     this._pool,
     GameCollectionRepository? collection,
     Stream<List<Household>>? households,
@@ -170,7 +171,7 @@ class SomethingToPlayCubit extends Cubit<SomethingToPlayState> {
   }
 
   /// How many games the row asks each source for, and shows.
-  static const int shelfSize = 10;
+  final int count;
 
   final GamesRemoteDataSource _remote;
   final HouseholdRemoteDataSource? _pool;
@@ -281,10 +282,7 @@ class SomethingToPlayCubit extends Cubit<SomethingToPlayState> {
     if (pool == null) return (sample: null, incomplete: false);
     if (offline) return (sample: null, incomplete: true);
     try {
-      // The argument must follow the constant the surrounding arithmetic
-      // also uses.
-      // ignore: avoid_redundant_argument_values
-      final sample = await pool.fetchGamePoolSample(size: shelfSize);
+      final sample = await pool.fetchGamePoolSample(size: count);
       return (sample: sample, incomplete: false);
     } on Object catch (error, stackTrace) {
       _logger.warn(
@@ -300,10 +298,7 @@ class SomethingToPlayCubit extends Cubit<SomethingToPlayState> {
   /// reconnecting could bring them.
   Future<({List<GameSummary>? games, bool incomplete})> _readRandom() async {
     try {
-      // The argument must follow the constant the surrounding arithmetic
-      // also uses.
-      // ignore: avoid_redundant_argument_values
-      final games = await _remote.fetchRandom(size: shelfSize);
+      final games = await _remote.fetchRandom(size: count);
       return (games: games, incomplete: false);
     } on Object catch (error, stackTrace) {
       _logger.warn(
@@ -355,7 +350,7 @@ class SomethingToPlayCubit extends Cubit<SomethingToPlayState> {
       games.isEmpty
           ? const SomethingToPlayNothing()
           : SomethingToPlayReady(
-              games: games.take(shelfSize).toList(),
+              games: games.take(count).toList(),
               draw: ++_draws,
             ),
     );

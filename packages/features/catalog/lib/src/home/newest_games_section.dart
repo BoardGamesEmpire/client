@@ -8,6 +8,7 @@ import 'package:game_catalog/src/quick_look/game_quick_look_seed.dart';
 import 'package:game_catalog/src/widgets/catalog_facts.dart';
 import 'package:interfaces/repositories.dart';
 import 'package:interfaces/services.dart';
+import 'package:models/domain.dart';
 import 'package:network_interface/network_interface.dart';
 import 'package:ui/ui.dart';
 import 'package:ui_tokens/ui_tokens.dart';
@@ -60,8 +61,9 @@ import 'package:ui_tokens/ui_tokens.dart';
 /// and a live region beside it says so, so that a press has a result: see
 /// [NewestGamesCubit.retry].
 ///
-/// The cubit lives as long as the section, is created when it is, and reads
-/// when the section is uncovered, as the other readers of the server do.
+/// The cubit is created with the section, and lives as long as it does with
+/// one [count]. It reads when the section is uncovered, as the other readers
+/// of the server do.
 class NewestGamesSection extends StatelessWidget {
   const NewestGamesSection({
     required this.remote,
@@ -70,6 +72,7 @@ class NewestGamesSection extends StatelessWidget {
     this.connectivity,
     this.gone,
     this.onOpen,
+    this.count = HomeShelfSettings.defaultCount,
     this.onConnectDataGateway,
     super.key,
   });
@@ -124,12 +127,18 @@ class NewestGamesSection extends StatelessWidget {
   /// the plain message to a server with no games.
   final void Function(BuildContext context)? onConnectDataGateway;
 
+  /// How many games the row shows (#1480). A new count is a new cubit, which
+  /// reads at once.
+  final int count;
+
   @override
   Widget build(BuildContext context) {
     return BlocProvider<NewestGamesCubit>(
+      key: ValueKey(count),
       // Not lazy, so that the first read doesn't wait on a first reader.
       lazy: false,
       create: (_) => NewestGamesCubit(
+        count: count,
         remote: remote,
         cache: cache,
         connectivity: connectivity,

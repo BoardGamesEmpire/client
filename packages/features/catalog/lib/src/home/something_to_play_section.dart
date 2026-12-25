@@ -42,12 +42,16 @@ import 'package:ui/ui.dart';
 /// user has none of their own. That takes the button down with it, and its
 /// focus falls back to the route, whose first control is the next Tab's stop.
 ///
-/// The cubit lives as long as the section and is created when it is. When the
-/// section is uncovered it draws again only if there is nothing up, as the
-/// server may have been filled meanwhile, or the first draw may have failed
-/// with nothing else to try it again. With rows up it doesn't, so that the pick
-/// stays as the user left it. With none up, nothing can change under them: see
-/// [SomethingToPlayCubit.drawIfNothing].
+/// The cubit is created with the section, and lives as long as it does with
+/// one [count]. When the section is uncovered it draws again only if there is
+/// nothing up, as the server may have been filled meanwhile, or the first
+/// draw may have failed with nothing else to try it again. With rows up it
+/// doesn't, so that the pick stays as the user left it. With none up, nothing
+/// can change under them: see [SomethingToPlayCubit.drawIfNothing].
+///
+/// A new [count] starts over with no rows to keep. So for a user with no games
+/// of their own who changes it while offline, the section draws nothing until
+/// the connection returns.
 class SomethingToPlaySection extends StatelessWidget {
   const SomethingToPlaySection({
     required this.remote,
@@ -57,6 +61,7 @@ class SomethingToPlaySection extends StatelessWidget {
     this.connectivity,
     this.gone,
     this.onOpen,
+    this.count = HomeShelfSettings.defaultCount,
     super.key,
   });
 
@@ -99,12 +104,18 @@ class SomethingToPlaySection extends StatelessWidget {
   /// it (#707), or null where there is nowhere to open it.
   final void Function(BuildContext context, GameQuickLookSeed seed)? onOpen;
 
+  /// How many games the row shows (#1480). A new count is a new cubit, which
+  /// draws at once.
+  final int count;
+
   @override
   Widget build(BuildContext context) {
     return BlocProvider<SomethingToPlayCubit>(
+      key: ValueKey(count),
       // Not lazy, so that the first draw doesn't wait on a first reader.
       lazy: false,
       create: (_) => SomethingToPlayCubit(
+        count: count,
         remote: remote,
         pool: pool,
         collection: collection,

@@ -56,6 +56,7 @@ void main() {
     void Function(BuildContext context)? onConnectDataGateway,
     Widget? above,
     ThemeData? theme,
+    int count = HomeShelfSettings.defaultCount,
   }) => MaterialApp(
     navigatorKey: navigatorKey,
     theme: theme ?? BgeTheme.light(),
@@ -67,6 +68,7 @@ void main() {
         children: [
           ?above,
           NewestGamesSection(
+            count: count,
             remote: source ?? remote,
             cache: cache,
             connectivity: connectivity,
@@ -101,6 +103,76 @@ void main() {
     );
     await tester.pumpAndSettle();
   }
+
+  testWidgets('a new count reads again for that many, and the same one '
+      'reads nothing (#1480)', (tester) async {
+    remote.onFetchPage = (_, limit) async => pageOf(_newest(limit));
+    await tester.pumpWidget(harness());
+    await tester.pumpAndSettle();
+    expect(remote.calls, ['fetchPage(1, 10, newest)']);
+
+    await tester.pumpWidget(harness());
+    await tester.pumpAndSettle();
+    expect(remote.calls, hasLength(1));
+
+    await tester.pumpWidget(harness(count: 5));
+    await tester.pumpAndSettle();
+    expect(remote.calls, [
+      'fetchPage(1, 10, newest)',
+      'fetchPage(1, 5, newest)',
+    ]);
+    expect(find.byType(BgeCoverTile, skipOffstage: false), findsNWidgets(5));
+  });
+
+  // Each count has a cubit of its own, so the row's spinner is a new one.
+  testWidgets('a count changed while it reads leaves its spinner the one '
+      'announced (#1410, #1480)', (tester) async {
+    final handle = tester.ensureSemantics();
+    remote
+      ..onFetchPage = ((_, _) => Completer<PaginatedResult<Game>>().future)
+      ..onFetchRandom = (_) => Completer<List<GameSummary>>().future;
+    Widget home(int count) => MaterialApp(
+      localizationsDelegates: GameCatalogLocalizations.localizationsDelegates,
+      supportedLocales: GameCatalogLocalizations.supportedLocales,
+      home: Scaffold(
+        body: ShelfLoadingScope(
+          child: Column(
+            children: [
+              NewestGamesSection(
+                count: count,
+                remote: remote,
+                onSeeAll: (_) {},
+              ),
+              SomethingToPlaySection(remote: remote),
+            ],
+          ),
+        ),
+      ),
+    );
+    bool isLive(Key spinner) => tester
+        .getSemantics(
+          find.descendant(
+            of: find.byKey(spinner),
+            matching: find.byType(CircularProgressIndicator),
+          ),
+        )
+        .getSemanticsData()
+        .flagsCollection
+        .isLiveRegion;
+
+    await tester.pumpWidget(home(10));
+    await tester.pump();
+    expect(isLive(NewestGamesSection.loadingKey), isTrue);
+    expect(isLive(SomethingToPlaySection.loadingKey), isFalse);
+
+    await tester.pumpWidget(home(5));
+    await tester.pump();
+
+    expect(remote.calls, contains('fetchPage(1, 5, newest)'));
+    expect(isLive(NewestGamesSection.loadingKey), isTrue);
+    expect(isLive(SomethingToPlaySection.loadingKey), isFalse);
+    handle.dispose();
+  });
 
   testWidgets('shows the heading, the covers in order, and See all', (
     tester,

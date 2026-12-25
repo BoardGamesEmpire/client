@@ -36,8 +36,10 @@ void main() {
     GameCollectionRepository? collection,
     Stream<List<Household>>? households,
     Stream<String>? gone,
+    int count = HomeShelfSettings.defaultCount,
   }) {
     final made = SomethingToPlayCubit(
+      count: count,
       remote: remote,
       pool: pool,
       collection: collection,
@@ -311,8 +313,31 @@ void main() {
 
       final made = await drawn();
 
-      expect(ids(made), hasLength(SomethingToPlayCubit.shelfSize));
+      expect(ids(made), hasLength(HomeShelfSettings.defaultCount));
     });
+
+    for (final count in [5, 15, 20]) {
+      test('asked for $count: each source is asked for that many, and no more '
+          'are shown (#1480)', () async {
+        remote.onFetchRandom = (_) async => [
+          for (var n = 0; n < 30; n++) summary('r-$n'),
+        ];
+
+        final fromRandom = cubit(pool: pool, count: count);
+        await pumpEventQueue();
+
+        expect(pool.reads, [count]);
+        expect(remote.calls, ['fetchRandom($count)']);
+        expect(ids(fromRandom), hasLength(count));
+
+        pool.onSample = (_) async =>
+            poolOf([for (var n = 0; n < 30; n++) 'p-$n']);
+        final fromPool = cubit(pool: pool, count: count);
+        await pumpEventQueue();
+
+        expect(ids(fromPool), hasLength(count));
+      });
+    }
 
     test('the first draw is draw 1', () async {
       final made = await drawn(items: [ownItem('o-1')]);
