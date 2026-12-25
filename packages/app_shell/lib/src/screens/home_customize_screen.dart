@@ -579,8 +579,8 @@ class _HomeCustomizeScreenState extends State<HomeCustomizeScreen> {
       offset += entries.length;
       return [
         SliverToBoxAdapter(child: _GroupHeading(heading)),
-        _EagerRows(
-          start: start,
+        BgeShortSliverList(
+          firstIndex: start,
           rows: [
             for (final entry in entries)
               (HomeCustomizeScreen.rowKey(entry.id), row(entry, buttons)),
@@ -727,33 +727,6 @@ class _Header extends StatelessWidget {
       ],
     );
   }
-}
-
-/// A group's rows, every one built at once, where a sliver list builds
-/// them as they scroll near the view. Focus handed to a row far off screen,
-/// as Add's to its row's Hide, lands only on a row that is built, and there
-/// are at most a few dozen.
-///
-/// What `BgeKeyedSliverList` gives a list, kept: each row is keyed by its
-/// section, so it keeps its state as rows above it come and go (#549), and
-/// each is an item of the page's list, counted on from the groups above it
-/// ([start]), so a screen reader says "3 of 9".
-class _EagerRows extends StatelessWidget {
-  const _EagerRows({required this.start, required this.rows});
-
-  final int start;
-  final List<(Key, Widget)> rows;
-
-  @override
-  Widget build(BuildContext context) => SliverToBoxAdapter(
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        for (final (index, (key, row)) in rows.indexed)
-          IndexedSemantics(key: key, index: start + index, child: row),
-      ],
-    ),
-  );
 }
 
 class _GroupHeading extends StatelessWidget {

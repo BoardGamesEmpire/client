@@ -116,9 +116,9 @@
 /// they take from `BgeTokens.contentMaxWidth`.
 ///
 /// New widgets belong here once a second call site wants them — not in
-/// anticipation of one. Four exceptions, each by decision and told below:
-/// `showBgePopup`, `BgeSearchField`, `BgeSyncStatusRelayScope` and
-/// `BgeDangerZone`.
+/// anticipation of one. Five exceptions, each by decision and told below:
+/// `showBgePopup`, `BgeSearchField`, `BgeSyncStatusRelayScope`,
+/// `BgeDangerZone` and `BgeShortSliverList`.
 /// `showBgePopup` came here with one call site, the game quick look, because
 /// #707 placed the sheet-or-dialog launcher in this package for #709's
 /// picker to open the same way. That picker, the collection entry picker, is
@@ -165,6 +165,10 @@
 /// screen, by that issue's decision: it is the shared section that every
 /// settings screen's destructive actions go in, last on the page, so each
 /// screen that gains one outlines and heads it the same way.
+/// `BgeShortSliverList` came out of the Customize home page screen with
+/// #1381, for that one call site, by that issue's decision: the style guide
+/// allows a list whose rows are all built only through it, so that the next
+/// screen with a handful of rows to move doesn't write its own.
 /// `BgeTitleLink` came out of the catalog's quick look with #1279, for its
 /// second call site: the event game quick look, whose title opens the
 /// game's page in place of a View game button, as Home's does (#798).
@@ -228,6 +232,7 @@ export 'src/layout/bge_page.dart';
 export 'src/layout/bge_pinned_footer.dart';
 export 'src/layout/bge_row_expansions.dart';
 export 'src/layout/bge_shelf.dart';
+export 'src/layout/bge_short_sliver_list.dart';
 export 'src/layout/bge_unfolding_cover_grid.dart';
 export 'src/popups/bge_dialog.dart';
 export 'src/popups/bge_popup.dart';
