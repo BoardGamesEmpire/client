@@ -43,6 +43,17 @@ void main() {
     }
   }
 
+  const refusal = SyncRefusal(
+    status: 402,
+    code: 'QUOTA_EXCEEDED',
+    quota: QuotaRefusal(
+      resource: 'event_invite_daily_count',
+      scope: 'User',
+      limit: 3,
+    ),
+    inviteeId: 'user-2',
+  );
+
   Future<SyncQueueEntry?> read(String id) async {
     for (final entry in await repo.getAllEntries()) {
       if (entry.id == id) return entry;
@@ -89,6 +100,67 @@ void main() {
       await repo.onDispose();
 
       await expectLater(done.timeout(const Duration(seconds: 5)), completes);
+    });
+  });
+
+  group('the reason a change was refused (#1498)', () {
+    Future<SyncQueueEntry> parked() async {
+      final entry = await enqueueAdd('a');
+      await repo.park(entry.id, error: 'rejected: 402', refusal: refusal);
+      return entry;
+    }
+
+    test('is kept with a parked entry', () async {
+      final entry = await parked();
+
+      expect((await repo.getEntry(entry.id))!.refusal, refusal);
+      expect((await repo.watchStuckEntries().first).single.refusal, refusal);
+    });
+
+    test('is cleared by a park that gives none', () async {
+      final entry = await parked();
+
+      await repo.park(entry.id, error: 'rejected: 400');
+
+      expect((await repo.getEntry(entry.id))!.refusal, isNull);
+    });
+
+    test('is cleared by a retry', () async {
+      final entry = await parked();
+
+      expect(await repo.retry(entry.id), isTrue);
+
+      expect((await repo.getEntry(entry.id))!.refusal, isNull);
+    });
+
+    test('is left alone by a failed attempt', () async {
+      final entry = await parked();
+
+      await repo.markFailed(entry.id, error: 'timeout');
+
+      expect((await repo.getEntry(entry.id))!.refusal, refusal);
+    });
+
+    test('is not written to a completed entry', () async {
+      final entry = await enqueueAdd('a');
+      await repo.markCompleted(entry.id);
+
+      await repo.park(entry.id, error: 'rejected: 402', refusal: refusal);
+
+      expect((await repo.getEntry(entry.id))!.refusal, isNull);
+    });
+
+    test('that is damaged leaves the change listed, with no reason', () async {
+      final entry = await parked();
+      await db.customStatement(
+        'UPDATE sync_queue SET refusal = ? WHERE id = ?',
+        ['garbage', entry.id],
+      );
+
+      final stuck = (await repo.watchStuckEntries().first).single;
+      expect(stuck.id, entry.id);
+      expect(stuck.refusal, isNull);
+      expect(await repo.retry(entry.id), isTrue);
     });
   });
 

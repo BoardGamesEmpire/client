@@ -33,6 +33,7 @@ import 'generated/schema_v28.dart' as v28;
 import 'generated/schema_v29.dart' as v29;
 import 'generated/schema_v3.dart' as v3;
 import 'generated/schema_v30.dart' as v30;
+import 'generated/schema_v31.dart' as v31;
 import 'generated/schema_v4.dart' as v4;
 import 'generated/schema_v5.dart' as v5;
 import 'generated/schema_v6.dart' as v6;
@@ -2817,6 +2818,48 @@ void main() {
             occurrencePoliciesRead: 1,
             createdAt: '2024-01-15T10:30:00.000Z',
             updatedAt: '2024-01-16T10:30:00.000Z',
+          ),
+        ]);
+      },
+    );
+  });
+
+  // Data-integrity coverage for v30 → v31 (#1498): the step adds
+  // `sync_queue.refusal`, with no default. A change parked before it keeps
+  // what it held and has no reason.
+  test('v30 to v31 keeps the queued changes, with no reason', () async {
+    await verifier.testWithDataIntegrity(
+      oldVersion: 30,
+      newVersion: 31,
+      createOld: v30.DatabaseAtV30.new,
+      createNew: v31.DatabaseAtV31.new,
+      openTestedDatabase: ServerDatabase.new,
+      createItems: (batch, oldDb) {
+        batch.insert(
+          oldDb.syncQueue,
+          const v30.SyncQueueData(
+            id: 'q_v30_1',
+            userId: 'user_v30_1',
+            payload: '{"type":"create_household"}',
+            status: 'failed',
+            retryCount: 5,
+            lastError: 'rejected: 402',
+            createdAt: '2024-01-15T10:30:00.000Z',
+            lastAttemptAt: '2024-01-16T10:30:00.000Z',
+          ),
+        );
+      },
+      validateItems: (newDb) async {
+        expect(await newDb.select(newDb.syncQueue).get(), const [
+          v31.SyncQueueData(
+            id: 'q_v30_1',
+            userId: 'user_v30_1',
+            payload: '{"type":"create_household"}',
+            status: 'failed',
+            retryCount: 5,
+            lastError: 'rejected: 402',
+            createdAt: '2024-01-15T10:30:00.000Z',
+            lastAttemptAt: '2024-01-16T10:30:00.000Z',
           ),
         ]);
       },

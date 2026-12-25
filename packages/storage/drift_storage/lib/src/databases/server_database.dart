@@ -65,7 +65,7 @@ part 'server_database.g.dart';
 ///
 /// ## Migrations
 ///
-/// `schemaVersion` is **30**.
+/// `schemaVersion` is **31**.
 ///
 /// - **v1 → v2 (#39):** adds `households.is_dirty` and
 ///   `households.is_local_only`, the optimistic-write flags the household
@@ -256,6 +256,10 @@ part 'server_database.g.dart';
 ///   calls with no default, so no table is rebuilt. Nothing is backfilled: a
 ///   policy cached before it holds none until a read writes what the server
 ///   sends.
+/// - **v30 → v31 (#1498):** adds `sync_queue.refusal`, why the server refused
+///   a parked change: an encoded `SyncRefusal`. One nullable `addColumn`, so
+///   no table is rebuilt. Nothing is backfilled: no earlier version kept a
+///   reason, so a change parked before it has none.
 ///
 /// The [migration] strategy is built by `bgeMigrationStrategy()` (see
 /// `migration_policy.dart`), which refuses schema *downgrades* by throwing a
@@ -273,7 +277,7 @@ part 'server_database.g.dart';
 /// closure below for the generated `stepByStep(...)` dispatcher. Either
 /// way, the committed schema snapshot must be refreshed:
 /// `melos run schema:dump` writes
-/// `drift_schemas/server/drift_schema_v30.json`, and
+/// `drift_schemas/server/drift_schema_v31.json`, and
 /// `melos run schema:migrations` regenerates `server_database.steps.dart`
 /// plus the `test/drift/` scaffold; the CI schema freshness job
 /// byte-compares the snapshot against a fresh dump.
@@ -329,7 +333,7 @@ class ServerDatabase extends _$ServerDatabase {
   // `web_storage` (#288).
 
   @override
-  int get schemaVersion => 30;
+  int get schemaVersion => 31;
 
   @override
   MigrationStrategy get migration => bgeMigrationStrategy(
@@ -362,6 +366,10 @@ class ServerDatabase extends _$ServerDatabase {
         // deferred).
         await m.deleteTable('sync_queue');
         await m.createTable(syncQueueTable);
+        // The live table has the column v31 adds (#1498), and adding it
+        // again would fail, so it goes here and v31 puts it back. Dropped in
+        // place from a table that is empty.
+        await m.dropColumn(syncQueueTable, 'refusal');
         await m.createIndex(syncQueueUserStatusIdx);
       }
       if (from < 4 && to >= 4) {
@@ -766,6 +774,14 @@ class ServerDatabase extends _$ServerDatabase {
           eventPoliciesTable,
           eventPoliciesTable.chatSpectatorsMayPost,
         );
+      }
+      if (from < 31 && to >= 31) {
+        // v30 → v31 (#1498): why the server refused a parked change. One
+        // nullable column: ALTER TABLE ADD COLUMN adds it in place and every
+        // queued change reads with no reason, so no FK-off wrapper is needed
+        // (#54 stays deferred). v2 → v3 creates `sync_queue` from the live
+        // table and drops it again.
+        await m.addColumn(syncQueueTable, syncQueueTable.refusal);
       }
     },
   );

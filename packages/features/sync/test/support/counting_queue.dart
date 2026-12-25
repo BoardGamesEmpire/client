@@ -61,8 +61,8 @@ class CountingQueue implements SyncQueueRepository {
       _inner.markFailed(id, error: error);
 
   @override
-  Future<void> park(String id, {required String error}) =>
-      _inner.park(id, error: error);
+  Future<void> park(String id, {required String error, SyncRefusal? refusal}) =>
+      _inner.park(id, error: error, refusal: refusal);
 
   @override
   Future<int> purgeCompleted({Duration olderThan = Duration.zero}) =>
