@@ -6,6 +6,7 @@ import 'package:models/domain.dart';
 import 'package:observability/observability.dart';
 
 import 'package:sync_queue/src/recovery/stuck_sync_op.dart';
+import 'package:sync_queue/src/recovery/stuck_sync_reason.dart';
 
 /// Lists the session's stuck ops, and retries or discards one by hand
 /// (#190).
@@ -198,42 +199,50 @@ class SyncRecovery {
     } on Object {
       return StuckSyncOp(entryId: entry.id, kind: StuckSyncOpKind.unreadable);
     }
+    final reason = _reasonOf(entry.refusal, op);
     return switch (op) {
       CreateHouseholdOperation(:final name) => StuckSyncOp(
         entryId: entry.id,
         kind: StuckSyncOpKind.createHousehold,
         subject: name,
+        reason: reason,
       ),
       CreateEventOperation(:final draft) => StuckSyncOp(
         entryId: entry.id,
         kind: StuckSyncOpKind.createEvent,
         subject: draft.title,
+        reason: reason,
       ),
       AddToCollectionOperation(:final localId) => StuckSyncOp(
         entryId: entry.id,
         kind: StuckSyncOpKind.addToCollection,
         subject: await _titleOf(localId),
+        reason: reason,
       ),
       UpdateCollectionOperation(:final collectionId) => StuckSyncOp(
         entryId: entry.id,
         kind: StuckSyncOpKind.updateCollection,
         subject: await _titleOf(collectionId),
+        reason: reason,
       ),
       RemoveFromCollectionOperation(:final collectionId) => StuckSyncOp(
         entryId: entry.id,
         kind: StuckSyncOpKind.removeFromCollection,
         subject: await _titleOf(collectionId),
+        reason: reason,
       ),
       AddCopyOperation(:final collectionId, :final draft) => StuckSyncOp(
         entryId: entry.id,
         kind: StuckSyncOpKind.addCopy,
         subject: await _titleOf(collectionId),
         detail: _detailOf(draft),
+        reason: reason,
       ),
       RemoveCopyOperation(:final collectionId) => StuckSyncOp(
         entryId: entry.id,
         kind: StuckSyncOpKind.removeCopy,
         subject: await _titleOf(collectionId),
+        reason: reason,
       ),
       SetCollectionSharingOperation(
         :final householdId,
@@ -244,6 +253,7 @@ class SyncRecovery {
           kind: StuckSyncOpKind.setCollectionSharing,
           household: await _householdNameOf(householdId),
           collectionSharing: collectionSharing,
+          reason: reason,
         ),
       // The reason is the member's own note, and goes nowhere from here.
       ExcludeGameOperation(
@@ -257,6 +267,7 @@ class SyncRecovery {
           subject: await _titleOf(collectionEntryId),
           household: await _householdNameOf(householdId),
           changesReason: sendsReason,
+          reason: reason,
         ),
       RestoreExcludedGameOperation(
         :final householdId,
@@ -267,8 +278,28 @@ class SyncRecovery {
           kind: StuckSyncOpKind.restoreExcludedGame,
           subject: await _titleOf(collectionEntryId),
           household: await _householdNameOf(householdId),
+          reason: reason,
         ),
     };
+  }
+
+  /// What [refusal] of [op] comes to: the first of a limit, a named invitee,
+  /// an event create's 403 or 404 and any other refusal. Null with none on
+  /// record.
+  static StuckSyncReason? _reasonOf(SyncRefusal? refusal, SyncOperation op) {
+    if (refusal == null) return null;
+    if (refusal.quota case final quota?) return StuckByLimit(quota);
+    final draft = op is CreateEventOperation ? op.draft : null;
+    if (refusal.inviteeId case final id?) {
+      return StuckByInvitee(draft?.inviteeNames[id]);
+    }
+    if (draft != null && (refusal.status == 403 || refusal.status == 404)) {
+      return StuckEventRefused(
+        invited: draft.inviteUserIds.isNotEmpty,
+        inHousehold: draft.householdId != null,
+      );
+    }
+    return const StuckRefused();
   }
 
   /// The household's name, or null if it can't be read: the op is still

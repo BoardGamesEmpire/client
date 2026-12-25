@@ -107,6 +107,145 @@ void main() {
     return entry.id;
   }
 
+  group('why a change was refused (#1498)', () {
+    const limit = QuotaRefusal(
+      resource: QuotaRefusal.eventInvites,
+      scope: QuotaRefusal.scopeUser,
+      limit: 3,
+    );
+
+    /// The reason listed for an event create of [draft] parked with
+    /// [refusal].
+    Future<StuckSyncReason?> reasonFor(
+      SyncRefusal? refusal, {
+      EventDraft? draft,
+    }) async {
+      final created = await h.events.create(draft ?? eventDraft());
+      await h.queue.park(
+        created.syncQueueId,
+        error: 'rejected',
+        refusal: refusal,
+      );
+      return (await recovery().watch().first).single.reason;
+    }
+
+    EventDraft invited({String? householdId}) => eventDraft().copyWith(
+      householdId: householdId,
+      inviteUserIds: const ['user-b'],
+      inviteeNames: const {'user-b': 'Bea'},
+    );
+
+    test('a limit is the reason, whatever else the refusal names', () async {
+      expect(
+        await reasonFor(
+          const SyncRefusal(
+            status: 402,
+            code: 'QUOTA_EXCEEDED',
+            quota: limit,
+            inviteeId: 'user-b',
+          ),
+          draft: invited(),
+        ),
+        const StuckByLimit(limit),
+      );
+    });
+
+    test('a limit that named nothing is still one', () async {
+      expect(
+        await reasonFor(
+          const SyncRefusal(
+            status: 402,
+            code: 'QUOTA_EXCEEDED',
+            quota: QuotaRefusal(),
+          ),
+        ),
+        const StuckByLimit(QuotaRefusal()),
+      );
+    });
+
+    test('a named invitee goes by the name queued with the event', () async {
+      final reason = await reasonFor(
+        const SyncRefusal(status: 404, inviteeId: 'user-b'),
+        draft: invited(householdId: 'hh-1'),
+      );
+
+      expect(reason, const StuckByInvitee('Bea'));
+      expect('$reason', isNot(contains('Bea')));
+    });
+
+    test('a named invitee with no queued name has none', () async {
+      expect(
+        await reasonFor(
+          const SyncRefusal(status: 404, inviteeId: 'user-b'),
+          draft: eventDraft().copyWith(inviteUserIds: const ['user-b']),
+        ),
+        const StuckByInvitee(null),
+      );
+    });
+
+    for (final status in [403, 404]) {
+      test(
+        "an event create's $status says who was invited and where",
+        () async {
+          expect(
+            await reasonFor(
+              SyncRefusal(status: status),
+              draft: invited(householdId: 'hh-1'),
+            ),
+            const StuckEventRefused(invited: true, inHousehold: true),
+          );
+        },
+      );
+    }
+
+    test("an event create's 403 with no one invited", () async {
+      expect(
+        await reasonFor(const SyncRefusal(status: 403)),
+        const StuckEventRefused(invited: false, inHousehold: false),
+      );
+    });
+
+    test('any other refusal of an event create is only a refusal', () async {
+      expect(
+        await reasonFor(const SyncRefusal(status: 400), draft: invited()),
+        const StuckRefused(),
+      );
+    });
+
+    test("another change's 403 is only a refusal", () async {
+      final create = await h.queuedCreate(name: 'Smiths');
+      await h.queue.park(
+        create.id,
+        error: 'rejected',
+        refusal: const SyncRefusal(status: 403),
+      );
+
+      expect(
+        (await recovery().watch().first).single.reason,
+        const StuckRefused(),
+      );
+    });
+
+    test('a change parked with no refusal has no reason', () async {
+      expect(await reasonFor(null), isNull);
+    });
+
+    test('a change the server refused just now says why', () async {
+      final created = await h.events.create(invited());
+      h.eventRemote.respond = (_) => throw const EventCreateRefusedException(
+        'rejected: 404',
+        statusCode: 404,
+        apiMessage: 'No user has the id user-b',
+      );
+      await h.sender.deliverEntry(await h.entry(created.syncQueueId));
+
+      expect(
+        (await recovery().watch().first).single.reason,
+        const StuckByInvitee('Bea'),
+      );
+    });
+  });
+
   group('watch', () {
     test('lists stuck ops in queue order, each with what it names', () async {
       final create = await h.queuedCreate(name: 'Smiths');
@@ -410,12 +549,14 @@ void main() {
             kind: StuckSyncOpKind.setCollectionSharing,
             household: 'Household $kHouseholdId',
             collectionSharing: false,
+            reason: const StuckRefused(),
           ),
           StuckSyncOp(
             entryId: on.syncQueueId,
             kind: StuckSyncOpKind.setCollectionSharing,
             household: 'Household $kHouseholdId',
             collectionSharing: true,
+            reason: const StuckRefused(),
           ),
         ]);
       });
@@ -445,6 +586,7 @@ void main() {
             kind: StuckSyncOpKind.excludeGame,
             subject: 'Brass',
             household: 'Household $kHouseholdId',
+            reason: const StuckRefused(),
           ),
           StuckSyncOp(
             entryId: reason.syncQueueId,
@@ -452,12 +594,14 @@ void main() {
             subject: 'Brass',
             household: 'Household $kHouseholdId',
             changesReason: true,
+            reason: const StuckRefused(),
           ),
           StuckSyncOp(
             entryId: restore.syncQueueId,
             kind: StuckSyncOpKind.restoreExcludedGame,
             subject: 'Brass',
             household: 'Household $kHouseholdId',
+            reason: const StuckRefused(),
           ),
         ]);
         expect(stuck.map((op) => op.detail), everyElement(isNull));

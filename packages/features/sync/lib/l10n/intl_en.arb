@@ -6,7 +6,7 @@
   },
   "syncStuckIntro": "These changes didn't reach the server, and won't be sent again on their own. Try one again, or discard it to undo it on this device.",
   "@syncStuckIntro": {
-    "description": "Explanation at the top of the stuck-changes screen (#190). Covers both causes, a refusal and running out of attempts, without naming either: the app can't tell them apart. Must not blame the user or say anything was lost."
+    "description": "Explanation at the top of the stuck-changes screen (#190). Covers both causes, a refusal and running out of attempts, without naming either: a change the server refused says why on its own row. Must not blame the user or say anything was lost."
   },
   "syncStuckEmpty": "There's nothing here to retry or discard.",
   "@syncStuckEmpty": {
@@ -19,6 +19,51 @@
   "syncStuckError": "Couldn't read the changes waiting to sync.",
   "@syncStuckError": {
     "description": "Shown on the stuck-changes screen when its list can't be read (#190). Names no cause."
+  },
+  "syncStuckReasonInviteLimit": "You can't send that many event invites for now: your limit is {limit}.",
+  "@syncStuckReasonInviteLimit": {
+    "description": "Under a stuck event creation's status: the server refused it because it would send more event invites than the user may for now (#1498). {limit} is how many they may. Names no period: the app doesn't know when the limit frees up.",
+    "placeholders": {
+      "limit": {
+        "type": "int",
+        "format": "decimalPattern",
+        "example": "50"
+      }
+    }
+  },
+  "syncStuckReasonLimit": "A limit on the server was reached.",
+  "@syncStuckReasonLimit": {
+    "description": "Under a stuck change's status: the server refused it because of a limit the app can't name (#1498). Names no period."
+  },
+  "syncStuckReasonInvitee": "{name} can't be invited.",
+  "@syncStuckReasonInvitee": {
+    "description": "Under a stuck event creation's status: the server refused it because of one person invited (#590). {name} is that person's name.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "Bea"
+      }
+    }
+  },
+  "syncStuckReasonInviteeUnnamed": "Someone you invited can't be invited.",
+  "@syncStuckReasonInviteeUnnamed": {
+    "description": "As syncStuckReasonInvitee, when the person's name isn't known on this device."
+  },
+  "syncStuckReasonInvited": "Someone you invited may not accept invites from you.",
+  "@syncStuckReasonInvited": {
+    "description": "Under a stuck event creation's status: the server refused it without saying why, and it invited people, the likeliest cause (#1498)."
+  },
+  "syncStuckReasonHousehold": "You may no longer be allowed to create events in its household.",
+  "@syncStuckReasonHousehold": {
+    "description": "Under a stuck event creation's status: the server refused it without saying why, and it was in a household and invited no one (#1498). 'Its' is the event."
+  },
+  "syncStuckReasonInvitedOrHousehold": "Someone you invited may not accept invites from you, or you may no longer be allowed to create events in its household.",
+  "@syncStuckReasonInvitedOrHousehold": {
+    "description": "Under a stuck event creation's status: the server refused it without saying why, and it both invited people and was in a household (#1498). 'Its' is the event."
+  },
+  "syncStuckReasonRefused": "The server didn't accept it.",
+  "@syncStuckReasonRefused": {
+    "description": "Under a stuck change's status: the server refused it, and the app has no more to say of why (#1498). 'It' is the change."
   },
   "syncStuckAddToCollection": "Add {title} to your collection",
   "@syncStuckAddToCollection": {
