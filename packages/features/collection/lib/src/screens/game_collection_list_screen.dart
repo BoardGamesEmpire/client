@@ -164,6 +164,9 @@ class GameCollectionListScreen extends StatelessWidget {
   /// Key on the count of games shown while a filter narrows them (#715).
   static const Key resultCountKey = Key('collection_list.result_count');
 
+  /// Key on the count of the whole collection (#1210).
+  static const Key countKey = Key('collection_list.count');
+
   /// Key on the state shown when nothing fits the search and filters.
   static const Key noMatchesKey = Key('collection_list.no_matches');
 

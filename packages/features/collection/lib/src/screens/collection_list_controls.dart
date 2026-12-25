@@ -7,6 +7,7 @@ import 'package:game_collection/src/bloc/game_collection_list_bloc.dart';
 import 'package:game_collection/src/bloc/game_collection_list_event.dart';
 import 'package:game_collection/src/bloc/game_collection_list_state.dart';
 import 'package:game_collection/src/screens/game_collection_list_screen.dart';
+import 'package:game_collection/src/values/collection_counts.dart';
 import 'package:game_filters/game_filters.dart';
 import 'package:models/domain.dart';
 import 'package:ui/ui.dart';
@@ -25,9 +26,9 @@ const collectionFilterOptions = GameFilterOptions(
 
 /// The head of the collection list (#715), top to bottom: the search field;
 /// the Filters button and the sort button, with the refresh button and the
-/// layout toggle at the end (#475); a chip for each filter in use; and,
-/// while anything narrows the list, how many games it shows of how many are
-/// owned.
+/// layout toggle at the end (#475); a chip for each filter in use; how many
+/// games and expansions are owned (#1210); and, while anything narrows the
+/// list, how many of those it shows.
 ///
 /// Built in every state of the list, so each control keeps its place and its
 /// focus as the list below changes. The filter and the sort live in the
@@ -261,22 +262,46 @@ class CollectionListControlsState extends State<CollectionListControls> {
         // A live region on the text that changed, so applying a filter is
         // heard (STYLE_GUIDE, "Error and outcome surfaces"). From the list's
         // own state, whose shown and whole lists it counts. Not over an empty
-        // collection, which its own state explains.
+        // collection, which its own state explains. Above the totals, so that
+        // it is on screen at 320dp and 2.0 text: Android hears no live region
+        // out of its view.
         if (state
             case GameCollectionListReady(
               :final filter,
               :final items,
               :final all,
+              complete: true,
             )
             when filter.narrows && all.isNotEmpty)
           Padding(
+            key: const ValueKey(GameCollectionListScreen.resultCountKey),
             padding: EdgeInsets.only(top: tokens.spaceSm),
             child: Semantics(
               liveRegion: true,
               child: Text(
-                l10n.collectionResultCount(_games(items), _games(all)),
+                l10n.collectionResultCount(
+                  countCollection(items).total,
+                  countCollection(all).total,
+                ),
                 key: GameCollectionListScreen.resultCountKey,
                 style: Theme.of(context).textTheme.labelLarge,
+              ),
+            ),
+          ),
+        // The whole collection, whatever the filters (#1210), and nothing
+        // until it is all here to count. Not a live region: a filter leaves
+        // it as it is.
+        if (state case GameCollectionListReady(:final all, complete: true)
+            when all.isNotEmpty)
+          Padding(
+            key: const ValueKey(GameCollectionListScreen.countKey),
+            padding: EdgeInsets.only(top: tokens.spaceSm),
+            child: Semantics(
+              container: true,
+              child: Text(
+                collectionCountLabel(l10n, countCollection(all)),
+                key: GameCollectionListScreen.countKey,
+                style: Theme.of(context).textTheme.bodyMedium,
               ),
             ),
           ),
@@ -284,11 +309,6 @@ class CollectionListControlsState extends State<CollectionListControls> {
     );
   }
 }
-
-/// How many games [items] holds: a game owned more than once is one stack,
-/// so it counts once.
-int _games(List<GameCollectionListItem> items) =>
-    items.map((item) => item.gameId).toSet().length;
 
 /// [sort]'s name, in the sort menu and on its button (#715).
 String collectionSortName(

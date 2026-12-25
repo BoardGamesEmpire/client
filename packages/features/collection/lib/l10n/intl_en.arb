@@ -1338,9 +1338,9 @@
   "@collectionSortRating": {
     "description": "An order the collection list can be shown in: by the rating the user gave each game, the highest first. A choice in the sort menu, and the {sort} of collectionSortButton while chosen."
   },
-  "collectionResultCount": "{count, plural, =1{1 game} other{{count} games}} of {total}",
+  "collectionResultCount": "Showing {count} of {total}",
   "@collectionResultCount": {
-    "description": "Shown under the collection's search field and filters while they narrow the list, and read out by screen readers as it changes: how many games are shown, of how many the user owns, for example '3 games of 42'. A game owned more than once counts once.",
+    "description": "Shown under the collection's search field and filters while they narrow the list, and read out by screen readers as it changes: how many are shown, of how many the user owns, for example 'Showing 3 of 42'. Both count games and expansions together, so no noun is named; the line above names them apart. A game owned more than once counts once.",
     "placeholders": {
       "count": {
         "type": "int",
