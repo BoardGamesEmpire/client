@@ -26,11 +26,11 @@ import 'package:observability/observability.dart';
 ///      → [CreateEventSuccess] with [CreateEventSync.synced], under the
 ///      server's id.
 ///    - parked → the server refused it as it stands → [CreateEventRefused],
-///      naming the invitee its 404 names. The form stays open. A 403 for a
-///      create in a household also reads the user's households again
-///      ([_onRefresh]): their role there may have changed on another
-///      device, and the form offers only households the cache says they
-///      may create in.
+///      naming the invitee its 404 names, or carrying the limit that refused
+///      it. The form stays open. A 403 for a create in a household also reads
+///      the user's households again ([_onRefresh]): their role there may
+///      have changed on another device, and the form offers only households
+///      the cache says they may create in.
 ///    - anything else → the event stays queued, and the create still
 ///      succeeded locally → [CreateEventSuccess] with
 ///      [CreateEventSync.queued], under the local id. What became of the
@@ -227,16 +227,14 @@ class CreateEventBloc extends Bloc<CreateEventEvent, CreateEventState> {
             when created.operation.draft.householdId != null) {
           _refresh();
         }
-        final overInviteLimit =
-            error is EventCreateRefusedException && error.statusCode == 402;
         emit(
           CreateEventRefused(
-            // The draft as the op carries it: what the server judged. A 402
-            // names no one, whatever its text says.
-            inviteeId: overInviteLimit
-                ? null
-                : _refusedInvitee(error, created.operation.draft),
-            overInviteLimit: overInviteLimit,
+            statusCode: error is RemoteFailure ? error.statusCode : null,
+            // The draft as the op carries it: what the server judged.
+            inviteeId: error is EventCreateRefusedException
+                ? error.refusedInvitee(created.operation.draft.inviteUserIds)
+                : null,
+            quota: quotaRefusalOf(error),
           ),
         );
       case SyncNotClaimed() || SyncFailed():
@@ -281,20 +279,5 @@ class CreateEventBloc extends Bloc<CreateEventEvent, CreateEventState> {
         stackTrace: stackTrace,
       );
     }
-  }
-
-  /// The first of [draft]'s invitees that [error] names, or null.
-  ///
-  /// Only the API's 404 is read: the server answers an invitee it has no
-  /// account for with their id in its message. Its 403 won't say which
-  /// invitee it refused, or why.
-  static String? _refusedInvitee(Object error, EventDraft draft) {
-    if (error case EventCreateRefusedException(
-      statusCode: 404,
-      :final apiMessage?,
-    )) {
-      return draft.inviteUserIds.where(apiMessage.contains).firstOrNull;
-    }
-    return null;
   }
 }

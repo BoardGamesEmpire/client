@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:events/l10n/events_localizations.dart';
 import 'package:events/src/bloc/create_event_state.dart';
+import 'package:events/src/create/create_refusal_message.dart';
 import 'package:events/src/create/event_basics_section.dart';
 import 'package:events/src/create/event_create_controls.dart';
 import 'package:events/src/create/event_create_dates_section.dart';
@@ -217,12 +218,11 @@ class _CreateEventFormState extends State<CreateEventForm> {
   /// gives only why, since one that named the create as well would say it
   /// twice.
   BgeFormFailure? _failure(EventsLocalizations l10n) => switch (widget.state) {
-    CreateEventRefused(:final inviteeId, :final overInviteLimit) =>
-      BgeFormFailure(
-        key: CreateEventScreen.refusedKey,
-        title: l10n.eventCreateFailedTitle,
-        message: _refusal(l10n, inviteeId, overInviteLimit: overInviteLimit),
-      ),
+    final CreateEventRefused refused => BgeFormFailure(
+      key: CreateEventScreen.refusedKey,
+      title: l10n.eventCreateFailedTitle,
+      message: _refusal(l10n, refused),
+    ),
     CreateEventFailure() => BgeFormFailure(
       key: CreateEventScreen.errorKey,
       title: l10n.eventCreateFailedTitle,
@@ -233,33 +233,26 @@ class _CreateEventFormState extends State<CreateEventForm> {
     CreateEventSuccess() => null,
   };
 
-  /// What a refusal of the create [_sent] says: the day's cap on event
-  /// invites, when that is what was spent ([overInviteLimit], #1119); else
-  /// the invitee it names, when it names one, by the name the form shows
-  /// them by; else who's invited,
-  /// the likeliest cause, when the create invited anyone; else the
-  /// household, when it was in one; else no cause, since it had neither.
+  /// What [refused] says of the create [_sent]: see [createRefusalMessage].
+  /// The invitee it names goes by the name the form shows them by.
   ///
   /// The invitees the form holds are the ones sent: the form takes no edit
   /// while a create is on its way, and an edit takes the refusal down.
-  String _refusal(
-    EventsLocalizations l10n,
-    String? inviteeId, {
-    required bool overInviteLimit,
-  }) {
-    if (overInviteLimit) return l10n.eventCreateRefusedInviteLimit;
-
+  String _refusal(EventsLocalizations l10n, CreateEventRefused refused) {
     final invitees = _invitees.value ?? const <UserSummary>[];
-    final named = invitees.where((user) => user.id == inviteeId).firstOrNull;
-    if (named != null) return l10n.eventCreateRefusedInvitee(named.label);
-
+    final named = invitees
+        .where((user) => user.id == refused.inviteeId)
+        .firstOrNull;
     final sent = _sent;
-    if (sent == null || sent.inviteUserIds.isNotEmpty) {
-      return l10n.eventCreateRefused;
-    }
-    return sent.householdId != null
-        ? l10n.eventCreateRefusedHousehold
-        : l10n.eventCreateRefusedOther;
+    return createRefusalMessage(
+      l10n,
+      status: refused.statusCode,
+      inviteeName: named?.label,
+      quota: refused.quota,
+      // With nothing sent to go by, who's invited stays the likeliest cause.
+      invited: sent == null || sent.inviteUserIds.isNotEmpty,
+      inHousehold: sent?.householdId != null,
+    );
   }
 
   @override

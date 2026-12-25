@@ -82,11 +82,16 @@ const _refusedQuietly = SyncParked(
   ),
 );
 
-/// The server refusing the create because the day's event invites are spent.
-const _overInviteLimit = SyncParked(
+/// The server refusing the create by a limit on [resource], as its 402 does.
+SyncParked _overLimit(String resource) => SyncParked(
   EventCreateRefusedException(
     'Event create failed with status 402',
     statusCode: 402,
+    quota: QuotaRefusal(
+      resource: resource,
+      scope: QuotaRefusal.scopeUser,
+      limit: 50,
+    ),
   ),
 );
 
@@ -101,12 +106,19 @@ const _failedTitle = "Couldn't create the event";
 const _refusedLateCopy =
     "The server didn't accept this event. It's saved on this device: review "
     'it from the home screen to try again or discard it.';
+const _refusedLateLimitCopy =
+    "A limit on this server was reached, so it didn't accept this event. It's "
+    'saved on this device: review it from the home screen to try again or '
+    'discard it.';
 const _refusedCopy =
     "Someone you invited may not accept invites from you. Change who's "
     'invited and try again.';
 const _refusedInviteLimitCopy =
-    "You've reached today's limit on event invites. Remove some people, or "
-    'try again tomorrow.';
+    "You can't send that many event invites for now: your limit is 50. Remove "
+    'some people, or try again later.';
+const _refusedLimitCopy =
+    'A limit on this server was reached. Try again later, or ask an admin of '
+    'the server.';
 const _refusedHouseholdCopy =
     'You may no longer be allowed to create events in this household. Pick '
     'another household, or none, and try again.';
@@ -787,8 +799,10 @@ void main() {
       expect(textField(tester, CreateEventScreen.titleKey).readOnly, isFalse);
     });
 
-    testWidgets('a 402 refusal names the daily invite limit', (tester) async {
-      stubDeliveries([_overInviteLimit]);
+    testWidgets('a refusal by the event invite limit says how many', (
+      tester,
+    ) async {
+      stubDeliveries([_overLimit(QuotaRefusal.eventInvites)]);
       await open(tester);
       await fill(tester);
       await invite(tester, _ana);
@@ -809,6 +823,69 @@ void main() {
       // The form stays as it was sent, so people can come off it.
       expect(
         find.byKey(EventInviteesSection.inviteeKey('u_1')),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('a refusal by another limit says nothing of invites (#1498)', (
+      tester,
+    ) async {
+      stubDeliveries([_overLimit('event_count')]);
+      await open(tester);
+      await fill(tester);
+      await invite(tester, _ana);
+
+      await submit(tester);
+      await tester.pumpAndSettle();
+
+      expect(
+        inBanner(CreateEventScreen.refusedKey, _refusedLimitCopy),
+        findsOneWidget,
+      );
+      // Someone is invited, and still nothing blames the invites.
+      expect(
+        find.descendant(
+          of: find.byKey(CreateEventScreen.refusedKey),
+          matching: find.textContaining('invite'),
+        ),
+        findsNothing,
+      );
+    });
+
+    testWidgets('only a 403 or a 404 blames who is invited (#1498)', (
+      tester,
+    ) async {
+      stubDeliveries([
+        const SyncParked(
+          EventRemotePermanentException(
+            'Event create failed with status 400',
+            statusCode: 400,
+          ),
+        ),
+        _refusedQuietly,
+      ]);
+      await open(tester, households: Stream.value([_home]), householdId: 'h_1');
+      await fill(tester);
+      await invite(tester, _ana);
+
+      await submit(tester);
+      await tester.pumpAndSettle();
+
+      expect(
+        inBanner(CreateEventScreen.refusedKey, _refusedOtherCopy),
+        findsOneWidget,
+      );
+      expect(
+        inBanner(CreateEventScreen.refusedKey, _refusedCopy),
+        findsNothing,
+      );
+
+      // The same draft, refused with a 403, does.
+      await submit(tester);
+      await tester.pumpAndSettle();
+
+      expect(
+        inBanner(CreateEventScreen.refusedKey, _refusedCopy),
         findsOneWidget,
       );
     });
@@ -1157,20 +1234,37 @@ void main() {
         expect(await closed(tester), isTrue);
       });
 
-      testWidgets('left mid-create, a refusal is still said', (tester) async {
-        final delivery = holdSend();
-        await submitThenLeave(tester);
+      for (final (name, refusal, said, unsaid)
+          in <(String, SyncParked, String, String)>[
+            (
+              'a refusal',
+              _refusedQuietly,
+              _refusedLateCopy,
+              _refusedLateLimitCopy,
+            ),
+            (
+              'a refusal by a limit (#1498)',
+              _overLimit(QuotaRefusal.eventInvites),
+              _refusedLateLimitCopy,
+              _refusedLateCopy,
+            ),
+          ]) {
+        testWidgets('left mid-create, $name is still said', (tester) async {
+          final delivery = holdSend();
+          await submitThenLeave(tester);
 
-        delivery.complete(_refusedQuietly);
-        await tester.pumpAndSettle();
+          delivery.complete(refusal);
+          await tester.pumpAndSettle();
 
-        // Not the banner's heading: the refused event stays on the device,
-        // so the bar says where to review it (#190).
-        expect(inSnackBar(_refusedLateCopy), findsOneWidget);
-        expect(inSnackBar(_failedTitle), findsNothing);
-        expectStackUnchanged(tester);
-        expect(await closed(tester), isTrue);
-      });
+          // Not the banner's heading: the refused event stays on the device,
+          // so the bar says where to review it (#190).
+          expect(inSnackBar(said), findsOneWidget);
+          expect(inSnackBar(unsaid), findsNothing);
+          expect(inSnackBar(_failedTitle), findsNothing);
+          expectStackUnchanged(tester);
+          expect(await closed(tester), isTrue);
+        });
+      }
 
       testWidgets('left mid-create, a failure here is still said', (
         tester,

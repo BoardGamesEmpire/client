@@ -1592,6 +1592,17 @@ final class EventCreateRefusedException extends EventRemoteException
   /// The server translates it into the request's locale, so it is for
   /// finding an id it names, never for showing.
   final String? apiMessage;
+
+  /// The first of [inviteUserIds] that a 404's [apiMessage] names, or null.
+  ///
+  /// Only the API's 404 is read: the server answers an invitee it has no
+  /// account for with their id in its message. Its 403 won't say which
+  /// invitee it refused, or why.
+  String? refusedInvitee(List<String> inviteUserIds) {
+    final text = apiMessage;
+    if (statusCode != 404 || text == null) return null;
+    return inviteUserIds.where(text.contains).firstOrNull;
+  }
 }
 
 /// The API refused this write to an existing event, and the same request will

@@ -203,7 +203,7 @@ void main() {
   group('CreateEventBloc', () {
     group('CreateEventFailureCleared', () {
       for (final (name, seed) in <(String, CreateEventState)>[
-        ('a refusal', const CreateEventRefused(inviteeId: 'u2')),
+        ('a refusal', const CreateEventRefused(statusCode: 404)),
         ('a failure', const CreateEventFailure()),
       ]) {
         blocTest<CreateEventBloc, CreateEventState>(
@@ -254,7 +254,7 @@ void main() {
         },
         expect: () => const [
           CreateEventSubmitting(),
-          CreateEventRefused(inviteeId: 'u2'),
+          CreateEventRefused(statusCode: 404, inviteeId: 'u2'),
           CreateEventInitial(),
           CreateEventSubmitting(),
           CreateEventSuccess(
@@ -354,39 +354,53 @@ void main() {
       act: (bloc) => bloc.add(const CreateEventSubmitted(_draft)),
       expect: () => const [
         CreateEventSubmitting(),
-        CreateEventRefused(inviteeId: 'u2'),
+        CreateEventRefused(statusCode: 404, inviteeId: 'u2'),
       ],
     );
 
-    // The invite quota refuses a create of any size once the day's cap is
-    // spent, and says nothing of who: the text here carries an invitee's id
-    // only to show that the bloc reads no name from a 402 (#1119).
-    blocTest<CreateEventBloc, CreateEventState>(
-      'a parked 402 emits CreateEventRefused with overInviteLimit and no '
-      'invitee',
-      setUp: () => stubDeliveries([
-        const SyncParked(
-          EventCreateRefusedException(
-            'Event create failed with status 402',
-            statusCode: 402,
-            apiMessage: 'Daily limit reached for u2',
+    // A limit says nothing of who: the text here carries an invitee's id only
+    // to show that the bloc reads no name from a 402 (#1119, #1498).
+    for (final quota in const [
+      QuotaRefusal(
+        resource: QuotaRefusal.eventInvites,
+        scope: QuotaRefusal.scopeUser,
+        limit: 50,
+      ),
+      QuotaRefusal(
+        resource: 'event_count',
+        scope: QuotaRefusal.scopeUser,
+        limit: 3,
+      ),
+    ]) {
+      blocTest<CreateEventBloc, CreateEventState>(
+        'a parked 402 for ${quota.resource} -> Refused carrying the limit, '
+        'naming no one',
+        setUp: () => stubDeliveries([
+          SyncParked(
+            EventCreateRefusedException(
+              'Event create failed with status 402',
+              statusCode: 402,
+              apiMessage: 'Limit reached for u2',
+              quota: quota,
+            ),
           ),
-        ),
-      ]),
-      build: build,
-      act: (bloc) => bloc.add(const CreateEventSubmitted(_draft)),
-      expect: () => const [
-        CreateEventSubmitting(),
-        CreateEventRefused(overInviteLimit: true),
-      ],
-    );
+        ]),
+        build: build,
+        act: (bloc) => bloc.add(const CreateEventSubmitted(_draft)),
+        expect: () => [
+          const CreateEventSubmitting(),
+          CreateEventRefused(statusCode: 402, quota: quota),
+        ],
+      );
+    }
 
-    for (final (name, error) in <(String, Object)>[
+    for (final (name, status, error) in <(String, int, Object)>[
       // The server's 403 names no one: its gate won't say which invitee it
       // refused, or why. This one's text carries an invitee's id only to
       // show that the bloc reads a name from a 404 alone.
       (
         'a 403 refusal',
+        403,
         const EventCreateRefusedException(
           'Event create failed with status 403',
           statusCode: 403,
@@ -397,6 +411,7 @@ void main() {
       // a refusal too.
       (
         'a 404 whose server text names no invitee',
+        404,
         const EventCreateRefusedException(
           'Event create failed with status 404',
           statusCode: 404,
@@ -406,6 +421,7 @@ void main() {
       // The sender parks every refusal, not only the API's 403 and 404.
       (
         'a 400 the server rejects',
+        400,
         const EventRemotePermanentException(
           'Event create failed with status 400',
           statusCode: 400,
@@ -417,7 +433,10 @@ void main() {
         setUp: () => stubDeliveries([SyncParked(error)]),
         build: build,
         act: (bloc) => bloc.add(const CreateEventSubmitted(_draft)),
-        expect: () => const [CreateEventSubmitting(), CreateEventRefused()],
+        expect: () => [
+          const CreateEventSubmitting(),
+          CreateEventRefused(statusCode: status),
+        ],
       );
     }
 
@@ -448,7 +467,10 @@ void main() {
         setUp: () => stubDeliveries([forbidden]),
         build: buildRefreshing,
         act: (bloc) => bloc.add(const CreateEventSubmitted(inHousehold)),
-        expect: () => const [CreateEventSubmitting(), CreateEventRefused()],
+        expect: () => const [
+          CreateEventSubmitting(),
+          CreateEventRefused(statusCode: 403),
+        ],
         verify: (_) => expect(refreshes, 1),
       );
 
@@ -481,7 +503,10 @@ void main() {
           analytics: noAnalytics,
         ),
         act: (bloc) => bloc.add(const CreateEventSubmitted(inHousehold)),
-        expect: () => const [CreateEventSubmitting(), CreateEventRefused()],
+        expect: () => const [
+          CreateEventSubmitting(),
+          CreateEventRefused(statusCode: 403),
+        ],
         verify: (_) => verify(
           () => logger.warn(
             any(),
@@ -505,7 +530,7 @@ void main() {
       },
       expect: () => const [
         CreateEventSubmitting(),
-        CreateEventRefused(inviteeId: 'u2'),
+        CreateEventRefused(statusCode: 404, inviteeId: 'u2'),
         CreateEventSubmitting(),
         CreateEventSuccess(eventId: 'ev_server', sync: CreateEventSync.synced),
       ],
@@ -540,9 +565,9 @@ void main() {
       },
       expect: () => const [
         CreateEventSubmitting(),
-        CreateEventRefused(inviteeId: 'u2'),
+        CreateEventRefused(statusCode: 404, inviteeId: 'u2'),
         CreateEventSubmitting(),
-        CreateEventRefused(inviteeId: 'u1'),
+        CreateEventRefused(statusCode: 404, inviteeId: 'u1'),
         CreateEventSubmitting(),
         CreateEventSuccess(eventId: 'ev_server', sync: CreateEventSync.synced),
       ],
@@ -590,7 +615,7 @@ void main() {
         },
         expect: () => const [
           CreateEventSubmitting(),
-          CreateEventRefused(inviteeId: 'u2'),
+          CreateEventRefused(statusCode: 404, inviteeId: 'u2'),
           CreateEventSubmitting(),
           CreateEventSuccess(
             eventId: 'ev_local_1',
@@ -623,7 +648,7 @@ void main() {
         },
         expect: () => const [
           CreateEventSubmitting(),
-          CreateEventRefused(inviteeId: 'u2'),
+          CreateEventRefused(statusCode: 404, inviteeId: 'u2'),
           CreateEventSubmitting(),
           CreateEventSuccess(
             eventId: 'ev_local_1',
@@ -649,7 +674,7 @@ void main() {
         },
         expect: () => const [
           CreateEventSubmitting(),
-          CreateEventRefused(inviteeId: 'u2'),
+          CreateEventRefused(statusCode: 404, inviteeId: 'u2'),
           CreateEventSubmitting(),
           CreateEventSuccess(
             eventId: 'ev_server',
@@ -683,7 +708,7 @@ void main() {
         },
         expect: () => const [
           CreateEventSubmitting(),
-          CreateEventRefused(inviteeId: 'u2'),
+          CreateEventRefused(statusCode: 404, inviteeId: 'u2'),
           CreateEventSubmitting(),
           CreateEventSuccess(
             eventId: 'ev_server',
@@ -728,7 +753,7 @@ void main() {
         },
         expect: () => const [
           CreateEventSubmitting(),
-          CreateEventRefused(inviteeId: 'u2'),
+          CreateEventRefused(statusCode: 404, inviteeId: 'u2'),
           CreateEventSubmitting(),
           CreateEventFailure(),
           CreateEventSubmitting(),
@@ -778,7 +803,7 @@ void main() {
       },
       expect: () => const [
         CreateEventSubmitting(),
-        CreateEventRefused(inviteeId: 'u2'),
+        CreateEventRefused(statusCode: 404, inviteeId: 'u2'),
         CreateEventSubmitting(),
         CreateEventFailure(),
         CreateEventSubmitting(),
@@ -833,7 +858,7 @@ void main() {
       },
       expect: () => const [
         CreateEventSubmitting(),
-        CreateEventRefused(inviteeId: 'u2'),
+        CreateEventRefused(statusCode: 404, inviteeId: 'u2'),
         CreateEventSubmitting(),
         CreateEventFailure(),
         CreateEventSubmitting(),
