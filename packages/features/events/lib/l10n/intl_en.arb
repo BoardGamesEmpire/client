@@ -5478,6 +5478,77 @@
   "@eventsChatEmojiTrophy": {
     "description": "Name of the emoji 🏆, as a reaction to a message in an event's chat. Read by a screen reader, and shown as the button's tooltip."
   },
+  "eventsChatReactionSpoken": "{emoji}, {count}",
+  "@eventsChatReactionSpoken": {
+    "description": "How many people reacted to a message in an event's chat with one emoji. Read by a screen reader on the button under the message, and drawn as the heading over who they are. {emoji} is the emoji's name, such as eventsChatEmojiThumbsUp.",
+    "placeholders": {
+      "emoji": {
+        "type": "String",
+        "example": "thumbs up"
+      },
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "eventsChatReactionOwnSpoken": "{emoji}, {count}, including you",
+  "@eventsChatReactionOwnSpoken": {
+    "description": "As eventsChatReactionSpoken on the button, where the reader is one of them.",
+    "placeholders": {
+      "emoji": {
+        "type": "String",
+        "example": "thumbs up"
+      },
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "eventsChatReactionOpens": "Shows who reacted",
+  "@eventsChatReactionOpens": {
+    "description": "What pressing a reaction under a message in an event's chat does. Read by a screen reader after its name."
+  },
+  "eventsChatReactions": "Reactions",
+  "@eventsChatReactions": {
+    "description": "Title of the pop-up that lists who reacted to a message in an event's chat."
+  },
+  "eventsChatReactorsUnnamed": "{count, plural, =1{1 other person} other{{count} other people}}",
+  "@eventsChatReactorsUnnamed": {
+    "description": "Under the names of who reacted to a message in an event's chat with one emoji: how many more did whose names the app doesn't know, as someone who has left the event.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "eventsChatReactionAddOwn": "Add yours",
+  "@eventsChatReactionAddOwn": {
+    "description": "Button by one emoji in the pop-up of who reacted to a message in an event's chat: react with it too."
+  },
+  "eventsChatReactionAddOwnNamed": "Add yours, {emoji}",
+  "@eventsChatReactionAddOwnNamed": {
+    "description": "As eventsChatReactionAddOwn, read by a screen reader.",
+    "placeholders": {
+      "emoji": {
+        "type": "String",
+        "example": "thumbs up"
+      }
+    }
+  },
+  "eventsChatReactionRemoveOwn": "Remove yours",
+  "@eventsChatReactionRemoveOwn": {
+    "description": "Button by one emoji in the pop-up of who reacted to a message in an event's chat: take the reader's own reaction back."
+  },
+  "eventsChatReactionRemoveOwnNamed": "Remove yours, {emoji}",
+  "@eventsChatReactionRemoveOwnNamed": {
+    "description": "As eventsChatReactionRemoveOwn, read by a screen reader.",
+    "placeholders": {
+      "emoji": {
+        "type": "String",
+        "example": "thumbs up"
+      }
+    }
+  },
   "eventsChatUpdating": "Updating this message",
   "@eventsChatUpdating": {
     "description": "Name of a message's menu button in an event's chat while a change to it, or its delete, is on its way. The button does nothing then."

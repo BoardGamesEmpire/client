@@ -10,7 +10,6 @@ import 'package:events/src/chat/chat_composer.dart';
 import 'package:events/src/chat/chat_date_choice.dart';
 import 'package:events/src/chat/chat_draft.dart';
 import 'package:events/src/chat/chat_draft_controller.dart';
-import 'package:events/src/chat/chat_emoji.dart';
 import 'package:events/src/chat/chat_emoji_button.dart';
 import 'package:events/src/chat/chat_emoji_popup.dart';
 import 'package:events/src/chat/chat_mention_suggestions.dart';
@@ -24,6 +23,7 @@ import 'package:events/src/chat/chat_mutes_popup.dart';
 import 'package:events/src/chat/chat_names.dart';
 import 'package:events/src/chat/chat_offer.dart';
 import 'package:events/src/chat/chat_reactions.dart';
+import 'package:events/src/chat/chat_reactors_popup.dart';
 import 'package:events/src/chat/chat_refusal_copy.dart';
 import 'package:events/src/chat/chat_status_line.dart';
 import 'package:events/src/chat/chat_timeline.dart';
@@ -545,6 +545,15 @@ class _ChatPageState extends State<_ChatPage> {
     _handOnFrom(message.sequence);
   }
 
+  /// [message]'s reactions as they are shown, or null where its server has
+  /// none.
+  List<ChatReaction>? _reactionsTo(ChatMessage message, EventChatState state) =>
+      shownReactions(
+        message,
+        viewerId: _screen.viewerUserId(),
+        reacting: state.reacting,
+      );
+
   /// What the viewer can do with emoji to [message], or null for nothing: it is
   /// gone, its server has no reactions, or nobody knows whose they would be.
   ChatEmojiRow? _emojiOn(
@@ -559,11 +568,7 @@ class _ChatPageState extends State<_ChatPage> {
         state.access.isClosed) {
       return null;
     }
-    final shown = shownReactions(
-      message,
-      viewerId: viewer,
-      reacting: state.reacting,
-    );
+    final shown = _reactionsTo(message, state);
     if (shown == null) return null;
     return ChatEmojiRow(
       own: {
@@ -596,13 +601,10 @@ class _ChatPageState extends State<_ChatPage> {
     if (!mounted) return;
     _bloc.add(EventChatReactionToggled(id, emoji, on: on));
     final l10n = EventsLocalizations.of(context);
-    final name = ChatEmoji.nameOf(l10n, emoji);
     setState(
       () => _reacted = (
         count: (_reacted?.count ?? 0) + 1,
-        words: on
-            ? l10n.eventsChatReacted(name)
-            : l10n.eventsChatUnreacted(name),
+        words: chatReactedWords(l10n, emoji, on: on),
       ),
     );
   }
@@ -615,6 +617,25 @@ class _ChatPageState extends State<_ChatPage> {
       emoji: (context, state) =>
           _emojiOn(context, _held(state.timeline, message.id), state),
     );
+    if (mounted) _handOnFrom(message.sequence);
+  }
+
+  Future<void> _openReaction(ChatMessage message, String emoji) async {
+    ChatMessage? held(EventChatState state) =>
+        state.access.isClosed ? null : _held(state.timeline, message.id);
+    await showChatReactors(
+      context,
+      bloc: _bloc,
+      pressed: emoji,
+      viewerId: _screen.viewerUserId(),
+      names: _names,
+      reactions: (state) => switch (held(state)) {
+        null => const [],
+        final message => _reactionsTo(message, state) ?? const [],
+      },
+      row: (context, state) => _emojiOn(context, held(state), state),
+    );
+    // The reaction that opened it can have gone.
     if (mounted) _handOnFrom(message.sequence);
   }
 
@@ -1350,6 +1371,9 @@ class _ChatPageState extends State<_ChatPage> {
           startsRun: startsRun,
           showsDate: state.occurrenceId == null,
           onOpenLink: _screen.onOpenLink,
+          reactions: _reactionsTo(message, state) ?? const [],
+          viewerId: _screen.viewerUserId(),
+          onOpenReaction: (emoji) => unawaited(_openReaction(message, emoji)),
           emoji: _emojiOn(context, message, state),
           actions: _actionsOn(message, state),
           menuNode: _menus.of(message.id),

@@ -38,6 +38,9 @@ final class ChatNames {
   /// The name for a mention of [userId], or the id for someone unknown.
   String mention(String userId) => _people[userId] ?? userId;
 
+  /// The name of [userId], or null for someone unknown.
+  String? person(String userId) => _people[userId];
+
   /// The name of a message's [author], who may have deleted their account.
   static String author(EventsLocalizations l10n, ChatAuthor? author) =>
       author?.name ?? l10n.eventsChatDeletedUser;

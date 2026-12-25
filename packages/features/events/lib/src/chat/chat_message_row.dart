@@ -5,6 +5,7 @@ import 'package:events/src/bloc/event_chat_state.dart';
 import 'package:events/src/chat/chat_emoji_button.dart';
 import 'package:events/src/chat/chat_message_menu.dart';
 import 'package:events/src/chat/chat_names.dart';
+import 'package:events/src/chat/chat_reaction_chips.dart';
 import 'package:events/src/chat/chat_refusal_copy.dart';
 import 'package:events/src/widgets/event_detail_sections.dart';
 import 'package:flutter/gestures.dart';
@@ -22,7 +23,8 @@ import 'package:ui_tokens/ui_tokens.dart';
 /// say both to a screen reader ahead of the text.
 ///
 /// Either way a screen reader and Tab meet the author, then the text and its
-/// links, then the menu, though the menu is drawn level with the author.
+/// links, then the reactions, then the menu, though the menu is drawn level
+/// with the author.
 ///
 /// Holding the message anywhere, by finger, pen or mouse, opens the menu there
 /// (#1437). The menu's button is the way to it for a keyboard and a screen
@@ -34,6 +36,9 @@ class ChatMessageRow extends StatefulWidget {
     required this.startsRun,
     required this.showsDate,
     required this.onOpenLink,
+    this.reactions = const [],
+    this.viewerId,
+    this.onOpenReaction,
     this.emoji,
     this.actions = const [],
     this.menuNode,
@@ -61,6 +66,11 @@ class ChatMessageRow extends StatefulWidget {
       Key('event_chat.emoji_${id}_$character');
   static Key moreEmojiKey(String id) => Key('event_chat.more_emoji_$id');
 
+  /// Keys on the reactions under the message, and on each emoji's.
+  static Key reactionsKey(String id) => Key('event_chat.reactions_$id');
+  static Key reactionKey(String id, String emoji) =>
+      Key('event_chat.reaction_${id}_$emoji');
+
   final ChatMessage message;
   final ChatNames names;
 
@@ -73,6 +83,15 @@ class ChatMessageRow extends StatefulWidget {
 
   final void Function(Uri uri) onOpenLink;
 
+  /// The reactions to draw, the viewer's own in flight among them.
+  final List<ChatReaction> reactions;
+
+  /// Whose session it is, or null for one that can't say.
+  final String? viewerId;
+
+  /// Opens who reacted, from the emoji pressed. Needed with any [reactions].
+  final ValueChanged<String>? onOpenReaction;
+
   /// The emoji the menu offers over [actions], or null for none.
   final ChatEmojiRow? emoji;
 
@@ -82,7 +101,8 @@ class ChatMessageRow extends StatefulWidget {
   /// The focus node of the menu's button. Needed with any [actions].
   final FocusNode? menuNode;
 
-  /// Called during a build that takes the menu away with keyboard focus on it.
+  /// Called during a build that takes the menu away with keyboard focus on it,
+  /// or on a reaction, which goes with it.
   final VoidCallback? onMenuLost;
 
   /// Whether a change to the message is on its way. The menu waits for it.
@@ -97,6 +117,13 @@ class ChatMessageRow extends StatefulWidget {
 
 class _ChatMessageRowState extends State<ChatMessageRow> {
   final MenuController _menu = MenuController();
+
+  /// Around the reactions.
+  final FocusNode _reactions = FocusNode(
+    debugLabel: 'ChatMessageRow.reactions',
+    canRequestFocus: false,
+    skipTraversal: true,
+  );
   final GlobalKey _anchor = GlobalKey(debugLabel: 'ChatMessageRow.menu');
 
   @override
@@ -105,9 +132,20 @@ class _ChatMessageRowState extends State<ChatMessageRow> {
     // The menu goes in this build, and the focus on it would go nowhere.
     if (widget.actions.isEmpty &&
         oldWidget.actions.isNotEmpty &&
-        ((oldWidget.menuNode?.hasFocus ?? false) || _menu.isOpen)) {
+        ((oldWidget.menuNode?.hasFocus ?? false) ||
+            _reactions.hasFocus ||
+            _menu.isOpen)) {
       widget.onMenuLost?.call();
+    } else if (_reactions.hasFocus) {
+      // The one that has it may go. While it stays, focus isn't free.
+      handFocusOnAfterFrame(context, to: () => widget.menuNode);
     }
+  }
+
+  @override
+  void dispose() {
+    _reactions.dispose();
+    super.dispose();
   }
 
   void _onHeld(LongPressStartDetails details) {
@@ -139,7 +177,7 @@ class _ChatMessageRowState extends State<ChatMessageRow> {
     final menu = widget.actions.isEmpty
         ? null
         : _Part(
-            order: 3,
+            order: 4,
             child: ChatMessageMenu(
               messageId: message.id,
               label: widget.updating
@@ -151,6 +189,22 @@ class _ChatMessageRowState extends State<ChatMessageRow> {
               anchorKey: _anchor,
               focusNode: widget.menuNode,
               updating: widget.updating,
+            ),
+          );
+
+    final reactions = widget.reactions.isEmpty
+        ? null
+        : _Part(
+            key: ChatMessageRow.reactionsKey(message.id),
+            order: 3,
+            child: Focus(
+              focusNode: _reactions,
+              child: ChatReactionChips(
+                reactions: widget.reactions,
+                viewerId: widget.viewerId,
+                keyOf: (emoji) => ChatMessageRow.reactionKey(message.id, emoji),
+                onPressed: (emoji) => widget.onOpenReaction?.call(emoji),
+              ),
             ),
           );
 
@@ -192,36 +246,43 @@ class _ChatMessageRowState extends State<ChatMessageRow> {
                       ],
                     ),
                     _Part(order: 2, child: text),
+                    ?reactions,
                   ],
                 )
               : Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Expanded(
-                      child: _Part(
-                        order: 2,
-                        label: l10n.eventsChatRowSpoken(
-                          author,
-                          details.join(l10n.eventsDetailSpokenSeparator),
-                        ),
-                        // Level with the button beside it, while it is no
-                        // taller.
-                        child: ConstrainedBox(
-                          constraints: BoxConstraints(
-                            minHeight: BgeTokens.of(context).minTapTarget,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          _Part(
+                            order: 2,
+                            label: l10n.eventsChatRowSpoken(
+                              author,
+                              details.join(l10n.eventsDetailSpokenSeparator),
+                            ),
+                            // Level with the button beside it, while it is no
+                            // taller.
+                            child: ConstrainedBox(
+                              constraints: BoxConstraints(
+                                minHeight: BgeTokens.of(context).minTapTarget,
+                              ),
+                              child: Column(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  text,
+                                  if (edited)
+                                    ExcludeSemantics(
+                                      child: _Quiet(l10n.eventsChatEdited),
+                                    ),
+                                ],
+                              ),
+                            ),
                           ),
-                          child: Column(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              text,
-                              if (edited)
-                                ExcludeSemantics(
-                                  child: _Quiet(l10n.eventsChatEdited),
-                                ),
-                            ],
-                          ),
-                        ),
+                          ?reactions,
+                        ],
                       ),
                     ),
                     ?menu,
@@ -236,7 +297,12 @@ class _ChatMessageRowState extends State<ChatMessageRow> {
 /// A part of a message's row, at its place in the order a screen reader and
 /// Tab meet them.
 class _Part extends StatelessWidget {
-  const _Part({required this.order, required this.child, this.label});
+  const _Part({
+    required this.order,
+    required this.child,
+    this.label,
+    super.key,
+  });
 
   final double order;
   final String? label;
