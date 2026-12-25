@@ -1,12 +1,13 @@
 # profile
 
-"Your profile" (#547): the signed-in user reads their own profile on the
-active server, edits it, and chooses its reach and whether search finds
-them.
+People's profiles on the active server. The user's own opens at `/profile`,
+as the page everyone else's profile uses (#1477). The form that edits it, and
+chooses its reach and whether search finds them, is a page of Settings, at
+`/settings/profile` (#547), which that page's *Edit* opens too.
 
 ## Nothing is cached
 
-The profile is read whenever the screen opens, and every save goes straight
+A profile is read whenever a screen that shows it opens, and every save goes straight
 to the server. There is no drift table or web store. Offline, Save is
 disabled and says why, and the fields are read-only.
 
@@ -18,7 +19,7 @@ disabled and says why, and the fields are read-only.
   server's answer as the profile, so the form shows what was stored: the
   server trims text and sanitizes the bio. A failed save says why until the
   next edit, and so does a save that landed.
-- `ProfileScreen`: the page. Loading; a failed read and a profile the server
+- `ProfileScreen`: the form's page. Loading; a failed read and a profile the server
   doesn't have yet, each with Try again, which keeps focus on the title; then
   the avatar, name and `@username`, read-only, above the form.
 - `ProfileForm`: the fields, in five headed groups (About you, Playing,
@@ -35,8 +36,9 @@ disabled and says why, and the fields are read-only.
 - `UserProfileScreen`: the page everyone's profile uses, another person's
   (#540) or, with `UserProfileScreen.own`, the user's (#1477): avatar and
   names, bio, and how they play. The user's own has *Edit*, says how the
-  profile is set, and is read again as whatever covered it leaves. A failed
-  one keeps the profile and says it may be out of date.
+  profile is set, and is read again as whatever covered it leaves, and as a
+  save on the form ends. A failed read keeps the profile and says it may be
+  out of date.
 - `ProfileSection`: what draws under the profile there, in the order given
   and whatever the profile's read says. Each has an id and is a widget of the
   feature that owns its data, so the shell composes them.

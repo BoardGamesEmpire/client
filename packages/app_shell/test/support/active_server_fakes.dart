@@ -55,7 +55,15 @@ class FakeAuthRepository implements AuthRepository {
   Future<AuthResponse?> getSession() async {
     final error = sessionCheckError;
     if (error != null) throw error;
-    return _session;
+    // As both real repositories do: what the server answers is the state
+    // from then on.
+    final session = _session;
+    _setState(
+      session == null
+          ? const AuthStateUnauthenticated()
+          : AuthStateAuthenticated(session: session),
+    );
+    return session;
   }
 
   @override

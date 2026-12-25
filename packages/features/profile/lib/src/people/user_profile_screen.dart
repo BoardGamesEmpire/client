@@ -42,9 +42,10 @@ import 'package:ui_tokens/ui_tokens.dart';
 /// again.
 ///
 /// It is read again as whatever covered the page leaves, so an edit shows
-/// (#1477). The profile stays on screen meanwhile. If that read fails it
-/// still stays, under a banner that says it may be out of date and tries
-/// again.
+/// (#1477). The user can be back before the server has taken the edit, so it
+/// is read again as [edited] says a save has ended too. The profile stays on
+/// screen meanwhile. If a read fails it still stays, under a banner that says
+/// it may be out of date and tries again.
 ///
 /// ## The sections
 ///
@@ -70,7 +71,8 @@ class UserProfileScreen extends StatelessWidget {
     this.seed,
     this.sections = const [],
     super.key,
-  }) : onEdit = null;
+  }) : onEdit = null,
+       edited = null;
 
   /// The user's own profile, which [userId] names to the sections.
   const UserProfileScreen.own({
@@ -78,6 +80,7 @@ class UserProfileScreen extends StatelessWidget {
     required this.userId,
     required this.onOpenLink,
     required VoidCallback this.onEdit,
+    this.edited,
     this.seed,
     this.sections = const [],
     super.key,
@@ -129,6 +132,9 @@ class UserProfileScreen extends StatelessWidget {
   /// Opens the form that edits the profile. Null on another person's page.
   final VoidCallback? onEdit;
 
+  /// Says that a save of the user's own profile has ended, on the form.
+  final Stream<void>? edited;
+
   @override
   Widget build(BuildContext context) => BlocProvider<UserProfileCubit>(
     // Another person, or another server's read, is another page.
@@ -146,6 +152,7 @@ class UserProfileScreen extends StatelessWidget {
       onOpenLink: onOpenLink,
       sections: sections,
       onEdit: onEdit,
+      edited: edited,
     ),
   );
 }
@@ -157,6 +164,7 @@ class _View extends StatefulWidget {
     required this.onOpenLink,
     required this.sections,
     required this.onEdit,
+    required this.edited,
   });
 
   final String userId;
@@ -164,6 +172,7 @@ class _View extends StatefulWidget {
   final void Function(Uri uri) onOpenLink;
   final List<ProfileSection> sections;
   final VoidCallback? onEdit;
+  final Stream<void>? edited;
 
   bool get own => onEdit != null;
 
@@ -195,8 +204,27 @@ class _ViewState extends State<_View> {
     canRequestFocus: false,
   );
 
+  /// Hears [UserProfileScreen.edited], from [initState] until [dispose].
+  StreamSubscription<void>? _edited;
+
+  @override
+  void initState() {
+    super.initState();
+    _edited = widget.edited?.listen(_onEdited);
+  }
+
+  @override
+  void didUpdateWidget(_View oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.edited != oldWidget.edited) {
+      unawaited(_edited?.cancel());
+      _edited = widget.edited?.listen(_onEdited);
+    }
+  }
+
   @override
   void dispose() {
+    unawaited(_edited?.cancel());
     _name.dispose();
     _bannerArea.dispose();
     _failureArea.dispose();
@@ -213,9 +241,17 @@ class _ViewState extends State<_View> {
 
   /// With no profile on show the read puts the spinner in the failure's
   /// place, and its Try again, which may have the focus, goes.
-  void _uncovered() {
+  void _readAgain() {
     if (_failureArea.hasFocus) _name.requestFocus();
     _refresh();
+  }
+
+  /// Not under the form: the read as it closes comes after the save.
+  void _onEdited(void _) {
+    if (!mounted || !TickerMode.getValuesNotifier(context).value.enabled) {
+      return;
+    }
+    _readAgain();
   }
 
   static bool _outdated(UserProfileState state) =>
@@ -241,7 +277,7 @@ class _ViewState extends State<_View> {
       builder: _buildState,
     );
     if (!widget.own) return page;
-    return ReadAgainWhenUncovered(onUncovered: _uncovered, child: page);
+    return ReadAgainWhenUncovered(onUncovered: _readAgain, child: page);
   }
 
   Widget _buildState(BuildContext context, UserProfileState state) {

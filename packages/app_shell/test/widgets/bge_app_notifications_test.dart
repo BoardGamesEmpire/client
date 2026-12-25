@@ -728,8 +728,12 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(router.state.uri.path, AppRoutes.profile);
-        expect(find.byType(ProfileScreen), findsOneWidget);
-        expect(find.byType(UserProfileScreen), findsNothing);
+        expect(
+          tester
+              .widget<UserProfileScreen>(find.byType(UserProfileScreen))
+              .onEdit,
+          isNotNull,
+        );
       });
     });
 

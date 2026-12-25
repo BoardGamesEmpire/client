@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:bge_test_support/widgets.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -29,10 +31,13 @@ Widget _app(Widget home, {ThemeData? theme}) => MaterialApp(
 void main() {
   late FakeUserProfileRemote remote;
   late int edits;
+  late StreamController<void> edited;
 
   setUp(() {
     remote = FakeUserProfileRemote();
     edits = 0;
+    edited = StreamController<void>.broadcast();
+    addTearDown(edited.close);
   });
 
   Widget screen({UserProfileSeed? seed = _seed}) => UserProfileScreen.own(
@@ -41,6 +46,7 @@ void main() {
     seed: seed,
     onOpenLink: (_) {},
     onEdit: () => edits++,
+    edited: edited.stream,
     sections: [
       ProfileSection(
         id: 'stats',
@@ -299,6 +305,74 @@ void main() {
       await answer(tester, profileFixture());
       expect(find.byType(BgeRefreshBanner), findsNothing);
       expect(find.text('This may be out of date.'), findsNothing);
+    });
+  });
+
+  group('reads again as a save ends on the form', () {
+    testWidgets('that has gone, with no spinner', (tester) async {
+      await open(tester);
+      await answer(tester, profileFixture());
+      await coverAndUncover(tester);
+      // From before the server took the save.
+      await answer(tester, profileFixture());
+
+      edited.add(null);
+      await tester.pump();
+      expect(remote.fetches, hasLength(3));
+      expect(find.byKey(UserProfileScreen.loadingKey), findsNothing);
+
+      await answer(tester, profileFixture(displayName: 'Ada L.'));
+      expect(inHeader('Ada L.'), findsOneWidget);
+    });
+
+    testWidgets('and an answer from before the save, landing late, changes '
+        'nothing', (tester) async {
+      await open(tester);
+      await answer(tester, profileFixture());
+      await coverAndUncover(tester);
+      edited.add(null);
+      await tester.pump();
+
+      await answer(tester, profileFixture(displayName: 'Ada L.'));
+      remote.fetches[1].complete(profileFixture());
+      await tester.pumpAndSettle();
+
+      expect(inHeader('Ada L.'), findsOneWidget);
+    });
+
+    testWidgets('but not under the form, whose closing reads', (tester) async {
+      await open(tester);
+      await answer(tester, profileFixture());
+      final navigator = tester.state<NavigatorState>(find.byType(Navigator))
+        ..push(MaterialPageRoute<void>(builder: (_) => const Scaffold()));
+      await tester.pumpAndSettle();
+
+      edited.add(null);
+      await tester.pump();
+      expect(remote.fetches, hasLength(1));
+
+      navigator.pop();
+      await tester.pumpAndSettle();
+      expect(remote.fetches, hasLength(2));
+    });
+
+    testWidgets('and over a failure keeps keyboard focus on the page', (
+      tester,
+    ) async {
+      await open(tester);
+      await fail(tester, _down);
+      Focus.of(tester.element(find.text('Try again'))).requestFocus();
+      await tester.pump();
+
+      edited.add(null);
+      await tester.pump();
+      await tester.pump();
+
+      expect(find.byKey(UserProfileScreen.loadingKey), findsOneWidget);
+      expect(
+        FocusManager.instance.primaryFocus?.debugLabel,
+        'user profile name',
+      );
     });
   });
 
