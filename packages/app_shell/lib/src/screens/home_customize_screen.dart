@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:app_shell/l10n/shell_localizations.dart';
 import 'package:app_shell/src/home/home_layout_resolution.dart';
 import 'package:app_shell/src/home/home_section_access.dart';
+import 'package:app_shell/src/home/home_section_ids.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
@@ -20,7 +21,13 @@ enum HomeCustomizeButton { moveUp, moveDown, hide, add, remove, settings }
 /// Three groups, each left out while empty: the sections Home shows, in its
 /// order, each with Move up, Move down and Hide; the ones the user hid, each
 /// with Add; and saved ones this app can't draw, each with Remove. "Use the
-/// default" deletes the user's layout.
+/// default" deletes the user's layout, and asks first when that would delete
+/// shelves the user added.
+///
+/// "Add a shelf" opens a form ([addShelf]) and puts the new shelf at the end,
+/// up to [HomeSectionIds.maxAddedShelves] of them (#1481). A shelf the user
+/// added has Remove wherever it is listed. Two rows with one name are told
+/// apart by a number, in their buttons' names too; Home shows none.
 ///
 /// A shown or hidden section with something to set also has Settings (#1480),
 /// which opens a form ([openSettings]). The form only answers; this screen
@@ -48,6 +55,8 @@ class HomeCustomizeScreen extends StatefulWidget {
     required this.labelOf,
     required this.hasSettings,
     required this.openSettings,
+    this.addShelf,
+    this.newShelfId = HomeSectionIds.newShelfId,
     super.key,
   });
 
@@ -75,6 +84,13 @@ class HomeCustomizeScreen extends StatefulWidget {
   )
   openSettings;
 
+  /// Opens the form for a new shelf over the screen. Gives the settings to
+  /// add one with, or null when it was dismissed. Null offers no shelf to add.
+  final Future<HomeShelfSettings?> Function(BuildContext context)? addShelf;
+
+  /// Makes the id of a shelf being added.
+  final String Function() newShelfId;
+
   /// Key on the row for the section [id].
   static Key rowKey(String id) => ValueKey('home_customize.row.$id');
 
@@ -84,6 +100,13 @@ class HomeCustomizeScreen extends StatefulWidget {
 
   /// Key on the "Use the default" button.
   static const Key useDefaultKey = Key('home_customize.use_default');
+
+  /// Key on the "Add a shelf" button.
+  static const Key addShelfKey = Key('home_customize.add_shelf');
+
+  /// Keys on the buttons of the question "Use the default" asks.
+  static const Key confirmDefaultKey = Key('home_customize.default_confirm');
+  static const Key cancelDefaultKey = Key('home_customize.default_cancel');
 
   /// Key on the status line's text.
   static const Key statusKey = Key('home_customize.status');
@@ -145,8 +168,12 @@ class _HomeCustomizeScreenState extends State<HomeCustomizeScreen> {
   /// change nothing here.
   int _generation = 0;
 
-  /// Whether a section's settings are open over the screen.
-  bool _settingsOpen = false;
+  /// Whether a form or a question this screen opened is up over it.
+  bool _popupOpen = false;
+
+  /// Each row's name and its number among the rows of that name, from 1, as
+  /// last worked out by [_numberRows].
+  final Map<String, ({String name, int number})> _numbers = {};
 
   String _status = '';
   int _statusToken = 0;
@@ -154,6 +181,9 @@ class _HomeCustomizeScreenState extends State<HomeCustomizeScreen> {
   final Map<_ButtonId, FocusNode> _nodes = {};
   final FocusNode _useDefaultNode = FocusNode(
     debugLabel: 'HomeCustomizeScreen.useDefault',
+  );
+  final FocusNode _addShelfNode = FocusNode(
+    debugLabel: 'HomeCustomizeScreen.addShelf',
   );
 
   @override
@@ -179,6 +209,7 @@ class _HomeCustomizeScreenState extends State<HomeCustomizeScreen> {
       _basis = null;
       _entries = const [];
       _customized = false;
+      _numbers.clear();
       _statusToken++;
       _status = '';
       _subscribe();
@@ -199,6 +230,7 @@ class _HomeCustomizeScreenState extends State<HomeCustomizeScreen> {
       node.dispose();
     }
     _useDefaultNode.dispose();
+    _addShelfNode.dispose();
     super.dispose();
   }
 
@@ -387,78 +419,154 @@ class _HomeCustomizeScreenState extends State<HomeCustomizeScreen> {
   }
 
   void _remove(HomeLayoutEntry entry) {
-    final id = entry.id;
     final name = _name(context, entry);
-    final unavailable = [
+    final group = [
       for (final other in _entries)
-        if (!widget.access.draws(other)) other.id,
+        if (_groupOf(other) == _groupOf(entry)) other,
     ];
-    final at = unavailable.indexOf(id);
-    final String? next;
-    if (at + 1 < unavailable.length) {
-      next = unavailable[at + 1];
-    } else if (at > 0) {
-      next = unavailable[at - 1];
-    } else {
-      next = null;
-    }
-    _change(removeHomeEntry(_entries, id));
+    final at = group.indexWhere((other) => other.id == entry.id);
+    final next =
+        group.elementAtOrNull(at + 1) ?? (at > 0 ? group[at - 1] : null);
+    _change(removeHomeEntry(_entries, entry.id));
     _say(ShellLocalizations.of(context).homeCustomizeRemoved(name));
-    _focusAfterFrame(
-      () => next == null
+    _focusAfterFrame(() {
+      if (next != null) return _node(next.id, _landingButton(next));
+      return _groupOf(entry) == _RowGroup.unavailable || widget.addShelf == null
           ? _useDefaultNode
-          : _node(next, HomeCustomizeButton.remove),
-    );
+          : _addShelfNode;
+    });
   }
 
-  Future<void> _editSettings(HomeLayoutEntry opened) async {
-    // A second press before the first one's form is up.
-    if (_settingsOpen) return;
+  /// The button of [entry]'s row that takes focus as the row beside it is
+  /// removed: one that a second press by mistake undoes or dismisses, and
+  /// Remove only where the row has no other.
+  HomeCustomizeButton _landingButton(HomeLayoutEntry entry) =>
+      switch (_groupOf(entry)) {
+        _RowGroup.unavailable => HomeCustomizeButton.remove,
+        _ when widget.hasSettings(entry) => HomeCustomizeButton.settings,
+        _RowGroup.shown => HomeCustomizeButton.hide,
+        _RowGroup.hidden => HomeCustomizeButton.add,
+      };
+
+  /// Opens a form or a question over the screen with [open], one at a time.
+  ///
+  /// Gives its answer, or null when there is nothing to do with one: another
+  /// is up already, or the screen left, went to another user's store or could
+  /// no longer read this one while it was open.
+  Future<({T? answer})?> _ask<T>(Future<T?> Function() open) async {
+    // A second press before the first one's pop-up is up.
+    if (_popupOpen) return null;
     final generation = _generation;
     // Emptied, or a screen reader hears the last action's word again as the
-    // screen comes back from under the form.
+    // screen comes back from under the pop-up.
     setState(() {
       _statusToken++;
       _status = '';
     });
-    final HomeShelfSettings? chosen;
-    _settingsOpen = true;
+    final T? answer;
+    _popupOpen = true;
     try {
-      chosen = await widget.openSettings(context, opened);
+      answer = await open();
     } finally {
-      _settingsOpen = false;
+      _popupOpen = false;
     }
-    if (!mounted || generation != _generation || _readFailed) return;
+    if (!mounted || generation != _generation || _readFailed) return null;
+    return (answer: answer);
+  }
 
+  Future<void> _editSettings(HomeLayoutEntry opened) async {
+    final asked = await _ask(() => widget.openSettings(context, opened));
+    if (asked == null || !mounted) return;
+    final chosen = asked.answer;
+
+    final l10n = ShellLocalizations.of(context);
     final button = (opened.id, HomeCustomizeButton.settings);
     if (!_offered().contains(button)) {
       // The section went while its form was open.
-      if (chosen != null) {
-        _say(ShellLocalizations.of(context).homeCustomizeNotSaved);
-      }
+      if (chosen != null) _say(l10n.homeCustomizeNotSaved);
       _afterRowsChange(button);
       return;
     }
     _focusAfterFrame(() => _node(opened.id, HomeCustomizeButton.settings));
     if (chosen == null) return;
     final entry = _entries.firstWhere((entry) => entry.id == opened.id);
+    final updated = entry.copyWith(settings: chosen.writeOver(entry.settings));
+    if (!widget.access.draws(updated)) {
+      // What it now shows went while the form was open.
+      _say(l10n.homeCustomizeNotSaved);
+      return;
+    }
     if (chosen != HomeShelfSettings.parse(entry.settings)) {
-      _change(
-        setHomeEntrySettings(
-          _entries,
-          entry.id,
-          chosen.writeOver(entry.settings),
-        ),
+      _change(setHomeEntrySettings(_entries, entry.id, updated.settings!));
+    }
+    // Read from the rows as they now are, so a new title is said.
+    final name = _name(context, updated);
+    _say(
+      HomeSectionIds.isAddedShelf(entry.id)
+          ? l10n.homeCustomizeShelfUpdated(name)
+          : l10n.homeCustomizeSettingsSaved(name, chosen.count),
+    );
+  }
+
+  /// Whether the user has as many shelves of their own as they can add.
+  bool get _atShelfLimit =>
+      homeAddedShelfCount(_entries) >= HomeSectionIds.maxAddedShelves;
+
+  Future<void> _addShelf() async {
+    final open = widget.addShelf;
+    if (open == null) return;
+    if (!_atShelfLimit) {
+      final asked = await _ask(() => open(context));
+      if (asked == null || !mounted) return;
+      final chosen = asked.answer;
+      if (chosen == null) {
+        _focusAfterFrame(_addShelfOrDefault);
+        return;
+      }
+      final shelf = HomeLayoutEntry(
+        widget.newShelfId(),
+        settings: chosen.writeOver(null),
       );
+      if (!widget.access.draws(shelf)) {
+        // What it shows went while the form was open.
+        _say(ShellLocalizations.of(context).homeCustomizeNotSaved);
+        _focusAfterFrame(_addShelfOrDefault);
+        return;
+      }
+      // Asked again: another writer may have added one meanwhile.
+      if (!_atShelfLimit) {
+        _change(addHomeShelf(_entries, shelf));
+        _say(
+          ShellLocalizations.of(
+            context,
+          ).homeCustomizeShelfAdded(_name(context, shelf)),
+        );
+        _focusAfterFrame(() => _node(shelf.id, _landingButton(shelf)));
+        return;
+      }
     }
     _say(
       ShellLocalizations.of(
         context,
-      ).homeCustomizeSettingsSaved(_name(context, entry), chosen.count),
+      ).homeCustomizeShelfLimit(HomeSectionIds.maxAddedShelves),
     );
+    _focusAfterFrame(_addShelfOrDefault);
   }
 
-  void _useDefault() {
+  FocusNode _addShelfOrDefault() =>
+      widget.addShelf == null ? _useDefaultNode : _addShelfNode;
+
+  Future<void> _useDefault() async {
+    final added = homeAddedShelfCount(_entries);
+    if (added > 0) {
+      // It deletes them, and there is no undo.
+      final asked = await _ask(() => _confirmDefault(context, added));
+      if (asked == null || !mounted) return;
+      if (asked.answer != true) {
+        _focusAfterFrame(() => _useDefaultNode);
+        return;
+      }
+    }
     final l10n = ShellLocalizations.of(context);
     _focusAfterFrame(() => _useDefaultNode);
     if (!_customized) {
@@ -502,11 +610,14 @@ class _HomeCustomizeScreenState extends State<HomeCustomizeScreen> {
     () => FocusNode(debugLabel: 'HomeCustomizeScreen $id ${button.name}'),
   );
 
-  /// Moves focus to [target] once the frame has built its row.
+  /// Moves focus to [target] once the frame has built its row, or to "Use the
+  /// default" when its row has gone again, as one whose write failed at once.
   void _focusAfterFrame(FocusNode Function() target) {
     SchedulerBinding.instance.addPostFrameCallback((_) {
       if (!mounted || _readFailed) return;
-      final node = target()..requestFocus();
+      final wanted = target();
+      final node = (wanted.parent == null ? _useDefaultNode : wanted)
+        ..requestFocus();
       final context = node.context;
       if (context != null && context.mounted) {
         Scrollable.ensureVisible(context);
@@ -536,6 +647,8 @@ class _HomeCustomizeScreenState extends State<HomeCustomizeScreen> {
           (entry.id, HomeCustomizeButton.hide),
         ],
         if (widget.hasSettings(entry)) (entry.id, HomeCustomizeButton.settings),
+        if (HomeSectionIds.isAddedShelf(entry.id))
+          (entry.id, HomeCustomizeButton.remove),
       ],
   };
 
@@ -552,6 +665,7 @@ class _HomeCustomizeScreenState extends State<HomeCustomizeScreen> {
         final instead = [
           HomeCustomizeButton.hide,
           HomeCustomizeButton.add,
+          HomeCustomizeButton.settings,
           HomeCustomizeButton.remove,
           HomeCustomizeButton.moveDown,
           HomeCustomizeButton.moveUp,
@@ -577,12 +691,56 @@ class _HomeCustomizeScreenState extends State<HomeCustomizeScreen> {
     }, debugLabel: 'HomeCustomizeScreen.prune');
   }
 
-  bool _isShown(HomeLayoutEntry entry) =>
-      !entry.hidden && widget.access.draws(entry);
+  _RowGroup _groupOf(HomeLayoutEntry entry) => !widget.access.draws(entry)
+      ? _RowGroup.unavailable
+      : entry.hidden
+      ? _RowGroup.hidden
+      : _RowGroup.shown;
 
-  String _name(BuildContext context, HomeLayoutEntry entry) =>
+  bool _isShown(HomeLayoutEntry entry) => _groupOf(entry) == _RowGroup.shown;
+
+  /// What [entry]'s row is called now: its section's name, with a number when
+  /// another row has that name already.
+  String _name(BuildContext context, HomeLayoutEntry entry) {
+    _numberRows(context);
+    final row = _numbers[entry.id];
+    return row == null
+        ? _sectionName(context, entry)
+        : _numbered(context, row.name, row.number);
+  }
+
+  String _sectionName(BuildContext context, HomeLayoutEntry entry) =>
       widget.labelOf(context, entry) ??
       ShellLocalizations.of(context).homeCustomizeUnknownSection(entry.id);
+
+  String _numbered(BuildContext context, String name, int number) => number == 1
+      ? name
+      : ShellLocalizations.of(context).homeCustomizeNumbered(name, number);
+
+  /// Numbers the rows whose names are alike, in layout order.
+  ///
+  /// A row keeps its number while it is here under the same name, so moving
+  /// or hiding one never swaps two names. A row that is new, or has a new
+  /// name, takes the lowest number that makes it unlike every other row, one
+  /// that is titled "Random games (2)" included.
+  void _numberRows(BuildContext context) {
+    final names = {
+      for (final entry in _entries) entry.id: _sectionName(context, entry),
+    };
+    _numbers.removeWhere((id, row) => names[id] != row.name);
+    final taken = {
+      for (final row in _numbers.values)
+        _numbered(context, row.name, row.number),
+    };
+    for (final MapEntry(key: id, value: name) in names.entries) {
+      if (_numbers.containsKey(id)) continue;
+      var number = 1;
+      while (!taken.add(_numbered(context, name, number))) {
+        number++;
+      }
+      _numbers[id] = (name: name, number: number);
+    }
+  }
 
   // ── Build ───────────────────────────────────────────────────────────────
 
@@ -623,13 +781,11 @@ class _HomeCustomizeScreenState extends State<HomeCustomizeScreen> {
     final hidden = <HomeLayoutEntry>[];
     final unavailable = <HomeLayoutEntry>[];
     for (final entry in _entries) {
-      if (!widget.access.draws(entry)) {
-        unavailable.add(entry);
-      } else if (entry.hidden) {
-        hidden.add(entry);
-      } else {
-        shown.add(entry);
-      }
+      (switch (_groupOf(entry)) {
+        _RowGroup.shown => shown,
+        _RowGroup.hidden => hidden,
+        _RowGroup.unavailable => unavailable,
+      }).add(entry);
     }
 
     Widget row(
@@ -672,6 +828,20 @@ class _HomeCustomizeScreenState extends State<HomeCustomizeScreen> {
       onPressed: () => unawaited(_editSettings(entry)),
     );
 
+    _RowButton removeButton(HomeLayoutEntry entry, String name) => _RowButton(
+      key: HomeCustomizeScreen.buttonKey(entry.id, HomeCustomizeButton.remove),
+      focusNode: _node(entry.id, HomeCustomizeButton.remove),
+      icon: Icons.delete_outline,
+      label: l10n.homeCustomizeRemove(name),
+      onPressed: () => _remove(entry),
+    );
+
+    /// What a row the session can draw ends with, shown or hidden.
+    List<_RowButton> lastButtons(HomeLayoutEntry entry, String name) => [
+      if (widget.hasSettings(entry)) settingsButton(entry, name),
+      if (HomeSectionIds.isAddedShelf(entry.id)) removeButton(entry, name),
+    ];
+
     return BgePage.slivers(
       title: Text(l10n.homeCustomizeTitle),
       width: BgePageWidth.pane,
@@ -680,7 +850,11 @@ class _HomeCustomizeScreenState extends State<HomeCustomizeScreen> {
         customized: _customized,
         status: _status,
         useDefaultNode: _useDefaultNode,
-        onUseDefault: _useDefault,
+        onUseDefault: () => unawaited(_useDefault()),
+        addShelfNode: _addShelfNode,
+        onAddShelf: widget.addShelf == null
+            ? null
+            : () => unawaited(_addShelf()),
       ),
       slivers: [
         ...group(
@@ -717,7 +891,7 @@ class _HomeCustomizeScreenState extends State<HomeCustomizeScreen> {
               label: l10n.homeCustomizeHide(name),
               onPressed: () => _setHidden(entry, hidden: true),
             ),
-            if (widget.hasSettings(entry)) settingsButton(entry, name),
+            ...lastButtons(entry, name),
           ],
         ),
         ...group(
@@ -734,31 +908,65 @@ class _HomeCustomizeScreenState extends State<HomeCustomizeScreen> {
               label: l10n.homeCustomizeAdd(name),
               onPressed: () => _setHidden(entry, hidden: false),
             ),
-            if (widget.hasSettings(entry)) settingsButton(entry, name),
+            ...lastButtons(entry, name),
           ],
         ),
         ...group(
           l10n.homeCustomizeUnavailableHeading,
           unavailable,
-          (entry, name) => [
-            _RowButton(
-              key: HomeCustomizeScreen.buttonKey(
-                entry.id,
-                HomeCustomizeButton.remove,
-              ),
-              focusNode: _node(entry.id, HomeCustomizeButton.remove),
-              icon: Icons.delete_outline,
-              label: l10n.homeCustomizeRemove(name),
-              onPressed: () => _remove(entry),
-            ),
-          ],
+          (entry, name) => [removeButton(entry, name)],
         ),
       ],
     );
   }
 }
 
-/// Whether the user has a layout, "Use the default", and the status line.
+/// Which of the screen's groups a row is in.
+enum _RowGroup { shown, hidden, unavailable }
+
+/// Asks whether to go back to the default, which deletes the [added] shelves
+/// the user added. True only when they said so.
+Future<bool?> _confirmDefault(BuildContext context, int added) {
+  final l10n = ShellLocalizations.of(context);
+  final title = l10n.homeCustomizeDefaultConfirmTitle;
+  return showBgeDialog<bool>(
+    context,
+    semanticLabel: title,
+    builder: (context) {
+      void close({required bool confirmed}) {
+        // Still up while it closes: a second press would close the page
+        // beneath.
+        if (!(ModalRoute.isCurrentOf(context) ?? true)) return;
+        Navigator.of(context).pop(confirmed);
+      }
+
+      return AlertDialog(
+        scrollable: true,
+        semanticLabel: title,
+        title: Text(title),
+        content: Text(l10n.homeCustomizeDefaultConfirmBody(added)),
+        actions: [
+          TextButton(
+            key: HomeCustomizeScreen.cancelDefaultKey,
+            onPressed: () => close(confirmed: false),
+            child: Text(l10n.homeCustomizeDefaultCancel),
+          ),
+          TextButton(
+            key: HomeCustomizeScreen.confirmDefaultKey,
+            style: TextButton.styleFrom(
+              foregroundColor: Theme.of(context).colorScheme.error,
+            ),
+            onPressed: () => close(confirmed: true),
+            child: Text(l10n.homeCustomizeUseDefault),
+          ),
+        ],
+      );
+    },
+  );
+}
+
+/// Whether the user has a layout, "Add a shelf" where one can be, "Use the
+/// default", and the status line.
 ///
 /// "Use the default" is always here once the layout is read, so focus has
 /// somewhere to go whatever else leaves.
@@ -768,15 +976,22 @@ class _Header extends StatelessWidget {
     required this.status,
     required this.useDefaultNode,
     required this.onUseDefault,
+    required this.addShelfNode,
+    required this.onAddShelf,
   });
 
   final bool customized;
   final String status;
   final FocusNode useDefaultNode;
   final VoidCallback onUseDefault;
+  final FocusNode addShelfNode;
+
+  /// Null where there is nothing a shelf could be added to show.
+  final VoidCallback? onAddShelf;
 
   @override
   Widget build(BuildContext context) {
+    final tokens = BgeTokens.of(context);
     final l10n = ShellLocalizations.of(context);
     final theme = Theme.of(context);
     return Column(
@@ -790,11 +1005,25 @@ class _Header extends StatelessWidget {
           style: theme.textTheme.bodyMedium,
         ),
         const BgeGap.sm(),
-        OutlinedButton(
-          key: HomeCustomizeScreen.useDefaultKey,
-          focusNode: useDefaultNode,
-          onPressed: onUseDefault,
-          child: Text(l10n.homeCustomizeUseDefault),
+        Wrap(
+          spacing: tokens.spaceSm,
+          runSpacing: tokens.spaceXs,
+          children: [
+            if (onAddShelf != null)
+              // Enabled at the limit too, where it says so.
+              OutlinedButton(
+                key: HomeCustomizeScreen.addShelfKey,
+                focusNode: addShelfNode,
+                onPressed: onAddShelf,
+                child: Text(l10n.homeCustomizeAddShelf),
+              ),
+            OutlinedButton(
+              key: HomeCustomizeScreen.useDefaultKey,
+              focusNode: useDefaultNode,
+              onPressed: onUseDefault,
+              child: Text(l10n.homeCustomizeUseDefault),
+            ),
+          ],
         ),
         const BgeGap.sm(),
         // A live region, not an announcement (#191): what each action did.
