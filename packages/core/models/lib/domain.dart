@@ -134,6 +134,7 @@ export 'src/domain/social/friendship_status.dart';
 export 'src/domain/sync/collection_op_order.dart';
 export 'src/domain/sync/sync_operation.dart';
 export 'src/domain/sync/sync_queue_entry.dart';
+export 'src/domain/sync/sync_refusal.dart';
 export 'src/domain/sync/sync_status.dart';
 export 'src/domain/system_settings/system_settings.dart';
 export 'src/domain/system_settings/system_settings_patch.dart';

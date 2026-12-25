@@ -4,6 +4,7 @@ export 'src/recovery/stuck_sync_ops_event.dart';
 export 'src/recovery/stuck_sync_ops_notice.dart';
 export 'src/recovery/stuck_sync_ops_screen.dart';
 export 'src/recovery/stuck_sync_ops_state.dart';
+export 'src/recovery/stuck_sync_reason.dart';
 export 'src/recovery/sync_recovery.dart';
 export 'src/sign_out/sign_out_unsent_dialog.dart';
 export 'src/sign_out/unsent_changes.dart';

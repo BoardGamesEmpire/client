@@ -50,6 +50,10 @@ const _edited = EventDraft(title: 'Game night', inviteUserIds: ['u1']);
 /// The same draft with every invitee taken off.
 const _noInvitees = EventDraft(title: 'Game night');
 
+/// The draft [invocation], a create's, was given.
+EventDraft _draftOf(Invocation invocation) =>
+    invocation.positionalArguments.single as EventDraft;
+
 /// The server refusing the create for an invitee it has no account for, as
 /// the sender parks it: this client's own message, and the server's text
 /// naming [userId].
@@ -75,19 +79,27 @@ void main() {
   /// Answers a create as the repository does: a local event of its own,
   /// queued under an entry of its own, numbered by the creates that wrote
   /// one: `ev_local_1` under `q1`, then `ev_local_2` under `q2`.
-  _Created answerCreate(Invocation invocation) {
+  _Created answerCreate(EventDraft draft, {bool counted = false}) {
     final n = created.length + 1;
     final result = (
       event: _localEvent('ev_local_$n'),
       syncQueueId: 'q$n',
       operation: CreateEventOperation(
         localId: 'ev_local_$n',
-        draft: invocation.positionalArguments.single as EventDraft,
+        draft: draft,
+        counted: counted,
       ),
     );
     created.add(result);
     return result;
   }
+
+  Future<EventCreateReplacement> anyReplace() => repo.replaceQueuedCreate(
+    syncQueueId: any(named: 'syncQueueId'),
+    localId: any(named: 'localId'),
+    draft: any(named: 'draft'),
+    counted: any(named: 'counted'),
+  );
 
   setUpAll(() {
     registerFallbackValue(_draft);
@@ -104,8 +116,15 @@ void main() {
     created = [];
 
     when(() => repo.create(any()))
-        .thenAnswer((invocation) async => answerCreate(invocation));
-    when(() => repo.discardQueuedOp(any())).thenAnswer((_) async => true);
+        .thenAnswer((invocation) async => answerCreate(_draftOf(invocation)));
+    when(anyReplace).thenAnswer(
+      (invocation) async => EventCreateReplaced(
+        answerCreate(
+          invocation.namedArguments[#draft] as EventDraft,
+          counted: invocation.namedArguments[#counted] as bool,
+        ),
+      ),
+    );
 
     // The common case: the sender delivers it, and the cache holds the
     // event under the server's id.
@@ -119,6 +138,20 @@ void main() {
     logger: logger,
     analytics: analytics.recorder,
   );
+
+  /// The replace of the create parked under [entry], with [draft].
+  Future<EventCreateReplacement> Function() replace(
+    String entry,
+    String localId,
+    EventDraft draft, {
+    bool counted = false,
+  }) =>
+      () => repo.replaceQueuedCreate(
+        syncQueueId: entry,
+        localId: localId,
+        draft: draft,
+        counted: counted,
+      );
 
   /// Answers each send with the next of [deliveries], in order.
   void stubDeliveries(List<SyncDelivery> deliveries) {
@@ -142,8 +175,8 @@ void main() {
     };
 
     setUp(() {
-      when(() => repo.create(any())).thenAnswer((invocation) async {
-        final (:event, :syncQueueId, :operation) = answerCreate(invocation);
+      _Created poll(EventDraft draft) {
+        final (:event, :syncQueueId, :operation) = answerCreate(draft);
         return (
           event: event.copyWith(
             type: EventType.strategyNight,
@@ -152,7 +185,15 @@ void main() {
           syncQueueId: syncQueueId,
           operation: operation,
         );
-      });
+      }
+
+      when(() => repo.create(any()))
+          .thenAnswer((invocation) async => poll(_draftOf(invocation)));
+      when(anyReplace).thenAnswer(
+        (invocation) async => EventCreateReplaced(
+          poll(invocation.namedArguments[#draft] as EventDraft),
+        ),
+      );
     });
 
     Future<CreateEventBloc> create() async {
@@ -263,8 +304,7 @@ void main() {
           ),
         ],
         verify: (_) => verifyInOrder([
-          () => repo.discardQueuedOp('q1'),
-          () => repo.create(_edited),
+          replace('q1', 'ev_local_1', _edited),
         ]),
       );
     });
@@ -287,7 +327,7 @@ void main() {
           verify(() => sender.deliver('q1', captureAny())).captured.single,
           same(created.single.operation),
         );
-        verifyNever(() => repo.discardQueuedOp(any()));
+        verifyNever(anyReplace);
       },
     );
 
@@ -518,7 +558,7 @@ void main() {
     });
 
     blocTest<CreateEventBloc, CreateEventState>(
-      'a create after a refusal discards the parked op first',
+      'a create after a refusal replaces the parked one',
       setUp: () => stubDeliveries([
         _unknownInvitee('u2'),
         const SyncDelivered(eventId: 'ev_server'),
@@ -535,12 +575,11 @@ void main() {
         CreateEventSuccess(eventId: 'ev_server', sync: CreateEventSync.synced),
       ],
       verify: (_) {
-        // The parked op goes, with its local event, before the new draft is
-        // created afresh, under its own local id and entry.
+        // The parked op goes, with its local event, as the new draft is
+        // created under its own local id and entry.
         verifyInOrder([
           () => repo.create(_draft),
-          () => repo.discardQueuedOp('q1'),
-          () => repo.create(_edited),
+          replace('q1', 'ev_local_1', _edited),
         ]);
         verifyNoMoreInteractions(repo);
         expect(
@@ -551,7 +590,7 @@ void main() {
     );
 
     blocTest<CreateEventBloc, CreateEventState>(
-      'a second refusal replaces the parked op the next submit discards',
+      'a second refusal is the one the next submit replaces',
       setUp: () => stubDeliveries([
         _unknownInvitee('u2'),
         _unknownInvitee('u1'),
@@ -573,225 +612,76 @@ void main() {
       ],
       verify: (_) {
         verifyInOrder([
-          () => repo.discardQueuedOp('q1'),
-          () => repo.create(_edited),
-          () => repo.discardQueuedOp('q2'),
-          () => repo.create(_noInvitees),
+          replace('q1', 'ev_local_1', _edited),
+          replace('q2', 'ev_local_2', _noInvitees),
         ]);
-        // Each parked op is discarded once, and the first never again.
-        verifyNever(() => repo.discardQueuedOp(any()));
+        // Each parked op is replaced once, and the first never again.
+        verifyNever(anyReplace);
       },
     );
 
-    // The discard declines: another tab retried the parked create since, or
-    // discarded it. The bloc reads what became of it before it answers: a
-    // retry stands as the event, and only a discard lets this submit create.
-    group('a discard another tab got to first', () {
-      setUp(() {
-        when(() => repo.discardQueuedOp(any())).thenAnswer((_) async => false);
-        when(() => repo.reconciledEventId(any())).thenReturn(null);
-      });
-
-      /// Has the watch of the parked event's local id emit [detail] first.
-      void watchShows(EventDetail? detail) =>
-          when(() => repo.watchEvent(any()))
-              .thenAnswer((_) => Stream.value(detail));
-
-      EventDetail detailOf(Event event) => EventDetail(
-        snapshot: EventSnapshot(event: event, occurrences: const []),
-      );
-
+    // The parked create was sent or changed elsewhere since, as in another
+    // tab: that event stands, and this submit makes no second one.
+    for (final (name, stands, sync)
+        in <(String, EventCreateStands, CreateEventSync)>[
+          (
+            'still on its way',
+            const EventCreateStands(eventId: 'ev_other', synced: false),
+            CreateEventSync.queued,
+          ),
+          (
+            'on the server',
+            const EventCreateStands(eventId: 'ev_other', synced: true),
+            CreateEventSync.synced,
+          ),
+        ]) {
       blocTest<CreateEventBloc, CreateEventState>(
-        'a retry still on its way -> queued under the local id, nothing '
-        'created',
+        'a refused create that stands $name -> Success under its id, nothing '
+        'sent',
         setUp: () {
           stubDeliveries([_unknownInvitee('u2')]);
-          watchShows(detailOf(_localEvent('ev_local_1')));
+          when(anyReplace).thenAnswer((_) async => stands);
         },
         build: build,
         act: (bloc) async {
           await refuse(bloc, _draft);
           bloc.add(const CreateEventSubmitted(_edited));
         },
-        expect: () => const [
-          CreateEventSubmitting(),
-          CreateEventRefused(statusCode: 404, inviteeId: 'u2'),
-          CreateEventSubmitting(),
+        expect: () => [
+          const CreateEventSubmitting(),
+          const CreateEventRefused(statusCode: 404, inviteeId: 'u2'),
+          const CreateEventSubmitting(),
           CreateEventSuccess(
-            eventId: 'ev_local_1',
-            sync: CreateEventSync.queued,
+            eventId: 'ev_other',
+            sync: sync,
+            earlierStands: true,
           ),
         ],
         verify: (_) {
-          verify(() => repo.discardQueuedOp('q1')).called(1);
-          verify(() => repo.watchEvent('ev_local_1')).called(1);
+          verify(replace('q1', 'ev_local_1', _edited)).called(1);
           verify(() => repo.create(any())).called(1);
           verify(() => sender.deliver(any(), any())).called(1);
+          // Nothing was created by this submit, so nothing is counted.
+          expect(analytics.recorded, isEmpty);
         },
       );
+    }
 
-      blocTest<CreateEventBloc, CreateEventState>(
-        'a retry that landed under the local id -> synced, nothing created',
-        setUp: () {
-          stubDeliveries([_unknownInvitee('u2')]);
-          watchShows(
-            detailOf(
-              _localEvent('ev_local_1')
-                  .copyWith(isLocalOnly: false, isDirty: false),
-            ),
-          );
-        },
-        build: build,
-        act: (bloc) async {
-          await refuse(bloc, _draft);
-          bloc.add(const CreateEventSubmitted(_edited));
-        },
-        expect: () => const [
-          CreateEventSubmitting(),
-          CreateEventRefused(statusCode: 404, inviteeId: 'u2'),
-          CreateEventSubmitting(),
-          CreateEventSuccess(
-            eventId: 'ev_local_1',
-            sync: CreateEventSync.synced,
-          ),
-        ],
-        verify: (_) => verify(() => repo.create(any())).called(1),
-      );
-
-      blocTest<CreateEventBloc, CreateEventState>(
-        "a retry that landed under the server's id -> synced under it, "
-        'nothing created',
-        setUp: () {
-          stubDeliveries([_unknownInvitee('u2')]);
-          watchShows(null);
-          when(() => repo.reconciledEventId('ev_local_1'))
-              .thenReturn('ev_server');
-        },
-        build: build,
-        act: (bloc) async {
-          await refuse(bloc, _draft);
-          bloc.add(const CreateEventSubmitted(_edited));
-        },
-        expect: () => const [
-          CreateEventSubmitting(),
-          CreateEventRefused(statusCode: 404, inviteeId: 'u2'),
-          CreateEventSubmitting(),
-          CreateEventSuccess(
-            eventId: 'ev_server',
-            sync: CreateEventSync.synced,
-          ),
-        ],
-        verify: (_) {
-          // The move is asked after the watch has emitted, which is when the
-          // repository has read another tab's.
-          verifyInOrder([
-            () => repo.watchEvent('ev_local_1'),
-            () => repo.reconciledEventId('ev_local_1'),
-          ]);
-          verify(() => repo.create(any())).called(1);
-        },
-      );
-
-      blocTest<CreateEventBloc, CreateEventState>(
-        'a discard elsewhere -> this submit creates the draft',
-        setUp: () {
-          stubDeliveries([
-            _unknownInvitee('u2'),
-            const SyncDelivered(eventId: 'ev_server'),
-          ]);
-          watchShows(null);
-        },
-        build: build,
-        act: (bloc) async {
-          await refuse(bloc, _draft);
-          bloc.add(const CreateEventSubmitted(_edited));
-        },
-        expect: () => const [
-          CreateEventSubmitting(),
-          CreateEventRefused(statusCode: 404, inviteeId: 'u2'),
-          CreateEventSubmitting(),
-          CreateEventSuccess(
-            eventId: 'ev_server',
-            sync: CreateEventSync.synced,
-          ),
-        ],
-        verify: (_) {
-          verifyInOrder([
-            () => repo.create(_draft),
-            () => repo.discardQueuedOp('q1'),
-            () => repo.watchEvent('ev_local_1'),
-            () => repo.reconciledEventId('ev_local_1'),
-            () => repo.create(_edited),
-          ]);
-          verify(() => sender.deliver(any(), any())).called(2);
-        },
-      );
-
-      // Without the read, the bloc can't tell a retry from a discard, so it
-      // creates nothing and keeps the parked create for the next submit.
-      final watchError = StateError('session ended');
-      blocTest<CreateEventBloc, CreateEventState>(
-        'a watch that fails -> Failure, nothing created, the next submit '
-        'reads again',
-        setUp: () {
-          stubDeliveries([
-            _unknownInvitee('u2'),
-            const SyncDelivered(eventId: 'ev_server'),
-          ]);
-          var watches = 0;
-          when(() => repo.watchEvent(any())).thenAnswer(
-            (_) =>
-                ++watches == 1 ? Stream.error(watchError) : Stream.value(null),
-          );
-        },
-        build: build,
-        act: (bloc) async {
-          await refuse(bloc, _draft);
-          bloc.add(const CreateEventSubmitted(_edited));
-          await bloc.stream.firstWhere((s) => s is CreateEventFailure);
-          bloc.add(const CreateEventSubmitted(_edited));
-        },
-        expect: () => const [
-          CreateEventSubmitting(),
-          CreateEventRefused(statusCode: 404, inviteeId: 'u2'),
-          CreateEventSubmitting(),
-          CreateEventFailure(),
-          CreateEventSubmitting(),
-          CreateEventSuccess(
-            eventId: 'ev_server',
-            sync: CreateEventSync.synced,
-          ),
-        ],
-        verify: (_) {
-          verify(() => repo.discardQueuedOp('q1')).called(2);
-          verify(() => repo.watchEvent('ev_local_1')).called(2);
-          verify(() => repo.create(_edited)).called(1);
-          verify(
-            () => logger.error(
-              any(),
-              error: watchError,
-              stackTrace: any(named: 'stackTrace'),
-            ),
-          ).called(1);
-        },
-      );
-    });
-
-    // The op may still be parked, so the bloc keeps it, and creates nothing
-    // beside it.
-    final discardError = StateError('database is locked');
+    // Nothing was written, so the create is still parked. The bloc keeps it,
+    // and creates nothing beside it.
+    final replaceError = StateError('database is locked');
     blocTest<CreateEventBloc, CreateEventState>(
-      'a discard that throws -> Failure, nothing created, the next submit '
-      'discards again',
+      'a replace that throws -> Failure, and the next submit replaces the '
+      'same one',
       setUp: () {
         stubDeliveries([
           _unknownInvitee('u2'),
           const SyncDelivered(eventId: 'ev_server'),
         ]);
-        var discards = 0;
-        when(() => repo.discardQueuedOp(any())).thenAnswer((_) async {
-          if (++discards == 1) throw discardError;
-          return true;
+        var replaces = 0;
+        when(anyReplace).thenAnswer((_) async {
+          if (++replaces == 1) throw replaceError;
+          return EventCreateReplaced(answerCreate(_edited));
         });
       },
       build: build,
@@ -810,68 +700,16 @@ void main() {
         CreateEventSuccess(eventId: 'ev_server', sync: CreateEventSync.synced),
       ],
       verify: (_) {
-        verifyInOrder([
-          () => repo.create(_draft),
-          () => repo.discardQueuedOp('q1'),
-          () => repo.discardQueuedOp('q1'),
-          () => repo.create(_edited),
-        ]);
-        // Nothing was created after the discard that threw.
+        verify(() => repo.create(_draft)).called(1);
+        verify(replace('q1', 'ev_local_1', _edited)).called(2);
         verifyNoMoreInteractions(repo);
         verify(
           () => logger.error(
             any(),
-            error: discardError,
+            error: replaceError,
             stackTrace: any(named: 'stackTrace'),
           ),
         ).called(1);
-      },
-    );
-
-    // A discard that went through took the parked create with it, so a
-    // create that throws next leaves nothing parked. The submit after must
-    // not discard again: the repository declines an entry it no longer
-    // holds, and the bloc would answer for the discarded event instead of
-    // creating the new draft.
-    blocTest<CreateEventBloc, CreateEventState>(
-      'a create that throws after a discard -> Failure, and the next submit '
-      'creates without discarding again',
-      setUp: () {
-        stubDeliveries([_unknownInvitee('u2'), const SyncNotClaimed()]);
-        // As the repository answers: the entry goes once, and is unknown
-        // after.
-        var discards = 0;
-        when(() => repo.discardQueuedOp(any()))
-            .thenAnswer((_) async => ++discards == 1);
-        var creates = 0;
-        when(() => repo.create(any())).thenAnswer((invocation) async {
-          if (++creates == 2) throw StateError('database is locked');
-          return answerCreate(invocation);
-        });
-      },
-      build: build,
-      act: (bloc) async {
-        await refuse(bloc, _draft);
-        bloc.add(const CreateEventSubmitted(_edited));
-        await bloc.stream.firstWhere((s) => s is CreateEventFailure);
-        bloc.add(const CreateEventSubmitted(_edited));
-      },
-      expect: () => const [
-        CreateEventSubmitting(),
-        CreateEventRefused(statusCode: 404, inviteeId: 'u2'),
-        CreateEventSubmitting(),
-        CreateEventFailure(),
-        CreateEventSubmitting(),
-        // The new create's local id: the create that threw wrote nothing.
-        CreateEventSuccess(eventId: 'ev_local_2', sync: CreateEventSync.queued),
-      ],
-      verify: (_) {
-        // One discard in all, and three creates: the refused draft, the
-        // edited one that threw, and the edited one again.
-        verify(() => repo.discardQueuedOp('q1')).called(1);
-        verify(() => repo.create(_draft)).called(1);
-        verify(() => repo.create(_edited)).called(2);
-        verifyNoMoreInteractions(repo);
       },
     );
 
@@ -919,7 +757,7 @@ void main() {
       build: () {
         heldCreate = Completer<_Created>();
         when(() => repo.create(any())).thenAnswer((invocation) {
-          answerCreate(invocation);
+          answerCreate(_draftOf(invocation));
           return heldCreate.future;
         });
         return build();
@@ -939,6 +777,106 @@ void main() {
       verify: (_) {
         verify(() => repo.create(any())).called(1);
         verify(() => sender.deliver(any(), any())).called(1);
+      },
+    );
+  });
+
+  // The form opened from a parked create: the bloc starts out keeping it,
+  // as it keeps one its own send left parked.
+  group('reopened on a parked create (#590)', () {
+    const parked = ParkedEventCreate(
+      syncQueueId: 'q0',
+      localId: 'ev_local_0',
+      draft: _draft,
+      refusal: SyncRefusal(status: 404, inviteeId: 'u2'),
+    );
+
+    CreateEventBloc reopen([ParkedEventCreate reopened = parked]) =>
+        CreateEventBloc(
+          repository: repo,
+          sender: sender,
+          logger: logger,
+          analytics: analytics.recorder,
+          reopened: reopened,
+        );
+
+    test('starts with nothing submitted', () {
+      final bloc = reopen();
+      addTearDown(bloc.close);
+
+      expect(bloc.state, const CreateEventInitial());
+      verifyNever(anyReplace);
+    });
+
+    blocTest<CreateEventBloc, CreateEventState>(
+      'a submit replaces the parked create, and is counted',
+      build: reopen,
+      act: (bloc) => bloc.add(const CreateEventSubmitted(_edited)),
+      expect: () => const [
+        CreateEventSubmitting(),
+        CreateEventSuccess(eventId: 'ev_server', sync: CreateEventSync.synced),
+      ],
+      verify: (_) {
+        verify(replace('q0', 'ev_local_0', _edited)).called(1);
+        verifyNever(() => repo.create(any()));
+        expect(analytics.recorded, hasLength(1));
+      },
+    );
+
+    // Its first send left it queued, which counted it (#976), and a later one
+    // was refused. It is still the one event.
+    blocTest<CreateEventBloc, CreateEventState>(
+      'one counted already is not counted again, however often it is refused',
+      setUp: () => stubDeliveries([
+        _unknownInvitee('u1'),
+        const SyncDelivered(eventId: 'ev_server'),
+      ]),
+      build: () => reopen(
+        const ParkedEventCreate(
+          syncQueueId: 'q0',
+          localId: 'ev_local_0',
+          draft: _draft,
+          refusal: SyncRefusal(status: 404, inviteeId: 'u2'),
+          counted: true,
+        ),
+      ),
+      act: (bloc) async {
+        await refuse(bloc, _edited);
+        bloc.add(const CreateEventSubmitted(_noInvitees));
+      },
+      skip: 3,
+      expect: () => const [
+        CreateEventSuccess(eventId: 'ev_server', sync: CreateEventSync.synced),
+      ],
+      verify: (_) {
+        // Kept with each op, for a form opened on it later.
+        verifyInOrder([
+          replace('q0', 'ev_local_0', _edited, counted: true),
+          replace('q1', 'ev_local_1', _noInvitees, counted: true),
+        ]);
+        expect(analytics.recorded, isEmpty);
+      },
+    );
+
+    blocTest<CreateEventBloc, CreateEventState>(
+      'one sent or changed elsewhere since stands, and nothing is created',
+      setUp: () => when(anyReplace).thenAnswer(
+        (_) async =>
+            const EventCreateStands(eventId: 'ev_local_0', synced: false),
+      ),
+      build: reopen,
+      act: (bloc) => bloc.add(const CreateEventSubmitted(_edited)),
+      expect: () => const [
+        CreateEventSubmitting(),
+        CreateEventSuccess(
+          eventId: 'ev_local_0',
+          sync: CreateEventSync.queued,
+          earlierStands: true,
+        ),
+      ],
+      verify: (_) {
+        verifyNever(() => repo.create(any()));
+        expect(analytics.recorded, isEmpty);
       },
     );
   });

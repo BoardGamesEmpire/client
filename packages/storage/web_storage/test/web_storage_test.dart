@@ -428,7 +428,8 @@ void main() {
       final serverId = _uniqueServerId();
       final first = await open(serverId);
       await first.customSelect('SELECT 1').get();
-      // Back to v20: undo what the v21 to v30 steps do.
+      // Back to v20: undo what the v21 to v31 steps do.
+      await first.customStatement('ALTER TABLE sync_queue DROP COLUMN refusal');
       for (final column in [
         'reach',
         'game_pool_reach',
@@ -490,7 +491,7 @@ void main() {
         WebWasmExecutorFactory.databaseName(serverId),
       );
       expect(header?.userVersion, second.schemaVersion);
-      expect(second.schemaVersion, 30);
+      expect(second.schemaVersion, 31);
     });
   });
 
@@ -537,6 +538,7 @@ void main() {
             ),
           );
       // Back to v20, with an edition on the entry.
+      await first.customStatement('ALTER TABLE sync_queue DROP COLUMN refusal');
       for (final column in [
         'reach',
         'game_pool_reach',

@@ -1,4 +1,5 @@
 import 'package:equatable/equatable.dart';
+import 'package:sync_queue/src/recovery/stuck_sync_reason.dart';
 
 /// What kind of change a stuck op carries, which decides how the screen
 /// describes it.
@@ -41,6 +42,7 @@ final class StuckSyncOp extends Equatable {
     this.household,
     this.collectionSharing,
     this.changesReason = false,
+    this.reason,
   });
 
   /// The queue entry, which `SyncRecovery.retry` and
@@ -77,6 +79,10 @@ final class StuckSyncOp extends Equatable {
   /// carried here.
   final bool changesReason;
 
+  /// Why the server refused the op, or null when the queue holds no refusal
+  /// of it (#1498).
+  final StuckSyncReason? reason;
+
   @override
   List<Object?> get props => [
     entryId,
@@ -86,6 +92,7 @@ final class StuckSyncOp extends Equatable {
     household,
     collectionSharing,
     changesReason,
+    reason,
   ];
 
   /// Names the entry and the kind: [Equatable]'s own would print every field.

@@ -623,6 +623,7 @@ class _BgeAppState extends State<BgeApp> {
       eventInviteBuilder: _buildEventInviteRoute,
       eventOfferGamesBuilder: _buildEventOfferGamesRoute,
       stuckChangesBuilder: _buildStuckChangesRoute,
+      parkedEventCreateBuilder: _buildParkedEventCreateRoute,
       dataGatewayListBuilder: _buildDataGatewayListRoute,
       dataGatewayFormBuilder: _buildDataGatewayFormRoute,
       dataGatewayDetailBuilder: _buildDataGatewayDetailRoute,
@@ -3457,7 +3458,7 @@ class _BgeAppState extends State<BgeApp> {
   /// [UserRemoteDataSource] its invitee search reads. A session holds all
   /// three on either platform.
   ///
-  /// The one gate for the form's route and every way in to it, so nothing
+  /// The one gate for the form's routes and every way in to them, so nothing
   /// offers a way to a placeholder.
   static bool _canCreateEvents(DependencyContainer container) =>
       container.isRegistered<EventRepository>() &&
@@ -3540,22 +3541,66 @@ class _BgeAppState extends State<BgeApp> {
         widget.bootstrapCubit.activeServerScope?.active?.container;
     if (container == null || !_canCreateEvents(container)) return null;
 
+    return _createEventScreen(container, householdId: householdId)(null);
+  }
+
+  /// The create form opened on the parked create under [entryId] (#590),
+  /// behind [_canCreateEvents]'s gate and the queue the entry is read from.
+  /// It opens filled in once read, and its submit leaves for the event as any
+  /// create's does, so Back from the event returns to the stuck changes.
+  Widget? _buildParkedEventCreateRoute(BuildContext context, String entryId) {
+    final container =
+        widget.bootstrapCubit.activeServerScope?.active?.container;
+    if (container == null ||
+        !_canCreateEvents(container) ||
+        !container.isRegistered<SyncQueueRepository>()) {
+      return null;
+    }
+
+    final queue = container.get<SyncQueueRepository>();
+    final screen = _createEventScreen(container);
+    return ParkedEventCreateScreen(
+      // It reads once, so another entry is another page.
+      key: ValueKey<String>(entryId),
+      read: () => readParkedEventCreate(queue, entryId),
+      builder: (_, parked) => screen(parked),
+    );
+  }
+
+  /// What both create routes build, over what [container] holds: a form for a
+  /// new event, starting in [householdId], or one opened on a parked create.
+  ///
+  /// The container is read now, with the route, and not when the screen is
+  /// built: the parked form waits on a read, and by then the session may have
+  /// ended.
+  Widget Function(ParkedEventCreate? reopened) _createEventScreen(
+    DependencyContainer container, {
+    String? householdId,
+  }) {
     final households = _eventHouseholds(container);
     final roleOf = _eventHouseholdRole(container);
+    final offered = households == null || roleOf == null
+        ? null
+        : eventCreateHouseholds(households, roleOf);
+    final repository = container.get<EventRepository>();
+    final sender = container.get<SyncOperationSender>();
+    final users = container.get<UserRemoteDataSource>();
     final session = _sessionLease(container);
-    return CreateEventScreen(
+    final analytics = _analytics(container);
+    final onRefresh = _householdRetry(container);
+
+    return (reopened) => CreateEventScreen(
       // A new household is a new form, which reads its household once (#466).
       key: ValueKey<String?>(householdId),
-      repository: container.get<EventRepository>(),
-      sender: container.get<SyncOperationSender>(),
-      users: container.get<UserRemoteDataSource>(),
+      repository: repository,
+      sender: sender,
+      users: users,
       session: session,
-      analytics: _analytics(container),
-      households: households == null || roleOf == null
-          ? null
-          : eventCreateHouseholds(households, roleOf),
+      analytics: analytics,
+      households: offered,
       householdId: householdId,
-      onRefresh: _householdRetry(container),
+      reopened: reopened,
+      onRefresh: onRefresh,
       onCreated: (ctx, eventId) => leaveIfCurrent(
         ctx,
         session,
@@ -4050,6 +4095,12 @@ class _BgeAppState extends State<BgeApp> {
         refreshEvents: _eventsRetry(container),
         refreshExcludedGames: _excludedGamesRefreshAfterChange(container),
       ),
+      // Where the form can't be built, there is nothing to change one on.
+      onChangeEvent: _canCreateEvents(container)
+          ? (ctx, entryId) => unawaited(
+              ctx.push<void>(AppRoutes.stuckEventCreateOf(entryId)),
+            )
+          : null,
     );
   }
 

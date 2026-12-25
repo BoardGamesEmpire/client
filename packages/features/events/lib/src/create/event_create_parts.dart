@@ -1,4 +1,6 @@
+import 'package:events/l10n/events_localizations.dart';
 import 'package:flutter/material.dart';
+import 'package:models/domain.dart';
 import 'package:reactive_forms/reactive_forms.dart';
 import 'package:ui/ui.dart';
 
@@ -9,6 +11,11 @@ import 'package:ui/ui.dart';
 /// color, so it reads as said about the fields rather than as one of them.
 TextStyle? eventCreateQuiet(ThemeData theme) => theme.textTheme.bodyMedium
     ?.copyWith(color: theme.colorScheme.onSurfaceVariant);
+
+/// What the form calls [user]: their name, or that there is none to show,
+/// as for one queued without it (#590).
+String inviteeLabel(EventsLocalizations l10n, UserSummary user) =>
+    user.label.trim().isEmpty ? l10n.eventCreateInviteeUnnamed : user.label;
 
 /// One of the create form's menus, bound to [formControlName] or to
 /// [formControl], with [label] on its field. [hint] shows while it holds
@@ -25,6 +32,7 @@ class EventCreateMenu<T> extends StatelessWidget {
     this.formControlName,
     this.formControl,
     this.hint,
+    this.onPicked,
     this.validationMessages = const {},
     super.key,
   });
@@ -39,6 +47,9 @@ class EventCreateMenu<T> extends StatelessWidget {
   final FormControl<T>? formControl;
   final String? hint;
 
+  /// See [BgeDropdownField.onPicked].
+  final ValueChanged<T>? onPicked;
+
   /// The error text for each validation error key.
   final Map<String, String Function(Object)> validationMessages;
 
@@ -49,6 +60,7 @@ class EventCreateMenu<T> extends StatelessWidget {
     readOnly: readOnly,
     label: label,
     hint: hint,
+    onPicked: onPicked,
     items: items,
     validationMessages: validationMessages,
   );

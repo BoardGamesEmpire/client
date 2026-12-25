@@ -16,6 +16,29 @@ void main() {
       expect(entry.retryCount, equals(0));
       expect(entry.lastError, isNull);
       expect(entry.lastAttemptAt, isNull);
+      expect(entry.refusal, isNull);
+    });
+
+    group('refusal', () {
+      final refused = SyncQueueEntry(
+        id: 'entry_1',
+        payload: '{}',
+        createdAt: createdAt,
+        refusal: const SyncRefusal(
+          status: 404,
+          code: 'SOME_CODE',
+          inviteeId: 'user-2',
+        ),
+      );
+
+      test('survives the entry going to JSON and back', () {
+        expect(SyncQueueEntry.fromJson(refused.toJson()), refused);
+      });
+
+      test('is left out of toString, with the invitee it names', () {
+        expect('$refused', isNot(contains('SOME_CODE')));
+        expect('$refused', isNot(contains('user-2')));
+      });
     });
 
     group('lifecycle helpers', () {

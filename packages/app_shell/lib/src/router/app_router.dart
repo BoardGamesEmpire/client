@@ -583,6 +583,24 @@ abstract final class AppRoutes {
   /// (#190). Always the active session's own, like [collection].
   static const stuckChanges = '/stuck-changes';
 
+  /// The create form opened on a parked event create (#590), beneath
+  /// [stuckChanges], so Back returns to the list. Build a concrete location
+  /// with [stuckEventCreateOf].
+  static const stuckEventCreate = '$stuckChanges/$_stuckEventCreateSegment';
+
+  /// The id segment of [stuckEventCreate]: the parked create's entry in the
+  /// sync queue.
+  static const stuckEntryIdParam = 'entryId';
+
+  static const _stuckEventSegment = 'event';
+
+  static const _stuckEventCreateSegment =
+      '$_stuckEventSegment/:$stuckEntryIdParam';
+
+  /// The location of the form opened on the parked create under [entryId].
+  static String stuckEventCreateOf(String entryId) =>
+      '$stuckChanges/$_stuckEventSegment/${Uri.encodeComponent(entryId)}';
+
   /// The admin dashboard (#684): the server administration sections the
   /// caller's access shows. Each section's screens are its children, so a
   /// deep link to one builds the dashboard beneath it.
@@ -1463,6 +1481,17 @@ typedef EventOfferGamesScreenBuilder = Widget? Function(
 /// home screen's notice.
 typedef StuckChangesScreenBuilder = Widget? Function(BuildContext context);
 
+/// Builds the create form opened on a parked event create (#590) for the
+/// [AppRoutes.stuckEventCreate] route, given the queue entry the path names,
+/// unchecked. Supplied by `BgeApp`; returns null at navigation time where the
+/// create form can't be built (see [EventCreateScreenBuilder]) or the active
+/// server's container lacks the queue the entry is read from, in which case
+/// the route falls back to [NotYetAvailableScreen].
+typedef ParkedEventCreateScreenBuilder = Widget? Function(
+  BuildContext context,
+  String entryId,
+);
+
 /// Builds the DataGateway admin list (#41) for the
 /// [AppRoutes.adminDataGateways] route. Supplied by `BgeApp`; returns null
 /// when no active server is resolvable or its container carries no
@@ -1660,6 +1689,7 @@ GoRouter buildAppRouter({
   EventInviteScreenBuilder? eventInviteBuilder,
   EventOfferGamesScreenBuilder? eventOfferGamesBuilder,
   StuckChangesScreenBuilder? stuckChangesBuilder,
+  ParkedEventCreateScreenBuilder? parkedEventCreateBuilder,
   DataGatewayListScreenBuilder? dataGatewayListBuilder,
   DataGatewayFormScreenBuilder? dataGatewayFormBuilder,
   DataGatewayDetailScreenBuilder? dataGatewayDetailBuilder,
@@ -2918,6 +2948,20 @@ GoRouter buildAppRouter({
                         const NotYetAvailableScreen(),
                   ),
                 ),
+                routes: [
+                  GoRoute(
+                    path: AppRoutes._stuckEventCreateSegment,
+                    pageBuilder: (context, state) => _materialPage(
+                      state,
+                      parkedEventCreateBuilder?.call(
+                            context,
+                            state.pathParameters[AppRoutes.stuckEntryIdParam] ??
+                                '',
+                          ) ??
+                          const NotYetAvailableScreen(),
+                    ),
+                  ),
+                ],
               ),
               // #684: the admin dashboard, with each section's screens beneath
               // it, so a deep link to a section builds the dashboard beneath it

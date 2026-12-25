@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:models/domain.dart';
 import 'package:sync_queue/l10n/sync_localizations.dart';
 import 'package:sync_queue/src/recovery/stuck_sync_op.dart';
 import 'package:sync_queue/src/recovery/stuck_sync_ops_bloc.dart';
 import 'package:sync_queue/src/recovery/stuck_sync_ops_event.dart';
 import 'package:sync_queue/src/recovery/stuck_sync_ops_state.dart';
+import 'package:sync_queue/src/recovery/stuck_sync_reason.dart';
 import 'package:sync_queue/src/recovery/sync_recovery.dart';
 import 'package:ui/ui.dart';
 import 'package:ui_tokens/ui_tokens.dart';
@@ -13,18 +15,33 @@ import 'package:ui_tokens/ui_tokens.dart';
 ///
 /// Lists every stuck op in queue order, described in plain words. A copy's add
 /// has a second line of what was said about the copy, so two of one game can be
-/// told apart (#1134). The error the queue recorded is never shown: it can hold
-/// server messages and URLs, and the app can't tell a refusal from an op that
-/// ran out of retries, so one status line serves both.
+/// told apart (#1134). One status line serves a refusal and an op that ran out
+/// of retries, and under it an op with a refusal on record says why (#1498).
+/// The error the queue recorded is never shown: it can hold server messages
+/// and URLs.
 ///
 /// A discard asks first, because it can delete what the op created on this
 /// device, such as a household that only exists here.
 ///
+/// An event create the server refused can also be changed and sent again
+/// (#590), where the shell has somewhere to do that ([onChangeEvent]). One
+/// with no reason on record may be on the server already, its retries run out
+/// with no answer read, and a change would send a second event, so it is
+/// retried or discarded.
+///
+/// What a change opens can take its row away, so back here focus then goes to
+/// the heading, not to another row's controls (see [BgeOpenedRowWatch]).
+///
 /// Decoupled from DI like the household screens: the shell builds the
 /// [SyncRecovery] from the active session's container and passes it in.
 class StuckSyncOpsScreen extends StatelessWidget {
-  const StuckSyncOpsScreen({required this.recovery, super.key});
+  const StuckSyncOpsScreen({
+    required this.recovery,
+    this.onChangeEvent,
+    super.key,
+  });
 
+  static const Key headingKey = Key('stuck_sync_ops.heading');
   static const Key loadingKey = Key('stuck_sync_ops.loading');
   static const Key emptyKey = Key('stuck_sync_ops.empty');
   static const Key errorKey = Key('stuck_sync_ops.error');
@@ -36,23 +53,85 @@ class StuckSyncOpsScreen extends StatelessWidget {
   static Key retryKey(String entryId) => Key('stuck_sync_ops.retry_$entryId');
   static Key discardKey(String entryId) =>
       Key('stuck_sync_ops.discard_$entryId');
+  static Key changeKey(String entryId) => Key('stuck_sync_ops.change_$entryId');
 
   final SyncRecovery recovery;
+
+  /// Opens the refused event create queued under an entry to be changed, or
+  /// null where nothing can, which offers no *Change event*.
+  final void Function(BuildContext context, String entryId)? onChangeEvent;
 
   @override
   Widget build(BuildContext context) => BlocProvider<StuckSyncOpsBloc>(
     create: (_) => StuckSyncOpsBloc(recovery: recovery),
-    child: const _StuckSyncOpsView(),
+    child: _StuckSyncOpsView(onChangeEvent: onChangeEvent),
   );
 }
 
-class _StuckSyncOpsView extends StatelessWidget {
-  const _StuckSyncOpsView();
+class _StuckSyncOpsView extends StatefulWidget {
+  const _StuckSyncOpsView({this.onChangeEvent});
+
+  final void Function(BuildContext context, String entryId)? onChangeEvent;
 
   @override
-  Widget build(BuildContext context) {
+  State<_StuckSyncOpsView> createState() => _StuckSyncOpsViewState();
+}
+
+class _StuckSyncOpsViewState extends State<_StuckSyncOpsView> {
+  /// On the page's heading, which takes focus only when sent there: it is no
+  /// Tab stop.
+  final FocusNode _heading = FocusNode(
+    debugLabel: 'stuck changes heading',
+    skipTraversal: true,
+  );
+
+  /// On the change whose *Change event* opened the route above. A submit there
+  /// takes its row away, and the framework would hand focus back to another
+  /// row's controls, which a second Enter would press.
+  late final BgeOpenedRowWatch<String> _watch = BgeOpenedRowWatch(
+    page: this,
+    standingOf: (entryId) => switch (context.read<StuckSyncOpsBloc>().state) {
+      StuckSyncOpsReady(:final ops) =>
+        ops.any((op) => op.entryId == entryId)
+            ? BgeRowStanding.listed
+            : BgeRowStanding.gone,
+      StuckSyncOpsLoading() || StuckSyncOpsError() => BgeRowStanding.unknown,
+    },
+    target: (_) {
+      focusAndShow(_heading, reveal: FocusReveal.never);
+      return null;
+    },
+  );
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _watch.didChangeDependencies();
+  }
+
+  @override
+  void dispose() {
+    _watch.dispose();
+    _heading.dispose();
+    super.dispose();
+  }
+
+  void _change(BuildContext context, String entryId) {
+    _watch.open(entryId);
+    widget.onChangeEvent!(context, entryId);
+  }
+
+  @override
+  Widget build(BuildContext context) =>
+      BlocListener<StuckSyncOpsBloc, StuckSyncOpsState>(
+        listener: (_, _) => _watch.listChanged(),
+        child: _page(context),
+      );
+
+  Widget _page(BuildContext context) {
     final l10n = SyncLocalizations.of(context);
     final tokens = BgeTokens.of(context);
+    final onChangeEvent = widget.onChangeEvent == null ? null : _change;
 
     return BlocBuilder<StuckSyncOpsBloc, StuckSyncOpsState>(
       builder: (context, state) {
@@ -61,7 +140,11 @@ class _StuckSyncOpsView extends StatelessWidget {
           _ => const <StuckSyncOp>[],
         };
         return BgePage.slivers(
-          title: Text(l10n.syncStuckTitle),
+          title: BgeHeadingAnchor(
+            key: StuckSyncOpsScreen.headingKey,
+            node: _heading,
+            child: Text(l10n.syncStuckTitle),
+          ),
           width: BgePageWidth.pane,
           semanticChildCount: ops.isEmpty ? null : ops.length,
           slivers: [
@@ -126,6 +209,7 @@ class _StuckSyncOpsView extends StatelessWidget {
                       key: StuckSyncOpsScreen.rowKey(op.entryId),
                       op: op,
                       busy: busy.contains(op.entryId),
+                      onChangeEvent: onChangeEvent,
                     ),
                 ],
               ),
@@ -137,24 +221,36 @@ class _StuckSyncOpsView extends StatelessWidget {
 }
 
 class _StuckRow extends StatelessWidget {
-  const _StuckRow({required this.op, required this.busy, super.key});
+  const _StuckRow({
+    required this.op,
+    required this.busy,
+    this.onChangeEvent,
+    super.key,
+  });
 
   final StuckSyncOp op;
   final bool busy;
+  final void Function(BuildContext context, String entryId)? onChangeEvent;
 
   @override
   Widget build(BuildContext context) {
     final l10n = SyncLocalizations.of(context);
     final tokens = BgeTokens.of(context);
     final bloc = context.read<StuckSyncOpsBloc>();
+    final theme = Theme.of(context);
+    final reason = op.reason;
+    // Only one the server refused: see [StuckSyncOpsScreen].
+    final change = op.kind == StuckSyncOpKind.createEvent && reason != null
+        ? onChangeEvent
+        : null;
 
     return Padding(
       padding: EdgeInsets.symmetric(vertical: tokens.spaceSm),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // One node for the description, its detail and its status, read
-          // together.
+          // One node for the description, its detail, its status and the
+          // reason, read together.
           MergeSemantics(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -165,14 +261,31 @@ class _StuckRow extends StatelessWidget {
                   state: BgeSyncState.stuck,
                   label: l10n.syncStuckStatus,
                 ),
+                if (reason != null) ...[
+                  const BgeGap.xs(),
+                  Text(
+                    _why(l10n, reason),
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                ],
               ],
             ),
           ),
-          // A Wrap, not a Row, so the two buttons stack rather than
-          // overflow at large text on a narrow window.
+          // A Wrap, not a Row, so the buttons stack rather than overflow
+          // at large text on a narrow window.
           Wrap(
             spacing: tokens.spaceSm,
             children: [
+              // First: a refused create sent unchanged is usually refused
+              // again.
+              if (change != null)
+                TextButton(
+                  key: StuckSyncOpsScreen.changeKey(op.entryId),
+                  onPressed: busy ? null : () => change(context, op.entryId),
+                  child: Text(l10n.syncStuckChangeEvent),
+                ),
               // A payload this build can't read would only be counted again,
               // never sent, so retrying it offers nothing.
               if (op.kind != StuckSyncOpKind.unreadable)
@@ -205,6 +318,30 @@ class _StuckRow extends StatelessWidget {
       ),
     );
   }
+
+  /// [reason] in words. The event invite limit is named with its number only
+  /// above 0: a limit of 0 is invites turned off, not used up.
+  static String _why(SyncLocalizations l10n, StuckSyncReason reason) =>
+      switch (reason) {
+        StuckByLimit(
+          quota: QuotaRefusal(
+            resource: QuotaRefusal.eventInvites,
+            scope: QuotaRefusal.scopeUser,
+            :final limit?,
+          ),
+        )
+            when limit > 0 =>
+          l10n.syncStuckReasonInviteLimit(limit),
+        StuckByLimit() => l10n.syncStuckReasonLimit,
+        StuckByInvitee(:final name?) when name.trim().isNotEmpty =>
+          l10n.syncStuckReasonInvitee(name),
+        StuckByInvitee() => l10n.syncStuckReasonInviteeUnnamed,
+        StuckEventRefused(invited: true, inHousehold: true) =>
+          l10n.syncStuckReasonInvitedOrHousehold,
+        StuckEventRefused(invited: true) => l10n.syncStuckReasonInvited,
+        StuckEventRefused(inHousehold: true) => l10n.syncStuckReasonHousehold,
+        StuckEventRefused() || StuckRefused() => l10n.syncStuckReasonRefused,
+      };
 
   /// Asks before [op] is discarded, naming it as its row does: two of one kind
   /// and game are told apart here too.

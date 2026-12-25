@@ -3825,6 +3825,10 @@
   "@eventCreateNoHousehold": {
     "description": "First choice in the Household menu of the new-event form, and what it shows at first: the event belongs to no household."
   },
+  "eventCreateOwnHousehold": "This event's household",
+  "@eventCreateOwnHousehold": {
+    "description": "Choice in the Household menu of the form for changing an event the server didn't accept, and what the menu shows, while the person's households are still being read or couldn't be: the household the event is already in, whose name isn't known yet."
+  },
   "eventCreateType": "Type",
   "@eventCreateType": {
     "description": "Label of the menu on the new-event form and the Edit event page that picks what kind of event it is, such as Casual gathering or Strategy night."
@@ -3868,6 +3872,10 @@
   "eventCreateQueued": "Event saved. It'll be sent when you're back online.",
   "@eventCreateQueued": {
     "description": "Brief message at the bottom of the screen once a new event is saved on this device but couldn't reach the server yet: it is sent once the device is online again. Also shown over whatever page the user went to, when they left the create form while the create was on its way (#464)."
+  },
+  "eventCreateEarlierStands": "This event was already sent again or changed, so your changes weren't saved.",
+  "@eventCreateEarlierStands": {
+    "description": "Brief message at the bottom of the screen when the form for an event the server didn't accept is submitted, but that event turns out to have been sent again, or changed in another tab, meanwhile: it is opened as it stands, and what was just submitted is not saved. Also shown over whatever page the user went to, when they left the form while the submit was on its way."
   },
   "eventCreateFailedTitle": "Couldn't create the event",
   "@eventCreateFailedTitle": {
@@ -4005,6 +4013,30 @@
         "example": "50"
       }
     }
+  },
+  "eventCreateInviteeUnnamed": "Unnamed person",
+  "@eventCreateInviteeUnnamed": {
+    "description": "Stands for the name of a person picked to invite to an event, where none was kept with the event waiting to be sent again. Also fills the name in the messages about them, so it reads at the start of a sentence."
+  },
+  "eventCreateHouseholdGone": "You can't create events in this event's household any more. Pick another one, or it will be created outside a household.",
+  "@eventCreateHouseholdGone": {
+    "description": "Under the household menu of the form for changing an event the server didn't accept, once the event's own household stops being one the user may create events in."
+  },
+  "eventCreateReopenedTitle": "Change event",
+  "@eventCreateReopenedTitle": {
+    "description": "Title of the screen for changing an event the server didn't accept and sending it again."
+  },
+  "eventParkedLoading": "Loading event…",
+  "@eventParkedLoading": {
+    "description": "Screen-reader label while an event the server didn't accept is read, before its form for changing it opens."
+  },
+  "eventParkedGone": "This event isn't waiting any more. It may have been sent or discarded.",
+  "@eventParkedGone": {
+    "description": "Shown in place of the form for changing an event the server didn't accept, when it is no longer waiting on this device to be sent."
+  },
+  "eventParkedError": "Couldn't read this event.",
+  "@eventParkedError": {
+    "description": "Heading shown in place of the form for changing an event the server didn't accept, when reading it from this device failed."
   },
   "eventCreateInviteeRemove": "Remove {name}",
   "@eventCreateInviteeRemove": {
