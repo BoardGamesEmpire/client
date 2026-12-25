@@ -431,8 +431,10 @@ void main() {
       await tester.pump();
       await tester.tap(send);
       await tester.pumpAndSettle();
+      // At the foot, below what of the list is on screen.
       final takeBack = find.byKey(
         PendingMessageRow.editKey(chat.server.sends.single.key),
+        skipOffstage: false,
       );
 
       await edit(tester, 'm1');

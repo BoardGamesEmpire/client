@@ -46,6 +46,7 @@ class ChatComposer extends StatefulWidget {
     this.replyTo,
     this.edit,
     this.occurrenceId,
+    this.onTyping,
     this.inputMethodComposing,
     this.inBrowser = kIsWeb,
     super.key,
@@ -86,6 +87,10 @@ class ChatComposer extends StatefulWidget {
 
   /// Gives the edit up: by its button, or by Escape.
   final VoidCallback onCancelEdit;
+
+  /// Told as the viewer changes the text of a new message, while it isn't
+  /// blank. Never of what the app writes into the field.
+  final VoidCallback? onTyping;
 
   /// The message being answered.
   final ChatQuote? replyTo;
@@ -250,6 +255,12 @@ class _ChatComposerState extends State<ChatComposer> {
         draft.people <= ChatComposer.maxMentions &&
         serverStringLength(draft.toBody()) <=
             EventChatRemoteDataSource.maxBodyLength;
+  }
+
+  /// The viewer changed the text: what the app writes into the field isn't
+  /// told of here.
+  void _onChanged(String text) {
+    if (widget.edit == null && text.trim().isNotEmpty) widget.onTyping?.call();
   }
 
   void _submit() {
@@ -503,6 +514,7 @@ class _ChatComposerState extends State<ChatComposer> {
                         controller: widget.controller,
                         focusNode: widget.focusNode,
                         readOnly: _readOnly,
+                        onChanged: _onChanged,
                         minLines: 1,
                         maxLines: ChatComposer.maxLines,
                         keyboardType: TextInputType.multiline,
