@@ -23,6 +23,9 @@ import 'package:events/src/bloc/event_nominations_state.dart';
 import 'package:events/src/bloc/event_poll_bloc.dart';
 import 'package:events/src/bloc/event_poll_event.dart';
 import 'package:events/src/bloc/event_poll_state.dart';
+import 'package:events/src/bloc/event_received_invite_bloc.dart';
+import 'package:events/src/bloc/event_received_invite_event.dart';
+import 'package:events/src/bloc/event_received_invite_state.dart';
 import 'package:events/src/chat/chat_offer.dart';
 import 'package:events/src/date_rules/date_rules_controls.dart'
     show DateRule, ownRulesOf;
@@ -50,6 +53,7 @@ import 'package:events/src/widgets/event_games_tab.dart';
 import 'package:events/src/widgets/event_games_tab_scope.dart';
 import 'package:events/src/widgets/event_invites_section.dart';
 import 'package:events/src/widgets/event_labels.dart';
+import 'package:events/src/widgets/event_received_invite_card.dart';
 import 'package:events/src/widgets/event_rsvp_controls.dart';
 import 'package:events/src/widgets/held_press.dart';
 import 'package:events/src/widgets/nomination_vote_groups.dart';
@@ -59,7 +63,15 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:interfaces/orchestration.dart';
 import 'package:interfaces/repositories.dart';
-import 'package:invites/invites.dart' show InviteAnswerResult;
+import 'package:invites/invites.dart'
+    show
+        InviteAnswer,
+        InviteAnswerOutcome,
+        InviteAnswerResult,
+        InvitesLocalizations,
+        confirmInviteDecline,
+        inviteAnswerOutcomeMessage,
+        inviteAnswerOutcomeTone;
 import 'package:models/domain.dart';
 import 'package:network_interface/network_interface.dart';
 import 'package:ui/ui.dart';
@@ -526,6 +538,37 @@ typedef OpenEventGame = void Function(BuildContext context, String gameId);
 /// and from Dismiss, as the banner goes, to the page's title, which Tab
 /// skips.
 ///
+/// ## The viewer's own invite
+///
+/// Someone invited can read the event before they answer (#1229), and the
+/// event's read doesn't say that they are invited. So each time a read ends
+/// well over an event the viewer doesn't attend, the screen looks for their
+/// invite among those sent to them ([EventReceivedInviteBloc]), and shows it
+/// at the top of Details ([EventReceivedInviteCard]) with Accept and Decline,
+/// or Decline alone once the event is cancelled or archived. A lookup that
+/// fails shows nothing.
+///
+/// After an accept the event is read again, which brings the viewer's own
+/// row and takes the card away, and [onInviteAccepted] brings the event onto
+/// the device. Decline asks first. It can take the event itself away, since
+/// the open invite was what let them read it, and an answer refused because
+/// the invite is out of date can find it taken already. So after either the
+/// card stays busy until the event has been read again. Still readable, or
+/// not read, the screen stays, with a banner. Gone, it leaves with a snackbar,
+/// holding its last frame as it does for a delete, unless another route covers
+/// it. An answer that ends once the page shows not found, which has no banner,
+/// is said in a snackbar too, and the screen leaves. [onInviteAnswered] is
+/// told of every answer sent.
+///
+/// The banner in the page's header says how the answer ended, until dismissed
+/// or replaced. That of an answer that failed goes too once the viewer turns
+/// out to attend. A decline confirmed after the invite went sends nothing, and
+/// the banner says it was already settled. The screen holds the bloc, as it
+/// does the actions', so an answer the user walks away from still ends, and is
+/// said in a snackbar alone. Focus on the card as it goes moves to the
+/// banner's Dismiss, or where none shows, to the page's title, and so does
+/// focus on Dismiss as the banner goes.
+///
 /// ## The clock
 ///
 /// Nothing writes to the cache as time passes, so the page is built again at
@@ -560,6 +603,8 @@ class EventDetailScreen extends StatefulWidget {
     this.partyInvites,
     this.viewerUserId,
     this.onInvite,
+    this.onInviteAccepted,
+    this.onInviteAnswered,
     this.onOfferGames,
     this.onOpenGame,
     this.now,
@@ -687,6 +732,34 @@ class EventDetailScreen extends StatefulWidget {
   /// Key on that banner's Dismiss.
   static const Key inviteOutcomeDismissKey = Key(
     'event_detail.invite_outcome_dismiss',
+  );
+
+  /// Key on the viewer's own open invite to the event (#1229).
+  static const Key receivedInviteKey = Key('event_detail.received_invite');
+
+  /// Key on that invite's Accept.
+  static const Key receivedInviteAcceptKey = Key(
+    'event_detail.received_invite_accept',
+  );
+
+  /// Key on that invite's Decline.
+  static const Key receivedInviteDeclineKey = Key(
+    'event_detail.received_invite_decline',
+  );
+
+  /// Key on the Decline button of the dialog that asks first.
+  static const Key receivedInviteDeclineConfirmKey = Key(
+    'event_detail.received_invite_decline_confirm',
+  );
+
+  /// Key on the banner that says how the viewer's answer ended.
+  static const Key receivedInviteOutcomeKey = Key(
+    'event_detail.received_invite_outcome',
+  );
+
+  /// Key on that banner's Dismiss.
+  static const Key receivedInviteOutcomeDismissKey = Key(
+    'event_detail.received_invite_outcome_dismiss',
   );
 
   /// Key on the tab bar (#516), Details and Games, where the screen shows it.
@@ -1242,7 +1315,8 @@ class EventDetailScreen extends StatefulWidget {
   final EventInviteRemoteDataSource? inviteRemote;
 
   /// The per-server client an inviter takes back their own invite through
-  /// (#1119), from the same container as [inviteRemote].
+  /// (#1119), and an invitee finds and answers theirs (#1229), from the same
+  /// container as [inviteRemote].
   final PartyInviteRemoteDataSource? partyInvites;
 
   /// Answers the signed-in user's id, which tells the viewer's own invites,
@@ -1265,6 +1339,17 @@ class EventDetailScreen extends StatefulWidget {
     InviteToEventArgs args,
   )?
   onInvite;
+
+  /// Brings the event onto the device after the viewer accepted their invite
+  /// to it, or may have (#1229). Not awaited, and called even where the
+  /// screen has gone meanwhile. Null leaves it to the next pass that runs.
+  final Future<void> Function()? onInviteAccepted;
+
+  /// Told as an answer to the viewer's invite ends, however it went, for a
+  /// list of their invites beneath this screen to read itself again (#1229):
+  /// it can have done so before the server took the answer. Called even where
+  /// the screen has gone meanwhile, and not for an answer that was never sent.
+  final void Function()? onInviteAnswered;
 
   /// Opens the Offer games page (#516) with [OfferGamesArgs], with this
   /// screen's context, and completes with the games picked, or null on
@@ -1348,12 +1433,13 @@ class _EventDetailScreenState extends State<EventDetailScreen> {
   );
 }
 
-/// The screen's blocs for one event (#466), and what is said of a delete
-/// that ends after the screen has gone.
+/// The screen's blocs for one event (#466), and what is said of a delete, or
+/// of an answer to the viewer's invite, that ends after the screen has gone.
 ///
-/// The actions' bloc is held here, so a delete outlives the route (#464),
-/// while the detail's, the poll's, the games pool's, the nominations' and
-/// the lineup's stay on their providers.
+/// The actions' bloc and the viewer's invite's (#1229) are held here, so a
+/// delete or an answer outlives the route (#464), while the detail's, the
+/// poll's, the games pool's, the nominations' and the lineup's stay on their
+/// providers.
 class _EventDetailBlocs extends StatefulWidget {
   const _EventDetailBlocs({required this.screen, super.key});
 
@@ -1372,6 +1458,10 @@ class _EventDetailBlocsState extends State<_EventDetailBlocs> {
   /// until [dispose], and a later build without them offers no actions.
   EventActionsBloc? _actions;
 
+  /// The viewer's own invite's bloc (#1229), held here for the same reason,
+  /// from the first build that has the actions and both invite clients.
+  EventReceivedInviteBloc? _received;
+
   /// The lease of the session the actions' bloc came from: taken from the
   /// same build as its repository and server, whenever the bloc is made,
   /// since [dispose] can't trust a later build's.
@@ -1387,10 +1477,18 @@ class _EventDetailBlocsState extends State<_EventDetailBlocs> {
   );
   late EventsLocalizations _l10n;
 
+  /// Taken only where there is a [_received] to word an answer of: a screen
+  /// with no invites needs no strings of theirs.
+  late InvitesLocalizations _invitesL10n;
+
+  /// The answer to the viewer's invite last said in a snackbar.
+  InviteAnswerOutcome? _answerSaid;
+
   @override
   void initState() {
     super.initState();
     _makeActions();
+    _makeReceived();
   }
 
   @override
@@ -1399,6 +1497,10 @@ class _EventDetailBlocsState extends State<_EventDetailBlocs> {
     // A server and a way back that arrive later bring the actions, as a
     // provider list that grew would have.
     if (_actions == null) _makeActions();
+    if (_received == null) {
+      _makeReceived();
+      if (_received != null) _invitesL10n = InvitesLocalizations.of(context);
+    }
   }
 
   @override
@@ -1406,6 +1508,7 @@ class _EventDetailBlocsState extends State<_EventDetailBlocs> {
     super.didChangeDependencies();
     _messenger.attach(context);
     _l10n = EventsLocalizations.of(context);
+    if (_received != null) _invitesL10n = InvitesLocalizations.of(context);
   }
 
   @override
@@ -1426,7 +1529,39 @@ class _EventDetailBlocsState extends State<_EventDetailBlocs> {
         ),
       );
     }
+
+    final received = _received;
+    if (received != null) {
+      if (received.state.held case final held?) {
+        // Answered, and gone before the event had been read again, or after
+        // the screen said it and left. In a microtask: the messenger can't
+        // build while this frame takes the screen away.
+        scheduleMicrotask(() => _sayAnswer(held));
+        unawaited(received.close());
+      } else {
+        // As a delete's: an answer still out ends, and is said.
+        unawaited(
+          closeWhenSettled<EventReceivedInviteState>(
+            current: received.state,
+            states: received.stream,
+            underWay: (state) =>
+                state.phase == EventReceivedInvitePhase.sending,
+            outcomeOf: (state) => _lateAnswer(_invitesL10n, state),
+            say: _messenger.say,
+            close: received.close,
+          ),
+        );
+      }
+    }
     super.dispose();
+  }
+
+  /// Says how an answer to the viewer's invite went in a snackbar, once
+  /// however often it is asked: as the screen leaves, and as it goes.
+  void _sayAnswer(InviteAnswerOutcome outcome) {
+    if (identical(outcome, _answerSaid)) return;
+    _answerSaid = outcome;
+    _messenger.say(_answerMessage(_invitesL10n, outcome));
   }
 
   /// Makes the actions' bloc from this build's server, and takes this
@@ -1447,6 +1582,22 @@ class _EventDetailBlocsState extends State<_EventDetailBlocs> {
           );
   }
 
+  /// Makes the viewer's invite's bloc (#1229) where this build has what the
+  /// invites' host asks for: the actions and both invite clients.
+  void _makeReceived() {
+    final screen = widget.screen;
+    final invites = screen.partyInvites;
+    if (_actions == null || invites == null || screen.inviteRemote == null) {
+      return;
+    }
+    _received = EventReceivedInviteBloc(
+      invites: invites,
+      confirmSession: screen.confirmSession,
+      onAccepted: screen.onInviteAccepted,
+      onAnswered: screen.onInviteAnswered,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final screen = widget.screen;
@@ -1463,15 +1614,25 @@ class _EventDetailBlocsState extends State<_EventDetailBlocs> {
 
     // The event's invites (#1119), with the actions and with both of their
     // clients: a send, the list a host reads, and a revoke or a withdraw.
-    final invites = switch ((screen.inviteRemote, screen.partyInvites)) {
-      (final remote?, final party?) when provided != null =>
+    // And under them the viewer's own (#1229), whose bloc is made with them.
+    final invites = switch ((
+      screen.inviteRemote,
+      screen.partyInvites,
+      _received,
+    )) {
+      (final remote?, final party?, final received?) when provided != null =>
         (Widget child) => _EventInvitesHost(
           eventId: screen.eventId,
           remote: remote,
           invites: party,
           viewerUserId: screen.viewerUserId,
           confirmSession: screen.confirmSession,
-          child: child,
+          child: _ReceivedInviteHost(
+            bloc: received,
+            onBack: screen.onBack!,
+            sayAnswer: _sayAnswer,
+            child: child,
+          ),
         ),
       _ => null,
     };
@@ -1926,6 +2087,269 @@ class _EventInvitesScope extends InheritedWidget {
   bool updateShouldNotify(_EventInvitesScope oldWidget) => false;
 }
 
+/// Holds the viewer's own invite (#1229) over the screen's view: when it is
+/// looked for, what follows an answer to it, and the focus node of the
+/// answer's banner. The bloc is [_EventDetailBlocsState]'s.
+///
+/// The page reaches it through [_ReceivedInviteScope].
+class _ReceivedInviteHost extends StatefulWidget {
+  const _ReceivedInviteHost({
+    required this.bloc,
+    required this.onBack,
+    required this.sayAnswer,
+    required this.child,
+  });
+
+  final EventReceivedInviteBloc bloc;
+
+  /// [EventDetailScreen.onBack].
+  final void Function(BuildContext context) onBack;
+
+  /// Says how an answer went in a snackbar, through the screen's lease
+  /// (#694), unless the screen has.
+  final void Function(InviteAnswerOutcome outcome) sayAnswer;
+  final Widget child;
+
+  @override
+  State<_ReceivedInviteHost> createState() => _ReceivedInviteHostState();
+}
+
+class _ReceivedInviteHostState extends State<_ReceivedInviteHost> {
+  /// On the outcome banner's Dismiss.
+  final FocusNode dismissFocus = FocusNode(
+    debugLabel: 'EventDetailScreen.receivedInvite.dismiss',
+  );
+
+  /// Not a listener under the host: these are not states.
+  late final StreamSubscription<void> _rereads;
+
+  @override
+  void initState() {
+    super.initState();
+    _rereads = widget.bloc.rereads.listen((_) {
+      if (mounted && !_leaving) unawaited(_rereadEvent(context));
+    });
+    // Invite clients can come once the event shows, and the read whose end
+    // would have looked is over then.
+    final detail = context.read<EventDetailBloc>().state;
+    if (_mayHoldInvite(detail)) _lookUp(detail);
+  }
+
+  @override
+  void dispose() {
+    unawaited(_rereads.cancel());
+    dismissFocus.dispose();
+    super.dispose();
+  }
+
+  /// Whether the route was popped or removed, and is mounted only for its
+  /// exit: what ends then is said in a snackbar, and nothing else is done.
+  bool get _leaving => ModalRoute.isActiveOf(context) == false;
+
+  /// The page's title, which takes the focus of what goes.
+  FocusNode? get _heading {
+    final heading = _EventInvitesScope.of(context).headingFocus;
+    // Not where the page has gone with the card.
+    return nodeIsBuilt(heading) ? heading : null;
+  }
+
+  /// Looks for the viewer's invite to the event [state] shows.
+  void _lookUp(EventDetailState state) {
+    if (state is! EventDetailReady) return;
+    widget.bloc.add(
+      EventReceivedInviteLookupRequested(state.detail.snapshot.event.id),
+    );
+  }
+
+  void _onAnswer(BuildContext context, EventReceivedInviteState state) {
+    if (state.held case final held?) {
+      unawaited(_settleHeld(held));
+      return;
+    }
+    final outcome = state.outcome;
+    if (outcome == null) return;
+    if (_leaving) {
+      widget.sayAnswer(outcome);
+    } else if (context.read<EventDetailBloc>().state is EventDetailNotFound) {
+      // Not found stays so, and has no banner to say it in.
+      _leaveSaying(outcome);
+    }
+  }
+
+  /// Reads the event again after an answer that can have taken it from the
+  /// viewer, or found it taken, and leaves where it has gone. Where the
+  /// screen has gone before the read's end, its dispose has said [held].
+  Future<void> _settleHeld(InviteAnswerOutcome held) async {
+    if (_leaving) return widget.sayAnswer(held);
+    final shown = await _rereadEventSettled(context);
+    if (!mounted) return;
+    if (_leaving) return widget.sayAnswer(held);
+    if (shown is EventDetailNotFound) return _leaveSaying(held);
+    // Still theirs to read, or not known to be gone.
+    widget.bloc.add(const EventReceivedInviteEventStays());
+    // The read's own end looked for nothing while the answer was held. Only
+    // for a refusal, which leaves the invite in hand.
+    if (held.result != InviteAnswerResult.done && _mayHoldInvite(shown)) {
+      _lookUp(shown);
+    }
+  }
+
+  /// Says [outcome] in a snackbar and leaves an event that is gone. Only from
+  /// the top, as after a delete: a covered screen stays, and shows not found.
+  void _leaveSaying(InviteAnswerOutcome outcome) {
+    widget.sayAnswer(outcome);
+    if (ModalRoute.isCurrentOf(context) ?? true) widget.onBack(context);
+  }
+
+  void accept() {
+    if (!mounted) return;
+    final invite = widget.bloc.state.invite;
+    if (invite == null) return;
+    widget.bloc.add(
+      EventReceivedInviteAnswerRequested(InviteAnswer.accept, invite),
+    );
+  }
+
+  /// Asks, then declines the invite that was in hand as it asked. The invite
+  /// can go while the dialog is open, as when a sync says the viewer attends,
+  /// and for one it no longer holds the bloc sends nothing, and ends the
+  /// decline as already settled.
+  Future<void> decline() async {
+    if (!mounted) return;
+    final bloc = widget.bloc;
+    final invite = bloc.state.invite;
+    if (invite == null) return;
+    final fromCard = _focusInCard();
+    // With this context, not the card's: the card can be gone by the end.
+    final confirmed = await confirmInviteDecline(
+      context,
+      confirmKey: EventDetailScreen.receivedInviteDeclineConfirmKey,
+    );
+    if (!mounted || bloc.isClosed) return;
+    if (confirmed) {
+      bloc.add(
+        EventReceivedInviteAnswerRequested(InviteAnswer.decline, invite),
+      );
+    }
+    if (fromCard) _handFocusOnWhereGone(invite.id);
+  }
+
+  /// After the dialog gives focus back, puts it on the outcome's Dismiss, or
+  /// on the page's title where none shows, if the invite [id] went while it
+  /// was open. The page would give it to whatever had it before Decline, for
+  /// another press of Enter to press.
+  void _handFocusOnWhereGone(String id) {
+    WidgetsBinding.instance
+      ..addPostFrameCallback((_) {
+        if (!mounted || _shows(id)) return;
+        // The framework gives focus back as the dialog leaves, in this frame.
+        final target = _handOnTarget();
+        if (target != null) focusAndShow(target);
+      })
+      ..ensureVisualUpdate();
+  }
+
+  bool _shows(String id) {
+    final detail = context.read<EventDetailBloc>().state;
+    return widget.bloc.state.invite?.id == id &&
+        detail is EventDetailReady &&
+        detail.detail.attendance == null;
+  }
+
+  static bool _focusInCard() {
+    final control = FocusManager.instance.primaryFocus?.context;
+    return control != null &&
+        control.mounted &&
+        control.findAncestorWidgetOfExactType<EventReceivedInviteCard>() !=
+            null;
+  }
+
+  FocusNode? _handOnTarget() =>
+      nodeIsBuilt(dismissFocus) ? dismissFocus : _heading;
+
+  /// Hands on focus in the card, which the state just heard may take away or
+  /// leave. A card that stays keeps it.
+  void _handCardFocusOn() {
+    if (_focusInCard()) handFocusOnAfterFrame(context, to: _handOnTarget);
+  }
+
+  /// Closes the outcome banner.
+  void dismissOutcome() {
+    if (!mounted) return;
+    widget.bloc.add(const EventReceivedInviteOutcomeDismissed());
+  }
+
+  /// Hands focus on the outcome's Dismiss to the page's title as the banner
+  /// goes, dismissed or retired, unless another outcome has landed by then.
+  void _handDismissFocusOn() {
+    if (!dismissFocus.hasPrimaryFocus) return;
+    handFocusOnAfterFrame(
+      context,
+      untouched: dismissFocus,
+      to: () => widget.bloc.state.outcome != null ? null : _heading,
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) =>
+      BlocProvider<EventReceivedInviteBloc>.value(
+        value: widget.bloc,
+        child: _ReceivedInviteScope(
+          host: this,
+          child: MultiBlocListener(
+            listeners: [
+              BlocListener<EventDetailBloc, EventDetailState>(
+                listenWhen: _receivedInviteDue,
+                listener: (_, state) => _lookUp(state),
+              ),
+              BlocListener<EventDetailBloc, EventDetailState>(
+                listenWhen: _receivedInviteGone,
+                listener: (_, state) => widget.bloc.add(
+                  EventReceivedInviteCleared(attending: _attends(state)),
+                ),
+              ),
+              BlocListener<EventDetailBloc, EventDetailState>(
+                listener: (_, _) => _handCardFocusOn(),
+              ),
+              BlocListener<EventReceivedInviteBloc, EventReceivedInviteState>(
+                listener: (_, _) => _handCardFocusOn(),
+              ),
+              BlocListener<EventReceivedInviteBloc, EventReceivedInviteState>(
+                listenWhen: (previous, current) =>
+                    previous.outcome != null && current.outcome == null,
+                listener: (_, _) => _handDismissFocusOn(),
+              ),
+              BlocListener<EventReceivedInviteBloc, EventReceivedInviteState>(
+                // An answer's end: one held back, or an outcome.
+                listenWhen: (previous, current) =>
+                    current.held != null && current.held != previous.held ||
+                    current.outcome != null &&
+                        current.outcome != previous.outcome,
+                listener: _onAnswer,
+              ),
+            ],
+            child: widget.child,
+          ),
+        ),
+      );
+}
+
+/// Gives the page under a [_ReceivedInviteHost] its State.
+class _ReceivedInviteScope extends InheritedWidget {
+  const _ReceivedInviteScope({required this.host, required super.child});
+
+  final _ReceivedInviteHostState host;
+
+  /// The host above [context]. Only where the screen has its invites
+  /// ([_EventDetailView.hasInvites]), as [_EventInvitesScope.of].
+  static _ReceivedInviteHostState of(BuildContext context) =>
+      context.getInheritedWidgetOfExactType<_ReceivedInviteScope>()!.host;
+
+  // The host is one State for the scope's life.
+  @override
+  bool updateShouldNotify(_ReceivedInviteScope oldWidget) => false;
+}
+
 class _EventDetailView extends StatelessWidget {
   const _EventDetailView({
     required this.now,
@@ -1996,10 +2420,12 @@ class _EventDetailView extends StatelessWidget {
         // Once the delete is done the screen is leaving, and the route's exit
         // keeps it mounted while it goes. The removal's null would draw not
         // found under the exit, so the page holds its last frame instead.
-        // Unless another route covers it, which the screen stays under.
+        // Unless another route covers it, which the screen stays under. The
+        // same once an answer to the viewer's invite finds it gone (#1229).
         buildWhen: hasActions
-            ? (_, _) =>
-                  !_deleted(context.read<EventActionsBloc>().state) ||
+            ? (_, current) =>
+                  !_deleted(context.read<EventActionsBloc>().state) &&
+                      !(hasInvites && _answeredAway(context, current)) ||
                   _covered(context)
             : null,
         builder: (context, state) {
@@ -2509,6 +2935,14 @@ bool _removed(EventActionsState state) =>
     (state.outcome?.result == EventActionResult.done ||
         state.outcome?.result == EventActionResult.gone);
 
+/// Whether [state] says that the event has gone from the viewer with their
+/// invite (#1229): not found by the read that followed their answer. The
+/// screen is leaving then.
+bool _answeredAway(BuildContext context, EventDetailState state) =>
+    state is EventDetailNotFound &&
+    context.read<EventReceivedInviteBloc>().state.phase ==
+        EventReceivedInvitePhase.ended;
+
 /// Whether another route is over this screen's: still in the stack, but not
 /// on top. Null, with no route, is not covered.
 bool _covered(BuildContext context) =>
@@ -2534,6 +2968,13 @@ bool _covered(BuildContext context) =>
 /// to. Where that read is running, it began after what this found, so the
 /// detail drops this one, and the running read shows the event as it is.
 Future<void> _rereadEvent(BuildContext context) async {
+  final detail = await _readyToReread(context);
+  detail?.add(const EventDetailRetryRequested());
+}
+
+/// Waits until no read is running and no action is out. The detail to read
+/// again then, or null where the event is removed or the screen has gone.
+Future<EventDetailBloc?> _readyToReread(BuildContext context) async {
   final actions = context.read<EventActionsBloc>();
   final detail = context.read<EventDetailBloc>();
   await readEnded(detail);
@@ -2544,10 +2985,81 @@ Future<void> _rereadEvent(BuildContext context) async {
         )
       : actions.state;
   // The bloc can still read as open just after its provider has gone.
-  if (!context.mounted || actions.isClosed || detail.isClosed) return;
-  if (_removed(ended)) return;
-  detail.add(const EventDetailRetryRequested());
+  if (!context.mounted || actions.isClosed || detail.isClosed) return null;
+  return _removed(ended) ? null : detail;
 }
+
+/// [_rereadEvent], completing with what the detail shows once that read has
+/// settled (#1229), or as it stands where nothing would be read.
+///
+/// It listens only once the wait before the read is over. Any sooner, and
+/// the end of a read from before the answer would stand for this one's, and
+/// leave the reader on an event they can no longer see. A read that started
+/// during the wait began after the answer, so its end counts.
+Future<EventDetailState> _rereadEventSettled(BuildContext context) async {
+  final detail = context.read<EventDetailBloc>();
+  final ready = await _readyToReread(context);
+  // Nothing is awaited from here until the retry is added.
+  final now = detail.state;
+  // The bloc would drop the retry in silence, and nothing would end this.
+  if (ready == null || _readsNoMore(now)) return now;
+
+  var reading = _readRunning(now);
+  final settled = detail.stream.firstWhere((state) {
+    if (_readsNoMore(state)) return true;
+    if (!_readRunning(state)) return reading;
+    reading = true;
+    return false;
+  }, orElse: () => detail.state);
+  detail.add(const EventDetailRetryRequested());
+  return settled;
+}
+
+/// Whether the detail would drop a retry in [state] for good.
+bool _readsNoMore(EventDetailState state) => switch (state) {
+  EventDetailNotFound() => true,
+  EventDetailReady(:final canRetry) => !canRetry,
+  EventDetailError(:final canRetry) => !canRetry,
+  EventDetailLoading() => false,
+};
+
+/// Whether a read of the event, or what it wrote, is on its way in [state].
+bool _readRunning(EventDetailState state) => switch (state) {
+  EventDetailReady(:final reading) => reading,
+  EventDetailError(:final refreshing) => refreshing,
+  EventDetailLoading() => true,
+  EventDetailNotFound() => false,
+};
+
+/// Whether the viewer's own invite is due a lookup as the detail goes from
+/// [previous] to [current] (#1229).
+bool _receivedInviteDue(EventDetailState previous, EventDetailState current) =>
+    _mayHoldInvite(current) &&
+    // A read has just ended, over an event that was cached or one that wasn't,
+    // or the viewer has just stopped attending.
+    (previous is! EventDetailReady ||
+        previous.reading ||
+        previous.detail.attendance != null);
+
+/// Whether [state] shows, from a read that went through, an event of the
+/// server's that the viewer doesn't attend, and may be invited to (#1229).
+bool _mayHoldInvite(EventDetailState state) =>
+    state is EventDetailReady &&
+    !state.reading &&
+    !state.refreshFailed &&
+    state.detail.attendance == null &&
+    !state.detail.snapshot.event.isLocalOnly;
+
+/// Whether the detail going from [previous] to [current] says that there is
+/// no invite for the viewer to answer any more (#1229): they now attend, or
+/// the event is gone.
+bool _receivedInviteGone(EventDetailState previous, EventDetailState current) =>
+    _attends(current) && !_attends(previous) ||
+    current is EventDetailNotFound && previous is! EventDetailNotFound;
+
+/// Whether [state] shows the viewer attending.
+bool _attends(EventDetailState state) =>
+    state is EventDetailReady && state.detail.attendance != null;
 
 /// Whether [state] shows a poll the server can be asked about (#507): one
 /// with a proposed date, on an event the server knows. An event created
@@ -2931,9 +3443,9 @@ class _ReadyPage extends StatelessWidget {
   /// The page as the clock and the blocs above have it now.
   Widget _page(BuildContext context) {
     if (!hasActions) {
-      return _build(context, null, null, null, null, null, null, null);
+      return _build(context, null, null, null, null, null, null, null, null);
     }
-    if (!hasInvites) return _pageWith(context, null);
+    if (!hasInvites) return _pageWith(context, null, null);
 
     // Built again as the invites change, and as the host above swaps their
     // bloc for one made for what the viewer has turned out to be (#1119).
@@ -2944,13 +3456,21 @@ class _ReadyPage extends StatelessWidget {
     // the closed bloc's last state.
     return BlocBuilder<EventInvitesBloc, EventInvitesState>(
       bloc: context.watch<EventInvitesBloc>(),
-      builder: _pageWith,
+      builder: (context, invitesState) =>
+          BlocBuilder<EventReceivedInviteBloc, EventReceivedInviteState>(
+            builder: (context, receivedState) =>
+                _pageWith(context, invitesState, receivedState),
+          ),
     );
   }
 
-  /// [_page] where the screen has its actions, with the invites as they
-  /// stand, or null where it has none.
-  Widget _pageWith(BuildContext context, EventInvitesState? invitesState) {
+  /// [_page] where the screen has its actions, with the invites and the
+  /// viewer's own as they stand, or null where it has none.
+  Widget _pageWith(
+    BuildContext context,
+    EventInvitesState? invitesState,
+    EventReceivedInviteState? receivedState,
+  ) {
     final tabs = DefaultTabController.of(context);
     final games = EventGamesTabScope.of(context);
     return BlocBuilder<EventActionsBloc, EventActionsState>(
@@ -2980,6 +3500,7 @@ class _ReadyPage extends StatelessWidget {
                                       lineupState,
                                       tabs,
                                       invitesState,
+                                      receivedState,
                                     ),
                                   ),
                             ),
@@ -3015,8 +3536,8 @@ class _ReadyPage extends StatelessWidget {
   /// [actionsState], [pollState], [gamesState], [nominationsState],
   /// [lineupState] and [tabs] are null where there are no such blocs, and
   /// then the app bar offers no menu, no poll shows and there are no tabs.
-  /// [invitesState] is null where there is no invites bloc, and then
-  /// nothing invites and no invite shows.
+  /// [invitesState] and [receivedState] are null where there are no invites
+  /// blocs, and then nothing invites and no invite shows.
   Widget _build(
     BuildContext context,
     EventActionsState? actionsState,
@@ -3026,6 +3547,7 @@ class _ReadyPage extends StatelessWidget {
     EventLineupState? lineupState,
     TabController? tabs,
     EventInvitesState? invitesState,
+    EventReceivedInviteState? receivedState,
   ) {
     final l10n = EventsLocalizations.of(context);
     // What the invites reach the screen by: its focus nodes, and the bloc
@@ -3153,6 +3675,7 @@ class _ReadyPage extends StatelessWidget {
         actionsState,
         pollState,
         invitesState,
+        receivedState,
         acting: acting,
       ),
       slivers: [
@@ -3188,6 +3711,7 @@ class _ReadyPage extends StatelessWidget {
                     actionsState,
                     pollState,
                     invitesState,
+                    receivedState,
                     acting: acting,
                   ),
                 ),
@@ -3201,19 +3725,22 @@ class _ReadyPage extends StatelessWidget {
   }
 
   /// What answers the whole screen, over every tab: the couldn't-refresh
-  /// banner, then how the last action, the last vote and the last invite
-  /// went. An empty column where none shows. [acting] is [_build]'s.
+  /// banner, then how the last action, the last vote, the last invite and the
+  /// viewer's answer to their own went. An empty column where none shows.
+  /// [acting] is [_build]'s.
   Widget _banners(
     BuildContext context,
     EventActionsState? actionsState,
     EventPollState? pollState,
-    EventInvitesState? invitesState, {
+    EventInvitesState? invitesState,
+    EventReceivedInviteState? receivedState, {
     required bool acting,
   }) {
     final l10n = EventsLocalizations.of(context);
     final outcome = actionsState?.outcome;
     final pollOutcome = pollState?.outcome;
     final inviteOutcome = invitesState?.outcome;
+    final answerOutcome = receivedState?.outcome;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -3268,18 +3795,31 @@ class _ReadyPage extends StatelessWidget {
           ),
           const BgeGap.lg(),
         ],
+        // The viewer's answer to their own invite (#1229). Not one that lands
+        // once the route is leaving, which a snackbar says: both would be
+        // read out. One already up stays: leaving doesn't build the page
+        // again.
+        if (answerOutcome != null &&
+            ModalRoute.isActiveOf(context) != false) ...[
+          _AnswerOutcomeBanner(
+            outcome: answerOutcome,
+            host: _ReceivedInviteScope.of(context),
+          ),
+          const BgeGap.lg(),
+        ],
       ],
     );
   }
 
   /// The Details tab, and the whole page where there are no tabs: the
-  /// event's header, its dates, who's coming, and the open invites where the
-  /// viewer may list them. [acting] is [_build]'s.
+  /// viewer's own invite, the event's header, its dates, who's coming, and the
+  /// open invites where the viewer may list them. [acting] is [_build]'s.
   Widget _details(
     BuildContext context,
     EventActionsState? actionsState,
     EventPollState? pollState,
-    EventInvitesState? invitesState, {
+    EventInvitesState? invitesState,
+    EventReceivedInviteState? receivedState, {
     required bool acting,
   }) {
     final snapshot = state.detail.snapshot;
@@ -3291,6 +3831,7 @@ class _ReadyPage extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        _receivedInvite(context, receivedState, acting: acting),
         EventDetailHeader(
           event: event,
           occurrences: snapshot.occurrences,
@@ -3360,6 +3901,43 @@ class _ReadyPage extends StatelessWidget {
             onDropped: invites.dropEnd,
           ),
         ],
+      ],
+    );
+  }
+
+  /// The viewer's own open invite (#1229) and the gap under it, while they
+  /// don't attend. A column either way, empty where there is none, so that
+  /// what is under it keeps its place, and its state, as the card comes and
+  /// goes. [acting] is [_build]'s.
+  Widget _receivedInvite(
+    BuildContext context,
+    EventReceivedInviteState? receivedState, {
+    required bool acting,
+  }) {
+    final invite = state.detail.attendance == null
+        ? receivedState?.invite
+        : null;
+    if (invite == null) return const Column();
+
+    final host = _ReceivedInviteScope.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        EventReceivedInviteCard(
+          key: EventDetailScreen.receivedInviteKey,
+          invite: invite,
+          answering: receivedState?.answering,
+          // Not while a request is out or once the delete is done. A running
+          // read doesn't hold it: the read after an answer waits for that
+          // one's end.
+          enabled: !acting,
+          // Nothing revokes the invites to a cancelled event, and the server
+          // would seat whoever accepted one.
+          offersAccept: takesDateWrites(state.detail.snapshot.event),
+          onAccept: host.accept,
+          onDecline: () => unawaited(host.decline()),
+        ),
+        const BgeGap.xl(),
       ],
     );
   }
@@ -4587,6 +5165,43 @@ class _InviteOutcomeBanner extends StatelessWidget {
       ),
     );
   }
+}
+
+/// How the viewer's answer to their own invite ended (#1229), in the page's
+/// header until dismissed or replaced by the next one's.
+class _AnswerOutcomeBanner extends StatelessWidget {
+  const _AnswerOutcomeBanner({required this.outcome, required this.host});
+
+  final InviteAnswerOutcome outcome;
+
+  /// The host, for the Dismiss and its focus.
+  final _ReceivedInviteHostState host;
+
+  @override
+  Widget build(BuildContext context) => BgeInlineBanner(
+    key: EventDetailScreen.receivedInviteOutcomeKey,
+    tone: inviteAnswerOutcomeTone(outcome.result),
+    message: _answerMessage(InvitesLocalizations.of(context), outcome),
+    action: TextButton(
+      key: EventDetailScreen.receivedInviteOutcomeDismissKey,
+      focusNode: host.dismissFocus,
+      onPressed: host.dismissOutcome,
+      child: Text(EventsLocalizations.of(context).eventsActionDismiss),
+    ),
+  );
+}
+
+/// The inbox's words for [outcome], without its list, which this screen has
+/// none of.
+String _answerMessage(InvitesLocalizations l10n, InviteAnswerOutcome outcome) =>
+    inviteAnswerOutcomeMessage(l10n, outcome, inList: false);
+
+/// What is said of an answer to the viewer's invite that ends once they have
+/// left the screen (#1229), in the words the banner would have had. Null where
+/// none has ended.
+String? _lateAnswer(InvitesLocalizations l10n, EventReceivedInviteState state) {
+  final outcome = state.held ?? state.outcome;
+  return outcome == null ? null : _answerMessage(l10n, outcome);
 }
 
 /// How the last action went (#501, #502, #506, #508, #510), or the last vote

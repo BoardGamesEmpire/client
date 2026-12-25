@@ -562,9 +562,13 @@
   "@eventsInvitesMoreLoading": {
     "description": "Name of the Load more button (eventsInvitesMore) at the foot of the Invites section of an event's screen while the next invites are being read from the server. A press meanwhile does nothing."
   },
+  "eventsReceivedInviteTitle": "You're invited",
+  "@eventsReceivedInviteTitle": {
+    "description": "Heading of the card at the top of an event's screen that shows the user's own open invite to that event: the role offered, who sent it and their message, over Accept and Decline."
+  },
   "eventsInviteFrom": "Invited by {name}",
   "@eventsInviteFrom": {
-    "description": "Line of an invite's row in the Invites section (eventsInvitesTitle) of an event's screen: who sent the invite. {name} is the sender's name, the user's own included.",
+    "description": "Line of an invite's row in the Invites section (eventsInvitesTitle) of an event's screen, and of the user's own invite there (eventsReceivedInviteTitle): who sent the invite. {name} is the sender's name, the user's own included.",
     "placeholders": {
       "name": {
         "type": "String",
