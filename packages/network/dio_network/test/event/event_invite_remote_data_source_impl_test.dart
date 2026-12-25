@@ -205,7 +205,7 @@ void main() {
         'event_invite_daily_count', () async {
       final remote = answering(
         _envelope(402, {
-          'code': InviteRefusedException.quotaExceeded,
+          'code': QuotaRefusal.code,
           'resource': 'event_invite_daily_count',
           'scope': 'User',
         }),

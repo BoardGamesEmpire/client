@@ -210,10 +210,6 @@ final class InviteRefusedException extends InviteRemoteException {
   /// (#1119).
   static const String memberInvitesOff = 'MEMBER_INVITES_OFF';
 
-  /// A 402 saying a daily invite quota is used up (#1119). Its [quota] names
-  /// which.
-  static const String quotaExceeded = 'QUOTA_EXCEEDED';
-
   /// A 409 saying the invite is no longer outstanding: it was answered,
   /// withdrawn, revoked or has expired (#1119).
   static const String inviteNotOutstanding = 'INVITE_NOT_OUTSTANDING';

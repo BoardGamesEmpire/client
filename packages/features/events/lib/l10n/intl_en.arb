@@ -650,9 +650,20 @@
   "@eventsInviteWithdrawn": {
     "description": "Banner on an event's screen once the server has taken back an invite the user sent, after they confirmed the withdraw dialog (eventsInviteWithdrawTitle). The invite leaves the Invites section."
   },
-  "eventsInviteDailyLimit": "You've reached today's limit on event invites. Try again tomorrow.",
-  "@eventsInviteDailyLimit": {
-    "description": "Banner on an event's screen when the server refused an invite because the user has sent as many event invites as their account may send in a day. A warning, not an error."
+  "eventsInviteLimit": "You can't send more event invites for now: your limit is {limit}. Try again later.",
+  "@eventsInviteLimit": {
+    "description": "Banner on an event's screen when the server refused an invite because the user has sent as many event invites as their account may for now. {limit} is how many that is. Names no period: the app doesn't know when the limit frees up. A warning, not an error.",
+    "placeholders": {
+      "limit": {
+        "type": "int",
+        "format": "decimalPattern",
+        "example": "50"
+      }
+    }
+  },
+  "eventsInviteLimitOther": "A limit on this server was reached, so the invite wasn't sent. Try again later, or ask an admin of the server.",
+  "@eventsInviteLimitOther": {
+    "description": "Banner on an event's screen when the server refused an invite because of a limit the app can't name. A warning, not an error."
   },
   "eventsInviteMembersOff": "The host has turned off invites from members.",
   "@eventsInviteMembersOff": {

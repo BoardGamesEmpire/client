@@ -5,7 +5,7 @@ import 'package:events/l10n/events_localizations.dart';
 import 'package:events/src/detail/event_invite_message.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:invites/invites.dart' show InviteAnswerResult;
-import 'package:models/domain.dart' show EventRole;
+import 'package:models/domain.dart' show EventRole, QuotaRefusal;
 import 'package:network_interface/network_interface.dart';
 
 import '../support/fake_event_invite_server.dart';
@@ -43,10 +43,11 @@ void main() {
     int status, {
     String? code,
     String? state,
+    QuotaRefusal? quota,
   }) => said(
     write,
     InviteAnswerResult.refused,
-    error: inviteRefused(status, code: code, state: state),
+    error: inviteRefused(status, code: code, state: state, quota: quota),
   );
 
   group('done', () {
@@ -89,15 +90,56 @@ void main() {
   });
 
   group('a send refused', () {
-    test('402 is the daily limit', () {
+    test('402 on the event invites the sender may send says how many '
+        '(#1498)', () {
       expect(
         refused(
           EventInviteWrite.send,
           402,
-          code: InviteRefusedException.quotaExceeded,
+          code: QuotaRefusal.code,
+          quota: const QuotaRefusal(
+            resource: QuotaRefusal.eventInvites,
+            scope: QuotaRefusal.scopeUser,
+            limit: 1200,
+          ),
         ),
-        "You've reached today's limit on event invites. Try again tomorrow.",
+        "You can't send more event invites for now: your limit is 1,200. Try "
+        'again later.',
       );
+    });
+
+    // A limit of 0 is invites turned off, which waiting doesn't change.
+    test('any other 402 is a limit, and never another one (#1498)', () {
+      for (final quota in const [
+        QuotaRefusal(
+          resource: QuotaRefusal.eventInvites,
+          scope: QuotaRefusal.scopeHousehold,
+          limit: 5,
+        ),
+        QuotaRefusal(
+          resource: 'event_count',
+          scope: QuotaRefusal.scopeUser,
+          limit: 5,
+        ),
+        QuotaRefusal(
+          resource: QuotaRefusal.eventInvites,
+          scope: QuotaRefusal.scopeUser,
+        ),
+        QuotaRefusal(
+          resource: QuotaRefusal.eventInvites,
+          scope: QuotaRefusal.scopeUser,
+          limit: 0,
+        ),
+        QuotaRefusal(),
+        null,
+      ]) {
+        expect(
+          refused(EventInviteWrite.send, 402, quota: quota),
+          "A limit on this server was reached, so the invite wasn't sent. Try "
+          'again later, or ask an admin of the server.',
+          reason: '$quota',
+        );
+      }
     });
 
     test('403 MEMBER_INVITES_OFF says the host turned it off', () {

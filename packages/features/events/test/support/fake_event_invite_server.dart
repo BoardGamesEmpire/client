@@ -166,11 +166,13 @@ InviteRefusedException inviteRefused(
   int status, {
   String? code,
   String? state,
+  QuotaRefusal? quota,
 }) => InviteRefusedException(
   'refused',
   statusCode: status,
   code: code,
   state: state,
+  quota: quota,
 );
 
 /// No usable answer from the API.

@@ -862,11 +862,16 @@ void main() {
               name: '402',
               error: inviteRefused(
                 402,
-                code: InviteRefusedException.quotaExceeded,
+                code: QuotaRefusal.code,
+                quota: const QuotaRefusal(
+                  resource: QuotaRefusal.eventInvites,
+                  scope: QuotaRefusal.scopeUser,
+                  limit: 50,
+                ),
               ),
               copy:
-                  "You've reached today's limit on event invites. Try again "
-                  'tomorrow.',
+                  "You can't send more event invites for now: your limit is "
+                  '50. Try again later.',
               tone: BgeBannerTone.warning,
             ),
             (
