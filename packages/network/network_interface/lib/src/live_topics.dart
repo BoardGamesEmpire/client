@@ -65,6 +65,18 @@ abstract interface class LiveTopicSubscription {
   /// can listen again. Doing both counts once.
   Stream<LiveTopicEvent> get events;
 
+  /// Sends the signal [name] on the live topic, such as that the user is
+  /// typing (#1438): a short-lived notice to the others following it, which
+  /// the server keeps nowhere and answers only to refuse.
+  ///
+  /// Best effort, and once. Dropped without a word unless the live topic is
+  /// joined, its namespace is connected and this subscription isn't
+  /// cancelled, and, on web, unless the session is confirmed as still this
+  /// user's. Never queued, retried or thrown, and a refusal reaches no one.
+  /// One sent while the same name's is still waiting on that confirmation is
+  /// dropped too.
+  void signal(String name);
+
   /// Stops following: [events] is done. The last follower's cancel
   /// unsubscribes the live topic. Idempotent.
   Future<void> cancel();

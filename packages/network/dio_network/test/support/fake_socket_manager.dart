@@ -86,6 +86,9 @@ class FakeNamespaceSocket implements NamespaceSocket {
   /// Every frame sent through [emit], in order.
   final List<RealtimeFrame> sent = [];
 
+  /// Whether [emit] throws, as a socket that can't encode a frame would.
+  bool emitThrows = false;
+
   final List<void Function()> _onConnect = [];
   final List<void Function(Object? error)> _onConnectError = [];
   final List<void Function(Object? reason)> _onDisconnect = [];
@@ -104,7 +107,10 @@ class FakeNamespaceSocket implements NamespaceSocket {
   }
 
   @override
-  void emit(String event, Object? data) => sent.add((event: event, data: data));
+  void emit(String event, Object? data) {
+    if (emitThrows) throw StateError('the frame could not be sent');
+    sent.add((event: event, data: data));
+  }
 
   @override
   void onConnect(void Function() f) => _onConnect.add(f);
