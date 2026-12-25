@@ -44,6 +44,7 @@ class ChatMessageRow extends StatefulWidget {
     this.emoji,
     this.actions = const [],
     this.menuNode,
+    this.reactionsNode,
     this.onMenuLost,
     this.onReply,
     this.updating = false,
@@ -104,6 +105,10 @@ class ChatMessageRow extends StatefulWidget {
   /// The focus node of the menu's button. Needed with any [actions].
   final FocusNode? menuNode;
 
+  /// A focus node round the reactions, which takes no focus itself. Needed
+  /// with any [reactions].
+  final FocusNode? reactionsNode;
+
   /// Called during a build that takes the menu away with keyboard focus on it,
   /// or on a reaction, which goes with it.
   final VoidCallback? onMenuLost;
@@ -124,35 +129,23 @@ class ChatMessageRow extends StatefulWidget {
 
 class _ChatMessageRowState extends State<ChatMessageRow> {
   final MenuController _menu = MenuController();
-
-  /// Around the reactions.
-  final FocusNode _reactions = FocusNode(
-    debugLabel: 'ChatMessageRow.reactions',
-    canRequestFocus: false,
-    skipTraversal: true,
-  );
   final GlobalKey _anchor = GlobalKey(debugLabel: 'ChatMessageRow.menu');
 
   @override
   void didUpdateWidget(ChatMessageRow oldWidget) {
     super.didUpdateWidget(oldWidget);
+    final onReaction = oldWidget.reactionsNode?.hasFocus ?? false;
     // The menu goes in this build, and the focus on it would go nowhere.
     if (widget.actions.isEmpty &&
         oldWidget.actions.isNotEmpty &&
         ((oldWidget.menuNode?.hasFocus ?? false) ||
-            _reactions.hasFocus ||
+            onReaction ||
             _menu.isOpen)) {
       widget.onMenuLost?.call();
-    } else if (_reactions.hasFocus) {
+    } else if (onReaction) {
       // The one that has it may go. While it stays, focus isn't free.
       handFocusOnAfterFrame(context, to: () => widget.menuNode);
     }
-  }
-
-  @override
-  void dispose() {
-    _reactions.dispose();
-    super.dispose();
   }
 
   void _onHeld(LongPressStartDetails details) {
@@ -205,7 +198,9 @@ class _ChatMessageRowState extends State<ChatMessageRow> {
             key: ChatMessageRow.reactionsKey(message.id),
             order: 3,
             child: Focus(
-              focusNode: _reactions,
+              focusNode: widget.reactionsNode,
+              canRequestFocus: false,
+              skipTraversal: true,
               child: ChatReactionChips(
                 reactions: widget.reactions,
                 viewerId: widget.viewerId,

@@ -1842,6 +1842,104 @@ void main() {
       expect(chat.state.writeFailure, isNull);
     });
 
+    group('changed while the first is out, whose answer and frame are lost, '
+        'and then not taken,', () {
+      for (final (name, before, on) in [
+        ('taking it back', false, true),
+        ('adding it again', true, false),
+      ]) {
+        _chatTest('$name says that it failed, and still does once the chat '
+            'shows what became of the first', (chat) {
+          chat.server.post('hi');
+          if (before) chat.server.reactAs(1, 'me', _up);
+          chat.open();
+          chat.server
+            ..onFrame = null
+            ..lostAnswers = 1
+            ..reactionErrors.addAll([null, _offline]);
+          final release = chat.holdReactions();
+          chat
+            ..react('m1', _up, on: on)
+            ..react('m1', _up, on: !on);
+          release();
+          release();
+
+          final wrote = on ? ChatWrite.unreact : ChatWrite.react;
+          expect(chat.server.reacted, [
+            asked(_up, on: on),
+            asked(_up, on: !on),
+          ]);
+          expect(chat.state.reacting, isEmpty);
+          expect(chat.state.writeFailure?.write, wrote);
+
+          void hearIt() => chat.hear(
+            chatFrame('chat:reaction_changed', chat.server.rows.single),
+          );
+          hearIt();
+          expect(chat.reactionsOf(1), hasLength(on ? 1 : 0));
+          expect(chat.state.writeFailure?.write, wrote);
+
+          chat.server.reactAs(1, 'me', _up, on: !on);
+          hearIt();
+          expect(chat.reactionsOf(1), hasLength(on ? 0 : 1));
+          expect(chat.state.writeFailure, isNull);
+        });
+      }
+
+      _chatTest("isn't settled by a change of someone else's from before it", (
+        chat,
+      ) {
+        chat.server.post('hi');
+        chat.open();
+        chat.server
+          ..lostAnswers = 1
+          ..reactionErrors.addAll([null, _offline]);
+        final release = chat.holdReactions();
+        chat.react('m1', _up);
+        chat.server
+          ..reactAs(1, 'ada', _dice)
+          ..onFrame = null;
+        chat.react('m1', _up, on: false);
+        release();
+        release();
+
+        expect(chat.reactionsOf(1).keys, [_dice]);
+        expect(chat.state.writeFailure?.write, ChatWrite.unreact);
+      });
+    });
+
+    _chatTest('one the chat has already, asked for again in vain, is no '
+        'failure', (chat) {
+      chat.server
+        ..post('hi')
+        ..reactAs(1, 'me', _up);
+      chat.open();
+      chat.server.reactionErrors.add(_offline);
+      chat.react('m1', _up);
+
+      expect(chat.server.reacted, hasLength(1));
+      expect(chat.reactionsOf(1), hasLength(1));
+      expect(chat.state.writeFailure, isNull);
+    });
+
+    _chatTest('learns of a mute from a refusal it goes on after', (chat) {
+      chat.server
+        ..post('hi')
+        ..reactionErrors.addAll([_offline, _refused(muted)]);
+      chat.open();
+      final release = chat.holdReactions();
+      chat
+        ..react('m1', _up)
+        ..react('m1', _up, on: false);
+      release();
+      chat.react('m1', _up);
+      release();
+
+      expect(chat.server.reacted, hasLength(3));
+      expect(chat.state.post.refusal, muted);
+      release();
+    });
+
     _chatTest('one held while the chat closes and opens again changes '
         'nothing', (chat) {
       chat.server.post('hi');

@@ -179,7 +179,9 @@ void main() {
       await tester.tap(find.byKey(EventChatScreen.deleteConfirmKey));
       await tester.pump();
       await tester.pump(const Duration(seconds: 1));
-      final pointer = await tester.startGesture(tester.getCenter(menu('m2')));
+      final pointer = await tester.startGesture(
+        tester.getCenter(said('mine')),
+      );
       await tester.pump(const Duration(milliseconds: 700));
       await pointer.up();
       await tester.pump();
@@ -288,6 +290,33 @@ void main() {
       expect(focusIsWithin(menu('m1')), isTrue);
       await chat.close(tester);
     });
+
+    for (final (name, key) in [
+      ('Enter', LogicalKeyboardKey.enter),
+      ('Space', LogicalKeyboardKey.space),
+    ]) {
+      for (final offline in [false, true]) {
+        testWidgets("$name held on the menu's button only opens it"
+            '${offline ? ', offline too' : ''}', (tester) async {
+          final chat = two();
+          await chat.open(tester, offline: offline);
+          await tabUntilFocusWithin(tester, menu('m1'));
+          await tester.sendKeyDownEvent(key);
+          await tester.pumpAndSettle();
+          final first = offline ? reply('m1') : emoji('m1', _heart);
+          expect(focusIsWithin(first), isTrue);
+          for (var i = 0; i < 3; i++) {
+            await tester.sendKeyRepeatEvent(key);
+            await tester.pumpAndSettle();
+          }
+          await tester.sendKeyUpEvent(key);
+
+          expect(focusIsWithin(first), isTrue);
+          expect(chat.server.reacted, isEmpty);
+          await chat.close(tester);
+        });
+      }
+    }
 
     testWidgets('someone who may not post can only take their own back, and '
         'is told why', (tester) async {
@@ -452,6 +481,48 @@ void main() {
       expect(popup, findsNothing);
       expect(chat.server.reacted, [(id: 'm1', emoji: _dice, on: true)]);
       expect(focusIsWithin(menu('m1')), isTrue);
+      await chat.close(tester);
+    });
+
+    for (final (name, key) in [
+      ('Enter', LogicalKeyboardKey.enter),
+      ('Space', LogicalKeyboardKey.space),
+    ]) {
+      testWidgets('$name held on one picks it once', (tester) async {
+        final chat = await opened(tester);
+        await tabUntilFocusWithin(tester, choice(_heart));
+        await tester.sendKeyDownEvent(key);
+        for (var i = 0; i < 3; i++) {
+          await tester.sendKeyRepeatEvent(key);
+        }
+        await tester.pumpAndSettle();
+        await tester.sendKeyUpEvent(key);
+
+        expect(find.byType(EventChatScreen), findsOneWidget);
+        expect(chat.server.reacted, hasLength(1));
+        expect(focusIsWithin(menu('m1')), isTrue);
+        await chat.close(tester);
+      });
+    }
+
+    testWidgets('the key held to open them picks none', (tester) async {
+      final chat = two();
+      await chat.open(tester);
+      await openMenu(tester, 'm1');
+      for (final _ in ChatEmoji.quick) {
+        await pressKeyAndSettle(tester, LogicalKeyboardKey.arrowRight);
+      }
+      expect(focusIsWithin(more('m1')), isTrue);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(popup, findsOneWidget);
+      for (var i = 0; i < 3; i++) {
+        await tester.sendKeyRepeatEvent(LogicalKeyboardKey.enter);
+        await tester.pumpAndSettle();
+      }
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.enter);
+      expect(popup, findsOneWidget);
+      expect(chat.server.reacted, isEmpty);
       await chat.close(tester);
     });
 

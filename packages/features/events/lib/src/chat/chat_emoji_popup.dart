@@ -4,6 +4,7 @@ import 'package:events/src/bloc/event_chat_state.dart';
 import 'package:events/src/chat/chat_emoji.dart';
 import 'package:events/src/chat/chat_emoji_button.dart';
 import 'package:events/src/chat/chat_modal_guard.dart';
+import 'package:events/src/chat/chat_one_press.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:ui/ui.dart';
@@ -60,22 +61,24 @@ class ChatEmojiList extends StatelessWidget {
                 style: Theme.of(context).textTheme.titleLarge,
               ),
               const BgeGap.md(),
-              Wrap(
-                children: [
-                  for (final emoji in ChatEmoji.values)
-                    ChatEmojiButton(
-                      buttonKey: emojiKey(emoji.character),
-                      emoji: emoji,
-                      row: row,
-                      onPressed: () {
-                        Navigator.of(context).pop();
-                        row.onToggle(
-                          emoji.character,
-                          on: !row.own.contains(emoji.character),
-                        );
-                      },
-                    ),
-                ],
+              ChatOnePress(
+                child: Wrap(
+                  children: [
+                    for (final emoji in ChatEmoji.values)
+                      ChatEmojiButton(
+                        buttonKey: emojiKey(emoji.character),
+                        emoji: emoji,
+                        row: row,
+                        onPressed: () {
+                          Navigator.of(context).pop();
+                          row.onToggle(
+                            emoji.character,
+                            on: !row.own.contains(emoji.character),
+                          );
+                        },
+                      ),
+                  ],
+                ),
               ),
               ChatEmojiNote(row: row),
             ],

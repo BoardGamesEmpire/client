@@ -618,7 +618,9 @@ The same flows as the keyboard tests, plus the screens they don't reach:
     read as its name, how many, "including you" where that is so, and "Shows
     who reacted". Open one, take yours back and add another, and check that
     each is told of once, and that taking back the last of an emoji leads to
-    the pop-up's heading. No automated check hears any of this on a device.
+    the pop-up's heading. Stop the server and add one there: why it failed is
+    read once, there, and not again as the pop-up closes. No automated check
+    hears any of this on a device.
 
 ### TalkBack (Android)
 

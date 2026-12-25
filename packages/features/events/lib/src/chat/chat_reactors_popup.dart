@@ -5,7 +5,9 @@ import 'package:events/src/chat/chat_emoji.dart';
 import 'package:events/src/chat/chat_emoji_button.dart';
 import 'package:events/src/chat/chat_modal_guard.dart';
 import 'package:events/src/chat/chat_names.dart';
+import 'package:events/src/chat/chat_one_press.dart';
 import 'package:events/src/chat/chat_status_line.dart';
+import 'package:events/src/chat/chat_write_failed_banner.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:models/domain.dart';
@@ -18,6 +20,13 @@ import 'package:ui_tokens/ui_tokens.dart';
 /// [reactions] are the message's as a state has them. The pop-up goes once
 /// there are none, as when the chat closes or the message is deleted: names
 /// mustn't outlast it. [row] is what the viewer can do, or null for nothing.
+/// The pop-up tells a screen reader of each press itself, but for one that
+/// [closesReactors].
+///
+/// [names] can say more once [roster] tells of a change. [failure] is why the
+/// last reaction to the message failed, or null: the page's own word of it is
+/// under the pop-up, so it is given here, and [onFailureTold] hears of each
+/// one that came while it was open.
 Future<void> showChatReactors(
   BuildContext context, {
   required EventChatBloc bloc,
@@ -27,6 +36,9 @@ Future<void> showChatReactors(
   required List<ChatReaction> Function(EventChatState state) reactions,
   required ChatEmojiRow? Function(BuildContext context, EventChatState state)
   row,
+  required Listenable roster,
+  required ChatWriteFailure? Function(EventChatState state) failure,
+  required ValueChanged<ChatWriteFailure> onFailureTold,
 }) => showBgePopup<void>(
   context,
   semanticLabel: EventsLocalizations.of(context).eventsChatReactions,
@@ -40,9 +52,17 @@ Future<void> showChatReactors(
       names: names,
       reactions: reactions,
       row: row,
+      roster: roster,
+      failure: failure,
+      onFailureTold: onFailureTold,
     ),
   ),
 );
+
+/// Whether taking back a reaction closes the pop-up on [shown]: it is the only
+/// one there.
+bool closesReactors(List<ChatReaction> shown, {required bool on}) =>
+    !on && shown.length == 1 && shown.single.userIds.length == 1;
 
 class ChatReactorsList extends StatefulWidget {
   const ChatReactorsList({
@@ -52,8 +72,14 @@ class ChatReactorsList extends StatefulWidget {
     required this.names,
     required this.reactions,
     required this.row,
+    required this.roster,
+    required this.failure,
+    required this.onFailureTold,
     super.key,
   });
+
+  /// Key on why a reaction failed.
+  static const Key failedKey = Key('event_chat.reactors_failed');
 
   /// Key on the button that adds the viewer's own of an emoji, or takes it
   /// back.
@@ -65,6 +91,9 @@ class ChatReactorsList extends StatefulWidget {
   final ChatNames Function(EventChatState state) names;
   final List<ChatReaction> Function(EventChatState state) reactions;
   final ChatEmojiRow? Function(BuildContext context, EventChatState state) row;
+  final Listenable roster;
+  final ChatWriteFailure? Function(EventChatState state) failure;
+  final ValueChanged<ChatWriteFailure> onFailureTold;
 
   @override
   State<ChatReactorsList> createState() => _ChatReactorsListState();
@@ -88,9 +117,13 @@ class _ChatReactorsListState extends State<ChatReactorsList> {
   /// the pop-up.
   ({int count, String words})? _reacted;
 
+  /// A failure from before it opened, which the page has told of.
+  late final ChatWriteFailure? _failedBefore;
+
   @override
   void initState() {
     super.initState();
+    _failedBefore = widget.failure(widget.bloc.state);
     _order = [widget.pressed];
     _note(widget.reactions(widget.bloc.state));
   }
@@ -111,6 +144,9 @@ class _ChatReactorsListState extends State<ChatReactorsList> {
   void _onState(BuildContext context, EventChatState state) {
     final reactions = widget.reactions(state);
     _note(reactions);
+    if (widget.failure(state) case final failure?) {
+      widget.onFailureTold(failure);
+    }
     final focused = _buttons.focused;
     if (focused != null && !reactions.any((each) => each.emoji == focused)) {
       handFocusOnAfterFrame(context, to: () => _heading);
@@ -124,7 +160,12 @@ class _ChatReactorsListState extends State<ChatReactorsList> {
   }
 
   void _toggle(ChatEmojiRow row, String emoji, {required bool on}) {
+    final closes = closesReactors(
+      widget.reactions(widget.bloc.state),
+      on: on,
+    );
     row.onToggle(emoji, on: on);
+    if (closes) return;
     setState(
       () => _reacted = (
         count: (_reacted?.count ?? 0) + 1,
@@ -138,61 +179,73 @@ class _ChatReactorsListState extends State<ChatReactorsList> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) =>
+      BlocConsumer<EventChatBloc, EventChatState>(
+        bloc: widget.bloc,
+        listener: _onState,
+        builder: (context, state) => ListenableBuilder(
+          listenable: widget.roster,
+          builder: (context, _) => _list(context, state),
+        ),
+      );
+
+  Widget _list(BuildContext context, EventChatState state) {
     final tokens = BgeTokens.of(context);
-    return BlocConsumer<EventChatBloc, EventChatState>(
-      bloc: widget.bloc,
-      listener: _onState,
-      builder: (context, state) {
-        final byEmoji = {
-          for (final reaction in widget.reactions(state))
-            reaction.emoji: reaction,
-        };
-        final shown = [for (final emoji in _order) ?byEmoji[emoji]];
-        final row = widget.row(context, state);
-        final names = widget.names(state);
-        return SingleChildScrollView(
-          padding: EdgeInsets.all(tokens.spaceLg),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Focus(
-                focusNode: _heading,
-                child: BgeHeading(
-                  EventsLocalizations.of(context).eventsChatReactions,
-                  headingLevel: 1,
-                  style: Theme.of(context).textTheme.titleLarge,
-                ),
-              ),
-              Align(
-                alignment: AlignmentDirectional.centerStart,
-                child: ChatReactedAnnouncer(reacted: _reacted),
-              ),
-              // Beside nothing it is about, why the viewer can't add any would
-              // only puzzle.
-              if (row != null &&
-                  (BgeConnectivityScope.offlineOf(context) ||
-                      shown.any((each) => !row.takes(each.emoji)))) ...[
-                const BgeGap.sm(),
-                ChatEmojiNote(row: row),
-              ],
-              for (final reaction in shown) ...[
-                const BgeGap.md(),
-                _Section(
-                  key: ValueKey(reaction.emoji),
-                  reaction: reaction,
-                  viewerId: widget.viewerId,
-                  names: names,
-                  row: row,
-                  focusNode: _buttons.of(reaction.emoji),
-                  onToggle: _toggle,
-                ),
-              ],
-            ],
+    final byEmoji = {
+      for (final reaction in widget.reactions(state)) reaction.emoji: reaction,
+    };
+    final shown = [for (final emoji in _order) ?byEmoji[emoji]];
+    final row = widget.row(context, state);
+    final names = widget.names(state);
+    final failure = widget.failure(state);
+    return SingleChildScrollView(
+      padding: EdgeInsets.all(tokens.spaceLg),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Focus(
+            focusNode: _heading,
+            child: BgeHeading(
+              EventsLocalizations.of(context).eventsChatReactions,
+              headingLevel: 1,
+              style: Theme.of(context).textTheme.titleLarge,
+            ),
           ),
-        );
-      },
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: ChatReactedAnnouncer(reacted: _reacted),
+          ),
+          if (failure != null) ...[
+            const BgeGap.sm(),
+            ChatWriteFailedBanner(
+              key: ChatReactorsList.failedKey,
+              failure: failure,
+              announce: !identical(failure, _failedBefore),
+            ),
+          ],
+          // Beside nothing it is about, why the viewer can't add any would
+          // only puzzle.
+          if (row != null &&
+              (BgeConnectivityScope.offlineOf(context) ||
+                  shown.any((each) => !row.takes(each.emoji)))) ...[
+            const BgeGap.sm(),
+            ChatEmojiNote(row: row),
+          ],
+          for (final reaction in shown) ...[
+            const BgeGap.md(),
+            _Section(
+              key: ValueKey(reaction.emoji),
+              reaction: reaction,
+              viewerId: widget.viewerId,
+              names: names,
+              row: row,
+              focusNode: _buttons.of(reaction.emoji),
+              onToggle: _toggle,
+            ),
+          ],
+        ],
+      ),
     );
   }
 }
@@ -297,17 +350,19 @@ class _Section extends StatelessWidget {
             ? l10n.eventsChatReactionRemoveOwnNamed(name)
             : l10n.eventsChatReactionAddOwnNamed(name),
         hint: takes || offline ? null : row.why,
-        child: TextButton(
-          key: ChatReactorsList.toggleKey(emoji),
-          focusNode: focusNode,
-          onPressed: !takes || offline
-              ? null
-              : () => onToggle(row, emoji, on: !own),
-          child: ExcludeSemantics(
-            child: Text(
-              own
-                  ? l10n.eventsChatReactionRemoveOwn
-                  : l10n.eventsChatReactionAddOwn,
+        child: ChatOnePress(
+          child: TextButton(
+            key: ChatReactorsList.toggleKey(emoji),
+            focusNode: focusNode,
+            onPressed: !takes || offline
+                ? null
+                : () => onToggle(row, emoji, on: !own),
+            child: ExcludeSemantics(
+              child: Text(
+                own
+                    ? l10n.eventsChatReactionRemoveOwn
+                    : l10n.eventsChatReactionAddOwn,
+              ),
             ),
           ),
         ),

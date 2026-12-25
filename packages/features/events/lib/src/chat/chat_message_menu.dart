@@ -4,6 +4,7 @@ import 'package:events/l10n/events_localizations.dart';
 import 'package:events/src/chat/chat_emoji.dart';
 import 'package:events/src/chat/chat_emoji_button.dart';
 import 'package:events/src/chat/chat_message_row.dart';
+import 'package:events/src/chat/chat_one_press.dart';
 import 'package:flutter/material.dart';
 import 'package:ui/ui.dart';
 import 'package:ui_tokens/ui_tokens.dart';
@@ -77,21 +78,25 @@ class ChatMessageMenu extends StatelessWidget {
         childFocusNode: focusNode,
         menuChildren: [
           if (emoji != null)
-            _EmojiRow(
-              key: ChatMessageRow.emojiRowKey(messageId),
-              messageId: messageId,
-              emoji: emoji,
-              controller: controller,
+            ChatOnePress(
+              child: _EmojiRow(
+                key: ChatMessageRow.emojiRowKey(messageId),
+                messageId: messageId,
+                emoji: emoji,
+                controller: controller,
+              ),
             ),
           for (final (index, action) in actions.indexed)
-            MenuItemButton(
-              key: action.key,
-              autofocus: !emojiFirst && index == math.max(0, first),
-              leadingIcon: Icon(action.icon),
-              onPressed: pressable(action) ? action.onPressed : null,
-              child: action.onlineOnly
-                  ? BgeOnlineOnlyLabel(action.label)
-                  : Text(action.label),
+            ChatOnePress(
+              child: MenuItemButton(
+                key: action.key,
+                autofocus: !emojiFirst && index == math.max(0, first),
+                leadingIcon: Icon(action.icon),
+                onPressed: pressable(action) ? action.onPressed : null,
+                child: action.onlineOnly
+                    ? BgeOnlineOnlyLabel(action.label)
+                    : Text(action.label),
+              ),
             ),
         ],
         builder: (context, controller, _) => BgeInertButton(

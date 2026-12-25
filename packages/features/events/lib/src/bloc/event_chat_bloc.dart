@@ -5,6 +5,7 @@ import 'package:events/src/bloc/event_chat_event.dart';
 import 'package:events/src/bloc/event_chat_failure.dart';
 import 'package:events/src/bloc/event_chat_state.dart';
 import 'package:events/src/bloc/session_checked_reads.dart';
+import 'package:events/src/chat/chat_reactions.dart';
 import 'package:events/src/chat/chat_timeline.dart';
 import 'package:events/src/chat/chat_topic.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -163,6 +164,11 @@ class EventChatBloc extends Bloc<EventChatEvent, EventChatState> {
   /// The edits asked for and not known to be made: each message's revision as
   /// it was asked, and the text asked for.
   final Map<String, ({int since, String body})> _edits = {};
+
+  /// The viewer's reactions whose wish changed after a request that may have
+  /// been made: the message's revision as it was then held. That copy, or an
+  /// older one, can be from before the request, and says nothing of it.
+  final Map<ReactionKey, int> _unsureSince = {};
 
   bool _sending = false;
   bool _closing = false;
@@ -771,13 +777,19 @@ class EventChatBloc extends Bloc<EventChatEvent, EventChatState> {
     final id = failure.messageId;
     final message = _heldIn(timeline, id);
     final deleted = message?.isDeleted ?? false;
-    bool reacted() =>
-        message != null &&
-        (message.reactions ?? const []).any(
-          (each) =>
-              each.emoji == failure.emoji &&
-              each.userIds.contains(_viewerUserId()),
-        );
+    // Whether the viewer's reaction is there, or not, as [on] has it.
+    bool shows({required bool on}) {
+      final emoji = failure.emoji;
+      if (message == null || emoji == null) return false;
+      final since = _unsureSince[(messageId: id, emoji: emoji)];
+      if (since != null && message.revision <= since) return false;
+      return on ==
+          (message.reactions ?? const []).any(
+            (each) =>
+                each.emoji == emoji && each.userIds.contains(_viewerUserId()),
+          );
+    }
+
     return switch (failure.write) {
       ChatWrite.delete => deleted,
       ChatWrite.edit => switch (_edits[id]) {
@@ -788,8 +800,8 @@ class EventChatBloc extends Bloc<EventChatEvent, EventChatState> {
         ),
         null => false,
       },
-      ChatWrite.react => deleted || reacted(),
-      ChatWrite.unreact => deleted || (message != null && !reacted()),
+      ChatWrite.react => deleted || shows(on: true),
+      ChatWrite.unreact => deleted || shows(on: false),
     };
   }
 
@@ -1106,6 +1118,7 @@ class EventChatBloc extends Bloc<EventChatEvent, EventChatState> {
     // Whether an answer since the server's last was lost, so that nobody knows
     // what it has.
     var unsure = false;
+    _unsureSince.remove(key);
     while (true) {
       final on = state.reacting[key]!;
       final answer = await _ask(
@@ -1124,6 +1137,13 @@ class EventChatBloc extends Bloc<EventChatEvent, EventChatState> {
 
       unsure = failure != null && (unsure || chatMayBeDone(failure));
       final changed = state.reacting[key] != on;
+      if (failure == null) {
+        _unsureSince.remove(key);
+      } else if (changed && unsure) {
+        _unsureSince[key] =
+            (_heldIn(state.timeline, messageId) ?? message).revision;
+        _applyRefusal(failure, emit, topicStates: topicStates);
+      }
       if (changed && (failure == null || unsure)) continue;
       emit(
         state.copyWith(
