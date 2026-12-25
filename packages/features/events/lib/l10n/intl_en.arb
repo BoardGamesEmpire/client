@@ -73,6 +73,38 @@
   "@ownEventsSeeAll": {
     "description": "Button under your own profile's events section that opens the events screen."
   },
+  "userEventsHeading": "Upcoming events",
+  "@userEventsHeading": {
+    "description": "Heading of the section of another person's profile that lists the upcoming events they created."
+  },
+  "userEventsLoading": "Loading their events…",
+  "@userEventsLoading": {
+    "description": "Announced while another person's events are being fetched for their profile."
+  },
+  "userEventsEmpty": "Nothing to show",
+  "@userEventsEmpty": {
+    "description": "Shown in the events section of another person's profile when there is none the viewer may see. Not an error: the person may have none, or share none."
+  },
+  "userEventsLoadFailed": "Couldn't load their events.",
+  "@userEventsLoadFailed": {
+    "description": "Banner in the events section of another person's profile when they couldn't be read from the server. Its button reads them again."
+  },
+  "userEventsRetry": "Try again",
+  "@userEventsRetry": {
+    "description": "Button in the events section of another person's profile that reads them, or the next page of them, again after a failure."
+  },
+  "userEventsShowMore": "Show more",
+  "@userEventsShowMore": {
+    "description": "Button under the events section of another person's profile that reads the next page of them and adds it below."
+  },
+  "userEventsShowingMore": "Loading more…",
+  "@userEventsShowingMore": {
+    "description": "Replaces userEventsShowMore while the next page is being read, and is the busy button's accessible name meanwhile."
+  },
+  "userEventsMoreFailed": "Couldn't load more events.",
+  "@userEventsMoreFailed": {
+    "description": "Banner above the userEventsShowMore button when the next page couldn't be read. The events already shown stay."
+  },
   "eventsHomeHeading": "Upcoming events",
   "@eventsHomeHeading": {
     "description": "Heading of the upcoming events section on the home page (#613). The same whether it lists the user's own events or what's coming up that they aren't going to."

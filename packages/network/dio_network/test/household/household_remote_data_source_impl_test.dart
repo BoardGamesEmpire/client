@@ -2467,4 +2467,144 @@ void main() {
       });
     });
   });
+
+  group('HouseholdRemoteDataSourceImpl.fetchUserHouseholds (#1330)', () {
+    String page(List<Map<String, dynamic>> rows, {bool hasMore = false}) =>
+        jsonEncode({
+          'households': rows,
+          'pagination': {
+            'page': 1,
+            'limit': 100,
+            'total': rows.length,
+            'totalPages': 1,
+            'hasMore': hasMore,
+          },
+        });
+
+    HouseholdRemoteDataSource answering(String body, {int status = 200}) =>
+        HouseholdRemoteDataSourceImpl(
+          cannedDio(body: body, statusCode: status),
+        );
+
+    void stubGet(String body) {
+      when(
+        () => mockDio.get<String>(
+          any(),
+          options: any(named: 'options'),
+          queryParameters: any(named: 'queryParameters'),
+        ),
+      ).thenAnswer(
+        (_) async => Response(
+          data: body,
+          statusCode: 200,
+          requestOptions: RequestOptions(path: '/api/users'),
+        ),
+      );
+    }
+
+    test('requests their route, the id encoded, with page and limit', () async {
+      stubGet(page(const []));
+
+      await remote.fetchUserHouseholds('u/2', page: 2, limit: 5);
+
+      verify(
+        () => mockDio.get<String>(
+          '/api/users/u%2F2/households',
+          options: any(named: 'options'),
+          queryParameters: {'page': 2, 'limit': 5},
+        ),
+      ).called(1);
+    });
+
+    test('defaults to the first page at the largest size', () async {
+      stubGet(page(const []));
+
+      await remote.fetchUserHouseholds('u-2');
+
+      verify(
+        () => mockDio.get<String>(
+          '/api/users/u-2/households',
+          options: any(named: 'options'),
+          queryParameters: {'page': 1, 'limit': 100},
+        ),
+      ).called(1);
+    });
+
+    test('reads the rows and the envelope under the households key', () async {
+      final result = await answering(
+        page([
+          _householdJson(),
+          {..._householdJson(id: 'hh_2'), 'members': <Object>[]},
+        ], hasMore: true),
+      ).fetchUserHouseholds('u-2');
+
+      expect(result.items.map((row) => row.household.id), [
+        'hh_server_1',
+        'hh_2',
+      ]);
+      expect(result.meta.hasMore, isTrue);
+    });
+
+    test("never reads a row's create key (#599)", () async {
+      final result = await answering(
+        page([
+          {..._householdJson(), 'clientRequestId': 'local-1'},
+          {..._householdJson(id: 'hh_2'), 'clientRequestId': 7},
+        ]),
+      ).fetchUserHouseholds('u-2');
+
+      expect(result.items.map((row) => row.createKey), [null, null]);
+    });
+
+    test('an id that is no path segment, or a page or limit out of range, '
+        'throws before any request', () async {
+      for (final id in ['', '.', '..']) {
+        await expectLater(
+          remote.fetchUserHouseholds(id),
+          throwsArgumentError,
+          reason: '"$id"',
+        );
+      }
+      await expectLater(
+        remote.fetchUserHouseholds('u-2', limit: 0),
+        throwsArgumentError,
+      );
+      await expectLater(
+        remote.fetchUserHouseholds('u-2', limit: 101),
+        throwsArgumentError,
+      );
+      await expectLater(
+        remote.fetchUserHouseholds('u-2', page: 0),
+        throwsArgumentError,
+      );
+      await expectLater(
+        remote.fetchUserHouseholds('u-2', page: 1002),
+        throwsArgumentError,
+      );
+      verifyNever(
+        () => mockDio.get<String>(
+          any(),
+          options: any(named: 'options'),
+          queryParameters: any(named: 'queryParameters'),
+        ),
+      );
+    });
+
+    test('a 404 is transient, even from the API: a person who shows nothing '
+        'is an empty page', () async {
+      final refused = answering(
+        jsonEncode({
+          'statusCode': 404,
+          'message': 'Cannot GET /api/users/u-2/households',
+          'error': 'Not Found',
+        }),
+        status: 404,
+      );
+
+      await expectLater(
+        refused.fetchUserHouseholds('u-2'),
+        throwsA(isA<HouseholdRemoteTransientException>()),
+      );
+    });
+  });
 }

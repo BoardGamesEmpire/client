@@ -4663,8 +4663,10 @@ class _BgeAppState extends State<BgeApp> {
   /// The friendship section is there where the session reads its friends
   /// ([_canReadFriends]), and the collection preview where the server has
   /// the collection client; its See all pushes the person's whole
-  /// collection with the seed the profile has by then. Keyed by the user, so
-  /// one person's page is never another's.
+  /// collection with the seed the profile has by then. Their households and
+  /// events (#1330) are each there where the server has that client. A
+  /// household opens only where the viewer belongs to it, and every event
+  /// opens. Keyed by the user, so one person's page is never another's.
   Widget? _buildUserProfileRoute(
     BuildContext context,
     String userId,
@@ -4688,6 +4690,9 @@ class _BgeAppState extends State<BgeApp> {
     final friendships = _canReadFriends(container)
         ? container.get<FriendshipStore>()
         : null;
+    final households = container.get<HouseholdRepository>();
+    final householdRemote = _householdRemote(container);
+    final eventRemote = _eventRemote(container);
 
     return UserProfileScreen(
       key: ValueKey(userId),
@@ -4720,6 +4725,26 @@ class _BgeAppState extends State<BgeApp> {
                   extra: person,
                 ),
               ),
+            ),
+          ),
+        if (householdRemote != null)
+          ProfileSection(
+            id: 'households',
+            build: (_, _) => UserHouseholdsSection(
+              remote: householdRemote,
+              userId: userId,
+              ownHouseholds: households.watchHouseholds,
+              onOpen: (ctx, id) =>
+                  unawaited(ctx.push<void>(AppRoutes.householdDetailOf(id))),
+            ),
+          ),
+        if (eventRemote != null)
+          ProfileSection(
+            id: 'events',
+            build: (_, _) => UserEventsSection(
+              remote: eventRemote,
+              userId: userId,
+              onOpen: _openEvent,
             ),
           ),
       ],

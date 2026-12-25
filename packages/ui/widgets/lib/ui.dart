@@ -56,11 +56,11 @@
 /// admin dashboard, the staff households list, a household's roster, its
 /// excluded games, Recently deleted, the DataGateway list and its language
 /// worklist (#875),
-/// `BgeOpenedRowWatch` by the 9 lists whose rows open a route that can take
+/// `BgeOpenedRowWatch` by the 10 lists whose rows open a route that can take
 /// the row away: the admin dashboard, the staff households list, the
 /// household list, the friends lists, a collection entry's copies, the invite
-/// inbox, and your profile's collection, households and events.
-/// `rowsAround` by the admin dashboard, the staff
+/// inbox, your profile's collection, households and events, and another
+/// person's households. `rowsAround` by the admin dashboard, the staff
 /// households list, the copies and your profile's three, for a row that goes
 /// with focus in it (#1170),
 /// `BgeHeadingAnchor` by the household list, the invite inbox and the
