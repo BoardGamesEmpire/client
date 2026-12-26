@@ -289,6 +289,37 @@ void main() {
     });
   });
 
+  group('discardRefused()', () {
+    test('deletes an entry the server refused', () async {
+      final entry = await enqueueAdd('a');
+      await repo.park(entry.id, error: 'rejected: 402', refusal: refusal);
+
+      expect(await repo.discardRefused(entry.id), isTrue);
+
+      expect(await repo.getAllEntries(), isEmpty);
+    });
+
+    test('leaves one that is stuck with no refusal, or is not stuck', () async {
+      final exhausted = await enqueueAdd('a');
+      await exhaust(exhausted.id);
+      // Refused, tried again by hand, and out of retries since.
+      final triedAgain = await enqueueAdd('b');
+      await repo.park(triedAgain.id, error: 'rejected: 402', refusal: refusal);
+      await repo.retry(triedAgain.id);
+      await exhaust(triedAgain.id);
+      final retried = await enqueueAdd('c');
+      await repo.park(retried.id, error: 'rejected: 402', refusal: refusal);
+      await repo.retry(retried.id);
+
+      for (final id in [exhausted.id, triedAgain.id, retried.id]) {
+        expect(await repo.discardRefused(id), isFalse, reason: id);
+      }
+      expect(await repo.discardRefused('nonexistent'), isFalse);
+
+      expect(await repo.getAllEntries(), hasLength(3));
+    });
+  });
+
   group('getEntry()', () {
     test('returns the entry whatever its status', () async {
       final entry = await enqueueAdd('a');

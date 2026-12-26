@@ -74,8 +74,8 @@ typedef _PartKey = ({String eventId, _EventCachePart part});
 /// create's answer was lost, the [cacheEvents] page that brings the server's
 /// copy does the same (#599).
 ///
-/// [replaceQueuedCreate] deletes a stuck create's event and writes the changed
-/// one in its place, and records that in `event_moves` too (#590).
+/// [replaceQueuedCreate] deletes a refused create's event and writes the
+/// changed one in its place, and records that in `event_moves` too (#590).
 ///
 /// ## Request tickets (#589)
 ///
@@ -1179,7 +1179,7 @@ class EventRepositoryImpl with WatchDisposal implements EventRepository {
     _checkDraft(draft, title);
 
     final replacement = await _db.transaction(() async {
-      if (await _discardStuckCreate(syncQueueId) == null) {
+      if (await _discardStuckCreate(syncQueueId, refusedOnly: true) == null) {
         final stands = await _standingCreate(localId);
         if (stands != null) return stands;
       }
@@ -1555,8 +1555,12 @@ class EventRepositoryImpl with WatchDisposal implements EventRepository {
   /// Deletes the stuck create [syncQueueId] names, with its local event, and
   /// answers that event's id, or a null one where the payload names none.
   /// Null, with nothing written, for an entry that isn't there or isn't
-  /// stuck. Run inside the caller's transaction.
-  Future<({String? localId})?> _discardStuckCreate(String syncQueueId) async {
+  /// stuck, or that is stuck for no refusal where [refusedOnly]. Run inside
+  /// the caller's transaction.
+  Future<({String? localId})?> _discardStuckCreate(
+    String syncQueueId, {
+    bool refusedOnly = false,
+  }) async {
     final read = await readQueuedDiscard(
       _syncQueue,
       syncQueueId,
@@ -1577,8 +1581,11 @@ class EventRepositoryImpl with WatchDisposal implements EventRepository {
       _ => CreateEventOperation.localIdOf(entry.payload),
     };
     // Checked in the statement that deletes it: a create another tab
-    // retried since may be on its way to the server.
-    if (!await _syncQueue.discardStuck(entry.id)) return null;
+    // retried since may be on its way to the server, or there already.
+    final discarded = refusedOnly
+        ? await _syncQueue.discardRefused(entry.id)
+        : await _syncQueue.discardStuck(entry.id);
+    if (!discarded) return null;
 
     if (localId != null) await _deleteLocalOnly(localId);
     return (localId: localId);
@@ -2569,9 +2576,9 @@ class EventRepositoryImpl with WatchDisposal implements EventRepository {
     );
   }
 
-  /// Refreshes [_moves] with the move of the event [localId], if it has
-  /// one, after the detail read of an emission for it and in its transaction
-  /// (#499).
+  /// Refreshes [_moves] with the move of the event [localId], or with its
+  /// having none, after the detail read of an emission for it and in its
+  /// transaction (#499).
   ///
   /// A subscriber that asks [reconciledEventId] for the event it watches on
   /// an emission then finds its move if the detail reflects one, whichever
@@ -2584,9 +2591,16 @@ class EventRepositoryImpl with WatchDisposal implements EventRepository {
   /// The one row, by its key, not the table, which gains a row for every
   /// event created on this device and is read on every emission of every
   /// open detail. A server id never moves again, so no other row is needed.
+  ///
+  /// The row goes when the event that replaced [localId] is discarded, which
+  /// may be another repository's doing, so a missing one is taken in too.
   Future<void> _readMove(String localId) async {
     final move = await _moveOf(localId);
-    if (move != null) _moves[move.localId] = move.serverId;
+    if (move == null) {
+      _moves.remove(localId);
+    } else {
+      _moves[localId] = move.serverId;
+    }
   }
 
   Future<EventMovesTableData?> _moveOf(String localId) => (_db.select(

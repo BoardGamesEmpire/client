@@ -53,10 +53,10 @@ import 'package:observability/observability.dart';
 /// - replaced → the submit goes on as any other. Another refusal keeps the
 ///   new create in place of the old. A parked create discarded from the sync
 ///   queue's surface since (#190) is replaced all the same.
-/// - it stands → it was sent or changed from somewhere else since, such as
-///   another tab → [CreateEventSuccess] under the id its event has now,
-///   queued or synced as the event is still local-only or not. Nothing new is
-///   created.
+/// - it stands → it was sent, tried again or changed from somewhere else
+///   since, such as another tab → [CreateEventSuccess] under the id its event
+///   has now, queued or synced as the event is still local-only or not.
+///   Nothing new is created.
 /// - throws → [CreateEventFailure]. The parked create and its event are as
 ///   they were, so the bloc keeps them, and the next submit tries again.
 ///

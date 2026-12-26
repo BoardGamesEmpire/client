@@ -268,6 +268,7 @@ void main() {
       await expectLater(repoA.retry('id'), throwsStateError);
       await expectLater(repoA.discard('id'), throwsStateError);
       await expectLater(repoA.discardStuck('id'), throwsStateError);
+      await expectLater(repoA.discardRefused('id'), throwsStateError);
     });
 
     test('watchStuckEntries after disposal returns an already-closed '

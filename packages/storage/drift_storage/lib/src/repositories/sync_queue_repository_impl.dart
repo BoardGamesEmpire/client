@@ -666,6 +666,18 @@ class SyncQueueRepositoryImpl
     return deleted == 1;
   }
 
+  @override
+  Future<bool> discardRefused(String id) async {
+    checkNotDisposed();
+    final deleted =
+        await (_db.delete(_db.syncQueueTable)..where(
+              (t) =>
+                  t.id.equals(id) & _stuckPredicate() & t.refusal.isNotNull(),
+            ))
+            .go();
+    return deleted == 1;
+  }
+
   /// Returns [op] pointed at [newId], with every other field as it was
   /// queued; null for an op that targets no collection entry. An exclusion
   /// and a restore are pointed there too (#493).

@@ -45,8 +45,8 @@ final class EventCreateReplaced extends EventCreateReplacement {
   final QueuedEventCreate created;
 }
 
-/// The create stands, sent or changed from somewhere else since it was
-/// refused, so nothing was written.
+/// The create stands, sent, tried again or changed from somewhere else since
+/// it was refused, so nothing was written.
 final class EventCreateStands extends EventCreateReplacement {
   const EventCreateStands({required this.eventId, required this.synced});
 
@@ -787,16 +787,20 @@ abstract class EventRepository {
   /// check, as [EventDraft.checkSendable] explains.
   Future<QueuedEventCreate> create(EventDraft draft);
 
-  /// Creates the event [draft] describes in place of the stuck create
+  /// Creates the event [draft] describes in place of the refused create
   /// [syncQueueId] names, whose local event is [localId] (#590).
   ///
-  /// The discard ([discardQueuedOp]) and the [create] are one transaction. If
-  /// either fails, the stuck create and its event stay as they were, so what
-  /// the user had saved is never lost to a change of it.
+  /// The discard, as [discardQueuedOp] does it, and the [create] are one
+  /// transaction. If either fails, the refused create and its event stay as
+  /// they were, so what the user had saved is never lost to a change of it.
   ///
   /// Where [localId] went is recorded with them, for every tab over this
-  /// database. So a second form open on the same stuck create finds the event
-  /// the first one made, and doesn't make another.
+  /// database. So a second form open on the same refused create finds the
+  /// event the first one made, and doesn't make another.
+  ///
+  /// Only a create whose refusal is still on record is discarded. One retried
+  /// since has none, even once its retries run out: the server may have that
+  /// event, and a new create would be a second one.
   ///
   /// Where [syncQueueId] can't be discarded, as when another tab retried,
   /// replaced or discarded it, or a hydrate settled it, this looks for what

@@ -116,4 +116,7 @@ class CountingQueue implements SyncQueueRepository {
 
   @override
   Future<bool> discardStuck(String id) => _inner.discardStuck(id);
+
+  @override
+  Future<bool> discardRefused(String id) => _inner.discardRefused(id);
 }

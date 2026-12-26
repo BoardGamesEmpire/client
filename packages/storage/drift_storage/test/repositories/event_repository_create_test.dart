@@ -950,10 +950,16 @@ void main() {
   });
 
   group('replaceQueuedCreate (#590)', () {
+    Future<void> refuse(QueuedEventCreate create) => queue.park(
+      create.syncQueueId,
+      error: 'refused: 403',
+      refusal: const SyncRefusal(status: 403),
+    );
+
     /// A create the server refused.
     Future<QueuedEventCreate> parked() async {
       final created = await repo.create(fixedDraft());
-      await queue.park(created.syncQueueId, error: 'refused: 403');
+      await refuse(created);
       return created;
     }
 
@@ -1074,7 +1080,7 @@ void main() {
     test('and finds it though it was replaced in turn', () async {
       final old = await parked();
       final first = await replaced('First', old);
-      await queue.park(first.syncQueueId, error: 'refused: 403');
+      await refuse(first);
       final latest = await replaced('Latest', first);
 
       expect(
@@ -1093,6 +1099,29 @@ void main() {
         stands(old.event.id, synced: false),
       );
       expect(await titles(), ['Game night']);
+    });
+
+    // The server may have it: an answer to one of those tries may have been
+    // lost. A new create, under a new key, would be a second event.
+    test('so does one retried elsewhere until its retries ran out', () async {
+      final old = await parked();
+      await queue.retry(old.syncQueueId);
+      for (var i = 0; i < SyncQueueEntry.maxRetries; i++) {
+        await queue.markFailed(old.syncQueueId, error: 'timeout');
+      }
+      final before = await entry(old.syncQueueId);
+      expect(before.isStuck, isTrue);
+
+      expect(
+        await replaceWith('Changed', old),
+        stands(old.event.id, synced: false),
+      );
+      expect(await titles(), ['Game night']);
+      expect(await queue.getAllEntries(), [before]);
+
+      // The plain discard still takes it.
+      expect(await repo.discardQueuedOp(old.syncQueueId), isTrue);
+      expect(await titles(), isEmpty);
     });
 
     test("one that landed since stands under the server's id, though the "
@@ -1129,7 +1158,7 @@ void main() {
     test('so is one whose replacement was discarded', () async {
       final old = await parked();
       final first = await replaced('First', old);
-      await queue.park(first.syncQueueId, error: 'refused: 403');
+      await refuse(first);
       await repo.discardQueuedOp(first.syncQueueId);
       expect(await moves(), isEmpty);
       expect(repo.reconciledEventId(old.event.id), isNull);
@@ -1170,6 +1199,21 @@ void main() {
       expect(shown.last, isNull);
       expect(other.reconciledEventId(old.event.id), created.event.id);
       expect(repo.reconciledEventId(old.event.id), created.event.id);
+    });
+
+    test('a read of the parked event in another tab forgets where it went, '
+        'once its replacement is discarded', () async {
+      final old = await parked();
+      final other = repoFor(_kUserA);
+      final first = await replaced('First', old);
+      await other.watchEvent(old.event.id).first;
+      expect(other.reconciledEventId(old.event.id), first.event.id);
+      await refuse(first);
+      await repo.discardQueuedOp(first.syncQueueId);
+
+      await other.watchEvent(old.event.id).first;
+
+      expect(other.reconciledEventId(old.event.id), isNull);
     });
   });
 

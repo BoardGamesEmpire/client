@@ -379,4 +379,14 @@ abstract class SyncQueueRepository {
   /// the user made calls this first, in the transaction that undoes the op,
   /// and undoes nothing when it returns false.
   Future<bool> discardStuck(String id);
+
+  /// [discardStuck], only while the server's refusal is on record too, as
+  /// [park] stored it (#590).
+  ///
+  /// For putting a changed op in the place of a refused one. An op with no
+  /// refusal ran out of retries, and an answer to one of them may have been
+  /// lost, so the server may hold what it made. One refused and then
+  /// [retry]d has none either, however it ended. The refusal is part of the
+  /// one statement, as the stuck check is.
+  Future<bool> discardRefused(String id);
 }
