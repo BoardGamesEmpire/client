@@ -496,6 +496,16 @@
       }
     }
   },
+  "nameSettingsSubtitle": "Your first and last name on {serverName}",
+  "@nameSettingsSubtitle": {
+    "description": "Subtitle of the per-server Settings row titled 'Your name', which opens the page where the user changes their first and last name on that server (#1478).",
+    "placeholders": {
+      "serverName": {
+        "type": "String",
+        "example": "Game Night HQ"
+      }
+    }
+  },
   "homeLayoutSettingsTitle": "Home page",
   "@homeLayoutSettingsTitle": {
     "description": "Title of the per-server Settings row that opens the Customize home page screen (#1369)."

@@ -186,7 +186,7 @@
   },
   "profileSaveFailed": "Couldn't reach the server. Check your connection and try again.",
   "@profileSaveFailed": {
-    "description": "Shown when saving the profile failed because the server could not be reached or did not answer usefully."
+    "description": "Shown when saving the profile, or the user's first and last name, failed because the server could not be reached. For the profile, also when it did not answer usefully."
   },
   "profileLoading": "Loading your profile…",
   "@profileLoading": {
@@ -221,6 +221,63 @@
         "example": "ada"
       }
     }
+  },
+  "yourNameTitle": "Your name",
+  "@yourNameTitle": {
+    "description": "Title of the Settings page where the signed-in user changes their first and last name on this server (#1478), and of the Settings row that opens it. Not the display name, which is on the 'Your profile' page."
+  },
+  "yourNameFirstLabel": "First name",
+  "@yourNameFirstLabel": {
+    "description": "Label of the field for the user's first name. It can be left empty."
+  },
+  "yourNameLastLabel": "Last name",
+  "@yourNameLastLabel": {
+    "description": "Label of the field for the user's last name. It can be left empty."
+  },
+  "yourNameNote": "Your display name and username don't change. People who find you in search see these names too.",
+  "@yourNameNote": {
+    "description": "Note under the first and last name fields. Saving them leaves the display name and the username as they are, and user search shows them with each result, to anyone who finds the user. A screen reader also reads it with each of the two fields."
+  },
+  "yourNameSave": "Save name",
+  "@yourNameSave": {
+    "description": "Button that saves the user's first and last name."
+  },
+  "yourNameSaving": "Saving…",
+  "@yourNameSaving": {
+    "description": "Label of the save button while the first and last name are being saved."
+  },
+  "yourNameSaved": "Name saved.",
+  "@yourNameSaved": {
+    "description": "Shown above the save button once the server has the user's first and last name as they are in the fields, until the user edits them again."
+  },
+  "yourNameNotSavedTitle": "Name not saved",
+  "@yourNameNotSavedTitle": {
+    "description": "Heading of the message above the save button when saving the first and last name failed."
+  },
+  "yourNameSaveRejected": "The server didn't accept that name. Check it and try again.",
+  "@yourNameSaveRejected": {
+    "description": "Shown when the server refused the first or last name itself. It doesn't say which."
+  },
+  "yourNameSaveRefused": "This server doesn't let you change your name.",
+  "@yourNameSaveRefused": {
+    "description": "Shown when the server refused to let the signed-in user change their first and last name at all."
+  },
+  "yourNameSaveRateLimited": "Too many attempts. Try again in {seconds, plural, =1{1 second} other{{seconds} seconds}}.",
+  "@yourNameSaveRateLimited": {
+    "description": "Shown when the server refused to save the names for too many attempts and said how long to wait. Announced once, with no countdown. The save button stays enabled during the wait.",
+    "placeholders": {
+      "seconds": {
+        "type": "int"
+      }
+    }
+  },
+  "yourNameSaveRateLimitedNoWait": "Too many attempts. Wait a moment, then try again.",
+  "@yourNameSaveRateLimitedNoWait": {
+    "description": "Shown when the server refused to save the names for too many attempts and gave no usable wait (none, or under a second)."
+  },
+  "yourNameSaveFailed": "Something went wrong on the server. Try again.",
+  "@yourNameSaveFailed": {
+    "description": "Shown when the server failed to save the first and last name for a reason the app has no words for."
   },
   "userProfileUnnamed": "This person",
   "@userProfileUnnamed": {

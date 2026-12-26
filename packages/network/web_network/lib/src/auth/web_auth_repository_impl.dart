@@ -20,6 +20,7 @@ import 'package:dio_network/dio_network.dart'
         linkProviderPath,
         listSignInMethodsPath,
         mapAuthDioException,
+        postOwnNames,
         postSignIn,
         postSignUp,
         rateLimitedFrom,
@@ -217,6 +218,19 @@ class WebAuthRepositoryImpl implements AuthRepository, Disposable {
   /// bump captures the new epoch, so the re-comparison matches and no guard
   /// fires. That gap is [_pendingSignOuts]'s job, not this counter's.
   int _sessionEpoch = 0;
+
+  /// The session reads sent so far. Each takes the count as its number, so a
+  /// higher one was sent later.
+  int _sessionReadsSent = 0;
+
+  /// The number of the newest read that found a session (#1478).
+  ///
+  /// Reads can be out at once, as after two saves of the user's names or a
+  /// 401's recheck, and can answer in any order. What an older one found is
+  /// out of date once a newer one has found a session, so it never replaces
+  /// that: the names from before the last save would come back. A read that
+  /// failed, or found no session, is not ordered by this.
+  int _newestReadFound = 0;
 
   /// True from the first statement of [signOut] until its revocation POST
   /// resolves — the window in which a session request must not be made
@@ -616,6 +630,7 @@ class WebAuthRepositoryImpl implements AuthRepository, Disposable {
         (grantsAtEntry != null && _credentialGrants != grantsAtEntry) ||
         (clearsAtEntry != null && _cookieClears != clearsAtEntry);
 
+    final read = ++_sessionReadsSent;
     late final Response<String> response;
     try {
       response = await _dio.get<String>(
@@ -724,6 +739,9 @@ class WebAuthRepositoryImpl implements AuthRepository, Disposable {
       user: sessionResponse.user,
       expiresAt: sessionResponse.session.expiresAt,
     );
+
+    if (read < _newestReadFound) return _overtakenRead(auth);
+    _newestReadFound = read;
 
     _adopt(auth, grants: grantsAtRead);
     return auth;
@@ -1544,6 +1562,11 @@ class WebAuthRepositoryImpl implements AuthRepository, Disposable {
     );
   }
 
+  /// `update-user`, which the cookie authenticates (#1478).
+  @override
+  Future<void> updateOwnNames(OwnNamesPatch patch) =>
+      postOwnNames(_dio, _identity, patch, options: _plainBody);
+
   /// How the link this page load came back from ended, once (#582).
   ///
   /// Once per repository, as [takeProviderSignInReturn] is, and apart from
@@ -1592,6 +1615,17 @@ class WebAuthRepositoryImpl implements AuthRepository, Disposable {
   void _adopt(AuthResponse session, {required int grants}) {
     _grantsAtSession = grants;
     _setState(AuthStateAuthenticated(session: session));
+  }
+
+  /// What a read that found [found] returns once a newer one has found a
+  /// session ([_newestReadFound]): the session held here. While there is none
+  /// it is [found], never null, which callers take for "no session".
+  AuthResponse _overtakenRead(AuthResponse found) {
+    _log.info('Discarding a session older than the one read after it');
+    return switch (_currentState) {
+      AuthStateAuthenticated(:final session) => session,
+      _ => found,
+    };
   }
 
   void _setState(AuthState next) {

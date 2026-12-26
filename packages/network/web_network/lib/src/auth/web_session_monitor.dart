@@ -199,7 +199,8 @@ class WebSessionMonitor implements SessionIdentityGuard, Disposable {
   ///
   /// A read from before an event is not joined, and not raced either: the new
   /// one waits for it. Two reads out at once could resolve out of order, and
-  /// the older answer would then overwrite the newer in the repository.
+  /// an older answer of no session would then overwrite the newer one: the
+  /// repository drops only an older session.
   Future<void> _sharedRead() {
     final epoch = _epoch;
     final pending = _inFlight;

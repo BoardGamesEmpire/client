@@ -90,6 +90,9 @@ abstract class AuthRepository {
   ///
   /// On success, updates the persisted expiry — the only path that produces
   /// a **server-confirmed** expiry (see [getCachedSession]).
+  ///
+  /// Calls can overlap. A session found by one never replaces the session a
+  /// later call has already found, whichever answers first (#1478).
   Future<AuthResponse?> getSession();
 
   /// Signs out and clears the local session.
@@ -331,6 +334,22 @@ abstract class AuthRepository {
   /// refused as [ProviderLinkFailureReason.lastSignInMethod], and a session a
   /// day or more old as [ProviderLinkFailureReason.needsRecentSignIn].
   Future<void> unlinkSignInMethod(String id);
+
+  /// Changes the signed-in user's own first and last name (#1478).
+  ///
+  /// Posts what [patch] changes to `update-user`, with the same session auth
+  /// as [listSignInMethods]. Neither the display name nor the username
+  /// changes.
+  ///
+  /// The session is not read here, so [currentAuthState] keeps the old names
+  /// until the caller calls [getSession].
+  ///
+  /// Throws [AuthRateLimitedException] for a 429, with the wait the server
+  /// named, and [AuthNetworkException] when nothing answered. Any other
+  /// non-2xx is an [AuthServerException] with its `statusCode`, 401 and 403
+  /// included, whatever code its body carries. Throws [ArgumentError] for an
+  /// empty [patch], and sends nothing.
+  Future<void> updateOwnNames(OwnNamesPatch patch);
 
   /// The result of a link attempt that arrived with this page load, or null.
   ///
