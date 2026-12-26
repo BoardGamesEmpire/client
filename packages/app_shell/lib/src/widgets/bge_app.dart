@@ -3810,6 +3810,7 @@ class _BgeAppState extends State<BgeApp> {
       eventId: eventId,
       repository: container.get<EventRepository>(),
       remote: _eventChatRemote(container),
+      eventRemote: _eventRemote(container),
       liveTopics: container.isRegistered<LiveTopics>()
           ? container.get<LiveTopics>()
           : null,

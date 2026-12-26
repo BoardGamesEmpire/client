@@ -30,6 +30,7 @@ import 'package:events/src/chat/chat_status_line.dart';
 import 'package:events/src/chat/chat_timeline.dart';
 import 'package:events/src/chat/chat_typing_line.dart';
 import 'package:events/src/chat/chat_write_failed_banner.dart';
+import 'package:events/src/detail/read_event_into_cache.dart';
 import 'package:events/src/widgets/confirm_dialog.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
@@ -46,6 +47,10 @@ import 'package:ui_tokens/ui_tokens.dart';
 /// older ones go up from there. An [EventChatBloc] of the page's own reads the
 /// chat, follows it live and writes to it. The event's name, its dates and its
 /// roster come from the cache: the chat needs none of them to work.
+///
+/// Where the cache holds no event as the page opens, or one with no roster,
+/// the page reads it into the cache once, with [eventRemote] (#1441). The read
+/// shows nothing of its own.
 ///
 /// ## The reader's place
 ///
@@ -65,13 +70,13 @@ import 'package:ui_tokens/ui_tokens.dart';
 /// page closes where messages were left unseen.
 ///
 /// A line says "New messages" above the first one that was unread as the page
-/// opened, by the first cached event that says where the reader was. The
-/// viewer's own and deleted messages don't count, nor does one that arrives
-/// after the whole chat was first read. Opened on one date, the page reads the
-/// rest only as the date is cleared, and what is unread then counts: until
-/// then nothing says what the other dates hold. Once placed it stays above
-/// that message until the page closes, a delete of the message included; a
-/// date chosen hides it meanwhile.
+/// opened, by the first cached event that says where the reader was, or by the
+/// page's own read of the event. The viewer's own and deleted messages don't
+/// count, nor does one that arrives after the whole chat was first read.
+/// Opened on one date, the page reads the rest only as the date is cleared,
+/// and what is unread then counts: until then nothing says what the other
+/// dates hold. Once placed it stays above that message until the page closes,
+/// a delete of the message included; a date chosen hides it meanwhile.
 ///
 /// ## Editing
 ///
@@ -93,6 +98,7 @@ class EventChatScreen extends StatelessWidget {
     required this.remote,
     required this.viewerUserId,
     required this.onOpenLink,
+    this.eventRemote,
     this.liveTopics,
     this.confirmSession,
     this.date,
@@ -157,6 +163,10 @@ class EventChatScreen extends StatelessWidget {
 
   /// The per-server chat client. Without one the page says there is no chat.
   final EventChatRemoteDataSource? remote;
+
+  /// The per-server event client, which reads an event the cache lacks
+  /// (#1441). Without one the page shows what the cache holds.
+  final EventRemoteDataSource? eventRemote;
 
   /// The session's live topics, or null where there are none.
   final LiveTopics? liveTopics;
@@ -266,8 +276,8 @@ class _ChatPageState extends State<_ChatPage> {
   /// Whether a look at what the reader can see follows the next frame.
   bool _lookDue = false;
 
-  /// How far the chat was read as the page opened, or null where no cached
-  /// event has said.
+  /// How far the chat was read as the page opened, or null where neither a
+  /// cached event nor the page's own read of it has said.
   int? _readAtOpening;
 
   /// The newest sequence at the first read of the whole chat, or null before
@@ -278,6 +288,10 @@ class _ChatPageState extends State<_ChatPage> {
   /// The sequence of the message the new messages begin at, or null while it
   /// isn't known. It is looked for until found, and then kept.
   int? _firstNew;
+
+  /// Whether the cache has answered, which is when a read of the event is
+  /// decided on.
+  bool _cacheAnswered = false;
 
   /// The cached event, or null while the cache holds none.
   EventDetail? get _event => _cached.value;
@@ -445,10 +459,46 @@ class _ChatPageState extends State<_ChatPage> {
       !_dates.any((each) => each.id == date);
 
   void _onEvent(EventDetail? event) {
+    if (!_cacheAnswered) {
+      _cacheAnswered = true;
+      unawaited(_readIfMissing(event));
+    }
     // Once a mark is answered, the cache may say what this page wrote.
     if (!_marker.hasAnswered) _readAtOpening ??= event?.chat?.lastReadSequence;
     setState(() => _cached.value = event);
+    // The bloc asks for the role as it reads, which can be before this.
+    _bloc.add(const EventChatRoleHeard());
     if (_isNoChoice(_bloc.state.occurrenceId)) _choose(null);
+  }
+
+  /// Reads the event where the cache held none as the page opened, or one with
+  /// no roster, as one cached from a list has (#1441): without it the page has
+  /// no name for the event, nobody to mention and no mute to offer. The chat's
+  /// own read says whether there is a chat, so a failure here shows nowhere.
+  Future<void> _readIfMissing(EventDetail? held) async {
+    final remote = _screen.eventRemote;
+    if (remote == null) return;
+    if (held != null &&
+        (held.snapshot.event.isLocalOnly || held.snapshot.attendees != null)) {
+      return;
+    }
+    // The marker, not the page, which may have gone by the time it is asked.
+    final marker = _marker;
+    await readEventIntoCache(
+      repository: _screen.repository,
+      remote: remote,
+      eventId: _eventId,
+      confirmSession: _screen.confirmSession,
+      markedStanding: () => marker.answeredStanding,
+      onRead: _onRead,
+    );
+  }
+
+  /// Takes where the reader was from the page's own [read] of the event: the
+  /// cache is given a mark answered meanwhile in its place.
+  void _onRead(EventSnapshot read) {
+    if (!mounted) return;
+    setState(() => _readAtOpening ??= read.attendance?.chat?.lastReadSequence);
   }
 
   void _choose(String? date) {

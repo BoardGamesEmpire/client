@@ -2383,6 +2383,23 @@ void main() {
       build: (async) => _Chat(async, moderatesByRole: true),
     );
 
+    _chatTest('a role heard of late says who moderates, until the topic does', (
+      chat,
+    ) {
+      chat.add(const EventChatOpened());
+      expect(chat.state.moderates, isFalse);
+
+      chat
+        ..moderatesByRole = true
+        ..add(const EventChatRoleHeard());
+      expect(chat.state.moderates, isTrue);
+
+      chat
+        ..join()
+        ..add(const EventChatRoleHeard());
+      expect(chat.state.moderates, isFalse);
+    });
+
     _chatTest("a refusal that crossed the topic's unmute stops neither posting "
         'nor editing', (chat) {
       chat.server.post('one', by: FakeEventChatServer.me);

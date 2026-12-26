@@ -27,6 +27,8 @@ class _MockHouseholdRepository extends Mock implements HouseholdRepository {}
 
 class _MockEventRepository extends Mock implements EventRepository {}
 
+class _MockEventRemote extends Mock implements EventRemoteDataSource {}
+
 class _MockNotifications extends Mock implements NotificationRemoteDataSource {}
 
 /// One event's chat, with one message the user hasn't read. Its list goes on
@@ -146,6 +148,7 @@ void main() {
     EventChatRemoteDataSource? chat,
     bool withEvents = true,
     bool notifications = false,
+    EventRemoteDataSource? events,
   }) async {
     final households = _MockHouseholdRepository();
     when(households.watchHouseholds)
@@ -157,6 +160,7 @@ void main() {
       householdRepository: households,
       eventRepository: withEvents ? repository : null,
       eventChatRemoteDataSource: chat,
+      eventRemoteDataSource: events,
       notificationRemoteDataSource: notifications ? notificationRemote : null,
     );
     addTearDown(active.container.dispose);
@@ -262,5 +266,23 @@ void main() {
     // Read again on the way back, by a server that had not heard yet.
     expect(chat.listReads, 2);
     expect(find.text('1 unread message'), findsNothing);
+  });
+
+  testWidgets("a chat whose event isn't cached reads it from the server", (
+    tester,
+  ) async {
+    // Failed, so that the test needs no more of the cache than the read does.
+    final events = _MockEventRemote();
+    when(() => events.fetchEvent(any()))
+        .thenThrow(const EventRemoteTransientException('offline'));
+    when(repository.readTicket).thenReturn(1);
+    await pumpApp(tester, chat: _Chats(), events: events);
+    await openMenuEntry(tester, 'messages');
+
+    await tester.tap(row);
+    await tester.pumpAndSettle();
+
+    expect(find.byType(EventChatScreen), findsOneWidget);
+    verify(() => events.fetchEvent('e-0')).called(1);
   });
 }
