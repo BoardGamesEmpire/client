@@ -19,9 +19,13 @@ import 'package:ui_tokens/ui_tokens.dart';
 ///
 /// A base game's row takes [expansions], the control at its end that folds
 /// and unfolds the rows nested under it (#1048).
+///
+/// [updates] gives a stack's picker the entries to follow, and is called on
+/// the tap. Without it the picker's entries are as they were then.
 Widget collectionRowFor(
   CollectionRow row, {
   void Function(BuildContext context, String entryId)? onOpen,
+  Stream<List<GameCollection>> Function(BuildContext context)? updates,
   BgeCoverExpansions? expansions,
 }) => switch (row.group) {
   [final item] => _CollectionRow(
@@ -34,6 +38,7 @@ Widget collectionRowFor(
   final group => _StackRow(
     items: group,
     onOpen: onOpen,
+    updates: updates,
     expansionOf: row.parentTitle,
     missingBase: row.missingBase,
     expansions: expansions,
@@ -235,25 +240,33 @@ BgeSyncState? _syncStateOf(
 }
 
 /// The collection's entries as the list's bloc holds them, for a picker to
-/// follow its copies by (#960): each state's entries, so a copy's sync flags
-/// change under an open picker. A state that holds none, as a failed read
-/// does, leaves every tile as it was. Read from [context], the list's, as the
+/// follow its copies by (#960). Read from [context], the list's, as the
 /// pop-up is above it.
+Stream<List<GameCollection>> collectionListEntriesOf(BuildContext context) =>
+    followCollectionEntries(
+      context.read<GameCollectionListBloc>(),
+      (state) => state is GameCollectionListReady ? state.all : const [],
+    );
+
+/// The entries [source] holds, as [itemsOf] reads them from its state: each
+/// state's, so a copy's sync flags change under an open picker. A state that
+/// holds none, as a failed read does, leaves every tile as it was.
 ///
-/// It starts with the bloc's state when the picker listens, then follows its
+/// It starts with [source]'s state when the picker listens, then follows its
 /// stream, which replays nothing: the picker listens a frame after the tap
-/// that opened it, and a state the bloc took in between, or the items the
-/// tap read a frame before it, would otherwise stand until the next one.
-Stream<List<GameCollection>> _entriesOf(BuildContext context) {
-  final bloc = context.read<GameCollectionListBloc>();
-  List<GameCollection> entriesOf(GameCollectionListState state) =>
-      state is GameCollectionListReady
-      ? [for (final item in state.all) item.entry]
-      : const <GameCollection>[];
+/// that opened it, and a state taken in between, or the items the tap read a
+/// frame before it, would otherwise stand until the next one.
+Stream<List<GameCollection>> followCollectionEntries<S>(
+  StateStreamable<S> source,
+  List<GameCollectionListItem> Function(S state) itemsOf,
+) {
+  List<GameCollection> entriesOf(S state) => [
+    for (final item in itemsOf(state)) item.entry,
+  ];
   return Stream.multi((controller) {
     // Delivered after the picker's initState, as every later state is.
-    controller.add(entriesOf(bloc.state));
-    final forwarded = bloc.stream
+    controller.add(entriesOf(source.state));
+    final forwarded = source.stream
         .map(entriesOf)
         .listen(
           controller.add,
@@ -533,6 +546,7 @@ class _StackRow extends StatelessWidget {
   const _StackRow({
     required this.items,
     this.onOpen,
+    this.updates,
     this.expansionOf,
     this.missingBase = false,
     this.expansions,
@@ -540,6 +554,9 @@ class _StackRow extends StatelessWidget {
 
   final List<GameCollectionListItem> items;
   final void Function(BuildContext context, String entryId)? onOpen;
+
+  /// The entries its picker follows.
+  final Stream<List<GameCollection>> Function(BuildContext context)? updates;
 
   /// The title of the base game this row is shown under, or null at top
   /// level (#711).
@@ -585,7 +602,7 @@ class _StackRow extends StatelessWidget {
                           context,
                           items: items,
                           onOpen: open,
-                          updates: _entriesOf(context),
+                          updates: updates?.call(context),
                         ),
                       ),
               ),
@@ -701,7 +718,7 @@ class _StackTile extends StatelessWidget {
                 context,
                 items: items,
                 onOpen: open,
-                updates: _entriesOf(context),
+                updates: collectionListEntriesOf(context),
               ),
             ),
     );

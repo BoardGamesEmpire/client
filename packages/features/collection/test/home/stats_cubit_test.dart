@@ -116,7 +116,7 @@ void main() {
       ]);
       await _settle();
 
-      expect(cubit.state.collectionGames, 2);
+      expect(cubit.state.collection?.total, 2);
     });
 
     test('is null until the cache answers', () async {
@@ -124,7 +124,7 @@ void main() {
       await _settle();
 
       expect(cubit.state, const StatsState());
-      expect(cubit.state.collectionGames, isNull);
+      expect(cubit.state.collection, isNull);
     });
 
     test('an empty collection during a first pass is null, then 0 once it '
@@ -134,11 +134,11 @@ void main() {
       collectionHydration.add(_running);
       own.emit(const []);
       await _settle();
-      expect(cubit.state.collectionGames, isNull);
+      expect(cubit.state.collection, isNull);
 
       collectionHydration.add(_landed);
       await _settle();
-      expect(cubit.state.collectionGames, 0);
+      expect(cubit.state.collection?.total, 0);
     });
 
     test('a confirmed empty collection reads 0 on a cold start while the pass '
@@ -153,7 +153,7 @@ void main() {
       own.emit(const []);
       await _settle();
 
-      expect(cubit.state.collectionGames, 0);
+      expect(cubit.state.collection?.total, 0);
     });
 
     test(
@@ -164,7 +164,7 @@ void main() {
         own.emit(const []);
         await _settle();
 
-        expect(cubit.state.collectionGames, 0);
+        expect(cubit.state.collection?.total, 0);
       },
     );
 
@@ -176,7 +176,7 @@ void main() {
       own.emit(const []);
       await _settle();
 
-      expect(cubit.state.collectionGames, isNull);
+      expect(cubit.state.collection, isNull);
     });
 
     test('an empty collection is still 0 after a later pass fails', () async {
@@ -195,7 +195,7 @@ void main() {
       );
       await _settle();
 
-      expect(cubit.state.collectionGames, 0);
+      expect(cubit.state.collection?.total, 0);
     });
 
     test('rows count whatever the hydrate says', () async {
@@ -204,11 +204,40 @@ void main() {
       collectionHydration.add(_running);
       own.emit([listItem('a')]);
       await _settle();
-      expect(cubit.state.collectionGames, 1);
+      expect(cubit.state.collection?.total, 1);
 
       collectionHydration.add(_failedFirst);
       await _settle();
-      expect(cubit.state.collectionGames, 1);
+      expect(cubit.state.collection?.total, 1);
+    });
+
+    test('expansions are counted apart from games', () async {
+      final cubit = build();
+
+      own.emit([
+        listItem('a'),
+        listItem('b', contentType: ContentType.expansion),
+      ]);
+      await _settle();
+
+      expect(
+        cubit.state.collection,
+        const CollectionCounts(games: 1, expansions: 1),
+      );
+    });
+
+    test('a collection of only expansions counts, though a pass has yet to '
+        'land', () async {
+      final cubit = build(collectionHydrate: true);
+
+      collectionHydration.add(_running);
+      own.emit([listItem('a', contentType: ContentType.expansion)]);
+      await _settle();
+
+      expect(
+        cubit.state.collection,
+        const CollectionCounts(games: 0, expansions: 1),
+      );
     });
 
     test('a hydrate not heard from yet is a pass nobody has landed', () async {
@@ -217,22 +246,26 @@ void main() {
       own.emit(const []);
       await _settle();
 
-      expect(cubit.state.collectionGames, isNull);
+      expect(cubit.state.collection, isNull);
     });
 
     test('a failed collection stream is null', () async {
       final cubit = build();
       own.emit([listItem('a')]);
       await _settle();
-      expect(cubit.state.collectionGames, 1);
+      expect(cubit.state.collection?.total, 1);
 
       own.fail();
       await _settle();
-      expect(cubit.state.collectionGames, isNull);
+      expect(cubit.state.collection, isNull);
 
       own.emit([listItem('a'), listItem('b')]);
       await _settle();
-      expect(cubit.state.collectionGames, 2, reason: 'the next rows clear it');
+      expect(
+        cubit.state.collection?.total,
+        2,
+        reason: 'the next rows clear it',
+      );
     });
 
     test('a stream that fails before it answers is null', () async {
@@ -241,7 +274,7 @@ void main() {
       own.fail();
       await _settle();
 
-      expect(cubit.state.collectionGames, isNull);
+      expect(cubit.state.collection, isNull);
     });
 
     test('a stream that closes before answering leaves it null', () async {
@@ -263,7 +296,7 @@ void main() {
       await own.close();
       await _settle();
 
-      expect(cubit.state.collectionGames, 1);
+      expect(cubit.state.collection?.total, 1);
     });
   });
 
@@ -701,7 +734,7 @@ void main() {
         expect(
           cubit.state,
           const StatsState(
-            collectionGames: 1,
+            collection: CollectionCounts(games: 1, expansions: 0),
             households: HouseholdStatCount(7),
           ),
         );

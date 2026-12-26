@@ -42,16 +42,24 @@ void main() {
         userId: 'user-2',
         seed: seed,
         onOpenLink: opened.add,
-        friendSection: slots
-            ? (context, person) {
+        sections: [
+          if (slots) ...[
+            ProfileSection(
+              id: 'friends',
+              build: (context, person) {
                 friendSeeds.add(person);
                 return const Text('Friend section', key: Key('slot.friends'));
-              }
-            : null,
-        collectionSection: slots
-            ? (context, person) =>
-                  const Text('Collection section', key: Key('slot.collection'))
-            : null,
+              },
+            ),
+            ProfileSection(
+              id: 'collection',
+              build: (context, person) => const Text(
+                'Collection section',
+                key: Key('slot.collection'),
+              ),
+            ),
+          ],
+        ],
       );
 
   Future<void> open(
@@ -357,15 +365,136 @@ void main() {
     );
   });
 
-  testWidgets('the slots keep their elements as the profile arrives', (
+  testWidgets('sections draw in the order given, in every state, and keep '
+      'their elements as the profile part changes', (tester) async {
+    const ids = ['households', 'friends', 'stats'];
+    await tester.pumpWidget(
+      _app(
+        UserProfileScreen(
+          remote: remote,
+          userId: 'user-2',
+          onOpenLink: opened.add,
+          sections: [
+            for (final id in ids)
+              ProfileSection(id: id, build: (_, _) => Text('Section $id')),
+          ],
+        ),
+      ),
+    );
+    await tester.pump();
+
+    Finder section(String id) => find.byKey(ValueKey('user_profile.$id'));
+    final before = {for (final id in ids) id: tester.element(section(id))};
+    void expectSections(String state) {
+      final tops = [for (final id in ids) tester.getTopLeft(section(id)).dy];
+      expect(tops, [...tops]..sort(), reason: state);
+      expect(tops.toSet(), hasLength(ids.length), reason: state);
+      for (final id in ids) {
+        expect(tester.element(section(id)), before[id], reason: '$state: $id');
+        expect(
+          find.descendant(
+            of: section(id),
+            matching: find.text('Section $id'),
+          ),
+          findsOneWidget,
+          reason: state,
+        );
+      }
+    }
+
+    Future<void> tryAgain() async {
+      await tester.tap(find.text('Try again'));
+      await tester.pump();
+      await tester.pump();
+    }
+
+    expect(find.byKey(UserProfileScreen.loadingKey), findsOneWidget);
+    expectSections('loading');
+
+    await fail(tester, const UserProfileTransientException('down'));
+    expect(find.byKey(UserProfileScreen.errorKey), findsOneWidget);
+    expectSections('failed');
+
+    await tryAgain();
+    await answer(tester, otherProfileFixture(bio: 'Hello', location: 'York'));
+    expect(find.byKey(UserProfileScreen.bioKey), findsOneWidget);
+    expectSections('shown');
+  });
+
+  testWidgets('the same sections draw under a hidden profile', (tester) async {
+    await open(tester);
+    final before = tester.element(find.byKey(const Key('slot.friends')));
+    await fail(tester, const UserProfileNotFoundException('none'));
+
+    expect(find.byKey(UserProfileScreen.hiddenKey), findsOneWidget);
+    expect(tester.element(find.byKey(const Key('slot.friends'))), before);
+    expect(
+      tester.getTopLeft(find.byKey(const Key('slot.collection'))).dy,
+      greaterThan(tester.getTopLeft(find.byKey(const Key('slot.friends'))).dy),
+    );
+  });
+
+  testWidgets('a section that draws nothing leaves no gap of its own (#1477)', (
+    tester,
+  ) async {
+    Future<double> gapWith({required bool empty}) async {
+      await tester.pumpWidget(
+        _app(
+          UserProfileScreen(
+            key: ValueKey(empty),
+            remote: remote,
+            userId: 'user-2',
+            onOpenLink: opened.add,
+            sections: [
+              ProfileSection(id: 'friends', build: (_, _) => const Text('A')),
+              if (empty)
+                ProfileSection(
+                  id: 'stats',
+                  build: (_, _) => const SizedBox.shrink(),
+                ),
+              ProfileSection(id: 'events', build: (_, _) => const Text('B')),
+            ],
+          ),
+        ),
+      );
+      await tester.pump();
+      await answer(tester, otherProfileFixture());
+      return tester.getTopLeft(find.text('B')).dy -
+          tester.getBottomLeft(find.text('A')).dy;
+    }
+
+    final without = await gapWith(empty: false);
+    expect(without, greaterThan(0));
+    expect(await gapWith(empty: true), without);
+  });
+
+  testWidgets("someone else's page has no Edit, and doesn't say how the "
+      'profile is set (#1477)', (tester) async {
+    await open(tester);
+    // A server that sent the reach anyway must not see it shown.
+    await answer(
+      tester,
+      otherProfileFixture().copyWith(reach: Reach.friends),
+    );
+
+    expect(find.byKey(UserProfileScreen.editKey), findsNothing);
+    expect(find.byKey(UserProfileScreen.reachKey), findsNothing);
+    expect(find.textContaining('Shown to'), findsNothing);
+  });
+
+  testWidgets("someone else's page isn't read again when it is uncovered", (
     tester,
   ) async {
     await open(tester);
-    final before = tester.element(find.byKey(const Key('slot.friends')));
+    await answer(tester, otherProfileFixture());
 
-    await answer(tester, otherProfileFixture(bio: 'Hello'));
+    final navigator = tester.state<NavigatorState>(find.byType(Navigator))
+      ..push(MaterialPageRoute<void>(builder: (_) => const Scaffold()));
+    await tester.pumpAndSettle();
+    navigator.pop();
+    await tester.pumpAndSettle();
 
-    expect(tester.element(find.byKey(const Key('slot.friends'))), before);
+    expect(remote.fetchedIds, ['user-2']);
   });
 
   testWidgets('the page without slots draws only the profile', (tester) async {

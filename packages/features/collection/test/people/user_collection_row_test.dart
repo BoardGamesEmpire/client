@@ -70,6 +70,45 @@ void main() {
     handle.dispose();
   });
 
+  testWidgets('a favourite carries a heart', (tester) async {
+    final handle = tester.ensureSemantics();
+    await tester.pumpWidget(
+      _app(UserCollectionRow(item: userEntry('f', favorite: true))),
+    );
+
+    expect(find.byIcon(Icons.favorite), findsOneWidget);
+    expect(
+      tester
+          .getSemantics(
+            find.descendant(
+              of: find.byType(UserCollectionRow),
+              matching: find.byType(MergeSemantics),
+            ),
+          )
+          .label,
+      contains('Favorite'),
+    );
+    handle.dispose();
+  });
+
+  for (final favorite in [false, null]) {
+    testWidgets("a row that isn't a favourite has no heart ($favorite)", (
+      tester,
+    ) async {
+      final handle = tester.ensureSemantics();
+      await tester.pumpWidget(
+        _app(UserCollectionRow(item: userEntry('f', favorite: favorite))),
+      );
+
+      expect(find.byIcon(Icons.favorite), findsNothing);
+      expect(
+        find.bySemanticsLabel(RegExp('Favorite')),
+        findsNothing,
+      );
+      handle.dispose();
+    });
+  }
+
   testWidgets('row fits at 320dp and 200% text', (tester) async {
     useViewSize(tester, const Size(320, 640));
     tester.platformDispatcher.textScaleFactorTestValue = 2.0;
@@ -81,6 +120,7 @@ void main() {
           item: userEntry(
             'x',
             title: 'A Very Long Title For A Game That Will Wrap Many Times',
+            favorite: true,
             copies: const [
               CollectionCopy(
                 id: 'c1',

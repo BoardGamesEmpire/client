@@ -44,6 +44,12 @@ abstract final class AppRoutes {
   static const settingsHomePage = '$settings/$_settingsHomePageSegment';
   static const _settingsHomePageSegment = 'home-page';
 
+  /// The form that edits the user's own profile (#547): a child of
+  /// [settings], so Back returns there. *Edit* on [profile] pushes it, and
+  /// Back returns to that page (#1477).
+  static const settingsProfile = '$settings/$_settingsProfileSegment';
+  static const _settingsProfileSegment = 'profile';
+
   /// Export your data (#93): a child of [settings], so Back returns there.
   static const settingsExport = '$settings/$_settingsExportSegment';
   static const _settingsExportSegment = 'export';
@@ -246,7 +252,8 @@ abstract final class AppRoutes {
   static const friendsFind = '$friends/$_friendsFindSegment';
   static const _friendsFindSegment = 'find';
 
-  /// The current user's own profile (#547).
+  /// The current user's own profile, as the page everyone's uses (#1477). The
+  /// form that edits it is [settingsProfile].
   static const profile = '/profile';
 
   /// Another user's profile (#540): one location for every way in, a row,
@@ -1058,19 +1065,29 @@ typedef FriendsScreenBuilder = Widget? Function(
 /// back to [NotYetAvailableScreen].
 typedef FindPeopleScreenBuilder = Widget? Function(BuildContext context);
 
-/// Builds the current user's own profile (#547) for the [AppRoutes.profile]
-/// route. Supplied by `BgeApp`; returns null when no active server is
-/// resolvable, or its container lacks the `UserProfileRemoteDataSource` or
-/// a user session, in which case the route falls back to
-/// [NotYetAvailableScreen].
+/// Builds the current user's own profile page (#1477) for the
+/// [AppRoutes.profile] route. Supplied by `BgeApp`; returns null when no
+/// active server is resolvable, its container lacks the
+/// `UserProfileRemoteDataSource`, or no one is signed in to it, in which case
+/// the route falls back to [NotYetAvailableScreen].
 typedef ProfileScreenBuilder = Widget? Function(BuildContext context);
+
+/// Builds the form that edits the current user's own profile (#547) for the
+/// [AppRoutes.settingsProfile] route. Supplied by `BgeApp`; returns null when
+/// no active server is resolvable, or its container lacks the
+/// `UserProfileRemoteDataSource` or a user session, in which case the route
+/// falls back to [NotYetAvailableScreen].
+///
+/// The Settings entry that opens it is offered under the same conditions, so
+/// the entry is never shown for a route that would fall back.
+typedef ProfileFormScreenBuilder = Widget? Function(BuildContext context);
 
 /// Builds another user's profile (#540) for the [AppRoutes.user] route,
 /// given the [userId] from the path and the [seed] the opener passed as the
 /// push's `extra`, null for a link, a restored page or a notification.
-/// Supplied by `BgeApp`; returns null under [ProfileScreenBuilder]'s
-/// conditions, in which case the route falls back to
-/// [NotYetAvailableScreen].
+/// Supplied by `BgeApp`; returns null under [ProfileFormScreenBuilder]'s
+/// conditions, or [ProfileScreenBuilder]'s for the user's own id, in which
+/// case the route falls back to [NotYetAvailableScreen].
 typedef UserProfileScreenBuilder = Widget? Function(
   BuildContext context,
   String userId,
@@ -1613,6 +1630,7 @@ GoRouter buildAppRouter({
   NavigationShellBuilder? navigationShellBuilder,
   FeedbackScreenBuilder? feedbackBuilder,
   SettingsScreenBuilder? settingsBuilder,
+  ProfileFormScreenBuilder? profileFormBuilder,
   DataExportScreenBuilder? dataExportBuilder,
   SignInMethodsScreenBuilder? signInMethodsBuilder,
   LinkedAccountsScreenBuilder? linkedAccountsBuilder,
@@ -2047,6 +2065,17 @@ GoRouter buildAppRouter({
                           const NotYetAvailableScreen(),
                     ),
                   ),
+                  // #1477: the form that edits your profile. Not a top-level
+                  // destination, so no [BgeTopLevelRoute]: Back pops to
+                  // settings, or to the profile page whose Edit pushed it.
+                  GoRoute(
+                    path: AppRoutes._settingsProfileSegment,
+                    pageBuilder: (context, state) => _materialPage(
+                      state,
+                      profileFormBuilder?.call(context) ??
+                          const NotYetAvailableScreen(),
+                    ),
+                  ),
                   // #93: export your data. Not a top-level destination, so no
                   // [BgeTopLevelRoute]: Back pops to settings.
                   GoRoute(
@@ -2349,8 +2378,8 @@ GoRouter buildAppRouter({
                   ),
                 ],
               ),
-              // #547: the current user's own profile, pushed from the
-              // navigation menu.
+              // #1477: the current user's own profile, pushed from the
+              // navigation menu. Its form is under settings.
               GoRoute(
                 path: AppRoutes.profile,
                 pageBuilder: (context, state) => _materialPage(

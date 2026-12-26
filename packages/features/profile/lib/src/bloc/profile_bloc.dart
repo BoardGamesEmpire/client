@@ -1,5 +1,6 @@
 import 'package:bloc_concurrency/bloc_concurrency.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:models/domain.dart';
 import 'package:network_interface/network_interface.dart';
 import 'package:observability/observability.dart';
 
@@ -36,12 +37,16 @@ import 'package:session_check/session_check.dart';
 ///   (#432). The save goes to whoever the session is, so [_confirmSession]
 ///   is asked before it goes out. A no, or a throw, sends nothing and is
 ///   [ProfileSaveFailure.failed]. Null, as on native, is always yes.
+/// - **Its end.** [_onSaveEnded] is told as each save that was sent ends,
+///   whatever the answer, and even when the bloc was closed meanwhile: one
+///   that failed may still have been stored.
 /// - **Outcomes.** A save's outcome, saved or failed, stays until the next
 ///   [ProfileEdited] or save.
 class ProfileBloc extends Bloc<ProfileEvent, ProfileState> {
   ProfileBloc({
     required this._remote,
     this._confirmSession,
+    this._onSaveEnded,
     BgeLogger? logger,
   }) : _logger = logger ?? BgeLogger('bge.profile.bloc'),
        super(const ProfileState()) {
@@ -52,6 +57,7 @@ class ProfileBloc extends Bloc<ProfileEvent, ProfileState> {
 
   final UserProfileRemoteDataSource _remote;
   final Future<bool> Function()? _confirmSession;
+  final void Function()? _onSaveEnded;
   final BgeLogger _logger;
 
   Future<void> _onRead(
@@ -92,7 +98,12 @@ class ProfileBloc extends Bloc<ProfileEvent, ProfileState> {
         );
         return;
       }
-      final profile = await _remote.updateOwn(event.patch);
+      final UserProfile profile;
+      try {
+        profile = await _remote.updateOwn(event.patch);
+      } finally {
+        _onSaveEnded?.call();
+      }
       emit(state.copyWith(profile: profile, saving: false, saved: true));
     } on UserProfileNotFoundException {
       emit(const ProfileState(status: ProfileLoadStatus.notReady));

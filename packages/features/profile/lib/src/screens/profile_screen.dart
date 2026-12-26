@@ -12,8 +12,13 @@ import 'package:profile/src/form/profile_form.dart';
 import 'package:ui/ui.dart';
 import 'package:ui_tokens/ui_tokens.dart';
 
-/// The signed-in user's own profile (#547): their avatar, name and username
-/// at the top, read-only, then the form that edits the rest.
+/// The form that edits the signed-in user's own profile (#547): their
+/// avatar, name and username at the top, read-only, then the fields for the
+/// rest.
+///
+/// It is a page of Settings. *Edit* on the user's profile page
+/// (`UserProfileScreen.own`), which shows the profile as others' look, opens
+/// it too (#1477).
 ///
 /// Nothing is cached: the profile is read when the screen opens, and a save
 /// goes straight to the server. A save's response becomes the form's new
@@ -34,7 +39,12 @@ import 'package:ui_tokens/ui_tokens.dart';
 /// that can't be read, takes the form away, and the focus in it, so that
 /// focus goes to the title too.
 class ProfileScreen extends StatefulWidget {
-  const ProfileScreen({required this.remote, this.confirmSession, super.key});
+  const ProfileScreen({
+    required this.remote,
+    this.confirmSession,
+    this.onSaveEnded,
+    super.key,
+  });
 
   static const Key loadingKey = Key('profile.loading');
   static const Key errorKey = Key('profile.error');
@@ -45,6 +55,11 @@ class ProfileScreen extends StatefulWidget {
   /// Whether the session is still the signed-in user's, asked before each
   /// save (#432). Null where nothing can move the session, as on native.
   final Future<bool> Function()? confirmSession;
+
+  /// Told as each save that was sent ends, whatever the answer, even when the
+  /// user has left meanwhile: the page they went back to may have read the
+  /// profile before the server took the save.
+  final VoidCallback? onSaveEnded;
 
   @override
   State<ProfileScreen> createState() => _ProfileScreenState();
@@ -66,6 +81,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
     _bloc = ProfileBloc(
       remote: widget.remote,
       confirmSession: widget.confirmSession,
+      onSaveEnded: widget.onSaveEnded,
     )..add(const ProfileStarted());
   }
 

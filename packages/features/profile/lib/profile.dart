@@ -4,6 +4,7 @@ export 'src/bloc/profile_event.dart';
 export 'src/bloc/profile_state.dart';
 export 'src/export/profile_export_labels.dart';
 export 'src/export/profile_exporter.dart';
+export 'src/people/profile_section.dart';
 export 'src/people/user_profile_cubit.dart';
 export 'src/people/user_profile_screen.dart';
 export 'src/people/user_profile_state.dart';

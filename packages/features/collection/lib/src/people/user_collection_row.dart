@@ -7,12 +7,13 @@ import 'package:network_interface/network_interface.dart';
 import 'package:ui/ui.dart';
 
 /// One entry of another person's collection (#540): the game's thumbnail and
-/// title, its platform and medium, how many copies they own, and each copy's
-/// edition and condition where the server says them.
+/// title, its platform and medium, how many copies they own, each copy's
+/// edition and condition where the server says them, and a heart where the
+/// owner has favorited it.
 ///
 /// Read-only and not tappable: there is no page for another person's entry.
 /// It is one semantics node, which reads the title, the platform, the
-/// medium and the copies in turn.
+/// medium, the copies and the heart in turn.
 ///
 /// The server shows a viewer nothing of a copy but its edition and condition.
 class UserCollectionRow extends StatelessWidget {
@@ -73,6 +74,12 @@ class UserCollectionRow extends StatelessWidget {
               for (final parts in copies) line(parts),
             ],
           ),
+          trailing: entry.hasFavorited
+              ? Icon(
+                  Icons.favorite,
+                  semanticLabel: l10n.collectionListFavorite,
+                )
+              : null,
         ),
       ),
     );

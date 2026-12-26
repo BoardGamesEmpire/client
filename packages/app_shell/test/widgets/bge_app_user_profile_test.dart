@@ -155,7 +155,7 @@ HouseholdMember _member(
 );
 
 /// #540 through the real composition: the `/users/:userId` route and its
-/// child, the builders' slots and gates, and the rows that open it.
+/// child, the builders' sections and gates, and the rows that open it.
 void main() {
   late _MockAppBootstrapCubit cubit;
   late _FakeProfileRemote profiles;
@@ -284,7 +284,8 @@ void main() {
       ),
       findsOneWidget,
     );
-    // Both slots, from the friends and the collection features.
+    expect(shownProfile(tester).onEdit, isNull);
+    // Both sections, from the friends and the collection features.
     expect(find.byType(ProfileFriendSection), findsOneWidget);
     expect(find.byType(UserCollectionPreview), findsOneWidget);
     expect(collections.asked, ['u-2']);
@@ -325,8 +326,8 @@ void main() {
       router.go(AppRoutes.userOf(id));
       await tester.pumpAndSettle();
 
-      expect(find.byType(ProfileScreen), findsOneWidget, reason: id);
-      expect(find.byType(UserProfileScreen), findsNothing, reason: id);
+      expect(shownProfile(tester).onEdit, isNotNull, reason: id);
+      expect(find.byType(ProfileFriendSection), findsNothing, reason: id);
     }
     expect(profiles.asked, isEmpty);
   });
@@ -369,7 +370,7 @@ void main() {
       find.byType(UserCollectionScreen),
     );
     expect(screen.userId, 'u-2');
-    // Named by the profile's own name, which the slot's seed carries.
+    // Named by the profile's own name, which the section's seed carries.
     expect(screen.personName, 'Zed');
   });
 
@@ -428,8 +429,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(router.state.uri.path, AppRoutes.profile);
-      expect(find.byType(ProfileScreen), findsOneWidget);
-      expect(find.byType(UserProfileScreen), findsNothing);
+      expect(shownProfile(tester).onEdit, isNotNull);
     });
 
     testWidgets('a friend row tap opens /users/<id>', (tester) async {

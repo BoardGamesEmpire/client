@@ -65,6 +65,7 @@ final class GameCollectionListReady extends GameCollectionListState {
     this.refreshFailed = false,
     super.refreshing,
     this.complete = true,
+    this.countable = true,
   });
 
   /// What is shown: [all], narrowed by [filter], in [sort]'s order.
@@ -89,6 +90,12 @@ final class GameCollectionListReady extends GameCollectionListState {
   /// so an expansion whose base game isn't owned stays shown, marked.
   final bool complete;
 
+  /// Whether [all] may be counted as the whole collection (#1210): a pass has
+  /// landed on this device, or there is no hydrate to wait for. Unlike
+  /// [complete], a failed first sync leaves it false, as it may have landed
+  /// only part of the rows.
+  final bool countable;
+
   @override
   List<Object?> get props => [
     items,
@@ -98,6 +105,7 @@ final class GameCollectionListReady extends GameCollectionListState {
     refreshFailed,
     refreshing,
     complete,
+    countable,
   ];
 }
 

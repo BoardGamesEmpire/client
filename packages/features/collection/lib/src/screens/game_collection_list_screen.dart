@@ -164,6 +164,9 @@ class GameCollectionListScreen extends StatelessWidget {
   /// Key on the count of games shown while a filter narrows them (#715).
   static const Key resultCountKey = Key('collection_list.result_count');
 
+  /// Key on the count of the whole collection (#1210).
+  static const Key countKey = Key('collection_list.count');
+
   /// Key on the state shown when nothing fits the search and filters.
   static const Key noMatchesKey = Key('collection_list.no_matches');
 
@@ -819,6 +822,7 @@ class _CollectionListState extends State<_CollectionList> {
           child: collectionRowFor(
             item,
             onOpen: onOpen,
+            updates: collectionListEntriesOf,
             expansions: nested.isEmpty
                 ? null
                 : BgeCoverExpansions(
@@ -850,7 +854,11 @@ class _CollectionListState extends State<_CollectionList> {
     key: key,
     identity: _gameIdOf(row),
     place: row.parentGameId,
-    child: collectionRowFor(row, onOpen: widget.onOpen),
+    child: collectionRowFor(
+      row,
+      onOpen: widget.onOpen,
+      updates: collectionListEntriesOf,
+    ),
   );
 
   /// More expansions than the list lays out, in a box that scrolls inside

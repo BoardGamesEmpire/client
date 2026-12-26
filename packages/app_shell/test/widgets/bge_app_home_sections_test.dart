@@ -671,7 +671,7 @@ void main() {
     );
     final newest = find.byKey(NewestGamesSection.coverKey('a'));
     final toPlay = find.byKey(SomethingToPlaySection.coverKey('a'));
-    final count = find.text('3 games across your households');
+    final count = find.text('3 games and expansions across your households');
     expect(newest, findsNothing);
     expect(toPlay, findsNothing);
     expect(count, findsNothing);
@@ -1446,7 +1446,10 @@ void main() {
     Future<void> firstUserHasLookedAround(WidgetTester tester) async {
       expect(find.byKey(cover('first')), findsOneWidget);
       expect(find.text('2 games in your collection'), findsOneWidget);
-      expect(find.text('3 games across your households'), findsOneWidget);
+      expect(
+        find.text('3 games and expansions across your households'),
+        findsOneWidget,
+      );
 
       await tester.tap(find.byKey(SomethingToPlaySection.reshuffleKey));
       await tester.pumpAndSettle();
@@ -1462,11 +1465,17 @@ void main() {
       expect(find.byKey(toPlay('first')), findsNothing);
       expect(find.byKey(toPlay('first-too')), findsNothing);
       expect(find.text('2 games in your collection'), findsNothing);
-      expect(find.text('3 games across your households'), findsNothing);
+      expect(
+        find.text('3 games and expansions across your households'),
+        findsNothing,
+      );
 
       expect(find.byKey(cover('second')), findsOneWidget);
       expect(find.text('1 game in your collection'), findsOneWidget);
-      expect(find.text('5 games across your households'), findsOneWidget);
+      expect(
+        find.text('5 games and expansions across your households'),
+        findsOneWidget,
+      );
       expect((toPlayCubit(tester).state as SomethingToPlayReady).draw, 1);
     }
 

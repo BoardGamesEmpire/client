@@ -3,9 +3,10 @@ import 'package:models/domain.dart';
 import 'package:profile/l10n/profile_localizations.dart';
 import 'package:ui_tokens/ui_tokens.dart';
 
-/// What another person has told the viewer about how they play (#540): where
-/// they are, how many players they like, their house rules, and whether they
-/// teach, welcome new players or host.
+/// What a person has told the viewer about how they play (#540): where they
+/// are, how many players they like, their house rules, and whether they
+/// teach, welcome new players or host. The user's own page shows them the
+/// same (#1477).
 ///
 /// Each is a plain statement and its own semantics node. A field the person
 /// left empty, and a switch that is off, are left out, so nothing reads as a

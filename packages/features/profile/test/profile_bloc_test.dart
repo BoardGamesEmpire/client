@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:bloc_test/bloc_test.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:models/domain.dart';
@@ -269,6 +271,70 @@ void main() {
       ],
       verify: (_) => expect(remote.updateCalls, [_patch]),
     );
+
+    group('a save that was sent says it ended', () {
+      late int ended;
+      setUp(() => ended = 0);
+
+      Future<void> save(
+        void Function(Completer<UserProfile> save) answer, {
+        bool closes = false,
+      }) async {
+        final bloc = ProfileBloc(
+          remote: remote,
+          onSaveEnded: () => ended++,
+        )..add(const ProfileStarted());
+        await pumpEventQueue();
+        remote.fetches.single.complete(stored);
+        await pumpEventQueue();
+        bloc.add(const ProfileSaveRequested(_patch));
+        await pumpEventQueue();
+        final closed = closes ? bloc.close() : null;
+        await pumpEventQueue();
+        expect(ended, 0);
+
+        answer(remote.updates.single);
+        await pumpEventQueue();
+        await (closed ?? bloc.close());
+      }
+
+      test('when it lands', () async {
+        await save((save) => save.complete(stored));
+        expect(ended, 1);
+      });
+
+      test('when it lands after the bloc was closed', () async {
+        await save((save) => save.complete(stored), closes: true);
+        expect(ended, 1);
+      });
+
+      test('when it fails, as the server may have stored it', () async {
+        await save(
+          (save) => save.completeError(
+            const UserProfileTransientException('timed out'),
+          ),
+          closes: true,
+        );
+        expect(ended, 1);
+      });
+
+      test('and not when the session check stops it', () async {
+        final bloc = ProfileBloc(
+          remote: remote,
+          confirmSession: () async => false,
+          onSaveEnded: () => ended++,
+        )..add(const ProfileStarted());
+        await pumpEventQueue();
+        remote.fetches.single.complete(stored);
+        await pumpEventQueue();
+        bloc.add(const ProfileSaveRequested(_patch));
+        await pumpEventQueue();
+        await bloc.close();
+
+        expect(remote.updateCalls, isEmpty);
+        expect(ended, 0);
+      });
+    });
 
     group("the session check (#432): web's session cookie can move to "
         'another user under this tab', () {
