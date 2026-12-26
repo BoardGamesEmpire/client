@@ -156,6 +156,7 @@ void main() {
       AppRoutes.invites,
       AppRoutes.invitesSent,
       AppRoutes.notifications,
+      AppRoutes.messages,
       AppRoutes.collection,
       AppRoutes.games,
       AppRoutes.gameSearch,

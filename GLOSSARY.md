@@ -328,7 +328,8 @@ inbox at `/invites`)
 ### Event chat
 
 **Event chat**:
-An event's one conversation, held among its attendees. On screen it is "the chat".
+An event's one conversation, held among its attendees. On screen it is "the chat",
+and the page listing the chats a user takes part in is "Messages".
 _Avoid_: event messages, group chat
 
 **Chat message**:
