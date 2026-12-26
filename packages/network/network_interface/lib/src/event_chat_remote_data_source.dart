@@ -1,5 +1,6 @@
 import 'package:models/domain.dart';
 
+import 'package:network_interface/src/paginated_result.dart';
 import 'package:network_interface/src/remote_failure.dart';
 
 /// A page of an event chat's history. `hasMore` is about the direction the
@@ -7,8 +8,9 @@ import 'package:network_interface/src/remote_failure.dart';
 typedef ChatPage = ({List<ChatMessage> messages, bool hasMore});
 
 /// Remote data source for one event chat's messages, how far the user has read
-/// them, and the host mutes in it (#1128). Online-only: nothing here stores
-/// anything on the device.
+/// them, and the host mutes in it (#1128), and for the list of the chats the
+/// user takes part in (#1441). Online-only: nothing here stores anything on the
+/// device.
 ///
 /// Implementations run over a **per-server** authenticated transport.
 ///
@@ -28,6 +30,7 @@ typedef ChatPage = ({List<ChatMessage> messages, bool hasMore});
 /// | [fetchMutes] | `GET /api/events/:eventId/chat/mutes` | `{ mutes }` |
 /// | [mute] | `PUT /api/events/:eventId/chat/mutes/:attendeeId` | `{ message, mute }` |
 /// | [unmute] | `DELETE /api/events/:eventId/chat/mutes/:attendeeId` | `{ message }` |
+/// | [fetchChats] | `GET /api/event-chats?page&limit&includeArchived` | `{ chats, pagination }` |
 ///
 /// ## Failure classification
 ///
@@ -45,7 +48,7 @@ typedef ChatPage = ({List<ChatMessage> messages, bool hasMore});
 /// unwrapped. No error or exception here carries a message's text, or the
 /// emoji of a reaction, in what it prints.
 abstract interface class EventChatRemoteDataSource {
-  /// The most messages one page holds.
+  /// The most messages, or chats, one page holds.
   static const int maxPageSize = 100;
 
   /// The most characters a message may be sent with, counted the server's way:
@@ -119,6 +122,18 @@ abstract interface class EventChatRemoteDataSource {
   /// Lifts an attendee's host mute. One that isn't there is no failure, so a
   /// repeat is safe.
   Future<void> unmute(String eventId, String attendeeId);
+
+  /// A page of the event chats the user takes part in, the one with the latest
+  /// message first (#1441). A chat nobody has sent a message in is left out.
+  /// An archived event's is listed only with [includeArchived]; a cancelled
+  /// event's always is.
+  ///
+  /// [page] is 1-based and [limit] is at most [maxPageSize].
+  Future<PaginatedResult<ChatListEntry>> fetchChats({
+    int page = 1,
+    int limit = 25,
+    bool includeArchived = false,
+  });
 }
 
 /// Why an event chat request failed (#1128).

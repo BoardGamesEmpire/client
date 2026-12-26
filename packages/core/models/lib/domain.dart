@@ -27,6 +27,7 @@ export 'src/domain/device/device_preferences.dart';
 export 'src/domain/event/availability_response.dart';
 export 'src/domain/event/availability_summary.dart';
 export 'src/domain/event/availability_vote.dart';
+export 'src/domain/event/chat_list_entry.dart';
 export 'src/domain/event/chat_message.dart';
 export 'src/domain/event/chat_mute.dart';
 export 'src/domain/event/chat_standing.dart';

@@ -224,6 +224,38 @@ class EventChatRemoteDataSourceImpl implements EventChatRemoteDataSource {
     );
   }
 
+  @override
+  Future<PaginatedResult<ChatListEntry>> fetchChats({
+    int page = 1,
+    int limit = 25,
+    bool includeArchived = false,
+  }) {
+    checkPage(
+      page: page,
+      limit: limit,
+      maxSize: EventChatRemoteDataSource.maxPageSize,
+      maxDepth: serverMaxPageDepth,
+    );
+    return sendForParsed(
+      () => _dio.get<String>(
+        '/api/event-chats',
+        options: _plainBody,
+        queryParameters: {
+          'page': page,
+          'limit': limit,
+          if (includeArchived) 'includeArchived': true,
+        },
+      ),
+      action: 'Event chat list',
+      family: _failures,
+      map: (body) => PaginatedResult.fromEnvelope(
+        body,
+        key: 'chats',
+        item: mapChatListEntry,
+      ),
+    );
+  }
+
   static void _checkBody(String body) {
     final length = serverStringLength(body);
     if (length > EventChatRemoteDataSource.maxBodyLength) {
