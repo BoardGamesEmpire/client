@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:cuid2/cuid2.dart';
@@ -167,6 +168,11 @@ class EventRepositoryImpl with WatchDisposal implements EventRepository {
   final Map<String, ({int generation, int ticket, int? foreign})> _ownStamps =
       {};
 
+  /// [watchChatStandings]' events: this repository's own, so no other
+  /// session hears them.
+  final StreamController<({String eventId, ChatStanding standing})>
+  _chatStandings = StreamController.broadcast();
+
   static _PartKey _part(String eventId, _EventCachePart part) =>
       (eventId: eventId, part: part);
 
@@ -180,6 +186,13 @@ class EventRepositoryImpl with WatchDisposal implements EventRepository {
 
   @override
   String get disposedRepositoryName => 'EventRepository';
+
+  @override
+  Future<void> onDispose() async {
+    await super.onDispose();
+    // Not awaited: a paused listener would hold the future open.
+    unawaited(_chatStandings.close());
+  }
 
   @override
   int readTicket() => _tickets.take();
@@ -381,6 +394,35 @@ class EventRepositoryImpl with WatchDisposal implements EventRepository {
       };
     });
   }
+
+  @override
+  Future<void> cacheChatStanding(String eventId, ChatStanding standing) async {
+    checkNotDisposed();
+    await (_db.update(_db.eventAccessTable)..where(
+          (t) =>
+              t.userId.equals(_userId) &
+              t.eventId.equals(eventId) &
+              _noHigherThan(t, standing),
+        ))
+        .write(_standingToCompanion(standing));
+    // The session may have ended during the write.
+    if (!_chatStandings.isClosed) {
+      _chatStandings.add((eventId: eventId, standing: standing));
+    }
+  }
+
+  @override
+  Stream<({String eventId, ChatStanding standing})> watchChatStandings() =>
+      _chatStandings.stream;
+
+  /// Whether [next] may replace the standing on the row [t], as
+  /// [ChatStanding.replaces] says, in SQL.
+  static Expression<bool> _noHigherThan(
+    $EventAccessTableTable t,
+    ChatStanding next,
+  ) =>
+      t.chatLastReadSequence.isNull() |
+      t.chatLastReadSequence.isSmallerOrEqualValue(next.lastReadSequence);
 
   /// The answer the cache holds for the user on [eventId], or null when it
   /// holds none: the newest of the answers on their `attending` and
@@ -1151,6 +1193,21 @@ class EventRepositoryImpl with WatchDisposal implements EventRepository {
             }
           }
       }
+
+      // Where the user stands in each chat (#1439) comes with their answer.
+      // Last, so that the rows just added are covered. None clears it, and
+      // one is written only over a read position no higher than its own.
+      for (final s in answered) {
+        final chat = s.attendance?.chat;
+        b.update(
+          _db.eventAccessTable,
+          _standingToCompanion(chat),
+          where: (t) {
+            final own = t.userId.equals(_userId) & t.eventId.equals(s.event.id);
+            return chat == null ? own : own & _noHigherThan(t, chat);
+          },
+        );
+      }
     });
   }
 
@@ -1735,6 +1792,12 @@ class EventRepositoryImpl with WatchDisposal implements EventRepository {
                 t.eventId.isIn(purged),
           ))
           .write(_answerToCompanion(null));
+      // No longer an attendee, they have no standing in the chat on the rows
+      // left, `read` ones included (#1439).
+      await (_db.update(_db.eventAccessTable)..where(
+            (t) => t.userId.equals(_userId) & t.eventId.isIn(purged),
+          ))
+          .write(_standingToCompanion(null));
       await (_db.delete(
         _db.eventAttendeesTable,
       )..where((t) => t.userId.equals(_userId) & t.eventId.isIn(purged))).go();
@@ -1777,6 +1840,19 @@ class EventRepositoryImpl with WatchDisposal implements EventRepository {
                 t.eventId.isIn(purged),
           ))
           .go();
+
+      // Their answer went with that row where they have no `attending` one,
+      // and their standing in the chat goes too. Where they have one, they
+      // attend still, and it stays (#1439).
+      await (_db.update(_db.eventAccessTable)..where(
+            (t) =>
+                t.userId.equals(_userId) &
+                t.eventId.isIn(purged) &
+                t.eventId.isNotInQuery(
+                  _accessedEventIds(eventAccessSourceAttending),
+                ),
+          ))
+          .write(_standingToCompanion(null));
 
       await deleteUnreachableEvents(_db, purged);
       return purged;
@@ -2562,10 +2638,11 @@ class EventRepositoryImpl with WatchDisposal implements EventRepository {
   /// they attend, so it is found there when it is, and one state of the cache
   /// gives both.
   Future<EventDetail?> _readDetail(String id) async {
-    final snapshot = await _db.transaction(() async {
+    final (snapshot, chat) = await _db.transaction(() async {
       final snapshot = await _readSnapshot(id);
+      final chat = await _readStanding(id);
       await _readMove(id);
-      return snapshot;
+      return (snapshot, chat);
     });
     if (snapshot == null) return null;
     return EventDetail(
@@ -2573,8 +2650,17 @@ class EventRepositoryImpl with WatchDisposal implements EventRepository {
       attendance: snapshot.attendees
           ?.where((attendee) => attendee.userId == _userId)
           .firstOrNull,
+      chat: chat,
     );
   }
+
+  /// Where the user stands in [eventId]'s chat, by any of their access rows
+  /// for it (#1439).
+  Future<ChatStanding?> _readStanding(String eventId) async => _standingOf(
+    await (_db.select(_db.eventAccessTable)
+          ..where((t) => t.userId.equals(_userId) & t.eventId.equals(eventId)))
+        .get(),
+  );
 
   /// Refreshes [_moves] with the move of the event [localId], or with its
   /// having none, after the detail read of an emission for it and in its
@@ -2723,11 +2809,17 @@ class EventRepositoryImpl with WatchDisposal implements EventRepository {
                   _mapOccurrence(o),
             ],
             // The same on every row of the event.
-            attendance: _listAttendance(
-              eventRows.first.readTableOrNull(attending),
-              eventRows.first.readTableOrNull(household),
-              eventRows.first.readTableOrNull(mine),
-            ),
+            attendance:
+                _listAttendance(
+                  eventRows.first.readTableOrNull(attending),
+                  eventRows.first.readTableOrNull(household),
+                  eventRows.first.readTableOrNull(mine),
+                )?.copyWith(
+                  chat: _standingOf([
+                    eventRows.first.readTableOrNull(attending),
+                    eventRows.first.readTableOrNull(household),
+                  ]),
+                ),
           ),
       ];
     });
@@ -2762,6 +2854,31 @@ class EventRepositoryImpl with WatchDisposal implements EventRepository {
       rsvpDate: row.rsvpDate,
     );
   }
+
+  /// The standing with the highest read position among [rows], or null where
+  /// none holds one (#1439). A row added after the chat was read may hold an
+  /// older one than its neighbour.
+  static ChatStanding? _standingOf(Iterable<EventAccessTableData?> rows) {
+    ChatStanding? held;
+    for (final row in rows.nonNulls) {
+      final (read, unread) = (row.chatLastReadSequence, row.chatUnreadCount);
+      if (read == null || unread == null) continue;
+      final next = ChatStanding(lastReadSequence: read, unreadCount: unread);
+      if (next.replaces(held)) held = next;
+    }
+    return held;
+  }
+
+  /// The two columns of an access row that keep [standing], or clear it where
+  /// it is null (#1439). Apart from [_answerToCompanion], which also writes
+  /// answers built from roster rows and local RSVPs: neither knows a
+  /// standing, and both would clear it.
+  static EventAccessTableCompanion _standingToCompanion(
+    ChatStanding? standing,
+  ) => EventAccessTableCompanion(
+    chatLastReadSequence: Value(standing?.lastReadSequence),
+    chatUnreadCount: Value(standing?.unreadCount),
+  );
 
   /// The four columns of an `attending` or `household` access row that keep
   /// [a], the user's own answer, or clear it where [a] is null (#667, #503).

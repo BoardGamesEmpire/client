@@ -65,7 +65,7 @@ part 'server_database.g.dart';
 ///
 /// ## Migrations
 ///
-/// `schemaVersion` is **31**.
+/// `schemaVersion` is **32**.
 ///
 /// - **v1 → v2 (#39):** adds `households.is_dirty` and
 ///   `households.is_local_only`, the optimistic-write flags the household
@@ -260,6 +260,11 @@ part 'server_database.g.dart';
 ///   a parked change: an encoded `SyncRefusal`. One nullable `addColumn`, so
 ///   no table is rebuilt. Nothing is backfilled: no earlier version kept a
 ///   reason, so a change parked before it has none.
+/// - **v31 → v32 (#1439):** adds `event_access.chat_last_read_sequence` and
+///   `chat_unread_count`, where the user stands in the event's chat. Two
+///   nullable `addColumn` calls, so no table is rebuilt. Nothing is
+///   backfilled: no earlier version kept it, so a row cached before them holds
+///   none until a read writes what the server sends.
 ///
 /// The [migration] strategy is built by `bgeMigrationStrategy()` (see
 /// `migration_policy.dart`), which refuses schema *downgrades* by throwing a
@@ -277,7 +282,7 @@ part 'server_database.g.dart';
 /// closure below for the generated `stepByStep(...)` dispatcher. Either
 /// way, the committed schema snapshot must be refreshed:
 /// `melos run schema:dump` writes
-/// `drift_schemas/server/drift_schema_v31.json`, and
+/// `drift_schemas/server/drift_schema_v32.json`, and
 /// `melos run schema:migrations` regenerates `server_database.steps.dart`
 /// plus the `test/drift/` scaffold; the CI schema freshness job
 /// byte-compares the snapshot against a fresh dump.
@@ -333,7 +338,7 @@ class ServerDatabase extends _$ServerDatabase {
   // `web_storage` (#288).
 
   @override
-  int get schemaVersion => 31;
+  int get schemaVersion => 32;
 
   @override
   MigrationStrategy get migration => bgeMigrationStrategy(
@@ -459,15 +464,18 @@ class ServerDatabase extends _$ServerDatabase {
         await m.dropColumn(eventPoliciesTable, 'chat_post_access');
         await m.dropColumn(eventPoliciesTable, 'chat_spectators_may_post');
         await m.createTable(eventAccessTable);
-        // The live table has the columns v15 adds (#667) and v17 adds
-        // (#567), and adding them again would fail, so they go here and those
-        // steps put them back. Dropped in place from a table that is empty.
-        // None is in a key or an index, which DROP COLUMN would refuse.
+        // The live table has the columns v15 adds (#667), v17 adds (#567) and
+        // v32 adds (#1439), and adding them again would fail, so they go here
+        // and those steps put them back. Dropped in place from a table that
+        // is empty. None is in a key or an index, which DROP COLUMN would
+        // refuse.
         await m.dropColumn(eventAccessTable, 'attendee_id');
         await m.dropColumn(eventAccessTable, 'attendance_status');
         await m.dropColumn(eventAccessTable, 'attendance_role');
         await m.dropColumn(eventAccessTable, 'rsvp_date');
         await m.dropColumn(eventAccessTable, 'roster_shown');
+        await m.dropColumn(eventAccessTable, 'chat_last_read_sequence');
+        await m.dropColumn(eventAccessTable, 'chat_unread_count');
         await m.createTable(eventGenerationTable);
         // createTable does not create a table's indexes.
         await m.createIndex(eventOccurrencesEventIdIdx);
@@ -782,6 +790,18 @@ class ServerDatabase extends _$ServerDatabase {
         // (#54 stays deferred). v2 → v3 creates `sync_queue` from the live
         // table and drops it again.
         await m.addColumn(syncQueueTable, syncQueueTable.refusal);
+      }
+      if (from < 32 && to >= 32) {
+        // v31 → v32 (#1439): where the user stands in each event's chat. Two
+        // nullable columns: ALTER TABLE ADD COLUMN adds each in place and
+        // every row reads as none known, so no FK-off wrapper is needed (#54
+        // stays deferred). v6 → v7 creates `event_access` from the live table
+        // and drops them again.
+        await m.addColumn(
+          eventAccessTable,
+          eventAccessTable.chatLastReadSequence,
+        );
+        await m.addColumn(eventAccessTable, eventAccessTable.chatUnreadCount);
       }
     },
   );

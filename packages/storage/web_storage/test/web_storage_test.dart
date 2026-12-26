@@ -428,7 +428,7 @@ void main() {
       final serverId = _uniqueServerId();
       final first = await open(serverId);
       await first.customSelect('SELECT 1').get();
-      // Back to v20: undo what the v21 to v31 steps do.
+      // Back to v20: undo what the v21 to v32 steps do.
       await first.customStatement('ALTER TABLE sync_queue DROP COLUMN refusal');
       for (final column in [
         'reach',
@@ -481,6 +481,11 @@ void main() {
       await first.customStatement(
         'ALTER TABLE game_collections ADD COLUMN release_id TEXT NULL',
       );
+      for (final column in ['chat_last_read_sequence', 'chat_unread_count']) {
+        await first.customStatement(
+          'ALTER TABLE event_access DROP COLUMN $column',
+        );
+      }
       await first.customStatement('PRAGMA user_version = 20');
       await first.close();
 
@@ -491,7 +496,7 @@ void main() {
         WebWasmExecutorFactory.databaseName(serverId),
       );
       expect(header?.userVersion, second.schemaVersion);
-      expect(second.schemaVersion, 31);
+      expect(second.schemaVersion, 32);
     });
   });
 
@@ -593,6 +598,11 @@ void main() {
       await first.customStatement(
         "UPDATE game_collections SET release_id = 'rel-1'",
       );
+      for (final column in ['chat_last_read_sequence', 'chat_unread_count']) {
+        await first.customStatement(
+          'ALTER TABLE event_access DROP COLUMN $column',
+        );
+      }
       await first.customStatement('PRAGMA user_version = 20');
       await first.close();
 

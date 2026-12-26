@@ -34,6 +34,7 @@ import 'generated/schema_v29.dart' as v29;
 import 'generated/schema_v3.dart' as v3;
 import 'generated/schema_v30.dart' as v30;
 import 'generated/schema_v31.dart' as v31;
+import 'generated/schema_v32.dart' as v32;
 import 'generated/schema_v4.dart' as v4;
 import 'generated/schema_v5.dart' as v5;
 import 'generated/schema_v6.dart' as v6;
@@ -2860,6 +2861,65 @@ void main() {
             lastError: 'rejected: 402',
             createdAt: '2024-01-15T10:30:00.000Z',
             lastAttemptAt: '2024-01-16T10:30:00.000Z',
+          ),
+        ]);
+      },
+    );
+  });
+
+  // Data-integrity coverage for v31 → v32 (#1439): the step adds a nullable
+  // `event_access.chat_last_read_sequence` and `chat_unread_count`. An access
+  // row cached before it keeps what it held and holds no standing.
+  test('v31 to v32 keeps the access rows, with no standing', () async {
+    const at = '2024-01-15T10:30:00.000Z';
+
+    await verifier.testWithDataIntegrity(
+      oldVersion: 31,
+      newVersion: 32,
+      createOld: v31.DatabaseAtV31.new,
+      createNew: v32.DatabaseAtV32.new,
+      openTestedDatabase: ServerDatabase.new,
+      createItems: (batch, oldDb) {
+        batch
+          ..insert(
+            oldDb.events,
+            const v31.EventsData(
+              id: 'e_v31_1',
+              title: 'Game night',
+              createdById: 'user_v31_1',
+              householdId: 'hh_v31_1',
+              type: 'StrategyNight',
+              reach: 'FriendsOfFriends',
+              status: 'Planning',
+              schedulingMode: 'Fixed',
+              isDirty: 0,
+              isLocalOnly: 0,
+              generation: 4,
+              createdAt: at,
+              updatedAt: at,
+            ),
+          )
+          ..insert(
+            oldDb.eventAccess,
+            const v31.EventAccessData(
+              userId: 'user_v31_1',
+              eventId: 'e_v31_1',
+              source: 'attending',
+              attendeeId: 'att_v31_1',
+              attendanceStatus: 'Attending',
+              rosterShown: 0,
+            ),
+          );
+      },
+      validateItems: (newDb) async {
+        expect(await newDb.select(newDb.eventAccess).get(), const [
+          v32.EventAccessData(
+            userId: 'user_v31_1',
+            eventId: 'e_v31_1',
+            source: 'attending',
+            attendeeId: 'att_v31_1',
+            attendanceStatus: 'Attending',
+            rosterShown: 0,
           ),
         ]);
       },
