@@ -90,6 +90,9 @@ abstract class AuthRepository {
   ///
   /// On success, updates the persisted expiry — the only path that produces
   /// a **server-confirmed** expiry (see [getCachedSession]).
+  ///
+  /// Calls can overlap. A session found by one never replaces the session a
+  /// later call has already found, whichever answers first (#1478).
   Future<AuthResponse?> getSession();
 
   /// Signs out and clears the local session.

@@ -1,5 +1,7 @@
 // Changing the user's names (#1478), driven through a real Dio, so the
 // status, the body and Dio's handling of both are what production sees.
+import 'dart:async';
+
 import 'package:bge_test_support/domain.dart';
 import 'package:bge_test_support/network.dart';
 import 'package:dio/dio.dart';
@@ -31,6 +33,9 @@ Map<String, Object?> _session({required String firstName}) => {
     'firstName': firstName,
   },
 };
+
+String? _nameIn(AuthState state) =>
+    (state as AuthStateAuthenticated).session.user.firstName;
 
 void main() {
   ({WebAuthRepositoryImpl repo, ScriptedServer server}) build({
@@ -217,17 +222,82 @@ void main() {
     addTearDown(sub.cancel);
 
     await h.repo.getSession();
+    h.server
+      ..json('POST', _path, {'status': true})
+      ..json('GET', '/get-session', _session(firstName: 'Grace'));
+    await h.repo.updateOwnNames(
+      const OwnNamesPatch(firstName: SettingValue.set('Grace')),
+    );
     await pumpEventQueue();
-    h.server.json('GET', '/get-session', _session(firstName: 'Grace'));
+    // The save itself changes nothing here: only a read does.
+    expect(_nameIn(h.repo.currentAuthState), 'Ada');
+
     await h.repo.getSession();
     await pumpEventQueue();
-
-    String? nameIn(AuthState state) =>
-        (state as AuthStateAuthenticated).session.user.firstName;
-    expect(nameIn(h.repo.currentAuthState), 'Grace');
-    expect(states.whereType<AuthStateAuthenticated>().map(nameIn), [
+    expect(_nameIn(h.repo.currentAuthState), 'Grace');
+    expect(states.whereType<AuthStateAuthenticated>().map(_nameIn), [
       'Ada',
       'Grace',
     ]);
+  });
+
+  /// Answers each session read in turn with one of [answers].
+  void holdReads(
+    ScriptedServer server,
+    List<Completer<ScriptedResponse>> answers,
+  ) {
+    var read = 0;
+    server.on('GET', '/get-session', (_) => answers[read++].future);
+  }
+
+  ScriptedResponse session(String firstName) =>
+      ScriptedResponse.json(_session(firstName: firstName));
+
+  // Two saves' reads can be out at once, as from a page that closed and the
+  // one opened after it, and so can a 401's recheck.
+  group('session reads out at once', () {
+    test('an older one that answers last does not put the old names '
+        'back', () async {
+      final h = build();
+      final older = Completer<ScriptedResponse>();
+      final newer = Completer<ScriptedResponse>();
+      holdReads(h.server, [older, newer]);
+      final states = <AuthState>[];
+      final sub = h.repo.watchAuthState().listen(states.add);
+      addTearDown(sub.cancel);
+
+      final first = h.repo.getSession();
+      await pumpEventQueue();
+      final second = h.repo.getSession();
+      await pumpEventQueue();
+      newer.complete(session('Katherine'));
+      expect((await second)?.user.firstName, 'Katherine');
+      older.complete(session('Grace'));
+
+      // Null would say there is no session.
+      expect((await first)?.user.firstName, 'Katherine');
+      await pumpEventQueue();
+      expect(_nameIn(h.repo.currentAuthState), 'Katherine');
+      expect(states.whereType<AuthStateAuthenticated>().map(_nameIn), [
+        'Katherine',
+      ]);
+    });
+
+    test('an older one lands when the newer one fails', () async {
+      final h = build();
+      final older = Completer<ScriptedResponse>();
+      final newer = Completer<ScriptedResponse>();
+      holdReads(h.server, [older, newer]);
+
+      final first = h.repo.getSession();
+      await pumpEventQueue();
+      final second = h.repo.getSession();
+      newer.complete(const ScriptedResponse('', status: 500));
+      await expectLater(second, throwsA(serverFault(500)));
+      older.complete(session('Grace'));
+
+      expect((await first)?.user.firstName, 'Grace');
+      expect(_nameIn(h.repo.currentAuthState), 'Grace');
+    });
   });
 }

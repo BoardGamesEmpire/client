@@ -62,11 +62,10 @@ final class YourNameState extends Equatable {
 /// - **What the server holds** is what the session had as the page opened,
 ///   then what each save stored. After a save that got no usable answer it is
 ///   unknown, so the names in it are sent again even when put back.
-/// - **With nothing changed,** the names no save here has stored are sent as
-///   they are. The session can be behind the server, as when the read after
-///   an earlier save failed or another device changed a name, so what it had
-///   is no proof that they are saved. Once saves here have stored both, there
-///   is nothing to send, and it says they are saved.
+/// - **With nothing changed,** both names are sent as they are. The server
+///   can hold others by now, as when the read after an earlier save failed or
+///   another device changed a name, so neither the session nor an earlier
+///   save here is proof that these are saved.
 /// - **The session.** [_confirmSession] is asked before a save goes out, as
 ///   `ProfileBloc` asks it (#432). A no, or a throw, sends nothing.
 /// - **Reading the session again.** [_reloadSession] is called once a save
@@ -75,9 +74,9 @@ final class YourNameState extends Equatable {
 ///   called after a save that got no usable answer, which may have landed: the
 ///   page is filled in from the session when it is next opened. And after a
 ///   401, where it signs the user out if their session is over. Neither
-///   changes the failure that shows. The reads run one at a time, in the order
-///   of their saves, so that a slow one can't put back the names from before a
-///   later save.
+///   changes the failure that shows. Reads can overlap, here and with those of
+///   a page opened later: [AuthRepository.getSession] keeps a slow one from
+///   putting back the names from before a later save.
 class YourNameCubit extends Cubit<YourNameState> {
   YourNameCubit({
     required String? firstName,
@@ -100,16 +99,8 @@ class YourNameCubit extends Cubit<YourNameState> {
   String? _firstName;
   String? _lastName;
 
-  /// Whether a save here stored the name, rather than the session having it.
-  bool _firstStored = false;
-  bool _lastStored = false;
-
-  /// The session reads asked for so far, each after the one before it.
-  Future<void> _reads = Future<void>.value();
-
-  /// Saves what differs from what the server holds, or, with nothing that
-  /// does, what no save here has stored. Does nothing while a save is in
-  /// flight.
+  /// Saves what differs from what the server holds, or both names with
+  /// nothing that does. Does nothing while a save is in flight.
   Future<void> submit({
     required String firstName,
     required String lastName,
@@ -123,11 +114,10 @@ class YourNameCubit extends Cubit<YourNameState> {
     );
     if (patch.isEmpty) {
       patch = OwnNamesPatch(
-        firstName: _firstStored ? null : _valueOf(first),
-        lastName: _lastStored ? null : _valueOf(last),
+        firstName: _valueOf(first),
+        lastName: _valueOf(last),
       );
     }
-    if (patch.isEmpty) return emit(const YourNameState(saved: true));
 
     emit(const YourNameState(saving: true));
     final confirmed = await sessionConfirmed(
@@ -161,14 +151,8 @@ class YourNameCubit extends Cubit<YourNameState> {
       return;
     }
 
-    if (patch.firstName != null) {
-      _firstName = first;
-      _firstStored = true;
-    }
-    if (patch.lastName != null) {
-      _lastName = last;
-      _lastStored = true;
-    }
+    if (patch.firstName != null) _firstName = first;
+    if (patch.lastName != null) _lastName = last;
     if (!isClosed) emit(const YourNameState(saved: true));
     await _readSessionAgain();
   }
@@ -183,10 +167,8 @@ class YourNameCubit extends Cubit<YourNameState> {
     if (!isClosed) emit(YourNameState(failure: failure));
   }
 
-  Future<void> _readSessionAgain() => _reads = _reads.then((_) => _read());
-
-  /// Never throws, so one read that fails doesn't stop the next.
-  Future<void> _read() async {
+  /// Never throws: the save's own outcome stands whatever the read does.
+  Future<void> _readSessionAgain() async {
     try {
       await _reloadSession();
     } on Object catch (error) {

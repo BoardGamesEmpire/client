@@ -113,6 +113,19 @@ class AuthRepositoryImpl implements AuthRepository, Disposable {
   /// disk.
   int _sessionEpoch = 0;
 
+  /// The session reads sent so far. Each takes the count as its number, so a
+  /// higher one was sent later.
+  int _sessionReadsSent = 0;
+
+  /// The number of the newest read that found a session (#1478).
+  ///
+  /// Reads can be out at once, as after two saves of the user's names or a
+  /// 401's recheck, and can answer in any order. What an older one found is
+  /// out of date once a newer one has found a session, so it never replaces
+  /// that: the names from before the last save would come back. A read that
+  /// failed, or found no session, is not ordered by this.
+  int _newestReadFound = 0;
+
   /// Provider sign-in (#583, #879). It holds the pending attempt: a sign-out,
   /// a password sign-in or sign-up, and [onDispose] retire it with
   /// [ProviderSignInFlow.retire], synchronously, before their first await.
@@ -504,6 +517,7 @@ class AuthRepositoryImpl implements AuthRepository, Disposable {
       return null;
     }
 
+    final read = ++_sessionReadsSent;
     late final Response<String> response;
     try {
       response = await _dio.get<String>(
@@ -598,6 +612,18 @@ class AuthRepositoryImpl implements AuthRepository, Disposable {
         sessionResponse = found;
     }
 
+    final auth = AuthResponse(
+      // Same server-vended token that is persisted below — the in-memory
+      // session and the stored payload must never disagree about the
+      // credential.
+      token: sessionResponse.session.token,
+      user: sessionResponse.user,
+      expiresAt: sessionResponse.session.expiresAt,
+    );
+
+    if (read < _newestReadFound) return _overtakenRead(auth);
+    _newestReadFound = read;
+
     // The one path that produces a server-confirmed expiry, and therefore
     // the one that makes a later offline restore possible (#98).
     //
@@ -629,14 +655,9 @@ class AuthRepositoryImpl implements AuthRepository, Disposable {
       return null;
     }
 
-    final auth = AuthResponse(
-      // Same server-vended token that was just persisted — the in-memory
-      // session and the stored payload must never disagree about the
-      // credential.
-      token: sessionResponse.session.token,
-      user: sessionResponse.user,
-      expiresAt: sessionResponse.session.expiresAt,
-    );
+    // A newer read found a session during that write. Its own write follows
+    // this one, and it publishes what it found.
+    if (read < _newestReadFound) return _overtakenRead(auth);
 
     _setState(AuthStateAuthenticated(session: auth));
     return auth;
@@ -961,6 +982,17 @@ class AuthRepositoryImpl implements AuthRepository, Disposable {
       current: () => _currentState,
       updates: () => _stateController.stream,
     );
+  }
+
+  /// What a read that found [found] returns once a newer one has found a
+  /// session ([_newestReadFound]): the session held here. While there is none
+  /// it is [found], never null, which callers take for "no session".
+  AuthResponse _overtakenRead(AuthResponse found) {
+    _log.info('Discarding a session older than the one read after it');
+    return switch (_currentState) {
+      AuthStateAuthenticated(:final session) => session,
+      _ => found,
+    };
   }
 
   void _setState(AuthState next) {

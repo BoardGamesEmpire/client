@@ -491,8 +491,8 @@ void main() {
     });
 
     // The read still out left under the old cookie, and can land after the
-    // confirmation's own read of the new one. It then puts the old user back
-    // until the read it owes has answered.
+    // confirmation's own read of the new one. The repository drops the old
+    // user it found (#1478), and the read owed settles whose session it is.
     test('a confirmation given while a session read is out does not outlive '
         "that read's older answer", () async {
       await signedInAs('user-a');
@@ -536,8 +536,8 @@ void main() {
       expect(await monitor.confirm('user-b'), SessionConfirmation.confirmed);
 
       first.complete(sessionFor('user-a'));
-      await reads[0];
-      expect(repo.currentAuthState, isSessionOf('user-a'));
+      expect((await reads[0])?.user.id, 'user-b');
+      expect(repo.currentAuthState, isSessionOf('user-b'));
       expect(await monitor.confirm('user-a'), SessionConfirmation.notThisUser);
 
       second.complete(sessionFor('user-a'));
