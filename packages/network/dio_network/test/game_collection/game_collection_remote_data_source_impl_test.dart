@@ -1363,6 +1363,41 @@ void main() {
       verifyZeroInteractions(mockDio);
     });
 
+    test('a 402 carries the limit it hit (#1498)', () async {
+      stubPost(
+        _resp({
+          'statusCode': 402,
+          'error': 'Payment Required',
+          'message': 'translated',
+          'code': 'QUOTA_EXCEEDED',
+          'resource': 'game_collection_count',
+          'scope': 'User',
+          'limit': '100',
+        }, statusCode: 402),
+      );
+
+      await expectLater(
+        remote.addToCollection(
+          platformGameId: 'pg_1',
+          medium: GameMedium.physical,
+        ),
+        throwsA(
+          isA<GameCollectionRemotePermanentException>()
+              .having((e) => e.statusCode, 'statusCode', 402)
+              .having((e) => e.code, 'code', isNull)
+              .having(
+                (e) => e.quota,
+                'quota',
+                const QuotaRefusal(
+                  resource: 'game_collection_count',
+                  scope: QuotaRefusal.scopeUser,
+                  limit: 100,
+                ),
+              ),
+        ),
+      );
+    });
+
     test('a 404 (unknown platform game) is not-found, not already-removed', () {
       stubPostThrows(_dioError(DioExceptionType.badResponse, status: 404));
       expect(

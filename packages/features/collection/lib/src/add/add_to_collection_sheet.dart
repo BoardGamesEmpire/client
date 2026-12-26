@@ -125,10 +125,10 @@ Future<CollectionSync?> showAddToCollectionSheet(
         title,
         settled.changes,
       ),
-      CollectionSync.refused => l10n.addToCollectionRefused(
-        title,
-        settled.changes,
-      ),
+      CollectionSync.refused =>
+        settled.quota == null
+            ? l10n.addToCollectionRefused(title, settled.changes)
+            : l10n.addToCollectionRefusedLimit(title, settled.changes),
       CollectionSync.synced => switch (settled.copiesAdded) {
         null => l10n.addToCollectionAdded(title),
         final copies => l10n.addToCollectionCopiesAdded(title, copies),

@@ -173,6 +173,10 @@
   "@createHouseholdRefused": {
     "description": "Confirmation shown when the household was created locally but the server refused it, so it will not sync on its own (#190). Points the user at the notice on the home screen, which opens the screen where changes that couldn't sync can be retried or discarded. Must not promise that it will sync later. Also shown when the user left the create form while the create was in flight, over whatever page they went to (#464)."
   },
+  "createHouseholdRefusedLimit": "A limit on this server was reached, so it didn't accept this household. It's saved on this device: review it from the home screen to try again or discard it.",
+  "@createHouseholdRefusedLimit": {
+    "description": "As createHouseholdRefused, shown in its place when the server refused the household because a limit was reached. 'It' first is the server."
+  },
   "createHouseholdError": "Something went wrong creating your household. Please try again.",
   "@createHouseholdError": {
     "description": "Error shown when the household could not be created locally. Also a SnackBar over whatever page the user went to, when they left the create form while the create was in flight and it then failed (#464)."
@@ -197,13 +201,31 @@
   "@inviteErrorHouseholdFull": {
     "description": "Shown when an invite could not be sent or approved because the household is at its member limit."
   },
-  "inviteErrorDailyLimitYou": "You've reached your daily invite limit. Try again tomorrow.",
-  "@inviteErrorDailyLimitYou": {
-    "description": "Shown when an invite could not be sent or approved because the current user has sent as many invites today as they may."
+  "inviteErrorLimitYou": "You can't send more household invites for now: your limit is {limit}. Try again later.",
+  "@inviteErrorLimitYou": {
+    "description": "Shown when an invite could not be sent or approved because the current user has sent as many household invites as they may for now. {limit} is how many that is. Names no period: the app doesn't know when the limit frees up.",
+    "placeholders": {
+      "limit": {
+        "type": "int",
+        "format": "decimalPattern",
+        "example": "50"
+      }
+    }
   },
-  "inviteErrorDailyLimitHousehold": "This household has reached its daily invite limit. Try again tomorrow.",
-  "@inviteErrorDailyLimitHousehold": {
-    "description": "Shown when an invite could not be sent or approved because of a daily invite limit that is not the current user's own: the household's, or the server's."
+  "inviteErrorLimitHousehold": "This household can't send more invites for now: its limit is {limit}. Try again later.",
+  "@inviteErrorLimitHousehold": {
+    "description": "Shown when an invite could not be sent or approved because the household has sent as many invites as it may for now. {limit} is how many that is. Names no period: the app doesn't know when the limit frees up.",
+    "placeholders": {
+      "limit": {
+        "type": "int",
+        "format": "decimalPattern",
+        "example": "50"
+      }
+    }
+  },
+  "inviteErrorLimitOther": "A limit on this server was reached. Try again later, or ask an admin of the server.",
+  "@inviteErrorLimitOther": {
+    "description": "Shown when an invite could not be sent or approved because of a limit the app can't name."
   },
   "inviteSendErrorInvalid": "Check the invite: give one email address or pick one person, and not yourself.",
   "@inviteSendErrorInvalid": {

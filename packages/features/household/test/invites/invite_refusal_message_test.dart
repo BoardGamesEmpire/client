@@ -2,13 +2,14 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:household/household.dart';
 import 'package:household/l10n/household_localizations.dart';
+import 'package:models/domain.dart';
 import 'package:network_interface/network_interface.dart';
 
 HouseholdInviteRefusedException _refused(
   int status, {
   String? code,
   String? state,
-  InviteQuota? quota,
+  QuotaRefusal? quota,
 }) => HouseholdInviteRefusedException(
   'refused',
   statusCode: status,
@@ -88,55 +89,92 @@ void main() {
     });
 
     test('a 402 on the member cap says the household is full', () {
-      expect(
-        message(
-          HouseholdInviteAction.approve,
-          _refused(
-            402,
-            quota: const InviteQuota(
-              resource: 'household_member_count',
-              scope: 'Household',
+      for (final limit in [8, null]) {
+        expect(
+          message(
+            HouseholdInviteAction.approve,
+            _refused(
+              402,
+              quota: QuotaRefusal(
+                resource: QuotaRefusal.householdMembers,
+                scope: QuotaRefusal.scopeHousehold,
+                limit: limit,
+              ),
             ),
           ),
+          'This household has no room for another member.',
+          reason: '$limit',
+        );
+      }
+    });
+
+    String invitesRefused(String scope, int limit) => message(
+      HouseholdInviteAction.send,
+      _refused(
+        402,
+        quota: QuotaRefusal(
+          resource: QuotaRefusal.householdInvites,
+          scope: scope,
+          limit: limit,
         ),
-        'This household has no room for another member.',
+      ),
+    );
+
+    test("a 402 on the sender's invites says it is theirs, and how many "
+        '(#1498)', () {
+      expect(
+        invitesRefused(QuotaRefusal.scopeUser, 20),
+        "You can't send more household invites for now: your limit is 20. Try "
+        'again later.',
       );
     });
 
-    test("a 402 on the sender's daily invites says it is theirs", () {
+    test("a 402 on the household's invites says it is the household's, and how "
+        'many (#1498)', () {
       expect(
-        message(
-          HouseholdInviteAction.send,
-          _refused(
-            402,
-            quota: const InviteQuota(
-              resource: 'household_invite_daily_count',
-              scope: 'User',
-            ),
-          ),
-        ),
-        "You've reached your daily invite limit. Try again tomorrow.",
+        invitesRefused(QuotaRefusal.scopeHousehold, 100),
+        "This household can't send more invites for now: its limit is 100. "
+        'Try again later.',
       );
     });
 
-    test("any other 402 names the household's daily limit", () {
-      const household =
-          'This household has reached its daily invite limit. Try again '
-          'tomorrow.';
-      expect(
-        message(
-          HouseholdInviteAction.send,
-          _refused(
-            402,
-            quota: const InviteQuota(
-              resource: 'household_invite_daily_count',
-              scope: 'Household',
-            ),
-          ),
+    // A limit of 0 is invites turned off, which waiting doesn't change.
+    test('any other 402 is a limit, and never another one (#1498)', () {
+      for (final quota in const [
+        QuotaRefusal(
+          resource: QuotaRefusal.householdInvites,
+          scope: 'Server',
+          limit: 5,
         ),
-        household,
-      );
-      expect(message(HouseholdInviteAction.approve, _refused(402)), household);
+        QuotaRefusal(
+          resource: 'household_invite_count',
+          scope: QuotaRefusal.scopeUser,
+          limit: 5,
+        ),
+        QuotaRefusal(
+          resource: QuotaRefusal.householdInvites,
+          scope: QuotaRefusal.scopeUser,
+        ),
+        QuotaRefusal(
+          resource: QuotaRefusal.householdInvites,
+          scope: QuotaRefusal.scopeUser,
+          limit: 0,
+        ),
+        QuotaRefusal(
+          resource: QuotaRefusal.householdInvites,
+          scope: QuotaRefusal.scopeHousehold,
+          limit: 0,
+        ),
+        QuotaRefusal(),
+        null,
+      ]) {
+        expect(
+          message(HouseholdInviteAction.send, _refused(402, quota: quota)),
+          'A limit on this server was reached. Try again later, or ask an '
+          'admin of the server.',
+          reason: '$quota',
+        );
+      }
     });
 
     test('send: 400, 403 and 409', () {

@@ -2,17 +2,18 @@ import 'package:events/l10n/events_localizations.dart';
 import 'package:events/src/bloc/event_invites_state.dart';
 import 'package:events/src/widgets/event_labels.dart';
 import 'package:invites/invites.dart' show InviteAnswerResult;
+import 'package:models/domain.dart';
 import 'package:network_interface/network_interface.dart';
 
 /// What the event screen's banner says of an invite's send, revoke or
 /// withdraw (#1119).
 ///
-/// A refusal is worded from its status and its `code`, never from the
-/// server's own message, which the server translates. The words for a send
-/// and for a revoke or withdraw differ on the same status: a 409 on a send
-/// is about the person, already coming or already invited, and on the other
-/// two about the invite, which someone answered or ended meanwhile. A 409
-/// whose `state` says the invite expired names that, as the invites page
+/// A refusal is worded from its status, its `code` and a 402's quota, never
+/// from the server's own message, which the server translates. The words for
+/// a send and for a revoke or withdraw differ on the same status: a 409 on a
+/// send is about the person, already coming or already invited, and on the
+/// other two about the invite, which someone answered or ended meanwhile. A
+/// 409 whose `state` says the invite expired names that, as the invites page
 /// does.
 ///
 /// A send the screen dropped before it went out has no answer to word it
@@ -62,7 +63,7 @@ String _refusal(EventsLocalizations l10n, EventInviteOutcome outcome) {
   }
   return switch (outcome.write) {
     EventInviteWrite.send => switch (error.statusCode) {
-      402 => l10n.eventsInviteDailyLimit,
+      402 => _limit(l10n, error.quota),
       403 when error.code == InviteRefusedException.memberInvitesOff =>
         l10n.eventsInviteMembersOff,
       403 => l10n.eventsInviteRefused,
@@ -84,6 +85,20 @@ String _refusal(EventsLocalizations l10n, EventInviteOutcome outcome) {
     },
   };
 }
+
+/// Names the one limit a send is known to meet, the sender's own event
+/// invites, when the refusal says how many. Any other is only a limit (#1498),
+/// as is one of 0: invites turned off, not used up.
+String _limit(EventsLocalizations l10n, QuotaRefusal? quota) => switch (quota) {
+  QuotaRefusal(
+    resource: QuotaRefusal.eventInvites,
+    scope: QuotaRefusal.scopeUser,
+    :final limit?,
+  )
+      when limit > 0 =>
+    l10n.eventsInviteLimit(limit),
+  _ => l10n.eventsInviteLimitOther,
+};
 
 /// A write that ended without an answer says the server was out of reach,
 /// except a session the server refused (a 401), which trying again won't

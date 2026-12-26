@@ -1,4 +1,5 @@
 import 'package:equatable/equatable.dart';
+import 'package:models/domain.dart';
 
 /// What the create form shows of its submit (#499).
 sealed class CreateEventState extends Equatable {
@@ -36,7 +37,11 @@ enum CreateEventSync {
 /// The refused create stays parked, with its local-only event, until the
 /// next submit discards both and creates afresh.
 final class CreateEventRefused extends CreateEventState {
-  const CreateEventRefused({this.inviteeId, this.overInviteLimit = false});
+  const CreateEventRefused({this.statusCode, this.inviteeId, this.quota});
+
+  /// The HTTP status of the refusal, or null for one with none, such as a
+  /// draft the send itself refused.
+  final int? statusCode;
 
   /// The invitee the refusal names: one of the draft's `inviteUserIds`, found
   /// in the server's own text of a 404, which the remote keeps as
@@ -45,13 +50,13 @@ final class CreateEventRefused extends CreateEventState {
   /// no one, as a 403 never does.
   final String? inviteeId;
 
-  /// Whether the server refused the create because the user has spent the
-  /// day's event invites (its 402): the cap counts every invitee sent, and
-  /// the refusal names no one (#1119).
-  final bool overInviteLimit;
+  /// The limit that refused the create, or null when none did (#1498). The
+  /// cap on event invites counts every invitee sent, and names no one
+  /// (#1119).
+  final QuotaRefusal? quota;
 
   @override
-  List<Object?> get props => [inviteeId, overInviteLimit];
+  List<Object?> get props => [statusCode, inviteeId, quota];
 }
 
 /// The form is done.

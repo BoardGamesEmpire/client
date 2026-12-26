@@ -594,13 +594,19 @@ final class HouseholdRemoteTransientException extends HouseholdRemoteException {
 /// carries the API's error envelope, every other 4xx the rules on
 /// [HouseholdRemoteDataSource] do not carve out, plus a 2xx whose body can't be
 /// parsed.
-final class HouseholdRemotePermanentException extends HouseholdRemoteException {
+final class HouseholdRemotePermanentException extends HouseholdRemoteException
+    implements QuotaRefusedFailure {
   const HouseholdRemotePermanentException(
     super.message, {
     super.statusCode,
     super.cause,
     this.code,
+    this.quota,
   });
+
+  /// The limit a 402 hit, or null for any other refusal (#1498).
+  @override
+  final QuotaRefusal? quota;
 
   /// The refusal the body names, when it names one this build knows (#123).
   /// Null for a refusal with no code, and for a code a newer server adds.

@@ -103,24 +103,6 @@ final class HouseholdInviteDraft {
   }
 }
 
-/// Which limit a 402 hit, read from the refusal's own fields (#455).
-///
-/// The values are the server's: [resource] is
-/// `household_invite_daily_count`, `household_member_count` or
-/// `event_invite_daily_count`, and [scope] is `Server`, `Household`,
-/// `HouseholdMember` or `User`. They are kept as strings, because a limit
-/// added server-side should still reach the screen as a 402 it can word
-/// generally rather than fail to parse.
-final class InviteQuota {
-  const InviteQuota({required this.resource, required this.scope});
-
-  /// The limited resource.
-  final String resource;
-
-  /// Whose limit it is.
-  final String scope;
-}
-
 /// Remote data source for household invites (#455, #454, #489).
 ///
 /// Online-only, like `DataGatewayRemoteDataSource`: nothing here is stored on
@@ -169,7 +151,7 @@ final class InviteQuota {
 ///   the server reads both before it answers, so it is a refusal there too,
 ///   though a server without the route would answer the same way. It keeps
 ///   the body's `code` and `state` when there are any, and a 402's
-///   [InviteQuota].
+///   [QuotaRefusal].
 /// - [HouseholdInviteTransientException]: no response at all, 401, 407, 408,
 ///   429, every 5xx, a 409 saying `retryable: true`, a 403 or 404 without the
 ///   envelope (a proxy answered, not the API), and a 404 with the envelope
@@ -182,7 +164,7 @@ final class InviteQuota {
 ///   cannot be read as the contract above.
 ///
 /// A caller words a refusal from its status, its `code` and `state`, and a
-/// 402's [InviteQuota], and never shows the body's `message`, which the
+/// 402's [QuotaRefusal], and never shows the body's `message`, which the
 /// server translates.
 ///
 /// A call that cannot produce a valid request throws [ArgumentError]
@@ -276,8 +258,8 @@ final class HouseholdInviteRefusedException
   /// withdrawn, revoked or has expired (#1246).
   static const String inviteNotOutstanding = 'INVITE_NOT_OUTSTANDING';
 
-  /// Which limit a 402 hit.
-  final InviteQuota? quota;
+  /// The limit a 402 hit, or null for any other refusal.
+  final QuotaRefusal? quota;
 }
 
 /// The server refused the request in a way the API's contract does not
