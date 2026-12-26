@@ -808,7 +808,9 @@ abstract class EventRepository {
   ///
   /// - the event is there, under [localId] or the id it went to →
   ///   [EventCreateStands], and nothing is written;
-  /// - it was discarded → [draft] is created all the same.
+  /// - it was discarded, or what took its place was → [draft] is created all
+  ///   the same, in the place of every version of the event. A form still open
+  ///   on another version then finds this one.
   ///
   /// [counted] is kept on the new op, as [CreateEventOperation.counted].
   ///

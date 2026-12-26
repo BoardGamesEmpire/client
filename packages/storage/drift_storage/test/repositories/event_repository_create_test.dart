@@ -1160,7 +1160,6 @@ void main() {
       final first = await replaced('First', old);
       await refuse(first);
       await repo.discardQueuedOp(first.syncQueueId);
-      expect(await moves(), isEmpty);
       expect(repo.reconciledEventId(old.event.id), isNull);
 
       await replaced('Second', old);
@@ -1177,11 +1176,73 @@ void main() {
         deleted: true,
         completedSyncQueueId: first.syncQueueId,
       );
-      expect(await moves(), isEmpty);
       expect(repo.reconciledEventId(old.event.id), isNull);
 
       await replaced('Second', old);
 
+      expect(await titles(), ['Second']);
+    });
+
+    // Three tabs: a form on the refused create, a form on its refused
+    // replacement, and the list that discards the replacement.
+    test('two forms open on one event make one between them, though it was '
+        'discarded', () async {
+      for (final laterFirst in [true, false]) {
+        final old = await parked();
+        final first = await replaced('First', old);
+        await refuse(first);
+        await repo.discardQueuedOp(first.syncQueueId);
+        final (one, other) = laterFirst ? (first, old) : (old, first);
+
+        final made = await replaced('Second', one);
+
+        expect(
+          await replaceWith('Third', other, by: repoFor(_kUserA)),
+          stands(made.event.id, synced: false),
+          reason: 'laterFirst: $laterFirst',
+        );
+        expect(await titles(), ['Second'], reason: 'laterFirst: $laterFirst');
+        await refuse(made);
+        await repo.discardQueuedOp(made.syncQueueId);
+      }
+    });
+
+    test('nor though it was discarded twice', () async {
+      final old = await parked();
+      final first = await replaced('First', old);
+      await refuse(first);
+      await repo.discardQueuedOp(first.syncQueueId);
+      final second = await replaced('Second', first);
+      await refuse(second);
+      await repo.discardQueuedOp(second.syncQueueId);
+
+      final made = await replaced('Third', old);
+
+      for (final other in [first, second]) {
+        expect(
+          await replaceWith('Fourth', other, by: repoFor(_kUserA)),
+          stands(made.event.id, synced: false),
+        );
+      }
+      expect(await titles(), ['Third']);
+    });
+
+    test('nor though the server deleted it', () async {
+      final old = await parked();
+      final first = await replaced('First', old);
+      await repo.reconcileCreatedEvent(
+        serverCopy(),
+        localId: first.event.id,
+        deleted: true,
+        completedSyncQueueId: first.syncQueueId,
+      );
+
+      final made = await replaced('Second', first);
+
+      expect(
+        await replaceWith('Third', old, by: repoFor(_kUserA)),
+        stands(made.event.id, synced: false),
+      );
       expect(await titles(), ['Second']);
     });
 

@@ -129,7 +129,7 @@ class EventRepositoryImpl with WatchDisposal implements EventRepository {
   /// Local id to the server's, for every move this repository has recorded
   /// or read from `event_moves` ([reconciledEventId]). A move to the server's
   /// id is never undone. One to the event that replaced a stuck create goes
-  /// with that event ([_forgetMovesTo]).
+  /// with that event ([_endMovesTo]).
   final Map<String, String> _moves = {};
 
   /// Orders the server copies this repository writes (#589). In memory and
@@ -1201,8 +1201,7 @@ class EventRepositoryImpl with WatchDisposal implements EventRepository {
   ///
   /// Reads the moves from their table, as [_hasMoved] does. The last id they
   /// lead to is the server's where nothing is cached under it, as after a
-  /// purge: [_forgetMovesTo] takes away the ones that led to a create
-  /// discarded since.
+  /// purge: [_movedTo] doesn't follow one to a create discarded since.
   Future<EventCreateStands?> _standingCreate(String localId) async {
     var id = localId;
     while (true) {
@@ -1212,9 +1211,9 @@ class EventRepositoryImpl with WatchDisposal implements EventRepository {
           synced: !snapshot.event.isLocalOnly,
         );
       }
-      final move = await _moveOf(id);
-      if (move == null) break;
-      id = move.serverId;
+      final to = await _movedTo(id);
+      if (to == null) break;
+      id = to;
     }
     return id == localId ? null : EventCreateStands(eventId: id, synced: true);
   }
@@ -1222,9 +1221,15 @@ class EventRepositoryImpl with WatchDisposal implements EventRepository {
   /// Records that the event [by] took the place of the local event [localId],
   /// and of any that [localId] had itself taken the place of. Run inside the
   /// transaction that writes [by].
+  ///
+  /// Where [localId]'s own replacement is gone ([_endMovesTo]), [by] takes the
+  /// place of that one too, and of every other event it stood for. A form
+  /// still open on any of them then finds [by], whichever is sent first.
   Future<void> _recordReplacement(String localId, {required String by}) async {
     final moves = _db.eventMovesTable;
-    await (_db.update(moves)..where((t) => t.serverId.equals(localId))).write(
+    final to = (await _moveOf(localId))?.serverId;
+    final last = to != null && await _isEnded(to) ? to : localId;
+    await (_db.update(moves)..where((t) => t.serverId.equals(last))).write(
       EventMovesTableCompanion(serverId: Value(by)),
     );
     await _db
@@ -1234,11 +1239,41 @@ class EventRepositoryImpl with WatchDisposal implements EventRepository {
         );
   }
 
-  /// Deletes the moves that lead to the local event [localId], which is gone
-  /// with nothing in its place. Run inside the transaction that deletes it.
-  Future<void> _forgetMovesTo(String localId) => (_db.delete(
-    _db.eventMovesTable,
-  )..where((t) => t.serverId.equals(localId))).go();
+  /// Records that the local event [localId], which others moved to, is gone
+  /// with nothing in its place: a move to itself. Run inside the transaction
+  /// that deletes it.
+  ///
+  /// The moves that led to it stay, though nothing follows them now
+  /// ([_movedTo]), so [_recordReplacement] still finds which events were
+  /// versions of one another. Where nothing led to it, there is nothing to
+  /// keep, and nothing is written.
+  Future<void> _endMovesTo(String localId) async {
+    final moves = _db.eventMovesTable;
+    final led =
+        await (_db.select(moves)
+              ..where((t) => t.serverId.equals(localId))
+              ..limit(1))
+            .getSingleOrNull();
+    if (led == null) return;
+
+    await _db
+        .into(moves)
+        .insertOnConflictUpdate(
+          EventMovesTableCompanion.insert(localId: localId, serverId: localId),
+        );
+  }
+
+  /// Whether [_endMovesTo] recorded that the event [localId] is gone.
+  Future<bool> _isEnded(String localId) async =>
+      (await _moveOf(localId))?.serverId == localId;
+
+  /// Where `event_moves` says the event [localId] went, or null where it
+  /// hasn't moved, or where what took its place is gone. Run inside the
+  /// caller's transaction.
+  Future<String?> _movedTo(String localId) async {
+    final to = (await _moveOf(localId))?.serverId;
+    return to == null || await _isEnded(to) ? null : to;
+  }
 
   /// Writes the event [draft] describes, titled [title], and queues its op:
   /// what [create] does with a draft it has checked.
@@ -1510,14 +1545,14 @@ class EventRepositoryImpl with WatchDisposal implements EventRepository {
   /// that writes the server's copy, so no reader finds one without the other,
   /// in this tab or another. The caller records the move in [_moves] once it
   /// has committed. A later close onto another server id replaces the move.
-  /// Where the server deleted the event, the moves that led to it go too.
+  /// Where the server deleted the event, the moves that led to it end too.
   Future<void> _closeCreate({
     required String localId,
     required String? serverId,
     String? completedSyncQueueId,
   }) async {
     await _deleteLocalOnly(localId);
-    if (serverId == null) await _forgetMovesTo(localId);
+    if (serverId == null) await _endMovesTo(localId);
     if (serverId != null && serverId != localId) {
       await _db
           .into(_db.eventMovesTable)
@@ -1542,7 +1577,7 @@ class EventRepositoryImpl with WatchDisposal implements EventRepository {
     final discarded = await _db.transaction(() async {
       final discarded = await _discardStuckCreate(syncQueueId);
       if (discarded?.localId case final localId?) {
-        await _forgetMovesTo(localId);
+        await _endMovesTo(localId);
       }
       return discarded;
     });
@@ -2588,21 +2623,23 @@ class EventRepositoryImpl with WatchDisposal implements EventRepository {
   /// reconcile committing between the two would deliver the local event gone
   /// with no move known, and the detail would show it not found.
   ///
-  /// The one row, by its key, not the table, which gains a row for every
-  /// event created on this device and is read on every emission of every
-  /// open detail. A server id never moves again, so no other row is needed.
+  /// The one row, by its key, and the row of the id it leads to, not the
+  /// table, which gains a row for every event created on this device and is
+  /// read on every emission of every open detail.
   ///
-  /// The row goes when the event that replaced [localId] is discarded, which
-  /// may be another repository's doing, so a missing one is taken in too.
+  /// The move ends when the event that replaced [localId] is discarded, which
+  /// may be another repository's doing, so its having none is taken in too.
   Future<void> _readMove(String localId) async {
-    final move = await _moveOf(localId);
-    if (move == null) {
+    final to = await _movedTo(localId);
+    if (to == null) {
       _moves.remove(localId);
     } else {
-      _moves[localId] = move.serverId;
+      _moves[localId] = to;
     }
   }
 
+  /// The row of the event [localId] as it stands, an ended one included. To
+  /// follow it, ask [_movedTo].
   Future<EventMovesTableData?> _moveOf(String localId) => (_db.select(
     _db.eventMovesTable,
   )..where((t) => t.localId.equals(localId))).getSingleOrNull();
