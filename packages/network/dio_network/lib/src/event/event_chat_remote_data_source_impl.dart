@@ -160,6 +160,24 @@ class EventChatRemoteDataSourceImpl implements EventChatRemoteDataSource {
   }
 
   @override
+  Future<ChatStanding> markRead(String eventId, int sequence) {
+    checkPathId(eventId, name: 'eventId');
+    if (sequence < 1) {
+      throw ArgumentError.value(sequence, 'sequence', 'must be at least 1');
+    }
+    return sendForParsed(
+      () => _dio.put<String>(
+        '${_chat(eventId)}/read-position',
+        options: _plainBody,
+        data: {'sequence': sequence},
+      ),
+      action: 'Event chat read position',
+      family: _failures,
+      map: (body) => mapChatStanding(body['chat']),
+    );
+  }
+
+  @override
   Future<List<ChatMute>> fetchMutes(String eventId) {
     checkPathId(eventId, name: 'eventId');
     return sendForParsed(

@@ -3916,6 +3916,63 @@ void main() {
       expect(page.items[1].attendance, isNull);
     });
 
+    test("reads the chat's standing, on a list row and a detail", () async {
+      final chat = {'lastReadSequence': 4, 'unreadCount': 2};
+      const standing = ChatStanding(lastReadSequence: 4, unreadCount: 2);
+
+      final list = answering(
+        _listBody([
+          _eventRow()..['attendance'] = (attendance()..['chat'] = chat),
+        ]),
+      );
+      expect(
+        (await list.fetchEvents()).items.single.attendance!.chat,
+        standing,
+      );
+
+      final detail = answering(
+        _detailBody(
+          _eventRow(attendees: [])
+            ..['attendance'] = (attendance()..['chat'] = chat),
+        ),
+      );
+      expect((await detail.fetchEvent('ev_1')).attendance!.chat, standing);
+    });
+
+    test('a null or missing chat reads as no standing', () async {
+      final remote = answering(
+        _listBody([
+          _eventRow()..['attendance'] = (attendance()..['chat'] = null),
+          _eventRow(id: 'ev_2')..['attendance'] = attendance(),
+        ]),
+      );
+
+      final page = await remote.fetchEvents();
+
+      expect(page.items[0].attendance!.chat, isNull);
+      expect(page.items[1].attendance!.chat, isNull);
+    });
+
+    test('a chat that is not a standing is a contract breach', () async {
+      final bad = attendance()..['chat'] = 'x';
+
+      final list = answering(_listBody([_eventRow()..['attendance'] = bad]));
+      await expectLater(
+        list.fetchEvents(),
+        throwsA(isA<EventRemotePermanentException>()),
+        reason: 'on the list',
+      );
+
+      final detail = answering(
+        _detailBody(_eventRow(attendees: [])..['attendance'] = bad),
+      );
+      await expectLater(
+        detail.fetchEvent('ev_1'),
+        throwsA(isA<EventRemotePermanentException>()),
+        reason: 'on the detail',
+      );
+    });
+
     test(
       'a null role reads as null, and an unknown status as unknown',
       () async {

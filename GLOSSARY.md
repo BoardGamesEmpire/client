@@ -353,6 +353,17 @@ until a time or until a host lifts it. On screen it is "mute", and those under o
 "Muted people".
 _Avoid_: mute on its own
 
+**Read position**:
+How far one attendee has read in an event chat, as the number of the last message that
+counts as read for them. It starts at the latest message when they join or are added
+back. It is private: only that attendee is ever shown it. It never moves back.
+_Avoid_: read receipt (that would show others who has read a message, and event chat has
+none), last seen
+
+**Unread count**:
+How many messages in an event chat are past an attendee's read position, deleted ones
+and their own left out.
+
 ### Live topics
 
 **Live topic**:

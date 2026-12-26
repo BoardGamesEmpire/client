@@ -13,6 +13,38 @@ Map<String, Object?> _message(Map<String, Object?> fields) => {
 };
 
 void main() {
+  group('mapChatStanding', () {
+    test('reads the read position and the unread count', () {
+      expect(
+        mapChatStanding({'lastReadSequence': 4, 'unreadCount': 2}),
+        const ChatStanding(lastReadSequence: 4, unreadCount: 2),
+      );
+    });
+
+    test('refuses a missing or non-integer field, naming it', () {
+      for (final (standing, field) in <(Object?, String)>[
+        ({'unreadCount': 2}, 'lastReadSequence'),
+        ({'lastReadSequence': '4', 'unreadCount': 2}, 'lastReadSequence'),
+        ({'lastReadSequence': 4}, 'unreadCount'),
+        ({'lastReadSequence': 4, 'unreadCount': 2.5}, 'unreadCount'),
+        ('x', 'chat'),
+        (null, 'chat'),
+      ]) {
+        expect(
+          () => mapChatStanding(standing),
+          throwsA(
+            isA<FormatException>().having(
+              (e) => e.message,
+              'message',
+              contains('"$field"'),
+            ),
+          ),
+          reason: '$standing',
+        );
+      }
+    });
+  });
+
   group("mapChatMessage reads a message's reactions", () {
     test("in the server's order", () {
       final message = mapChatMessage(

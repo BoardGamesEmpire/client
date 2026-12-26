@@ -3,6 +3,7 @@ import 'package:dio_network/src/network/non_empty_string.dart';
 import 'package:dio_network/src/network/remote_failure.dart';
 import 'package:dio_network/src/network/user_projection.dart';
 import 'package:models/domain.dart';
+import 'package:network_interface/network_interface.dart';
 
 // ── Mapping ─────────────────────────────────────────────────────────
 //
@@ -436,7 +437,8 @@ EventAttendee mapAttendee(Map<String, dynamic> json) {
 }
 
 /// Reads the caller's own answer off a list or detail row, `{ attendeeId,
-/// status, role, rsvpDate }`.
+/// status, role, rsvpDate, chat }`. `chat` is null or missing where the caller
+/// can't read the chat, or the server is older (#1439).
 ///
 /// Null, or a missing key, is a caller with no attendee row, and so is every
 /// browse row. `role` here is the role's name, a string, not the roster's
@@ -461,6 +463,10 @@ EventAttendance? _mapAttendance(Object? raw) {
     status: EventParticipationStatus.fromWire(raw['status'] as String),
     role: role == null ? null : EventRole.fromWire(role as String),
     rsvpDate: dateOrNull(raw['rsvpDate']),
+    chat: switch (raw['chat']) {
+      null => null,
+      final chat => mapChatStanding(chat),
+    },
   );
 }
 

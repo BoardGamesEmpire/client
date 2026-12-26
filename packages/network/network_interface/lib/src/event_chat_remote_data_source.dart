@@ -6,8 +6,9 @@ import 'package:network_interface/src/remote_failure.dart';
 /// page was read in.
 typedef ChatPage = ({List<ChatMessage> messages, bool hasMore});
 
-/// Remote data source for one event chat's messages, and the host mutes in it
-/// (#1128). Online-only: nothing here is stored on the device.
+/// Remote data source for one event chat's messages, how far the user has read
+/// them, and the host mutes in it (#1128). Online-only: nothing here stores
+/// anything on the device.
 ///
 /// Implementations run over a **per-server** authenticated transport.
 ///
@@ -23,6 +24,7 @@ typedef ChatPage = ({List<ChatMessage> messages, bool hasMore});
 /// | [delete] | `DELETE /api/events/:eventId/chat/messages/:messageId` | `{ message, chatMessage }` |
 /// | [react] | `PUT /api/events/:eventId/chat/messages/:messageId/reactions/:emoji` | `{ message, chatMessage }` |
 /// | [unreact] | `DELETE /api/events/:eventId/chat/messages/:messageId/reactions/:emoji` | `{ message, chatMessage }` |
+/// | [markRead] | `PUT /api/events/:eventId/chat/read-position` | `{ message, chat: { lastReadSequence, unreadCount } }` |
 /// | [fetchMutes] | `GET /api/events/:eventId/chat/mutes` | `{ mutes }` |
 /// | [mute] | `PUT /api/events/:eventId/chat/mutes/:attendeeId` | `{ message, mute }` |
 /// | [unmute] | `DELETE /api/events/:eventId/chat/mutes/:attendeeId` | `{ message }` |
@@ -96,6 +98,12 @@ abstract interface class EventChatRemoteDataSource {
   /// Takes back the caller's own reaction with [emoji], and answers the
   /// message. One that isn't there is no failure, so a repeat is safe.
   Future<ChatMessage> unreact(String eventId, String messageId, String emoji);
+
+  /// Marks the chat read up to [sequence], the highest the user has seen, and
+  /// answers where they then stand (#1439). The read position never moves
+  /// back, so a repeat or a late request is safe. The server allows 60 a minute
+  /// for each user.
+  Future<ChatStanding> markRead(String eventId, int sequence);
 
   /// The host mutes that hold now, newest first. Like [mute] and [unmute],
   /// only for someone who moderates the chat.
