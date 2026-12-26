@@ -4955,6 +4955,10 @@
   "@eventsChatStart": {
     "description": "Line above the first message of an event's chat, once every earlier one is shown."
   },
+  "eventsChatNewDivider": "New messages",
+  "@eventsChatNewDivider": {
+    "description": "Line across an event's chat, above the first message the reader had not read when they opened it."
+  },
   "eventsChatOlder": "Show earlier messages",
   "@eventsChatOlder": {
     "description": "Button above the messages of an event's chat that reads the ones before them."

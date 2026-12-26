@@ -601,6 +601,15 @@ class EventChatBloc extends Bloc<EventChatEvent, EventChatState> {
       ? state.timeline.firstGapAfter(_view.readThrough)
       : null;
 
+  /// The sequence up to which a reader at the newest message has all the
+  /// server serves them (#1439): the newest held, or the last before a message
+  /// still to be read. Null until the history has been read.
+  ///
+  /// A message the server withholds is a hole that never fills, so it stops
+  /// counting once it has been asked for.
+  int? get readableThrough =>
+      state.timeline.hasRead ? _gap ?? state.timeline.newest : null;
+
   /// Has the messages that are missing read, unless they come by themselves.
   void _watchGap() {
     // After a failed read the reader is offered a retry, which reads them.
