@@ -115,6 +115,7 @@ class GameCollectionListBloc
     this._onRetry,
     BgeLogger? logger,
   }) : _logger = logger ?? BgeLogger('bge.collection.list'),
+       _hydrates = hydration != null,
        super(const GameCollectionListLoading()) {
     on<GameCollectionListCacheUpdated>(_onCacheUpdated);
     on<GameCollectionListCacheFailed>(_onCacheFailed);
@@ -152,6 +153,9 @@ class GameCollectionListBloc
   }
 
   final BgeLogger _logger;
+
+  /// Whether there is a hydrate to wait for, as against none.
+  final bool _hydrates;
 
   /// Runs one hydrate pass, or null where this composition has none.
   final Future<void> Function()? _onRetry;
@@ -332,6 +336,7 @@ class GameCollectionListBloc
             // this device, or one fails in this session, a base game may yet
             // land (#810).
             complete: !firstPass,
+            countable: !_hydrates || hydration.everConfirmed,
           ),
         );
     }

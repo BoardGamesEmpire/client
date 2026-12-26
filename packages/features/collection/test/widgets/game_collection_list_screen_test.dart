@@ -469,6 +469,25 @@ void main() {
       expect(textOf(tester, filtered), 'Showing 1 of 3');
     });
 
+    testWidgets('shows no total after a first sync that failed, until one '
+        'completes', (tester) async {
+      await tester.pumpWidget(harness());
+      status.started();
+      items.add(owned());
+      await tester.pump();
+      status.finished(CollectionHydrateOutcome.failed);
+      await tester.pumpAndSettle();
+
+      // Part of the collection may be all there is.
+      expect(find.text('Azul'), findsOneWidget);
+      expect(totals, findsNothing);
+
+      status.finished(CollectionHydrateOutcome.complete);
+      await tester.pumpAndSettle();
+
+      expect(textOf(tester, totals), '2 games, 1 expansion');
+    });
+
     testWidgets('shows no total for an empty collection', (tester) async {
       await show(tester, const []);
 

@@ -291,7 +291,7 @@ class CollectionListControlsState extends State<CollectionListControls> {
         // The whole collection, whatever the filters (#1210), and nothing
         // until it is all here to count. Not a live region: a filter leaves
         // it as it is.
-        if (state case GameCollectionListReady(:final all, complete: true)
+        if (state case GameCollectionListReady(:final all, countable: true)
             when all.isNotEmpty)
           Padding(
             key: const ValueKey(GameCollectionListScreen.countKey),
