@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:events/l10n/events_localizations.dart';
 import 'package:events/src/overview/event_groups.dart';
 import 'package:events/src/widgets/event_labels.dart';
+import 'package:events/src/widgets/event_unread_line.dart';
 import 'package:flutter/material.dart';
 import 'package:ui/ui.dart';
 import 'package:ui_tokens/ui_tokens.dart';
@@ -125,6 +126,10 @@ class EventCard extends StatelessWidget {
                         ),
                         style: secondary,
                       ),
+                    ],
+                    if (row.unread > 0) ...[
+                      const BgeGap.xs(),
+                      EventUnreadLine(count: row.unread),
                     ],
                     if (syncState != null) ...[
                       const BgeGap.xs(),

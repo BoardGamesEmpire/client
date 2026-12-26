@@ -167,6 +167,7 @@ EventDetail _detail({
   List<EventAttendee>? attendees,
   EventAttendee? attendance,
   EventPolicy? policy,
+  ChatStanding? chat,
 }) => EventDetail(
   snapshot: EventSnapshot(
     event: event ?? _event(),
@@ -175,6 +176,7 @@ EventDetail _detail({
     policy: policy,
   ),
   attendance: attendance,
+  chat: chat,
 );
 
 /// An account holder on the roster.
@@ -491,6 +493,58 @@ void main() {
 
     expect(find.byKey(EventDetailScreen.loadingKey), findsOneWidget);
     expect(find.bySemanticsLabel('Loading this event'), findsOneWidget);
+  });
+
+  group('unread chat messages (#1439)', () {
+    EventDetail unread(int? count) => _detail(
+      attendance: _attending(null),
+      chat: count == null
+          ? null
+          : ChatStanding(lastReadSequence: 5, unreadCount: count),
+    );
+
+    Finder label(String words) => find.descendant(
+      of: find.byKey(EventDetailScreen.chatKey),
+      matching: find.text(words),
+    );
+
+    Future<void> shown(WidgetTester tester, int? count) async {
+      cache.add(unread(count));
+      await settle(tester);
+    }
+
+    testWidgets('are counted on the Chat button', (tester) async {
+      await tester.pumpWidget(harness(onOpenChat: (_) {}));
+
+      await shown(tester, 3);
+      expect(label('Open the chat, 3 unread'), findsOneWidget);
+      await shown(tester, 1);
+      expect(label('Open the chat, 1 unread'), findsOneWidget);
+      await shown(tester, 0);
+      expect(label('Open the chat'), findsOneWidget);
+      await shown(tester, 2);
+      await shown(tester, null);
+      expect(label('Open the chat'), findsOneWidget);
+    });
+
+    testWidgets('a focused Chat button keeps its focus as the count changes', (
+      tester,
+    ) async {
+      await tester.pumpWidget(harness(onOpenChat: (_) {}));
+      await shown(tester, 3);
+      final node = Focus.of(tester.element(label('Open the chat, 3 unread')))
+        ..requestFocus();
+      await tester.pump();
+      expect(FocusManager.instance.primaryFocus, same(node));
+
+      await shown(tester, 0);
+
+      expect(FocusManager.instance.primaryFocus, same(node));
+      expect(
+        Focus.of(tester.element(label('Open the chat'))),
+        same(node),
+      );
+    });
   });
 
   group('the header', () {
@@ -11206,6 +11260,10 @@ void main() {
         _member('att-5', displayName: 'Di', status: notGoing),
       ],
       attendance: viewer,
+      // The Chat button at its longest (#1439).
+      chat: viewer == null
+          ? null
+          : const ChatStanding(lastReadSequence: 5, unreadCount: 128),
     );
 
     // The host has the most controls. A guest answers the invitation and

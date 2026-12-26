@@ -17,6 +17,20 @@ void main() {
     return [...groups.upcoming, ...groups.planning, ...groups.past].single;
   }
 
+  test("a row carries its chat's unread count, none without a standing "
+      '(#1439)', () {
+    final groups = groupEvents([
+      item('e-1', attendance: unreadAttendance(3)),
+      item('e-2'),
+      item(
+        'e-3',
+        attendance: listAttendance(EventParticipationStatus.attending),
+      ),
+    ], now: now);
+
+    expect(groups.planning.map((row) => row.unread), [3, 0, 0]);
+  });
+
   group('a confirmed date', () {
     test('not yet ended is upcoming, showing the soonest', () {
       final row = only([

@@ -22,6 +22,7 @@ final class EventRow extends Equatable {
     this.venue,
     this.householdName,
     this.rsvp,
+    this.unread = 0,
   });
 
   final Event event;
@@ -60,6 +61,10 @@ final class EventRow extends Equatable {
   /// this client can't read.
   final EventParticipationStatus? rsvp;
 
+  /// How many of its chat's messages the user hasn't read (#1439): zero too
+  /// where they can't read the chat, and where nothing says.
+  final int unread;
+
   @override
   List<Object?> get props => [
     event,
@@ -70,6 +75,7 @@ final class EventRow extends Equatable {
     venue,
     householdName,
     rsvp,
+    unread,
   ];
 }
 
@@ -171,6 +177,7 @@ EventGroups groupEvents(
         null || EventParticipationStatus.unknown => null,
         final status => status,
       },
+      unread: item.attendance?.chat?.unreadCount ?? 0,
     );
 
     final dates = _datesOf(item, now: now);

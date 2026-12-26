@@ -115,6 +115,24 @@ void main() {
     expect(find.byKey(EventOverviewScreen.rowKey('e-plan')), findsNothing);
   });
 
+  testWidgets('a row says how many chat messages are unread, as the cache '
+      'has it (#1439)', (tester) async {
+    EventListItem unread(int count) => item(
+      'e-past-0',
+      occurrences: [confirmed('o', DateTime.utc(2026, 10, 20, 19))],
+      attendance: unreadAttendance(count),
+    );
+    await pumpGroup(tester, EventGroup.past);
+    items.add([unread(2)]);
+    await tester.pumpAndSettle();
+    expect(find.text('2 unread messages'), findsOneWidget);
+
+    items.add([unread(0)]);
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('unread'), findsNothing);
+  });
+
   testWidgets('lists every row of its group', (tester) async {
     // No cap: the overview shows five, and this page the rest.
     await pumpGroup(tester, EventGroup.past);
@@ -319,9 +337,17 @@ void main() {
       'ready',
       pump: showing(EventGroup.past),
       arrange: (tester) async {
-        await feed(tester, past(12));
+        await feed(tester, [
+          item(
+            'e-past-0',
+            occurrences: [confirmed('o', DateTime.utc(2026, 10, 20, 19))],
+            attendance: unreadAttendance(3),
+          ),
+          ...past(12).skip(1),
+        ]);
         await tester.pumpAndSettle();
         expect(find.byKey(EventOverviewScreen.rowKey('e-past-0')), findsOne);
+        expect(find.text('3 unread messages'), findsOne);
       },
     );
 

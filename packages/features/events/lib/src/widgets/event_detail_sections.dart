@@ -42,6 +42,7 @@ class EventDetailHeader extends StatelessWidget {
     this.householdName,
     this.role,
     this.onOpenChat,
+    this.unread = 0,
     super.key,
   });
 
@@ -61,6 +62,10 @@ class EventDetailHeader extends StatelessWidget {
 
   /// Opens the event's chat (#1128), or null where the viewer has none.
   final VoidCallback? onOpenChat;
+
+  /// How many of the chat's messages the viewer hasn't read (#1439), which
+  /// the button that opens it says.
+  final int unread;
 
   @override
   Widget build(BuildContext context) {
@@ -158,7 +163,11 @@ class EventDetailHeader extends StatelessWidget {
               key: EventDetailScreen.chatKey,
               onPressed: onOpenChat,
               icon: const Icon(Icons.forum_outlined),
-              label: Text(l10n.eventsChatOpen),
+              label: Text(
+                unread > 0
+                    ? l10n.eventsChatOpenUnread(unread)
+                    : l10n.eventsChatOpen,
+              ),
             ),
           ),
       ],

@@ -249,6 +249,23 @@ void main() {
     );
   });
 
+  testWidgets('a row says how many chat messages are unread, as the cache '
+      'has it (#1439)', (tester) async {
+    EventListItem unread(int count) => item(
+      'e-1',
+      householdId: 'h-1',
+      occurrences: [confirmed('o-1', DateTime.utc(2026, 10, 25, 19))],
+      attendance: unreadAttendance(count),
+    );
+    await show(tester, [unread(2)]);
+    expect(find.text('2 unread messages'), findsOneWidget);
+
+    items.add([unread(0)]);
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('unread'), findsNothing);
+  });
+
   group('a cancelled event', () {
     // The household's list never sends one (#503). A cached one, as one the
     // user has just cancelled, waits for a pass to purge it.
@@ -678,10 +695,7 @@ void main() {
         title: 'Game night e-1',
         householdId: 'h-1',
         occurrences: [confirmed('o-e-1', DateTime.utc(2026, 10, 25, 19))],
-        attendance: const EventAttendance(
-          attendeeId: 'att-me',
-          status: EventParticipationStatus.attending,
-        ),
+        attendance: unreadAttendance(3),
       ),
       upcoming('e-2', 27, title: 'A long evening of cooperative games'),
       upcoming('e-3', 30),

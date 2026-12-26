@@ -2,6 +2,7 @@ import 'package:bge_test_support/widgets.dart';
 import 'package:events/events.dart';
 import 'package:events/l10n/events_localizations.dart';
 import 'package:events/src/widgets/event_card.dart';
+import 'package:events/src/widgets/event_unread_line.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -301,6 +302,43 @@ void main() {
         tester.getRect(find.byType(EventCard)).bottom,
         greaterThan(titleRect.bottom),
       );
+    });
+  });
+
+  group('unread chat messages (#1439)', () {
+    EventRow unread(int count) => EventRow(
+      event: item('e-1').event,
+      group: EventGroup.planning,
+      unread: count,
+    );
+
+    for (final (count, words) in [
+      (3, '3 unread messages'),
+      (1, '1 unread message'),
+    ]) {
+      testWidgets("are said once, in the card's one node: $words", (
+        tester,
+      ) async {
+        final handle = tester.ensureSemantics();
+        await pumpCard(tester, unread(count));
+
+        expect(inCard(find.text(words)), findsOneWidget);
+        final label = tester
+            .getSemantics(find.byType(EventCard))
+            .getSemanticsData()
+            .label;
+        expect(words.allMatches(label), hasLength(1));
+        expect(label, contains('Game night'));
+        expect(find.semantics.byLabel(RegExp('unread')), findsOne);
+        handle.dispose();
+      });
+    }
+
+    testWidgets('with none, nothing is said of them', (tester) async {
+      await pumpCard(tester, unread(0));
+
+      expect(find.byType(EventUnreadLine), findsNothing);
+      expect(find.textContaining('unread'), findsNothing);
     });
   });
 

@@ -1,6 +1,7 @@
 import 'package:bge_test_support/widgets.dart';
 import 'package:events/events.dart';
 import 'package:events/l10n/events_localizations.dart';
+import 'package:events/src/widgets/event_unread_line.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -69,6 +70,60 @@ void main() {
 
   String semanticsLabel(WidgetTester tester) =>
       tester.getSemantics(find.byKey(EventOverviewScreen.rowKey('e-1'))).label;
+
+  group('unread chat messages (#1439)', () {
+    EventRow unread(int count, {bool dirty = false}) => EventRow(
+      event: item('e-1').event.copyWith(isDirty: dirty),
+      group: EventGroup.planning,
+      unread: count,
+    );
+
+    for (final (count, words) in [
+      (3, '3 unread messages'),
+      (1, '1 unread message'),
+    ]) {
+      testWidgets("are said once, in the row's one node: $words", (
+        tester,
+      ) async {
+        final handle = tester.ensureSemantics();
+        await pumpRow(tester, unread(count));
+
+        expect(find.text(words), findsOneWidget);
+        expect(find.semantics.byLabel(RegExp('unread')), findsOne);
+        expect(words.allMatches(semanticsLabel(tester)), hasLength(1));
+        expect(semanticsLabel(tester), contains('Game night'));
+        handle.dispose();
+      });
+    }
+
+    testWidgets('with none, nothing is said of them', (tester) async {
+      await pumpRow(tester, unread(0));
+
+      expect(find.byType(EventUnreadLine), findsNothing);
+      expect(find.textContaining('unread'), findsNothing);
+    });
+
+    testWidgets('sit above the sync badge', (tester) async {
+      await pumpRow(tester, unread(3, dirty: true));
+
+      expect(
+        tester.getBottomLeft(find.byType(EventUnreadLine)).dy,
+        lessThanOrEqualTo(tester.getTopLeft(find.byType(BgeSyncBadge)).dy),
+      );
+    });
+
+    testWidgets('wrap at 320dp and 2.0 text', (tester) async {
+      useViewSize(tester, const Size(320, 640));
+      await pumpRow(
+        tester,
+        unread(128),
+        textScaler: const TextScaler.linear(2),
+      );
+
+      expect(find.text('128 unread messages'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  });
 
   group('sync state (#47)', () {
     EventRow synced({bool localOnly = false, bool dirty = false}) => EventRow(
