@@ -71,7 +71,8 @@ class UserProfileScreen extends StatelessWidget {
     this.seed,
     this.sections = const [],
     super.key,
-  }) : onEdit = null,
+  }) : own = false,
+       onEdit = null,
        edited = null;
 
   /// The user's own profile, which [userId] names to the sections.
@@ -79,12 +80,12 @@ class UserProfileScreen extends StatelessWidget {
     required this.remote,
     required this.userId,
     required this.onOpenLink,
-    required VoidCallback this.onEdit,
+    required this.onEdit,
     this.edited,
     this.seed,
     this.sections = const [],
     super.key,
-  });
+  }) : own = true;
 
   /// Key on the header: the avatar, the name and the lines under it.
   static const Key headerKey = Key('user_profile.header');
@@ -129,7 +130,11 @@ class UserProfileScreen extends StatelessWidget {
   /// What draws under the profile part. The ids are unique.
   final List<ProfileSection> sections;
 
-  /// Opens the form that edits the profile. Null on another person's page.
+  /// Whether this is the user's own page, as [UserProfileScreen.own] makes it.
+  final bool own;
+
+  /// Opens the form that edits the profile. Null offers no *Edit*: on another
+  /// person's page, and on the user's own while there is no form to open.
   final VoidCallback? onEdit;
 
   /// Says that a save of the user's own profile has ended, on the form.
@@ -142,11 +147,11 @@ class UserProfileScreen extends StatelessWidget {
     key: ValueKey<(UserProfileRemoteDataSource, String, bool)>((
       remote,
       userId,
-      onEdit != null,
+      own,
     )),
     create: (_) {
       final cubit = UserProfileCubit(
-        read: onEdit == null ? () => remote.fetchById(userId) : remote.fetchOwn,
+        read: own ? remote.fetchOwn : () => remote.fetchById(userId),
       );
       unawaited(cubit.load());
       return cubit;
@@ -156,6 +161,7 @@ class UserProfileScreen extends StatelessWidget {
       seed: seed,
       onOpenLink: onOpenLink,
       sections: sections,
+      own: own,
       onEdit: onEdit,
       edited: edited,
     ),
@@ -168,6 +174,7 @@ class _View extends StatefulWidget {
     required this.seed,
     required this.onOpenLink,
     required this.sections,
+    required this.own,
     required this.onEdit,
     required this.edited,
   });
@@ -176,10 +183,9 @@ class _View extends StatefulWidget {
   final UserProfileSeed? seed;
   final void Function(Uri uri) onOpenLink;
   final List<ProfileSection> sections;
+  final bool own;
   final VoidCallback? onEdit;
   final Stream<void>? edited;
-
-  bool get own => onEdit != null;
 
   @override
   State<_View> createState() => _ViewState();

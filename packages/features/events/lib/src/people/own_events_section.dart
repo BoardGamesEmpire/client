@@ -33,7 +33,10 @@ import 'package:ui_tokens/ui_tokens.dart';
 ///   upcoming events and no pass has landed to say there are none.
 /// - **The rows**, as they land, with no number beside them during a first
 ///   fill. When a pass failed before any had landed, a banner over them says
-///   they may be out of date, with the failed read's retry.
+///   they may be out of date, with the failed read's retry. They are counted
+///   under it: nothing here remembers an earlier session's pass (#771), so an
+///   offline start over a full cache reads the same as a first fill that
+///   failed part way, and is far the likelier.
 /// - **"Nothing to show"** once a pass has confirmed there are none.
 /// - **The failed read**, with a retry where a pass can run, when the cache
 ///   couldn't be read, or when a pass failed before any had landed and there

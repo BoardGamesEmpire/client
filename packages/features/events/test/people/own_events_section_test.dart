@@ -398,6 +398,23 @@ void main() {
     );
   });
 
+  testWidgets("started offline over an earlier session's events, it still says "
+      'how many are set to Private, as it may be out of date', (tester) async {
+    await tester.pumpWidget(section());
+    final items = [
+      mine('a', day(25), reach: Reach.private),
+      mine('b', day(26)),
+    ];
+
+    await answer(tester, status: _running, items: items);
+    expect(find.byKey(OwnEventsSection.privateKey), findsNothing);
+
+    // No pass has landed this session, and nothing says one did before.
+    await answer(tester, status: _failedFirst);
+    expect(find.byType(BgeRefreshBanner), findsOneWidget);
+    expect(privateLine(tester), '1 event set to Private');
+  });
+
   testWidgets('Try again runs the pass and reads the cache again, stays in '
       'place while it runs, and leaves focus on the heading', (tester) async {
     final pass = Completer<void>();

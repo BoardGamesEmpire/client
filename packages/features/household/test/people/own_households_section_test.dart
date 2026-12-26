@@ -248,6 +248,25 @@ void main() {
     expect(find.text(copy), findsNothing);
   });
 
+  testWidgets("started offline over an earlier session's households, it still "
+      'says how many are set to Members only, as it may be out of date', (
+    tester,
+  ) async {
+    await tester.pumpWidget(section());
+    final households = [
+      _household('a', reach: Reach.private),
+      _household('b'),
+    ];
+
+    await answer(tester, status: _running, households: households);
+    expect(find.byKey(OwnHouseholdsSection.privateKey), findsNothing);
+
+    // No pass has landed this session, and nothing says one did before.
+    await answer(tester, status: _failedFirst);
+    expect(find.byType(BgeInlineBanner), findsOneWidget);
+    expect(privateLine(tester), '1 household set to Members only');
+  });
+
   testWidgets('a failed read says so, and Try again listens afresh and moves '
       'focus to the heading', (tester) async {
     await tester.pumpWidget(section(hydrate: false));

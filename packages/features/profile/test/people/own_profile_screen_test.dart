@@ -40,12 +40,15 @@ void main() {
     addTearDown(edited.close);
   });
 
-  Widget screen({UserProfileSeed? seed = _seed}) => UserProfileScreen.own(
+  Widget screen({
+    UserProfileSeed? seed = _seed,
+    bool canEdit = true,
+  }) => UserProfileScreen.own(
     remote: remote,
     userId: 'user-1',
     seed: seed,
     onOpenLink: (_) {},
-    onEdit: () => edits++,
+    onEdit: canEdit ? () => edits++ : null,
     edited: edited.stream,
     sections: [
       ProfileSection(
@@ -97,6 +100,22 @@ void main() {
     expect(find.text('Stats of user-1'), findsOneWidget);
     expect(find.text('Your rows'), findsOneWidget);
   }
+
+  testWidgets('with no form to open there is no Edit, and the page is still '
+      'your own, the same one once there is', (tester) async {
+    await tester.pumpWidget(_app(screen(canEdit: false)));
+    await answer(tester, profileFixture());
+
+    expect(find.byKey(UserProfileScreen.editKey), findsNothing);
+    expect(find.byKey(UserProfileScreen.reachKey), findsOneWidget);
+    expect(remote.fetchedIds, isEmpty);
+
+    await tester.pumpWidget(_app(screen()));
+    await tester.pump();
+
+    expect(find.byKey(UserProfileScreen.editKey), findsOneWidget);
+    expect(remote.fetches, hasLength(1));
+  });
 
   testWidgets('reads your own profile, never one by id', (tester) async {
     await open(tester);

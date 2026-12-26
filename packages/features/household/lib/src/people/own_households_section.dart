@@ -20,6 +20,11 @@ import 'package:ui_tokens/ui_tokens.dart';
 /// household list's.
 ///
 /// Rows show as they land during the first sync, with no number beside them.
+/// Once a pass has failed with none landed this session, they are counted
+/// under a line that says they may be out of date: nothing here remembers an
+/// earlier session's pass, so an offline start reads the same as a first sync
+/// that failed part way, and is far the likelier.
+///
 /// A read that failed says so, with its own retry, and is never mistaken for
 /// empty. So is a first sync that failed over an empty cache, which has no
 /// retry, as nothing here runs a pass.
@@ -329,7 +334,8 @@ final class _OwnHouseholdsState extends Equatable {
 
   final bool readFailed;
 
-  /// Whether [households] is all of them, so that they may be counted.
+  /// Whether [households] may be counted: they are all of them, or, with
+  /// [passFailed], as many as this device has.
   final bool known;
 
   /// Whether the last hydrate pass to finish failed, with none that landed
@@ -409,8 +415,12 @@ class _OwnHouseholdsCubit extends Cubit<_OwnHouseholdsState> {
     _publish();
   }
 
-  /// The rows are all there to count: the first sync isn't running, and there
-  /// are some, or a pass has confirmed there are none.
+  /// The rows may be counted: the first sync isn't running, and there are
+  /// some, or a pass has confirmed there are none.
+  ///
+  /// Not only once a pass has landed, as your collection has it. That one
+  /// remembers a pass from an earlier session, and this doesn't (#771), so the
+  /// count would go from a full cache each time the app starts offline.
   bool get _known {
     final rows = _reads.rows;
     if (rows == null || !_heard) return false;

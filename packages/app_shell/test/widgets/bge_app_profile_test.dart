@@ -411,6 +411,21 @@ void main() {
       expect(sectionIds(tester), ['stats', 'collection', 'events']);
     });
 
+    testWidgets('a session without the households, which the form is kept to, '
+        'offers no Edit', (tester) async {
+      final router = await pumpApp(
+        tester,
+        withSession: false,
+        collection: _Collection(),
+      );
+      await go(tester, router, AppRoutes.profile);
+
+      expect(page(tester).own, isTrue);
+      expect(find.byKey(UserProfileScreen.editKey), findsNothing);
+      await go(tester, router, AppRoutes.settingsProfile);
+      expect(find.text('Not yet available'), findsOneWidget);
+    });
+
     testWidgets('the seed is the signed-in user, so the header names you '
         'before the read lands', (tester) async {
       final router = await pumpApp(tester);
@@ -448,7 +463,9 @@ void main() {
     });
 
     testWidgets('a page built while the session is being installed is still '
-        'yours, and gains your sections once it is live', (tester) async {
+        'yours, and gains Edit and your sections once it is live', (
+      tester,
+    ) async {
       for (final location in [AppRoutes.profile, AppRoutes.userOf('u1')]) {
         final events = _Events([_event('e-1'), _event('e-2', by: 'u-2')]);
         final starting = Completer<void>();
@@ -463,12 +480,22 @@ void main() {
 
         // What the session has registered so far is no answer: without its
         // hydrate, an unsynced cache would read as empty.
-        expect(page(tester).onEdit, isNotNull, reason: location);
+        expect(page(tester).own, isTrue, reason: location);
+        expect(
+          find.byKey(UserProfileScreen.editKey),
+          findsNothing,
+          reason: location,
+        );
         expect(sectionIds(tester), isEmpty, reason: location);
 
         starting.complete();
         await tester.pumpAndSettle();
 
+        expect(
+          find.byKey(UserProfileScreen.editKey),
+          findsOneWidget,
+          reason: location,
+        );
         expect(sectionIds(tester), ['households', 'events'], reason: location);
         // From the one emission: the section was given its user as it was
         // made, and nothing builds it again.

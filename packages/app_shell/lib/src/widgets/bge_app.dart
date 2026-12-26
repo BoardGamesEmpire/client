@@ -4444,7 +4444,8 @@ class _BgeAppState extends State<BgeApp> {
   ///
   /// A page built while that session is still being installed, as the
   /// browser's Forward can after another tab signs in as someone else, has no
-  /// sections until the session is live, and then gains them ([OnceFound]).
+  /// sections and no *Edit* until the session is live, and then gains them
+  /// ([OnceFound]).
   Widget? _buildProfileRoute(BuildContext context) {
     final active = widget.bootstrapCubit.activeServerScope?.active;
     if (active == null) return null;
@@ -4457,7 +4458,7 @@ class _BgeAppState extends State<BgeApp> {
     if (scoped != null && scoped != user.id) return null;
 
     final remote = container.get<UserProfileRemoteDataSource>();
-    return OnceFound<List<ProfileSection>>(
+    return OnceFound<({List<ProfileSection> sections, bool canEdit})>(
       key: ValueKey((active, _sessionLease(container))),
       sessionLive: _homeSession,
       // Whole or not at all: the scope names its user only once everything a
@@ -4466,16 +4467,21 @@ class _BgeAppState extends State<BgeApp> {
           container.isRegistered<UserSessionScope>() &&
               _scopedUserId(container) != user.id
           ? null
-          : _ownProfileSections(container, userId: user.id),
-      builder: (context, sections) => UserProfileScreen.own(
+          : (
+              sections: _ownProfileSections(container, userId: user.id),
+              canEdit: _hasProfileForm(container),
+            ),
+      builder: (context, found) => UserProfileScreen.own(
         remote: remote,
         userId: user.id,
         seed: UserProfileSeed(userId: user.id, username: user.username),
         onOpenLink: (uri) =>
             unawaited(GameDetailScreen.openLinkExternally(uri)),
-        onEdit: () => unawaited(context.push<void>(AppRoutes.settingsProfile)),
+        onEdit: (found?.canEdit ?? false)
+            ? () => unawaited(context.push<void>(AppRoutes.settingsProfile))
+            : null,
         edited: _profileSavesEnded.stream,
-        sections: sections ?? const [],
+        sections: found?.sections ?? const [],
       ),
     );
   }
@@ -4568,22 +4574,25 @@ class _BgeAppState extends State<BgeApp> {
   /// profile client or the household repository, which keeps it to a live
   /// user session, as the invite inbox is kept. The remote is registered per
   /// server, so without the session the form would read as a failure rather
-  /// than not yet available. One check for the Settings entry and the route,
-  /// so the entry is never offered for a route that would fall back.
+  /// than not yet available. One check ([_hasProfileForm]) for the Settings
+  /// entry, the profile page's *Edit* and the route, so neither way in is
+  /// offered for a route that would fall back.
   ({ActiveServer active, UserProfileRemoteDataSource remote})?
   _profileFormDeps() {
     final active = widget.bootstrapCubit.activeServerScope?.active;
     if (active == null) return null;
     final container = active.container;
-    if (!container.isRegistered<UserProfileRemoteDataSource>() ||
-        !container.isRegistered<HouseholdRepository>()) {
-      return null;
-    }
+    if (!_hasProfileForm(container)) return null;
     return (
       active: active,
       remote: container.get<UserProfileRemoteDataSource>(),
     );
   }
+
+  /// Whether [container] has what [_profileFormDeps] asks of it.
+  static bool _hasProfileForm(DependencyContainer container) =>
+      container.isRegistered<UserProfileRemoteDataSource>() &&
+      container.isRegistered<HouseholdRepository>();
 
   /// The form that edits the user's profile (#547), in Settings since #1477.
   ///
