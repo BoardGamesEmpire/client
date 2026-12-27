@@ -1256,6 +1256,39 @@ void main() {
 
       expect(await column(), '{"entry": "corrupt"}');
     });
+
+    test("an acknowledgement replaces a recorded copy that won't "
+        'decode', () async {
+      await f.seedConfirmed(['s1']);
+      final edit = await f.update(rating: 8);
+      await f.update(comment: 'Later');
+      await leave('{"entry": "corrupt"}');
+      final answer = f.owning(['s1'], rating: 8);
+
+      await f.ack(edit, answer);
+
+      expect(await recorded(), _copyOf(answer));
+    });
+
+    test('a later copy recorded of another entry gives way: the stamps of two '
+        "entries can't be ordered (#1323)", () async {
+      await f.seedConfirmed(['s1']);
+      await f.update(rating: 8);
+      await leave(
+        CollectionServerCopy(
+          snapshot: f.owning(
+            ['s0'],
+            id: 'gc-old',
+            updatedAt: DateTime.utc(2026, 9),
+          ),
+        ).encode(),
+      );
+      final read = f.owning(['s1'], updatedAt: DateTime.utc(2026, 4));
+
+      await f.hydrate(read);
+
+      expect(await recorded(), _copyOf(read));
+    });
   });
 
   group('a random walk', () {
@@ -1948,16 +1981,11 @@ class _Walk {
         _base = CollectionServerCopy(snapshot: answer, superseded: before);
         // A read recorded since, stamped later than the answer, stays
         // recorded, superseding what the answer does too.
-        _expected =
-            recorded != null &&
-                recorded.snapshot.entry.updatedAt.isAfter(
-                  answer.entry.updatedAt,
-                )
-            ? CollectionServerCopy(
-                snapshot: recorded.snapshot,
-                superseded: {...recorded.superseded, ...before},
-              )
-            : _base;
+        _expected = CollectionServerCopy.afterAnswer(
+          recorded,
+          answer,
+          superseded: before,
+        );
       }
     } else {
       // Kept for an add still queued, or else purged.
@@ -2045,12 +2073,14 @@ class _Walk {
     } else if (clean != null) {
       // A clean row is stored as the server has it, or purged with a removed
       // entry, unless it holds a copy stamped later.
-      final older = clean.entry.updatedAt.isAfter(answer.entry.updatedAt);
+      final older = CollectionServerCopy.stampedLater(
+        clean.entry.updatedAt,
+        answer.entry.updatedAt,
+      );
       if (!older && !passedOver) _storedClean(live ? answer : null);
     } else if (!passedOver) {
       // A dirty row is left to the queue, but records the copy unless the
       // one it records is stamped later (#548).
-      final recorded = _expected;
       if (_ownTombstone case final superseded?) {
         // The tombstone of a removal reported done is older than any read,
         // and what it superseded stays superseded. The row still shows the
@@ -2061,12 +2091,14 @@ class _Walk {
           superseded: superseded,
         );
         _ownTombstone = null;
-      } else if (recorded == null ||
-          !recorded.snapshot.entry.updatedAt.isAfter(answer.entry.updatedAt)) {
-        _expected = CollectionServerCopy(
-          snapshot: answer,
-          superseded: recorded?.superseded ?? const {},
-        );
+      } else {
+        _expected =
+            CollectionServerCopy.afterRead(
+              _expected,
+              answer,
+              otherwise: const {},
+            ) ??
+            _expected;
       }
     }
     await f.repo.mergeFromServer([answer], removalsSince: read.mark);

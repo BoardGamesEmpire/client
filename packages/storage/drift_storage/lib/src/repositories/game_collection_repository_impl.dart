@@ -2490,11 +2490,7 @@ class GameCollectionRepositoryImpl
     // a removal another tab confirmed, which its own count doesn't skip. The
     // caller then drops it as stale ([_recordServerCopy]).
     final recorded = CollectionServerCopy.decode(rows.single.serverCopy);
-    if (recorded != null &&
-        recorded.snapshot.entry.id == serverEntry.id &&
-        recorded.snapshot.entry.updatedAt.isAfter(serverEntry.updatedAt)) {
-      return false;
-    }
+    if (recorded != null && recorded.staysOver(serverEntry)) return false;
     if (await _anAddGoesOut(serverEntry.id)) {
       _leftToAdd.add(serverEntry.id);
       return false;
@@ -2602,7 +2598,10 @@ class GameCollectionRepositoryImpl
     (row) =>
         row.isDirty ||
         row.isLocalOnly ||
-        row.updatedAt.isAfter(serverEntry.updatedAt),
+        CollectionServerCopy.stampedLater(
+          row.updatedAt,
+          serverEntry.updatedAt,
+        ),
   );
 
   /// Records [snapshot], keys included, as the server's copy of its entry on
@@ -2619,9 +2618,10 @@ class GameCollectionRepositoryImpl
   /// - on a clean row, one kept for a newer stamp: it is the server's copy;
   /// - for a live entry of a removal confirmed since the read
   ///   ([_removedSince]), which a discard would bring back;
-  /// - over a copy the server stamped later, one an online copy edit was
-  ///   written into included ([_withValuesOf]). An equal stamp records, as
-  ///   one writes over a clean row;
+  /// - over a copy of the same entry the server stamped later, one an online
+  ///   copy edit was written into included ([_withValuesOf]). An equal stamp
+  ///   records, as one writes over a clean row
+  ///   ([CollectionServerCopy.afterRead]);
   /// - over a recorded copy that won't decode, perhaps a newer build's, which
   ///   the discard falls back on;
   /// - when the copy comes back as it is recorded, since the table's
@@ -2651,15 +2651,12 @@ class GameCollectionRepositoryImpl
     final stored = row.serverCopy;
     final recorded = CollectionServerCopy.decode(stored);
     if (stored != null && recorded == null) return;
-    if (recorded != null &&
-        recorded.snapshot.entry.updatedAt.isAfter(serverEntry.updatedAt)) {
-      return;
-    }
-    final encoded = CollectionServerCopy(
-      snapshot: snapshot,
-      superseded: recorded?.superseded ?? await _movedPast(row.id),
-    ).encode();
-    if (encoded == stored) return;
+    final encoded = CollectionServerCopy.afterRead(
+      recorded,
+      snapshot,
+      otherwise: recorded == null ? await _movedPast(row.id) : const {},
+    )?.encode();
+    if (encoded == null || encoded == stored) return;
     await (_db.update(_db.gameCollectionsTable)
           ..where((t) => t.id.equals(row.id)))
         .write(GameCollectionsTableCompanion(serverCopy: Value(encoded)));
@@ -2838,7 +2835,11 @@ class GameCollectionRepositoryImpl
             entry,
             serverCopy: replayed == null
                 ? null
-                : _recordingOver(local, snapshot, behind: behind),
+                : _recordingOver(
+                    CollectionServerCopy.decode(local?.serverCopy),
+                    snapshot,
+                    behind: behind,
+                  ),
           ),
         );
     if (moves) {
@@ -2861,29 +2862,22 @@ class GameCollectionRepositoryImpl
   /// (#548): [snapshot], with the ops in [behind] it superseded
   /// ([_supersededBy]).
   ///
-  /// A copy of the same entry that [local] recorded stays instead when the
-  /// server stamped it later: a read merged while this answer waited to be
-  /// stored, such as one with another device's change. It supersedes what it
-  /// did, and the ops this answer moved past too, which that later copy
-  /// counts as well. The row's values are still the replay over [snapshot]:
-  /// only a discard goes back to the recorded copy.
+  /// A copy of the same entry the row had [recorded] stays instead when the
+  /// server stamped it later ([CollectionServerCopy.afterAnswer]): a read
+  /// merged while this answer waited to be stored, such as one with another
+  /// device's change. It supersedes what it did, and the ops this answer moved
+  /// past too, which that later copy counts as well. The row's values are
+  /// still the replay over [snapshot]: only a discard goes back to the
+  /// recorded copy.
   static CollectionServerCopy _recordingOver(
-    GameCollectionsTableData? local,
+    CollectionServerCopy? recorded,
     CollectionEntrySnapshot snapshot, {
     required _Behind behind,
-  }) {
-    final superseded = _supersededBy(behind);
-    final recorded = CollectionServerCopy.decode(local?.serverCopy);
-    if (recorded != null &&
-        recorded.snapshot.entry.id == snapshot.entry.id &&
-        recorded.snapshot.entry.updatedAt.isAfter(snapshot.entry.updatedAt)) {
-      return CollectionServerCopy(
-        snapshot: recorded.snapshot,
-        superseded: {...recorded.superseded, ...superseded},
-      );
-    }
-    return CollectionServerCopy(snapshot: snapshot, superseded: superseded);
-  }
+  }) => CollectionServerCopy.afterAnswer(
+    recorded,
+    snapshot,
+    superseded: _supersededBy(behind),
+  );
 
   /// Settles a removal of [removed]'s triplet the server has confirmed: the
   /// purge, unless an op still queued holds the entry (#1134). Runs inside
@@ -2987,7 +2981,11 @@ class GameCollectionRepositoryImpl
                 isLocalOnly: true,
                 updatedAt: now,
               ),
-              serverCopy: _recordingOver(recordedOn, tombstone, behind: behind),
+              serverCopy: _recordingOver(
+                CollectionServerCopy.decode(recordedOn?.serverCopy),
+                tombstone,
+                behind: behind,
+              ),
             ),
           );
       await _copies.replaceAllReplayed(removed.id, replayed.copies);

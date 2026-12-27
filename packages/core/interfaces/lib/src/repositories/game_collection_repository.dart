@@ -985,10 +985,10 @@ abstract class GameCollectionRepository {
   /// the entry's id, or else on the triplet's canonical row, in place of the
   /// copy recorded before, with that copy's list of the ops it superseded.
   /// Not when that row is clean: it is the server's copy itself. Not when the
-  /// copy recorded is stamped later; an equal stamp records. Not for a live
-  /// entry of a removal confirmed since [removalsSince], below. A copy that
-  /// comes back as it is recorded writes nothing, and one recorded that won't
-  /// decode is left as it is.
+  /// copy recorded is of the same entry and stamped later; an equal stamp
+  /// records. Not for a live entry of a removal confirmed since
+  /// [removalsSince], below. A copy that comes back as it is recorded writes
+  /// nothing, and one recorded that won't decode is left as it is.
   ///
   /// One row is not left to the queue alone: the removed one kept for a stuck
   /// add, below.
