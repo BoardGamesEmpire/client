@@ -769,9 +769,10 @@ void main() {
     test('one the server reports done already is recorded as older than any '
         'copy the server sends, so a read of the entry made since is '
         'recorded over it', () async {
-      // The server sent no copy of the entry it removed, so the tombstone is
-      // of the row's own values, and the row's stamp is this device's: later
-      // than the entry another device added since.
+      // The server sent no copy of the entry it removed. The tombstone takes
+      // the values the row recorded (#1342), and no stamp of its own: the
+      // row's is this device's, later than the entry another device added
+      // since.
       await f.seedConfirmed(['s1'], rating: 7);
       final stuck = await f.exhaust(await f.update(rating: 2));
       final removal = await f.removeEntry();
@@ -780,6 +781,7 @@ void main() {
       final own = (await recorded())!;
       expect(own.snapshot.entry.isDeleted, isTrue);
       expect(own.snapshot.entry.updatedAt, DateTime.utc(1970));
+      expect(own.snapshot.entry.rating, 7);
       expect(own.superseded, {stuck.id});
       final read = f.owning(['s7'], rating: 5);
       expect(read.entry.updatedAt.isBefore((await f.row()).updatedAt), isTrue);

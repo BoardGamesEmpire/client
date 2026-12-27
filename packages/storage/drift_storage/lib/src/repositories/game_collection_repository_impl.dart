@@ -1327,6 +1327,11 @@ class GameCollectionRepositoryImpl
   /// under. Kept, the row waits until the add is discarded, which deletes it
   /// ([discardQueuedOp]).
   ///
+  /// The answer carries no values either. A kept row records the removed
+  /// entry with the values it had recorded from the server, not with those of
+  /// an edit the server never took (#1342). With no copy recorded, or one that
+  /// won't decode, they are the row's own.
+  ///
   /// [copyMove] comes first, as in [reconcileFromServer]: the ops replayed
   /// then name the copy as the server does ([_moveCopy]).
   @override
@@ -1340,11 +1345,19 @@ class GameCollectionRepositoryImpl
       if (copyMove != null) await _moveCopy(collectionId, copyMove);
       final local = await _anyRow(collectionId);
       if (local != null) {
+        // The row may show a change the server never took, so the values are
+        // the ones it recorded from the server, where it has them (#1342).
+        final recorded = CollectionServerCopy.decode(
+          local.serverCopy,
+        )?.snapshot.entry;
+        final entry = recorded != null && recorded.id == local.id
+            ? recorded
+            : _mapRow(local);
         await _settleRemoved(
           // The server sent no copy of the entry it removed, so a row kept
           // here records one older than any it holds: the row's stamp is this
           // device's, and a later read of the entry must not lose to it.
-          _mapRow(local).copyWith(
+          entry.copyWith(
             deletedAt: local.deletedAt ?? _clock.nowUtc(),
             updatedAt: _olderThanAnyServerCopy,
           ),

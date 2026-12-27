@@ -108,6 +108,7 @@ class CollectionFixture {
     String id = serverId,
     int? rating,
     String? comment,
+    Reach reach = Reach.unknown,
     DateTime? deletedAt,
     DateTime? updatedAt,
   }) => GameCollection(
@@ -117,6 +118,7 @@ class CollectionFixture {
     medium: GameMedium.physical,
     rating: rating,
     comment: comment,
+    reach: reach,
     deletedAt: deletedAt,
     createdAt: DateTime.utc(2026),
     updatedAt: updatedAt ?? DateTime.utc(2026, 2),
@@ -128,11 +130,13 @@ class CollectionFixture {
     String id = serverId,
     int? rating,
     String? comment,
+    Reach reach = Reach.unknown,
     DateTime? updatedAt,
   }) => server(
     id: id,
     rating: rating,
     comment: comment,
+    reach: reach,
     updatedAt: updatedAt,
   ).withCopies([for (final copyId in copyIds) serverCopy(copyId)]);
 
@@ -188,6 +192,7 @@ class CollectionFixture {
     int? rating,
     String? comment,
     bool? favorite,
+    Reach? reach,
     Set<ClearableEntryField> clear = const {},
   }) async {
     final queued = await repo.updateCollectionEntry(
@@ -195,6 +200,7 @@ class CollectionFixture {
       rating: rating,
       comment: comment,
       favorite: favorite,
+      reach: reach,
       clear: clear,
     );
     return (await queue.getEntry(queued.syncQueueId))!;
@@ -206,7 +212,10 @@ class CollectionFixture {
     List<String> copyIds, {
     int? rating,
     String? comment,
-  }) => hydrate(owning(copyIds, rating: rating, comment: comment));
+    Reach reach = Reach.unknown,
+  }) => hydrate(
+    owning(copyIds, rating: rating, comment: comment, reach: reach),
+  );
 
   /// Merges [snapshot] as a hydrate that asked for it just now does.
   Future<void> hydrate(CollectionEntrySnapshot snapshot) async =>
