@@ -759,6 +759,153 @@ void main() {
         expect((await f.queued(removal.id)).status, SyncStatus.pending);
         expect(await f.beingRemoved(), {'sA'});
       });
+
+      // An edit's answer that arrives after the removal queued behind it was
+      // confirmed: older than the removal, and showing the entry live.
+      group('a late answer from before a confirmed removal (#1254)', () {
+        CollectionEntrySnapshot goneAt(DateTime at) =>
+            f.server(deletedAt: at, updatedAt: at).snapshot;
+        final removedAt = DateTime.utc(2026, 3);
+
+        /// The entry removed, with the answer to an edit sent before that
+        /// still to arrive. With [stuckFirst], an earlier edit is stuck.
+        Future<({SyncQueueEntry edit, SyncQueueEntry? stuck})> overtaken({
+          bool stuckFirst = false,
+        }) async {
+          await f.seedConfirmed(['s1']);
+          final stuck = stuckFirst
+              ? await f.exhaust(await f.update(comment: 'Stuck'))
+              : null;
+          final edit = await f.update(rating: 5);
+          // Sent, and its claim given up before the answer came.
+          expect(await queue.claim(edit.id), isTrue);
+          await queue.release(edit.id);
+          final removal = await f.removeEntry();
+          expect(await queue.claim(removal.id), isTrue);
+          await f.ack(removal, goneAt(removedAt));
+          expect(await f.rows(), isEmpty);
+          await seedPlatformGame(db, readableBy: _kUserId);
+          return (edit: edit, stuck: stuck);
+        }
+
+        Future<SyncQueueEntry> addAgain() async {
+          await f.add();
+          return (await queue.getOutstandingEntries()).last;
+        }
+
+        CollectionServerCopy? recorded(GameCollectionsTableData row) =>
+            CollectionServerCopy.decode(row.serverCopy);
+
+        test('leaves the game added again since to its add', () async {
+          final (:edit, stuck: _) = await overtaken();
+          final add = await addAgain();
+
+          await f.ack(edit, f.owning(['s1'], rating: 5));
+
+          final row = await f.row();
+          expect(row.isLocalOnly, isTrue);
+          expect(row.deletedAt, isNull);
+          expect(row.rating, isNull);
+          expect(await f.owned(), {f.copyIdOf(add)});
+          expect(
+            recorded(row)!.snapshot.entry.deletedAt?.toUtc(),
+            removedAt,
+          );
+          expect(await f.outstandingIds(), [add.id]);
+
+          await f.exhaust(add);
+          expect(await repo.discardQueuedOp(add.id), isTrue);
+          expect(await f.rows(), isEmpty);
+        });
+
+        test('stores nothing with the game not added again', () async {
+          final (:edit, stuck: _) = await overtaken();
+
+          await f.ack(edit, f.owning(['s1'], rating: 5));
+
+          expect(await f.rows(), isEmpty);
+          expect(await f.outstandingIds(), isEmpty);
+        });
+
+        for (final readFirst in [false, true]) {
+          test(
+            'leaves out an op stuck before the removal'
+            '${readFirst ? ', a read of that recorded since' : ''}',
+            () async {
+              final (:edit, :stuck) = await overtaken(stuckFirst: true);
+              await addAgain();
+              if (readFirst) {
+                await f.hydrate(goneAt(removedAt));
+                // A list made before the older op was the row's own.
+                expect(recorded(await f.row())!.superseded, isEmpty);
+              }
+
+              await f.ack(edit, f.owning(['s1'], rating: 5));
+
+              final row = await f.row();
+              expect(row.comment, isNull);
+              expect(row.isLocalOnly, isTrue);
+              expect(recorded(row)!.superseded, {stuck!.id});
+            },
+          );
+        }
+
+        test('counts no removal of its own', () async {
+          final (:edit, stuck: _) = await overtaken();
+          final mark = await repo.removalMark();
+
+          await f.ack(edit, f.owning(['s1'], rating: 5));
+
+          expect(await repo.removalMark(), mark);
+        });
+
+        test(
+          'does not purge an entry the server has confirmed since',
+          () async {
+            final (:edit, stuck: _) = await overtaken();
+            await f.hydrate(
+              f.owning(['s9'], updatedAt: DateTime.utc(2026, 4)),
+            );
+            expect((await f.row()).isDirty, isFalse);
+
+            await f.ack(edit, f.owning(['s1'], rating: 5));
+
+            expect((await f.row()).deletedAt, isNull);
+          },
+        );
+
+        test('is stored when the server stamped it later', () async {
+          final (:edit, stuck: _) = await overtaken();
+
+          await f.ack(
+            edit,
+            f.owning(['s1'], rating: 5, updatedAt: DateTime.utc(2026, 4)),
+          );
+
+          expect((await f.row()).rating, 5);
+          expect(await f.owned(), {'s1'});
+        });
+
+        test('goes by the later of two removals', () async {
+          final (:edit, stuck: _) = await overtaken();
+          // Another op's late answer, of an earlier removal.
+          await f.repo.reconcileFromServer(goneAt(DateTime.utc(2026)));
+
+          await f.ack(edit, f.owning(['s1'], rating: 5));
+
+          expect(await f.rows(), isEmpty);
+        });
+
+        test('is stored all the same once the app has started again: the '
+            'removal is remembered in memory only', () async {
+          final (:edit, stuck: _) = await overtaken();
+          f.repo = f.otherTab();
+
+          await f.ack(edit, f.owning(['s1'], rating: 5));
+
+          expect(await f.owned(), {'s1'});
+        });
+      });
     });
 
     group('a removal made on another device', () {

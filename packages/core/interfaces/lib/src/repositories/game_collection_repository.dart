@@ -592,6 +592,23 @@ abstract class GameCollectionRepository {
   /// Where the server holds the entry, the next read brings it with its
   /// game: it changed there after the last read.
   ///
+  /// ### An answer older than a removal confirmed since
+  ///
+  /// The answer to an op sent before a removal can also arrive after that
+  /// removal was confirmed, with the game still cached or added again since.
+  /// It shows the entry live, stamped before the removal. Stored, it would
+  /// bring back a game the user removed (#1254). So where this instance
+  /// confirmed a later copy of the same entry removed, and no row the server
+  /// has confirmed stands for the game, the answer is settled as that removal
+  /// again, as above: a game added again waits for its own add, and
+  /// nothing else is stored. The ops the removal moved past are not replayed,
+  /// and [removalMark] doesn't move for it.
+  ///
+  /// The removal is remembered in memory, so an answer that arrives after the
+  /// app started again, or through another browser tab, is stored as below.
+  /// So is one that follows a removal the server reported done already
+  /// ([confirmRemoved]), which carries no stamp.
+  ///
   /// ### Live-entry upsert, then replay
   ///
   /// When the entry's `deletedAt` is null, implementations upsert

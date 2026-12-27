@@ -396,6 +396,13 @@ class GameCollectionRepositoryImpl
   /// keyed by `(platformGameId, wire medium)`.
   final Map<(String, String), int> _removedAt = {};
 
+  /// The removed entry of each triplet's latest confirmed removal, as the
+  /// server sent it, keyed as [_removedAt] is. The purge leaves no row to
+  /// weigh a late answer against ([_overtakenBy], #1254). In memory, as
+  /// the mark is. A removal reported done already has no stamp, so it is not
+  /// kept.
+  final Map<(String, String), GameCollection> _removedEntries = {};
+
   /// The local-only rows, removed or live, that stood in the place of an entry
   /// a read found owned on the server, while an add for them was still to be
   /// sent ([_reacquire]), so nothing was stored (#1134, #1187). If that add
@@ -1284,6 +1291,18 @@ class GameCollectionRepositoryImpl
       );
       if (serverEntry.deletedAt != null) {
         await _settleRemoved(serverEntry, behind);
+      } else if (_overtakenBy(serverEntry, local) case final removed?) {
+        // The ops the removal moved past stay behind it, not behind this
+        // older answer.
+        final superseded = await _supersededOn(local, serverEntry.id);
+        await _settleRemoved(removed, (
+          acknowledged: behind.acknowledged,
+          outstanding: behind.outstanding,
+          later: [
+            for (final queued in behind.outstanding)
+              if (!superseded.contains(queued.id)) queued,
+          ],
+        ));
       } else if (local != null || await _isCached(serverEntry.platformGameId)) {
         await _storeLive(snapshot, local: local, behind: behind);
       }
@@ -1306,6 +1325,7 @@ class GameCollectionRepositoryImpl
           platformGameId: serverEntry.platformGameId,
           wireMedium: serverEntry.medium.toWire(),
         );
+        _noteRemoved(serverEntry);
       }
     });
   }
@@ -2572,6 +2592,34 @@ class GameCollectionRepositoryImpl
     required String wireMedium,
   }) {
     _removedAt[(platformGameId, wireMedium)] = ++_mark;
+  }
+
+  /// Remembers the removal [removed] confirmed, unless a later one of the
+  /// entry is remembered already, for [_overtakenBy].
+  void _noteRemoved(GameCollection removed) {
+    final key = (removed.platformGameId, removed.medium.toWire());
+    final known = _removedEntries[key];
+    if (known != null && CollectionServerCopy.isLater(known, removed)) return;
+    _removedEntries[key] = removed;
+  }
+
+  /// The removal confirmed here that overtook the live answer [serverEntry]
+  /// (#1254), or null: a later copy of the same entry. Not with a row the
+  /// server has confirmed, [local], standing for the game: it was brought
+  /// after that removal, and purging it would lose a game the user owns.
+  GameCollection? _overtakenBy(
+    GameCollection serverEntry,
+    GameCollectionsTableData? local,
+  ) {
+    if (local != null && !local.isLocalOnly) return null;
+    final removed =
+        _removedEntries[(
+          serverEntry.platformGameId,
+          serverEntry.medium.toWire(),
+        )];
+    return removed != null && CollectionServerCopy.isLater(removed, serverEntry)
+        ? removed
+        : null;
   }
 
   /// Whether [serverEntry] is a live copy of a triplet this instance
