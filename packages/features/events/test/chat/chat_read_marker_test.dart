@@ -324,6 +324,44 @@ void main() {
     });
   });
 
+  test('an answer that could not be saved is asked for again by the next '
+      'look, and by nothing else', () {
+    run((async, marks) {
+      marks.saveError = StateError('busy');
+      marks.marker.seen(4);
+      async.elapse(const Duration(seconds: 60));
+      expect(marks.sent, [4]);
+      expect(marks.saved, isEmpty);
+      // What the page opened with is still not to be taken from the cache.
+      expect(marks.marker.hasAnswered, isTrue);
+
+      marks.saveError = null;
+      marks.marker.seen(4);
+      async.elapse(const Duration(seconds: 60));
+
+      expect(marks.sent, [4, 4]);
+      expect(marks.saved, [_Marks._standing(4)]);
+    });
+  });
+
+  test(
+    'an answer that could not be saved is asked for once more on closing',
+    () {
+      run((async, marks) {
+        marks.saveError = StateError('busy');
+        marks.marker.seen(4);
+        async.flushMicrotasks();
+        marks.saveError = null;
+
+        unawaited(marks.marker.close(newest: 4));
+        async.flushMicrotasks();
+
+        expect(marks.sent, [4, 4]);
+        expect(marks.saved, [_Marks._standing(4)]);
+      });
+    },
+  );
+
   test('a request that throws an error of any kind escapes nowhere', () {
     run((async, marks) {
       marks.sendError = UnimplementedError('markRead');

@@ -493,6 +493,19 @@ void main() {
       await chat.close(tester);
     });
 
+    testWidgets('opened on a date, is above what is unread of the others once '
+        'it is widened', (tester) async {
+      final chat = chatOf(3, date: 'o1')
+        ..event = eventAt(3, dates: [chatDate('o1'), chatDate('o2', day: 16)]);
+      chat.server.fill(2, date: 'o2');
+      await chat.open(tester);
+
+      await choose(tester, null);
+
+      expectBetween(tester, 3, 4);
+      await chat.close(tester);
+    });
+
     for (final (deleted, read) in [(3, 2), (5, 4)]) {
       testWidgets('stays where it is when the message under it, $deleted of 5, '
           'is deleted', (tester) async {

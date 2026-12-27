@@ -67,8 +67,11 @@ import 'package:ui_tokens/ui_tokens.dart';
 /// A line says "New messages" above the first one that was unread as the page
 /// opened, by the first cached event that says where the reader was. The
 /// viewer's own and deleted messages don't count, nor does one that arrives
-/// later. Once placed it stays above that message until the page closes, a
-/// delete of the message included; a date chosen hides it meanwhile.
+/// after the whole chat was first read. Opened on one date, the page reads the
+/// rest only as the date is cleared, and what is unread then counts: until
+/// then nothing says what the other dates hold. Once placed it stays above
+/// that message until the page closes, a delete of the message included; a
+/// date chosen hides it meanwhile.
 ///
 /// ## Editing
 ///
@@ -268,7 +271,8 @@ class _ChatPageState extends State<_ChatPage> {
   int? _readAtOpening;
 
   /// The newest sequence at the first read of the whole chat, or null before
-  /// it. What arrives later is no part of what was unread at opening.
+  /// it. What arrives later gets no line. A date's read doesn't set it: the
+  /// chat's newest may be another date's.
   int? _newestAtOpening;
 
   /// The sequence of the message the new messages begin at, or null while it

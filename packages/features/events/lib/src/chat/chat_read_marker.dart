@@ -13,10 +13,11 @@ import 'package:session_check/session_check.dart';
 /// one before, one request at a time, each for the highest sequence seen by
 /// then, so a burst of messages makes one request.
 ///
-/// A failure starts no timer and retries nothing by itself: the next [seen]
-/// sends again, so a device that is offline asks only as often as the page
-/// looks. A [seen] while the request that failed was out counts as that next
-/// one, as the device can have come back meanwhile.
+/// A failure, of the request or of saving its answer, starts no timer and
+/// retries nothing by itself: the next [seen] sends again, so a device that is
+/// offline asks only as often as the page looks. A [seen] while the request
+/// that failed was out counts as that next one, as the device can have come
+/// back meanwhile.
 ///
 /// The session is confirmed before each request, and again before its answer is
 /// saved (#432). Nothing here throws.
@@ -40,8 +41,10 @@ final class ChatReadMarker {
   /// The highest sequence seen.
   int _seen = 0;
 
-  /// The highest sequence a mark was answered for.
-  int _answered = 0;
+  /// The highest sequence a mark was answered for, and the answer saved.
+  int _marked = 0;
+
+  bool _hasAnswered = false;
 
   /// Whether [_seen] has been looked at since the last request started.
   bool _due = false;
@@ -55,11 +58,11 @@ final class ChatReadMarker {
   bool _closed = false;
 
   /// Whether any mark has been answered.
-  bool get hasAnswered => _answered > 0;
+  bool get hasAnswered => _hasAnswered;
 
   /// Notes that the reader has seen every message up to [sequence].
   void seen(int sequence) {
-    if (_closed || sequence <= _answered) return;
+    if (_closed || sequence <= _marked) return;
     _seen = math.max(_seen, sequence);
     _due = true;
     _sendDue();
@@ -74,10 +77,10 @@ final class ChatReadMarker {
     _closed = true;
     _wait?.cancel();
     await _out;
-    if (_seen > _answered) {
+    if (_seen > _marked) {
       await _mark(_seen);
-    } else if (hasAnswered && newest != null && newest > _answered) {
-      await _mark(_answered);
+    } else if (hasAnswered && newest != null && newest > _marked) {
+      await _mark(_marked);
     }
   }
 
@@ -89,7 +92,7 @@ final class ChatReadMarker {
       _out = null;
       // Where the request failed, a look made while it was out is still due.
       // Where it was answered, only what is past it is.
-      if (_seen <= _answered) _due = false;
+      if (_seen <= _marked) _due = false;
       _sendDue();
     });
   }
@@ -101,8 +104,9 @@ final class ChatReadMarker {
       if (!await _confirmed('Chat read position dropped')) return;
       // Before the save: what it writes must not pass for the standing the
       // chat was opened with.
-      _answered = math.max(_answered, sequence);
+      _hasAnswered = true;
       await _save(standing);
+      _marked = math.max(_marked, sequence);
     } on Object catch (error, stackTrace) {
       // Logged and no more: the next look tries again.
       chatFailureOf(
