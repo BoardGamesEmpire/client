@@ -13,11 +13,10 @@ One codebase, three targets, built in parallel from day one:
 | macOS / Linux / Windows | [apps/desktop](apps/desktop) | macOS is the alpha desktop target |
 | Browser | [apps/browser](apps/browser) | Needs the dev proxy locally — see below |
 
-> **Status: pre-alpha.** There is no release yet. Each master build's signed
-> Android APK can be downloaded for 7 days, though: see
-> [Install on Android](#install-on-android). The infrastructure layers (storage,
-> network, auth, observability, sync queue) are in place and exercised by tests;
-> the feature surface is still being built. See
+> **Status: pre-alpha.** Pre-releases come out often, each with a signed Android
+> APK: see [Install on Android](#install-on-android). The infrastructure layers
+> (storage, network, auth, observability, sync queue) are in place and exercised
+> by tests; the feature surface is still being built. See
 > [docs/ROADMAP.md](docs/ROADMAP.md) for what's done and what's next.
 
 ## Quick start
@@ -142,6 +141,8 @@ See [docs/design/STYLE_GUIDE.md](docs/design/STYLE_GUIDE.md).
   CI's signing secrets, and checking an APK's signer
 - [docs/dev/web-image.md](docs/dev/web-image.md) — the published web image: its
   tags, what it holds, and how to inspect it
+- [docs/dev/release-manifest.md](docs/dev/release-manifest.md) — the file that
+  names the newest release, for installed apps to read
 - [SECURITY.md](SECURITY.md) — reporting a vulnerability
 
 Most packages carry their own README; `app_shell`, `features/household`, and

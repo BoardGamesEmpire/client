@@ -73,18 +73,21 @@ platform takes its version from its app's pubspec.
 
 **Nobody edits `version:`.**
 [.github/workflows/release.yaml](.github/workflows/release.yaml) does it (#419).
-It runs every night at 03:17 Pacific time, and releases what was merged since
-the last release: `feat` is a minor release,
-`fix` and `perf` are patch releases, and a breaking change is a minor release
-while the major version is 0. Every other commit type releases nothing, so a
-`docs` or `chore` merge leaves the version where it is, and reaches `edge` with
-the next release. That includes the
+It runs once a day, and releases what was merged since the last release. It is
+scheduled for 03:17 Pacific time, but GitHub has been starting it hours later,
+usually mid-morning. `feat` is a minor release, `fix` and `perf` are patch
+releases, and a breaking change is a minor release while the major version is 0.
+Every other commit type releases nothing, so a `docs` or `chore` merge leaves
+the version where it is, and reaches `edge` with the next release. That includes the
 commit GitHub's Revert button makes: it reverts a PR's merge commit, and
 semantic-release doesn't read a merge's revert as a revert. When a revert
 should ship, give its commit a `fix:` subject, such as
 `fix: revert "feat: add x"`. The workflow commits `chore(release): X.Y.Z` with the
 four pubspecs straight to master and tags `vX.Y.Z`. That commit's own CI run
-builds and publishes the release. Remove the breaking-is-minor rule from
+builds and publishes the release, and then names it in the
+[release manifest](docs/dev/release-manifest.md) that installed apps can read.
+Its notes start at the last version that was published, so when a release's CI
+fails, the next release lists its PRs. Remove the breaking-is-minor rule from
 [.releaserc.json](.releaserc.json) when the version reaches `1.0.0`, so a
 breaking change then means a major release.
 
@@ -140,6 +143,21 @@ tagged by hand:
 - A `Tested commit` job that fails means master's newest commit did not pass its
   gates. Fix master, or re-run that commit's CI run if the failure was a flake,
   then run the workflow again.
+
+**The App.** The workflow pushes the release commit as `bge-release`, a GitHub App
+the BoardGamesEmpire organization owns (#826). It is under the organization's
+Settings, then Developer settings, then GitHub Apps. It has write access to
+contents, and the read access to metadata every App gets. An organization owner
+can rotate its key. An App can hold several keys at once, so nothing stops
+working in between:
+
+1. On the App's page, under Credentials, then Key pairs, create a new key.
+2. Put it in the `release` environment's `RELEASE_APP_PRIVATE_KEY` secret.
+3. Run `gh workflow run release.yaml`, and check that the `Release` job passes
+   "Create the App token". It gets that far even with nothing to release, but
+   it does release whatever is waiting. The job starts only if master's newest
+   commit passed its gates.
+4. Delete the old key.
 
 **Build numbers.** The `+1` committed in the pubspecs is what local and web
 builds report. CI builds only Android, and numbers each Android build by the
@@ -325,7 +343,7 @@ pushes to `master`, in twelve jobs:
 
 | Job | Gate |
 | --- | --- |
-| `constraints` | `check_sdk_constraints.dart --self-test`; `dart test tool/test`, which holds its exit-code suite and the tests of the scripts' shared helpers under `tool/src/` and the Linux desktop install script test; then the real check |
+| `constraints` | `check_sdk_constraints.dart --self-test`; `dart test tool/test`, which holds its exit-code suite, the tests of the other scripts under `tool/` and the helpers they share, and the Linux desktop install script test; `release_tags.dart --self-test`; then the real check |
 | `palette` | `derive_palette.dart` re-derives the palette; every contrast target and the ember/error hue separation must hold |
 | `goldens` | `tool/goldens.dart` compares every golden suite against the committed `goldens/ci/` baselines in the golden container; diffs are uploaded on failure |
 | `format` | `dart format --set-exit-if-changed` over the workspace source |
@@ -368,6 +386,11 @@ jobs and `attach-android` after them. `release-android` restores the run's
 `generated-sources`, which are kept one day, so after a day use "Re-run all
 jobs", which generates and builds again. Re-running `attach-android` alone works
 while `android-apk` is kept, 7 days; after that it needs "Re-run all jobs" too.
+Last, `channel-manifest` names the release in the manifest installed apps can
+read, and `push-channel-manifest` publishes it. Both are skipped when the APK
+wasn't attached.
+[docs/dev/release-manifest.md](docs/dev/release-manifest.md) covers what it
+holds and what to do when either job fails.
 
 CI deliberately does **not** use melos — it reimplements the equivalents inline
 so a broken melos script cannot take the build down with it. If you change a
