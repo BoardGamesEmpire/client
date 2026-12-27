@@ -2925,12 +2925,13 @@ class GameCollectionRepositoryImpl
   /// records none. So no row keeps a live copy of the entry the server has
   /// removed, for a discard of a re-add to bring back.
   ///
-  /// A copy of the same entry the row recorded stays instead when the server
-  /// stamped it later ([_recordingOver]): a read that found the entry
-  /// acquired again, on another device, merged while this answer was on its
-  /// way. The server holds that copy, and a discard of the add goes back to
-  /// it. A removal reported done already ([confirmRemoved]) is stamped older
-  /// than any copy, so it records its tombstone all the same.
+  /// A copy of the same entry stays instead when the server stamped it later
+  /// ([_recordingOver]), whether the entry's own row recorded it or the spared
+  /// one (#1323): a read that found the entry acquired again, on another
+  /// device, merged while this answer was on its way. The server holds that
+  /// copy, and a discard of the add goes back to it. A removal reported done
+  /// already ([confirmRemoved]) is stamped older than any copy, so it records
+  /// its tombstone all the same.
   Future<void> _settleRemoved(GameCollection removed, _Behind behind) async {
     final now = _clock.nowUtc();
     final tombstone = CollectionEntrySnapshot(
@@ -2942,12 +2943,8 @@ class GameCollectionRepositoryImpl
       (queued) => _acquires(queued.operation),
     );
     final wireMedium = removed.medium.toWire();
-    // Read before the purge takes it. A removal reported done already is
-    // stamped older than any copy, so it has no stamp to weigh one by.
-    final recordedOn =
-        removed.updatedAt.isAtSameMomentAs(_olderThanAnyServerCopy)
-        ? null
-        : await _anyRow(removed.id);
+    // Read before the purge takes it.
+    final own = await _anyRow(removed.id);
     await _purgeRemovedTriplet(
       platformGameId: removed.platformGameId,
       wireMedium: wireMedium,
@@ -2960,6 +2957,19 @@ class GameCollectionRepositoryImpl
       wireMedium: wireMedium,
     );
     final sparedElsewhere = spared != null && spared.id != removed.id;
+    // A removal reported done already is stamped older than any copy, so it
+    // has no stamp to weigh one by.
+    final reportedDone = removed.updatedAt.isAtSameMomentAs(
+      _olderThanAnyServerCopy,
+    );
+    CollectionServerCopy? laterOn(GameCollectionsTableData? row) {
+      if (reportedDone) return null;
+      final copy = CollectionServerCopy.decode(row?.serverCopy);
+      return copy != null && copy.staysOver(removed) ? copy : null;
+    }
+
+    final ownLater = laterOn(own);
+    final sparedLater = laterOn(spared);
     if (!replayed.entry.isDeleted || held) {
       // With no row of the triplet left, the game may be cached no more: a
       // late answer, for an entry purged since. There is nothing to store.
@@ -2982,7 +2992,11 @@ class GameCollectionRepositoryImpl
                 updatedAt: now,
               ),
               serverCopy: _recordingOver(
-                CollectionServerCopy.decode(recordedOn?.serverCopy),
+                ownLater == null ||
+                        (sparedLater != null &&
+                            sparedLater.staysOver(ownLater.snapshot.entry))
+                    ? sparedLater
+                    : ownLater,
                 tombstone,
                 behind: behind,
               ),
@@ -2993,8 +3007,8 @@ class GameCollectionRepositoryImpl
       await (_db.delete(
         _db.gameCollectionsTable,
       )..where((t) => t.id.equals(spared.id))).go();
-    } else if (spared?.serverCopy != null) {
-      // A merge may have recorded the entry live on it.
+    } else if (spared?.serverCopy != null && sparedLater == null) {
+      // A merge may have recorded the entry live on it, before the removal.
       await (_db.update(_db.gameCollectionsTable)
             ..where((t) => t.id.equals(spared!.id)))
           .write(const GameCollectionsTableCompanion(serverCopy: Value(null)));

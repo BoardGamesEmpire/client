@@ -41,6 +41,41 @@ CollectionServerCopy _copyOf(
 CollectionCopy _keyed(String id, String key) =>
     serverCopy(id).copyWith(clientRequestId: key);
 
+const String _kReaddId = 'gc-readd';
+
+/// Stores a re-add of the fixture game under an id of its own, recording
+/// [serverCopy], with its add queued under that id when [queued].
+Future<void> _seedReadd(
+  CollectionFixture f, {
+  required String serverCopy,
+  bool queued = true,
+}) async {
+  await f.db
+      .into(f.db.gameCollectionsTable)
+      .insert(
+        GameCollectionsTableCompanion.insert(
+          id: _kReaddId,
+          userId: CollectionFixture.userId,
+          platformGameId: kFixturePlatformGameId,
+          medium: GameMedium.physical.toWire(),
+          isDirty: const Value(true),
+          isLocalOnly: const Value(true),
+          serverCopy: Value(serverCopy),
+          createdAt: CollectionFixture.now,
+          updatedAt: CollectionFixture.now,
+        ),
+      );
+  if (!queued) return;
+  await f.queue.enqueue(
+    AddToCollectionOperation(
+      localId: _kReaddId,
+      platformGameId: kFixturePlatformGameId,
+      medium: GameMedium.physical.toWire(),
+      copyId: 'k-readd',
+    ),
+  );
+}
+
 /// What a row with queued changes keeps of the server's copy of its entry
 /// (#548): the column `server_copy`, read here directly, after every local
 /// change and every acknowledgement.
@@ -813,6 +848,70 @@ void main() {
       expect(f.repo.reconciledCollectionEntryId(readded.id), _kServerId);
     });
 
+    test('a re-add under an id of its own keeps the entry a read recorded on '
+        'it since, stamped later than the removal (#1323)', () async {
+      await f.seedConfirmed(['s1']);
+      final edit = await f.update(comment: 'One');
+      final second = await f.update(comment: 'Two');
+      await f.ack(edit, f.removed());
+      await seedPlatformGame(f.db, readableBy: CollectionFixture.userId);
+      await f.add();
+      final add = (await f.queue.getOutstandingEntries()).last;
+      // Added again on another device too, before the second answer lands.
+      final again = f.owning(['s7'], updatedAt: DateTime.utc(2026, 9));
+      await f.hydrate(again);
+
+      await f.ack(second, f.removed());
+
+      expect(await recorded(), _copyOf(again));
+      await f.exhaust(add);
+      expect(await f.repo.discardQueuedOp(add.id), isTrue);
+      expect((await f.row()).isDirty, isFalse);
+      expect(await f.owned(), {'s7'});
+    });
+
+    // The re-add beside the row the removal was queued on, as in the test
+    // below. Each row is judged by its own recording.
+    for (final held in [true, false]) {
+      final stays = held ? 'held by its add' : 'with no add queued';
+      for (final (kind, own, spared, kept) in [
+        ('its later copy', 2, 4, 4),
+        ("the removed row's later one", 4, 2, held ? 4 : null),
+        ('the later of two', 4, 5, 5),
+      ]) {
+        test('a re-add beside the removed row, $stays, records '
+            '${kept == null ? 'none, not $kind' : kind}', () async {
+          CollectionEntrySnapshot at(int month) =>
+              f.owning(['s$month'], updatedAt: DateTime.utc(2026, month));
+          await f.seedConfirmed(['s1']);
+          final removal = await f.removeEntry();
+          await leave(CollectionServerCopy(snapshot: at(own)).encode());
+          await _seedReadd(
+            f,
+            serverCopy: CollectionServerCopy(snapshot: at(spared)).encode(),
+            queued: held,
+          );
+
+          await f.ack(
+            removal,
+            f
+                .server(
+                  deletedAt: DateTime.utc(2026, 3),
+                  updatedAt: DateTime.utc(2026, 3),
+                )
+                .snapshot,
+          );
+
+          final row = await f.row();
+          expect(row.id, held ? _kServerId : _kReaddId);
+          expect(
+            CollectionServerCopy.decode(row.serverCopy),
+            kept == null ? isNull : _copyOf(at(kept)),
+          );
+        });
+      }
+    }
+
     test('a re-add the purge spares as it is records none of the removed '
         'entry', () async {
       // A re-add under an id of its own, with its add queued under that id,
@@ -822,35 +921,12 @@ void main() {
       await f.seedConfirmed(['s1']);
       final live = CollectionServerCopy(snapshot: f.owning(['s1'])).encode();
       final removal = await f.removeEntry();
-      const readdId = 'gc-readd';
-      await f.db
-          .into(f.db.gameCollectionsTable)
-          .insert(
-            GameCollectionsTableCompanion.insert(
-              id: readdId,
-              userId: CollectionFixture.userId,
-              platformGameId: kFixturePlatformGameId,
-              medium: GameMedium.physical.toWire(),
-              isDirty: const Value(true),
-              isLocalOnly: const Value(true),
-              serverCopy: Value(live),
-              createdAt: CollectionFixture.now,
-              updatedAt: CollectionFixture.now,
-            ),
-          );
-      await f.queue.enqueue(
-        AddToCollectionOperation(
-          localId: readdId,
-          platformGameId: kFixturePlatformGameId,
-          medium: GameMedium.physical.toWire(),
-          copyId: 'k-readd',
-        ),
-      );
+      await _seedReadd(f, serverCopy: live);
 
       await f.repo.confirmRemoved(_kServerId, completedSyncQueueId: removal.id);
 
       final row = await f.row();
-      expect(row.id, readdId);
+      expect(row.id, _kReaddId);
       expect(row.isLocalOnly, isTrue);
       expect(row.serverCopy, isNull);
     });
