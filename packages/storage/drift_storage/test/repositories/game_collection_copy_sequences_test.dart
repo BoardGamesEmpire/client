@@ -563,13 +563,17 @@ void main() {
   // the way; and restarts along the way, and before those discards. Each of
   // the last four can be set for every walk instead: `--dart-define=ENDING=`
   // `send` or `discard`, and `--dart-define=READ_FIRST=`, `PRUNE=` or
-  // `RESTART=` `true` or `false`.
+  // `RESTART=` `true` or `false`. `--dart-define=EDITS=rating` has every edit
+  // set or clear a rating. The edits of the reach draw once more, so without
+  // them a seed walks as it did before they came (#264): a seed an issue
+  // names from then needs it, as 1095 does (#1254).
   const first = int.fromEnvironment('FIRST_WALK');
   const walks = int.fromEnvironment('WALKS', defaultValue: 80);
   const ending = String.fromEnvironment('ENDING');
   const readingFirst = String.fromEnvironment('READ_FIRST');
   const pruning = String.fromEnvironment('PRUNE');
   const restarting = String.fromEnvironment('RESTART');
+  const edits = String.fromEnvironment('EDITS');
   // With every walk discarded at the end, how many left an entry the record
   // of what the server sent could not check.
   final unchecked = <String>[];
@@ -596,6 +600,7 @@ void main() {
       await device.walk(
         Random(seed),
         steps: 70,
+        ratingsOnly: edits == 'rating',
         late: late,
         migrated: migrated,
         giveUp: giveUp,
@@ -1081,6 +1086,11 @@ class _Device {
   /// sends after that tells them again.
   final Map<GameMedium, String> _unsure = {};
 
+  /// The removed entry the server last answered with for each, since the app
+  /// started: an older answer that shows the entry live is settled as it
+  /// (#1254).
+  final Map<GameMedium, CollectionEntrySnapshot> _removedSinceStart = {};
+
   /// The newest stamp of the copies the server sent this device of each
   /// entry, in answers or in reads.
   final Map<GameMedium, DateTime> _newestSent = {};
@@ -1292,6 +1302,7 @@ class _Device {
     _late.clear();
     _asked.clear();
     _reading = false;
+    _removedSinceStart.clear();
     f.repo = f.otherTab();
     _lastMark = null;
     _since = null;
@@ -1441,10 +1452,20 @@ class _Device {
       // What it leaves stale is put right by the next read of everything,
       // and not by a read of what changed: the entry did not, since the read
       // before. One that shows it removed moves the removal mark itself.
-      if (answer.entry.deletedAt == null && server.wroteSince(answer.entry)) {
+      // Nor is one stored that a removal confirmed here overtook.
+      final overtakenBy = await _overtakenBy(answer);
+      if (overtakenBy != null) {
+        _tally.count('a live answer a removal overtook');
+        await _stillMovedPast(answer.entry);
+      } else if (answer.entry.deletedAt == null &&
+          server.wroteSince(answer.entry)) {
         _staleAnswer = true;
       }
-      await _heardAnswer(answer, id);
+      await _heardAnswer(
+        overtakenBy ?? answer,
+        id,
+        again: overtakenBy != null,
+      );
       return f.repo.reconcileFromServer(
         answer,
         completedSyncQueueId: id,
@@ -1583,10 +1604,25 @@ class _Device {
   /// weighed the same way when an add still queued holds the row under the
   /// entry's id: a read of the entry acquired again may have been recorded
   /// there while the answer was on its way.
-  Future<void> _heardAnswer(CollectionEntrySnapshot answer, String opId) async {
+  ///
+  /// [again] when [answer] is a removal confirmed before, which a late live
+  /// answer is settled as ([_overtakenBy]): it confirms nothing new, so the
+  /// reads asked since still land.
+  Future<void> _heardAnswer(
+    CollectionEntrySnapshot answer,
+    String opId, {
+    bool again = false,
+  }) async {
     if (answer.entry.deletedAt != null) {
-      _removalConfirmed(answer.entry.medium, certain: true);
-      if (!await _heldUnderItsId(answer, opId)) {
+      if (!again) {
+        _removalConfirmed(answer.entry.medium, certain: true);
+        final known = _removedSinceStart[answer.entry.medium];
+        if (known == null ||
+            !CollectionServerCopy.isLater(known.entry, answer.entry)) {
+          _removedSinceStart[answer.entry.medium] = answer;
+        }
+      }
+      if (!await _heldByAnAdd(answer, opId)) {
         _hold(answer);
         return;
       }
@@ -1613,11 +1649,42 @@ class _Device {
     }
   }
 
+  /// The removal that overtook the live [answer]: the entry removed, stamped
+  /// later, with no row the server has confirmed standing for it since
+  /// (#1254). Null when none did.
+  Future<CollectionEntrySnapshot?> _overtakenBy(
+    CollectionEntrySnapshot answer,
+  ) async {
+    final medium = answer.entry.medium;
+    final removed = _removedSinceStart[medium];
+    if (answer.entry.deletedAt != null ||
+        removed == null ||
+        !CollectionServerCopy.isLater(removed.entry, answer.entry)) {
+      return null;
+    }
+    final confirmed = (await f.rows()).any(
+      (row) => row.medium == medium.toWire() && !row.isLocalOnly,
+    );
+    return confirmed ? null : removed;
+  }
+
+  /// Takes back what [_noteMovedPast] noted of the late answer that shows
+  /// [entry], one a removal overtook. That removal is what moved ops past,
+  /// not the older answer: the ones the row recorded stay so, or, for a row
+  /// with no copy it can read, the ones placed by the op delivered last.
+  Future<void> _stillMovedPast(GameCollection entry) async {
+    if (_unrecorded.contains(entry.medium)) {
+      return _movedPastByDelivery(entry.medium, and: entry.id);
+    }
+    _forgetMovedPast(entry.medium);
+    _movedPast.addAll(_supersededBeforeAnswer);
+  }
+
   /// Whether the removed [answer] to [opId] is stored on a row an add still
-  /// queued holds, the one under the entry's own id: the only row whose
-  /// recorded copy the repository weighs against a removal's
-  /// (`_settleRemoved`).
-  Future<bool> _heldUnderItsId(
+  /// queued holds: the one under the entry's own id, or one added again here
+  /// under another. The repository weighs the copy either records against the
+  /// removal (`_settleRemoved`).
+  Future<bool> _heldByAnAdd(
     CollectionEntrySnapshot answer,
     String opId,
   ) async {
@@ -1628,7 +1695,14 @@ class _Device {
           _entryOf[queued.id] == medium &&
           _acquires(queued.operation),
     );
-    return held && (await f.rows()).any((row) => row.id == answer.entry.id);
+    return held &&
+        (await f.rows()).any(
+          (row) =>
+              row.id == answer.entry.id ||
+              (row.medium == medium.toWire() &&
+                  row.isLocalOnly &&
+                  row.deletedAt == null),
+        );
   }
 
   /// Whether the row of [answer]'s entry, an answer to [opId] that leaves ops
@@ -1659,8 +1733,7 @@ class _Device {
     }
     final heard = _heard[medium];
     return heard != null &&
-        heard.entry.id == answer.entry.id &&
-        heard.entry.updatedAt.isAfter(answer.entry.updatedAt);
+        CollectionServerCopy.isLater(heard.entry, answer.entry);
   }
 
   /// A removal of the entry [target] the server reports done already
@@ -1722,6 +1795,13 @@ class _Device {
       if (newer) _hold(sent);
       return;
     }
+    // Only a dirty row records a copy: once it is clean, or gone, there is
+    // none it can't read.
+    if (!(await f.rows()).any(
+      (row) => row.medium == medium.toWire() && row.isDirty,
+    )) {
+      _unreadable.remove(medium);
+    }
     if (_unreadable.contains(medium)) {
       // Kept, unless the row is one kept for an add that won't go out: a
       // live copy is written over that whatever it recorded, and with the
@@ -1746,7 +1826,7 @@ class _Device {
     final heard = _heard[medium];
     if (heard == null ||
         _unrecorded.contains(medium) ||
-        !sent.entry.updatedAt.isBefore(heard.entry.updatedAt)) {
+        !CollectionServerCopy.isLater(heard.entry, sent.entry)) {
       _hold(sent);
     } else {
       if (sent.entry.updatedAt
@@ -2772,6 +2852,7 @@ class _Device {
   Future<void> walk(
     Random random, {
     required int steps,
+    required bool ratingsOnly,
     bool late = false,
     bool migrated = false,
     bool giveUp = false,
@@ -2827,7 +2908,7 @@ class _Device {
         case 5 when held != null:
           did = 'edit';
           await _beforeChange(id: held.id);
-          if (step % 3 == 0) {
+          if (step % 3 == 0 && !ratingsOnly) {
             // A reach other than the one it shows, as the edit sheet sends
             // one (#264).
             final others = [
