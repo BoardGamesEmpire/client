@@ -1292,6 +1292,96 @@ void main() {
     });
   });
 
+  group('fetchUserEvents (#1330)', () {
+    test('requests their route, the id encoded, with page and limit', () async {
+      final remote = answering(_listBody([]));
+
+      await remote.fetchUserEvents('u/2', page: 2, limit: 5);
+
+      expect(adapter.sent.single.method, 'GET');
+      expect(adapter.sent.single.path, '/api/users/u%2F2/events');
+      expect(adapter.sent.single.query, {'page': 2, 'limit': 5});
+    });
+
+    test('defaults to the first page at the largest size', () async {
+      final remote = answering(_listBody([]));
+
+      await remote.fetchUserEvents('u-2');
+
+      expect(adapter.sent.single.query, {'page': 1, 'limit': 100});
+    });
+
+    test('reads list rows, and the envelope under the events key', () async {
+      final remote = answering(
+        _listBody([_eventRow()], total: 7, hasMore: true),
+      );
+
+      final page = await remote.fetchUserEvents('u-2', limit: 1);
+
+      expect(page.items.single.event.title, 'Friday Night Brass');
+      expect(page.items.single.occurrences, hasLength(2));
+      expect(page.items.single.attendees, isNull);
+      expect(page.meta.total, 7);
+      expect(page.meta.hasMore, isTrue);
+    });
+
+    test("never reads a row's create key (#599)", () async {
+      final remote = answering(
+        _listBody([
+          _eventRow()..['clientRequestId'] = 'local-1',
+          _eventRow(id: 'ev_2')..['clientRequestId'] = 7,
+        ]),
+      );
+
+      final page = await remote.fetchUserEvents('u-2');
+
+      expect(page.items.map((s) => s.clientRequestId), [null, null]);
+    });
+
+    test('an id that is no path segment, or a page or limit out of range, '
+        'throws before any request', () async {
+      final remote = answering(_listBody([]));
+
+      for (final id in ['', '.', '..']) {
+        await expectLater(
+          remote.fetchUserEvents(id),
+          throwsArgumentError,
+          reason: '"$id"',
+        );
+      }
+      await expectLater(
+        remote.fetchUserEvents('u-2', limit: 0),
+        throwsArgumentError,
+      );
+      await expectLater(
+        remote.fetchUserEvents('u-2', limit: 101),
+        throwsArgumentError,
+      );
+      await expectLater(
+        remote.fetchUserEvents('u-2', page: 0),
+        throwsArgumentError,
+      );
+      await expectLater(
+        remote.fetchUserEvents('u-2', page: 1002),
+        throwsArgumentError,
+      );
+      expect(adapter.sent, isEmpty);
+    });
+
+    test('a 404 is transient, even from the API: a person who shows nothing '
+        'is an empty page', () async {
+      final remote = answering(
+        _envelope(404, 'Not Found', 'Cannot GET /api/users/u-2/events'),
+        status: 404,
+      );
+
+      await expectLater(
+        remote.fetchUserEvents('u-2'),
+        throwsA(isA<EventRemoteTransientException>()),
+      );
+    });
+  });
+
   group('fetchEvent', () {
     test(
       "the detail read carries the rule lists and each date's rules",
