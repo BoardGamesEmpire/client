@@ -219,6 +219,24 @@ void main() {
     expect(opened, ['a', 'b']);
   });
 
+  testWidgets("a row says the viewer's own answer", (tester) async {
+    final event = _event('a', _day(25));
+    await tester.pumpWidget(section());
+    await answer(tester, [
+      EventSnapshot(
+        event: event.event,
+        occurrences: event.occurrences,
+        attendance: const EventAttendance(
+          attendeeId: 'at-1',
+          status: EventParticipationStatus.maybe,
+          role: EventRole.guest,
+        ),
+      ),
+    ]);
+
+    expect(find.textContaining('Maybe'), findsOneWidget);
+  });
+
   testWidgets('Show more reads the next page in place, shows a repeated row '
       'once, and goes on the last page', (tester) async {
     await show(tester, ['1', '2', '3', '4', '5'], hasMore: true);
