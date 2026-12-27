@@ -37,9 +37,10 @@ import 'package:session_check/session_check.dart';
 ///
 /// Each row shows the best standing known for its event, from the pages and
 /// from those saved elsewhere, as [ChatStanding.replaces] ranks them: a page
-/// answered before the chat was read can't bring its count back. For each row a
-/// page brings, that one is saved, which is how the rest of the app hears of
-/// it.
+/// answered before the chat was read can't bring its count back. One heard
+/// while the page was out is weighed by [ChatStanding.mergedWith] instead, as
+/// either count can be the later. For each row a page brings, the best is
+/// saved, which is how the rest of the app hears of it.
 ///
 /// ## The session
 ///
@@ -87,6 +88,10 @@ class MessagesBloc extends Bloc<MessagesEvent, MessagesState> {
 
   /// The best standing known for each event's chat.
   final Map<String, ChatStanding> _standings = {};
+
+  /// The events whose standing changed by one heard since the last read
+  /// started. This bloc's own saves, heard back, change nothing.
+  final Set<String> _heardSinceRead = {};
 
   Future<void> _load(
     Emitter<MessagesState> emit, {
@@ -205,7 +210,9 @@ class MessagesBloc extends Bloc<MessagesEvent, MessagesState> {
     MessagesStandingHeard event,
     Emitter<MessagesState> emit,
   ) {
+    final known = _standings[event.eventId];
     final best = _note(event.eventId, event.standing);
+    if (best != known) _heardSinceRead.add(event.eventId);
     emit(
       state.copyWith(
         chats: [
@@ -228,6 +235,7 @@ class MessagesBloc extends Bloc<MessagesEvent, MessagesState> {
     required int limit,
     required bool includeArchived,
   }) async {
+    _heardSinceRead.clear();
     if (!await _confirmed('Event chats not read')) {
       throw chatSessionNotConfirmed;
     }
@@ -259,7 +267,12 @@ class MessagesBloc extends Bloc<MessagesEvent, MessagesState> {
     List<ChatListEntry> held = const [],
   }) {
     for (final chat in page) {
-      final best = _note(chat.eventId, chat.standing);
+      final best = _note(
+        chat.eventId,
+        _heardSinceRead.contains(chat.eventId)
+            ? chat.standing.mergedWith(_standings[chat.eventId])
+            : chat.standing,
+      );
       unawaited(_save(chat.eventId, best));
     }
     final seen = <String>{};

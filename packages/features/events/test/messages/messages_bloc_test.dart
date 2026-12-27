@@ -506,6 +506,77 @@ void main() {
       expect(standingOf(bloc, 'e0'), posted);
     });
 
+    // The closing mark of a chat with messages left unseen answers at the
+    // position it had, and nothing says which count was made first.
+    test('a count heard while a page is out is not lowered by it', () async {
+      server.chats.add(chatEntry(0, standing: marked));
+      final bloc = await loaded();
+      const left = ChatStanding(lastReadSequence: 9, unreadCount: 1);
+      holdReads();
+      await refresh(bloc);
+      repository.hear('e0', left);
+      await pumpEventQueue();
+      repository.saved.clear();
+
+      final shown = shownOn(bloc);
+      await answer(0);
+
+      expect(shown, isNotEmpty);
+      expect(shown, everyElement(left));
+      expect(repository.saved, [(eventId: 'e0', standing: left)]);
+    });
+
+    test('a page with more than was heard while it was out stands', () async {
+      const later = ChatStanding(lastReadSequence: 9, unreadCount: 1);
+      server.chats.add(chatEntry(0, standing: later));
+      holdReads();
+      final bloc = blocOf();
+      await send(bloc, const MessagesLoadRequested());
+      repository.hear('e0', marked);
+      await pumpEventQueue();
+
+      await answer(0);
+
+      expect(standingOf(bloc, 'e0'), later);
+    });
+
+    test(
+      'a lower count from a read sent after what was heard stands',
+      () async {
+        const left = ChatStanding(lastReadSequence: 9, unreadCount: 1);
+        server.chats.add(chatEntry(0, standing: marked));
+        holdReads();
+        final bloc = blocOf();
+        await send(bloc, const MessagesLoadRequested());
+        repository.hear('e0', left);
+        await pumpEventQueue();
+        await answer(0);
+        expect(standingOf(bloc, 'e0'), left);
+
+        // The message was deleted since.
+        server.holdChats = null;
+        await refresh(bloc);
+
+        expect(standingOf(bloc, 'e0'), marked);
+      },
+    );
+
+    test('a standing heard back unchanged while a page is out holds nothing '
+        'against it', () async {
+      const left = ChatStanding(lastReadSequence: 9, unreadCount: 1);
+      server.chats.add(chatEntry(0, standing: left));
+      final bloc = await loaded();
+      server.chats[0] = chatEntry(0, standing: marked);
+      holdReads();
+      await refresh(bloc);
+      repository.hear('e0', left);
+      await pumpEventQueue();
+
+      await answer(0);
+
+      expect(standingOf(bloc, 'e0'), marked);
+    });
+
     test('a repeated row brings its standing to the row held', () async {
       server.chats.addAll(chatEntries(50));
       final bloc = await loaded();

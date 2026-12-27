@@ -21,4 +21,14 @@ abstract class ChatStanding with _$ChatStanding {
   /// does, as its count is the later.
   bool replaces(ChatStanding? held) =>
       held == null || lastReadSequence >= held.lastReadSequence;
+
+  /// The one of this and [other] to keep where nothing says which was made
+  /// first, as where a mark was answered while a read was out: the higher read
+  /// position, and at the same one the higher count. New messages raise a
+  /// count, and only a deletion lowers it, which the next read tells.
+  ChatStanding mergedWith(ChatStanding? other) {
+    if (other == null || other.lastReadSequence < lastReadSequence) return this;
+    if (other.lastReadSequence > lastReadSequence) return other;
+    return other.unreadCount > unreadCount ? other : this;
+  }
 }

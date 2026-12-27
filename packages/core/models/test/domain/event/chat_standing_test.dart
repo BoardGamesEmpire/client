@@ -27,4 +27,30 @@ void main() {
       expect(next.replaces(held), isFalse);
     });
   });
+
+  group('ChatStanding.mergedWith', () {
+    const held = ChatStanding(lastReadSequence: 4, unreadCount: 2);
+
+    test('with none is itself', () {
+      expect(held.mergedWith(null), held);
+    });
+
+    for (final (name, other, kept) in [
+      (
+        'the higher read position, whatever the counts',
+        const ChatStanding(lastReadSequence: 5, unreadCount: 0),
+        const ChatStanding(lastReadSequence: 5, unreadCount: 0),
+      ),
+      (
+        'the higher count at the same position',
+        const ChatStanding(lastReadSequence: 4, unreadCount: 3),
+        const ChatStanding(lastReadSequence: 4, unreadCount: 3),
+      ),
+    ]) {
+      test('is $name, in either order', () {
+        expect(held.mergedWith(other), kept);
+        expect(other.mergedWith(held), kept);
+      });
+    }
+  });
 }

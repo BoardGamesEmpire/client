@@ -175,6 +175,22 @@ void main() {
       });
     }
 
+    test('and left messages unseen the read has not counted, the write says '
+        'so', () async {
+      const left = ChatStanding(lastReadSequence: 5, unreadCount: 2);
+
+      await read(
+        FakeEventRemote.detail(
+          (_) => standingAt(
+            const ChatStanding(lastReadSequence: 5, unreadCount: 0),
+          ),
+        ),
+        markedStanding: () => left,
+      );
+
+      expect(written().attendance?.chat, left);
+    });
+
     test('it is asked for once the answer is in', () async {
       ChatStanding? so;
       final remote = FakeEventRemote.detail((_) {

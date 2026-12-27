@@ -10,11 +10,10 @@ import 'package:session_check/session_check.dart';
 /// a 404 included, is logged.
 ///
 /// [markedStanding] says where a mark of the chat was last answered that the
-/// user stands (#1439). It is asked just before the write, and where its read
-/// position is further on than the read's own, it is written in its place: the
-/// read was sent before the mark, and a mark saves nothing for an event the
-/// cache doesn't hold yet. A read at least as far on, which may count what has
-/// arrived since, is written as it came, and so is one with no standing.
+/// user stands (#1439). It is asked just before the write, which takes the one
+/// [ChatStanding.mergedWith] keeps of it and the read's own: either can be the
+/// later, and a mark saves nothing for an event the cache doesn't hold yet. A
+/// read with no standing is written as it came.
 ///
 /// [onRead] is told of the event as it was read, without that mark, just before
 /// the write: where the user stood, which the cache may never say.
@@ -55,16 +54,12 @@ Future<bool> readEventIntoCache({
   }
 }
 
-/// [read], with [marked] for where the user stands in its chat where that is
-/// further on than what it says.
+/// [read], with where the user stands in its chat weighed against [marked].
 EventSnapshot _withMarked(EventSnapshot read, ChatStanding? marked) {
   final attendance = read.attendance;
   final standing = attendance?.chat;
-  if (attendance == null ||
-      standing == null ||
-      marked == null ||
-      marked.lastReadSequence <= standing.lastReadSequence) {
-    return read;
-  }
-  return read.copyWith(attendance: attendance.copyWith(chat: marked));
+  if (attendance == null || standing == null) return read;
+  return read.copyWith(
+    attendance: attendance.copyWith(chat: standing.mergedWith(marked)),
+  );
 }

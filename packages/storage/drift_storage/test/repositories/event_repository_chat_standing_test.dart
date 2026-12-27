@@ -186,6 +186,31 @@ void main() {
     expect(await attendingStanding(), _standing(9, 1));
   });
 
+  test('a page sent before a standing was saved does not lower its count at '
+      'the same position, and one sent after does', () async {
+    await read(EventAccessSource.attending, chat: _standing(9, 0));
+    final sentBefore = a.readTicket();
+    await a.cacheChatStanding('e-1', _standing(9, 1));
+
+    await read(
+      EventAccessSource.attending,
+      chat: _standing(9, 0),
+      ticket: sentBefore,
+    );
+    expect(await attendingStanding(), _standing(9, 1));
+
+    // It may have counted what has arrived since.
+    await read(
+      EventAccessSource.attending,
+      chat: _standing(9, 2),
+      ticket: sentBefore,
+    );
+    expect(await attendingStanding(), _standing(9, 2));
+
+    await read(EventAccessSource.attending, chat: _standing(9, 0));
+    expect(await attendingStanding(), _standing(9, 0));
+  });
+
   test('a lower position is not saved over a higher one', () async {
     await read(EventAccessSource.attending, chat: _standing(9, 0));
 
