@@ -843,6 +843,8 @@ class EventRepositoryImpl with WatchDisposal implements EventRepository {
           if (!admitted[s.event.id]!.contains(_EventCachePart.answer))
             s.event.id: await _cachedOwnAnswer(s.event.id),
     };
+    // Before the rows below are added, which know none yet (#1439).
+    final heldStandings = await _heldStandings(byId.keys);
     // Only the detail read carries the dates' rules, and it carries the rules
     // of every date it serves that has any, so they're replaced wholesale, as
     // the occurrences are, and an empty list beside a policy clears them. A
@@ -1194,18 +1196,22 @@ class EventRepositoryImpl with WatchDisposal implements EventRepository {
           }
       }
 
-      // Where the user stands in each chat (#1439) comes with their answer.
-      // Last, so that the rows just added are covered. None clears it, and
-      // one is written only over a read position no higher than its own.
-      for (final s in answered) {
-        final chat = s.attendance?.chat;
+      // Where the user stands in each chat (#1439) comes with their answer:
+      // none clears it, and one gives way to a higher read position held.
+      // Without the answer, what is held stays. Last, and on every row, so
+      // that one just added says what the rows beside it do: a list doesn't
+      // look at a `read` row, which may be the only one that knew.
+      for (final MapEntry(key: eventId, value: s) in byId.entries) {
+        final held = heldStandings[eventId];
+        final hasAnswer = admitted[eventId]!.contains(_EventCachePart.answer);
+        if (!hasAnswer && held == null) continue;
+        final chat = hasAnswer ? s.attendance?.chat : held;
         b.update(
           _db.eventAccessTable,
-          _standingToCompanion(chat),
-          where: (t) {
-            final own = t.userId.equals(_userId) & t.eventId.equals(s.event.id);
-            return chat == null ? own : own & _noHigherThan(t, chat);
-          },
+          _standingToCompanion(
+            chat == null || chat.replaces(held) ? chat : held,
+          ),
+          where: (t) => t.userId.equals(_userId) & t.eventId.equals(eventId),
         );
       }
     });
@@ -2640,7 +2646,7 @@ class EventRepositoryImpl with WatchDisposal implements EventRepository {
   Future<EventDetail?> _readDetail(String id) async {
     final (snapshot, chat) = await _db.transaction(() async {
       final snapshot = await _readSnapshot(id);
-      final chat = await _readStanding(id);
+      final chat = (await _heldStandings([id]))[id];
       await _readMove(id);
       return (snapshot, chat);
     });
@@ -2654,13 +2660,18 @@ class EventRepositoryImpl with WatchDisposal implements EventRepository {
     );
   }
 
-  /// Where the user stands in [eventId]'s chat, by any of their access rows
-  /// for it (#1439).
-  Future<ChatStanding?> _readStanding(String eventId) async => _standingOf(
-    await (_db.select(_db.eventAccessTable)
-          ..where((t) => t.userId.equals(_userId) & t.eventId.equals(eventId)))
-        .get(),
-  );
+  /// Where the user stands in the chat of each of [eventIds] that the cache
+  /// knows it for, by any of their access rows (#1439).
+  Future<Map<String, ChatStanding>> _heldStandings(
+    Iterable<String> eventIds,
+  ) async {
+    final rows =
+        await (_db.select(_db.eventAccessTable)..where(
+              (t) => t.userId.equals(_userId) & t.eventId.isIn(eventIds),
+            ))
+            .get();
+    return {for (final row in rows) row.eventId: ?_standingOf(row)};
+  }
 
   /// Refreshes [_moves] with the move of the event [localId], or with its
   /// having none, after the detail read of an emission for it and in its
@@ -2815,10 +2826,9 @@ class EventRepositoryImpl with WatchDisposal implements EventRepository {
                   eventRows.first.readTableOrNull(household),
                   eventRows.first.readTableOrNull(mine),
                 )?.copyWith(
-                  chat: _standingOf([
-                    eventRows.first.readTableOrNull(attending),
-                    eventRows.first.readTableOrNull(household),
-                  ]),
+                  chat:
+                      _standingOf(eventRows.first.readTableOrNull(attending)) ??
+                      _standingOf(eventRows.first.readTableOrNull(household)),
                 ),
           ),
       ];
@@ -2855,18 +2865,12 @@ class EventRepositoryImpl with WatchDisposal implements EventRepository {
     );
   }
 
-  /// The standing with the highest read position among [rows], or null where
-  /// none holds one (#1439). A row added after the chat was read may hold an
-  /// older one than its neighbour.
-  static ChatStanding? _standingOf(Iterable<EventAccessTableData?> rows) {
-    ChatStanding? held;
-    for (final row in rows.nonNulls) {
-      final (read, unread) = (row.chatLastReadSequence, row.chatUnreadCount);
-      if (read == null || unread == null) continue;
-      final next = ChatStanding(lastReadSequence: read, unreadCount: unread);
-      if (next.replaces(held)) held = next;
-    }
-    return held;
+  /// The standing the access [row] keeps, or null where there is no row or it
+  /// keeps none (#1439). The user's rows for one event agree.
+  static ChatStanding? _standingOf(EventAccessTableData? row) {
+    final (read, unread) = (row?.chatLastReadSequence, row?.chatUnreadCount);
+    if (read == null || unread == null) return null;
+    return ChatStanding(lastReadSequence: read, unreadCount: unread);
   }
 
   /// The two columns of an access row that keep [standing], or clear it where

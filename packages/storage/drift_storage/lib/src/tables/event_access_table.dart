@@ -100,8 +100,8 @@ class EventAccessTable extends Table {
   /// chat read both say where they stand. A write never lowers a row's read
   /// position, so an answer to a read sent before the chat was read can't
   /// bring its count back. A read saying there is no standing clears them, as
-  /// do the purges. A row added later may hold an older standing than the one
-  /// beside it, so a reader takes the highest read position of the rows.
+  /// do the purges. A row added later takes the standing the others hold, so a
+  /// user's rows for one event agree, and a reader may take any of them.
   IntColumn get chatLastReadSequence => integer().nullable()();
   IntColumn get chatUnreadCount => integer().nullable()();
 

@@ -122,14 +122,58 @@ void main() {
       );
       expect(await attendingStanding(), _standing(9, 0));
 
-      // A household's page adds a row of its own, which takes the page's
-      // standing, and the higher one still wins.
+      // A household's page adds a row of its own, and the higher one still
+      // wins.
       await read(EventAccessSource.household, chat: _standing(5, 4));
       expect(await attendingStanding(), _standing(9, 0));
       expect(await householdStanding(), _standing(9, 0));
       expect(await detailStanding(), _standing(9, 0));
     },
   );
+
+  for (final (source, name) in [
+    (EventAccessSource.attending, 'attending'),
+    (EventAccessSource.household, 'household'),
+  ]) {
+    test('a row the $name list adds takes the standing already known, not the '
+        'older one its page brings', () async {
+      await read(EventAccessSource.read, chat: _standing(5, 4));
+      final sentBefore = a.readTicket();
+      await a.cacheChatStanding('e-1', _standing(9, 0));
+
+      await read(source, chat: _standing(5, 4), ticket: sentBefore);
+
+      expect(await rows(), {'read': (9, 0), name: (9, 0)});
+      expect(
+        source == EventAccessSource.attending
+            ? await attendingStanding()
+            : await householdStanding(),
+        _standing(9, 0),
+      );
+    });
+
+    test('a row the $name list adds beside a newer answer takes its standing '
+        'too', () async {
+      final sentBefore = a.readTicket();
+      await read(
+        EventAccessSource.read,
+        chat: _standing(9, 3),
+        attendees: [testAttendee('att-$_kUserA', userId: _kUserA)],
+      );
+
+      await read(source, chat: _standing(5, 4), ticket: sentBefore);
+
+      expect(await rows(), {'read': (9, 3), name: (9, 3)});
+    });
+  }
+
+  test('a higher position a list brings goes on every row', () async {
+    await read(EventAccessSource.read, chat: _standing(5, 4));
+
+    await read(EventAccessSource.attending, chat: _standing(9, 1));
+
+    expect(await rows(), {'read': (9, 1), 'attending': (9, 1)});
+  });
 
   test('at the same read position the later count wins', () async {
     await read(EventAccessSource.attending, chat: _standing(9, 0));

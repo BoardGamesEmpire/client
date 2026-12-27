@@ -168,9 +168,10 @@ final class EventCreateStands extends EventCreateReplacement {
 /// - **Where the user stands in the event's chat** (#1439) comes with their
 ///   answer, and is kept on every access row of theirs for the event. A read
 ///   that carries the answer without a standing, or says they have none,
-///   clears it. One with a standing replaces a row's only where its read
+///   clears it. One with a standing replaces what is held only where its read
 ///   position is no lower ([ChatStanding.replaces]), so an answer to a read
-///   sent before the chat was read can't bring its count back. Nothing else
+///   sent before the chat was read can't bring its count back. A row a read
+///   adds takes the standing held, so the rows always agree. Nothing else
 ///   that writes the answer, such as an RSVP or a roster, touches it.
 ///
 /// ## Removals made elsewhere
@@ -484,8 +485,8 @@ abstract class EventRepository {
   Future<EventAttendee?> getCurrentUserAttendance(String eventId);
 
   /// Saves where the current user stands in [eventId]'s chat, as marking it
-  /// read answered (#1439), on each access row of theirs for the event whose
-  /// read position is no higher. Where the event isn't cached for them,
+  /// read answered (#1439), on their access rows for the event, unless they
+  /// hold a higher read position. Where the event isn't cached for them,
   /// nothing is written. Either way, [watchChatStandings] emits it.
   Future<void> cacheChatStanding(String eventId, ChatStanding standing);
 
