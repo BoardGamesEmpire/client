@@ -9,7 +9,7 @@ than migrated (see below).
 
 ## Current state
 
-`ServerDatabase` is at `schemaVersion == 30`; `MetaDatabase` is at
+`ServerDatabase` is at `schemaVersion == 31`; `MetaDatabase` is at
 `schemaVersion == 2`. Both databases have real forward migrations, so each has
 a generated `<name>_database.steps.dart` and a `test/drift/<name>/**` scaffold
 (schema helpers + migration tests), all **committed** — regenerate them with
@@ -281,6 +281,11 @@ Server schema history:
   send, until a read writes them. v6 → v7 creates `event_policies` from the
   live table, so it drops all four again, as it does v19's. Additive (four
   nullable columns, no rebuild), so #54 stays deferred.
+- **v30 → v31 (#1498):** adds a nullable `sync_queue.refusal`, why the server
+  refused a parked change, by one `addColumn`. No default and no backfill: a
+  change parked before it has no reason. v2 → v3 creates `sync_queue` from the
+  live table, so it drops the column again. Additive (one nullable column, no
+  rebuild), so #54 stays deferred.
 
 Meta schema history:
 

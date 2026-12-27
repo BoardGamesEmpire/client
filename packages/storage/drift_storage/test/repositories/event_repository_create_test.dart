@@ -177,6 +177,20 @@ void main() {
       expect(created.operation.serialized, pending.single.payload);
     });
 
+    test("create queues the invitees' names with their ids (#590)", () async {
+      await repo.create(
+        fixedDraft().copyWith(
+          inviteUserIds: const [_kUserB],
+          inviteeNames: const {_kUserB: 'Beatrix'},
+        ),
+      );
+
+      final op =
+          (await queue.getPendingEntries()).single.operation
+              as CreateEventOperation;
+      expect(op.draft.inviteeNames, {_kUserB: 'Beatrix'});
+    });
+
     test('create writes its fields, and no policy and no invitees', () async {
       final created = await repo.create(
         fixedDraft().copyWith(
@@ -935,7 +949,336 @@ void main() {
     });
   });
 
-  test('create, reconcile and discard throw after dispose, and '
+  group('replaceQueuedCreate (#590)', () {
+    Future<void> refuse(QueuedEventCreate create) => queue.park(
+      create.syncQueueId,
+      error: 'refused: 403',
+      refusal: const SyncRefusal(status: 403),
+    );
+
+    /// A create the server refused.
+    Future<QueuedEventCreate> parked() async {
+      final created = await repo.create(fixedDraft());
+      await refuse(created);
+      return created;
+    }
+
+    Future<EventCreateReplacement> replaceWith(
+      String title,
+      QueuedEventCreate old, {
+      EventRepositoryImpl? by,
+      bool counted = false,
+    }) => (by ?? repo).replaceQueuedCreate(
+      syncQueueId: old.syncQueueId,
+      localId: old.event.id,
+      draft: fixedDraft(title: title),
+      counted: counted,
+    );
+
+    Future<QueuedEventCreate> replaced(
+      String title,
+      QueuedEventCreate old, {
+      bool counted = false,
+    }) async {
+      final replacement = await replaceWith(title, old, counted: counted);
+      return (replacement as EventCreateReplaced).created;
+    }
+
+    Matcher stands(String id, {required bool synced}) =>
+        isA<EventCreateStands>()
+            .having((s) => s.eventId, 'eventId', id)
+            .having((s) => s.synced, 'synced', synced);
+
+    Future<List<String>> titles() async => [
+      for (final row in await db.select(db.eventsTable).get()) row.title,
+    ];
+
+    test('the new event takes the place of the parked one', () async {
+      final old = await parked();
+
+      final created = await replaced('Changed', old);
+
+      expect(await titles(), ['Changed']);
+      expect((await childEventIds())['event_access'], {created.event.id});
+      final queued = (await queue.getAllEntries()).single;
+      expect(queued.id, created.syncQueueId);
+      expect(queued.payload, created.operation.serialized);
+      expect(queued.isPending, isTrue);
+    });
+
+    test('the op keeps whether the create was counted', () async {
+      expect(
+        (await replaced('Changed', await parked())).operation.counted,
+        isFalse,
+      );
+      final counted = await replaced('Again', await parked(), counted: true);
+
+      final op = (await entry(counted.syncQueueId)).operation;
+      expect((op as CreateEventOperation).counted, isTrue);
+    });
+
+    // What the user saved must outlive a change of it that can't be written.
+    test('a create that fails leaves the parked one as it was', () async {
+      final old = await parked();
+      final before = await entry(old.syncQueueId);
+      await db.customStatement(
+        'CREATE TRIGGER refuse_enqueue BEFORE INSERT ON sync_queue '
+        "BEGIN SELECT RAISE(ABORT, 'disk full'); END",
+      );
+
+      await expectLater(replaceWith('Changed', old), throwsA(anything));
+
+      expect(await entry(old.syncQueueId), before);
+      expect(await titles(), ['Game night']);
+      expect((await repo.getEvent(old.event.id))!.occurrences, hasLength(1));
+      expect(await moves(), isEmpty);
+      expect(repo.reconciledEventId(old.event.id), isNull);
+
+      // And it can still be changed.
+      await db.customStatement('DROP TRIGGER refuse_enqueue');
+      await replaced('Changed', old);
+      expect(await titles(), ['Changed']);
+    });
+
+    test('a draft the server would refuse changes nothing', () async {
+      final old = await parked();
+
+      await expectLater(replaceWith('  ', old), throwsArgumentError);
+
+      expect(await titles(), ['Game night']);
+      expect((await entry(old.syncQueueId)).isStuck, isTrue);
+    });
+
+    // Two tabs with a form open on the one parked create.
+    test('a second replace finds the event the first one made', () async {
+      final old = await parked();
+      final first = await replaced('First', old);
+
+      final second = await replaceWith('Second', old, by: repoFor(_kUserA));
+
+      expect(second, stands(first.event.id, synced: false));
+      expect(await titles(), ['First']);
+      expect(await queue.getAllEntries(), hasLength(1));
+    });
+
+    test("and finds it under the server's id once it landed", () async {
+      final old = await parked();
+      final first = await replaced('First', old);
+      await repo.reconcileCreatedEvent(
+        serverCopy(title: 'First'),
+        localId: first.event.id,
+        deleted: false,
+        completedSyncQueueId: first.syncQueueId,
+      );
+
+      final second = await replaceWith('Second', old, by: repoFor(_kUserA));
+
+      expect(second, stands('ev-server', synced: true));
+      expect(await titles(), ['First']);
+    });
+
+    test('and finds it though it was replaced in turn', () async {
+      final old = await parked();
+      final first = await replaced('First', old);
+      await refuse(first);
+      final latest = await replaced('Latest', first);
+
+      expect(
+        await replaceWith('Second', old, by: repoFor(_kUserA)),
+        stands(latest.event.id, synced: false),
+      );
+      expect(await titles(), ['Latest']);
+    });
+
+    test('one retried elsewhere stands', () async {
+      final old = await parked();
+      await queue.retry(old.syncQueueId);
+
+      expect(
+        await replaceWith('Changed', old),
+        stands(old.event.id, synced: false),
+      );
+      expect(await titles(), ['Game night']);
+    });
+
+    // The server may have it: an answer to one of those tries may have been
+    // lost. A new create, under a new key, would be a second event.
+    test('so does one retried elsewhere until its retries ran out', () async {
+      final old = await parked();
+      await queue.retry(old.syncQueueId);
+      for (var i = 0; i < SyncQueueEntry.maxRetries; i++) {
+        await queue.markFailed(old.syncQueueId, error: 'timeout');
+      }
+      final before = await entry(old.syncQueueId);
+      expect(before.isStuck, isTrue);
+
+      expect(
+        await replaceWith('Changed', old),
+        stands(old.event.id, synced: false),
+      );
+      expect(await titles(), ['Game night']);
+      expect(await queue.getAllEntries(), [before]);
+
+      // The plain discard still takes it.
+      expect(await repo.discardQueuedOp(old.syncQueueId), isTrue);
+      expect(await titles(), isEmpty);
+    });
+
+    test("one that landed since stands under the server's id, though the "
+        'event is no longer cached', () async {
+      final old = await parked();
+      await repo.reconcileCreatedEvent(
+        serverCopy(),
+        localId: old.event.id,
+        deleted: false,
+        completedSyncQueueId: old.syncQueueId,
+      );
+      await repo.removeDeletedEvent('ev-server');
+
+      expect(
+        await replaceWith('Changed', old, by: repoFor(_kUserA)),
+        stands('ev-server', synced: true),
+      );
+      expect(await titles(), isEmpty);
+    });
+
+    test('one discarded elsewhere is created, and once only', () async {
+      final old = await parked();
+      await repo.discardQueuedOp(old.syncQueueId);
+
+      final created = await replaced('Changed', old);
+
+      expect(
+        await replaceWith('Second', old, by: repoFor(_kUserA)),
+        stands(created.event.id, synced: false),
+      );
+      expect(await titles(), ['Changed']);
+    });
+
+    test('so is one whose replacement was discarded', () async {
+      final old = await parked();
+      final first = await replaced('First', old);
+      await refuse(first);
+      await repo.discardQueuedOp(first.syncQueueId);
+      expect(repo.reconciledEventId(old.event.id), isNull);
+
+      await replaced('Second', old);
+
+      expect(await titles(), ['Second']);
+    });
+
+    test('and one whose replacement the server deleted since', () async {
+      final old = await parked();
+      final first = await replaced('First', old);
+      await repo.reconcileCreatedEvent(
+        serverCopy(),
+        localId: first.event.id,
+        deleted: true,
+        completedSyncQueueId: first.syncQueueId,
+      );
+      expect(repo.reconciledEventId(old.event.id), isNull);
+
+      await replaced('Second', old);
+
+      expect(await titles(), ['Second']);
+    });
+
+    // Three tabs: a form on the refused create, a form on its refused
+    // replacement, and the list that discards the replacement.
+    test('two forms open on one event make one between them, though it was '
+        'discarded', () async {
+      for (final laterFirst in [true, false]) {
+        final old = await parked();
+        final first = await replaced('First', old);
+        await refuse(first);
+        await repo.discardQueuedOp(first.syncQueueId);
+        final (one, other) = laterFirst ? (first, old) : (old, first);
+
+        final made = await replaced('Second', one);
+
+        expect(
+          await replaceWith('Third', other, by: repoFor(_kUserA)),
+          stands(made.event.id, synced: false),
+          reason: 'laterFirst: $laterFirst',
+        );
+        expect(await titles(), ['Second'], reason: 'laterFirst: $laterFirst');
+        await refuse(made);
+        await repo.discardQueuedOp(made.syncQueueId);
+      }
+    });
+
+    test('nor though it was discarded twice', () async {
+      final old = await parked();
+      final first = await replaced('First', old);
+      await refuse(first);
+      await repo.discardQueuedOp(first.syncQueueId);
+      final second = await replaced('Second', first);
+      await refuse(second);
+      await repo.discardQueuedOp(second.syncQueueId);
+
+      final made = await replaced('Third', old);
+
+      for (final other in [first, second]) {
+        expect(
+          await replaceWith('Fourth', other, by: repoFor(_kUserA)),
+          stands(made.event.id, synced: false),
+        );
+      }
+      expect(await titles(), ['Third']);
+    });
+
+    test('nor though the server deleted it', () async {
+      final old = await parked();
+      final first = await replaced('First', old);
+      await repo.reconcileCreatedEvent(
+        serverCopy(),
+        localId: first.event.id,
+        deleted: true,
+        completedSyncQueueId: first.syncQueueId,
+      );
+
+      final made = await replaced('Second', first);
+
+      expect(
+        await replaceWith('Third', old, by: repoFor(_kUserA)),
+        stands(made.event.id, synced: false),
+      );
+      expect(await titles(), ['Second']);
+    });
+
+    test('a detail open on the parked event follows it', () async {
+      final old = await parked();
+      final other = repoFor(_kUserA);
+      final shown = <EventDetail?>[];
+      final watch = other.watchEvent(old.event.id).listen(shown.add);
+      addTearDown(watch.cancel);
+      await pumpEventQueue();
+
+      final created = await replaced('Changed', old);
+      await pumpEventQueue();
+
+      expect(shown.last, isNull);
+      expect(other.reconciledEventId(old.event.id), created.event.id);
+      expect(repo.reconciledEventId(old.event.id), created.event.id);
+    });
+
+    test('a read of the parked event in another tab forgets where it went, '
+        'once its replacement is discarded', () async {
+      final old = await parked();
+      final other = repoFor(_kUserA);
+      final first = await replaced('First', old);
+      await other.watchEvent(old.event.id).first;
+      expect(other.reconciledEventId(old.event.id), first.event.id);
+      await refuse(first);
+      await repo.discardQueuedOp(first.syncQueueId);
+
+      await other.watchEvent(old.event.id).first;
+
+      expect(other.reconciledEventId(old.event.id), isNull);
+    });
+  });
+
+  test('create, replace, reconcile and discard throw after dispose, and '
       'reconciledEventId does not', () async {
     final reconciled = await repo.create(fixedDraft());
     await repo.reconcileCreatedEvent(
@@ -950,6 +1293,15 @@ void main() {
     await repo.onDispose();
 
     await expectLater(repo.create(fixedDraft()), throwsStateError);
+    await expectLater(
+      repo.replaceQueuedCreate(
+        syncQueueId: created.syncQueueId,
+        localId: created.event.id,
+        draft: fixedDraft(),
+        counted: false,
+      ),
+      throwsStateError,
+    );
     await expectLater(
       repo.reconcileCreatedEvent(
         serverCopy(id: 'ev-second'),

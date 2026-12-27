@@ -1,15 +1,22 @@
+import 'dart:async';
+
 import 'package:app_shell/app_shell.dart';
 import 'package:bge_test_support/domain.dart';
+import 'package:bge_test_support/widgets.dart';
 import 'package:bloc_test/bloc_test.dart';
 import 'package:events/events.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:game_collection/game_collection.dart';
 import 'package:go_router/go_router.dart';
 import 'package:household/household.dart';
 import 'package:hydrated_bloc/hydrated_bloc.dart';
 import 'package:interfaces/repositories.dart';
+import 'package:interfaces/sync.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:models/domain.dart';
+import 'package:network_interface/network_interface.dart';
 import 'package:sync_queue/sync_queue.dart';
 
 import '../support/active_server_fakes.dart';
@@ -32,6 +39,10 @@ class _MockHouseholdRepository extends Mock implements HouseholdRepository {}
 class _MockEventRepository extends Mock implements EventRepository {}
 
 class _MockDrain extends Mock implements SyncQueueDrain {}
+
+class _MockSender extends Mock implements SyncOperationSender {}
+
+class _MockUserRemote extends Mock implements UserRemoteDataSource {}
 
 class _MockSharing extends Mock implements CollectionSharingRepository {}
 
@@ -74,6 +85,37 @@ final _stuckExclusion = SyncQueueEntry(
   createdAt: DateTime.utc(2026, 10),
 );
 
+/// A parked event create the form takes as it stands, titled [title], under
+/// the entry [id] (#590).
+SyncQueueEntry _parkedCreate(String id, String title) => SyncQueueEntry(
+  id: id,
+  payload: CreateEventOperation(
+    localId: 'ev-$id',
+    draft: EventDraft(
+      title: title,
+      occurrences: [EventOccurrenceDraft(startDate: DateTime.utc(2027, 3, 6))],
+    ),
+  ).serialized,
+  status: SyncStatus.failed,
+  retryCount: SyncQueueEntry.maxRetries,
+  refusal: const SyncRefusal(status: 400),
+  createdAt: DateTime.utc(2026, 10),
+);
+
+/// The event [id] as the cache holds it.
+Event _cachedEvent(String id, {bool isLocalOnly = false}) => Event(
+  id: id,
+  title: 'Game night',
+  createdById: 'u1',
+  type: EventType.casualGathering,
+  reach: Reach.friends,
+  status: EventStatus.scheduled,
+  schedulingMode: EventSchedulingMode.fixed,
+  isLocalOnly: isLocalOnly,
+  createdAt: DateTime.utc(2026, 10),
+  updatedAt: DateTime.utc(2026, 10),
+);
+
 const _householdId = 'h1';
 const _title = 'Brass';
 const _noticeCopy = "1 change couldn't be sent to the server.";
@@ -92,6 +134,16 @@ void main() {
   late _MockHouseholdRepository households;
   late _MockDrain drain;
   late List<SyncQueueEntry> stuck;
+
+  setUpAll(() {
+    registerFallbackValue(const EventDraft(title: 'x'));
+    registerFallbackValue(
+      const CreateEventOperation(
+        localId: 'x',
+        draft: EventDraft(title: 'x'),
+      ),
+    );
+  });
 
   setUp(() {
     cubit = _MockAppBootstrapCubit();
@@ -129,6 +181,9 @@ void main() {
     WidgetTester tester, {
     bool withSession = true,
     bool withDrain = true,
+    bool withQueue = true,
+    SyncOperationSender? sender,
+    UserRemoteDataSource? users,
     GameCollectionRefresher? refresher,
     EventRefresher? eventRefresher,
     CollectionSharingRepository? sharing,
@@ -138,7 +193,9 @@ void main() {
       FakeActiveServerScope(
         buildActiveServer(
           FakeAuthRepository(initialSession: testAuthResponse()),
-          syncQueueRepository: withSession ? queue : null,
+          syncQueueRepository: withSession && withQueue ? queue : null,
+          syncOperationSender: sender,
+          userRemoteDataSource: users,
           syncQueueDrain: withSession && withDrain ? drain : null,
           gameCollectionRepository: withSession ? collection : null,
           householdRepository: withSession ? households : null,
@@ -305,6 +362,215 @@ void main() {
 
     verify(() => events.discardQueuedOp('q2')).called(1);
     expect(refreshes, 1);
+  });
+
+  group('changing a stuck event create (#590)', () {
+    late _MockSender sender;
+    late _MockUserRemote users;
+
+    /// A replace of the create parked under [entry], or of any.
+    Future<EventCreateReplacement> anyReplace([String? entry]) =>
+        events.replaceQueuedCreate(
+          syncQueueId: any(
+            named: 'syncQueueId',
+            that: entry == null ? null : equals(entry),
+          ),
+          localId: any(named: 'localId'),
+          draft: any(named: 'draft'),
+          counted: any(named: 'counted'),
+        );
+
+    /// The create [call], a replace, puts in the parked one's place.
+    EventCreateReplaced replacement(Invocation call) => EventCreateReplaced((
+      event: _cachedEvent('ev_new', isLocalOnly: true),
+      syncQueueId: 'q6',
+      operation: CreateEventOperation(
+        localId: 'ev_new',
+        draft: call.namedArguments[#draft] as EventDraft,
+      ),
+    ));
+
+    setUp(() {
+      sender = _MockSender();
+      users = _MockUserRemote();
+      final first = _parkedCreate('q4', 'Parked night');
+      final second = _parkedCreate('q5', 'Parked weekend');
+      stuck = [first];
+      when(() => queue.getEntry('q4')).thenAnswer((_) async => first);
+      when(() => queue.getEntry('q5')).thenAnswer((_) async => second);
+      when(anyReplace).thenAnswer((call) async => replacement(call));
+      // Left open, as Drift's watch is.
+      when(() => events.watchEvent(any())).thenAnswer(
+        (call) => Stream.multi(
+          (cache) => cache.add(
+            EventDetail(
+              snapshot: EventSnapshot(
+                event: _cachedEvent(call.positionalArguments.first as String),
+                occurrences: const [],
+              ),
+            ),
+          ),
+        ),
+      );
+      when(() => sender.deliver(any(), any()))
+          .thenAnswer((_) async => const SyncDelivered(eventId: 'srv1'));
+    });
+
+    GoRouter routerOf(WidgetTester tester) =>
+        GoRouter.of(tester.element(find.byType(Scaffold).last));
+
+    Future<void> openTheList(WidgetTester tester) async {
+      await tester.tap(find.byKey(StuckSyncOpsNotice.reviewKey));
+      await tester.pumpAndSettle();
+    }
+
+    String titleShown(WidgetTester tester) => tester
+        .widget<TextField>(
+          find.descendant(
+            of: find.byKey(CreateEventScreen.titleKey),
+            matching: find.byType(TextField),
+          ),
+        )
+        .controller!
+        .text;
+
+    /// Two parked creates, the queue losing whichever is replaced.
+    void stuckTwice() {
+      final changes = StreamController<List<SyncQueueEntry>>.broadcast();
+      addTearDown(changes.close);
+      stuck = [
+        _parkedCreate('q4', 'Parked night'),
+        _parkedCreate('q5', 'Parked weekend'),
+      ];
+      when(() => queue.watchStuckEntries()).thenAnswer(
+        (_) => Stream.multi((watcher) {
+          watcher.add(stuck);
+          final following = changes.stream.listen(watcher.add);
+          watcher.onCancel = following.cancel;
+        }),
+      );
+      when(anyReplace).thenAnswer((call) async {
+        final id = call.namedArguments[#syncQueueId];
+        stuck = [...stuck.where((entry) => entry.id != id)];
+        changes.add(stuck);
+        return replacement(call);
+      });
+    }
+
+    final change = find.byKey(StuckSyncOpsScreen.changeKey('q5'));
+
+    Future<void> openTheSecondByKeyboard(WidgetTester tester) async {
+      await tabToButton(tester, change);
+      await pressKeyAndSettle(tester, LogicalKeyboardKey.enter);
+      expect(titleShown(tester), 'Parked weekend');
+    }
+
+    testWidgets('a change submitted and gone back from leaves focus on the '
+        'heading, not on another change', (tester) async {
+      stuckTwice();
+      await pumpHome(tester, sender: sender, users: users);
+      await openTheList(tester);
+      await openTheSecondByKeyboard(tester);
+
+      await tester.ensureVisible(find.byKey(CreateEventScreen.submitKey));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(CreateEventScreen.submitKey));
+      await tester.pumpAndSettle();
+      expect(find.byType(EventDetailScreen), findsOneWidget);
+
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(StuckSyncOpsScreen.rowKey('q5')), findsNothing);
+      expect(
+        focusIsWithin(find.byKey(StuckSyncOpsScreen.headingKey)),
+        isTrue,
+        reason: '${FocusManager.instance.primaryFocus}',
+      );
+    });
+
+    testWidgets('gone back from without a submit, focus is on its Change event '
+        'again', (tester) async {
+      stuckTwice();
+      await pumpHome(tester, sender: sender, users: users);
+      await openTheList(tester);
+      await openTheSecondByKeyboard(tester);
+
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+
+      expect(focusNodeOfButton(tester, change).hasPrimaryFocus, isTrue);
+    });
+
+    testWidgets('Change event opens the form filled in, and a submit leaves '
+        'the event, with Back to the list', (tester) async {
+      await pumpHome(tester, sender: sender, users: users);
+      await openTheList(tester);
+
+      await tester.tap(find.byKey(StuckSyncOpsScreen.changeKey('q4')));
+      await tester.pumpAndSettle();
+
+      expect(titleShown(tester), 'Parked night');
+
+      await tester.ensureVisible(find.byKey(CreateEventScreen.submitKey));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(CreateEventScreen.submitKey));
+      await tester.pumpAndSettle();
+
+      verify(() => anyReplace('q4')).called(1);
+      expect(
+        tester
+            .widget<EventDetailScreen>(find.byType(EventDetailScreen))
+            .eventId,
+        'srv1',
+      );
+
+      // The spent form was replaced, so Back can't land on it (#162).
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.byType(StuckSyncOpsScreen), findsOneWidget);
+      expect(find.byType(CreateEventScreen), findsNothing);
+    });
+
+    testWidgets('without a user search there is no Change event', (
+      tester,
+    ) async {
+      await pumpHome(tester, sender: sender);
+      await openTheList(tester);
+
+      expect(find.byKey(StuckSyncOpsScreen.rowKey('q4')), findsOneWidget);
+      expect(find.byKey(StuckSyncOpsScreen.changeKey('q4')), findsNothing);
+    });
+
+    testWidgets("going from one parked event's location to another's shows "
+        'the second', (tester) async {
+      await pumpHome(tester, sender: sender, users: users);
+      routerOf(tester).go(AppRoutes.stuckEventCreateOf('q4'));
+      await tester.pumpAndSettle();
+      expect(titleShown(tester), 'Parked night');
+
+      routerOf(tester).go(AppRoutes.stuckEventCreateOf('q5'));
+      await tester.pumpAndSettle();
+
+      expect(titleShown(tester), 'Parked weekend');
+
+      // A location gone to straight has the list beneath it.
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.byType(StuckSyncOpsScreen), findsOneWidget);
+    });
+
+    testWidgets("without a queue, a parked event's location is not available", (
+      tester,
+    ) async {
+      await pumpHome(tester, sender: sender, users: users, withQueue: false);
+
+      routerOf(tester).go(AppRoutes.stuckEventCreateOf('q4'));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(NotYetAvailableScreen), findsOneWidget);
+      expect(find.byType(ParkedEventCreateScreen), findsNothing);
+    });
   });
 
   group('a stuck exclusion (#493)', () {

@@ -296,6 +296,66 @@ void main() {
       });
     });
 
+    test('keeps that it was counted, and says nothing of it where it was not '
+        '(#590)', () {
+      final counted = CreateEventOperation(
+        localId: titleOnly.localId,
+        draft: titleOnly.draft,
+        counted: true,
+      );
+
+      final round = SyncOperation.deserialize(counted.serialized);
+
+      expect((round as CreateEventOperation).counted, isTrue);
+      expect(titleOnly.toJson(), isNot(contains('counted')));
+      expect(
+        CreateEventOperation.fromJson(titleOnly.toJson()).counted,
+        isFalse,
+      );
+    });
+
+    group("its invitees' names (#590)", () {
+      const named = CreateEventOperation(
+        localId: 'ev_local_3',
+        draft: EventDraft(
+          title: 'Game night',
+          inviteUserIds: ['user-b', 'user-c'],
+          inviteeNames: {'user-b': 'Bea', 'user-c': 'Cy D'},
+        ),
+      );
+
+      EventDraft decoded(Object? names) => CreateEventOperation.fromJson({
+        ...titleOnly.toJson(),
+        'invitee_names': ?names,
+      }).draft;
+
+      test('are kept with the queued create', () {
+        expect(named.toJson()['invitee_names'], {
+          'user-b': 'Bea',
+          'user-c': 'Cy D',
+        });
+
+        final round = SyncOperation.deserialize(named.serialized);
+
+        expect((round as CreateEventOperation).draft, named.draft);
+      });
+
+      test('are none in a create queued without them', () {
+        expect(decoded(null).inviteeNames, isEmpty);
+      });
+
+      test('are read as none where one is blank or not text', () {
+        expect(
+          decoded({'u1': '', 'u2': 3, 'u3': 'Ana', 'u4': '  '}).inviteeNames,
+          {'u3': 'Ana'},
+        );
+      });
+
+      test('are read as none where they are not an object', () {
+        expect(decoded(['Ana']).inviteeNames, isEmpty);
+      });
+    });
+
     test('a create kept in the queue keeps its chat settings', () {
       final round =
           SyncOperation.deserialize(full.serialized) as CreateEventOperation;

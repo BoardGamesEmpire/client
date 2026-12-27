@@ -30,6 +30,10 @@ class SyncQueueTable extends Table {
   DateTimeColumn get createdAt => dateTime()();
   DateTimeColumn get lastAttemptAt => dateTime().nullable()();
 
+  /// Why the server refused a parked change: an encoded `SyncRefusal`
+  /// (#1498).
+  TextColumn get refusal => text().nullable()();
+
   @override
   Set<Column> get primaryKey => {id};
 
