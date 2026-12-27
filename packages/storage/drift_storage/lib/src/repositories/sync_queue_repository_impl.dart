@@ -306,7 +306,11 @@ class SyncQueueRepositoryImpl
   }
 
   @override
-  Future<void> park(String id, {required String error}) async {
+  Future<void> park(
+    String id, {
+    required String error,
+    SyncRefusal? refusal,
+  }) async {
     checkNotDisposed();
     // One statement, as in markFailed, and for the same reasons: the cap is a
     // column expression, so a markFailed racing this one can't leave the
@@ -317,13 +321,15 @@ class SyncQueueRepositoryImpl
       'SET status = ?, '
       '    retry_count = MAX(retry_count, ?), '
       '    last_error = ?, '
-      '    last_attempt_at = ? '
+      '    last_attempt_at = ?, '
+      '    refusal = ? '
       'WHERE id = ? AND user_id = ? AND status <> ?',
       variables: [
         Variable.withString('failed'),
         Variable.withInt(SyncQueueEntry.maxRetries),
         Variable.withString(error),
         Variable.withDateTime(_localNowUtc()),
+        Variable<String>(refusal?.encode()),
         Variable.withString(id),
         Variable.withString(_userId),
         Variable.withString('completed'),
@@ -630,6 +636,7 @@ class SyncQueueRepositoryImpl
             status: Value('pending'),
             retryCount: Value(0),
             lastAttemptAt: Value(null),
+            refusal: Value(null),
           ),
         );
     return changed == 1;
@@ -656,6 +663,18 @@ class SyncQueueRepositoryImpl
     final deleted = await (_db.delete(
       _db.syncQueueTable,
     )..where((t) => t.id.equals(id) & _stuckPredicate())).go();
+    return deleted == 1;
+  }
+
+  @override
+  Future<bool> discardRefused(String id) async {
+    checkNotDisposed();
+    final deleted =
+        await (_db.delete(_db.syncQueueTable)..where(
+              (t) =>
+                  t.id.equals(id) & _stuckPredicate() & t.refusal.isNotNull(),
+            ))
+            .go();
     return deleted == 1;
   }
 
@@ -808,6 +827,7 @@ class SyncQueueRepositoryImpl
     lastError: row.lastError,
     createdAt: row.createdAt,
     lastAttemptAt: row.lastAttemptAt,
+    refusal: SyncRefusal.decode(row.refusal),
   );
 
   /// Parses a stored status string back to a [SyncStatus].

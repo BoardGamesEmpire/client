@@ -12,6 +12,7 @@ import 'package:interfaces/repositories.dart';
 import 'package:interfaces/sync.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:models/domain.dart';
+import 'package:network_interface/network_interface.dart';
 import 'package:ui_tokens/ui_tokens.dart';
 
 class _MockHouseholdRepository extends Mock implements HouseholdRepository {}
@@ -48,6 +49,10 @@ const _queuedCopy =
 const _refusedCopy =
     "The server didn't accept this household. It's saved on this device: "
     'review it from the home screen to try again or discard it.';
+const _refusedLimitCopy =
+    "A limit on this server was reached, so it didn't accept this household. "
+    "It's saved on this device: review it from the home screen to try again or "
+    'discard it.';
 const _errorCopy =
     'Something went wrong creating your household. Please try again.';
 
@@ -254,6 +259,28 @@ void main() {
       expect(inSnackBar(_refusedCopy), findsOneWidget);
       expect(inSnackBar(_queuedCopy), findsNothing);
       expect(created, 'hh_local');
+    });
+
+    testWidgets('a create a limit refused says a limit was reached (#1498)', (
+      tester,
+    ) async {
+      when(() => sender.deliver(any(), any())).thenAnswer(
+        (_) async => const SyncParked(
+          HouseholdRemotePermanentException(
+            'Household create failed with status 402',
+            statusCode: 402,
+            quota: QuotaRefusal(),
+          ),
+        ),
+      );
+      await tester.pumpWidget(harness(onCreated: (_) {}));
+      await openScreen(tester);
+
+      await fillAndSubmit(tester);
+      await tester.pumpAndSettle();
+
+      expect(inSnackBar(_refusedLimitCopy), findsOneWidget);
+      expect(inSnackBar(_refusedCopy), findsNothing);
     });
 
     testWidgets('a refused create still calls onLanded: the household was '

@@ -964,13 +964,19 @@ final class GameCollectionRemoteTransientException
 /// nor retryable, plus a 2xx whose body has no parseable entry — empty, not
 /// JSON, or decoding to the wrong shape.
 final class GameCollectionRemotePermanentException
-    extends GameCollectionRemoteException {
+    extends GameCollectionRemoteException
+    implements QuotaRefusedFailure {
   const GameCollectionRemotePermanentException(
     super.message, {
     super.statusCode,
     super.cause,
     this.code,
+    this.quota,
   });
+
+  /// The limit a 402 hit, or null for any other refusal (#1498).
+  @override
+  final QuotaRefusal? quota;
 
   /// The refusal the body names, when it names one this build knows (#1134).
   /// Null for a refusal with no code, and for a code a newer server adds.

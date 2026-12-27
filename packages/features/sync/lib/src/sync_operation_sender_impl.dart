@@ -6,6 +6,7 @@ import 'package:interfaces/sync.dart';
 import 'package:models/domain.dart';
 import 'package:network_interface/network_interface.dart';
 import 'package:observability/observability.dart';
+import 'package:sync_queue/src/sync_refusal_of.dart';
 
 /// The [SyncOperationSender] the inline household create and the queue drain
 /// both deliver through (#121).
@@ -114,7 +115,7 @@ class SyncOperationSenderImpl implements SyncOperationSender {
         if (!await _queue.claim(entryId)) {
           return _notClaimed(entryId, operation);
         }
-        return _dispatch(entryId, operation);
+        return _dispatch(entryId, operation, firstSend: true);
       case AddToCollectionOperation() ||
           UpdateCollectionOperation() ||
           RemoveFromCollectionOperation() ||
@@ -273,13 +274,20 @@ class SyncOperationSenderImpl implements SyncOperationSender {
   }
 
   /// Sends [operation], claimed under [entryId], and records the outcome.
+  /// [firstSend] is whether the write that queued it is sending it, through
+  /// [deliver]: a refused event create keeps it ([SyncRefusal.firstSend]).
   Future<SyncDelivery> _dispatch(
     String entryId,
-    SyncOperation operation,
-  ) async {
+    SyncOperation operation, {
+    bool firstSend = false,
+  }) async {
     final delivery = await switch (operation) {
       CreateHouseholdOperation() => _createHousehold(entryId, operation),
-      CreateEventOperation() => _createEvent(entryId, operation),
+      CreateEventOperation() => _createEvent(
+        entryId,
+        operation,
+        firstSend: firstSend,
+      ),
       AddToCollectionOperation() => _addToCollection(entryId, operation),
       UpdateCollectionOperation() => _updateCollectionEntry(entryId, operation),
       RemoveFromCollectionOperation() => _removeFromCollection(
@@ -355,6 +363,7 @@ class SyncOperationSenderImpl implements SyncOperationSender {
     } on Object catch (error) {
       return _failedCreate(
         entryId,
+        op,
         error,
         settled: () async =>
             SyncDelivered(householdId: await _loadHouseholdId(op.localId)),
@@ -372,8 +381,9 @@ class SyncOperationSenderImpl implements SyncOperationSender {
 
   Future<SyncDelivery> _createEvent(
     String entryId,
-    CreateEventOperation op,
-  ) async {
+    CreateEventOperation op, {
+    required bool firstSend,
+  }) async {
     final CreatedEvent created;
     try {
       created = await _eventRemote.createEvent(
@@ -386,7 +396,9 @@ class SyncOperationSenderImpl implements SyncOperationSender {
     } on Object catch (error) {
       return _failedCreate(
         entryId,
+        op,
         error,
+        firstSend: firstSend,
         settled: () async =>
             SyncDelivered(eventId: await _loadEventId(op.localId)),
       );
@@ -418,10 +430,17 @@ class SyncOperationSenderImpl implements SyncOperationSender {
   /// keeps the failure. If the read fails, the failure stands.
   Future<SyncDelivery> _failedCreate(
     String entryId,
+    SyncOperation operation,
     Object error, {
     required Future<SyncDelivered> Function() settled,
+    bool firstSend = false,
   }) async {
-    final failed = await _failedRequest(entryId, error);
+    final failed = await _failedRequest(
+      entryId,
+      error,
+      operation: operation,
+      firstSend: firstSend,
+    );
     try {
       final entry = await _queue.getEntry(entryId);
       if (entry != null && entry.status != SyncStatus.completed) return failed;
@@ -777,8 +796,8 @@ class SyncOperationSenderImpl implements SyncOperationSender {
       entryId,
       () => _sharing.settleGone(op, completedSyncQueueId: entryId),
     ),
-    ArgumentError() => _record(entryId, SyncParked(error)),
-    _ => _failedRequest(entryId, error),
+    ArgumentError() => _record(entryId, SyncParked(error), operation: op),
+    _ => _failedRequest(entryId, error, operation: op),
   };
 
   /// Runs [settle], the local half of a collection sharing op the server
@@ -946,8 +965,17 @@ class SyncOperationSenderImpl implements SyncOperationSender {
     }
   }
 
-  Future<SyncDelivery> _failedRequest(String entryId, Object error) =>
-      _record(entryId, judgeFailure(error));
+  Future<SyncDelivery> _failedRequest(
+    String entryId,
+    Object error, {
+    SyncOperation? operation,
+    bool firstSend = false,
+  }) => _record(
+    entryId,
+    judgeFailure(error),
+    operation: operation,
+    firstSend: firstSend,
+  );
 
   /// What a failed request says about the op. See [SyncFailure].
   ///
@@ -1057,14 +1085,25 @@ class SyncOperationSenderImpl implements SyncOperationSender {
     ),
   };
 
-  /// Records [delivery] on the entry, and returns it.
-  Future<SyncDelivery> _record(String entryId, SyncDelivery delivery) async {
+  /// Records [delivery] on the entry, and returns it. A parked entry keeps
+  /// why [operation], when known, was refused (#1498), and for an event create
+  /// whether that was on its [firstSend].
+  Future<SyncDelivery> _record(
+    String entryId,
+    SyncDelivery delivery, {
+    SyncOperation? operation,
+    bool firstSend = false,
+  }) async {
     switch (delivery) {
       case SyncParked(:final error):
         await _bookkeeping(
           entryId,
           'park',
-          () => _queue.park(entryId, error: _stored(error)),
+          () => _queue.park(
+            entryId,
+            error: _stored(error),
+            refusal: syncRefusalOf(error, operation, firstSend: firstSend),
+          ),
         );
       case SyncFailed(:final failure, :final error) when failure.counted:
         await _bookkeeping(

@@ -58,11 +58,12 @@ List<K> rowsAround<K>(List<K> ids, K id) {
 /// [didChangeDependencies] and [dispose] from its own, and [listChanged] as its
 /// list changes. The admin dashboard, the staff households list, the household
 /// list, the friends lists, a collection entry's copies, the invite inbox, your
-/// profile's sections of households, events and collection entries, and another
-/// person's households use it. A list whose row can be taken away by a control
-/// the user has gone on to, as "Past copies" has its retry, keeps a watch of
-/// its own (#1361). A row that goes while the page is on top with focus in it
-/// is the list's own to hand on from, with [rowsAround].
+/// profile's sections of households, events and collection entries, another
+/// person's households and the stuck changes use it. A list whose row can be
+/// taken away by a control the user has gone on to, as "Past copies" has its
+/// retry, keeps a watch of its own (#1361). A row that goes while the page is
+/// on top with focus in it is the list's own to hand on from, with
+/// [rowsAround].
 ///
 /// For a screen that leaves by itself and knows the heading is the place to
 /// go, whichever control opened it, see `handFocusToHeadingBeneath`.

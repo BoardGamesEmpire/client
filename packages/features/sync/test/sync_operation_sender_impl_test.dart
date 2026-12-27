@@ -2760,6 +2760,71 @@ void main() {
       expect(await h.events.getEvent(created.event.id), isNotNull);
     });
 
+    test('a refusal is kept with the parked entry, without what the server '
+        'said (#1498)', () async {
+      final created = await h.events.create(
+        eventDraft().copyWith(inviteUserIds: ['user-first', 'user-second']),
+      );
+      h.eventRemote.respond = (_) => throw const EventCreateRefusedException(
+        'Event create returned 404 from https://bge.example/events',
+        statusCode: 404,
+        apiMessage: 'No user has the id user-second',
+      );
+
+      await h.sender.deliver(created.syncQueueId, created.operation);
+
+      expect(
+        (await h.entry(created.syncQueueId)).refusal,
+        const SyncRefusal(
+          status: 404,
+          inviteeId: 'user-second',
+          firstSend: true,
+        ),
+      );
+      final stored =
+          (await h.db
+                  .customSelect('SELECT refusal FROM sync_queue')
+                  .getSingle())
+              .read<String>('refusal');
+      expect(stored, isNot(contains('returned')));
+      expect(stored, isNot(contains('https://')));
+      expect(stored, isNot(contains('No user has')));
+    });
+
+    test('a refusal of a create sent from the queue is not its first send '
+        '(#590)', () async {
+      final created = await h.events.create(eventDraft());
+      h.eventRemote.respond = (_) => throw const EventCreateRefusedException(
+        'Event create returned 403',
+        statusCode: 403,
+      );
+
+      await h.sender.deliverEntry(await h.entry(created.syncQueueId));
+
+      final refusal = (await h.entry(created.syncQueueId)).refusal;
+      expect(refusal, const SyncRefusal(status: 403));
+    });
+
+    test('a limit is kept with an entry sent from the queue (#1498)', () async {
+      final created = await h.events.create(eventDraft());
+      h.eventRemote.respond = (_) => throw const EventCreateRefusedException(
+        'Event create returned 402',
+        statusCode: 402,
+        quota: QuotaRefusal(),
+      );
+
+      await h.sender.deliverEntry(await h.entry(created.syncQueueId));
+
+      expect(
+        (await h.entry(created.syncQueueId)).refusal,
+        const SyncRefusal(
+          status: 402,
+          code: 'QUOTA_EXCEEDED',
+          quota: QuotaRefusal(),
+        ),
+      );
+    });
+
     test('a request the server rejects parks it', () async {
       final created = await h.events.create(eventDraft());
       h.eventRemote.respond = (_) => throw const EventRemotePermanentException(

@@ -762,7 +762,11 @@ final class RestoreExcludedGameOperation extends CollectionSharingOperation {
 /// wire name, so the send could never put it on the wire. The sender counts
 /// the entry as an op it can't read instead.
 final class CreateEventOperation extends SyncOperation {
-  const CreateEventOperation({required this.localId, required this.draft});
+  const CreateEventOperation({
+    required this.localId,
+    required this.draft,
+    this.counted = false,
+  });
 
   factory CreateEventOperation.fromJson(Map<String, dynamic> json) {
     final policy = json['policy'] as Map<String, dynamic>?;
@@ -798,7 +802,9 @@ final class CreateEventOperation extends SyncOperation {
           for (final id in json['invite_user_ids'] as List<dynamic>)
             id as String,
         ],
+        inviteeNames: _namesFromJson(json['invitee_names']),
       ),
+      counted: json['counted'] == true,
     );
   }
 
@@ -837,6 +843,12 @@ final class CreateEventOperation extends SyncOperation {
   /// default applies.
   final EventDraft draft;
 
+  /// Whether the user's create was already counted in analytics (#976) when
+  /// this op was queued: it replaces a create that was, so its own delivery
+  /// must not count it again (#590). Kept on this device, and left out of the
+  /// JSON while false.
+  final bool counted;
+
   @override
   String get recordId => localId;
 
@@ -844,6 +856,7 @@ final class CreateEventOperation extends SyncOperation {
   Map<String, dynamic> toJson() => {
     'type': type,
     'local_id': localId,
+    if (counted) 'counted': true,
     'title': draft.title,
     'household_id': ?draft.householdId,
     'description': ?draft.description,
@@ -876,6 +889,15 @@ final class CreateEventOperation extends SyncOperation {
         'chat_spectators_may_post': ?policy.chatSpectatorsMayPost,
       },
     'invite_user_ids': draft.inviteUserIds,
+    if (draft.inviteeNames.isNotEmpty) 'invitee_names': draft.inviteeNames,
+  };
+
+  /// The invitees' names [json] holds. A name only shows who is invited, so
+  /// one that can't be read is dropped rather than failing the create.
+  static Map<String, String> _namesFromJson(Object? json) => {
+    if (json case final Map<String, dynamic> names)
+      for (final MapEntry(:key, :value) in names.entries)
+        if (value is String && value.trim().isNotEmpty) key: value,
   };
 
   static EventOccurrenceDraft _occurrenceFromJson(Map<String, dynamic> json) =>

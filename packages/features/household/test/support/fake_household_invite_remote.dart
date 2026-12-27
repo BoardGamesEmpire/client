@@ -104,7 +104,7 @@ HouseholdInviteRefusedException refused(
   int status, {
   String? code,
   String? state,
-  InviteQuota? quota,
+  QuotaRefusal? quota,
 }) => HouseholdInviteRefusedException(
   'refused',
   statusCode: status,

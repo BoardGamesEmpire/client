@@ -3,6 +3,7 @@ import 'package:dio_network/src/games/game_summary_json.dart';
 import 'package:dio_network/src/network/api_error_envelope.dart';
 import 'package:dio_network/src/network/json_reads.dart';
 import 'package:dio_network/src/network/non_empty_string.dart';
+import 'package:dio_network/src/network/quota_refusal_reader.dart';
 import 'package:dio_network/src/network/remote_failure.dart';
 import 'package:dio_network/src/network/request_guards.dart';
 import 'package:models/domain.dart';
@@ -1274,17 +1275,21 @@ final class _CollectionFailures
     };
   }
 
-  /// A refusal that carries its code, or null to take the shared default,
-  /// which is the same permanent failure with none.
+  /// A refusal that carries its code or the limit it hit, or null to take the
+  /// shared default, which is the same permanent failure with neither.
   GameCollectionRemotePermanentException? _permanentWith(
     RemoteRefusal refusal,
     CollectionErrorCode? code,
-  ) => code == null
-      ? null
-      : GameCollectionRemotePermanentException(
-          refusal.message,
-          statusCode: refusal.status,
-          cause: refusal.cause,
-          code: code,
-        );
+  ) {
+    final quota = readQuotaRefusal(refusal);
+    return code == null && quota == null
+        ? null
+        : GameCollectionRemotePermanentException(
+            refusal.message,
+            statusCode: refusal.status,
+            cause: refusal.cause,
+            code: code,
+            quota: quota,
+          );
+  }
 }

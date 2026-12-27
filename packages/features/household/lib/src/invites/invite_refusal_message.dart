@@ -1,4 +1,5 @@
 import 'package:household/l10n/household_localizations.dart';
+import 'package:models/domain.dart';
 import 'package:network_interface/network_interface.dart';
 
 /// Something a person does with a household's invite, for wording its
@@ -39,7 +40,7 @@ String _refusal(
   int status,
   String? code,
   String? state,
-  InviteQuota? quota,
+  QuotaRefusal? quota,
 ) {
   const settles = {
     HouseholdInviteAction.withdraw,
@@ -75,15 +76,27 @@ String _refusal(
 }
 
 /// A 402 names which limit it hit. The server keeps the member cap per
-/// household, and the daily invite count per sender (`User`) and per
-/// household. A 402 the client cannot place, a limit added later or a body
-/// without its quota, is worded as the household's daily limit, the most
-/// general of the three.
-String _quota(HouseholdLocalizations l10n, InviteQuota? quota) =>
+/// household, and the invite count per sender (`User`) and per household. A
+/// limit the client cannot place, one added later or one the refusal does not
+/// describe, is worded as a limit and no more: never as another one (#1498).
+/// So is one of 0: invites turned off, not used up.
+String _quota(HouseholdLocalizations l10n, QuotaRefusal? quota) =>
     switch (quota) {
-      InviteQuota(resource: 'household_member_count') =>
+      QuotaRefusal(resource: QuotaRefusal.householdMembers, scope: _?) =>
         l10n.inviteErrorHouseholdFull,
-      InviteQuota(resource: 'household_invite_daily_count', scope: 'User') =>
-        l10n.inviteErrorDailyLimitYou,
-      _ => l10n.inviteErrorDailyLimitHousehold,
+      QuotaRefusal(
+        resource: QuotaRefusal.householdInvites,
+        scope: QuotaRefusal.scopeUser,
+        :final limit?,
+      )
+          when limit > 0 =>
+        l10n.inviteErrorLimitYou(limit),
+      QuotaRefusal(
+        resource: QuotaRefusal.householdInvites,
+        scope: QuotaRefusal.scopeHousehold,
+        :final limit?,
+      )
+          when limit > 0 =>
+        l10n.inviteErrorLimitHousehold(limit),
+      _ => l10n.inviteErrorLimitOther,
     };

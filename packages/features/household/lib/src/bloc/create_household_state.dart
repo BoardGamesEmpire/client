@@ -1,4 +1,5 @@
 import 'package:equatable/equatable.dart';
+import 'package:models/domain.dart';
 
 sealed class CreateHouseholdState extends Equatable {
   const CreateHouseholdState();
@@ -36,13 +37,21 @@ enum CreateHouseholdSync {
 /// [CreateHouseholdSync.synced], and the optimistic local id otherwise.
 /// Either way the household exists and is visible in the user's list.
 final class CreateHouseholdSuccess extends CreateHouseholdState {
-  const CreateHouseholdSuccess({required this.householdId, required this.sync});
+  const CreateHouseholdSuccess({
+    required this.householdId,
+    required this.sync,
+    this.quota,
+  });
 
   final String householdId;
   final CreateHouseholdSync sync;
 
+  /// The limit that refused the create, or null when none did (#1498). Set
+  /// only with [CreateHouseholdSync.refused].
+  final QuotaRefusal? quota;
+
   @override
-  List<Object?> get props => [householdId, sync];
+  List<Object?> get props => [householdId, sync, quota];
 }
 
 /// The household could not be created locally (an unexpected error — the

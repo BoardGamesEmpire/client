@@ -4,8 +4,18 @@ import 'package:drift/drift.dart';
 /// (#499): the client-issued [localId] and the id the server assigned,
 /// [serverId].
 ///
-/// Written in the same transaction that deletes the optimistic row, and
-/// only when the two ids differ, so a reader that can no longer find
+/// Also where a stuck create went when the user changed it (#590): the
+/// [localId] of the event it replaced, and in [serverId] the new event's
+/// local id, which has a row of its own once its create lands.
+///
+/// When that new event is discarded or turns out deleted, it gets a row with
+/// its own id in both columns. A row that leads to one of those isn't
+/// followed, so nothing ends on an event that was never made. It is kept
+/// because it still says the two were versions of one event: changing either
+/// from a form left open puts one new event in the place of both.
+///
+/// Written in the same transaction that deletes the optimistic row, and by a
+/// reconcile only when the two ids differ, so a reader that can no longer find
 /// [localId] in `events` can find where it went. It lives in the database
 /// rather than in a repository's memory because every web tab reads one
 /// database: the tab that created an event must find the move whichever tab
@@ -17,8 +27,8 @@ import 'package:drift/drift.dart';
 ///   Event reads already require the event to be recorded for the current
 ///   user, so a move recorded in another user's session leads to an event
 ///   this user cannot read.
-/// - **Never pruned.** One row per event created on this device, and no age
-///   tells when the last route holding a local id has gone.
+/// - **Never pruned by age.** One row per event created on this device, and
+///   no age tells when the last route holding a local id has gone.
 class EventMovesTable extends Table {
   TextColumn get localId => text()();
   TextColumn get serverId => text()();

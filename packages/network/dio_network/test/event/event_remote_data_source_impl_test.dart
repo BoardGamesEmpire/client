@@ -2095,6 +2095,26 @@ void main() {
       });
     });
 
+    test("create never sends its invitees' names (#590)", () async {
+      final remote = answering(_createdBody(created()), status: 201);
+
+      await remote.createEvent(
+        const EventDraft(
+          title: 'Game night',
+          inviteUserIds: ['u-2'],
+          inviteeNames: {'u-2': 'Beatrix'},
+        ),
+        clientRequestId: 'local-1',
+      );
+
+      expect(adapter.sent.single.body, {
+        'title': 'Game night',
+        'clientRequestId': 'local-1',
+        'schedulingMode': 'Fixed',
+        'inviteUserIds': ['u-2'],
+      });
+    });
+
     test('create sends policy.allowMemberInvites false', () async {
       final remote = answering(_createdBody(created()), status: 201);
 
@@ -2344,6 +2364,36 @@ void main() {
         );
       },
     );
+
+    test('a 402 on create carries the limit it hit (#1498)', () async {
+      final remote = answering(
+        jsonEncode({
+          'statusCode': 402,
+          'error': 'Payment Required',
+          'message': 'translated',
+          'code': 'QUOTA_EXCEEDED',
+          'resource': 'event_invite_daily_count',
+          'scope': 'User',
+          'limit': '50',
+        }),
+        status: 402,
+      );
+
+      await expectLater(
+        create(remote),
+        throwsA(
+          isA<EventCreateRefusedException>().having(
+            (e) => e.quota,
+            'quota',
+            const QuotaRefusal(
+              resource: QuotaRefusal.eventInvites,
+              scope: QuotaRefusal.scopeUser,
+              limit: 50,
+            ),
+          ),
+        ),
+      );
+    });
 
     test('a 403 without the envelope is transient', () async {
       final remote = answering(

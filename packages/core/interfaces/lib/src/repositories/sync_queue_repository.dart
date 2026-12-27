@@ -138,7 +138,9 @@ abstract class SyncQueueRepository {
   Future<void> markFailed(String id, {required String error});
 
   /// Parks [id] (#121): marks it [SyncStatus.failed], raises its retry count
-  /// to [SyncQueueEntry.maxRetries], and stores [error].
+  /// to [SyncQueueEntry.maxRetries], and stores [error] and [refusal], why
+  /// the server refused it (#1498). A park without a [refusal] clears an
+  /// older one.
   ///
   /// For an op the server refused as it stands, which no retry can change.
   /// One write leaves it exhausted, so [getPendingEntries] skips it and
@@ -149,7 +151,7 @@ abstract class SyncQueueRepository {
   ///
   /// A completed entry is left alone, as [markFailed] leaves it, and so is an
   /// id that doesn't exist or belongs to another user.
-  Future<void> park(String id, {required String error});
+  Future<void> park(String id, {required String error, SyncRefusal? refusal});
 
   /// Deletes the completed entries last attempted more than [olderThan]
   /// ago, and returns how many (#190).
@@ -347,7 +349,9 @@ abstract class SyncQueueRepository {
   /// Puts a stuck entry back in the queue as if it were new: pending, with
   /// its retry count at 0 and no attempt time, so no cooldown applies.
   ///
-  /// Its [SyncQueueEntry.lastError] is kept until the op is delivered. Only
+  /// Its [SyncQueueEntry.lastError] is kept until the op is delivered, and
+  /// its [SyncQueueEntry.refusal] is cleared: it says why the server refused
+  /// the last send, which says nothing of the next (#1498). Only
   /// an entry [watchStuckEntries] would emit moves; returns whether [id] did.
   /// An entry someone already retried, a completed one, and an unknown id
   /// return false and change nothing.
@@ -375,4 +379,14 @@ abstract class SyncQueueRepository {
   /// the user made calls this first, in the transaction that undoes the op,
   /// and undoes nothing when it returns false.
   Future<bool> discardStuck(String id);
+
+  /// [discardStuck], only while the server's refusal is on record too, as
+  /// [park] stored it (#590).
+  ///
+  /// For putting a changed op in the place of a refused one. An op with no
+  /// refusal ran out of retries, and an answer to one of them may have been
+  /// lost, so the server may hold what it made. One refused and then
+  /// [retry]d has none either, however it ended. The refusal is part of the
+  /// one statement, as the stuck check is.
+  Future<bool> discardRefused(String id);
 }

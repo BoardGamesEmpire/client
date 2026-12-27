@@ -526,6 +526,64 @@ void main() {
       });
     });
 
+    group('a create a limit refuses (#1498)', () {
+      Future<Object?> create(String body) async {
+        final remote = HouseholdRemoteDataSourceImpl(
+          cannedDio(body: body, statusCode: 402),
+        );
+        try {
+          await remote.createHousehold(
+            name: 'HQ',
+            clientRequestId: _clientRequestId,
+          );
+        } on HouseholdRemoteException catch (error) {
+          return error;
+        }
+        return null;
+      }
+
+      test('carries the limit it hit', () async {
+        final error = await create(
+          jsonEncode({
+            'statusCode': 402,
+            'error': 'Payment Required',
+            'message': 'translated',
+            'code': 'QUOTA_EXCEEDED',
+            'resource': 'household_count',
+            'scope': 'User',
+            'limit': '3',
+          }),
+        );
+
+        expect(
+          error,
+          isA<HouseholdRemotePermanentException>()
+              .having((e) => e.statusCode, 'statusCode', 402)
+              .having((e) => e.code, 'code', isNull)
+              .having(
+                (e) => e.quota,
+                'quota',
+                const QuotaRefusal(
+                  resource: 'household_count',
+                  scope: QuotaRefusal.scopeUser,
+                  limit: 3,
+                ),
+              ),
+        );
+      });
+
+      test("a 402 that is not the API's names no limit", () async {
+        final error = await create('<html>Payment Required</html>');
+
+        expect(
+          error,
+          isA<HouseholdRemotePermanentException>()
+              .having((e) => e.statusCode, 'statusCode', 402)
+              .having((e) => e.quota, 'quota', isNull),
+        );
+      });
+    });
+
     // A 4xx the household API has no code path to emit says the request never
     // reached the application, which is #297's shape at a different status.
     group('proxy-originated 4xx on create (#350)', () {

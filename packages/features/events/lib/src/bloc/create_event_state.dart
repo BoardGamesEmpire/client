@@ -1,4 +1,5 @@
 import 'package:equatable/equatable.dart';
+import 'package:models/domain.dart';
 
 /// What the create form shows of its submit (#499).
 sealed class CreateEventState extends Equatable {
@@ -25,8 +26,7 @@ enum CreateEventSync {
   synced,
 
   /// It stays queued, and the event `isLocalOnly`, until a later sync
-  /// confirms it. Also the answer for a refused create another tab retried
-  /// or discarded since, whichever it was: see [CreateEventSuccess].
+  /// confirms it.
   queued,
 }
 
@@ -34,9 +34,13 @@ enum CreateEventSync {
 /// The form stays open (#499).
 ///
 /// The refused create stays parked, with its local-only event, until the
-/// next submit discards both and creates afresh.
+/// next submit replaces both.
 final class CreateEventRefused extends CreateEventState {
-  const CreateEventRefused({this.inviteeId, this.overInviteLimit = false});
+  const CreateEventRefused({this.statusCode, this.inviteeId, this.quota});
+
+  /// The HTTP status of the refusal, or null for one with none, such as a
+  /// draft the send itself refused.
+  final int? statusCode;
 
   /// The invitee the refusal names: one of the draft's `inviteUserIds`, found
   /// in the server's own text of a 404, which the remote keeps as
@@ -45,13 +49,13 @@ final class CreateEventRefused extends CreateEventState {
   /// no one, as a 403 never does.
   final String? inviteeId;
 
-  /// Whether the server refused the create because the user has spent the
-  /// day's event invites (its 402): the cap counts every invitee sent, and
-  /// the refusal names no one (#1119).
-  final bool overInviteLimit;
+  /// The limit that refused the create, or null when none did (#1498). The
+  /// cap on event invites counts every invitee sent, and names no one
+  /// (#1119).
+  final QuotaRefusal? quota;
 
   @override
-  List<Object?> get props => [inviteeId, overInviteLimit];
+  List<Object?> get props => [statusCode, inviteeId, quota];
 }
 
 /// The form is done.
@@ -59,27 +63,35 @@ final class CreateEventRefused extends CreateEventState {
 /// Usually the event was created locally, and [eventId] is the server's id
 /// when [sync] is [CreateEventSync.synced], and the local id otherwise.
 ///
-/// The exception is a submit after a refusal whose parked create another tab
-/// retried or discarded since (#499). That submit creates nothing, and
-/// [eventId] is the parked create's local id, with [CreateEventSync.queued].
-/// After a retry the event stands, and the detail follows it to the server's
-/// id once the retry lands. After a discard the id names nothing, and the
-/// submitted draft is dropped. `CreateEventBloc` has why it can't tell which.
+/// The exception is [earlierStands]: a submit whose parked create turned out
+/// to stand (#499), retried or changed in another tab or settled by a hydrate
+/// since it was refused. That submit creates nothing and its draft is
+/// dropped, so [eventId] is that event's: a local id while the server has yet
+/// to confirm it, else the server's. [sync] says whether the server has it yet.
 final class CreateEventSuccess extends CreateEventState {
-  const CreateEventSuccess({required this.eventId, required this.sync});
+  const CreateEventSuccess({
+    required this.eventId,
+    required this.sync,
+    this.earlierStands = false,
+  });
 
   final String eventId;
   final CreateEventSync sync;
 
+  /// Whether this is the parked create's event, and not one this submit's
+  /// draft made: what was submitted is not saved.
+  final bool earlierStands;
+
   @override
-  List<Object?> get props => [eventId, sync];
+  List<Object?> get props => [eventId, sync, earlierStands];
 }
 
 /// The local create threw: a draft the repository refuses, or a fault.
 /// Nothing was created.
 ///
-/// Also the submit after a refusal whose discard threw. That create may still
-/// be parked, so the next submit tries the discard again first.
+/// Also the submit after a refusal that couldn't replace the parked create.
+/// That create is still parked, with its event, so the next submit tries again
+/// to replace it.
 final class CreateEventFailure extends CreateEventState {
   const CreateEventFailure();
 }

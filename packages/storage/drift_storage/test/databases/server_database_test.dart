@@ -81,8 +81,8 @@ void main() {
   tearDown(() async => db.close());
 
   group('ServerDatabase', () {
-    test('reports schemaVersion 30', () {
-      expect(db.schemaVersion, equals(30));
+    test('reports schemaVersion 31', () {
+      expect(db.schemaVersion, equals(31));
     });
 
     group('PRAGMA foreign_keys', () {
