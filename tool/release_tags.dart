@@ -7,9 +7,9 @@
 // commit it points at comes on a second, `^{}`, line.
 //
 // The release before this one is not always the tag before it. A release
-// commit whose CI failed leaves a tag and no Release, and notes that started
-// at that tag would leave its PRs out of every Release's. So an earlier tag
-// counts only when `--released` lists it.
+// commit whose CI failed before `github-release` ran leaves a tag and no
+// Release, and notes that started at that tag would leave its PRs out of every
+// Release's. So an earlier tag counts only when `--released` lists it.
 //
 // Usage, from the workspace root:
 //   git ls-remote --tags <repo-url> 'refs/tags/v*' \

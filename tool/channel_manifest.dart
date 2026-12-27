@@ -84,9 +84,7 @@ void main(List<String> args) {
       );
       return;
     }
-    file
-      ..createSync(recursive: true)
-      ..writeAsStringSync(text);
+    _replace(file, text);
     stdout.writeln('Moved $channel on $platform to $version.');
   } on ManifestException catch (e) {
     stderr.writeln(e.message);
@@ -94,6 +92,25 @@ void main(List<String> args) {
   } on FileSystemException catch (e) {
     stderr.writeln('Could not update ${file.path}: $e');
     exit(1);
+  }
+}
+
+/// Puts [text] in [file] by way of a staging file beside it. Writing into
+/// [file] itself would empty it first, so a full disk would lose it.
+void _replace(File file, String text) {
+  final staged = File('${file.path}.partial');
+  try {
+    staged
+      ..createSync(recursive: true)
+      ..writeAsStringSync(text)
+      ..renameSync(file.path);
+  } on FileSystemException {
+    try {
+      if (staged.existsSync()) staged.deleteSync();
+    } on FileSystemException {
+      // The first failure is the one worth reporting.
+    }
+    rethrow;
   }
 }
 

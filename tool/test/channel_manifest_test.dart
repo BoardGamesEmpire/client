@@ -277,6 +277,23 @@ void main() {
       expect(file.readAsStringSync(), '{');
     });
 
+    // Writing into the file truncates it first, so a full disk would leave
+    // half a manifest. A second hard link sees any such write, and goes on
+    // naming the old file when a finished one takes its place.
+    test('replaces the file whole, and leaves nothing beside it', () {
+      expect(run(version: '0.61.0').exitCode, 0);
+      final before = file.readAsStringSync();
+      final old = File('${tmp.path}/old.json');
+      expect(Process.runSync('ln', [file.path, old.path]).exitCode, 0);
+
+      final result = run();
+
+      expect(result.exitCode, 0, reason: '${result.stderr}');
+      expect(file.readAsStringSync(), _manifest);
+      expect(old.readAsStringSync(), before);
+      expect(file.parent.listSync().map((e) => e.path), [file.path]);
+    });
+
     test('refuses a missing flag', () {
       expect(run(withSha: false).exitCode, 64);
       expect(file.existsSync(), isFalse);

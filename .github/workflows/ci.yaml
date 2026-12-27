@@ -755,10 +755,10 @@ jobs:
   # carries, or empty, and `previous` the release before it, where
   # `github-release` starts its notes. It reads the remote's tags, since
   # the checkout fetches none, and the published Releases, since a release
-  # whose run failed left a tag and no Release, and its PRs belong in the
-  # next one's notes. tool/release_tags.dart peels annotated tags,
-  # and stops the job when the commit carries a `v` tag other than the root
-  # pubspec's version, or more than one.
+  # whose run failed before `github-release` left a tag and no Release, and
+  # its PRs belong in the next one's notes. tool/release_tags.dart peels
+  # annotated tags, and stops the job when the commit carries a `v` tag other
+  # than the root pubspec's version, or more than one.
   #
   # release.yaml pushes a release commit and then its tag, and the
   # commit's push starts this run. Waiting for `generate` puts minutes

@@ -86,8 +86,10 @@ should ship, give its commit a `fix:` subject, such as
 four pubspecs straight to master and tags `vX.Y.Z`. That commit's own CI run
 builds and publishes the release, and then names it in the
 [release manifest](docs/dev/release-manifest.md) that installed apps can read.
-Its notes start at the last version that was published, so when a release's CI
-fails, the next release lists its PRs. Remove the breaking-is-minor rule from
+Its notes start at the last version that has a GitHub Release, so when a
+release's CI fails before creating one, the next release lists its PRs. Once
+the Release exists its notes stand, even if a later job fails and it has no APK
+(see Recovery). Remove the breaking-is-minor rule from
 [.releaserc.json](.releaserc.json) when the version reaches `1.0.0`, so a
 breaking change then means a major release.
 
@@ -140,6 +142,10 @@ tagged by hand:
   "fetch first", means a merge landed between semantic-release's up-to-date
   check and its push. Run the workflow again, or leave it: the next night's
   run releases both merges.
+- A Release with no APK means `Android release` or `Attach Android release`
+  failed. Use "Re-run failed jobs" on the release commit's CI run within a day,
+  or "Re-run all jobs" after that. The Release and its notes are left as they
+  are, and the release manifest is updated once the APK is attached.
 - A `Tested commit` job that fails means master's newest commit did not pass its
   gates. Fix master, or re-run that commit's CI run if the failure was a flake,
   then run the workflow again.
