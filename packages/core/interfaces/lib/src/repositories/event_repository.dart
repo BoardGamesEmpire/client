@@ -165,6 +165,14 @@ final class EventCreateStands extends EventCreateReplacement {
 ///   their roster row with the same attendee id in place, adding none. A
 ///   detail read writes the roster as above, and its answer, a null one
 ///   included, to whichever of the two they already have, adding neither.
+/// - **Where the user stands in the event's chat** (#1439) comes with their
+///   answer, and is kept on every access row of theirs for the event. A read
+///   that carries the answer without a standing, or says they have none,
+///   clears it. One with a standing replaces what is held only where its read
+///   position is no lower ([ChatStanding.replaces]), so an answer to a read
+///   sent before the chat was read can't bring its count back. A row a read
+///   adds takes the standing held, so the rows always agree. Nothing else
+///   that writes the answer, such as an RSVP or a roster, touches it.
 ///
 /// ## Removals made elsewhere
 ///
@@ -381,6 +389,9 @@ abstract class EventRepository {
   /// before the page can't put the user's row back on the roster, their
   /// answer back on their `household` row, or the roster back on show. Its
   /// details are written as usual.
+  ///
+  /// It also clears where the user stands in each purged event's chat, on the
+  /// access rows it leaves (#1439): they are no longer an attendee.
   Future<Set<String>> purgeAttendanceAbsentFrom(
     Set<String> snapshotIds, {
     required Map<String, int> purgeable,
@@ -420,6 +431,9 @@ abstract class EventRepository {
   /// and `read` access, their row on each roster and every other user's
   /// access stay. An event left with no access row at all, from any user, is
   /// deleted with its occurrences, roster, policy and its dates' own rules.
+  ///
+  /// Where they have no `attending` access to a purged event, and so no
+  /// answer left on it, where they stand in its chat is cleared too (#1439).
   Future<Set<String>> purgeHouseholdEventsAbsentFrom(
     String householdId,
     Set<String> snapshotIds, {
@@ -470,8 +484,21 @@ abstract class EventRepository {
   /// roster row of: [watchAttendingEventListItems] serves it (#667).
   Future<EventAttendee?> getCurrentUserAttendance(String eventId);
 
+  /// Saves where the current user stands in [eventId]'s chat, as marking it
+  /// read answered (#1439), on their access rows for the event, unless they
+  /// hold a higher read position. Where the event isn't cached for them,
+  /// nothing is written. Either way, [watchChatStandings] emits it.
+  Future<void> cacheChatStanding(String eventId, ChatStanding standing);
+
+  /// Each standing [cacheChatStanding] is handed, as it was handed over, for a
+  /// reader that holds events the cache doesn't (#1439). It replays nothing,
+  /// and says nothing of the standings reads write. After disposal the stream
+  /// is already closed.
+  Stream<({String eventId, ChatStanding standing})> watchChatStandings();
+
   /// Watches the cached event [id] as the detail screen shows it (#498): what
-  /// [getEvent] answers, paired with what [getCurrentUserAttendance] answers.
+  /// [getEvent] answers, paired with what [getCurrentUserAttendance] answers,
+  /// and where they stand in its chat (#1439), whatever read last said.
   ///
   /// Emits on listen, null where [getEvent] would answer null, and again
   /// after any write to the event, its occurrences, its roster, its policy,
@@ -732,6 +759,9 @@ abstract class EventRepository {
   /// answered for an attendee id a roster cached before the user left and
   /// was invited back doesn't hold, the list's is the newer news. Another
   /// user's answer, or their row on the same roster, is never this user's.
+  ///
+  /// The attendance also carries where the user stands in the event's chat
+  /// (#1439), from their access rows.
   ///
   /// Re-emits when an event, its occurrences, this user's answer or their
   /// attendee row changes, and on each write [watchAttendingEvents] emits

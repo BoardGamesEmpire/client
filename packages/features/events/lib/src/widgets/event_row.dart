@@ -1,6 +1,7 @@
 import 'package:events/l10n/events_localizations.dart';
 import 'package:events/src/overview/event_groups.dart';
 import 'package:events/src/widgets/event_labels.dart';
+import 'package:events/src/widgets/event_unread_line.dart';
 import 'package:flutter/material.dart';
 import 'package:ui/ui.dart';
 import 'package:ui_tokens/ui_tokens.dart';
@@ -99,8 +100,10 @@ class EventRowTile extends StatelessWidget {
                         l10n.eventsDetailSpokenSeparator,
                       ),
                     ),
-                  // Under the details, in the merged node, so it is read with
-                  // the row; `trailing` has no room for it at 200% text (#47).
+                  // Under the details, in the merged node, so they are read
+                  // with the row; `trailing` has no room for them at 200% text
+                  // (#47).
+                  if (row.unread > 0) EventUnreadLine(count: row.unread),
                   if (syncState != null)
                     BgeSyncBadge(
                       state: syncState,

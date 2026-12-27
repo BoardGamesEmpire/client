@@ -293,6 +293,22 @@ void main() {
     });
   });
 
+  testWidgets('a card says how many chat messages are unread, as the cache '
+      'has it (#1439)', (tester) async {
+    EventListItem unread(int count) => item(
+      'e-1',
+      occurrences: [confirmed('o', day(24))],
+      attendance: unreadAttendance(count),
+    );
+    await show(tester, [unread(2)]);
+    expect(find.text('2 unread messages'), findsOneWidget);
+
+    items.add([unread(0)]);
+    await settle(tester);
+
+    expect(find.textContaining('unread'), findsNothing);
+  });
+
   group('the row', () {
     testWidgets('the fallback note sits between the heading and the cards', (
       tester,
@@ -1123,8 +1139,16 @@ void main() {
       'ready',
       build: build,
       arrange: (tester) async {
-        await showRows(tester, upcoming(3));
+        await showRows(tester, [
+          item(
+            'e-up-0',
+            occurrences: [confirmed('o', day(24))],
+            attendance: unreadAttendance(3),
+          ),
+          ...upcoming(3).skip(1),
+        ]);
         expect(rowOf('e-up-0'), findsOneWidget);
+        expect(find.text('3 unread messages'), findsOneWidget);
         expect(find.text(_seeAll), findsOneWidget);
       },
     );

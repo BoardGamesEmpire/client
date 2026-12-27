@@ -26,9 +26,22 @@ class ChatHarness {
     server.onFrame = (frame) {
       if (topics?.isFollowed ?? false) topics!.hear(frame);
     };
+    registerFallbackValue(
+      const ChatStanding(lastReadSequence: 0, unreadCount: 0),
+    );
     when(() => repository.reconciledEventId(any())).thenReturn(null);
     when(() => repository.watchEvent(any())).thenAnswer((_) => _watch());
+    when(() => repository.cacheChatStanding(any(), any())).thenAnswer((
+      invocation,
+    ) async {
+      final standing = invocation.positionalArguments[1] as ChatStanding;
+      saved.add(standing);
+      if (event case final held?) cache(held.copyWith(chat: standing));
+    });
   }
+
+  /// Each standing the page saved, in order. The cached event then holds it.
+  final List<ChatStanding> saved = [];
 
   final EventRepository repository = _MockEventRepository();
   final FakeEventChatServer server = FakeEventChatServer();
@@ -71,6 +84,7 @@ class ChatHarness {
     bool offline = false,
     String? date,
     bool pushed = false,
+    bool nested = false,
   }) => MaterialApp(
     debugShowCheckedModeBanner: false,
     theme: theme ?? BgeTheme.light(),
@@ -87,7 +101,18 @@ class ChatHarness {
         child: underSelectionRegion(context, child),
       ),
     ),
-    home: pushed ? null : _screen(date),
+    // As in the app: the page on a navigator of its own, and pop-ups on the
+    // one outside it.
+    home: pushed
+        ? null
+        : nested
+        ? BgeOuterRoute(
+            child: Navigator(
+              onGenerateRoute: (_) =>
+                  MaterialPageRoute<void>(builder: (_) => _screen(date)),
+            ),
+          )
+        : _screen(date),
     initialRoute: pushed ? '/chat' : null,
     routes: {
       if (pushed) ...{
@@ -117,9 +142,15 @@ class ChatHarness {
     ThemeData? theme,
     bool highContrast = false,
     bool offline = false,
+    bool nested = false,
   }) async {
     await tester.pumpWidget(
-      page(theme: theme, highContrast: highContrast, offline: offline),
+      page(
+        theme: theme,
+        highContrast: highContrast,
+        offline: offline,
+        nested: nested,
+      ),
     );
     await tester.pump();
     if (topics != null) await join(tester, state: state);

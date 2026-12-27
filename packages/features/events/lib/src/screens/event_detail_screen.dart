@@ -3855,6 +3855,7 @@ class _ReadyPage extends StatelessWidget {
           now: now,
           householdName: state.householdName,
           role: state.detail.attendance?.role,
+          unread: state.detail.chat?.unreadCount ?? 0,
           onOpenChat:
               onOpenChat != null &&
                   offersChat(state.detail, viewerUserId: viewerUserId?.call())

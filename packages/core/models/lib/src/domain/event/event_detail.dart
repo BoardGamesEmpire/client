@@ -1,5 +1,6 @@
 import 'package:freezed_annotation/freezed_annotation.dart';
 
+import 'package:models/src/domain/event/chat_standing.dart';
 import 'package:models/src/domain/event/event_attendee.dart';
 import 'package:models/src/domain/event/event_snapshot.dart';
 
@@ -7,7 +8,7 @@ part 'event_detail.freezed.dart';
 
 /// One event as the detail screen shows it (#498): what
 /// `EventRepository.getEvent` answers, with the current user's own row on its
-/// roster.
+/// roster and where they stand in its chat.
 ///
 /// Built by `EventRepository.watchEvent` from one transaction, so the
 /// snapshot and the attendance it pairs with it always come from the same
@@ -23,5 +24,9 @@ abstract class EventDetail with _$EventDetail {
     /// row carries (#667) updates the user's row on a cached roster but adds
     /// none, and is kept for `EventListItem.attendance` to read.
     EventAttendee? attendance,
+
+    /// Where the current user stands in the event's chat (#1439), or null
+    /// where none is cached, as where they can't read it.
+    ChatStanding? chat,
   }) = _EventDetail;
 }

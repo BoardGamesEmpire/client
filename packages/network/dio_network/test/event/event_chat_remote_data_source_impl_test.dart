@@ -567,6 +567,75 @@ void main() {
     });
   });
 
+  group('marking as read (#1439)', () {
+    test('puts the sequence, and reads the standing from chat', () async {
+      final remote = answering(
+        jsonEncode({
+          'message': 'translated',
+          'chat': {'lastReadSequence': 7, 'unreadCount': 0},
+        }),
+      );
+
+      final standing = await remote.markRead('e1', 7);
+
+      expect(adapter.sent.single.method, 'PUT');
+      expect(adapter.sent.single.path, '/api/events/e1/chat/read-position');
+      expect(adapter.sent.single.data, {'sequence': 7});
+      expect(
+        standing,
+        const ChatStanding(lastReadSequence: 7, unreadCount: 0),
+      );
+    });
+
+    test('refuses a request with nothing to mark, before sending it', () {
+      final remote = answering('{}');
+
+      expect(() => remote.markRead('e1', 0), throwsArgumentError);
+      expect(() => remote.markRead('', 7), throwsArgumentError);
+      expect(() => remote.markRead('..', 7), throwsArgumentError);
+      expect(adapter.sent, isEmpty);
+    });
+
+    test('a chat that is off is a refusal', () async {
+      final remote = answering(
+        _refusal(403, 'EVENT_CHAT_OFF'),
+        status: 403,
+      );
+
+      final failure = await failureOf(remote.markRead('e1', 7));
+
+      expect(
+        failure,
+        isA<EventChatRefusedException>().having(
+          (e) => e.code,
+          'code',
+          EventChatRefusedException.off,
+        ),
+      );
+    });
+
+    test('a 429 is transient', () async {
+      final remote = answering(
+        _refusal(429, 'EVENT_CHAT_OFF'),
+        status: 429,
+      );
+
+      expect(
+        await failureOf(remote.markRead('e1', 7)),
+        isA<EventChatTransientException>(),
+      );
+    });
+
+    test('an answer with no standing is permanent', () async {
+      final remote = answering(jsonEncode({'message': 'translated'}));
+
+      expect(
+        await failureOf(remote.markRead('e1', 7)),
+        isA<EventChatPermanentException>(),
+      );
+    });
+  });
+
   group('the host mutes', () {
     Map<String, dynamic> mute({String? until}) => {
       'attendeeId': 'att_1',

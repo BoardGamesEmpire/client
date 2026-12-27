@@ -9,7 +9,7 @@ than migrated (see below).
 
 ## Current state
 
-`ServerDatabase` is at `schemaVersion == 31`; `MetaDatabase` is at
+`ServerDatabase` is at `schemaVersion == 32`; `MetaDatabase` is at
 `schemaVersion == 2`. Both databases have real forward migrations, so each has
 a generated `<name>_database.steps.dart` and a `test/drift/<name>/**` scaffold
 (schema helpers + migration tests), all **committed** — regenerate them with
@@ -286,6 +286,11 @@ Server schema history:
   change parked before it has no reason. v2 → v3 creates `sync_queue` from the
   live table, so it drops the column again. Additive (one nullable column, no
   rebuild), so #54 stays deferred.
+- **v31 → v32 (#1439):** adds `event_access.chat_last_read_sequence` and
+  `chat_unread_count`, where each user stands in the event's chat. Two nullable
+  `addColumn` calls, so no table is rebuilt and #54 stays deferred. Nothing is
+  backfilled: no earlier version kept it. v6 → v7 creates `event_access` from
+  the live table, so it drops both again.
 
 Meta schema history:
 
@@ -296,7 +301,7 @@ Meta schema history:
 
 Committed, generated artefacts (never hand-edited):
 
-- `drift_schemas/server/drift_schema_v1.json` … `drift_schema_v30.json`
+- `drift_schemas/server/drift_schema_v1.json` … `drift_schema_v32.json`
 - `drift_schemas/meta/drift_schema_v1.json`, `drift_schema_v2.json`
 
 CI fails if the latest snapshot of either database drifts from the live

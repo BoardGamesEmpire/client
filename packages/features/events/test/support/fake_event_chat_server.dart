@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math';
 
 import 'package:models/domain.dart';
 import 'package:network_interface/network_interface.dart';
@@ -60,6 +61,21 @@ class FakeEventChatServer implements EventChatRemoteDataSource {
   final List<ChatChange> changes = [];
 
   final List<ChatReacted> reacted = [];
+
+  /// How far [viewer] has read (#1439).
+  int readPosition = 0;
+
+  /// The sequences marked as read, as they were asked for.
+  final List<int> marks = [];
+
+  /// What the next marks throw instead of answering. A null answers.
+  final List<Object?> markErrors = [];
+
+  /// Holds each mark until it completes, before the server has it.
+  Future<void> Function()? holdMark;
+
+  /// The sequences it keeps from [viewer], in the history and in the count.
+  final Set<int> withheld = {};
 
   /// Whether it serves reactions. An older server's messages carry none.
   bool servesReactions = true;
@@ -140,7 +156,8 @@ class FakeEventChatServer implements EventChatRemoteDataSource {
 
     final matching = [
       for (final row in rows)
-        if ((before == null || row.sequence < before) &&
+        if (!withheld.contains(row.sequence) &&
+            (before == null || row.sequence < before) &&
             (after == null || row.sequence > after) &&
             (occurrenceId == null || row.occurrence?.id == occurrenceId))
           row,
@@ -259,6 +276,32 @@ class FakeEventChatServer implements EventChatRemoteDataSource {
     }
     return _written(reactAs(row.sequence, viewer.id, emoji, on: on));
   }
+
+  @override
+  Future<ChatStanding> markRead(String eventId, int sequence) async {
+    marks.add(sequence);
+    final error = markErrors.isEmpty ? null : markErrors.removeAt(0);
+    if (holdMark case final hold?) await hold();
+    if (error != null) return _fail(error);
+
+    final newest = rows.lastOrNull?.sequence ?? 0;
+    readPosition = max(readPosition, min(sequence, newest));
+    return _answer(standing);
+  }
+
+  /// Where [viewer] stands now.
+  ChatStanding get standing => ChatStanding(
+    lastReadSequence: readPosition,
+    unreadCount: rows
+        .where(
+          (row) =>
+              row.sequence > readPosition &&
+              !row.isDeleted &&
+              row.author?.id != viewer.id &&
+              !withheld.contains(row.sequence),
+        )
+        .length,
+  );
 
   @override
   Future<List<ChatMute>> fetchMutes(String eventId) {

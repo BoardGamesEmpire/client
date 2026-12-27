@@ -662,6 +662,17 @@ void main() {
     });
   });
 
+  testWidgets('a row says how many chat messages are unread, as the cache '
+      'has it (#1439)', (tester) async {
+    await show(tester, [item('e-1', attendance: unreadAttendance(2))]);
+    expect(find.text('2 unread messages'), findsOneWidget);
+
+    items.add([item('e-1', attendance: unreadAttendance(0))]);
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('unread'), findsNothing);
+  });
+
   testWidgets('rows are inert without onOpen', (tester) async {
     await show(tester, upcoming(1));
 
@@ -825,7 +836,12 @@ void main() {
 
     // Seven upcoming, one planning and one past: every group, and a see all.
     List<EventListItem> many() => [
-      ...upcoming(7),
+      item(
+        'e-up-0',
+        occurrences: [confirmed('o', day(24))],
+        attendance: unreadAttendance(3),
+      ),
+      ...upcoming(7).skip(1),
       item('e-plan'),
       item('e-past', occurrences: [confirmed('o', day(20))]),
     ];

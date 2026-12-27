@@ -20,9 +20,11 @@ import 'package:events/src/chat/chat_mute_dialog.dart';
 import 'package:events/src/chat/chat_muted_banner.dart';
 import 'package:events/src/chat/chat_mutes_popup.dart';
 import 'package:events/src/chat/chat_names.dart';
+import 'package:events/src/chat/chat_new_divider.dart';
 import 'package:events/src/chat/chat_offer.dart';
 import 'package:events/src/chat/chat_reactions.dart';
 import 'package:events/src/chat/chat_reactors_popup.dart';
+import 'package:events/src/chat/chat_read_marker.dart';
 import 'package:events/src/chat/chat_refusal_copy.dart';
 import 'package:events/src/chat/chat_status_line.dart';
 import 'package:events/src/chat/chat_timeline.dart';
@@ -53,6 +55,23 @@ import 'package:ui_tokens/ui_tokens.dart';
 /// it shows up to, and never a list of its own, so an edit or a delete reaches
 /// a message held back as it does any other. What changes the height of a row
 /// below them, such as an edit, moves nothing either: see [BgePage.reverse].
+///
+/// ## What has been read
+///
+/// The server is told how far the reader has read (#1439): up to the newest
+/// message, while the page is the one on top, the app is in the foreground and
+/// the list is at its foot, and no date is chosen. A [ChatReadMarker] sends
+/// it, saves what the server answers in the cache, and asks once more as the
+/// page closes where messages were left unseen.
+///
+/// A line says "New messages" above the first one that was unread as the page
+/// opened, by the first cached event that says where the reader was. The
+/// viewer's own and deleted messages don't count, nor does one that arrives
+/// after the whole chat was first read. Opened on one date, the page reads the
+/// rest only as the date is cleared, and what is unread then counts: until
+/// then nothing says what the other dates hold. Once placed it stays above
+/// that message until the page closes, a delete of the message included; a
+/// date chosen hides it meanwhile.
 ///
 /// ## Editing
 ///
@@ -126,6 +145,9 @@ class EventChatScreen extends StatelessWidget {
   /// Key on the row of the message with [id]. One the viewer sent keeps the
   /// key it had while it was sent.
   static Key messageKey(String id) => Key('event_chat.message_$id');
+
+  /// Key on the line above the first message that was unread (#1439).
+  static const Key newDividerKey = Key('event_chat.new_divider');
 
   /// The event, by the id its route carried.
   final String eventId;
@@ -234,6 +256,28 @@ class _ChatPageState extends State<_ChatPage> {
   late final String _eventId;
   late final EventChatBloc _bloc;
   late final StreamSubscription<EventDetail?> _watching;
+  late final ChatReadMarker _marker;
+  late final AppLifecycleListener _lifecycle;
+
+  /// Whether the page is the one on top: of its own navigator, and of any
+  /// outside it (#1012).
+  bool _onTop = true;
+
+  /// Whether a look at what the reader can see follows the next frame.
+  bool _lookDue = false;
+
+  /// How far the chat was read as the page opened, or null where no cached
+  /// event has said.
+  int? _readAtOpening;
+
+  /// The newest sequence at the first read of the whole chat, or null before
+  /// it. What arrives later gets no line. A date's read doesn't set it: the
+  /// chat's newest may be another date's.
+  int? _newestAtOpening;
+
+  /// The sequence of the message the new messages begin at, or null while it
+  /// isn't known. It is looked for until found, and then kept.
+  int? _firstNew;
 
   /// The cached event, or null while the cache holds none.
   EventDetail? get _event => _cached.value;
@@ -295,6 +339,15 @@ class _ChatPageState extends State<_ChatPage> {
     _eventId = repository.reconciledEventId(_screen.eventId) ?? _screen.eventId;
     _dateShown = _screen.date;
     _text.addListener(_onText);
+    // Held apart from the widget: a mark can outlast the page.
+    final eventId = _eventId;
+    final remote = widget.remote;
+    _marker = ChatReadMarker(
+      send: (sequence) => remote.markRead(eventId, sequence),
+      save: (standing) => repository.cacheChatStanding(eventId, standing),
+      confirmSession: _screen.confirmSession,
+    );
+    _lifecycle = AppLifecycleListener(onResume: _lookAfterFrame);
     _bloc = EventChatBloc(
       eventId: _eventId,
       remote: widget.remote,
@@ -315,6 +368,19 @@ class _ChatPageState extends State<_ChatPage> {
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // All register, so this runs again as the page is covered and uncovered,
+    // and as the device goes and comes back: a mark that failed offline is
+    // sent again then, with no live topic to say that anything changed.
+    BgeConnectivityScope.offlineOf(context);
+    _onTop =
+        (ModalRoute.isCurrentOf(context) ?? true) &&
+        (BgeOuterRoute.maybeOf(context)?.current ?? true);
+    _lookAfterFrame();
+  }
+
+  @override
   void didUpdateWidget(_ChatPage oldWidget) {
     super.didUpdateWidget(oldWidget);
     final date = _screen.date;
@@ -331,6 +397,14 @@ class _ChatPageState extends State<_ChatPage> {
 
   @override
   void dispose() {
+    _lifecycle.dispose();
+    // Not awaited: the last mark goes on after the page has.
+    final state = _bloc.state;
+    unawaited(
+      _marker.close(
+        newest: state.occurrenceId == null ? state.timeline.newest : null,
+      ),
+    );
     unawaited(_watching.cancel());
     unawaited(_bloc.close());
     _scroll.dispose();
@@ -371,6 +445,8 @@ class _ChatPageState extends State<_ChatPage> {
       !_dates.any((each) => each.id == date);
 
   void _onEvent(EventDetail? event) {
+    // Once a mark is answered, the cache may say what this page wrote.
+    if (!_marker.hasAnswered) _readAtOpening ??= event?.chat?.lastReadSequence;
     setState(() => _cached.value = event);
     if (_isNoChoice(_bloc.state.occurrenceId)) _choose(null);
   }
@@ -399,7 +475,10 @@ class _ChatPageState extends State<_ChatPage> {
       // No change yet: what is shown is what was.
       _shownThrough ??= _bloc.state.timeline.newest ?? 0;
     } else if (_shownThrough != null) {
-      _afterLayout(() => setState(() => _shownThrough = null));
+      _afterLayout(() {
+        setState(() => _shownThrough = null);
+        _lookAfterFrame();
+      });
     }
     return false;
   }
@@ -426,6 +505,67 @@ class _ChatPageState extends State<_ChatPage> {
   void _toNewest() {
     setState(() => _shownThrough = null);
     if (_scroll.hasClients) _scroll.jumpTo(0);
+    _lookAfterFrame();
+  }
+
+  // ── What has been read ───────────────────────────────────────────────
+
+  /// Tells the marker, after the next frame, what the reader has in front of
+  /// them.
+  void _lookAfterFrame() {
+    if (_lookDue) return;
+    _lookDue = true;
+    WidgetsBinding.instance
+      ..addPostFrameCallback((_) {
+        _lookDue = false;
+        if (mounted) _look();
+      })
+      ..ensureVisualUpdate();
+  }
+
+  void _look() {
+    final state = _bloc.state;
+    final app = WidgetsBinding.instance.lifecycleState;
+    if (!_onTop ||
+        _shownThrough != null ||
+        state.occurrenceId != null ||
+        state.access.isClosed ||
+        (app != null && app != AppLifecycleState.resumed)) {
+      return;
+    }
+    if (_bloc.readableThrough case final sequence?) _marker.seen(sequence);
+  }
+
+  /// The sequence of the message the line sits above, or null for no line.
+  int? _lineAt(EventChatState state) {
+    // A date's messages aren't the chat's: the line comes back with the rest.
+    if (state.occurrenceId != null) return null;
+    return _firstNew ??= _findFirstNew(state.timeline);
+  }
+
+  /// The first message that was unread as the page opened, where [timeline]
+  /// can tell.
+  int? _findFirstNew(ChatTimeline timeline) {
+    final read = _readAtOpening;
+    final newest = _newestAtOpening;
+    // Before the history is read, a message held came by itself, and need not
+    // be the first of anything.
+    if (read == null || newest == null || !timeline.hasRead) return null;
+    // Until the one after what was read would be held, there is no telling
+    // which is first.
+    if (timeline.hasOlder && (timeline.oldest ?? newest) > read + 1) {
+      return null;
+    }
+    return timeline.messages
+        .where(
+          (message) =>
+              message.sequence > read &&
+              message.sequence <= newest &&
+              !message.isDeleted &&
+              !_isViewers(message),
+        )
+        .firstOrNull
+        ?.sequence;
   }
 
   // ── What the viewer does ─────────────────────────────────────────────
@@ -824,6 +964,10 @@ class _ChatPageState extends State<_ChatPage> {
   // ── The page ─────────────────────────────────────────────────────────
 
   void _onState(BuildContext context, EventChatState state) {
+    if (state.occurrenceId == null && state.timeline.hasRead) {
+      _newestAtOpening ??= state.timeline.newest ?? 0;
+    }
+    _lookAfterFrame();
     _pendingKeys.addAll(state.pending.map((message) => message.key));
     final through = _shownThrough;
     if (state.access.isClosed ||
@@ -1295,6 +1439,7 @@ class _ChatPageState extends State<_ChatPage> {
   /// from the newest shown.
   List<_Row> _rowsOf(EventChatState state) {
     final through = _shownThrough;
+    final lineAt = _lineAt(state);
     final rows = <_Row>[];
     ChatMessage? above;
     for (final message in state.timeline.messages) {
@@ -1302,6 +1447,11 @@ class _ChatPageState extends State<_ChatPage> {
           message.sequence > through &&
           !_wasPending(message)) {
         continue;
+      }
+      if (message.sequence == lineAt) {
+        rows.add(const _NewRow());
+        // The message under the line starts a new run.
+        above = null;
       }
       rows.add(
         _MessageRow(
@@ -1396,6 +1546,10 @@ class _ChatPageState extends State<_ChatPage> {
   ) {
     final tokens = BgeTokens.of(context);
     return switch (row) {
+      _NewRow() => Padding(
+        padding: EdgeInsets.only(top: tokens.spaceMd),
+        child: const ChatNewDivider(),
+      ),
       _MessageRow(:final message, :final startsRun) => Padding(
         padding: EdgeInsets.only(top: startsRun ? tokens.spaceMd : 0),
         child: ChatMessageRow(
@@ -1473,6 +1627,10 @@ final class _MessageRow extends _Row {
 
   final ChatMessage message;
   final bool startsRun;
+}
+
+final class _NewRow extends _Row {
+  const _NewRow() : super(key: EventChatScreen.newDividerKey);
 }
 
 final class _PendingRow extends _Row {

@@ -4953,6 +4953,24 @@
   "@eventsChatOpen": {
     "description": "Button on an event's page that opens its chat (#1128)."
   },
+  "eventsChatOpenUnread": "{count, plural, =1{Open the chat, 1 unread} other{Open the chat, {count} unread}}",
+  "@eventsChatOpenUnread": {
+    "description": "As eventsChatOpen, where the chat has messages the reader hasn't read: how many.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "eventsChatUnread": "{count, plural, =1{1 unread message} other{{count} unread messages}}",
+  "@eventsChatUnread": {
+    "description": "Line on an event's row or card: how many messages of its chat the reader hasn't read.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "eventsChatTitleFor": "Chat: {event}",
   "@eventsChatTitleFor": {
     "description": "Title of the page of one event's chat (#1128).",
@@ -4986,6 +5004,10 @@
   "eventsChatStart": "This is the start of the chat.",
   "@eventsChatStart": {
     "description": "Line above the first message of an event's chat, once every earlier one is shown."
+  },
+  "eventsChatNewDivider": "New messages",
+  "@eventsChatNewDivider": {
+    "description": "Line across an event's chat, above the first message the reader had not read when they opened it."
   },
   "eventsChatOlder": "Show earlier messages",
   "@eventsChatOlder": {

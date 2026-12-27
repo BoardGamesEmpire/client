@@ -1,5 +1,6 @@
 import 'package:freezed_annotation/freezed_annotation.dart';
 
+import 'package:models/src/domain/event/chat_standing.dart';
 import 'package:models/src/domain/event/event_attendee.dart';
 import 'package:models/src/domain/event/event_participation_status.dart';
 import 'package:models/src/domain/event/event_role.dart';
@@ -7,7 +8,8 @@ import 'package:models/src/domain/event/event_role.dart';
 part 'event_attendance.freezed.dart';
 
 /// The current user's own answer on an event, as the list read carries it
-/// (#667): their attendee id, status, role and RSVP date, and nothing else.
+/// (#667): their attendee id, status, role and RSVP date, and where they stand
+/// in its chat (#1439).
 ///
 /// It is smaller than an [EventAttendee] on purpose. A list row has no event
 /// id, creation time or update time for the attendee, and filling them in with
@@ -24,9 +26,13 @@ abstract class EventAttendance with _$EventAttendance {
 
     /// When the attendee last answered yes or no. Null until they have.
     DateTime? rsvpDate,
+
+    /// Null when the user can't read the chat, or the server doesn't say.
+    ChatStanding? chat,
   }) = _EventAttendance;
 
-  /// The part of a roster row that a list row carries.
+  /// The part of a roster row that a list row carries. A roster row says
+  /// nothing of the chat.
   factory EventAttendance.fromAttendee(EventAttendee attendee) =>
       EventAttendance(
         attendeeId: attendee.id,

@@ -91,6 +91,20 @@ class EventAccessTable extends Table {
   /// answer: they joined since, and read null.
   BoolColumn get rosterShown => boolean().withDefault(const Constant(false))();
 
+  /// Where the user stands in the event's chat (#1439): the sequence of the
+  /// last message that counts as read, and the count past it. Null where none
+  /// is known. Both are set together.
+  ///
+  /// Unlike the answer's columns, they are written on every row of the user's
+  /// for the event, `read` rows included, as a detail read and marking the
+  /// chat read both say where they stand. A write never lowers a row's read
+  /// position, so an answer to a read sent before the chat was read can't
+  /// bring its count back. A read saying there is no standing clears them, as
+  /// do the purges. A row added later takes the standing the others hold, so a
+  /// user's rows for one event agree, and a reader may take any of them.
+  IntColumn get chatLastReadSequence => integer().nullable()();
+  IntColumn get chatUnreadCount => integer().nullable()();
+
   @override
   Set<Column> get primaryKey => {userId, eventId, source};
 

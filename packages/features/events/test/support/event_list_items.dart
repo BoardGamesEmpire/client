@@ -78,6 +78,12 @@ EventAttendee attendance(EventParticipationStatus status) => EventAttendee(
 EventAttendance listAttendance(EventParticipationStatus status) =>
     EventAttendance.fromAttendee(attendance(status));
 
+/// The current user's attendance with [unread] chat messages unread (#1439).
+EventAttendance unreadAttendance(int unread) =>
+    listAttendance(EventParticipationStatus.attending).copyWith(
+      chat: ChatStanding(lastReadSequence: 5, unreadCount: unread),
+    );
+
 /// [occurrenceId]'s own policy: its games under [mode], and fillers of
 /// [filler] minutes at most, where they are set.
 EventOccurrencePolicy occurrencePolicyOn(

@@ -46,6 +46,16 @@ ChatMute mapChatMute(Object? raw) {
   );
 }
 
+/// Where the user stands in a chat, as event reads and the answer to marking it
+/// read serve it (#1439). Throws as [mapChatMessage] does.
+ChatStanding mapChatStanding(Object? raw) {
+  final json = _object(raw, 'chat');
+  return ChatStanding(
+    lastReadSequence: _int(json, 'lastReadSequence'),
+    unreadCount: _int(json, 'unreadCount'),
+  );
+}
+
 ChatAuthor _author(Object? raw) {
   final json = _object(raw, 'author');
   return ChatAuthor(
