@@ -620,19 +620,36 @@ void main() {
       expect(replayed, value.copyWith(entry: value.entry.copyWith(rating: 8)));
     });
 
-    test("a copy removal naming the add's key marks nothing until the add "
-        'is acknowledged', () {
-      // The removal names the copy by the id it had here, the key. The add's
-      // acknowledgement moves it to the server's id; until then the copy the
-      // server made counts, once too often, as a removed one does above.
+    test("a copy removal naming the add's key marks the copy the server made "
+        'for it, with the add replayed or not', () {
+      // The removal names the copy by the id it had here, the key, until the
+      // add's acknowledgement moves it to the server's id.
       final value = CollectionEntrySnapshot(
         entry: _entry(quantity: 2),
         copies: [_copy('s1'), _keyed('s9', 'k1')],
       );
 
-      final replayed = _replay(value, [_addCopy('k1'), _removeCopy('k1')]);
+      for (final ops in [
+        [_addCopy('k1'), _removeCopy('k1')],
+        [_removeCopy('k1')],
+      ]) {
+        final replayed = _replay(value, ops);
 
-      expect(replayed, value);
+        expect(replayed.entry.quantity, 1);
+        expect(_owned(replayed), {'s1'});
+        expect(_beingRemoved(replayed), {'s9'});
+      }
+    });
+
+    test('and one over a removed entry marks the copy the add makes '
+        'again', () {
+      final replayed = _replay(_removed(), [
+        _addCopy('k1'),
+        _removeCopy('k1'),
+      ]);
+
+      expect(replayed.entry.isDeleted, isTrue);
+      expect(_owned(replayed), isEmpty);
     });
   });
 }

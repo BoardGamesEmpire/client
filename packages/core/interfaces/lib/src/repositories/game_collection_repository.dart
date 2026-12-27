@@ -592,6 +592,23 @@ abstract class GameCollectionRepository {
   /// Where the server holds the entry, the next read brings it with its
   /// game: it changed there after the last read.
   ///
+  /// ### An answer older than a removal confirmed since
+  ///
+  /// The answer to an op sent before a removal can also arrive after that
+  /// removal was confirmed, with the game still cached or added again since.
+  /// It shows the entry live, stamped before the removal. Stored, it would
+  /// bring back a game the user removed (#1254). So where this instance
+  /// confirmed a later copy of the same entry removed, and no row the server
+  /// has confirmed stands for the game, the answer is settled as that removal
+  /// again, as above: a game added again waits for its own add, and
+  /// nothing else is stored. The ops the removal moved past are not replayed,
+  /// and [removalMark] doesn't move for it.
+  ///
+  /// The removal is remembered in memory, so an answer that arrives after the
+  /// app started again, or through another browser tab, is stored as below.
+  /// So is one that follows a removal the server reported done already
+  /// ([confirmRemoved]), which carries no stamp.
+  ///
   /// ### Live-entry upsert, then replay
   ///
   /// When the entry's `deletedAt` is null, implementations upsert
@@ -621,7 +638,10 @@ abstract class GameCollectionRepository {
   /// though the row stays dirty. That is what the row shows for a stuck op
   /// (#190): the server's value, never the stuck edit re-applied. So the
   /// copy of a stuck copy add is not in the entry, and a copy whose removal
-  /// is stuck is. A retry that lands restores the change through its own
+  /// is stuck is. Not one whose removal only waits behind the add that made
+  /// the copy, stuck with its answer lost: the server was never sent that
+  /// removal, so it is replayed wherever it was queued, and the copy stays
+  /// marked. A retry that lands restores the change through its own
   /// acknowledgement, and a discard drops it. When [completedSyncQueueId] is
   /// omitted, the acknowledged op's place is unknown and every outstanding
   /// op is replayed.
@@ -789,8 +809,9 @@ abstract class GameCollectionRepository {
   /// queued against that copy, which has nothing left to remove. Nothing else
   /// goes. An entry left owning nothing is left removed, as the removals
   /// still queued for its other copies will leave it. A copy the server made
-  /// for the add, in an answer that was lost, stays when a read has recorded
-  /// it since: the server holds it.
+  /// for the add, in an answer that was lost, stays when a read or an answer
+  /// has recorded it since: the server holds it. So does a removal of it the
+  /// row shows, rewritten to name the server's copy, and it is sent.
   ///
   /// **A copy removal** always goes alone. A game added again after one that
   /// took the last copy stands by its own add, whose answer stores whatever
@@ -973,9 +994,9 @@ abstract class GameCollectionRepository {
   /// - a dirty entry keeps its values and its copies, and stays dirty;
   /// - a local tombstone stays in place, rather than the entry coming
   ///   back from the server's still-live copy;
-  /// - a local-only entry stays under its local id, even when the
-  ///   server already holds the same game under another id. No queue
-  ///   remap happens here; the drain's acknowledgement does that.
+  /// - a local-only entry stays under its local id while an add for it is
+  ///   still going to be sent, even when the server already holds the same
+  ///   game under another id. The drain's acknowledgement remaps the queue.
   ///
   /// A server tombstone over such a row purges nothing, by the same rule.
   ///
@@ -985,13 +1006,13 @@ abstract class GameCollectionRepository {
   /// the entry's id, or else on the triplet's canonical row, in place of the
   /// copy recorded before, with that copy's list of the ops it superseded.
   /// Not when that row is clean: it is the server's copy itself. Not when the
-  /// copy recorded is stamped later; an equal stamp records. Not for a live
-  /// entry of a removal confirmed since [removalsSince], below. A copy that
-  /// comes back as it is recorded writes nothing, and one recorded that won't
-  /// decode is left as it is.
+  /// copy recorded is of the same entry and stamped later; an equal stamp
+  /// records. Not for a live entry of a removal confirmed since
+  /// [removalsSince], below. A copy that comes back as it is recorded writes
+  /// nothing, and one recorded that won't decode is left as it is.
   ///
-  /// One row is not left to the queue alone: the removed one kept for a stuck
-  /// add, below.
+  /// One row is not left to the queue alone: a local-only one whose adds are
+  /// stuck, below.
   ///
   /// This is the rule #298 set for households' `cacheHousehold`.
   ///
@@ -1020,33 +1041,33 @@ abstract class GameCollectionRepository {
   ///
   /// The mark is required because any read can race a confirmation.
   ///
-  /// ### A removed row kept for a stuck add takes the entry
+  /// ### A local-only row whose adds are stuck takes the entry
   ///
-  /// [reconcileFromServer] keeps a row the server confirmed removed while an
-  /// add is still queued for it: removed, dirty and local-only, under the
-  /// server's id (#1134). When that add is stuck, the row would hide the
-  /// game for as long, though the entry may be owned again, added on
-  /// another device.
+  /// A local-only row waits for an add: a game added here, under an id of its
+  /// own, or one the server confirmed removed, which [reconcileFromServer]
+  /// keeps under the server's id while an add is still queued for it (#1134).
+  /// When that add is stuck, no answer brings the entry, though the user may
+  /// own the game by another device. A removed row would hide it for as long.
+  /// A live one would leave out the other device's copy, and hide the game
+  /// once it is removed here (#1187).
   ///
-  /// So a live entry whose triplet's only row is removed, local-only and
-  /// under its id is written as [reconcileFromServer] writes one, with the
-  /// ops still queued for it replayed, less the ones the copy the row
-  /// recorded superseded (#548). The row stays dirty while any remain. A read
-  /// made before the removal was confirmed is passed over, by
-  /// [removalsSince], as above, and so is a server tombstone.
+  /// So a live entry whose triplet's only row is local-only is written as
+  /// [reconcileFromServer] writes one, with the queue remapped to its id and
+  /// the ops still queued for it replayed, less the ones superseded (#548). A
+  /// copy removed here stays removed, even one the read lists because its add
+  /// landed and the answer was lost, and the other device's shows. The row
+  /// stays dirty while any op remains, and is local-only no longer. A read
+  /// made before a removal was confirmed is passed over, by [removalsSince],
+  /// as above, and so is a server tombstone.
   ///
-  /// While an add queued for the entry is still going to be sent, waiting its
+  /// While an add queued for the row is still going to be sent, waiting its
   /// turn, out for delivery or failed with retries left, the row is the
-  /// queue's alone, as any local-only row is, and the read writes nothing
-  /// but its record of the server's copy, as above. The add's answer settles
-  /// it. One that is stuck, or that waits behind one that is, is not going to
-  /// be sent by itself. If the add gets stuck after such a read,
-  /// [removalMark] moves, so that the next read is of everything and brings
-  /// the entry, unchanged on the server or not.
-  ///
-  /// A row removed here, added again and removed again before any of that
-  /// was sent matches too, once that add is stuck. The same replay over the
-  /// server's entry leaves it as it is.
+  /// queue's alone, and the read writes nothing but its record of the
+  /// server's copy, as above. The add's answer settles it. One that is stuck,
+  /// or that waits behind one that is, is not going to be sent by itself. If
+  /// the add gets stuck after such a read, [removalMark] moves, so that the
+  /// next read is of everything and brings the entry, unchanged on the server
+  /// or not.
   ///
   /// ### Otherwise it is the reconcile without the queue step
   ///

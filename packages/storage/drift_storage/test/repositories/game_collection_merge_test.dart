@@ -166,6 +166,23 @@ void main() {
         medium: GameMedium.physical,
         quantity: 2,
       )).entry;
+      // Its add is still to be sent: once stuck, the entry is taken in
+      // (#1187).
+      final add = AddToCollectionOperation(
+        localId: local.id,
+        platformGameId: kFixturePlatformGameId,
+        medium: GameMedium.physical.toWire(),
+        copyId: 'k-1',
+      );
+      when(() => queue.getOutstandingOpsFor(local.id)).thenAnswer(
+        (_) async => [
+          SyncQueueEntry(
+            id: 'sq-1',
+            payload: add.serialized,
+            createdAt: DateTime.utc(2026),
+          ),
+        ],
+      );
 
       await repo.mergeFromServer([
         _server(id: 'gc-other-device').snapshot,

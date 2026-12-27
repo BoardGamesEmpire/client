@@ -314,4 +314,104 @@ void main() {
       expect(holding('k1'), isNot(holding(null)));
     });
   });
+
+  /// Which copy a row records when the server sends another (#1323). The
+  /// walks over the repository call the same functions, so this is what
+  /// checks them.
+  group('which copy wins', () {
+    CollectionEntrySnapshot at(int month, {String id = 'gc-server'}) =>
+        CollectionEntrySnapshot(
+          entry: _entry().copyWith(
+            id: id,
+            updatedAt: DateTime.utc(2026, month),
+          ),
+          copies: [_copy('s$month')],
+        );
+    CollectionServerCopy recording(int month, {String id = 'gc-server'}) =>
+        CollectionServerCopy(
+          snapshot: at(month, id: id),
+          superseded: const {'sq-old'},
+        );
+    final incoming = at(5);
+
+    for (final (kind, recorded, stays) in [
+      ('a later copy', recording(6), true),
+      ('one stamped the same', recording(5), false),
+      ('an older one', recording(4), false),
+      ('a later copy of another entry', recording(6, id: 'gc-other'), false),
+    ]) {
+      group('with $kind recorded', () {
+        test('it ${stays ? 'stays' : 'gives way'}', () {
+          expect(recorded.staysOver(incoming.entry), stays);
+          expect(
+            CollectionServerCopy.isLater(
+              recorded.snapshot.entry,
+              incoming.entry,
+            ),
+            stays,
+          );
+        });
+
+        test('an answer adds what it moved past, or records its own', () {
+          expect(
+            CollectionServerCopy.afterAnswer(
+              recorded,
+              incoming,
+              superseded: const {'sq-new'},
+            ),
+            stays
+                ? CollectionServerCopy(
+                    snapshot: recorded.snapshot,
+                    superseded: const {'sq-old', 'sq-new'},
+                  )
+                : CollectionServerCopy(
+                    snapshot: incoming,
+                    superseded: const {'sq-new'},
+                  ),
+          );
+        });
+
+        test('a read leaves it, or takes its place with the list it '
+            'had', () {
+          expect(
+            CollectionServerCopy.afterRead(
+              recorded,
+              incoming,
+              otherwise: const {'sq-new'},
+            ),
+            stays
+                ? isNull
+                : CollectionServerCopy(
+                    snapshot: incoming,
+                    superseded: const {'sq-old'},
+                  ),
+          );
+        });
+      });
+    }
+
+    test('with none recorded, each records what it brings', () {
+      final expected = CollectionServerCopy(
+        snapshot: incoming,
+        superseded: const {'sq-new'},
+      );
+
+      expect(
+        CollectionServerCopy.afterAnswer(
+          null,
+          incoming,
+          superseded: const {'sq-new'},
+        ),
+        expected,
+      );
+      expect(
+        CollectionServerCopy.afterRead(
+          null,
+          incoming,
+          otherwise: const {'sq-new'},
+        ),
+        expected,
+      );
+    });
+  });
 }

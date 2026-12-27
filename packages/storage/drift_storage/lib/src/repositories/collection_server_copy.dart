@@ -27,11 +27,54 @@ class CollectionServerCopy {
     this.superseded = const {},
   });
 
+  /// What a row records once an answer brings [snapshot], having moved past
+  /// the ops [superseded] (#1323): a later copy it already [recorded] stays,
+  /// and supersedes those ops too.
+  factory CollectionServerCopy.afterAnswer(
+    CollectionServerCopy? recorded,
+    CollectionEntrySnapshot snapshot, {
+    required Set<String> superseded,
+  }) => recorded != null && recorded.staysOver(snapshot.entry)
+      ? CollectionServerCopy(
+          snapshot: recorded.snapshot,
+          superseded: {...recorded.superseded, ...superseded},
+        )
+      : CollectionServerCopy(snapshot: snapshot, superseded: superseded);
+
   /// The entry and its copies as the server last sent them.
   final CollectionEntrySnapshot snapshot;
 
   /// The ids of the queued ops [snapshot] already counts.
   final Set<String> superseded;
+
+  /// Whether the server stamped [held] later than [incoming]. An equal stamp
+  /// is not later: the incoming copy takes its place.
+  static bool stampedLater(DateTime held, DateTime incoming) =>
+      held.isAfter(incoming);
+
+  /// Whether [held] is a later copy of the entry [incoming] is a copy of. The
+  /// stamps of two entries can't be ordered, so another entry's never is.
+  static bool isLater(GameCollection held, GameCollection incoming) =>
+      held.id == incoming.id &&
+      stampedLater(held.updatedAt, incoming.updatedAt);
+
+  /// Whether this copy stays recorded when the server sends [incoming].
+  bool staysOver(GameCollection incoming) => isLater(snapshot.entry, incoming);
+
+  /// What a row records once a read brings [snapshot], or null to leave it as
+  /// it is (#1323): a later copy it already [recorded] stays. The ops that
+  /// copy superseded stay superseded. A row that recorded none supersedes
+  /// [otherwise].
+  static CollectionServerCopy? afterRead(
+    CollectionServerCopy? recorded,
+    CollectionEntrySnapshot snapshot, {
+    required Set<String> otherwise,
+  }) => recorded != null && recorded.staysOver(snapshot.entry)
+      ? null
+      : CollectionServerCopy(
+          snapshot: snapshot,
+          superseded: recorded?.superseded ?? otherwise,
+        );
 
   /// The JSON a row stores for this copy.
   String encode() => jsonEncode({

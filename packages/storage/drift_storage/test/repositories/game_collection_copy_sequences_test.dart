@@ -291,7 +291,9 @@ void main() {
         await device.send(_Outcome.refused);
         server.addCopyElsewhere(GameMedium.physical);
         await device.hydrate();
-        expect(await device.sendable(), isEmpty, reason: 'held behind it');
+        // The read brought the other device's game, so the adds behind the
+        // refused one wait for it no longer (#1187).
+        expect(await device.sendable(), hasLength(quantity == 1 ? 0 : 1));
 
         expect(await f.queue.retry(entryAdd.id), isTrue);
         await device.settle();
@@ -561,13 +563,17 @@ void main() {
   // the way; and restarts along the way, and before those discards. Each of
   // the last four can be set for every walk instead: `--dart-define=ENDING=`
   // `send` or `discard`, and `--dart-define=READ_FIRST=`, `PRUNE=` or
-  // `RESTART=` `true` or `false`.
+  // `RESTART=` `true` or `false`. `--dart-define=EDITS=rating` has every edit
+  // set or clear a rating. The edits of the reach draw once more, so without
+  // them a seed walks as it did before they came (#264): a seed an issue
+  // names from then needs it, as 1095 does (#1254).
   const first = int.fromEnvironment('FIRST_WALK');
   const walks = int.fromEnvironment('WALKS', defaultValue: 80);
   const ending = String.fromEnvironment('ENDING');
   const readingFirst = String.fromEnvironment('READ_FIRST');
   const pruning = String.fromEnvironment('PRUNE');
   const restarting = String.fromEnvironment('RESTART');
+  const edits = String.fromEnvironment('EDITS');
   // With every walk discarded at the end, how many left an entry the record
   // of what the server sent could not check.
   final unchecked = <String>[];
@@ -594,6 +600,7 @@ void main() {
       await device.walk(
         Random(seed),
         steps: 70,
+        ratingsOnly: edits == 'rating',
         late: late,
         migrated: migrated,
         giveUp: giveUp,
@@ -1074,10 +1081,22 @@ class _Device {
   /// an answer, or a discard that leaves nothing queued, replaces it.
   final Set<GameMedium> _unreadable = {};
 
+  /// What tells each copy ([_identityOf]) that may stay marked with no removal
+  /// queued: one the server made for an add whose answer was lost, once the
+  /// add is discarded with its removal on a row with no copy of the server's
+  /// it can read. No stored copy keeps its key, so the discard can't find it.
+  /// A read of everything clears the mark, which the ending checks.
+  final Set<String> _mayStayMarked = {};
+
   /// The entries [_heard] can't tell, with why: a read that a removal the
   /// server reported done may have overtaken. The newest copy the server
   /// sends after that tells them again.
   final Map<GameMedium, String> _unsure = {};
+
+  /// The removed entry the server last answered with for each, since the app
+  /// started: an older answer that shows the entry live is settled as it
+  /// (#1254).
+  final Map<GameMedium, CollectionEntrySnapshot> _removedSinceStart = {};
 
   /// The newest stamp of the copies the server sent this device of each
   /// entry, in answers or in reads.
@@ -1185,6 +1204,22 @@ class _Device {
     _ => null,
   };
 
+  /// Whether [queued] is the removal of a copy whose add is still queued,
+  /// among the ops [earlier] of its entry. It waits for that add, so the
+  /// server was never sent it, and no answer moves past it.
+  static bool _waitsForItsAdd(
+    SyncQueueEntry queued,
+    Iterable<SyncQueueEntry> earlier,
+  ) {
+    final op = queued.operation;
+    return op is RemoveCopyOperation &&
+        earlier.any(
+          (add) =>
+              add.status != SyncStatus.completed &&
+              _copyMadeBy(add.operation) == op.copyId,
+        );
+  }
+
   /// Whether [op] makes the server own the entry again: either add.
   static bool _acquires(SyncOperation op) =>
       op is AddCopyOperation || op is AddToCollectionOperation;
@@ -1235,8 +1270,10 @@ class _Device {
     _movedPast.removeAll(ofEntry.map((queued) => queued.id));
     final at = ofEntry.indexWhere((queued) => queued.id == id);
     if (at < 0) return;
-    for (final queued in ofEntry.take(at)) {
-      if (queued.status != SyncStatus.completed) _movedPast.add(queued.id);
+    for (final (index, queued) in ofEntry.take(at).indexed) {
+      if (queued.status == SyncStatus.completed) continue;
+      if (_waitsForItsAdd(queued, ofEntry.take(index))) continue;
+      _movedPast.add(queued.id);
     }
   }
 
@@ -1290,6 +1327,7 @@ class _Device {
     _late.clear();
     _asked.clear();
     _reading = false;
+    _removedSinceStart.clear();
     f.repo = f.otherTab();
     _lastMark = null;
     _since = null;
@@ -1439,10 +1477,20 @@ class _Device {
       // What it leaves stale is put right by the next read of everything,
       // and not by a read of what changed: the entry did not, since the read
       // before. One that shows it removed moves the removal mark itself.
-      if (answer.entry.deletedAt == null && server.wroteSince(answer.entry)) {
+      // Nor is one stored that a removal confirmed here overtook.
+      final overtakenBy = await _overtakenBy(answer);
+      if (overtakenBy != null) {
+        _tally.count('a live answer a removal overtook');
+        await _stillMovedPast(answer.entry);
+      } else if (answer.entry.deletedAt == null &&
+          server.wroteSince(answer.entry)) {
         _staleAnswer = true;
       }
-      await _heardAnswer(answer, id);
+      await _heardAnswer(
+        overtakenBy ?? answer,
+        id,
+        again: overtakenBy != null,
+      );
       return f.repo.reconcileFromServer(
         answer,
         completedSyncQueueId: id,
@@ -1581,10 +1629,25 @@ class _Device {
   /// weighed the same way when an add still queued holds the row under the
   /// entry's id: a read of the entry acquired again may have been recorded
   /// there while the answer was on its way.
-  Future<void> _heardAnswer(CollectionEntrySnapshot answer, String opId) async {
+  ///
+  /// [again] when [answer] is a removal confirmed before, which a late live
+  /// answer is settled as ([_overtakenBy]): it confirms nothing new, so the
+  /// reads asked since still land.
+  Future<void> _heardAnswer(
+    CollectionEntrySnapshot answer,
+    String opId, {
+    bool again = false,
+  }) async {
     if (answer.entry.deletedAt != null) {
-      _removalConfirmed(answer.entry.medium, certain: true);
-      if (!await _heldUnderItsId(answer, opId)) {
+      if (!again) {
+        _removalConfirmed(answer.entry.medium, certain: true);
+        final known = _removedSinceStart[answer.entry.medium];
+        if (known == null ||
+            !CollectionServerCopy.isLater(known.entry, answer.entry)) {
+          _removedSinceStart[answer.entry.medium] = answer;
+        }
+      }
+      if (!await _heldByAnAdd(answer, opId)) {
         _hold(answer);
         return;
       }
@@ -1611,11 +1674,42 @@ class _Device {
     }
   }
 
+  /// The removal that overtook the live [answer]: the entry removed, stamped
+  /// later, with no row the server has confirmed standing for it since
+  /// (#1254). Null when none did.
+  Future<CollectionEntrySnapshot?> _overtakenBy(
+    CollectionEntrySnapshot answer,
+  ) async {
+    final medium = answer.entry.medium;
+    final removed = _removedSinceStart[medium];
+    if (answer.entry.deletedAt != null ||
+        removed == null ||
+        !CollectionServerCopy.isLater(removed.entry, answer.entry)) {
+      return null;
+    }
+    final confirmed = (await f.rows()).any(
+      (row) => row.medium == medium.toWire() && !row.isLocalOnly,
+    );
+    return confirmed ? null : removed;
+  }
+
+  /// Takes back what [_noteMovedPast] noted of the late answer that shows
+  /// [entry], one a removal overtook. That removal is what moved ops past,
+  /// not the older answer: the ones the row recorded stay so, or, for a row
+  /// with no copy it can read, the ones placed by the op delivered last.
+  Future<void> _stillMovedPast(GameCollection entry) async {
+    if (_unrecorded.contains(entry.medium)) {
+      return _movedPastByDelivery(entry.medium, and: entry.id);
+    }
+    _forgetMovedPast(entry.medium);
+    _movedPast.addAll(_supersededBeforeAnswer);
+  }
+
   /// Whether the removed [answer] to [opId] is stored on a row an add still
-  /// queued holds, the one under the entry's own id: the only row whose
-  /// recorded copy the repository weighs against a removal's
-  /// (`_settleRemoved`).
-  Future<bool> _heldUnderItsId(
+  /// queued holds: the one under the entry's own id, or one added again here
+  /// under another. The repository weighs the copy either records against the
+  /// removal (`_settleRemoved`).
+  Future<bool> _heldByAnAdd(
     CollectionEntrySnapshot answer,
     String opId,
   ) async {
@@ -1626,7 +1720,14 @@ class _Device {
           _entryOf[queued.id] == medium &&
           _acquires(queued.operation),
     );
-    return held && (await f.rows()).any((row) => row.id == answer.entry.id);
+    return held &&
+        (await f.rows()).any(
+          (row) =>
+              row.id == answer.entry.id ||
+              (row.medium == medium.toWire() &&
+                  row.isLocalOnly &&
+                  row.deletedAt == null),
+        );
   }
 
   /// Whether the row of [answer]'s entry, an answer to [opId] that leaves ops
@@ -1657,8 +1758,7 @@ class _Device {
     }
     final heard = _heard[medium];
     return heard != null &&
-        heard.entry.id == answer.entry.id &&
-        heard.entry.updatedAt.isAfter(answer.entry.updatedAt);
+        CollectionServerCopy.isLater(heard.entry, answer.entry);
   }
 
   /// A removal of the entry [target] the server reports done already
@@ -1720,13 +1820,22 @@ class _Device {
       if (newer) _hold(sent);
       return;
     }
+    // Only a dirty row records a copy: once it is clean, or gone, there is
+    // none it can't read.
+    if (!(await f.rows()).any(
+      (row) => row.medium == medium.toWire() && row.isDirty,
+    )) {
+      _unreadable.remove(medium);
+    }
     if (_unreadable.contains(medium)) {
       // Kept, unless the row is one kept for an add that won't go out: a
       // live copy is written over that whatever it recorded, and with the
       // list of ops it put behind it unread, every op left is replayed.
-      if (live && await _keptForAStuckAdd(sent.entry.id, medium)) {
+      if (live && await _keptForAStuckAdd(medium)) {
         _tally.count('a read written over a record it cannot read');
-        await _movedPastByDelivery(medium);
+        // For a row under an id of its own, by the ops the entry left queued
+        // under the server's id too.
+        await _movedPastByDelivery(medium, and: sent.entry.id);
         _hold(sent);
       } else {
         _noteSent(sent);
@@ -1742,7 +1851,7 @@ class _Device {
     final heard = _heard[medium];
     if (heard == null ||
         _unrecorded.contains(medium) ||
-        !sent.entry.updatedAt.isBefore(heard.entry.updatedAt)) {
+        !CollectionServerCopy.isLater(heard.entry, sent.entry)) {
       _hold(sent);
     } else {
       if (sent.entry.updatedAt
@@ -1754,22 +1863,17 @@ class _Device {
     }
   }
 
-  /// Whether the entry [medium]'s one row is [id], removed and local-only,
-  /// with no add queued for it that will go out by itself, by the order
-  /// [_sendableOf] keeps: one a read of the entry live is written over
-  /// (#1134).
-  Future<bool> _keptForAStuckAdd(String id, GameMedium medium) async {
+  /// Whether the entry [medium]'s one row is local-only, with no add queued
+  /// for it that will go out by itself, by the order [_sendableOf] keeps: one
+  /// a read of the entry live is written over (#1134, #1187).
+  Future<bool> _keptForAStuckAdd(GameMedium medium) async {
     final rows = [
       for (final row in await f.rows())
-        if (row.medium == medium.toWire() || row.id == id) row,
+        if (row.medium == medium.toWire()) row,
     ];
-    if (rows.length != 1) return false;
-    final row = rows.single;
-    if (row.id != id || row.deletedAt == null || !row.isLocalOnly) {
-      return false;
-    }
+    if (rows.length != 1 || !rows.single.isLocalOnly) return false;
     // By the walk's own model of the sender's order, not the repository's.
-    return !(await _awaitingAnAdd()).contains(id);
+    return !(await _awaitingAnAdd()).contains(rows.single.id);
   }
 
   void _forgetMovedPast(GameMedium medium) => _movedPast.removeWhere(
@@ -1799,22 +1903,25 @@ class _Device {
     }
     if (last == null) return const {};
     return {
-      for (final queued in ofEntry.take(ofEntry.indexOf(last)))
-        if (queued.status != SyncStatus.completed) queued.id,
+      for (final (index, queued) in ofEntry.take(ofEntry.indexOf(last)).indexed)
+        if (queued.status != SyncStatus.completed &&
+            !_waitsForItsAdd(queued, ofEntry.take(index)))
+          queued.id,
     };
   }
 
   /// [_movedPast] for the entry [medium], as a row with no copy of the
   /// server's it can read records it with a read: the ops placed by the op
-  /// delivered last for the row ([_placedByDelivery]).
-  Future<void> _movedPastByDelivery(GameMedium medium) async {
-    final rows = [
+  /// delivered last for the row ([_placedByDelivery]), or for the entry [and].
+  Future<void> _movedPastByDelivery(GameMedium medium, {String? and}) async {
+    final targets = {
       for (final row in await f.rows())
-        if (row.medium == medium.toWire()) row,
-    ];
+        if (row.medium == medium.toWire()) row.id,
+      ?and,
+    };
     _forgetMovedPast(medium);
-    for (final row in rows) {
-      _movedPast.addAll(await _placedByDelivery(row.id));
+    for (final target in targets) {
+      _movedPast.addAll(await _placedByDelivery(target));
     }
   }
 
@@ -1907,7 +2014,8 @@ class _Device {
   /// sent. Otherwise it is stored when the server owns it, whether the read
   /// was of everything or of what changed: no owned game stays hidden behind
   /// an add that only the user can free, unless a removal of theirs still
-  /// queued hides it.
+  /// queued hides it. Nor does an entry the server owns stay out for a row
+  /// under an id of its own that waits for such an add (#1187).
   Future<void> hydrate() async {
     if (_reading) return;
     // Without the row's record of the server's copy, which the read refreshes
@@ -1920,6 +2028,10 @@ class _Device {
         ];
     final before = kept(await f.rows());
     final awaiting = await _awaitingAnAdd();
+    final unconfirmed = {
+      for (final row in await f.rows())
+        if (row.isLocalOnly && !awaiting.contains(row.id)) row.medium,
+    };
 
     await (await _read())();
 
@@ -1933,6 +2045,40 @@ class _Device {
       );
     }
     final outstanding = await f.queue.getOutstandingEntries();
+    // By what each removal is of, whichever id it names the copy by.
+    final shownRemovals = {
+      for (final queued in outstanding)
+        if (!_movedPast.contains(queued.id)) ?_removals[queued.id],
+    };
+    for (final row in await f.rows()) {
+      if (row.isLocalOnly || !unconfirmed.contains(row.medium)) continue;
+      if (row.deletedAt != null) continue;
+      _tally.count('a read took in an entry whose adds are stuck');
+      expect(
+        (await f.owned(row.id))
+            .map(_identityOf)
+            .toSet()
+            .intersection(
+              shownRemovals,
+            ),
+        isEmpty,
+        reason: 'a read brought back a copy removed here',
+      );
+    }
+    final waiting = [
+      for (final row in await f.rows())
+        if (row.isLocalOnly && !awaiting.contains(row.id)) row,
+    ];
+    for (final entry in server.entries) {
+      if (entry.removedAt != null) continue;
+      expect(
+        waiting.where(
+          (row) => row.medium == entry.medium.toWire() && row.id != entry.id,
+        ),
+        isEmpty,
+        reason: 'an owned entry kept out by a row whose adds are stuck',
+      );
+    }
     for (final entry in server.entries) {
       if (entry.removedAt != null || awaiting.contains(entry.id)) continue;
       // Whole, by its own removal or by each copy's, which hides what another
@@ -2082,16 +2228,27 @@ class _Device {
       _ => false,
     };
     final made = _copyMadeBy(op);
+    // An add that landed, its answer lost, leaves the removal of its copy
+    // behind where the row shows it: the row's record lists that copy.
+    final sent = _unrecorded.contains(medium) ? null : _heard[medium];
+    final landed =
+        made != null &&
+        sent != null &&
+        sent.entry.id == target &&
+        sent.copies.any((copy) => copy.isOwned && copy.clientRequestId == made);
     final goes = {
       for (final queued in later)
         if (takesLater ||
             (made != null &&
                 queued.operation is RemoveCopyOperation &&
-                (queued.operation as RemoveCopyOperation).copyId == made))
+                (queued.operation as RemoveCopyOperation).copyId == made &&
+                !(landed && shown(queued.id))))
           queued.id,
     };
-    // Exact only where the walk knows which entry the op is for.
-    final exact = medium != null;
+    // Exact only where the walk knows which entry the op is for, and what its
+    // row records where that decides.
+    final exact =
+        medium != null && (made == null || !_unsure.containsKey(medium));
     _tally.count(
       'discard ${exact ? 'checked exactly' : 'checked for what may go'}',
     );
@@ -2144,6 +2301,9 @@ class _Device {
       );
     }
 
+    if (made != null && _unrecorded.contains(medium)) {
+      _mayStayMarked.add(stuck.id);
+    }
     final after = await _outstanding();
     // A row with nothing left queued records nothing: not the copy it
     // couldn't read either.
@@ -2579,9 +2739,11 @@ class _Device {
     final copies = await f.allCopyRows();
     final ops = await f.ops();
     final made = {for (final op in ops) ?_copyMadeBy(op)};
+    // By what each removal is of: one that waits for an add that landed names
+    // the copy by the add's key.
     final removing = {
       for (final op in ops)
-        if (op case RemoveCopyOperation(:final copyId)) copyId,
+        if (op case RemoveCopyOperation(:final copyId)) _identityOf(copyId),
     };
     final targets = {for (final op in ops) _targetOf(op)};
     final acquired = {
@@ -2601,8 +2763,8 @@ class _Device {
       // entry marks none.
       if (copy.removedAt != null) {
         expect(
-          removing,
-          contains(copy.id),
+          removing.union(_mayStayMarked),
+          contains(_identityOf(copy.id)),
           reason: 'after $after: a copy being removed with no removal queued',
         );
       }
@@ -2671,16 +2833,15 @@ class _Device {
         reason: 'after $after: an add queued for an entry a read may purge',
       );
     }
-    await _tallyRemovalsByKey(rows, copies);
+    await _expectRemovedByKey(after, rows, copies);
   }
 
-  /// Counts the steps that reach the accepted limit on a copy removal
-  /// queued behind an add whose answer was lost (#548): the removal names
-  /// the copy by the add's key until the add is acknowledged, so over a
-  /// record that lists the server's copy under the server's id it marks
-  /// nothing. The walk neither fails on it nor pins it: both endings settle
-  /// the add, and the limits test pins what shows meanwhile.
-  Future<void> _tallyRemovalsByKey(
+  /// Checks that a copy removal queued behind an add whose answer was lost
+  /// hides the copy the server made for that add, wherever the server has
+  /// listed it since. The removal names the copy by the add's key until the
+  /// add is acknowledged, and the copy stands under the server's id.
+  Future<void> _expectRemovedByKey(
+    String after,
     Map<String, GameCollectionsTableData> rows,
     List<CollectionCopiesTableData> copies,
   ) async {
@@ -2703,14 +2864,16 @@ class _Device {
               .firstOrNull;
           if (listed == null) continue;
           _tally.count('removal by key: reached');
-          if (copies.any(
-            (copy) =>
-                copy.id == listed.id &&
-                copy.removedAt == null &&
-                rows[copy.entryId]?.deletedAt == null,
-          )) {
-            _tally.count('removal by key: the copy shows owned');
-          }
+          expect(
+            copies.where(
+              (copy) =>
+                  copy.id == listed.id &&
+                  copy.removedAt == null &&
+                  rows[copy.entryId]?.deletedAt == null,
+            ),
+            isEmpty,
+            reason: 'after $after: a copy removed here shows owned',
+          );
         }
       }
     }
@@ -2733,6 +2896,7 @@ class _Device {
   Future<void> walk(
     Random random, {
     required int steps,
+    required bool ratingsOnly,
     bool late = false,
     bool migrated = false,
     bool giveUp = false,
@@ -2788,7 +2952,7 @@ class _Device {
         case 5 when held != null:
           did = 'edit';
           await _beforeChange(id: held.id);
-          if (step % 3 == 0) {
+          if (step % 3 == 0 && !ratingsOnly) {
             // A reach other than the one it shows, as the edit sheet sends
             // one (#264).
             final others = [

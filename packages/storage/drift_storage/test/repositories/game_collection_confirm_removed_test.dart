@@ -1,3 +1,4 @@
+import 'package:drift/drift.dart' show Value;
 import 'package:drift_storage/drift_storage_native.dart'
     show inMemoryServerDatabase;
 import 'package:drift_storage/src/databases/server_database.dart';
@@ -459,5 +460,77 @@ void main() {
       expect((await rows()).single.quantity, 2);
       expect(await f.copyRows(), copies);
     });
+  });
+
+  /// The answer carries no entry, and the row may show a change the server
+  /// never took: the removed entry it records takes the values the row
+  /// recorded from the server instead.
+  group("records the server's values, not a stuck edit's (#1342)", () {
+    late CollectionFixture f;
+
+    setUp(() => f = CollectionFixture.over(db, queue: queue, repo: repo));
+
+    /// An edit that ran out of retries, the entry removed and added again
+    /// with none of its values, and that removal answered already removed.
+    /// [before] runs just ahead of that answer. Returns the stuck edit.
+    Future<SyncQueueEntry> removedOver(
+      Future<SyncQueueEntry> Function() edit, {
+      Future<void> Function()? before,
+    }) async {
+      await f.seedConfirmed(
+        ['s1'],
+        rating: 7,
+        comment: 'Kept',
+        reach: Reach.friends,
+      );
+      final stuck = await f.exhaust(await edit());
+      final removal = await f.removeEntry();
+      await f.add();
+      await before?.call();
+      await repo.confirmRemoved(_kServerId, completedSyncQueueId: removal.id);
+      return stuck;
+    }
+
+    test('the rating', () async {
+      final stuck = await removedOver(() => f.update(rating: 2));
+
+      expect(await repo.discardQueuedOp(stuck.id), isTrue);
+
+      expect((await f.row()).rating, 7);
+    });
+
+    test('the comment', () async {
+      final stuck = await removedOver(() => f.update(comment: 'Mine'));
+
+      expect(await repo.discardQueuedOp(stuck.id), isTrue);
+
+      expect((await f.row()).comment, 'Kept');
+    });
+
+    test('the reach', () async {
+      final stuck = await removedOver(() => f.update(reach: Reach.private));
+
+      expect(await repo.discardQueuedOp(stuck.id), isTrue);
+
+      expect((await f.row()).reach, Reach.friends.toWire());
+    });
+
+    for (final (kind, stored) in [
+      ('no copy', null),
+      ("a copy this build can't read", '{"entry": "from a newer build"}'),
+    ]) {
+      test('a row that recorded $kind keeps its own', () async {
+        final stuck = await removedOver(
+          () => f.update(rating: 2),
+          before: () => db
+              .update(db.gameCollectionsTable)
+              .write(GameCollectionsTableCompanion(serverCopy: Value(stored))),
+        );
+
+        expect(await repo.discardQueuedOp(stuck.id), isTrue);
+
+        expect((await f.row()).rating, 2);
+      });
+    }
   });
 }

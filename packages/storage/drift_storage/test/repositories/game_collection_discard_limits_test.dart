@@ -317,8 +317,8 @@ void main() {
   });
 
   test("a copy's removal queued behind its add, whose answer was lost, marks "
-      "nothing over a read that lists the add's copy until the add is "
-      'acknowledged: the accepted limit', () async {
+      "the add's copy in a read that lists it, before the add is acknowledged "
+      'and after', () async {
     await f.seedConfirmed(['s1']);
     final add = await f.addCopy();
     final key = f.copyIdOf(add);
@@ -337,14 +337,13 @@ void main() {
 
     expect(await f.repo.discardQueuedOp(edit.id), isTrue);
 
-    // The removal still names the copy by the key, so over sA it marks
-    // nothing: the copy the user removed shows owned, one too many.
-    expect((await f.row()).quantity, 2);
-    expect(await f.owned(), {'s1', 'sA'});
-    expect(await f.beingRemoved(), isEmpty);
+    // The removal still names the copy by the key, which sA carries.
+    expect((await f.row()).quantity, 1);
+    expect(await f.owned(), {'s1'});
+    expect(await f.beingRemoved(), {'sA'});
     expect(await f.outstandingIds(), [add.id, removal.id]);
 
-    // The retry's acknowledgement moves the removal to sA, which it marks.
+    // The retry's acknowledgement moves the removal to sA.
     expect(await f.queue.claim(add.id, payload: add.payload), isTrue);
     await f.ackAdd(add, read, made: 'sA');
 

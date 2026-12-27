@@ -432,31 +432,37 @@ void main() {
       expect((await queue.getAllEntries()).map((e) => e.id), [addOp.id]);
     });
 
-    test('that the server holds under another id leaves the '
-        "server's entry in its place", () async {
-      final added = await add(rating: 3);
-      final addOp = await parkNewest();
-      // Added on another device too: a read brings the server's entry, which
-      // the row waiting on its add keeps out.
-      await hydrate(_server(quantity: 2, rating: 8));
-      expect((await rows()).single.id, added.id);
+    // Added on another device too. A read brings the server's entry, which
+    // the row keeps out while its add is still to be sent, and which takes the
+    // row's place once that add is stuck (#1187).
+    for (final stuckFirst in [false, true]) {
+      test('that the server holds under another id, read '
+          '${stuckFirst ? 'once the add is stuck' : 'before the add is stuck'}'
+          ", leaves the server's entry in its place", () async {
+        final added = await add(rating: 3);
+        late SyncQueueEntry addOp;
+        if (stuckFirst) addOp = await parkNewest();
+        await hydrate(_server(quantity: 2, rating: 8));
+        expect((await rows()).single.id, stuckFirst ? _kServerId : added.id);
+        if (!stuckFirst) addOp = await parkNewest();
 
-      expect(await repo.discardQueuedOp(addOp.id), isTrue);
+        expect(await repo.discardQueuedOp(addOp.id), isTrue);
 
-      final row = (await rows()).single;
-      expect(row.id, _kServerId);
-      expect(row.quantity, 2);
-      expect(row.rating, 8);
-      expect(row.isDirty, isFalse);
-      expect(row.isLocalOnly, isFalse);
-      expect(row.updatedAt.toUtc(), DateTime.utc(2026, 2));
-      expect(row.serverCopy, isNull);
-      expect(await copyIds(), ['$_kServerId-copy-1', '$_kServerId-copy-2']);
-      expect(await f.allCopyRows(), hasLength(2));
-      expect(repo.reconciledCollectionEntryId(added.id), _kServerId);
-      expect(await platformGameRecords(db, _kUserId), isNotEmpty);
-      expect(await queue.getAllEntries(), isEmpty);
-    });
+        final row = (await rows()).single;
+        expect(row.id, _kServerId);
+        expect(row.quantity, 2);
+        expect(row.rating, 8);
+        expect(row.isDirty, isFalse);
+        expect(row.isLocalOnly, isFalse);
+        expect(row.updatedAt.toUtc(), DateTime.utc(2026, 2));
+        expect(row.serverCopy, isNull);
+        expect(await copyIds(), ['$_kServerId-copy-1', '$_kServerId-copy-2']);
+        expect(await f.allCopyRows(), hasLength(2));
+        expect(repo.reconciledCollectionEntryId(added.id), _kServerId);
+        expect(await platformGameRecords(db, _kUserId), isNotEmpty);
+        expect(await queue.getAllEntries(), isEmpty);
+      });
+    }
 
     test('that the server holds under another id, with an edit of it '
         'discarded first, keeps the add and its entry', () async {

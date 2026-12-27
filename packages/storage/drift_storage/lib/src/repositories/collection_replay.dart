@@ -36,10 +36,11 @@ import 'package:models/domain.dart';
 ///
 ///   Until the add is acknowledged, the copy the server made for it can count
 ///   once too often. One removed or taken back on the server since is not
-///   listed, so it holds nothing, and the add counts it again. And a removal
-///   queued after the add names its copy by the key, so it marks nothing: the
-///   acknowledgement moves it to the server's id.
-/// - **A copy removal** marks its copy as being removed at [now]. When that
+///   listed, so it holds nothing, and the add counts it again.
+/// - **A copy removal** marks its copy as being removed at [now]: the one
+///   under the id it names, or the one that carries that id as its
+///   `clientRequestId`. A removal queued after its copy's add names the copy
+///   by the add's key until the add is acknowledged. When that
 ///   leaves the entry no owned copy it tombstones the entry too, with a
 ///   quantity of 0. That is decided by what the entry holds here, not by what
 ///   it held when the op was queued, which no op records: the server may hold
@@ -84,11 +85,11 @@ CollectionEntrySnapshot replayCollectionOps(
   // Copies the entry counts with no row here to show for them.
   var unlisted = entry.isDeleted ? 0 : math.max(0, entry.quantity - listed());
 
-  /// Whether the entry holds the copy of the add keyed [key]: one under the
-  /// key, or one the server made for it, which carries the key.
-  bool holds(String key) =>
-      copies.containsKey(key) ||
-      copies.values.any((copy) => copy.clientRequestId == key);
+  /// The copy the entry holds as [id]: the one under it, or the one the server
+  /// made for the add keyed [id], which carries the key.
+  CollectionCopy? held(String id) =>
+      copies[id] ??
+      copies.values.where((copy) => copy.clientRequestId == id).firstOrNull;
 
   /// Brings a removed entry back holding [copy] alone, as one the server has
   /// yet to see.
@@ -152,13 +153,13 @@ CollectionEntrySnapshot replayCollectionOps(
         );
         if (entry.isDeleted) {
           revive(copy);
-        } else if (!holds(clientRequestId)) {
+        } else if (held(clientRequestId) == null) {
           copies[clientRequestId] = copy;
         }
       case RemoveCopyOperation(:final copyId):
-        final copy = copies[copyId];
+        final copy = held(copyId);
         if (entry.isDeleted || copy == null || !copy.isOwned) break;
-        copies[copyId] = copy.copyWith(removedAt: now);
+        copies[copy.id] = copy.copyWith(removedAt: now);
         if (listed() + unlisted == 0) {
           entry = entry.copyWith(deletedAt: now, quantity: 0);
         }
