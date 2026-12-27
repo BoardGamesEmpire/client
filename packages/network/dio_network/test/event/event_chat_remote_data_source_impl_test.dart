@@ -636,6 +636,150 @@ void main() {
     });
   });
 
+  group('the list of chats (#1441)', () {
+    Map<String, dynamic> row({
+      String id = 'e1',
+      String? image,
+      String? cancelledAt,
+      String? archivedAt,
+    }) => {
+      'event': {
+        'id': id,
+        'title': 'Game night',
+        'image': image,
+        'cancelledAt': cancelledAt,
+        'archivedAt': archivedAt,
+      },
+      'lastMessageAt': '2026-12-20T10:00:00.000Z',
+      'chat': {'lastReadSequence': 3, 'unreadCount': 2},
+    };
+
+    String body(List<Map<String, dynamic>> rows, {bool hasMore = false}) =>
+        jsonEncode({
+          'chats': rows,
+          'pagination': {
+            'page': 1,
+            'limit': 25,
+            'total': rows.length,
+            'totalPages': 1,
+            'hasMore': hasMore,
+          },
+        });
+
+    test('gets a page, and leaves archived events out unless asked', () async {
+      final remote = answering(body([]));
+
+      await remote.fetchChats();
+      await remote.fetchChats(page: 3, limit: 100, includeArchived: true);
+
+      expect(adapter.sent.map((s) => s.method), ['GET', 'GET']);
+      expect(adapter.sent.map((s) => s.path), [
+        '/api/event-chats',
+        '/api/event-chats',
+      ]);
+      expect(adapter.sent.first.query, {'page': 1, 'limit': 25});
+      expect(adapter.sent.last.query, {
+        'page': 3,
+        'limit': 100,
+        'includeArchived': true,
+      });
+    });
+
+    test('reads each row, and the pagination', () async {
+      final remote = answering(
+        body([
+          row(),
+          row(
+            id: 'e2',
+            image: 'https://example.com/a.png',
+            cancelledAt: '2026-12-21T10:00:00.000Z',
+            archivedAt: '2026-12-22T10:00:00.000Z',
+          ),
+        ], hasMore: true),
+      );
+
+      final page = await remote.fetchChats();
+
+      expect(page.items, [
+        ChatListEntry(
+          eventId: 'e1',
+          title: 'Game night',
+          lastMessageAt: DateTime.utc(2026, 12, 20, 10),
+          standing: const ChatStanding(lastReadSequence: 3, unreadCount: 2),
+        ),
+        ChatListEntry(
+          eventId: 'e2',
+          title: 'Game night',
+          image: 'https://example.com/a.png',
+          cancelledAt: DateTime.utc(2026, 12, 21, 10),
+          archivedAt: DateTime.utc(2026, 12, 22, 10),
+          lastMessageAt: DateTime.utc(2026, 12, 20, 10),
+          standing: const ChatStanding(lastReadSequence: 3, unreadCount: 2),
+        ),
+      ]);
+      expect(page.meta.hasMore, isTrue);
+    });
+
+    test('one row that does not read fails the page', () async {
+      final remote = answering(
+        body([
+          row(),
+          {...row(id: 'e2'), 'chat': null},
+        ]),
+      );
+
+      expect(
+        await failureOf(remote.fetchChats()),
+        isA<EventChatPermanentException>(),
+      );
+    });
+
+    test('refuses a page the server would, before sending it', () {
+      final remote = answering('{}');
+
+      expect(() => remote.fetchChats(page: 0), throwsArgumentError);
+      expect(() => remote.fetchChats(limit: 0), throwsArgumentError);
+      expect(() => remote.fetchChats(limit: 101), throwsArgumentError);
+      expect(adapter.sent, isEmpty);
+    });
+
+    test('a caller who is no user is a refusal', () async {
+      final remote = answering(
+        _refusal(403, EventChatRefusedException.userRequired),
+        status: 403,
+      );
+
+      expect(
+        await failureOf(remote.fetchChats()),
+        isA<EventChatRefusedException>().having(
+          (e) => e.code,
+          'code',
+          EventChatRefusedException.userRequired,
+        ),
+      );
+    });
+
+    test('a server without the route is transient, and says 404', () async {
+      final remote = answering(
+        jsonEncode({
+          'statusCode': 404,
+          'error': 'Not Found',
+          'message': 'Cannot GET /api/event-chats',
+        }),
+        status: 404,
+      );
+
+      expect(
+        await failureOf(remote.fetchChats()),
+        isA<EventChatTransientException>().having(
+          (e) => e.statusCode,
+          'statusCode',
+          404,
+        ),
+      );
+    });
+  });
+
   group('the host mutes', () {
     Map<String, dynamic> mute({String? until}) => {
       'attendeeId': 'att_1',

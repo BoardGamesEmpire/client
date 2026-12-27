@@ -14,6 +14,7 @@ import 'package:ui_tokens/ui_tokens.dart';
 
 import 'event_list_items.dart';
 import 'fake_event_chat_server.dart';
+import 'fake_event_remote.dart';
 import 'fake_live_topics.dart';
 
 class _MockEventRepository extends Mock implements EventRepository {}
@@ -21,8 +22,14 @@ class _MockEventRepository extends Mock implements EventRepository {}
 /// Event `e1`'s chat page, with its server, its live topic and its cache
 /// (#1128).
 class ChatHarness {
-  ChatHarness({bool live = true, this.date, this.now, this.viewer = 'me'})
-    : topics = live ? FakeLiveTopics() : null {
+  ChatHarness({
+    bool live = true,
+    this.date,
+    this.now,
+    this.viewer = 'me',
+    this.events,
+    this.confirmSession,
+  }) : topics = live ? FakeLiveTopics() : null {
     server.onFrame = (frame) {
       if (topics?.isFollowed ?? false) topics!.hear(frame);
     };
@@ -38,7 +45,33 @@ class ChatHarness {
       saved.add(standing);
       if (event case final held?) cache(held.copyWith(chat: standing));
     });
+    registerFallbackValue(chatEvent().snapshot);
+    registerFallbackValue(EventAccessSource.read);
+    when(repository.readTicket).thenReturn(1);
+    when(
+      () => repository.cacheEvent(
+        any(),
+        source: any(named: 'source'),
+        ticket: any(named: 'ticket'),
+      ),
+    ).thenAnswer((invocation) async {
+      final snapshot = invocation.positionalArguments.first as EventSnapshot;
+      cache(
+        EventDetail(
+          snapshot: snapshot,
+          chat: snapshot.attendance?.chat ?? event?.chat,
+        ),
+      );
+      return true;
+    });
   }
+
+  /// The server's event client, for a page that reads its event (#1441), or
+  /// null for one with none.
+  final FakeEventRemote? events;
+
+  /// Whether the session is still the cache's user's, or null for always.
+  final Future<bool> Function()? confirmSession;
 
   /// Each standing the page saved, in order. The cached event then holds it.
   final List<ChatStanding> saved = [];
@@ -126,6 +159,8 @@ class ChatHarness {
     eventId: 'e1',
     repository: repository,
     remote: server,
+    eventRemote: events,
+    confirmSession: confirmSession,
     liveTopics: topics,
     viewerUserId: () => viewer,
     date: date ?? this.date,

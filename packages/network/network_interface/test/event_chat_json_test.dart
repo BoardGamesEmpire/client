@@ -45,6 +45,66 @@ void main() {
     });
   });
 
+  group('mapChatListEntry (#1441)', () {
+    Map<String, Object?> entry({Map<String, Object?>? event}) => {
+      'event':
+          event ??
+          {
+            'id': 'e1',
+            'title': 'Game night',
+            'image': null,
+            'cancelledAt': null,
+            'archivedAt': null,
+          },
+      'lastMessageAt': '2026-12-20T10:00:00.000Z',
+      'chat': {'lastReadSequence': 3, 'unreadCount': 2},
+    };
+
+    test('reads the event, the last message and the standing', () {
+      expect(
+        mapChatListEntry(entry()),
+        ChatListEntry(
+          eventId: 'e1',
+          title: 'Game night',
+          lastMessageAt: DateTime.utc(2026, 12, 20, 10),
+          standing: const ChatStanding(lastReadSequence: 3, unreadCount: 2),
+        ),
+      );
+    });
+
+    test('refuses a field that does not read, naming it and no value', () {
+      for (final (raw, field) in <(Object?, String)>[
+        (null, 'chats'),
+        ({...entry(), 'event': 'SECRET'}, 'event'),
+        (entry(event: {'title': 'SECRET'}), 'id'),
+        (entry(event: {'id': 'e1'}), 'title'),
+        (entry(event: {'id': 'e1', 'title': 'SECRET', 'image': 3}), 'image'),
+        (
+          entry(
+            event: {'id': 'e1', 'title': 'SECRET', 'cancelledAt': 'SECRET'},
+          ),
+          'cancelledAt',
+        ),
+        (
+          entry(event: {'id': 'e1', 'title': 'SECRET', 'archivedAt': 3}),
+          'archivedAt',
+        ),
+        ({...entry(), 'lastMessageAt': null}, 'lastMessageAt'),
+        ({...entry(), 'chat': null}, 'chat'),
+      ]) {
+        expect(
+          () => mapChatListEntry(raw),
+          throwsA(
+            isA<FormatException>()
+                .having((e) => e.message, 'message', contains('"$field"'))
+                .having((e) => '$e', 'printed', isNot(contains('SECRET'))),
+          ),
+          reason: field,
+        );
+      }
+    });
+  });
+
   group("mapChatMessage reads a message's reactions", () {
     test("in the server's order", () {
       final message = mapChatMessage(

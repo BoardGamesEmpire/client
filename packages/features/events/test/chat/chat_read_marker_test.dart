@@ -16,6 +16,7 @@ class _Marks {
         // A test scripts what the cache throws.
         // ignore: only_throw_errors
         if (error != null) throw error;
+        onSave?.call();
         saved.add(standing);
       },
       confirmSession: () async => confirmed,
@@ -34,6 +35,9 @@ class _Marks {
   /// What the requests throw instead of answering, until it is null.
   Object? sendError;
   Object? saveError;
+
+  /// Run as a save starts.
+  void Function()? onSave;
   bool confirmed = true;
 
   Future<ChatStanding> _send(int sequence) async {
@@ -370,6 +374,36 @@ void main() {
       async.elapse(const Duration(seconds: 2));
 
       expect(marks.sent, [4]);
+    });
+  });
+
+  test('it says what it was last answered before that is saved, and nothing '
+      'before an answer', () {
+    run((async, marks) {
+      final saying = <ChatStanding?>[];
+      marks.onSave = () => saying.add(marks.marker.answeredStanding);
+      expect(marks.marker.answeredStanding, isNull);
+
+      marks.marker.seen(4);
+      async.elapse(const Duration(seconds: 1));
+      marks.marker.seen(6);
+      async.flushMicrotasks();
+
+      expect(saying, [_Marks._standing(4), _Marks._standing(6)]);
+    });
+  });
+
+  test('an answer for a session no longer confirmed is not said', () {
+    run((async, marks) {
+      marks.hold = Completer<void>();
+      marks.marker.seen(4);
+      async.flushMicrotasks();
+      marks.confirmed = false;
+
+      marks.hold!.complete();
+      async.flushMicrotasks();
+
+      expect(marks.marker.answeredStanding, isNull);
     });
   });
 }

@@ -5991,5 +5991,83 @@
   "eventsChatMuteEndPast": "On the server, that time has already passed. Check this device's clock.",
   "@eventsChatMuteEndPast": {
     "description": "Why someone wasn't muted in an event's chat: the end is worked out from the device's clock, which is far behind the server's."
+  },
+  "messagesTitle": "Messages",
+  "@messagesTitle": {
+    "description": "Title of the page listing the user's event chats (#1441), and the menu entry that opens it."
+  },
+  "messagesLoading": "Loading your chats",
+  "@messagesLoading": {
+    "description": "Said by a screen reader while the Messages page reads the list of chats for the first time."
+  },
+  "messagesRefresh": "Refresh",
+  "@messagesRefresh": {
+    "description": "Button in the header of the Messages page that reads the list of chats again."
+  },
+  "messagesRefreshing": "Refreshing…",
+  "@messagesRefreshing": {
+    "description": "On the Messages page while the list of chats is being read again: the header button's name, and the text of the couldn't-refresh banner while the read it asked for runs."
+  },
+  "messagesRefreshFailed": "Couldn't refresh your chats. What's shown may be out of date.",
+  "@messagesRefreshFailed": {
+    "description": "Banner on the Messages page after the list of chats could not be read again. The rows already there stay."
+  },
+  "messagesRetry": "Try again",
+  "@messagesRetry": {
+    "description": "Button that reads the list of chats again, on the Messages page: after it could not be read, and on the couldn't-refresh banner."
+  },
+  "messagesIncludeArchived": "Include archived events",
+  "@messagesIncludeArchived": {
+    "description": "Filter chip above the list on the Messages page. While on, the chats of archived events are listed too."
+  },
+  "messagesLastMessage": "Last message {when}",
+  "@messagesLastMessage": {
+    "description": "Line on a chat's row on the Messages page: when its latest message was sent.",
+    "placeholders": {
+      "when": {
+        "type": "String",
+        "example": "Sat 12 Dec, 7:00 PM"
+      }
+    }
+  },
+  "messagesEmptyTitle": "No chats yet",
+  "@messagesEmptyTitle": {
+    "description": "Heading on the Messages page when the user has no chat to list."
+  },
+  "messagesEmptyBody": "A chat shows here once someone sends a message in it.",
+  "@messagesEmptyBody": {
+    "description": "Body under messagesEmptyTitle."
+  },
+  "messagesLoadFailed": "Couldn't load your chats.",
+  "@messagesLoadFailed": {
+    "description": "Heading on the Messages page when the list of chats could not be read and there is nothing to show."
+  },
+  "messagesLoadFailedBody": "Check your connection, then try again.",
+  "@messagesLoadFailedBody": {
+    "description": "Body under messagesLoadFailed when the server didn't answer: the device may be offline, or the server down."
+  },
+  "messagesLoadFailedRefusedBody": "The server wouldn't send your chats. If trying again doesn't help, tell the server's admin.",
+  "@messagesLoadFailedRefusedBody": {
+    "description": "Body under messagesLoadFailed when the server answered and refused, or sent what the app can't read. Trying again is unlikely to help, so it points to the person who runs the server."
+  },
+  "messagesUnsupported": "This server can't list chats yet.",
+  "@messagesUnsupported": {
+    "description": "Heading on the Messages page when the server has no list of chats, being older than the app."
+  },
+  "messagesUnsupportedBody": "Try again once the server has been updated.",
+  "@messagesUnsupportedBody": {
+    "description": "Body under messagesUnsupported."
+  },
+  "messagesMore": "Load more",
+  "@messagesMore": {
+    "description": "Button under the list on the Messages page that reads the next page of chats."
+  },
+  "messagesLoadingMore": "Loading more…",
+  "@messagesLoadingMore": {
+    "description": "Label of messagesMore while the next page of chats is being read."
+  },
+  "messagesMoreFailed": "Couldn't load more chats.",
+  "@messagesMoreFailed": {
+    "description": "Said above the Load more button on the Messages page when the next page of chats could not be read."
   }
 }

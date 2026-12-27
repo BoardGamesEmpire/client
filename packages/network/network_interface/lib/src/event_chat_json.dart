@@ -56,6 +56,22 @@ ChatStanding mapChatStanding(Object? raw) {
   );
 }
 
+/// One row of the list of chats the user takes part in (#1441). Throws as
+/// [mapChatMessage] does.
+ChatListEntry mapChatListEntry(Object? raw) {
+  final json = _object(raw, 'chats');
+  final event = _object(json['event'], 'event');
+  return ChatListEntry(
+    eventId: _string(event, 'id'),
+    title: _string(event, 'title'),
+    image: _stringOrNull(event, 'image'),
+    cancelledAt: _dateOrNull(event, 'cancelledAt'),
+    archivedAt: _dateOrNull(event, 'archivedAt'),
+    lastMessageAt: _date(json, 'lastMessageAt'),
+    standing: mapChatStanding(json['chat']),
+  );
+}
+
 ChatAuthor _author(Object? raw) {
   final json = _object(raw, 'author');
   return ChatAuthor(

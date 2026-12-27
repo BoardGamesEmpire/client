@@ -123,6 +123,7 @@ class EventChatBloc extends Bloc<EventChatEvent, EventChatState> {
     on<EventChatOlderRequested>(_onOlderRequested);
     on<EventChatRefreshed>(_onRefreshed);
     on<EventChatDateChosen>(_onDateChosen);
+    on<EventChatRoleHeard>(_onRoleHeard);
     on<EventChatSent>(_onSent);
     on<EventChatSendRetried>(_onSendRetried);
     on<EventChatSendDiscarded>(_onSendDiscarded);
@@ -242,6 +243,13 @@ class EventChatBloc extends Bloc<EventChatEvent, EventChatState> {
       ),
     );
     return _read(_Cue.catchUp, emit);
+  }
+
+  /// Has the viewer's role say whether they moderate, where the live topic
+  /// doesn't.
+  void _onRoleHeard(EventChatRoleHeard event, Emitter<EventChatState> emit) {
+    if (_closing || state.topicState != null) return;
+    emit(state.copyWith(moderates: _moderatesByRole()));
   }
 
   /// Closes the chat to the reader, and lets go of everyone's words.

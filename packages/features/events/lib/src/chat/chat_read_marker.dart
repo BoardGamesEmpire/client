@@ -44,7 +44,8 @@ final class ChatReadMarker {
   /// The highest sequence a mark was answered for, and the answer saved.
   int _marked = 0;
 
-  bool _hasAnswered = false;
+  /// The standing the last answered mark brought.
+  ChatStanding? _standing;
 
   /// Whether [_seen] has been looked at since the last request started.
   bool _due = false;
@@ -58,7 +59,11 @@ final class ChatReadMarker {
   bool _closed = false;
 
   /// Whether any mark has been answered.
-  bool get hasAnswered => _hasAnswered;
+  bool get hasAnswered => _standing != null;
+
+  /// The standing the last answered mark brought, or null before one. It is
+  /// set before it is saved.
+  ChatStanding? get answeredStanding => _standing;
 
   /// Notes that the reader has seen every message up to [sequence].
   void seen(int sequence) {
@@ -104,7 +109,7 @@ final class ChatReadMarker {
       if (!await _confirmed('Chat read position dropped')) return;
       // Before the save: what it writes must not pass for the standing the
       // chat was opened with.
-      _hasAnswered = true;
+      _standing = standing;
       await _save(standing);
       _marked = math.max(_marked, sequence);
     } on Object catch (error, stackTrace) {

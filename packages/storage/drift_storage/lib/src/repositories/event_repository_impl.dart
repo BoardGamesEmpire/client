@@ -168,6 +168,11 @@ class EventRepositoryImpl with WatchDisposal implements EventRepository {
   final Map<String, ({int generation, int ticket, int? foreign})> _ownStamps =
       {};
 
+  /// The ticket each event's newest [cacheChatStanding] took as it arrived. A
+  /// read at an older one was out meanwhile, so nothing says which of the two
+  /// standings was made first.
+  final Map<String, int> _standingTickets = {};
+
   /// [watchChatStandings]' events: this repository's own, so no other
   /// session hears them.
   final StreamController<({String eventId, ChatStanding standing})>
@@ -386,6 +391,7 @@ class EventRepositoryImpl with WatchDisposal implements EventRepository {
         {for (final id in admitted.keys) id: byId[id]!},
         source,
         admitted,
+        ticket,
       );
       await _noteOwnStamps(admitted.keys, ticket, replaced);
       return {
@@ -398,6 +404,7 @@ class EventRepositoryImpl with WatchDisposal implements EventRepository {
   @override
   Future<void> cacheChatStanding(String eventId, ChatStanding standing) async {
     checkNotDisposed();
+    _standingTickets[eventId] = readTicket();
     await (_db.update(_db.eventAccessTable)..where(
           (t) =>
               t.userId.equals(_userId) &
@@ -773,11 +780,13 @@ class EventRepositoryImpl with WatchDisposal implements EventRepository {
   /// [_writeSnapshots] holds the transaction open around it.
   ///
   /// [admitted] says which parts of each event may be written (#589). The
-  /// event's access row and its generation go on whichever they are.
+  /// event's access row and its generation go on whichever they are. [ticket]
+  /// is the one the copy was read at.
   Future<void> _writeBatch(
     Map<String, EventSnapshot> byId,
     EventAccessSource source,
     Map<String, Set<_EventCachePart>> admitted,
+    int ticket,
   ) async {
     final written = byId.values;
     Iterable<EventSnapshot> withPart(_EventCachePart part) => [
@@ -1197,7 +1206,8 @@ class EventRepositoryImpl with WatchDisposal implements EventRepository {
       }
 
       // Where the user stands in each chat (#1439) comes with their answer:
-      // none clears it, and one gives way to a higher read position held.
+      // none clears it, and one gives way to a higher read position held, or
+      // to a higher count at the same one, saved while the copy was read.
       // Without the answer, what is held stays. Last, and on every row, so
       // that one just added says what the rows beside it do: a list doesn't
       // look at a `read` row, which may be the only one that knew.
@@ -1205,11 +1215,16 @@ class EventRepositoryImpl with WatchDisposal implements EventRepository {
         final held = heldStandings[eventId];
         final hasAnswer = admitted[eventId]!.contains(_EventCachePart.answer);
         if (!hasAnswer && held == null) continue;
+        final savedSince = (_standingTickets[eventId] ?? 0) > ticket;
         final chat = hasAnswer ? s.attendance?.chat : held;
         b.update(
           _db.eventAccessTable,
           _standingToCompanion(
-            chat == null || chat.replaces(held) ? chat : held,
+            savedSince
+                ? chat?.mergedWith(held)
+                : chat == null || chat.replaces(held)
+                ? chat
+                : held,
           ),
           where: (t) => t.userId.equals(_userId) & t.eventId.equals(eventId),
         );

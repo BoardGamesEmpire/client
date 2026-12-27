@@ -24,6 +24,9 @@ typedef ChatReacted = ({String id, String emoji, bool on});
 /// One mute, as it was asked for.
 typedef ChatMuteAsked = ({String attendeeId, DateTime? until});
 
+/// One read of the list of chats, as it was asked for (#1441).
+typedef ChatListRead = ({int page, int limit, bool includeArchived});
+
 /// The server's side of one event's chat (#1128). It holds the messages, and
 /// answers as the backend does.
 ///
@@ -110,6 +113,18 @@ class FakeEventChatServer implements EventChatRemoteDataSource {
 
   /// Writes made whose answer never comes.
   int lostAnswers = 0;
+
+  /// The chats the user takes part in, in any order (#1441).
+  final List<ChatListEntry> chats = [];
+
+  /// The reads of that list, and what the next throw instead of answering. A
+  /// null answers.
+  final List<ChatListRead> chatReads = [];
+  final List<Object?> chatListErrors = [];
+
+  /// Holds each read of the list until it completes. The answer is what the
+  /// server had when the request arrived.
+  Future<void> Function()? holdChats;
 
   /// Holds each answer until it completes. The answer is what the server had
   /// when the request arrived.
@@ -321,6 +336,43 @@ class FakeEventChatServer implements EventChatRemoteDataSource {
     return _aboutMutes(
       () => mutes.removeWhere((mute) => mute.attendeeId == attendeeId),
     );
+  }
+
+  @override
+  Future<PaginatedResult<ChatListEntry>> fetchChats({
+    int page = 1,
+    int limit = 25,
+    bool includeArchived = false,
+  }) async {
+    chatReads.add((
+      page: page,
+      limit: limit,
+      includeArchived: includeArchived,
+    ));
+    final error = chatListErrors.isEmpty ? null : chatListErrors.removeAt(0);
+    // The latest message first, then the event's id, as the server orders them.
+    final listed =
+        [
+          for (final chat in chats)
+            if (includeArchived || chat.archivedAt == null) chat,
+        ]..sort((a, b) {
+          final byMessage = b.lastMessageAt.compareTo(a.lastMessageAt);
+          return byMessage != 0 ? byMessage : b.eventId.compareTo(a.eventId);
+        });
+    final skipped = (page - 1) * limit;
+    final answer = PaginatedResult(
+      items: listed.skip(skipped).take(limit).toList(),
+      meta: PaginationMeta(
+        page: page,
+        limit: limit,
+        total: listed.length,
+        totalPages: (listed.length / limit).ceil(),
+        hasMore: skipped + limit < listed.length,
+      ),
+    );
+    if (holdChats case final hold?) await hold();
+    if (error != null) return _fail(error);
+    return _answer(answer);
   }
 
   Future<T> _aboutMutes<T>(T Function() answer) {

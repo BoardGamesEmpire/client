@@ -285,6 +285,11 @@ abstract final class AppRoutes {
   /// belongs under nothing. Never the [invites] inbox, which lists invites.
   static const notifications = '/notifications';
 
+  /// The event chats the current user takes part in, the latest message first
+  /// (#1441). Top-level: it lists chats of any event, and each is opened at
+  /// [eventChatOf].
+  static const messages = '/messages';
+
   /// The invites the current user sent (#487). Under the inbox, because it
   /// is reached from there.
   static const invitesSent = '/invites/sent';
@@ -1144,6 +1149,13 @@ typedef UserCollectionScreenBuilder = Widget? Function(
 /// in which case the route falls back to [NotYetAvailableScreen].
 typedef NotificationsScreenBuilder = Widget? Function(BuildContext context);
 
+/// Builds the Messages page (#1441) for the [AppRoutes.messages] route.
+/// Supplied by `BgeApp`; the same null contract as
+/// [InviteInboxScreenBuilder]: null when no active server is resolvable, or
+/// its container lacks the `EventChatRemoteDataSource` or a user session, in
+/// which case the route falls back to [NotYetAvailableScreen].
+typedef MessagesScreenBuilder = Widget? Function(BuildContext context);
+
 /// Builds the invites the current user sent (#487) for the
 /// [AppRoutes.invitesSent] route. Supplied by `BgeApp`; same null contract
 /// as [InviteInboxScreenBuilder], so the two routes are available together.
@@ -1699,6 +1711,7 @@ GoRouter buildAppRouter({
   UserProfileScreenBuilder? userProfileBuilder,
   UserCollectionScreenBuilder? userCollectionBuilder,
   NotificationsScreenBuilder? notificationsBuilder,
+  MessagesScreenBuilder? messagesBuilder,
   SentInvitesScreenBuilder? sentInvitesBuilder,
   CollectionListScreenBuilder? collectionListBuilder,
   CollectionEntryScreenBuilder? collectionEntryBuilder,
@@ -2496,6 +2509,19 @@ GoRouter buildAppRouter({
                   BgeTopLevelRoute(
                     child:
                         notificationsBuilder?.call(context) ??
+                        const NotYetAvailableScreen(),
+                  ),
+                ),
+              ),
+              // #1441: the user's event chats, pushed from the navigation
+              // menu. A row pushes the event's chat over it.
+              GoRoute(
+                path: AppRoutes.messages,
+                pageBuilder: (context, state) => _materialPage(
+                  state,
+                  BgeTopLevelRoute(
+                    child:
+                        messagesBuilder?.call(context) ??
                         const NotYetAvailableScreen(),
                   ),
                 ),

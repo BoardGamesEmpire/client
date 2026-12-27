@@ -615,6 +615,7 @@ class _BgeAppState extends State<BgeApp> {
       userProfileBuilder: _buildUserProfileRoute,
       userCollectionBuilder: _buildUserCollectionRoute,
       notificationsBuilder: _buildNotificationsRoute,
+      messagesBuilder: _buildMessagesRoute,
       sentInvitesBuilder: _buildSentInvitesRoute,
       createHouseholdBuilder: _buildCreateHouseholdRoute,
       collectionListBuilder: _buildCollectionListRoute,
@@ -1250,6 +1251,14 @@ class _BgeAppState extends State<BgeApp> {
           label: NotificationsLocalizations.of(context).notificationsTitle,
           location: AppRoutes.notifications,
         ),
+      // #1441: under the page's own gate. No count of its own: that is #1526.
+      if (_canReadMessages(container))
+        HomeMenuEntry(
+          id: 'messages',
+          icon: Icons.forum_outlined,
+          label: EventsLocalizations.of(context).messagesTitle,
+          location: AppRoutes.messages,
+        ),
       if (canReadHouseholds)
         HomeMenuEntry(
           id: 'households',
@@ -1338,6 +1347,13 @@ class _BgeAppState extends State<BgeApp> {
   /// (#414) stand on it.
   static bool _canReadEvents(DependencyContainer container) =>
       container.isRegistered<EventRepository>();
+
+  /// Whether [container]'s session can list its event chats (#1441): it can
+  /// read its events ([_canReadEvents]), whose cache keeps where the user
+  /// stands in each, and the server has a chat client. The route and the menu
+  /// entry both stand on it.
+  static bool _canReadMessages(DependencyContainer container) =>
+      _canReadEvents(container) && _eventChatRemote(container) != null;
 
   /// Whether [container]'s session can read its notifications (#475): the
   /// per-server [NotificationRemoteDataSource], and the household repository,
@@ -3796,6 +3812,7 @@ class _BgeAppState extends State<BgeApp> {
       eventId: eventId,
       repository: container.get<EventRepository>(),
       remote: _eventChatRemote(container),
+      eventRemote: _eventRemote(container),
       liveTopics: container.isRegistered<LiveTopics>()
           ? container.get<LiveTopics>()
           : null,
@@ -4880,6 +4897,26 @@ class _BgeAppState extends State<BgeApp> {
       key: ValueKey((active, _sessionLease(container))),
       remote: remote,
       onOpen: _notificationOpener(container),
+    );
+  }
+
+  /// The Messages page (#1441), under the menu entry's gate
+  /// ([_canReadMessages]); null otherwise, which the route shows as not yet
+  /// available. Keyed as the Notifications page is, so a new session never
+  /// sees the last one's chats.
+  Widget? _buildMessagesRoute(BuildContext context) {
+    final active = widget.bootstrapCubit.activeServerScope?.active;
+    if (active == null) return null;
+
+    final container = active.container;
+    if (!_canReadMessages(container)) return null;
+
+    return MessagesScreen(
+      key: ValueKey((active, _sessionLease(container))),
+      remote: container.get<EventChatRemoteDataSource>(),
+      repository: container.get<EventRepository>(),
+      confirmSession: _confirmSession(container),
+      onOpen: (ctx, eventId) => ctx.push<void>(AppRoutes.eventChatOf(eventId)),
     );
   }
 

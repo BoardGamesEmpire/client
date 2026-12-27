@@ -36,6 +36,11 @@ final class EventChatDateChosen extends EventChatEvent {
   List<Object?> get props => [occurrenceId];
 }
 
+/// The cached event has changed, and the viewer's role on it may have.
+final class EventChatRoleHeard extends EventChatEvent {
+  const EventChatRoleHeard();
+}
+
 /// The viewer sent [draft], tagged with [occurrenceId], or else with the date
 /// shown.
 final class EventChatSent extends EventChatEvent {

@@ -4,6 +4,7 @@ import 'package:bge_test_support/widgets.dart';
 import 'package:events/l10n/events_localizations.dart';
 import 'package:events/src/chat/chat_composer.dart';
 import 'package:events/src/chat/chat_date_choice.dart';
+import 'package:events/src/chat/chat_mention_suggestions.dart';
 import 'package:events/src/chat/chat_message_row.dart';
 import 'package:events/src/chat/chat_status_line.dart';
 import 'package:events/src/screens/event_chat_screen.dart';
@@ -16,6 +17,7 @@ import 'package:ui/ui.dart';
 
 import '../support/chat_harness.dart';
 import '../support/fake_event_chat_server.dart';
+import '../support/fake_event_remote.dart';
 
 void main() {
   final field = find.byKey(ChatComposer.fieldKey);
@@ -1209,6 +1211,217 @@ void main() {
       expect(find.textContaining('hello', findRichText: true), findsOneWidget);
       expect(find.text('my own words'), findsOneWidget);
       expect(find.text('Replying to Ada'), findsNothing);
+      await chat.close(tester);
+    });
+  });
+
+  group("an event that isn't on the device", () {
+    FakeEventRemote serving({bool roster = true}) => FakeEventRemote.detail(
+      (_) => chatEvent(roster: roster).snapshot,
+    );
+
+    testWidgets('is read once, and the title then names it', (tester) async {
+      final events = serving();
+      final chat = ChatHarness(events: events)..event = null;
+      await chat.open(tester);
+
+      expect(events.detailRequests, ['e1']);
+      expect(find.text('Chat: Catan night'), findsOneWidget);
+
+      // What the cache says next asks for nothing more.
+      chat.cache(null);
+      await tester.pumpAndSettle();
+      expect(events.detailRequests, ['e1']);
+      await chat.close(tester);
+    });
+
+    testWidgets('one cached from a list, with no roster, is read, and its '
+        'people can then be mentioned', (tester) async {
+      final events = serving();
+      final chat = ChatHarness(events: events)
+        ..event = chatEvent(roster: false);
+      await chat.open(tester);
+
+      expect(events.detailRequests, ['e1']);
+      await type(tester, '@A');
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(ChatMentionSuggestions.personKey('ada')),
+        findsOneWidget,
+      );
+      await chat.close(tester);
+    });
+
+    testWidgets('one cached with its roster is not read', (tester) async {
+      final events = serving();
+      final chat = ChatHarness(events: events);
+      await chat.open(tester);
+
+      // Nor when the roster is later gone from the cache: it is the first
+      // answer that says whether to read.
+      chat.cache(chatEvent(roster: false));
+      await tester.pumpAndSettle();
+
+      expect(events.detailRequests, isEmpty);
+      await chat.close(tester);
+    });
+
+    testWidgets('one not yet on the server is not read', (tester) async {
+      final events = serving();
+      final held = chatEvent(roster: false);
+      final chat = ChatHarness(events: events)
+        ..event = held.copyWith(
+          snapshot: held.snapshot.copyWith(
+            event: held.snapshot.event.copyWith(isLocalOnly: true),
+          ),
+        );
+      await chat.open(tester);
+
+      expect(events.detailRequests, isEmpty);
+      await chat.close(tester);
+    });
+
+    for (final (name, error) in <(String, Object)>[
+      ('a 404', const EventRemoteNotFoundException('gone')),
+      ('an unreachable server', const EventRemoteTransientException('off')),
+    ]) {
+      testWidgets('$name leaves the plain title and a chat that works', (
+        tester,
+      ) async {
+        // The fake throws what it is handed.
+        // ignore: only_throw_errors
+        final events = FakeEventRemote.detail((_) => throw error);
+        final chat = ChatHarness(events: events)..event = null;
+        chat.server.post('first');
+        await chat.open(tester);
+
+        expect(events.detailRequests, ['e1']);
+        expect(find.text('Chat'), findsOneWidget);
+        expect(row(1), findsOneWidget);
+        await write(tester, 'hello');
+        expect(
+          find.textContaining('hello', findRichText: true),
+          findsOneWidget,
+        );
+        expect(chat.server.sends, hasLength(1));
+        expect(tester.takeException(), isNull);
+        await chat.close(tester);
+      });
+    }
+
+    testWidgets("the page's session check covers the read", (tester) async {
+      var confirmed = true;
+      final events = FakeEventRemote.detail((_) {
+        confirmed = false;
+        return chatEvent().snapshot;
+      });
+      final chat = ChatHarness(
+        events: events,
+        confirmSession: () async => confirmed,
+      )..event = null;
+      await chat.open(tester);
+
+      expect(events.detailRequests, ['e1']);
+      expect(find.text('Chat: Catan night'), findsNothing);
+      await chat.close(tester);
+    });
+
+    testWidgets('a chat marked read while its event is being read is written '
+        "with the mark's standing, which is saved once", (tester) async {
+      final answer = Completer<EventSnapshot>();
+      final events = FakeEventRemote.detail((_) => answer.future);
+      final chat = ChatHarness(events: events)..event = null;
+      chat.server.post('first');
+      await chat.open(tester);
+      // Marked read while the event is still being read, when the cache has
+      // no row to save it on.
+      expect(chat.saved, hasLength(1));
+      expect(chat.event, isNull);
+
+      // Sent before the mark, so from where the chat was.
+      answer.complete(
+        chatEvent().snapshot.copyWith(
+          attendance: const EventAttendance(
+            attendeeId: 'att-me',
+            status: EventParticipationStatus.attending,
+            chat: ChatStanding(lastReadSequence: 0, unreadCount: 1),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(chat.event?.chat, chat.saved.single);
+      expect(chat.saved, hasLength(1));
+      await chat.close(tester);
+    });
+
+    testWidgets('what was unread is under the line, though the chat was marked '
+        'read before the event was', (tester) async {
+      final answer = Completer<EventSnapshot>();
+      final chat = ChatHarness(
+        events: FakeEventRemote.detail((_) => answer.future),
+      )..event = null;
+      chat.server.fill(7);
+      await chat.open(tester);
+      expect(chat.server.marks, [7]);
+      final divider = find.byKey(EventChatScreen.newDividerKey);
+      expect(divider, findsNothing);
+
+      answer.complete(
+        chatEvent().snapshot.copyWith(
+          attendance: const EventAttendance(
+            attendeeId: 'att-me',
+            status: EventParticipationStatus.attending,
+            chat: ChatStanding(lastReadSequence: 3, unreadCount: 4),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(chat.event?.chat?.lastReadSequence, 7);
+      expect(divider, findsOneWidget);
+      final line = tester.getCenter(divider).dy;
+      expect(line, greaterThan(tester.getCenter(row(3)).dy));
+      expect(line, lessThan(tester.getCenter(row(4)).dy));
+      await chat.close(tester);
+    });
+
+    testWidgets('a page left before the event is read takes nothing from it', (
+      tester,
+    ) async {
+      final answer = Completer<EventSnapshot>();
+      final chat = ChatHarness(
+        events: FakeEventRemote.detail((_) => answer.future),
+      )..event = null;
+      await chat.open(tester);
+      await chat.close(tester);
+
+      answer.complete(chatEvent().snapshot);
+      await tester.pumpAndSettle();
+
+      expect(tester.takeException(), isNull);
+      expect(chat.event, isNotNull, reason: 'it is still kept');
+    });
+
+    testWidgets('its host moderates once it is read, with no live topic to say '
+        'so', (tester) async {
+      final answer = Completer<EventSnapshot>();
+      final chat = ChatHarness(
+        live: false,
+        events: FakeEventRemote.detail((_) => answer.future),
+      )..event = null;
+      chat.server.post('his', by: FakeEventChatServer.bo);
+      await chat.open(tester);
+      final more = find.byKey(EventChatScreen.moreActionsKey);
+      expect(more, findsNothing);
+
+      answer.complete(chatEvent(role: EventRole.host).snapshot);
+      await tester.pumpAndSettle();
+
+      expect(more, findsOneWidget);
+      await tester.tap(find.byKey(ChatMessageRow.menuKey('m1')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(ChatMessageRow.muteKey('m1')), findsOneWidget);
       await chat.close(tester);
     });
   });
