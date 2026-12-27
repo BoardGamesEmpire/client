@@ -1,25 +1,33 @@
 // Says whether a commit is a release, from the remote's tags (#419).
 //
 // `publish-web` must know whether the commit it builds is a release, to write
-// the X.Y.Z image tag, and `github-release` needs the tag before this one, to
-// start its notes there. Both read the remote's `v*` tags. An annotated tag
+// the X.Y.Z image tag, and `github-release` needs the release before this one,
+// to start its notes there. Both read the remote's `v*` tags. An annotated tag
 // needs peeling: `git ls-remote` lists the tag object's own SHA, and the
 // commit it points at comes on a second, `^{}`, line.
 //
+// The release before this one is not always the tag before it. A release
+// commit whose CI failed leaves a tag and no Release, and notes that started
+// at that tag would leave its PRs out of every Release's. So an earlier tag
+// counts only when `--released` lists it.
+//
 // Usage, from the workspace root:
 //   git ls-remote --tags <repo-url> 'refs/tags/v*' \
-//     | dart run tool/release_tags.dart --commit <sha>
+//     | dart run tool/release_tags.dart --commit <sha> --released <file>
 //   dart run tool/release_tags.dart --self-test   # the fixtures, no git
+//
+// <file> holds the tags that have a published Release, one a line.
 //
 // Prints exactly two lines, in the form `$GITHUB_OUTPUT` takes:
 //   tag=<vX.Y.Z, or empty>       the release tag the commit carries
 //   previous=<vA.B.C, or empty>  the highest release tag below the root
-//                                pubspec's version
+//                                pubspec's version that has a Release
 //
 // Exits 1, with a message on stderr and nothing on stdout, when the commit
 // carries a `v` tag other than the root pubspec's `v<X.Y.Z>`, or more than
-// one, or when the pubspec has no version to compare with. Exits 64 on bad
-// arguments, among them an empty `--commit` value or one that starts with `-`.
+// one, when the pubspec has no version to compare with, or when <file> can't
+// be read. Exits 64 on bad arguments, among them an empty value or one that
+// starts with `-`.
 
 import 'dart:convert';
 import 'dart:io';
@@ -31,34 +39,43 @@ import 'src/workspace_root.dart';
 
 const _commitFlag = '--commit';
 
+const _releasedFlag = '--released';
+
 const _selfTestFlag = '--self-test';
 
 const _usage =
     "Usage: git ls-remote --tags <repo-url> 'refs/tags/v*' "
-    '| dart run tool/release_tags.dart $_commitFlag <sha> | $_selfTestFlag';
+    '| dart run tool/release_tags.dart $_commitFlag <sha> '
+    '$_releasedFlag <file> | $_selfTestFlag';
 
 Future<void> main(List<String> args) async {
   final unknown = <String>[];
   String? commit;
+  String? releasedPath;
   var selfTest = false;
   for (var i = 0; i < args.length; i++) {
     final a = args[i];
-    if (a == _commitFlag) {
+    if (a == _commitFlag || a == _releasedFlag) {
       if (i + 1 >= args.length) {
         stderr
-          ..writeln('$_commitFlag needs a value.')
+          ..writeln('$a needs a value.')
           ..writeln(_usage);
         exit(64); // EX_USAGE
       }
-      commit = args[++i];
+      final value = args[++i];
       // An unset `GITHUB_SHA` reaches here as "", and a forgotten value as the
       // next flag. Either would match no tag and print `tag=` with exit 0, a
       // green "not a release" for a commit nobody named.
-      if (commit.isEmpty || commit.startsWith('-')) {
+      if (value.isEmpty || value.startsWith('-')) {
         stderr
-          ..writeln('$_commitFlag needs a commit SHA, got "$commit".')
+          ..writeln('$a needs a value, got "$value".')
           ..writeln(_usage);
         exit(64); // EX_USAGE
+      }
+      if (a == _commitFlag) {
+        commit = value;
+      } else {
+        releasedPath = value;
       }
     } else if (a == _selfTestFlag) {
       selfTest = true;
@@ -72,9 +89,13 @@ Future<void> main(List<String> args) async {
       ..writeln(_usage);
     exit(64); // EX_USAGE
   }
-  if (selfTest == (commit != null)) {
+  // Both values, or the self-test alone.
+  if (selfTest == (commit != null) || selfTest == (releasedPath != null)) {
     stderr
-      ..writeln('Give either $_commitFlag <sha> or $_selfTestFlag.')
+      ..writeln(
+        'Give either $_commitFlag <sha> with $_releasedFlag <file>, or '
+        '$_selfTestFlag.',
+      )
       ..writeln(_usage);
     exit(64); // EX_USAGE
   }
@@ -92,11 +113,23 @@ Future<void> main(List<String> args) async {
     exit(1);
   }
 
+  final Set<String> released;
+  try {
+    released = {
+      for (final line in File(releasedPath!).readAsLinesSync())
+        if (line.trim().isNotEmpty) line.trim(),
+    };
+  } on FileSystemException catch (e) {
+    stderr.writeln('Could not read the released tags from $releasedPath: $e');
+    exit(1);
+  }
+
   final lsRemote = await utf8.decoder.bind(stdin).join();
   final ({String? tag, String? previous}) release;
   try {
     release = releaseFor(
       tags: parseTagCommits(lsRemote),
+      released: released,
       commit: commit!,
       version: version,
     );
@@ -152,13 +185,18 @@ Map<String, String> parseTagCommits(String lsRemote) {
 }
 
 /// The release tag [commit] carries, and the highest release tag below
-/// [version], given [tags] as [parseTagCommits] reads them.
+/// [version] that [released] lists, given [tags] as [parseTagCommits] reads
+/// them.
+///
+/// [released] is only for the earlier one: [commit]'s own tag has no Release
+/// yet, since the run asking is the one that creates it.
 ///
 /// Throws a [ReleaseTagException] when [commit] carries more than one release
 /// tag, or one that is not `v$version`: the tag and the pubspec both claim to
 /// say what this release is, and a build must not guess which is right.
 ({String? tag, String? previous}) releaseFor({
   required Map<String, String> tags,
+  required Set<String> released,
   required String commit,
   required String version,
 }) {
@@ -194,7 +232,7 @@ Map<String, String> parseTagCommits(String lsRemote) {
   List<int>? previousParts;
   for (final name in release) {
     final parts = _parts(name.substring(1))!;
-    if (_compare(parts, target) >= 0) continue;
+    if (_compare(parts, target) >= 0 || !released.contains(name)) continue;
     if (previousParts == null || _compare(parts, previousParts) > 0) {
       previous = name;
       previousParts = parts;
@@ -286,8 +324,18 @@ void _selfTest() {
     }
   }
 
-  Object? release(Map<String, String> tags, String commit, String version) {
-    final r = releaseFor(tags: tags, commit: commit, version: version);
+  Object? release(
+    Map<String, String> tags,
+    String commit,
+    String version, {
+    Set<String>? released,
+  }) {
+    final r = releaseFor(
+      tags: tags,
+      released: released ?? tags.keys.toSet(),
+      commit: commit,
+      version: version,
+    );
     return {'tag': r.tag, 'previous': r.previous};
   }
 
@@ -378,6 +426,22 @@ void _selfTest() {
       '0.2.0',
     ),
     {'tag': null, 'previous': null},
+  );
+
+  expect(
+    'release: previous skips a tag that has no Release',
+    release(lightweightTags, 'b0', '0.10.0', released: {'v0.1.0', 'v0.2.0'}),
+    {'tag': 'v0.10.0', 'previous': 'v0.2.0'},
+  );
+  expect(
+    'release: no earlier Release, no previous',
+    release(lightweightTags, 'b0', '0.10.0', released: const {}),
+    {'tag': 'v0.10.0', 'previous': null},
+  );
+  expect(
+    "release: the commit's own tag needs no Release",
+    release(lightweightTags, 'c2', '0.2.0', released: {'v0.1.0'}),
+    {'tag': 'v0.2.0', 'previous': 'v0.1.0'},
   );
 
   expect(

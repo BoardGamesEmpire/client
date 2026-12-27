@@ -82,6 +82,11 @@ jobs:
         run: dart run tool/check_sdk_constraints.dart --self-test
       - name: Tool scripts' tests
         run: dart test tool/test
+      # Here and not in `release-tag`, the job that uses the script: that one
+      # runs only on a push to master, too late to stop a change that breaks
+      # it.
+      - name: Release tag self-test
+        run: dart run tool/release_tags.dart --self-test
       - name: Invariants must hold against the root pubspec
         run: dart run tool/check_sdk_constraints.dart
 
@@ -749,7 +754,9 @@ jobs:
   # Says whether this commit is a release: `tag` is the `vX.Y.Z` it
   # carries, or empty, and `previous` the release before it, where
   # `github-release` starts its notes. It reads the remote's tags, since
-  # the checkout fetches none. tool/release_tags.dart peels annotated tags,
+  # the checkout fetches none, and the published Releases, since a release
+  # whose run failed left a tag and no Release, and its PRs belong in the
+  # next one's notes. tool/release_tags.dart peels annotated tags,
   # and stops the job when the commit carries a `v` tag other than the root
   # pubspec's version, or more than one.
   #
@@ -783,8 +790,14 @@ jobs:
       - uses: ./.github/actions/setup-flutter
       - name: Resolve workspace
         run: flutter pub get
-      - name: Release tag self-test
-        run: dart run tool/release_tags.dart --self-test
+      # A step of its own, so the one that runs Dart gets no token.
+      - name: List the published Releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+            --jq '.[] | select(.draft | not) | .tag_name' > "$RUNNER_TEMP/released.txt"
       # With pipefail, a failed `ls-remote` fails the step rather than
       # reading as a remote with no tags.
       - name: Find this commit's release tag
@@ -792,7 +805,7 @@ jobs:
         run: |
           set -euo pipefail
           git ls-remote --tags "https://github.com/$GITHUB_REPOSITORY.git" 'refs/tags/v*' \
-            | dart run tool/release_tags.dart --commit "$GITHUB_SHA" >> "$GITHUB_OUTPUT"
+            | dart run tool/release_tags.dart --commit "$GITHUB_SHA" --released "$RUNNER_TEMP/released.txt" >> "$GITHUB_OUTPUT"
 
   # ── Android build (#51) ──────────────────────────────────────────
   # The release build `melos run build-mobile-android` runs:
