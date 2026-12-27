@@ -38,7 +38,8 @@ import 'package:models/domain.dart';
 ///   once too often. One removed or taken back on the server since is not
 ///   listed, so it holds nothing, and the add counts it again. And a removal
 ///   queued after the add names its copy by the key, so it marks nothing: the
-///   acknowledgement moves it to the server's id.
+///   acknowledgement moves it to the server's id, as does a read that takes
+///   the entry in while the add is stuck.
 /// - **A copy removal** marks its copy as being removed at [now]. When that
 ///   leaves the entry no owned copy it tombstones the entry too, with a
 ///   quantity of 0. That is decided by what the entry holds here, not by what

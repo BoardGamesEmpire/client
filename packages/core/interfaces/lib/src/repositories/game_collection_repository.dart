@@ -973,9 +973,9 @@ abstract class GameCollectionRepository {
   /// - a dirty entry keeps its values and its copies, and stays dirty;
   /// - a local tombstone stays in place, rather than the entry coming
   ///   back from the server's still-live copy;
-  /// - a local-only entry stays under its local id, even when the
-  ///   server already holds the same game under another id. No queue
-  ///   remap happens here; the drain's acknowledgement does that.
+  /// - a local-only entry stays under its local id while an add for it is
+  ///   still going to be sent, even when the server already holds the same
+  ///   game under another id. The drain's acknowledgement remaps the queue.
   ///
   /// A server tombstone over such a row purges nothing, by the same rule.
   ///
@@ -990,8 +990,8 @@ abstract class GameCollectionRepository {
   /// [removalsSince], below. A copy that comes back as it is recorded writes
   /// nothing, and one recorded that won't decode is left as it is.
   ///
-  /// One row is not left to the queue alone: the removed one kept for a stuck
-  /// add, below.
+  /// One row is not left to the queue alone: a local-only one whose adds are
+  /// stuck, below.
   ///
   /// This is the rule #298 set for households' `cacheHousehold`.
   ///
@@ -1020,33 +1020,35 @@ abstract class GameCollectionRepository {
   ///
   /// The mark is required because any read can race a confirmation.
   ///
-  /// ### A removed row kept for a stuck add takes the entry
+  /// ### A local-only row whose adds are stuck takes the entry
   ///
-  /// [reconcileFromServer] keeps a row the server confirmed removed while an
-  /// add is still queued for it: removed, dirty and local-only, under the
-  /// server's id (#1134). When that add is stuck, the row would hide the
-  /// game for as long, though the entry may be owned again, added on
-  /// another device.
+  /// A local-only row waits for an add: a game added here, under an id of its
+  /// own, or one the server confirmed removed, which [reconcileFromServer]
+  /// keeps under the server's id while an add is still queued for it (#1134).
+  /// When that add is stuck, no answer brings the entry, though the user may
+  /// own the game by another device. A removed row would hide it for as long.
+  /// A live one would leave out the other device's copy, and hide the game
+  /// once it is removed here (#1187).
   ///
-  /// So a live entry whose triplet's only row is removed, local-only and
-  /// under its id is written as [reconcileFromServer] writes one, with the
-  /// ops still queued for it replayed, less the ones the copy the row
-  /// recorded superseded (#548). The row stays dirty while any remain. A read
-  /// made before the removal was confirmed is passed over, by
-  /// [removalsSince], as above, and so is a server tombstone.
+  /// So a live entry whose triplet's only row is local-only is written as
+  /// [reconcileFromServer] writes one, with the queue remapped to its id and
+  /// the ops still queued for it replayed, less the ones superseded (#548). A
+  /// copy removed here stays removed, and the other device's shows. Where the
+  /// read lists the copy a queued add made, its answer lost, a removal queued
+  /// for that copy is rewritten to name the server's, as that answer would
+  /// have it, and [reconciledCopyId] answers the move. The row stays dirty
+  /// while any op remains, and is local-only no longer. A read made before a
+  /// removal was confirmed is passed over, by [removalsSince], as above, and
+  /// so is a server tombstone.
   ///
-  /// While an add queued for the entry is still going to be sent, waiting its
+  /// While an add queued for the row is still going to be sent, waiting its
   /// turn, out for delivery or failed with retries left, the row is the
-  /// queue's alone, as any local-only row is, and the read writes nothing
-  /// but its record of the server's copy, as above. The add's answer settles
-  /// it. One that is stuck, or that waits behind one that is, is not going to
-  /// be sent by itself. If the add gets stuck after such a read,
-  /// [removalMark] moves, so that the next read is of everything and brings
-  /// the entry, unchanged on the server or not.
-  ///
-  /// A row removed here, added again and removed again before any of that
-  /// was sent matches too, once that add is stuck. The same replay over the
-  /// server's entry leaves it as it is.
+  /// queue's alone, and the read writes nothing but its record of the
+  /// server's copy, as above. The add's answer settles it. One that is stuck,
+  /// or that waits behind one that is, is not going to be sent by itself. If
+  /// the add gets stuck after such a read, [removalMark] moves, so that the
+  /// next read is of everything and brings the entry, unchanged on the server
+  /// or not.
   ///
   /// ### Otherwise it is the reconcile without the queue step
   ///
@@ -1158,17 +1160,18 @@ abstract class GameCollectionRepository {
   String? reconciledCollectionEntryId(String localId);
 
   /// The id the server gave the copy this device added as [localId], or null
-  /// if no acknowledgement through this repository has said (#1134).
+  /// if nothing the server sent through this repository has said (#1134).
   ///
   /// A copy added here is listed under the id its queued add holds until that
   /// add is acknowledged (the `copyMove` of [reconcileFromServer] or
-  /// [confirmRemoved]). The server's
-  /// copy then takes its place in [watchCopies] under its own id, and a screen
-  /// holding the copy by its local id finds it again with this.
+  /// [confirmRemoved]), or until a read takes the entry in while that add is
+  /// stuck, and lists the copy the server made for it ([mergeFromServer]). The
+  /// server's copy then takes its place in [watchCopies] under its own id, and
+  /// a screen holding the copy by its local id finds it again with this.
   ///
   /// Unlike an entry's move, a copy's is not stored: this answers only for
-  /// the acknowledgements this repository has made since it was built, so
-  /// another tab's, or one before a reload, reads null. A screen that finds
+  /// what this repository has stored since it was built, so another tab's
+  /// move, or one before a reload, reads null. A screen that finds
   /// null for a copy that left [watchCopies] treats the copy as gone.
   ///
   /// Never throws, including after disposal.

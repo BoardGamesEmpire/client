@@ -1396,7 +1396,7 @@ void main() {
         await h.collection.mergeFromServer([
           landed,
         ], removalsSince: await h.collection.removalMark());
-        expect(await h.copiesOf(), ['copy-again']);
+        expect(await h.copiesOf(), isEmpty, reason: 'the user removed it');
 
         expect(await h.queue.retry(again.id), isTrue);
         h.collectionRemote.respond = (_) => landed;
@@ -1409,7 +1409,39 @@ void main() {
           (removal.operation as RemoveCopyOperation).copyId,
           'copy-again',
         );
-        expect(await h.copiesOf(), isEmpty, reason: 'being removed again');
+        expect(await h.copiesOf(), isEmpty, reason: 'still being removed');
+      });
+
+      test('and got it stuck, with a read that stored the copy since, sends '
+          'the removal without it, and settles once it is retried', () async {
+        final again = await _keptForReAdd(h);
+        await h.queue.park(again.id, error: 'timeout');
+        await h.collection.mergeFromServer([
+          serverSnapshot(
+            copies: ['copy-again'],
+            keys: {'copy-again': again.op.copyId},
+          ),
+        ], removalsSince: await h.collection.removalMark());
+
+        final removed = serverSnapshot(deletedAt: DateTime.utc(2026, 11));
+        h.collectionRemote.respond = (_) => removed;
+        final sent = await h.sender.deliverEntry(
+          await h.entry(again.removalId),
+        );
+
+        expect(sent, isA<SyncDelivered>());
+        expect(
+          h.collectionRemote.requests,
+          contains('DELETE gc-server/copies/copy-again'),
+        );
+        expect(await h.collection.getCollection(), isEmpty);
+
+        expect(await h.queue.retry(again.id), isTrue);
+        final retried = await h.sender.deliverEntry(await h.entry(again.id));
+
+        expect(retried, isA<SyncDelivered>());
+        expect(await h.queue.getOutstandingEntries(), isEmpty);
+        expect(await h.collection.getCollection(), isEmpty);
       });
 
       test("and got it stuck, with a read that stored another device's copy "

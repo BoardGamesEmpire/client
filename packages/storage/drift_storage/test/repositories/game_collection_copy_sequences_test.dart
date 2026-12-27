@@ -291,7 +291,9 @@ void main() {
         await device.send(_Outcome.refused);
         server.addCopyElsewhere(GameMedium.physical);
         await device.hydrate();
-        expect(await device.sendable(), isEmpty, reason: 'held behind it');
+        // The read brought the other device's game, so the adds behind the
+        // refused one wait for it no longer (#1187).
+        expect(await device.sendable(), hasLength(quantity == 1 ? 0 : 1));
 
         expect(await f.queue.retry(entryAdd.id), isTrue);
         await device.settle();
@@ -1724,9 +1726,11 @@ class _Device {
       // Kept, unless the row is one kept for an add that won't go out: a
       // live copy is written over that whatever it recorded, and with the
       // list of ops it put behind it unread, every op left is replayed.
-      if (live && await _keptForAStuckAdd(sent.entry.id, medium)) {
+      if (live && await _keptForAStuckAdd(medium)) {
         _tally.count('a read written over a record it cannot read');
-        await _movedPastByDelivery(medium);
+        // For a row under an id of its own, by the ops the entry left queued
+        // under the server's id too.
+        await _movedPastByDelivery(medium, and: sent.entry.id);
         _hold(sent);
       } else {
         _noteSent(sent);
@@ -1754,22 +1758,17 @@ class _Device {
     }
   }
 
-  /// Whether the entry [medium]'s one row is [id], removed and local-only,
-  /// with no add queued for it that will go out by itself, by the order
-  /// [_sendableOf] keeps: one a read of the entry live is written over
-  /// (#1134).
-  Future<bool> _keptForAStuckAdd(String id, GameMedium medium) async {
+  /// Whether the entry [medium]'s one row is local-only, with no add queued
+  /// for it that will go out by itself, by the order [_sendableOf] keeps: one
+  /// a read of the entry live is written over (#1134, #1187).
+  Future<bool> _keptForAStuckAdd(GameMedium medium) async {
     final rows = [
       for (final row in await f.rows())
-        if (row.medium == medium.toWire() || row.id == id) row,
+        if (row.medium == medium.toWire()) row,
     ];
-    if (rows.length != 1) return false;
-    final row = rows.single;
-    if (row.id != id || row.deletedAt == null || !row.isLocalOnly) {
-      return false;
-    }
+    if (rows.length != 1 || !rows.single.isLocalOnly) return false;
     // By the walk's own model of the sender's order, not the repository's.
-    return !(await _awaitingAnAdd()).contains(id);
+    return !(await _awaitingAnAdd()).contains(rows.single.id);
   }
 
   void _forgetMovedPast(GameMedium medium) => _movedPast.removeWhere(
@@ -1806,15 +1805,16 @@ class _Device {
 
   /// [_movedPast] for the entry [medium], as a row with no copy of the
   /// server's it can read records it with a read: the ops placed by the op
-  /// delivered last for the row ([_placedByDelivery]).
-  Future<void> _movedPastByDelivery(GameMedium medium) async {
-    final rows = [
+  /// delivered last for the row ([_placedByDelivery]), or for the entry [and].
+  Future<void> _movedPastByDelivery(GameMedium medium, {String? and}) async {
+    final targets = {
       for (final row in await f.rows())
-        if (row.medium == medium.toWire()) row,
-    ];
+        if (row.medium == medium.toWire()) row.id,
+      ?and,
+    };
     _forgetMovedPast(medium);
-    for (final row in rows) {
-      _movedPast.addAll(await _placedByDelivery(row.id));
+    for (final target in targets) {
+      _movedPast.addAll(await _placedByDelivery(target));
     }
   }
 
@@ -1907,7 +1907,8 @@ class _Device {
   /// sent. Otherwise it is stored when the server owns it, whether the read
   /// was of everything or of what changed: no owned game stays hidden behind
   /// an add that only the user can free, unless a removal of theirs still
-  /// queued hides it.
+  /// queued hides it. Nor does an entry the server owns stay out for a row
+  /// under an id of its own that waits for such an add (#1187).
   Future<void> hydrate() async {
     if (_reading) return;
     // Without the row's record of the server's copy, which the read refreshes
@@ -1920,6 +1921,10 @@ class _Device {
         ];
     final before = kept(await f.rows());
     final awaiting = await _awaitingAnAdd();
+    final unconfirmed = {
+      for (final row in await f.rows())
+        if (row.isLocalOnly && !awaiting.contains(row.id)) row.medium,
+    };
 
     await (await _read())();
 
@@ -1933,6 +1938,40 @@ class _Device {
       );
     }
     final outstanding = await f.queue.getOutstandingEntries();
+    // By what each removal is of, whichever id it names the copy by.
+    final shownRemovals = {
+      for (final queued in outstanding)
+        if (!_movedPast.contains(queued.id)) ?_removals[queued.id],
+    };
+    for (final row in await f.rows()) {
+      if (row.isLocalOnly || !unconfirmed.contains(row.medium)) continue;
+      if (row.deletedAt != null) continue;
+      _tally.count('a read took in an entry whose adds are stuck');
+      expect(
+        (await f.owned(row.id))
+            .map(_identityOf)
+            .toSet()
+            .intersection(
+              shownRemovals,
+            ),
+        isEmpty,
+        reason: 'a read brought back a copy removed here',
+      );
+    }
+    final waiting = [
+      for (final row in await f.rows())
+        if (row.isLocalOnly && !awaiting.contains(row.id)) row,
+    ];
+    for (final entry in server.entries) {
+      if (entry.removedAt != null) continue;
+      expect(
+        waiting.where(
+          (row) => row.medium == entry.medium.toWire() && row.id != entry.id,
+        ),
+        isEmpty,
+        reason: 'an owned entry kept out by a row whose adds are stuck',
+      );
+    }
     for (final entry in server.entries) {
       if (entry.removedAt != null || awaiting.contains(entry.id)) continue;
       // Whole, by its own removal or by each copy's, which hides what another

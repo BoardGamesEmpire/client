@@ -358,8 +358,8 @@ class GameCollectionRepositoryImpl
   /// [_writeServerEntry] need not carry it.
   Map<String, String>? _moving;
 
-  /// Local copy id → server copy id, for every copy an acknowledgement
-  /// through this repository has moved ([reconciledCopyId], #1134). In
+  /// Local copy id → server copy id, for every copy an acknowledgement or a
+  /// read through this repository has moved ([reconciledCopyId], #1134). In
   /// memory only: nothing stores a copy's move.
   final Map<String, String> _copyMoves = {};
 
@@ -396,12 +396,13 @@ class GameCollectionRepositoryImpl
   /// keyed by `(platformGameId, wire medium)`.
   final Map<(String, String), int> _removedAt = {};
 
-  /// Entries a read found owned on the server while a removed row kept for an
-  /// add still to be sent stood in their place ([_reacquire]), so nothing was
-  /// stored (#1134). If that add gets stuck, no answer brings the entry, and
-  /// a read of what changed since may not: [removalMark] moves the mark then,
-  /// for the next read to be of everything. In memory, as the mark is: the
-  /// first read of a session is of everything anyway.
+  /// The local-only rows, removed or live, that stood in the place of an entry
+  /// a read found owned on the server, while an add for them was still to be
+  /// sent ([_reacquire]), so nothing was stored (#1134, #1187). If that add
+  /// gets stuck, no answer brings the entry, and a read of what changed since
+  /// may not: [removalMark] moves the mark then, for the next read to be of
+  /// everything. In memory, as the mark is: the first read of a session is of
+  /// everything anyway.
   final Set<String> _leftToAdd = {};
 
   @override
@@ -2274,7 +2275,8 @@ class GameCollectionRepositoryImpl
   /// Also moves the mark for an entry a read found owned and left to an add
   /// ([_leftToAdd]), once that add can no longer be sent by itself, or is gone
   /// with the row it held, as by another tab's discard. The queue and the row
-  /// show both, whichever tab they happened in. Once for each such read.
+  /// show both, whichever tab they happened in, and a row that has moved to
+  /// the server's id is looked for there. Once for each such read.
   ///
   /// A discard through another instance over this database, such as another
   /// browser tab's, moves no mark here when it writes the row back from the
@@ -2306,12 +2308,8 @@ class GameCollectionRepositoryImpl
     if (!_counted.containsAll(awaiting)) _mark++;
     _counted = awaiting;
     for (final id in _leftToAdd.toList()) {
-      final row = await _anyRow(id);
-      if (row != null && row.isLocalOnly) {
-        // Live again, the game was added once more here: it hides nothing,
-        // until that copy is removed too.
-        if (row.deletedAt == null || await _anAddGoesOut(id)) continue;
-      }
+      final (id: at, :row) = await _followingMoves(id, _anyRow);
+      if (row != null && row.isLocalOnly && await _anAddGoesOut(at)) continue;
       _leftToAdd.remove(id);
       // Confirmed, the add's answer brought the entry, or a discard of the
       // add went back to the copy the read recorded.
@@ -2437,36 +2435,41 @@ class GameCollectionRepositoryImpl
     await _releasePurged();
   }
 
-  /// Writes [snapshot] over a removed row kept for a stuck add, then replays
-  /// the ops still queued for it (#1134). Returns false, writing nothing, for
-  /// any other row, and for a server tombstone or a removal confirmed since
-  /// the read.
+  /// Writes [snapshot] over the local-only row that stands in its place once
+  /// no add for it can go out, then replays the ops still queued for it
+  /// (#1134, #1187). Returns false, writing nothing, for any other row, and
+  /// for a server tombstone or a removal confirmed since the read. Only when
+  /// it is the triplet's one row.
   ///
-  /// The server confirmed the entry removed, and [_settleRemoved] kept the
-  /// row, local-only, for an add still queued. A read that finds the entry
-  /// live was made after that (a read made before is skipped as one for a
-  /// removal confirmed since, or, when another tab confirmed it, as one older
-  /// than the copy the row recorded), so the entry was acquired again, on
-  /// another device or by one of this one's adds. Left alone, the row would
-  /// hide a game the user owns until that add is retried or discarded. Only
-  /// when it is the triplet's one row.
+  /// The row is local-only for an add the server has yet to take: a game added
+  /// here, under an id of its own, or an entry the server confirmed removed,
+  /// which [_settleRemoved] kept for an add still queued. A read that finds
+  /// the entry live was made after any removal confirmed here (a read made
+  /// before is skipped as one for a removal confirmed since, or, when another
+  /// tab confirmed it, as one older than the copy the row recorded). So the
+  /// user owns the game, by another device or by one of this one's adds.
+  ///
+  /// With every add stuck, nothing else will bring the entry. Left alone, a
+  /// removed row would hide a game the user owns until the add is retried or
+  /// discarded. A live one would keep the other device's copy from the user,
+  /// and hide the game once they remove it here (#1187). A row under an id of
+  /// its own moves to the server's. A copy removed here stays removed, and no
+  /// other: a game the server had yet to confirm is removed copy by copy. That
+  /// holds too for a copy the read lists because its add landed, the answer
+  /// lost ([_moveLandedCopies]).
   ///
   /// While an add for it is still to be sent ([_anAddGoesOut]), the row is
-  /// left to it, as any local-only row is: that add's answer is newer than
-  /// the read, and says which copy it made. Stored before it, the read would
-  /// show a game the user removed. The entry is noted in [_leftToAdd], for
-  /// the read not to be lost, and the caller records the read on the row
-  /// ([_recordServerCopy]), for a discard of that add to go back to.
-  ///
-  /// A row removed here, then added and removed again before any of it
-  /// was sent, is removed and local-only as well. With that add stuck, the
-  /// same replay over the same entry leaves it as it is.
+  /// left to it: that add's answer is newer than the read, and says which copy
+  /// it made. Stored before it, the read would show a game the user removed.
+  /// The row is noted in [_leftToAdd], for the read not to be lost, and the
+  /// caller records the read on it ([_recordServerCopy]), for a discard of
+  /// that add to go back to.
   ///
   /// The ops the copy the row recorded superseded stay out of the replay
   /// (#548): the read is later than the answer that put them behind it. So
   /// an op stuck before a removal the server confirmed is still not shown.
-  /// With no copy recorded, the ones the op delivered last moved past stay
-  /// out ([_movedPast]).
+  /// With no copy recorded, or for a row that moves, the ones the op delivered
+  /// last moved past stay out ([_supersededOn]).
   ///
   /// [rows] is what [_rowsAt] finds for the entry.
   Future<bool> _reacquire(
@@ -2477,29 +2480,21 @@ class GameCollectionRepositoryImpl
     final serverEntry = snapshot.entry;
     if (serverEntry.deletedAt != null) return false;
     if (_removedSince(serverEntry, removalsSince)) return false;
-    final keptForAnAdd =
-        rows.isNotEmpty &&
-        rows.every(
-          (row) =>
-              row.id == serverEntry.id &&
-              row.deletedAt != null &&
-              row.isLocalOnly,
-        );
-    if (!keptForAnAdd) return false;
+    if (rows.length != 1 || !rows.single.isLocalOnly) return false;
+    final row = rows.single;
     // A read older than the copy the row recorded was made before it: before
     // a removal another tab confirmed, which its own count doesn't skip. The
     // caller then drops it as stale ([_recordServerCopy]).
-    final recorded = CollectionServerCopy.decode(rows.single.serverCopy);
+    final recorded = CollectionServerCopy.decode(row.serverCopy);
     if (recorded != null && recorded.staysOver(serverEntry)) return false;
-    if (await _anAddGoesOut(serverEntry.id)) {
-      _leftToAdd.add(serverEntry.id);
+    if (await _anAddGoesOut(row.id)) {
+      _leftToAdd.add(row.id);
       return false;
     }
     final local = await _moveQueueToServerId(serverEntry);
+    await _moveLandedCopies(snapshot);
     final outstanding = await _syncQueue.getOutstandingOpsFor(serverEntry.id);
-    final superseded =
-        CollectionServerCopy.decode(local?.serverCopy)?.superseded ??
-        await _movedPast(serverEntry.id);
+    final superseded = await _supersededOn(local, serverEntry.id);
     await _storeLive(
       snapshot,
       local: local,
@@ -2513,6 +2508,44 @@ class GameCollectionRepositoryImpl
       ),
     );
     return true;
+  }
+
+  /// Moves each copy a queued add made here to the one the server made for it,
+  /// where [snapshot] lists that one under the add's key: the add landed and
+  /// its answer was lost. Runs inside the caller's transaction, after the
+  /// entry's ops are under the server's id and before they are replayed.
+  ///
+  /// A removal queued for the copy then names the server's, as the add's
+  /// answer would have had it ([_moveCopy]). So the replay marks that copy,
+  /// and the removal no longer waits for the add, nor goes with it when the
+  /// add is discarded.
+  Future<void> _moveLandedCopies(CollectionEntrySnapshot snapshot) async {
+    final landed = {
+      for (final copy in snapshot.copies)
+        if (copy.isOwned) ?copy.clientRequestId: copy.id,
+    };
+    if (landed.isEmpty) return;
+    final entryId = snapshot.entry.id;
+    for (final queued in await _syncQueue.getOutstandingOpsFor(entryId)) {
+      final localId = queued.operation.madeCopyId;
+      final serverId = landed[localId];
+      if (localId == null || serverId == null) continue;
+      await _moveCopy(entryId, (localId: localId, serverId: serverId));
+    }
+  }
+
+  /// The ops a replay under [serverId] leaves out: what [local], the row it
+  /// is written over, recorded as superseded. For a row that stood under
+  /// another id, also what the op delivered last under [serverId] moved past
+  /// ([_movedPast]): the row's list was made before the ops queued under the
+  /// server's id were its own (#1187).
+  Future<Set<String>> _supersededOn(
+    GameCollectionsTableData? local,
+    String serverId,
+  ) async {
+    final recorded = CollectionServerCopy.decode(local?.serverCopy)?.superseded;
+    if (recorded != null && local?.id == serverId) return recorded;
+    return {...?recorded, ...await _movedPast(serverId)};
   }
 
   /// Whether an add that would acquire the local-only entry [collectionId]

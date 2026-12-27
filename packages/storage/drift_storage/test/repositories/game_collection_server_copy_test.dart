@@ -679,8 +679,8 @@ void main() {
     });
 
     test('a read that finds the entry owned again, by the copy the server '
-        'made for the stuck add that keeps the row, stores that one '
-        'copy', () async {
+        'made for the stuck add that keeps the row, stores that one copy as '
+        'being removed, as it is here', () async {
       await f.seedConfirmed(['s1']);
       final edit = await f.update(comment: 'Edited');
       final add = await f.addCopy();
@@ -699,9 +699,9 @@ void main() {
       await f.hydrate(read);
 
       final row = await f.row();
-      expect(row.deletedAt, isNull);
-      expect(row.quantity, 1);
-      expect(await f.owned(), {'s9'});
+      expect(row.deletedAt, isNotNull);
+      expect(row.isLocalOnly, isFalse);
+      expect(await f.beingRemoved(), {'s9'});
       expect(await f.allCopyRows(), hasLength(1));
       expect((await recorded())!.snapshot, read);
     });
@@ -1646,7 +1646,9 @@ class _Walk {
       if (!_done.contains(id)) id,
   ];
 
-  bool _acquires(String id) => switch (_opOf[id]) {
+  bool _acquires(String id) => _acquiring(_opOf[id]);
+
+  static bool _acquiring(SyncOperation? op) => switch (op) {
     AddCopyOperation() => true,
     AddToCollectionOperation(:final raised) => raised != true,
     _ => false,
@@ -2117,6 +2119,14 @@ class _Walk {
   /// Merges what the server holds, as a read asked for just now does.
   Future<void> _hydrate() async => _merge(await _ask());
 
+  /// Whether an add for the local-only row [id] is still to be sent. With
+  /// none, a read is stored over the row, and the ops replayed over it.
+  Future<bool> _anAddGoesOut(String id) async => CollectionOpOrder.anyGoesOut(
+    await f.queue.getOutstandingOpsFor(id),
+    localOnly: true,
+    wanted: _acquiring,
+  );
+
   /// Merges a read asked for earlier: older than what the server holds since,
   /// or made before a removal confirmed here since.
   Future<void> _lateRead() async {
@@ -2136,7 +2146,10 @@ class _Walk {
   /// doesn't follow.
   Future<void> _merge(_Read read) async {
     final rows = await f.rows();
-    if (rows.any((row) => row.deletedAt != null && row.isLocalOnly)) return;
+    for (final row in rows) {
+      if (!row.isLocalOnly) continue;
+      if (row.deletedAt != null || !await _anAddGoesOut(row.id)) return;
+    }
     final answer = read.answer;
     final live = answer.entry.deletedAt == null;
     // A live copy of an entry removed here since writes nothing: it would
