@@ -436,6 +436,69 @@ void main() {
       expect(await f.outstandingIds(), isEmpty);
     });
 
+    for (final (order, editFirst) in [
+      ('before the edit', false),
+      ('after it', true),
+    ]) {
+      test('an answer that lists the copy of a stuck add that landed leaves '
+          'it removed where the user removed it, $order', () async {
+        await f.seedConfirmed(['s1']);
+        final add = await f.exhaust(await f.addCopy());
+        final key = f.copyIdOf(add);
+        final SyncQueueEntry edit;
+        final SyncQueueEntry removal;
+        if (editFirst) {
+          edit = await f.update(rating: 8);
+          removal = await f.removeCopy(key);
+        } else {
+          removal = await f.removeCopy(key);
+          edit = await f.update(rating: 8);
+        }
+        final answer = f.server(rating: 8).withCopies([
+          serverCopy('s1'),
+          _keyed('s9', key),
+        ]);
+
+        await f.ack(edit, answer);
+
+        expect((await f.row()).quantity, 1);
+        expect(await f.owned(), {'s1'});
+        expect(await f.beingRemoved(), {'s9'});
+        // The add is moved past, as any stuck op is. Its removal is not.
+        expect(await recorded(), _copyOf(answer, superseded: {add.id}));
+
+        // Discarding the add leaves the removal to be sent, for the copy the
+        // server made.
+        expect(await f.repo.discardQueuedOp(add.id), isTrue);
+
+        expect(await f.owned(), {'s1'});
+        expect(await f.beingRemoved(), {'s9'});
+        final [left] = await f.queue.getOutstandingEntries();
+        expect(left.id, removal.id);
+        expect((left.operation as RemoveCopyOperation).copyId, 's9');
+        await f.ack(left, f.owning(['s1'], rating: 8));
+        expect((await f.row()).isDirty, isFalse);
+        expect(await f.owned(), {'s1'});
+        expect(await f.allCopyRows(), hasLength(1));
+      });
+    }
+
+    test('one that does not list the copy of a stuck add leaves the removal '
+        'to go with the add', () async {
+      await f.seedConfirmed(['s1']);
+      final add = await f.exhaust(await f.addCopy());
+      await f.removeCopy(f.copyIdOf(add));
+      final edit = await f.update(rating: 8);
+
+      await f.ack(edit, f.owning(['s1'], rating: 8));
+
+      expect(await f.owned(), {'s1'});
+      expect(await f.beingRemoved(), isEmpty);
+      expect(await f.repo.discardQueuedOp(add.id), isTrue);
+      expect(await f.outstandingIds(), isEmpty);
+      expect((await f.row()).isDirty, isFalse);
+    });
+
     test('leaves out the copies the server no longer owns', () async {
       await f.seedConfirmed(['s1', 's2']);
       final edit = await f.update(rating: 8);
@@ -2006,7 +2069,8 @@ class _Walk {
   }
 
   /// The ops still outstanding besides [id], and the ones of them queued
-  /// before it: what its answer supersedes.
+  /// before it: what its answer supersedes. Not a copy removal that waits for
+  /// the add that makes its copy: the server was never sent it.
   ({List<String> remaining, Set<String> before}) _behind(String id) {
     final at = _queued.indexOf(id);
     final remaining = [
@@ -2017,10 +2081,17 @@ class _Walk {
       remaining: remaining,
       before: {
         for (final other in remaining)
-          if (_queued.indexOf(other) < at) other,
+          if (_queued.indexOf(other) < at && !_waitsForItsAdd(other)) other,
       },
     );
   }
+
+  bool _waitsForItsAdd(String id) => switch (_opOf[id]) {
+    RemoveCopyOperation(:final copyId) => _outstanding.any(
+      (other) => _opOf[other]?.madeCopyId == copyId,
+    ),
+    _ => false,
+  };
 
   /// Stores [answer] to the op [id], noting what the row records by then.
   Future<void> _acknowledge(

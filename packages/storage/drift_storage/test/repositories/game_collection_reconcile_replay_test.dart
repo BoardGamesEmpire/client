@@ -1627,24 +1627,39 @@ void main() {
             expect(await repo.getCollection(), isEmpty);
             expect(await f.beingRemoved(), {'s7'});
             expect(await f.allCopyRows(), hasLength(1));
-            expect(repo.reconciledCopyId(key), 's7');
-            // Named as the server does, it no longer waits for the add.
-            final queued = await f.queued(removal.syncQueueId);
-            expect((queued.operation as RemoveCopyOperation).copyId, 's7');
-            expect(
-              CollectionOpOrder.heldByStuck(
-                await queue.getOutstandingEntries(),
-                localOnly: false,
-              ),
-              isEmpty,
-            );
 
-            // So it outlives the add, and takes the game when it lands.
+            // The add landed, so its removal outlives it, naming the copy as
+            // the server does, and takes the game when it is sent.
             expect(await repo.discardQueuedOp(add.id), isTrue);
             expect(await repo.getCollection(), isEmpty);
-            expect(await f.outstandingIds(), [removal.syncQueueId]);
-            await f.ack(queued, f.removed());
+            expect(await f.beingRemoved(), {'s7'});
+            final [left] = await queue.getOutstandingEntries();
+            expect(left.id, removal.syncQueueId);
+            expect((left.operation as RemoveCopyOperation).copyId, 's7');
+            await f.ack(left, f.removed());
             expect(await f.rows(), isEmpty);
+          });
+
+          test('removed here first, $kind, its own add landed, stays removed '
+              'when another device then removes the game and another change is '
+              'discarded', () async {
+            final (:id, :add) = await seed();
+            final edit = await f.exhaust(await f.update(id: id, comment: 'x'));
+            await f.exhaust(add);
+            await repo.removeUnconfirmedEntry(id);
+            await f.hydrate(there(key: f.copyIdOf(add)));
+            await f.hydrate(
+              f
+                  .server(
+                    deletedAt: DateTime.utc(2026, 10),
+                    updatedAt: DateTime.utc(2026, 10),
+                  )
+                  .snapshot,
+            );
+
+            expect(await repo.discardQueuedOp(edit.id), isTrue);
+
+            expect(await repo.getCollection(), isEmpty);
           });
 
           test("removed here first, $kind, leaves another device's copy when "

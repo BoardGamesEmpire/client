@@ -358,8 +358,8 @@ class GameCollectionRepositoryImpl
   /// [_writeServerEntry] need not carry it.
   Map<String, String>? _moving;
 
-  /// Local copy id → server copy id, for every copy an acknowledgement or a
-  /// read through this repository has moved ([reconciledCopyId], #1134). In
+  /// Local copy id → server copy id, for every copy an acknowledgement
+  /// through this repository has moved ([reconciledCopyId], #1134). In
   /// memory only: nothing stores a copy's move.
   final Map<String, String> _copyMoves = {};
 
@@ -1529,10 +1529,18 @@ class GameCollectionRepositoryImpl
       later: later,
     );
     final madeCopy = op.madeCopyId;
+    // Unless the add landed, its answer lost: the server holds the copy, and
+    // the row's record lists it under the add's key. A removal the row shows
+    // then stands, and names the copy as the server does.
+    final landedAs = takesLaterOps || madeCopy == null
+        ? null
+        : _madeFor(madeCopy, on: row, recorded: copy?.snapshot);
     final doomed = [
       for (final queuedOp in later)
         if (takesLaterOps ||
-            (madeCopy != null && _removes(queuedOp.operation, madeCopy)))
+            (madeCopy != null &&
+                _removes(queuedOp.operation, madeCopy) &&
+                (landedAs == null || !shown.contains(queuedOp.id))))
           queuedOp,
     ];
     // An entry add that takes the ops after it takes the exclusions queued
@@ -1551,6 +1559,13 @@ class GameCollectionRepositoryImpl
     if (!await _syncQueue.discardStuck(entry.id)) return false;
     for (final queuedOp in [...doomed, ...unexcluded]) {
       await _syncQueue.discard(queuedOp.id);
+    }
+    if (landedAs != null) {
+      await _syncQueue.remapCopyId(
+        collectionId: target,
+        localId: madeCopy!,
+        serverId: landedAs,
+      );
     }
     if (row == null || clean) {
       await _reflectExclusions(target, unexcluded);
@@ -1887,7 +1902,10 @@ class GameCollectionRepositoryImpl
   ///   stored when the add was stuck behind an acknowledged op, whose replay
   ///   left it out, nor for an entry add the server made nothing of. An entry
   ///   left owning nothing is left removed, as the removals still queued for
-  ///   its other copies will leave it.
+  ///   its other copies will leave it. A copy the server made for the add, its
+  ///   answer lost, can't be told here, since no stored copy keeps its key.
+  ///   Where a removal that went with the add had marked it, it stays marked
+  ///   until the entry's ops settle and the next full read writes it.
   /// - **A copy removal** puts its copy back when the copy is stored and
   ///   marked, unless the row shows another removal of the same copy still
   ///   queued: then the mark is that one's. The copy is owned again, and an
@@ -2146,9 +2164,35 @@ class GameCollectionRepositoryImpl
     await _excluded.dropEntry(collectionId);
   }
 
+  /// The id of the copy the server made for the add keyed [key], where the
+  /// entry the row [on] [recorded] under its own id lists it, or null.
+  static String? _madeFor(
+    String key, {
+    required GameCollectionsTableData? on,
+    required CollectionEntrySnapshot? recorded,
+  }) => recorded == null || recorded.entry.id != on?.id
+      ? null
+      : recorded.copies
+            .where((copy) => copy.isOwned && copy.clientRequestId == key)
+            .firstOrNull
+            ?.id;
+
   /// Whether [op] is a removal of the copy [copyId].
   static bool _removes(SyncOperation op, String copyId) =>
       op is RemoveCopyOperation && op.copyId == copyId;
+
+  /// Whether [queued] is the removal of a copy whose add is one of [earlier],
+  /// the ops of its entry queued before it and not yet completed. It names
+  /// the copy by the add's key, and waits for the add ([CollectionOpOrder]).
+  static bool _waitsForItsAdd(
+    SyncQueueEntry queued,
+    Iterable<SyncQueueEntry> earlier,
+  ) => switch (queued.operation) {
+    RemoveCopyOperation(:final copyId) => earlier.any(
+      (add) => add.operation.madeCopyId == copyId,
+    ),
+    _ => false,
+  };
 
   /// Whether [op] is a removal, of the entry or of one of its copies.
   static bool _removesAny(SyncOperation op) =>
@@ -2229,6 +2273,12 @@ class GameCollectionRepositoryImpl
   /// not replayed (#190): the row shows what the server holds until the
   /// stuck op is retried or discarded.
   ///
+  /// A copy removal that waits behind the add that makes its copy
+  /// ([_waitsForItsAdd]) is in `later` wherever it was queued. The server has
+  /// yet to be sent it, so no answer counts it, and where the add landed, its
+  /// answer lost, the acknowledged op's answer lists the copy the user
+  /// removed. Over any other answer it finds no copy and changes nothing.
+  ///
   /// The lookup returns the acknowledged op even once completed, so a second
   /// delivery's acknowledgement, after the first completed it, still places
   /// it. When it can't be placed (the caller didn't name it, or it was
@@ -2258,7 +2308,11 @@ class GameCollectionRepositoryImpl
         ...outstanding.take(at < 0 ? 0 : at),
         ...outstanding.skip(at + 1),
       ],
-      later: outstanding.sublist(at + 1),
+      later: [
+        for (final (index, queued) in outstanding.indexed)
+          if (index > at || _waitsForItsAdd(queued, outstanding.take(index)))
+            queued,
+      ],
     );
   }
 
@@ -2476,7 +2530,7 @@ class GameCollectionRepositoryImpl
   /// its own moves to the server's. A copy removed here stays removed, and no
   /// other: a game the server had yet to confirm is removed copy by copy. That
   /// holds too for a copy the read lists because its add landed, the answer
-  /// lost ([_moveLandedCopies]).
+  /// lost: the replay finds it by the add's key.
   ///
   /// While an add for it is still to be sent ([_anAddGoesOut]), the row is
   /// left to it: that add's answer is newer than the read, and says which copy
@@ -2512,7 +2566,6 @@ class GameCollectionRepositoryImpl
       return false;
     }
     final local = await _moveQueueToServerId(serverEntry);
-    await _moveLandedCopies(snapshot);
     final outstanding = await _syncQueue.getOutstandingOpsFor(serverEntry.id);
     final superseded = await _supersededOn(local, serverEntry.id);
     await _storeLive(
@@ -2528,30 +2581,6 @@ class GameCollectionRepositoryImpl
       ),
     );
     return true;
-  }
-
-  /// Moves each copy a queued add made here to the one the server made for it,
-  /// where [snapshot] lists that one under the add's key: the add landed and
-  /// its answer was lost. Runs inside the caller's transaction, after the
-  /// entry's ops are under the server's id and before they are replayed.
-  ///
-  /// A removal queued for the copy then names the server's, as the add's
-  /// answer would have had it ([_moveCopy]). So the replay marks that copy,
-  /// and the removal no longer waits for the add, nor goes with it when the
-  /// add is discarded.
-  Future<void> _moveLandedCopies(CollectionEntrySnapshot snapshot) async {
-    final landed = {
-      for (final copy in snapshot.copies)
-        if (copy.isOwned) ?copy.clientRequestId: copy.id,
-    };
-    if (landed.isEmpty) return;
-    final entryId = snapshot.entry.id;
-    for (final queued in await _syncQueue.getOutstandingOpsFor(entryId)) {
-      final localId = queued.operation.madeCopyId;
-      final serverId = landed[localId];
-      if (localId == null || serverId == null) continue;
-      await _moveCopy(entryId, (localId: localId, serverId: serverId));
-    }
   }
 
   /// The ops a replay under [serverId] leaves out: what [local], the row it
@@ -3127,8 +3156,9 @@ class GameCollectionRepositoryImpl
 
   /// The ids of the ops in [behind] that were queued before the acknowledged
   /// one: its answer counts them already, as far as the server took them, and
-  /// a replay over it leaves them out (#429). None when that op can't be
-  /// placed (#548).
+  /// a replay over it leaves them out (#429). Not a copy removal that still
+  /// waits for its add ([_queuedBehind]). None when that op can't be placed
+  /// (#548).
   static Set<String> _supersededBy(_Behind behind) {
     final later = {for (final queued in behind.later) queued.id};
     return {

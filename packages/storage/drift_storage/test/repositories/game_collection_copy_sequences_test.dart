@@ -1081,6 +1081,13 @@ class _Device {
   /// an answer, or a discard that leaves nothing queued, replaces it.
   final Set<GameMedium> _unreadable = {};
 
+  /// What tells each copy ([_identityOf]) that may stay marked with no removal
+  /// queued: one the server made for an add whose answer was lost, once the
+  /// add is discarded with its removal on a row with no copy of the server's
+  /// it can read. No stored copy keeps its key, so the discard can't find it.
+  /// A read of everything clears the mark, which the ending checks.
+  final Set<String> _mayStayMarked = {};
+
   /// The entries [_heard] can't tell, with why: a read that a removal the
   /// server reported done may have overtaken. The newest copy the server
   /// sends after that tells them again.
@@ -1197,6 +1204,22 @@ class _Device {
     _ => null,
   };
 
+  /// Whether [queued] is the removal of a copy whose add is still queued,
+  /// among the ops [earlier] of its entry. It waits for that add, so the
+  /// server was never sent it, and no answer moves past it.
+  static bool _waitsForItsAdd(
+    SyncQueueEntry queued,
+    Iterable<SyncQueueEntry> earlier,
+  ) {
+    final op = queued.operation;
+    return op is RemoveCopyOperation &&
+        earlier.any(
+          (add) =>
+              add.status != SyncStatus.completed &&
+              _copyMadeBy(add.operation) == op.copyId,
+        );
+  }
+
   /// Whether [op] makes the server own the entry again: either add.
   static bool _acquires(SyncOperation op) =>
       op is AddCopyOperation || op is AddToCollectionOperation;
@@ -1247,8 +1270,10 @@ class _Device {
     _movedPast.removeAll(ofEntry.map((queued) => queued.id));
     final at = ofEntry.indexWhere((queued) => queued.id == id);
     if (at < 0) return;
-    for (final queued in ofEntry.take(at)) {
-      if (queued.status != SyncStatus.completed) _movedPast.add(queued.id);
+    for (final (index, queued) in ofEntry.take(at).indexed) {
+      if (queued.status == SyncStatus.completed) continue;
+      if (_waitsForItsAdd(queued, ofEntry.take(index))) continue;
+      _movedPast.add(queued.id);
     }
   }
 
@@ -1878,8 +1903,10 @@ class _Device {
     }
     if (last == null) return const {};
     return {
-      for (final queued in ofEntry.take(ofEntry.indexOf(last)))
-        if (queued.status != SyncStatus.completed) queued.id,
+      for (final (index, queued) in ofEntry.take(ofEntry.indexOf(last)).indexed)
+        if (queued.status != SyncStatus.completed &&
+            !_waitsForItsAdd(queued, ofEntry.take(index)))
+          queued.id,
     };
   }
 
@@ -2201,16 +2228,27 @@ class _Device {
       _ => false,
     };
     final made = _copyMadeBy(op);
+    // An add that landed, its answer lost, leaves the removal of its copy
+    // behind where the row shows it: the row's record lists that copy.
+    final sent = _unrecorded.contains(medium) ? null : _heard[medium];
+    final landed =
+        made != null &&
+        sent != null &&
+        sent.entry.id == target &&
+        sent.copies.any((copy) => copy.isOwned && copy.clientRequestId == made);
     final goes = {
       for (final queued in later)
         if (takesLater ||
             (made != null &&
                 queued.operation is RemoveCopyOperation &&
-                (queued.operation as RemoveCopyOperation).copyId == made))
+                (queued.operation as RemoveCopyOperation).copyId == made &&
+                !(landed && shown(queued.id))))
           queued.id,
     };
-    // Exact only where the walk knows which entry the op is for.
-    final exact = medium != null;
+    // Exact only where the walk knows which entry the op is for, and what its
+    // row records where that decides.
+    final exact =
+        medium != null && (made == null || !_unsure.containsKey(medium));
     _tally.count(
       'discard ${exact ? 'checked exactly' : 'checked for what may go'}',
     );
@@ -2263,6 +2301,9 @@ class _Device {
       );
     }
 
+    if (made != null && _unrecorded.contains(medium)) {
+      _mayStayMarked.add(stuck.id);
+    }
     final after = await _outstanding();
     // A row with nothing left queued records nothing: not the copy it
     // couldn't read either.
@@ -2698,9 +2739,11 @@ class _Device {
     final copies = await f.allCopyRows();
     final ops = await f.ops();
     final made = {for (final op in ops) ?_copyMadeBy(op)};
+    // By what each removal is of: one that waits for an add that landed names
+    // the copy by the add's key.
     final removing = {
       for (final op in ops)
-        if (op case RemoveCopyOperation(:final copyId)) copyId,
+        if (op case RemoveCopyOperation(:final copyId)) _identityOf(copyId),
     };
     final targets = {for (final op in ops) _targetOf(op)};
     final acquired = {
@@ -2720,8 +2763,8 @@ class _Device {
       // entry marks none.
       if (copy.removedAt != null) {
         expect(
-          removing,
-          contains(copy.id),
+          removing.union(_mayStayMarked),
+          contains(_identityOf(copy.id)),
           reason: 'after $after: a copy being removed with no removal queued',
         );
       }
@@ -2790,16 +2833,15 @@ class _Device {
         reason: 'after $after: an add queued for an entry a read may purge',
       );
     }
-    await _tallyRemovalsByKey(rows, copies);
+    await _expectRemovedByKey(after, rows, copies);
   }
 
-  /// Counts the steps that reach the accepted limit on a copy removal
-  /// queued behind an add whose answer was lost (#548): the removal names
-  /// the copy by the add's key until the add is acknowledged, so over a
-  /// record that lists the server's copy under the server's id it marks
-  /// nothing. The walk neither fails on it nor pins it: both endings settle
-  /// the add, and the limits test pins what shows meanwhile.
-  Future<void> _tallyRemovalsByKey(
+  /// Checks that a copy removal queued behind an add whose answer was lost
+  /// hides the copy the server made for that add, wherever the server has
+  /// listed it since. The removal names the copy by the add's key until the
+  /// add is acknowledged, and the copy stands under the server's id.
+  Future<void> _expectRemovedByKey(
+    String after,
     Map<String, GameCollectionsTableData> rows,
     List<CollectionCopiesTableData> copies,
   ) async {
@@ -2822,14 +2864,16 @@ class _Device {
               .firstOrNull;
           if (listed == null) continue;
           _tally.count('removal by key: reached');
-          if (copies.any(
-            (copy) =>
-                copy.id == listed.id &&
-                copy.removedAt == null &&
-                rows[copy.entryId]?.deletedAt == null,
-          )) {
-            _tally.count('removal by key: the copy shows owned');
-          }
+          expect(
+            copies.where(
+              (copy) =>
+                  copy.id == listed.id &&
+                  copy.removedAt == null &&
+                  rows[copy.entryId]?.deletedAt == null,
+            ),
+            isEmpty,
+            reason: 'after $after: a copy removed here shows owned',
+          );
         }
       }
     }
