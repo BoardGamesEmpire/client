@@ -15,10 +15,10 @@ concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref == 'refs/heads/master' && github.sha || github.ref }}
   cancel-in-progress: true
 
-# Read-only unless a job says otherwise (#326). Nothing here writes to the
-# repository: the jobs check, build and test, and hand files to each other
-# as artifacts. A job that needs more declares it for itself, so a new job
-# starts with a token that can only read.
+# Read-only unless a job says otherwise (#326). The jobs check, build and
+# test, and hand files to each other as artifacts. The few that publish a
+# release write more, and each declares that for itself, so a new job starts
+# with a token that can only read.
 permissions:
   contents: read
 
@@ -898,6 +898,8 @@ jobs:
     environment: android-release
     timeout-minutes: 15
     runs-on: ubuntu-latest
+    outputs:
+      build-number: ${{ steps.build-number.outputs.n }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -1388,3 +1390,153 @@ jobs:
           sha256sum -c "$apk.sha256"
           gh release upload "$TAG" -R "$GITHUB_REPOSITORY" --clobber "$apk"
           gh release upload "$TAG" -R "$GITHUB_REPOSITORY" --clobber "$apk.sha256"
+
+  # ── Release manifest (#827) ──────────────────────────────────────
+  # Records the release in `v1/channels.json` on the `channels` branch, the
+  # file an installed app reads to find out whether a newer build exists
+  # (#828). docs/dev/release-manifest.md describes it. It lists `edge` on
+  # Android only, until #785 ships other platforms and #829 adds `stable`.
+  #
+  # It waits for `attach-android`, so the manifest never names a file that
+  # isn't there: when that job or one before it fails, this one is skipped
+  # and the manifest goes on naming the release before. So its `if:` must
+  # never gain `always()` or `!cancelled()`. "Re-run failed jobs" runs it
+  # once they pass.
+  #
+  # The build number is the one `release-android` built with. Everything
+  # else it writes comes from the published Release, not from this run's
+  # files, and the checksum has to be the one GitHub holds for the APK.
+  #
+  # tool/channel_manifest.dart never moves a channel to a lower version, so
+  # re-running an old release changes nothing.
+  #
+  # This job runs Dart and resolves packages, so its token can only read, and
+  # it hands the file to `push-channel-manifest`, which can write. Keeping the
+  # token from the Dart step alone would not do: a step can change what the
+  # steps after it run, through `$GITHUB_PATH` or a git hook.
+  channel-manifest:
+    name: Release manifest
+    needs: [release-android, publish-web, attach-android]
+    if: needs.publish-web.outputs.release != ''
+    timeout-minutes: 10
+    runs-on: ubuntu-latest
+    outputs:
+      branch-head: ${{ steps.branch.outputs.head }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-flutter
+      - name: Resolve workspace
+        run: flutter pub get
+      - name: Read the Release's APK
+        id: apk
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.publish-web.outputs.release }}
+        run: |
+          set -euo pipefail
+          apk="bge-${TAG#v}-android-universal.apk"
+          gh release view "$TAG" -R "$GITHUB_REPOSITORY" --json assets,url,publishedAt > "$RUNNER_TEMP/release.json"
+          gh release download "$TAG" -R "$GITHUB_REPOSITORY" -p "$apk.sha256" -D "$RUNNER_TEMP/sum"
+          sha256=$(cut -d' ' -f1 "$RUNNER_TEMP/sum/$apk.sha256")
+          digest=$(jq -er --arg n "$apk" '.assets[] | select(.name == $n) | .digest' "$RUNNER_TEMP/release.json")
+          if [ "$digest" != "sha256:$sha256" ]; then
+            echo "::error::$apk.sha256 says $sha256, but the APK on $TAG is $digest."
+            exit 1
+          fi
+          url=$(jq -er --arg n "$apk" '.assets[] | select(.name == $n) | .url' "$RUNNER_TEMP/release.json")
+          notes_url=$(jq -er .url "$RUNNER_TEMP/release.json")
+          published_at=$(jq -er .publishedAt "$RUNNER_TEMP/release.json")
+          {
+            echo "sha256=$sha256"
+            echo "url=$url"
+            echo "notes-url=$notes_url"
+            echo "published-at=$published_at"
+          } >> "$GITHUB_OUTPUT"
+      # The repository is public, so reading the branch needs no token.
+      - name: Check out the channels branch
+        id: branch
+        run: |
+          set -euo pipefail
+          tool/channels_branch.sh checkout "https://github.com/$GITHUB_REPOSITORY.git" "$RUNNER_TEMP/channels"
+          head=$(tool/channels_branch.sh head "$RUNNER_TEMP/channels")
+          echo "head=$head" >> "$GITHUB_OUTPUT"
+      - name: Update the manifest
+        env:
+          TAG: ${{ needs.publish-web.outputs.release }}
+          BUILD_NUMBER: ${{ needs.release-android.outputs.build-number }}
+          URL: ${{ steps.apk.outputs.url }}
+          SHA256: ${{ steps.apk.outputs.sha256 }}
+          NOTES_URL: ${{ steps.apk.outputs.notes-url }}
+          PUBLISHED_AT: ${{ steps.apk.outputs.published-at }}
+        run: |
+          dart run tool/channel_manifest.dart \
+            --manifest "$RUNNER_TEMP/channels/v1/channels.json" \
+            --channel edge \
+            --platform android \
+            --version "${TAG#v}" \
+            --build-number "$BUILD_NUMBER" \
+            --url "$URL" \
+            --sha256 "$SHA256" \
+            --notes-url "$NOTES_URL" \
+            --published-at "$PUBLISHED_AT"
+      # The file alone, never the checkout: its `.git` could carry a hook or a
+      # setting that runs a command.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: channel-manifest
+          path: ${{ runner.temp }}/channels/v1/channels.json
+          retention-days: 7
+          if-no-files-found: error
+
+  # ── Push the release manifest (#827) ─────────────────────────────
+  # Pushes the file `channel-manifest` wrote. It has the write token, so it
+  # runs no Dart, no Flutter and no package's code, like `attach-android`.
+  #
+  # It fails if the branch moved since `channel-manifest` read it. Another
+  # release may have been recorded in between, during this run or, on a
+  # re-run, days ago, and pushing this file would undo it. Re-run
+  # `channel-manifest` then, not this job: it reads the branch again, and
+  # GitHub runs this one after it.
+  push-channel-manifest:
+    name: Push release manifest
+    needs: [publish-web, channel-manifest]
+    timeout-minutes: 5
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: channel-manifest
+          path: ${{ runner.temp }}/manifest
+      - name: Put the manifest on the channels branch
+        env:
+          BRANCH_HEAD: ${{ needs.channel-manifest.outputs.branch-head }}
+        run: |
+          set -euo pipefail
+          if ! tool/channels_branch.sh checkout "https://github.com/$GITHUB_REPOSITORY.git" "$RUNNER_TEMP/channels" "$BRANCH_HEAD"; then
+            echo "::error::Could not check out the channels branch as channel-manifest left it. If it has moved, re-run the Release manifest job, which this one follows."
+            exit 1
+          fi
+          mkdir -p "$RUNNER_TEMP/channels/v1"
+          cp "$RUNNER_TEMP/manifest/channels.json" "$RUNNER_TEMP/channels/v1/channels.json"
+      # `gh auth setup-git` has git ask `gh` for the token, so it is written
+      # to no file. A push made with it starts no workflow, and none is
+      # wanted.
+      - name: Push the manifest
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.publish-web.outputs.release }}
+          GIT_AUTHOR_NAME: github-actions[bot]
+          GIT_AUTHOR_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
+          GIT_COMMITTER_NAME: github-actions[bot]
+          GIT_COMMITTER_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
+        run: |
+          set -euo pipefail
+          gh auth setup-git
+          tool/channels_branch.sh push "$RUNNER_TEMP/channels" "chore: edge is $TAG on Android"
