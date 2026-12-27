@@ -4,7 +4,7 @@
   "private": true,
   "description": "What the CI `release` job installs to run semantic-release (#419). Not a package: it only holds the pins and, in package-lock.json, every transitive version.",
   "engines": {
-    "npm": "^11.10.0"
+    "npm": "^12.0.0"
   },
   "dependencies": {
     "@semantic-release/exec": "8.0.1",
