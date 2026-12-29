@@ -76,11 +76,13 @@ class _FakeProfileRemote implements UserProfileRemoteDataSource {
       throw UnimplementedError('${invocation.memberName}');
 }
 
-/// A cache of [count] games, whose watch stays open, as Drift's does.
+/// A cache of [count] games, the first [favorites] of them marked as a
+/// favorite, whose watch stays open, as Drift's does.
 class _Collection implements GameCollectionRepository {
-  _Collection([this.count = 0]);
+  _Collection([this.count = 0, this.favorites = 0]);
 
   final int count;
+  final int favorites;
 
   @override
   Stream<List<GameCollectionListItem>> watchCollectionListItems() =>
@@ -93,6 +95,7 @@ class _Collection implements GameCollectionRepository {
                 userId: 'u1',
                 platformGameId: 'pg-$i',
                 medium: GameMedium.physical,
+                favorite: i < favorites,
                 reach: Reach.friends,
                 createdAt: DateTime.utc(2026),
                 updatedAt: DateTime.utc(2026),
@@ -103,6 +106,10 @@ class _Collection implements GameCollectionRepository {
             ),
         ]),
       );
+
+  /// No entry has moved to an id of the server's.
+  @override
+  String? reconciledCollectionEntryId(String localId) => null;
 
   @override
   dynamic noSuchMethod(Invocation invocation) =>
@@ -366,11 +373,13 @@ void main() {
         expect(page(tester).userId, 'u1', reason: location);
         expect(sectionIds(tester), [
           'stats',
+          'favorites',
           'collection',
           'households',
           'events',
         ], reason: location);
         expect(find.byType(OwnCollectionStats), findsOneWidget);
+        expect(find.byType(OwnFavoritesSection), findsOneWidget);
         expect(find.byType(OwnCollectionSection), findsOneWidget);
         expect(find.byType(OwnHouseholdsSection), findsOneWidget);
         expect(find.byType(OwnEventsSection), findsOneWidget);
@@ -394,7 +403,12 @@ void main() {
       final router = await pumpApp(tester, collection: _Collection());
       await go(tester, router, AppRoutes.profile);
 
-      expect(sectionIds(tester), ['stats', 'collection', 'households']);
+      expect(sectionIds(tester), [
+        'stats',
+        'favorites',
+        'collection',
+        'households',
+      ]);
     });
 
     testWidgets('a session without the households leaves out their section', (
@@ -408,7 +422,12 @@ void main() {
       );
       await go(tester, router, AppRoutes.profile);
 
-      expect(sectionIds(tester), ['stats', 'collection', 'events']);
+      expect(sectionIds(tester), [
+        'stats',
+        'favorites',
+        'collection',
+        'events',
+      ]);
     });
 
     testWidgets('a session without the households, which the form is kept to, '
@@ -554,7 +573,7 @@ void main() {
       var passes = 0;
       final router = await pumpApp(
         tester,
-        collection: _Collection(2),
+        collection: _Collection(2, 1),
         events: _Events(const []),
         collectionHydration: collectionHydration,
         householdHydration: householdHydration,
@@ -567,7 +586,9 @@ void main() {
       await tester.pump(const Duration(seconds: 1));
 
       expect(tester.takeException(), isNull);
-      expect(find.text('Game 0'), findsOneWidget);
+      // A favorite, and in the collection.
+      expect(find.text('Game 0'), findsNWidgets(2));
+      expect(find.text('Game 1'), findsOneWidget);
       expect(find.byKey(OwnCollectionStats.countKey), findsNothing);
       expect(find.byKey(OwnCollectionSection.countKey), findsNothing);
       expect(find.byType(BgeEmptyState), findsNothing);
@@ -611,6 +632,38 @@ void main() {
       expect(tester.takeException(), isNull);
       expect(inHeader('Tess'), findsOneWidget);
       expect(find.byType(OwnEventsSection), findsOneWidget);
+    });
+
+    testWidgets('your favorites come between your stats and your collection, '
+        'and open their entry, with Back to the profile (#1546)', (
+      tester,
+    ) async {
+      final router = await pumpApp(tester, collection: _Collection(3, 1));
+      await go(tester, router, AppRoutes.profile);
+
+      final favorites = find.byType(OwnFavoritesSection);
+      final row = find.byKey(OwnFavoritesSection.rowKey('g-0'));
+      expect(
+        find.descendant(of: favorites, matching: find.byType(ListTile)),
+        findsOneWidget,
+      );
+      final top = tester.getTopLeft(favorites).dy;
+      expect(
+        top,
+        greaterThan(tester.getTopLeft(find.byType(OwnCollectionStats)).dy),
+      );
+      expect(
+        top,
+        lessThan(tester.getTopLeft(find.byType(OwnCollectionSection)).dy),
+      );
+
+      await tapOn(tester, row);
+      expect(router.state.uri.path, AppRoutes.collectionEntryOf('gc-0'));
+
+      router.pop();
+      await tester.pumpAndSettle();
+      expect(router.state.uri.path, AppRoutes.profile);
+      expect(row, findsOneWidget);
     });
 
     testWidgets('See all opens the collection, the households and the events, '

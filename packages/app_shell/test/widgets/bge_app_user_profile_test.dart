@@ -211,9 +211,12 @@ class _FakeProfileRemote implements UserProfileRemoteDataSource {
 }
 
 /// Another user's collection: one entry a page of twelve, for anyone, so
-/// the preview offers See all, and the same counts for their stats.
+/// the preview offers See all, and the same counts for their stats. Their
+/// one favorite is another game.
 class _FakeCollectionRemote implements GameCollectionRemoteDataSource {
+  /// The users whose collection was asked for, and whose favorites alone.
   final asked = <String>[];
+  final favoritesAsked = <String>[];
 
   /// The users the viewer may see nothing of.
   final hidden = <String>{};
@@ -231,8 +234,10 @@ class _FakeCollectionRemote implements GameCollectionRemoteDataSource {
     int limit = GameCollectionRemoteDataSource.maxPageSize,
     GameMedium? medium,
     String? storeId,
+    bool? favorite,
   }) async {
-    asked.add(userId);
+    final favorites = favorite ?? false;
+    (favorites ? favoritesAsked : asked).add(userId);
     if (hidden.contains(userId)) {
       return PaginatedResult(
         items: const [],
@@ -254,25 +259,26 @@ class _FakeCollectionRemote implements GameCollectionRemoteDataSource {
               userId: userId,
               platformGameId: 'pg-1',
               medium: GameMedium.physical,
+              favorite: favorites,
               createdAt: DateTime.utc(2026),
               updatedAt: DateTime.utc(2026),
             ),
             copies: const [CollectionCopy(id: 'copy-1')],
           ),
-          summary: const PlatformGameSummary(
+          summary: PlatformGameSummary(
             id: 'pg-1',
             platformId: 'plat-1',
             platformName: 'Board game',
-            game: GameSummary(id: 'g-1', title: 'Azul'),
+            game: GameSummary(id: 'g-1', title: favorites ? 'Brass' : 'Azul'),
           ),
         ),
       ],
       meta: PaginationMeta(
         page: page,
         limit: limit,
-        total: 12,
-        totalPages: 12,
-        hasMore: page < 12,
+        total: favorites ? 1 : 12,
+        totalPages: favorites ? 1 : 12,
+        hasMore: !favorites && page < 12,
       ),
     );
   }
@@ -624,6 +630,7 @@ void main() {
       expect(sections(tester), [
         'friends',
         'stats',
+        'favorites',
         'collection',
         'households',
         'events',
@@ -639,7 +646,13 @@ void main() {
     ) async {
       await openZed(tester, withHouseholdRemote: false);
 
-      expect(sections(tester), ['friends', 'stats', 'collection', 'events']);
+      expect(sections(tester), [
+        'friends',
+        'stats',
+        'favorites',
+        'collection',
+        'events',
+      ]);
     });
 
     testWidgets('a server without the event client has no events', (
@@ -650,6 +663,7 @@ void main() {
       expect(sections(tester), [
         'friends',
         'stats',
+        'favorites',
         'collection',
         'households',
       ]);
@@ -717,6 +731,7 @@ void main() {
     /// The sections a closed profile leaves off.
     final closing = [
       find.byType(UserCollectionStats),
+      find.byType(UserFavoritesSection),
       find.byType(UserCollectionPreview),
       find.byType(UserHouseholdsSection),
       find.byType(UserEventsSection),
@@ -738,6 +753,29 @@ void main() {
       double top(Type type) => tester.getTopLeft(find.byType(type)).dy;
       expect(top(UserCollectionStats), greaterThan(top(ProfileFriendSection)));
       expect(top(UserCollectionStats), lessThan(top(UserCollectionPreview)));
+    });
+
+    testWidgets('favorites come after the stats and before the collection '
+        '(#1546)', (tester) async {
+      final router = await pumpApp(tester);
+      router.go(AppRoutes.userOf('u-2'));
+      await tester.pumpAndSettle();
+
+      expect(collections.favoritesAsked, ['u-2']);
+      final favorites = find.byType(UserFavoritesSection);
+      expect(
+        find.descendant(of: favorites, matching: find.text('Brass')),
+        findsOneWidget,
+      );
+      final top = tester.getTopLeft(favorites).dy;
+      expect(
+        top,
+        greaterThan(tester.getTopLeft(find.byType(UserCollectionStats)).dy),
+      );
+      expect(
+        top,
+        lessThan(tester.getTopLeft(find.byType(UserCollectionPreview)).dy),
+      );
     });
 
     testWidgets('a closed profile shows the username and Add friend, and '
@@ -827,6 +865,7 @@ void main() {
         expect(section, findsOneWidget);
       }
       expect(find.byKey(UserCollectionStats.countKey), findsOneWidget);
+      expect(find.byKey(UserFavoritesSection.headingKey), findsOneWidget);
       expect(find.text('Azul'), findsOneWidget);
     }
 

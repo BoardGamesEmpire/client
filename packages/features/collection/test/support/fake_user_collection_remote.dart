@@ -9,6 +9,7 @@ typedef UserCollectionRequest = ({
   int page,
   int limit,
   GameMedium? medium,
+  bool? favorite,
 });
 
 /// A collection remote that answers another user's collection pages from
@@ -44,8 +45,15 @@ class FakeUserCollectionRemote implements GameCollectionRemoteDataSource {
     int limit = GameCollectionRemoteDataSource.maxPageSize,
     GameMedium? medium,
     String? storeId,
+    bool? favorite,
   }) async {
-    final request = (userId: userId, page: page, limit: limit, medium: medium);
+    final request = (
+      userId: userId,
+      page: page,
+      limit: limit,
+      medium: medium,
+      favorite: favorite,
+    );
     requests.add(request);
     return respond(request);
   }

@@ -2066,7 +2066,7 @@
   },
   "userCollectionRetry": "Try again",
   "@userCollectionRetry": {
-    "description": "Button on the banners of another person's collection and stats that read them, or the next page of the collection, again."
+    "description": "Button on the banners of another person's collection, stats and favorites that read them, or the next page of the collection or the favorites, again."
   },
   "userStatsHeading": "Stats",
   "@userStatsHeading": {
@@ -2079,6 +2079,18 @@
   "userStatsLoadFailed": "Couldn't load their stats.",
   "@userStatsLoadFailed": {
     "description": "Message of the banner shown in place of another person's game counts when they could not be read, whether the server was unreachable or answered with an error. Its button, userCollectionRetry, reads them again."
+  },
+  "favoritesHeading": "Favorites",
+  "@favoritesHeading": {
+    "description": "Heading of the section on a profile, another person's or the user's own, that lists the games in the collection marked as a favorite."
+  },
+  "userFavoritesLoading": "Loading their favorites…",
+  "@userFavoritesLoading": {
+    "description": "Announced and shown while another person's favorite games are being fetched again, after a failed read."
+  },
+  "userFavoritesLoadFailed": "Couldn't load their favorites.",
+  "@userFavoritesLoadFailed": {
+    "description": "Message of the banner shown in place of another person's favorite games when they could not be read, whether the server was unreachable or answered with an error. Its button, userCollectionRetry, reads them again."
   },
   "userCollectionTitle": "{name}'s collection",
   "@userCollectionTitle": {
@@ -2100,15 +2112,15 @@
   },
   "userCollectionShowMore": "Show more",
   "@userCollectionShowMore": {
-    "description": "Button at the end of another person's collection that reads the next page of games."
+    "description": "Button at the end of another person's collection, and of their favorites on their profile, that reads the next page of games. Also the button at the end of the user's own favorites on their profile, which shows a few more in place."
   },
   "userCollectionShowingMore": "Loading more…",
   "@userCollectionShowingMore": {
-    "description": "Replaces userCollectionShowMore while the next page of another person's collection is being read, and is the busy button's accessible name meanwhile."
+    "description": "Replaces userCollectionShowMore while the next page of another person's collection or favorites is being read, and is the busy button's accessible name meanwhile."
   },
   "userCollectionMoreFailed": "Couldn't load more games.",
   "@userCollectionMoreFailed": {
-    "description": "Message of the banner under another person's collection when reading its next page failed. The games already shown stay, and the banner's button reads the page again."
+    "description": "Message of the banner under another person's collection, or under their favorites, when reading the next page failed. The games already shown stay, and the banner's button reads the page again."
   },
   "userCollectionLoadFailedBody": "Check your connection and try again.",
   "@userCollectionLoadFailedBody": {

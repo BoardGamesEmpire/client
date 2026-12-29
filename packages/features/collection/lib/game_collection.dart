@@ -33,6 +33,7 @@ export 'src/people/own_collection_sections.dart';
 export 'src/people/user_collection_preview.dart';
 export 'src/people/user_collection_screen.dart';
 export 'src/people/user_collection_stats.dart';
+export 'src/people/user_favorites_section.dart';
 export 'src/picker/collection_entry_picker.dart';
 export 'src/screens/game_collection_list_screen.dart';
 export 'src/sync/collection_sync.dart';

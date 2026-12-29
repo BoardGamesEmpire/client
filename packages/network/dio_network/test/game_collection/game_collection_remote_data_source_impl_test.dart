@@ -711,6 +711,14 @@ void main() {
       expect(capturedQuery(), {'page': 2, 'limit': 100, 'storeId': 'st_1'});
     });
 
+    test('sends the favorite filter when asked', () async {
+      stubGet(_resp(_listEnvelope(const [])));
+
+      await remote.fetchUserCollectionPage('u-2', favorite: true);
+
+      expect(capturedQuery(), {'page': 1, 'limit': 100, 'favorite': true});
+    });
+
     test('maps public copies', () async {
       stubGet(
         _resp(

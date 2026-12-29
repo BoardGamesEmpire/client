@@ -4603,6 +4603,14 @@ class _BgeAppState extends State<BgeApp> {
           ),
         ),
         ProfileSection(
+          id: 'favorites',
+          build: (_, _) => OwnFavoritesSection(
+            repository: collection,
+            hydration: collectionHydration?.watch(),
+            onOpen: _openCollectionEntry,
+          ),
+        ),
+        ProfileSection(
           id: 'collection',
           build: (context, _) => OwnCollectionSection(
             repository: collection,
@@ -4740,13 +4748,13 @@ class _BgeAppState extends State<BgeApp> {
   /// The friendship section is there where the session reads its friends
   /// ([_canReadFriends]); it is the one a closed profile keeps, and becoming
   /// friends from it reads such a profile again, and the other sections
-  /// whether it was closed or not (#1507). Their stats and the
-  /// collection preview are there where the server has the collection
-  /// client; its See all pushes the person's whole collection with the seed
-  /// the profile has by then. Their households and events (#1330) are each
-  /// there where the server has that client. A household opens only where the
-  /// viewer belongs to it, and every event opens. Keyed by the user, so one
-  /// person's page is never another's.
+  /// whether it was closed or not (#1507). Their stats, their
+  /// favorites (#1546) and the collection preview are there where the server
+  /// has the collection client; the preview's See all pushes the person's
+  /// whole collection with the seed the profile has by then. Their households
+  /// and events (#1330) are each there where the server has that client. A
+  /// household opens only where the viewer belongs to it, and every event
+  /// opens. Keyed by the user, so one person's page is never another's.
   Widget? _buildUserProfileRoute(
     BuildContext context,
     String userId,
@@ -4801,6 +4809,13 @@ class _BgeAppState extends State<BgeApp> {
           ProfileSection(
             id: 'stats',
             build: (_, _) => UserCollectionStats(
+              remote: collections,
+              userId: userId,
+            ),
+          ),
+          ProfileSection(
+            id: 'favorites',
+            build: (_, _) => UserFavoritesSection(
               remote: collections,
               userId: userId,
             ),
