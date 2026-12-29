@@ -163,7 +163,7 @@ class _FakeProfileRemote implements UserProfileRemoteDataSource {
   );
 
   @override
-  Future<UserProfile> fetchById(String userId) =>
+  Future<ViewedProfile> fetchById(String userId) =>
       throw UnimplementedError('the export reads only the own profile');
 
   @override

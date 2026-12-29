@@ -36,8 +36,12 @@ Friendship _row(
 void main() {
   late FakeFriendshipRemote friendships;
   late FriendshipStore store;
+  late int befriended;
+  late int foundFriends;
 
   setUp(() {
+    befriended = 0;
+    foundFriends = 0;
     friendships = FakeFriendshipRemote()..listing(const []);
     store = FriendshipStore(remote: friendships, userId: me);
   });
@@ -56,7 +60,12 @@ void main() {
     ),
     home: BgePage(
       title: const Text('Ana Silva'),
-      child: ProfileFriendSection(store: store, person: _ana),
+      child: ProfileFriendSection(
+        store: store,
+        person: _ana,
+        onBefriended: () => befriended++,
+        onFoundFriends: () => foundFriends++,
+      ),
     ),
   );
 
@@ -141,6 +150,108 @@ void main() {
 
     expect(writes(), ['accept(i_ana)']);
     expect(find.text('Friends'), findsNWidgets(2));
+  });
+
+  testWidgets('accepting a request says they are friends now, once (#1507)', (
+    tester,
+  ) async {
+    friendships
+      ..listing([_row('i_ana', requester: _ana, addressee: _me)])
+      ..onAccept = (_) async => _row(
+        'i_ana',
+        requester: _ana,
+        addressee: _me,
+        status: FriendshipStatus.accepted,
+      );
+    await open(tester);
+    expect(befriended, 0);
+
+    await tester.tap(action(FriendVerb.accept));
+    await tester.pumpAndSettle();
+
+    expect(befriended, 1);
+  });
+
+  testWidgets('their acceptance, found by a read, says so too (#1507)', (
+    tester,
+  ) async {
+    friendships.listing([_row('s_ana', requester: _me, addressee: _ana)]);
+    await open(tester);
+    expect(befriended, 0);
+
+    friendships.listing([
+      _row(
+        's_ana',
+        requester: _me,
+        addressee: _ana,
+        status: FriendshipStatus.accepted,
+      ),
+    ]);
+    await store.refresh();
+    await tester.pumpAndSettle();
+
+    expect(befriended, 1);
+    expect(foundFriends, 0);
+  });
+
+  testWidgets('friends as the list first loads is found, not become (#1507)', (
+    tester,
+  ) async {
+    friendships.listing([
+      _row(
+        'f_ana',
+        requester: _ana,
+        addressee: _me,
+        status: FriendshipStatus.accepted,
+      ),
+    ]);
+    await open(tester);
+
+    expect(befriended, 0);
+    expect(foundFriends, 1);
+
+    await store.refresh();
+    await tester.pumpAndSettle();
+    expect(befriended, 0);
+    expect(foundFriends, 1);
+  });
+
+  testWidgets('friends in a list loaded before the section says nothing '
+      '(#1507)', (tester) async {
+    friendships.listing([
+      _row(
+        'f_ana',
+        requester: _ana,
+        addressee: _me,
+        status: FriendshipStatus.accepted,
+      ),
+    ]);
+    await store.refresh();
+    await open(tester);
+
+    expect(befriended, 0);
+    expect(foundFriends, 0);
+  });
+
+  testWidgets('friends found by the retry of a first read that failed are '
+      'found too (#1507)', (tester) async {
+    friendships.onFetchFriendships = (_, _) async => throw transient();
+    await open(tester);
+    expect(foundFriends, 0);
+
+    friendships.listing([
+      _row(
+        'f_ana',
+        requester: _ana,
+        addressee: _me,
+        status: FriendshipStatus.accepted,
+      ),
+    ]);
+    await tester.tap(find.byKey(ProfileFriendSection.retryKey));
+    await tester.pumpAndSettle();
+
+    expect(befriended, 0);
+    expect(foundFriends, 1);
   });
 
   testWidgets('friends shows the status and no action', (tester) async {

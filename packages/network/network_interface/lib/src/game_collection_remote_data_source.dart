@@ -44,6 +44,7 @@ typedef GameCollectionWithSummary = ({
 /// |---|---|---|---|
 /// | [fetchCollectionPage] | `GET /api/game-collections` | 200 | `{ collections: [...], pagination }` |
 /// | [fetchUserCollectionPage] | `GET /api/users/:userId/game-collections` | 200 | `{ collections: [...], pagination }` |
+/// | [fetchUserCollectionStats] | `GET /api/users/:userId/game-collections/stats` | 200 | `{ stats: { games, expansions } }` |
 /// | [fetchEntry] | `GET /api/game-collections/:id` | 200 | `{ collection }` |
 /// | [addToCollection] | `POST /api/game-collections` | 201 | `{ collection, message }` |
 /// | [updateEntry] | `PATCH /api/game-collections/:id` | 200 | `{ collection, message }` |
@@ -154,7 +155,8 @@ typedef GameCollectionWithSummary = ({
 ///   below carve out — a 403 without the API's error envelope, a 404 without
 ///   it, a 404 without a known code from [fetchEntry] or a copy route,
 ///   **every** 404 from [fetchCollectionPage], envelope or not, since that
-///   list route is never legitimately absent, and a 409 whose body says
+///   list route is never legitimately absent, the same from the two reads of
+///   another user's collection, and a 409 whose body says
 ///   `retryable: true`.
 ///
 ///   That 409 is the backend's answer to a deadlock that outlived its own
@@ -404,6 +406,16 @@ abstract class GameCollectionRemoteDataSource {
     GameMedium? medium,
     String? storeId,
   });
+
+  /// How many games and expansions another user's collection holds, as the
+  /// caller may see it (#1507):
+  /// `GET /api/users/:userId/game-collections/stats`, counted as your own are
+  /// (#1210). A collection with nothing the caller may see answers zeros.
+  ///
+  /// A 404 is **transient** and a [userId] that isn't one path segment throws
+  /// [ArgumentError], as on [fetchUserCollectionPage]. A count that is
+  /// negative or no integer is a permanent failure.
+  Future<CollectionCounts> fetchUserCollectionStats(String userId);
 
   /// Fetches a single entry by its server id, with its embedded summary.
   ///

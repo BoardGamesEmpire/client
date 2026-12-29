@@ -24,6 +24,19 @@ class FakeUserCollectionRemote implements GameCollectionRemoteDataSource {
 
   final List<UserCollectionRequest> requests = [];
 
+  /// Answers another user's stats. Swappable as [respond] is.
+  FutureOr<CollectionCounts> Function() respondStats = () =>
+      const CollectionCounts(games: 0, expansions: 0);
+
+  /// The user ids the stats were asked for.
+  final List<String> statsRequests = [];
+
+  @override
+  Future<CollectionCounts> fetchUserCollectionStats(String userId) async {
+    statsRequests.add(userId);
+    return respondStats();
+  }
+
   @override
   Future<PaginatedResult<GameCollectionWithSummary>> fetchUserCollectionPage(
     String userId, {

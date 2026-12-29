@@ -4738,12 +4738,15 @@ class _BgeAppState extends State<BgeApp> {
   /// themselves.
   ///
   /// The friendship section is there where the session reads its friends
-  /// ([_canReadFriends]), and the collection preview where the server has
-  /// the collection client; its See all pushes the person's whole
-  /// collection with the seed the profile has by then. Their households and
-  /// events (#1330) are each there where the server has that client. A
-  /// household opens only where the viewer belongs to it, and every event
-  /// opens. Keyed by the user, so one person's page is never another's.
+  /// ([_canReadFriends]); it is the one a closed profile keeps, and becoming
+  /// friends from it reads such a profile again, and the other sections
+  /// whether it was closed or not (#1507). Their stats and the
+  /// collection preview are there where the server has the collection
+  /// client; its See all pushes the person's whole collection with the seed
+  /// the profile has by then. Their households and events (#1330) are each
+  /// there where the server has that client. A household opens only where the
+  /// viewer belongs to it, and every event opens. Keyed by the user, so one
+  /// person's page is never another's.
   Widget? _buildUserProfileRoute(
     BuildContext context,
     String userId,
@@ -4781,8 +4784,12 @@ class _BgeAppState extends State<BgeApp> {
         if (friendships != null)
           ProfileSection(
             id: 'friends',
+            closesWithProfile: false,
             build: (context, person) => ProfileFriendSection(
               store: friendships,
+              onBefriended: () => UserProfileScreen.accessChanged(context),
+              onFoundFriends: () =>
+                  UserProfileScreen.accessMayHaveChanged(context),
               person: UserSummary(
                 id: person.userId,
                 username: person.username ?? '',
@@ -4790,7 +4797,14 @@ class _BgeAppState extends State<BgeApp> {
               ),
             ),
           ),
-        if (collections != null)
+        if (collections != null) ...[
+          ProfileSection(
+            id: 'stats',
+            build: (_, _) => UserCollectionStats(
+              remote: collections,
+              userId: userId,
+            ),
+          ),
           ProfileSection(
             id: 'collection',
             build: (context, person) => UserCollectionPreview(
@@ -4804,6 +4818,7 @@ class _BgeAppState extends State<BgeApp> {
               ),
             ),
           ),
+        ],
         if (householdRemote != null)
           ProfileSection(
             id: 'households',

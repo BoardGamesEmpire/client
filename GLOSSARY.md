@@ -176,6 +176,12 @@ A user's accepted friends and everyone up to three friendship steps from them,
 unless a block stands between them.
 _Avoid_: third degree, network on its own
 
+**Closed profile**:
+A profile that isn't open to the person viewing it, by its reach. They see its owner's
+username, and nothing under that user. Closed describes the two people: one viewer can
+find a profile closed that another reads in full.
+_Avoid_: hidden profile, private profile (Only me is one reach)
+
 ### Settings
 
 **Setting**:

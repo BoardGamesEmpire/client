@@ -289,7 +289,7 @@ void main() {
       find.text('It can take a moment to set up. Try again shortly.'),
       findsOneWidget,
     );
-    expect(find.byKey(UserProfileScreen.hiddenKey), findsNothing);
+    expect(find.byKey(UserProfileScreen.unavailableKey), findsNothing);
     expect(find.byType(BgeErrorState), findsNothing);
     expectSections();
 

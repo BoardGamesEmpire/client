@@ -22,6 +22,11 @@ import 'package:models/domain.dart';
 /// | [updateOwn] | `PATCH /api/users/me/profile` | the changed fields; `{ profile: {...} }` |
 /// | [fetchById] | `GET /api/users/:id/profile` | `{ profile: {...} }` |
 ///
+/// Another user's profile can be closed to the caller (#1507), and then
+/// [fetchById] gets `{ profile: { userId, username, closed: true } }` and no
+/// other key. An open one, the caller's own included, carries `closed: false`;
+/// a server that says nothing of `closed` is read as open.
+///
 /// The server leaves a field it did not get as it is, and a text field or
 /// the preferred player count sent as `null` is cleared. The owner's answer
 /// carries the owner-only fields; anyone else's answer leaves them out.
@@ -30,8 +35,9 @@ import 'package:models/domain.dart';
 ///
 /// - [UserProfileNotFoundException]: an enveloped 404 that is not
 ///   `ROUTE_NOT_FOUND`. The caller has no profile row, or, from [fetchById],
-///   there is no profile the caller may read: the person is hidden from the
-///   caller or does not exist, and the server does not say which. A missing
+///   the user is banned or unknown, has no profile yet, or blocks the caller
+///   while the profile isn't open to them; the server does not say which. A
+///   profile that is merely closed is an answer, not this. A missing
 ///   route is another thing: a server that does not have this route yet, or
 ///   a proxy in front of it, which a later attempt may get past, so it stays
 ///   transient.
@@ -40,7 +46,7 @@ import 'package:models/domain.dart';
 ///   on a save, the server's update conditions exclude the caller's row.
 /// - [UserProfileTransientException] and [UserProfilePermanentException]: the
 ///   shared rules. A 400, including the empty body the server refuses, is
-///   permanent.
+///   permanent, and so is a `closed` that is no boolean.
 /// - [ArgumentError], unwrapped, from [fetchById]: an id that isn't one path
 ///   segment of URL-safe characters, which could reach another route.
 /// - [ArgumentError], unwrapped, from [updateOwn]: an empty patch, a
@@ -84,15 +90,16 @@ abstract class UserProfileRemoteDataSource {
   /// Throws [ArgumentError] for an invalid [patch], before any request.
   Future<UserProfile> updateOwn(ProfilePatch patch);
 
-  /// Another user's profile: `GET /api/users/:id/profile`.
+  /// Another user's profile: `GET /api/users/:id/profile`, a [ClosedProfile]
+  /// where the server says it is closed to the caller (#1507).
   ///
   /// The owner-only fields (`reach`, `isSearchable`, `dietaryRestrictions`
   /// and `accessibilityNeeds`) are null for anyone but the owner.
   ///
   /// Throws [UserProfileNotFoundException] for an enveloped 404 that is not
-  /// `ROUTE_NOT_FOUND`: no profile the caller may read. Throws [ArgumentError]
-  /// for a [userId] that isn't one path segment, before any request.
-  Future<UserProfile> fetchById(String userId);
+  /// `ROUTE_NOT_FOUND`: no profile to read. Throws [ArgumentError] for a
+  /// [userId] that isn't one path segment, before any request.
+  Future<ViewedProfile> fetchById(String userId);
 }
 
 /// Base class for every profile remote failure.

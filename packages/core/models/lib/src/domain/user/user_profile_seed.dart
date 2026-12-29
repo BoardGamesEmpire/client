@@ -5,8 +5,9 @@ import 'package:models/src/domain/user/person_name.dart';
 ///
 /// A household row, an attendee row and a friend row each carry a username,
 /// a display name and an avatar. The profile page shows them while the
-/// server's answer is on its way, and in place of it when the server says the
-/// person's profile is not for the caller to read.
+/// server's answer is on its way, and in place of it when the read fails or
+/// the server has no profile to answer with. A profile the server says is
+/// closed to the caller shows none of them (#1507).
 ///
 /// It travels as go_router's `extra` and is never serialized or stored: a
 /// restored page, a link or a notification carries no seed, and the page

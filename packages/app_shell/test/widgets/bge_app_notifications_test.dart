@@ -154,9 +154,9 @@ class _Profile implements UserProfileRemoteDataSource {
     isSearchable: true,
   );
 
-  /// Anyone else has hidden theirs (#540).
+  /// Nobody else has one to show (#540).
   @override
-  Future<UserProfile> fetchById(String userId) async =>
+  Future<ViewedProfile> fetchById(String userId) async =>
       throw const UserProfileNotFoundException('none', statusCode: 404);
 
   @override

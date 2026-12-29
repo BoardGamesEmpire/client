@@ -1,23 +1,5 @@
-import 'package:equatable/equatable.dart';
 import 'package:game_collection/l10n/game_collection_localizations.dart';
 import 'package:models/domain.dart';
-
-/// How much a collection holds (#1210): its games, and its expansions apart
-/// from them.
-final class CollectionCounts extends Equatable {
-  const CollectionCounts({required this.games, required this.expansions});
-
-  /// The games that aren't expansions, standalone expansions included.
-  final int games;
-
-  /// The expansions and DLC.
-  final int expansions;
-
-  int get total => games + expansions;
-
-  @override
-  List<Object?> get props => [games, expansions];
-}
 
 /// Counts [items], each game once however many entries it has.
 ///

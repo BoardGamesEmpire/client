@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:friends/l10n/friends_localizations.dart';
 import 'package:friends/src/data/friend_action_result.dart';
+import 'package:friends/src/data/friend_relation.dart';
 import 'package:friends/src/data/friendship_store.dart';
 import 'package:friends/src/find_people/find_people_cubit.dart';
 import 'package:friends/src/find_people/find_people_state.dart';
@@ -31,10 +32,18 @@ import 'package:ui_tokens/ui_tokens.dart';
 ///
 /// There is no action on the user's own profile, so the section draws
 /// nothing for the user's own id.
+///
+/// [onBefriended] is called as the two become friends while the section is on
+/// screen, by the user's Accept or by theirs that a read finds (#1507). Being
+/// friends already as the friendships first load is not becoming so:
+/// [onFoundFriends] is called for that. It can't tell friends of old from a
+/// request accepted since the page opened, while that load was out.
 class ProfileFriendSection extends StatelessWidget {
   const ProfileFriendSection({
     required this.store,
     required this.person,
+    this.onBefriended,
+    this.onFoundFriends,
     super.key,
   });
 
@@ -55,6 +64,13 @@ class ProfileFriendSection extends StatelessWidget {
   /// The person whose profile this is.
   final UserSummary person;
 
+  /// Called when the two become friends.
+  final VoidCallback? onBefriended;
+
+  /// Called when the friendships first load, with the section on screen, and
+  /// say the two are friends.
+  final VoidCallback? onFoundFriends;
+
   @override
   Widget build(BuildContext context) {
     if (person.id == store.userId) return const SizedBox.shrink();
@@ -62,15 +78,25 @@ class ProfileFriendSection extends StatelessWidget {
       // Another session's store, or another person, is another section.
       key: ValueKey<(FriendshipStore, String)>((store, person.id)),
       create: (_) => FindPeopleCubit(store: store),
-      child: _Section(person: person),
+      child: _Section(
+        person: person,
+        onBefriended: onBefriended,
+        onFoundFriends: onFoundFriends,
+      ),
     );
   }
 }
 
 class _Section extends StatefulWidget {
-  const _Section({required this.person});
+  const _Section({
+    required this.person,
+    required this.onBefriended,
+    required this.onFoundFriends,
+  });
 
   final UserSummary person;
+  final VoidCallback? onBefriended;
+  final VoidCallback? onFoundFriends;
 
   @override
   State<_Section> createState() => _SectionState();
@@ -98,16 +124,33 @@ class _SectionState extends State<_Section> with BgeOutcomeFocus {
     cubit.outcomeDismissed();
   }
 
+  bool _friends(FindPeopleState state) =>
+      state.relationTo(widget.person.id) == FriendRelation.friends;
+
   @override
-  Widget build(BuildContext context) =>
-      BlocConsumer<FindPeopleCubit, FindPeopleState>(
-        // Each action that answers brings a new outcome, whatever it says.
+  Widget build(BuildContext context) => MultiBlocListener(
+    listeners: [
+      // From a list that has loaded and said otherwise.
+      BlocListener<FindPeopleCubit, FindPeopleState>(
         listenWhen: (previous, current) =>
-            current.outcome != null &&
-            !identical(current.outcome, previous.outcome),
-        listener: (_, _) => handRowFocusOn<_Standing>(),
-        builder: _section,
-      );
+            previous.ready && !_friends(previous) && _friends(current),
+        listener: (_, _) => widget.onBefriended?.call(),
+      ),
+      // One that arrives saying so doesn't tell since when.
+      BlocListener<FindPeopleCubit, FindPeopleState>(
+        listenWhen: (previous, current) => !previous.ready && _friends(current),
+        listener: (_, _) => widget.onFoundFriends?.call(),
+      ),
+    ],
+    child: BlocConsumer<FindPeopleCubit, FindPeopleState>(
+      // Each action that answers brings a new outcome, whatever it says.
+      listenWhen: (previous, current) =>
+          current.outcome != null &&
+          !identical(current.outcome, previous.outcome),
+      listener: (_, _) => handRowFocusOn<_Standing>(),
+      builder: _section,
+    ),
+  );
 
   Widget _section(BuildContext context, FindPeopleState friendships) {
     final l10n = FriendsLocalizations.of(context);
