@@ -23,6 +23,28 @@ Widget _app(Widget home, {ThemeData? theme}) => MaterialApp(
   home: home,
 );
 
+/// Says each time its state is made.
+class _Made extends StatefulWidget {
+  const _Made({required this.onMade, required this.child});
+
+  final VoidCallback onMade;
+  final Widget child;
+
+  @override
+  State<_Made> createState() => _MadeState();
+}
+
+class _MadeState extends State<_Made> {
+  @override
+  void initState() {
+    super.initState();
+    widget.onMade();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
+}
+
 /// Pins another person's profile page (#540): the header, the bio and the
 /// details as far as the person shared them, and the page's other states.
 void main() {
@@ -452,6 +474,148 @@ void main() {
     });
   });
 
+  group('accessChanged (#1507)', () {
+    late BuildContext inSection;
+    late FocusNode friend;
+    late FocusNode entry;
+
+    /// How many times each section's state was made.
+    late Map<String, int> made;
+
+    Widget section(String id, FocusNode node) => _Made(
+      onMade: () => made.update(id, (count) => count + 1, ifAbsent: () => 1),
+      child: TextButton(focusNode: node, onPressed: () {}, child: Text(id)),
+    );
+
+    Future<void> openPage(WidgetTester tester) async {
+      made = {};
+      friend = FocusNode(debugLabel: 'friend button');
+      entry = FocusNode(debugLabel: 'entry button');
+      addTearDown(friend.dispose);
+      addTearDown(entry.dispose);
+      await tester.pumpWidget(
+        _app(
+          UserProfileScreen(
+            remote: remote,
+            userId: 'user-2',
+            onOpenLink: opened.add,
+            sections: [
+              ProfileSection(
+                id: 'friends',
+                closesWithProfile: false,
+                build: (context, person) {
+                  inSection = context;
+                  return section('friends', friend);
+                },
+              ),
+              ProfileSection(
+                id: 'collection',
+                build: (context, person) => section('collection', entry),
+              ),
+            ],
+          ),
+        ),
+      );
+      await tester.pump();
+    }
+
+    Future<void> change(WidgetTester tester) async {
+      UserProfileScreen.accessChanged(inSection);
+      await tester.pump();
+    }
+
+    String? focused() => FocusManager.instance.primaryFocus?.debugLabel;
+
+    testWidgets('on an open profile only the sections that close with it '
+        'start afresh', (tester) async {
+      await openPage(tester);
+      await answer(tester, otherProfileFixture());
+
+      await change(tester);
+
+      expect(made, {'friends': 1, 'collection': 2});
+      expect(remote.fetchedIds, hasLength(1));
+    });
+
+    testWidgets('while the profile loads they start afresh, and stay as it '
+        'opens', (tester) async {
+      await openPage(tester);
+
+      await change(tester);
+      await answer(tester, otherProfileFixture());
+
+      expect(made, {'friends': 1, 'collection': 2});
+    });
+
+    testWidgets('focus in a section that starts afresh moves to the name, and '
+        'focus elsewhere stays', (tester) async {
+      await openPage(tester);
+      await answer(tester, otherProfileFixture());
+
+      friend.requestFocus();
+      await tester.pump();
+      await change(tester);
+      expect(focused(), 'friend button');
+
+      entry.requestFocus();
+      await tester.pump();
+      await change(tester);
+      await tester.pump();
+      expect(focused(), 'user profile name');
+    });
+
+    testWidgets('a closed profile that fails to read again stays, and its Try '
+        'again opens it', (tester) async {
+      await openPage(tester);
+      await answerClosed(tester);
+      await change(tester);
+      await fail(tester, const UserProfileTransientException('down'));
+
+      expect(find.byKey(UserProfileScreen.closedKey), findsOneWidget);
+      expect(find.text('This may be out of date.'), findsOneWidget);
+
+      final retry = find.byKey(UserProfileScreen.refreshKey);
+      Focus.of(
+        tester.element(
+          find.descendant(of: retry, matching: find.text('Try again')),
+        ),
+      ).requestFocus();
+      await tester.pump();
+      await tester.tap(retry);
+      await tester.pump();
+      expect(find.byKey(UserProfileScreen.closedKey), findsOneWidget);
+      await answer(tester, otherProfileFixture());
+
+      expect(retry, findsNothing);
+      expect(find.byKey(UserProfileScreen.closedKey), findsNothing);
+      expect(find.text('collection'), findsOneWidget);
+      expect(focused(), 'user profile name');
+    });
+
+    testWidgets('one that is closed still takes the banner away, and its focus '
+        'to the name', (tester) async {
+      await openPage(tester);
+      await answerClosed(tester);
+      await change(tester);
+      await fail(tester, const UserProfileTransientException('down'));
+      final retry = find.byKey(UserProfileScreen.refreshKey);
+      Focus.of(
+        tester.element(
+          find.descendant(of: retry, matching: find.text('Try again')),
+        ),
+      ).requestFocus();
+      await tester.pump();
+
+      await tester.tap(retry);
+      await tester.pump();
+      await answerClosed(tester);
+
+      expect(retry, findsNothing);
+      expect(find.byKey(UserProfileScreen.closedKey), findsOneWidget);
+      expect(focused(), 'user profile name');
+    });
+  });
+
   testWidgets('the slots are drawn while the profile loads, and are given '
       "the profile's names once it shows", (tester) async {
     await open(tester);
@@ -748,6 +912,23 @@ void main() {
       },
       arrange: (tester) async {
         expect(find.byKey(UserProfileScreen.closedKey), findsOneWidget);
+      },
+    );
+
+    auditScreen(
+      'closed, out of date',
+      pump: (tester, theme) async {
+        await pumpAs(null, seed: _seed)(tester, theme);
+        await answerClosed(tester);
+        UserProfileScreen.accessChanged(
+          tester.element(find.byKey(UserProfileScreen.closedKey)),
+        );
+        await tester.pump();
+        await fail(tester, const UserProfileTransientException('down'));
+      },
+      arrange: (tester) async {
+        expect(find.byKey(UserProfileScreen.closedKey), findsOneWidget);
+        expect(find.byKey(UserProfileScreen.refreshKey), findsOneWidget);
       },
     );
 

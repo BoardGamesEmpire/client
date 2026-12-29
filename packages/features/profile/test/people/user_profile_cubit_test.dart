@@ -115,6 +115,130 @@ void main() {
     expect((cubit.state as UserProfileShown).profile.username, 'new');
   });
 
+  group('readAgainIfClosed (#1507)', () {
+    const closed = ClosedProfile(userId: 'user-2', username: 'grace');
+
+    Future<void> showClosed() async {
+      final loading = cubit.load();
+      remote.fetchesById.last.complete(closed);
+      await loading;
+    }
+
+    test('keeps the closed page while it reads, then opens it', () async {
+      await showClosed();
+      final states = <UserProfileState>[];
+      final states$ = cubit.stream.listen(states.add);
+
+      final reading = cubit.readAgainIfClosed();
+      expect(cubit.state, const UserProfileClosed('grace'));
+      remote.fetchesById.last.complete(OpenProfile(otherProfileFixture()));
+      await reading;
+      await pumpEventQueue();
+
+      expect(remote.fetchedIds, hasLength(2));
+      expect(states, [UserProfileShown(otherProfileFixture())]);
+      await states$.cancel();
+    });
+
+    for (final (name, error) in [
+      ('transient', const UserProfileTransientException('down')),
+      ('refused', const UserProfileRefusedException('no', statusCode: 403)),
+      ('not found', const UserProfileNotFoundException('none')),
+    ]) {
+      test('a $name failure keeps the closed page, out of date', () async {
+        await showClosed();
+
+        final reading = cubit.readAgainIfClosed();
+        remote.fetchesById.last.completeError(error);
+        await reading;
+
+        expect(
+          cubit.state,
+          const UserProfileClosed('grace', outdated: true),
+        );
+      });
+    }
+
+    test('one that failed is tried again on request, once at a time', () async {
+      await showClosed();
+      final reading = cubit.readAgainIfClosed();
+      remote.fetchesById.last.completeError(
+        const UserProfileTransientException('down'),
+      );
+      await reading;
+
+      final asked = cubit.refresh(asked: true);
+      expect(
+        cubit.state,
+        const UserProfileClosed('grace', outdated: true, refreshing: true),
+      );
+      await cubit.refresh(asked: true);
+      expect(remote.fetchedIds, hasLength(3));
+
+      remote.fetchesById.last.complete(closed);
+      await asked;
+      expect(cubit.state, const UserProfileClosed('grace'));
+    });
+
+    test('does nothing on a profile that is open', () async {
+      final loading = cubit.load();
+      remote.fetchesById.last.complete(OpenProfile(otherProfileFixture()));
+      await loading;
+
+      await cubit.readAgainIfClosed();
+
+      expect(remote.fetchedIds, hasLength(1));
+    });
+
+    test('asked for while the first read is out, a closed answer is read '
+        'once more', () async {
+      final loading = cubit.load();
+      await cubit.readAgainIfClosed();
+      expect(remote.fetchedIds, hasLength(1));
+
+      remote.fetchesById.last.complete(closed);
+      await loading;
+      await pumpEventQueue();
+      expect(remote.fetchedIds, hasLength(2));
+
+      remote.fetchesById.last.complete(closed);
+      await pumpEventQueue();
+      expect(remote.fetchedIds, hasLength(2));
+      expect(cubit.state, const UserProfileClosed('grace'));
+    });
+
+    test('a read started after it was asked for is not read twice', () async {
+      final first = cubit.load();
+      await cubit.readAgainIfClosed();
+
+      // It takes the first one's place before that one answers.
+      final second = cubit.load();
+      remote.fetchesById.last.complete(closed);
+      await second;
+      await pumpEventQueue();
+
+      expect(remote.fetchedIds, hasLength(2));
+      remote.fetchesById.first.complete(closed);
+      await first;
+    });
+
+    // The retry began after the friendship, so its answer already counts it.
+    test('asked for during a read that fails, a retry that answers closed is '
+        'not read twice', () async {
+      final loading = cubit.load();
+      await cubit.readAgainIfClosed();
+      remote.fetchesById.last.completeError(
+        const UserProfileTransientException('down'),
+      );
+      await loading;
+
+      await showClosed();
+      await pumpEventQueue();
+
+      expect(remote.fetchedIds, hasLength(2));
+    });
+  });
+
   group('refresh (#1477)', () {
     Future<void> show({String username = 'grace'}) async {
       final loading = cubit.load();

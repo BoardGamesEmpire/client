@@ -14,24 +14,32 @@ final class UserProfileLoading extends UserProfileState {
   const UserProfileLoading();
 }
 
-/// The server answered with the profile, as a viewer may read it: the
-/// owner-only fields are null, unless it is the viewer's own.
-final class UserProfileShown extends UserProfileState {
-  const UserProfileShown(
-    this.profile, {
-    this.outdated = false,
-    this.refreshing = false,
-  });
+/// An answer that stays on show while the profile is read again (#1477).
+sealed class UserProfileOnShow extends UserProfileState {
+  const UserProfileOnShow({this.outdated = false, this.refreshing = false});
 
-  final UserProfile profile;
-
-  /// Whether the last read to finish failed, so that [profile] is what an
-  /// earlier one gave (#1477).
+  /// Whether the last read to finish failed, so that what shows is what an
+  /// earlier one gave.
   final bool outdated;
 
   /// Whether a read the user asked for is running. One the page started by
   /// itself is not said.
   final bool refreshing;
+
+  /// The same answer, with these in place of its own.
+  UserProfileOnShow marked({required bool outdated, bool refreshing = false});
+}
+
+/// The server answered with the profile, as a viewer may read it: the
+/// owner-only fields are null, unless it is the viewer's own.
+final class UserProfileShown extends UserProfileOnShow {
+  const UserProfileShown(this.profile, {super.outdated, super.refreshing});
+
+  final UserProfile profile;
+
+  @override
+  UserProfileShown marked({required bool outdated, bool refreshing = false}) =>
+      UserProfileShown(profile, outdated: outdated, refreshing: refreshing);
 
   @override
   List<Object?> get props => [profile, outdated, refreshing];
@@ -39,13 +47,17 @@ final class UserProfileShown extends UserProfileState {
 
 /// The profile is closed to the viewer (#1507): the server says whose it is
 /// and nothing more. An answer, not a failure.
-final class UserProfileClosed extends UserProfileState {
-  const UserProfileClosed(this.username);
+final class UserProfileClosed extends UserProfileOnShow {
+  const UserProfileClosed(this.username, {super.outdated, super.refreshing});
 
   final String username;
 
   @override
-  List<Object?> get props => [username];
+  UserProfileClosed marked({required bool outdated, bool refreshing = false}) =>
+      UserProfileClosed(username, outdated: outdated, refreshing: refreshing);
+
+  @override
+  List<Object?> get props => [username, outdated, refreshing];
 }
 
 /// The server has no profile to answer with: the user is banned or unknown,

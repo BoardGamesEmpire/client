@@ -22,6 +22,7 @@ final class ProfileSection {
 
   /// Whether the section is left off a profile that is closed to the viewer
   /// (#1507). What is under a user is closed with it; adding them as a friend
-  /// is not.
+  /// is not. The server also decides what of it each viewer may see, so it is
+  /// made afresh, to read again, as `UserProfileScreen.accessChanged` is told.
   final bool closesWithProfile;
 }

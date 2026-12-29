@@ -36,8 +36,10 @@ Friendship _row(
 void main() {
   late FakeFriendshipRemote friendships;
   late FriendshipStore store;
+  late int befriended;
 
   setUp(() {
+    befriended = 0;
     friendships = FakeFriendshipRemote()..listing(const []);
     store = FriendshipStore(remote: friendships, userId: me);
   });
@@ -56,7 +58,11 @@ void main() {
     ),
     home: BgePage(
       title: const Text('Ana Silva'),
-      child: ProfileFriendSection(store: store, person: _ana),
+      child: ProfileFriendSection(
+        store: store,
+        person: _ana,
+        onBefriended: () => befriended++,
+      ),
     ),
   );
 
@@ -141,6 +147,63 @@ void main() {
 
     expect(writes(), ['accept(i_ana)']);
     expect(find.text('Friends'), findsNWidgets(2));
+  });
+
+  testWidgets('accepting a request says they are friends now, once (#1507)', (
+    tester,
+  ) async {
+    friendships
+      ..listing([_row('i_ana', requester: _ana, addressee: _me)])
+      ..onAccept = (_) async => _row(
+        'i_ana',
+        requester: _ana,
+        addressee: _me,
+        status: FriendshipStatus.accepted,
+      );
+    await open(tester);
+    expect(befriended, 0);
+
+    await tester.tap(action(FriendVerb.accept));
+    await tester.pumpAndSettle();
+
+    expect(befriended, 1);
+  });
+
+  testWidgets('their acceptance, found by a read, says so too (#1507)', (
+    tester,
+  ) async {
+    friendships.listing([_row('s_ana', requester: _me, addressee: _ana)]);
+    await open(tester);
+    expect(befriended, 0);
+
+    friendships.listing([
+      _row(
+        's_ana',
+        requester: _me,
+        addressee: _ana,
+        status: FriendshipStatus.accepted,
+      ),
+    ]);
+    await store.refresh();
+    await tester.pumpAndSettle();
+
+    expect(befriended, 1);
+  });
+
+  testWidgets('already friends as the list loads says nothing (#1507)', (
+    tester,
+  ) async {
+    friendships.listing([
+      _row(
+        'f_ana',
+        requester: _ana,
+        addressee: _me,
+        status: FriendshipStatus.accepted,
+      ),
+    ]);
+    await open(tester);
+
+    expect(befriended, 0);
   });
 
   testWidgets('friends shows the status and no action', (tester) async {

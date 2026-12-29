@@ -323,7 +323,7 @@
   },
   "userProfileOutdated": "This may be out of date.",
   "@userProfileOutdated": {
-    "description": "Warning shown on the user's own profile page, above the profile, when reading it again failed: what shows is what the last successful read gave. The button beside it tries again."
+    "description": "Warning shown on a profile page, above the profile, when reading it again failed: what shows is what the last successful read gave. On the user's own page, and on another person's that was closed to the user when they became friends. The button beside it tries again."
   },
   "userProfileRefreshing": "Refreshing…",
   "@userProfileRefreshing": {
