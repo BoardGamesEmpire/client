@@ -75,6 +75,12 @@ abstract final class DataGatewayCapabilities {
   static const String listPlatforms = 'ListPlatforms';
   static const String listCategories = 'ListCategories';
   static const String listMechanics = 'ListMechanics';
+  static const String fetchGames = 'FetchGames';
+  static const String findUpstreamAccount = 'FindUpstreamAccount';
+  static const String fetchFamilyGames = 'FetchFamilyGames';
+  static const String searchProducts = 'SearchProducts';
+  static const String fetchProductsForGame = 'FetchProductsForGame';
+  static const String fetchProduct = 'FetchProduct';
 
   /// Every capability this client knows of, in the server's order.
   static const List<String> known = [
@@ -85,6 +91,12 @@ abstract final class DataGatewayCapabilities {
     listPlatforms,
     listCategories,
     listMechanics,
+    fetchGames,
+    findUpstreamAccount,
+    fetchFamilyGames,
+    searchProducts,
+    fetchProductsForGame,
+    fetchProduct,
   ];
 
   /// The capabilities that load a list, in the order the server runs their

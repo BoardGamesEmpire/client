@@ -88,6 +88,12 @@ const _allCapabilities = [
   'ListPlatforms',
   'ListCategories',
   'ListMechanics',
+  'FetchGames',
+  'FindUpstreamAccount',
+  'FetchFamilyGames',
+  'SearchProducts',
+  'FetchProductsForGame',
+  'FetchProduct',
 ];
 
 /// The `interview` block of a DataGateway whose last interview succeeded.
