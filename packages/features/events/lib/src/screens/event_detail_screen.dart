@@ -2732,7 +2732,7 @@ class _EventDetailView extends StatelessWidget {
     if (outcome.rereads) _retry(context);
     // A write the screen dropped for a role it knew was lost reads nothing:
     // its result is changed, and no server refused it.
-    if (outcome.result == EventActionResult.refused) {
+    if (_refusedHouseholdWrite(outcome)) {
       _rereadHouseholds(context, refreshHouseholds);
     }
   }
@@ -3391,12 +3391,15 @@ bool _changesPoolRow(Object? outcome) => switch (outcome) {
   _ => false,
 };
 
-/// Whether [outcome] ends a Games tab write that the server refused with a
-/// 403, and that a role in the event's household can grant (#1256): an offer,
-/// a take back, a vote's close, or a game added to the lineup or taken out.
-/// Not a nominate, a vote, a withdrawal, an approval or a rejection, which no
-/// household role grants.
+/// Whether [outcome] ends a write that the server refused with a 403, and
+/// that a role in the event's household can grant (#1256): one of the event's
+/// actions that [householdRoleGrants], or on the Games tab an offer, a take
+/// back, a vote's close, or a game added to the lineup or taken out. Not the
+/// viewer's own answer, a delete, a nominate, a vote, a withdrawal, an
+/// approval or a rejection, which no household role grants.
 bool _refusedHouseholdWrite(Object? outcome) => switch (outcome) {
+  EventActionOutcome(result: EventActionResult.refused, :final action) =>
+    householdRoleGrants(action),
   EventOfferOutcome(result: EventOfferResult.refused) ||
   EventTakeBackOutcome(result: EventTakeBackResult.refused) ||
   ResolveOutcome(result: ResolveResult.refused) ||

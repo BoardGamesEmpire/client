@@ -3514,6 +3514,35 @@ void main() {
       expect(find.byKey(EventDetailScreen.deleteKey), findsNothing);
     });
 
+    testWidgets('a refused delete, which no household role grants, refreshes '
+        'nothing (#1256)', (tester) async {
+      final household = FakeHouseholdRole();
+      addTearDown(household.close);
+      final remote = answering(
+        deleted: (_) =>
+            throw const EventWriteRefusedException('no', statusCode: 403),
+      );
+      await show(
+        tester,
+        _detail(
+          event: _event(householdId: 'h-1'),
+          attendance: _attending(EventRole.host),
+        ),
+        remote: remote,
+        households: household.households,
+        householdRole: household.roleIn,
+        refreshHouseholds: household.refresh,
+        onBack: back,
+      );
+      await settle(tester);
+      await openDialog(tester);
+      await confirm(tester);
+
+      expect(remote.deleteRequests, ['e-1']);
+      expect(backs, 0);
+      expect(household.refreshes, 0);
+    });
+
     testWidgets('no remote, no menu', (tester) async {
       // The delete goes straight to the server, never through the queue.
       await show(tester, hosted(), onBack: back);
@@ -8990,6 +9019,7 @@ void main() {
       EventDetail detail,
       FakeEventRemote remote, {
       Future<HouseholdRole?> Function(String householdId)? householdRole,
+      FakeHouseholdRole? household,
       TextScaler textScaler = TextScaler.noScaling,
       ValueListenable<bool>? offline,
     }) async {
@@ -8998,7 +9028,9 @@ void main() {
         tester,
         detail,
         remote: remote,
-        householdRole: householdRole,
+        households: household?.households,
+        householdRole: householdRole ?? household?.roleIn,
+        refreshHouseholds: household?.refresh,
         onBack: (_) {},
         textScaler: textScaler,
         offline: offline,
@@ -9441,6 +9473,31 @@ void main() {
       expect(toneOf(tester), BgeBannerTone.warning);
       expect(remote.detailRequests, hasLength(reads + 1));
       verifyNever(() => repository.cacheAttendee(any()));
+    });
+
+    testWidgets('a refused answer, which no household role grants, refreshes '
+        'nothing (#1256)', (tester) async {
+      final household = FakeHouseholdRole();
+      addTearDown(household.close);
+      final remote = answering(
+        answered: (_) =>
+            throw const EventWriteRefusedException('no', statusCode: 403),
+      );
+      await showRsvp(
+        tester,
+        viewed(me(), householdId: 'h-1'),
+        remote,
+        household: household,
+      );
+      final reads = remote.detailRequests.length;
+
+      await press(tester, chip(going));
+
+      expect(remote.rsvps, hasLength(1));
+      expect(inOutcome(_rsvpRefusedCopy), findsOneWidget);
+      // Their role on the event is in the event's own read.
+      expect(remote.detailRequests, hasLength(reads + 1));
+      expect(household.refreshes, 0);
     });
 
     group('each other end has its copy and tone', () {
@@ -9929,8 +9986,9 @@ void main() {
       EventRole role = EventRole.host,
       EventStatus status = EventStatus.scheduled,
       List<EventAttendee>? others,
+      String? householdId,
     }) => _detail(
-      event: _event(status: status),
+      event: _event(status: status, householdId: householdId),
       occurrences: [_ahead()],
       attendees: [
         me(role),
@@ -9966,6 +10024,7 @@ void main() {
       WidgetTester tester,
       EventDetail detail,
       FakeEventRemote remote, {
+      FakeHouseholdRole? household,
       TextScaler? textScaler,
     }) async {
       cached = detail;
@@ -9973,6 +10032,9 @@ void main() {
         tester,
         detail,
         remote: remote,
+        households: household?.households,
+        householdRole: household?.roleIn,
+        refreshHouseholds: household?.refresh,
         onBack: (_) {},
         textScaler: textScaler,
       );
@@ -10038,6 +10100,30 @@ void main() {
       endRead(shown);
       await settle(tester);
       expect(focus.hasPrimaryFocus, isTrue);
+    });
+
+    testWidgets("a household admin's refused remove brings the new role too "
+        '(#1256)', (tester) async {
+      final household = FakeHouseholdRole();
+      addTearDown(household.close);
+      final remote = answering(
+        removed: (_) =>
+            throw const EventWriteRefusedException('no', statusCode: 403),
+      );
+      await showRoster(
+        tester,
+        viewed(role: EventRole.participant, householdId: 'h-1'),
+        remote,
+        household: household,
+      );
+      await choose(tester, 'att-2', 'remove');
+      await tester.tap(find.byKey(EventDetailScreen.attendeeRemoveConfirmKey));
+      await animate(tester);
+      await animate(tester);
+
+      expect(remote.removes, hasLength(1));
+      expect(household.refreshes, 1);
+      expect(menuOf('att-2'), findsNothing);
     });
 
     testWidgets('Remove asks, then sends the remove', (tester) async {
