@@ -6,23 +6,27 @@ import 'package:ui_tokens/ui_tokens.dart';
 
 const ValueKey<String> _key = ValueKey('refresh');
 
-Widget _host({required bool refreshing, required VoidCallback onPressed}) =>
-    MaterialApp(
-      theme: BgeTheme.light(),
-      home: Scaffold(
-        appBar: AppBar(
-          actions: [
-            BgeRefreshButton(
-              label: 'Refresh',
-              inProgressLabel: 'Refreshing…',
-              refreshing: refreshing,
-              onPressed: onPressed,
-              buttonKey: _key,
-            ),
-          ],
+Widget _host({
+  required bool refreshing,
+  required VoidCallback onPressed,
+  FocusNode? focusNode,
+}) => MaterialApp(
+  theme: BgeTheme.light(),
+  home: Scaffold(
+    appBar: AppBar(
+      actions: [
+        BgeRefreshButton(
+          label: 'Refresh',
+          inProgressLabel: 'Refreshing…',
+          refreshing: refreshing,
+          onPressed: onPressed,
+          buttonKey: _key,
+          focusNode: focusNode,
         ),
-      ),
-    );
+      ],
+    ),
+  ),
+);
 
 FocusNode _focus(WidgetTester tester) =>
     tester.widget<IconButton>(find.byKey(_key)).focusNode!;
@@ -102,6 +106,26 @@ void main() {
 
     await tester.pumpWidget(_host(refreshing: false, onPressed: () {}));
     expect(FocusManager.instance.primaryFocus, same(node));
+    expect(_focus(tester), same(node));
+  });
+
+  testWidgets("takes a caller's focus node, and keeps focus on it while "
+      'refreshing (#1418)', (tester) async {
+    final node = FocusNode(debugLabel: 'the page refresh');
+    addTearDown(node.dispose);
+    await tester.pumpWidget(
+      _host(refreshing: false, onPressed: () {}, focusNode: node),
+    );
+    node.requestFocus();
+    await tester.pump();
+    expect(node.hasPrimaryFocus, isTrue);
+
+    await tester.pumpWidget(
+      _host(refreshing: true, onPressed: () {}, focusNode: node),
+    );
+    await tester.pump();
+
+    expect(node.hasPrimaryFocus, isTrue);
     expect(_focus(tester), same(node));
   });
 

@@ -25,6 +25,7 @@ class BgeRefreshButton extends StatelessWidget {
     required this.refreshing,
     required this.onPressed,
     this.buttonKey,
+    this.focusNode,
     super.key,
   });
 
@@ -44,6 +45,10 @@ class BgeRefreshButton extends StatelessWidget {
   /// `BgeRefreshBanner.retryKey` does the retry.
   final Key? buttonKey;
 
+  /// The button's focus node, where a page moves focus to it, or null for one
+  /// of its own. The caller that gives one disposes of it.
+  final FocusNode? focusNode;
+
   @override
   Widget build(BuildContext context) {
     final current = refreshing ? inProgressLabel : label;
@@ -52,6 +57,7 @@ class BgeRefreshButton extends StatelessWidget {
       inert: refreshing,
       label: current,
       onPressed: onPressed,
+      focusNode: focusNode,
       builder: (context, focusNode, onPressed) => IconButton(
         key: buttonKey,
         focusNode: focusNode,
