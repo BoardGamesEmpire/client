@@ -39,11 +39,11 @@ const _usernameControl = 'username';
 /// the account for this server.
 ///
 /// Linking asks BoardGameGeek about the name, which can take up to a minute. A
-/// note above the button says so before the press, since a busy button's label
-/// is one line. Meanwhile the field is read-only and every Unlink is disabled:
-/// one write is out at a time. Link and Unlink both write to the
-/// server, so offline each is disabled through [BgeOnlineOnly], and one note
-/// under the page says why once.
+/// note above the button says so before the press, so nobody starts a link
+/// without knowing how long it may take. Meanwhile the field is read-only and
+/// every Unlink is disabled: one write is out at a time. Link and Unlink both
+/// write to the server, so offline each is disabled through [BgeOnlineOnly],
+/// and one note under the page says why once.
 ///
 /// ## Outcomes
 ///
@@ -692,8 +692,8 @@ class _LinkForm extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               mainAxisSize: MainAxisSize.min,
               children: [
-                // Here before the press and through the link, so nothing
-                // moves, and in full: a busy button's label is one line.
+                // Here before the press and through the link, so the note
+                // itself moves nothing.
                 Text(l10n.linkedAccountsLinkWaitNote),
                 const BgeGap.sm(),
                 BgeOnlineOnly(

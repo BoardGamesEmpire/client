@@ -43,6 +43,8 @@
 /// `keepFocusShownAfterFrame` by `BgeFormActions`, the profile form, the name
 /// page and the settings groups, whose notices arrive above a focused Save
 /// (#741, #1478),
+/// `BgeBusyInView` by `BgeSubmitButton`, `BgeErrorState` and the API key
+/// forms' button, which grow as their busy label wraps (#1395),
 /// `nodeTakesFocus` by the hand-offs that pick among controls that may have
 /// gone, at 8 call sites in `lib/`, and `nodeIsBuilt` by those that ask only
 /// whether a control is still in its place, at 7, one of them in
@@ -198,6 +200,7 @@ export 'src/connectivity/bge_connectivity_scope.dart';
 export 'src/connectivity/bge_online_only.dart';
 export 'src/connectivity/bge_online_only_menu.dart';
 export 'src/connectivity/bge_online_only_popup_menu_item.dart';
+export 'src/focus/bge_busy_in_view.dart';
 export 'src/focus/bge_focus_handoff.dart';
 export 'src/focus/bge_focus_node_registry.dart';
 export 'src/focus/bge_focus_park.dart';

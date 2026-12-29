@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:ui/src/buttons/bge_progress_row.dart';
+import 'package:ui/src/focus/bge_busy_in_view.dart';
 import 'package:ui_tokens/ui_tokens.dart';
 
 /// The primary submit control, with its in-flight treatment built in
@@ -26,15 +27,21 @@ import 'package:ui_tokens/ui_tokens.dart';
 ///
 /// ## The overflow fix is structural
 ///
-/// The progress label is [Flexible] and ellipsizing. Without that, the row of
-/// spinner + gap + label overflows its button: measured at **56px over at
-/// 320dp**, and **298px over at `textScaler` 2.0** (#163). That combination —
-/// a small phone with the OS large-text setting on — is precisely the user the
-/// progress label exists to serve. Because the treatment now lives here, no
-/// call site can reintroduce it.
+/// The progress label is [Flexible]. Without that, the row of spinner + gap +
+/// label overflows its button: measured at **56px over at 320dp**, and
+/// **298px over at `textScaler` 2.0** (#163). That combination — a small phone
+/// with the OS large-text setting on — is precisely the user the progress
+/// label exists to serve. Because the treatment now lives here, no call site
+/// can reintroduce it.
 ///
-/// `SemanticsNode.label` carries the full string regardless of visual
-/// ellipsis, so nothing is lost to a screen reader.
+/// ## A label wraps, and is never cut
+///
+/// At rest or in flight, with an icon or without, a label that doesn't fit on
+/// one line takes more (#1395). So at large text the button can grow as it
+/// goes in flight, and move what is under it: "Creating account, please wait"
+/// takes three lines at 320dp and 2.0. An ellipsis would keep the button still
+/// by hiding the words the user turned the text up to read. A button that has
+/// keyboard focus is brought back into view as it grows ([BgeBusyInView]).
 ///
 /// ## Accessibility contract
 ///
@@ -88,14 +95,17 @@ class BgeSubmitButton extends StatelessWidget {
   Widget build(BuildContext context) {
     final effectiveLabel = submitting ? (progressLabel ?? label) : label;
 
-    final button = FilledButton(
-      onPressed: submitting ? null : onPressed,
-      child: submitting
-          ? Semantics(
-              liveRegion: true,
-              child: BgeProgressRow(label: effectiveLabel),
-            )
-          : _RestingChild(label: label, icon: icon),
+    final button = BgeBusyInView(
+      busy: submitting,
+      child: FilledButton(
+        onPressed: submitting ? null : onPressed,
+        child: submitting
+            ? Semantics(
+                liveRegion: true,
+                child: BgeProgressRow(label: effectiveLabel),
+              )
+            : _RestingChild(label: label, icon: icon),
+      ),
     );
 
     return expand ? SizedBox(width: double.infinity, child: button) : button;
@@ -121,8 +131,9 @@ class _RestingChild extends StatelessWidget {
         Icon(icon, size: BgeTokens.of(context).spaceMd),
         const BgeGap.sm(axis: Axis.horizontal),
         // Flexible for the same reason as the in-flight row: a long localized
-        // label at large text scale overflows a bounded button otherwise.
-        Flexible(child: Text(label, overflow: TextOverflow.ellipsis)),
+        // label at large text scale overflows a bounded button otherwise. It
+        // wraps, as that row's does (#1395).
+        Flexible(child: Text(label)),
       ],
     );
   }

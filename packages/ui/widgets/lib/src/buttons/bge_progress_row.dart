@@ -42,9 +42,10 @@ class BgeProgressRow extends StatelessWidget {
       // question from #165 in exactly one place, so the call sites can no
       // longer disagree about it.
       const BgeGap.sm(axis: Axis.horizontal),
-      // Flexible and ellipsizing, or the row overflows its button: 56px
-      // over at 320dp, 298px at 2.0 text scale (#163).
-      Flexible(child: Text(label, overflow: TextOverflow.ellipsis)),
+      // Flexible, or the row overflows its button: 56px over at 320dp, 298px
+      // at 2.0 text scale (#163). The label wraps where it doesn't fit, and
+      // is never cut (#1395).
+      Flexible(child: Text(label)),
     ],
   );
 }

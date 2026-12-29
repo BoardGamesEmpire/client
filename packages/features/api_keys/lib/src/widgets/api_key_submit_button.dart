@@ -65,29 +65,32 @@ class ApiKeySubmitButton extends StatelessWidget {
     // Merged into one node with the button's, by a `BgeOnlineOnly` above.
     return Semantics(
       liveRegion: busy,
-      child: BgeInertButton(
-        inert: busy,
-        label: label,
-        onPressed: onPressed,
-        builder: (context, focusNode, onPressed) {
-          onFocusNode?.call(focusNode);
-          return SizedBox(
-            width: double.infinity,
-            child: FilledButton(
-              key: buttonKey,
-              focusNode: focusNode,
-              onPressed: onPressed,
-              child: busy ? _Busy(label: label) : Text(label),
-            ),
-          );
-        },
+      child: BgeBusyInView(
+        busy: busy,
+        child: BgeInertButton(
+          inert: busy,
+          label: label,
+          onPressed: onPressed,
+          builder: (context, focusNode, onPressed) {
+            onFocusNode?.call(focusNode);
+            return SizedBox(
+              width: double.infinity,
+              child: FilledButton(
+                key: buttonKey,
+                focusNode: focusNode,
+                onPressed: onPressed,
+                child: busy ? _Busy(label: label) : Text(label),
+              ),
+            );
+          },
+        ),
       ),
     );
   }
 }
 
-/// The busy face: a spinner beside the label, which is cut short with an
-/// ellipsis before it overflows the button at a large text size.
+/// The busy face: a spinner beside the label, which wraps where it doesn't
+/// fit, and is never cut (#1395).
 class _Busy extends StatelessWidget {
   const _Busy({required this.label});
 
@@ -101,7 +104,7 @@ class _Busy extends StatelessWidget {
       // The button's own foreground: it is drawn enabled.
       const BgeSpinner(),
       const BgeGap.sm(axis: Axis.horizontal),
-      Flexible(child: Text(label, overflow: TextOverflow.ellipsis)),
+      Flexible(child: Text(label)),
     ],
   );
 }
