@@ -108,8 +108,9 @@ ButtonStyle _buttonStyle(BgeButtonFocusRingPlacement placement) => ButtonStyle(
 /// - **Field messages that wrap** — a field's helper and error take up to
 ///   six lines rather than Flutter's one ellipsized line, which cut even
 ///   short messages at 2.0 text on a narrow phone (#499).
-/// - **Dimensional tokens** — [BgeTokens.standard] and [BgeStatusColors] are
-///   installed as `ThemeExtension`s on every theme.
+/// - **Dimensional tokens** — the token set the theme is built from
+///   ([BgeTokens.standard] by default) and [BgeStatusColors] are installed as
+///   `ThemeExtension`s on every theme.
 /// - **Line colors** — [BgeLineColors], the separator and the row outline,
 ///   derived from each theme's own scheme and installed on every theme
 ///   (#659).
@@ -148,7 +149,13 @@ abstract final class BgeTheme {
   /// repropagate `Theme` to the whole subtree.
   static final BgeThemeSet storm = from(BgePalette.storm);
 
-  /// Builds the four themes for [palette].
+  /// Builds the four themes for [palette], sized by [tokens].
+  ///
+  /// **Retuning goes through here.** Every component theme below resolves its
+  /// sizes from [tokens] as it is built, and the same set is installed as the
+  /// extension widgets read. `copyWith(extensions:)` on a built theme moves
+  /// the extension but not the component themes, so a widget and the field or
+  /// dialog beside it would then disagree (#416).
   ///
   /// **Not cached.** Callers that rebuild frequently must hold the result
   /// rather than calling this in a `build` method — see [storm] for why theme
@@ -156,15 +163,29 @@ abstract final class BgeTheme {
   /// this entry point exists for the future customization feature, whose
   /// palette will arrive from persisted state that already has a natural home
   /// to hold the built themes.
-  static BgeThemeSet from(BgePalette palette) => BgeThemeSet._(
-    light: _build(palette.light, highContrast: false),
-    dark: _build(palette.dark, highContrast: false),
-    highContrastLight: _build(palette.highContrastLight, highContrast: true),
-    highContrastDark: _build(palette.highContrastDark, highContrast: true),
+  static BgeThemeSet from(
+    BgePalette palette, {
+    BgeTokens tokens = BgeTokens.standard,
+  }) => BgeThemeSet._(
+    light: _build(palette.light, tokens, highContrast: false),
+    dark: _build(palette.dark, tokens, highContrast: false),
+    highContrastLight: _build(
+      palette.highContrastLight,
+      tokens,
+      highContrast: true,
+    ),
+    highContrastDark: _build(
+      palette.highContrastDark,
+      tokens,
+      highContrast: true,
+    ),
   );
 
-  static ThemeData _build(ColorScheme scheme, {required bool highContrast}) {
-    const tokens = BgeTokens.standard;
+  static ThemeData _build(
+    ColorScheme scheme,
+    BgeTokens tokens, {
+    required bool highContrast,
+  }) {
     final segmentFocus = (
       selected: BgeSegmentFocus.selected(scheme),
       unselected: BgeSegmentFocus.unselected(scheme),
@@ -305,7 +326,7 @@ abstract final class BgeTheme {
   }
 }
 
-/// The four [ThemeData]s built from one [BgePalette].
+/// The four [ThemeData]s built from one [BgePalette] and one [BgeTokens].
 @immutable
 class BgeThemeSet {
   const BgeThemeSet._({

@@ -456,6 +456,50 @@ void main() {
       expect(themes.light.visualDensity, VisualDensity.standard);
       expect(themes.light.extension<BgeTokens>(), same(BgeTokens.standard));
     });
+
+    test('from() resolves every component theme from the tokens it is '
+        'given', () {
+      // A component theme that read `BgeTokens.standard` itself would keep
+      // the standard value here, while every widget reading the installed
+      // extension followed the new one (#416).
+      TestWidgetsFlutterBinding.ensureInitialized();
+      final strategy = FocusManager.instance.highlightStrategy;
+      addTearDown(() => FocusManager.instance.highlightStrategy = strategy);
+      // A chip draws its ring only while the highlight mode is the
+      // keyboard's.
+      FocusManager.instance.highlightStrategy =
+          FocusHighlightStrategy.alwaysTraditional;
+
+      final retuned = BgeTokens.standard.copyWith(
+        radiusSm: 5,
+        radiusMd: 20,
+        focusOutlineWidth: 3,
+        contentMaxWidth: 400,
+      );
+      final set = BgeTheme.from(BgePalette.storm, tokens: retuned);
+
+      for (final (name, theme) in [
+        ('light', set.light),
+        ('dark', set.dark),
+        ('highContrastLight', set.highContrastLight),
+        ('highContrastDark', set.highContrastDark),
+      ]) {
+        final fields = theme.inputDecorationTheme;
+        final border = fields.border! as OutlineInputBorder;
+        final focused = fields.focusedBorder! as OutlineInputBorder;
+        expect(border.borderRadius, BorderRadius.circular(5), reason: name);
+        expect(focused.borderRadius, BorderRadius.circular(5), reason: name);
+        expect(focused.borderSide.width, 3, reason: name);
+        expect(theme.dialogTheme.constraints!.maxWidth, 400, reason: name);
+        expect(theme.extension<BgeTokens>(), same(retuned), reason: name);
+        final chipSide = theme.chipTheme.side! as WidgetStateBorderSide;
+        expect(
+          chipSide.resolve(const {WidgetState.focused})!.width,
+          3,
+          reason: name,
+        );
+      }
+    });
   });
 
   group('BgeTheme dialogs (all four themes)', () {
