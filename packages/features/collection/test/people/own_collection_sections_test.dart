@@ -27,8 +27,10 @@ const _failedFirst = Hydration(
 const _partCopy =
     "Some of your collection may be missing. We couldn't load all of it.";
 
-/// A collection whose every listener gets a stream of its own, as the real
-/// repository hands them out, so that a retry's listen is seen.
+/// A collection whose every listener gets a stream of its own, so that a
+/// retry's listen is seen. The real repository's streams share one read, so
+/// that one section's retry reaches the others:
+/// `own_collection_retry_test.dart`.
 class _Repository implements GameCollectionRepository {
   final List<StreamController<List<GameCollectionListItem>>> watches = [];
 

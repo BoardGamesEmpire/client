@@ -302,7 +302,8 @@ class _OwnCollectionSectionState extends State<OwnCollectionSection>
 ///
 /// It draws nothing for none, heading included, as on another person's
 /// profile. So it does before the cache answers and after its read fails,
-/// which the collection section under it says.
+/// which the collection section under it says. Try again there brings this
+/// back too: both listen to one query, which Drift reads once for all.
 ///
 /// ## Keeping keyboard focus
 ///
