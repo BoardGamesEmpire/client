@@ -93,9 +93,12 @@ class _BgeBusyInViewState extends State<BgeBusyInView> {
     }
     final places = _places();
     // Focus asked for since then is the asker's to show, unless it was a park
-    // round the button, which holds the button's place.
+    // round the button, which holds the button's place. A park changes the
+    // nearest scope only, and stays that scope's focus when focus is then
+    // asked for outside it, so the scopes further out are compared either way.
     final parked = places.isNotEmpty && _around.contains(places.first);
-    if (!parked && !listEquals(places, atLayout)) return;
+    final skip = parked ? 1 : 0;
+    if (!listEquals(places.sublist(skip), atLayout.sublist(skip))) return;
     context.findRenderObject()?.showOnScreen();
   }
 

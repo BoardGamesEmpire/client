@@ -1672,6 +1672,47 @@ void main() {
       }
     }
 
+    for (final MapEntry(key: chip, value: make) in chips.entries) {
+      for (final selected in [false, if (selectable(chip)) true]) {
+        testWidgets('$chip, ${selected ? 'selected' : 'unselected'}, keeps '
+            "Material's side where the ring has no width", (tester) async {
+          // The ring's offset is in widths, so none would divide by zero, and
+          // the chip pads its content by that offset, which throws.
+          final themed = BgeTheme.from(
+            BgePalette.storm,
+            tokens: tokens.copyWith(focusOutlineWidth: 0),
+          ).light;
+
+          Future<BorderSide> focusedSide(ThemeData themeData) async {
+            await host(tester, [
+              make(selected: selected),
+            ], themeData: themeData);
+            await tester.pumpAndSettle();
+            Focus.of(tester.element(find.text('Entry'))).requestFocus();
+            await tester.sendKeyEvent(LogicalKeyboardKey.shiftLeft);
+            await tester.pumpAndSettle();
+            expect(
+              Focus.of(tester.element(find.text('Entry'))).hasPrimaryFocus,
+              isTrue,
+            );
+            expect(
+              FocusManager.instance.highlightMode,
+              FocusHighlightMode.traditional,
+            );
+            return sideOf(tester);
+          }
+
+          final side = await focusedSide(themed);
+          expect(
+            side,
+            await focusedSide(
+              themed.copyWith(chipTheme: const ChipThemeData()),
+            ),
+          );
+        });
+      }
+    }
+
     // The check #50's audit pinned, skipped until now: the filter chip's
     // focus measured 1.32 to 1.40 from its rest.
     for (final MapEntry(key: name, value: build) in themes.entries) {

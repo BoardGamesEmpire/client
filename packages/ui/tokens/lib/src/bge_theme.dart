@@ -553,7 +553,7 @@ class _ChipFocusSide extends WidgetStateBorderSide {
   /// The ring on a selected chip.
   final Color selected;
 
-  /// The ring's width.
+  /// The ring's width. None is no ring: the side is then Material's.
   final double ringWidth;
 
   /// Material's side on a flat chip with no state.
@@ -570,7 +570,9 @@ class _ChipFocusSide extends WidgetStateBorderSide {
 
   @override
   BorderSide? resolve(Set<WidgetState> states) {
-    if (BgeChipFocus.showsRing(states)) {
+    // A set of tokens may give the ring no width, which is no ring, and
+    // [_strokeAlign] is in widths.
+    if (ringWidth > 0 && BgeChipFocus.showsRing(states)) {
       return BorderSide(
         color: states.contains(WidgetState.selected) ? selected : unselected,
         width: ringWidth,

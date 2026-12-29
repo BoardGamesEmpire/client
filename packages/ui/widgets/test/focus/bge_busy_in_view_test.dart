@@ -123,6 +123,13 @@ void main() {
     'a submit in a park': ({required busy, required onPressed}) => BgeFocusPark(
       child: submit(busy: busy, onPressed: onPressed),
     ),
+    // The scope still has the park as its focus once focus is outside it.
+    'a submit in a park in a scope of its own':
+        ({required busy, required onPressed}) => FocusScope(
+          child: BgeFocusPark(
+            child: submit(busy: busy, onPressed: onPressed),
+          ),
+        ),
     'a form action': ({required busy, required onPressed}) => BgeFormActions(
       action: BgeOnlineOnly(
         enabled: !busy,
