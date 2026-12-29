@@ -23,6 +23,7 @@ import 'package:ui_tokens/ui_tokens.dart';
 
 import '../support/event_list_items.dart';
 import '../support/fake_event_remote.dart';
+import '../support/fake_household_role.dart';
 import '../support/held_through_read.dart';
 import '../support/kept_nominations.dart';
 
@@ -321,6 +322,7 @@ void main() {
   /// The event's screen, which [harness] puts on the app.
   Widget screen(
     Future<HouseholdRole?> Function(String householdId)? householdRole,
+    FakeHouseholdRole? household,
   ) => ValueListenableBuilder(
     valueListenable: location,
     builder: (context, date, _) => EventDetailScreen(
@@ -328,7 +330,9 @@ void main() {
       repository: repository,
       session: FakeSessionLease(),
       remote: remote,
-      householdRole: householdRole,
+      households: household?.households,
+      householdRole: householdRole ?? household?.roleIn,
+      refreshHouseholds: household?.refresh,
       date: date,
       onBack: (_) {},
       onOpenGame: (context, gameId) {
@@ -344,6 +348,7 @@ void main() {
     EventDetail detail, {
     ValueListenable<bool>? offline,
     Future<HouseholdRole?> Function(String householdId)? householdRole,
+    FakeHouseholdRole? household,
     bool shelled = false,
   }) {
     location = ValueNotifier(null);
@@ -393,10 +398,10 @@ void main() {
               key: shell,
               observers: [BgePopupCoverObserver()],
               onGenerateRoute: (_) => MaterialPageRoute<void>(
-                builder: (_) => screen(householdRole),
+                builder: (_) => screen(householdRole, household),
               ),
             )
-          : screen(householdRole),
+          : screen(householdRole, household),
     );
   }
 
@@ -423,6 +428,7 @@ void main() {
     WidgetTester tester, {
     EventDetail? detail,
     Future<HouseholdRole?> Function(String householdId)? householdRole,
+    FakeHouseholdRole? household,
     ValueListenable<bool>? offline,
     bool shelled = false,
   }) async {
@@ -431,6 +437,7 @@ void main() {
       harness(
         shown,
         householdRole: householdRole,
+        household: household,
         offline: offline,
         shelled: shelled,
       ),
@@ -2105,6 +2112,64 @@ void main() {
       await animate(tester);
 
       expect(remote.resolutions, [(eventId: 'e-1', nominationId: 'n-1')]);
+    });
+
+    testWidgets('a refused Close vote brings the new role too (#1256)', (
+      tester,
+    ) async {
+      final household = FakeHouseholdRole();
+      addTearDown(household.close);
+      nominationsAnswer = (_) => [_nomination('n-1')];
+      resolveAnswer = (_) =>
+          throw const EventWriteRefusedException('no', statusCode: 403);
+      await showGames(
+        tester,
+        detail: detailOf(
+          viewerGiven: false,
+          roster: [ada, bo, unnamed],
+          householdId: 'h-1',
+        ),
+        household: household,
+      );
+
+      await openQuickLook(tester, 'n-1');
+      await tester.tap(closeVoteIn);
+      await animate(tester);
+      await tester.tap(confirmDecision());
+      await animate(tester);
+
+      expect(remote.resolutions, hasLength(1));
+      expect(household.refreshes, 1);
+      // Gone from the quick look, which stays up.
+      expect(quickLook, findsOneWidget);
+      expect(closeVoteIn, findsNothing);
+    });
+
+    testWidgets('a refused Approve, which no household role grants, refreshes '
+        'nothing (#1256)', (tester) async {
+      final household = FakeHouseholdRole();
+      addTearDown(household.close);
+      nominationsAnswer = (_) => [catan()];
+      approveAnswer = (_) =>
+          throw const EventWriteRefusedException('no', statusCode: 403);
+      await showGames(
+        tester,
+        detail: detailOf(
+          viewer: host,
+          roster: [host, ada, bo, unnamed],
+          householdId: 'h-1',
+        ),
+        household: household,
+      );
+
+      await openQuickLook(tester, 'n-1');
+      await tester.tap(approveIn);
+      await animate(tester);
+      await tester.tap(confirmDecision());
+      await animate(tester);
+
+      expect(remote.approvals, hasLength(1));
+      expect(household.refreshes, 0);
     });
 
     testWidgets('a participant gets none', (tester) async {

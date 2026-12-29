@@ -25,6 +25,7 @@ import 'package:ui_tokens/ui_tokens.dart';
 import '../support/event_list_items.dart';
 import '../support/fake_event_invite_server.dart';
 import '../support/fake_event_remote.dart';
+import '../support/fake_household_role.dart';
 import '../support/held_through_read.dart';
 import '../support/holding_cache.dart';
 
@@ -277,6 +278,7 @@ void main() {
     EventRemoteDataSource? remote,
     Stream<List<Household>>? households,
     Future<HouseholdRole?> Function(String householdId)? householdRole,
+    Future<void> Function()? refreshHouseholds,
     void Function(BuildContext context)? onBack,
     void Function(BuildContext context)? onWhoAnswered,
     FakeEventInviteServer? invites,
@@ -339,6 +341,7 @@ void main() {
       remote: remote,
       households: households,
       householdRole: householdRole,
+      refreshHouseholds: refreshHouseholds,
       onBack: onBack,
       onWhoAnswered: onWhoAnswered,
       inviteRemote: invites,
@@ -371,6 +374,7 @@ void main() {
     EventRemoteDataSource? remote,
     Stream<List<Household>>? households,
     Future<HouseholdRole?> Function(String householdId)? householdRole,
+    Future<void> Function()? refreshHouseholds,
     void Function(BuildContext context)? onBack,
     void Function(BuildContext context)? onWhoAnswered,
     Future<void> Function(BuildContext context)? onEdit,
@@ -387,6 +391,7 @@ void main() {
         remote: remote,
         households: households,
         householdRole: householdRole,
+        refreshHouseholds: refreshHouseholds,
         onBack: onBack,
         onWhoAnswered: onWhoAnswered,
         onEdit: onEdit,
@@ -4423,6 +4428,7 @@ void main() {
       EventDetail detail, {
       EventRemoteDataSource? remote,
       Future<HouseholdRole?> Function(String householdId)? householdRole,
+      FakeHouseholdRole? household,
       TextScaler textScaler = TextScaler.noScaling,
       ValueListenable<bool>? offline,
     }) async {
@@ -4431,7 +4437,9 @@ void main() {
         tester,
         detail,
         remote: remote ?? answering(),
-        householdRole: householdRole,
+        households: household?.households,
+        householdRole: householdRole ?? household?.roleIn,
+        refreshHouseholds: household?.refresh,
         onBack: back,
         textScaler: textScaler,
         offline: offline,
@@ -5169,6 +5177,61 @@ void main() {
         expect(toneOf(tester), BgeBannerTone.warning);
       });
     }
+
+    /// A cancel of household `h-1`'s event, by its [household] admin who
+    /// doesn't attend, up to its dialog.
+    Future<void> askCancel(
+      WidgetTester tester,
+      FakeHouseholdRole household,
+      FakeEventRemote remote,
+    ) async {
+      addTearDown(household.close);
+      await showStatus(
+        tester,
+        viewed(EventStatus.scheduled, role: null, householdId: 'h-1'),
+        remote: remote,
+        household: household,
+      );
+      await choose(tester, EventDetailScreen.cancelKey);
+    }
+
+    testWidgets('a refused cancel brings the new role too (#1256)', (
+      tester,
+    ) async {
+      final household = FakeHouseholdRole();
+      final remote = answering(
+        written: (_) =>
+            throw const EventWriteRefusedException('no', statusCode: 403),
+      );
+      await askCancel(tester, household, remote);
+      await tester.tap(find.byKey(EventDetailScreen.cancelConfirmKey));
+      await animate(tester);
+      await animate(tester);
+
+      expect(remote.statusRequests, hasLength(1));
+      expect(household.refreshes, 1);
+      // The menu held Edit and Cancel, and nothing else.
+      expect(find.byKey(EventDetailScreen.moreActionsKey), findsNothing);
+      expect(inOutcome(_statusRefusedCopy), findsOneWidget);
+    });
+
+    testWidgets('a cancel dropped for a lost role refreshes nothing (#1256)', (
+      tester,
+    ) async {
+      final household = FakeHouseholdRole();
+      final remote = answering();
+      await askCancel(tester, household, remote);
+      // A sync brings the household as a member's while the dialog is open.
+      await household.refresh();
+      await settle(tester);
+      household.refreshes = 0;
+      await tester.tap(find.byKey(EventDetailScreen.cancelConfirmKey));
+      await animate(tester);
+
+      expect(remote.statusRequests, isEmpty);
+      expect(inOutcome(_statusRefusedCopy), findsOneWidget);
+      expect(household.refreshes, 0);
+    });
 
     group('each end has its copy and tone', () {
       final ends = [

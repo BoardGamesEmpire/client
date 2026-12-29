@@ -367,6 +367,7 @@ void main() {
     Stream<List<EventListItem>>? listCache,
     bool failedPass = false,
     EventRefresher? refresher,
+    HouseholdRefresher? householdRefresher,
     SessionRehydrator? rehydrator,
     SessionIdentityGuard? guard,
     bool withSessionScope = false,
@@ -481,6 +482,7 @@ void main() {
       eventRepository: withRepository ? repository : null,
       eventHydrationStatus: status,
       eventRefresher: refresher,
+      householdRefresher: householdRefresher,
       eventRemoteDataSource: remote,
       // A guard is asked about the scope's user, so it comes with one.
       userSessionScope:
@@ -1117,6 +1119,38 @@ void main() {
       expect(state, isA<EventDetailReady>());
       expect((state as EventDetailReady).actions, contains(EventAction.edit));
       expect(state.householdName, 'The Smiths');
+    });
+
+    testWidgets('a refused cancel runs the household refresh (#1256)', (
+      tester,
+    ) async {
+      var passes = 0;
+      final remote = _MockEventRemote();
+      when(() => remote.fetchEvent(any()))
+          .thenAnswer((_) async => _detail('e-0').snapshot);
+      when(
+        () => remote.cancelEvent(any(), reason: any(named: 'reason')),
+      ).thenThrow(const EventWriteRefusedException('no', statusCode: 403));
+      await pumpHome(
+        tester,
+        remote: remote,
+        withHouseholds: true,
+        householdRole: HouseholdRole.householdAdmin,
+        householdRefresher: HouseholdRefresher(() async => passes++),
+      );
+      await openTheOverview(tester);
+      await openRow(tester, 'e-0');
+
+      await tester.tap(find.byKey(EventDetailScreen.moreActionsKey));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(EventDetailScreen.cancelKey));
+      await tester.pump();
+      await tester.pumpAndSettle();
+      expect(passes, 0);
+      await tester.tap(find.byKey(EventDetailScreen.cancelConfirmKey));
+      await tester.pumpAndSettle();
+
+      expect(passes, 1);
     });
 
     testWidgets('a plain household member is offered nothing', (tester) async {

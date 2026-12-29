@@ -24,6 +24,7 @@ import 'package:ui_tokens/ui_tokens.dart';
 
 import '../support/event_list_items.dart';
 import '../support/fake_event_remote.dart';
+import '../support/fake_household_role.dart';
 import '../support/held_through_read.dart';
 import '../support/holding_cache.dart';
 import '../support/kept_nominations.dart';
@@ -364,6 +365,7 @@ void main() {
     bool guarded = false,
     ThemeData? theme,
     Future<HouseholdRole?> Function(String householdId)? householdRole,
+    FakeHouseholdRole? household,
   }) {
     remote = FakeEventRemote.detail(
       (_) => heldRead?.future ?? detail.snapshot,
@@ -411,7 +413,9 @@ void main() {
         session: FakeSessionLease(),
         remote: remote,
         confirmSession: guarded ? confirmSession : null,
-        householdRole: householdRole,
+        households: household?.households,
+        householdRole: householdRole ?? household?.roleIn,
+        refreshHouseholds: household?.refresh,
         onBack: (_) {},
         onOfferGames: offers ? recordOffer : null,
         onOpenGame: (context, gameId) {
@@ -447,6 +451,7 @@ void main() {
     bool offers = true,
     bool guarded = false,
     Future<HouseholdRole?> Function(String householdId)? householdRole,
+    FakeHouseholdRole? household,
   }) async {
     offerArgs.clear();
     sessionAnswers.clear();
@@ -458,6 +463,7 @@ void main() {
         offers: offers,
         guarded: guarded,
         householdRole: householdRole,
+        household: household,
       ),
     );
     cache.add(shown);
@@ -503,6 +509,7 @@ void main() {
     bool offers = true,
     bool guarded = false,
     Future<HouseholdRole?> Function(String householdId)? householdRole,
+    FakeHouseholdRole? household,
   }) async {
     await show(
       tester,
@@ -511,6 +518,7 @@ void main() {
       offers: offers,
       guarded: guarded,
       householdRole: householdRole,
+      household: household,
     );
     await chooseGames(tester);
   }
@@ -4546,6 +4554,79 @@ void main() {
       );
     });
 
+    testWidgets("a refused Take back of someone's game brings the new role "
+        'too (#1256)', (tester) async {
+      final household = FakeHouseholdRole();
+      addTearDown(household.close);
+      served = [azul, root];
+      await showGames(
+        tester,
+        detail: detailOf(
+          attending: false,
+          roster: [ada, bo],
+          householdId: 'h-1',
+        ),
+        household: household,
+      );
+      takeBackAnswer = (_) =>
+          throw const EventWriteRefusedException('no', statusCode: 403);
+
+      await press(tester, takeBack(root.id));
+      await animate(tester);
+      await tester.tap(confirmTakeBack());
+      await animate(tester);
+
+      expect(remote.takeBacks, hasLength(1));
+      expect(household.refreshes, 1);
+      expect(takeBack(root.id), findsNothing);
+      expect(takeBack(azul.id), findsNothing);
+    });
+
+    testWidgets('a refused removal from the lineup brings the new role too '
+        '(#1256)', (tester) async {
+      final household = FakeHouseholdRole();
+      addTearDown(household.close);
+      served = [azul];
+      lineupAnswer = (_) => [
+        LineupGame(
+          id: 'l-1',
+          platformGameId: azul.platformGameId,
+          gameId: azul.gameId,
+          title: 'Azul',
+          platformName: 'Tabletop',
+          role: ScheduledGameRole.primary,
+          sortOrder: 0,
+          suppliedById: azul.id,
+          supplierAttendeeId: azul.attendeeId,
+        ),
+      ];
+      lineupRemoveAnswer = (_) =>
+          throw const EventWriteRefusedException('no', statusCode: 403);
+      await showGames(
+        tester,
+        detail: detailOf(
+          attending: false,
+          roster: [ada, bo],
+          householdId: 'h-1',
+        ),
+        household: household,
+      );
+      await chooseSection(tester, EventGamesSection.lineup);
+      final remove = find.byKey(
+        EventDetailScreen.lineupRemoveKey('l-1'),
+        skipOffstage: false,
+      );
+
+      await press(tester, remove);
+      await animate(tester);
+      await tester.tap(find.byKey(EventDetailScreen.lineupRemoveConfirmKey));
+      await animate(tester);
+
+      expect(remote.lineupRemovals, hasLength(1));
+      expect(household.refreshes, 1);
+      expect(remove, findsNothing);
+    });
+
     testWidgets('sends nothing if the viewer may no longer take it back once '
         'the dialog closes, and the footer says so', (tester) async {
       await showGames(tester, detail: detailOf(viewer: moderator));
@@ -5549,6 +5630,30 @@ void main() {
           'choosing.',
         );
       });
+    });
+
+    testWidgets('a refused offer brings the new role too (#1256)', (
+      tester,
+    ) async {
+      final household = FakeHouseholdRole();
+      addTearDown(household.close);
+      pageAnswer = (_) async => picks;
+      offerAnswer = (_) =>
+          throw const EventWriteRefusedException('no', statusCode: 403);
+      // A spectator may not offer: only the household's role lets them.
+      final spectator = _row('att-me', name: 'Me', role: EventRole.spectator);
+      await showGames(
+        tester,
+        detail: detailOf(viewer: spectator, householdId: 'h-1'),
+        household: household,
+      );
+
+      await offer(tester);
+
+      expect(remote.offerBatches, hasLength(1));
+      expect(household.refreshes, 1);
+      expect(offerGames(), findsNothing);
+      expectOutcome("You can't offer games to this event any more.");
     });
 
     testWidgets('the stale banner keeps its place after the progress line', (
@@ -8802,6 +8907,36 @@ void main() {
       await animate(tester);
 
       expect(remote.directAdds.single.suppliedById, azul.id);
+    });
+
+    testWidgets('a refused add to the lineup brings the new role too (#1256)', (
+      tester,
+    ) async {
+      final household = FakeHouseholdRole();
+      addTearDown(household.close);
+      served = [azul];
+      lineupAnswer = (_) => const [];
+      directAddAnswer = (_) =>
+          throw const EventWriteRefusedException('no', statusCode: 403);
+      // A participant may not add: only the household's role lets them.
+      await showGames(
+        tester,
+        detail: detailOf(
+          householdId: 'h-1',
+          policy: policyOf(GameAdditionMode.hostOnly),
+        ),
+        household: household,
+      );
+
+      await press(tester, addOn(azul.id));
+      await animate(tester);
+      await press(tester, confirm);
+      await animate(tester);
+
+      expect(remote.directAdds, hasLength(1));
+      expect(household.refreshes, 1);
+      expect(addOn(azul.id), findsNothing);
+      expect(lineupOutcome(), findsOneWidget);
     });
 
     testWidgets('a participant under HostOnly sees no main action and keeps '

@@ -22,6 +22,7 @@ import 'package:ui_tokens/ui_tokens.dart';
 import '../support/event_list_items.dart';
 import '../support/fake_event_invite_server.dart';
 import '../support/fake_event_remote.dart';
+import '../support/fake_household_role.dart';
 
 class _MockEventRepository extends Mock implements EventRepository {}
 
@@ -211,6 +212,7 @@ void main() {
     String? viewerUserId = 'user-me',
     String? Function()? viewer,
     Future<HouseholdRole?> Function(String householdId)? householdRole,
+    FakeHouseholdRole? household,
     _OpenInvite? onInvite,
     ThemeData? theme,
     ValueListenable<bool>? offline,
@@ -250,7 +252,9 @@ void main() {
       // [viewerUserId] from the start, or nobody to ask.
       viewerUserId:
           viewer ?? (viewerUserId == null ? null : () => viewerUserId),
-      householdRole: householdRole,
+      households: household?.households,
+      householdRole: householdRole ?? household?.roleIn,
+      refreshHouseholds: household?.refresh,
       onBack: (_) {},
       onInvite: onInvite,
       now: () => now,
@@ -284,6 +288,7 @@ void main() {
     String? viewerUserId = 'user-me',
     String? Function()? viewer,
     Future<HouseholdRole?> Function(String householdId)? householdRole,
+    FakeHouseholdRole? household,
     _OpenInvite? onInvite,
     ValueListenable<bool>? offline,
     Future<bool> Function()? confirmSession,
@@ -299,6 +304,7 @@ void main() {
         viewerUserId: viewerUserId,
         viewer: viewer,
         householdRole: householdRole,
+        household: household,
         onInvite: onInvite,
         offline: offline,
       ),
@@ -1606,6 +1612,126 @@ void main() {
         inOutcome("You can't revoke this invite any more."),
         findsOneWidget,
       );
+    });
+
+    group('a household role that changed on another device (#1256)', () {
+      /// Event `e-1` of household `h-1`, to somebody not on its roster.
+      EventDetail household() => _viewed(role: null, householdId: 'h-1');
+
+      final menu = find.byKey(EventDetailScreen.moreActionsKey);
+
+      FakeHouseholdRole role({
+        HouseholdRole served = HouseholdRole.householdMember,
+      }) {
+        final role = FakeHouseholdRole(served: served);
+        addTearDown(role.close);
+        return role;
+      }
+
+      /// Revokes Ada's invite, which the server refuses, as it does the
+      /// read of the list that follows.
+      Future<void> revokeRefused(WidgetTester tester) async {
+        server
+          ..onRevoke = ((_) async => throw inviteRefused(403))
+          ..onFetch = (_, _, _) async => throw inviteRefused(403);
+        await press(tester, revokeOf('theirs'));
+        await tester.tap(find.byKey(EventDetailScreen.inviteRevokeConfirmKey));
+        await animate(tester);
+        await animate(tester);
+      }
+
+      testWidgets('a household admin demoted elsewhere loses the invites once '
+          'the list is refused (#1256)', (tester) async {
+        server.listing(both());
+        final admin = role();
+        await show(tester, household(), household: admin);
+        expect(section(), findsOneWidget);
+        expect(menu, findsOneWidget);
+
+        await revokeRefused(tester);
+
+        expect(admin.refreshes, 1);
+        expect(section(), findsNothing);
+        // Nor Edit or Cancel, which the menu held.
+        expect(menu, findsNothing);
+      });
+
+      testWidgets('a refused invite brings the new role too (#1256)', (
+        tester,
+      ) async {
+        server
+          ..listing(both())
+          ..onSend = (_, _) async => throw inviteRefused(403);
+        final admin = role();
+        await show(
+          tester,
+          household(),
+          household: admin,
+          onInvite: (_, _) async => _cy(),
+        );
+
+        await press(tester, invite());
+        await animate(tester);
+
+        expect(admin.refreshes, 1);
+        expect(invite(), findsNothing);
+        expect(section(), findsNothing);
+        expect(inOutcome(_refusedCopy), findsOneWidget);
+      });
+
+      testWidgets('an invite answered 404 refreshes nothing (#1256)', (
+        tester,
+      ) async {
+        server.onSend = (_, _) async => throw inviteRefused(404);
+        final remote = reading();
+        final admin = role();
+        await show(
+          tester,
+          household(),
+          remote: remote,
+          household: admin,
+          onInvite: (_, _) async => _cy(),
+        );
+        final eventReads = remote.detailRequests.length;
+
+        await press(tester, invite());
+        await animate(tester);
+
+        expect(admin.refreshes, 0);
+        expect(remote.detailRequests, hasLength(eventReads + 1));
+      });
+
+      testWidgets('a refusal that leaves the role as it was refreshes once, '
+          'and keeps the section (#1256)', (tester) async {
+        server.listing(both());
+        final admin = role(served: HouseholdRole.householdAdmin);
+        await show(tester, household(), household: admin);
+
+        await revokeRefused(tester);
+        await animate(tester);
+
+        expect(admin.refreshes, 1);
+        expect(section(), findsOneWidget);
+        expect(find.byKey(EventDetailScreen.invitesRetryKey), findsOneWidget);
+      });
+
+      testWidgets('a refusal on an event with no household refreshes nothing '
+          '(#1256)', (tester) async {
+        server.onSend = (_, _) async => throw inviteRefused(403);
+        final admin = role();
+        await show(
+          tester,
+          _viewed(),
+          household: admin,
+          onInvite: (_, _) async => _cy(),
+        );
+
+        await press(tester, invite());
+        await animate(tester);
+
+        expect(inOutcome(_refusedCopy), findsOneWidget);
+        expect(admin.refreshes, 0);
+      });
     });
 
     testWidgets('a co-host demoted elsewhere loses the section: the revoke '

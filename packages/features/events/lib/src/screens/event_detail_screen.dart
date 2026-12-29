@@ -599,6 +599,7 @@ class EventDetailScreen extends StatefulWidget {
     this.confirmSession,
     this.households,
     this.householdRole,
+    this.refreshHouseholds,
     this.onBack,
     this.onWhoAnswered,
     this.onOpenChat,
@@ -1279,6 +1280,12 @@ class EventDetailScreen extends StatefulWidget {
   /// without attending. Null gives household roles no say.
   final Future<HouseholdRole?> Function(String householdId)? householdRole;
 
+  /// Reads the user's households from the server again (#1256). Run where the
+  /// server refuses, with a 403, something a household role grants on the
+  /// event of a household: the role may have changed on another device, and
+  /// the event's own read doesn't carry it. Null reads nothing.
+  final Future<void> Function()? refreshHouseholds;
+
   /// Returns to the events, with this screen's context: from the not-found
   /// state, as that surface's primary action, and after a delete (#501), but
   /// not after one that lands once the user has left the screen (#464). The
@@ -1633,6 +1640,7 @@ class _EventDetailBlocsState extends State<_EventDetailBlocs> {
           invites: party,
           viewerUserId: screen.viewerUserId,
           confirmSession: screen.confirmSession,
+          refreshHouseholds: screen.refreshHouseholds,
           child: _ReceivedInviteHost(
             bloc: received,
             onBack: screen.onBack!,
@@ -1657,6 +1665,7 @@ class _EventDetailBlocsState extends State<_EventDetailBlocs> {
       now: screen.now ?? DateTime.now,
       hasActions: provided != null,
       hasInvites: invites != null,
+      refreshHouseholds: screen.refreshHouseholds,
       say: _messenger.say,
       // Read once, here, where it enters the screen.
       screenTab: EventScreenTab.parse(screen.tab),
@@ -1740,10 +1749,12 @@ typedef _InvitesFor = ({String eventId, bool listable, String? viewer});
 /// A read of the list refused with 403 reads the event again: the viewer
 /// may no longer list the invites, as after a demotion on another device,
 /// and the event as read still says they may, so a retry would only be
-/// refused again. The read brings the role, and a lost one swaps in a bloc
-/// that lists nothing, which takes the section away. Heard on the way in
-/// only, so a server whose event still says they may can't start a loop of
-/// reads. Heard from the bloc's stream as it is made, not by a listener
+/// refused again. The read brings a changed role on the event. One in the
+/// event's household isn't in it, so the households are read again beside it
+/// ([_rereadHouseholds], #1256). Either way a lost role swaps in a bloc that
+/// lists nothing, which takes the section away. Heard on the way in only, so
+/// a server whose event still says they may can't start a loop of reads.
+/// Heard from the bloc's stream as it is made, not by a listener
 /// under the host: a bloc made in a swap can be refused before the frame
 /// that would subscribe one.
 ///
@@ -1768,6 +1779,7 @@ class _EventInvitesHost extends StatefulWidget {
     required this.invites,
     required this.viewerUserId,
     required this.confirmSession,
+    required this.refreshHouseholds,
     required this.child,
   });
 
@@ -1781,6 +1793,9 @@ class _EventInvitesHost extends StatefulWidget {
 
   /// [EventDetailScreen.confirmSession], asked before each invite write.
   final Future<bool> Function()? confirmSession;
+
+  /// [EventDetailScreen.refreshHouseholds].
+  final Future<void> Function()? refreshHouseholds;
   final Widget child;
 
   @override
@@ -1878,6 +1893,7 @@ class _EventInvitesHostState extends State<_EventInvitesHost>
         final now = state is EventInvitesFailed && state.forbidden;
         if (now && !forbidden && mounted && identical(bloc, _bloc)) {
           unawaited(_rereadEvent(context));
+          _rereadHouseholds(context, widget.refreshHouseholds);
         }
         forbidden = now;
       });
@@ -2379,6 +2395,7 @@ class _EventDetailView extends StatelessWidget {
     required this.hasInvites,
     required this.say,
     required this.screenTab,
+    this.refreshHouseholds,
     this.onBack,
     this.onWhoAnswered,
     this.onOpenChat,
@@ -2430,6 +2447,9 @@ class _EventDetailView extends StatelessWidget {
   /// Whether an [EventInvitesBloc] and its [_EventInvitesHost] are above
   /// (#1119): only with [hasActions], and with both invite clients.
   final bool hasInvites;
+
+  /// [EventDetailScreen.refreshHouseholds].
+  final Future<void> Function()? refreshHouseholds;
 
   /// Says a message in a snackbar, through the screen's lease (#694).
   final void Function(String? message) say;
@@ -2532,7 +2552,8 @@ class _EventDetailView extends StatelessWidget {
   /// that puts a game in it, answer a pool read, a nominations read or a
   /// lineup read that finds the event gone, and read the event after an
   /// invite the server refused with a 403, as when members' invites are
-  /// off, or with a 404.
+  /// off, or with a 404. A 403 to anything a household role grants reads the
+  /// households again too (#1256).
   Widget _listeners(BuildContext context, Widget page) {
     return MultiBlocListener(
       listeners: [
@@ -2546,7 +2567,13 @@ class _EventDetailView extends StatelessWidget {
             listenWhen: (previous, current) =>
                 current.outcome != previous.outcome &&
                 _sendRereadsEvent(current.outcome),
-            listener: (context, _) => unawaited(_rereadEvent(context)),
+            listener: (context, state) {
+              unawaited(_rereadEvent(context));
+              // Not a 404, which says nothing of the viewer's role.
+              if (_sendForbidden(state.outcome)) {
+                _rereadHouseholds(context, refreshHouseholds);
+              }
+            },
           ),
         BlocListener<EventActionsBloc, EventActionsState>(
           // Only a request's end emits an outcome, and a dismissal clears it.
@@ -2600,6 +2627,13 @@ class _EventDetailView extends StatelessWidget {
               _poolChanged(current.outcome),
           listener: _readNominationsAfterPoolWrite,
         ),
+        BlocListener<EventGamesBloc, EventGamesState>(
+          listenWhen: (previous, current) =>
+              current.outcome != previous.outcome &&
+              _refusedHouseholdWrite(current.outcome),
+          listener: (context, _) =>
+              _rereadHouseholds(context, refreshHouseholds),
+        ),
         BlocListener<EventNominationsBloc, EventNominationsState>(
           // As the pool's: on the way into gone only, and the read after the
           // event's re-read ends a 404 again as failed, so no loop (#517).
@@ -2615,6 +2649,13 @@ class _EventDetailView extends StatelessWidget {
               current.outcome != previous.outcome &&
               _joinsLineup(current.outcome),
           listener: _readLineupAfterNominationWrite,
+        ),
+        BlocListener<EventNominationsBloc, EventNominationsState>(
+          listenWhen: (previous, current) =>
+              current.outcome != previous.outcome &&
+              _refusedHouseholdWrite(current.outcome),
+          listener: (context, _) =>
+              _rereadHouseholds(context, refreshHouseholds),
         ),
         BlocListener<EventNominationsBloc, EventNominationsState>(
           // The pool read (#905): a nominations write that changes what a
@@ -2642,6 +2683,13 @@ class _EventDetailView extends StatelessWidget {
               current.outcome != previous.outcome &&
               _staleDetail(current.outcome),
           listener: (context, _) => unawaited(_rereadEvent(context)),
+        ),
+        BlocListener<EventLineupBloc, EventLineupState>(
+          listenWhen: (previous, current) =>
+              current.outcome != previous.outcome &&
+              _refusedHouseholdWrite(current.outcome),
+          listener: (context, _) =>
+              _rereadHouseholds(context, refreshHouseholds),
         ),
         BlocListener<EventLineupBloc, EventLineupState>(
           // As the nominations': on the way into gone only, and the read
@@ -2682,6 +2730,11 @@ class _EventDetailView extends StatelessWidget {
       return;
     }
     if (outcome.rereads) _retry(context);
+    // A write the screen dropped for a role it knew was lost reads nothing:
+    // its result is changed, and no server refused it.
+    if (outcome.result == EventActionResult.refused) {
+      _rereadHouseholds(context, refreshHouseholds);
+    }
   }
 }
 
@@ -3337,6 +3390,37 @@ bool _changesPoolRow(Object? outcome) => switch (outcome) {
     true,
   _ => false,
 };
+
+/// Whether [outcome] ends a Games tab write that the server refused with a
+/// 403, and that a role in the event's household can grant (#1256): an offer,
+/// a take back, a vote's close, or a game added to the lineup or taken out.
+/// Not a nominate, a vote, a withdrawal, an approval or a rejection, which no
+/// household role grants.
+bool _refusedHouseholdWrite(Object? outcome) => switch (outcome) {
+  EventOfferOutcome(result: EventOfferResult.refused) ||
+  EventTakeBackOutcome(result: EventTakeBackResult.refused) ||
+  ResolveOutcome(result: ResolveResult.refused) ||
+  LineupAddOutcome(result: LineupAddResult.refused) ||
+  LineupRemoveOutcome(result: LineupRemoveResult.refused) => true,
+  _ => false,
+};
+
+/// Runs [refresh], the screen's [EventDetailScreen.refreshHouseholds], after a
+/// 403 to something a household role grants (#1256): the event's own read
+/// doesn't carry that role, so only the households' read can bring a changed
+/// one. Not for an event of no household.
+void _rereadHouseholds(
+  BuildContext context,
+  Future<void> Function()? refresh,
+) {
+  final state = context.read<EventDetailBloc>().state;
+  if (refresh == null ||
+      state is! EventDetailReady ||
+      state.detail.snapshot.event.householdId == null) {
+    return;
+  }
+  unawaited(refresh());
+}
 
 /// Whether [outcome] ends a lineup write whose answer shows the event's
 /// cached detail to be out of date (#519, #520): an add that found something
@@ -5145,6 +5229,15 @@ bool _sendRereadsEvent(EventInviteOutcome? outcome) {
     return false;
   }
   return error.statusCode == 403 || error.statusCode == 404;
+}
+
+/// Whether [outcome] is a send the server refused with a 403 (#1256). One the
+/// screen dropped holds no error, since nothing reached the server.
+bool _sendForbidden(EventInviteOutcome? outcome) {
+  final error = outcome?.error;
+  return outcome?.write == EventInviteWrite.send &&
+      error is InviteRefusedException &&
+      error.statusCode == 403;
 }
 
 /// Row [id] of the roster [state] shows, where its menu would still offer
