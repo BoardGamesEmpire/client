@@ -29,10 +29,11 @@ void main() {
     test('the template defines the keys the a11y surface depends on', () {
       // The submit swaps its label rather than dropping it, the row menu is
       // named for its row, and a busy row's spinner has a label. On the detail
-      // screen the refresh control is named, the spinner and the capability
-      // write's bar have labels, and the interview button swaps its label. In
-      // the language worklist each menu is named for its row, what is loading
-      // and what failed are each announced, and Show more swaps its label.
+      // screen the refresh control is named and swaps its name while it reads,
+      // the spinner and the capability write's bar have labels, and the
+      // interview button swaps its label. In the language worklist each menu
+      // is named for its row, what is loading and what failed are each
+      // announced, and Show more swaps its label.
       expect(
         report.templateKeys,
         containsAll(<String>[
@@ -42,12 +43,14 @@ void main() {
           'dataGatewayRowActions',
           'dataGatewayBusy',
           'dataGatewayDetailRefresh',
+          'dataGatewayDetailRefreshing',
           'dataGatewayDetailLoading',
           'dataGatewayCapabilitySaving',
           'dataGatewayInterviewAgain',
           'dataGatewayInterviewing',
           'dataGatewayLanguageLinkActions',
           'dataGatewayWorklistLoading',
+          'dataGatewayWorklistRefreshing',
           'dataGatewayWorklistFailed',
           'dataGatewayWorklistMoreLoading',
           'dataGatewayWorklistMoreFailed',

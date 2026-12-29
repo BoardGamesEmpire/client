@@ -77,7 +77,8 @@ import 'package:ui_tokens/ui_tokens.dart';
 /// A row's words read as one node, and its menu is a button of its own, named
 /// for the row by its value and how that is spelled, since a value can be
 /// listed once per format. What is loading, what failed and an empty list are
-/// each a live region, so assistive tech says them as they appear. A next page
+/// each a live region, so assistive tech says them as they appear. So is the
+/// bar over the rows while a refresh reads them again (#1418). A next page
 /// loading is the exception: it is in the name of Show more, which has focus,
 /// and not a live region (#874). A status is an icon and words, never color
 /// alone.
@@ -387,6 +388,7 @@ class _LanguageLinkWorklistState extends State<LanguageLinkWorklist> {
                 selected: state.filter,
                 // Under a refused read another filter would be refused too.
                 chips: state is LanguageLinkListDenied ? null : _chips,
+                refreshing: state is LanguageLinkListReady && state.refreshing,
               ),
             ),
             ...switch (state) {
@@ -455,13 +457,19 @@ final class _ActedOn {
   FocusNode? focusAt;
 }
 
-/// The section's heading and its filters. [chips] holds a node for each filter,
-/// and null leaves the filters out.
+/// The section's heading, its filters, and the bar that shows while a refresh
+/// reads the rows below again. [chips] holds a node for each filter, and null
+/// leaves the filters out.
 class _Head extends StatelessWidget {
-  const _Head({required this.selected, required this.chips});
+  const _Head({
+    required this.selected,
+    required this.chips,
+    required this.refreshing,
+  });
 
   final LanguageLinkFilter selected;
   final Map<LanguageLinkFilter, FocusNode>? chips;
+  final bool refreshing;
 
   @override
   Widget build(BuildContext context) {
@@ -493,6 +501,10 @@ class _Head extends StatelessWidget {
                     ),
                   ),
               ],
+            ),
+            BgeSavingBar(
+              saving: refreshing,
+              label: l10n.dataGatewayWorklistRefreshing,
             ),
           ],
         ],

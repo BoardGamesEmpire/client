@@ -22,7 +22,8 @@ import 'package:observability/observability.dart';
 /// an action is settled here:
 ///
 /// - The interview button during its own interview is a double press, and is
-///   dropped. So is a switch, which the screen stops taking presses by then.
+///   dropped. So is a switch. The screen sends neither by then: the button is
+///   inert (#1418), and the switches are disabled.
 /// - A switch during a write waits for that write, as the last press of that
 ///   switch. It goes out built from the row that write answers with, and if the
 ///   row already says so, nothing is sent. So a double press writes once, and a
@@ -60,6 +61,13 @@ import 'package:observability/observability.dart';
 /// A read over a row on screen keeps showing it instead of going back to the
 /// spinner. One that fails with no action running takes the row down, and the
 /// last outcome shows again once a read brings the row back.
+///
+/// The states say `refreshing` only for a refresh the user asked for (#1418),
+/// not for a read the page starts itself, as on coming back to it. It lasts
+/// from the press until a read is accepted, whatever that read answered and
+/// whoever asked for it. A dropped read doesn't end it, since one more always
+/// follows: pressed during an interview, it can last a minute. An action that
+/// finds the DataGateway gone ends it too, because no read follows that.
 ///
 /// ## An action that ends with no word on the row
 ///
@@ -177,6 +185,10 @@ class DataGatewayDetailBloc
   /// goes out when it ends.
   bool _readAgain = false;
 
+  /// A refresh the user asked for has had no accepted read yet: see Reads and
+  /// actions overlap in the class doc.
+  bool _refreshing = false;
+
   /// The last action ended with no word on the row, and no read has brought
   /// the row since. Nothing more is sent until one has.
   bool _rowInDoubt = false;
@@ -197,10 +209,16 @@ class DataGatewayDetailBloc
   ) async {
     final read = ++_readSequence;
     final sentUnder = _access?.current;
-    if (_row == null) emit(const DataGatewayDetailLoading());
+    if (event.refresh) _refreshing = true;
+    if (_row == null) {
+      emit(DataGatewayDetailLoading(refreshing: _refreshing));
+    } else if (event.refresh) {
+      _emitReady(emit);
+    }
     try {
       final row = await _remote.fetchOne(_id);
       if (_drops(read)) return;
+      _refreshing = false;
       _row = row;
       _rowInDoubt = false;
       _emitReady(emit);
@@ -209,6 +227,7 @@ class DataGatewayDetailBloc
     } on DataGatewayForbiddenException {
       unawaited(_access?.refresh());
       if (_drops(read)) return;
+      _refreshing = false;
       _row = null;
       emit(const DataGatewayDetailDenied());
       // See Access in the class doc.
@@ -217,6 +236,7 @@ class DataGatewayDetailBloc
       }
     } on DataGatewayNotFoundException {
       if (_drops(read)) return;
+      _refreshing = false;
       _row = null;
       emit(const DataGatewayDetailGone());
     } on Object catch (error, stackTrace) {
@@ -226,6 +246,7 @@ class DataGatewayDetailBloc
         error: error,
         stackTrace: stackTrace,
       );
+      _refreshing = false;
       _row = null;
       emit(const DataGatewayDetailFailed());
     } finally {
@@ -318,6 +339,7 @@ class DataGatewayDetailBloc
     _readAgain = false;
 
     if (end.gone) {
+      _refreshing = false;
       _row = null;
       _outcome = null;
       _failure = null;
@@ -455,6 +477,7 @@ class DataGatewayDetailBloc
         interviewWaiting: _interviewWaiting,
         outcome: _outcome,
         failure: _failure,
+        refreshing: _refreshing,
       ),
     );
   }

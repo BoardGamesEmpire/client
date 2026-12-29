@@ -1424,6 +1424,147 @@ void main() {
     );
   });
 
+  group('a refresh the user asked for (#1418)', () {
+    const refresh = DataGatewayDetailLoadRequested(refresh: true);
+    final renamed = row.copyWith(name: 'BGG renamed');
+
+    /// Whether the state on screen says a refresh is running.
+    bool refreshing(DataGatewayDetailBloc bloc) => switch (bloc.state) {
+      DataGatewayDetailLoading(:final refreshing) ||
+      DataGatewayDetailReady(:final refreshing) => refreshing,
+      _ => false,
+    };
+
+    /// A bloc whose reads answer with [answers], the first of them already in.
+    Future<DataGatewayDetailBloc> opened(List<Object> answers) async {
+      reads(answers);
+      final bloc = build();
+      addTearDown(bloc.close);
+      await send(bloc, load);
+      return bloc;
+    }
+
+    test('shows over the row until the read answers', () async {
+      final read = Completer<DataGateway>();
+      final bloc = await opened([row, read.future]);
+      expect(bloc.state, ready(gateway: row));
+
+      await send(bloc, refresh);
+      expect(
+        bloc.state,
+        DataGatewayDetailReady(gateway: row, mayUpdate: true, refreshing: true),
+      );
+
+      read.complete(renamed);
+      await pumpEventQueue();
+      expect(bloc.state, ready(gateway: renamed));
+    });
+
+    test("a read nobody asked for doesn't show", () async {
+      final bloc = await opened([row, Completer<DataGateway>().future]);
+
+      await send(bloc, load);
+
+      expect(remote.calls, [fetchCall, fetchCall]);
+      expect(bloc.state, ready(gateway: row));
+    });
+
+    test('an automatic read that overtakes it ends it', () async {
+      final asked = Completer<DataGateway>();
+      final own = Completer<DataGateway>();
+      final bloc = await opened([row, asked.future, own.future]);
+
+      await send(bloc, refresh);
+      await send(bloc, load);
+      expect(refreshing(bloc), isTrue);
+
+      own.complete(renamed);
+      await pumpEventQueue();
+      expect(bloc.state, ready(gateway: renamed));
+
+      asked.complete(row);
+      await pumpEventQueue();
+      expect(bloc.state, ready(gateway: renamed));
+    });
+
+    test('during an interview it lasts until the read after it', () async {
+      final interviewing = Completer<DataGatewayInterviewResult>();
+      final last = Completer<DataGateway>();
+      remote.onInterview = (_) => interviewing.future;
+      final bloc = await opened([row, row, last.future]);
+      await send(bloc, interview);
+
+      await send(bloc, refresh);
+      expect(remote.calls, [fetchCall, interviewCall, fetchCall]);
+      expect(refreshing(bloc), isTrue, reason: 'its read was dropped');
+
+      interviewing.complete(interviewed(row));
+      await pumpEventQueue();
+      expect(remote.calls.last, fetchCall);
+      expect(remote.calls, hasLength(4));
+      expect(refreshing(bloc), isTrue, reason: 'the read after it is out');
+
+      last.complete(renamed);
+      await pumpEventQueue();
+      expect(
+        bloc.state,
+        ready(
+          gateway: renamed,
+          outcome: DataGatewayDetailOutcome.interviewDone,
+        ),
+      );
+    });
+
+    for (final (ending, error, surface) in <(String, Object, Matcher)>[
+      ('fails', unreachable(), isA<DataGatewayDetailFailed>()),
+      ('is refused', forbidden(), isA<DataGatewayDetailDenied>()),
+      ('finds it gone', notFound, isA<DataGatewayDetailGone>()),
+    ]) {
+      test('one that $ending ends it', () async {
+        final bloc = await opened([
+          row,
+          error,
+          Completer<DataGateway>().future,
+        ]);
+
+        await send(bloc, refresh);
+        expect(bloc.state, surface);
+
+        await send(bloc, load);
+        expect(bloc.state, const DataGatewayDetailLoading());
+      });
+    }
+
+    test('from the failed surface it shows while loading', () async {
+      final read = Completer<DataGateway>();
+      final bloc = await opened([unreachable(), read.future]);
+      expect(bloc.state, const DataGatewayDetailFailed());
+
+      await send(bloc, refresh);
+      expect(bloc.state, const DataGatewayDetailLoading(refreshing: true));
+
+      read.complete(row);
+      await pumpEventQueue();
+      expect(bloc.state, ready(gateway: row));
+    });
+
+    test('an interview that finds it gone ends it', () async {
+      final interviewing = Completer<DataGatewayInterviewResult>();
+      remote.onInterview = (_) => interviewing.future;
+      final bloc = await opened([row, Completer<DataGateway>().future]);
+      await send(bloc, interview);
+      await send(bloc, refresh);
+      expect(refreshing(bloc), isTrue);
+
+      interviewing.completeError(notFound);
+      await pumpEventQueue();
+      expect(bloc.state, const DataGatewayDetailGone());
+
+      await send(bloc, load);
+      expect(bloc.state, const DataGatewayDetailLoading());
+    });
+  });
+
   group('closing during a re-interview does not throw', () {
     late Completer<DataGatewayInterviewResult> pending;
 

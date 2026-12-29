@@ -11,7 +11,15 @@ sealed class DataGatewayDetailEvent extends Equatable {
 /// Read the row from the server: on opening, on retry, on a refresh, and on
 /// coming back into view.
 final class DataGatewayDetailLoadRequested extends DataGatewayDetailEvent {
-  const DataGatewayDetailLoadRequested();
+  const DataGatewayDetailLoadRequested({this.refresh = false});
+
+  /// Whether the user pressed the page's refresh, so the page says that it is
+  /// refreshing until a read answers (#1418). False for a retry, and for a
+  /// read the page starts itself.
+  final bool refresh;
+
+  @override
+  List<Object?> get props => [refresh];
 }
 
 /// The user asked to interview the DataGateway again.

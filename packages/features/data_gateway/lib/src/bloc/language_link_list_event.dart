@@ -13,7 +13,15 @@ sealed class LanguageLinkListEvent extends Equatable {
 /// refresh, and on coming back into view. The rows on screen stay while it
 /// runs.
 final class LanguageLinkListLoadRequested extends LanguageLinkListEvent {
-  const LanguageLinkListLoadRequested();
+  const LanguageLinkListLoadRequested({this.refresh = false});
+
+  /// Whether the user pressed the page's refresh, so the worklist says that it
+  /// is reading until a read answers (#1418). False for a retry, and for a
+  /// read the page starts itself.
+  final bool refresh;
+
+  @override
+  List<Object?> get props => [refresh];
 }
 
 /// The user chose [filter]: show its links instead, read afresh. Choosing the

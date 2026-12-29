@@ -49,6 +49,7 @@ void main() {
   const writeOffSearch = 'setDisabledCapabilities(dg_1, [Search])';
   const interviewCall = 'interview(dg_1)';
   const refreshLabel = 'Read this data gateway again';
+  const refreshingLabel = 'Reading this data gateway again…';
 
   final inUse = DataGatewayInterviewStatus(
     interviewed: true,
@@ -814,6 +815,14 @@ void main() {
       expect(focusIsIn(tester, capability(search)), isTrue);
     });
 
+    /// What the page's live regions beside a control say now.
+    Iterable<String> said(WidgetTester tester) => tester
+        .widgetList<LiveErrorRegion>(
+          find.byType(LiveErrorRegion, skipOffstage: false),
+        )
+        .map((region) => region.message)
+        .nonNulls;
+
     testWidgets('interview again shows busy, then the banner', (tester) async {
       final interview = Completer<DataGatewayInterviewResult>();
       remote
@@ -829,6 +838,7 @@ void main() {
           label: 'Interview again',
         ),
       );
+      expect(said(tester), isEmpty);
 
       await press(tester, interviewButton);
 
@@ -839,7 +849,22 @@ void main() {
       expect(banner, findsNothing);
       expect(
         tester.getSemantics(find.text('Interviewing…')),
-        isSemantics(isButton: true, isLiveRegion: true, label: 'Interviewing…'),
+        isSemantics(
+          isButton: true,
+          isLiveRegion: false,
+          isEnabled: false,
+          label: 'Interviewing…',
+        ),
+      );
+      // The region beside the button says it instead (#1418).
+      expect(said(tester), ['Interviewing…']);
+      expect(
+        find.semantics.byPredicate(
+          (node) =>
+              node.label == 'Interviewing…' &&
+              node.getSemanticsData().flagsCollection.isLiveRegion,
+        ),
+        findsOne,
       );
 
       interview.complete(answered(row()));
@@ -853,6 +878,30 @@ void main() {
         ),
         findsOneWidget,
       );
+      expect(said(tester), isEmpty);
+    });
+
+    testWidgets('a second interview is said again (#1418)', (tester) async {
+      late Completer<DataGatewayInterviewResult> interview;
+      remote
+        ..onFetchOne = ((_) async => row())
+        ..onInterview = (_) {
+          interview = Completer<DataGatewayInterviewResult>();
+          return interview.future;
+        };
+      await pumpScreen(tester);
+
+      await press(tester, interviewButton);
+      expect(said(tester), ['Interviewing…']);
+
+      // The first one's end takes the words away, so the next is news.
+      interview.complete(answered(row()));
+      await tester.pumpAndSettle();
+      expect(said(tester), isEmpty);
+
+      await press(tester, interviewButton);
+      expect(remote.calls.where((c) => c == interviewCall), hasLength(2));
+      expect(said(tester), ['Interviewing…']);
     });
 
     testWidgets('a focused interview button keeps focus while it runs, and a '
@@ -2909,8 +2958,117 @@ void main() {
       expect(find.byTooltip(refreshLabel), findsOneWidget);
       expect(
         tester.getSemantics(refreshButton),
-        isSemantics(isButton: true, hasTapAction: true, tooltip: refreshLabel),
+        isSemantics(isButton: true, hasTapAction: true, label: refreshLabel),
       );
+    });
+
+    /// Expects the refresh button to say that it is [running], or at rest.
+    void expectRefresh(WidgetTester tester, {required bool running}) {
+      expect(
+        tester.widget<BgeRefreshButton>(find.byType(BgeRefreshButton)),
+        isA<BgeRefreshButton>().having(
+          (button) => button.refreshing,
+          'refreshing',
+          running,
+        ),
+      );
+      expect(
+        tester.getSemantics(refreshButton),
+        isSemantics(
+          isButton: true,
+          isEnabled: !running,
+          hasTapAction: !running,
+          label: running ? refreshingLabel : refreshLabel,
+        ),
+      );
+    }
+
+    testWidgets('refresh says it is reading and keeps focus until the answer '
+        '(#1418)', (tester) async {
+      final second = Completer<DataGateway>();
+      var read = 0;
+      remote.onFetchOne = (_) =>
+          ++read == 1 ? Future.value(row()) : second.future;
+      await pumpScreen(tester);
+      expectRefresh(tester, running: false);
+      await focusOn(tester, find.byIcon(Icons.refresh));
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await pumpEvent(tester);
+
+      expect(reads(), hasLength(2));
+      expectRefresh(tester, running: true);
+      expect(focusIsIn(tester, refreshButton), isTrue);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await pumpEvent(tester);
+      expect(reads(), hasLength(2));
+
+      second.complete(row());
+      await tester.pumpAndSettle();
+      expectRefresh(tester, running: false);
+      expect(focusIsIn(tester, refreshButton), isTrue);
+    });
+
+    testWidgets('a refresh that fails rests, and keeps focus (#1418)', (
+      tester,
+    ) async {
+      final second = Completer<DataGateway>();
+      var read = 0;
+      remote.onFetchOne = (_) =>
+          ++read == 1 ? Future.value(row()) : second.future;
+      await pumpScreen(tester);
+      await focusOn(tester, find.byIcon(Icons.refresh));
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await pumpEvent(tester);
+      expectRefresh(tester, running: true);
+
+      second.completeError(unreachable());
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(DataGatewayDetailScreen.errorKey), findsOneWidget);
+      expectRefresh(tester, running: false);
+      expect(focusIsIn(tester, refreshButton), isTrue);
+    });
+
+    testWidgets('Try again shows no refresh in the app bar (#1418)', (
+      tester,
+    ) async {
+      var read = 0;
+      remote.onFetchOne = (_) => ++read == 1
+          ? Future.error(unreachable())
+          : Completer<DataGateway>().future;
+      await pumpScreen(tester);
+
+      await tester.tap(find.text('Try again'));
+      await pumpEvent(tester);
+
+      expect(reads(), hasLength(2));
+      expect(find.byKey(DataGatewayDetailScreen.loadingKey), findsOneWidget);
+      expectRefresh(tester, running: false);
+    });
+
+    testWidgets('coming back into view shows no refresh (#1418)', (
+      tester,
+    ) async {
+      var read = 0;
+      remote.onFetchOne = (_) =>
+          ++read == 1 ? Future.value(row()) : Completer<DataGateway>().future;
+      await pumpScreen(tester);
+
+      tester
+          .state<NavigatorState>(find.byType(Navigator))
+          .push(
+            MaterialPageRoute<void>(
+              builder: (_) => const Scaffold(body: Text('a page on top')),
+            ),
+          );
+      await tester.pumpAndSettle();
+      tester.state<NavigatorState>(find.byType(Navigator)).pop();
+      await tester.pumpAndSettle();
+
+      expect(reads(), hasLength(2));
+      expectRefresh(tester, running: false);
     });
 
     testWidgets('a focused refresh keeps focus through a read, whatever it '
@@ -2932,16 +3090,19 @@ void main() {
       // Over the row, which stays, until the read fails and takes it down.
       await pressKey(tester);
       expect(find.byKey(DataGatewayDetailScreen.loadingKey), findsNothing);
+      expectRefresh(tester, running: true);
       expect(focusIsIn(tester, refreshButton), isTrue);
 
       pending.completeError(unreachable());
       await tester.pumpAndSettle();
       expect(find.byKey(DataGatewayDetailScreen.errorKey), findsOneWidget);
+      expectRefresh(tester, running: false);
       expect(focusIsIn(tester, refreshButton), isTrue);
 
       // From the failure, through the spinner, to gone.
       await pressKey(tester);
       expect(find.byKey(DataGatewayDetailScreen.loadingKey), findsOneWidget);
+      expectRefresh(tester, running: true);
       expect(focusIsIn(tester, refreshButton), isTrue);
 
       pending.completeError(
@@ -2949,11 +3110,13 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.byKey(DataGatewayDetailScreen.goneKey), findsOneWidget);
+      expectRefresh(tester, running: false);
       expect(focusIsIn(tester, refreshButton), isTrue);
 
       // From gone, through the spinner, to the row.
       await pressKey(tester);
       expect(find.byKey(DataGatewayDetailScreen.loadingKey), findsOneWidget);
+      expectRefresh(tester, running: true);
       expect(focusIsIn(tester, refreshButton), isTrue);
 
       pending.complete(row());
@@ -3819,6 +3982,37 @@ void main() {
         expect(tile(tester, search).onChanged, isNull);
         expect(linkRow('l1'), findsOneWidget);
         expect(linkMenu('l1'), findsNothing);
+        expectWholePage(tester);
+      },
+    );
+
+    // Neither of the refresh's reads answers, so its button stays busy, and
+    // so does the worklist's bar.
+    auditScreen(
+      'refreshing',
+      build: screen(
+        seed: () {
+          listed();
+          var read = 0;
+          remote.onFetchOne = (_) => ++read == 1
+              ? Future.value(full())
+              : Completer<DataGateway>().future;
+          var linkRead = 0;
+          remote.onFetchLanguageLinks = (_, _, _, _) => ++linkRead == 1
+              ? Future.value(linkPage)
+              : Completer<PaginatedResult<LanguageLink>>().future;
+        },
+      ),
+      settle: false,
+      arrange: (tester) async {
+        await tester.pumpAndSettle();
+        await useWholePage(tester, height: fullHeight);
+        await press(tester, refreshButton);
+        expect(find.byTooltip(refreshingLabel), findsOneWidget);
+        expect(
+          find.bySemanticsLabel('Loading language names again…'),
+          findsOneWidget,
+        );
         expectWholePage(tester);
       },
     );

@@ -299,9 +299,9 @@ Use these. They exist because the hand-rolled versions drifted.
 | `BgeExtendedFab` | `FloatingActionButton.extended` on six screens, whose only focus cue was a 1.17:1 overlay on its fill (#760) | A `focusOutlineWidth` ring inside the button's edge, on keyboard focus only: the page under a floating button can be any colour, so the fill is the one thing a ring can stand against. The ring is `primary` where that stands 3:1 on the fill, `primaryContainer`, and otherwise the fill's foreground, `onPrimaryContainer`; dark takes the foreground. Its label is a `BgeFabLabel`. It is the only extended FAB outside `packages/ui`: the enforcement test fails a raw one |
 | `BgeFabLabel` | an extended FAB's plain `Text` label, which at 200% text on a narrow window made the button wider than the window and pushed its start edge off screen (#50) | Held to what the window leaves it after the button's margins, padding and icon, and scaled down to fit on one line, never cut; a label with room keeps its size. `BgeExtendedFab` builds it from the string it is given, so a screen passes the words, not this widget |
 | `BgeRefreshBanner` | the stale-data banner and its retry, hand-built per cached list and detail screen, and the catalog's from-cache banner, with copies that had drifted (#269, #300) | Warning tone at rest, info while refreshing; the failed copy names no cause; the retry stays enabled and focused while busy — a press does nothing, the label swaps to the in-progress string, and a held Enter or Space starts one pass (#573, #607); one semantics node, the same at rest and busy |
-| `BgeRefreshButton` | nothing: a refreshable list had only the banner's retry, which shows after a failure, so a mouse, a keyboard or a screen reader had no way to ask for a pass (#314, #717) | The banner's retry rules in an icon button for `BgePage.actions`, beside a page's `onRefresh` gesture: enabled and focused while a pass runs, a press does nothing, and the name and tooltip switch to the in-progress string; one semantics node, the same at rest and busy; the icon is `Icons.refresh`, because "sync" already means the offline write queue (#47), and the spinner that takes its place while busy is the icon's size, so the button keeps its look. A screen with no refresh seam leaves it out |
+| `BgeRefreshButton` | nothing: a refreshable list had only the banner's retry, which shows after a failure, so a mouse, a keyboard or a screen reader had no way to ask for a pass (#314, #717) | The banner's retry rules in an icon button for `BgePage.actions`, beside a page's `onRefresh` gesture: enabled and focused while a pass runs, a press does nothing, and the name and tooltip switch to the in-progress string; one semantics node, the same at rest and busy; the icon is `Icons.refresh`, because "sync" already means the offline write queue (#47), and the spinner that takes its place while busy is the icon's size, so the button keeps its look. It takes a caller's `focusNode`, for a page that hands focus back to it (#1418). A screen with no refresh seam leaves it out |
 | `BgeLoadMoreFooter` | twelve load-more buttons that drifted apart: four disabled while loading and dropped keyboard focus, one disabled inside a `BgeFocusPark`, two stayed enabled with no sign to a screen reader that a press did nothing, and five were inert as they should be (#874) | The button is a `BgeInertButton` round an `OutlinedButton`: while a page is read, or `held` for another read, it keeps its focus and its place, reads as not enabled, and a press sends nothing. Its text and its name are one string, the loading words while it reads. It is not a live region. A `failure` is an error `BgeInlineBanner` directly above it, and the button tries again; the button keeps its element and its focus as the banner comes and goes. The banner does not reveal itself: the footer brings itself into view, and only when the button was on screen as the failure arrived (a failure after a retry arrives again), by the least that shows the button whole, in no time under reduced motion; scrolled away, nothing moves (#874). It adds no padding round itself |
-| `BgeSavingBar` | a private bar copied into the API key and data gateway pages, for a switch that writes as it changes (#1332) | A thin bar over the control while its write is on its way, in a slot that keeps its height, so the control doesn't move under the pointer; its label, such as "Saving…", is a live region |
+| `BgeSavingBar` | a private bar copied into the API key and data gateway pages, for a switch that writes as it changes (#1332) | A thin bar over the control while its write is on its way, in a slot that keeps its height, so the control doesn't move under the pointer; its label, such as "Saving…", is a live region. Also over rows that stay on screen while a refresh reads them again (#1418) |
 | `BgeLoadingState` | a bare `CircularProgressIndicator` on each screen that waited | A spinner with no skeleton; its label is one live region read once on appearance; the spinner itself says nothing; content, not a page (#49) |
 | `BgeSpinner` | the spinner of a busy control, written out per control: a sized box round a `CircularProgressIndicator`, tinted and silenced by hand, in 15 places that drifted apart (#750) | Scaled with the label beside it, up to the largest text scale the app supports, or with `.icon` the size of the icon it stands in for; drawn in the control's icon colour, the label's or the theme's, as `tint` says; always mute to a screen reader, since the control's name says it is busy and a spinner's role on a button's node makes the web engine replace its element (#964). A spinner with words of its own in a row's trailing slot, such as the invite inbox's, is not this one |
 | `BgeEmptyState` | ad hoc "nothing here" text, which drew and announced differently per screen | An optional icon, a title, an optional body and an optional action; title and body are one live region; the icon says nothing; the action is not autofocused, because an empty list is an answer, not a failure (#49). `announce: false` keeps them one node and no live region, for what a screen reader has heard already: a pop-up's barrier hides a live region, which is read again as the pop-up closes (#1134) |
@@ -506,12 +506,12 @@ switch a mode: a `SegmentedButton` is for that, such as a layout or a filter.
   and on Android, and where its reveal stands in, is in the `BgePage` row
   of the table above. That reveal scrolls an outcome banner into view as it
   arrives, which takes the page from wherever the reader was; it is
-  accepted here because these banners answer the whole screen. This is the
-  exception to "an outcome on a long list sits in the
-  footer" (Error and outcome surfaces): it answers the screen, not a row of
-  one tab's list. Pass the header on every build, empty when there is nothing
-  to say, so the call site keeps one shape; an empty header adds no node and
-  no height.
+  accepted here because these banners answer the whole screen. This is one
+  exception to "an outcome on a long list sits in the footer": it answers the
+  screen, not a row of one tab's list. A long list with a floating action
+  button is the other (Error and outcome surfaces, #1418). Pass the header on
+  every build, empty when there is nothing to say, so the call site keeps one
+  shape; an empty header adds no node and no height.
 - **One scroll view, not a `TabBarView`.** A tab that holds a list makes the
   page `BgePage.slivers`, and the bar sits in it as a sliver above the
   selected tab's slivers, which the bar swaps. `semanticChildCount` follows
@@ -693,8 +693,8 @@ The reasoning, and the measurements behind it, are on `BgePage.footer`:
 - a short form does not, because its button already scrolls into reach;
 - an outcome on a long list does, because the list moves on: inside it a banner
   is built only near the view, so one that lands after the user has scrolled
-  away is neither seen nor announced (see Error and outcome surfaces); a failed
-  next page is the one exception (see Error and outcome surfaces).
+  away is neither seen nor announced; a failed next page, and a list with a
+  floating action button, are the exceptions (see Error and outcome surfaces).
 
 Two steps that hand over to each other also build their insets the same way:
 from the page's `padding`, not from insets inside each row. Review once put its
@@ -867,7 +867,7 @@ question it turns on is **does the screen survive the outcome?**
 
 | Situation | Surface |
 | --- | --- |
-| Outcome on a screen that stays | `BgeInlineBanner` (`announce: true`) — through `BgeFormActions` when it answers a form's submit, in `BgePage.footer` when it answers an action on a long list, or directly above the button for a failed next page (below) |
+| Outcome on a screen that stays | `BgeInlineBanner` (`announce: true`) — through `BgeFormActions` when it answers a form's submit, in `BgePage.footer` when it answers an action on a long list (in its `header:` beside a floating action button), or directly above the button for a failed next page (below) |
 | Outcome whose screen pops, or a notice belonging to no screen | bare `SnackBar`, through `replaceSnackBar` |
 
 A failure that leaves the screen nothing else to show — the app could not
@@ -900,6 +900,14 @@ cap (#228): the footer holds at most half the body and scrolls, so even a tall
 banner there stays reachable. A banner there reveals itself within the
 footer's own scroll view, so the page doesn't move.
 
+**A long list with a floating action button puts its outcome in the header
+(#1418).** `BgePage` allows no footer beside a floating button, so the outcome
+goes in `BgePage.slivers`' `header:`, passed on every build. The DataGateway
+list is the case. The banner is always in the semantics tree there, but it
+costs two things: its reveal takes the page to its head, away from the row the
+user acted on, and on Android a banner that lands with the header just out of
+view isn't announced, only shown.
+
 **One outcome may sit in the list instead: the failure to read its next page
 (#874).** Only when all of these hold: the banner is directly above the button
 that asked for the page, at the end of the list; that button tries again; and
@@ -907,7 +915,8 @@ nothing is lost if it goes unseen, since the rows stay and the banner is still
 there when the user comes back to the end. `BgeLoadMoreFooter` is built that
 way. A page whose footer already says this failure keeps it there, as
 Notifications (#475) and another person's collection (#540) do. Every other
-outcome on a long list is still the footer's.
+outcome on a long list is still the footer's, or the header's beside a floating
+action button.
 
 On a screen with tabs, a banner that answers the whole screen rather than a
 list is not this footer's: it stays above the tab bar, in the page's
@@ -1261,7 +1270,8 @@ legible body text on every surface role.
 - [ ] The primary action is inline at the end of the form, unless the page is
       a flow step, a long review surface or a long picker, which pin it with
       `footer:`, as does an outcome on a long list (a failed next page may sit
-      on its button); a page that pins is listed in "Where the primary action
+      on its button, and beside a floating action button the outcome goes in
+      `header:`); a page that pins is listed in "Where the primary action
       goes"
 - [ ] Measure: `width: BgePageWidth.pane` for rows that are a label plus a
       trailing control; `BgePageWidth.wide` for rows set side by side at

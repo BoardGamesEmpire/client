@@ -428,6 +428,10 @@
   "@dataGatewayDetailRefresh": {
     "description": "Accessible name and tooltip of the app bar button that reads a data gateway from the server again, on its own screen."
   },
+  "dataGatewayDetailRefreshing": "Reading this data gateway again…",
+  "@dataGatewayDetailRefreshing": {
+    "description": "Accessible name and tooltip of the same app bar button while the read the user asked for is running. A press does nothing meanwhile."
+  },
   "dataGatewayDateTime": "{date}, {time}",
   "@dataGatewayDateTime": {
     "description": "When something happened, on a data gateway's own screen, for a date in the current year: the day, then the time of day, for example 'Fri, Oct 30, 3:04 PM'. It stands in for {date} in the lines that say when something happened. The time arrives already formatted, in the 12- or 24-hour form the user's device is set to. Reorder or change the punctuation as your language needs.",
@@ -689,6 +693,10 @@
   "dataGatewayWorklistLoading": "Loading language names…",
   "@dataGatewayWorklistLoading": {
     "description": "Announced while the language names to review are read from the server, with none to show yet."
+  },
+  "dataGatewayWorklistRefreshing": "Loading language names again…",
+  "@dataGatewayWorklistRefreshing": {
+    "description": "Announced, and the accessible name of the progress bar shown over the language names to review, while a refresh the user asked for reads them from the server again. The names already shown stay meanwhile."
   },
   "dataGatewayWorklistFailed": "Couldn't load the language names.",
   "@dataGatewayWorklistFailed": {

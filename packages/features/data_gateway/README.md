@@ -76,7 +76,10 @@ Name, the address and port the server dials, and enabled or disabled. Not
 "connected": the server stores only `enabled`. Connecting sets `enabled`
 first, so a connect that failed leaves the DataGateway enabled, and the server
 auto-disables one after repeated failures. A connect or disconnect reports its
-answer once, in a banner above the list.
+answer once, in a banner above the list. The banner is in the page's
+`header:`, so it is in the semantics tree however far the list is scrolled, and
+it scrolls into view as it arrives. The floating Add button rules out a footer
+(#1418).
 
 An enabled row also says whether the server uses the DataGateway yet (#457).
 The server doesn't use one until an interview has succeeded, which is why an
@@ -125,6 +128,14 @@ shows, top to bottom:
 - **Capabilities.** A switch for each thing the DataGateway says it can do,
   and for each one an admin switched off.
 - **Language names to review.** The worklist, below.
+
+The refresh in the app bar says that it is reading, and keeps focus, from the
+press until the reads of the DataGateway and of its language names have both
+answered (#1418). Pressed during an interview, it stays busy until the read
+after it, which can be a minute. A bar over the language names says so for their
+read alone. A refresh that takes the DataGateway off the page doesn't wait for
+the names, so it can be pressed again. A read the page starts itself, as on
+coming back to it, shows in neither.
 
 Dates are in the device's time, with the year when it isn't this year, so a
 last interview from last year can't pass for a recent one.

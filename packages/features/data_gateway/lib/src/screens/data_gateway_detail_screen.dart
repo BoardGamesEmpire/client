@@ -30,6 +30,13 @@ import 'package:ui_tokens/ui_tokens.dart';
 /// [LanguageLinkListBloc] each say how a read and an action that overlap
 /// settle.
 ///
+/// The refresh control says that it is reading from the user's press until the
+/// row's read and the worklist's have both answered, and keeps focus meanwhile
+/// (#1418). A bar over the worklist's rows says so for that read alone. With
+/// no row on screen the control follows the row's read only: the worklist
+/// isn't showing, and waiting for it would hold up a second press. A read the
+/// page starts itself, and one from a Try again, shows in neither.
+///
 /// The worklist ([LanguageLinkWorklist]) shows while the row does, and has
 /// surfaces of its own for its own reads. The row's other surfaces take the
 /// screen. A worklist found gone asks for the row again, and if that finds the
@@ -67,10 +74,12 @@ import 'package:ui_tokens/ui_tokens.dart';
 ///   head of the capabilities is the busy cue. A switch pressed then goes when
 ///   the write has answered, and shows what the server answers then. The
 ///   interview button pressed then does too, and changes its label at once.
-/// - Through an interview its button stays enabled and changes its label. The
-///   switches do stop taking presses: an interview starts from the button, so
-///   focus is on a switch only when a click started it, and up to a minute of
-///   presses that go nowhere would mislead. Focus there keeps its place.
+/// - Through an interview its button is a [BgeInertButton]: it keeps focus,
+///   changes its label and reads as not enabled, and a region beside it says
+///   the label as the interview starts (#1418). The switches do stop taking
+///   presses: an interview starts from the button, so focus is on a switch
+///   only when a click started it, and up to a minute of presses that go
+///   nowhere would mislead. Focus there keeps its place.
 /// - A control can leave the page at any time, whatever takes it (#692).
 ///   Access falling, whenever the session's answer changes, takes the
 ///   interview button. So does a row found disabled, and one found without a
@@ -205,13 +214,14 @@ class DataGatewayDetailScreen extends StatelessWidget {
 }
 
 /// Reads what the screen shows from the server again: on coming back into
-/// view, on a refresh and on a retry.
-void _readAgain(BuildContext context) {
+/// view, on a refresh and on a retry. [refresh] is true for the refresh
+/// control's own press, which then shows that it is reading (#1418).
+void _readAgain(BuildContext context, {bool refresh = false}) {
   context.read<DataGatewayDetailBloc>().add(
-    const DataGatewayDetailLoadRequested(),
+    DataGatewayDetailLoadRequested(refresh: refresh),
   );
   context.read<LanguageLinkListBloc>().add(
-    const LanguageLinkListLoadRequested(),
+    LanguageLinkListLoadRequested(refresh: refresh),
   );
 }
 
@@ -283,6 +293,13 @@ class _DataGatewayDetailViewState extends State<_DataGatewayDetailView> {
             _ => null,
           },
         );
+        final worklistRefreshing = context.select<LanguageLinkListBloc, bool>(
+          (bloc) => switch (bloc.state) {
+            LanguageLinkListLoading(:final refreshing) ||
+            LanguageLinkListReady(:final refreshing) => refreshing,
+            _ => false,
+          },
+        );
         final inset = BgeTokens.of(context).spaceLg;
 
         return PluginNames(
@@ -315,12 +332,19 @@ class _DataGatewayDetailViewState extends State<_DataGatewayDetailView> {
               // starts over from a failure, leaves focus where it was. It is
               // also the only way to read again from the gone surface.
               if (state is! DataGatewayDetailDenied)
-                IconButton(
-                  key: DataGatewayDetailScreen.refreshKey,
+                BgeRefreshButton(
+                  buttonKey: DataGatewayDetailScreen.refreshKey,
                   focusNode: _refresh,
-                  tooltip: l10n.dataGatewayDetailRefresh,
-                  icon: const Icon(Icons.refresh),
-                  onPressed: () => _readAgain(context),
+                  label: l10n.dataGatewayDetailRefresh,
+                  inProgressLabel: l10n.dataGatewayDetailRefreshing,
+                  refreshing: switch (state) {
+                    DataGatewayDetailLoading(:final refreshing) => refreshing,
+                    // Both reads the press sent: see the screen's doc.
+                    DataGatewayDetailReady(:final refreshing) =>
+                      refreshing || worklistRefreshing,
+                    _ => false,
+                  },
+                  onPressed: () => _readAgain(context, refresh: true),
                 ),
             ],
             slivers: [
@@ -560,6 +584,9 @@ class _InterviewSection extends StatelessWidget {
     final first = interview.firstInterviewedAt;
     final last = interview.lastInterviewedAt;
     final failure = interview.failure;
+    final buttonLabel = interviewing
+        ? l10n.dataGatewayInterviewing
+        : l10n.dataGatewayInterviewAgain;
     // One failure, so one severity: the tone the status line above gives it.
     final (failureIcon, failureColor) = dataGatewayInterviewFailureTone(
       Theme.of(context).colorScheme,
@@ -585,26 +612,48 @@ class _InterviewSection extends StatelessWidget {
           ),
         if (gateway.enabled && mayUpdate) ...[
           const BgeGap.md(),
-          BgeOnlineOnly(
-            child: OutlinedButton(
-              key: DataGatewayDetailScreen.interviewKey,
-              // Enabled while its own interview runs, and the bloc settles a
-              // press made meanwhile: see the screen's doc. Disabled offline,
-              // where the press would be a write that cannot go (#49).
-              onPressed: BgeConnectivityScope.offlineOf(context)
-                  ? null
-                  : () => context.read<DataGatewayDetailBloc>().add(
-                      const DataGatewayDetailInterviewRequested(),
-                    ),
-              child: Semantics(
-                liveRegion: interviewing,
-                child: Text(
-                  interviewing
-                      ? l10n.dataGatewayInterviewing
-                      : l10n.dataGatewayInterviewAgain,
+          Stack(
+            children: [
+              BgeOnlineOnly(
+                child: BgeInertButton(
+                  // Inert while its own interview runs or waits: see the
+                  // screen's doc. Disabled offline, where the press would be
+                  // a write that cannot go (#49).
+                  inert: interviewing,
+                  label: buttonLabel,
+                  onPressed: BgeConnectivityScope.offlineOf(context)
+                      ? null
+                      : () => context.read<DataGatewayDetailBloc>().add(
+                          const DataGatewayDetailInterviewRequested(),
+                        ),
+                  builder: (context, focusNode, onPressed) => OutlinedButton(
+                    key: DataGatewayDetailScreen.interviewKey,
+                    focusNode: focusNode,
+                    style: interviewing
+                        ? BgeInertButton.heldStyle(
+                            context,
+                            muted: false,
+                            outlined: true,
+                          )
+                        : null,
+                    onPressed: onPressed,
+                    child: Text(buttonLabel),
+                  ),
                 ),
               ),
-            ),
+              // Says "Interviewing…" as it starts, since the button's own node
+              // is no live region. Outside BgeOnlineOnly, which merges what it
+              // holds into the button's node. There only while interviewing,
+              // so each start is new to a screen reader. Positioned, so it
+              // takes no room.
+              Positioned(
+                left: 0,
+                top: 0,
+                child: LiveErrorRegion(
+                  message: interviewing ? l10n.dataGatewayInterviewing : null,
+                ),
+              ),
+            ],
           ),
         ],
       ],

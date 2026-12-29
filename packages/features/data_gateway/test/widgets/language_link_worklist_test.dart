@@ -1218,6 +1218,108 @@ void main() {
     });
   });
 
+  group('reading the rows again (#1418)', () {
+    // Made in each test: the finder needs semantics on.
+    Finder cue() => find.bySemanticsLabel(
+      'Loading language names again…',
+      skipOffstage: false,
+    );
+
+    void expectRefresh(WidgetTester tester, {required bool running}) => expect(
+      tester.widget<BgeRefreshButton>(find.byType(BgeRefreshButton)).refreshing,
+      running,
+    );
+
+    testWidgets('a refresh says so over the rows, and on its button, until '
+        "the worklist's own read answers, and moves nothing", (tester) async {
+      final again = Completer<PaginatedResult<LanguageLink>>();
+      reads([
+        linkPageOf([a]),
+        again.future,
+      ]);
+      await pumpScreen(tester);
+      expect(cue(), findsNothing);
+      final at = tester.getRect(row('a'));
+
+      await tester.tap(refreshButton);
+      await pumpEvent(tester);
+      await tester.pump();
+
+      // The DataGateway's read has answered, and the button waits for both.
+      expect(detailReads(), hasLength(2));
+      expectRefresh(tester, running: true);
+      expect(tester.getSemantics(cue()), isSemantics(isLiveRegion: true));
+      expect(tester.getRect(row('a')), at);
+
+      again.complete(linkPageOf([b]));
+      await tester.pumpAndSettle();
+
+      expect(cue(), findsNothing);
+      expectRefresh(tester, running: false);
+      expect(row('a'), findsNothing);
+      expect(row('b'), findsOneWidget);
+    });
+
+    testWidgets('a refresh with no rows to show keeps its button busy until '
+        'the worklist answers', (tester) async {
+      final again = Completer<PaginatedResult<LanguageLink>>();
+      reads([Exception('unreachable'), again.future]);
+      await pumpScreen(tester);
+      expect(errorSurface, findsOneWidget);
+
+      await tester.tap(refreshButton);
+      await pumpEvent(tester);
+      await tester.pump();
+      expect(detailReads(), hasLength(2));
+      expectRefresh(tester, running: true);
+
+      again.complete(linkPageOf([a]));
+      await tester.pumpAndSettle();
+      expectRefresh(tester, running: false);
+    });
+
+    testWidgets("a refresh that takes the DataGateway down doesn't wait for "
+        'the worklist, so it can be pressed again', (tester) async {
+      reads([
+        linkPageOf([a]),
+        Completer<PaginatedResult<LanguageLink>>().future,
+      ]);
+      await pumpScreen(tester);
+      remote.onFetchOne = (_) async => throw Exception('unreachable');
+
+      await tester.tap(refreshButton);
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(DataGatewayDetailScreen.errorKey), findsOneWidget);
+      expect(linkReads(), hasLength(2));
+      expectRefresh(tester, running: false);
+    });
+
+    testWidgets("coming back into view doesn't", (tester) async {
+      reads([
+        linkPageOf([a]),
+        Completer<PaginatedResult<LanguageLink>>().future,
+      ]);
+      await pumpScreen(tester);
+
+      tester
+          .state<NavigatorState>(find.byType(Navigator))
+          .push(
+            MaterialPageRoute<void>(
+              builder: (_) => const Scaffold(body: Text('a page on top')),
+            ),
+          );
+      await tester.pumpAndSettle();
+      tester.state<NavigatorState>(find.byType(Navigator)).pop();
+      await tester.pumpAndSettle();
+
+      expect(linkReads(), hasLength(2));
+      expect(row('a'), findsOneWidget);
+      expect(cue(), findsNothing);
+      expectRefresh(tester, running: false);
+    });
+  });
+
   group('in place of the rows', () {
     testWidgets('each filter has its own empty text', (tester) async {
       listing({});
