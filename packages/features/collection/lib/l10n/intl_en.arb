@@ -2048,15 +2048,6 @@
   "@userCollectionHeading": {
     "description": "Heading of the section on another person's profile that previews the games they own."
   },
-  "userCollectionCount": "{count, plural, =1{1 game} other{{count} games}}",
-  "@userCollectionCount": {
-    "description": "How many games another person's collection holds, under the heading of the section on their profile.",
-    "placeholders": {
-      "count": {
-        "type": "int"
-      }
-    }
-  },
   "userCollectionSeeAll": "See all",
   "@userCollectionSeeAll": {
     "description": "Button under the preview of another person's collection that opens the whole list. Shown only when the collection holds more games than the preview does."
@@ -2075,7 +2066,19 @@
   },
   "userCollectionRetry": "Try again",
   "@userCollectionRetry": {
-    "description": "Button on the banners of another person's collection that read it, or the next page of it, again."
+    "description": "Button on the banners of another person's collection and stats that read them, or the next page of the collection, again."
+  },
+  "userStatsHeading": "Stats",
+  "@userStatsHeading": {
+    "description": "Heading of the section on another person's profile that says how many games and expansions they own."
+  },
+  "userStatsLoading": "Loading their stats…",
+  "@userStatsLoading": {
+    "description": "Announced and shown while another person's game counts are being fetched again, after a failed read."
+  },
+  "userStatsLoadFailed": "Couldn't load their stats.",
+  "@userStatsLoadFailed": {
+    "description": "Message of the banner shown in place of another person's game counts when they could not be read, whether the server was unreachable or answered with an error. Its button, userCollectionRetry, reads them again."
   },
   "userCollectionTitle": "{name}'s collection",
   "@userCollectionTitle": {

@@ -144,14 +144,7 @@ class GameCollectionRemoteDataSourceImpl
     GameMedium? medium,
     String? storeId,
   }) async {
-    if (!_wellFormedId.hasMatch(userId)) {
-      throw ArgumentError.value(
-        userId,
-        'userId',
-        'is not a well-formed user id, so the request could reach another '
-            'route',
-      );
-    }
+    _checkUserId(userId);
     checkPage(
       page: page,
       limit: limit,
@@ -180,6 +173,24 @@ class GameCollectionRemoteDataSourceImpl
         key: 'collections',
         item: _mapEntryWithSummary,
       ),
+    );
+  }
+
+  @override
+  Future<CollectionCounts> fetchUserCollectionStats(String userId) async {
+    _checkUserId(userId);
+
+    const action = 'User collection stats';
+    // As for the list: a 404 never reached the endpoint.
+    const failures = _CollectionFailures(_NotFoundMeaning.unreachableEndpoint);
+    return sendForParsed(
+      () => _dio.get<String>(
+        '/api/users/${Uri.encodeComponent(userId)}/game-collections/stats',
+        options: _plainBody,
+      ),
+      action: action,
+      family: failures,
+      map: _mapStats,
     );
   }
 
@@ -906,6 +917,31 @@ class GameCollectionRemoteDataSourceImpl
   GameCollectionWithSummary _mapEntryWithSummary(Map<String, dynamic> json) =>
       (snapshot: _mapSnapshot(json), summary: _mapSummary(json));
 
+  /// Reads `{ stats: { games, expansions } }`. A negative count is refused,
+  /// as one could cancel the other and read as nothing to show (#1507).
+  static CollectionCounts _mapStats(Map<String, dynamic> body) {
+    final stats = body['stats'];
+    if (stats is! Map<String, dynamic>) {
+      throw FormatException(
+        '"stats" is ${stats.runtimeType}, expected an object',
+      );
+    }
+    int count(String key) {
+      final value = stats[key];
+      if (value is! int || value < 0) {
+        throw FormatException(
+          '"stats.$key" is $value, expected a non-negative integer',
+        );
+      }
+      return value;
+    }
+
+    return CollectionCounts(
+      games: count('games'),
+      expansions: count('expansions'),
+    );
+  }
+
   /// Maps the embedded `platformGame` object to a [PlatformGameSummary].
   ///
   /// The platform `slug` is not read: no table has a column for it. An empty
@@ -1119,6 +1155,19 @@ class GameCollectionRemoteDataSourceImpl
   /// reach the route it names. Every id the server mints is a cuid2, which
   /// this accepts.
   static final RegExp _wellFormedId = RegExp(r'^[A-Za-z0-9_-]{1,128}$');
+
+  /// The same rule for a user id, which goes into the path of the reads of
+  /// another user's collection.
+  void _checkUserId(String userId) {
+    if (!_wellFormedId.hasMatch(userId)) {
+      throw ArgumentError.value(
+        userId,
+        'userId',
+        'is not a well-formed user id, so the request could reach another '
+            'route',
+      );
+    }
+  }
 
   /// The id goes into the path as it stands, so one that could leave the
   /// entry route is refused before the request; see the argument section on

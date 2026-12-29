@@ -11,8 +11,9 @@ import 'package:ui/ui.dart';
 import 'package:ui_tokens/ui_tokens.dart';
 
 /// The section of another person's profile that previews their collection
-/// (#540): how many games it holds, the first few, and *See all* when there
-/// are more.
+/// (#540): the first few games, and *See all* when there are more. It says no
+/// number of its own: the page's total counts entries, expansions included,
+/// so it would disagree with the stats above (#1507).
 ///
 /// Read from the server as it is first built, and never stored: each visit
 /// to the profile reads it afresh. Another [remote] or [userId], as after the
@@ -163,13 +164,6 @@ class _UserCollectionPreviewState extends State<UserCollectionPreview> {
                 ),
               ],
               UserCollectionStatus.ready => [
-                if (total != null) ...[
-                  Text(
-                    l10n.userCollectionCount(total),
-                    style: theme.textTheme.bodyMedium,
-                  ),
-                  const BgeGap.sm(),
-                ],
                 for (final row in rows)
                   UserCollectionRow(
                     key: ValueKey(row.snapshot.entry.id),

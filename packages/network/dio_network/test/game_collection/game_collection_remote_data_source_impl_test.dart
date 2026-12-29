@@ -777,6 +777,84 @@ void main() {
     });
   });
 
+  group('fetchUserCollectionStats', () {
+    test("gets the user's counts, with no query", () async {
+      stubGet(
+        _resp({
+          'stats': {'games': 42, 'expansions': 17},
+        }),
+      );
+
+      final counts = await remote.fetchUserCollectionStats('u-2');
+
+      expect(counts, const CollectionCounts(games: 42, expansions: 17));
+      final captured = verify(
+        () => mockDio.get<String>(
+          captureAny(),
+          options: any(named: 'options'),
+          queryParameters: captureAny(named: 'queryParameters'),
+        ),
+      ).captured;
+      expect(captured.first, '/api/users/u-2/game-collections/stats');
+      expect(captured.last, isNull);
+    });
+
+    test('a body with no stats is permanent', () async {
+      stubGet(_resp({'games': 42}));
+
+      await expectLater(
+        remote.fetchUserCollectionStats('u-2'),
+        throwsA(isA<GameCollectionRemotePermanentException>()),
+      );
+    });
+
+    for (final (name, games) in [
+      ('negative', -1),
+      ('a string', '3'),
+      ('missing', null),
+    ]) {
+      test('a count that is $name is permanent', () async {
+        stubGet(
+          _resp({
+            'stats': {'games': games, 'expansions': 1},
+          }),
+        );
+
+        await expectLater(
+          remote.fetchUserCollectionStats('u-2'),
+          throwsA(isA<GameCollectionRemotePermanentException>()),
+        );
+      });
+    }
+
+    test('a 404 is transient, even enveloped', () async {
+      stubGetThrows(
+        _dioError(DioExceptionType.badResponse, status: 404),
+      );
+
+      await expectLater(
+        remote.fetchUserCollectionStats('u-2'),
+        throwsA(isA<GameCollectionRemoteTransientException>()),
+      );
+    });
+
+    test('rejects an id that is not one path segment, and sends nothing', () {
+      for (final id in ['', 'u-2/game-collections', 'a b', '../x', 'u?x=1']) {
+        expect(
+          () => remote.fetchUserCollectionStats(id),
+          throwsArgumentError,
+        );
+      }
+      verifyNever(
+        () => mockDio.get<String>(
+          any(),
+          options: any(named: 'options'),
+          queryParameters: any(named: 'queryParameters'),
+        ),
+      );
+    });
+  });
+
   group('fetchCollectionPage', () {
     test('maps a page of entries and reads the pagination meta', () async {
       stubGet(

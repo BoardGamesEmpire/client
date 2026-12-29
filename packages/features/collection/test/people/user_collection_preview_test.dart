@@ -62,7 +62,6 @@ void main() {
       medium: null,
     ));
     expect(find.text('Game collection'), findsOneWidget);
-    expect(find.text('7 games'), findsOneWidget);
     expect(find.byType(UserCollectionRow), findsNWidgets(5));
 
     await tester.tap(find.byKey(UserCollectionPreview.seeAllKey));
@@ -81,12 +80,19 @@ void main() {
     expect(find.byKey(UserCollectionPreview.seeAllKey), findsNothing);
   });
 
-  testWidgets('preview says one game in the singular', (tester) async {
-    remote.respond = (_) => userPage([userEntry('1')], limit: 5);
+  // The page's total counts entries, expansions included: the stats above
+  // say how many games there are (#1507).
+  testWidgets('says no number of its own (#1507)', (tester) async {
+    remote.respond = (_) => userPage(
+      [for (var i = 1; i <= 5; i++) userEntry('$i')],
+      total: 12,
+      limit: 5,
+    );
 
     await pumpPreview(tester);
 
-    expect(find.text('1 game'), findsOneWidget);
+    expect(find.textContaining(RegExp(r'\d+ games?')), findsNothing);
+    expect(find.byKey(UserCollectionPreview.seeAllKey), findsOneWidget);
   });
 
   testWidgets('another remote is read afresh, and the one before is not '

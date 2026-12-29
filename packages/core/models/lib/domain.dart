@@ -67,6 +67,7 @@ export 'src/domain/event/vote_threshold_type.dart';
 export 'src/domain/event/vote_type.dart';
 export 'src/domain/game/collection_add_option.dart';
 export 'src/domain/game/collection_copy.dart';
+export 'src/domain/game/collection_counts.dart';
 export 'src/domain/game/collection_entry_snapshot.dart';
 export 'src/domain/game/collection_filter.dart';
 export 'src/domain/game/content_type.dart';
