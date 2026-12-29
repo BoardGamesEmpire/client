@@ -815,6 +815,14 @@ void main() {
       expect(focusIsIn(tester, capability(search)), isTrue);
     });
 
+    /// What the page's live regions beside a control say now.
+    Iterable<String> said(WidgetTester tester) => tester
+        .widgetList<LiveErrorRegion>(
+          find.byType(LiveErrorRegion, skipOffstage: false),
+        )
+        .map((region) => region.message)
+        .nonNulls;
+
     testWidgets('interview again shows busy, then the banner', (tester) async {
       final interview = Completer<DataGatewayInterviewResult>();
       remote
@@ -830,6 +838,7 @@ void main() {
           label: 'Interview again',
         ),
       );
+      expect(said(tester), isEmpty);
 
       await press(tester, interviewButton);
 
@@ -840,7 +849,22 @@ void main() {
       expect(banner, findsNothing);
       expect(
         tester.getSemantics(find.text('Interviewing…')),
-        isSemantics(isButton: true, isLiveRegion: true, label: 'Interviewing…'),
+        isSemantics(
+          isButton: true,
+          isLiveRegion: false,
+          isEnabled: false,
+          label: 'Interviewing…',
+        ),
+      );
+      // The region beside the button says it instead (#1418).
+      expect(said(tester), ['Interviewing…']);
+      expect(
+        find.semantics.byPredicate(
+          (node) =>
+              node.label == 'Interviewing…' &&
+              node.getSemanticsData().flagsCollection.isLiveRegion,
+        ),
+        findsOne,
       );
 
       interview.complete(answered(row()));
@@ -854,6 +878,30 @@ void main() {
         ),
         findsOneWidget,
       );
+      expect(said(tester), isEmpty);
+    });
+
+    testWidgets('a second interview is said again (#1418)', (tester) async {
+      late Completer<DataGatewayInterviewResult> interview;
+      remote
+        ..onFetchOne = ((_) async => row())
+        ..onInterview = (_) {
+          interview = Completer<DataGatewayInterviewResult>();
+          return interview.future;
+        };
+      await pumpScreen(tester);
+
+      await press(tester, interviewButton);
+      expect(said(tester), ['Interviewing…']);
+
+      // The first one's end takes the words away, so the next is news.
+      interview.complete(answered(row()));
+      await tester.pumpAndSettle();
+      expect(said(tester), isEmpty);
+
+      await press(tester, interviewButton);
+      expect(remote.calls.where((c) => c == interviewCall), hasLength(2));
+      expect(said(tester), ['Interviewing…']);
     });
 
     testWidgets('a focused interview button keeps focus while it runs, and a '

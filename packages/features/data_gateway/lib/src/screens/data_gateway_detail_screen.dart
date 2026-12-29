@@ -74,10 +74,12 @@ import 'package:ui_tokens/ui_tokens.dart';
 ///   head of the capabilities is the busy cue. A switch pressed then goes when
 ///   the write has answered, and shows what the server answers then. The
 ///   interview button pressed then does too, and changes its label at once.
-/// - Through an interview its button stays enabled and changes its label. The
-///   switches do stop taking presses: an interview starts from the button, so
-///   focus is on a switch only when a click started it, and up to a minute of
-///   presses that go nowhere would mislead. Focus there keeps its place.
+/// - Through an interview its button is a [BgeInertButton]: it keeps focus,
+///   changes its label and reads as not enabled, and a region beside it says
+///   the label as the interview starts (#1418). The switches do stop taking
+///   presses: an interview starts from the button, so focus is on a switch
+///   only when a click started it, and up to a minute of presses that go
+///   nowhere would mislead. Focus there keeps its place.
 /// - A control can leave the page at any time, whatever takes it (#692).
 ///   Access falling, whenever the session's answer changes, takes the
 ///   interview button. So does a row found disabled, and one found without a
@@ -582,6 +584,9 @@ class _InterviewSection extends StatelessWidget {
     final first = interview.firstInterviewedAt;
     final last = interview.lastInterviewedAt;
     final failure = interview.failure;
+    final buttonLabel = interviewing
+        ? l10n.dataGatewayInterviewing
+        : l10n.dataGatewayInterviewAgain;
     // One failure, so one severity: the tone the status line above gives it.
     final (failureIcon, failureColor) = dataGatewayInterviewFailureTone(
       Theme.of(context).colorScheme,
@@ -607,26 +612,48 @@ class _InterviewSection extends StatelessWidget {
           ),
         if (gateway.enabled && mayUpdate) ...[
           const BgeGap.md(),
-          BgeOnlineOnly(
-            child: OutlinedButton(
-              key: DataGatewayDetailScreen.interviewKey,
-              // Enabled while its own interview runs, and the bloc settles a
-              // press made meanwhile: see the screen's doc. Disabled offline,
-              // where the press would be a write that cannot go (#49).
-              onPressed: BgeConnectivityScope.offlineOf(context)
-                  ? null
-                  : () => context.read<DataGatewayDetailBloc>().add(
-                      const DataGatewayDetailInterviewRequested(),
-                    ),
-              child: Semantics(
-                liveRegion: interviewing,
-                child: Text(
-                  interviewing
-                      ? l10n.dataGatewayInterviewing
-                      : l10n.dataGatewayInterviewAgain,
+          Stack(
+            children: [
+              BgeOnlineOnly(
+                child: BgeInertButton(
+                  // Inert while its own interview runs or waits: see the
+                  // screen's doc. Disabled offline, where the press would be
+                  // a write that cannot go (#49).
+                  inert: interviewing,
+                  label: buttonLabel,
+                  onPressed: BgeConnectivityScope.offlineOf(context)
+                      ? null
+                      : () => context.read<DataGatewayDetailBloc>().add(
+                          const DataGatewayDetailInterviewRequested(),
+                        ),
+                  builder: (context, focusNode, onPressed) => OutlinedButton(
+                    key: DataGatewayDetailScreen.interviewKey,
+                    focusNode: focusNode,
+                    style: interviewing
+                        ? BgeInertButton.heldStyle(
+                            context,
+                            muted: false,
+                            outlined: true,
+                          )
+                        : null,
+                    onPressed: onPressed,
+                    child: Text(buttonLabel),
+                  ),
                 ),
               ),
-            ),
+              // Says "Interviewing…" as it starts, since the button's own node
+              // is no live region. Outside BgeOnlineOnly, which merges what it
+              // holds into the button's node. There only while interviewing,
+              // so each start is new to a screen reader. Positioned, so it
+              // takes no room.
+              Positioned(
+                left: 0,
+                top: 0,
+                child: LiveErrorRegion(
+                  message: interviewing ? l10n.dataGatewayInterviewing : null,
+                ),
+              ),
+            ],
           ),
         ],
       ],

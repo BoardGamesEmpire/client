@@ -22,7 +22,8 @@ import 'package:observability/observability.dart';
 /// an action is settled here:
 ///
 /// - The interview button during its own interview is a double press, and is
-///   dropped. So is a switch, which the screen stops taking presses by then.
+///   dropped. So is a switch. The screen sends neither by then: the button is
+///   inert (#1418), and the switches are disabled.
 /// - A switch during a write waits for that write, as the last press of that
 ///   switch. It goes out built from the row that write answers with, and if the
 ///   row already says so, nothing is sent. So a double press writes once, and a
