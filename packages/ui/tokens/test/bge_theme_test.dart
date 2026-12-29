@@ -17,6 +17,16 @@ void main() {
     ),
   };
 
+  /// The style each button theme gives its buttons.
+  Map<String, ButtonStyle?> buttonStyles(ThemeData theme) => {
+    'filled': theme.filledButtonTheme.style,
+    'elevated': theme.elevatedButtonTheme.style,
+    'outlined': theme.outlinedButtonTheme.style,
+    'text': theme.textButtonTheme.style,
+    'icon': theme.iconButtonTheme.style,
+    'segmented': theme.segmentedButtonTheme.style,
+  };
+
   /// The surfaces a control or a row sits on.
   List<(String, Color)> surfaces(ColorScheme s) => [
     ('surface', s.surface),
@@ -148,18 +158,17 @@ void main() {
 
       test('${entry.key}: every button theme carries the ring and the one '
           'button shape', () {
-        final styles = <String, ButtonStyle?>{
-          'filled': theme.filledButtonTheme.style,
-          'elevated': theme.elevatedButtonTheme.style,
-          'outlined': theme.outlinedButtonTheme.style,
-          'text': theme.textButtonTheme.style,
-          'icon': theme.iconButtonTheme.style,
-        };
+        final styles = buttonStyles(theme);
         for (final MapEntry(key: name, value: style) in styles.entries) {
-          expect(style?.backgroundBuilder, isNotNull, reason: name);
+          // A segment takes no builder from the theme (#759).
+          if (name != 'segmented') {
+            expect(style?.backgroundBuilder, isNotNull, reason: name);
+          }
           expect(
             style!.shape?.resolve(const <WidgetState>{}),
-            isA<StadiumBorder>(),
+            RoundedSuperellipseBorder(
+              borderRadius: BorderRadius.circular(BgeTokens.standard.radiusMd),
+            ),
             reason: name,
           );
         }
@@ -498,6 +507,17 @@ void main() {
           3,
           reason: name,
         );
+        for (final MapEntry(key: button, value: style) in buttonStyles(
+          theme,
+        ).entries) {
+          final shape =
+              style!.shape!.resolve(const {})! as RoundedSuperellipseBorder;
+          expect(
+            shape.borderRadius,
+            BorderRadius.circular(20),
+            reason: '$name, $button',
+          );
+        }
       }
     });
   });

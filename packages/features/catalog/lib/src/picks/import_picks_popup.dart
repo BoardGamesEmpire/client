@@ -681,7 +681,7 @@ class _ImportPicksPopupState extends State<ImportPicksPopup> {
         focusNode: _importFocus,
         onPressed: offline ? null : _start,
         // Where it wraps, as at a large text size, each line is centred in
-        // the button's rounded ends rather than set against one of them.
+        // the button rather than set against its start.
         child: Text(label, textAlign: TextAlign.center),
       ),
     );

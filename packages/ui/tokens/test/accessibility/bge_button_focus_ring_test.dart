@@ -1,3 +1,6 @@
+import 'dart:math' as math;
+import 'dart:ui' show PictureRecorder;
+
 import 'package:bge_test_support/widgets.dart';
 import 'package:flutter/gestures.dart' show GestureBinding, PointerDeviceKind;
 import 'package:flutter/material.dart';
@@ -206,6 +209,187 @@ void main() {
 
     expect(BgeButtonFocusRing.debugCachedBuilderCount, before);
     expect(again, isNot(same(first)));
+  });
+
+  testWidgets("each button's ring follows the theme's shape", (tester) async {
+    // A radius other than the standard one: a ring or a button that kept
+    // the standard shape would differ from the other (#416, #645).
+    final retuned = BgeTheme.from(
+      BgePalette.storm,
+      tokens: tokens.copyWith(radiusMd: 20),
+    ).light;
+    await host(tester, [
+      for (final c in _cases) c.build(c.key),
+    ], themeData: retuned);
+
+    for (final c in _cases) {
+      final material = tester.widget<Material>(materialOf(c.key));
+      // The outlined button's shape carries its outline, which the ring's
+      // doesn't.
+      final shape = (material.shape! as OutlinedBorder).copyWith(
+        side: BorderSide.none,
+      );
+      expect(
+        shape,
+        RoundedSuperellipseBorder(borderRadius: BorderRadius.circular(20)),
+        reason: c.name,
+      );
+      expect(
+        painters(tester, find.byKey(c.key)).single.shape,
+        shape,
+        reason: c.name,
+      );
+    }
+  });
+
+  testWidgets('an outside ring keeps its gap round the corners', (
+    tester,
+  ) async {
+    // Drawn as the same corners on a larger box, the ring stood 2.8dp off a
+    // corner and 2dp off a side (#645). Drawn alone at ten pixels a dp, since
+    // the difference is under one.
+    const pixelsPerDp = 10.0;
+    const box = Rect.fromLTWH(20, 20, 80, 60);
+    const window = Size(120, 100);
+
+    for (final (radius, gap) in [
+      (tokens.radiusMd, tokens.focusRingGap),
+      (20.0, 4.0),
+    ]) {
+      final shape = RoundedSuperellipseBorder(
+        borderRadius: BorderRadius.circular(radius),
+      );
+      final recorder = PictureRecorder();
+      final canvas = Canvas(recorder)
+        ..scale(pixelsPerDp)
+        ..translate(box.left, box.top);
+      BgeButtonFocusRingPainter(
+        shape: shape,
+        placement: BgeButtonFocusRingPlacement.outside,
+        color: ring,
+        width: tokens.focusOutlineWidth,
+        gap: gap,
+      ).paint(canvas, box.size);
+      final picture = recorder.endRecording();
+      final (width, bytes) = (await tester.runAsync(() async {
+        final image = await picture.toImage(
+          (window.width * pixelsPerDp).toInt(),
+          (window.height * pixelsPerDp).toInt(),
+        );
+        final data = (await image.toByteData())!;
+        final width = image.width;
+        image.dispose();
+        return (width, data);
+      }))!;
+      picture.dispose();
+
+      final edge = shape.getOuterPath(box);
+      bool drawn(Offset at) {
+        final x = (at.dx * pixelsPerDp).floor();
+        final y = (at.dy * pixelsPerDp).floor();
+        return bytes.getUint8((y * width + x) * 4 + 3) > 127;
+      }
+
+      /// How far the ring stands off the shape along [direction], a unit
+      /// vector, from [from] inside it.
+      double gapAlong(Offset from, Offset direction) {
+        const step = 0.02;
+        var at = from;
+        while (edge.contains(at)) {
+          at += direction * step;
+        }
+        var steps = 0;
+        while (!drawn(at)) {
+          at += direction * step;
+          steps++;
+        }
+        return steps * step;
+      }
+
+      final side = gapAlong(box.center, const Offset(-1, 0));
+      // Along the corner's own diagonal, through its centre of curvature.
+      final corner = gapAlong(
+        box.topLeft + Offset(radius, radius),
+        const Offset(-math.sqrt1_2, -math.sqrt1_2),
+      );
+      expect(side, closeTo(gap, 0.15), reason: 'side, radius $radius');
+      expect(corner, closeTo(gap, 0.15), reason: 'corner, radius $radius');
+    }
+  });
+
+  test('a ring with no width draws nothing', () {
+    // The outside ring's offset is in widths, so none would divide by zero
+    // (#645).
+    for (final placement in BgeButtonFocusRingPlacement.values) {
+      final painter = BgeButtonFocusRingPainter(
+        shape: RoundedSuperellipseBorder(
+          borderRadius: BorderRadius.circular(tokens.radiusMd),
+        ),
+        placement: placement,
+        color: ring,
+        width: 0,
+        gap: tokens.focusRingGap,
+      );
+      expect(
+        (Canvas canvas) => painter.paint(canvas, const Size(80, 60)),
+        paintsNothing,
+        reason: '$placement',
+      );
+    }
+  });
+
+  testWidgets('the shape holds through a light to dark change', (tester) async {
+    // A theme change animates, and the button themes lerp their shapes. Two
+    // unlike shapes would morph on screen as they went.
+    const iconKey = Key('icon');
+    const segmentedKey = Key('segmented');
+    final expected = RoundedSuperellipseBorder(
+      borderRadius: BorderRadius.circular(tokens.radiusMd),
+    );
+    final buttons = [
+      FilledButton(key: goKey, onPressed: () {}, child: const Text('Go')),
+      IconButton(key: iconKey, onPressed: () {}, icon: const Icon(Icons.add)),
+      SegmentedButton<int>(
+        key: segmentedKey,
+        segments: const [
+          ButtonSegment(value: 0, label: Text('One')),
+          ButtonSegment(value: 1, label: Text('Two')),
+        ],
+        selected: const {0},
+        onSelectionChanged: (_) {},
+      ),
+    ];
+    Widget app(ThemeData themeData) => MaterialApp(
+      theme: themeData,
+      home: Scaffold(body: Column(children: buttons)),
+    );
+
+    await tester.pumpWidget(app(BgeTheme.light()));
+    await tester.pumpWidget(app(BgeTheme.dark()));
+    await tester.pump(const Duration(milliseconds: 100));
+
+    expect(tester.takeException(), isNull);
+    final midway = Theme.of(tester.element(find.byKey(segmentedKey)));
+    expect(
+      midway.colorScheme.surface,
+      isNot(anyOf(theme.colorScheme.surface, BgeColorSchemes.dark.surface)),
+      reason: 'the animation is under way',
+    );
+    for (final key in [goKey, iconKey]) {
+      expect(
+        tester.widget<Material>(materialOf(key)).shape,
+        expected,
+        reason: '$key',
+      );
+    }
+    // A segmented button puts its shape on no Material: it goes to a
+    // private render widget. So this reads what the theme gives it.
+    expect(
+      midway.segmentedButtonTheme.style!.shape!.resolve(const {}),
+      expected,
+    );
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets("a given colour draws the ring in it, not the scheme's", (

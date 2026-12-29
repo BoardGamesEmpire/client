@@ -216,9 +216,9 @@ class _Card extends StatelessWidget {
     );
   }
 
-  /// The link to the households screen. Its tint is a small-cornered box that
-  /// holds the label with room around it, as a pill with no side padding cut
-  /// under the first and last letters on hover and focus.
+  /// The link to the households screen. Its tint on hover and focus is a
+  /// small-cornered box that holds the label with room around it, smaller
+  /// corners than the theme gives a button.
   ///
   /// The label lines up with the lines above it: the button is inset from the
   /// card's edge by what the lines are, less what it pads its label with. The

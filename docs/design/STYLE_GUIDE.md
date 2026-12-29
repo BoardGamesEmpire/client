@@ -145,6 +145,19 @@ in #165 and the two call sites that wanted one were snapped to 8.
 The 8-beside-16 relationship is the point: an 8dp gap inside a control next to a
 16dp gap between controls reads as deliberate hierarchy.
 
+### Shape
+
+- **Every button has one shape**: a `RoundedSuperellipseBorder` at `radiusMd`,
+  icon and segmented buttons included. It comes from the theme (#645).
+  An extended floating action button isn't one of them: `BgeExtendedFab` keeps
+  its own corners, at `radiusLg`.
+- **A call site sets no shape of its own.** The theme's corners are small
+  enough that a label which wraps stays clear of them, so a long label needs no
+  shape of its own either (#764).
+- **One that must passes its shape to `BgeButtonFocusRing.builder` too**, or
+  the focus ring follows the theme's shape rather than the button's. The stats
+  card's household link is the one that does.
+
 ### Writing spacing
 
 ```dart

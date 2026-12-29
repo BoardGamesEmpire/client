@@ -276,19 +276,26 @@ class BgeButtonFocusRingPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final color = this.color;
-    if (color == null) return;
+    // A set of tokens may give the ring no width, which is no ring, and the
+    // outside ring's offset is in widths.
+    if (color == null || width <= 0) return;
     final bounds = Offset.zero & size;
     switch (placement) {
       case BgeButtonFocusRingPlacement.outside:
+        // The gap is part of the stroke's offset from the button's own box,
+        // so the shape grows its corners to suit and the ring runs parallel
+        // to them. The same corners on a larger box would leave a wider gap
+        // at each corner than along the sides (#645). An alignment of 1 is
+        // just outside the edge, and each 2 more is one stroke's width.
         shape
             .copyWith(
               side: BorderSide(
                 color: color,
                 width: width,
-                strokeAlign: BorderSide.strokeAlignOutside,
+                strokeAlign: BorderSide.strokeAlignOutside + 2 * gap / width,
               ),
             )
-            .paint(canvas, bounds.inflate(gap), textDirection: textDirection);
+            .paint(canvas, bounds, textDirection: textDirection);
       case BgeButtonFocusRingPlacement.inside:
         // A border's stroke is inside its shape by default.
         shape
