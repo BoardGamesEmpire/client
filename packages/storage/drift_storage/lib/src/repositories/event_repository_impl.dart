@@ -2188,9 +2188,67 @@ class EventRepositoryImpl with WatchDisposal implements EventRepository {
       await (_db.update(
         _db.eventsTable,
       )..where((t) => t.id.equals(id))).write(_eventToCompanion(event));
+      await _cancelDates(event);
       await _stampOwn([id], ticket);
       return true;
     });
+  }
+
+  /// Applies a cancelled [event] to its cached dates, as the server's cancel
+  /// does (#724): a Confirmed date is cancelled with the event's reason and
+  /// time, and ended if it was live, and a Proposed one is declined. Any other
+  /// date stays as it is.
+  ///
+  /// Safe for any row with a `cancelledAt`, whichever write it answers: the
+  /// server holds no Confirmed or Proposed date under a cancelled event. The
+  /// dates belong to the part `cacheEventRow` tickets,
+  /// [_EventCachePart.details]. Their `updatedAt` stays, since the row doesn't
+  /// carry the server's.
+  Future<void> _cancelDates(Event event) async {
+    final cancelledAt = event.cancelledAt;
+    if (cancelledAt == null) return;
+    final dates = _db.eventOccurrencesTable;
+
+    await (_db.update(dates)..where(
+          (t) =>
+              t.eventId.equals(event.id) &
+              t.status.equals(OccurrenceStatus.proposed.toWire()),
+        ))
+        .write(
+          EventOccurrencesTableCompanion(
+            status: Value(OccurrenceStatus.declined.toWire()),
+            declinedAt: Value(cancelledAt),
+          ),
+        );
+
+    final confirmed =
+        await (_db.select(dates)..where(
+              (t) =>
+                  t.eventId.equals(event.id) &
+                  t.status.equals(OccurrenceStatus.confirmed.toWire()),
+            ))
+            .get();
+    for (final row in confirmed) {
+      final live =
+          OccurrenceLiveState.fromWire(row.liveState) ==
+          OccurrenceLiveState.live;
+      final endsAt = row.endsAt;
+      // One that ended on its own before the cancel keeps that end.
+      final endedAt = endsAt != null && endsAt.isBefore(cancelledAt)
+          ? endsAt
+          : cancelledAt;
+      await (_db.update(dates)..where((t) => t.id.equals(row.id))).write(
+        EventOccurrencesTableCompanion(
+          status: Value(OccurrenceStatus.cancelled.toWire()),
+          cancelledAt: Value(cancelledAt),
+          cancelReason: Value(event.cancelReason),
+          liveState: live
+              ? Value(OccurrenceLiveState.ended.cacheName)
+              : const Value.absent(),
+          endsAt: live ? Value(endedAt) : const Value.absent(),
+        ),
+      );
+    }
   }
 
   @override

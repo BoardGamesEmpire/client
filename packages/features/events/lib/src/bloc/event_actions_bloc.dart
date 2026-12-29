@@ -133,10 +133,10 @@ import 'package:session_check/session_check.dart';
 /// Cancel, reopen, archive and unarchive (#502) run through the same runner
 /// as a date write, and end as one does: the same answers, the same read
 /// after. The returned row is the server's, the same for everyone who can
-/// read the event, so [EventRepository.cacheEventRow] writes it beside the
-/// cached dates, before the outcome, and not at all when the event isn't
-/// cached or the sync queue owns it. The outcome carries which
-/// [EventStatusWrite] it was.
+/// read the event, so [EventRepository.cacheEventRow] writes it before the
+/// outcome, and not at all when the event isn't cached or the sync queue owns
+/// it. A cancelled row takes the cached dates with it, as the server's cancel
+/// does (#724). The outcome carries which [EventStatusWrite] it was.
 ///
 /// A 400 is changed: the cached status was stale, since the screen offers
 /// only what the status allows. A cancel retried after its answer was lost
