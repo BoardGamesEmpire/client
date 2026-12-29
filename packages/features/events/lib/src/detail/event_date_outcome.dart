@@ -31,6 +31,7 @@ String dateOutcomeMessage(
     EventActionResult.refused => l10n.eventsDateRefused,
     EventActionResult.changed => switch (outcome.dropReason) {
       EventDropReason.dateEnded => l10n.eventsDateAlreadyEnded,
+      EventDropReason.notAllowed => l10n.eventsDateRefused,
       null => _refusal(context, outcome, now: now) ?? l10n.eventsDateChanged,
     },
     // A confirm whose declines didn't all land (#507), or a cancel whose
@@ -53,7 +54,8 @@ String dateOutcomeMessage(
 /// otherwise nothing more than that it changed (#1302).
 ///
 /// Only for a write the viewer may still make on an event that still takes
-/// it: a role lost or an event cancelled or archived is its own reason.
+/// it: a role lost is [EventDropReason.notAllowed] (#722), and an event
+/// cancelled or archived has changed, whatever became of the date.
 EventDropReason? dropReasonOf(EventOccurrence occurrence, DateTime now) =>
     occurrence.status == OccurrenceStatus.confirmed &&
         liveStateAt(occurrence, now) == OccurrenceLiveState.ended

@@ -151,6 +151,25 @@ void main() {
     }
   });
 
+  testWidgets('a write dropped for a lost role says what a refusal does '
+      '(#722)', (tester) async {
+    for (final action in [EventAction.confirmDate, EventAction.endLiveDate]) {
+      expect(
+        await say(
+          tester,
+          EventActionOutcome(
+            action: action,
+            result: EventActionResult.changed,
+            dropped: true,
+            dropReason: EventDropReason.notAllowed,
+          ),
+        ),
+        "You can't change this date.",
+        reason: '$action',
+      );
+    }
+  });
+
   test('only a confirmed date that reads ended drops a write for ending', () {
     final date = confirmed('o-1', now);
     final ended = endedAt(date, now);

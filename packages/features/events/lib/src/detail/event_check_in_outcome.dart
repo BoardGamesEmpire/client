@@ -27,15 +27,10 @@ String checkInOutcomeMessage(
             ? l10n.eventsCheckInUndone
             : l10n.eventsCheckInUndoneFor(name),
     },
-    EventActionResult.refused => switch (outcome.write) {
-      CheckInWrite.checkIn =>
-        name == null
-            ? l10n.eventsCheckInRefusedSelf
-            : l10n.eventsCheckInRefusedOther,
-      CheckInWrite.undo => l10n.eventsCheckInUndoRefused,
-    },
+    EventActionResult.refused => _notAllowed(l10n, outcome),
     EventActionResult.changed => switch (outcome.dropReason) {
       EventDropReason.dateEnded => l10n.eventsDateAlreadyEnded,
+      EventDropReason.notAllowed => _notAllowed(l10n, outcome),
       null =>
         _refusal(context, l10n, outcome, now: now) ?? l10n.eventsCheckInChanged,
     },
@@ -49,6 +44,17 @@ String checkInOutcomeMessage(
     },
   };
 }
+
+/// That the viewer may not make [outcome]'s write, whether the server refused
+/// it or the page dropped it for a role they lost (#722).
+String _notAllowed(EventsLocalizations l10n, CheckInOutcome outcome) =>
+    switch (outcome.write) {
+      CheckInWrite.checkIn =>
+        outcome.name == null
+            ? l10n.eventsCheckInRefusedSelf
+            : l10n.eventsCheckInRefusedOther,
+      CheckInWrite.undo => l10n.eventsCheckInUndoRefused,
+    };
 
 /// The words for the server's code for turning [outcome]'s write down, or
 /// null where it gave none this client has words for.

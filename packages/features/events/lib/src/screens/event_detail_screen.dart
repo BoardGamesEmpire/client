@@ -359,9 +359,11 @@ typedef OpenEventGame = void Function(BuildContext context, String gameId);
 /// that started meanwhile has ended, with the id the detail shows then,
 /// and only if the menu would still offer it then: a sync can have changed
 /// the status or the viewer's role while a dialog was open, and a date can
-/// have ended. Every end shows a banner, done included, and is read again
-/// as [EventActionOutcome.rereads] says. None leaves the screen: an
-/// archived event stays, and offers Unarchive.
+/// have ended. The banner of one not sent says that the event changed, or,
+/// where only the viewer's role did, that they may not (#722). Every end
+/// shows a banner, done included, and is read again as
+/// [EventActionOutcome.rereads] says. None leaves the screen: an archived
+/// event stays, and offers Unarchive.
 ///
 /// ## Edit
 ///
@@ -397,7 +399,8 @@ typedef OpenEventGame = void Function(BuildContext context, String gameId);
 /// cancel the server doesn't check (backend#979). Nor if the date no longer
 /// offers it then, as one that passed while its confirm's dialog was open,
 /// which the server would still confirm (backend#1005, #655). The banner says
-/// that the date has ended where that is why (#1302). Removing a
+/// that the date has ended where that is why (#1302), and that the viewer
+/// can't change it where only their role is (#722). Removing a
 /// Confirmed date asks once, and is a cancel and then a remove (#446).
 ///
 /// A confirmed date also offers one of *Open date*, *End date* and *Reopen
@@ -492,7 +495,8 @@ typedef OpenEventGame = void Function(BuildContext context, String gameId);
 /// theirs stays. If a read started while a dialog was open, the write waits
 /// for it to end, and is sent for the row the detail shows then. Not at all
 /// if the row has left, its menu would no longer offer the write, or the
-/// event was cancelled meanwhile, and the banner says the roster changed.
+/// event was cancelled meanwhile, and the banner says the roster changed, or
+/// that the viewer may not where only their role keeps it from them (#722).
 /// An answer the row already has sends nothing. Every end shows a banner,
 /// done included, and is read again as [EventActionOutcome.rereads] says.
 ///
@@ -4459,7 +4463,8 @@ class _ActionsMenu extends StatelessWidget {
         // page already shows the menu as it is then, and nothing is sent
         // that it no longer offers. Its banner says so, or a screen reader
         // would hear nothing happen, and a typed reason would go without a
-        // word.
+        // word. Where the status still offers the write to somebody, only the
+        // viewer's role keeps it from them, and the banner says that (#722).
         final shown = state.detail.snapshot;
         final status = eventStatusAt(
           shown.event,
@@ -4467,7 +4472,16 @@ class _ActionsMenu extends StatelessWidget {
           now: now(),
         );
         if (!_statusWritesFor(status, state.actions).contains(write)) {
-          return DropWrite(EventWriteDropped.status(write));
+          final offeredToSomebody = _statusWritesFor(
+            status,
+            EventAction.values.toSet(),
+          ).contains(write);
+          return DropWrite(
+            EventWriteDropped.status(
+              write,
+              reason: offeredToSomebody ? EventDropReason.notAllowed : null,
+            ),
+          );
         }
         return SendWrite(request(shown.event.id));
       },
@@ -4918,7 +4932,8 @@ Future<bool> _sendRsvp(
       // answer this client doesn't know, which a note would go out with.
       // The page already shows that, without the controls or without the
       // note, and the banner says the write was dropped, or a screen reader
-      // would hear nothing happen.
+      // would hear nothing happen. It says that they may not answer only
+      // where nothing but their role keeps them from it (#722).
       final event = state.detail.snapshot.event;
       final attendance = state.detail.attendance;
       // A note saved as the dialog showed it, or as it stands now, sends
@@ -4940,9 +4955,16 @@ Future<bool> _sendRsvp(
       if (attendance == null ||
           answer == null ||
           answer == EventParticipationStatus.unknown ||
-          !takesDateWrites(event) ||
-          !state.actions.contains(EventAction.rsvp)) {
+          !takesDateWrites(event)) {
         return const DropWrite(EventWriteDropped(EventAction.rsvp));
+      }
+      if (!state.actions.contains(EventAction.rsvp)) {
+        return const DropWrite(
+          EventWriteDropped(
+            EventAction.rsvp,
+            reason: EventDropReason.notAllowed,
+          ),
+        );
       }
       return SendWrite(
         EventRsvpRequested(
@@ -4990,7 +5012,11 @@ Future<void> _removeAttendee(BuildContext context, EventAttendee row) async {
       final shown = _actableRow(state, row.id, canRemoveAttendee);
       if (shown == null) {
         return DropWrite(
-          EventWriteDropped.attendee(EventAttendeeWrite.remove, name: row.name),
+          EventWriteDropped.attendee(
+            EventAttendeeWrite.remove,
+            name: row.name,
+            reason: _rosterDropReason(state, row.id),
+          ),
         );
       }
       return SendWrite(
@@ -5045,7 +5071,11 @@ Future<void> _answerFor(
       final shown = _actableRow(state, row.id, canSetAnswerFor);
       if (shown == null) {
         return DropWrite(
-          EventWriteDropped.attendee(EventAttendeeWrite.answer, name: row.name),
+          EventWriteDropped.attendee(
+            EventAttendeeWrite.answer,
+            name: row.name,
+            reason: _rosterDropReason(state, row.id),
+          ),
         );
       }
       return SendWrite(
@@ -5118,8 +5148,9 @@ bool _sendRereadsEvent(EventInviteOutcome? outcome) {
 /// gives the viewer the roster, and [allows] still holds for the row. Null
 /// where a sync changed any of that while a dialog was open, or took the
 /// row off. The page already shows that, without the item, and the write's
-/// banner says the roster changed, or a screen reader would hear nothing
-/// happen (#655).
+/// banner says that the roster changed, or that the viewer may not
+/// ([_rosterDropReason]), or a screen reader would hear nothing happen
+/// (#655).
 EventAttendee? _actableRow(
   EventDetailReady state,
   String id,
@@ -5140,6 +5171,25 @@ EventAttendee? _actableRow(
     return null;
   }
   return row;
+}
+
+/// Why a write on row [id], which [_actableRow] no longer finds, is dropped
+/// (#722): the viewer may no longer make it, where the event still takes it
+/// and the row is still on the roster. Null where the event was cancelled or
+/// archived, or the row has gone: the roster changed.
+///
+/// A viewer the server no longer shows the roster has lost it with their
+/// role: a host taken off a public event, or a household admin who left the
+/// household. An event always has its host on its roster, so one with nobody
+/// on it is withheld, not changed.
+EventDropReason? _rosterDropReason(EventDetailReady state, String id) {
+  final snapshot = state.detail.snapshot;
+  if (!takesDateWrites(snapshot.event)) return null;
+  final roster = snapshot.attendees ?? const <EventAttendee>[];
+  final lostRole = roster.isEmpty
+      ? state.attendeeReach == AttendeeReach.none
+      : roster.any((row) => row.id == id);
+  return lostRole ? EventDropReason.notAllowed : null;
 }
 
 /// How far [state]'s viewer reaches over its roster (#510): as the role
@@ -5387,6 +5437,9 @@ class _ActionOutcomeBannerState extends State<_ActionOutcomeBanner> {
   /// nothing, would end the same way pressed again. It points at the status
   /// instead, which the screen reads again after it, since an answer this
   /// device could not read may follow a write that landed.
+  ///
+  /// One dropped for a role the viewer lost says what a refusal does (#722),
+  /// as a roster write's and the viewer's answer's do.
   String _statusWriteMessage(
     EventsLocalizations l10n,
     EventStatusWrite write,
@@ -5399,13 +5452,20 @@ class _ActionOutcomeBannerState extends State<_ActionOutcomeBanner> {
     },
     EventActionResult.gone => l10n.eventsStatusWriteGone,
     EventActionResult.refused => l10n.eventsStatusWriteRefused,
-    EventActionResult.changed => l10n.eventsStatusWriteChanged,
+    EventActionResult.changed =>
+      _droppedForRole
+          ? l10n.eventsStatusWriteRefused
+          : l10n.eventsStatusWriteChanged,
     // A status write is one request, so it never ends partly done.
     EventActionResult.failed || EventActionResult.partlyDone =>
       outcome.error is EventRemoteTransientException
           ? l10n.eventsStatusWriteFailed
           : l10n.eventsStatusWriteFailedUnexpected,
   };
+
+  /// Whether the screen dropped the write because the viewer may no longer
+  /// make it (#722).
+  bool get _droppedForRole => outcome.dropReason == EventDropReason.notAllowed;
 
   /// A roster write's copy (#510). An end that names the person names them
   /// as the write did, or says "this person" where they have no name: "This
@@ -5418,6 +5478,10 @@ class _ActionOutcomeBannerState extends State<_ActionOutcomeBanner> {
   String _attendeeMessage(EventsLocalizations l10n, EventAttendeeWrite write) {
     final name = outcome.attendeeName ?? l10n.eventsAttendeeSomeone;
     final leading = outcome.attendeeName ?? l10n.eventsAttendeeSomeoneStart;
+    String refused() => switch (write) {
+      EventAttendeeWrite.remove => l10n.eventsAttendeeRemoveRefused(name),
+      EventAttendeeWrite.answer => l10n.eventsAttendeeAnswerRefused(name),
+    };
     return switch (outcome.result) {
       EventActionResult.done => switch (write) {
         EventAttendeeWrite.remove => l10n.eventsAttendeeRemoved(name),
@@ -5429,12 +5493,10 @@ class _ActionOutcomeBannerState extends State<_ActionOutcomeBanner> {
         EventAttendeeWrite.answer => l10n.eventsAttendeeAnswerGone(leading),
       },
       // A 403: a grant gone.
-      EventActionResult.refused => switch (write) {
-        EventAttendeeWrite.remove => l10n.eventsAttendeeRemoveRefused(name),
-        EventAttendeeWrite.answer => l10n.eventsAttendeeAnswerRefused(name),
-      },
+      EventActionResult.refused => refused(),
       // A write the screen dropped, or a 400 for a roster that moved.
-      EventActionResult.changed => l10n.eventsAttendeeRosterChanged,
+      EventActionResult.changed =>
+        _droppedForRole ? refused() : l10n.eventsAttendeeRosterChanged,
       // Each is one request, so it never ends partly done.
       EventActionResult.failed || EventActionResult.partlyDone =>
         outcome.error is EventRemoteTransientException
@@ -5465,7 +5527,8 @@ class _ActionOutcomeBannerState extends State<_ActionOutcomeBanner> {
     // The event or the viewer's row on it, and the read after says which.
     EventActionResult.gone => l10n.eventsRsvpGone,
     EventActionResult.refused => l10n.eventsRsvpRefused,
-    EventActionResult.changed => l10n.eventsRsvpChanged,
+    EventActionResult.changed =>
+      _droppedForRole ? l10n.eventsRsvpRefused : l10n.eventsRsvpChanged,
     // An RSVP is one request, so it never ends partly done.
     EventActionResult.failed || EventActionResult.partlyDone =>
       outcome.error is EventRemoteTransientException

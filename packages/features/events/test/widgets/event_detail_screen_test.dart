@@ -5129,7 +5129,7 @@ void main() {
     });
 
     testWidgets('a reopen whose role a sync took while its dialog was open '
-        'sends nothing, and says the event changed', (tester) async {
+        'sends nothing, and says the viewer may not (#722)', (tester) async {
       final remote = answering();
       await showStatus(tester, viewed(EventStatus.cancelled), remote: remote);
       await choose(tester, EventDetailScreen.reopenKey);
@@ -5140,8 +5140,35 @@ void main() {
       await animate(tester);
 
       expect(remote.statusRequests, isEmpty);
-      expect(inOutcome(_statusChangedCopy), findsOneWidget);
+      expect(inOutcome(_statusRefusedCopy), findsOneWidget);
+      expect(toneOf(tester), BgeBannerTone.warning);
+      // Nothing reached the server, so nothing is read again.
+      expect(remote.detailRequests, ['e-1']);
     });
+
+    for (final (name, status, copy) in [
+      ('a lost role', EventStatus.scheduled, _statusRefusedCopy),
+      (
+        'a lost role and a cancelled event',
+        EventStatus.cancelled,
+        _statusChangedCopy,
+      ),
+    ]) {
+      testWidgets('a cancel dropped for $name says so (#722)', (tester) async {
+        final remote = answering();
+        await showStatus(tester, viewed(EventStatus.scheduled), remote: remote);
+        await choose(tester, EventDetailScreen.cancelKey);
+
+        cache.add(viewed(status, role: EventRole.guest));
+        await settle(tester);
+        await tester.tap(find.byKey(EventDetailScreen.cancelConfirmKey));
+        await animate(tester);
+
+        expect(remote.statusRequests, isEmpty);
+        expect(inOutcome(copy), findsOneWidget);
+        expect(toneOf(tester), BgeBannerTone.warning);
+      });
+    }
 
     group('each end has its copy and tone', () {
       final ends = [
@@ -6607,7 +6634,40 @@ void main() {
         await submit(tester);
 
         expect(remote.dateRequests, isEmpty);
-        expect(inOutcome(_dateChangedCopy), findsOneWidget);
+        expect(inOutcome(_dateRefusedCopy), findsOneWidget);
+        expect(toneOf(tester), BgeBannerTone.warning);
+      });
+    }
+
+    for (final (name, status, copy) in [
+      ('a lost role', EventStatus.scheduled, _dateRefusedCopy),
+      (
+        'a lost role and a cancelled event',
+        EventStatus.cancelled,
+        _dateChangedCopy,
+      ),
+    ]) {
+      testWidgets('a confirm dropped for $name says so (#722)', (tester) async {
+        final remote = answering();
+        await show(tester, hosted([date('o-1')]), remote: remote, onBack: back);
+        await choose(tester, 'o-1', EventAction.confirmDate);
+
+        cache.add(
+          _detail(
+            event: _event(
+              schedulingMode: EventSchedulingMode.poll,
+              status: status,
+            ),
+            occurrences: [date('o-1')],
+            attendance: _attending(EventRole.guest),
+          ),
+        );
+        await settle(tester);
+        await submit(tester);
+
+        expect(remote.dateRequests, isEmpty);
+        expect(inOutcome(copy), findsOneWidget);
+        expect(toneOf(tester), BgeBannerTone.warning);
       });
     }
 
@@ -6696,9 +6756,6 @@ void main() {
     /// Each changes something under the End dialog besides ending the date,
     /// which the date's end then isn't the reason for.
     final endedAndChanged = <String, EventDetail Function()>{
-      'the viewer lost the role': () => hosted([
-        endedAt(tonight(), now),
-      ], role: EventRole.guest),
       'the date was cancelled': () => hosted([
         endedAt(tonight(), now).copyWith(status: OccurrenceStatus.cancelled),
       ]),
@@ -6712,6 +6769,25 @@ void main() {
           attendance: _attending(EventRole.host),
         ),
     };
+    testWidgets('an End dropped because the viewer lost the role says so, '
+        'though the date ended too (#722)', (tester) async {
+      final remote = answering();
+      await show(
+        tester,
+        hosted([liveUntil(tonight(), now.add(const Duration(hours: 3)))]),
+        remote: remote,
+        onBack: back,
+      );
+      await choose(tester, 'o-1', EventAction.endLiveDate);
+
+      cache.add(hosted([endedAt(tonight(), now)], role: EventRole.guest));
+      await settle(tester);
+      await submit(tester);
+
+      expect(remote.dateRequests, isEmpty);
+      expect(inOutcome(_dateRefusedCopy), findsOneWidget);
+    });
+
     for (final MapEntry(key: change, value: changed)
         in endedAndChanged.entries) {
       testWidgets('an End dropped because $change says the date changed '
@@ -9255,13 +9331,19 @@ void main() {
     testWidgets('a note dialog closed after the viewer left the roster, or '
         "their answer or role became one this client doesn't know, drops "
         'the write', (tester) async {
-      for (final (name, synced) in [
-        ('left the roster', viewed(null)),
+      for (final (name, synced, copy) in [
+        ('left the roster', viewed(null), _rsvpChangedCopy),
         (
           'an unknown answer',
           viewed(me(status: EventParticipationStatus.unknown)),
+          _rsvpChangedCopy,
         ),
-        ('an unknown role', viewed(me(role: EventRole.unknown))),
+        // The row is there, and only its role keeps the answer from them.
+        (
+          'an unknown role',
+          viewed(me(role: EventRole.unknown, status: going)),
+          _rsvpRefusedCopy,
+        ),
       ]) {
         final remote = answering();
         await showRsvp(tester, viewed(me(status: going)), remote);
@@ -9274,7 +9356,7 @@ void main() {
 
         expect(find.byType(AlertDialog), findsNothing, reason: name);
         expect(remote.rsvps, isEmpty, reason: name);
-        expect(inOutcome(_rsvpChangedCopy), findsOneWidget, reason: name);
+        expect(inOutcome(copy), findsOneWidget, reason: name);
         await leave(tester);
       }
     });
@@ -10170,7 +10252,10 @@ void main() {
       await animate(tester);
 
       expect(remote.removes, isEmpty);
-      expect(inOutcome(_rosterChangedCopy), findsOneWidget);
+      expect(
+        inOutcome("You can't remove Cleo from this event."),
+        findsOneWidget,
+      );
       await tester.ensureVisible(menuOf('att-6'));
       await tester.pump();
       await tester.tap(menuOf('att-6'));
@@ -10179,11 +10264,76 @@ void main() {
       expect(itemOf('att-6', 'remove'), findsNothing);
     });
 
+    /// `e-1` as the server serves it to someone it no longer shows the
+    /// roster to: neither their own row nor anybody else's.
+    EventDetail withheld() => _detail(
+      occurrences: [_ahead()],
+      attendees: const [],
+    );
+
+    for (final (write, item, confirm, refused) in [
+      (
+        'a remove',
+        'remove',
+        EventDetailScreen.attendeeRemoveConfirmKey,
+        "You can't remove Ada from this event.",
+      ),
+      (
+        'a Not going',
+        'notGoing',
+        EventDetailScreen.attendeeNotGoingConfirmKey,
+        "You can't change Ada's answer.",
+      ),
+    ]) {
+      for (final (change, synced, copy) in [
+        ('a lost role', viewed(role: EventRole.guest), refused),
+        (
+          'a lost role and a cancelled event',
+          viewed(role: EventRole.guest, status: EventStatus.cancelled),
+          _rosterChangedCopy,
+        ),
+        ('a roster withheld with the role', withheld(), refused),
+        (
+          'someone gone from the roster',
+          viewed(others: [bo]),
+          _rosterChangedCopy,
+        ),
+        (
+          'someone gone from the roster, and a lost role',
+          viewed(role: EventRole.guest, others: [bo]),
+          _rosterChangedCopy,
+        ),
+      ]) {
+        testWidgets('$write dropped for $change says so (#722)', (
+          tester,
+        ) async {
+          final remote = answering();
+          await showRoster(tester, viewed(), remote);
+          await choose(tester, 'att-2', item);
+
+          cached = synced;
+          cache.add(cached);
+          await settle(tester);
+          await tester.tap(find.byKey(confirm));
+          await animate(tester);
+
+          expect(remote.removes, isEmpty);
+          expect(remote.rsvps, isEmpty);
+          expect(inOutcome(copy), findsOneWidget);
+          expect(toneOf(tester), BgeBannerTone.warning);
+        });
+      }
+    }
+
     testWidgets('a Not going dialog closed after the row left, or the viewer '
         'lost the roster, drops the answer', (tester) async {
-      for (final (name, synced) in [
-        ('the row left', viewed(others: [bo])),
-        ('made a participant', viewed(role: EventRole.participant)),
+      for (final (name, synced, copy) in [
+        ('the row left', viewed(others: [bo]), _rosterChangedCopy),
+        (
+          'made a participant',
+          viewed(role: EventRole.participant),
+          "You can't change Ada's answer.",
+        ),
       ]) {
         final remote = answering();
         await showRoster(tester, viewed(), remote);
@@ -10199,7 +10349,7 @@ void main() {
         await animate(tester);
 
         expect(remote.rsvps, isEmpty, reason: name);
-        expect(inOutcome(_rosterChangedCopy), findsOneWidget, reason: name);
+        expect(inOutcome(copy), findsOneWidget, reason: name);
         expect(toneOf(tester), BgeBannerTone.warning, reason: name);
         expect(remote.detailRequests, hasLength(reads), reason: name);
         await leave(tester);
