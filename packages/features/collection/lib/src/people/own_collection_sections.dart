@@ -93,7 +93,8 @@ class OwnCollectionStats extends StatelessWidget {
 /// ([BgeOpenedRowWatch]), or while the row has focus here. Focus then goes to
 /// the row after it, else the nearest before it, else the heading. A game
 /// that only turns from one entry into a stack, or back, keeps its focus
-/// ([BgeFocusHandoff]).
+/// ([BgeFocusHandoff]). Where a change of the cache takes *See all* away while
+/// it has focus, focus goes to the last row, else to the heading.
 class OwnCollectionSection extends StatefulWidget {
   const OwnCollectionSection({
     required this.repository,
@@ -143,105 +144,44 @@ class OwnCollectionSection extends StatefulWidget {
   State<OwnCollectionSection> createState() => _OwnCollectionSectionState();
 }
 
-class _OwnCollectionSectionState extends State<OwnCollectionSection> {
+class _OwnCollectionSectionState extends State<OwnCollectionSection>
+    with _OwnGameRows {
   /// On the section's heading, which takes focus only when sent there.
   final FocusNode _heading = FocusNode(
     debugLabel: OwnCollectionSection.headingFocusLabel,
     skipTraversal: true,
   );
 
-  /// Round each game's row: it says whether focus is inside it, and takes
-  /// none itself.
-  final BgeFocusNodeRegistry<String> _rows = BgeFocusNodeRegistry(
-    debugLabel: 'OwnCollectionSection row',
-    skipTraversal: true,
-    canRequestFocus: false,
-  );
-
-  /// On the game whose row opened the page above.
-  late final BgeOpenedRowWatch<String> _watch = BgeOpenedRowWatch(
-    page: this,
-    standingOf: (gameId) {
-      final shown = _shownIds(_state);
-      if (shown == null) return BgeRowStanding.unknown;
-      return shown.contains(gameId)
-          ? BgeRowStanding.listed
-          : BgeRowStanding.gone;
-    },
-    target: _firstShown,
-  );
-
-  /// The latest state of the section's cubit.
-  _OwnCollectionState _state = const _OwnCollectionState();
-
-  /// The games whose rows the last build drew, in order.
-  List<String> _listed = const [];
+  @override
+  String get _rowsLabel => 'OwnCollectionSection row';
 
   @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    _watch.didChangeDependencies();
-  }
+  FocusNode get _fallback => _heading;
+
+  @override
+  Key _rowKey(String gameId) => OwnCollectionSection.rowKey(gameId);
+
+  @override
+  void _onOpen(BuildContext context, String entryId) =>
+      widget.onOpen(context, entryId);
+
+  @override
+  List<List<GameCollectionListItem>>? _shownGames(_OwnCollectionState state) =>
+      _gamesOf(state)?.take(OwnCollectionSection.previewCount).toList();
+
+  @override
+  bool _offersMore(_OwnCollectionState state) =>
+      (_gamesOf(state)?.length ?? 0) > OwnCollectionSection.previewCount;
 
   @override
   void dispose() {
-    _watch.dispose();
     _heading.dispose();
-    _rows.dispose();
     super.dispose();
   }
 
   void _retry(_OwnCollectionCubit cubit) {
     _heading.requestFocus();
     cubit.retry();
-  }
-
-  /// The games [state] shows, a row each, or null where it can't say: the
-  /// collection is being read, or the read failed.
-  static List<List<GameCollectionListItem>>? _shownGames(
-    _OwnCollectionState state,
-  ) {
-    final items = state.items;
-    if (items == null || (items.isEmpty && !state.known)) return null;
-    return _newestFirst(
-      groupByGame(items),
-    ).take(OwnCollectionSection.previewCount).toList();
-  }
-
-  static List<String>? _shownIds(_OwnCollectionState state) => _shownGames(
-    state,
-  )?.map((group) => group.first.gameId).toList();
-
-  /// The first of [candidates] whose row is shown, else the heading.
-  FocusNode _firstShown(List<String> candidates) {
-    final shown = _shownIds(_state) ?? const [];
-    for (final gameId in candidates) {
-      if (!shown.contains(gameId)) continue;
-      final row = _rows[gameId]?.traversalDescendants.firstOrNull;
-      if (row != null) return row;
-    }
-    return _heading;
-  }
-
-  /// Hands focus on from a row that [state] takes away. Runs before the frame
-  /// that does, while the row still has it.
-  void _follow(BuildContext context, _OwnCollectionState state) {
-    _state = state;
-    _watch.listChanged(before: _listed);
-    final row = _rows.focused;
-    if (row == null || (_shownIds(state)?.contains(row) ?? false)) return;
-    final candidates = rowsAround(_listed, row);
-    handFocusOnAfterFrame(
-      context,
-      untouched: FocusManager.instance.primaryFocus,
-      to: () => _firstShown(candidates),
-    );
-  }
-
-  /// Opens one entry of the game [gameId], and keeps watch on its row.
-  void _open(BuildContext context, String gameId, String entryId) {
-    _watch.open(gameId, focused: _rows[gameId]?.hasFocus ?? false);
-    widget.onOpen(context, entryId);
   }
 
   @override
@@ -273,40 +213,6 @@ class _OwnCollectionSectionState extends State<OwnCollectionSection> {
       );
     },
   );
-
-  Widget _row(
-    _OwnCollectionCubit cubit,
-    List<GameCollectionListItem> group,
-  ) {
-    final gameId = group.first.gameId;
-    return Focus(
-      key: ValueKey(gameId),
-      focusNode: _rows.of(gameId),
-      includeSemantics: false,
-      // A stack's row and an entry's are two widgets: keyed apart, so that
-      // focus is handed from the one to the other.
-      child: BgeFocusHandoff(
-        key: ValueKey(group.length > 1),
-        identity: gameId,
-        child: KeyedSubtree(
-          key: OwnCollectionSection.rowKey(gameId),
-          child: collectionRowFor(
-            (
-              group: group,
-              parentGameId: null,
-              parentTitle: null,
-              missingBase: false,
-            ),
-            onOpen: (context, entryId) => _open(context, gameId, entryId),
-            updates: (_) => followCollectionEntries(
-              cubit,
-              (state) => state.items ?? const [],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
 
   List<Widget> _content(
     BuildContext context,
@@ -351,7 +257,6 @@ class _OwnCollectionSectionState extends State<OwnCollectionSection> {
     }
 
     final textStyle = Theme.of(context).textTheme.bodyMedium;
-    final games = groupByGame(items).length;
     final onlyMe = _onlyMe(items);
     return [
       if (state.passFailed) ...[
@@ -377,19 +282,180 @@ class _OwnCollectionSectionState extends State<OwnCollectionSection> {
         const BgeGap.sm(),
       ],
       for (final group in shown!) _row(cubit, group),
-      if (games > OwnCollectionSection.previewCount) ...[
-        const BgeGap.xs(),
-        Align(
-          alignment: AlignmentDirectional.centerStart,
-          child: OutlinedButton(
-            key: OwnCollectionSection.seeAllKey,
-            onPressed: widget.onSeeAll,
-            child: Text(l10n.ownCollectionSeeAll),
-          ),
+      if (_offersMore(state))
+        ..._moreButton(
+          key: OwnCollectionSection.seeAllKey,
+          onPressed: widget.onSeeAll,
+          label: l10n.ownCollectionSeeAll,
         ),
-      ],
     ];
   }
+}
+
+/// The "Favorites" section of your own profile (#1546): your games with an
+/// entry marked as a favorite, the ones changed most recently first, a few,
+/// then *Show more* in place.
+///
+/// Read from this device's cache, so it works offline. Its rows are the ones
+/// the collection section draws under it, a stack for a game owned more than
+/// once, and they show as they land during the first sync.
+///
+/// It draws nothing for none, heading included, as on another person's
+/// profile. So it does before the cache answers and after its read fails,
+/// which the collection section under it says.
+///
+/// ## Keeping keyboard focus
+///
+/// A row that goes hands focus on as the collection section's rows do, but
+/// with no row left, focus stays at the section's place, which is always
+/// there, so that Tab goes on from it. *Show more* hands focus to the first
+/// row it adds when it goes with your press, and to the last row when a
+/// change of the cache takes it away.
+class OwnFavoritesSection extends StatefulWidget {
+  const OwnFavoritesSection({
+    required this.repository,
+    required this.onOpen,
+    this.hydration,
+    super.key,
+  });
+
+  /// How many games the section shows at first, and how many *Show more* adds.
+  static const int pageSize = 5;
+
+  /// Key on the heading.
+  static const Key headingKey = Key('own_favorites.heading');
+
+  /// Key on the *Show more* button.
+  static const Key showMoreKey = Key('own_favorites.show_more');
+
+  /// Key on the row of the game [gameId].
+  static Key rowKey(String gameId) => ValueKey('own_favorites.row_$gameId');
+
+  final GameCollectionRepository repository;
+
+  /// What the collection's hydrate is doing, when this composition runs one.
+  /// Null reads as settled rather than as loading forever.
+  final Stream<Hydration>? hydration;
+
+  /// Opens one entry, from its row or from the picker over a game's entries.
+  final void Function(BuildContext context, String entryId) onOpen;
+
+  @override
+  State<OwnFavoritesSection> createState() => _OwnFavoritesSectionState();
+}
+
+class _OwnFavoritesSectionState extends State<OwnFavoritesSection>
+    with _OwnGameRows {
+  /// Round the whole section, which takes focus only when sent there.
+  final FocusNode _section = FocusNode(
+    debugLabel: 'OwnFavoritesSection section',
+    skipTraversal: true,
+  );
+
+  /// How many games are shown, where there are as many.
+  int _limit = OwnFavoritesSection.pageSize;
+
+  @override
+  String get _rowsLabel => 'OwnFavoritesSection row';
+
+  @override
+  FocusNode get _fallback => _section;
+
+  @override
+  Key _rowKey(String gameId) => OwnFavoritesSection.rowKey(gameId);
+
+  @override
+  void _onOpen(BuildContext context, String entryId) =>
+      widget.onOpen(context, entryId);
+
+  /// The games of [state] with an entry marked as a favorite.
+  static Iterable<List<GameCollectionListItem>>? _favorites(
+    _OwnCollectionState state,
+  ) => _gamesOf(
+    state,
+  )?.where((group) => group.any((item) => item.entry.hasFavorited));
+
+  @override
+  List<List<GameCollectionListItem>>? _shownGames(_OwnCollectionState state) =>
+      _favorites(state)?.take(_limit).toList();
+
+  @override
+  bool _offersMore(_OwnCollectionState state) =>
+      (_favorites(state)?.length ?? 0) > _limit;
+
+  @override
+  void didUpdateWidget(OwnFavoritesSection oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.repository == oldWidget.repository) return;
+    // Everything goes until the new cache answers.
+    if (_section.hasFocus) _section.requestFocus();
+    _limit = OwnFavoritesSection.pageSize;
+  }
+
+  @override
+  void dispose() {
+    _section.dispose();
+    super.dispose();
+  }
+
+  /// Shows a few more, and hands focus to the first of them if that takes the
+  /// button away, or to the last row if a change of the cache leaves none to
+  /// add.
+  void _showMore() {
+    final before = _limit;
+    setState(() => _limit += OwnFavoritesSection.pageSize);
+    if (_offersMore(_state)) return;
+    handFocusOnAfterFrame(
+      context,
+      untouched: _more.hasFocus ? FocusManager.instance.primaryFocus : null,
+      to: () {
+        final shown = _shownIds(_state) ?? const [];
+        return _firstShown([...shown.skip(before), ...shown.reversed]);
+      },
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) => Focus(
+    focusNode: _section,
+    includeSemantics: false,
+    child: _OwnCollection(
+      repository: widget.repository,
+      hydration: widget.hydration,
+      listener: _follow,
+      builder: (context, cubit, state) {
+        final l10n = GameCollectionLocalizations.of(context);
+        final theme = Theme.of(context);
+        final shown = _shownGames(state) ?? const [];
+        _state = state;
+        _listed = [for (final group in shown) group.first.gameId];
+        return BgeFocusHandoffScope(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (shown.isNotEmpty) ...[
+                BgeHeading(
+                  l10n.favoritesHeading,
+                  key: OwnFavoritesSection.headingKey,
+                  headingLevel: 2,
+                  style: theme.textTheme.titleLarge,
+                ),
+                const BgeGap.sm(),
+                for (final group in shown) _row(cubit, group),
+                if (_offersMore(state))
+                  ..._moreButton(
+                    key: OwnFavoritesSection.showMoreKey,
+                    onPressed: _showMore,
+                    label: l10n.userCollectionShowMore,
+                  ),
+              ],
+            ],
+          ),
+        );
+      },
+    ),
+  );
 }
 
 /// How many of [items]' games and expansions have an entry set to Only me.
@@ -414,6 +480,14 @@ String _onlyMeLabel(GameCollectionLocalizations l10n, CollectionCounts counts) {
   return l10n.ownCollectionOnlyMeWithExpansions(games, expansions, reach);
 }
 
+/// Every game [state] holds, the one changed most recently first, or null
+/// where it can't say: the collection is being read, or the read failed.
+List<List<GameCollectionListItem>>? _gamesOf(_OwnCollectionState state) {
+  final items = state.items;
+  if (items == null || (items.isEmpty && !state.known)) return null;
+  return _newestFirst(groupByGame(items));
+}
+
 /// [games] by the newest change among each one's entries, newest first. Games
 /// changed at the same moment keep the order they came in.
 List<List<GameCollectionListItem>> _newestFirst(
@@ -432,6 +506,180 @@ List<List<GameCollectionListItem>> _newestFirst(
         return newer != 0 ? newer : a.index.compareTo(b.index);
       });
   return [for (final game in ranked) game.group];
+}
+
+/// The rows of a section of your own games, one per game, with the button
+/// under them for more, and where keyboard focus goes as one leaves.
+///
+/// From a row it goes to the row after it, else the nearest before it, else
+/// [_fallback]. From the button it goes to the last row, else [_fallback].
+mixin _OwnGameRows<W extends StatefulWidget> on State<W> {
+  /// What the debug label of each row's focus node starts with.
+  String get _rowsLabel;
+
+  /// Where focus goes with no row to take it. Always built.
+  FocusNode get _fallback;
+
+  /// The key on the row of the game [gameId].
+  Key _rowKey(String gameId);
+
+  /// Opens one entry's page.
+  void _onOpen(BuildContext context, String entryId);
+
+  /// The games [state] shows, a row each, or null where it can't say: the
+  /// collection is being read, or the read failed.
+  List<List<GameCollectionListItem>>? _shownGames(_OwnCollectionState state);
+
+  /// Whether [state] has more games than the section shows, and so a button
+  /// under the rows.
+  bool _offersMore(_OwnCollectionState state);
+
+  /// Round each game's row: it says whether focus is inside it, and takes
+  /// none itself.
+  late final BgeFocusNodeRegistry<String> _rows = BgeFocusNodeRegistry(
+    debugLabel: _rowsLabel,
+    skipTraversal: true,
+    canRequestFocus: false,
+  );
+
+  /// Round the button under the rows, as [_rows] are round theirs.
+  final FocusNode _more = FocusNode(
+    debugLabel: 'own games more',
+    skipTraversal: true,
+    canRequestFocus: false,
+  );
+
+  /// On the game whose row opened the page above.
+  late final BgeOpenedRowWatch<String> _watch = BgeOpenedRowWatch(
+    page: this,
+    standingOf: (gameId) {
+      final shown = _shownIds(_state);
+      if (shown == null) return BgeRowStanding.unknown;
+      return shown.contains(gameId)
+          ? BgeRowStanding.listed
+          : BgeRowStanding.gone;
+    },
+    target: _firstShown,
+  );
+
+  /// The latest state of the section's cubit.
+  _OwnCollectionState _state = const _OwnCollectionState();
+
+  /// The games whose rows the last build drew, in order.
+  List<String> _listed = const [];
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _watch.didChangeDependencies();
+  }
+
+  @override
+  void dispose() {
+    _watch.dispose();
+    _rows.dispose();
+    _more.dispose();
+    super.dispose();
+  }
+
+  List<String>? _shownIds(_OwnCollectionState state) => _shownGames(
+    state,
+  )?.map((group) => group.first.gameId).toList();
+
+  /// The first of [candidates] whose row is shown, else [_fallback].
+  FocusNode _firstShown(List<String> candidates) {
+    final shown = _shownIds(_state) ?? const [];
+    for (final gameId in candidates) {
+      if (!shown.contains(gameId)) continue;
+      final row = _rows[gameId]?.traversalDescendants.firstOrNull;
+      if (row != null) return row;
+    }
+    return _fallback;
+  }
+
+  /// Hands focus on from a row, or the button, that [state] takes away. Runs
+  /// before the frame that does, while it still has it.
+  void _follow(BuildContext context, _OwnCollectionState state) {
+    _state = state;
+    _watch.listChanged(before: _listed);
+    _rows.keepOnly(() => {...?_shownIds(_state)});
+    final shown = _shownIds(state) ?? const [];
+    final row = _rows.focused;
+    final List<String> candidates;
+    if (row != null && !shown.contains(row)) {
+      candidates = rowsAround(_listed, row);
+    } else if (_more.hasFocus && !_offersMore(state)) {
+      candidates = [...shown.reversed];
+    } else {
+      return;
+    }
+    handFocusOnAfterFrame(
+      context,
+      untouched: FocusManager.instance.primaryFocus,
+      to: () => _firstShown(candidates),
+    );
+  }
+
+  /// Opens one entry of the game [gameId], and keeps watch on its row.
+  void _open(BuildContext context, String gameId, String entryId) {
+    _watch.open(gameId, focused: _rows[gameId]?.hasFocus ?? false);
+    _onOpen(context, entryId);
+  }
+
+  Widget _row(
+    _OwnCollectionCubit cubit,
+    List<GameCollectionListItem> group,
+  ) {
+    final gameId = group.first.gameId;
+    return Focus(
+      key: ValueKey(gameId),
+      focusNode: _rows.of(gameId),
+      includeSemantics: false,
+      // A stack's row and an entry's are two widgets: keyed apart, so that
+      // focus is handed from the one to the other.
+      child: BgeFocusHandoff(
+        key: ValueKey(group.length > 1),
+        identity: gameId,
+        child: KeyedSubtree(
+          key: _rowKey(gameId),
+          child: collectionRowFor(
+            (
+              group: group,
+              parentGameId: null,
+              parentTitle: null,
+              missingBase: false,
+            ),
+            onOpen: (context, entryId) => _open(context, gameId, entryId),
+            updates: (_) => followCollectionEntries(
+              cubit,
+              (state) => state.items ?? const [],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// The button under the rows, and the gap over it.
+  List<Widget> _moreButton({
+    required Key key,
+    required VoidCallback onPressed,
+    required String label,
+  }) => [
+    const BgeGap.xs(),
+    Align(
+      alignment: AlignmentDirectional.centerStart,
+      child: Focus(
+        focusNode: _more,
+        includeSemantics: false,
+        child: OutlinedButton(
+          key: key,
+          onPressed: onPressed,
+          child: Text(label),
+        ),
+      ),
+    ),
+  ];
 }
 
 /// Holds a section's [_OwnCollectionCubit] for as long as the section is
