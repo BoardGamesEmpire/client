@@ -666,7 +666,7 @@ void main() {
       expect(
         await keyboardFocusShowsRing(
           tester,
-          textIn(capability(search), 'Search'),
+          textIn(capability(search), 'Search games'),
         ),
         isTrue,
       );
@@ -681,7 +681,7 @@ void main() {
       await pumpScreen(tester);
       await tester.ensureVisible(capability(search));
       await tester.pumpAndSettle();
-      await focusOn(tester, textIn(capability(search), 'Search'));
+      await focusOn(tester, textIn(capability(search), 'Search games'));
 
       access.current = readOnly;
       await tester.pumpAndSettle();
@@ -696,7 +696,7 @@ void main() {
     });
 
     for (final (control, label) in [
-      ('switch', 'Search'),
+      ('switch', 'Search games'),
       ('interview button', 'Interview again'),
     ]) {
       testWidgets('a focused $control keeps focus when update falls and comes '
@@ -790,7 +790,7 @@ void main() {
       await pumpScreen(tester);
       await tester.ensureVisible(capability(search));
       await tester.pumpAndSettle();
-      await focusOn(tester, textIn(capability(search), 'Search'));
+      await focusOn(tester, textIn(capability(search), 'Search games'));
 
       // Each answer reaches the screen, and a click on Interview again
       // lands, but no frame is drawn between them. A click focuses nothing.
@@ -973,7 +973,7 @@ void main() {
     }
 
     for (final (control, target, label) in [
-      ('a switch', capability(search), 'Search'),
+      ('a switch', capability(search), 'Search games'),
       ('Interview again', interviewButton, 'Interview again'),
       ('the Dismiss', dismiss, 'Dismiss'),
     ]) {
@@ -1041,7 +1041,7 @@ void main() {
     });
 
     for (final (dropped, label, next) in [
-      (search, 'Search', fetch),
+      (search, 'Search games', fetch),
       (fetch, 'Fetch game details', languages),
       // The last one, so the one before it.
       (languages, 'List languages', fetch),
@@ -1071,7 +1071,7 @@ void main() {
       testWidgets('a switch with focus hands it to $next when a read drops '
           'every name', (tester) async {
         await open(tester, enabled: enabled);
-        await focus(tester, capability(search), 'Search');
+        await focus(tester, capability(search), 'Search games');
 
         remote.onFetchOne = (_) async =>
             row(enabled: enabled, capabilities: const []);
@@ -1088,7 +1088,7 @@ void main() {
     testWidgets("a switch with focus hands it to the banner's Dismiss when a "
         'read drops its name while an outcome shows', (tester) async {
       await open(tester, outcome: true);
-      await focus(tester, capability(search), 'Search');
+      await focus(tester, capability(search), 'Search games');
 
       remote.onFetchOne = (_) async => row(capabilities: const [languages]);
       await readAgain(tester);
@@ -1122,7 +1122,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(worklistBanner, findsOneWidget);
       expect(banner, findsNothing);
-      await focus(tester, capability(search), 'Search');
+      await focus(tester, capability(search), 'Search games');
 
       remote.onFetchOne = (_) async =>
           row(capabilities: const [fetch, languages]);
@@ -1181,7 +1181,7 @@ void main() {
     ) async {
       final mayUpdate = access.current;
       await open(tester);
-      await focus(tester, capability(search), 'Search');
+      await focus(tester, capability(search), 'Search games');
 
       // Each answer reaches the screen, but no frame is drawn between them.
       access.current = readOnly;
@@ -1200,7 +1200,7 @@ void main() {
     testWidgets('a switch with focus keeps it when a read drops its name and '
         'the next brings it back before a frame', (tester) async {
       await open(tester);
-      await focus(tester, capability(search), 'Search');
+      await focus(tester, capability(search), 'Search games');
 
       final bloc = detailBloc(tester);
       remote.onFetchOne = (_) async => row(capabilities: const [languages]);
@@ -1363,7 +1363,7 @@ void main() {
         expect(capability(fetch), findsNothing);
         remote.onFetchOne = (_) async => row(capabilities: names);
         await readAgain(tester);
-        await focus(tester, capability(search), 'Search');
+        await focus(tester, capability(search), 'Search games');
 
         remote.onFetchOne = (_) async =>
             row(capabilities: const [fetch, languages]);
@@ -1503,7 +1503,7 @@ void main() {
     testWidgets('focus the user moves before a read drops the switch that had '
         'it stays where they put it', (tester) async {
       await open(tester);
-      await focus(tester, capability(search), 'Search');
+      await focus(tester, capability(search), 'Search games');
 
       // The answer reaches the screen, and the user moves on before the frame
       // that takes the switch away.
@@ -1786,13 +1786,20 @@ void main() {
 
   group('the capabilities', () {
     const labels = {
-      DataGatewayCapabilities.search: 'Search',
+      DataGatewayCapabilities.search: 'Search games',
       DataGatewayCapabilities.fetch: 'Fetch game details',
       DataGatewayCapabilities.fetchExpansions: 'Fetch expansions',
       DataGatewayCapabilities.listLanguages: 'List languages',
       DataGatewayCapabilities.listPlatforms: 'List platforms',
       DataGatewayCapabilities.listCategories: 'List categories',
       DataGatewayCapabilities.listMechanics: 'List mechanics',
+      DataGatewayCapabilities.fetchGames: 'Fetch several games at once',
+      DataGatewayCapabilities.findUpstreamAccount: 'Find accounts to link',
+      DataGatewayCapabilities.fetchFamilyGames:
+          'Fetch games in a series or universe',
+      DataGatewayCapabilities.searchProducts: 'Search products',
+      DataGatewayCapabilities.fetchProductsForGame: "Fetch a game's products",
+      DataGatewayCapabilities.fetchProduct: 'Fetch product details',
     };
 
     testWidgets('each capability is a switch, on unless switched off', (
@@ -1811,6 +1818,7 @@ void main() {
         expect(tile(tester, name).value, name != fetch, reason: name);
         expect(tile(tester, name).onChanged, isNotNull, reason: name);
       }
+      expect(find.textContaining('Other:'), findsNothing);
     });
 
     testWidgets('a switch reads as a toggle named by its label', (
@@ -1824,7 +1832,11 @@ void main() {
 
       expect(
         tester.getSemantics(capability(search)),
-        isSemantics(hasToggledState: true, isToggled: true, label: 'Search'),
+        isSemantics(
+          hasToggledState: true,
+          isToggled: true,
+          label: 'Search games',
+        ),
       );
       expect(
         tester.getSemantics(capability(languages)),
@@ -1990,7 +2002,7 @@ void main() {
         ..onSetDisabledCapabilities = (_, _) => write.future;
       await pumpScreen(tester);
 
-      await focusOn(tester, textIn(capability(search), 'Search'));
+      await focusOn(tester, textIn(capability(search), 'Search games'));
       expect(focusIsIn(tester, capability(search)), isTrue);
 
       await pressKey(tester);
@@ -2013,7 +2025,7 @@ void main() {
         ..onSetDisabledCapabilities = (_, _) async => throw unreachable();
       await pumpScreen(tester);
 
-      await focusOn(tester, textIn(capability(search), 'Search'));
+      await focusOn(tester, textIn(capability(search), 'Search games'));
       await pressKey(tester);
       await tester.pumpAndSettle();
 
@@ -2648,7 +2660,7 @@ void main() {
       }
 
       for (final (control, label) in [
-        ('a switch', 'Search'),
+        ('a switch', 'Search games'),
         ('Interview again', 'Interview again'),
       ]) {
         testWidgets('$screen: focus leaves a control that access takes away: '
@@ -3248,7 +3260,7 @@ void main() {
         ),
       );
       for (final (name, label) in [
-        (search, 'Search'),
+        (search, 'Search games'),
         (languages, 'List languages'),
       ]) {
         await tester.ensureVisible(capability(name));
@@ -3321,7 +3333,7 @@ void main() {
     });
 
     for (final (control, target, label) in [
-      ('switch', capability(search), 'Search'),
+      ('switch', capability(search), 'Search games'),
       ('Interview again', interviewButton, 'Interview again'),
     ]) {
       testWidgets('a connection that drops as an answer lands leaves a focused '
@@ -3480,6 +3492,10 @@ void main() {
         ),
       ],
     );
+
+    /// Tall enough to hold [full] whole at 320dp × 2.0, where thirteen
+    /// capability switches run it past the whole-page view's own height.
+    const fullHeight = 9000.0;
 
     /// One of each row the waiting filter lists: pending, with what the
     /// DataGateway supplied beside it, and unresolved, in a format this
@@ -3774,7 +3790,7 @@ void main() {
       'ready, whole page',
       build: screen(),
       arrange: (tester) async {
-        await useWholePage(tester);
+        await useWholePage(tester, height: fullHeight);
         expect(interviewButton, findsOneWidget);
         for (final name in DataGatewayCapabilities.known) {
           expect(tile(tester, name).onChanged, isNotNull, reason: name);
@@ -3798,7 +3814,7 @@ void main() {
         },
       ),
       arrange: (tester) async {
-        await useWholePage(tester);
+        await useWholePage(tester, height: fullHeight);
         expect(interviewButton, findsNothing);
         expect(tile(tester, search).onChanged, isNull);
         expect(linkRow('l1'), findsOneWidget);
@@ -3902,8 +3918,7 @@ void main() {
     // Whole, as the ready state is: offline changes the interview button
     // and the switches, which are below the fold at the top (at 390dp × 1.0
     // the button isn't). The worklist is left empty, as the file's setUp has
-    // it: offline changes none of its rows until a menu opens, and with them
-    // the page is taller at 320dp × 2.0 than the whole-page view.
+    // it: offline changes none of its rows until a menu opens.
     auditScreen(
       'offline, whole page',
       build: screen(
@@ -3911,7 +3926,7 @@ void main() {
         offline: true,
       ),
       arrange: (tester) async {
-        await useWholePage(tester);
+        await useWholePage(tester, height: fullHeight);
         expect(
           tester.widget<ButtonStyleButton>(interviewButton).onPressed,
           isNull,

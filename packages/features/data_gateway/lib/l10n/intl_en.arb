@@ -574,7 +574,7 @@
   "@dataGatewayCapabilitySaving": {
     "description": "Announced, and the accessible name of the progress bar shown, while a capability switch's change is being saved."
   },
-  "dataGatewayCapabilitySearch": "Search",
+  "dataGatewayCapabilitySearch": "Search games",
   "@dataGatewayCapabilitySearch": {
     "description": "Name of a capability switch: the data gateway can search for games."
   },
@@ -601,6 +601,30 @@
   "dataGatewayCapabilityListMechanics": "List mechanics",
   "@dataGatewayCapabilityListMechanics": {
     "description": "Name of a capability switch, and of a row under the Lists heading: the data gateway can list the game mechanics it knows."
+  },
+  "dataGatewayCapabilityFetchGames": "Fetch several games at once",
+  "@dataGatewayCapabilityFetchGames": {
+    "description": "Name of a capability switch: the data gateway can fetch the details of several games in one request."
+  },
+  "dataGatewayCapabilityFindUpstreamAccount": "Find accounts to link",
+  "@dataGatewayCapabilityFindUpstreamAccount": {
+    "description": "Name of a capability switch: the data gateway can look up a user's account at the outside service it connects to, such as BoardGameGeek, so that it can be linked. It is not an account on this server."
+  },
+  "dataGatewayCapabilityFetchFamilyGames": "Fetch games in a series or universe",
+  "@dataGatewayCapabilityFetchFamilyGames": {
+    "description": "Name of a capability switch: the data gateway can fetch the games in a family. A family is a series or a universe."
+  },
+  "dataGatewayCapabilitySearchProducts": "Search products",
+  "@dataGatewayCapabilitySearchProducts": {
+    "description": "Name of a capability switch: the data gateway can search for products. A product is something that isn't a game, such as an RPG book or a dice tower."
+  },
+  "dataGatewayCapabilityFetchProductsForGame": "Fetch a game's products",
+  "@dataGatewayCapabilityFetchProductsForGame": {
+    "description": "Name of a capability switch: the data gateway can fetch the products that go with one game. A product is something that isn't a game, such as an RPG book or a dice tower."
+  },
+  "dataGatewayCapabilityFetchProduct": "Fetch product details",
+  "@dataGatewayCapabilityFetchProduct": {
+    "description": "Name of a capability switch: the data gateway can fetch the details of one product. A product is something that isn't a game, such as an RPG book or a dice tower."
   },
   "dataGatewayCapabilityOther": "Other: {name}",
   "@dataGatewayCapabilityOther": {

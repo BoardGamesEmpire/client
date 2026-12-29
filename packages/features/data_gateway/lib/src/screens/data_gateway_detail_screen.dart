@@ -1214,6 +1214,18 @@ String _capabilityLabel(DataGatewayLocalizations l10n, String capability) =>
         l10n.dataGatewayCapabilityListCategories,
       DataGatewayCapabilities.listMechanics =>
         l10n.dataGatewayCapabilityListMechanics,
+      DataGatewayCapabilities.fetchGames =>
+        l10n.dataGatewayCapabilityFetchGames,
+      DataGatewayCapabilities.findUpstreamAccount =>
+        l10n.dataGatewayCapabilityFindUpstreamAccount,
+      DataGatewayCapabilities.fetchFamilyGames =>
+        l10n.dataGatewayCapabilityFetchFamilyGames,
+      DataGatewayCapabilities.searchProducts =>
+        l10n.dataGatewayCapabilitySearchProducts,
+      DataGatewayCapabilities.fetchProductsForGame =>
+        l10n.dataGatewayCapabilityFetchProductsForGame,
+      DataGatewayCapabilities.fetchProduct =>
+        l10n.dataGatewayCapabilityFetchProduct,
       _ => l10n.dataGatewayCapabilityOther(capability),
     };
 

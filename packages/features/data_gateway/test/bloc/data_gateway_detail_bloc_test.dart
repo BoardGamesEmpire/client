@@ -1719,6 +1719,30 @@ void main() {
   );
 
   group('helpers', () {
+    test("knows every capability, in the server's order (#1545)", () {
+      expect(DataGatewayCapabilities.known, [
+        'Search',
+        'Fetch',
+        'FetchExpansions',
+        'ListLanguages',
+        'ListPlatforms',
+        'ListCategories',
+        'ListMechanics',
+        'FetchGames',
+        'FindUpstreamAccount',
+        'FetchFamilyGames',
+        'SearchProducts',
+        'FetchProductsForGame',
+        'FetchProduct',
+      ]);
+      expect(DataGatewayCapabilities.lists, [
+        'ListLanguages',
+        'ListPlatforms',
+        'ListCategories',
+        'ListMechanics',
+      ]);
+    });
+
     test('dataGatewayCapabilityRows: known order, then unknown names, with a '
         'disabled undeclared one', () {
       final g = row.copyWith(
