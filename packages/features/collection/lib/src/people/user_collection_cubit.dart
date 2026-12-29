@@ -5,7 +5,8 @@ import 'package:network_interface/network_interface.dart';
 import 'package:observability/observability.dart';
 
 /// Reads another user's collection, a page at a time, for the preview on
-/// their profile and for their full list (#540).
+/// their profile and for their full list (#540), and of their favorites alone
+/// (#1546).
 ///
 /// Nothing is written to the cache: the rows are the server's answer to this
 /// viewer now, and the server keeps this route out of its own cache so that
@@ -21,6 +22,7 @@ class UserCollectionCubit extends Cubit<UserCollectionState> {
     required this._remote,
     required this._userId,
     this._pageSize = 20,
+    this._favorite,
     BgeLogger? logger,
   }) : _logger = logger ?? BgeLogger('bge.collection.people'),
        super(const UserCollectionState());
@@ -28,6 +30,12 @@ class UserCollectionCubit extends Cubit<UserCollectionState> {
   final GameCollectionRemoteDataSource _remote;
   final String _userId;
   final int _pageSize;
+
+  /// True for every page to ask for the entries marked as a favorite alone,
+  /// false for those marked as not one, or null for them all. An entry never
+  /// marked either way matches neither. No filter changes it.
+  final bool? _favorite;
+
   final BgeLogger _logger;
 
   /// Counts the reads from page 1, so that an answer to an older one, whose
@@ -49,6 +57,7 @@ class UserCollectionCubit extends Cubit<UserCollectionState> {
         _userId,
         limit: _pageSize,
         medium: medium,
+        favorite: _favorite,
       );
       if (isClosed || generation != _generation) return;
       _nextPage = 2;
@@ -91,6 +100,7 @@ class UserCollectionCubit extends Cubit<UserCollectionState> {
         page: _nextPage,
         limit: _pageSize,
         medium: state.medium,
+        favorite: _favorite,
       );
       if (isClosed || generation != _generation) return;
       _nextPage++;

@@ -60,6 +60,7 @@ void main() {
       page: 1,
       limit: UserCollectionPreview.previewCount,
       medium: null,
+      favorite: null,
     ));
     expect(find.text('Game collection'), findsOneWidget);
     expect(find.byType(UserCollectionRow), findsNWidgets(5));

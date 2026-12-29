@@ -231,6 +231,7 @@ class _FakeCollectionRemote implements GameCollectionRemoteDataSource {
     int limit = GameCollectionRemoteDataSource.maxPageSize,
     GameMedium? medium,
     String? storeId,
+    bool? favorite,
   }) async {
     asked.add(userId);
     if (hidden.contains(userId)) {

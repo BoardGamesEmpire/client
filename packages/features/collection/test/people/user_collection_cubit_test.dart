@@ -24,7 +24,7 @@ void main() {
     await subject.load();
 
     expect(remote.requests, [
-      (userId: 'user-9', page: 1, limit: 2, medium: null),
+      (userId: 'user-9', page: 1, limit: 2, medium: null, favorite: null),
     ]);
     expect(subject.state.status, UserCollectionStatus.ready);
     expect(subject.state.rows, hasLength(2));
@@ -90,6 +90,29 @@ void main() {
     ]);
   });
 
+  test('asks every page for favorites alone', () async {
+    final remote = FakeUserCollectionRemote(
+      (request) => request.page == 1
+          ? userPage([userEntry('a'), userEntry('b')], total: 3, limit: 2)
+          : userPage([userEntry('c')], total: 3, limit: 2, page: 2),
+    );
+    final subject = UserCollectionCubit(
+      remote: remote,
+      userId: 'user-9',
+      pageSize: 2,
+      favorite: true,
+    );
+    addTearDown(subject.close);
+
+    await subject.load();
+    await subject.loadMore();
+
+    expect(remote.requests, [
+      (userId: 'user-9', page: 1, limit: 2, medium: null, favorite: true),
+      (userId: 'user-9', page: 2, limit: 2, medium: null, favorite: true),
+    ]);
+  });
+
   test('loadMore does nothing once complete', () async {
     final remote = FakeUserCollectionRemote(
       (_) => userPage([userEntry('a')], total: 1, limit: 2),
@@ -141,6 +164,7 @@ void main() {
       page: 1,
       limit: 2,
       medium: GameMedium.digital,
+      favorite: null,
     ));
     expect(subject.state.medium, GameMedium.digital);
     expect(subject.state.rows, hasLength(2));
@@ -154,6 +178,7 @@ void main() {
       page: 2,
       limit: 2,
       medium: GameMedium.digital,
+      favorite: null,
     ));
     expect(subject.state.rows.map((row) => row.snapshot.entry.id), [
       'gc-d',
@@ -256,12 +281,20 @@ void main() {
     final later = Completer<PaginatedResult<GameCollectionWithSummary>>();
     final remote = FakeUserCollectionRemote(
       (request) => switch (request) {
-        (page: 2, medium: null, userId: _, limit: _) => later.future,
-        (medium: GameMedium.digital, userId: _, page: _, limit: _) => userPage(
-          [userEntry('d', medium: GameMedium.digital)],
-          total: 1,
-          limit: 2,
-        ),
+        (page: 2, medium: null, userId: _, limit: _, favorite: _) =>
+          later.future,
+        (
+          medium: GameMedium.digital,
+          userId: _,
+          page: _,
+          limit: _,
+          favorite: _,
+        ) =>
+          userPage(
+            [userEntry('d', medium: GameMedium.digital)],
+            total: 1,
+            limit: 2,
+          ),
         _ => userPage([userEntry('a'), userEntry('b')], total: 4, limit: 2),
       },
     );

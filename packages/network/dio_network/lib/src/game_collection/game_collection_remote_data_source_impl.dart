@@ -143,6 +143,7 @@ class GameCollectionRemoteDataSourceImpl
     int limit = GameCollectionRemoteDataSource.maxPageSize,
     GameMedium? medium,
     String? storeId,
+    bool? favorite,
   }) async {
     _checkUserId(userId);
     checkPage(
@@ -164,6 +165,7 @@ class GameCollectionRemoteDataSourceImpl
           'limit': limit,
           'medium': ?medium?.toWire(),
           'storeId': ?storeId,
+          'favorite': ?favorite,
         },
       ),
       action: action,
