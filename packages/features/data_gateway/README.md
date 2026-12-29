@@ -76,7 +76,10 @@ Name, the address and port the server dials, and enabled or disabled. Not
 "connected": the server stores only `enabled`. Connecting sets `enabled`
 first, so a connect that failed leaves the DataGateway enabled, and the server
 auto-disables one after repeated failures. A connect or disconnect reports its
-answer once, in a banner above the list.
+answer once, in a banner above the list. The banner is in the page's
+`header:`, so it is in the semantics tree however far the list is scrolled, and
+it scrolls into view as it arrives. The floating Add button rules out a footer
+(#1418).
 
 An enabled row also says whether the server uses the DataGateway yet (#457).
 The server doesn't use one until an interview has succeeded, which is why an

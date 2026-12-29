@@ -1081,6 +1081,21 @@ void main() {
       });
     }
 
+    testWidgets('dismissing the outcome leaves the rows and their focus alone '
+        '(#1418)', (tester) async {
+      await open(tester, outcome: true);
+      await focus(tester, row('dg_2'));
+      final before = tester.element(row('dg_2'));
+
+      // A click focuses nothing.
+      await tester.tap(dismiss);
+      await tester.pumpAndSettle();
+
+      expect(banner, findsNothing);
+      expect(focusIsIn(tester, row('dg_2')), isTrue);
+      expect(tester.element(row('dg_2')), same(before));
+    });
+
     testWidgets('a control that stays through a read keeps focus', (
       tester,
     ) async {
@@ -1112,6 +1127,60 @@ void main() {
         findsOneWidget,
       );
       expect(find.text('Enabled'), findsOneWidget);
+    });
+
+    testWidgets('an outcome that lands far down the list is in the semantics '
+        'tree (#1418)', (tester) async {
+      final connect = Completer<DataGatewayChangeResult>();
+      final rows = [
+        for (var i = 0; i < 40; i++) gateway('many_$i', name: 'Many $i'),
+      ];
+      remote
+        ..listing(rows)
+        ..onConnect = (_) => connect.future;
+      await pumpScreen(tester);
+      await tester.scrollUntilVisible(
+        find.text('Many 20'),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(DataGatewayListScreen.rowMenuKey('many_20')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(DataGatewayListScreen.connectKey));
+      // Not a settle: the row spins until the answer.
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      final list = tester
+          .state<ScrollableState>(find.byType(Scrollable).first)
+          .position;
+      final before = list.pixels;
+      expect(before, greaterThan(list.viewportDimension));
+
+      connect.complete(
+        changed(rows[20], attempted: DataGatewayConnectionAction.connect),
+      );
+      // One frame, so the banner's own reveal hasn't brought it back.
+      await tester.pump();
+
+      expect(list.pixels, before);
+      expect(
+        find.semantics.byPredicate(
+          (node) =>
+              node.label == 'Connected to Many 20.' &&
+              node.getSemanticsData().flagsCollection.isLiveRegion,
+        ),
+        findsOne,
+      );
+
+      // Then the reveal shows it.
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(DataGatewayListScreen.outcomeKey).hitTestable(),
+        findsOneWidget,
+      );
     });
 
     testWidgets('disconnect is offered only on an enabled DataGateway', (

@@ -506,12 +506,12 @@ switch a mode: a `SegmentedButton` is for that, such as a layout or a filter.
   and on Android, and where its reveal stands in, is in the `BgePage` row
   of the table above. That reveal scrolls an outcome banner into view as it
   arrives, which takes the page from wherever the reader was; it is
-  accepted here because these banners answer the whole screen. This is the
-  exception to "an outcome on a long list sits in the
-  footer" (Error and outcome surfaces): it answers the screen, not a row of
-  one tab's list. Pass the header on every build, empty when there is nothing
-  to say, so the call site keeps one shape; an empty header adds no node and
-  no height.
+  accepted here because these banners answer the whole screen. This is one
+  exception to "an outcome on a long list sits in the footer": it answers the
+  screen, not a row of one tab's list. A long list with a floating action
+  button is the other (Error and outcome surfaces, #1418). Pass the header on
+  every build, empty when there is nothing to say, so the call site keeps one
+  shape; an empty header adds no node and no height.
 - **One scroll view, not a `TabBarView`.** A tab that holds a list makes the
   page `BgePage.slivers`, and the bar sits in it as a sliver above the
   selected tab's slivers, which the bar swaps. `semanticChildCount` follows
@@ -693,8 +693,8 @@ The reasoning, and the measurements behind it, are on `BgePage.footer`:
 - a short form does not, because its button already scrolls into reach;
 - an outcome on a long list does, because the list moves on: inside it a banner
   is built only near the view, so one that lands after the user has scrolled
-  away is neither seen nor announced (see Error and outcome surfaces); a failed
-  next page is the one exception (see Error and outcome surfaces).
+  away is neither seen nor announced; a failed next page, and a list with a
+  floating action button, are the exceptions (see Error and outcome surfaces).
 
 Two steps that hand over to each other also build their insets the same way:
 from the page's `padding`, not from insets inside each row. Review once put its
@@ -867,7 +867,7 @@ question it turns on is **does the screen survive the outcome?**
 
 | Situation | Surface |
 | --- | --- |
-| Outcome on a screen that stays | `BgeInlineBanner` (`announce: true`) — through `BgeFormActions` when it answers a form's submit, in `BgePage.footer` when it answers an action on a long list, or directly above the button for a failed next page (below) |
+| Outcome on a screen that stays | `BgeInlineBanner` (`announce: true`) — through `BgeFormActions` when it answers a form's submit, in `BgePage.footer` when it answers an action on a long list (in its `header:` beside a floating action button), or directly above the button for a failed next page (below) |
 | Outcome whose screen pops, or a notice belonging to no screen | bare `SnackBar`, through `replaceSnackBar` |
 
 A failure that leaves the screen nothing else to show — the app could not
@@ -900,6 +900,14 @@ cap (#228): the footer holds at most half the body and scrolls, so even a tall
 banner there stays reachable. A banner there reveals itself within the
 footer's own scroll view, so the page doesn't move.
 
+**A long list with a floating action button puts its outcome in the header
+(#1418).** `BgePage` allows no footer beside a floating button, so the outcome
+goes in `BgePage.slivers`' `header:`, passed on every build. The DataGateway
+list is the case. The banner is always in the semantics tree there, but it
+costs two things: its reveal takes the page to its head, away from the row the
+user acted on, and on Android a banner that lands with the header just out of
+view isn't announced, only shown.
+
 **One outcome may sit in the list instead: the failure to read its next page
 (#874).** Only when all of these hold: the banner is directly above the button
 that asked for the page, at the end of the list; that button tries again; and
@@ -907,7 +915,8 @@ nothing is lost if it goes unseen, since the rows stay and the banner is still
 there when the user comes back to the end. `BgeLoadMoreFooter` is built that
 way. A page whose footer already says this failure keeps it there, as
 Notifications (#475) and another person's collection (#540) do. Every other
-outcome on a long list is still the footer's.
+outcome on a long list is still the footer's, or the header's beside a floating
+action button.
 
 On a screen with tabs, a banner that answers the whole screen rather than a
 list is not this footer's: it stays above the tab bar, in the page's
@@ -1261,7 +1270,8 @@ legible body text on every surface role.
 - [ ] The primary action is inline at the end of the form, unless the page is
       a flow step, a long review surface or a long picker, which pin it with
       `footer:`, as does an outcome on a long list (a failed next page may sit
-      on its button); a page that pins is listed in "Where the primary action
+      on its button, and beside a floating action button the outcome goes in
+      `header:`); a page that pins is listed in "Where the primary action
       goes"
 - [ ] Measure: `width: BgePageWidth.pane` for rows that are a label plus a
       trailing control; `BgePageWidth.wide` for rows set side by side at

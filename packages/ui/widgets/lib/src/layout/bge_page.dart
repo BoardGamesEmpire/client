@@ -192,7 +192,9 @@ class BgePage extends StatelessWidget {
   /// directly.
   ///
   /// The outcome of an action on an ordinary long list still belongs in
-  /// [footer], where it is on screen as well as heard.
+  /// [footer], where it is on screen as well as heard. A long list with a
+  /// [floatingActionButton] can't have a footer, so its outcome goes here
+  /// (#1418).
   ///
   /// The viewport lifts its semantics clip only for a sliver directly under
   /// it, which is why the header is a slot of its own and not one of the

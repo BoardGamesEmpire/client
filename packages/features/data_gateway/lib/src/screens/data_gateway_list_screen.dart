@@ -341,17 +341,20 @@ class _DataGatewayListViewState extends State<_DataGatewayListView> {
                       icon: const Icon(Icons.add),
                       label: l10n.dataGatewayAdd,
                     ),
-              slivers: [
-                if (ready?.outcome case final outcome?)
-                  SliverToBoxAdapter(
-                    child: Padding(
-                      padding: EdgeInsets.only(bottom: tokens.spaceMd),
-                      child: _OutcomeBanner(
-                        outcome: outcome,
-                        dismissFocus: _dismiss,
-                      ),
-                    ),
+              // Not a footer, which a page with a floating button can't have.
+              // On every build, so the rows keep their place in the tree as
+              // the banner comes and goes (#1418).
+              header: switch (ready?.outcome) {
+                final outcome? => Padding(
+                  padding: EdgeInsets.only(bottom: tokens.spaceMd),
+                  child: _OutcomeBanner(
+                    outcome: outcome,
+                    dismissFocus: _dismiss,
                   ),
+                ),
+                null => const SizedBox.shrink(),
+              },
+              slivers: [
                 switch (state) {
                   DataGatewayListLoading() => BgeStateSliver(
                     child: BgeLoadingState(
