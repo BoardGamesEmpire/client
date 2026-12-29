@@ -323,10 +323,10 @@ typedef OpenEventGame = void Function(BuildContext context, String gameId);
 /// delete back until it ends, and the delete is then sent if the event is
 /// still there to delete. Done leaves with a snackbar, and the page holds its
 /// last frame while the route leaves, since the removal's null would otherwise
-/// draw not found under the exit. A done that lands under another route
-/// stays, and falls to not found for the user to find on their way back.
-/// Gone, refused and failed each show a
-/// banner over the event, and the screen reads the event again where
+/// draw not found under the exit. A done that lands under another route, a
+/// page or a pop-up on any navigator (#629), stays, and falls to not found
+/// for the user to find on their way back. Gone, refused and failed each show
+/// a banner over the event, and the screen reads the event again where
 /// [EventActionOutcome.rereads] says to.
 ///
 /// The screen holds the actions' bloc, not a `BlocProvider`, so a delete the
@@ -2201,10 +2201,11 @@ class _ReceivedInviteHostState extends State<_ReceivedInviteHost> {
   }
 
   /// Says [outcome] in a snackbar and leaves an event that is gone. Only from
-  /// the top, as after a delete: a covered screen stays, and shows not found.
+  /// the top, as after a delete: a screen with a route over it on any
+  /// navigator stays, and shows not found (#629).
   void _leaveSaying(InviteAnswerOutcome outcome) {
     widget.sayAnswer(outcome);
-    if (ModalRoute.isCurrentOf(context) ?? true) widget.onBack(context);
+    if (!anyRouteOver(context)) widget.onBack(context);
   }
 
   void accept() {
@@ -2673,10 +2674,11 @@ class _EventDetailView extends StatelessWidget {
       // shows on the screen it leaves for.
       say(_deleteMessage(l10n, outcome));
       // Only from the top. Busy shows nothing, so while the DELETE was out
-      // the user may have opened another route over it, and the app's way
-      // back pops whichever route is on top. A covered screen stays, and
-      // shows not found once the removal lands.
-      if (ModalRoute.isCurrentOf(context) ?? true) onBack!(context);
+      // the user may have opened another route over it, a page or a pop-up,
+      // on the shell's navigator or the root one above it (#629), and the
+      // app's way back pops whichever route is on top. A covered screen
+      // stays, and shows not found once the removal lands.
+      if (!anyRouteOver(context)) onBack!(context);
       return;
     }
     if (outcome.rereads) _retry(context);
@@ -2964,11 +2966,13 @@ bool _answeredAway(BuildContext context, EventDetailState state) =>
     context.read<EventReceivedInviteBloc>().state.phase ==
         EventReceivedInvitePhase.ended;
 
-/// Whether another route is over this screen's: still in the stack, but not
-/// on top. Null, with no route, is not covered.
+/// Whether another route is over this screen's, which is still in the stack:
+/// a page or a pop-up, on its own navigator or on one above it, as the root's
+/// is above the app's shell (#629). With no route, it is not covered.
+///
+/// Not for a build: see [anyRouteOver].
 bool _covered(BuildContext context) =>
-    (ModalRoute.isActiveOf(context) ?? false) &&
-    !(ModalRoute.isCurrentOf(context) ?? true);
+    (ModalRoute.isActiveOf(context) ?? false) && anyRouteOver(context);
 
 /// Reads the event again after a vote's end that asks for it, or a poll read
 /// that found the event gone (#507), or a games pool read that did (#516), or

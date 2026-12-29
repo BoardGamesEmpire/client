@@ -1157,6 +1157,43 @@ void main() {
       expect(notFound, findsOneWidget);
     });
 
+    testWidgets('under a dialog on the root navigator, over a nested one: '
+        'said, and the dialog and the screen stay (#629)', (tester) async {
+      revoked();
+      final settled = server.onAccept!;
+      final go = Completer<void>();
+      server.onAccept = (id) => go.future.then((_) => settled(id));
+      // As the app's shell holds its pages, which a dialog leaves current.
+      await tester.pumpWidget(
+        app(
+          Navigator(
+            onGenerateRoute: (_) =>
+                MaterialPageRoute<void>(builder: (_) => screen()),
+          ),
+        ),
+      );
+      await animate(tester);
+      cache.add(cached);
+      await animate(tester);
+      await press(tester, accept);
+      unawaited(
+        showDialog<void>(
+          context: tester.element(find.byType(EventDetailScreen)),
+          builder: (_) => const AlertDialog(title: Text('Over')),
+        ),
+      );
+      await animate(tester);
+      go.complete();
+      await animate(tester);
+
+      expect(backs, 0);
+      expect(inSnackBar(_settledCopy), findsOneWidget);
+      expect(find.text('Over'), findsOneWidget);
+      Navigator.of(tester.element(find.text('Over'))).pop();
+      await animate(tester);
+      expect(notFound, findsOneWidget);
+    });
+
     testWidgets('Back while the event is read again: one snackbar', (
       tester,
     ) async {
