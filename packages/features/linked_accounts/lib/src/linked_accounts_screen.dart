@@ -568,7 +568,6 @@ class _AccountRow extends StatelessWidget {
             if (onViewProfile != null)
               TextButton(
                 key: LinkedAccountsScreen.profileKey(account.upstream),
-                style: _wrappingShape(context),
                 onPressed: onViewProfile,
                 child: Text(
                   l10n.linkedAccountsViewProfile,
@@ -594,11 +593,8 @@ class _AccountRow extends StatelessWidget {
                   focusNode: focusNode,
                   onPressed: onPressed,
                   style: unlinking
-                      ? BgeInertButton.heldStyle(
-                          context,
-                          muted: false,
-                        ).merge(_wrappingShape(context))
-                      : _wrappingShape(context),
+                      ? BgeInertButton.heldStyle(context, muted: false)
+                      : null,
                   icon: unlinking
                       ? const BgeSpinner()
                       : const Icon(Icons.link_off),
@@ -682,7 +678,6 @@ class _LinkForm extends StatelessWidget {
               alignment: AlignmentDirectional.centerStart,
               child: TextButton(
                 key: LinkedAccountsScreen.policyKey,
-                style: _wrappingShape(context),
                 onPressed: () => onOpenPolicy(endpoint),
                 child: Text(l10n.linkedAccountsPolicy),
               ),
@@ -748,20 +743,4 @@ class _OutcomeBanner extends StatelessWidget {
       ),
     );
   }
-}
-
-/// The shape of a button whose label can wrap: a rounded box, in place of the
-/// theme's stadium, whose curved ends would cut into a wrapped label (#764).
-/// The focus ring follows the shape it is given (#644).
-ButtonStyle _wrappingShape(BuildContext context) {
-  final shape = RoundedRectangleBorder(
-    borderRadius: BorderRadius.circular(BgeTokens.of(context).radiusMd),
-  );
-  return ButtonStyle(
-    shape: WidgetStatePropertyAll(shape),
-    backgroundBuilder: BgeButtonFocusRing.builder(
-      shape,
-      placement: BgeButtonFocusRingPlacement.inside,
-    ),
-  );
 }

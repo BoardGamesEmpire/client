@@ -1076,25 +1076,10 @@ class _ScopesSwap extends StatelessWidget {
       onPressed: onPressed,
       builder: (context, focusNode, onPressed) {
         onFocusNode?.call(focusNode);
-        // At 320dp and 200% text the label wraps, and a Material button is
-        // clipped to its shape: the theme's stadium would cut into the
-        // wrapped words at its curved ends. So the corners are the row's,
-        // with the focus ring following them inside the edge, as the
-        // sign-in methods screen's wrapping buttons have it (#764).
-        final shape = RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(BgeTokens.of(context).radiusMd),
-        );
         return TextButton(
           key: buttonKey,
           focusNode: focusNode,
           onPressed: onPressed,
-          style: ButtonStyle(
-            shape: WidgetStatePropertyAll(shape),
-            backgroundBuilder: BgeButtonFocusRing.builder(
-              shape,
-              placement: BgeButtonFocusRingPlacement.inside,
-            ),
-          ),
           child: Text(label),
         );
       },

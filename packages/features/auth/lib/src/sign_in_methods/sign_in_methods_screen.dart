@@ -477,11 +477,8 @@ class _MethodRow extends StatelessWidget {
                 focusNode: focusNode,
                 onPressed: onPressed,
                 style: unlinking
-                    ? BgeInertButton.heldStyle(
-                        context,
-                        muted: false,
-                      ).merge(_wrappingShape(context))
-                    : _wrappingShape(context),
+                    ? BgeInertButton.heldStyle(context, muted: false)
+                    : null,
                 icon: unlinking
                     ? const BgeSpinner()
                     : const Icon(Icons.link_off),
@@ -528,7 +525,7 @@ class _LinkButton extends StatelessWidget {
         : l10n.signInMethodsLink(name);
     final size = OutlinedButton.styleFrom(
       minimumSize: Size(double.infinity, BgeTokens.of(context).minTapTarget),
-    ).merge(_wrappingShape(context));
+    );
 
     return BgeOnlineOnly(
       enabled: supported && onPressed != null,
@@ -661,24 +658,4 @@ class _OutcomeBanner extends StatelessWidget {
     ProviderLinkFailureReason.network => l10n.authErrorNetwork,
     ProviderLinkFailureReason.generic => l10n.signInMethodsErrorGeneric,
   };
-}
-
-/// The shape of a button whose label can wrap: a rounded box, in place of the
-/// theme's stadium (#764). A Material button is clipped to its shape, so a
-/// stadium's curved ends cut into a label that wraps, and a reason that runs
-/// to several lines at 320dp and 200% text, such as a Link this app can't
-/// start, turns it into a circle that cuts off whole words. The focus ring
-/// follows the shape it is given, inside the edge as on every text and
-/// outlined button (#644).
-ButtonStyle _wrappingShape(BuildContext context) {
-  final shape = RoundedRectangleBorder(
-    borderRadius: BorderRadius.circular(BgeTokens.of(context).radiusMd),
-  );
-  return ButtonStyle(
-    shape: WidgetStatePropertyAll(shape),
-    backgroundBuilder: BgeButtonFocusRing.builder(
-      shape,
-      placement: BgeButtonFocusRingPlacement.inside,
-    ),
-  );
 }

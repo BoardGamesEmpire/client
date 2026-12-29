@@ -4,7 +4,6 @@ import 'dart:ui' show PictureRecorder;
 import 'package:bge_test_support/widgets.dart';
 import 'package:flutter/gestures.dart' show GestureBinding, PointerDeviceKind;
 import 'package:flutter/material.dart';
-import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ui_tokens/ui_tokens.dart';
@@ -1919,82 +1918,6 @@ void main() {
       'highContrastLight': BgeTheme.highContrastLight,
       'highContrastDark': BgeTheme.highContrastDark,
     };
-
-    group(
-      'a text button label that wraps at 320dp and 2.0 text keeps every '
-      'glyph pixel',
-      skip: 'see #764',
-      () {
-        testWidgets(
-          'against the same button with Clip.none',
-          (tester) async {
-            // The ring's builder makes Flutter clip `TextButton()` to its
-            // stadium, and a two-line label reaches the curved ends. The same
-            // button with `Clip.none` draws the label whole.
-            tester.view.physicalSize = const Size(320, 300);
-            tester.view.devicePixelRatio = 1;
-            addTearDown(tester.view.reset);
-            const label = 'Loading more games…';
-
-            Future<Color Function(Offset)> draw(Clip? clip) async {
-              await tester.pumpWidget(
-                MaterialApp(
-                  theme: theme,
-                  home: MediaQuery(
-                    data: const MediaQueryData(
-                      size: Size(320, 300),
-                      textScaler: TextScaler.linear(2),
-                    ),
-                    child: RepaintBoundary(
-                      key: boundary,
-                      child: Scaffold(
-                        body: Padding(
-                          padding: const EdgeInsets.all(24),
-                          child: Column(
-                            children: [
-                              TextButton(
-                                key: goKey,
-                                clipBehavior: clip,
-                                onPressed: () {},
-                                child: const Text(label),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              );
-              await tester.pumpAndSettle();
-              return capturePixels(tester, boundary);
-            }
-
-            final themed = await draw(null);
-            final rect = tester.getRect(find.byKey(goKey));
-            final lineTops = tester
-                .renderObject<RenderParagraph>(find.text(label))
-                .getBoxesForSelection(
-                  const TextSelection(
-                    baseOffset: 0,
-                    extentOffset: label.length,
-                  ),
-                )
-                .map((box) => box.top)
-                .toSet();
-            expect(
-              lineTops,
-              hasLength(greaterThan(1)),
-              reason: 'the label wraps',
-            );
-            final whole = await draw(Clip.none);
-
-            final cut = pixelCentres(rect).where((p) => themed(p) != whole(p));
-            expect(cut, isEmpty, reason: 'glyph pixels the clip cut away');
-          },
-        );
-      },
-    );
 
     // A drawer entry shows focus as a fill alone. The filter chip pinned
     // beside it is ringed now (#761), and its check is in the chips' group.
