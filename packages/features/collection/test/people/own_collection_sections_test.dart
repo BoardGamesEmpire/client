@@ -883,6 +883,105 @@ void main() {
         expect(focusIn(row('g-5')), isTrue);
       });
 
+      /// Six games, so See all shows, with the page it opens over the
+      /// section.
+      Future<void> openAll(WidgetTester tester) async {
+        await tester.pumpWidget(
+          paged(
+            OwnCollectionSection(
+              repository: repository,
+              onOpen: (_, entryId) => openPage(entryId),
+              onSeeAll: () => openPage('all'),
+            ),
+          ),
+        );
+        await answer(
+          tester,
+          items: [for (var i = 1; i <= 6; i++) listItem('$i')],
+        );
+        await focusOn(tester, find.byKey(OwnCollectionSection.seeAllKey));
+        await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+        await tester.pumpAndSettle();
+        expect(opened, ['all']);
+      }
+
+      final five = [for (var i = 1; i <= 5; i++) listItem('$i')];
+
+      testWidgets('back from the page See all opened, with See all gone, '
+          'focus is on the last row', (tester) async {
+        await openAll(tester);
+
+        await change(tester, five);
+        await back(tester);
+
+        expect(focusIn(row('g-5')), isTrue);
+      });
+
+      testWidgets('and with See all gone once the page is back', (
+        tester,
+      ) async {
+        await openAll(tester);
+        await back(tester);
+
+        await change(tester, five);
+
+        expect(focusIn(row('g-5')), isTrue);
+      });
+
+      testWidgets('back from the page See all opened, with no game left, '
+          'focus is on the heading', (tester) async {
+        await openAll(tester);
+
+        await change(tester, const []);
+        await back(tester);
+
+        expect(focusLabel(), OwnCollectionSection.headingFocusLabel);
+      });
+
+      testWidgets('back from the page See all opened, focus is on See all', (
+        tester,
+      ) async {
+        await openAll(tester);
+
+        await back(tester);
+
+        expect(focusIn(find.byKey(OwnCollectionSection.seeAllKey)), isTrue);
+      });
+
+      testWidgets('See all gone and back again while its page is open keeps '
+          'focus', (tester) async {
+        await openAll(tester);
+
+        await change(tester, five);
+        await change(tester, [...five, listItem('6')]);
+        await back(tester);
+
+        expect(focusIn(find.byKey(OwnCollectionSection.seeAllKey)), isTrue);
+      });
+
+      testWidgets('another repository read while a row has focus leaves it on '
+          'the heading', (tester) async {
+        // Not paged: a route built once would keep the first repository.
+        Widget of(_Repository repository) => app(
+          between(
+            OwnCollectionSection(
+              repository: repository,
+              onOpen: (_, entryId) => opened.add(entryId),
+              onSeeAll: () {},
+            ),
+          ),
+        );
+        await tester.pumpWidget(of(repository));
+        await answer(tester, items: [a, b, c]);
+        await tabTo(tester, row('g2'));
+
+        await tester.pumpWidget(of(_Repository()));
+        await settle(tester);
+
+        expect(row('g2'), findsNothing);
+        expect(focusLabel(), OwnCollectionSection.headingFocusLabel);
+      });
+
       testWidgets('a failed read that takes See all away while it has focus '
           'hands focus to the heading', (tester) async {
         await tester.pumpWidget(pagedSection());

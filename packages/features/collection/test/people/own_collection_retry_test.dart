@@ -48,7 +48,6 @@ void main() {
           userId: _userId,
           platformGameId: 'pg-1',
           medium: GameMedium.physical,
-          quantity: 1,
           favorite: true,
           createdAt: DateTime.utc(2026),
           updatedAt: DateTime.utc(2026),

@@ -94,7 +94,8 @@ class OwnCollectionStats extends StatelessWidget {
 /// the row after it, else the nearest before it, else the heading. A game
 /// that only turns from one entry into a stack, or back, keeps its focus
 /// ([BgeFocusHandoff]). Where a change of the cache takes *See all* away while
-/// it has focus, focus goes to the last row, else to the heading.
+/// it has focus, focus goes to the last row, else to the heading, and the same
+/// on the way back from the page *See all* opened.
 class OwnCollectionSection extends StatefulWidget {
   const OwnCollectionSection({
     required this.repository,
@@ -177,6 +178,14 @@ class _OwnCollectionSectionState extends State<OwnCollectionSection>
   void dispose() {
     _heading.dispose();
     super.dispose();
+  }
+
+  @override
+  void didUpdateWidget(OwnCollectionSection oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.repository == oldWidget.repository) return;
+    // The rows and See all go until the new cache answers.
+    if (_rows.focused != null || _more.hasFocus) _heading.requestFocus();
   }
 
   void _retry(_OwnCollectionCubit cubit) {
@@ -285,7 +294,7 @@ class _OwnCollectionSectionState extends State<OwnCollectionSection>
       if (_offersMore(state))
         ..._moreButton(
           key: OwnCollectionSection.seeAllKey,
-          onPressed: widget.onSeeAll,
+          onPressed: () => _openFromMore(widget.onSeeAll),
           label: l10n.ownCollectionSeeAll,
         ),
     ];
@@ -515,6 +524,9 @@ List<List<GameCollectionListItem>> _newestFirst(
 /// From a row it goes to the row after it, else the nearest before it, else
 /// [_fallback]. From the button it goes to the last row, else [_fallback].
 mixin _OwnGameRows<W extends StatefulWidget> on State<W> {
+  /// What [_watch] calls the button under the rows. No game has this id.
+  static const String _moreId = '';
+
   /// What the debug label of each row's focus node starts with.
   String get _rowsLabel;
 
@@ -550,17 +562,16 @@ mixin _OwnGameRows<W extends StatefulWidget> on State<W> {
     canRequestFocus: false,
   );
 
-  /// On the game whose row opened the page above.
+  /// On the game whose row, or the button that, opened the page above.
   late final BgeOpenedRowWatch<String> _watch = BgeOpenedRowWatch(
     page: this,
-    standingOf: (gameId) {
+    standingOf: (id) {
       final shown = _shownIds(_state);
       if (shown == null) return BgeRowStanding.unknown;
-      return shown.contains(gameId)
-          ? BgeRowStanding.listed
-          : BgeRowStanding.gone;
+      final listed = id == _moreId ? _offersMore(_state) : shown.contains(id);
+      return listed ? BgeRowStanding.listed : BgeRowStanding.gone;
     },
-    target: _firstShown,
+    target: _targetFor,
   );
 
   /// The latest state of the section's cubit.
@@ -598,6 +609,14 @@ mixin _OwnGameRows<W extends StatefulWidget> on State<W> {
     return _fallback;
   }
 
+  /// Where focus goes back on the page, for what opened the one above: from
+  /// the button, to itself where it is there again, else to the last row.
+  FocusNode? _targetFor(List<String> candidates) {
+    if (candidates.first != _moreId) return _firstShown(candidates);
+    if (_offersMore(_state)) return _more.traversalDescendants.firstOrNull;
+    return _firstShown([...?_shownIds(_state)?.reversed]);
+  }
+
   /// Hands focus on from a row, or the button, that [state] takes away. Runs
   /// before the frame that does, while it still has it.
   void _follow(BuildContext context, _OwnCollectionState state) {
@@ -625,6 +644,12 @@ mixin _OwnGameRows<W extends StatefulWidget> on State<W> {
   void _open(BuildContext context, String gameId, String entryId) {
     _watch.open(gameId, focused: _rows[gameId]?.hasFocus ?? false);
     _onOpen(context, entryId);
+  }
+
+  /// Opens the page the button leads to, and keeps watch on the button.
+  void _openFromMore(VoidCallback open) {
+    _watch.open(_moreId, focused: _more.hasFocus);
+    open();
   }
 
   Widget _row(
