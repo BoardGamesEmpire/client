@@ -66,7 +66,13 @@ sealed class LanguageLinkListState extends Equatable {
 
 /// The first page is being read, with no rows to show meanwhile.
 final class LanguageLinkListLoading extends LanguageLinkListState {
-  const LanguageLinkListLoading(super.filter);
+  const LanguageLinkListLoading(super.filter, {this.refreshing = false});
+
+  /// A refresh the user asked for is running (#1418).
+  final bool refreshing;
+
+  @override
+  List<Object?> get props => [...super.props, refreshing];
 }
 
 /// The server refused the read: the user's role may not see DataGateways.
@@ -96,6 +102,7 @@ final class LanguageLinkListReady extends LanguageLinkListState {
     this.mayUpdate = false,
     this.busy = const {},
     this.outcome,
+    this.refreshing = false,
   }) : super(filter);
 
   /// In the server's order, by value. May be empty while [hasMore] is true,
@@ -124,6 +131,10 @@ final class LanguageLinkListReady extends LanguageLinkListState {
   /// the filter, or another answers.
   final LanguageLinkOutcome? outcome;
 
+  /// A refresh the user asked for is reading the rows again (#1418). A read
+  /// the page started itself doesn't set it.
+  final bool refreshing;
+
   @override
   List<Object?> get props => [
     filter,
@@ -134,6 +145,7 @@ final class LanguageLinkListReady extends LanguageLinkListState {
     mayUpdate,
     busy,
     outcome,
+    refreshing,
   ];
 }
 

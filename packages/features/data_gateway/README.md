@@ -126,6 +126,14 @@ shows, top to bottom:
   and for each one an admin switched off.
 - **Language names to review.** The worklist, below.
 
+The refresh in the app bar says that it is reading, and keeps focus, from the
+press until the reads of the DataGateway and of its language names have both
+answered (#1418). Pressed during an interview, it stays busy until the read
+after it, which can be a minute. A bar over the language names says so for their
+read alone. A refresh that takes the DataGateway off the page doesn't wait for
+the names, so it can be pressed again. A read the page starts itself, as on
+coming back to it, shows in neither.
+
 Dates are in the device's time, with the year when it isn't this year, so a
 last interview from last year can't pass for a recent one.
 

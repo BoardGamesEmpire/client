@@ -11,7 +11,13 @@ sealed class DataGatewayDetailState extends Equatable {
 
 /// The row is being read from the server, with no row to show meanwhile.
 final class DataGatewayDetailLoading extends DataGatewayDetailState {
-  const DataGatewayDetailLoading();
+  const DataGatewayDetailLoading({this.refreshing = false});
+
+  /// A refresh the user asked for is running (#1418).
+  final bool refreshing;
+
+  @override
+  List<Object?> get props => [refreshing];
 }
 
 /// The server refused the read: the user's role may not see DataGateways.
@@ -39,6 +45,7 @@ final class DataGatewayDetailReady extends DataGatewayDetailState {
     this.interviewWaiting = false,
     this.outcome,
     this.failure,
+    this.refreshing = false,
   });
 
   final DataGateway gateway;
@@ -64,6 +71,10 @@ final class DataGatewayDetailReady extends DataGatewayDetailState {
   /// (#962).
   final DataGatewayCallFailure? failure;
 
+  /// A refresh the user asked for is running (#1418). A read the page started
+  /// itself doesn't set it.
+  final bool refreshing;
+
   @override
   List<Object?> get props => [
     gateway,
@@ -72,6 +83,7 @@ final class DataGatewayDetailReady extends DataGatewayDetailState {
     interviewWaiting,
     outcome,
     failure,
+    refreshing,
   ];
 }
 

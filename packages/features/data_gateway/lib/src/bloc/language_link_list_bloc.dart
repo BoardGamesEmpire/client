@@ -34,6 +34,12 @@ import 'package:observability/observability.dart';
 /// rows on screen keeps showing them until it answers, rather than going back
 /// to the spinner.
 ///
+/// The states say `refreshing` only for a refresh the user asked for (#1418),
+/// not for a read the page starts itself, as on coming back to it. It lasts
+/// from the press until a read is accepted, whatever that read answered and
+/// whoever asked for it. A dropped read doesn't end it, since a later one
+/// always follows.
+///
 /// More asks for the page holding the first link not read yet. The bloc keeps
 /// count of how far down the server's list it has read. A read sets the count
 /// to the links on its page, and each More sets it to the end of the page it
@@ -170,7 +176,9 @@ class LanguageLinkListBloc
   }) : _access = access,
        _logger = logger ?? BgeLogger('bge.data_gateway.language_links'),
        super(const LanguageLinkListLoading(LanguageLinkFilter.waiting)) {
-    on<LanguageLinkListLoadRequested>((_, emit) => _read(emit));
+    on<LanguageLinkListLoadRequested>(
+      (event, emit) => _read(emit, refresh: event.refresh),
+    );
     on<LanguageLinkListFilterChanged>(_onFilterChanged);
     on<LanguageLinkListMoreRequested>(_onMoreRequested);
     on<LanguageLinkListActionRequested>(_onActionRequested);
@@ -245,6 +253,10 @@ class LanguageLinkListBloc
   /// action dropping a read and the read it asks for in its place starting.
   int _readAnswered = 0;
 
+  /// A refresh the user asked for has had no accepted read yet: see Pages in
+  /// the class doc.
+  bool _refreshing = false;
+
   /// A read has been asked for and hasn't answered.
   bool get _reading => _readAnswered != _readSequence;
 
@@ -261,7 +273,11 @@ class LanguageLinkListBloc
   }
 
   /// Reads the first page under the filter, in place of every row shown.
-  Future<void> _read(Emitter<LanguageLinkListState> emit) async {
+  /// [refresh] is true for one the user asked for.
+  Future<void> _read(
+    Emitter<LanguageLinkListState> emit, {
+    bool refresh = false,
+  }) async {
     final read = ++_readSequence;
     final filter = _filter;
     final sentUnder = _access?.current;
@@ -269,9 +285,10 @@ class LanguageLinkListBloc
     // dropped when it lands, and it stops showing now.
     final droppedMore = _loadingMore;
     _loadingMore = false;
+    if (refresh) _refreshing = true;
     if (_rows == null) {
-      emit(LanguageLinkListLoading(filter));
-    } else if (droppedMore) {
+      emit(LanguageLinkListLoading(filter, refreshing: _refreshing));
+    } else if (droppedMore || refresh) {
       _emitReady(emit);
     }
     try {
@@ -284,6 +301,7 @@ class LanguageLinkListBloc
         limit: _pageSize,
       );
       if (read != _readSequence) return;
+      _refreshing = false;
       _rows = result.items;
       _readThrough = result.items.length;
       _hasMore = result.meta.hasMore;
@@ -591,6 +609,7 @@ class LanguageLinkListBloc
     _rows = null;
     _loadingMore = false;
     _moreWaiting = false;
+    _refreshing = false;
     emit(state);
   }
 
@@ -609,6 +628,7 @@ class LanguageLinkListBloc
         mayUpdate: _mayUpdate,
         busy: {..._busy},
         outcome: _outcome,
+        refreshing: _refreshing,
       ),
     );
   }

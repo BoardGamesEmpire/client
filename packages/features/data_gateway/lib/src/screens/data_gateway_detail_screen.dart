@@ -30,6 +30,13 @@ import 'package:ui_tokens/ui_tokens.dart';
 /// [LanguageLinkListBloc] each say how a read and an action that overlap
 /// settle.
 ///
+/// The refresh control says that it is reading from the user's press until the
+/// row's read and the worklist's have both answered, and keeps focus meanwhile
+/// (#1418). A bar over the worklist's rows says so for that read alone. With
+/// no row on screen the control follows the row's read only: the worklist
+/// isn't showing, and waiting for it would hold up a second press. A read the
+/// page starts itself, and one from a Try again, shows in neither.
+///
 /// The worklist ([LanguageLinkWorklist]) shows while the row does, and has
 /// surfaces of its own for its own reads. The row's other surfaces take the
 /// screen. A worklist found gone asks for the row again, and if that finds the
@@ -205,13 +212,14 @@ class DataGatewayDetailScreen extends StatelessWidget {
 }
 
 /// Reads what the screen shows from the server again: on coming back into
-/// view, on a refresh and on a retry.
-void _readAgain(BuildContext context) {
+/// view, on a refresh and on a retry. [refresh] is true for the refresh
+/// control's own press, which then shows that it is reading (#1418).
+void _readAgain(BuildContext context, {bool refresh = false}) {
   context.read<DataGatewayDetailBloc>().add(
-    const DataGatewayDetailLoadRequested(),
+    DataGatewayDetailLoadRequested(refresh: refresh),
   );
   context.read<LanguageLinkListBloc>().add(
-    const LanguageLinkListLoadRequested(),
+    LanguageLinkListLoadRequested(refresh: refresh),
   );
 }
 
@@ -283,6 +291,13 @@ class _DataGatewayDetailViewState extends State<_DataGatewayDetailView> {
             _ => null,
           },
         );
+        final worklistRefreshing = context.select<LanguageLinkListBloc, bool>(
+          (bloc) => switch (bloc.state) {
+            LanguageLinkListLoading(:final refreshing) ||
+            LanguageLinkListReady(:final refreshing) => refreshing,
+            _ => false,
+          },
+        );
         final inset = BgeTokens.of(context).spaceLg;
 
         return PluginNames(
@@ -315,12 +330,19 @@ class _DataGatewayDetailViewState extends State<_DataGatewayDetailView> {
               // starts over from a failure, leaves focus where it was. It is
               // also the only way to read again from the gone surface.
               if (state is! DataGatewayDetailDenied)
-                IconButton(
-                  key: DataGatewayDetailScreen.refreshKey,
+                BgeRefreshButton(
+                  buttonKey: DataGatewayDetailScreen.refreshKey,
                   focusNode: _refresh,
-                  tooltip: l10n.dataGatewayDetailRefresh,
-                  icon: const Icon(Icons.refresh),
-                  onPressed: () => _readAgain(context),
+                  label: l10n.dataGatewayDetailRefresh,
+                  inProgressLabel: l10n.dataGatewayDetailRefreshing,
+                  refreshing: switch (state) {
+                    DataGatewayDetailLoading(:final refreshing) => refreshing,
+                    // Both reads the press sent: see the screen's doc.
+                    DataGatewayDetailReady(:final refreshing) =>
+                      refreshing || worklistRefreshing,
+                    _ => false,
+                  },
+                  onPressed: () => _readAgain(context, refresh: true),
                 ),
             ],
             slivers: [

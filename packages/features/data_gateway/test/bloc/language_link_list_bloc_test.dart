@@ -201,6 +201,7 @@ void main() {
     bool mayUpdate = true,
     Set<String> busy = const {},
     LanguageLinkOutcome? outcome,
+    bool refreshing = false,
   }) => LanguageLinkListReady(
     filter: filter,
     links: links,
@@ -210,6 +211,7 @@ void main() {
     mayUpdate: mayUpdate,
     busy: busy,
     outcome: outcome,
+    refreshing: refreshing,
   );
 
   LanguageLinkOutcome told(LanguageLinkOutcomeKind kind, LanguageLink link) =>
@@ -619,6 +621,153 @@ void main() {
   });
 
   late Completer<LanguageLink> ignoringFirst;
+
+  group('a refresh the user asked for (#1418)', () {
+    const refresh = LanguageLinkListLoadRequested(refresh: true);
+    const waiting = LanguageLinkFilter.waiting;
+    late Completer<PaginatedResult<LanguageLink>> pending;
+
+    setUp(() => pending = Completer());
+
+    blocTest<LanguageLinkListBloc, LanguageLinkListState>(
+      'shows over the rows until the read answers',
+      setUp: () => reads([
+        linksPage([a]),
+        pending.future,
+      ]),
+      build: build,
+      act: (bloc) async {
+        await send(bloc, load);
+        await send(bloc, refresh);
+        pending.complete(linksPage([b]));
+        await pumpEventQueue();
+      },
+      skip: 2,
+      expect: () => [
+        ready([a], refreshing: true),
+        ready([b]),
+      ],
+    );
+
+    blocTest<LanguageLinkListBloc, LanguageLinkListState>(
+      "a read nobody asked for doesn't show",
+      setUp: () => reads([
+        linksPage([a]),
+        pending.future,
+      ]),
+      build: build,
+      act: (bloc) async {
+        await send(bloc, load);
+        await send(bloc, load);
+      },
+      skip: 2,
+      expect: () => <LanguageLinkListState>[],
+      verify: (_) => expect(remote.calls, [fetchCall(), fetchCall()]),
+    );
+
+    blocTest<LanguageLinkListBloc, LanguageLinkListState>(
+      'one overtaken lasts until the later read answers',
+      setUp: () => reads([
+        linksPage([a]),
+        pending.future,
+        linksPage([b]),
+      ]),
+      build: build,
+      act: (bloc) async {
+        await send(bloc, load);
+        await send(bloc, refresh);
+        await send(bloc, load);
+        // The read it sent is dropped, and changes nothing.
+        pending.complete(linksPage([c]));
+        await pumpEventQueue();
+      },
+      skip: 2,
+      expect: () => [
+        ready([a], refreshing: true),
+        ready([b]),
+      ],
+    );
+
+    blocTest<LanguageLinkListBloc, LanguageLinkListState>(
+      'one dropped by an action lasts until the read after it',
+      setUp: () {
+        reads([
+          linksPage([a, b]),
+          Completer<PaginatedResult<LanguageLink>>().future,
+          pending.future,
+        ]);
+        remote.onIgnoreLanguageLink = (_, _) async => ignoredOf(a);
+      },
+      build: build,
+      act: (bloc) async {
+        await send(bloc, load);
+        await send(bloc, refresh);
+        await send(bloc, ignore('a'));
+        pending.complete(linksPage([b, c]));
+        await pumpEventQueue();
+      },
+      skip: 2,
+      expect: () {
+        final outcome = told(LanguageLinkOutcomeKind.ignored, a);
+        return [
+          ready([a, b], refreshing: true),
+          ready([a, b], busy: {'a'}, refreshing: true),
+          ready([b], outcome: outcome, refreshing: true),
+          ready([b, c], outcome: outcome),
+        ];
+      },
+    );
+
+    blocTest<LanguageLinkListBloc, LanguageLinkListState>(
+      'with no rows it shows while loading',
+      setUp: () => reads([
+        unreadable,
+        linksPage([a]),
+      ]),
+      build: build,
+      act: (bloc) async {
+        await send(bloc, load);
+        await send(bloc, refresh);
+      },
+      skip: 2,
+      expect: () => [
+        const LanguageLinkListLoading(waiting, refreshing: true),
+        ready([a]),
+      ],
+    );
+
+    for (final (name, error, end) in <(String, Object, LanguageLinkListState)>[
+      ('fails', unreadable, const LanguageLinkListFailed(waiting)),
+      ('finds it gone', notFound, const LanguageLinkListGone(waiting)),
+      (
+        'is refused',
+        const DataGatewayForbiddenException('no', statusCode: 403),
+        const LanguageLinkListDenied(waiting),
+      ),
+    ]) {
+      blocTest<LanguageLinkListBloc, LanguageLinkListState>(
+        'one that $name ends it',
+        setUp: () => reads([
+          linksPage([a]),
+          error,
+          linksPage([b]),
+        ]),
+        build: build,
+        act: (bloc) async {
+          await send(bloc, load);
+          await send(bloc, refresh);
+          await send(bloc, load);
+        },
+        skip: 2,
+        expect: () => [
+          ready([a], refreshing: true),
+          end,
+          const LanguageLinkListLoading(waiting),
+          ready([b]),
+        ],
+      );
+    }
+  });
 
   group('more', () {
     late _Server server;
