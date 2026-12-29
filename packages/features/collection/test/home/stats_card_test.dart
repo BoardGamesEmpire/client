@@ -472,13 +472,13 @@ void main() {
         borderRadius: BorderRadius.circular(tokens.radiusSm),
       );
       expect(ring.color, BgeTheme.light().colorScheme.primary);
-      expect(ring.shape, shape, reason: 'not the theme stadium');
+      expect(ring.shape, shape, reason: "not the theme's");
       // A `TextButton()` clips to its shape, so its ring is inside the edge.
       expect(ring.placement, BgeButtonFocusRingPlacement.inside);
 
       // And it is drawn so: just inside the left edge, a little below the top
-      // corner, is on a rounded rectangle's ring. A stadium this tall would
-      // curve away from the edge there and leave the button's inside showing.
+      // corner, is on this shape's ring. The theme's rounder corners would
+      // still be curving away from the edge there.
       var boundary = tester.renderObject(byKey(StatsCard.promptKey));
       while (!boundary.isRepaintBoundary) {
         boundary = boundary.parent!;

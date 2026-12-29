@@ -182,7 +182,7 @@
   },
   "linkedAccountsLinking": "Linking…",
   "@linkedAccountsLinking": {
-    "description": "The Link account button while the link is being made. Keep it short: a busy button's label is one line."
+    "description": "The Link account button while the link is being made."
   },
   "linkedAccountsLinked": "Linked {name} at {upstream}.",
   "@linkedAccountsLinked": {

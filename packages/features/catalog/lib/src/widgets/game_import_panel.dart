@@ -754,8 +754,7 @@ class GameImportButton extends StatelessWidget {
                 key: GameImportPanel.importKey,
                 focusNode: scope.panel._importFocus,
                 onPressed: offline ? null : scope.panel._start,
-                // Where it wraps, each line is centred in the button's
-                // rounded ends.
+                // Where it wraps, each line is centred in the button.
                 child: Text(label, textAlign: TextAlign.center),
               ),
             ),

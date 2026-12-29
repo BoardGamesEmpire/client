@@ -192,11 +192,6 @@ Know these limits before trusting a green run.
   draws at the cell, so a pop-up that set its own scale or theme would pass.
   None is known to. The quick look's audit says so where it is declared.
 - **The offline notice** the shell draws isn't in the screen audits.
-- **The drawer entries** read "Tab n of m" (#763).
-- **Wrapped button labels at 200%.** The ring's builder makes Flutter clip
-  `TextButton()`, `OutlinedButton()` and `ElevatedButton()` to their shape, so
-  a label that wraps to two lines loses a few glyph pixels at the curved ends
-  (#764).
 - **Shift+Tab round a long lazy list.** Back at the top of a lazily built
   list, its last children are no longer built, so Shift+Tab from the first
   control wraps to the last one still built rather than the list's end
@@ -1140,8 +1135,6 @@ can express what the finding wants, that check is in the suite, skipped with
 |---|---|---|
 | #761 | Drawer entries and the date and time pickers show focus as a fill only, 1.14 to 1.40:1. No fill passes on a drawer entry (the decision is back with #414), the day grid has none, and the time dial never reports focus | `packages/ui/tokens/test/accessibility/bge_button_focus_ring_test.dart`, for the drawer entry |
 | #909 | A focused *selected* bar or rail destination is under 3:1: the fill paints over its indicator, and no colour stands clear of that and carries both icons | `packages/ui/tokens/test/accessibility/bge_button_focus_ring_test.dart` for the bar, and `packages/app_shell/test/navigation/navigation_shell_test.dart` for the rail |
-| #763 | Drawer entries read "Tab n of m" though the drawer is a launcher | `packages/app_shell/test/screens/home_screen_test.dart` |
-| #764 | `TextButton()`, `OutlinedButton()` and `ElevatedButton()` clip their content to their shape once the ring's builder is set, so a label that wraps at 2.0 text loses glyph pixels at the curved ends | `packages/ui/tokens/test/accessibility/bge_button_focus_ring_test.dart` |
 | #765 | Shift+Tab from the top of a lazily built list wraps to the last child still built, not the list's end: focus can't reach a child the list hasn't built | `packages/ui/widgets/test/layout/bge_page_test.dart` |
 | #1052 | `ExpansionTile` headers show focus only by their ink's tint, about 1.3:1: the event create form's "Advanced: rules" (`event_rules_section.dart`) and the feedback review's stack trace and breadcrumbs (`feedback_review_screen.dart`). The fix is a shared ringed expansion row in `ui` | none yet |
 
@@ -1225,6 +1218,15 @@ Fixed after the run, so no longer in the findings table:
   tests show that through `debugBgeWebSemanticsOverride`; no browser has
   checked it yet (#482, #641). The sheet's check in
   `game_search_screen_test.dart` is no longer skipped.
+- #763, fixed 2026-11-13: a drawer entry read "Tab n of m" though it launches
+  a screen. Every menu entry is now a plain tile with a button role, and only
+  the destinations keep the tab role.
+- #764, fixed 2026-12-29: Flutter clips `TextButton()`, `OutlinedButton()` and
+  `ElevatedButton()` to their shape, and a label that wrapped at 2.0 text lost
+  glyph pixels at the stadium's curved ends. Every button now has `radiusMd`
+  corners (#645), which a wrapped label clears. The check moved to
+  `packages/ui/tokens/test/accessibility/bge_button_label_fit_test.dart`,
+  covers all of these with `OutlinedButton.icon()`, and is no longer skipped.
 
 Two failures the guidelines report are not defects, and §3 describes both: a
 disabled control's dimmed label, and a control clipped by the viewport's top

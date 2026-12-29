@@ -1472,8 +1472,8 @@ class _PageAction extends StatelessWidget {
 /// wider than the room beside the back button runs under it, and one wider
 /// than the bar overflows. At 320dp and 2x text, "Removing…" beside Edit
 /// can be. So the row is held to that room, and the child at [yielding]
-/// gives way: its label is ellipsized rather than the row overflowing, as
-/// `BgeSubmitButton`'s progress label is. Its node keeps the whole label.
+/// gives way: its label is ellipsized rather than the row overflowing, since
+/// the bar has one line for it. Its node keeps the whole label.
 /// The others keep their own width. Every child stays in place whichever
 /// gives way, so none loses its state or its focus.
 class _ActionsBesideBack extends StatelessWidget {

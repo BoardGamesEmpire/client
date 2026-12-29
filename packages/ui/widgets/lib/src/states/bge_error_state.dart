@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:ui/src/buttons/bge_inert_button.dart';
 import 'package:ui/src/buttons/bge_progress_row.dart';
 import 'package:ui/src/buttons/bge_submit_button.dart';
+import 'package:ui/src/focus/bge_busy_in_view.dart';
 import 'package:ui/src/forms/live_error_announcer.dart';
 import 'package:ui_tokens/ui_tokens.dart';
 
@@ -150,24 +151,29 @@ class BgeErrorState extends StatelessWidget {
         // stay its own (#854).
         Stack(
           children: [
-            BgeInertButton(
-              inert: retrying,
-              label: retrying ? (retryProgressLabel ?? retryLabel) : retryLabel,
-              onPressed: onRetry,
-              builder: (context, focusNode, onPressed) => FilledButton(
-                key: retryKey,
-                autofocus: autofocus,
-                focusNode: focusNode,
-                style: retrying
-                    ? BgeInertButton.heldStyle(context, muted: false)
-                    : null,
-                onPressed: onPressed,
-                child: retrying
-                    ? BgeProgressRow(
-                        label: retryProgressLabel ?? retryLabel,
-                        spinnerInLabelColor: true,
-                      )
-                    : Text(retryLabel),
+            BgeBusyInView(
+              busy: retrying,
+              child: BgeInertButton(
+                inert: retrying,
+                label: retrying
+                    ? (retryProgressLabel ?? retryLabel)
+                    : retryLabel,
+                onPressed: onRetry,
+                builder: (context, focusNode, onPressed) => FilledButton(
+                  key: retryKey,
+                  autofocus: autofocus,
+                  focusNode: focusNode,
+                  style: retrying
+                      ? BgeInertButton.heldStyle(context, muted: false)
+                      : null,
+                  onPressed: onPressed,
+                  child: retrying
+                      ? BgeProgressRow(
+                          label: retryProgressLabel ?? retryLabel,
+                          spinnerInLabelColor: true,
+                        )
+                      : Text(retryLabel),
+                ),
               ),
             ),
             // Says the retry as it starts. A node of its own, there only

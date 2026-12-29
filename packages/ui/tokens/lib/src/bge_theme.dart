@@ -40,26 +40,29 @@ const double _dialogMinWidth = 280;
 /// runaway message can't push the rest of a form out of reach.
 const int _fieldMessageMaxLines = 6;
 
-/// Every Material button's shape (#644).
+/// The one shape every button takes, icon and segmented buttons included
+/// (#645): superellipse corners at [BgeTokens.radiusMd]. Floating action
+/// buttons aren't among them.
 ///
-/// Material 3's default, set explicitly so a button and its focus ring share
-/// one shape, and can't drift apart when the buttons' shape changes (#645).
-const OutlinedBorder _buttonShape = StadiumBorder();
+/// Built once per theme, and given to each button's focus ring as well, so
+/// a button and its ring can't drift apart.
+OutlinedBorder _buttonShape(BgeTokens tokens) => RoundedSuperellipseBorder(
+  borderRadius: BorderRadius.circular(tokens.radiusMd),
+);
 
-/// A button theme's style: the one shape, and the focus ring at [placement].
+/// A button theme's style: [shape], and the focus ring that follows it at
+/// [placement].
 ///
 /// The builder also makes Flutter clip a `TextButton()`, `OutlinedButton()` or
-/// `ElevatedButton()` to its shape, content and all (#644). A label that
-/// wraps to two lines reaches the stadium's curved ends and loses glyph
-/// pixels there: at 320dp and 2.0 text, "Loading more games…" lost a 4 by 4
-/// block off its "L" and off its "g"'s descender (#764, pinned by a
-/// skipped test in `bge_button_focus_ring_test.dart`).
-ButtonStyle _buttonStyle(BgeButtonFocusRingPlacement placement) => ButtonStyle(
-  shape: const WidgetStatePropertyAll(_buttonShape),
-  backgroundBuilder: BgeButtonFocusRing.builder(
-    _buttonShape,
-    placement: placement,
-  ),
+/// `ElevatedButton()` to its shape, content and all (#644). The standard
+/// corners are small enough that a label wrapped to several lines clears
+/// them, where a stadium's curved ends cut glyphs off (#764).
+ButtonStyle _buttonStyle(
+  OutlinedBorder shape,
+  BgeButtonFocusRingPlacement placement,
+) => ButtonStyle(
+  shape: WidgetStatePropertyAll(shape),
+  backgroundBuilder: BgeButtonFocusRing.builder(shape, placement: placement),
 );
 
 /// The four application themes (#32), built from a [BgePalette] with the
@@ -91,6 +94,10 @@ ButtonStyle _buttonStyle(BgeButtonFocusRingPlacement placement) => ButtonStyle(
 ///   A bar or rail destination is a fill solved by [BgeNavigationFocus]
 ///   (#644, #909). Drawer destinations and the date and time pickers keep
 ///   Material's focus fill, which is open on #761.
+/// - **One button shape** — superellipse corners at [BgeTokens.radiusMd] on
+///   every button, icon and segmented buttons included, and floating action
+///   buttons not (#645). The standard corners are small enough that no
+///   button's clip reaches its label (#764).
 /// - **Two-family typography** — the bundled display face on
 ///   display/headline/title, the platform face on body/label. See
 ///   [BgeTypography] for why the split falls there.
@@ -108,8 +115,9 @@ ButtonStyle _buttonStyle(BgeButtonFocusRingPlacement placement) => ButtonStyle(
 /// - **Field messages that wrap** — a field's helper and error take up to
 ///   six lines rather than Flutter's one ellipsized line, which cut even
 ///   short messages at 2.0 text on a narrow phone (#499).
-/// - **Dimensional tokens** — [BgeTokens.standard] and [BgeStatusColors] are
-///   installed as `ThemeExtension`s on every theme.
+/// - **Dimensional tokens** — the token set the theme is built from
+///   ([BgeTokens.standard] by default) and [BgeStatusColors] are installed as
+///   `ThemeExtension`s on every theme.
 /// - **Line colors** — [BgeLineColors], the separator and the row outline,
 ///   derived from each theme's own scheme and installed on every theme
 ///   (#659).
@@ -148,7 +156,13 @@ abstract final class BgeTheme {
   /// repropagate `Theme` to the whole subtree.
   static final BgeThemeSet storm = from(BgePalette.storm);
 
-  /// Builds the four themes for [palette].
+  /// Builds the four themes for [palette], sized by [tokens].
+  ///
+  /// **Retuning goes through here.** Every component theme below resolves its
+  /// sizes from [tokens] as it is built, and the same set is installed as the
+  /// extension widgets read. `copyWith(extensions:)` on a built theme moves
+  /// the extension but not the component themes, so a widget and the field or
+  /// dialog beside it would then disagree (#416).
   ///
   /// **Not cached.** Callers that rebuild frequently must hold the result
   /// rather than calling this in a `build` method — see [storm] for why theme
@@ -156,15 +170,30 @@ abstract final class BgeTheme {
   /// this entry point exists for the future customization feature, whose
   /// palette will arrive from persisted state that already has a natural home
   /// to hold the built themes.
-  static BgeThemeSet from(BgePalette palette) => BgeThemeSet._(
-    light: _build(palette.light, highContrast: false),
-    dark: _build(palette.dark, highContrast: false),
-    highContrastLight: _build(palette.highContrastLight, highContrast: true),
-    highContrastDark: _build(palette.highContrastDark, highContrast: true),
+  static BgeThemeSet from(
+    BgePalette palette, {
+    BgeTokens tokens = BgeTokens.standard,
+  }) => BgeThemeSet._(
+    light: _build(palette.light, tokens, highContrast: false),
+    dark: _build(palette.dark, tokens, highContrast: false),
+    highContrastLight: _build(
+      palette.highContrastLight,
+      tokens,
+      highContrast: true,
+    ),
+    highContrastDark: _build(
+      palette.highContrastDark,
+      tokens,
+      highContrast: true,
+    ),
   );
 
-  static ThemeData _build(ColorScheme scheme, {required bool highContrast}) {
-    const tokens = BgeTokens.standard;
+  static ThemeData _build(
+    ColorScheme scheme,
+    BgeTokens tokens, {
+    required bool highContrast,
+  }) {
+    final buttonShape = _buttonShape(tokens);
     final segmentFocus = (
       selected: BgeSegmentFocus.selected(scheme),
       unselected: BgeSegmentFocus.unselected(scheme),
@@ -213,23 +242,24 @@ abstract final class BgeTheme {
           maxWidth: tokens.contentMaxWidth,
         ),
       ),
+      // #645: one shape for every button, from the tokens.
       // #644: a keyboard focus ring on each of these. Outside the shape where
       // the button doesn't clip; inside the edge on the three that Flutter
       // clips to their shape once a builder is set. See the class doc.
       filledButtonTheme: FilledButtonThemeData(
-        style: _buttonStyle(BgeButtonFocusRingPlacement.outside),
+        style: _buttonStyle(buttonShape, BgeButtonFocusRingPlacement.outside),
       ),
       iconButtonTheme: IconButtonThemeData(
-        style: _buttonStyle(BgeButtonFocusRingPlacement.outside),
+        style: _buttonStyle(buttonShape, BgeButtonFocusRingPlacement.outside),
       ),
       textButtonTheme: TextButtonThemeData(
-        style: _buttonStyle(BgeButtonFocusRingPlacement.inside),
+        style: _buttonStyle(buttonShape, BgeButtonFocusRingPlacement.inside),
       ),
       outlinedButtonTheme: OutlinedButtonThemeData(
-        style: _buttonStyle(BgeButtonFocusRingPlacement.inside),
+        style: _buttonStyle(buttonShape, BgeButtonFocusRingPlacement.inside),
       ),
       elevatedButtonTheme: ElevatedButtonThemeData(
-        style: _buttonStyle(BgeButtonFocusRingPlacement.inside),
+        style: _buttonStyle(buttonShape, BgeButtonFocusRingPlacement.inside),
       ),
       // #759: a segment builds its style without the buttons' ring builder,
       // and Material's focus overlay stands about 1.2:1 from rest. So a
@@ -241,6 +271,7 @@ abstract final class BgeTheme {
       // whole. See [BgeSegmentFocus].
       segmentedButtonTheme: SegmentedButtonThemeData(
         style: ButtonStyle(
+          shape: WidgetStatePropertyAll(buttonShape),
           backgroundColor: _SegmentBackground(scheme, segmentFocus),
           foregroundColor: _SegmentLabel(scheme, segmentFocus),
           overlayColor: _SegmentOverlay(scheme, segmentFocus),
@@ -305,7 +336,7 @@ abstract final class BgeTheme {
   }
 }
 
-/// The four [ThemeData]s built from one [BgePalette].
+/// The four [ThemeData]s built from one [BgePalette] and one [BgeTokens].
 @immutable
 class BgeThemeSet {
   const BgeThemeSet._({
@@ -522,7 +553,7 @@ class _ChipFocusSide extends WidgetStateBorderSide {
   /// The ring on a selected chip.
   final Color selected;
 
-  /// The ring's width.
+  /// The ring's width. None is no ring: the side is then Material's.
   final double ringWidth;
 
   /// Material's side on a flat chip with no state.
@@ -539,7 +570,9 @@ class _ChipFocusSide extends WidgetStateBorderSide {
 
   @override
   BorderSide? resolve(Set<WidgetState> states) {
-    if (BgeChipFocus.showsRing(states)) {
+    // A set of tokens may give the ring no width, which is no ring, and
+    // [_strokeAlign] is in widths.
+    if (ringWidth > 0 && BgeChipFocus.showsRing(states)) {
       return BorderSide(
         color: states.contains(WidgetState.selected) ? selected : unselected,
         width: ringWidth,

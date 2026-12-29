@@ -39,11 +39,11 @@ const _usernameControl = 'username';
 /// the account for this server.
 ///
 /// Linking asks BoardGameGeek about the name, which can take up to a minute. A
-/// note above the button says so before the press, since a busy button's label
-/// is one line. Meanwhile the field is read-only and every Unlink is disabled:
-/// one write is out at a time. Link and Unlink both write to the
-/// server, so offline each is disabled through [BgeOnlineOnly], and one note
-/// under the page says why once.
+/// note above the button says so before the press, so nobody starts a link
+/// without knowing how long it may take. Meanwhile the field is read-only and
+/// every Unlink is disabled: one write is out at a time. Link and Unlink both
+/// write to the server, so offline each is disabled through [BgeOnlineOnly],
+/// and one note under the page says why once.
 ///
 /// ## Outcomes
 ///
@@ -568,7 +568,6 @@ class _AccountRow extends StatelessWidget {
             if (onViewProfile != null)
               TextButton(
                 key: LinkedAccountsScreen.profileKey(account.upstream),
-                style: _wrappingShape(context),
                 onPressed: onViewProfile,
                 child: Text(
                   l10n.linkedAccountsViewProfile,
@@ -594,11 +593,8 @@ class _AccountRow extends StatelessWidget {
                   focusNode: focusNode,
                   onPressed: onPressed,
                   style: unlinking
-                      ? BgeInertButton.heldStyle(
-                          context,
-                          muted: false,
-                        ).merge(_wrappingShape(context))
-                      : _wrappingShape(context),
+                      ? BgeInertButton.heldStyle(context, muted: false)
+                      : null,
                   icon: unlinking
                       ? const BgeSpinner()
                       : const Icon(Icons.link_off),
@@ -682,7 +678,6 @@ class _LinkForm extends StatelessWidget {
               alignment: AlignmentDirectional.centerStart,
               child: TextButton(
                 key: LinkedAccountsScreen.policyKey,
-                style: _wrappingShape(context),
                 onPressed: () => onOpenPolicy(endpoint),
                 child: Text(l10n.linkedAccountsPolicy),
               ),
@@ -697,8 +692,8 @@ class _LinkForm extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               mainAxisSize: MainAxisSize.min,
               children: [
-                // Here before the press and through the link, so nothing
-                // moves, and in full: a busy button's label is one line.
+                // Here before the press and through the link, so the note
+                // itself moves nothing.
                 Text(l10n.linkedAccountsLinkWaitNote),
                 const BgeGap.sm(),
                 BgeOnlineOnly(
@@ -748,20 +743,4 @@ class _OutcomeBanner extends StatelessWidget {
       ),
     );
   }
-}
-
-/// The shape of a button whose label can wrap: a rounded box, in place of the
-/// theme's stadium, whose curved ends would cut into a wrapped label (#764).
-/// The focus ring follows the shape it is given (#644).
-ButtonStyle _wrappingShape(BuildContext context) {
-  final shape = RoundedRectangleBorder(
-    borderRadius: BorderRadius.circular(BgeTokens.of(context).radiusMd),
-  );
-  return ButtonStyle(
-    shape: WidgetStatePropertyAll(shape),
-    backgroundBuilder: BgeButtonFocusRing.builder(
-      shape,
-      placement: BgeButtonFocusRingPlacement.inside,
-    ),
-  );
 }

@@ -63,27 +63,6 @@ void main() {
         expect(tester.takeException(), isNull);
       });
     }
-
-    testWidgets('keeps the full label in semantics despite visual ellipsis', (
-      tester,
-    ) async {
-      await tester.pumpWidget(
-        _host(
-          const BgeSubmitButton(
-            label: 'Add server',
-            progressLabel: 'Contacting server…',
-            submitting: true,
-            onPressed: null,
-          ),
-          size: const Size(240, 640),
-          scale: 2,
-        ),
-      );
-
-      // Ellipsis is a painting concern; the semantics label is not truncated,
-      // so a screen reader still hears the whole string.
-      expect(find.text('Contacting server…'), findsOneWidget);
-    });
   });
 
   group('BgeSubmitButton accessibility contract', () {

@@ -385,15 +385,26 @@ void main() {
           isSemantics(isButton: true, hasEnabledState: true, isEnabled: false),
         );
 
-        // A rounded box, not the theme's stadium, which at 320dp and 2.0 text
-        // would clip a reason this long to a circle (#764).
+        // The theme's shape, whose corners a reason this long clears when it
+        // wraps at 320dp and 2.0 text (#764). Read from what is drawn, since
+        // the button sets no shape of its own.
+        final drawn =
+            tester
+                    .widget<Material>(
+                      find
+                          .descendant(
+                            of: _link('google'),
+                            matching: find.byType(Material),
+                          )
+                          .first,
+                    )
+                    .shape!
+                as OutlinedBorder;
         expect(
-          tester
-              .widget<ButtonStyleButton>(_link('google'))
-              .style
-              ?.shape
-              ?.resolve(const {WidgetState.disabled}),
-          isA<RoundedRectangleBorder>(),
+          drawn.copyWith(side: BorderSide.none),
+          RoundedSuperellipseBorder(
+            borderRadius: BorderRadius.circular(BgeTokens.standard.radiusMd),
+          ),
         );
 
         await tester.tap(_link('google'), warnIfMissed: false);
