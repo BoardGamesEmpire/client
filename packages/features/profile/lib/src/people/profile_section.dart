@@ -9,10 +9,19 @@ import 'package:models/domain.dart';
 /// with whatever names the page has for them by then.
 @immutable
 final class ProfileSection {
-  const ProfileSection({required this.id, required this.build});
+  const ProfileSection({
+    required this.id,
+    required this.build,
+    this.closesWithProfile = true,
+  });
 
   /// Unique on its page: it is part of the section's key.
   final String id;
 
   final Widget Function(BuildContext context, UserProfileSeed person) build;
+
+  /// Whether the section is left off a profile that is closed to the viewer
+  /// (#1507). What is under a user is closed with it; adding them as a friend
+  /// is not.
+  final bool closesWithProfile;
 }

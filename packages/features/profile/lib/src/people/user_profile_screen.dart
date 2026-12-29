@@ -27,6 +27,9 @@ import 'package:ui_tokens/ui_tokens.dart';
 /// neither, the page says "This person", or "Your profile" on the user's own.
 /// The avatar follows the same order.
 ///
+/// A closed profile has only the username the server sends. Nothing of the
+/// seed shows beside it: the owner chose not to share that here (#1507).
+///
 /// ## States
 ///
 /// Loading, with the header from the seed. The profile, with the bio and the
@@ -56,13 +59,18 @@ import 'package:ui_tokens/ui_tokens.dart';
 /// are given the seed, or, with none, one made of the user id and, once the
 /// profile has shown, its names. One that draws nothing takes no room.
 ///
+/// A closed profile keeps only the sections that don't close with it, which
+/// are given the id and the username. The others draw until the server has
+/// answered, then go (#1507).
+///
 /// ## Keeping keyboard focus
 ///
 /// Try again goes as the read starts, and would take focus with it, so focus
 /// goes to the page's name, which is no Tab stop but is always there. The
 /// same goes for the read as the user's own page is uncovered over a failure.
 /// The banner's keeps its place while the read runs, and hands focus to the
-/// name if it had it when the banner goes.
+/// name if it had it when the banner goes. So does a section a closed profile
+/// leaves off.
 class UserProfileScreen extends StatelessWidget {
   /// Another person's profile.
   const UserProfileScreen({
@@ -111,6 +119,9 @@ class UserProfileScreen extends StatelessWidget {
 
   /// Key on the error state.
   static const Key errorKey = Key('user_profile.error');
+
+  /// Key on the line that says the profile is closed to the viewer.
+  static const Key closedKey = Key('user_profile.closed');
 
   /// Key on the line that says there is no profile to show.
   static const Key unavailableKey = Key('user_profile.unavailable');
@@ -218,6 +229,14 @@ class _ViewState extends State<_View> {
     canRequestFocus: false,
   );
 
+  /// Round each section, by its id: it says whether focus is inside, and
+  /// takes none itself.
+  final BgeFocusNodeRegistry<String> _sections = BgeFocusNodeRegistry(
+    debugLabel: 'user profile section',
+    canRequestFocus: false,
+    skipTraversal: true,
+  );
+
   /// Hears [UserProfileScreen.edited], from [initState] until [dispose].
   StreamSubscription<void>? _edited;
 
@@ -242,6 +261,7 @@ class _ViewState extends State<_View> {
     _name.dispose();
     _bannerArea.dispose();
     _failureArea.dispose();
+    _sections.dispose();
     super.dispose();
   }
 
@@ -273,8 +293,27 @@ class _ViewState extends State<_View> {
 
   /// Before the frame that takes the banner away, while its button may have
   /// the focus.
-  void _bannerGoes(BuildContext context, UserProfileState state) {
+  void _bannerGoes(BuildContext context) {
     if (!_bannerArea.hasFocus) return;
+    handFocusOnAfterFrame(
+      context,
+      untouched: FocusManager.instance.primaryFocus,
+      to: () => _name,
+    );
+  }
+
+  static bool _closes(UserProfileState previous, UserProfileState current) =>
+      previous is! UserProfileClosed && current is UserProfileClosed;
+
+  /// Before the frame that drops the sections a closed profile leaves off,
+  /// while one of them may have the focus.
+  void _sectionsGo(BuildContext context) {
+    final inOne = widget.sections.any(
+      (section) =>
+          section.closesWithProfile &&
+          (_sections[section.id]?.hasFocus ?? false),
+    );
+    if (!inOne) return;
     handFocusOnAfterFrame(
       context,
       untouched: FocusManager.instance.primaryFocus,
@@ -286,8 +325,11 @@ class _ViewState extends State<_View> {
   Widget build(BuildContext context) {
     final page = BlocConsumer<UserProfileCubit, UserProfileState>(
       listenWhen: (previous, current) =>
-          _outdated(previous) && !_outdated(current),
-      listener: _bannerGoes,
+          (_outdated(previous) && !_outdated(current)) ||
+          _closes(previous, current),
+      listener: (context, state) => state is UserProfileClosed
+          ? _sectionsGo(context)
+          : _bannerGoes(context),
       builder: _buildState,
     );
     if (!widget.own) return page;
@@ -298,8 +340,12 @@ class _ViewState extends State<_View> {
     final l10n = ProfileLocalizations.of(context);
     final tokens = BgeTokens.of(context);
     final profile = state is UserProfileShown ? state.profile : null;
+    final closed = state is UserProfileClosed ? state : null;
     final seed = widget.seed;
-    final knownName = profile == null
+    // A closed profile never falls back to the seed (#1507).
+    final knownName = closed != null
+        ? personName(username: closed.username)
+        : profile == null
         ? seed?.name
         : personName(
                 displayName: profile.displayName,
@@ -310,7 +356,9 @@ class _ViewState extends State<_View> {
         knownName ?? (widget.own ? l10n.profileTitle : l10n.userProfileUnnamed);
     // Once the profile has shown, it is the person's own word: a display
     // name or an avatar they have since removed is not the seed's.
-    final person = profile == null
+    final person = closed != null
+        ? UserProfileSeed(userId: widget.userId, username: closed.username)
+        : profile == null
         ? UserProfileSeed(
             userId: widget.userId,
             username: seed?.username,
@@ -360,13 +408,18 @@ class _ViewState extends State<_View> {
               child: part,
             ),
           // Keyed, so each keeps its element, and what it holds, as the
-          // profile part above it comes and goes.
+          // profile part above it and its neighbours come and go.
           for (final section in widget.sections)
-            BgeGapAboveUnlessEmpty(
-              key: ValueKey('user_profile.${section.id}'),
-              gap: tokens.spaceXl,
-              child: section.build(context, person),
-            ),
+            if (closed == null || !section.closesWithProfile)
+              BgeGapAboveUnlessEmpty(
+                key: ValueKey('user_profile.${section.id}'),
+                gap: tokens.spaceXl,
+                child: Focus(
+                  focusNode: _sections.of(section.id),
+                  includeSemantics: false,
+                  child: section.build(context, person),
+                ),
+              ),
         ],
       ),
     );
@@ -439,7 +492,14 @@ class _ViewState extends State<_View> {
           ),
         ),
       ],
-      UserProfileClosed() || UserProfileUnavailable() => [
+      UserProfileClosed() => [
+        Text(
+          l10n.userProfileClosed,
+          key: UserProfileScreen.closedKey,
+          style: quiet,
+        ),
+      ],
+      UserProfileUnavailable() => [
         Text(
           l10n.userProfileUnavailable,
           key: UserProfileScreen.unavailableKey,

@@ -299,9 +299,13 @@
   "@userProfileRefusedBody": {
     "description": "Body under userProfileLoadFailed when the server refused the request, because its permissions don't allow the user to read another person's profile. The button below it reads the profile again."
   },
-  "userProfileUnavailable": "They haven't shared their profile with you.",
+  "userProfileClosed": "They haven't shared their profile with you.",
+  "@userProfileClosed": {
+    "description": "Shown under another person's username on their profile page when the server says their profile is closed to the user: they have not shared it with them. The page shows nothing else about the person, apart from the way to add them as a friend. Not an error."
+  },
+  "userProfileUnavailable": "This profile isn't available.",
   "@userProfileUnavailable": {
-    "description": "Shown under another person's name on their profile page when the server has no profile for the user to read: they have chosen not to share it with the user, or it is not for the user to see. The server does not say which. Not an error."
+    "description": "Shown under another person's name on their profile page when the server answers that there is no profile to read: the account is banned or unknown, has no profile yet, or has blocked the user. The server does not say which. Not an error."
   },
   "userProfileImageAlt": "Image: {alt}",
   "@userProfileImageAlt": {

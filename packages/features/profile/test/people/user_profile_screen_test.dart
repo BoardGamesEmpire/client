@@ -46,6 +46,7 @@ void main() {
           if (slots) ...[
             ProfileSection(
               id: 'friends',
+              closesWithProfile: false,
               build: (context, person) {
                 friendSeeds.add(person);
                 return const Text('Friend section', key: Key('slot.friends'));
@@ -84,6 +85,16 @@ void main() {
 
   Future<void> fail(WidgetTester tester, Object error) async {
     remote.fetchesById.last.completeError(error);
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> answerClosed(
+    WidgetTester tester, {
+    String username = 'grace',
+  }) async {
+    remote.fetchesById.last.complete(
+      ClosedProfile(userId: 'user-2', username: username),
+    );
     await tester.pumpAndSettle();
   }
 
@@ -274,10 +285,7 @@ void main() {
     );
 
     expect(find.text('Grace H.'), findsNWidgets(2));
-    expect(
-      find.text("They haven't shared their profile with you."),
-      findsOneWidget,
-    );
+    expect(find.text("This profile isn't available."), findsOneWidget);
     expect(find.byType(BgeErrorState), findsNothing);
     final avatar = tester.widget<BgeAvatar>(find.byType(BgeAvatar));
     expect(avatar.imageUrl, 'https://example.test/gh.png');
@@ -296,16 +304,152 @@ void main() {
     );
 
     expect(find.text('This person'), findsNWidgets(2));
-    expect(
-      find.text("They haven't shared their profile with you."),
-      findsOneWidget,
-    );
+    expect(find.text("This profile isn't available."), findsOneWidget);
     expect(find.byKey(const Key('slot.friends')), findsOneWidget);
     expect(find.byKey(const Key('slot.collection')), findsOneWidget);
     // No letters of a name the page doesn't have.
     expect(tester.widget<BgeAvatar>(find.byType(BgeAvatar)).initials, isNull);
     // The slots are given the user id alone.
     expect(friendSeeds.last, const UserProfileSeed(userId: 'user-2'));
+  });
+
+  testWidgets('a closed profile shows the username, not what the opener knew '
+      '(#1507)', (tester) async {
+    await open(tester, seed: _seed);
+    await answerClosed(tester);
+
+    // The app bar's title, and the header's name.
+    expect(find.text('grace'), findsNWidgets(2));
+    expect(find.text('Grace H.'), findsNothing);
+    final avatar = tester.widget<BgeAvatar>(find.byType(BgeAvatar));
+    expect(avatar.imageUrl, isNull);
+    expect(avatar.initials, 'G');
+    expect(
+      find.descendant(
+        of: find.byKey(UserProfileScreen.closedKey),
+        matching: find.text("They haven't shared their profile with you."),
+        matchRoot: true,
+      ),
+      findsOneWidget,
+    );
+    expect(find.byKey(UserProfileScreen.unavailableKey), findsNothing);
+    expect(find.byType(BgeErrorState), findsNothing);
+  });
+
+  testWidgets('a closed profile with a blank username names no one, not even '
+      'the opener (#1507)', (tester) async {
+    await open(tester, seed: _seed);
+    await answerClosed(tester, username: '  ');
+
+    expect(find.text('This person'), findsNWidgets(2));
+    expect(find.text('Grace H.'), findsNothing);
+    expect(find.text('gh'), findsNothing);
+    expect(tester.widget<BgeAvatar>(find.byType(BgeAvatar)).initials, isNull);
+  });
+
+  testWidgets('a closed profile keeps Add friend and drops every other '
+      'section (#1507)', (tester) async {
+    await open(tester, seed: _seed);
+    final friends = tester.element(find.byKey(const Key('slot.friends')));
+    await answerClosed(tester);
+
+    expect(find.byKey(const Key('slot.friends')), findsOneWidget);
+    expect(tester.element(find.byKey(const Key('slot.friends'))), friends);
+    expect(find.byKey(const Key('slot.collection')), findsNothing);
+    expect(
+      friendSeeds.last,
+      const UserProfileSeed(userId: 'user-2', username: 'grace'),
+    );
+  });
+
+  testWidgets('sections draw while the profile loads, and go when it is '
+      'closed (#1507)', (tester) async {
+    await open(tester);
+    expect(find.byKey(const Key('slot.collection')), findsOneWidget);
+
+    await answerClosed(tester);
+
+    expect(find.byKey(const Key('slot.collection')), findsNothing);
+    expect(find.byKey(UserProfileScreen.loadingKey), findsNothing);
+  });
+
+  group('focus as sections go (#1507)', () {
+    late FocusNode friend;
+    late FocusNode entry;
+
+    Future<void> openWithButtons(WidgetTester tester) async {
+      friend = FocusNode(debugLabel: 'friend button');
+      entry = FocusNode(debugLabel: 'entry button');
+      addTearDown(friend.dispose);
+      addTearDown(entry.dispose);
+      await tester.pumpWidget(
+        _app(
+          UserProfileScreen(
+            remote: remote,
+            userId: 'user-2',
+            onOpenLink: opened.add,
+            sections: [
+              ProfileSection(
+                id: 'friends',
+                closesWithProfile: false,
+                build: (context, person) => TextButton(
+                  focusNode: friend,
+                  onPressed: () {},
+                  child: const Text('Add friend'),
+                ),
+              ),
+              ProfileSection(
+                id: 'collection',
+                build: (context, person) => TextButton(
+                  focusNode: entry,
+                  onPressed: () {},
+                  child: const Text('An entry'),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+      await tester.pump();
+    }
+
+    String? focused() => FocusManager.instance.primaryFocus?.debugLabel;
+
+    testWidgets('focus in a section that goes moves to the name', (
+      tester,
+    ) async {
+      await openWithButtons(tester);
+      entry.requestFocus();
+      await tester.pump();
+
+      await answerClosed(tester);
+
+      expect(focused(), 'user profile name');
+    });
+
+    testWidgets('it moves to the name, not back to what had it before', (
+      tester,
+    ) async {
+      await openWithButtons(tester);
+      friend.requestFocus();
+      await tester.pump();
+      entry.requestFocus();
+      await tester.pump();
+
+      await answerClosed(tester);
+
+      expect(focused(), 'user profile name');
+    });
+
+    testWidgets('focus in Add friend stays there', (tester) async {
+      await openWithButtons(tester);
+      friend.requestFocus();
+      await tester.pump();
+
+      await answerClosed(tester);
+
+      expect(focused(), 'friend button');
+    });
   });
 
   testWidgets('the slots are drawn while the profile loads, and are given '
@@ -597,7 +741,18 @@ void main() {
     );
 
     auditScreen(
-      'hidden',
+      'closed',
+      pump: (tester, theme) async {
+        await pumpAs(null, seed: _seed)(tester, theme);
+        await answerClosed(tester);
+      },
+      arrange: (tester) async {
+        expect(find.byKey(UserProfileScreen.closedKey), findsOneWidget);
+      },
+    );
+
+    auditScreen(
+      'unavailable',
       pump: pumpAs(
         null,
         seed: _seed,
