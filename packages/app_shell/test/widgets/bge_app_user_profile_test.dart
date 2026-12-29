@@ -178,12 +178,16 @@ UserProfile _profile(String userId, {String? displayName}) => UserProfile(
 );
 
 /// The owner's profile, and anyone else's from [others]; a person with none
-/// there has none to show.
+/// there has none to show, and one in [closed] shows only their username.
 class _FakeProfileRemote implements UserProfileRemoteDataSource {
   _FakeProfileRemote(this.others);
 
   final Map<String, UserProfile> others;
   final asked = <String>[];
+  final closed = <String>{};
+
+  /// What every read fails with, while it is set.
+  Exception? failure;
 
   /// Set to hold every read until it completes.
   Completer<void>? held;
@@ -195,6 +199,10 @@ class _FakeProfileRemote implements UserProfileRemoteDataSource {
   Future<ViewedProfile> fetchById(String userId) async {
     asked.add(userId);
     await held?.future;
+    if (failure case final failure?) throw failure;
+    if (closed.contains(userId)) {
+      return ClosedProfile(userId: userId, username: '${userId}_name');
+    }
     return OpenProfile(others[userId] ?? (throw _unavailable));
   }
 
@@ -203,9 +211,18 @@ class _FakeProfileRemote implements UserProfileRemoteDataSource {
 }
 
 /// Another user's collection: one entry a page of twelve, for anyone, so
-/// the preview offers See all.
+/// the preview offers See all, and the same counts for their stats.
 class _FakeCollectionRemote implements GameCollectionRemoteDataSource {
   final asked = <String>[];
+
+  /// The users the viewer may see nothing of.
+  final hidden = <String>{};
+
+  @override
+  Future<CollectionCounts> fetchUserCollectionStats(String userId) async =>
+      hidden.contains(userId)
+      ? const CollectionCounts(games: 0, expansions: 0)
+      : const CollectionCounts(games: 42, expansions: 17);
 
   @override
   Future<PaginatedResult<GameCollectionWithSummary>> fetchUserCollectionPage(
@@ -216,6 +233,18 @@ class _FakeCollectionRemote implements GameCollectionRemoteDataSource {
     String? storeId,
   }) async {
     asked.add(userId);
+    if (hidden.contains(userId)) {
+      return PaginatedResult(
+        items: const [],
+        meta: PaginationMeta(
+          page: page,
+          limit: limit,
+          total: 0,
+          totalPages: 0,
+          hasMore: false,
+        ),
+      );
+    }
     return PaginatedResult(
       items: [
         (
@@ -516,7 +545,7 @@ void main() {
     unawaited(router.push<void>(AppRoutes.userOf('u-3'), extra: seed));
     await tester.pumpAndSettle();
 
-    // Hidden: the header falls back on the name the opener knew.
+    // Unavailable: the header falls back on the name the opener knew.
     expect(shownProfile(tester).seed, seed);
     expect(find.byKey(UserProfileScreen.unavailableKey), findsOneWidget);
     expect(
@@ -594,6 +623,7 @@ void main() {
 
       expect(sections(tester), [
         'friends',
+        'stats',
         'collection',
         'households',
         'events',
@@ -609,7 +639,7 @@ void main() {
     ) async {
       await openZed(tester, withHouseholdRemote: false);
 
-      expect(sections(tester), ['friends', 'collection', 'events']);
+      expect(sections(tester), ['friends', 'stats', 'collection', 'events']);
     });
 
     testWidgets('a server without the event client has no events', (
@@ -617,7 +647,12 @@ void main() {
     ) async {
       await openZed(tester, withEventRemote: false);
 
-      expect(sections(tester), ['friends', 'collection', 'households']);
+      expect(sections(tester), [
+        'friends',
+        'stats',
+        'collection',
+        'households',
+      ]);
     });
 
     testWidgets('nothing read reaches either cache', (tester) async {
@@ -669,6 +704,213 @@ void main() {
 
       expect(router.state.uri.path, AppRoutes.userOf('u-2'));
       expect(find.byType(EventDetailScreen), findsNothing);
+    });
+  });
+
+  group('stats and closed profiles (#1507)', () {
+    const seed = UserProfileSeed(
+      userId: 'u-3',
+      username: 'ann',
+      displayName: 'Ann Seeded',
+    );
+
+    /// The sections a closed profile leaves off.
+    final closing = [
+      find.byType(UserCollectionStats),
+      find.byType(UserCollectionPreview),
+      find.byType(UserHouseholdsSection),
+      find.byType(UserEventsSection),
+    ];
+
+    Future<void> openSeeded(WidgetTester tester, GoRouter router) async {
+      unawaited(router.push<void>(AppRoutes.userOf('u-3'), extra: seed));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('stats come after the friendship and before the collection', (
+      tester,
+    ) async {
+      final router = await pumpApp(tester);
+      router.go(AppRoutes.userOf('u-2'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('42 games, 17 expansions'), findsOneWidget);
+      double top(Type type) => tester.getTopLeft(find.byType(type)).dy;
+      expect(top(UserCollectionStats), greaterThan(top(ProfileFriendSection)));
+      expect(top(UserCollectionStats), lessThan(top(UserCollectionPreview)));
+    });
+
+    testWidgets('a closed profile shows the username and Add friend, and '
+        'nothing else', (tester) async {
+      profiles.closed.add('u-3');
+      final router = await pumpApp(tester);
+
+      await openSeeded(tester, router);
+
+      expect(find.byKey(UserProfileScreen.closedKey), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byKey(UserProfileScreen.headerKey),
+          matching: find.text('u-3_name'),
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('Ann Seeded'), findsNothing);
+      expect(
+        find.byKey(ProfileFriendSection.actionKey(FriendVerb.send)),
+        findsOneWidget,
+      );
+      for (final section in closing) {
+        expect(section, findsNothing);
+      }
+    });
+
+    /// A request from u-3 to the viewer, waiting. [onAccepted] runs on the
+    /// server as it is accepted.
+    void requestFromU3({required void Function() onAccepted}) {
+      var status = FriendshipStatus.pending;
+      Friendship request() => Friendship(
+        id: 'i_u3',
+        requester: const UserSummary(id: 'u-3', username: 'u-3_name'),
+        addressee: const UserSummary(id: _me, username: 'me'),
+        status: status,
+        createdAt: DateTime.utc(2026, 12),
+        updatedAt: DateTime.utc(2026, 12),
+      );
+      when(
+        () => friendships.fetchFriendships(
+          page: any(named: 'page'),
+          limit: any(named: 'limit'),
+        ),
+      ).thenAnswer(
+        (_) async => PaginatedResult(
+          items: [request()],
+          meta: const PaginationMeta(
+            page: 1,
+            limit: 100,
+            total: 1,
+            totalPages: 1,
+            hasMore: false,
+          ),
+        ),
+      );
+      profiles.others['u-3'] = _profile('u-3', displayName: 'Ann');
+      when(() => friendships.accept('i_u3')).thenAnswer((_) async {
+        status = FriendshipStatus.accepted;
+        onAccepted();
+        return request();
+      });
+    }
+
+    Future<void> tapIt(WidgetTester tester, Finder finder) async {
+      await tester.ensureVisible(finder);
+      await tester.pumpAndSettle();
+      await tester.tap(finder);
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> accept(WidgetTester tester) => tapIt(
+      tester,
+      find.byKey(ProfileFriendSection.actionKey(FriendVerb.accept)),
+    );
+
+    void expectOpenWithSections() {
+      expect(find.byKey(UserProfileScreen.closedKey), findsNothing);
+      expect(
+        find.descendant(
+          of: find.byKey(UserProfileScreen.headerKey),
+          matching: find.text('Ann'),
+        ),
+        findsOneWidget,
+      );
+      for (final section in closing) {
+        expect(section, findsOneWidget);
+      }
+      expect(find.byKey(UserCollectionStats.countKey), findsOneWidget);
+      expect(find.text('Azul'), findsOneWidget);
+    }
+
+    testWidgets('accepting a request from a closed profile opens it', (
+      tester,
+    ) async {
+      profiles.closed.add('u-3');
+      collections.hidden.add('u-3');
+      requestFromU3(
+        onAccepted: () {
+          profiles.closed.remove('u-3');
+          collections.hidden.remove('u-3');
+        },
+      );
+      final router = await pumpApp(tester);
+      await openSeeded(tester, router);
+      expect(find.byKey(UserProfileScreen.closedKey), findsOneWidget);
+
+      await accept(tester);
+
+      expect(profiles.asked, ['u-3', 'u-3']);
+      expectOpenWithSections();
+    });
+
+    testWidgets('accepting a request from an open profile reads what is under '
+        'it again', (tester) async {
+      collections.hidden.add('u-3');
+      requestFromU3(onAccepted: () => collections.hidden.remove('u-3'));
+      final router = await pumpApp(tester);
+      await openSeeded(tester, router);
+      expect(find.byKey(UserCollectionStats.countKey), findsNothing);
+      expect(find.byKey(UserCollectionPreview.emptyKey), findsOneWidget);
+
+      await accept(tester);
+
+      expect(profiles.asked, ['u-3']);
+      expect(householdRemote.asked, ['u-3', 'u-3']);
+      expect(eventRemote.asked, ['u-3', 'u-3']);
+      expectOpenWithSections();
+    });
+
+    testWidgets('a request accepted while the profile could not be read counts '
+        'for what is under it too', (tester) async {
+      profiles
+        ..closed.add('u-3')
+        ..failure = const UserProfileTransientException('down');
+      collections.hidden.add('u-3');
+      requestFromU3(
+        onAccepted: () {
+          profiles.closed.remove('u-3');
+          collections.hidden.remove('u-3');
+        },
+      );
+      final router = await pumpApp(tester);
+      await openSeeded(tester, router);
+      expect(find.byKey(UserProfileScreen.errorKey), findsOneWidget);
+
+      await accept(tester);
+      profiles.failure = null;
+      await tapIt(tester, find.text('Try again'));
+
+      expectOpenWithSections();
+    });
+
+    testWidgets('a closed profile that could not be read again once friends '
+        'says so, and tries again', (tester) async {
+      profiles.closed.add('u-3');
+      requestFromU3(
+        onAccepted: () => profiles
+          ..closed.remove('u-3')
+          ..failure = const UserProfileTransientException('down'),
+      );
+      final router = await pumpApp(tester);
+      await openSeeded(tester, router);
+
+      await accept(tester);
+      expect(find.byKey(UserProfileScreen.closedKey), findsOneWidget);
+      expect(find.byKey(UserProfileScreen.refreshKey), findsOneWidget);
+
+      profiles.failure = null;
+      await tapIt(tester, find.byKey(UserProfileScreen.refreshKey));
+
+      expect(find.byKey(UserProfileScreen.refreshKey), findsNothing);
+      expectOpenWithSections();
     });
   });
 
