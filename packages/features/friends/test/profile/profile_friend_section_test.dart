@@ -37,9 +37,11 @@ void main() {
   late FakeFriendshipRemote friendships;
   late FriendshipStore store;
   late int befriended;
+  late int foundFriends;
 
   setUp(() {
     befriended = 0;
+    foundFriends = 0;
     friendships = FakeFriendshipRemote()..listing(const []);
     store = FriendshipStore(remote: friendships, userId: me);
   });
@@ -62,6 +64,7 @@ void main() {
         store: store,
         person: _ana,
         onBefriended: () => befriended++,
+        onFoundFriends: () => foundFriends++,
       ),
     ),
   );
@@ -188,9 +191,10 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(befriended, 1);
+    expect(foundFriends, 0);
   });
 
-  testWidgets('already friends as the list loads says nothing (#1507)', (
+  testWidgets('friends as the list first loads is found, not become (#1507)', (
     tester,
   ) async {
     friendships.listing([
@@ -204,6 +208,50 @@ void main() {
     await open(tester);
 
     expect(befriended, 0);
+    expect(foundFriends, 1);
+
+    await store.refresh();
+    await tester.pumpAndSettle();
+    expect(befriended, 0);
+    expect(foundFriends, 1);
+  });
+
+  testWidgets('friends in a list loaded before the section says nothing '
+      '(#1507)', (tester) async {
+    friendships.listing([
+      _row(
+        'f_ana',
+        requester: _ana,
+        addressee: _me,
+        status: FriendshipStatus.accepted,
+      ),
+    ]);
+    await store.refresh();
+    await open(tester);
+
+    expect(befriended, 0);
+    expect(foundFriends, 0);
+  });
+
+  testWidgets('friends found by the retry of a first read that failed are '
+      'found too (#1507)', (tester) async {
+    friendships.onFetchFriendships = (_, _) async => throw transient();
+    await open(tester);
+    expect(foundFriends, 0);
+
+    friendships.listing([
+      _row(
+        'f_ana',
+        requester: _ana,
+        addressee: _me,
+        status: FriendshipStatus.accepted,
+      ),
+    ]);
+    await tester.tap(find.byKey(ProfileFriendSection.retryKey));
+    await tester.pumpAndSettle();
+
+    expect(befriended, 0);
+    expect(foundFriends, 1);
   });
 
   testWidgets('friends shows the status and no action', (tester) async {

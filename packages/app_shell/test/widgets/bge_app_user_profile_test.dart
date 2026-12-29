@@ -851,6 +851,52 @@ void main() {
       expectOpenWithSections();
     });
 
+    testWidgets('one accepted by them as the page first reads opens it too', (
+      tester,
+    ) async {
+      profiles.closed.add('u-3');
+      profiles.others['u-3'] = _profile('u-3', displayName: 'Ann');
+      final friends = Completer<void>();
+      final router = await pumpApp(tester);
+      when(
+        () => friendships.fetchFriendships(
+          page: any(named: 'page'),
+          limit: any(named: 'limit'),
+        ),
+      ).thenAnswer((_) async {
+        await friends.future;
+        return PaginatedResult(
+          items: [
+            Friendship(
+              id: 'o_u3',
+              requester: const UserSummary(id: _me, username: 'me'),
+              addressee: const UserSummary(id: 'u-3', username: 'u-3_name'),
+              status: FriendshipStatus.accepted,
+              createdAt: DateTime.utc(2026, 12),
+              updatedAt: DateTime.utc(2026, 12),
+            ),
+          ],
+          meta: const PaginationMeta(
+            page: 1,
+            limit: 100,
+            total: 1,
+            totalPages: 1,
+            hasMore: false,
+          ),
+        );
+      });
+      await openSeeded(tester, router);
+      expect(find.byKey(UserProfileScreen.closedKey), findsOneWidget);
+
+      // They accept, and the friendships read that was out says so.
+      profiles.closed.remove('u-3');
+      friends.complete();
+      await tester.pumpAndSettle();
+
+      expect(profiles.asked, ['u-3', 'u-3']);
+      expectOpenWithSections();
+    });
+
     testWidgets('accepting a request from an open profile reads what is under '
         'it again', (tester) async {
       collections.hidden.add('u-3');

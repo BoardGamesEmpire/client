@@ -4788,6 +4788,8 @@ class _BgeAppState extends State<BgeApp> {
             build: (context, person) => ProfileFriendSection(
               store: friendships,
               onBefriended: () => UserProfileScreen.accessChanged(context),
+              onFoundFriends: () =>
+                  UserProfileScreen.accessMayHaveChanged(context),
               person: UserSummary(
                 id: person.userId,
                 username: person.username ?? '',

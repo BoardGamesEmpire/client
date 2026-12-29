@@ -45,6 +45,48 @@ class _MadeState extends State<_Made> {
   Widget build(BuildContext context) => widget.child;
 }
 
+/// Puts a page over [child], and takes it away as a pop does or as a router
+/// does: they give focus back at different times.
+class _Cover extends StatefulWidget {
+  const _Cover({required this.child});
+
+  final Widget child;
+
+  @override
+  State<_Cover> createState() => _CoverState();
+}
+
+class _CoverState extends State<_Cover> {
+  final GlobalKey<NavigatorState> _pages = GlobalKey();
+  bool _covered = false;
+
+  void open() => setState(() => _covered = true);
+  void remove() => setState(() => _covered = false);
+  void pop() => _pages.currentState!.pop();
+
+  @override
+  Widget build(BuildContext context) => Navigator(
+    key: _pages,
+    pages: [
+      MaterialPage(key: const ValueKey('under'), child: widget.child),
+      if (_covered)
+        const MaterialPage(
+          key: ValueKey('cover'),
+          child: Scaffold(
+            body: Focus(
+              autofocus: true,
+              debugLabel: 'cover',
+              child: Text('Cover'),
+            ),
+          ),
+        ),
+    ],
+    onDidRemovePage: (page) {
+      if (page.key == const ValueKey('cover')) _covered = false;
+    },
+  );
+}
+
 /// Pins another person's profile page (#540): the header, the bio and the
 /// details as far as the person shared them, and the page's other states.
 void main() {
@@ -463,6 +505,160 @@ void main() {
       expect(focused(), 'user profile name');
     });
 
+    for (final (how, leave) in <(String, void Function(_CoverState))>[
+      ('a pop', (cover) => cover.pop()),
+      ('a router', (cover) => cover.remove()),
+    ]) {
+      group('under a page that $how takes away', () {
+        late BuildContext inFriends;
+
+        Future<_CoverState> openCovered(
+          WidgetTester tester, {
+          required Future<void> Function() before,
+        }) async {
+          friend = FocusNode(debugLabel: 'friend button');
+          entry = FocusNode(debugLabel: 'entry button');
+          addTearDown(friend.dispose);
+          addTearDown(entry.dispose);
+          Widget button(FocusNode node, String label) => TextButton(
+            focusNode: node,
+            onPressed: () {},
+            child: Text(label),
+          );
+          await tester.pumpWidget(
+            _app(
+              _Cover(
+                child: UserProfileScreen(
+                  remote: remote,
+                  userId: 'user-2',
+                  onOpenLink: opened.add,
+                  sections: [
+                    ProfileSection(
+                      id: 'friends',
+                      closesWithProfile: false,
+                      build: (context, person) {
+                        inFriends = context;
+                        return button(friend, 'Add friend');
+                      },
+                    ),
+                    ProfileSection(
+                      id: 'collection',
+                      build: (context, person) => button(entry, 'An entry'),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          );
+          await tester.pump();
+          // Focused before, and where the framework would go back to.
+          friend.requestFocus();
+          await tester.pump();
+          await before();
+          final cover = tester.state<_CoverState>(find.byType(_Cover))..open();
+          // The spinner under it never settles.
+          await tester.pump();
+          await tester.pump(const Duration(seconds: 1));
+          expect(focused(), 'cover');
+          return cover;
+        }
+
+        Future<void> goBack(WidgetTester tester, _CoverState cover) async {
+          // Nothing took focus from the page on top.
+          expect(focused(), 'cover');
+          leave(cover);
+          await tester.pumpAndSettle();
+          expect(find.text('Cover'), findsNothing);
+        }
+
+        testWidgets('focus in a section that went is on the name', (
+          tester,
+        ) async {
+          final cover = await openCovered(
+            tester,
+            before: () async {
+              entry.requestFocus();
+              await tester.pump();
+            },
+          );
+          await answerClosed(tester);
+          await goBack(tester, cover);
+
+          expect(focused(), 'user profile name');
+        });
+
+        testWidgets('focus in a section that started afresh is on the name', (
+          tester,
+        ) async {
+          final cover = await openCovered(
+            tester,
+            before: () async {
+              await answer(tester, otherProfileFixture());
+              entry.requestFocus();
+              await tester.pump();
+            },
+          );
+          UserProfileScreen.accessChanged(inFriends);
+          await tester.pumpAndSettle();
+          await goBack(tester, cover);
+
+          expect(focused(), 'user profile name');
+        });
+
+        testWidgets('focus on a banner that went is on the name', (
+          tester,
+        ) async {
+          final retry = find.byKey(UserProfileScreen.refreshKey);
+          final cover = await openCovered(
+            tester,
+            before: () async {
+              await answerClosed(tester);
+              UserProfileScreen.accessChanged(inFriends);
+              await tester.pump();
+              await fail(tester, const UserProfileTransientException('down'));
+              Focus.of(
+                tester.element(
+                  find.descendant(of: retry, matching: find.text('Try again')),
+                ),
+              ).requestFocus();
+              await tester.pump();
+              await tester.tap(retry);
+              await tester.pump();
+            },
+          );
+          await answer(tester, otherProfileFixture());
+          await goBack(tester, cover);
+
+          expect(retry, findsNothing);
+          expect(focused(), 'user profile name');
+        });
+
+        testWidgets('focus in a section that stays comes back to it', (
+          tester,
+        ) async {
+          final cover = await openCovered(
+            tester,
+            before: () async {
+              entry.requestFocus();
+              await tester.pump();
+            },
+          );
+          await answer(tester, otherProfileFixture());
+          await goBack(tester, cover);
+
+          expect(focused(), 'entry button');
+        });
+
+        testWidgets('focus in Add friend comes back to it', (tester) async {
+          final cover = await openCovered(tester, before: () async {});
+          await answerClosed(tester);
+          await goBack(tester, cover);
+
+          expect(focused(), 'friend button');
+        });
+      });
+    }
+
     testWidgets('focus in Add friend stays there', (tester) async {
       await openWithButtons(tester);
       friend.requestFocus();
@@ -471,6 +667,54 @@ void main() {
       await answerClosed(tester);
 
       expect(focused(), 'friend button');
+    });
+  });
+
+  group('accessMayHaveChanged (#1507)', () {
+    testWidgets('reads a closed profile again, and leaves the sections of an '
+        'open one', (tester) async {
+      var made = 0;
+      late BuildContext inSection;
+      await tester.pumpWidget(
+        _app(
+          UserProfileScreen(
+            remote: remote,
+            userId: 'user-2',
+            onOpenLink: opened.add,
+            sections: [
+              ProfileSection(
+                id: 'friends',
+                closesWithProfile: false,
+                build: (context, person) {
+                  inSection = context;
+                  return const Text('friends');
+                },
+              ),
+              ProfileSection(
+                id: 'collection',
+                build: (context, person) => _Made(
+                  onMade: () => made++,
+                  child: const Text('collection'),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+      await tester.pump();
+
+      // Asked while the first read is out: a closed answer is read once more.
+      UserProfileScreen.accessMayHaveChanged(inSection);
+      await answerClosed(tester);
+      expect(remote.fetchedIds, hasLength(2));
+      await answer(tester, otherProfileFixture());
+      expect(find.text('collection'), findsOneWidget);
+      expect(made, 2);
+
+      UserProfileScreen.accessMayHaveChanged(inSection);
+      await tester.pumpAndSettle();
+      expect(remote.fetchedIds, hasLength(2));
+      expect(made, 2);
     });
   });
 

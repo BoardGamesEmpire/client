@@ -66,6 +66,8 @@ import 'package:ui_tokens/ui_tokens.dart';
 /// more: a closed profile is read again, and the sections that close with it
 /// start afresh, whatever the page shows by then. If that read fails, the
 /// closed page stays under the banner that tries again.
+/// [accessMayHaveChanged] is for one that can't tell whether they may: only a
+/// closed profile is read again.
 ///
 /// ## Keeping keyboard focus
 ///
@@ -74,7 +76,8 @@ import 'package:ui_tokens/ui_tokens.dart';
 /// same goes for the read as the user's own page is uncovered over a failure.
 /// The banner's keeps its place while the read runs, and hands focus to the
 /// name if it had it when the banner goes. So does a section a closed profile
-/// leaves off, and one that starts afresh.
+/// leaves off, and one that starts afresh. Any of them can go while another
+/// page covers this one, which keeps focus: the name has it on the way back.
 class UserProfileScreen extends StatelessWidget {
   /// Another person's profile.
   const UserProfileScreen({
@@ -139,6 +142,13 @@ class UserProfileScreen extends StatelessWidget {
   /// section is built with.
   static void accessChanged(BuildContext context) =>
       context.findAncestorStateOfType<_ViewState>()?._accessChanged();
+
+  /// Reads the profile again where it is closed, and nothing else: for a
+  /// section that finds the viewer and the person friends, and can't tell
+  /// whether they were as the page was read (#1507). [context] is as for
+  /// [accessChanged].
+  static void accessMayHaveChanged(BuildContext context) =>
+      context.findAncestorStateOfType<_ViewState>()?._readAgainIfClosed();
 
   final UserProfileRemoteDataSource remote;
   final String userId;
@@ -216,6 +226,10 @@ class _View extends StatefulWidget {
   State<_View> createState() => _ViewState();
 }
 
+/// The banner, where `section` is null, or a section that closes with the
+/// profile, as it was made at `access`.
+typedef _Part = ({String? section, int access});
+
 class _ViewState extends State<_View> {
   /// On the page's name, which takes focus only when sent there: it is no
   /// Tab stop.
@@ -252,6 +266,16 @@ class _ViewState extends State<_View> {
   /// profile are keyed by it, so each call makes them afresh.
   int _access = 0;
 
+  /// On the part of the page that a covering page left with its focus, which
+  /// can go before the page is back.
+  late final BgeOpenedRowWatch<_Part> _watch = BgeOpenedRowWatch(
+    page: this,
+    standingOf: (part) =>
+        _stands(part) ? BgeRowStanding.listed : BgeRowStanding.gone,
+    target: (_) => _name,
+    focusedRow: _rememberedPart,
+  );
+
   /// Hears [UserProfileScreen.edited], from [initState] until [dispose].
   StreamSubscription<void>? _edited;
 
@@ -259,6 +283,12 @@ class _ViewState extends State<_View> {
   void initState() {
     super.initState();
     _edited = widget.edited?.listen(_onEdited);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _watch.didChangeDependencies();
   }
 
   @override
@@ -273,6 +303,7 @@ class _ViewState extends State<_View> {
   @override
   void dispose() {
     unawaited(_edited?.cancel());
+    _watch.dispose();
     _name.dispose();
     _bannerArea.dispose();
     _failureArea.dispose();
@@ -306,7 +337,36 @@ class _ViewState extends State<_View> {
   void _accessChanged() {
     _sectionsGo(context);
     setState(() => _access++);
-    unawaited(context.read<UserProfileCubit>().readAgainIfClosed());
+    _watch.listChanged();
+    _readAgainIfClosed();
+  }
+
+  void _readAgainIfClosed() =>
+      unawaited(context.read<UserProfileCubit>().readAgainIfClosed());
+
+  /// The part that goes by itself, if one does, that holds the control this
+  /// page will be given focus back on.
+  _Part? _rememberedPart() {
+    final remembered = FocusScope.of(
+      context,
+      createDependency: false,
+    ).focusedChild;
+    if (remembered == null) return null;
+    bool holds(FocusNode? area) => remembered.ancestors.contains(area);
+    if (holds(_bannerArea)) return (section: null, access: _access);
+    for (final section in widget.sections) {
+      if (section.closesWithProfile && holds(_sections[section.id])) {
+        return (section: section.id, access: _access);
+      }
+    }
+    return null;
+  }
+
+  /// Whether [part] is still the one on the page.
+  bool _stands(_Part part) {
+    final state = context.read<UserProfileCubit>().state;
+    if (part.section == null) return _outdated(state);
+    return part.access == _access && state is! UserProfileClosed;
   }
 
   static bool _outdated(UserProfileState state) =>
@@ -351,6 +411,7 @@ class _ViewState extends State<_View> {
       listener: (context, state) {
         if (!_outdated(state)) _bannerGoes(context);
         if (state is UserProfileClosed) _sectionsGo(context);
+        _watch.listChanged();
       },
       builder: _buildState,
     );
