@@ -157,3 +157,4 @@ export 'src/domain/user/user_profile_seed.dart';
 export 'src/domain/user/user_session.dart';
 export 'src/domain/user/user_settings.dart';
 export 'src/domain/user/user_summary.dart';
+export 'src/domain/user/viewed_profile.dart';

@@ -45,7 +45,7 @@ class UserProfileRemoteDataSourceImpl implements UserProfileRemoteDataSource {
   }
 
   @override
-  Future<UserProfile> fetchById(String userId) async {
+  Future<ViewedProfile> fetchById(String userId) async {
     if (!_wellFormedId.hasMatch(userId)) {
       throw ArgumentError.value(
         userId,
@@ -63,7 +63,7 @@ class UserProfileRemoteDataSourceImpl implements UserProfileRemoteDataSource {
       ),
       action: action,
       family: _failures,
-      map: _mapProfile,
+      map: _mapViewed,
     );
   }
 
@@ -202,9 +202,7 @@ class UserProfileRemoteDataSourceImpl implements UserProfileRemoteDataSource {
     };
   }
 
-  /// Reads `{ profile: {...} }`. The owner-only fields are absent for anyone
-  /// but the owner, and read as null.
-  static UserProfile _mapProfile(Map<String, dynamic> body) {
+  static Map<String, dynamic> _profileOf(Map<String, dynamic> body) {
     final json = body['profile'];
     if (json is! Map<String, dynamic>) {
       throw FormatException(
@@ -214,6 +212,27 @@ class UserProfileRemoteDataSourceImpl implements UserProfileRemoteDataSource {
                   'an object',
       );
     }
+    return json;
+  }
+
+  /// Reads another user's profile. A closed one carries none of the other
+  /// fields, so `closed` is read before any of them. Without it the profile
+  /// is open (#1507).
+  static ViewedProfile _mapViewed(Map<String, dynamic> body) {
+    final json = _profileOf(body);
+    if (json['closed'] as bool? ?? false) {
+      return ClosedProfile(
+        userId: json['userId'] as String,
+        username: json['username'] as String,
+      );
+    }
+    return OpenProfile(_mapProfile(body));
+  }
+
+  /// Reads `{ profile: {...} }`. The owner-only fields are absent for anyone
+  /// but the owner, and read as null.
+  static UserProfile _mapProfile(Map<String, dynamic> body) {
+    final json = _profileOf(body);
     final reach = json['reach'];
     return UserProfile(
       userId: json['userId'] as String,

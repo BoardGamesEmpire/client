@@ -299,8 +299,8 @@
   "@userProfileRefusedBody": {
     "description": "Body under userProfileLoadFailed when the server refused the request, because its permissions don't allow the user to read another person's profile. The button below it reads the profile again."
   },
-  "userProfileHidden": "They haven't shared their profile with you.",
-  "@userProfileHidden": {
+  "userProfileUnavailable": "They haven't shared their profile with you.",
+  "@userProfileUnavailable": {
     "description": "Shown under another person's name on their profile page when the server has no profile for the user to read: they have chosen not to share it with the user, or it is not for the user to see. The server does not say which. Not an error."
   },
   "userProfileImageAlt": "Image: {alt}",

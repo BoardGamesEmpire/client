@@ -220,7 +220,7 @@ void main() {
       () async {
         final remote = answering(_profile(othersRow()));
 
-        final profile = await remote.fetchById('u-2');
+        final profile = (await remote.fetchById('u-2') as OpenProfile).profile;
 
         expect(adapter.sent.single.method, 'GET');
         expect(adapter.sent.single.path, '/api/users/u-2/profile');
@@ -232,6 +232,41 @@ void main() {
         expect(profile.accessibilityNeeds, isNull);
       },
     );
+
+    test('a closed profile answers whose it is', () async {
+      final remote = answering(
+        _profile({'userId': 'u-2', 'username': 'ben', 'closed': true}),
+      );
+
+      expect(
+        await remote.fetchById('u-2'),
+        const ClosedProfile(userId: 'u-2', username: 'ben'),
+      );
+    });
+
+    test('an open profile says so', () async {
+      final remote = answering(_profile({...othersRow(), 'closed': false}));
+
+      final answer = await remote.fetchById('u-2');
+
+      expect(answer, isA<OpenProfile>());
+      expect((answer as OpenProfile).profile.username, 'ben');
+    });
+
+    test('a server that says nothing of closed is read as open', () async {
+      final remote = answering(_profile(othersRow()));
+
+      expect(await remote.fetchById('u-2'), isA<OpenProfile>());
+    });
+
+    test('closed that is no boolean is a permanent failure', () async {
+      final remote = answering(_profile({...othersRow(), 'closed': 'yes'}));
+
+      await expectLater(
+        remote.fetchById('u-2'),
+        throwsA(isA<UserProfilePermanentException>()),
+      );
+    });
 
     test('maps an enveloped 404 to UserProfileNotFoundException', () async {
       final remote = answering(

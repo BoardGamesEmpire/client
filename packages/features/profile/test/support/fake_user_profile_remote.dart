@@ -12,7 +12,7 @@ class FakeUserProfileRemote implements UserProfileRemoteDataSource {
   /// Each read of another person's profile, by the id it asked for, and the
   /// answer the test completes by hand.
   final List<String> fetchedIds = [];
-  final List<Completer<UserProfile>> fetchesById = [];
+  final List<Completer<ViewedProfile>> fetchesById = [];
 
   @override
   Future<UserProfile> fetchOwn() {
@@ -30,9 +30,9 @@ class FakeUserProfileRemote implements UserProfileRemoteDataSource {
   }
 
   @override
-  Future<UserProfile> fetchById(String userId) {
+  Future<ViewedProfile> fetchById(String userId) {
     fetchedIds.add(userId);
-    final completer = Completer<UserProfile>();
+    final completer = Completer<ViewedProfile>();
     fetchesById.add(completer);
     return completer.future;
   }

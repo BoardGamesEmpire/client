@@ -8,12 +8,13 @@ import 'package:profile/src/people/user_profile_state.dart';
 ///
 /// Nothing is stored: the profile is held for the page and read again when
 /// the page is opened again, so the server's answer for this viewer is always
-/// what shows. A 404 is [UserProfileHidden], an answer; a 403 is a failure
-/// that says it was refused; any other failure is a failure.
+/// what shows. A closed profile is [UserProfileClosed] and a 404 is
+/// [UserProfileUnavailable], both answers; a 403 is a failure that says it was
+/// refused; any other failure is a failure.
 class UserProfileCubit extends Cubit<UserProfileState> {
   UserProfileCubit({required this._read}) : super(const UserProfileLoading());
 
-  final Future<UserProfile> Function() _read;
+  final Future<ViewedProfile> Function() _read;
 
   /// Counts the reads, so an answer to an older one changes nothing.
   int _reads = 0;
@@ -60,9 +61,12 @@ class UserProfileCubit extends Cubit<UserProfileState> {
 
   Future<UserProfileState> _answer() async {
     try {
-      return UserProfileShown(await _read());
+      return switch (await _read()) {
+        OpenProfile(:final profile) => UserProfileShown(profile),
+        ClosedProfile(:final username) => UserProfileClosed(username),
+      };
     } on UserProfileNotFoundException {
-      return const UserProfileHidden();
+      return const UserProfileUnavailable();
     } on UserProfileRefusedException {
       return const UserProfileFailed(refused: true);
     } on Object catch (error, stackTrace) {

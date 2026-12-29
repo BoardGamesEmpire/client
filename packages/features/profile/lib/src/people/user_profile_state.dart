@@ -37,12 +37,23 @@ final class UserProfileShown extends UserProfileState {
   List<Object?> get props => [profile, outdated, refreshing];
 }
 
-/// The server has no profile the viewer may read: the person is hidden from
-/// them, or does not exist, and the server does not say which. For the
-/// viewer's own, it has none yet, as for a brand-new account. An answer, not
-/// a failure.
-final class UserProfileHidden extends UserProfileState {
-  const UserProfileHidden();
+/// The profile is closed to the viewer (#1507): the server says whose it is
+/// and nothing more. An answer, not a failure.
+final class UserProfileClosed extends UserProfileState {
+  const UserProfileClosed(this.username);
+
+  final String username;
+
+  @override
+  List<Object?> get props => [username];
+}
+
+/// The server has no profile to answer with: the user is banned or unknown,
+/// has no profile yet, or blocks the viewer while the profile isn't open to
+/// them, and it does not say which. For the viewer's own, it has none yet, as
+/// for a brand-new account. An answer, not a failure.
+final class UserProfileUnavailable extends UserProfileState {
+  const UserProfileUnavailable();
 }
 
 /// The profile could not be read.

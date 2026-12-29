@@ -30,9 +30,10 @@ import 'package:ui_tokens/ui_tokens.dart';
 /// ## States
 ///
 /// Loading, with the header from the seed. The profile, with the bio and the
-/// details. Hidden: the server has no profile the viewer may read, which is
-/// an answer and not an error, and says so under the header. Failed: the
-/// shared error state, with a retry, in place of the profile part only.
+/// details. Closed: the profile isn't open to the viewer. Unavailable: the
+/// server has no profile to answer with. Both are answers and not errors, and
+/// say so under the header. Failed: the shared error state, with a retry, in
+/// place of the profile part only.
 ///
 /// ## Your own
 ///
@@ -50,9 +51,9 @@ import 'package:ui_tokens/ui_tokens.dart';
 /// ## The sections
 ///
 /// [sections] draw under the profile part, in the order given, in every
-/// state, loading, hidden and failed too: they read for themselves, so a
-/// person whose profile is hidden can still be added as a friend. They are
-/// given the seed, or, with none, one made of the user id and, once the
+/// state, loading, unavailable and failed too: they read for themselves, so a
+/// person whose profile isn't available can still be added as a friend. They
+/// are given the seed, or, with none, one made of the user id and, once the
 /// profile has shown, its names. One that draws nothing takes no room.
 ///
 /// ## Keeping keyboard focus
@@ -111,8 +112,8 @@ class UserProfileScreen extends StatelessWidget {
   /// Key on the error state.
   static const Key errorKey = Key('user_profile.error');
 
-  /// Key on the line that says the profile is not shared.
-  static const Key hiddenKey = Key('user_profile.hidden');
+  /// Key on the line that says there is no profile to show.
+  static const Key unavailableKey = Key('user_profile.unavailable');
 
   /// Key on the state of a user whose own profile isn't there yet.
   static const Key notReadyKey = Key('user_profile.not_ready');
@@ -151,7 +152,9 @@ class UserProfileScreen extends StatelessWidget {
     )),
     create: (_) {
       final cubit = UserProfileCubit(
-        read: own ? remote.fetchOwn : () => remote.fetchById(userId),
+        read: own
+            ? () async => OpenProfile(await remote.fetchOwn())
+            : () => remote.fetchById(userId),
       );
       unawaited(cubit.load());
       return cubit;
@@ -420,7 +423,7 @@ class _ViewState extends State<_View> {
             profile: profile,
           ),
       ],
-      UserProfileHidden() when widget.own => [
+      UserProfileUnavailable() when widget.own => [
         Focus(
           key: const ValueKey('failure'),
           focusNode: _failureArea,
@@ -436,10 +439,10 @@ class _ViewState extends State<_View> {
           ),
         ),
       ],
-      UserProfileHidden() => [
+      UserProfileClosed() || UserProfileUnavailable() => [
         Text(
-          l10n.userProfileHidden,
-          key: UserProfileScreen.hiddenKey,
+          l10n.userProfileUnavailable,
+          key: UserProfileScreen.unavailableKey,
           style: quiet,
         ),
       ],

@@ -78,7 +78,7 @@ void main() {
   }
 
   Future<void> answer(WidgetTester tester, UserProfile profile) async {
-    remote.fetchesById.last.complete(profile);
+    remote.fetchesById.last.complete(OpenProfile(profile));
     await tester.pumpAndSettle();
   }
 
@@ -331,7 +331,7 @@ void main() {
     expect(find.byKey(UserProfileScreen.errorKey), findsOneWidget);
     expect(find.text("Couldn't load this profile."), findsOneWidget);
     expect(find.text('Check your connection and try again.'), findsOneWidget);
-    expect(find.byKey(UserProfileScreen.hiddenKey), findsNothing);
+    expect(find.byKey(UserProfileScreen.unavailableKey), findsNothing);
     expect(find.byKey(const Key('slot.friends')), findsOneWidget);
     expect(find.byKey(const Key('slot.collection')), findsOneWidget);
 
@@ -426,7 +426,7 @@ void main() {
     final before = tester.element(find.byKey(const Key('slot.friends')));
     await fail(tester, const UserProfileNotFoundException('none'));
 
-    expect(find.byKey(UserProfileScreen.hiddenKey), findsOneWidget);
+    expect(find.byKey(UserProfileScreen.unavailableKey), findsOneWidget);
     expect(tester.element(find.byKey(const Key('slot.friends'))), before);
     expect(
       tester.getTopLeft(find.byKey(const Key('slot.collection'))).dy,
@@ -558,7 +558,7 @@ void main() {
       await tester.pumpWidget(_app(screen(seed: seed), theme: theme));
       await tester.pump();
       if (profile != null) {
-        remote.fetchesById.last.complete(profile);
+        remote.fetchesById.last.complete(OpenProfile(profile));
       } else if (failure != null) {
         remote.fetchesById.last.completeError(failure);
       } else {
@@ -604,7 +604,7 @@ void main() {
         failure: const UserProfileNotFoundException('none', statusCode: 404),
       ),
       arrange: (tester) async {
-        expect(find.byKey(UserProfileScreen.hiddenKey), findsOneWidget);
+        expect(find.byKey(UserProfileScreen.unavailableKey), findsOneWidget);
       },
     );
 

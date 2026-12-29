@@ -164,7 +164,7 @@ class _MockFriendshipRemote extends Mock
 /// The session's own user, as the auth fake signs in.
 const _me = 'u1';
 
-const _hidden = UserProfileNotFoundException('none', statusCode: 404);
+const _unavailable = UserProfileNotFoundException('none', statusCode: 404);
 
 UserProfile _profile(String userId, {String? displayName}) => UserProfile(
   userId: userId,
@@ -178,7 +178,7 @@ UserProfile _profile(String userId, {String? displayName}) => UserProfile(
 );
 
 /// The owner's profile, and anyone else's from [others]; a person with none
-/// there has hidden theirs.
+/// there has none to show.
 class _FakeProfileRemote implements UserProfileRemoteDataSource {
   _FakeProfileRemote(this.others);
 
@@ -192,10 +192,10 @@ class _FakeProfileRemote implements UserProfileRemoteDataSource {
   Future<UserProfile> fetchOwn() async => _profile(_me, displayName: 'Me');
 
   @override
-  Future<UserProfile> fetchById(String userId) async {
+  Future<ViewedProfile> fetchById(String userId) async {
     asked.add(userId);
     await held?.future;
-    return others[userId] ?? (throw _hidden);
+    return OpenProfile(others[userId] ?? (throw _unavailable));
   }
 
   @override
@@ -518,7 +518,7 @@ void main() {
 
     // Hidden: the header falls back on the name the opener knew.
     expect(shownProfile(tester).seed, seed);
-    expect(find.byKey(UserProfileScreen.hiddenKey), findsOneWidget);
+    expect(find.byKey(UserProfileScreen.unavailableKey), findsOneWidget);
     expect(
       find.descendant(
         of: find.byKey(UserProfileScreen.headerKey),
@@ -627,13 +627,15 @@ void main() {
       expect(_writes(events.called), isEmpty);
     });
 
-    testWidgets('a hidden profile still shows both', (tester) async {
+    testWidgets("a profile that isn't available still shows both", (
+      tester,
+    ) async {
       final router = await pumpApp(tester);
 
       router.go(AppRoutes.userOf('u-3'));
       await tester.pumpAndSettle();
 
-      expect(find.byKey(UserProfileScreen.hiddenKey), findsOneWidget);
+      expect(find.byKey(UserProfileScreen.unavailableKey), findsOneWidget);
       expect(find.byType(UserHouseholdsSection), findsOneWidget);
       expect(find.byType(UserEventsSection), findsOneWidget);
     });
