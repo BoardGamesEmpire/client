@@ -8,6 +8,7 @@ import 'package:events/l10n/events_localizations.dart';
 import 'package:events/src/detail/event_check_in_outcome.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_bloc/flutter_bloc.dart' show ReadContext;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:interfaces/repositories.dart';
 import 'package:mocktail/mocktail.dart';
@@ -1735,6 +1736,41 @@ void main() {
       });
     },
   );
+
+  for (final (name, drop) in <(String, void Function(BuildContext))>[
+    (
+      'a date write',
+      (context) => context.read<EventActionsBloc>().add(
+        const EventWriteDropped(EventAction.endLiveDate),
+      ),
+    ),
+    (
+      'a check-in',
+      (context) => context.read<EventCheckInsBloc>().add(
+        const CheckInDropped(CheckInWrite.checkIn, name: 'Bea'),
+      ),
+    ),
+  ]) {
+    testWidgets('$name: the same outcome again is a new banner, and Dismiss '
+        'keeps its focus (#723)', (tester) async {
+      holding(_live());
+      await open(tester);
+      final context = tester.element(find.text('Finals'));
+      final outcome = find.byKey(EventDateScreen.outcomeKey);
+
+      drop(context);
+      await tester.pumpAndSettle();
+      focusOn(tester, find.byKey(EventDateScreen.dismissKey));
+      await tester.pump();
+      final before = tester.state(outcome);
+
+      drop(context);
+      await tester.pumpAndSettle();
+
+      expect(tester.state(outcome), isNot(same(before)));
+      expect(dismissFocused(tester), isTrue);
+    });
+  }
 
   group('the outcome words', () {
     Future<String> say(WidgetTester tester, CheckInOutcome outcome) async {

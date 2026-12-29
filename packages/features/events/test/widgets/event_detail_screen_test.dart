@@ -5211,6 +5211,41 @@ void main() {
     });
   });
 
+  testWidgets('the same outcome again is a new banner, and Dismiss keeps '
+      'its focus (#723)', (tester) async {
+    final detail = _detail(
+      occurrences: [_ahead()],
+      attendance: _attending(EventRole.host),
+    );
+    await show(
+      tester,
+      detail,
+      remote: FakeEventRemote.detail((_) => detail.snapshot),
+      onBack: (_) {},
+    );
+    void drop() => BlocProvider.of<EventActionsBloc>(
+      tester.element(find.byKey(EventDetailScreen.datesKey)),
+    ).add(const EventWriteDropped(EventAction.confirmDate));
+
+    drop();
+    await animate(tester);
+    final dismiss = find.descendant(
+      of: outcome(),
+      matching: find.byType(TextButton, skipOffstage: false),
+      skipOffstage: false,
+    );
+    focusOfControl(tester, dismiss).requestFocus();
+    await tester.pump();
+    final before = tester.state(outcome());
+
+    drop();
+    await animate(tester);
+
+    expect(inOutcome(_dateChangedCopy), findsOneWidget);
+    expect(tester.state(outcome()), isNot(same(before)));
+    expect(focusOfControl(tester, dismiss).hasPrimaryFocus, isTrue);
+  });
+
   group('edit (#500)', () {
     /// How many times Edit opened the page.
     var opened = 0;
@@ -7733,6 +7768,63 @@ void main() {
       deleting.complete();
       await animate(tester);
       expect(remote.detailRequests, ['e-1']);
+    });
+
+    testWidgets('the same outcome again is a new banner, and Dismiss keeps '
+        'its focus (#723)', (tester) async {
+      final remote = serving(
+        voted: (_) =>
+            throw const EventWriteRefusedException('no', statusCode: 403),
+      );
+      await show(tester, poll([date('o-1')]), remote: remote, onBack: back);
+      await tapAnswer(tester, 'o-1', available);
+      await animate(tester);
+      final dismiss = find.descendant(
+        of: pollOutcome(),
+        matching: find.byType(TextButton, skipOffstage: false),
+        skipOffstage: false,
+      );
+      focusOfControl(tester, dismiss).requestFocus();
+      await tester.pump();
+      final before = tester.state(pollOutcome());
+
+      await tapAnswer(tester, 'o-1', available);
+      await animate(tester);
+
+      expect(inPollOutcome(_pollRefusedCopy), findsOneWidget);
+      expect(tester.state(pollOutcome()), isNot(same(before)));
+      expect(focusOfControl(tester, dismiss).hasPrimaryFocus, isTrue);
+    });
+
+    testWidgets("a vote's banner keeps the focus on its Dismiss as the "
+        "actions' above it goes (#723)", (tester) async {
+      final remote = serving(
+        voted: (_) =>
+            throw const EventWriteRefusedException('no', statusCode: 403),
+      );
+      await show(tester, poll([date('o-1')]), remote: remote, onBack: back);
+      final actions = BlocProvider.of<EventActionsBloc>(
+        tester.element(find.byKey(EventDetailScreen.datesKey)),
+      )..add(const EventWriteDropped(EventAction.confirmDate));
+      await animate(tester);
+      await tapAnswer(tester, 'o-1', available);
+      await animate(tester);
+      expect(outcome(), findsOneWidget);
+      final dismiss = find.descendant(
+        of: pollOutcome(),
+        matching: find.byType(TextButton, skipOffstage: false),
+        skipOffstage: false,
+      );
+      focusOfControl(tester, dismiss).requestFocus();
+      await tester.pump();
+      final before = tester.state(pollOutcome());
+
+      actions.add(const EventActionOutcomeDismissed());
+      await animate(tester);
+
+      expect(outcome(), findsNothing);
+      expect(tester.state(pollOutcome()), same(before));
+      expect(focusOfControl(tester, dismiss).hasPrimaryFocus, isTrue);
     });
 
     group('each vote end has its copy and tone', () {

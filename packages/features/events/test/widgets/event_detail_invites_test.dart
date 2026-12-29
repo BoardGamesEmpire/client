@@ -358,6 +358,27 @@ void main() {
     ),
   );
 
+  testWidgets('the same outcome again is a new banner, and Dismiss keeps '
+      'its focus (#723)', (tester) async {
+    await show(tester, _viewed(), onInvite: (_, _) async => null);
+    void drop() =>
+        BlocProvider.of<EventInvitesBloc>(tester.element(section()))
+            .add(const EventInviteSendDropped(name: 'Cy', role: null));
+
+    drop();
+    await animate(tester);
+    focusOf(tester, dismiss()).requestFocus();
+    await tester.pump();
+    final before = tester.state(outcome());
+
+    drop();
+    await animate(tester);
+
+    expect(inOutcome(_noLongerCopy), findsOneWidget);
+    expect(tester.state(outcome()), isNot(same(before)));
+    expect(focusOf(tester, dismiss()).hasPrimaryFocus, isTrue);
+  });
+
   group('who sees Invite', () {
     testWidgets('a participant sees Invite while allowMemberInvites is on, '
         'and not when off', (tester) async {

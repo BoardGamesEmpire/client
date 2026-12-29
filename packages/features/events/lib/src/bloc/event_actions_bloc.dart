@@ -773,6 +773,10 @@ class EventActionsBloc extends Bloc<EventActionsEvent, EventActionsState> {
     Emitter<EventActionsState> emit,
   ) {
     if (state.busy) return;
+    // Cleared first, so a drop like the last is a state of its own, which a
+    // screen draws, and a screen reader hears, as new (#723). Only when there
+    // is one: Bloc emits a state equal to the initial one if it is the first.
+    if (state.outcome != null) emit(const EventActionsState());
     emit(
       EventActionsState(
         outcome: EventActionOutcome(

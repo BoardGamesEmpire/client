@@ -3781,6 +3781,9 @@ class _ReadyPage extends StatelessWidget {
             outcome != null &&
             !_deleted(actionsState)) ...[
           _ActionOutcomeBanner(
+            // Its own, as the poll's is, so neither takes over the other's
+            // state, and its Dismiss's focus, as one of them goes.
+            key: const ValueKey('actions'),
             bannerKey: EventDetailScreen.actionOutcomeKey,
             outcome: outcome,
             now: now,
@@ -3794,6 +3797,7 @@ class _ReadyPage extends StatelessWidget {
         // for a vote that is out, so both can end (#507).
         if (pollOutcome != null) ...[
           _ActionOutcomeBanner(
+            key: const ValueKey('poll'),
             bannerKey: EventDetailScreen.pollOutcomeKey,
             outcome: pollOutcome,
             now: now,
@@ -5155,6 +5159,9 @@ AttendeeReach _rosterReach(EventDetailReady state) =>
 ///
 /// A refusal is a warning: the server said no, and says why. A write that
 /// ended without an answer is an error.
+///
+/// Keyed by [outcome], so one that says what the last said is a new banner,
+/// and is heard as it lands (#723).
 class _InviteOutcomeBanner extends StatelessWidget {
   const _InviteOutcomeBanner({required this.outcome, required this.invites});
 
@@ -5167,19 +5174,22 @@ class _InviteOutcomeBanner extends StatelessWidget {
   Widget build(BuildContext context) {
     final l10n = EventsLocalizations.of(context);
 
-    return BgeInlineBanner(
-      key: EventDetailScreen.inviteOutcomeKey,
-      tone: switch (outcome.result) {
-        InviteAnswerResult.done => BgeBannerTone.success,
-        InviteAnswerResult.refused => BgeBannerTone.warning,
-        InviteAnswerResult.failed => BgeBannerTone.error,
-      },
-      message: eventInviteMessage(l10n, outcome),
-      action: TextButton(
-        key: EventDetailScreen.inviteOutcomeDismissKey,
-        focusNode: invites.dismissFocus,
-        onPressed: invites.dismissOutcome,
-        child: Text(l10n.eventsActionDismiss),
+    return KeyedSubtree(
+      key: ObjectKey(outcome),
+      child: BgeInlineBanner(
+        key: EventDetailScreen.inviteOutcomeKey,
+        tone: switch (outcome.result) {
+          InviteAnswerResult.done => BgeBannerTone.success,
+          InviteAnswerResult.refused => BgeBannerTone.warning,
+          InviteAnswerResult.failed => BgeBannerTone.error,
+        },
+        message: eventInviteMessage(l10n, outcome),
+        action: TextButton(
+          key: EventDetailScreen.inviteOutcomeDismissKey,
+          focusNode: invites.dismissFocus,
+          onPressed: invites.dismissOutcome,
+          child: Text(l10n.eventsActionDismiss),
+        ),
       ),
     );
   }
@@ -5240,12 +5250,17 @@ String? _lateAnswer(
 /// (#507), over the event until dismissed or replaced. A live region, as every
 /// [BgeInlineBanner] is. A delete's done has none: the screen leaves. Nor
 /// does a vote's: its chip shows it.
-class _ActionOutcomeBanner extends StatelessWidget {
+///
+/// Keyed by [outcome], so one that says what the last said is a new banner,
+/// and is heard as it lands (#723). The focus of its Dismiss is held over that
+/// key, so it stays on the new banner's.
+class _ActionOutcomeBanner extends StatefulWidget {
   const _ActionOutcomeBanner({
     required this.outcome,
     required this.onDismiss,
     required this.bannerKey,
     required this.now,
+    super.key,
   });
 
   final EventActionOutcome outcome;
@@ -5258,6 +5273,23 @@ class _ActionOutcomeBanner extends StatelessWidget {
 
   /// The screen's key for this banner, on the [BgeInlineBanner] itself.
   final Key bannerKey;
+
+  @override
+  State<_ActionOutcomeBanner> createState() => _ActionOutcomeBannerState();
+}
+
+class _ActionOutcomeBannerState extends State<_ActionOutcomeBanner> {
+  final FocusNode _dismissFocus = FocusNode(
+    debugLabel: 'EventDetailScreen.outcome.dismiss',
+  );
+
+  EventActionOutcome get outcome => widget.outcome;
+
+  @override
+  void dispose() {
+    _dismissFocus.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -5279,28 +5311,32 @@ class _ActionOutcomeBanner extends StatelessWidget {
     };
     if (message == null) return const SizedBox.shrink();
 
-    return BgeInlineBanner(
-      key: bannerKey,
-      tone: switch (outcome.result) {
-        EventActionResult.done => BgeBannerTone.success,
-        // Gone is what deleting, removing a date and removing someone
-        // asked for: a second press after an answer was lost finds it so.
-        // Any other write's is what it named gone from under it.
-        EventActionResult.gone =>
-          action == EventAction.delete ||
-                  action == EventAction.removeDate ||
-                  outcome.attendeeWrite == EventAttendeeWrite.remove
-              ? BgeBannerTone.success
-              : BgeBannerTone.warning,
-        EventActionResult.refused ||
-        EventActionResult.changed ||
-        EventActionResult.partlyDone => BgeBannerTone.warning,
-        EventActionResult.failed => BgeBannerTone.error,
-      },
-      message: message,
-      action: TextButton(
-        onPressed: onDismiss,
-        child: Text(l10n.eventsActionDismiss),
+    return KeyedSubtree(
+      key: ObjectKey(outcome),
+      child: BgeInlineBanner(
+        key: widget.bannerKey,
+        tone: switch (outcome.result) {
+          EventActionResult.done => BgeBannerTone.success,
+          // Gone is what deleting, removing a date and removing someone
+          // asked for: a second press after an answer was lost finds it so.
+          // Any other write's is what it named gone from under it.
+          EventActionResult.gone =>
+            action == EventAction.delete ||
+                    action == EventAction.removeDate ||
+                    outcome.attendeeWrite == EventAttendeeWrite.remove
+                ? BgeBannerTone.success
+                : BgeBannerTone.warning,
+          EventActionResult.refused ||
+          EventActionResult.changed ||
+          EventActionResult.partlyDone => BgeBannerTone.warning,
+          EventActionResult.failed => BgeBannerTone.error,
+        },
+        message: message,
+        action: TextButton(
+          focusNode: _dismissFocus,
+          onPressed: widget.onDismiss,
+          child: Text(l10n.eventsActionDismiss),
+        ),
       ),
     );
   }
@@ -5319,7 +5355,11 @@ class _ActionOutcomeBanner extends StatelessWidget {
     EventAction.removeDate ||
     EventAction.openDate ||
     EventAction.endLiveDate ||
-    EventAction.reopenDate => dateOutcomeMessage(context, outcome, now: now()),
+    EventAction.reopenDate => dateOutcomeMessage(
+      context,
+      outcome,
+      now: widget.now(),
+    ),
     EventAction.voteAvailability => _voteMessage(l10n),
     EventAction.rsvp => _rsvpMessage(l10n),
     // An offer never travels through the actions bloc: the games pool's

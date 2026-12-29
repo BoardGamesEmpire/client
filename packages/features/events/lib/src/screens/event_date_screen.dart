@@ -1001,47 +1001,54 @@ class _EventDateViewState extends State<_EventDateView>
     );
   }
 
-  /// How the last write went, until dismissed or replaced.
+  /// How the last write went, until dismissed or replaced. Keyed by its
+  /// outcome, so one that says what the last said is a new banner, and is
+  /// heard as it lands (#723).
   Widget _outcome(
     BuildContext context,
     EventActionsState actions,
     EventCheckInsState checkIns,
     DateTime now,
   ) {
-    final (result, message) = switch (_said) {
+    final (outcome, result, message) = switch (_said) {
       _Said.date => switch (actions.outcome) {
         final outcome? => (
+          outcome,
           outcome.result,
           dateOutcomeMessage(context, outcome, now: now),
         ),
-        null => (null, ''),
+        null => (null, null, ''),
       },
       _Said.checkIn => switch (checkIns.outcome) {
         final outcome? => (
+          outcome,
           outcome.result,
           checkInOutcomeMessage(context, outcome, now: now),
         ),
-        null => (null, ''),
+        null => (null, null, ''),
       },
     };
     if (result == null) return const SizedBox.shrink();
 
-    return BgeInlineBanner(
-      key: EventDateScreen.outcomeKey,
-      tone: switch (result) {
-        EventActionResult.done => BgeBannerTone.success,
-        EventActionResult.failed => BgeBannerTone.error,
-        EventActionResult.gone ||
-        EventActionResult.refused ||
-        EventActionResult.changed ||
-        EventActionResult.partlyDone => BgeBannerTone.warning,
-      },
-      message: message,
-      action: TextButton(
-        key: EventDateScreen.dismissKey,
-        focusNode: dismissFocus,
-        onPressed: _dismiss,
-        child: Text(EventsLocalizations.of(context).eventsActionDismiss),
+    return KeyedSubtree(
+      key: ObjectKey(outcome),
+      child: BgeInlineBanner(
+        key: EventDateScreen.outcomeKey,
+        tone: switch (result) {
+          EventActionResult.done => BgeBannerTone.success,
+          EventActionResult.failed => BgeBannerTone.error,
+          EventActionResult.gone ||
+          EventActionResult.refused ||
+          EventActionResult.changed ||
+          EventActionResult.partlyDone => BgeBannerTone.warning,
+        },
+        message: message,
+        action: TextButton(
+          key: EventDateScreen.dismissKey,
+          focusNode: dismissFocus,
+          onPressed: _dismiss,
+          child: Text(EventsLocalizations.of(context).eventsActionDismiss),
+        ),
       ),
     );
   }

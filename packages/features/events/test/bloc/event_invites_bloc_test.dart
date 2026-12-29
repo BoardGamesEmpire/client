@@ -560,6 +560,26 @@ void main() {
       expect(server.calls, [_read]);
     });
 
+    test('a drop like the last is a state of its own (#723)', () async {
+      final bloc = hidden();
+      final states = record(bloc);
+
+      const again = EventInviteSendDropped(name: 'Avery', role: null);
+      bloc
+        ..add(again)
+        ..add(again);
+      await _settle();
+
+      const dropped = EventInvitesHidden(
+        outcome: EventInviteOutcome(
+          write: EventInviteWrite.send,
+          result: InviteAnswerResult.refused,
+          name: 'Avery',
+        ),
+      );
+      expect(states, [dropped, const EventInvitesHidden(), dropped]);
+    });
+
     test('a hidden bloc reports a dropped send too', () async {
       // No role: the viewer may offer none any more.
       final bloc = hidden()
@@ -788,6 +808,27 @@ void main() {
             name: 'Invitee i_1',
           ),
         );
+      });
+
+      test('${write.name}: a drop like the last is a state of its own '
+          '(#723)', () async {
+        final bloc = hidden();
+        final states = record(bloc);
+
+        final again = EventInviteEndDropped(write: write, name: 'Invitee i_1');
+        bloc
+          ..add(again)
+          ..add(again);
+        await _settle();
+
+        final dropped = EventInvitesHidden(
+          outcome: EventInviteOutcome(
+            write: write,
+            result: InviteAnswerResult.refused,
+            name: 'Invitee i_1',
+          ),
+        );
+        expect(states, [dropped, const EventInvitesHidden(), dropped]);
       });
 
       test('${write.name}: one whose row alone went carries that to its '
