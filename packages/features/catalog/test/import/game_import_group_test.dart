@@ -1001,6 +1001,34 @@ void main() {
       });
     });
 
+    test('a completion whose confirming read is refused before it was drawn '
+        'keeps its game, and no other', () {
+      jobs['batch_1'] = [
+        _job('1', ImportJobStatus.running),
+        _job('2', ImportJobStatus.running),
+      ];
+      live([_game('1'), _game('2')], (async, import) {
+        hear(async, joined);
+        async.elapse(const Duration(seconds: 5));
+        expect(reads(), hasLength(1));
+
+        remote.onFetchImport = (_) async =>
+            throw const GamesForbiddenException('403');
+        hear(async, frame('completed', '1'));
+        expect(reads(), hasLength(2));
+        expect(stateOf(import, '1'), isA<GameImportStillRunning>());
+        expect(import.heldGameIds, {_key('1'): 'g_1'});
+        expect(
+          stateOf(import, '2'),
+          isA<GameImportFailed>().having(
+            (state) => state.failure,
+            'failure',
+            GameImportFailure.forbidden,
+          ),
+        );
+      });
+    });
+
     test('Try again on one game while the rest run follows both batches', () {
       jobs['batch_1'] = [
         _job('1', ImportJobStatus.running),

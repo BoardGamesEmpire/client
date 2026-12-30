@@ -271,6 +271,12 @@ class ImportBatchPoller {
     return batch == null ? null : (batch: batch, unconfirmed: const <String>{});
   }
 
+  /// What is held live of [batchId], with nothing sent: its last answer with
+  /// the frames since on top. Null before an answer, with no live topics, and
+  /// where it isn't followed. For a follower whose [read] failed, since a
+  /// frame may have said more than the follower has read.
+  ImportBatchReport? held(String batchId) => _followed[batchId]?.live?.report;
+
   /// Waits until [batchId] has news or should be read again, or [atMost] has
   /// passed, and answers how long it waited.
   Future<Duration> pause(String batchId, Duration atMost) {

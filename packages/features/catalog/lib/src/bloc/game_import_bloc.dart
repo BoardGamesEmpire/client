@@ -3,6 +3,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:game_catalog/src/bloc/game_import_event.dart';
 import 'package:game_catalog/src/bloc/game_import_state.dart';
 import 'package:game_catalog/src/import/import_batch_poller.dart';
+import 'package:game_catalog/src/import/import_live_batch.dart';
 import 'package:models/domain.dart';
 import 'package:network_interface/network_interface.dart';
 import 'package:observability/observability.dart';
@@ -24,6 +25,10 @@ typedef ImportBatchRead = Future<ImportBatchReading?> Function(
   String batchId, {
   required bool last,
 });
+
+/// What a [GameImportBloc]'s host holds of the batch [batchId] with nothing
+/// sent, or null: what live frames have said, for a read that failed.
+typedef ImportBatchHeld = ImportBatchReading? Function(String batchId);
 
 /// How a [GameImportBloc] waits between two reads of the batch [batchId]:
 /// until there is news of it, or for [atMost]. Answers how long it waited.
@@ -85,11 +90,12 @@ typedef GameImportStart = Future<GameImportReceipt> Function();
 /// Given `liveTopics` and no `readBatch`, the bloc follows the batch live
 /// through an [ImportBatchPoller] of its own, from the first wait to the last
 /// read, which polls wherever it can't be live (#1131). A host that reads for
-/// it may give it a `pause` instead. Either can end a wait early, and the
-/// deadline counts only the time that was waited. The last read before giving
-/// up is always a request's answer, where live reads may be answered from what
-/// is held: an import whose end no frame told of isn't said to be running. A
-/// host calls [lookAgain] as the app comes back to the foreground.
+/// it may give it a `pause` and a `heldBatch` instead. Either pause can end a
+/// wait early, and the deadline counts only the time that was waited. The last
+/// read before giving up is always a request's answer, where live reads may be
+/// answered from what is held: an import whose end no frame told of isn't said
+/// to be running. A host calls [lookAgain] as the app comes back to the
+/// foreground.
 ///
 /// A live frame says how a job stands before any read does, and the bloc
 /// shows it, but only a read ends an import. The server adds jobs to a batch
@@ -99,6 +105,10 @@ typedef GameImportStart = Future<GameImportReceipt> Function();
 /// deadline it is still running, and a poll that fails says its own reason. A
 /// game a frame says has completed is on the server, though, and keeps its
 /// id.
+///
+/// A frame can be what sends a read, so a read that fails may be the first
+/// the bloc hears of it. Whatever the failure, the bloc then takes what is
+/// held live before it says where the import stands.
 ///
 /// The import ends when no job of the batch is pending or running (#824).
 /// Until then the batch's jobs say where it stands:
@@ -161,6 +171,7 @@ class GameImportBloc extends Bloc<GameImportEvent, GameImportState> {
     this.baseDeadline = defaultBaseDeadline,
     this._start,
     this._readBatch,
+    this._heldBatch,
     this._pause,
     LiveTopics? liveTopics,
     BgeLogger? logger,
@@ -240,6 +251,10 @@ class GameImportBloc extends Bloc<GameImportEvent, GameImportState> {
 
   /// The host's read, or null where the bloc reads for itself.
   final ImportBatchRead? _readBatch;
+
+  /// What the host holds live, or null where it holds nothing or the bloc
+  /// reads for itself.
+  final ImportBatchHeld? _heldBatch;
 
   /// The host's pause, or null where the bloc waits for itself.
   final ImportBatchPause? _pause;
@@ -379,14 +394,32 @@ class GameImportBloc extends Bloc<GameImportEvent, GameImportState> {
         unconfirmed: const <String>{},
       ),
     };
-    if (report == null) return null;
-    final (:batch, :unconfirmed) = report;
-    return (
-      batch: batch,
-      jobsInBatch: batch.jobs.length,
-      endedInBatch: endedOf(batch),
-      unconfirmed: unconfirmed,
-    );
+    return report == null ? null : _readingOf(report);
+  }
+
+  /// What is held live of the batch [batchId], or null: for a read that
+  /// failed.
+  ImportBatchReading? _held(String batchId) {
+    if (_heldBatch case final held?) return held(batchId);
+    final report = _poller?.held(batchId);
+    return report == null ? null : _readingOf(report);
+  }
+
+  /// [report] of a batch that is all this bloc's.
+  static ImportBatchReading _readingOf(ImportBatchReport report) => (
+    batch: report.batch,
+    jobsInBatch: report.batch.jobs.length,
+    endedInBatch: endedOf(report.batch),
+    unconfirmed: report.unconfirmed,
+  );
+
+  /// Keeps [reading] as the latest.
+  void _take(ImportBatchReading reading) {
+    _jobs = reading.batch.jobs;
+    _jobsInBatch = reading.jobsInBatch;
+    _endedInBatch = reading.endedInBatch;
+    _requestedJob = reading.batch.requestedJob;
+    _unconfirmed = reading.unconfirmed;
   }
 
   /// Polls [batchId] until its jobs end, the deadline for the batch's job
@@ -400,15 +433,16 @@ class GameImportBloc extends Bloc<GameImportEvent, GameImportState> {
       elapsed += await _waitFor(batchId);
       if (isClosed) return;
 
-      final ImportBatchReading? read;
+      ImportBatchReading? read;
       final request = Stopwatch()..start();
       try {
         read = await _read(batchId, last: !runsOn());
       } on GamesRemoteTransientException {
-        // No answer from the API says nothing about the import.
-        continue;
+        // No answer from the API says nothing about the import, but a frame
+        // may have.
+        read = _held(batchId);
       } on GamesForbiddenException {
-        return emit(_unfollowable(GameImportFailure.forbidden));
+        return emit(_unfollowable(batchId, GameImportFailure.forbidden));
       } on Object catch (error, stackTrace) {
         // A host's read is one request for many blocs, which it logs once, as
         // the poller logs its own.
@@ -419,23 +453,18 @@ class GameImportBloc extends Bloc<GameImportEvent, GameImportState> {
             stackTrace: stackTrace,
           );
         }
-        return emit(_unfollowable(GameImportFailure.server));
+        return emit(_unfollowable(batchId, GameImportFailure.server));
       } finally {
         elapsed += request.elapsed;
       }
       if (isClosed) return;
 
-      // No news this round, as with no answer from the API: time passes.
+      // No news this round: time passes.
       if (read == null) continue;
-      final (:batch, :jobsInBatch, :endedInBatch, :unconfirmed) = read;
-      if (endedInBatch > _endedInBatch) lastEnd = elapsed;
-      _endedInBatch = endedInBatch;
-      _jobs = batch.jobs;
-      _jobsInBatch = jobsInBatch;
-      _requestedJob = batch.requestedJob;
-      _unconfirmed = unconfirmed;
-      deadline = deadlineFor(jobsInBatch, base: baseDeadline);
-      final next = _stateOf(batch, unconfirmed);
+      if (read.endedInBatch > _endedInBatch) lastEnd = elapsed;
+      _take(read);
+      deadline = deadlineFor(_jobsInBatch, base: baseDeadline);
+      final next = _stateOf(read.batch, _unconfirmed);
       emit(next);
       if (next is! GameImportInProgress) return;
     }
@@ -456,22 +485,25 @@ class GameImportBloc extends Bloc<GameImportEvent, GameImportState> {
     );
   }
 
-  /// Where the import stands after a poll that failed for [failure]: see
-  /// "Following". A requested game an earlier poll saw completed is on the
+  /// Where the import stands after a poll of [batchId] that failed for
+  /// [failure], by what is held live of it, if anything is: see "Following".
+  /// A requested game an earlier poll or a frame saw completed is on the
   /// server whatever this poll says, so its id is kept, and the batch is
   /// still running, to be checked again. One an earlier poll saw end
   /// without its game failed for that reason, not this poll's, unless only a
   /// live frame said so, which gives no reason. Otherwise, the import failed
   /// for [failure].
-  GameImportState _unfollowable(GameImportFailure failure) =>
-      switch (_requestedJob) {
-        ImportJob(status: ImportJobStatus.completed, :final gameId?) =>
-          GameImportStillRunning(gameId: gameId, jobs: _jobs),
-        final requested => GameImportFailed(
-          failure: _failureOf(requested, _unconfirmed) ?? failure,
-          jobs: _jobs,
-        ),
-      };
+  GameImportState _unfollowable(String batchId, GameImportFailure failure) {
+    if (_held(batchId) case final held?) _take(held);
+    return switch (_requestedJob) {
+      ImportJob(status: ImportJobStatus.completed, :final gameId?) =>
+        GameImportStillRunning(gameId: gameId, jobs: _jobs),
+      final requested => GameImportFailed(
+        failure: _failureOf(requested, _unconfirmed) ?? failure,
+        jobs: _jobs,
+      ),
+    };
+  }
 
   /// Where the import stands, by the jobs of its batch, of which those in
   /// [unconfirmed] haven't ended whatever they say: see "Following".

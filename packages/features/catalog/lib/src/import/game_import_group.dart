@@ -9,6 +9,7 @@ import 'package:game_catalog/src/import/game_import_group_state.dart';
 import 'package:game_catalog/src/import/game_import_press.dart';
 import 'package:game_catalog/src/import/import_batch_poller.dart';
 import 'package:game_catalog/src/import/import_batch_views.dart';
+import 'package:game_catalog/src/import/import_live_batch.dart';
 import 'package:models/domain.dart';
 import 'package:network_interface/network_interface.dart';
 import 'package:observability/observability.dart';
@@ -104,6 +105,7 @@ class GameImportGroup extends Cubit<GameImportGroupState> {
         start: () => _shared.remove(key) ?? _send([key]),
         readBatch: (batchId, {required last}) =>
             _read(key, batchId, last: last),
+        heldBatch: (batchId) => _viewOf(key, batchId, _poller.held(batchId)),
         pause: _poller.followsLive ? _poller.pause : null,
         logger: logger,
       );
@@ -287,8 +289,15 @@ class GameImportGroup extends Cubit<GameImportGroupState> {
     ImportGameKey key,
     String batchId, {
     required bool last,
-  }) async {
-    final report = await _poller.read(batchId, last: last);
+  }) async => _viewOf(key, batchId, await _poller.read(batchId, last: last));
+
+  /// The game [key]'s view of [report], which is of the batch [batchId], or
+  /// null where that says nothing of it.
+  ImportBatchReading? _viewOf(
+    ImportGameKey key,
+    String batchId,
+    ImportBatchReport? report,
+  ) {
     if (report == null) return null;
     final (:batch, :unconfirmed) = report;
     var split = _views[batchId];
