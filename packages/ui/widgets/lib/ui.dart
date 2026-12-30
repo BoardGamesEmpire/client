@@ -247,6 +247,7 @@ export 'src/layout/bge_row_expansions.dart';
 export 'src/layout/bge_shelf.dart';
 export 'src/layout/bge_short_sliver_list.dart';
 export 'src/layout/bge_unfolding_cover_grid.dart';
+export 'src/popups/bge_alert_dialog.dart';
 export 'src/popups/bge_dialog.dart';
 export 'src/popups/bge_popup.dart';
 export 'src/popups/bge_web_semantics.dart';

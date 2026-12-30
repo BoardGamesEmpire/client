@@ -453,6 +453,21 @@ void main() {
         );
       });
 
+      testWidgets('a BgeAlertDialog with the same title is clean', (
+        tester,
+      ) async {
+        final error = await errorOpening(
+          tester,
+          (context) => const BgeAlertDialog(
+            title: _label,
+            content: Text('The key stops working at once.'),
+            actions: [],
+          ),
+        );
+
+        expect(error, isNull);
+      });
+
       testWidgets('the same label, deeper in the builder, is clean', (
         tester,
       ) async {

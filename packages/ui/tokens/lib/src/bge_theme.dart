@@ -19,9 +19,10 @@ import 'package:ui_tokens/src/bge_typography.dart';
 /// `DialogThemeData.constraints` replaces Flutter's default
 /// `BoxConstraints(minWidth: 280)` rather than adding to it, so a theme that
 /// caps dialog width also drops the minimum unless it says it again. Without
-/// it, a short confirmation shrinks to the width of its title. In a window
-/// narrower than 360 (the minimum plus the 40dp insets), it gives way to the
-/// window.
+/// it, a short confirmation shrinks to the width of its title. In a window too
+/// narrow for it and the dialog's side insets, it gives way to the window:
+/// under 312 for a `BgeAlertDialog`, which stands 16dp from each side of a
+/// phone, and under 360 for a dialog with Flutter's own 40dp.
 ///
 /// Not a token: it is not a width decision this design system makes, and
 /// nobody is meant to tune it. Named rather than inline for the reason
