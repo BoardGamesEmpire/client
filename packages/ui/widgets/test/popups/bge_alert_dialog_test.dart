@@ -258,6 +258,33 @@ void main() {
       });
     }
 
+    testWidgets('an action keeps its state as one before it comes and goes', (
+      tester,
+    ) async {
+      final node = FocusNode();
+      addTearDown(node.dispose);
+      Widget last() => TextButton(
+        focusNode: node,
+        onPressed: () {},
+        child: const Text('Close'),
+      );
+      await _pump(tester, size: const Size(412, 800), actions: [last()]);
+      node.requestFocus();
+      await tester.pump();
+      final close = find.widgetWithText(TextButton, 'Close');
+      final state = tester.state(close);
+
+      for (final actions in [
+        [_button(_deleteKey, 'Delete'), last()],
+        [last()],
+      ]) {
+        await _pump(tester, size: const Size(412, 800), actions: actions);
+        expect(find.byType(TextButton), findsNWidgets(actions.length));
+        expect(tester.state(close), same(state));
+        expect(node.hasPrimaryFocus, isTrue);
+      }
+    });
+
     testWidgets('at 568×320 and 2.0 three actions stay on screen and the body '
         'scrolls', (tester) async {
       const window = Size(568, 320);

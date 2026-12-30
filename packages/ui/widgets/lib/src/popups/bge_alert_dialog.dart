@@ -70,7 +70,7 @@ class BgeAlertDialog extends StatelessWidget {
             Theme.of(context).textTheme.headlineSmall,
       ),
       content: content,
-      actions: [for (final action in actions) FillOnPhones(child: action)],
+      actions: FillOnPhones.each(actions),
     );
   }
 }

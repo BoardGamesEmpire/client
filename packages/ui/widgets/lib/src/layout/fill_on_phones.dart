@@ -19,6 +19,24 @@ class FillOnPhones extends StatelessWidget {
   /// Creates the width rule for [child].
   const FillOnPhones({required this.child, super.key});
 
+  /// One round each of [children], for a list whose buttons come and go.
+  ///
+  /// Each is matched across a rebuild as its child would be by itself: by the
+  /// child's key, or by its place among those with none. Without that they
+  /// all match by place alone, and a button that arrives before another
+  /// rebuilds it, which drops its focus ring or a press under way. The key
+  /// isn't the child's own, so a finder by that one still finds one widget.
+  static List<Widget> each(List<Widget> children) => [
+    for (final child in children)
+      FillOnPhones(
+        key: switch (child.key) {
+          null => null,
+          final key => ValueKey<Key>(key),
+        },
+        child: child,
+      ),
+  ];
+
   /// The control that takes the width.
   final Widget child;
 

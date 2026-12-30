@@ -1121,6 +1121,83 @@ void main() {
       );
     });
 
+    testWidgets('a button keeps its state as one before it comes and goes', (
+      tester,
+    ) async {
+      // The invite inbox's Dismiss, which has no key, as another answer adds
+      // the button that opens what was joined. The button's node is the
+      // caller's, so focus stays either way; its focus ring goes with the
+      // state.
+      final node = FocusNode();
+      addTearDown(node.dispose);
+      Widget actions({required bool open}) => BgeBannerActions(
+        children: [
+          if (open)
+            TextButton(
+              key: const Key('open'),
+              onPressed: () {},
+              child: const Text('Open'),
+            ),
+          TextButton(
+            focusNode: node,
+            onPressed: () {},
+            child: const Text('Dismiss'),
+          ),
+        ],
+      );
+      final dismiss = find.widgetWithText(TextButton, 'Dismiss');
+
+      await _actionHost(
+        tester,
+        width: 412,
+        textScale: 1,
+        action: actions(open: false),
+      );
+      node.requestFocus();
+      await tester.pump();
+      final state = tester.state(dismiss);
+
+      for (final open in [true, false]) {
+        await _actionHost(
+          tester,
+          width: 412,
+          textScale: 1,
+          action: actions(open: open),
+        );
+        expect(
+          find.byKey(const Key('open')),
+          open ? findsOneWidget : findsNothing,
+        );
+        expect(tester.state(dismiss), same(state), reason: 'open: $open');
+        expect(node.hasPrimaryFocus, isTrue, reason: 'open: $open');
+      }
+    });
+
+    testWidgets('with stackOnPhones false the action stays beside the message '
+        'on a phone while the message has room', (tester) async {
+      Future<void> pump({required double textScale}) async {
+        useViewSize(tester, const Size(412, 800));
+        tester.platformDispatcher.textScaleFactorTestValue = textScale;
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        await tester.pumpWidget(
+          _host(
+            BgeInlineBanner(
+              message: _refreshCopy,
+              stackOnPhones: false,
+              action: TextButton(onPressed: () {}, child: const Text('OK')),
+            ),
+          ),
+        );
+      }
+
+      await pump(textScale: 1);
+      expect(_stacked(tester, find.byType(TextButton)), isFalse);
+
+      await pump(textScale: 2);
+      expect(_stacked(tester, find.byType(TextButton)), isTrue);
+      _expectFillsBanner(tester, find.byType(TextButton));
+    });
+
     testWidgets('in RTL a stacked action takes the full width, and one beside '
         'the message keeps to the end edge', (tester) async {
       await _actionHost(

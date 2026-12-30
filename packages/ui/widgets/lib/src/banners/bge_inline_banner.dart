@@ -91,6 +91,7 @@ class BgeInlineBanner extends StatefulWidget {
     this.tone = BgeBannerTone.info,
     this.title,
     this.action,
+    this.stackOnPhones = true,
     this.announce = true,
     this.reveal = true,
     super.key,
@@ -109,13 +110,23 @@ class BgeInlineBanner extends StatefulWidget {
   ///
   /// On a phone, the [BgeWindowClass.compact] window, it goes under the
   /// message at the banner's full width, where it reads as the banner's next
-  /// step (#646). In a wider window it sits beside the message while the
-  /// message's text keeps at least [minMessageWidthEms] ems of width, and
-  /// under it at full width otherwise.
+  /// step (#646), unless [stackOnPhones] is false. In a wider window it sits
+  /// beside the message while the message's text keeps at least
+  /// [minMessageWidthEms] ems of width, and under it at full width otherwise.
   ///
   /// It is given that width, so pass one button, or two or more in a
   /// `BgeBannerActions`.
   final Widget? action;
+
+  /// Whether the [action] goes under the message on a phone however much room
+  /// there is beside it.
+  ///
+  /// Set false only for a banner above a text field in a `BgePage.footer`,
+  /// with one button as its action. The footer takes at most half the body, so
+  /// with a keyboard up the height of one more line can push the field out of
+  /// it. The action then follows a wider window's rule on a phone too: beside
+  /// the message while its text keeps [minMessageWidthEms] ems.
+  final bool stackOnPhones;
 
   /// Whether the banner announces itself on appearance. Leave true unless the
   /// surrounding screen already announces the same information.
@@ -149,7 +160,7 @@ class BgeInlineBanner extends StatefulWidget {
 
   /// The narrowest the message's text may get beside an [action], in ems of
   /// the body text's scaled font size. Below it the action moves under the
-  /// message (#452). On a phone the action is always there, so this decides
+  /// message (#452). On a phone the action is there anyway, so this decides
   /// only in a wider window, for a banner in a narrow part of it or at large
   /// text (#646).
   ///
@@ -593,7 +604,9 @@ class _BgeInlineBannerState extends State<BgeInlineBanner> {
                         .scale(bodyStyle?.fontSize ?? BgeTypography.bodyMedium),
             // A property of the one render object, so a window turned while
             // the action has focus only lays it out again (#452).
-            alwaysStacked: BgeWindowClass.of(context) == BgeWindowClass.compact,
+            alwaysStacked:
+                widget.stackOnPhones &&
+                BgeWindowClass.of(context) == BgeWindowClass.compact,
           );
 
     return Container(
