@@ -126,9 +126,9 @@
 /// they take from `BgeTokens.contentMaxWidth`.
 ///
 /// New widgets belong here once a second call site wants them — not in
-/// anticipation of one. Five exceptions, each by decision and told below:
+/// anticipation of one. Six exceptions, each by decision and told below:
 /// `showBgePopup`, `BgeSearchField`, `BgeSyncStatusRelayScope`,
-/// `BgeDangerZone` and `BgeShortSliverList`.
+/// `BgeDangerZone`, `BgeShortSliverList` and `BgeBannerActions`.
 /// `showBgePopup` came here with one call site, the game quick look, because
 /// #707 placed the sheet-or-dialog launcher in this package for #709's
 /// picker to open the same way. That picker, the collection entry picker, is
@@ -179,6 +179,9 @@
 /// #1381, for that one call site, by that issue's decision: the style guide
 /// allows a list whose rows are all built only through it, so that the next
 /// screen with a handful of rows to move doesn't write its own.
+/// `BgeBannerActions` came with #646 for one call site, the invite inbox's
+/// outcome, by that issue's decision: the width rule its buttons follow on a
+/// phone is private to this package.
 /// `BgeTitleLink` came out of the catalog's quick look with #1279, for its
 /// second call site: the event game quick look, whose title opens the
 /// game's page in place of a View game button, as Home's does (#798).
@@ -187,6 +190,7 @@
 /// themselves and may draw nothing, as the quick look's may.
 library;
 
+export 'src/banners/bge_banner_actions.dart';
 export 'src/banners/bge_inline_banner.dart';
 export 'src/banners/bge_offline_strip.dart';
 export 'src/banners/bge_refresh_banner.dart';
