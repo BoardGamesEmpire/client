@@ -587,6 +587,7 @@ class _PickRow extends StatelessWidget {
         key: EventDetailScreen.lineupPickKey(game.id),
         focusNode: tile.focusNode,
         onFocusChange: tile.onFocusChange,
+        focusColor: tile.focusColor,
         titleAlignment: BgeThumbnail.titleAlignmentOf(context),
         minTileHeight: BgeThumbnail.minTileHeightOf(context),
         contentPadding: EdgeInsets.zero,
@@ -610,7 +611,7 @@ class _PickRow extends StatelessWidget {
               ),
           ],
         ),
-        onTap: () => Navigator.of(context).pop(game),
+        onTap: tile.onTap(() => Navigator.of(context).pop(game)),
       ),
     );
   }
