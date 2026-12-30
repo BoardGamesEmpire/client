@@ -53,7 +53,14 @@ typedef GroupedGame = ({
 ///
 /// Each batch is followed while a game whose latest batch it is still runs,
 /// through one [ImportBatchPoller]. Each bloc reads its own view of its batch
-/// (see [importBatchViews]), split once for each answer.
+/// (see [importBatchViews]), split once for each change of it.
+///
+/// Given `liveTopics`, the poller follows each batch live, one topic for all
+/// its games, and polls wherever it can't be live (#1131). The blocs then wait
+/// through it, so all of a batch's games redraw together, at once on the first
+/// news and at most every 2 seconds after. [GameImportGroupState] counts a
+/// game only once a read has confirmed it, so the summary changes no more
+/// often than the reads.
 ///
 /// ## Too many games
 ///
@@ -66,14 +73,23 @@ class GameImportGroup extends Cubit<GameImportGroupState> {
     required List<GroupedGame> games,
     String Function()? newCorrelationId,
     ImportBatchPoller Function()? newPoller,
+    LiveTopics? liveTopics,
     Future<void> Function(Duration)? wait,
     BgeLogger? logger,
-  }) : games = List.unmodifiable(games),
+  }) : assert(
+         liveTopics == null || newPoller == null,
+         'the live topics are for the poller the group makes',
+       ),
+       games = List.unmodifiable(games),
        _newCorrelationId = newCorrelationId ?? uuidV4,
        _logger = logger ?? BgeLogger('bge.catalog.import'),
        _poller =
            newPoller?.call() ??
-           ImportBatchPoller(remote: _remote, logger: logger),
+           ImportBatchPoller(
+             remote: _remote,
+             liveTopics: liveTopics,
+             logger: logger,
+           ),
        super(GameImportGroupState(total: games.length)) {
     for (final grouped in this.games) {
       final ImportGame(:gatewayId, :externalId, :expansionExternalIds) =
@@ -86,7 +102,9 @@ class GameImportGroup extends Cubit<GameImportGroupState> {
         expansionExternalIds: expansionExternalIds,
         wait: wait,
         start: () => _shared.remove(key) ?? _send([key]),
-        readBatch: (batchId) => _read(key, batchId),
+        readBatch: (batchId, {required last}) =>
+            _read(key, batchId, last: last),
+        pause: _poller.followsLive ? _poller.pause : null,
         logger: logger,
       );
       _members[key] = (game: grouped, bloc: bloc, press: GameImportPress());
@@ -127,7 +145,7 @@ class GameImportGroup extends Cubit<GameImportGroupState> {
   /// The batches the poller follows.
   final Set<String> _followed = {};
 
-  /// Each batch's latest answer, split into its games' views.
+  /// Each batch as last read, split into its games' views.
   final Map<
     String,
     ({ImportBatch batch, int ended, Map<ImportGameKey, ImportBatch> views})
@@ -190,6 +208,10 @@ class GameImportGroup extends Cubit<GameImportGroupState> {
       member.bloc.add(const GameImportCheckAgainRequested());
     }
   }
+
+  /// Has every batch followed live read again soon, as the app comes back to
+  /// the foreground: see [ImportBatchPoller.lookAgain].
+  void lookAgain() => _poller.lookAgain();
 
   /// Whether a press for every game would be taken: not once closed or
   /// refused, and not while an import runs, or a send is still to be taken.
@@ -261,9 +283,14 @@ class GameImportGroup extends Cubit<GameImportGroupState> {
 
   /// The game [key]'s view of the batch [batchId], or null where there is no
   /// news of it.
-  Future<ImportBatchReading?> _read(ImportGameKey key, String batchId) async {
-    final batch = (await _poller.read(batchId))?.batch;
-    if (batch == null) return null;
+  Future<ImportBatchReading?> _read(
+    ImportGameKey key,
+    String batchId, {
+    required bool last,
+  }) async {
+    final report = await _poller.read(batchId, last: last);
+    if (report == null) return null;
+    final (:batch, :unconfirmed) = report;
     var split = _views[batchId];
     if (split == null || !identical(split.batch, batch)) {
       split = (
@@ -280,6 +307,7 @@ class GameImportGroup extends Cubit<GameImportGroupState> {
             batch: view,
             jobsInBatch: batch.jobs.length,
             endedInBatch: split.ended,
+            unconfirmed: unconfirmed,
           );
   }
 

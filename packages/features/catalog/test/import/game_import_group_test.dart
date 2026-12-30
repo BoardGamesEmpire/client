@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:collection';
 
+import 'package:bge_test_support/live_topics.dart';
+import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:game_catalog/game_catalog.dart';
 import 'package:game_catalog/src/import/game_import_group.dart';
@@ -837,6 +839,348 @@ void main() {
         incomplete: 2,
       ),
     );
+  });
+
+  // One live topic a batch, however many games it holds (#1131).
+  group('followed live', () {
+    late FakeLiveTopics topics;
+
+    setUp(() {
+      queues();
+      topics = FakeLiveTopics();
+    });
+
+    /// Runs [body] on fake time, with a group of [games] started.
+    void live(
+      List<GroupedGame> games,
+      void Function(FakeAsync async, GameImportGroup import) body,
+    ) => fakeAsync((async) {
+      var minted = 0;
+      final import = GameImportGroup(
+        remote: remote,
+        games: games,
+        newCorrelationId: () => 'corr-${++minted}',
+        newPoller: () => ImportBatchPoller(
+          remote: remote,
+          liveTopics: topics,
+          elapsed: () => async.elapsed,
+        ),
+        logger: logger,
+      )..start();
+      async.flushMicrotasks();
+      body(async, import);
+      unawaited(import.close());
+      async.flushMicrotasks();
+      expect(topics.isFollowed, isFalse);
+      expect(async.pendingTimers, isEmpty);
+    });
+
+    void hear(FakeAsync async, LiveTopicEvent event, {int batch = 1}) {
+      topics.followOf('import:batch_$batch').hear(event);
+      async.elapse(Duration.zero);
+    }
+
+    const joined = LiveTopicJoined(state: null, resumed: false);
+
+    LiveTopicFrame frame(String event, String id) => LiveTopicFrame(
+      event: 'import:job-$event',
+      data: {
+        'jobId': 'j_$id',
+        if (event == 'completed') 'gameId': 'g_$id',
+      },
+    );
+
+    // The server adds a game's expansions just before it completes the game,
+    // and sends no frame for one it adds.
+    test('a requested game completed by a frame, with an expansion the server '
+        "has just added, isn't done until the expansion is", () {
+      jobs['batch_1'] = [
+        _job('1', ImportJobStatus.running, expansions: ['11']),
+        _job('2', ImportJobStatus.running),
+      ];
+      live(
+        [
+          _game('1', expansions: ['11']),
+          _game('2'),
+        ],
+        (async, import) {
+          hear(async, joined);
+          expect(reads(), hasLength(1));
+
+          async.elapse(const Duration(seconds: 1));
+          jobs['batch_1'] = [
+            _job('1', ImportJobStatus.completed, expansions: ['11']),
+            _job('2', ImportJobStatus.running),
+            _chosen('11', '1', ImportJobStatus.running),
+          ];
+          hear(async, frame('completed', '1'));
+          async.elapse(const Duration(seconds: 1));
+          expect(reads(), hasLength(1));
+          expect(stateOf(import, '1'), isA<GameImportInProgress>());
+
+          async.elapse(const Duration(seconds: 2));
+          expect(reads(), hasLength(2));
+          expect(stateOf(import, '1'), isA<GameImportInProgress>());
+          expect(import.state.done, 0);
+
+          jobs['batch_1'] = [
+            _job('1', ImportJobStatus.completed, expansions: ['11']),
+            _job('2', ImportJobStatus.running),
+            _chosen('11', '1', ImportJobStatus.completed),
+          ];
+          hear(async, frame('completed', '11'));
+          async.elapse(const Duration(seconds: 4));
+          expect(reads(), hasLength(3));
+          expect(stateOf(import, '1'), isA<GameImportCompleted>());
+          expect(import.state.done, 1);
+        },
+      );
+    });
+
+    test("frames redraw a game's jobs at most every 2 seconds, and the "
+        "summary's count moves only once a read confirms", () {
+      jobs['batch_1'] = [
+        _job('1', ImportJobStatus.pending),
+        _job('2', ImportJobStatus.pending),
+      ];
+      live([_game('1'), _game('2')], (async, import) {
+        hear(async, joined);
+        expect(reads(), hasLength(1));
+        // What each change drew, by the second it came at.
+        final drawn = {'1': <String>[], '2': <String>[]};
+        String said(GameImportState state) =>
+            '${async.elapsed.inMilliseconds / 1000} ${state.runtimeType} '
+            '${state.jobs.single.status.name}';
+        for (final MapEntry(key: id, value: draws) in drawn.entries) {
+          import
+              .blocOf(_key(id))
+              .stream
+              .listen((state) => draws.add(said(state)));
+        }
+        void elapse(num seconds) =>
+            async.elapse(Duration(milliseconds: (seconds * 1000).round()));
+
+        elapse(3);
+        hear(async, frame('started', '1'));
+        elapse(0.5);
+        hear(async, frame('started', '2'));
+        elapse(2);
+        expect(drawn, {
+          '1': ['3.0 GameImportInProgress running'],
+          '2': ['5.0 GameImportInProgress running'],
+        });
+        expect(reads(), hasLength(1), reason: 'the frames said it all');
+
+        // Drawn 2 seconds on, with a read, which was due.
+        jobs['batch_1'] = [
+          _job('1', ImportJobStatus.completed),
+          _job('2', ImportJobStatus.running),
+        ];
+        hear(async, frame('completed', '1'));
+        elapse(1.5);
+        expect(drawn['1'], hasLength(2));
+        expect(drawn['1']!.last, '7.0 GameImportCompleted completed');
+        expect(import.state.done, 1);
+
+        // Drawn before the read that confirms it, which waits its 4 seconds.
+        elapse(1);
+        jobs['batch_1'] = [
+          _job('1', ImportJobStatus.completed),
+          _job('2', ImportJobStatus.completed),
+        ];
+        hear(async, frame('completed', '2'));
+        elapse(2.9);
+        expect(drawn['2'], hasLength(2));
+        expect(drawn['2']!.last, '9.0 GameImportInProgress completed');
+        expect(import.state.done, 1);
+
+        elapse(0.1);
+        expect(drawn['2']!.last, '11.0 GameImportCompleted completed');
+        expect(import.state.done, 2);
+        expect(reads(), hasLength(3));
+      });
+    });
+
+    test('Try again on one game while the rest run follows both batches', () {
+      jobs['batch_1'] = [
+        _job('1', ImportJobStatus.running),
+        _job(
+          '2',
+          ImportJobStatus.failed,
+          errorCode: ImportErrorCode.gatewayError,
+        ),
+      ];
+      jobs['batch_2'] = [_job('2', ImportJobStatus.running)];
+      live([_game('1'), _game('2')], (async, import) {
+        hear(async, joined);
+        expect(stateOf(import, '2'), isA<GameImportFailed>());
+
+        import.blocOf(_key('2')).add(const GameImportRequested());
+        async.flushMicrotasks();
+        hear(async, joined, batch: 2);
+        async.elapse(const Duration(seconds: 4));
+        expect(
+          [
+            for (final follow in topics.follows)
+              if (!follow.cancelled) follow.topic,
+          ],
+          ['import:batch_1', 'import:batch_2'],
+        );
+        expect(reads().skip(1), [
+          'fetchImports(${GamesRemoteDataSource.importsPageSize})',
+        ]);
+
+        // Its end is its own, and its topic goes with it.
+        jobs['batch_2'] = [_job('2', ImportJobStatus.completed)];
+        hear(
+          async,
+          const LiveTopicFrame(event: 'import:batch-completed', data: null),
+          batch: 2,
+        );
+        async.elapse(const Duration(seconds: 2));
+        expect(stateOf(import, '2'), isA<GameImportCompleted>());
+        expect(stateOf(import, '1'), isA<GameImportInProgress>());
+        expect(topics.current.topic, 'import:batch_1');
+        expect(topics.follows.last.cancelled, isTrue);
+      });
+    });
+
+    test('Check again after an interruption retries the live topics', () {
+      jobs['batch_1'] = [
+        _job('1', ImportJobStatus.running),
+        _job('2', ImportJobStatus.running),
+      ];
+      live([_game('1'), _game('2')], (async, import) {
+        hear(async, const LiveTopicInterrupted(statusCode: 503));
+        // Two jobs: 120 seconds of polls.
+        async.elapse(const Duration(seconds: 125));
+        expect(import.state.stillRunning, 2);
+        expect(topics.isFollowed, isFalse);
+        expect(topics.retries, 0);
+
+        import.checkAgainAll();
+        async.flushMicrotasks();
+        expect(topics.retries, 1);
+        expect(topics.current.topic, 'import:batch_1');
+      });
+    });
+
+    test('Try again for all after an interruption retries the live topics', () {
+      jobs['batch_1'] = [
+        for (final id in ['1', '2'])
+          _job(
+            id,
+            ImportJobStatus.failed,
+            errorCode: ImportErrorCode.gatewayError,
+          ),
+      ];
+      live([_game('1'), _game('2')], (async, import) {
+        hear(async, const LiveTopicInterrupted(statusCode: 503));
+        async.elapse(const Duration(seconds: 4));
+        expect(import.state.retryable, 2);
+        expect(topics.retries, 0);
+
+        import.tryAgainAll();
+        async.flushMicrotasks();
+        expect(topics.retries, 1);
+        expect(topics.current.topic, 'import:batch_2');
+      });
+    });
+
+    test('looking again reads the batch once for all its games', () {
+      jobs['batch_1'] = [
+        _job('1', ImportJobStatus.running),
+        _job('2', ImportJobStatus.running),
+      ];
+      live([_game('1'), _game('2')], (async, import) {
+        hear(async, joined);
+        async.elapse(const Duration(seconds: 9));
+        expect(reads(), hasLength(1));
+
+        jobs['batch_1'] = [
+          _job('1', ImportJobStatus.completed),
+          _job('2', ImportJobStatus.completed),
+        ];
+        import.lookAgain();
+        async.elapse(Duration.zero);
+        expect(reads(), hasLength(2));
+        expect(import.state.imported, 2);
+      });
+    });
+
+    test("one game's own Check again follows its batch live", () {
+      jobs['batch_1'] = [_job('1', ImportJobStatus.running)];
+      live([_game('1')], (async, import) {
+        async.elapse(const Duration(seconds: 95));
+        expect(stateOf(import, '1'), isA<GameImportStillRunning>());
+        expect(topics.isFollowed, isFalse);
+
+        jobs['batch_1'] = [_job('1', ImportJobStatus.completed)];
+        import.blocOf(_key('1')).add(const GameImportCheckAgainRequested());
+        async.flushMicrotasks();
+        expect(topics.current.topic, 'import:batch_1');
+        hear(async, joined);
+        // Once 4 seconds are past the last of the reads before.
+        async.elapse(const Duration(seconds: 4));
+        expect(stateOf(import, '1'), isA<GameImportCompleted>());
+      });
+    });
+
+    test('closing the group unfollows every batch, and a start answered '
+        'later follows none', () {
+      jobs['batch_1'] = [
+        _job('1', ImportJobStatus.running),
+        _job(
+          '2',
+          ImportJobStatus.failed,
+          errorCode: ImportErrorCode.gatewayError,
+        ),
+      ];
+      live([_game('1'), _game('2')], (async, import) {
+        hear(async, joined);
+        final start = Completer<GameImportReceipt>();
+        remote.onStartImport = (_, _) => start.future;
+        import.blocOf(_key('2')).add(const GameImportRequested());
+        async.flushMicrotasks();
+        expect(topics.isFollowed, isTrue);
+
+        unawaited(import.close());
+        async.flushMicrotasks();
+        expect(topics.isFollowed, isFalse);
+        expect(async.pendingTimers, isEmpty);
+
+        start.complete(
+          const GameImportReceipt(
+            batchId: 'batch_2',
+            correlationId: 'corr-2',
+            jobs: [],
+          ),
+        );
+        async.flushMicrotasks();
+        expect(topics.follows, hasLength(1));
+      });
+    });
+
+    test('the group makes a poller that follows the live topics it is '
+        'given', () {
+      fakeAsync((async) {
+        jobs['batch_1'] = [_job('1', ImportJobStatus.running)];
+        final import = GameImportGroup(
+          remote: remote,
+          games: [_game('1')],
+          liveTopics: topics,
+        )..start();
+        async.flushMicrotasks();
+        hear(async, joined);
+
+        expect(topics.current.topic, 'import:batch_1');
+        expect(reads(), ['fetchImport(batch_1)']);
+        unawaited(import.close());
+        async.flushMicrotasks();
+        expect(topics.isFollowed, isFalse);
+        expect(async.pendingTimers, isEmpty);
+      });
+    });
   });
 
   group('closing', () {

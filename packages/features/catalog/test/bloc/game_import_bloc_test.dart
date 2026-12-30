@@ -1,9 +1,12 @@
 import 'dart:async';
 import 'dart:collection';
 
+import 'package:bge_test_support/live_topics.dart';
 import 'package:bloc_test/bloc_test.dart';
+import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:game_catalog/game_catalog.dart';
+import 'package:game_catalog/src/import/import_batch_poller.dart';
 import 'package:models/domain.dart';
 import 'package:network_interface/network_interface.dart';
 import 'package:observability/observability.dart';
@@ -120,6 +123,10 @@ void main() {
       ),
     };
   }
+
+  /// Every poll from now on answers [batch].
+  void pollsOnly(ImportBatch batch) =>
+      remote.onFetchImport = (_) async => batch;
 
   /// A bloc whose polls wait for nothing and run out after three, six
   /// seconds of two-second intervals, minting `corr-1`, `corr-2`, … as its
@@ -1249,7 +1256,7 @@ void main() {
       newCorrelationId: () => 'corr-1',
       wait: (_) async {},
       baseDeadline: baseDeadline,
-      readBatch: (batchId) async {
+      readBatch: (batchId, {required last}) async {
         final batch = await read(batchId);
         return batch == null
             ? null
@@ -1257,6 +1264,7 @@ void main() {
                 batch: batch,
                 jobsInBatch: batch.jobs.length,
                 endedInBatch: GameImportBloc.endedOf(batch),
+                unconfirmed: const <String>{},
               );
       },
     );
@@ -1388,7 +1396,7 @@ void main() {
         gatewayId: 'dg_bgg',
         externalId: '926',
         wait: (_) async {},
-        readBatch: (_) async =>
+        readBatch: (_, {required last}) async =>
             throw const GamesRemotePermanentException('500'),
         logger: logger,
       );
@@ -1453,12 +1461,13 @@ void main() {
       gatewayId: 'dg_bgg',
       externalId: '926',
       wait: (_) async {},
-      readBatch: (_) async {
+      readBatch: (_, {required last}) async {
         reads++;
         return (
           batch: _batch(ImportJobStatus.running),
           jobsInBatch: 10,
           endedInBatch: 0,
+          unconfirmed: const <String>{},
         );
       },
     );
@@ -1484,12 +1493,13 @@ void main() {
         gatewayId: 'dg_bgg',
         externalId: '926',
         wait: (_) async {},
-        readBatch: (_) async {
+        readBatch: (_, {required last}) async {
           reads++;
           return (
             batch: _batch(ImportJobStatus.running),
             jobsInBatch: 300,
             endedInBatch: endedAt(reads),
+            unconfirmed: const <String>{},
           );
         },
       );
@@ -1514,6 +1524,424 @@ void main() {
         20 * 25 + quiet,
       );
     });
+  });
+
+  // A frame says how a job stands before any read does (#1131). It can't say
+  // why one failed, nor that the server has added no job since.
+  group('followed live', () {
+    const joined = LiveTopicJoined(state: null, resumed: false);
+    const failed = LiveTopicFrame(
+      event: 'import:job-failed',
+      data: {'jobId': 'job_base'},
+    );
+    const completed = LiveTopicFrame(
+      event: 'import:job-completed',
+      data: {'jobId': 'job_base', 'gameId': 'g1'},
+    );
+
+    /// Runs [body] on fake time, with a bloc whose batch the test's poller
+    /// follows, joined, and answered once as [first].
+    void following(
+      void Function(
+        FakeAsync async,
+        GameImportBloc bloc,
+        void Function(LiveTopicEvent event) hear,
+      )
+      body, {
+      required ImportBatch first,
+    }) => fakeAsync((async) {
+      queues();
+      polls([first]);
+      final topics = FakeLiveTopics();
+      final poller = ImportBatchPoller(
+        remote: remote,
+        liveTopics: topics,
+        elapsed: () => async.elapsed,
+      )..follow(_batchId);
+      final bloc = GameImportBloc(
+        remote: remote,
+        gatewayId: 'dg_bgg',
+        externalId: '926',
+        newCorrelationId: () => 'corr-1',
+        readBatch: (batchId, {required last}) async {
+          final report = await poller.read(batchId, last: last);
+          return report == null
+              ? null
+              : (
+                  batch: report.batch,
+                  jobsInBatch: report.batch.jobs.length,
+                  endedInBatch: GameImportBloc.endedOf(report.batch),
+                  unconfirmed: report.unconfirmed,
+                );
+        },
+        pause: poller.pause,
+      )..add(const GameImportRequested());
+      void hear(LiveTopicEvent event) {
+        topics.followOf('import:$_batchId').hear(event);
+        async.elapse(Duration.zero);
+      }
+
+      hear(joined);
+      expect(remote.calls, [started, polled]);
+      body(async, bloc, hear);
+      unawaited(bloc.close());
+      poller.close();
+      async.flushMicrotasks();
+      expect(async.pendingTimers, isEmpty);
+    });
+
+    test('every job ended by frames alone stays in progress, and the read '
+        'that confirms it completes', () {
+      following(first: _batch(ImportJobStatus.running), (async, bloc, hear) {
+        polls([_batch(ImportJobStatus.completed, gameId: 'g1')]);
+        async.elapse(const Duration(seconds: 1));
+        hear(completed);
+        async.elapse(const Duration(seconds: 1));
+
+        final jobs = [_req(ImportJobStatus.completed, gameId: 'g1')];
+        expect(bloc.state, GameImportInProgress(running: true, jobs: jobs));
+        expect(remote.calls, [started, polled]);
+
+        async.elapse(const Duration(seconds: 2));
+        expect(bloc.state, GameImportCompleted(gameId: 'g1', jobs: jobs));
+        expect(remote.calls, [started, polled, polled]);
+      });
+    });
+
+    test("a game failed by a frame ends with the read's reason", () {
+      following(first: _batch(ImportJobStatus.running), (async, bloc, hear) {
+        polls([
+          _batch(ImportJobStatus.failed, errorCode: ImportErrorCode.notFound),
+        ]);
+        async.elapse(const Duration(seconds: 1));
+        hear(failed);
+        async.elapse(const Duration(seconds: 1));
+        expect(
+          bloc.state,
+          GameImportInProgress(
+            running: true,
+            jobs: [_req(ImportJobStatus.failed)],
+          ),
+        );
+
+        async.elapse(const Duration(seconds: 2));
+        expect(
+          bloc.state,
+          isA<GameImportFailed>().having(
+            (state) => state.failure,
+            'failure',
+            GameImportFailure.notOnDataGateway,
+          ),
+        );
+      });
+    });
+
+    test('the deadline with a failure only a frame told is still running', () {
+      following(first: _batch(ImportJobStatus.running), (async, bloc, hear) {
+        remote.onFetchImport = (_) async => throw unreachable();
+        async.elapse(const Duration(seconds: 1));
+        hear(failed);
+        async.elapse(const Duration(seconds: 100));
+
+        expect(
+          bloc.state,
+          GameImportStillRunning(jobs: [_req(ImportJobStatus.failed)]),
+        );
+      });
+    });
+
+    // The server drops a frame it fails to publish.
+    test('an import that ended with no frame to say so ends at the deadline, '
+        'not still running', () {
+      following(first: _batch(ImportJobStatus.running), (async, bloc, hear) {
+        pollsOnly(_batch(ImportJobStatus.running));
+        async.elapse(const Duration(seconds: 66));
+        pollsOnly(_batch(ImportJobStatus.completed, gameId: 'g1'));
+        async.elapse(const Duration(seconds: 23));
+        expect(bloc.state, isA<GameImportInProgress>());
+
+        async.elapse(const Duration(seconds: 3));
+        expect(bloc.state, isA<GameImportCompleted>());
+      });
+    });
+
+    test('a failure a frame tells of just before the deadline is read for its '
+        'reason', () {
+      following(first: _batch(ImportJobStatus.running), (async, bloc, hear) {
+        pollsOnly(_batch(ImportJobStatus.running));
+        async.elapse(const Duration(milliseconds: 88500));
+        final before = remote.calls.length;
+        // Joined again, so it is read.
+        hear(joined);
+        expect(remote.calls, hasLength(before + 1));
+
+        pollsOnly(
+          _batch(ImportJobStatus.failed, errorCode: ImportErrorCode.notFound),
+        );
+        async.elapse(const Duration(milliseconds: 500));
+        hear(failed);
+        async.elapse(const Duration(milliseconds: 3400));
+        expect(bloc.state, isA<GameImportInProgress>());
+        expect(remote.calls, hasLength(before + 1));
+
+        async.elapse(const Duration(milliseconds: 100));
+        expect(
+          bloc.state,
+          isA<GameImportFailed>().having(
+            (state) => state.failure,
+            'failure',
+            GameImportFailure.notOnDataGateway,
+          ),
+        );
+      });
+    });
+
+    test('a 403 after a failure only a frame told is forbidden, not a server '
+        'failure', () {
+      following(first: _batch(ImportJobStatus.running), (async, bloc, hear) {
+        polls([const GamesForbiddenException('403')]);
+        async.elapse(const Duration(seconds: 1));
+        hear(failed);
+        async.elapse(const Duration(seconds: 3));
+
+        expect(
+          bloc.state,
+          GameImportFailed(
+            failure: GameImportFailure.forbidden,
+            jobs: [_req(ImportJobStatus.failed)],
+          ),
+        );
+      });
+    });
+
+    // The server writes the game before it says so.
+    test('a 403 after a completion only a frame told keeps the game', () {
+      following(first: _batch(ImportJobStatus.running), (async, bloc, hear) {
+        polls([const GamesForbiddenException('403')]);
+        async.elapse(const Duration(seconds: 1));
+        hear(completed);
+        async.elapse(const Duration(seconds: 3));
+
+        expect(
+          bloc.state,
+          GameImportStillRunning(
+            gameId: 'g1',
+            jobs: [_req(ImportJobStatus.completed, gameId: 'g1')],
+          ),
+        );
+      });
+    });
+
+    test('an early wake counts only the time waited', () {
+      fakeAsync((async) {
+        queues();
+        final bloc = GameImportBloc(
+          remote: remote,
+          gatewayId: 'dg_bgg',
+          externalId: '926',
+          readBatch: (_, {required last}) async => (
+            batch: _batch(ImportJobStatus.running),
+            jobsInBatch: 1,
+            endedInBatch: 0,
+            unconfirmed: const <String>{},
+          ),
+          pause: (_, atMost) async {
+            expect(atMost, const Duration(seconds: 4));
+            const woken = Duration(seconds: 1);
+            await Future<void>.delayed(woken);
+            return woken;
+          },
+        )..add(const GameImportRequested());
+
+        async.elapse(const Duration(seconds: 89));
+        expect(bloc.state, isA<GameImportInProgress>());
+
+        async.elapse(const Duration(seconds: 1));
+        expect(bloc.state, isA<GameImportStillRunning>());
+        unawaited(bloc.close());
+        async.flushMicrotasks();
+      });
+    });
+
+    test("with live topics, one game's import completes on batch-completed "
+        'without waiting for a poll, and follows no more', () {
+      fakeAsync((async) {
+        queues();
+        polls([
+          _batch(ImportJobStatus.running),
+          _batch(ImportJobStatus.completed, gameId: 'g1'),
+        ]);
+        final topics = FakeLiveTopics();
+        final bloc = GameImportBloc(
+          remote: remote,
+          gatewayId: 'dg_bgg',
+          externalId: '926',
+          newCorrelationId: () => 'corr-1',
+          liveTopics: topics,
+        );
+        async.flushMicrotasks();
+        expect(topics.follows, isEmpty);
+
+        bloc.add(const GameImportRequested());
+        async.flushMicrotasks();
+        topics.current.hear(joined);
+        async.elapse(Duration.zero);
+        expect(topics.current.topic, 'import:$_batchId');
+        expect(remote.calls, [started, polled]);
+
+        topics.current.hear(
+          const LiveTopicFrame(event: 'import:batch-completed', data: null),
+        );
+        async.elapse(const Duration(seconds: 2));
+
+        expect(bloc.state, isA<GameImportCompleted>());
+        expect(remote.calls, [started, polled, polled]);
+        expect(topics.isFollowed, isFalse);
+        expect(async.pendingTimers, isEmpty);
+        unawaited(bloc.close());
+        async.flushMicrotasks();
+      });
+    });
+
+    test('looking again reads the batch of its own poller', () {
+      fakeAsync((async) {
+        queues();
+        pollsOnly(_batch(ImportJobStatus.running));
+        final topics = FakeLiveTopics();
+        final bloc = GameImportBloc(
+          remote: remote,
+          gatewayId: 'dg_bgg',
+          externalId: '926',
+          newCorrelationId: () => 'corr-1',
+          liveTopics: topics,
+          // Its poller tells time by a real stopwatch, which has to pass this.
+          pollInterval: const Duration(milliseconds: 1),
+        )..add(const GameImportRequested());
+        async.flushMicrotasks();
+        topics.current.hear(joined);
+        async.elapse(Duration.zero);
+        final before = remote.calls.length;
+
+        bloc.lookAgain();
+        async.elapse(const Duration(seconds: 2));
+        expect(remote.calls, hasLength(before + 1));
+        unawaited(bloc.close());
+        async.flushMicrotasks();
+      });
+    });
+
+    // Each is a press, which a person makes to have it work now.
+    test('Check again after an interruption retries the live topics', () {
+      fakeAsync((async) {
+        queues();
+        pollsOnly(_batch(ImportJobStatus.running));
+        final topics = FakeLiveTopics();
+        final bloc = GameImportBloc(
+          remote: remote,
+          gatewayId: 'dg_bgg',
+          externalId: '926',
+          liveTopics: topics,
+        )..add(const GameImportRequested());
+        async.flushMicrotasks();
+        topics.current.hear(const LiveTopicInterrupted(statusCode: 503));
+        async.elapse(const Duration(seconds: 95));
+        expect(bloc.state, isA<GameImportStillRunning>());
+        expect(topics.retries, 0);
+
+        bloc.add(const GameImportCheckAgainRequested());
+        async.flushMicrotasks();
+        expect(topics.retries, 1);
+        unawaited(bloc.close());
+        async.flushMicrotasks();
+      });
+    });
+
+    test('Try again after an interruption retries the live topics', () {
+      fakeAsync((async) {
+        queues();
+        polls([const GamesForbiddenException('403')]);
+        final topics = FakeLiveTopics();
+        final bloc = GameImportBloc(
+          remote: remote,
+          gatewayId: 'dg_bgg',
+          externalId: '926',
+          liveTopics: topics,
+        )..add(const GameImportRequested());
+        async.flushMicrotasks();
+        topics.current.hear(const LiveTopicInterrupted(statusCode: 503));
+        async.elapse(const Duration(seconds: 4));
+        expect(bloc.state, isA<GameImportFailed>());
+        expect(topics.retries, 0);
+
+        bloc.add(const GameImportRequested());
+        async.flushMicrotasks();
+        expect(topics.retries, 1);
+        unawaited(bloc.close());
+        async.flushMicrotasks();
+      });
+    });
+
+    test('a failed read of its own poller is logged once', () {
+      fakeAsync((async) {
+        queues();
+        polls([const GamesRemotePermanentException('500')]);
+        final logger = _WarnedLogger();
+        final bloc = GameImportBloc(
+          remote: remote,
+          gatewayId: 'dg_bgg',
+          externalId: '926',
+          liveTopics: FakeLiveTopics(),
+          logger: logger,
+        )..add(const GameImportRequested());
+        async.elapse(const Duration(seconds: 4));
+
+        expect(
+          bloc.state,
+          const GameImportFailed(failure: GameImportFailure.server),
+        );
+        expect(logger.warned, hasLength(1));
+        unawaited(bloc.close());
+        async.flushMicrotasks();
+      });
+    });
+
+    for (final (moment, joins) in [('waits', false), ('reads', true)]) {
+      test('closing while it $moment unfollows and emits nothing', () {
+        fakeAsync((async) {
+          queues();
+          final answer = Completer<ImportBatch>();
+          remote.onFetchImport = (_) => answer.future;
+          final logger = _WarnedLogger();
+          final topics = FakeLiveTopics();
+          final bloc = GameImportBloc(
+            remote: remote,
+            gatewayId: 'dg_bgg',
+            externalId: '926',
+            newCorrelationId: () => 'corr-1',
+            liveTopics: topics,
+            logger: logger,
+          )..add(const GameImportRequested());
+          async.flushMicrotasks();
+          if (joins) topics.current.hear(joined);
+          async.elapse(Duration.zero);
+          final sent = [started, if (joins) polled];
+          expect(remote.calls, sent);
+          final after = <GameImportState>[];
+          bloc.stream.listen(after.add);
+
+          unawaited(bloc.close());
+          async.flushMicrotasks();
+          expect(topics.isFollowed, isFalse);
+          expect(async.pendingTimers, isEmpty);
+
+          answer.complete(_batch(ImportJobStatus.completed, gameId: 'g1'));
+          async.elapse(const Duration(minutes: 1));
+          expect(after, isEmpty);
+          expect(remote.calls, sent);
+          expect(logger.warned, isEmpty);
+        });
+      });
+    }
   });
 
   test('closing stops the polling', () async {
