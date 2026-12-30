@@ -10,8 +10,8 @@ resolution: workspace
 # Separate entry points, one package (#354). `network.dart` needs only
 # `dio`; `widgets.dart` needs `flutter_test` and the theme; `images.dart` (#42)
 # needs `flutter_test` and `dart:io`, as does `platform_fonts.dart` (#475);
-# `domain.dart` (#409) needs only `models`, and `analytics.dart` (#976) only
-# `analytics`.
+# `domain.dart` (#409) needs only `models`, `analytics.dart` (#976) only
+# `analytics`, and `live_topics.dart` (#1131) only `network_interface`.
 # They are separate LIBRARIES rather than separate PACKAGES because pub
 # resolves dependencies per package, not per library — a second package would
 # not have isolated anything, since both `dio_network` and `web_network`
@@ -62,6 +62,11 @@ dependencies:
 
   models:
     path: ../../core/models
+
+  # `FakeLiveTopics` (#1131) implements its `LiveTopics`. Pure Dart over
+  # `interfaces` and `models`, so it cannot cycle back.
+  network_interface:
+    path: ../../network/network_interface
 
   # `keyboardFocusShowsRing` (#758) finds the `BgeFocusRing` above a row. `ui`
   # dev-depends on this package, so the cycle is dev-only, as with `ui_tokens`
