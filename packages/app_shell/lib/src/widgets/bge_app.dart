@@ -3299,6 +3299,9 @@ class _BgeAppState extends State<BgeApp> {
   ///
   /// A held game's quick look marks the platforms the user owns, through the
   /// detail page's watch, as a cover's does (#799).
+  ///
+  /// An import is followed on the session's live topics (#1131), which only a
+  /// server with a socket has. Without them it is followed by polling.
   Widget? _buildGameSearchRoute(BuildContext context) {
     final container = _catalogContainer();
     if (container == null) return null;
@@ -3319,6 +3322,9 @@ class _BgeAppState extends State<BgeApp> {
       onGone: _goneReporter(_sessionLease(container)),
       access: _callerAccess(container),
       watchOwned: _detailCollection(container)?.watchOwned,
+      liveTopics: container.isRegistered<LiveTopics>()
+          ? container.get<LiveTopics>()
+          : null,
     );
   }
 

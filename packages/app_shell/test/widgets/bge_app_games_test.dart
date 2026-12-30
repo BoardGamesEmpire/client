@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:app_shell/app_shell.dart';
 import 'package:bge_test_support/access.dart';
 import 'package:bge_test_support/domain.dart';
+import 'package:bge_test_support/live_topics.dart';
 import 'package:bge_test_support/session.dart';
 import 'package:bloc_test/bloc_test.dart';
 import 'package:flutter/material.dart';
@@ -612,6 +613,7 @@ void main() {
     SyncOperationSender? sender,
     bool withGrant = true,
     GameSearchStreamSource? streamSource,
+    LiveTopics? liveTopics,
     SessionLease? lease,
     UserSessionScope? userSessionScope,
     bool withAccess = true,
@@ -628,6 +630,7 @@ void main() {
       // A signed-in session registers its grant; a signed-out one has none.
       dataGatewaySearchGrant: withGrant ? DataGatewaySearchGrant() : null,
       gameSearchStreamSource: streamSource,
+      liveTopics: liveTopics,
       sessionLease: lease,
       userSessionScope: userSessionScope,
     ),
@@ -642,6 +645,7 @@ void main() {
     SyncOperationSender? sender,
     bool withGrant = true,
     GameSearchStreamSource? streamSource,
+    LiveTopics? liveTopics,
     SessionLease? lease,
     UserSessionScope? userSessionScope,
     bool withAccess = true,
@@ -656,6 +660,7 @@ void main() {
         sender: sender,
         withGrant: withGrant,
         streamSource: streamSource,
+        liveTopics: liveTopics,
         lease: lease,
         userSessionScope: userSessionScope,
         withAccess: withAccess,
@@ -1208,8 +1213,11 @@ void main() {
 
     /// Searches for Catan and opens Seafarers' quick look, a DataGateway
     /// result the server doesn't hold.
-    Future<void> openSeafarers(WidgetTester tester) async {
-      await pumpHome(tester);
+    Future<void> openSeafarers(
+      WidgetTester tester, {
+      LiveTopics? liveTopics,
+    }) async {
+      await pumpHome(tester, liveTopics: liveTopics);
       await openGames(tester);
       await searchFor(tester, 'catan');
       await tester.tap(seafarers);
@@ -1359,6 +1367,33 @@ void main() {
         findsNothing,
       );
       expect(find.byKey(GameSearchScreen.fieldKey), findsOneWidget);
+    });
+
+    // The imports above, with none registered, complete by polling.
+    testWidgets("follows the import on the session's live topics "
+        '(#1131)', (tester) async {
+      final topics = FakeLiveTopics();
+      access.current = _mayImport;
+      games.importStatus = ImportJobStatus.running;
+      await openSeafarers(tester, liveTopics: topics);
+      await pressImport(tester);
+
+      final import = topics.followOf(
+        'import:0b7c2f9e-3a41-4c8e-9d2a-5f6b7c8d9e0f',
+      )..hear(const LiveTopicJoined(state: null, resumed: false));
+      await tester.pump(Duration.zero);
+      expect(games.polls, 1);
+
+      games.importStatus = ImportJobStatus.completed;
+      import.hear(
+        const LiveTopicFrame(event: 'import:batch-completed', data: null),
+      );
+      await tester.pump(const Duration(seconds: 2));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(GameDetailScreen), findsOneWidget);
+      expect(games.polls, 2);
+      expect(topics.isFollowed, isFalse);
     });
 
     testWidgets('closing the quick look mid-import opens nothing', (

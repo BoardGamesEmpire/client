@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:bge_test_support/live_topics.dart';
 import 'package:bge_test_support/widgets.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
@@ -87,6 +88,9 @@ ImportJob _chosen(String externalId, ImportJobStatus status) => ImportJob(
   gameId: status == ImportJobStatus.completed ? 'g$externalId' : null,
 );
 
+/// Just past the least time between two reads of an import.
+const Duration _readGap = Duration(milliseconds: 4050);
+
 void main() {
   late FakeGamesRemote remote;
   late List<String> imported;
@@ -108,9 +112,11 @@ void main() {
     bool mayChooseExpansions = true,
     DataGatewaySearchGrant? grant,
     void Function(BuildContext context, String gameId)? onImported,
+    LiveTopics? liveTopics,
   }) =>
       (context, layout) => GameImportPanel(
         remote: remote,
+        liveTopics: liveTopics,
         gatewayId: _gateway,
         hit: hit ?? _wingspan,
         mayChooseExpansions: mayChooseExpansions,
@@ -634,6 +640,94 @@ void main() {
     expect(imported, isEmpty);
     // Heard once, as the route left, with nothing held by then.
     expect(finished, [isEmpty]);
+  });
+
+  group('followed live (#1131)', () {
+    const joined = LiveTopicJoined(state: null, resumed: false);
+    const batchCompleted = LiveTopicFrame(
+      event: 'import:batch-completed',
+      data: null,
+    );
+
+    testWidgets("one game's import follows its batch live", (tester) async {
+      final topics = FakeLiveTopics();
+      remote.onFetchExpansions = (_) async => _expansions(1);
+      queues();
+      polls([
+        _batch(ImportJobStatus.running),
+        _batch(ImportJobStatus.completed, gameId: 'g1'),
+      ]);
+      await openQuickLook(tester, host(liveTopics: topics));
+      expect(topics.follows, isEmpty);
+      await pressImport(tester);
+
+      expect(topics.follows.single.topic, 'import:b1');
+      topics.current.hear(joined);
+      await tester.pump(Duration.zero);
+      expect(fetches(), 1, reason: 'no poll waits its 4 seconds');
+
+      topics.current.hear(batchCompleted);
+      await tester.pump(const Duration(seconds: 2));
+      await tester.pumpAndSettle();
+      expect(imported, ['g1']);
+      expect(fetches(), 2);
+      expect(topics.isFollowed, isFalse);
+    });
+
+    // Its frames never came: nothing runs while the app is suspended.
+    testWidgets("one game's import that ended behind another app is read on "
+        'the way back', (tester) async {
+      final topics = FakeLiveTopics();
+      remote.onFetchExpansions = (_) async => _expansions(1);
+      queues();
+      polls([
+        _batch(ImportJobStatus.running),
+        _batch(ImportJobStatus.completed, gameId: 'g1'),
+      ]);
+      await openQuickLook(tester, host(liveTopics: topics));
+      await pressImport(tester);
+      topics.current.hear(joined);
+      await tester.pump(Duration.zero);
+      expect(fetches(), 1);
+
+      // The panel's poller tells time by a real stopwatch.
+      await tester.runAsync(() => Future<void>.delayed(_readGap));
+      // Another app in front, and back.
+      [
+        AppLifecycleState.inactive,
+        AppLifecycleState.hidden,
+        AppLifecycleState.paused,
+        AppLifecycleState.hidden,
+        AppLifecycleState.inactive,
+        AppLifecycleState.resumed,
+      ].forEach(tester.binding.handleAppLifecycleStateChanged);
+      // Well inside a poll's 4 seconds.
+      await tester.pump(const Duration(seconds: 1));
+      expect(fetches(), 2);
+      await tester.pumpAndSettle();
+      expect(imported, ['g1']);
+    });
+
+    testWidgets('leaving the route unfollows', (tester) async {
+      final topics = FakeLiveTopics();
+      remote.onFetchExpansions = (_) async => _expansions(1);
+      queues();
+      polls([_batch(ImportJobStatus.running)]);
+      await openQuickLook(tester, host(liveTopics: topics));
+      await pressImport(tester);
+      topics.current.hear(joined);
+      await tester.pump(Duration.zero);
+      expect(topics.isFollowed, isTrue);
+
+      expect(await tester.binding.handlePopRoute(), isTrue);
+      // Its exit has only begun.
+      await tester.pump();
+      expect(topics.isFollowed, isFalse);
+
+      await tester.pump(const Duration(seconds: 40));
+      expect(fetches(), 1);
+      expect(imported, isEmpty);
+    });
   });
 
   testWidgets('closing the quick look says the game is held, where an '
@@ -1865,6 +1959,59 @@ void main() {
       expect(finished, [
         {'20': 'g20', '31': 'g31', '32': 'g32'},
       ]);
+    });
+
+    testWidgets('a family import follows its one batch live (#1131)', (
+      tester,
+    ) async {
+      final topics = FakeLiveTopics();
+      families(family(2));
+      queuesAll();
+      allImported(['20', '31', '32']);
+      await openQuickLook(tester, host(liveTopics: topics));
+      await tickFamily(tester, ['31', '32']);
+      await startImport(tester);
+
+      expect(topics.follows.single.topic, 'import:b1');
+      topics.current.hear(const LiveTopicJoined(state: null, resumed: false));
+      await tester.pump(Duration.zero);
+      await tester.pumpAndSettle();
+
+      expect(find.text('3 games imported.'), findsOneWidget);
+      expect(fetches(), 1, reason: 'one read for the three games');
+      expect(topics.isFollowed, isFalse);
+    });
+
+    testWidgets('a family import that ended behind another app is read on the '
+        'way back (#1131)', (tester) async {
+      final topics = FakeLiveTopics();
+      families(family(2));
+      queuesAll();
+      polls([_batch(ImportJobStatus.running)]);
+      await openQuickLook(tester, host(liveTopics: topics));
+      await tickFamily(tester, ['31', '32']);
+      await startImport(tester);
+      topics.current.hear(const LiveTopicJoined(state: null, resumed: false));
+      await tester.pump(Duration.zero);
+      expect(fetches(), 1);
+
+      allImported(['20', '31', '32']);
+      // The panel's poller tells time by a real stopwatch.
+      await tester.runAsync(() => Future<void>.delayed(_readGap));
+      // Another app in front, and back.
+      [
+        AppLifecycleState.inactive,
+        AppLifecycleState.hidden,
+        AppLifecycleState.paused,
+        AppLifecycleState.hidden,
+        AppLifecycleState.inactive,
+        AppLifecycleState.resumed,
+      ].forEach(tester.binding.handleAppLifecycleStateChanged);
+      // Well inside a poll's 4 seconds.
+      await tester.pump(const Duration(seconds: 1));
+      expect(fetches(), 2);
+      await tester.pumpAndSettle();
+      expect(find.text('3 games imported.'), findsOneWidget);
     });
 
     testWidgets('with no family game ticked, the one game is sent and its '

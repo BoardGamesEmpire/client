@@ -84,7 +84,7 @@ import 'package:ui_tokens/ui_tokens.dart';
 /// game's page has arrived over it. Each completes the route's `popped`,
 /// where a router's drop never reaches a `PopScope`. A route on its way out
 /// stays mounted through its exit, so waiting for `dispose` would leave
-/// polls running, and one could finish the import and open a page from a
+/// it followed, and a read could finish the import and open a page from a
 /// quick look that has gone. The server finishes the import anyway.
 /// Several games' imports are stopped the same way.
 ///
@@ -111,6 +111,7 @@ class GameImportPanel extends StatefulWidget {
     required this.mayChooseExpansions,
     required this.onImported,
     required this.child,
+    this.liveTopics,
     this.onFinished,
     this.grant,
     this.sourceNames = const {},
@@ -124,6 +125,10 @@ class GameImportPanel extends StatefulWidget {
   static const Key tooManyKey = Key('catalog_import.too_many');
 
   final GamesRemoteDataSource remote;
+
+  /// The session's live topics, which an import is followed on (#1131).
+  /// Null, as on a server with no socket, follows it by polling.
+  final LiveTopics? liveTopics;
 
   /// The DataGateway [hit] came from.
   final String gatewayId;
@@ -221,6 +226,10 @@ class _GameImportPanelState extends State<GameImportPanel> {
   /// The route this panel is in, once it has been read.
   ModalRoute<Object?>? _route;
 
+  /// Has the import read again as the app comes back to the foreground: no
+  /// frame is heard while it is suspended (#1131).
+  late final AppLifecycleListener _lifecycle;
+
   /// Whether that route has left: see "Stopping".
   bool _stopped = false;
 
@@ -236,6 +245,12 @@ class _GameImportPanelState extends State<GameImportPanel> {
   @override
   void initState() {
     super.initState();
+    _lifecycle = AppLifecycleListener(
+      onResume: () {
+        _import?.lookAgain();
+        _group?.lookAgain();
+      },
+    );
     if (widget.mayChooseExpansions) {
       final checklist = ExpansionChecklistCubit(
         remote: widget.remote,
@@ -334,6 +349,7 @@ class _GameImportPanelState extends State<GameImportPanel> {
   @override
   void dispose() {
     _stop();
+    _lifecycle.dispose();
     unawaited(_checklist?.close());
     unawaited(_families?.close());
     _summaryFocus.dispose();
@@ -413,6 +429,7 @@ class _GameImportPanelState extends State<GameImportPanel> {
       gatewayId: widget.gatewayId,
       externalId: widget.hit.externalId,
       expansionExternalIds: expansions,
+      liveTopics: widget.liveTopics,
     );
     _importSubscription = import.stream.listen((state) {
       if (state is GameImportTooLarge) _chooseAgain(state.max);
@@ -428,7 +445,11 @@ class _GameImportPanelState extends State<GameImportPanel> {
   /// Starts every one of [games] in one request, and turns the sections into
   /// their progress.
   void _startGroup(List<GroupedGame> games) {
-    final group = GameImportGroup(remote: widget.remote, games: games);
+    final group = GameImportGroup(
+      remote: widget.remote,
+      games: games,
+      liveTopics: widget.liveTopics,
+    );
     _groupSubscription = group.stream.listen((state) {
       if (state.tooManyMax case final max?) _chooseAgain(max);
     });

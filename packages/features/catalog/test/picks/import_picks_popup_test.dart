@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:ui' show SemanticsAction, SemanticsFlag, Tristate;
 
+import 'package:bge_test_support/live_topics.dart';
 import 'package:bge_test_support/widgets.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -177,11 +178,15 @@ void main() {
     ..onFetchImports = ((_) async => [...queued.keys.map(asQueued)]);
 
   /// A page whose button opens the pop-up over [picks], with a list poller
-  /// on the test's own clock, which moves only as the test pumps time.
+  /// on the test's own clock, which moves only as the test pumps time. Given
+  /// [liveTopics] it has the group's own poller, which follows them, and
+  /// given [polledTopics] the test's own poller does.
   Widget opener(
     WidgetTester tester, {
     bool mayChooseExpansions = true,
     void Function(BuildContext popup, String gameId)? onOpen,
+    LiveTopics? liveTopics,
+    LiveTopics? polledTopics,
   }) => Scaffold(
     body: Center(
       child: Builder(
@@ -195,18 +200,22 @@ void main() {
               sourceNames: const {_gateway: 'BoardGameGeek'},
               onOpen: onOpen,
               onFinished: finished.add,
-              newPoller: () {
-                final poller = ImportBatchPoller(
-                  remote: remote,
-                  elapsed: () => Duration(
-                    microseconds: tester.binding.clock
-                        .now()
-                        .microsecondsSinceEpoch,
-                  ),
-                );
-                pollers.add(poller);
-                return poller;
-              },
+              liveTopics: liveTopics,
+              newPoller: liveTopics != null
+                  ? null
+                  : () {
+                      final poller = ImportBatchPoller(
+                        remote: remote,
+                        liveTopics: polledTopics,
+                        elapsed: () => Duration(
+                          microseconds: tester.binding.clock
+                              .now()
+                              .microsecondsSinceEpoch,
+                        ),
+                      );
+                      pollers.add(poller);
+                      return poller;
+                    },
             ),
           ),
           child: const Text('open'),
@@ -229,6 +238,8 @@ void main() {
     bool mayChooseExpansions = true,
     void Function(BuildContext popup, String gameId)? onOpen,
     ValueListenable<bool>? offline,
+    LiveTopics? liveTopics,
+    LiveTopics? polledTopics,
   }) async {
     useViewSize(tester, view);
     await tester.pumpWidget(
@@ -237,6 +248,8 @@ void main() {
           tester,
           mayChooseExpansions: mayChooseExpansions,
           onOpen: onOpen,
+          liveTopics: liveTopics,
+          polledTopics: polledTopics,
         ),
         offline: offline,
       ),
@@ -1291,6 +1304,113 @@ void main() {
       expect(failure.announce, isFalse);
       expect(failure.reveal, isFalse);
       expect(find.semantics.byFlag(SemanticsFlag.isLiveRegion), findsOneWidget);
+
+      await close(tester);
+      handle.dispose();
+    });
+
+    testWidgets('an import that ended behind another app is read on the way '
+        'back (#1131)', (tester) async {
+      final topics = FakeLiveTopics();
+      queues();
+      pick([_catan, _azul]);
+      page = [
+        _batch('13', ImportJobStatus.running),
+        _batch('230802', ImportJobStatus.running),
+      ];
+      await open(tester, polledTopics: topics);
+      await pressImport(tester);
+      topics.current.hear(const LiveTopicJoined(state: null, resumed: false));
+      await tester.pump(const Duration(seconds: 5));
+      expect(batchReads(), 1);
+
+      page = [
+        _batch('13', ImportJobStatus.completed, gameId: 'g_catan'),
+        _batch('230802', ImportJobStatus.completed, gameId: 'g_azul'),
+      ];
+      // Another app in front, and back.
+      [
+        AppLifecycleState.inactive,
+        AppLifecycleState.hidden,
+        AppLifecycleState.paused,
+        AppLifecycleState.hidden,
+        AppLifecycleState.inactive,
+        AppLifecycleState.resumed,
+      ].forEach(tester.binding.handleAppLifecycleStateChanged);
+      // Well inside a poll's 4 seconds.
+      await tester.pump(const Duration(seconds: 1));
+      expect(batchReads(), 2);
+      await tester.pumpAndSettle();
+      expect(summaryLabel(tester), '2 games imported.');
+
+      await close(tester);
+    });
+
+    testWidgets("the picks' import follows its batch live, and the summary is "
+        'still the only live region (#1131)', (tester) async {
+      final handle = tester.ensureSemantics();
+      final topics = FakeLiveTopics();
+      queues();
+      pick([_catan, _azul]);
+      page = [
+        _batch('13', ImportJobStatus.pending),
+        _batch('230802', ImportJobStatus.pending),
+      ];
+      await open(tester, liveTopics: topics);
+      await pressImport(tester);
+      expect(topics.follows.single.topic, 'import:b_1');
+
+      Future<void> hear(LiveTopicEvent event) async {
+        topics.current.hear(event);
+        await tester.pump(const Duration(seconds: 2));
+        await tester.pump(const Duration(milliseconds: 500));
+      }
+
+      await hear(const LiveTopicJoined(state: null, resumed: false));
+      expect(batchReads(), 1);
+      expect(find.semantics.byFlag(SemanticsFlag.isLiveRegion), findsOneWidget);
+      final id = tester.getSemantics(summary).id;
+
+      // A game's own progress moves with the frame. The summary says nothing
+      // of it until a read confirms it.
+      String? status() => tester
+          .widget<Text>(
+            find
+                .descendant(
+                  of: find.descendant(
+                    of: section(_catan),
+                    matching: find.byKey(GameImportProgress.statusKey),
+                  ),
+                  matching: find.byType(Text),
+                )
+                .first,
+          )
+          .data;
+      final waiting = status();
+      await hear(
+        const LiveTopicFrame(
+          event: 'import:job-started',
+          data: {'jobId': 'j_13'},
+        ),
+      );
+      expect(status(), isNot(waiting));
+      expect(batchReads(), 1);
+      expect(summaryLabel(tester), 'Importing: 0 of 2 games done');
+      expect(find.semantics.byFlag(SemanticsFlag.isLiveRegion), findsOneWidget);
+
+      page = [
+        _batch('13', ImportJobStatus.completed, gameId: 'g_catan'),
+        _batch('230802', ImportJobStatus.completed, gameId: 'g_azul'),
+      ];
+      await hear(
+        const LiveTopicFrame(event: 'import:batch-completed', data: null),
+      );
+      await tester.pumpAndSettle();
+      expect(batchReads(), 2);
+      expect(summaryLabel(tester), '2 games imported.');
+      expect(tester.getSemantics(summary).id, id);
+      expect(find.semantics.byFlag(SemanticsFlag.isLiveRegion), findsOneWidget);
+      expect(topics.isFollowed, isFalse);
 
       await close(tester);
       handle.dispose();

@@ -42,8 +42,12 @@ import 'package:ui_tokens/ui_tokens.dart';
 /// by its pick. It is never called for a pop-up closed before Import, which
 /// leaves [picks] as they were.
 ///
-/// [newPoller] makes the list poller the imports are followed through, for
-/// a test that sets its clock.
+/// The imports are followed on [liveTopics], and by polling where there are
+/// none (#1131).
+///
+/// [newPoller] makes the poller the imports are followed through, for a test
+/// that sets its clock. [liveTopics] are then its own to follow, and go
+/// unused here.
 Future<void> showImportPicksPopup(
   BuildContext context, {
   required ImportPicksCubit picks,
@@ -52,6 +56,7 @@ Future<void> showImportPicksPopup(
   required Map<String, String> sourceNames,
   required void Function(BuildContext popup, String gameId)? onOpen,
   required void Function(Map<ImportPickKey, String> importedGameIds) onFinished,
+  LiveTopics? liveTopics,
   ImportBatchPoller Function()? newPoller,
 }) {
   picks.foldUnread();
@@ -67,6 +72,7 @@ Future<void> showImportPicksPopup(
       sourceNames: sourceNames,
       onOpen: onOpen,
       onFinished: onFinished,
+      liveTopics: liveTopics,
       newPoller: newPoller,
     ),
   );
@@ -165,6 +171,7 @@ class ImportPicksPopup extends StatefulWidget {
     required this.sourceNames,
     required this.onOpen,
     required this.onFinished,
+    this.liveTopics,
     this.newPoller,
     super.key,
   });
@@ -201,8 +208,12 @@ class ImportPicksPopup extends StatefulWidget {
   /// every game the server holds by then, by its pick.
   final void Function(Map<ImportPickKey, String> importedGameIds) onFinished;
 
-  /// Makes the poller the imports are followed through. Null makes the
-  /// group's own.
+  /// The session's live topics, which the imports are followed on (#1131).
+  /// Null, as on a server with no socket, follows them by polling.
+  final LiveTopics? liveTopics;
+
+  /// Makes the poller the imports are followed through, in place of
+  /// [liveTopics]. Null makes the group's own.
   final ImportBatchPoller Function()? newPoller;
 
   @override
@@ -259,12 +270,17 @@ class _ImportPicksPopupState extends State<ImportPicksPopup> {
   /// The route this pop-up is in, once it has been read.
   ModalRoute<Object?>? _route;
 
+  /// Has the imports read again as the app comes back to the foreground: no
+  /// frame is heard while it is suspended (#1131).
+  late final AppLifecycleListener _lifecycle;
+
   /// Whether that route has left: see "Leaving".
   bool _stopped = false;
 
   @override
   void initState() {
     super.initState();
+    _lifecycle = AppLifecycleListener(onResume: () => _group?.lookAgain());
     final picks = widget.picks;
     _games = [
       for (final pick in picks.state.picks) (key: pick.pickKey, pick: pick),
@@ -344,6 +360,7 @@ class _ImportPicksPopupState extends State<ImportPicksPopup> {
   void dispose() {
     // Already done, where the route left first.
     _stop();
+    _lifecycle.dispose();
     _summaryFocus.dispose();
     _tooManyFocus.dispose();
     _importFocus.dispose();
@@ -431,6 +448,7 @@ class _ImportPicksPopupState extends State<ImportPicksPopup> {
                 _checklists[game.key]?.titlesByExternalId ?? const {},
           ),
       ],
+      liveTopics: widget.newPoller == null ? widget.liveTopics : null,
       newPoller: widget.newPoller,
     );
     _groupSubscription = group.stream.listen(_onGroupState);
