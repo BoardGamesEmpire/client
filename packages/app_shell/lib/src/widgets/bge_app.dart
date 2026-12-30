@@ -2211,7 +2211,8 @@ class _BgeAppState extends State<BgeApp> {
 
   /// What a screen runs once a change to a household's membership has
   /// answered, a join (#455), a role change or removal (#480), a transfer
-  /// (#478) or a leave (#479):
+  /// (#478) or a leave (#479), or once an event's screen is refused something
+  /// a household role grants, which may have changed elsewhere (#1256):
   /// `refreshAfterMembershipChange` over the [HouseholdRefresher] and the
   /// optional [HouseholdHydrationStatus] the hydrate installer registers.
   /// Null where no refresher is registered, which means no drain to run, and
@@ -3724,6 +3725,9 @@ class _BgeAppState extends State<BgeApp> {
       confirmSession: _confirmSession(container),
       households: _eventHouseholds(container),
       householdRole: _eventHouseholdRole(container),
+      // #1256: a refusal can mean the viewer's household role changed on
+      // another device, which only the households' own read brings.
+      refreshHouseholds: _afterMembershipChange(container),
       onBack: (ctx) => ctx.pop(),
       // #540: an attendee's row opens their profile; a guest's opens none.
       onOpenPerson: _openPerson,

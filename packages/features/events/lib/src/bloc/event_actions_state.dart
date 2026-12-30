@@ -68,6 +68,11 @@ enum EventAttendeeWrite { remove, answer }
 enum EventDropReason {
   /// The date it was on had ended (#1302).
   dateEnded,
+
+  /// The viewer may no longer make it, on an event that still takes it: a
+  /// sync changed their role (#722). The banner says so in the words of the
+  /// server's refusal.
+  notAllowed,
 }
 
 /// The last event action's outcome, for the detail screen (#501).
@@ -112,8 +117,9 @@ final class EventActionOutcome extends Equatable {
   /// has its own. Nothing reached the server.
   final bool dropped;
 
-  /// Why a [dropped] write was dropped, where there are words for it. Null
-  /// for every other drop, and for every write that was sent.
+  /// Why a [dropped] write was dropped, where there are words for it: the
+  /// date ended (#1302), or the viewer may no longer make it (#722). Null for
+  /// every other drop, and for every write that was sent.
   final EventDropReason? dropReason;
 
   /// Whether the detail should be read again.

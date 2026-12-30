@@ -659,12 +659,18 @@ abstract class EventRepository {
     required String attendeeId,
   });
 
-  /// Writes [event], the row a status write returned (cancel, reopen,
-  /// archive or unarchive), over the cached one with its id (#502).
+  /// Writes [event], the row a cancel, reopen, archive, unarchive or event
+  /// edit returned, over the cached one with its id (#502).
   ///
   /// It writes the event's own columns, its cancel reason and time among
-  /// them, so a reopen's null clears a cached reason. It leaves the dates,
-  /// policy, roster and access alone: the answer carries none of them.
+  /// them, so a reopen's null clears a cached reason.
+  ///
+  /// Where the row is cancelled, it writes the cached dates too, as the
+  /// server's cancel does (#724): a Confirmed date is cancelled with the
+  /// event's reason and time, and ended by then if it was live, and a Proposed
+  /// one is declined. Every other date stays as it was, and so do they all
+  /// under a row that isn't cancelled: a reopen brings no date back. It leaves
+  /// the policy, roster and access alone: the answer carries none of them.
   ///
   /// Returns false, writing nothing, when the event isn't cached, or is
   /// `isDirty` or `isLocalOnly`: the sync queue owns those, as

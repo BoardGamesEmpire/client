@@ -121,16 +121,38 @@ void main() {
       cancelledAt: cancelledAt,
     );
 
+    // A date as it is before anyone cancels it: confirmed, or proposed.
+    EventOccurrence confirmedDate(String id, {int sortOrder = 0}) =>
+        testOccurrence(id, eventId: 'e1', sortOrder: sortOrder).copyWith(
+          declinedAt: null,
+          cancelledAt: null,
+          cancelReason: null,
+          liveState: OccurrenceLiveState.notOpen,
+          endsAt: null,
+        );
+    EventOccurrence proposedDate(String id, {int sortOrder = 0}) =>
+        confirmedDate(
+          id,
+          sortOrder: sortOrder,
+        ).copyWith(status: OccurrenceStatus.proposed, confirmedAt: null);
+    EventOccurrence liveDate({DateTime? endsAt}) => confirmedDate(
+      'o1',
+    ).copyWith(liveState: OccurrenceLiveState.live, endsAt: endsAt);
+
+    /// [date] as the cache holds it once its event's cancel is written.
+    Future<EventOccurrence> afterCancel(EventOccurrence date) async {
+      await cache(testSnapshot('e1', occurrences: [date]));
+      final event = (await repo.getEvent('e1'))!.event;
+      expect(await repo.cacheEventRow(cancelled(event)), isTrue);
+      return (await repo.getEvent('e1'))!.occurrences.single;
+    }
+
     test(
-      'writes the status and cancel fields, and leaves the dates and roster',
+      'writes the status and cancel fields, and leaves the roster',
       () async {
         await cache(
           testSnapshot(
             'e1',
-            occurrences: [
-              testOccurrence('o1', eventId: 'e1'),
-              testOccurrence('o2', eventId: 'e1', sortOrder: 1),
-            ],
             attendees: [testAttendee('a1', userId: _kUser, eventId: 'e1')],
           ),
         );
@@ -142,11 +164,144 @@ void main() {
         expect(after.event.status, EventStatus.cancelled);
         expect(after.event.cancelReason, 'Rain');
         expect(after.event.cancelledAt, cancelledAt);
-        expect(after.occurrences, before.occurrences);
         expect(after.attendees, before.attendees);
         expect(after.attendees, isNotEmpty);
       },
     );
+
+    test("a cancel turns a confirmed date cancelled, with the event's reason "
+        'and time (#724)', () async {
+      final date = confirmedDate('o1');
+
+      expect(
+        await afterCancel(date),
+        date.copyWith(
+          status: OccurrenceStatus.cancelled,
+          cancelReason: 'Rain',
+          cancelledAt: cancelledAt,
+        ),
+      );
+    });
+
+    test('a cancel turns a proposed date declined (#724)', () async {
+      final date = proposedDate('o1');
+
+      expect(
+        await afterCancel(date),
+        date.copyWith(
+          status: OccurrenceStatus.declined,
+          declinedAt: cancelledAt,
+        ),
+      );
+    });
+
+    test('a cancel ends a live date at the cancel (#724)', () async {
+      final date = await afterCancel(
+        liveDate(endsAt: cancelledAt.add(const Duration(hours: 2))),
+      );
+
+      expect(date.status, OccurrenceStatus.cancelled);
+      expect(date.liveState, OccurrenceLiveState.ended);
+      expect(date.endsAt, cancelledAt);
+    });
+
+    test('a cancel ends a live date with no known end at the cancel '
+        '(#724)', () async {
+      final date = await afterCancel(liveDate());
+
+      expect(date.status, OccurrenceStatus.cancelled);
+      expect(date.liveState, OccurrenceLiveState.ended);
+      expect(date.endsAt, cancelledAt);
+    });
+
+    test('a cancel leaves the end of a live date that had already passed it '
+        '(#724)', () async {
+      final endsAt = cancelledAt.subtract(const Duration(hours: 1));
+      final date = await afterCancel(liveDate(endsAt: endsAt));
+
+      expect(date.status, OccurrenceStatus.cancelled);
+      expect(date.liveState, OccurrenceLiveState.ended);
+      expect(date.endsAt, endsAt);
+    });
+
+    test('a cancel leaves a date cancelled before it, or declined, as it was '
+        '(#724)', () async {
+      final earlier = cancelledAt.subtract(const Duration(days: 1));
+      for (final date in [
+        confirmedDate('o1').copyWith(
+          status: OccurrenceStatus.cancelled,
+          cancelReason: 'Flu',
+          cancelledAt: earlier,
+        ),
+        proposedDate(
+          'o1',
+        ).copyWith(status: OccurrenceStatus.declined, declinedAt: earlier),
+      ]) {
+        expect(await afterCancel(date), date);
+      }
+    });
+
+    test('a cancel leaves the dates of other events (#724)', () async {
+      final other = testOccurrence('other', eventId: 'e2');
+      await cache(testSnapshot('e2', occurrences: [other]));
+
+      await afterCancel(confirmedDate('o1'));
+
+      expect(await cachedDates('e2'), [other]);
+    });
+
+    test('a cancel then a reopen leaves the dates cancelled and declined '
+        '(#724)', () async {
+      await cache(
+        testSnapshot(
+          'e1',
+          occurrences: [
+            confirmedDate('o1'),
+            proposedDate('o2', sortOrder: 1),
+          ],
+        ),
+      );
+      final event = (await repo.getEvent(
+        'e1',
+      ))!.event.copyWith(cancelReason: null, cancelledAt: null);
+      await repo.cacheEventRow(cancelled(event));
+
+      await repo.cacheEventRow(event);
+
+      expect(
+        [for (final date in await cachedDates('e1')) date.status],
+        [
+          OccurrenceStatus.cancelled,
+          OccurrenceStatus.declined,
+        ],
+      );
+    });
+
+    test('an event row with no cancel leaves the dates (#724)', () async {
+      await cache(
+        testSnapshot(
+          'e1',
+          occurrences: [
+            confirmedDate('o1'),
+            proposedDate('o2', sortOrder: 1),
+          ],
+        ),
+      );
+      final before = (await repo.getEvent('e1'))!;
+
+      expect(
+        await repo.cacheEventRow(
+          before.event.copyWith(
+            title: 'Renamed',
+            cancelReason: null,
+            cancelledAt: null,
+          ),
+        ),
+        isTrue,
+      );
+
+      expect(await cachedDates('e1'), before.occurrences);
+    });
 
     test('a reopen clears a cached reason', () async {
       await cache(testSnapshot('e1'));

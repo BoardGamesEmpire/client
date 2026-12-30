@@ -220,6 +220,18 @@ Set<EventAction> eventActionsFor(
   });
 }
 
+/// Whether a household owner's or admin's role grants [action] on the
+/// household's events. So a 403 to it can mean that role changed, which the
+/// event's own read doesn't carry (#1256).
+///
+/// [EventAction.manageAttendees] comes from [attendeeReachFor], and
+/// [EventAction.editDateRules] with [EventAction.editRules], so neither is in
+/// the household's set.
+bool householdRoleGrants(EventAction action) => switch (action) {
+  EventAction.manageAttendees || EventAction.editDateRules => true,
+  _ => _householdOwnerOrAdmin.contains(action),
+};
+
 /// How far a viewer reaches over other people's roster rows (#510).
 enum AttendeeReach {
   /// No attendee writes.

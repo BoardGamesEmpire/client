@@ -367,6 +367,7 @@ void main() {
     Stream<List<EventListItem>>? listCache,
     bool failedPass = false,
     EventRefresher? refresher,
+    HouseholdRefresher? householdRefresher,
     SessionRehydrator? rehydrator,
     SessionIdentityGuard? guard,
     bool withSessionScope = false,
@@ -481,6 +482,7 @@ void main() {
       eventRepository: withRepository ? repository : null,
       eventHydrationStatus: status,
       eventRefresher: refresher,
+      householdRefresher: householdRefresher,
       eventRemoteDataSource: remote,
       // A guard is asked about the scope's user, so it comes with one.
       userSessionScope:
@@ -1119,6 +1121,38 @@ void main() {
       expect(state.householdName, 'The Smiths');
     });
 
+    testWidgets('a refused cancel runs the household refresh (#1256)', (
+      tester,
+    ) async {
+      var passes = 0;
+      final remote = _MockEventRemote();
+      when(() => remote.fetchEvent(any()))
+          .thenAnswer((_) async => _detail('e-0').snapshot);
+      when(
+        () => remote.cancelEvent(any(), reason: any(named: 'reason')),
+      ).thenThrow(const EventWriteRefusedException('no', statusCode: 403));
+      await pumpHome(
+        tester,
+        remote: remote,
+        withHouseholds: true,
+        householdRole: HouseholdRole.householdAdmin,
+        householdRefresher: HouseholdRefresher(() async => passes++),
+      );
+      await openTheOverview(tester);
+      await openRow(tester, 'e-0');
+
+      await tester.tap(find.byKey(EventDetailScreen.moreActionsKey));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(EventDetailScreen.cancelKey));
+      await tester.pump();
+      await tester.pumpAndSettle();
+      expect(passes, 0);
+      await tester.tap(find.byKey(EventDetailScreen.cancelConfirmKey));
+      await tester.pumpAndSettle();
+
+      expect(passes, 1);
+    });
+
     testWidgets('a plain household member is offered nothing', (tester) async {
       await pumpHome(
         tester,
@@ -1171,6 +1205,93 @@ void main() {
         expect(find.byType(EventOverviewScreen), findsOneWidget);
         // The app's messenger holds the snackbar past the route it came from.
         expect(find.text('Event deleted'), findsOneWidget);
+      });
+
+      /// The open detail of e-0, whose delete was sent and is held until the
+      /// completer returned completes. The cache then says the event is gone,
+      /// as Drift's watch does. Timed pumps from here on: a control that is
+      /// busy never settles.
+      Future<Completer<void>> holdDelete(WidgetTester tester) async {
+        final remote = deletable();
+        final sent = Completer<void>();
+        when(() => remote.deleteEvent(any())).thenAnswer((_) => sent.future);
+        final watches = <MultiStreamController<EventDetail?>>[];
+        await pumpHome(
+          tester,
+          remote: remote,
+          detailCache: Stream.multi((cache) {
+            watches.add(cache);
+            cache.add(_detail('e-0', attendance: _hosting('e-0')));
+          }),
+        );
+        when(() => repository.removeDeletedEvent(any())).thenAnswer((_) async {
+          for (final cache in watches) {
+            cache.add(null);
+          }
+          return true;
+        });
+        await openTheOverview(tester);
+        await openRow(tester, 'e-0');
+        await tester.tap(find.byKey(EventDetailScreen.moreActionsKey));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(EventDetailScreen.deleteKey));
+        await tester.pump();
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(EventDetailScreen.deleteConfirmKey));
+        await tester.pump();
+        await tester.pump(const Duration(seconds: 1));
+        return sent;
+      }
+
+      Future<void> land(WidgetTester tester) async {
+        await tester.pump();
+        await tester.pump(const Duration(seconds: 1));
+        await tester.pump(const Duration(seconds: 1));
+      }
+
+      testWidgets('a delete that ends under a page on the root navigator '
+          'leaves that page (#629)', (tester) async {
+        final sent = await holdDelete(tester);
+        final router = GoRouter.of(
+          tester.element(find.byType(EventDetailScreen)),
+        );
+        unawaited(router.push<void>(AppRoutes.privacyPolicy));
+        await land(tester);
+
+        sent.complete();
+        await land(tester);
+
+        expect(router.state.uri.path, AppRoutes.privacyPolicy);
+
+        router.pop();
+        await land(tester);
+        expect(find.byKey(EventDetailScreen.notFoundKey), findsOneWidget);
+        // The shell's messenger held it, out of sight under the page.
+        expect(find.text('Event deleted'), findsOneWidget);
+      });
+
+      testWidgets('a delete that ends under a dialog leaves it open (#629)', (
+        tester,
+      ) async {
+        final sent = await holdDelete(tester);
+        unawaited(
+          showDialog<void>(
+            context: tester.element(find.byType(EventDetailScreen)),
+            builder: (_) => const AlertDialog(title: Text('Over')),
+          ),
+        );
+        await land(tester);
+
+        sent.complete();
+        await land(tester);
+
+        expect(find.text('Over'), findsOneWidget);
+        expect(find.byType(EventDetailScreen), findsOneWidget);
+
+        Navigator.of(tester.element(find.text('Over'))).pop();
+        await land(tester);
+        expect(find.text('Over'), findsNothing);
+        expect(find.byKey(EventDetailScreen.notFoundKey), findsOneWidget);
       });
 
       testWidgets(

@@ -8,6 +8,7 @@ import 'package:events/l10n/events_localizations.dart';
 import 'package:events/src/detail/event_check_in_outcome.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_bloc/flutter_bloc.dart' show ReadContext;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:interfaces/repositories.dart';
 import 'package:mocktail/mocktail.dart';
@@ -32,6 +33,8 @@ const _notGoing =
 const _changed =
     'This date changed meanwhile, so nothing was saved. Look at it again '
     'before you try again.';
+const _undoRefused = "You can't undo check-ins on this date.";
+const _otherRefused = "You can't check other people in to this date.";
 const _gone = "This date isn't on the event any more.";
 
 /// The date's start: 10 November 2026 at 19:00 on the device.
@@ -627,8 +630,50 @@ void main() {
       await tap(tester, find.byKey(EventDateScreen.undoConfirmKey));
 
       expect(server.writes, isEmpty);
-      expect(inOutcome(_changed), findsOneWidget);
+      expect(inOutcome(_undoRefused), findsOneWidget);
     });
+
+    for (final (change, status, undo, other) in [
+      ('a lost role', EventStatus.scheduled, _undoRefused, _otherRefused),
+      (
+        'a lost role and a cancelled event',
+        EventStatus.cancelled,
+        _changed,
+        _changed,
+      ),
+    ]) {
+      testWidgets('an undo dropped for $change says so (#722)', (tester) async {
+        holding(_live());
+        server.listing([checkInRow('b', name: 'Bea')]);
+        await open(tester);
+
+        await tap(tester, find.byKey(EventDateScreen.undoKey('b')));
+        role = EventRole.guest;
+        store(
+          seen(held.copyWith(event: held.event.copyWith(status: status))),
+        );
+        await tap(tester, find.byKey(EventDateScreen.undoConfirmKey));
+
+        expect(server.writes, isEmpty);
+        expect(inOutcome(undo), findsOneWidget);
+      });
+
+      testWidgets("someone else's check-in dropped for $change says so "
+          '(#722)', (tester) async {
+        holding(_live(), attendees: [_person('b', name: 'Bea')]);
+        await open(tester);
+
+        await tap(tester, find.byKey(EventDateScreen.checkInSomeoneKey));
+        role = EventRole.guest;
+        store(
+          seen(held.copyWith(event: held.event.copyWith(status: status))),
+        );
+        await tap(tester, find.byKey(EventDateScreen.personKey('b')));
+
+        expect(server.writes, isEmpty);
+        expect(inOutcome(other), findsOneWidget);
+      });
+    }
   });
 
   group('the viewer', () {
@@ -1735,6 +1780,41 @@ void main() {
       });
     },
   );
+
+  for (final (name, drop) in <(String, void Function(BuildContext))>[
+    (
+      'a date write',
+      (context) => context.read<EventActionsBloc>().add(
+        const EventWriteDropped(EventAction.endLiveDate),
+      ),
+    ),
+    (
+      'a check-in',
+      (context) => context.read<EventCheckInsBloc>().add(
+        const CheckInDropped(CheckInWrite.checkIn, name: 'Bea'),
+      ),
+    ),
+  ]) {
+    testWidgets('$name: the same outcome again is a new banner, and Dismiss '
+        'keeps its focus (#723)', (tester) async {
+      holding(_live());
+      await open(tester);
+      final context = tester.element(find.text('Finals'));
+      final outcome = find.byKey(EventDateScreen.outcomeKey);
+
+      drop(context);
+      await tester.pumpAndSettle();
+      focusOn(tester, find.byKey(EventDateScreen.dismissKey));
+      await tester.pump();
+      final before = tester.state(outcome);
+
+      drop(context);
+      await tester.pumpAndSettle();
+
+      expect(tester.state(outcome), isNot(same(before)));
+      expect(dismissFocused(tester), isTrue);
+    });
+  }
 
   group('the outcome words', () {
     Future<String> say(WidgetTester tester, CheckInOutcome outcome) async {

@@ -113,7 +113,8 @@ final class CheckInOutcome extends Equatable {
   /// Whether the page dropped the write without sending it.
   final bool dropped;
 
-  /// Why a [dropped] write was, where there are words for it.
+  /// Why a [dropped] write was, where there are words for it: the date ended,
+  /// or the viewer may no longer make it (#722).
   final EventDropReason? dropReason;
 
   /// Whether the event should be read again. Every write that went out asks

@@ -265,6 +265,7 @@ class EventInvitesBloc extends Bloc<EventInvitesEvent, EventInvitesState> {
     Emitter<EventInvitesState> emit,
   ) {
     if (_sending) return;
+    _clearOutcome(emit);
     _outcome = EventInviteOutcome(
       write: EventInviteWrite.send,
       result: InviteAnswerResult.refused,
@@ -278,6 +279,7 @@ class EventInvitesBloc extends Bloc<EventInvitesEvent, EventInvitesState> {
     EventInviteEndDropped event,
     Emitter<EventInvitesState> emit,
   ) {
+    _clearOutcome(emit);
     _outcome = EventInviteOutcome(
       write: event.write,
       result: InviteAnswerResult.refused,
@@ -410,7 +412,12 @@ class EventInvitesBloc extends Bloc<EventInvitesEvent, EventInvitesState> {
   void _onOutcomeDismissed(
     EventInvitesOutcomeDismissed event,
     Emitter<EventInvitesState> emit,
-  ) {
+  ) => _clearOutcome(emit);
+
+  /// Clears the last outcome, if there is one. A drop does so first, so one
+  /// like the last is a state of its own, which a screen draws, and a screen
+  /// reader hears, as new (#723).
+  void _clearOutcome(Emitter<EventInvitesState> emit) {
     if (_outcome == null) return;
     _outcome = null;
     _emit(emit);

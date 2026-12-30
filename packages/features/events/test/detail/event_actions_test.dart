@@ -442,6 +442,17 @@ void main() {
     });
   });
 
+  test("householdRoleGrants is a household owner or admin's row, and a date's "
+      "rules with the event's (#1256)", () {
+    for (final action in EventAction.values) {
+      expect(
+        householdRoleGrants(action),
+        household.contains(action) || action == EventAction.editDateRules,
+        reason: '$action',
+      );
+    }
+  });
+
   group('a local-only event', () {
     final local = item(
       'e-local',

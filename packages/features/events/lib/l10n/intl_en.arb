@@ -387,7 +387,7 @@
   },
   "eventsRsvpRefused": "You can't answer for this event any more.",
   "@eventsRsvpRefused": {
-    "description": "Banner on an event's screen when the server refused the user's answer to the invitation: they are no longer allowed to answer, for example because their role on the event changed on another device. The screen reads the event again."
+    "description": "Banner on an event's screen when the server refused the user's answer to the invitation: they are no longer allowed to answer, for example because their role on the event changed on another device. The screen reads the event again. It also shows, with no read, when the screen didn't send the answer at all because their role no longer lets them give one."
   },
   "eventsRsvpChanged": "This event changed before your answer went through. Check it below before trying again.",
   "@eventsRsvpChanged": {
@@ -497,7 +497,7 @@
   },
   "eventsAttendeeRemoveRefused": "You can't remove {name} from this event.",
   "@eventsAttendeeRemoveRefused": {
-    "description": "Banner on an event's screen when the server refused to remove the person: the user is no longer allowed to, for example because their own role on the event changed on another device. The screen reads the event again. A warning, not an error.",
+    "description": "Banner on an event's screen when the server refused to remove the person: the user is no longer allowed to, for example because their own role on the event changed on another device. The screen reads the event again. It also shows, with no read, when the screen didn't send the removal at all because a sync took that role while its dialog was open. A warning, not an error.",
     "placeholders": {
       "name": {
         "type": "String",
@@ -527,7 +527,7 @@
   },
   "eventsAttendeeAnswerRefused": "You can't change {name}'s answer.",
   "@eventsAttendeeAnswerRefused": {
-    "description": "Banner on an event's screen when the server refused the answer the user set for another person: the user is no longer allowed to, for example because their own role on the event changed on another device. The screen reads the event again. A warning, not an error.",
+    "description": "Banner on an event's screen when the server refused the answer the user set for another person: the user is no longer allowed to, for example because their own role on the event changed on another device. The screen reads the event again. It also shows, with no read, when the screen didn't send the answer at all because a sync took that role while its dialog was open. A warning, not an error.",
     "placeholders": {
       "name": {
         "type": "String",
@@ -537,7 +537,7 @@
   },
   "eventsAttendeeRosterChanged": "The roster changed before that went through. Check it below before trying again.",
   "@eventsAttendeeRosterChanged": {
-    "description": "Banner on an event's screen when removing a person, or setting their answer, wasn't sent or was turned down because the event or its people had changed since the screen showed them: for example, the person was removed, the event was cancelled, or the user's own role changed, on another device while a dialog was open. 'The roster' is the event's who's-coming list. The screen may be reading the event again as it shows, so the copy must not say the list below is up to date. A warning, not an error."
+    "description": "Banner on an event's screen when removing a person, or setting their answer, wasn't sent or was turned down because the event or its people had changed since the screen showed them: for example, the person was removed, or the event was cancelled, on another device while a dialog was open. Where only the user's own role changed, eventsAttendeeRemoveRefused or eventsAttendeeAnswerRefused shows instead. 'The roster' is the event's who's-coming list. The screen may be reading the event again as it shows, so the copy must not say the list below is up to date. A warning, not an error."
   },
   "eventsAttendeeWriteFailed": "Couldn't reach the server. Check the roster below before trying again.",
   "@eventsAttendeeWriteFailed": {
@@ -3130,11 +3130,11 @@
   },
   "eventsStatusWriteRefused": "You can't change this event's status any more.",
   "@eventsStatusWriteRefused": {
-    "description": "Banner on an event's screen when the server refused to cancel, reopen, archive or unarchive the event: the user is no longer allowed to, for example because their role on it changed on another device. The screen reads the event again."
+    "description": "Banner on an event's screen when the server refused to cancel, reopen, archive or unarchive the event: the user is no longer allowed to, for example because their role on it changed on another device. The screen reads the event again. It also shows, with no read, when the screen didn't send the change at all because a sync took that role while its dialog was open."
   },
   "eventsStatusWriteChanged": "This event changed before that went through. Check it below before trying again.",
   "@eventsStatusWriteChanged": {
-    "description": "Banner on an event's screen when cancelling, reopening, archiving or unarchiving the event was turned down because its status had changed since the screen showed it: for example, it was archived or cancelled from another device. It shows as the screen starts reading the event again, and stays if that read fails, so the copy must not say the event below is up to date: the refresh banner says whether the read went through. It also shows, with no read, when the screen didn't send the change at all: by the time its dialog closed the event no longer offered it, because a sync changed the event or the user's role on it, or the event ended. A warning, not an error."
+    "description": "Banner on an event's screen when cancelling, reopening, archiving or unarchiving the event was turned down because its status had changed since the screen showed it: for example, it was archived or cancelled from another device. It shows as the screen starts reading the event again, and stays if that read fails, so the copy must not say the event below is up to date: the refresh banner says whether the read went through. It also shows, with no read, when the screen didn't send the change at all: by the time its dialog closed the event no longer offered it to anyone, because a sync changed the event, or the event ended. Where only the user's role changed, eventsStatusWriteRefused shows instead. A warning, not an error."
   },
   "eventsStatusWriteFailed": "An error occurred, and the event's status may not have changed. You may need to try again.",
   "@eventsStatusWriteFailed": {
@@ -3154,7 +3154,7 @@
   },
   "eventsDateChanged": "This date changed meanwhile. Check it below before trying again.",
   "@eventsDateChanged": {
-    "description": "Banner on an event's screen when a change to one of its dates was turned down because the date had changed since the screen showed it: someone else changed, confirmed or cancelled it, or an earlier attempt from this device went through. It shows as the screen starts reading the event again, and stays if that read fails, so the copy must not say the date below is up to date: the refresh banner says whether the read went through. It also shows, with no read, when the screen didn't send the change at all: by the time its dialog closed the date no longer offered it, because a sync changed the date, cancelled the event or changed the user's role on it, a proposed date passed, or a date's time to be opened did. A date that ended meanwhile says eventsDateAlreadyEnded instead. A warning, not an error."
+    "description": "Banner on an event's screen when a change to one of its dates was turned down because the date had changed since the screen showed it: someone else changed, confirmed or cancelled it, or an earlier attempt from this device went through. It shows as the screen starts reading the event again, and stays if that read fails, so the copy must not say the date below is up to date: the refresh banner says whether the read went through. It also shows, with no read, when the screen didn't send the change at all: by the time its dialog closed the date no longer offered it, because a sync changed the date or cancelled the event, a proposed date passed, or a date's time to be opened did. A date that ended meanwhile says eventsDateAlreadyEnded instead, and a user whose role no longer allows the change is told eventsDateRefused. A warning, not an error."
   },
   "eventsDateCancelledRemoveUnconfirmed": "The date was cancelled. If it's still below, you can remove it now.",
   "@eventsDateCancelledRemoveUnconfirmed": {
@@ -3510,7 +3510,7 @@
   },
   "eventsDateRefused": "You can't change this date.",
   "@eventsDateRefused": {
-    "description": "Banner on an event's screen when the server refused a change to one of its dates: the user is not allowed to make it, for example because their role on the event changed on another device."
+    "description": "Banner on an event's screen when the server refused a change to one of its dates: the user is not allowed to make it, for example because their role on the event changed on another device. It also shows, on the event's screen and on the date's own page, when the screen didn't send the change at all because a sync took that role while its dialog was open."
   },
   "eventsDateFailed": "An error occurred while saving this change. You may need to try again.",
   "@eventsDateFailed": {
@@ -4919,15 +4919,15 @@
   },
   "eventsCheckInRefusedOther": "You can't check other people in to this date.",
   "@eventsCheckInRefusedOther": {
-    "description": "Banner on a date's page when the server doesn't let the user check someone else in, as after their role on the event changed."
+    "description": "Banner on a date's page when the server doesn't let the user check someone else in, as after their role on the event changed. It also shows when the page didn't send the check-in at all because their role changed while they were choosing whom to check in."
   },
   "eventsCheckInUndoRefused": "You can't undo check-ins on this date.",
   "@eventsCheckInUndoRefused": {
-    "description": "Banner on a date's page when the server doesn't let the user undo a check-in, as after their role on the event changed."
+    "description": "Banner on a date's page when the server doesn't let the user undo a check-in, as after their role on the event changed. It also shows when the page didn't send the undo at all because their role changed while its dialog was open."
   },
   "eventsCheckInChanged": "This date changed meanwhile, so nothing was saved. Look at it again before you try again.",
   "@eventsCheckInChanged": {
-    "description": "Banner on a date's page when a check-in, or an undo of one, was refused or not sent because the date, the event or the user's role changed."
+    "description": "Banner on a date's page when a check-in, or an undo of one, was refused or not sent because the date or the event changed. Where only the user's role did, eventsCheckInRefusedOther or eventsCheckInUndoRefused shows instead."
   },
   "eventsCheckInMissing": "That didn't go through: the date, the event or the person may be gone.",
   "@eventsCheckInMissing": {

@@ -286,8 +286,8 @@ final class EventAttendeeAnswerRequested extends EventActionsEvent {
 /// banner says the event changed, as a 400 for it would, so a screen reader
 /// hears why nothing happened. [statusWrite] says which, for the four that
 /// change the event's own status, and [attendeeWrite] and [attendeeName] for
-/// a roster write (#510). A date write may carry the [reason], which the
-/// banner then says instead (#1302).
+/// a roster write (#510). Any of them may carry the [reason], which the
+/// banner then says instead (#1302, #722).
 final class EventWriteDropped extends EventActionsEvent {
   /// Drops a date write.
   const EventWriteDropped(this.action, {this.reason})
@@ -296,20 +296,21 @@ final class EventWriteDropped extends EventActionsEvent {
       attendeeName = null;
 
   /// Drops [write], under the action whose grant it needs.
-  EventWriteDropped.status(EventStatusWrite write)
+  EventWriteDropped.status(EventStatusWrite write, {this.reason})
     : action = write.action,
       statusWrite = write,
       attendeeWrite = null,
-      attendeeName = null,
-      reason = null;
+      attendeeName = null;
 
   /// Drops a roster [write] for the person named [name], if they have one.
-  const EventWriteDropped.attendee(EventAttendeeWrite write, {String? name})
-    : action = EventAction.manageAttendees,
-      statusWrite = null,
-      attendeeWrite = write,
-      attendeeName = name,
-      reason = null;
+  const EventWriteDropped.attendee(
+    EventAttendeeWrite write, {
+    String? name,
+    this.reason,
+  }) : action = EventAction.manageAttendees,
+       statusWrite = null,
+       attendeeWrite = write,
+       attendeeName = name;
 
   final EventAction action;
   final EventStatusWrite? statusWrite;

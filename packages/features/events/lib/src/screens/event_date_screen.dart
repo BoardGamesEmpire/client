@@ -1001,47 +1001,54 @@ class _EventDateViewState extends State<_EventDateView>
     );
   }
 
-  /// How the last write went, until dismissed or replaced.
+  /// How the last write went, until dismissed or replaced. Keyed by its
+  /// outcome, so one that says what the last said is a new banner, and is
+  /// heard as it lands (#723).
   Widget _outcome(
     BuildContext context,
     EventActionsState actions,
     EventCheckInsState checkIns,
     DateTime now,
   ) {
-    final (result, message) = switch (_said) {
+    final (outcome, result, message) = switch (_said) {
       _Said.date => switch (actions.outcome) {
         final outcome? => (
+          outcome,
           outcome.result,
           dateOutcomeMessage(context, outcome, now: now),
         ),
-        null => (null, ''),
+        null => (null, null, ''),
       },
       _Said.checkIn => switch (checkIns.outcome) {
         final outcome? => (
+          outcome,
           outcome.result,
           checkInOutcomeMessage(context, outcome, now: now),
         ),
-        null => (null, ''),
+        null => (null, null, ''),
       },
     };
     if (result == null) return const SizedBox.shrink();
 
-    return BgeInlineBanner(
-      key: EventDateScreen.outcomeKey,
-      tone: switch (result) {
-        EventActionResult.done => BgeBannerTone.success,
-        EventActionResult.failed => BgeBannerTone.error,
-        EventActionResult.gone ||
-        EventActionResult.refused ||
-        EventActionResult.changed ||
-        EventActionResult.partlyDone => BgeBannerTone.warning,
-      },
-      message: message,
-      action: TextButton(
-        key: EventDateScreen.dismissKey,
-        focusNode: dismissFocus,
-        onPressed: _dismiss,
-        child: Text(EventsLocalizations.of(context).eventsActionDismiss),
+    return KeyedSubtree(
+      key: ObjectKey(outcome),
+      child: BgeInlineBanner(
+        key: EventDateScreen.outcomeKey,
+        tone: switch (result) {
+          EventActionResult.done => BgeBannerTone.success,
+          EventActionResult.failed => BgeBannerTone.error,
+          EventActionResult.gone ||
+          EventActionResult.refused ||
+          EventActionResult.changed ||
+          EventActionResult.partlyDone => BgeBannerTone.warning,
+        },
+        message: message,
+        action: TextButton(
+          key: EventDateScreen.dismissKey,
+          focusNode: dismissFocus,
+          onPressed: _dismiss,
+          child: Text(EventsLocalizations.of(context).eventsActionDismiss),
+        ),
       ),
     );
   }
@@ -1157,8 +1164,9 @@ class _EventDateViewState extends State<_EventDateView>
 
   /// Sends [request] where [offered] still says the date takes it, and
   /// otherwise says it wasn't sent: `checkDateWrite`'s equal for a check-in,
-  /// in its order, so a role lost or an event cancelled is never told as a
-  /// date that ended.
+  /// in its order. An event cancelled or archived says only that it changed.
+  /// A role lost, which everybody's check-in but the viewer's own needs, says
+  /// so in the refusal's words (#722), though the date ended too.
   ///
   /// A pop-up can have stood open past the date's end, and a sync can have
   /// changed the event under it. It waits for no read, as a date write does:
@@ -1179,17 +1187,20 @@ class _EventDateViewState extends State<_EventDateView>
     if (state is! EventDetailReady) return;
     final date = _dateOf(state, widget.occurrenceId);
     final now = widget.now();
-    if (!takesDateWrites(state.detail.snapshot.event) ||
-        (date != null && !offered(state, date, now))) {
+    final takesWrites = takesDateWrites(state.detail.snapshot.event);
+    if (!takesWrites || (date != null && !offered(state, date, now))) {
       final roleHolds =
-          takesDateWrites(state.detail.snapshot.event) &&
-          (request == const CheckInRequested() ||
-              runsCheckIn(state.detail.attendance?.role));
+          request == const CheckInRequested() ||
+          runsCheckIn(state.detail.attendance?.role);
       _checkIns.add(
         CheckInDropped(
           write,
           name: name,
-          reason: date == null || !roleHolds ? null : dropReasonOf(date, now),
+          reason: date == null || !takesWrites
+              ? null
+              : roleHolds
+              ? dropReasonOf(date, now)
+              : EventDropReason.notAllowed,
         ),
       );
       return;

@@ -25,6 +25,7 @@ import 'package:ui_tokens/ui_tokens.dart';
 import '../support/event_list_items.dart';
 import '../support/fake_event_invite_server.dart';
 import '../support/fake_event_remote.dart';
+import '../support/fake_household_role.dart';
 import '../support/held_through_read.dart';
 import '../support/holding_cache.dart';
 
@@ -277,6 +278,7 @@ void main() {
     EventRemoteDataSource? remote,
     Stream<List<Household>>? households,
     Future<HouseholdRole?> Function(String householdId)? householdRole,
+    Future<void> Function()? refreshHouseholds,
     void Function(BuildContext context)? onBack,
     void Function(BuildContext context)? onWhoAnswered,
     FakeEventInviteServer? invites,
@@ -339,6 +341,7 @@ void main() {
       remote: remote,
       households: households,
       householdRole: householdRole,
+      refreshHouseholds: refreshHouseholds,
       onBack: onBack,
       onWhoAnswered: onWhoAnswered,
       inviteRemote: invites,
@@ -371,6 +374,7 @@ void main() {
     EventRemoteDataSource? remote,
     Stream<List<Household>>? households,
     Future<HouseholdRole?> Function(String householdId)? householdRole,
+    Future<void> Function()? refreshHouseholds,
     void Function(BuildContext context)? onBack,
     void Function(BuildContext context)? onWhoAnswered,
     Future<void> Function(BuildContext context)? onEdit,
@@ -387,6 +391,7 @@ void main() {
         remote: remote,
         households: households,
         householdRole: householdRole,
+        refreshHouseholds: refreshHouseholds,
         onBack: onBack,
         onWhoAnswered: onWhoAnswered,
         onEdit: onEdit,
@@ -3509,6 +3514,35 @@ void main() {
       expect(find.byKey(EventDetailScreen.deleteKey), findsNothing);
     });
 
+    testWidgets('a refused delete, which no household role grants, refreshes '
+        'nothing (#1256)', (tester) async {
+      final household = FakeHouseholdRole();
+      addTearDown(household.close);
+      final remote = answering(
+        deleted: (_) =>
+            throw const EventWriteRefusedException('no', statusCode: 403),
+      );
+      await show(
+        tester,
+        _detail(
+          event: _event(householdId: 'h-1'),
+          attendance: _attending(EventRole.host),
+        ),
+        remote: remote,
+        households: household.households,
+        householdRole: household.roleIn,
+        refreshHouseholds: household.refresh,
+        onBack: back,
+      );
+      await settle(tester);
+      await openDialog(tester);
+      await confirm(tester);
+
+      expect(remote.deleteRequests, ['e-1']);
+      expect(backs, 0);
+      expect(household.refreshes, 0);
+    });
+
     testWidgets('no remote, no menu', (tester) async {
       // The delete goes straight to the server, never through the queue.
       await show(tester, hosted(), onBack: back);
@@ -4423,6 +4457,7 @@ void main() {
       EventDetail detail, {
       EventRemoteDataSource? remote,
       Future<HouseholdRole?> Function(String householdId)? householdRole,
+      FakeHouseholdRole? household,
       TextScaler textScaler = TextScaler.noScaling,
       ValueListenable<bool>? offline,
     }) async {
@@ -4431,7 +4466,9 @@ void main() {
         tester,
         detail,
         remote: remote ?? answering(),
-        householdRole: householdRole,
+        households: household?.households,
+        householdRole: householdRole ?? household?.roleIn,
+        refreshHouseholds: household?.refresh,
         onBack: back,
         textScaler: textScaler,
         offline: offline,
@@ -5129,7 +5166,7 @@ void main() {
     });
 
     testWidgets('a reopen whose role a sync took while its dialog was open '
-        'sends nothing, and says the event changed', (tester) async {
+        'sends nothing, and says the viewer may not (#722)', (tester) async {
       final remote = answering();
       await showStatus(tester, viewed(EventStatus.cancelled), remote: remote);
       await choose(tester, EventDetailScreen.reopenKey);
@@ -5140,7 +5177,89 @@ void main() {
       await animate(tester);
 
       expect(remote.statusRequests, isEmpty);
-      expect(inOutcome(_statusChangedCopy), findsOneWidget);
+      expect(inOutcome(_statusRefusedCopy), findsOneWidget);
+      expect(toneOf(tester), BgeBannerTone.warning);
+      // Nothing reached the server, so nothing is read again.
+      expect(remote.detailRequests, ['e-1']);
+    });
+
+    for (final (name, status, copy) in [
+      ('a lost role', EventStatus.scheduled, _statusRefusedCopy),
+      (
+        'a lost role and a cancelled event',
+        EventStatus.cancelled,
+        _statusChangedCopy,
+      ),
+    ]) {
+      testWidgets('a cancel dropped for $name says so (#722)', (tester) async {
+        final remote = answering();
+        await showStatus(tester, viewed(EventStatus.scheduled), remote: remote);
+        await choose(tester, EventDetailScreen.cancelKey);
+
+        cache.add(viewed(status, role: EventRole.guest));
+        await settle(tester);
+        await tester.tap(find.byKey(EventDetailScreen.cancelConfirmKey));
+        await animate(tester);
+
+        expect(remote.statusRequests, isEmpty);
+        expect(inOutcome(copy), findsOneWidget);
+        expect(toneOf(tester), BgeBannerTone.warning);
+      });
+    }
+
+    /// A cancel of household `h-1`'s event, by its [household] admin who
+    /// doesn't attend, up to its dialog.
+    Future<void> askCancel(
+      WidgetTester tester,
+      FakeHouseholdRole household,
+      FakeEventRemote remote,
+    ) async {
+      addTearDown(household.close);
+      await showStatus(
+        tester,
+        viewed(EventStatus.scheduled, role: null, householdId: 'h-1'),
+        remote: remote,
+        household: household,
+      );
+      await choose(tester, EventDetailScreen.cancelKey);
+    }
+
+    testWidgets('a refused cancel brings the new role too (#1256)', (
+      tester,
+    ) async {
+      final household = FakeHouseholdRole();
+      final remote = answering(
+        written: (_) =>
+            throw const EventWriteRefusedException('no', statusCode: 403),
+      );
+      await askCancel(tester, household, remote);
+      await tester.tap(find.byKey(EventDetailScreen.cancelConfirmKey));
+      await animate(tester);
+      await animate(tester);
+
+      expect(remote.statusRequests, hasLength(1));
+      expect(household.refreshes, 1);
+      // The menu held Edit and Cancel, and nothing else.
+      expect(find.byKey(EventDetailScreen.moreActionsKey), findsNothing);
+      expect(inOutcome(_statusRefusedCopy), findsOneWidget);
+    });
+
+    testWidgets('a cancel dropped for a lost role refreshes nothing (#1256)', (
+      tester,
+    ) async {
+      final household = FakeHouseholdRole();
+      final remote = answering();
+      await askCancel(tester, household, remote);
+      // A sync brings the household as a member's while the dialog is open.
+      await household.refresh();
+      await settle(tester);
+      household.refreshes = 0;
+      await tester.tap(find.byKey(EventDetailScreen.cancelConfirmKey));
+      await animate(tester);
+
+      expect(remote.statusRequests, isEmpty);
+      expect(inOutcome(_statusRefusedCopy), findsOneWidget);
+      expect(household.refreshes, 0);
     });
 
     group('each end has its copy and tone', () {
@@ -5209,6 +5328,41 @@ void main() {
         });
       }
     });
+  });
+
+  testWidgets('the same outcome again is a new banner, and Dismiss keeps '
+      'its focus (#723)', (tester) async {
+    final detail = _detail(
+      occurrences: [_ahead()],
+      attendance: _attending(EventRole.host),
+    );
+    await show(
+      tester,
+      detail,
+      remote: FakeEventRemote.detail((_) => detail.snapshot),
+      onBack: (_) {},
+    );
+    void drop() => BlocProvider.of<EventActionsBloc>(
+      tester.element(find.byKey(EventDetailScreen.datesKey)),
+    ).add(const EventWriteDropped(EventAction.confirmDate));
+
+    drop();
+    await animate(tester);
+    final dismiss = find.descendant(
+      of: outcome(),
+      matching: find.byType(TextButton, skipOffstage: false),
+      skipOffstage: false,
+    );
+    focusOfControl(tester, dismiss).requestFocus();
+    await tester.pump();
+    final before = tester.state(outcome());
+
+    drop();
+    await animate(tester);
+
+    expect(inOutcome(_dateChangedCopy), findsOneWidget);
+    expect(tester.state(outcome()), isNot(same(before)));
+    expect(focusOfControl(tester, dismiss).hasPrimaryFocus, isTrue);
   });
 
   group('edit (#500)', () {
@@ -6572,7 +6726,40 @@ void main() {
         await submit(tester);
 
         expect(remote.dateRequests, isEmpty);
-        expect(inOutcome(_dateChangedCopy), findsOneWidget);
+        expect(inOutcome(_dateRefusedCopy), findsOneWidget);
+        expect(toneOf(tester), BgeBannerTone.warning);
+      });
+    }
+
+    for (final (name, status, copy) in [
+      ('a lost role', EventStatus.scheduled, _dateRefusedCopy),
+      (
+        'a lost role and a cancelled event',
+        EventStatus.cancelled,
+        _dateChangedCopy,
+      ),
+    ]) {
+      testWidgets('a confirm dropped for $name says so (#722)', (tester) async {
+        final remote = answering();
+        await show(tester, hosted([date('o-1')]), remote: remote, onBack: back);
+        await choose(tester, 'o-1', EventAction.confirmDate);
+
+        cache.add(
+          _detail(
+            event: _event(
+              schedulingMode: EventSchedulingMode.poll,
+              status: status,
+            ),
+            occurrences: [date('o-1')],
+            attendance: _attending(EventRole.guest),
+          ),
+        );
+        await settle(tester);
+        await submit(tester);
+
+        expect(remote.dateRequests, isEmpty);
+        expect(inOutcome(copy), findsOneWidget);
+        expect(toneOf(tester), BgeBannerTone.warning);
       });
     }
 
@@ -6661,9 +6848,6 @@ void main() {
     /// Each changes something under the End dialog besides ending the date,
     /// which the date's end then isn't the reason for.
     final endedAndChanged = <String, EventDetail Function()>{
-      'the viewer lost the role': () => hosted([
-        endedAt(tonight(), now),
-      ], role: EventRole.guest),
       'the date was cancelled': () => hosted([
         endedAt(tonight(), now).copyWith(status: OccurrenceStatus.cancelled),
       ]),
@@ -6677,6 +6861,25 @@ void main() {
           attendance: _attending(EventRole.host),
         ),
     };
+    testWidgets('an End dropped because the viewer lost the role says so, '
+        'though the date ended too (#722)', (tester) async {
+      final remote = answering();
+      await show(
+        tester,
+        hosted([liveUntil(tonight(), now.add(const Duration(hours: 3)))]),
+        remote: remote,
+        onBack: back,
+      );
+      await choose(tester, 'o-1', EventAction.endLiveDate);
+
+      cache.add(hosted([endedAt(tonight(), now)], role: EventRole.guest));
+      await settle(tester);
+      await submit(tester);
+
+      expect(remote.dateRequests, isEmpty);
+      expect(inOutcome(_dateRefusedCopy), findsOneWidget);
+    });
+
     for (final MapEntry(key: change, value: changed)
         in endedAndChanged.entries) {
       testWidgets('an End dropped because $change says the date changed '
@@ -7735,6 +7938,63 @@ void main() {
       expect(remote.detailRequests, ['e-1']);
     });
 
+    testWidgets('the same outcome again is a new banner, and Dismiss keeps '
+        'its focus (#723)', (tester) async {
+      final remote = serving(
+        voted: (_) =>
+            throw const EventWriteRefusedException('no', statusCode: 403),
+      );
+      await show(tester, poll([date('o-1')]), remote: remote, onBack: back);
+      await tapAnswer(tester, 'o-1', available);
+      await animate(tester);
+      final dismiss = find.descendant(
+        of: pollOutcome(),
+        matching: find.byType(TextButton, skipOffstage: false),
+        skipOffstage: false,
+      );
+      focusOfControl(tester, dismiss).requestFocus();
+      await tester.pump();
+      final before = tester.state(pollOutcome());
+
+      await tapAnswer(tester, 'o-1', available);
+      await animate(tester);
+
+      expect(inPollOutcome(_pollRefusedCopy), findsOneWidget);
+      expect(tester.state(pollOutcome()), isNot(same(before)));
+      expect(focusOfControl(tester, dismiss).hasPrimaryFocus, isTrue);
+    });
+
+    testWidgets("a vote's banner keeps the focus on its Dismiss as the "
+        "actions' above it goes (#723)", (tester) async {
+      final remote = serving(
+        voted: (_) =>
+            throw const EventWriteRefusedException('no', statusCode: 403),
+      );
+      await show(tester, poll([date('o-1')]), remote: remote, onBack: back);
+      final actions = BlocProvider.of<EventActionsBloc>(
+        tester.element(find.byKey(EventDetailScreen.datesKey)),
+      )..add(const EventWriteDropped(EventAction.confirmDate));
+      await animate(tester);
+      await tapAnswer(tester, 'o-1', available);
+      await animate(tester);
+      expect(outcome(), findsOneWidget);
+      final dismiss = find.descendant(
+        of: pollOutcome(),
+        matching: find.byType(TextButton, skipOffstage: false),
+        skipOffstage: false,
+      );
+      focusOfControl(tester, dismiss).requestFocus();
+      await tester.pump();
+      final before = tester.state(pollOutcome());
+
+      actions.add(const EventActionOutcomeDismissed());
+      await animate(tester);
+
+      expect(outcome(), findsNothing);
+      expect(tester.state(pollOutcome()), same(before));
+      expect(focusOfControl(tester, dismiss).hasPrimaryFocus, isTrue);
+    });
+
     group('each vote end has its copy and tone', () {
       final ends = [
         (
@@ -8759,6 +9019,7 @@ void main() {
       EventDetail detail,
       FakeEventRemote remote, {
       Future<HouseholdRole?> Function(String householdId)? householdRole,
+      FakeHouseholdRole? household,
       TextScaler textScaler = TextScaler.noScaling,
       ValueListenable<bool>? offline,
     }) async {
@@ -8767,7 +9028,9 @@ void main() {
         tester,
         detail,
         remote: remote,
-        householdRole: householdRole,
+        households: household?.households,
+        householdRole: householdRole ?? household?.roleIn,
+        refreshHouseholds: household?.refresh,
         onBack: (_) {},
         textScaler: textScaler,
         offline: offline,
@@ -9163,13 +9426,19 @@ void main() {
     testWidgets('a note dialog closed after the viewer left the roster, or '
         "their answer or role became one this client doesn't know, drops "
         'the write', (tester) async {
-      for (final (name, synced) in [
-        ('left the roster', viewed(null)),
+      for (final (name, synced, copy) in [
+        ('left the roster', viewed(null), _rsvpChangedCopy),
         (
           'an unknown answer',
           viewed(me(status: EventParticipationStatus.unknown)),
+          _rsvpChangedCopy,
         ),
-        ('an unknown role', viewed(me(role: EventRole.unknown))),
+        // The row is there, and only its role keeps the answer from them.
+        (
+          'an unknown role',
+          viewed(me(role: EventRole.unknown, status: going)),
+          _rsvpRefusedCopy,
+        ),
       ]) {
         final remote = answering();
         await showRsvp(tester, viewed(me(status: going)), remote);
@@ -9182,7 +9451,7 @@ void main() {
 
         expect(find.byType(AlertDialog), findsNothing, reason: name);
         expect(remote.rsvps, isEmpty, reason: name);
-        expect(inOutcome(_rsvpChangedCopy), findsOneWidget, reason: name);
+        expect(inOutcome(copy), findsOneWidget, reason: name);
         await leave(tester);
       }
     });
@@ -9204,6 +9473,31 @@ void main() {
       expect(toneOf(tester), BgeBannerTone.warning);
       expect(remote.detailRequests, hasLength(reads + 1));
       verifyNever(() => repository.cacheAttendee(any()));
+    });
+
+    testWidgets('a refused answer, which no household role grants, refreshes '
+        'nothing (#1256)', (tester) async {
+      final household = FakeHouseholdRole();
+      addTearDown(household.close);
+      final remote = answering(
+        answered: (_) =>
+            throw const EventWriteRefusedException('no', statusCode: 403),
+      );
+      await showRsvp(
+        tester,
+        viewed(me(), householdId: 'h-1'),
+        remote,
+        household: household,
+      );
+      final reads = remote.detailRequests.length;
+
+      await press(tester, chip(going));
+
+      expect(remote.rsvps, hasLength(1));
+      expect(inOutcome(_rsvpRefusedCopy), findsOneWidget);
+      // Their role on the event is in the event's own read.
+      expect(remote.detailRequests, hasLength(reads + 1));
+      expect(household.refreshes, 0);
     });
 
     group('each other end has its copy and tone', () {
@@ -9692,8 +9986,9 @@ void main() {
       EventRole role = EventRole.host,
       EventStatus status = EventStatus.scheduled,
       List<EventAttendee>? others,
+      String? householdId,
     }) => _detail(
-      event: _event(status: status),
+      event: _event(status: status, householdId: householdId),
       occurrences: [_ahead()],
       attendees: [
         me(role),
@@ -9729,6 +10024,7 @@ void main() {
       WidgetTester tester,
       EventDetail detail,
       FakeEventRemote remote, {
+      FakeHouseholdRole? household,
       TextScaler? textScaler,
     }) async {
       cached = detail;
@@ -9736,6 +10032,9 @@ void main() {
         tester,
         detail,
         remote: remote,
+        households: household?.households,
+        householdRole: household?.roleIn,
+        refreshHouseholds: household?.refresh,
         onBack: (_) {},
         textScaler: textScaler,
       );
@@ -9801,6 +10100,30 @@ void main() {
       endRead(shown);
       await settle(tester);
       expect(focus.hasPrimaryFocus, isTrue);
+    });
+
+    testWidgets("a household admin's refused remove brings the new role too "
+        '(#1256)', (tester) async {
+      final household = FakeHouseholdRole();
+      addTearDown(household.close);
+      final remote = answering(
+        removed: (_) =>
+            throw const EventWriteRefusedException('no', statusCode: 403),
+      );
+      await showRoster(
+        tester,
+        viewed(role: EventRole.participant, householdId: 'h-1'),
+        remote,
+        household: household,
+      );
+      await choose(tester, 'att-2', 'remove');
+      await tester.tap(find.byKey(EventDetailScreen.attendeeRemoveConfirmKey));
+      await animate(tester);
+      await animate(tester);
+
+      expect(remote.removes, hasLength(1));
+      expect(household.refreshes, 1);
+      expect(menuOf('att-2'), findsNothing);
     });
 
     testWidgets('Remove asks, then sends the remove', (tester) async {
@@ -10078,7 +10401,10 @@ void main() {
       await animate(tester);
 
       expect(remote.removes, isEmpty);
-      expect(inOutcome(_rosterChangedCopy), findsOneWidget);
+      expect(
+        inOutcome("You can't remove Cleo from this event."),
+        findsOneWidget,
+      );
       await tester.ensureVisible(menuOf('att-6'));
       await tester.pump();
       await tester.tap(menuOf('att-6'));
@@ -10087,11 +10413,76 @@ void main() {
       expect(itemOf('att-6', 'remove'), findsNothing);
     });
 
+    /// `e-1` as the server serves it to someone it no longer shows the
+    /// roster to: neither their own row nor anybody else's.
+    EventDetail withheld() => _detail(
+      occurrences: [_ahead()],
+      attendees: const [],
+    );
+
+    for (final (write, item, confirm, refused) in [
+      (
+        'a remove',
+        'remove',
+        EventDetailScreen.attendeeRemoveConfirmKey,
+        "You can't remove Ada from this event.",
+      ),
+      (
+        'a Not going',
+        'notGoing',
+        EventDetailScreen.attendeeNotGoingConfirmKey,
+        "You can't change Ada's answer.",
+      ),
+    ]) {
+      for (final (change, synced, copy) in [
+        ('a lost role', viewed(role: EventRole.guest), refused),
+        (
+          'a lost role and a cancelled event',
+          viewed(role: EventRole.guest, status: EventStatus.cancelled),
+          _rosterChangedCopy,
+        ),
+        ('a roster withheld with the role', withheld(), refused),
+        (
+          'someone gone from the roster',
+          viewed(others: [bo]),
+          _rosterChangedCopy,
+        ),
+        (
+          'someone gone from the roster, and a lost role',
+          viewed(role: EventRole.guest, others: [bo]),
+          _rosterChangedCopy,
+        ),
+      ]) {
+        testWidgets('$write dropped for $change says so (#722)', (
+          tester,
+        ) async {
+          final remote = answering();
+          await showRoster(tester, viewed(), remote);
+          await choose(tester, 'att-2', item);
+
+          cached = synced;
+          cache.add(cached);
+          await settle(tester);
+          await tester.tap(find.byKey(confirm));
+          await animate(tester);
+
+          expect(remote.removes, isEmpty);
+          expect(remote.rsvps, isEmpty);
+          expect(inOutcome(copy), findsOneWidget);
+          expect(toneOf(tester), BgeBannerTone.warning);
+        });
+      }
+    }
+
     testWidgets('a Not going dialog closed after the row left, or the viewer '
         'lost the roster, drops the answer', (tester) async {
-      for (final (name, synced) in [
-        ('the row left', viewed(others: [bo])),
-        ('made a participant', viewed(role: EventRole.participant)),
+      for (final (name, synced, copy) in [
+        ('the row left', viewed(others: [bo]), _rosterChangedCopy),
+        (
+          'made a participant',
+          viewed(role: EventRole.participant),
+          "You can't change Ada's answer.",
+        ),
       ]) {
         final remote = answering();
         await showRoster(tester, viewed(), remote);
@@ -10107,7 +10498,7 @@ void main() {
         await animate(tester);
 
         expect(remote.rsvps, isEmpty, reason: name);
-        expect(inOutcome(_rosterChangedCopy), findsOneWidget, reason: name);
+        expect(inOutcome(copy), findsOneWidget, reason: name);
         expect(toneOf(tester), BgeBannerTone.warning, reason: name);
         expect(remote.detailRequests, hasLength(reads), reason: name);
         await leave(tester);

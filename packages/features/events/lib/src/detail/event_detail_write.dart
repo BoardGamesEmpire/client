@@ -1,5 +1,6 @@
 import 'package:events/src/bloc/event_actions_bloc.dart';
 import 'package:events/src/bloc/event_actions_event.dart';
+import 'package:events/src/bloc/event_actions_state.dart';
 import 'package:events/src/bloc/event_detail_bloc.dart';
 import 'package:events/src/bloc/event_detail_state.dart';
 import 'package:events/src/detail/event_actions.dart';
@@ -128,9 +129,16 @@ DetailWriteCheck checkDateWrite(
   // takes a confirm, decline or cancel from an organizer (backend#979). The
   // page already shows either, without the control, and its banner says the
   // write was dropped, or a screen reader would hear nothing happen (#655).
+  // It says a role lost as the server's refusal would (#722), but not where
+  // the event changed too: then nobody could make the write.
   final shown = state.detail.snapshot;
-  if (!takesDateWrites(shown.event) || !state.actions.contains(action)) {
+  if (!takesDateWrites(shown.event)) {
     return DropWrite(EventWriteDropped(action));
+  }
+  if (!state.actions.contains(action)) {
+    return DropWrite(
+      EventWriteDropped(action, reason: EventDropReason.notAllowed),
+    );
   }
 
   // Or the date can have passed while the dialog was open, and the server

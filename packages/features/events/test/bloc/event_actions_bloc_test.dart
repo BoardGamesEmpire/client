@@ -493,6 +493,24 @@ void main() {
     );
 
     blocTest<EventActionsBloc, EventActionsState>(
+      'a drop like the last is a state of its own (#723)',
+      build: () => build(serving((_) {})),
+      act: (bloc) => bloc
+        ..add(const EventWriteDropped(EventAction.confirmDate))
+        ..add(const EventWriteDropped(EventAction.confirmDate)),
+      expect: () {
+        const dropped = EventActionsState(
+          outcome: EventActionOutcome(
+            action: EventAction.confirmDate,
+            result: EventActionResult.changed,
+            dropped: true,
+          ),
+        );
+        return [dropped, const EventActionsState(), dropped];
+      },
+    );
+
+    blocTest<EventActionsBloc, EventActionsState>(
       'a drop for a date that ended carries why (#1302)',
       build: () => build(serving((_) {})),
       act: (bloc) => bloc.add(
@@ -514,11 +532,12 @@ void main() {
     );
 
     blocTest<EventActionsBloc, EventActionsState>(
-      'it replaces the last outcome',
+      'it replaces the last outcome, clearing it first (#723)',
       build: () => build(serving((_) {})),
       seed: () => settled(EventActionResult.refused, error: _refused),
       act: (bloc) => bloc.add(const EventWriteDropped(EventAction.editDate)),
       expect: () => [
+        const EventActionsState(),
         const EventActionsState(
           outcome: EventActionOutcome(
             action: EventAction.editDate,
