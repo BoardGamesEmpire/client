@@ -578,7 +578,7 @@
   "@apiKeyCreateFailedTitle": {
     "description": "Title of the message shown above the 'Create key' button when making the API key failed. The reason follows it."
   },
-  "apiKeyCriticalConfirmTitle": "Give this key Critical permissions?",
+  "apiKeyCriticalConfirmTitle": "Give this key Critical access?",
   "@apiKeyCriticalConfirmTitle": {
     "description": "Title of the dialog that asks before an API key is given a permission of the Critical risk level, the highest."
   },

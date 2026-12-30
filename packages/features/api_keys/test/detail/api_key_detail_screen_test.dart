@@ -66,7 +66,7 @@ void main() {
   const needsConfirmation = ApiKeyCriticalNeedsConfirmationException('no');
   const unreachable =
       "Couldn't reach the server. Check your connection, then try again.";
-  const criticalQuestion = 'Give this key Critical permissions?';
+  const criticalQuestion = 'Give this key Critical access?';
   const saveFailedTitle = "Couldn't save changes to CI deploy";
   const notEditable =
       "Couldn't load the permissions you can give, so this key's permissions "

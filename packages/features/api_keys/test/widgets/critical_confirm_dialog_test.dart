@@ -48,7 +48,7 @@ void main() {
         'server may ask for a sign-in', (tester) async {
       await ask(tester, [users, settings]);
 
-      expect(find.text('Give this key Critical permissions?'), findsOneWidget);
+      expect(find.text('Give this key Critical access?'), findsOneWidget);
       expect(
         find.text(
           'Anyone who gets hold of this key could do serious harm with it. '
@@ -100,7 +100,7 @@ void main() {
     testWidgets('with no permission to name, it still asks', (tester) async {
       await ask(tester, const []);
 
-      expect(find.text('Give this key Critical permissions?'), findsOneWidget);
+      expect(find.text('Give this key Critical access?'), findsOneWidget);
       expect(
         find.text(
           'This key would have a Critical permission. Anyone who gets hold '
