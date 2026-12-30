@@ -262,7 +262,7 @@ class GameImportGroup extends Cubit<GameImportGroupState> {
   /// The game [key]'s view of the batch [batchId], or null where there is no
   /// news of it.
   Future<ImportBatchReading?> _read(ImportGameKey key, String batchId) async {
-    final batch = await _poller.read(batchId);
+    final batch = (await _poller.read(batchId))?.batch;
     if (batch == null) return null;
     var split = _views[batchId];
     if (split == null || !identical(split.batch, batch)) {
