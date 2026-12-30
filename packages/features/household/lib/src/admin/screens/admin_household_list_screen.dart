@@ -417,10 +417,8 @@ class _AdminHouseholdListViewState extends State<_AdminHouseholdListView> {
     final confirmed = await showBgeDialog<bool>(
       context,
       semanticLabel: title,
-      builder: (dialogContext) => AlertDialog(
-        scrollable: true,
-        semanticLabel: title,
-        title: Text(title),
+      builder: (dialogContext) => BgeAlertDialog(
+        title: title,
         content: Text(
           owners.isEmpty
               ? l10n.adminHouseholdRestoreConfirmBodyNoOwners

@@ -370,11 +370,8 @@ class _StuckRow extends StatelessWidget {
     final confirmed = await showBgeDialog<bool>(
       context,
       semanticLabel: title,
-      builder: (dialogContext) => AlertDialog(
-        semanticLabel: title,
-        title: Text(title),
-        // A detail can be long, and 2x text longer.
-        scrollable: true,
+      builder: (dialogContext) => BgeAlertDialog(
+        title: title,
         content: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,

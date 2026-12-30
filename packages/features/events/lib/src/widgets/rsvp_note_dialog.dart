@@ -54,11 +54,8 @@ class _RsvpNoteDialogState extends State<_RsvpNoteDialog> {
 
     return ReactiveForm(
       formGroup: _form,
-      child: AlertDialog(
-        // At 2.0 text the body and a long note can outgrow a phone's height.
-        scrollable: true,
-        semanticLabel: l10n.eventsRsvpNoteTitle,
-        title: Text(l10n.eventsRsvpNoteTitle),
+      child: BgeAlertDialog(
+        title: l10n.eventsRsvpNoteTitle,
         content: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           mainAxisSize: MainAxisSize.min,

@@ -265,6 +265,36 @@ void main() {
       );
     });
 
+    testWidgets(
+      'its question shows its whole body at 320×568 and 2.0 (#1399)',
+      (
+        tester,
+      ) async {
+        const window = Size(320, 568);
+        useViewSize(tester, window);
+        tester.platformDispatcher.textScaleFactorTestValue =
+            BgeTextScale.maxScaleFactor;
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        await show(tester, _owned, lazy: true);
+        await tester.scrollUntilVisible(
+          correction(),
+          200,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await press(tester, correction());
+
+        await expectWholeDialogBody(
+          tester,
+          body: find.textContaining('Use this for a copy added by mistake.'),
+          buttons: [
+            find.byKey(CopyScreen.takeBackCancelKey),
+            find.byKey(CopyScreen.takeBackConfirmKey),
+          ],
+          window: window,
+        );
+      },
+    );
+
     testWidgets('confirmed once the page has gone offline, sends nothing and '
         'waits for the connection', (tester) async {
       answerTakeBack(_takenBack);

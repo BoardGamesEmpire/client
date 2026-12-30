@@ -98,8 +98,10 @@
 /// `BgeOnlineOnlyNote`'s are inside this package's own widgets.
 /// `BgeMenuButton` is both of the navigation shell's menu buttons, a first
 /// page's and the rail's (#414).
-/// `showBgeDialog` opens every dialog the app pushes, at 24 call sites in
-/// `lib/`, all outside this package (#762, #1096).
+/// `showBgeDialog` opens every dialog the app pushes, at 33 call sites in
+/// `lib/`, all outside this package (#762, #1096). `BgeAlertDialog` is every
+/// alert, the database recovery notice included, which is no route: 33
+/// constructor calls in `lib/`, all outside this package (#646, #1399).
 /// `BgeChoiceMenu` is the filter and sort menu of the sent invites, the
 /// household invites, the staff households list, catalog browse, the
 /// collection list and the nominations section, at 7 call sites in `lib/`,

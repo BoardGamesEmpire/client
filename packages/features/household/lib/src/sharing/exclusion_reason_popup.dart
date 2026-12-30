@@ -118,11 +118,8 @@ class _ExclusionReasonPopupState extends State<ExclusionReasonPopup> {
 
     return ReactiveForm(
       formGroup: _form,
-      child: AlertDialog(
-        scrollable: true,
-        // Named by its title, not the platform's "Alert" (#493).
-        semanticLabel: widget.title,
-        title: Text(widget.title),
+      child: BgeAlertDialog(
+        title: widget.title,
         content: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,

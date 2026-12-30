@@ -66,9 +66,8 @@ typedef AddToLineupChoice = ({
 /// ahead of everything else it asks, says so, and a screen reader hears it
 /// as the choice changes it.
 ///
-/// Scrollable, since at 2.0 text a long title and the fields can outgrow a
-/// phone's height. Adding takes nothing away, so Add to lineup is drawn as an
-/// ordinary button, not a destructive one.
+/// Adding takes nothing away, so Add to lineup is drawn as an ordinary button,
+/// not a destructive one.
 Future<AddToLineupChoice?> showAddToLineupDialog(
   BuildContext context, {
   required String title,
@@ -206,11 +205,8 @@ class _AddToLineupDialogState extends State<_AddToLineupDialog> {
 
     return ReactiveForm(
       formGroup: _form,
-      child: AlertDialog(
-        scrollable: true,
-        // The label [showAddToLineupDialog] names the route with (#762).
-        semanticLabel: title,
-        title: Text(title),
+      child: BgeAlertDialog(
+        title: title,
         content: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           mainAxisSize: MainAxisSize.min,

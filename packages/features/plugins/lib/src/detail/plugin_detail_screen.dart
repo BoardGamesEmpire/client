@@ -162,10 +162,8 @@ class _PluginDetailViewState extends State<_PluginDetailView> {
     final confirmed = await showBgeDialog<bool>(
       context,
       semanticLabel: title,
-      builder: (dialogContext) => AlertDialog(
-        semanticLabel: title,
-        scrollable: true,
-        title: Text(title),
+      builder: (dialogContext) => BgeAlertDialog(
+        title: title,
         content: Text(l10n.pluginSwitchOffConfirmBody),
         actions: [
           TextButton(
@@ -199,10 +197,8 @@ class _PluginDetailViewState extends State<_PluginDetailView> {
       final confirmed = await showBgeDialog<bool>(
         context,
         semanticLabel: title,
-        builder: (dialogContext) => AlertDialog(
-          semanticLabel: title,
-          scrollable: true,
-          title: Text(title),
+        builder: (dialogContext) => BgeAlertDialog(
+          title: title,
           content: Text(l10n.pluginModeInServerConfirmBody),
           actions: [
             TextButton(

@@ -16,10 +16,6 @@ import 'package:ui_tokens/ui_tokens.dart';
 // which share one form, and confirm, decline, cancel and remove, which ask
 // before a change that can't be taken back. Each answers what the user
 // chose, and sends nothing: the detail screen does.
-//
-// Every one is scrollable, as the delete dialog is: at 2.0 text a long name
-// and the body can outgrow a phone's height. Its buttons stay below the
-// scroll, on screen.
 
 /// Keys on the date dialogs' fields and buttons (#506).
 abstract final class EventDateDialogKeys {
@@ -235,10 +231,8 @@ class _ConfirmDialogState extends State<_ConfirmDialog> {
     final l10n = EventsLocalizations.of(context);
     final title = l10n.eventsDateConfirmTitle(widget.dateName);
 
-    return AlertDialog(
-      scrollable: true,
-      semanticLabel: title,
-      title: Text(title),
+    return BgeAlertDialog(
+      title: title,
       content: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
@@ -374,10 +368,8 @@ class _DateDialogState extends State<_DateDialog> {
 
     return ReactiveForm(
       formGroup: _form,
-      child: AlertDialog(
-        scrollable: true,
-        semanticLabel: title,
-        title: Text(title),
+      child: BgeAlertDialog(
+        title: title,
         content: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           mainAxisSize: MainAxisSize.min,

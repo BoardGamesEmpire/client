@@ -42,11 +42,8 @@ class CriticalConfirmDialog extends StatelessWidget {
     final l10n = ApiKeysLocalizations.of(context);
     final tokens = BgeTokens.of(context);
 
-    return AlertDialog(
-      // A long list, or a short one at 200% text, runs past a phone's height.
-      scrollable: true,
-      semanticLabel: l10n.apiKeyCriticalConfirmTitle,
-      title: Text(l10n.apiKeyCriticalConfirmTitle),
+    return BgeAlertDialog(
+      title: l10n.apiKeyCriticalConfirmTitle,
       content: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,

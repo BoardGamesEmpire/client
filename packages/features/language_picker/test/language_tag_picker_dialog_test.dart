@@ -955,8 +955,8 @@ void main() {
       expect(dialog.right, lessThanOrEqualTo(320));
       expect(
         dialog.width,
-        320 - 80,
-        reason: 'the room the screen leaves, past 40 either side',
+        320 - 32,
+        reason: 'the room the screen leaves, past 16 either side',
       );
       await tester.ensureVisible(row(longName));
       await tester.pump();

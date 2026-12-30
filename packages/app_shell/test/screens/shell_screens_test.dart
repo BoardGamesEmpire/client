@@ -457,14 +457,12 @@ void main() {
       });
 
       testWidgets('still lays out in a 320-wide window', (tester) async {
-        // The theme restates a 280 minimum, which is wider than the 240 left
-        // inside the 40dp insets here. A minimum must yield to the window,
-        // not overflow it, so the dialog takes exactly the 240 and not the
-        // window's 320.
+        // The dialog stands 16dp from each side of a phone's window (#646),
+        // so it takes exactly the 288 left and not the window's 320.
         final size = await openAt(tester, const Size(320, 640));
 
         expect(tester.takeException(), isNull);
-        expect(size.width, 240);
+        expect(size.width, 288);
       });
     });
 

@@ -14,9 +14,8 @@ Future<bool> confirmInviteDecline(
   final confirmed = await showBgeDialog<bool>(
     context,
     semanticLabel: title,
-    builder: (dialogContext) => AlertDialog(
-      semanticLabel: title,
-      title: Text(title),
+    builder: (dialogContext) => BgeAlertDialog(
+      title: title,
       content: Text(l10n.inviteInboxDeclineConfirmBody),
       actions: [
         TextButton(

@@ -574,10 +574,8 @@ class _LeaveDialog extends StatelessWidget {
   Widget build(BuildContext context) {
     final l10n = GameCatalogLocalizations.of(context);
 
-    return AlertDialog(
-      scrollable: true,
-      semanticLabel: l10n.catalogEditLeaveTitle,
-      title: Text(l10n.catalogEditLeaveTitle),
+    return BgeAlertDialog(
+      title: l10n.catalogEditLeaveTitle,
       content: Text(l10n.catalogEditLeaveBody),
       actions: [
         TextButton(

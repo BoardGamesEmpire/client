@@ -222,12 +222,8 @@ class _SignInMethodsScreenState extends State<SignInMethodsScreen> {
     final confirmed = await showBgeDialog<bool>(
       context,
       semanticLabel: title,
-      builder: (dialogContext) => AlertDialog(
-        // A provider's name has no length limit, and is in both the title
-        // and the body.
-        scrollable: true,
-        semanticLabel: title,
-        title: Text(title),
+      builder: (dialogContext) => BgeAlertDialog(
+        title: title,
         content: Text(
           removed
               ? l10n.signInMethodsUnlinkRemovedConfirmBody
