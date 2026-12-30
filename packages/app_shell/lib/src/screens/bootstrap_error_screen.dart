@@ -67,11 +67,17 @@ class BootstrapErrorScreen extends StatelessWidget {
         actions: [
           TextButton(
             key: resetCancelButtonKey,
+            // The data can't be brought back, so Enter pressed straight away
+            // cancels (#1403).
+            autofocus: true,
             onPressed: () => Navigator.of(dialogContext).pop(false),
             child: Text(i18n.shellBootstrapErrorResetCancel),
           ),
-          FilledButton(
+          TextButton(
             key: resetConfirmButtonKey,
+            style: TextButton.styleFrom(
+              foregroundColor: Theme.of(dialogContext).colorScheme.error,
+            ),
             onPressed: () => Navigator.of(dialogContext).pop(true),
             child: Text(i18n.shellBootstrapErrorResetConfirmAction),
           ),
