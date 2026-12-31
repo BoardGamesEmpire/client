@@ -510,6 +510,8 @@ class AuthRepositoryImpl implements AuthRepository, Disposable {
     // match and the guard would never fire — the whole race the epoch
     // exists to catch happens across exactly that first suspension point.
     final epoch = _sessionEpoch;
+    // Another server can be the active one by the time this ends (#1517).
+    final origin = BreadcrumbOrigin.start();
 
     final stored = await _tokenStorage.retrieve();
     if (stored == null) {
@@ -565,7 +567,11 @@ class AuthRepositoryImpl implements AuthRepository, Disposable {
           );
           return null;
         }
-        return _settleNoSession(status: status, uri: e.requestOptions.uri);
+        return _settleNoSession(
+          status: status,
+          uri: e.requestOptions.uri,
+          origin: origin,
+        );
       }
 
       throw mapAuthDioException(e, credentialGrant: false);
@@ -607,6 +613,7 @@ class AuthRepositoryImpl implements AuthRepository, Disposable {
         return _settleNoSession(
           status: status,
           uri: response.requestOptions.uri,
+          origin: origin,
         );
       case SessionReadFound(response: final found):
         sessionResponse = found;
@@ -1003,14 +1010,18 @@ class AuthRepositoryImpl implements AuthRepository, Disposable {
   }
 
   /// Clears the stored material and settles on unauthenticated, for a session
-  /// the **server** has definitively disowned.
+  /// the **server** has definitively disowned. Logged as work begun in
+  /// [origin], since the line names this server's address.
   Future<AuthResponse?> _settleNoSession({
     required int? status,
     required Uri uri,
+    required BreadcrumbOrigin origin,
   }) async {
-    _log.warn(
-      'Stored session rejected; clearing session material',
-      context: {'uri': redactUri(uri), 'status': status},
+    origin.run(
+      () => _log.warn(
+        'Stored session rejected; clearing session material',
+        context: {'uri': redactUri(uri), 'status': status},
+      ),
     );
     await _clearQuietly('a rejected session');
     _setState(const AuthStateUnauthenticated());

@@ -1,7 +1,9 @@
 import 'package:dio/dio.dart';
-import 'package:dio_network/dio_network.dart' show askSessionGuard, redactUri;
+import 'package:dio_network/dio_network.dart'
+    show askSessionGuard, keepRequestOrigin, redactUri, requestOrigin;
 import 'package:interfaces/orchestration.dart';
-import 'package:observability/observability.dart' show BgeLogger;
+import 'package:observability/observability.dart'
+    show BgeLogger, BreadcrumbOrigin;
 
 final BgeLogger _log = BgeLogger('bge.web.network.session_gate');
 
@@ -52,6 +54,8 @@ class SessionRequestGate extends Interceptor {
     RequestOptions options,
     RequestInterceptorHandler handler,
   ) async {
+    // Before the wait on the guard, in which the session can change.
+    keepRequestOrigin(options);
     await _passOrRefuse(
       _guard,
       _userId,
@@ -230,19 +234,29 @@ class NoSessionGate extends Interceptor {
 /// carries it ([redactUri]: no query, fragment, userInfo or reaction's
 /// emoji), and the guard's answer. It names no user: not the one the gate was
 /// built for, and not the one the session turned out to be.
+///
+/// The address can hold a household's id, and the request can be the last
+/// user's. So a refusal because the session isn't its user's is in nobody's
+/// feedback report, and any other is only in one from the session the request
+/// started in (#1517).
 DioException _refusal(
   RequestOptions options,
   SessionConfirmation answer,
   String event,
 ) {
-  _log.info(
-    event,
-    context: {
-      'method': options.method,
-      'uri': redactUri(options.uri),
-      'answer': answer.name,
-    },
-  );
+  (answer == SessionConfirmation.notThisUser
+          ? BreadcrumbOrigin.unknown
+          : requestOrigin(options))
+      .run(
+        () => _log.info(
+          event,
+          context: {
+            'method': options.method,
+            'uri': redactUri(options.uri),
+            'answer': answer.name,
+          },
+        ),
+      );
   return DioException(
     requestOptions: options,
     // Stated, though it is the default: a timeout type here would read as a

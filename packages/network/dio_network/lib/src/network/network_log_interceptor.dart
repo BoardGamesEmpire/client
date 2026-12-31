@@ -1,5 +1,6 @@
 import 'package:dio/dio.dart';
 import 'package:dio_network/src/network/redact_uri.dart';
+import 'package:dio_network/src/network/request_origin.dart';
 import 'package:flutter/foundation.dart';
 import 'package:observability/observability.dart';
 
@@ -44,19 +45,9 @@ class NetworkLogInterceptor extends Interceptor {
   final BgeLogger _logger;
   final bool _traceRequests;
 
-  /// Where a request's [RequestOptions.extra] keeps the session it was sent in.
-  static const String _originKey = 'bge.breadcrumb_origin';
-
-  /// Logs a request's end as work of the session it was sent in. One that
-  /// never passed [onRequest] can't say which, so its line is in no report.
-  static void _asSentIn(RequestOptions options, void Function() log) {
-    final origin = options.extra[_originKey];
-    (origin is BreadcrumbOrigin ? origin : BreadcrumbOrigin.unknown).run(log);
-  }
-
   @override
   void onRequest(RequestOptions options, RequestInterceptorHandler handler) {
-    options.extra[_originKey] = BreadcrumbOrigin.start();
+    keepRequestOrigin(options);
     if (_traceRequests) {
       _logger.debug(
         'HTTP request',
@@ -78,7 +69,7 @@ class NetworkLogInterceptor extends Interceptor {
     Response<dynamic> response,
     ResponseInterceptorHandler handler,
   ) {
-    _asSentIn(response.requestOptions, () => _logResponse(response));
+    requestOrigin(response.requestOptions).run(() => _logResponse(response));
     handler.next(response);
   }
 
@@ -111,7 +102,7 @@ class NetworkLogInterceptor extends Interceptor {
 
   @override
   void onError(DioException err, ErrorInterceptorHandler handler) {
-    _asSentIn(err.requestOptions, () => _logFailure(err));
+    requestOrigin(err.requestOptions).run(() => _logFailure(err));
     handler.next(err);
   }
 
