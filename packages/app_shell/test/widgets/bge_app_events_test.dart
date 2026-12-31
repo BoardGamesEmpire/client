@@ -1153,6 +1153,83 @@ void main() {
       expect(passes, 1);
     });
 
+    group('a refused save runs the household refresh (#1559)', () {
+      GoRouter routerOf(WidgetTester tester) =>
+          tester.widget<MaterialApp>(find.byType(MaterialApp)).routerConfig!
+              as GoRouter;
+
+      testWidgets('on Edit event', (tester) async {
+        var passes = 0;
+        final remote = _MockEventRemote();
+        when(() => remote.fetchEvent(any()))
+            .thenAnswer((_) async => _detail('e-0').snapshot);
+        when(
+          () => remote.updateEvent(any(), any()),
+        ).thenThrow(const EventWriteRefusedException('no', statusCode: 403));
+        await pumpHome(
+          tester,
+          remote: remote,
+          withHouseholds: true,
+          householdRole: HouseholdRole.householdAdmin,
+          householdRefresher: HouseholdRefresher(() async => passes++),
+        );
+        routerOf(tester).go(AppRoutes.eventEditOf('e-0'));
+        await tester.pumpAndSettle();
+
+        await tester.enterText(
+          find.byKey(CreateEventScreen.titleKey),
+          'Board game night',
+        );
+        await tester.pumpAndSettle();
+        final save = find.byKey(EditEventScreen.saveKey);
+        await tester.ensureVisible(save);
+        await tester.pumpAndSettle();
+        expect(passes, 0);
+        await tester.tap(save);
+        await tester.pumpAndSettle();
+
+        expect(find.byType(EditEventScreen), findsOneWidget);
+        expect(passes, 1);
+      });
+
+      testWidgets("on a date's rules", (tester) async {
+        var passes = 0;
+        final remote = _MockEventRemote();
+        when(() => remote.fetchEvent(any()))
+            .thenAnswer((_) async => _detailWithRules('e-0').snapshot);
+        when(
+          () => remote.updateOccurrencePolicy(any(), any(), any()),
+        ).thenThrow(const EventWriteRefusedException('no', statusCode: 403));
+        await pumpHome(
+          tester,
+          remote: remote,
+          withHouseholds: true,
+          householdRole: HouseholdRole.householdAdmin,
+          householdRefresher: HouseholdRefresher(() async => passes++),
+          detailCache: Stream.multi(
+            (cache) => cache.add(_detailWithRules('e-0')),
+          ),
+        );
+        routerOf(tester).go(AppRoutes.eventDateRulesOf('e-0', 'o-e-0'));
+        await tester.pumpAndSettle();
+
+        final window = find.byKey(EditDateRulesScreen.windowKey);
+        await tester.ensureVisible(window);
+        await tester.pumpAndSettle();
+        await tester.enterText(window, '6');
+        await tester.pumpAndSettle();
+        final save = find.byKey(EditDateRulesScreen.saveKey);
+        await tester.ensureVisible(save);
+        await tester.pumpAndSettle();
+        expect(passes, 0);
+        await tester.tap(save);
+        await tester.pumpAndSettle();
+
+        expect(find.byType(EditDateRulesScreen), findsOneWidget);
+        expect(passes, 1);
+      });
+    });
+
     testWidgets('a plain household member is offered nothing', (tester) async {
       await pumpHome(
         tester,

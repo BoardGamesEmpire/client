@@ -52,7 +52,9 @@ import 'package:ui/ui.dart';
 /// - A save of an event or date the server no longer has leaves the page
 ///   without a word: the event's screen, read again, says what is left.
 /// - Any other failure keeps the user on the page, in a banner directly
-///   above Save, until the next edit takes it down.
+///   above Save, until the next edit takes it down. A refusal on a
+///   household's event also reads the households again ([refreshHouseholds],
+///   #1559).
 ///
 /// The page holds its bloc, not a `BlocProvider`, so a save the user walks
 /// away from still ends. See `EditEventScreen`. An answer with no rules in
@@ -72,6 +74,7 @@ class EditDateRulesScreen extends StatelessWidget {
     required this.onLeave,
     this.confirmSession,
     this.householdRole,
+    this.refreshHouseholds,
     this.now,
     super.key,
   });
@@ -138,6 +141,12 @@ class EditDateRulesScreen extends StatelessWidget {
   /// without attending. Asked once, on a household event. Null, or a lookup
   /// that fails, gives household roles no say.
   final Future<HouseholdRole?> Function(String householdId)? householdRole;
+
+  /// Reads the user's households from the server again (#1559). Run where the
+  /// server refuses, with a 403, a save on the event of a household, also once
+  /// the page is left: the role that granted it may have changed on another
+  /// device, and the event's own read doesn't carry it. Null reads nothing.
+  final Future<void> Function()? refreshHouseholds;
 
   /// The time of day, for whether the date has passed. Null reads the clock.
   final DateTime Function()? now;
@@ -409,6 +418,8 @@ class _EditDateRulesViewState extends State<_EditDateRulesView> {
     final snapshot = widget.detail.snapshot;
     _session = screen.session;
     _onLeave = screen.onLeave;
+    // This build's, as the rest: a later build's may be the next session's.
+    final refresh = screen.refreshHouseholds;
     _original = snapshot.occurrencePolicies
         ?.where((policy) => policy.occurrenceId == screen.occurrenceId)
         .firstOrNull;
@@ -419,6 +430,9 @@ class _EditDateRulesViewState extends State<_EditDateRulesView> {
       remote: screen.remote,
       repository: screen.repository,
       confirmSession: screen.confirmSession,
+      onRefused: refresh == null || snapshot.event.householdId == null
+          ? null
+          : () => unawaited(refresh()),
     );
   }
 

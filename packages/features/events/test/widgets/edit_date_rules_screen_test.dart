@@ -44,10 +44,11 @@ final _at = DateTime.utc(2026, 11, 18);
 /// The page's clock: before the date, which is on 20 December.
 final _now = DateTime.utc(2026, 12);
 
-Event _event() => Event(
+Event _event({String? householdId}) => Event(
   id: 'ev_1',
   title: 'Game night',
   createdById: 'u_host',
+  householdId: householdId,
   type: EventType.strategyNight,
   reach: Reach.friends,
   status: EventStatus.scheduled,
@@ -124,9 +125,10 @@ EventDetail _detail({
   EventOccurrencePolicy? own,
   bool read = true,
   EventRole? role = EventRole.host,
+  String? householdId,
 }) => EventDetail(
   snapshot: EventSnapshot(
-    event: _event(),
+    event: _event(householdId: householdId),
     occurrences: [date ?? _date()],
     policy: policy ?? _policy(),
     occurrencePolicies: read ? [?own] : null,
@@ -189,6 +191,7 @@ void main() {
 
   Widget harness({
     required EventRemoteDataSource remote,
+    Future<void> Function()? refreshHouseholds,
     TextScaler? textScaler,
     ThemeData? theme,
   }) => MaterialApp(
@@ -225,6 +228,7 @@ void main() {
                 repository: repository,
                 remote: remote,
                 session: lease,
+                refreshHouseholds: refreshHouseholds,
                 now: () => clock,
                 onLeave: (context) {
                   leaves++;
@@ -242,10 +246,15 @@ void main() {
   Future<void> open(
     WidgetTester tester, {
     FakeEventRemote? remote,
+    Future<void> Function()? refreshHouseholds,
     TextScaler? textScaler,
   }) async {
     await tester.pumpWidget(
-      harness(remote: remote ?? serving(), textScaler: textScaler),
+      harness(
+        remote: remote ?? serving(),
+        refreshHouseholds: refreshHouseholds,
+        textScaler: textScaler,
+      ),
     );
     await tester.tap(find.text('open'));
     await tester.pumpAndSettle();
@@ -1220,6 +1229,39 @@ void main() {
           textField(tester, EditDateRulesScreen.windowKey).controller!.text,
           '6',
         );
+      });
+    }
+
+    for (final (name, householdId, refreshes) in [
+      (
+        "refused on a household's event reads the households again (#1559)",
+        'h_1',
+        1,
+      ),
+      (
+        'refused on an event with no household reads none (#1559)',
+        null,
+        0,
+      ),
+    ]) {
+      testWidgets(name, (tester) async {
+        var refreshed = 0;
+        cache(_detail(own: _own(window: 12), householdId: householdId));
+        await open(
+          tester,
+          refreshHouseholds: () async => refreshed++,
+          remote: serving(
+            answer: (_) =>
+                throw const EventWriteRefusedException('no', statusCode: 403),
+          ),
+        );
+        await enterText(tester, EditDateRulesScreen.windowKey, '6');
+        await save(tester);
+        await tester.pumpAndSettle();
+
+        expect(refreshed, refreshes);
+        expect(leaves, 0);
+        expect(inFailure(_refusedCopy), findsOneWidget);
       });
     }
 

@@ -48,6 +48,7 @@ class EditEventBloc extends Bloc<EditEventEvent, EditEventState> {
     required this._remote,
     required this._repository,
     this._confirmSession,
+    this._onRefused,
     BgeLogger? logger,
   }) : _logger = logger ?? BgeLogger('bge.events.edit'),
        super(const EditEventEditing()) {
@@ -62,6 +63,11 @@ class EditEventBloc extends Bloc<EditEventEvent, EditEventState> {
   /// sign-in in another tab moves the session to another user (#432). Null,
   /// as on native, is always yes.
   final Future<bool> Function()? _confirmSession;
+
+  /// Told each time the server refuses a save with a 403, also once the page
+  /// has closed: the viewer's role may have changed on another device (#1559).
+  /// Null tells nobody.
+  final void Function()? _onRefused;
   final BgeLogger _logger;
 
   /// The event as the form opened with it, or as the last saved answer
@@ -182,13 +188,15 @@ class EditEventBloc extends Bloc<EditEventEvent, EditEventState> {
         _Request.event => eventFields,
         _Request.rules => rulesFields,
       };
-      // Classified, and so logged, even when the page has closed.
+      // Classified, and so logged and a refusal told, even when the page has
+      // closed.
       final failure = _failure(
         error,
         stackTrace,
         sent,
         readSent: out == _Request.rules ? policyUpdate?.chatReadAccess : null,
       );
+      if (failure == EditEventFailure.refused) _onRefused?.call();
       if (isClosed) return;
       emit(
         EditEventFailed(

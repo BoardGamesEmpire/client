@@ -2211,8 +2211,9 @@ class _BgeAppState extends State<BgeApp> {
 
   /// What a screen runs once a change to a household's membership has
   /// answered, a join (#455), a role change or removal (#480), a transfer
-  /// (#478) or a leave (#479), or once an event's screen is refused something
-  /// a household role grants, which may have changed elsewhere (#1256):
+  /// (#478) or a leave (#479), or once an event's screen (#1256), or the page
+  /// that edits it or a date's rules (#1559), is refused something a household
+  /// role grants, which may have changed elsewhere:
   /// `refreshAfterMembershipChange` over the [HouseholdRefresher] and the
   /// optional [HouseholdHydrationStatus] the hydrate installer registers.
   /// Null where no refresher is registered, which means no drain to run, and
@@ -3861,6 +3862,8 @@ class _BgeAppState extends State<BgeApp> {
       session: session,
       confirmSession: _confirmSession(container),
       householdRole: _eventHouseholdRole(container),
+      // #1559: as the detail's, for a save refused after a role change.
+      refreshHouseholds: _afterMembershipChange(container),
       onLeave: (ctx) => leaveIfCurrent(ctx, session, () => ctx.pop()),
     );
   }
@@ -3929,6 +3932,8 @@ class _BgeAppState extends State<BgeApp> {
       session: session,
       confirmSession: _confirmSession(container),
       householdRole: _eventHouseholdRole(container),
+      // #1559: as the detail's, for a save refused after a role change.
+      refreshHouseholds: _afterMembershipChange(container),
       onLeave: (ctx) => leaveIfCurrent(ctx, session, () => ctx.pop()),
     );
   }

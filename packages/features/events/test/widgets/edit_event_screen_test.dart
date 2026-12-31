@@ -198,6 +198,7 @@ void main() {
     required EventRemoteDataSource remote,
     String eventId = 'ev_1',
     Future<HouseholdRole?> Function(String householdId)? householdRole,
+    Future<void> Function()? refreshHouseholds,
     TextScaler? textScaler,
     ThemeData? theme,
   }) => MaterialApp(
@@ -234,6 +235,7 @@ void main() {
                 remote: remote,
                 session: lease,
                 householdRole: householdRole,
+                refreshHouseholds: refreshHouseholds,
                 onLeave: (context) {
                   leaves++;
                   Navigator.of(context).pop();
@@ -253,6 +255,7 @@ void main() {
     FakeEventRemote? remote,
     String eventId = 'ev_1',
     Future<HouseholdRole?> Function(String householdId)? householdRole,
+    Future<void> Function()? refreshHouseholds,
     TextScaler? textScaler,
   }) async {
     await tester.pumpWidget(
@@ -260,6 +263,7 @@ void main() {
         remote: remote ?? serving(),
         eventId: eventId,
         householdRole: householdRole,
+        refreshHouseholds: refreshHouseholds,
         textScaler: textScaler,
       ),
     );
@@ -988,6 +992,49 @@ void main() {
     await enterText(tester, EventBasicsSection.titleKey, 'Board nights');
     expect(find.byKey(EditEventScreen.failureKey), findsNothing);
   });
+
+  for (final (name, householdId, refreshes) in [
+    (
+      "a refused save of a household's event reads the households again "
+          '(#1559)',
+      'h_1',
+      1,
+    ),
+    (
+      'a refused save of an event with no household reads none (#1559)',
+      null,
+      0,
+    ),
+  ]) {
+    testWidgets(name, (tester) async {
+      var refreshed = 0;
+      cache(
+        _detail(
+          event: _event(householdId: householdId),
+          policy: _policy(),
+        ),
+      );
+      await open(
+        tester,
+        householdRole: (_) async => null,
+        refreshHouseholds: () async => refreshed++,
+        remote: serving(
+          event: (_) => throw const EventWriteRefusedException(
+            'no',
+            statusCode: 403,
+          ),
+        ),
+      );
+
+      await enterText(tester, EventBasicsSection.titleKey, 'Board night');
+      await save(tester);
+      await tester.pumpAndSettle();
+
+      expect(refreshed, refreshes);
+      expect(leaves, 0);
+      expect(inFailure(_refusedCopy), findsOneWidget);
+    });
+  }
 
   testWidgets('rules with no chat settings show none', (tester) async {
     cache(_detail(policy: _policy()));
