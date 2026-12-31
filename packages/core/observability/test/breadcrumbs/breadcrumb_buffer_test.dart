@@ -107,6 +107,124 @@ void main() {
     });
   });
 
+  group('BreadcrumbBuffer sessions (#1517)', () {
+    const s1a = BreadcrumbSession(serverId: 's-1', userId: 'a');
+    const s1SignedOut = BreadcrumbSession(serverId: 's-1');
+    const s1b = BreadcrumbSession(serverId: 's-1', userId: 'b');
+    const s2a = BreadcrumbSession(serverId: 's-2', userId: 'a');
+
+    /// Logs [message] while [source] says which session it is.
+    void addUnder(
+      BreadcrumbBuffer buffer,
+      String message,
+      BreadcrumbSession? Function()? source,
+    ) {
+      buffer
+        ..sessionSource = source
+        ..add(LogRecord(Level.INFO, message, 'bge.test'));
+    }
+
+    List<String> messages(List<Breadcrumb> crumbs) => [
+      for (final crumb in crumbs) crumb.message,
+    ];
+
+    BreadcrumbBuffer oneOfEach() {
+      final buffer = BreadcrumbBuffer();
+      addUnder(buffer, 'no source', null);
+      addUnder(buffer, 'S1/A', () => s1a);
+      addUnder(buffer, 'S1/none', () => s1SignedOut);
+      addUnder(buffer, 'S1/B', () => s1b);
+      addUnder(buffer, 'S2/A', () => s2a);
+      addUnder(buffer, 'no server', () => null);
+      addUnder(buffer, 'unreadable', () => throw StateError('no scope'));
+      return buffer;
+    }
+
+    test('sessions compare by value', () {
+      // Built at run time, so that two equal ones aren't one constant.
+      BreadcrumbSession session(String server, String? user) =>
+          BreadcrumbSession(serverId: server, userId: user);
+
+      expect(session('s-1', 'a'), session('s-1', 'a'));
+      expect(session('s-1', 'a').hashCode, session('s-1', 'a').hashCode);
+      expect(session('s-1', null), session('s-1', null));
+      expect(session('s-1', 'a'), isNot(session('s-1', 'b')));
+      expect(session('s-1', 'a'), isNot(session('s-1', null)));
+      expect(session('s-1', 'a'), isNot(session('s-2', 'a')));
+    });
+
+    for (final (name, session, expected) in [
+      ('a user on a server', s1a, ['no source', 'S1/A', 'no server']),
+      (
+        'nobody signed in on a server',
+        s1SignedOut,
+        ['no source', 'S1/none', 'no server'],
+      ),
+      // The same user id as the first, given by another server.
+      ('a user on another', s2a, ['no source', 'S2/A', 'no server']),
+      ('no server', null, ['no source', 'no server']),
+    ]) {
+      test('the trail for $name holds its own records and those logged with '
+          'no server active', () {
+        expect(messages(oneOfEach().snapshotFor(session)), expected);
+      });
+    }
+
+    test('a record whose session could not be read is kept, and is in no '
+        "session's trail", () {
+      expect(messages(oneOfEach().snapshot()), contains('unreadable'));
+    });
+
+    test('a source that logs neither loops nor breaks logging, and its '
+        "record is in no session's trail", () {
+      final buffer = BreadcrumbBuffer()..attach();
+      addTearDown(buffer.detach);
+      final logger = BgeLogger('bge.test.session');
+      buffer.sessionSource = () {
+        logger.info('reading the session');
+        return s1a;
+      };
+
+      expect(() => logger.info('logged'), returnsNormally);
+
+      expect(messages(buffer.snapshot()), contains('logged'));
+      expect(buffer.snapshotFor(s1a), isEmpty);
+      expect(buffer.snapshotFor(null), isEmpty);
+    });
+
+    test('the oldest record goes first, whatever its session', () {
+      final buffer = BreadcrumbBuffer(capacity: 2);
+      addUnder(buffer, 'one', () => s1a);
+      addUnder(buffer, 'two', () => s2a);
+      addUnder(buffer, 'three', () => s2a);
+
+      expect(buffer.length, 2);
+      expect(buffer.snapshotFor(s1a), isEmpty);
+      expect(messages(buffer.snapshotFor(s2a)), ['two', 'three']);
+    });
+
+    test('the trail is an unmodifiable copy', () {
+      final buffer = oneOfEach();
+      final trail = buffer.snapshotFor(s1a);
+
+      expect(trail.clear, throwsUnsupportedError);
+      addUnder(buffer, 'later', () => s1a);
+      expect(messages(trail), isNot(contains('later')));
+    });
+
+    test('nothing of the session is in what a crumb writes', () {
+      for (final crumb in oneOfEach().snapshot()) {
+        expect(crumb.toJson().keys, {
+          'timestamp',
+          'level',
+          'loggerName',
+          'message',
+          'sanitizedContext',
+        });
+      }
+    });
+  });
+
   group('BreadcrumbBuffer record mapping', () {
     test('captures timestamp, level, and logger name', () {
       final buffer = BreadcrumbBuffer(capacity: 5)..attach();

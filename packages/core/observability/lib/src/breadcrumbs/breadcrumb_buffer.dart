@@ -3,6 +3,7 @@ import 'dart:collection';
 
 import 'package:logging/logging.dart';
 import 'package:observability/src/breadcrumbs/breadcrumb.dart';
+import 'package:observability/src/breadcrumbs/breadcrumb_session.dart';
 import 'package:observability/src/logging/bge_log_level.dart';
 import 'package:observability/src/logging/context_log_message.dart';
 import 'package:observability/src/redaction/redaction.dart';
@@ -10,8 +11,9 @@ import 'package:observability/src/redaction/redaction.dart';
 /// Bounded ring buffer of sanitised [Breadcrumb]s captured from
 /// `Logger.root` (issue #8).
 ///
-/// When a crash or bug report is assembled, [snapshot] supplies the last
-/// [capacity] log records as context. Sanitisation happens at capture —
+/// When a crash or bug report is assembled, [snapshotFor] supplies what is
+/// left of its session's trail among the last [capacity] log records.
+/// Sanitisation happens at capture —
 /// not at emit — so local dev consoles keep full fidelity while anything
 /// that could leave the device is scrubbed:
 ///
@@ -27,6 +29,14 @@ import 'package:observability/src/redaction/redaction.dart';
 /// Capture is level-gated by `Logger.root.level` like any other root
 /// listener — records filtered out by the root level never reach the
 /// buffer.
+///
+/// ## Whose trail a record is part of (#1517)
+///
+/// The buffer lasts as long as the app, through sign-outs and server
+/// switches, so each record is marked with the session [sessionSource] names
+/// as it is logged. The mark stays in memory beside the crumb. One whose
+/// session can't be read is in no report's trail, since nothing says whose
+/// it is.
 class BreadcrumbBuffer {
   /// Creates a buffer holding at most [capacity] crumbs.
   ///
@@ -60,8 +70,16 @@ class BreadcrumbBuffer {
 
   final int _capacity;
   final Set<String> _redactedContextFields;
-  final Queue<Breadcrumb> _buffer = Queue<Breadcrumb>();
+  final Queue<_Entry> _buffer = Queue<_Entry>();
   StreamSubscription<LogRecord>? _subscription;
+
+  /// Reads the session now, or null with no server active. Null until set,
+  /// which reads as no server active.
+  ///
+  /// It runs inside every log call. One that throws leaves that record's
+  /// session unreadable. So does one that logs: `package:logging` refuses a
+  /// record logged while another is being delivered, by throwing.
+  BreadcrumbSession? Function()? sessionSource;
 
   /// Maximum number of crumbs retained.
   int get capacity => _capacity;
@@ -97,14 +115,28 @@ class BreadcrumbBuffer {
   /// oldest entries beyond [capacity]. Public so tests and synthetic
   /// capture paths can feed records without going through `Logger.root`.
   void add(LogRecord record) {
-    _buffer.add(_toBreadcrumb(record));
+    _buffer.add(_toEntry(record));
     while (_buffer.length > _capacity) {
       _buffer.removeFirst();
     }
   }
 
-  /// A point-in-time, unmodifiable copy of the buffer, oldest first.
-  List<Breadcrumb> snapshot() => List.unmodifiable(_buffer);
+  /// A point-in-time, unmodifiable copy of the buffer, oldest first,
+  /// whatever session each crumb is from. A report takes [snapshotFor]
+  /// instead.
+  List<Breadcrumb> snapshot() =>
+      List.unmodifiable([for (final entry in _buffer) entry.crumb]);
+
+  /// The crumbs logged under [session], and those logged with no server
+  /// active, oldest first, as an unmodifiable copy. With null, only the
+  /// latter.
+  List<Breadcrumb> snapshotFor(BreadcrumbSession? session) =>
+      List.unmodifiable([
+        for (final entry in _buffer)
+          if (entry.readable &&
+              (entry.session == null || entry.session == session))
+            entry.crumb,
+      ]);
 
   /// Drops all buffered crumbs without detaching.
   void clear() => _buffer.clear();
@@ -114,6 +146,22 @@ class BreadcrumbBuffer {
   /// only the email pattern masks. The structured map is still
   /// captured (and redacted) in [Breadcrumb.sanitizedContext].
   static const String rawMapMessagePlaceholder = '<context map>';
+
+  _Entry _toEntry(LogRecord record) {
+    BreadcrumbSession? session;
+    var readable = true;
+    try {
+      session = sessionSource?.call();
+    } on Object {
+      // Not logged: this is inside a log call already.
+      readable = false;
+    }
+    return (
+      crumb: _toBreadcrumb(record),
+      session: session,
+      readable: readable,
+    );
+  }
 
   Breadcrumb _toBreadcrumb(LogRecord record) {
     final object = record.object;
@@ -141,3 +189,11 @@ class BreadcrumbBuffer {
     );
   }
 }
+
+/// A crumb and the session it was logged in: null with no server active,
+/// which is not the same as one that couldn't be read.
+typedef _Entry = ({
+  Breadcrumb crumb,
+  BreadcrumbSession? session,
+  bool readable,
+});
