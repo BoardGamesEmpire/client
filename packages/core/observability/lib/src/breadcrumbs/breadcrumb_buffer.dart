@@ -129,7 +129,7 @@ class BreadcrumbBuffer {
       rawMapPayload = true;
     }
     return Breadcrumb(
-      timestamp: record.time,
+      timestamp: record.time.toUtc(),
       level: BgeLogLevel.fromLevel(record.level),
       loggerName: record.loggerName,
       message: rawMapPayload
