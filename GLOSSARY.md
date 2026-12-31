@@ -243,6 +243,15 @@ load is one too. Not Android's App Links, which are verified `https` links, nor 
 `app_links` package that receives both kinds.
 _Avoid_: Settings link, server-less link
 
+**Process role**:
+The part of a server a single process runs: api, worker, gateway worker or coordinator.
+_Avoid_: role on its own, deployment role, service
+
+**Server log**:
+What the server's processes write about what they are doing, as opposed to the audit
+log. One entry in it is a record.
+_Avoid_: audit log for this; log on its own where both could be meant
+
 ### API keys
 
 **API key**:

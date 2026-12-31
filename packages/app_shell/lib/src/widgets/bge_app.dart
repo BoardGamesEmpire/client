@@ -105,6 +105,8 @@ import 'package:plugins/plugins.dart';
 import 'package:privacy_policy/privacy_policy.dart';
 import 'package:privacy_settings/privacy_settings.dart';
 import 'package:profile/profile.dart';
+import 'package:server_logs/l10n/server_logs_localizations.dart';
+import 'package:server_logs/server_logs.dart';
 import 'package:server_onboarding/server_onboarding.dart';
 import 'package:server_settings/server_settings.dart';
 import 'package:sync_queue/l10n/sync_localizations.dart';
@@ -139,6 +141,7 @@ const List<LocalizationsDelegate<dynamic>> bgeFeatureLocalizationsDelegates = [
   DataGatewayLocalizations.delegate,
   PluginsLocalizations.delegate,
   ServerSettingsLocalizations.delegate,
+  ServerLogsLocalizations.delegate,
   ProfileLocalizations.delegate,
   UserSearchLocalizations.delegate,
   LanguagePickerLocalizations.delegate,
@@ -650,6 +653,7 @@ class _BgeAppState extends State<BgeApp> {
       adminDashboardBuilder: _buildAdminDashboardRoute,
       adminHouseholdListBuilder: _buildAdminHouseholdListRoute,
       serverSettingsBuilder: _buildServerSettingsRoute,
+      serverLogsBuilder: _buildServerLogsRoute,
       adminHouseholdDetailBuilder: _buildAdminHouseholdDetailRoute,
       // #83: a web cold load's location waits here for the consumer below.
       pendingDeepLinkHolder: widget.pendingDeepLinkHolder,
@@ -4450,7 +4454,47 @@ class _BgeAppState extends State<BgeApp> {
           resourceType: ResourceType.systemSetting,
           onOpen: (ctx) => unawaited(ctx.push<void>(AppRoutes.adminSettings)),
         ),
+      // Not guarded on what it is read through, as the others are: the
+      // session registers its [LiveTopics], and the dashboard can be built
+      // before it has, with nothing to build these again. The session's
+      // access, which decides whether this shows, is known only after.
+      AdminSection(
+        id: 'server_logs',
+        icon: Icons.article_outlined,
+        title: ServerLogsLocalizations.of(context).serverLogsTitle,
+        summary: shellL10n.adminSectionServerLogsSummary,
+        resourceType: ResourceType.serverLog,
+        // The server's own rule for following them, which leaves out a
+        // Moderator, who may read everything.
+        action: AccessAction.manage,
+        onOpen: (ctx) => unawaited(ctx.push<void>(AppRoutes.adminLogs)),
+      ),
     ];
+  }
+
+  /// The server's logs (#1527), followed through the session's [LiveTopics].
+  /// Null (→ `NotYetAvailableScreen`) when no active server is resolvable.
+  ///
+  /// Keyed by the server and the user session's lease, so that a new session
+  /// is a new page. One built while the session is still being installed shows
+  /// that it is connecting until there is something to follow through
+  /// ([OnceFound]). It can't wait for ever: both network installers register
+  /// the live connection for every session, so only a test's has none.
+  Widget? _buildServerLogsRoute(BuildContext context) {
+    final active = widget.bootstrapCubit.activeServerScope?.active;
+    if (active == null) return null;
+
+    final container = active.container;
+    final access = _lateCallerAccess(container, _homeSession);
+    return OnceFound<LiveTopics>(
+      key: ValueKey((active, _sessionLease(container))),
+      sessionLive: _homeSession,
+      find: () => container.isRegistered<LiveTopics>()
+          ? container.get<LiveTopics>()
+          : null,
+      builder: (context, topics) =>
+          ServerLogsScreen(liveTopics: topics, access: access),
+    );
   }
 
   /// The admin dashboard (#684): the sections [_adminSections] offers on the

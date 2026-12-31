@@ -71,6 +71,8 @@ dependencies:
     path: ../features/privacy_settings
   profile:
     path: ../features/profile
+  server_logs:
+    path: ../features/server_logs
   server_onboarding:
     path: ../features/server_onboarding
   server_settings:

@@ -711,6 +711,12 @@ abstract final class AppRoutes {
   /// section beneath [admin] (#684). Not the user's own settings screen.
   static const adminSettings = '$admin/$_adminSettingsSegment';
 
+  /// What the server's processes log, as it happens (#1527), a section
+  /// beneath [admin]. Not the audit log.
+  static const adminLogs = '$admin/$_adminLogsSegment';
+
+  static const _adminLogsSegment = 'logs';
+
   /// The id segment of one household's staff detail, beneath
   /// [adminHouseholds]. Build a concrete location with
   /// [adminHouseholdDetailOf].
@@ -1613,6 +1619,13 @@ typedef AdminHouseholdListScreenBuilder = Widget? Function(
 /// Not gated on the user's access: the screen says when the server refuses it.
 typedef ServerSettingsScreenBuilder = Widget? Function(BuildContext context);
 
+/// Builds the server's logs (#1527) for the [AppRoutes.adminLogs] route.
+/// Supplied by `BgeApp`; returns null when no active server is resolvable, in
+/// which case the route falls back to [NotYetAvailableScreen].
+///
+/// Not gated on the user's access, as [DataGatewayListScreenBuilder] isn't.
+typedef ServerLogsScreenBuilder = Widget? Function(BuildContext context);
+
 /// Builds one household's staff detail (#685) for [householdId]. Same null
 /// contract as [AdminHouseholdListScreenBuilder].
 typedef AdminHouseholdDetailScreenBuilder = Widget? Function(
@@ -1746,6 +1759,7 @@ GoRouter buildAppRouter({
   AdminHouseholdListScreenBuilder? adminHouseholdListBuilder,
   AdminHouseholdDetailScreenBuilder? adminHouseholdDetailBuilder,
   ServerSettingsScreenBuilder? serverSettingsBuilder,
+  ServerLogsScreenBuilder? serverLogsBuilder,
   PendingDeepLinkHolder? pendingDeepLinkHolder,
   MovedIdLookup? movedId,
 }) {
@@ -3191,6 +3205,15 @@ GoRouter buildAppRouter({
                     pageBuilder: (context, state) => _materialPage(
                       state,
                       serverSettingsBuilder?.call(context) ??
+                          const NotYetAvailableScreen(),
+                    ),
+                  ),
+                  // #1527: the server's logs, with nothing beneath them.
+                  GoRoute(
+                    path: AppRoutes._adminLogsSegment,
+                    pageBuilder: (context, state) => _materialPage(
+                      state,
+                      serverLogsBuilder?.call(context) ??
                           const NotYetAvailableScreen(),
                     ),
                   ),

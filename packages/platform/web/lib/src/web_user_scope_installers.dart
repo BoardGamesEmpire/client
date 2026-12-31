@@ -14,6 +14,7 @@ import 'package:household/household.dart'
     show HouseholdHydrateInstaller, householdAdminResourceTypes;
 import 'package:interfaces/orchestration.dart' show UserScopeInstaller;
 import 'package:plugins/plugins.dart' show pluginResourceTypes;
+import 'package:server_logs/server_logs.dart' show serverLogsResourceTypes;
 import 'package:server_settings/server_settings.dart'
     show serverSettingsResourceTypes;
 import 'package:sync_queue/sync_queue.dart'
@@ -161,6 +162,7 @@ List<UserScopeInstaller> buildWebUserScopeInstallers({
       ...dataGatewayResourceTypes,
       ...householdAdminResourceTypes,
       ...pluginResourceTypes,
+      ...serverLogsResourceTypes,
       ...serverSettingsResourceTypes,
     },
   ),

@@ -530,6 +530,14 @@ const _someAccess = {
       'delete': 'none',
       'manage': 'none',
     },
+    // And the server's logs (#1527), for the same reason.
+    'ServerLog': {
+      'create': 'none',
+      'read': 'none',
+      'update': 'none',
+      'delete': 'none',
+      'manage': 'none',
+    },
     // And the server settings (#807), for the same reason.
     'SystemSetting': {
       'create': 'none',

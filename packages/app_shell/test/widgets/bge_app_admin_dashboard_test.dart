@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:app_shell/app_shell.dart';
 import 'package:bge_test_support/access.dart';
 import 'package:bge_test_support/domain.dart';
+import 'package:bge_test_support/live_topics.dart';
 import 'package:bloc_test/bloc_test.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -12,6 +13,7 @@ import 'package:hydrated_bloc/hydrated_bloc.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:models/domain.dart';
 import 'package:network_interface/network_interface.dart';
+import 'package:server_logs/server_logs.dart';
 import 'package:server_settings/server_settings.dart';
 
 import '../support/active_server_fakes.dart';
@@ -141,6 +143,7 @@ void main() {
     bool withHouseholdsClient = true,
     bool withSystemSettingsClient = true,
     bool withNotificationsClient = true,
+    LiveTopics? liveTopics,
   }) async {
     access.current =
         answer ??
@@ -165,6 +168,7 @@ void main() {
               ? _Notifications()
               : null,
           pluginRemoteDataSource: _Plugins(),
+          liveTopics: liveTopics,
           callerAccess: access,
         ),
       ),
@@ -280,6 +284,66 @@ void main() {
       tester.getTopLeft(plugins).dy,
       lessThan(tester.getTopLeft(householdsSection).dy),
     );
+  });
+
+  CallerAccess logs({
+    required AccessExtent read,
+    required AccessExtent manage,
+  }) => CallerAccess.known({
+    ResourceType.serverLog: ResourceAccess(
+      create: AccessExtent.none,
+      read: read,
+      update: AccessExtent.none,
+      delete: AccessExtent.none,
+      manage: manage,
+    ),
+  });
+
+  testWidgets('managing every server log shows the entry, and the logs open '
+      'from it', (tester) async {
+    final topics = FakeLiveTopics();
+    await pumpHome(
+      tester,
+      answer: logs(read: AccessExtent.all, manage: AccessExtent.all),
+      liveTopics: topics,
+    );
+    await openDashboard(tester);
+    final section = find.byKey(AdminDashboardScreen.entryKey('server_logs'));
+    expect(
+      find.descendant(of: section, matching: find.text('Server logs')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: section,
+        matching: find.text('Watch what the server logs, as it happens'),
+      ),
+      findsOneWidget,
+    );
+
+    await tester.tap(section);
+    // The page spins until a level joins.
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.byType(ServerLogsScreen), findsOneWidget);
+    expect(topics.isFollowed, isTrue);
+
+    await tester.tap(find.byType(BackButton));
+    await tester.pumpAndSettle();
+    expect(find.byType(AdminDashboardScreen), findsOneWidget);
+    expect(topics.isFollowed, isFalse);
+  });
+
+  testWidgets('reading every server log without managing them, as a '
+      "Moderator's reads of everything do, shows no entry", (tester) async {
+    await pumpHome(
+      tester,
+      answer: logs(read: AccessExtent.all, manage: AccessExtent.none),
+      liveTopics: FakeLiveTopics(),
+    );
+    await openDrawer(tester);
+
+    expect(adminEntry, findsNothing);
   });
 
   testWidgets('plugins read some shows no section', (tester) async {

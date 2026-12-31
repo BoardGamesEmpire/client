@@ -10,6 +10,7 @@ class _MockAppBootstrapCubit extends MockCubit<AppBootstrapState>
 const _dashboardMarkerKey = Key('admin_dashboard_route_marker');
 const _householdListMarkerKey = Key('admin_household_list_route_marker');
 const _settingsMarkerKey = Key('admin_settings_route_marker');
+const _logsMarkerKey = Key('admin_logs_route_marker');
 
 /// The admin dashboard at `/admin` (#684), with the staff households list
 /// and one household's detail beneath it (#685). The DataGateway routes
@@ -27,6 +28,7 @@ void main() {
     AdminHouseholdListScreenBuilder? adminHouseholdListBuilder,
     AdminHouseholdDetailScreenBuilder? adminHouseholdDetailBuilder,
     ServerSettingsScreenBuilder? serverSettingsBuilder,
+    ServerLogsScreenBuilder? serverLogsBuilder,
   }) async {
     whenListen(
       cubit,
@@ -41,6 +43,7 @@ void main() {
       adminHouseholdListBuilder: adminHouseholdListBuilder,
       adminHouseholdDetailBuilder: adminHouseholdDetailBuilder,
       serverSettingsBuilder: serverSettingsBuilder,
+      serverLogsBuilder: serverLogsBuilder,
     );
     addTearDown(() {
       router.dispose();
@@ -70,6 +73,7 @@ void main() {
       expect(AppRoutes.adminPlugins, '/admin/plugins');
       expect(AppRoutes.adminHouseholds, '/admin/households');
       expect(AppRoutes.adminSettings, '/admin/settings');
+      expect(AppRoutes.adminLogs, '/admin/logs');
     });
 
     testWidgets('/admin builds the dashboard', (tester) async {
@@ -100,6 +104,36 @@ void main() {
       );
 
       router.go(AppRoutes.admin);
+      await tester.pumpAndSettle();
+
+      expect(find.byType(NotYetAvailableScreen), findsOneWidget);
+    });
+  });
+
+  group("buildAppRouter: the server's logs (#1527)", () {
+    testWidgets('/admin/logs builds the screen, with the dashboard beneath '
+        'it', (tester) async {
+      final router = await pumpRouter(
+        tester,
+        adminDashboardBuilder: dashboard,
+        serverLogsBuilder: (_) =>
+            const Scaffold(body: SizedBox(key: _logsMarkerKey)),
+      );
+
+      router.go(AppRoutes.adminLogs);
+      await tester.pumpAndSettle();
+      expect(find.byKey(_logsMarkerKey), findsOneWidget);
+
+      router.pop();
+      await tester.pumpAndSettle();
+      expect(find.byKey(_dashboardMarkerKey), findsOneWidget);
+    });
+
+    testWidgets('falls back to NotYetAvailableScreen when the builder answers '
+        'null', (tester) async {
+      final router = await pumpRouter(tester, serverLogsBuilder: (_) => null);
+
+      router.go(AppRoutes.adminLogs);
       await tester.pumpAndSettle();
 
       expect(find.byType(NotYetAvailableScreen), findsOneWidget);

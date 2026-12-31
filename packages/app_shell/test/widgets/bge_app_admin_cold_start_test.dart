@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:app_shell/app_shell.dart';
 import 'package:bge_test_support/access.dart';
 import 'package:bge_test_support/domain.dart';
+import 'package:bge_test_support/live_topics.dart';
 import 'package:bge_test_support/session.dart';
 import 'package:bloc_test/bloc_test.dart';
 import 'package:data_gateway/data_gateway.dart';
@@ -16,6 +17,7 @@ import 'package:mocktail/mocktail.dart';
 import 'package:models/domain.dart';
 import 'package:network_interface/network_interface.dart';
 import 'package:plugins/plugins.dart';
+import 'package:server_logs/server_logs.dart';
 import 'package:server_settings/server_settings.dart';
 
 import '../support/active_server_fakes.dart';
@@ -153,6 +155,7 @@ class _Notifications implements NotificationRemoteDataSource {
 void main() {
   late _MockAppBootstrapCubit cubit;
   late FakeCallerAccessRepository access;
+  late FakeLiveTopics topics;
   late Completer<void> starting;
 
   setUp(() {
@@ -163,12 +166,14 @@ void main() {
     when(() => storage.delete(any())).thenAnswer((_) async {});
     HydratedBloc.storage = storage;
 
+    topics = FakeLiveTopics();
     access = FakeCallerAccessRepository(
       CallerAccess.known({
         for (final type in const [
           ResourceType.dataGateway,
           ResourceType.household,
           ResourceType.plugin,
+          ResourceType.serverLog,
           ResourceType.systemSetting,
         ])
           type: const ResourceAccess(
@@ -223,7 +228,8 @@ void main() {
   /// The session scope finishes installing.
   Future<void> goLive(WidgetTester tester) async {
     cubit.activeServerScope!.active!.container
-        .registerSingleton<CallerAccessRepository>(access);
+      ..registerSingleton<LiveTopics>(topics)
+      ..registerSingleton<CallerAccessRepository>(access);
     starting.complete();
     await pumpAWhile(tester);
   }
@@ -278,6 +284,23 @@ void main() {
       find.byKey(AdminDashboardScreen.entryKey('plugins')),
       findsOneWidget,
     );
+    // Nothing the server registers beforehand guards this one.
+    expect(
+      find.byKey(AdminDashboardScreen.entryKey('server_logs')),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('the logs wait for the session, then are followed', (
+    tester,
+  ) async {
+    await open(tester, AppRoutes.adminLogs);
+    expect(find.byKey(ServerLogsScreen.loadingKey), findsOneWidget);
+    expect(topics.isFollowed, isFalse);
+
+    await goLive(tester);
+
+    expect(topics.isFollowed, isTrue);
   });
 
   CallerAccessRepository? accessOf<T extends Widget>(
@@ -325,6 +348,10 @@ void main() {
         (
           AppRoutes.adminSettings,
           (tester) => accessOf<ServerSettingsScreen>(tester, (s) => s.access),
+        ),
+        (
+          AppRoutes.adminLogs,
+          (tester) => accessOf<ServerLogsScreen>(tester, (s) => s.access),
         ),
       ]) {
     testWidgets("$location was given the session's access once it is live", (
