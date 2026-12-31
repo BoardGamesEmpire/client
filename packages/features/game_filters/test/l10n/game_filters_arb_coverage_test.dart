@@ -46,6 +46,7 @@ void main() {
           'gameFiltersPlatformTypePc',
           'gameFiltersPlatformTypeMobile',
           'gameFiltersPlatformTypeArcade',
+          'gameFiltersPlatformTypeVirtualTabletop',
           'gameFiltersPlatformTypeOther',
         ]),
       );

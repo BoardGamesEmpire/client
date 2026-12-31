@@ -111,6 +111,11 @@ void main() {
     PlatformType.tabletop,
   );
   final onSteam = platformGame('pg_steam', 'Steam', PlatformType.pc);
+  final onArena = platformGame(
+    'pg_arena',
+    'Board Game Arena',
+    PlatformType.virtualTabletop,
+  );
   final onOther = platformGame('pg_other', 'Other', null);
 
   /// An option for [platformGame], offering what the catalog would: a Tabletop
@@ -479,10 +484,11 @@ void main() {
   });
 
   // A field with nothing to choose is read-only, not disabled (STYLE_GUIDE
-  // §4), whatever the platform (#797).
+  // §4), whatever the platform (#797, #1139).
   for (final (name, platform, free, shown) in [
     ('Tabletop', onTabletop, {GameMedium.physical}, 'Physical'),
     ('Steam', onSteam, {GameMedium.digital}, 'Digital'),
+    ('Board Game Arena', onArena, {GameMedium.digital}, 'Digital'),
   ]) {
     testWidgets('a platform with one free medium shows it read-only '
         '($name)', (tester) async {

@@ -47,6 +47,7 @@ class GameFilterOptions {
     PlatformType.pc,
     PlatformType.mobile,
     PlatformType.arcade,
+    PlatformType.virtualTabletop,
     PlatformType.other,
   ];
 

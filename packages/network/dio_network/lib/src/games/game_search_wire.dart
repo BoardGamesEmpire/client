@@ -63,6 +63,7 @@ const Map<String, String> _protoPlatformTypes = {
   'PLATFORM_TYPE_PC': 'PC',
   'PLATFORM_TYPE_MOBILE': 'Mobile',
   'PLATFORM_TYPE_ARCADE': 'Arcade',
+  'PLATFORM_TYPE_VIRTUAL_TABLETOP': 'VirtualTabletop',
   'PLATFORM_TYPE_OTHER': 'Other',
 };
 

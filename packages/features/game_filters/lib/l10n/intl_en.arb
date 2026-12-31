@@ -132,6 +132,10 @@
   "@gameFiltersPlatformTypeArcade": {
     "description": "A kind of platform games are played on: a filter choice on the search screen, and a filter in use under the search field. Arcade cabinet games."
   },
+  "gameFiltersPlatformTypeVirtualTabletop": "Virtual tabletop",
+  "@gameFiltersPlatformTypeVirtualTabletop": {
+    "description": "A kind of platform games are played on: a filter choice on the search screen, and a filter in use under the search field. Sites and apps that stand in for a table, such as Board Game Arena, Tabletop Simulator and Roll20."
+  },
   "gameFiltersPlatformTypeOther": "Other",
   "@gameFiltersPlatformTypeOther": {
     "description": "A kind of platform games are played on: a filter choice on the search screen, and a filter in use under the search field. Any platform that is none of the others."

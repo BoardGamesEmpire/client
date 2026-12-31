@@ -35,6 +35,27 @@ void main() {
 
       expect(hit.contentType, ContentType.unknown);
     });
+
+    test('reads a virtual tabletop platform by its proto and its stored '
+        'name (#1139)', () {
+      final hit = mapSearchHit({
+        'externalId': 'bgg-1',
+        'title': 'Catan',
+        'contentType': 'BaseGame',
+        'platforms': [
+          {
+            'name': 'Board Game Arena',
+            'platformType': 'PLATFORM_TYPE_VIRTUAL_TABLETOP',
+          },
+          {'name': 'Tabletopia', 'platformType': 'VirtualTabletop'},
+        ],
+      });
+
+      expect(
+        [for (final platform in hit.platforms) platform.platformType],
+        [PlatformType.virtualTabletop, PlatformType.virtualTabletop],
+      );
+    });
   });
 
   group('searchSourceFields', () {

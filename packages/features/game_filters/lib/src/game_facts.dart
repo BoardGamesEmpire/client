@@ -38,6 +38,8 @@ String? platformTypeLabel(GameFiltersLocalizations l10n, PlatformType type) =>
       PlatformType.pc => l10n.gameFiltersPlatformTypePc,
       PlatformType.mobile => l10n.gameFiltersPlatformTypeMobile,
       PlatformType.arcade => l10n.gameFiltersPlatformTypeArcade,
+      PlatformType.virtualTabletop =>
+        l10n.gameFiltersPlatformTypeVirtualTabletop,
       PlatformType.other => l10n.gameFiltersPlatformTypeOther,
       PlatformType.unknown => null,
     };

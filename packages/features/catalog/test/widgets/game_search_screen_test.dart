@@ -2623,7 +2623,7 @@ void main() {
       for (final type in GameSearchScreen.filterTypes) {
         expect(find.byKey(GameSearchScreen.filterKey(type)), findsOneWidget);
       }
-      expect(GameSearchScreen.platformFilterTypes, hasLength(7));
+      expect(GameSearchScreen.platformFilterTypes, hasLength(8));
       for (final type in GameSearchScreen.platformFilterTypes) {
         expect(
           find.byKey(GameSearchScreen.platformFilterKey(type)),

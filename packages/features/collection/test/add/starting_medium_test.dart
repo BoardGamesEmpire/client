@@ -5,7 +5,8 @@ import 'package:models/domain.dart';
 /// Pins #708's starting medium: any known type starts on Digital, and a
 /// platform with no type stored on nothing, so the user picks. A start that
 /// isn't free gives way to the one that is, and a platform with one free
-/// medium starts on it, which is how Tabletop reaches Physical (#797).
+/// medium starts on it, which is how Tabletop reaches Physical (#797) and a
+/// virtual tabletop Digital (#1139).
 void main() {
   const both = {GameMedium.physical, GameMedium.digital};
 
@@ -13,6 +14,11 @@ void main() {
       in <(PlatformType?, Set<GameMedium>, GameMedium?)>[
         (PlatformType.tabletop, {GameMedium.physical}, GameMedium.physical),
         (PlatformType.pc, both, GameMedium.digital),
+        (
+          PlatformType.virtualTabletop,
+          {GameMedium.digital},
+          GameMedium.digital,
+        ),
         // A type this client can't read starts as any other does.
         (PlatformType.unknown, both, GameMedium.digital),
         (null, both, null),
