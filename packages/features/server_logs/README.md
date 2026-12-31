@@ -27,3 +27,5 @@ server's answer.
 - `record/` lays a record out for reading, and writes it as text to copy.
 - `feed/` holds the list: its order, its limits, and what waits while the
   list is held still. It has no clock and follows nothing.
+- `bloc/` follows the chosen levels, shows what comes four times a second, and
+  says how the connection and the caller's access stand.
