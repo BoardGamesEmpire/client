@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:events/src/bloc/event_lineup_event.dart';
 import 'package:events/src/bloc/event_lineup_state.dart';
 import 'package:events/src/bloc/session_checked_reads.dart';
@@ -23,6 +25,16 @@ import 'package:observability/observability.dart';
 ///   event's own read since then didn't settle it.
 /// - Anything else, or a session that couldn't be confirmed: failed, keeping
 ///   the games read before.
+///
+/// ## Writing
+///
+/// One write is out at a time, and one that comes in meanwhile is ignored.
+/// So a press that waits for its turn takes it with [claim] before it is
+/// checked and sent, and any other goes on waiting ([claimed]): two that
+/// woke at once would both find the bloc free, and the second would be lost
+/// without a word (#1071). The claim is given up as the write starts, as a
+/// drop is announced, by [release] where nothing is added, and as the bloc
+/// closes, so nothing waits on it for good.
 ///
 /// ## The session
 ///
@@ -68,6 +80,27 @@ class EventLineupBloc extends Bloc<EventLineupEvent, EventLineupState> {
   /// it again.
   final Set<String> _droppedSinceRead = {};
 
+  /// The turn taken for the next write, until it is given up.
+  Completer<void>? _claim;
+
+  /// Claims the next write in this turn. False while one is claimed, out, or
+  /// the bloc is closing.
+  bool claim() {
+    if (_reads.closing || _claim != null || state.busy) return false;
+    _claim = Completer<void>();
+    return true;
+  }
+
+  /// Gives the claim up. Does nothing without one.
+  void release() {
+    final claim = _claim;
+    _claim = null;
+    claim?.complete();
+  }
+
+  /// Completes when the claim held now is given up; null when none is held.
+  Future<void>? get claimed => _claim?.future;
+
   Future<void> _onRequested(
     EventLineupRequested event,
     Emitter<EventLineupState> emit,
@@ -91,7 +124,7 @@ class EventLineupBloc extends Bloc<EventLineupEvent, EventLineupState> {
     LineupGameAdded event,
     Emitter<EventLineupState> emit,
   ) async {
-    if (_reads.closing || state.busy) return;
+    if (_reads.closing || state.busy) return release();
 
     final game = event.game;
     _started((write: LineupWrite.add, id: game.id), emit);
@@ -152,7 +185,7 @@ class EventLineupBloc extends Bloc<EventLineupEvent, EventLineupState> {
     LineupGameRemoved event,
     Emitter<EventLineupState> emit,
   ) async {
-    if (_reads.closing || state.busy) return;
+    if (_reads.closing || state.busy) return release();
 
     final game = event.game;
     _started((write: LineupWrite.remove, id: game.id), emit);
@@ -221,6 +254,7 @@ class EventLineupBloc extends Bloc<EventLineupEvent, EventLineupState> {
     LineupWriteDropped event,
     Emitter<EventLineupState> emit,
   ) {
+    release();
     if (_reads.closing || state.busy) return;
     // Cleared first, so a drop like the last is a state of its own, which a
     // screen draws, and a screen reader hears, as new. Only when there is
@@ -249,9 +283,13 @@ class EventLineupBloc extends Bloc<EventLineupEvent, EventLineupState> {
     emit(state.copyWith(outcome: () => null));
   }
 
-  /// Emits [writing] as the write that is out, clearing the last outcome.
-  void _started(LineupWriting writing, Emitter<EventLineupState> emit) =>
-      emit(state.copyWith(writing: () => writing, outcome: () => null));
+  /// Emits [writing] as the write that is out, clearing the last outcome, and
+  /// gives up the claim it was sent under. In that order, so a press that was
+  /// waiting for the claim wakes to a bloc that is busy.
+  void _started(LineupWriting writing, Emitter<EventLineupState> emit) {
+    emit(state.copyWith(writing: () => writing, outcome: () => null));
+    release();
+  }
 
   /// Ends the write that is out with [outcome], dropping the game [dropping]
   /// from the rows when there is one, and from the answer of a read that is
@@ -380,6 +418,8 @@ class EventLineupBloc extends Bloc<EventLineupEvent, EventLineupState> {
   @override
   Future<void> close() {
     _reads.startClosing();
+    // After it, so whoever waited for the claim can't take it again.
+    release();
     return super.close();
   }
 }

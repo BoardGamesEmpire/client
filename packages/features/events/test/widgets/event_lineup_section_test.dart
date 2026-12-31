@@ -5,6 +5,7 @@ import 'package:bge_test_support/session.dart';
 import 'package:bge_test_support/widgets.dart';
 import 'package:events/events.dart';
 import 'package:events/l10n/events_localizations.dart';
+import 'package:events/src/widgets/lineup_row_controls.dart';
 import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
@@ -1557,6 +1558,7 @@ void main() {
     final host = _row('att-me', name: 'Me', role: EventRole.host);
     final azul = _offered('o-2', 'att-ada', 'Azul');
     final outcome = find.byKey(EventDetailScreen.lineupOutcomeKey);
+    const lineupIds = ['l-1', 'l-2', 'l-3'];
 
     /// Adds Azul for the whole event, from Add a game.
     Future<void> addAzul(WidgetTester tester) async {
@@ -1711,6 +1713,84 @@ void main() {
 
       expect(remote.directAdds, hasLength(1));
       expect(remote.lineupRemovals, [(eventId: 'e-1', lineupGameId: 'l-1')]);
+    });
+
+    /// Shows `l-1`, `l-2` and `l-3`, and confirms the removal of each: the
+    /// first is out, held by [removeHold], and the other two wait for it.
+    /// Remove is disabled once one is out, so they are asked for directly.
+    /// Answers whether each that waited said it was sent, once it has.
+    Future<Map<String, bool>> removeThree(WidgetTester tester) async {
+      final games = [for (final id in lineupIds) _lineupGame(id, title: id)];
+      lineupAnswer = (_) => [
+        for (final game in games)
+          if (!remote.lineupRemovals.any(
+            (each) => each.lineupGameId == game.id,
+          ))
+            game,
+      ];
+      await showLineup(tester, detail: detailOf(viewer: host));
+      removeHold = Completer<void>();
+      final page = tester.element(
+        find
+            .descendant(
+              of: find.byType(EventDetailScreen),
+              matching: find.byType(Scaffold),
+            )
+            .first,
+      );
+
+      final answers = <String, bool>{};
+      for (final game in games) {
+        final removed = removeFromLineup(page, game, clock: () => now);
+        unawaited(removed.then((sent) => answers[game.id] = sent));
+        await animate(tester);
+        await tester.tap(find.byKey(EventDetailScreen.lineupRemoveConfirmKey));
+        await animate(tester);
+      }
+      expect(answers, {'l-1': true});
+      return answers;
+    }
+
+    List<String> removedIds() => [
+      for (final each in remote.lineupRemovals) each.lineupGameId,
+    ];
+
+    /// Ends the removal that is out, and lets those behind it run.
+    Future<void> endRemoval(WidgetTester tester) async {
+      final hold = removeHold!;
+      removeHold = null;
+      hold.complete();
+      await animate(tester);
+      await animate(tester);
+    }
+
+    testWidgets('two removals confirmed while a third is out are both sent, '
+        'one after the other (#1071)', (tester) async {
+      final answers = await removeThree(tester);
+      expect(removedIds(), ['l-1']);
+
+      await endRemoval(tester);
+
+      expect(removedIds(), ['l-1', 'l-2', 'l-3']);
+      expect(answers, {'l-1': true, 'l-2': true, 'l-3': true});
+    });
+
+    testWidgets('a waiting removal dropped lets the next one go (#1071)', (
+      tester,
+    ) async {
+      final answers = await removeThree(tester);
+      lineupAnswer = (_) => [
+        _lineupGame('l-1', title: 'l-1'),
+        _lineupGame('l-3', title: 'l-3'),
+      ];
+      blocOf<EventLineupBloc>(tester).add(const EventLineupRequested('e-1'));
+      await animate(tester);
+      expect(removedIds(), ['l-1']);
+
+      await endRemoval(tester);
+
+      expect(removedIds(), ['l-1', 'l-3']);
+      expect(answers, {'l-1': true, 'l-2': false, 'l-3': true});
     });
   });
 

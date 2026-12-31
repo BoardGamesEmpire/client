@@ -140,24 +140,23 @@ int? fillerMaxPlayTimeFor(EventSnapshot snapshot, String? occurrenceId) {
 /// Completes true when the add was sent, and false when nothing was: the
 /// dialog cancelled, or as below.
 ///
-/// It goes once any running detail read and any other lineup write have
-/// ended ([_writable]), for the event as the detail shows it then, whose id
-/// a reconcile can have moved (#499). Nothing is sent if, by then, the
-/// viewer isn't offered the add for the choice made under its own scope's
-/// mode, as the read left it ([lineupAddChoicesIn], #1070), the game has
-/// left the pool, or the choice is no longer offered, as a date called off
-/// meanwhile isn't: the page already shows that, and the footer says the
-/// add was dropped, or a screen reader would hear nothing happen. So too
-/// where the view offers no choice as it is pressed. A date that has
-/// started still takes it (#519), and the dialog says up front that a game
-/// added to it can't then be taken out ([lineupStartedFor], #520). Where
-/// the choice made has started by the time the add would go, and the
-/// dialog didn't say so as it closed, as where the date started while it
-/// was open, it asks again first, with the same words: Don't add sends
-/// nothing, and the checks above are made again once it is answered. The
-/// view is the one it was pressed under, whatever is chosen meanwhile, and
-/// [clock] names the dates the dialog offers. Whoever brings it not going
-/// is the server's to refuse, which the outcome says.
+/// It goes once any running detail read and any other lineup write have ended,
+/// one waiting press at a time ([_writable]), for the event as the detail shows
+/// it then, whose id a reconcile can have moved (#499). Nothing is sent if, by
+/// then, the viewer isn't offered the add for the choice made under its own
+/// scope's mode, as the read left it ([lineupAddChoicesIn], #1070), the game
+/// has left the pool, or the choice is no longer offered, as a date called off
+/// meanwhile isn't: the page already shows that, and the footer says the add
+/// was dropped, or a screen reader would hear nothing happen. So too where the
+/// view offers no choice as it is pressed. A date that has started still takes
+/// it (#519), and the dialog says up front that a game added to it can't then
+/// be taken out ([lineupStartedFor], #520). Where the choice made has started
+/// by the time the add would go, and the dialog didn't say so as it closed, as
+/// where the date started while it was open, it asks again first, with the same
+/// words: Don't add sends nothing, and the checks above are made again once it
+/// is answered. The view is the one it was pressed under, whatever is chosen
+/// meanwhile, and [clock] names the dates the dialog offers. Whoever brings it
+/// not going is the server's to refuse, which the outcome says.
 Future<bool> addToLineup(
   BuildContext context,
   OfferedGame game, {
@@ -229,8 +228,10 @@ Future<bool> _addToLineup(
   var told = warned[occurrenceId] ?? false;
 
   while (true) {
+    // Holds the lineup's claim from here, so nothing is awaited until the
+    // write or the drop that uses it, or its release.
     final state = await _writable(detail, lineup);
-    if (state is! EventDetailReady) return false;
+    if (state == null) return false;
     final inPool = pool.state.games.any((each) => each.id == game.id);
     // Offered still, for the choice made, under its own scope's mode.
     final offered =
@@ -249,6 +250,8 @@ Future<bool> _addToLineup(
         dropped();
         return false;
       }
+      // Another press can go while this one asks.
+      lineup.release();
       final confirmed = await showConfirmDialog(
         from,
         title: l10n.eventsLineupAddStartedTitle(title),
@@ -305,16 +308,28 @@ Future<bool> pickAndAddToLineup(
 }
 
 /// The detail once no detail read runs ([readEnded]) and no lineup write is
-/// out, both at once, or null once [lineup] has closed. A press confirmed
-/// while another write runs waits for it, since the bloc takes one write at
-/// a time and ignores a drop's announcement meanwhile too. Its checks are
-/// then made on the page as that write left it, and it is sent or said to
-/// be dropped, never lost without a word.
-Future<EventDetailState?> _writable(
+/// out or claimed, all at once, with [lineup] claimed for the caller
+/// ([EventLineupBloc.claim]). Null, with nothing claimed, once [lineup] is
+/// closing or where the detail isn't ready.
+///
+/// A press confirmed while another write runs waits for it, since the bloc
+/// takes one write at a time and ignores a drop's announcement meanwhile
+/// too. Where several wait, one claims the bloc and the rest wait for its
+/// write in turn (#1071). Each one's checks are then made on the page as the
+/// write before it left it, and it is sent or said to be dropped, never lost
+/// without a word.
+///
+/// The caller uses the claim before it awaits anything: it adds its write or
+/// its drop, which give it up, or releases it.
+Future<EventDetailReady?> _writable(
   EventDetailBloc detail,
   EventLineupBloc lineup,
 ) async {
   while (true) {
+    if (lineup.claimed case final claimed?) {
+      await claimed;
+      continue;
+    }
     if (lineup.state.busy) {
       // The stream ends as the bloc closes, which the next line sees.
       await lineup.stream.firstWhere(
@@ -324,9 +339,11 @@ Future<EventDetailState?> _writable(
     }
     if (lineup.isClosed) return null;
     final state = await readEnded(detail);
-    if (lineup.isClosed) return null;
-    // A write can have started while the read ran.
-    if (!lineup.state.busy) return state;
+    if (state is! EventDetailReady) return null;
+    if (lineup.claim()) return state;
+    // Another press claimed it, or its write started, while the read ran.
+    // With neither, the bloc is closing, and never takes a claim again.
+    if (lineup.claimed == null && !lineup.state.busy) return null;
   }
 }
 
@@ -479,11 +496,12 @@ class AddToLineupButtonState extends State<AddToLineupButton>
 }
 
 /// Takes [game] out of the lineup (#520) once the viewer confirms and any
-/// running detail read and any other lineup write have ended ([_writable]),
-/// for the event as the detail shows it then, whose id a reconcile can have
-/// moved (#499). Completes true when the removal was sent, and false when
-/// nothing was: Keep it, or as below. The dialog, the outcome and a drop
-/// name the game as its row does, with its subtitle ([gameName], #851).
+/// running detail read and any other lineup write have ended, one waiting
+/// press at a time ([_writable]), for the event as the detail shows it then,
+/// whose id a reconcile can have moved (#499). Completes true when the
+/// removal was sent, and false when nothing was: Keep it, or as below. The
+/// dialog, the outcome and a drop name the game as its row does, with its
+/// subtitle ([gameName], #851).
 ///
 /// Nothing is sent if, by then, the game has left the lineup, or the viewer
 /// isn't offered the removal any more ([lineupRemoveGate], by [clock]): the
@@ -514,8 +532,9 @@ Future<bool> removeFromLineup(
   );
   if (!confirmed || lineup.isClosed) return false;
 
+  // Holds the lineup's claim, which the drop or the removal below gives up.
   final state = await _writable(detail, lineup);
-  if (state is! EventDetailReady) return false;
+  if (state == null) return false;
   final current = lineup.state.games
       .where((each) => each.id == game.id)
       .firstOrNull;

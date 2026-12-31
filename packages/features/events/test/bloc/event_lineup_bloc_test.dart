@@ -718,6 +718,47 @@ void main() {
       expect(bloc.state.busy, isFalse);
     });
 
+    test('a write takes the claim it was sent under with it (#1071)', () async {
+      final held = _Held<LineupRemoveRequest, LineupGame>();
+      final bloc = build(writing(removed: held.call));
+      addTearDown(bloc.close);
+
+      expect(bloc.claimed, isNull);
+      expect(bloc.claim(), isTrue);
+      // One at a time.
+      expect(bloc.claim(), isFalse);
+
+      var busyAsGivenUp = false;
+      final waiting = bloc.claimed!.then(
+        (_) => busyAsGivenUp = bloc.state.busy,
+      );
+      bloc.add(LineupGameRemoved('e-1', _game(1)));
+      await waiting;
+
+      // Whoever waited finds the write out, and waits for that.
+      expect(busyAsGivenUp, isTrue);
+      expect(bloc.claimed, isNull);
+      expect(bloc.claim(), isFalse);
+
+      await pumpEventQueue();
+      held.answer(0, _game(1));
+      await pumpEventQueue();
+      expect(bloc.claim(), isTrue);
+    });
+
+    test('closing gives up a claim, so nothing waits on it (#1071)', () async {
+      final bloc = build(writing());
+      expect(bloc.claim(), isTrue);
+      final claimed = bloc.claimed!;
+
+      final closed = bloc.close();
+
+      await claimed;
+      expect(bloc.claim(), isFalse);
+      expect(bloc.claimed, isNull);
+      await closed;
+    });
+
     test('a dropped write says so and sends nothing', () async {
       final remote = writing();
       final bloc = build(remote);
