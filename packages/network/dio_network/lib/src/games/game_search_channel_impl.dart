@@ -105,13 +105,13 @@ final class GameSearchStreamSourceImpl implements GameSearchStreamSource {
 ///   search goes on for this server's half.
 ///
 ///   `local`, this server's half failing, finishes that half with no results:
-///   it sets [GameSearchProgress.localDone], and the search goes on for the
-///   DataGateways. That is how REST reads the same failure at backend
-///   `a691328f`, answering an empty local half
-///   (`libs/api/game-search/src/lib/game-search.service.ts:123-129`). The
-///   socket sends the error, then `local`'s `search:source_done`, and keeps
-///   going (`apps/api/src/app/gateways/game/search.gateway.ts:218-231`), so
-///   the two transports answer alike (#473). The error's message isn't kept.
+///   it sets [GameSearchResults.serverFailed] and
+///   [GameSearchProgress.localDone], and the search goes on for the
+///   DataGateways. REST lists the same failure under `local` in its `errors`,
+///   and reads it the same (#1556). The socket sends the error, then
+///   `local`'s `search:source_done`, and keeps going
+///   (`apps/api/src/app/gateways/game/search.gateway.ts`), so the two
+///   transports answer alike (#473). The error's message isn't kept.
 /// - `search:rate_limited`, `search:unavailable` and `search:unfilterable`:
 ///   the DataGateway joins [GameSearchResults.rateLimitedDataGateways],
 ///   [GameSearchResults.unavailableDataGateways] or
@@ -435,9 +435,12 @@ final class _Search {
     switch (event) {
       case _Wire.result:
         _addGames(_source(frame), frame['games']! as List<Object?>);
+      case _Wire.sourceDone when _source(frame) == _Wire.local:
+        _localDone = true;
       // This server's half failing finishes it with nothing found, as REST
       // reads it (see the class doc). Its source_done then changes nothing.
-      case _Wire.sourceDone || _Wire.error when _source(frame) == _Wire.local:
+      case _Wire.error when _source(frame) == _Wire.local:
+        _results = _results.copyWith(serverFailed: true);
         _localDone = true;
       case _Wire.error when _source(frame) == _Wire.coordinator:
         _cutShort = true;

@@ -692,6 +692,89 @@ void main() {
     ]),
   );
 
+  group('a half that failed (#1556)', () {
+    blocTest<GameSearchBloc, GameSearchState>(
+      "the DataGateways' over REST cuts the answer short, and names no "
+      'missing source',
+      setUp: () => remote.onSearch = (_, _, _) async => GameSearchResults(
+        local: [hit('catan')],
+        dataGatewaysCutShort: true,
+      ),
+      build: build,
+      act: (bloc) async {
+        bloc.add(const GameSearchQueryChanged('catan'));
+        await settle();
+      },
+      skip: 1,
+      expect: () => [
+        GameSearchReady(
+          query: 'catan',
+          onServer: [hit('catan')],
+          cutShort: true,
+        ),
+      ],
+    );
+
+    final gone = StreamController<String>.broadcast();
+    tearDownAll(gone.close);
+    const missing = GameSearchSource(id: 'dg_down');
+
+    blocTest<GameSearchBloc, GameSearchState>(
+      "this server's is said, and stays said when a name arrives and a game "
+      'is found gone',
+      setUp: () {
+        lateNames = Completer();
+        remote.onSearch = (_, _, _) async => GameSearchResults(
+          serverFailed: true,
+          dataGatewaysCutShort: true,
+          byDataGateway: {
+            'dg_down': [hit('926', gameId: 'g_1')],
+          },
+        );
+      },
+      build: () =>
+          build(gone: gone.stream, sourceNames: () => lateNames.future),
+      act: (bloc) async {
+        bloc.add(const GameSearchQueryChanged('catan'));
+        await settle();
+        lateNames.complete({'dg_down': 'Steam'});
+        await settle();
+        gone.add('g_1');
+        await settle();
+      },
+      skip: 1,
+      expect: () => [
+        GameSearchReady(
+          query: 'catan',
+          fromSources: [
+            GameSearchSourceHit(
+              source: missing,
+              hit: hit('926', gameId: 'g_1'),
+            ),
+          ],
+          serverFailed: true,
+          cutShort: true,
+        ),
+        GameSearchReady(
+          query: 'catan',
+          fromSources: [
+            GameSearchSourceHit(
+              source: const GameSearchSource(id: 'dg_down', name: 'Steam'),
+              hit: hit('926', gameId: 'g_1'),
+            ),
+          ],
+          serverFailed: true,
+          cutShort: true,
+        ),
+        const GameSearchReady(
+          query: 'catan',
+          serverFailed: true,
+          cutShort: true,
+        ),
+      ],
+    );
+  });
+
   group('the game types (#1138)', () {
     const all = GameSearchFilter(allGameTypes: true);
     const rpg = GameSearchFilter(gameTypes: {GameType.tabletopRolePlayingGame});

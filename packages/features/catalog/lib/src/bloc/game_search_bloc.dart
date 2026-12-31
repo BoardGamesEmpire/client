@@ -39,10 +39,10 @@ typedef DataGatewayDirectory = ({
 /// search that stops short of hearing from every source keeps what it found,
 /// marked [GameSearchReady.cutShort]: the connection dropped, nothing came
 /// for too long, or the server's search of the DataGateways failed as a
-/// whole. Every answer that came over the socket is
-/// [GameSearchReady.streamed], its last included, so the screen can tell it
-/// from one that came whole. The bloc owns the channel, and closes it with
-/// itself.
+/// whole, which a REST answer says too (#1556). Every answer that came over
+/// the socket is [GameSearchReady.streamed], its last included, so the
+/// screen can tell it from one that came whole. The bloc owns the channel,
+/// and closes it with itself.
 ///
 /// A search whose sources leave out this server has no such half to wait
 /// for (#634): the channel marks it finished from the first answer, so
@@ -757,7 +757,12 @@ class GameSearchBloc extends Bloc<GameSearchEvent, GameSearchState> {
     if (search != _sequence) return;
     _show(
       emit,
-      GameSearchProgress(results: results, localDone: true, done: true),
+      GameSearchProgress(
+        results: results,
+        localDone: true,
+        done: true,
+        cutShort: results.dataGatewaysCutShort,
+      ),
       streamed: false,
       refusal: refusal,
     );
@@ -1027,6 +1032,7 @@ class GameSearchBloc extends Bloc<GameSearchEvent, GameSearchState> {
       streamed: streamed,
       searching: searching,
       cutShort: cutShort,
+      serverFailed: results.serverFailed,
       onServer: [
         for (final hit in _onceEach(results.local))
           if (!_gone.contains(hit.gameId)) hit,

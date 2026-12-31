@@ -63,6 +63,10 @@ abstract class GameSearchHit with _$GameSearchHit {
 /// can fail to answer, and [unfilterableDataGateways] for one the search's
 /// filter skipped (#580). So a source that dropped out, or wasn't asked,
 /// does not read as one that found nothing.
+///
+/// A half of the search that failed as a whole is no DataGateway, and is in
+/// none of those sets (#1556): [serverFailed] is this server's, and
+/// [dataGatewaysCutShort] the DataGateways'.
 @freezed
 abstract class GameSearchResults with _$GameSearchResults {
   const factory GameSearchResults({
@@ -76,6 +80,15 @@ abstract class GameSearchResults with _$GameSearchResults {
 
     /// DataGateways whose search failed.
     @Default(<String>{}) Set<String> failedDataGateways,
+
+    /// Whether this server's own search failed, so [local] is empty for
+    /// want of an answer, not of matches (#1556).
+    @Default(false) bool serverFailed,
+
+    /// Whether the search of the DataGateways failed as a whole, so
+    /// [byDataGateway] may be missing any of them (#1556). REST's word for
+    /// it: the socket marks the answer cut short instead.
+    @Default(false) bool dataGatewaysCutShort,
 
     /// DataGateways that refused the search for now.
     @Default(<String>{}) Set<String> rateLimitedDataGateways,

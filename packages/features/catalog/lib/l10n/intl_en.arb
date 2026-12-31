@@ -265,6 +265,10 @@
   "@catalogSearchFailedBodyServerLeftOut": {
     "description": "Body under catalogSearchFailedTitle when the search left out this server's own games, so this device's copy of them was never searched. It holds for any failure, not only a lost connection: a search that includes this server searches that copy whenever it fails. \"This server\" and \"Sources\" name the choice and the heading in the Filters sheet."
   },
+  "catalogSearchServerFailed": "This server's own games couldn't be searched, so some may be missing.",
+  "@catalogSearchServerFailed": {
+    "description": "A quiet note under the search results when the server failed to search the games it holds itself, while its data sources may still have answered. 'Some' means some of this server's games."
+  },
   "catalogSearchMissingNamed": "No answer from {sources}, so some results may be missing.",
   "@catalogSearchMissingNamed": {
     "description": "A quiet note under the search results naming the data sources that did not answer in time, so the user does not read their absence as 'nothing found'.",

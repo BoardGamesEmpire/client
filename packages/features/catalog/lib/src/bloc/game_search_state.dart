@@ -80,7 +80,13 @@ final class GameSearchLoading extends GameSearchState {
 /// answers are on their way, and [cutShort] that the search stopped short of
 /// hearing from every source, so some results may be missing. An answer over
 /// REST, the REST search a socket that can't serve hands over to included,
-/// or from the cache, comes whole, and is none of the three.
+/// or from the cache, comes whole, and is neither of the first two. One over
+/// REST is cut short where the server's search of the DataGateways failed as
+/// a whole (#1556).
+///
+/// [serverFailed] says this server's own search failed, over either
+/// transport, so [onServer] is empty for want of an answer (#1556). An answer
+/// from the cache never says so: [fromCache] does.
 final class GameSearchReady extends GameSearchState {
   const GameSearchReady({
     required this.query,
@@ -95,6 +101,7 @@ final class GameSearchReady extends GameSearchState {
     this.streamed = false,
     this.searching = false,
     this.cutShort = false,
+    this.serverFailed = false,
     super.filter,
     super.sources,
   });
@@ -116,6 +123,7 @@ final class GameSearchReady extends GameSearchState {
   final bool streamed;
   final bool searching;
   final bool cutShort;
+  final bool serverFailed;
 
   /// How many results the screen lists.
   int get resultCount => onServer.length + fromSources.length;
@@ -134,6 +142,7 @@ final class GameSearchReady extends GameSearchState {
     streamed,
     searching,
     cutShort,
+    serverFailed,
     filter,
     sources,
   ];

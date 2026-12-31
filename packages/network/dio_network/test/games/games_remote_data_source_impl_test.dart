@@ -1204,6 +1204,42 @@ void main() {
       expect(results.unavailableDataGateways, {'dg_down'});
     });
 
+    test(
+      'a half that failed as a whole is not a DataGateway (#1556)',
+      () async {
+        Future<GameSearchResults> failing(List<String> keys) => answering(
+          jsonEncode({
+            'correlationId': 'c-1',
+            'resultsBySource': <String, dynamic>{},
+            'errors': {
+              for (final key in keys) key: {'message': 'Failed'},
+            },
+          }),
+        ).search('catan');
+
+        expect(
+          await failing(['local', 'coordinator', 'dg_igdb']),
+          const GameSearchResults(
+            failedDataGateways: {'dg_igdb'},
+            serverFailed: true,
+            dataGatewaysCutShort: true,
+          ),
+        );
+        expect(
+          await failing(['local']),
+          const GameSearchResults(serverFailed: true),
+        );
+        expect(
+          await failing(['coordinator']),
+          const GameSearchResults(dataGatewaysCutShort: true),
+        );
+        expect(
+          await failing(['dg_igdb']),
+          const GameSearchResults(failedDataGateways: {'dg_igdb'}),
+        );
+      },
+    );
+
     test('reads a search with no local results and nothing missing', () async {
       final remote = answering(
         jsonEncode({

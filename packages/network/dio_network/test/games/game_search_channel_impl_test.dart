@@ -645,10 +645,10 @@ void main() {
     );
 
     test(
-      "a local error finishes this server's half with nothing, and the "
-      'search goes on',
+      "a local error finishes this server's half, failed, and the search "
+      'goes on',
       () async {
-        // As REST reads the same failure: an empty local half (#473).
+        // As REST reads the same failure (#473, #1556).
         final heard = _Heard(channel.search('catan'));
 
         hear('search:error', {
@@ -662,12 +662,13 @@ void main() {
         await pumpEventQueue();
 
         final found = GameSearchResults(
+          serverFailed: true,
           byDataGateway: {
             'dg_bgg': [mapSearchHit(_gatewayGame())],
           },
         );
         expect(heard.answers, [
-          _answer(const GameSearchResults(), localDone: true),
+          _answer(const GameSearchResults(serverFailed: true), localDone: true),
           _answer(found, localDone: true),
           _answer(found, localDone: true, done: true),
         ]);

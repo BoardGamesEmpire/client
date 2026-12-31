@@ -2117,6 +2117,68 @@ void main() {
     });
   });
 
+  group('a half of the search that failed (#1556)', () {
+    const serverNote =
+        "This server's own games couldn't be searched, so some may be "
+        'missing.';
+
+    testWidgets("this server's, with nothing found, says so beside the "
+        'no-results line', (tester) async {
+      final handle = tester.ensureSemantics();
+      remote.onSearch = (_, _, _) async =>
+          const GameSearchResults(serverFailed: true);
+
+      await show(tester);
+      await search(tester, 'catan');
+
+      expect(find.byKey(GameSearchScreen.noResultsKey), findsOneWidget);
+      final note = find.byKey(GameSearchScreen.serverFailedKey);
+      expect(
+        tester.getSemantics(note),
+        isSemantics(label: serverNote, isLiveRegion: false),
+      );
+      expect(find.byKey(GameSearchScreen.cutShortKey), findsNothing);
+      handle.dispose();
+    });
+
+    testWidgets("this server's is said under the DataGateways' rows, before "
+        'the sources that did not answer', (tester) async {
+      remote.onSearch = (_, _, _) async => GameSearchResults(
+        serverFailed: true,
+        byDataGateway: {
+          'dg_bgg': [hit('926')],
+        },
+        failedDataGateways: const {'dg_down'},
+      );
+
+      await show(tester);
+      await search(tester, 'catan');
+
+      double top(Key key) => tester.getTopLeft(find.byKey(key)).dy;
+      final note = top(GameSearchScreen.serverFailedKey);
+      expect(
+        note,
+        greaterThan(top(GameSearchScreen.sourceRowKey('dg_bgg', '926'))),
+      );
+      expect(note, lessThan(top(GameSearchScreen.missingSourcesKey)));
+    });
+
+    testWidgets("the DataGateways' says the search was cut short, and counts "
+        'no data source', (tester) async {
+      remote.onSearch = (_, _, _) async => GameSearchResults(
+        local: [hit('g_catan', gameId: 'g_catan')],
+        dataGatewaysCutShort: true,
+      );
+
+      await show(tester);
+      await search(tester, 'catan');
+
+      expect(find.byKey(GameSearchScreen.cutShortKey), findsOneWidget);
+      expect(find.byKey(GameSearchScreen.missingSourcesKey), findsNothing);
+      expect(find.byKey(GameSearchScreen.serverFailedKey), findsNothing);
+    });
+  });
+
   group('the data sources that did not answer', () {
     testWidgets('are counted where they cannot be named', (tester) async {
       remote.onSearch = (_, _, _) async => results;

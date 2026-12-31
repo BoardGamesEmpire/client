@@ -28,9 +28,10 @@ final class GameSearchProgress {
   /// Whether this server's own half has finished. It is the fast half, so a
   /// screen can show it while the DataGateways are still searching.
   ///
-  /// A half that failed has finished too, having found nothing, which is how
-  /// REST reads the same failure. So has a half the search left out (#634),
-  /// from the search's first answer: there is nothing of it to wait for.
+  /// A half that failed has finished too, having found nothing, and
+  /// [GameSearchResults.serverFailed] says so (#1556). So has a half the
+  /// search left out (#634), from the search's first answer: there is nothing
+  /// of it to wait for.
   final bool localDone;
 
   /// Whether this is the search's last answer.
@@ -42,7 +43,8 @@ final class GameSearchProgress {
   /// Set from the server's report that its search of the DataGateways failed
   /// as a whole, and on the last answer of a search that ended early: the
   /// connection dropped, nothing came for too long, or, on web, whose session
-  /// it is could not be asked (#666).
+  /// it is could not be asked (#666). A REST answer says the first in
+  /// [GameSearchResults.dataGatewaysCutShort] instead (#1556).
   final bool cutShort;
 
   @override
