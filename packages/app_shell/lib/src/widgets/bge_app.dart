@@ -6559,7 +6559,7 @@ class _AuthScopeState extends State<_AuthScope> {
         "The user-session scope didn't resolve; home keeps its session",
         error: error,
         stackTrace: stackTrace,
-        context: {'serverId': active.serverId},
+        context: {'serverId': active.identity.serverId},
       );
       return false;
     }
@@ -6928,7 +6928,7 @@ class _AuthScopeState extends State<_AuthScope> {
           // Predicates, never user ids — the success leg's log channel
           // holds to the same rule.
           context: {
-            'serverId': active.serverId,
+            'serverId': active.identity.serverId,
             'superseded': superseded,
             'serverStillActive': serverLive,
             'authStillLive': authLive,
@@ -6988,7 +6988,7 @@ class _AuthScopeState extends State<_AuthScope> {
         // them apart. Reported as predicates rather than ids: no user id
         // has ever been written to this log channel.
         context: {
-          'serverId': active.serverId,
+          'serverId': active.identity.serverId,
           'serverStillActive': serverLive,
           'authStillLive': authLive,
           'scopeStillLive': scopeLive,
@@ -7031,7 +7031,7 @@ class _AuthScopeState extends State<_AuthScope> {
         'Bootstrap gate callback threw after sign-in',
         error: error,
         stackTrace: stackTrace,
-        context: {'serverId': active.serverId},
+        context: {'serverId': active.identity.serverId},
       );
     }
     if (mounted) onLive?.call();
@@ -7130,7 +7130,7 @@ class _AuthScopeState extends State<_AuthScope> {
         'User-session scope deactivation failed',
         error: error,
         stackTrace: stackTrace,
-        context: {'serverId': active.serverId},
+        context: {'serverId': active.identity.serverId},
       );
     }
   }
@@ -7247,7 +7247,7 @@ class _UnsentChanges {
           'Unsent-changes count failed; the sign-in screen shows no notice',
           error: error,
           stackTrace: stackTrace,
-          context: {'serverId': active.serverId},
+          context: {'serverId': active.identity.serverId},
         );
         return 0;
       }
@@ -7271,7 +7271,7 @@ class _UnsentChanges {
           failure,
           stackTrace: stackTrace,
           context: {
-            'serverId': active.serverId,
+            'serverId': active.identity.serverId,
             'cause': error.runtimeType.toString(),
           },
         );

@@ -104,6 +104,8 @@ void main() {
           repo,
           userSessionScope: sessionScope,
           unsentChangesNotice: notice,
+          // The client's own key, as native has it, not the server's id.
+          serverId: 'local-1',
         ),
       ),
     ),
@@ -341,6 +343,14 @@ void main() {
     for (final line in failures) {
       expect(line, isNot(contains('u1')));
       expect(line, contains('_BoundValuesError'), reason: 'the cause, by type');
+    }
+    // The server's own id, as every other package logs it, and not the
+    // client's key for the server (#702).
+    for (final record in records) {
+      if (record.loggerName != 'bge.shell.unsent_changes') continue;
+      final context = (record.object! as ContextLogMessage).context;
+      expect(context['serverId'], testServerIdentity().serverId);
+      expect(context.values, isNot(contains('local-1')));
     }
   });
 }
