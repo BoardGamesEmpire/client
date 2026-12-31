@@ -188,6 +188,12 @@
 /// `BgeGapAboveUnlessEmpty` came out of the catalog's quick look with #1477,
 /// for its second call site: the profile page, whose sections read for
 /// themselves and may draw nothing, as the quick look's may.
+/// `BgeTextLink` came out of the plugin review's advisories with #526, for
+/// an event's venue and its link, which it adds in the same change.
+/// `BgeCopyAction` came out of the API key's secret and the notifications'
+/// Copy error with #526, which adds an event's venue and its link. The
+/// feedback review's copy isn't one: it copies what is on screen and logs a
+/// failure.
 library;
 
 export 'src/banners/bge_banner_actions.dart';
@@ -196,6 +202,7 @@ export 'src/banners/bge_offline_strip.dart';
 export 'src/banners/bge_refresh_banner.dart';
 export 'src/banners/bge_snack_bars.dart';
 export 'src/banners/unverified_session_banner.dart';
+export 'src/buttons/bge_copy_action.dart';
 export 'src/buttons/bge_extended_fab.dart';
 export 'src/buttons/bge_fab_label.dart';
 export 'src/buttons/bge_inert_button.dart';
@@ -272,4 +279,5 @@ export 'src/sync/bge_sync_badge.dart';
 export 'src/sync/bge_sync_status_relay.dart';
 export 'src/sync/bge_sync_status_scope.dart';
 export 'src/text/bge_markdown.dart';
+export 'src/text/bge_text_link.dart';
 export 'src/text/bge_title_link.dart';

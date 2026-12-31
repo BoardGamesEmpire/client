@@ -1,8 +1,5 @@
-import 'dart:async';
-
 import 'package:api_keys/l10n/api_keys_localizations.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:models/domain.dart';
 import 'package:ui/ui.dart';
 import 'package:ui_tokens/ui_tokens.dart';
@@ -20,8 +17,8 @@ import 'package:ui_tokens/ui_tokens.dart';
 /// text's value. It is in no label, hint, tooltip or key, and in nothing
 /// this widget says: the SnackBar after a copy says "Key copied", and a
 /// copy that fails is not logged, since the platform's error is not this
-/// widget's to vouch for. Copy puts it on the clipboard, which is the user's
-/// own doing.
+/// widget's to vouch for ([BgeCopyAction]). Copy puts it on the clipboard,
+/// which is the user's own doing.
 ///
 /// ## Copy
 ///
@@ -38,7 +35,7 @@ import 'package:ui_tokens/ui_tokens.dart';
 /// bring itself into view: the panel's top, with the key, is what a new
 /// panel shows. The page clears [announce] once something over the page has
 /// said the same, so the banner is not read again as that closes.
-class SecretPanel extends StatefulWidget {
+class SecretPanel extends StatelessWidget {
   const SecretPanel({
     required this.created,
     required this.onDone,
@@ -68,40 +65,10 @@ class SecretPanel extends StatefulWidget {
   final bool announce;
 
   @override
-  State<SecretPanel> createState() => _SecretPanelState();
-}
-
-class _SecretPanelState extends State<SecretPanel> {
-  /// Counts copies, so an answer that a later press has overtaken says
-  /// nothing.
-  int _copyToken = 0;
-
-  Future<void> _copy(ApiKeysLocalizations l10n) async {
-    // Claimed before the await: presses are not serialised, and the platform
-    // need not answer them in order.
-    final token = ++_copyToken;
-    var copied = false;
-    try {
-      await Clipboard.setData(ClipboardData(text: widget.created.secret));
-      copied = true;
-    } on Object {
-      // Not rethrown: the press discards this future, so an error escaping
-      // it would raise the app's crash prompt over the one time the key is
-      // shown. Not logged either: see "The secret goes nowhere else".
-    }
-    if (!mounted || token != _copyToken) return;
-    // A new bar replaces the last, so presses don't stack confirmations.
-    ScaffoldMessenger.of(context).replaceSnackBar(
-      copied ? l10n.apiKeySecretCopied : l10n.apiKeySecretCopyFailed,
-    );
-  }
-
-  @override
   Widget build(BuildContext context) {
     final l10n = ApiKeysLocalizations.of(context);
     final theme = Theme.of(context);
     final tokens = BgeTokens.of(context);
-    final created = widget.created;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -145,26 +112,31 @@ class _SecretPanelState extends State<SecretPanel> {
           ),
         ),
         const BgeGap.md(),
-        OutlinedButton.icon(
-          key: SecretPanel.copyKey,
-          onPressed: () => unawaited(_copy(l10n)),
-          icon: const Icon(Icons.copy_outlined),
-          // OutlinedButton.icon puts the label in a Flexible, so it wraps.
-          label: Text(l10n.apiKeySecretCopy),
+        BgeCopyAction(
+          text: created.secret,
+          copiedMessage: l10n.apiKeySecretCopied,
+          failedMessage: l10n.apiKeySecretCopyFailed,
+          builder: (context, copy) => OutlinedButton.icon(
+            key: SecretPanel.copyKey,
+            onPressed: copy,
+            icon: const Icon(Icons.copy_outlined),
+            // OutlinedButton.icon puts the label in a Flexible, so it wraps.
+            label: Text(l10n.apiKeySecretCopy),
+          ),
         ),
         const BgeGap.lg(),
         BgeInlineBanner(
           key: SecretPanel.noticeKey,
           tone: BgeBannerTone.warning,
           message: l10n.apiKeySecretOnce,
-          announce: widget.announce,
+          announce: announce,
           // The panel's top, with the key, is what shows first.
           reveal: false,
         ),
         const BgeGap.lg(),
         FilledButton(
           key: SecretPanel.doneKey,
-          onPressed: widget.onDone,
+          onPressed: onDone,
           child: Text(l10n.apiKeySecretDone),
         ),
       ],
