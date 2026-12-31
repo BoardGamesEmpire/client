@@ -83,8 +83,9 @@ enum NominateResult {
   /// The pool row doesn't supply the game named: a 400.
   notSupplied,
 
-  /// The event, the date or the pool row is gone: a 404. The nominations are
-  /// read again.
+  /// The event, the date or the pool row is gone: a 404, which doesn't say
+  /// which. The nominations are read again, and the screen reads the event and
+  /// the pool, which settle it (#1055).
   gone,
 
   /// Anything else, a 429 among them, or the session could not be confirmed

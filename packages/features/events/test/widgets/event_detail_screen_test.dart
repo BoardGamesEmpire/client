@@ -2366,7 +2366,9 @@ void main() {
               write: nominate,
               thrown: gone,
               answered: NominationStatus.open,
-              copy: "Catan isn't in the games pool any more.",
+              copy:
+                  "Catan wasn't nominated: it has left the games pool, or its "
+                  'date or the event is gone.',
               tone: warning,
             ),
             (

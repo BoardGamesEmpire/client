@@ -1496,9 +1496,9 @@
       }
     }
   },
-  "eventsNominateGone": "{title} isn't in the games pool any more.",
+  "eventsNominateGone": "{title} wasn't nominated: it has left the games pool, or its date or the event is gone.",
   "@eventsNominateGone": {
-    "description": "Banner at the foot of an event's screen when a game couldn't be nominated because it is no longer among the games people offer to bring (the games pool), or the date it was nominated for is gone. The title is the game's title, with its subtitle where it has one (#920).",
+    "description": "Banner at the foot of an event's screen when a game couldn't be nominated because something the nomination named is gone: that copy has left the event's games pool (taken back, or gone with the person bringing it), or the date it was for, or the event itself, was deleted. The server doesn't say which, so the copy names all three (#517, #1055). The title is the game's title, with its subtitle where it has one (#920).",
     "placeholders": {
       "title": {
         "type": "String",

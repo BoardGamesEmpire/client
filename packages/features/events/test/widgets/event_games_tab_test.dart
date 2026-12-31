@@ -7155,6 +7155,57 @@ void main() {
       );
     });
 
+    group('that finds something gone (#1055)', () {
+      setUp(
+        () => nominateAnswer = (_) =>
+            throw const EventRemoteNotFoundException('gone', statusCode: 404),
+      );
+
+      testWidgets('says what may be, and reads the event and the pool '
+          'again', (tester) async {
+        await showGames(tester);
+        final detailReads = remote.detailRequests.length;
+        final poolReads = remote.poolRequests.length;
+
+        await press(tester, nominate(azul.id));
+        await animate(tester);
+        await animate(tester);
+
+        expect(remote.nominates, hasLength(1));
+        expect(
+          find.descendant(
+            of: nominationsOutcome(),
+            matching: find.text(
+              "Azul wasn't nominated: it has left the games pool, or its date "
+              'or the event is gone.',
+            ),
+          ),
+          findsOneWidget,
+        );
+        // The server's 404 doesn't say which went, so the event is read, once,
+        // and the pool with it.
+        expect(remote.detailRequests, hasLength(detailReads + 1));
+        expect(remote.poolRequests.length, greaterThan(poolReads));
+      });
+
+      testWidgets('reads the pool though the read of the event fails', (
+        tester,
+      ) async {
+        await showGames(tester);
+        final poolReads = remote.poolRequests.length;
+        final read = heldRead = Completer<EventSnapshot>();
+        served = [catanMine, catanAdas, root];
+
+        await press(tester, nominate(azul.id));
+        await animate(tester);
+        read.completeError(_offline);
+        await animate(tester);
+
+        expect(remote.poolRequests.length, greaterThan(poolReads));
+        expect(row(azul.id), findsNothing);
+      });
+    });
+
     testWidgets('a nominate re-check that fails says so in the footer', (
       tester,
     ) async {

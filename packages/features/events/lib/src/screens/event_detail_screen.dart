@@ -238,16 +238,17 @@ typedef OpenEventGame = void Function(BuildContext context, String gameId);
 /// The nominations (#517) aren't cached either: the [EventNominationsBloc]
 /// holds what was read last. They are read when the pool is: the first time
 /// the tab shows on a ready event, or once a read of the event running then
-/// ends, and again each time a read of the event ends once the tab has
-/// shown, for the event the detail shows then. They need no roster, so
-/// they are read where it is withheld or not read yet too, and a roster
-/// that changes reads nothing. The viewer's own writes change their rows
-/// through the writes' answers, and the stale-data banner's Try again reads
-/// them as the user asks. A read that finds the event gone reads the event
-/// again, as the pool's does. They show on the tab's Nominations sub-tab, in
-/// every state of the pool: a first read that fails says so there, with Try
-/// again, and one that fails over nominations read before leaves them, for
-/// the footer's stale-data banner to say.
+/// ends, and again each time a read of the event ends once the tab has shown,
+/// for the event the detail shows then. They need no roster, so they are read
+/// where it is withheld or not read yet too, and a roster that changes reads
+/// nothing. The viewer's own writes change their rows through the writes'
+/// answers, and the stale-data banner's Try again reads them as the user asks.
+/// A read that finds the event gone reads the event again, as the pool's does,
+/// and so does a nominate that finds something gone, which reads the pool too
+/// (#1055). They show on the tab's Nominations sub-tab, in every state of the
+/// pool: a first read that fails says so there, with Try again, and one that
+/// fails over nominations read before leaves them, for the footer's stale-data
+/// banner to say.
 ///
 /// The lineup (#519) isn't cached either: the [EventLineupBloc] holds what
 /// was read last. It is read when the nominations are: the first time the
@@ -2677,6 +2678,15 @@ class _EventDetailView extends StatelessWidget {
               _changesPoolRow(current.outcome),
           listener: _readPoolAfterWrite,
         ),
+        BlocListener<EventNominationsBloc, EventNominationsState>(
+          // As the lineup's below: a nominate that found something gone, which
+          // can be the date or the event (#1055). The pool's own read, above,
+          // doesn't wait for the event's, which can fail.
+          listenWhen: (previous, current) =>
+              current.outcome != previous.outcome &&
+              _staleDetail(current.outcome),
+          listener: (context, _) => unawaited(_rereadEvent(context)),
+        ),
         BlocListener<EventLineupBloc, EventLineupState>(
           // A game added or taken out changes what its pool row supplies
           // (#519, #905). The lineup's own read follows a sent write in its
@@ -3365,16 +3375,16 @@ void _readLineupAfterNominationWrite(
 }
 
 /// Whether [outcome] ends a write that changes what a pool row supplies
-/// (#905): a nominations write that went through, bar a vote, which changes
-/// no row's supply, or a lineup write that put a game in the lineup or found
-/// it out of it, or an add that found its pool row may be gone. A rejection
-/// counts: it ends a live nomination. So does a removal that failed: the
-/// server may have taken the game out before its answer was lost, and the
-/// lineup's read after it can show the game gone while the pool row still
-/// counts it, which keeps Take back's reason ([stillSupplies]). So, for the
-/// same reason, does a failed withdrawal, host decision or close of a vote:
-/// each can have ended the nomination before its answer was lost, and the
-/// nominations' read after it then shows none live while the row still
+/// (#905): a nominations write that went through, bar a vote, which changes no
+/// row's supply, or a lineup write that put a game in the lineup or found it
+/// out of it, or an add or a nominate that found its pool row may be gone
+/// (#1055). A rejection counts: it ends a live nomination. So does a removal
+/// that failed: the server may have taken the game out before its answer was
+/// lost, and the lineup's read after it can show the game gone while the pool
+/// row still counts it, which keeps Take back's reason ([stillSupplies]). So,
+/// for the same reason, does a failed withdrawal, host decision or close of a
+/// vote: each can have ended the nomination before its answer was lost, and
+/// the nominations' read after it then shows none live while the row still
 /// counts one. A failed add or nominate needs no such read: the lineup's or
 /// the nominations' read alone says the row supplies it.
 bool _changesPoolRow(Object? outcome) => switch (outcome) {
@@ -3382,7 +3392,8 @@ bool _changesPoolRow(Object? outcome) => switch (outcome) {
     NominateResult.open ||
     NominateResult.awaitingApproval ||
     NominateResult.inLineup ||
-    NominateResult.settled => true,
+    NominateResult.settled ||
+    NominateResult.gone => true,
     _ => false,
   },
   WithdrawOutcome(result: WithdrawResult.done || WithdrawResult.failed) => true,
@@ -3436,13 +3447,14 @@ void _rereadHouseholds(
   unawaited(refresh());
 }
 
-/// Whether [outcome] ends a lineup write whose answer shows the event's
-/// cached detail to be out of date (#519, #520): an add that found something
-/// gone, which can be the date or the event, or a removal refused as
-/// started, which the cached dates and status didn't say. Remove's gate
-/// reads those ([lineupRemoveGate]), and would go on offering the same
-/// refused removal.
-bool _staleDetail(EventLineupOutcome? outcome) => switch (outcome) {
+/// Whether [outcome] ends a lineup write or a nominate whose answer shows the
+/// event's cached detail to be out of date (#519, #520, #1055): an add or a
+/// nominate that found something gone, which can be the date or the event, or
+/// a removal refused as started, which the cached dates and status didn't say.
+/// Remove's gate reads those ([lineupRemoveGate]), and would go on offering
+/// the same refused removal.
+bool _staleDetail(Object? outcome) => switch (outcome) {
+  NominateOutcome(result: NominateResult.gone) ||
   LineupAddOutcome(result: LineupAddResult.gone) ||
   LineupRemoveOutcome(result: LineupRemoveResult.started) => true,
   _ => false,
