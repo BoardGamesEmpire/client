@@ -31,6 +31,11 @@ import 'package:ui_tokens/ui_tokens.dart';
 /// too: where it clears the filter as well, the two go together to
 /// [GameFilterSources.onClearAll]. Only the game search passes one.
 ///
+/// Where [options] names game types, a Game type section comes next (#1138):
+/// every type, then each. Every type and the types replace each other, and
+/// none chosen leaves the server to hide what it does by default, which the
+/// section's note names from [hiddenGameTypes].
+///
 /// With [GameFilterOptions.exclusion], each section ends in a switch that
 /// flips it to leave out what it matches, putting its facet in
 /// [CollectionFilter.excluded]. The switch can be turned only while its
@@ -65,6 +70,7 @@ Future<void> showGameFilterSheet(
   required ValueChanged<CollectionFilter> onChanged,
   GameFilterOptions options = const GameFilterOptions(),
   GameFilterSources? sources,
+  Set<GameType> hiddenGameTypes = GameType.hiddenByDefault,
   ValueChanged<String>? onDropped,
 }) {
   final tell = onDropped ?? ScaffoldMessenger.of(context).replaceSnackBar;
@@ -94,6 +100,7 @@ Future<void> showGameFilterSheet(
       onChanged: onChanged,
       options: options,
       sources: sources,
+      hiddenGameTypes: hiddenGameTypes,
       onDropped: dropped,
     ),
   );
@@ -105,6 +112,7 @@ class _GameFilterSheet extends StatefulWidget {
     required this.onChanged,
     required this.options,
     required this.sources,
+    required this.hiddenGameTypes,
     required this.onDropped,
   });
 
@@ -114,6 +122,9 @@ class _GameFilterSheet extends StatefulWidget {
 
   /// The Sources section, where the caller offers one (#634).
   final GameFilterSources? sources;
+
+  /// What a search with no game type chosen leaves out (#1138).
+  final Set<GameType> hiddenGameTypes;
 
   /// Says why a range closing with the sheet couldn't be sent.
   final ValueChanged<String> onDropped;
@@ -208,6 +219,8 @@ class _GameFilterSheetState extends State<_GameFilterSheet> {
     return withoutIdleFlips(
       filter.copyWith(
         game: GameSearchFilter(
+          gameTypes: game.gameTypes.difference(options.gameTypes.toSet()),
+          allGameTypes: options.gameTypes.isEmpty && game.allGameTypes,
           contentTypes: game.contentTypes.difference(
             options.contentTypes.toSet(),
           ),
@@ -235,6 +248,7 @@ class _GameFilterSheetState extends State<_GameFilterSheet> {
     // separates each from the next.
     final sections = <Widget>[
       ?_sourcesSection(l10n),
+      if (options.gameTypes.isNotEmpty) _gameTypeSection(l10n),
       _ChipSection(
         heading: l10n.gameFiltersFilterContentType,
         chips: [
@@ -466,42 +480,23 @@ class _GameFilterSheetState extends State<_GameFilterSheet> {
 
     final note = l10n.gameFiltersSourcesNoneChosen;
 
-    // The note shows once, under the heading, and each chip carries it as
-    // its hint, merged into the chip's own node, so a user moving onto any
-    // chip hears it (docs/design/STYLE_GUIDE.md).
-    Widget chip(
-      Key key,
-      String label, {
-      required bool selected,
-      required ValueChanged<bool> onSelected,
-    }) => MergeSemantics(
-      child: Semantics(
-        hint: note,
-        child: FilterChip(
-          key: key,
-          chipAnimationStyle: BgeMotion.chipAnimationStyleOf(context),
-          label: GameFilterChipLabel(label),
-          selected: selected,
-          onSelected: onSelected,
-        ),
-      ),
-    );
-
     return _ChipSection(
       heading: l10n.gameFiltersSources,
       helper: note,
       chips: [
-        chip(
+        _hintedChip(
           GameFilterKeys.sourceThisServer,
           l10n.gameFiltersSourceThisServer,
+          note: note,
           selected: sources.thisServer,
           onSelected: (on) =>
               _editSources((sources) => sources.copyWith(thisServer: on)),
         ),
         if (named.isEmpty)
-          chip(
+          _hintedChip(
             GameFilterKeys.sourceDataGateways,
             l10n.gameFiltersSourceDataGateways,
+            note: note,
             selected: sources.dataGateways || sources.gatewayIds.isNotEmpty,
             onSelected: (on) => _editSources(
               (sources) =>
@@ -510,9 +505,10 @@ class _GameFilterSheetState extends State<_GameFilterSheet> {
           )
         else
           for (final (:id, :name) in named)
-            chip(
+            _hintedChip(
               GameFilterKeys.sourceDataGateway(id),
               name,
+              note: note,
               selected: sources.dataGateways || sources.gatewayIds.contains(id),
               onSelected: (on) => _editSources(
                 (sources) => sources.copyWith(
@@ -530,6 +526,101 @@ class _GameFilterSheetState extends State<_GameFilterSheet> {
       ],
     );
   }
+
+  /// The Game type section (#1138): every type, then each the options offer.
+  ///
+  /// Every type is a choice of its own, since none chosen isn't it: the
+  /// server hides some then, and the note says which. Choosing it drops the
+  /// types chosen, and choosing a type drops it.
+  Widget _gameTypeSection(GameFiltersLocalizations l10n) {
+    final game = _filter.game;
+    final note = _hiddenNote(l10n, widget.hiddenGameTypes);
+    return _ChipSection(
+      heading: l10n.gameFiltersFilterGameType,
+      helper: note,
+      chips: [
+        _hintedChip(
+          GameFilterKeys.allGameTypes,
+          l10n.gameFiltersAllGameTypes,
+          note: note,
+          selected: game.allGameTypes,
+          onSelected: (on) => _editGame(
+            (game) => game.copyWith(allGameTypes: on, gameTypes: const {}),
+          ),
+        ),
+        for (final type in widget.options.gameTypes)
+          _hintedChip(
+            GameFilterKeys.gameType(type),
+            gameTypeLabel(l10n, type)!,
+            note: note,
+            selected: game.gameTypes.contains(type),
+            onSelected: (on) => _editGame(
+              (game) => game.copyWith(
+                allGameTypes: false,
+                gameTypes: _toggled(game.gameTypes, type, on),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+
+  /// What a search with no game type chosen leaves out, [hidden], as the
+  /// section's note says it: in [GameType]'s order, whatever the set's, so
+  /// the ones with no name here come last.
+  static String _hiddenNote(
+    GameFiltersLocalizations l10n,
+    Set<GameType> hidden,
+  ) {
+    final names = [
+      for (final type in GameType.values)
+        if (hidden.contains(type))
+          switch (type) {
+            GameType.boardGame => l10n.gameFiltersGameTypesBoardGame,
+            GameType.videoGame => l10n.gameFiltersGameTypesVideoGame,
+            GameType.tabletopRolePlayingGame =>
+              l10n.gameFiltersGameTypesTabletopRpg,
+            GameType.tradingCardGame =>
+              l10n.gameFiltersGameTypesTradingCardGame,
+            GameType.traditionalCardGame =>
+              l10n.gameFiltersGameTypesTraditionalCardGame,
+            GameType.unknown => l10n.gameFiltersGameTypesOther,
+          },
+    ];
+    if (names.isEmpty) return l10n.gameFiltersGameTypesNoneHidden;
+    // Joined from the end: "a, b and c".
+    var list = names.removeLast();
+    if (names.isNotEmpty) {
+      list = l10n.gameFiltersListLast(names.removeLast(), list);
+    }
+    for (final name in names.reversed) {
+      list = l10n.gameFiltersListMore(name, list);
+    }
+    return l10n.gameFiltersGameTypesHidden(list);
+  }
+
+  /// A choice in a section with a [note] under its heading. The note shows
+  /// once, and each chip carries it as its hint, merged into the chip's own
+  /// node, so a user moving onto any chip hears it
+  /// (docs/design/STYLE_GUIDE.md).
+  Widget _hintedChip(
+    Key key,
+    String label, {
+    required String note,
+    required bool selected,
+    required ValueChanged<bool> onSelected,
+  }) => MergeSemantics(
+    child: Semantics(
+      hint: note,
+      child: FilterChip(
+        key: key,
+        chipAnimationStyle: BgeMotion.chipAnimationStyleOf(context),
+        label: GameFilterChipLabel(label),
+        selected: selected,
+        onSelected: onSelected,
+      ),
+    ),
+  );
 
   /// The switch ending [facet]'s section that leaves out what the section
   /// matches instead (#715), or null where the options don't offer it.

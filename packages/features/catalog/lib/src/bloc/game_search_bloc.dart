@@ -94,6 +94,13 @@ typedef DataGatewayDirectory = ({
 /// lands, and none for good for a user who may not read DataGateways: the
 /// screen then offers the DataGateways as one choice.
 ///
+/// ## The game types a search hides
+///
+/// A search that chooses no game type leaves some out, and the server says
+/// which with each answer (#1138). [hiddenGameTypes] is what it last said, for
+/// the filter's note. An answer to a search that chose its types says what
+/// that choice hides, so it teaches nothing, and nor does this device's.
+///
 /// ## Typing, filtering and the order of answers
 ///
 /// Query changes are debounced, and a new one cancels the handler still
@@ -281,6 +288,11 @@ class GameSearchBloc extends Bloc<GameSearchEvent, GameSearchState> {
 
   /// The sources the user chose to search (#634). None chosen asks them all.
   GameSearchSources _sources = const GameSearchSources();
+
+  /// What a search that chooses no game type leaves out, as the server last
+  /// said, or as it does by default until then (#1138).
+  Set<GameType> get hiddenGameTypes => _hiddenGameTypes;
+  Set<GameType> _hiddenGameTypes = GameType.hiddenByDefault;
 
   /// Which search is the latest. An older one that answers late is dropped.
   int _sequence = 0;
@@ -807,6 +819,8 @@ class GameSearchBloc extends Bloc<GameSearchEvent, GameSearchState> {
   }) {
     if (!_shows(progress)) return;
     final GameSearchProgress(:results, :done, :cutShort) = progress;
+    final hidden = results.hiddenGameTypes;
+    if (hidden != null && !_filter.choosesGameTypes) _hiddenGameTypes = hidden;
     _shown = (results: results, refusal: refusal);
     emit(
       _ready(
@@ -921,6 +935,7 @@ class GameSearchBloc extends Bloc<GameSearchEvent, GameSearchState> {
     externalId: game.id,
     title: game.title,
     contentType: game.contentType,
+    gameType: game.gameType,
     gameId: game.id,
     yearPublished: game.publishYear,
     minPlayers: game.minPlayers,

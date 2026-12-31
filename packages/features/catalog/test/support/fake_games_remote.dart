@@ -278,7 +278,8 @@ class GameUpdate {
 }
 
 /// A search as the fakes record it, over REST or the socket alike: [query],
-/// then [filter] as ` [content] {platform}`, then `year(…)`, `players(…)` and
+/// then [filter] as ` [content] {platform}`, then ` <game type>` for each
+/// chosen, or ` <all>` for every one (#1138), then `year(…)`, `players(…)` and
 /// `time(…)` for each range that narrows, as `min..max`, with `+?` when it
 /// keeps unknown values, then ` -external` when it leaves the DataGateways
 /// out, ` -local` when it leaves this server out, and ` gateways=a,b` (ids
@@ -295,11 +296,13 @@ String describeSearch(
             '${range.includeUnknown ? '+?' : ''})'
       : '';
 
-  final GameSearchFilter(:contentTypes, :platformTypes) = filter;
+  final GameSearchFilter(:contentTypes, :platformTypes, :gameTypes) = filter;
   return [
     query,
     if (contentTypes.isNotEmpty) ' [${names(contentTypes)}]',
     if (platformTypes.isNotEmpty) ' {${names(platformTypes)}}',
+    if (gameTypes.isNotEmpty) ' <${names(gameTypes)}>',
+    if (filter.allGameTypes) ' <all>',
     range('year', filter.publishYear),
     range('players', filter.playerCount),
     range('time', filter.playTime),
@@ -317,11 +320,13 @@ Game game(
   String id, {
   String? title,
   ContentType contentType = ContentType.baseGame,
+  GameType? gameType,
   List<ExpansionLink> baseGames = const [],
 }) => Game(
   id: id,
   title: title ?? 'Game $id',
   contentType: contentType,
+  gameType: gameType,
   baseGames: baseGames,
   createdAt: _seeded,
   updatedAt: _seeded,
@@ -350,10 +355,12 @@ GameSearchHit hit(
   String? gameId,
   String? title,
   ContentType contentType = ContentType.baseGame,
+  GameType? gameType,
 }) => GameSearchHit(
   externalId: externalId,
   title: title ?? 'Hit $externalId',
   contentType: contentType,
+  gameType: gameType,
   gameId: gameId,
 );
 

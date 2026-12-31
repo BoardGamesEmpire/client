@@ -369,6 +369,10 @@
   "@catalogSearchPlatformOffline": {
     "description": "Shown under the note that the search failed and these are games saved on this device, when the search is narrowed by platform type. The device doesn't know games' platform types, so nothing can match until that filter is cleared."
   },
+  "catalogSearchGameTypeOffline": "Games on this device with no known game type aren't shown. Clear Game type to include them.",
+  "@catalogSearchGameTypeOffline": {
+    "description": "Shown under the note that the search failed and these are games saved on this device, when the search is narrowed by game type, such as 'Board game'. The device doesn't know the game type of every game it saved, and leaves those games out until that filter is cleared. 'Game type' is the filter's heading, gameFiltersFilterGameType."
+  },
   "catalogPicksSelect": "Select",
   "@catalogPicksSelect": {
     "description": "A toggle beside the Filters button on the search screen. On, the data sources' results get checkboxes, and tapping one picks it to import, several at once; off, the picks are dropped. A data source is another catalog of games the server can search, such as BoardGameGeek."
@@ -507,6 +511,10 @@
         "example": "10"
       }
     }
+  },
+  "catalogDetailFactGameType": "Game type",
+  "@catalogDetailFactGameType": {
+    "description": "Label of the row that names what kind of game a game is, first in the game page's list of facts, for example 'Game type Board game'. The Type row after it names the kind of release."
   },
   "catalogDetailFactType": "Type",
   "@catalogDetailFactType": {

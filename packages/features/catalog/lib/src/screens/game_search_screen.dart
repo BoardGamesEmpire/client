@@ -207,6 +207,9 @@ class GameSearchScreen extends StatelessWidget {
   static const Key platformOfflineNoteKey = Key(
     'catalog_search.platform_offline',
   );
+  static const Key gameTypeOfflineNoteKey = Key(
+    'catalog_search.game_type_offline',
+  );
 
   // The filter controls' keys are `GameFilterKeys`' (#715); these name them
   // for the search's callers and tests.
@@ -221,8 +224,9 @@ class GameSearchScreen extends StatelessWidget {
   static Key platformFilterKey(PlatformType type) =>
       GameFilterKeys.platformType(type);
 
-  /// The chip under the field for one filter in use: `content_<name>`,
-  /// `platform_<name>`, `year`, `players` or `time`.
+  /// The chip under the field for one filter in use: `game_type_<name>`,
+  /// `game_type_all`, `content_<name>`, `platform_<name>`, `year`, `players`
+  /// or `time`.
   static Key inUseKey(String id) => GameFilterKeys.inUse(id);
 
   /// A range's From or To field in the filter sheet: [range] is `year`,
@@ -617,8 +621,9 @@ class _GameSearchPageState extends State<_GameSearchPage> {
       bloc.add(GameSearchSourcesChanged(sources));
 
   /// Opens the filter sheet on the filter and sources as the bloc holds
-  /// them. The DataGateways it offers by name are those the bloc has read by
-  /// now, so a sheet opened before that read lands offers them as one choice
+  /// them, naming the game types the server was last heard to hide (#1138).
+  /// The DataGateways it offers by name are those the bloc has read by now,
+  /// so a sheet opened before that read lands offers them as one choice
   /// (#634).
   static Future<void> _openFilters(BuildContext context) {
     // The sheet's route sits above the screen's provider, so the bloc is
@@ -628,6 +633,7 @@ class _GameSearchPageState extends State<_GameSearchPage> {
     return showGameFilterSheet(
       context,
       initial: CollectionFilter(game: bloc.state.filter),
+      hiddenGameTypes: bloc.hiddenGameTypes,
       onChanged: (filter) {
         if (bloc.isClosed) return;
         _filterChanged(bloc, filter);
@@ -928,6 +934,20 @@ class _GameSearchPageState extends State<_GameSearchPage> {
               child: Text(
                 l10n.catalogSearchPlatformOffline,
                 key: GameSearchScreen.platformOfflineNoteKey,
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+            ),
+          )
+        // A game cached before the device kept game types has none until it
+        // is read again, and a chosen type leaves it out (#1138). A platform
+        // type leaves out every game, so its note above stands alone.
+        else if (ready.fromCache && ready.filter.gameTypes.isNotEmpty)
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: EdgeInsets.only(bottom: tokens.spaceMd),
+              child: Text(
+                l10n.catalogSearchGameTypeOffline,
+                key: GameSearchScreen.gameTypeOfflineNoteKey,
                 style: Theme.of(context).textTheme.bodySmall,
               ),
             ),
@@ -1248,6 +1268,7 @@ class _GameSearchPageState extends State<_GameSearchPage> {
     year: hit.yearPublished,
     minPlayers: hit.minPlayers,
     maxPlayers: hit.maxPlayers,
+    gameType: hit.gameType,
     contentType: hit.contentType,
   );
 }

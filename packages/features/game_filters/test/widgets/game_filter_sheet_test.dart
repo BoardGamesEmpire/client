@@ -1245,6 +1245,222 @@ void main() {
     }
   });
 
+  group('Game type (#1138)', () {
+    const hidesTwo = 'None chosen hides tabletop RPGs and trading card games.';
+    final everyKey = [
+      GameFilterKeys.allGameTypes,
+      for (final type in GameType.values)
+        if (type != GameType.unknown) GameFilterKeys.gameType(type),
+    ];
+
+    bool selected(WidgetTester tester, Key key) =>
+        tester.widget<FilterChip>(find.byKey(key)).selected;
+
+    CollectionFilter types(Set<GameType> types) =>
+        CollectionFilter(game: GameSearchFilter(gameTypes: types));
+
+    const all = CollectionFilter(game: GameSearchFilter(allGameTypes: true));
+
+    testWidgets('comes after Sources and before Content type, All first, '
+        'under a heading', (tester) async {
+      final handle = tester.ensureSemantics();
+      try {
+        await openFilterSheet(
+          tester,
+          sources: GameFilterSources(
+            initial: const GameSearchSources(),
+            dataGateways: const [],
+            onChanged: (_) {},
+            onClearAll: (_) {},
+          ),
+        );
+
+        expect(
+          [
+            for (final chip in tester.widgetList<FilterChip>(
+              find.byType(FilterChip),
+            ))
+              chip.key,
+          ].take(9),
+          [
+            GameFilterKeys.sourceThisServer,
+            GameFilterKeys.sourceDataGateways,
+            ...everyKey,
+            GameFilterKeys.contentType(ContentType.baseGame),
+          ],
+        );
+        for (final label in [
+          'All game types',
+          'Board game',
+          'Video game',
+          'Tabletop RPG',
+          'Trading card game',
+          'Traditional card game',
+        ]) {
+          expect(find.text(label), findsOneWidget);
+        }
+        expect(
+          tester.getSemantics(find.text('Game type')),
+          matchesSemantics(label: 'Game type', isHeader: true),
+        );
+      } finally {
+        handle.dispose();
+      }
+    });
+
+    for (final (hidden, note) in [
+      (GameType.hiddenByDefault, hidesTwo),
+      (const <GameType>{}, 'None chosen searches every game type.'),
+      (
+        const {GameType.unknown, GameType.tradingCardGame},
+        'None chosen hides trading card games and some other game types.',
+      ),
+      (const {GameType.unknown}, 'None chosen hides some other game types.'),
+      (
+        GameType.values.toSet(),
+        'None chosen hides board games, video games, tabletop RPGs, trading '
+            'card games, traditional card games and some other game types.',
+      ),
+    ]) {
+      testWidgets('the default says what it hides: "$note"', (tester) async {
+        final handle = tester.ensureSemantics();
+        try {
+          await openFilterSheet(tester, hiddenGameTypes: hidden);
+
+          expect(find.text(note), findsOneWidget);
+          for (final key in everyKey) {
+            expect(
+              tester.getSemantics(find.byKey(key)),
+              isSemantics(
+                hint: note,
+                isButton: true,
+                isSelected: false,
+                hasTapAction: true,
+                isFocusable: true,
+              ),
+              reason: '$key',
+            );
+          }
+        } finally {
+          handle.dispose();
+        }
+      });
+    }
+
+    testWidgets('All and the types replace each other', (tester) async {
+      final sent = await openFilterSheet(tester);
+      final rpg = GameFilterKeys.gameType(GameType.tabletopRolePlayingGame);
+      final board = GameFilterKeys.gameType(GameType.boardGame);
+
+      await tapInSheet(tester, find.byKey(rpg));
+      expect(sent.last, types({GameType.tabletopRolePlayingGame}));
+      expect(selected(tester, rpg), isTrue);
+
+      await tapInSheet(tester, find.byKey(GameFilterKeys.allGameTypes));
+      expect(sent.last, all);
+      expect(selected(tester, GameFilterKeys.allGameTypes), isTrue);
+      expect(selected(tester, rpg), isFalse);
+
+      await tapInSheet(tester, find.byKey(board));
+      expect(sent.last, types({GameType.boardGame}));
+      expect(selected(tester, GameFilterKeys.allGameTypes), isFalse);
+
+      // More than one type can be chosen.
+      await tapInSheet(tester, find.byKey(rpg));
+      expect(
+        sent.last,
+        types({GameType.boardGame, GameType.tabletopRolePlayingGame}),
+      );
+    });
+
+    testWidgets('All, tapped again, turns off', (tester) async {
+      final sent = await openFilterSheet(tester, initial: all);
+
+      await tapInSheet(tester, find.byKey(GameFilterKeys.allGameTypes));
+
+      expect(sent.single, const CollectionFilter());
+      expect(selected(tester, GameFilterKeys.allGameTypes), isFalse);
+    });
+
+    for (final (name, chosen) in [
+      ('a type', types({GameType.tradingCardGame})),
+      ('All', all),
+    ]) {
+      testWidgets('Clear all clears $name', (tester) async {
+        final sent = await openFilterSheet(tester, initial: chosen);
+
+        await tapInSheet(tester, find.byKey(GameFilterKeys.clearAll));
+
+        expect(sent.single, const CollectionFilter());
+        await _expectClearAllInert(tester, [sent]);
+      });
+
+      group('a sheet without game types leaves $name alone', () {
+        const without = GameFilterOptions(gameTypes: []);
+
+        testWidgets('no section, and Clear all is inert', (tester) async {
+          final sent = await openFilterSheet(
+            tester,
+            initial: chosen,
+            options: without,
+          );
+
+          expect(find.text('Game type'), findsNothing);
+          expect(find.text(hidesTwo), findsNothing);
+          for (final key in everyKey) {
+            expect(find.byKey(key), findsNothing);
+          }
+          await _expectClearAllInert(tester, [sent]);
+        });
+
+        testWidgets('Clear all clears the rest', (tester) async {
+          final sent = await openFilterSheet(
+            tester,
+            initial: chosen.copyWith(
+              game: chosen.game.copyWith(platformTypes: {PlatformType.pc}),
+            ),
+            options: without,
+          );
+
+          await tapInSheet(tester, find.byKey(GameFilterKeys.clearAll));
+
+          expect(sent.single, chosen);
+        });
+      });
+    }
+
+    for (final MapEntry(key: name, value: theme) in kAuditThemes.entries) {
+      testWidgets('the section passes the accessibility audit at 320dp × 2.0, '
+          '$name', (tester) async {
+        useNarrowWindowAndLargeText(tester);
+        final handle = tester.ensureSemantics();
+        await openFilterSheet(
+          tester,
+          theme: theme(),
+          initial: types({GameType.tabletopRolePlayingGame}),
+        );
+
+        expect(tester.takeException(), isNull);
+        for (final key in everyKey) {
+          final size = tester.getSize(find.byKey(key));
+          expect(size.height, greaterThanOrEqualTo(48), reason: '$key');
+          expect(size.width, lessThanOrEqualTo(320), reason: '$key');
+        }
+        // The guidelines measure only what is on screen, so both ends of
+        // the section are looked at.
+        for (final part in [
+          find.text('Game type'),
+          find.byKey(GameFilterKeys.gameType(GameType.traditionalCardGame)),
+        ]) {
+          await tester.ensureVisible(part);
+          await tester.pumpAndSettle();
+          await expectMeetsAccessibilityGuidelines(tester);
+        }
+        handle.dispose();
+      });
+    }
+  });
+
   group('reduced motion (#772)', () {
     // The chip's select animation runs on a ticker. A tap would start an ink
     // splash ticker too and mask the result, so the chip is selected through

@@ -126,6 +126,7 @@ class ImportChecklistRows extends StatelessWidget {
         year: hit.yearPublished,
         minPlayers: hit.minPlayers,
         maxPlayers: hit.maxPlayers,
+        gameType: hit.gameType,
         contentType: hit.contentType,
       ),
       if (hit.isOnServer) sameFact(l10n.catalogExpansionOnServer),

@@ -16,6 +16,20 @@ void main() {
     );
   });
 
+  test('gameTypeLabel names every game type but unknown (#1138)', () {
+    expect(
+      [for (final type in GameType.values) gameTypeLabel(l10n, type)],
+      [
+        'Board game',
+        'Video game',
+        'Tabletop RPG',
+        'Trading card game',
+        'Traditional card game',
+        null,
+      ],
+    );
+  });
+
   group('durationFact', () {
     test('under an hour reads in minutes', () {
       expect(durationFact(l10n, 45), (shown: '45 min', spoken: '45 minutes'));

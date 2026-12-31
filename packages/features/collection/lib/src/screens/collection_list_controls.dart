@@ -16,8 +16,10 @@ import 'package:ui_tokens/ui_tokens.dart';
 /// What the collection's filter sheet offers, and so what its chips name and
 /// its Filters button counts (#715): the game search's sections, plus the
 /// medium, who can see the entry (#264), the expansions missing their base
-/// game, and a flip under each.
+/// game, and a flip under each. No game types: only the search has those
+/// (#1138).
 const collectionFilterOptions = GameFilterOptions(
+  gameTypes: [],
   medium: true,
   reach: true,
   missingBaseGame: true,

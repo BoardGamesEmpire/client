@@ -125,6 +125,19 @@ removed, and can be restored. Not a game taken back from an event's **games pool
 offer was made, and is over.
 _Avoid_: Deleted, or retracted, in prose. Code names it `retractedAt`.
 
+**Platform type**:
+The broad class of platform a game is played on, such as tabletop, console, PC or
+mobile. Virtual tabletop covers the sites and apps that stand in for a table, such as
+Board Game Arena and Tabletop Simulator.
+_Avoid_: tabletop for a virtual tabletop; VTT
+
+**Game type**:
+The kind of game something is: a board game, video game, tabletop RPG, trading card game
+or traditional card game. A game has one, or none when its DataGateway can't classify it.
+A game search leaves out tabletop RPGs and trading card games unless asked for. The game
+type says what a game is, and the platform type says where it's played.
+_Avoid_: game kind; not to be confused with content type, platform type or category
+
 **Recently added**:
 The newest games a caller can see on the server, in the order `GET /games?sort=newest`
 returns them, including hand-made and private ones.

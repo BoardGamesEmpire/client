@@ -118,6 +118,22 @@ void main() {
     ]);
   });
 
+  testWidgets('a game the server has typed says its game type first (#1138)', (
+    tester,
+  ) async {
+    remote.onFetchGame = (_) async => (
+      game: catan.copyWith(gameType: GameType.boardGame),
+      platformGames: const <PlatformGame>[],
+    );
+
+    await show(tester);
+
+    expect(factRows(tester).take(2), [
+      'Game type Board game',
+      'Type Base game',
+    ]);
+  });
+
   testWidgets('a screen reader reads each fact as its label, then its value', (
     tester,
   ) async {

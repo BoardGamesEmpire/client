@@ -52,6 +52,24 @@ void main() {
       );
     });
 
+    test('the template names every game type, one and many (#1138)', () {
+      // gameTypeLabel is exhaustive over GameType but unknown, which names
+      // none, and the sheet's note names every one, unknown as "other".
+      expect(
+        report.templateKeys,
+        containsAll(<String>[
+          for (final type in [
+            'BoardGame',
+            'VideoGame',
+            'TabletopRpg',
+            'TradingCardGame',
+            'TraditionalCardGame',
+          ]) ...['gameFiltersGameType$type', 'gameFiltersGameTypes$type'],
+          'gameFiltersGameTypesOther',
+        ]),
+      );
+    });
+
     test('every template key carries a translator description', () {
       expect(report.keysMissingDescription, isEmpty, reason: report.describe());
     });

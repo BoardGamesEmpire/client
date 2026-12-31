@@ -4,8 +4,12 @@ import 'package:models/domain.dart';
 /// What the filter sheet offers, and so what the chips naming the filters in
 /// use can name (#474, #715).
 ///
-/// The defaults are the game search's: every content type and platform type
-/// it can send, and the highest bound the server accepts.
+/// The defaults are the game search's: every game type, content type and
+/// platform type it can send, and the highest bound the server accepts.
+///
+/// [gameTypes] is the game search's alone so far (#1138): every other list
+/// passes none, which leaves the section out, and leaves a filter's game
+/// types as they are.
 ///
 /// [medium], [reach], [missingBaseGame] and [exclusion] are off by default:
 /// the game search's sheet has none of them. The collection's filters (#715,
@@ -14,6 +18,7 @@ import 'package:models/domain.dart';
 @immutable
 class GameFilterOptions {
   const GameFilterOptions({
+    this.gameTypes = searchGameTypes,
     this.contentTypes = searchContentTypes,
     this.platformTypes = searchPlatformTypes,
     this.maxRangeBound = defaultMaxRangeBound,
@@ -22,6 +27,16 @@ class GameFilterOptions {
     this.missingBaseGame = false,
     this.exclusion = false,
   });
+
+  /// The game types the game search offers, in the backend's order: every
+  /// one but unknown, which names none (#1138).
+  static const List<GameType> searchGameTypes = [
+    GameType.boardGame,
+    GameType.videoGame,
+    GameType.tabletopRolePlayingGame,
+    GameType.tradingCardGame,
+    GameType.traditionalCardGame,
+  ];
 
   /// The content types the game search offers, in this order: the board-game
   /// kinds, then the video-game ones.
@@ -69,6 +84,10 @@ class GameFilterOptions {
 
   /// The shortest play time, in minutes, a play-time range may name.
   static const int minPlayTime = 0;
+
+  /// The game types the sheet offers, in the order it offers them, after a
+  /// choice of them all. Empty offers no Game type section (#1138).
+  final List<GameType> gameTypes;
 
   /// The content types the sheet offers, in the order it offers them.
   final List<ContentType> contentTypes;
