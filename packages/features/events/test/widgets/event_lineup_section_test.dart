@@ -5,6 +5,8 @@ import 'package:bge_test_support/session.dart';
 import 'package:bge_test_support/widgets.dart';
 import 'package:events/events.dart';
 import 'package:events/l10n/events_localizations.dart';
+import 'package:events/src/widgets/event_games_footer.dart';
+import 'package:events/src/widgets/lineup_row_controls.dart';
 import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
@@ -177,6 +179,13 @@ void main() {
     );
   }
 
+  /// The lineup game whose removal the server refuses, where one is named.
+  String? refusedRemoval;
+
+  /// Set, the session check of what is sent then answers when the test says
+  /// (#1502).
+  Completer<bool>? heldCheck;
+
   setUpAll(() {
     registerFallbackValue(detailOf().snapshot);
     registerFallbackValue(EventAccessSource.read);
@@ -204,6 +213,8 @@ void main() {
     ).thenAnswer((_) async => true);
     detailFailure = null;
     heldRead = null;
+    heldCheck = null;
+    refusedRemoval = null;
     removeHold = null;
     addHold = null;
     addFailure = null;
@@ -248,6 +259,9 @@ void main() {
       },
       lineupRemoved: (request) async {
         await removeHold?.future;
+        if (request.lineupGameId == refusedRemoval) {
+          throw const EventWriteRefusedException('refused');
+        }
         // The fake throws what a test hands it.
         // ignore: only_throw_errors
         if (removeFailure case final failure?) throw failure;
@@ -269,6 +283,7 @@ void main() {
           repository: repository,
           session: FakeSessionLease(),
           remote: remote,
+          confirmSession: () => heldCheck?.future ?? Future.value(true),
           date: date,
           onBack: (_) {},
           onOpenGame: (context, gameId) => openedGames.add(gameId),
@@ -314,6 +329,26 @@ void main() {
     final shown = detail ?? detailOf();
     await tester.pumpWidget(harness(shown, theme: theme));
     await arrangeGames(tester, shown);
+  }
+
+  /// Presses with [press], which leaves its write waiting on the session
+  /// check, brings [synced] through the cache meanwhile, then says yes
+  /// (#1502).
+  Future<void> syncMidCheck(
+    WidgetTester tester, {
+    required Future<void> Function() press,
+    EventDetail? synced,
+    Future<void> Function()? meanwhile,
+  }) async {
+    final check = heldCheck = Completer<bool>();
+    await press();
+    await animate(tester);
+    heldCheck = null;
+    if (synced != null) cache.add(synced);
+    await meanwhile?.call();
+    await settle(tester);
+    check.complete(true);
+    await animate(tester);
   }
 
   /// The screen's blocs. Their providers are inside the screen, so the
@@ -1557,6 +1592,7 @@ void main() {
     final host = _row('att-me', name: 'Me', role: EventRole.host);
     final azul = _offered('o-2', 'att-ada', 'Azul');
     final outcome = find.byKey(EventDetailScreen.lineupOutcomeKey);
+    const lineupIds = ['l-1', 'l-2', 'l-3'];
 
     /// Adds Azul for the whole event, from Add a game.
     Future<void> addAzul(WidgetTester tester) async {
@@ -1602,6 +1638,76 @@ void main() {
       // the pool with it.
       expect(remote.detailRequests, hasLength(detailReads + 1));
       expect(remote.poolRequests.length, greaterThan(poolReads));
+    });
+
+    testWidgets('an add is not sent for a date called off while the session '
+        'was checked (#1502)', (tester) async {
+      pool = [azul];
+      await showLineup(tester, detail: detailOf(viewer: host));
+      await tester.tap(find.byKey(EventDetailScreen.lineupAddKey));
+      await animate(tester);
+      await tester.tap(find.byKey(EventDetailScreen.lineupPickKey('o-2')));
+      await animate(tester);
+      await tester.tap(
+        find.byKey(EventDetailScreen.addToLineupScopeKey('d-1')),
+      );
+      await animate(tester);
+      final confirm = find.byKey(EventDetailScreen.addToLineupConfirmKey);
+      await tester.ensureVisible(confirm);
+      await tester.pump();
+      await syncMidCheck(
+        tester,
+        press: () => tester.tap(confirm),
+        synced: detailOf(
+          viewer: host,
+          dates: [friday.copyWith(status: OccurrenceStatus.cancelled)],
+        ),
+      );
+
+      expect(remote.directAdds, isEmpty);
+      expect(blocOf<EventLineupBloc>(tester).claimed, isNull);
+      expect(
+        find.descendant(
+          of: outcome,
+          matching: find.text(
+            "Azul wasn't added: something changed on this event first.",
+          ),
+        ),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('a removal is not sent for an event cancelled while the '
+        'session was checked (#1502)', (tester) async {
+      lineupAnswer = (_) => [_lineupGame('l-1')];
+      await showLineup(tester, detail: detailOf(viewer: host));
+      final remove = find.byKey(
+        EventDetailScreen.lineupRemoveKey('l-1'),
+        skipOffstage: false,
+      );
+      await tester.ensureVisible(remove);
+      await tester.pump();
+      await tester.tap(remove);
+      await animate(tester);
+      final shown = detailOf(viewer: host);
+      await syncMidCheck(
+        tester,
+        press: () => tester.tap(
+          find.byKey(EventDetailScreen.lineupRemoveConfirmKey),
+        ),
+        synced: shown.copyWith(
+          snapshot: shown.snapshot.copyWith(
+            event: shown.snapshot.event.copyWith(status: EventStatus.cancelled),
+          ),
+        ),
+      );
+
+      expect(remote.lineupRemovals, isEmpty);
+      expect(
+        (blocOf<EventLineupBloc>(tester).state.outcome! as LineupRemoveOutcome)
+            .result,
+        LineupRemoveResult.dropped,
+      );
     });
 
     testWidgets('a removal refused as started reads the event again', (
@@ -1711,6 +1817,136 @@ void main() {
 
       expect(remote.directAdds, hasLength(1));
       expect(remote.lineupRemovals, [(eventId: 'e-1', lineupGameId: 'l-1')]);
+    });
+
+    /// Shows `l-1`, `l-2` and `l-3`, and confirms the removal of each: the
+    /// first is out, held by [removeHold], and the other two wait for it.
+    /// Remove is disabled once one is out, so they are asked for directly.
+    /// Answers whether each that waited said it was sent, once it has.
+    Future<Map<String, bool>> removeThree(WidgetTester tester) async {
+      final games = [for (final id in lineupIds) _lineupGame(id, title: id)];
+      lineupAnswer = (_) => [
+        for (final game in games)
+          if (!remote.lineupRemovals.any(
+            (each) => each.lineupGameId == game.id,
+          ))
+            game,
+      ];
+      await showLineup(tester, detail: detailOf(viewer: host));
+      removeHold = Completer<void>();
+      final page = tester.element(
+        find
+            .descendant(
+              of: find.byType(EventDetailScreen),
+              matching: find.byType(Scaffold),
+            )
+            .first,
+      );
+
+      final answers = <String, bool>{};
+      for (final game in games) {
+        final removed = removeFromLineup(page, game, clock: () => now);
+        unawaited(removed.then((sent) => answers[game.id] = sent));
+        await animate(tester);
+        await tester.tap(find.byKey(EventDetailScreen.lineupRemoveConfirmKey));
+        await animate(tester);
+      }
+      expect(answers, {'l-1': true});
+      return answers;
+    }
+
+    List<String> removedIds() => [
+      for (final each in remote.lineupRemovals) each.lineupGameId,
+    ];
+
+    /// Ends the removal that is out, and lets those behind it run.
+    Future<void> endRemoval(WidgetTester tester) async {
+      final hold = removeHold!;
+      removeHold = null;
+      hold.complete();
+      await animate(tester);
+      await animate(tester);
+    }
+
+    testWidgets('two removals confirmed while a third is out are both sent, '
+        'one after the other (#1071)', (tester) async {
+      final answers = await removeThree(tester);
+      expect(removedIds(), ['l-1']);
+
+      await endRemoval(tester);
+
+      expect(removedIds(), ['l-1', 'l-2', 'l-3']);
+      expect(answers, {'l-1': true, 'l-2': true, 'l-3': true});
+    });
+
+    Finder says(String words) =>
+        find.descendant(of: outcome, matching: find.textContaining(words));
+
+    testWidgets('a waiting removal that is refused is still said once the '
+        'next one has ended (#1071)', (tester) async {
+      await removeThree(tester);
+      refusedRemoval = 'l-2';
+      await endRemoval(tester);
+
+      expect(removedIds(), ['l-1', 'l-2', 'l-3']);
+      expect(says("l-2 wasn't taken out"), findsOneWidget);
+      expect(says('l-3 is out of the lineup'), findsOneWidget);
+    });
+
+    testWidgets('the banner of an earlier one stays the one that was said, '
+        'and its Dismiss takes it alone (#1071)', (tester) async {
+      await removeThree(tester);
+      refusedRemoval = 'l-2';
+      final first = removeHold!;
+      final second = removeHold = Completer<void>();
+      first.complete();
+      await animate(tester);
+      final third = removeHold = Completer<void>();
+      second.complete();
+      await animate(tester);
+      // l-2 refused, l-3 out.
+      Finder bannerSaying(String words) => find.ancestor(
+        of: says(words),
+        matching: find.byType(EventLineupOutcomeBanner),
+      );
+      final heard = tester.element(bannerSaying("l-2 wasn't taken out"));
+
+      third.complete();
+      await animate(tester);
+      await animate(tester);
+      expect(tester.element(bannerSaying("l-2 wasn't taken out")), same(heard));
+
+      final dismiss = find.descendant(
+        of: bannerSaying("l-2 wasn't taken out"),
+        matching: find.text('Dismiss'),
+      );
+      await tester.ensureVisible(dismiss);
+      await tester.pump();
+      await tester.tap(dismiss);
+      await animate(tester);
+
+      expect(says("l-2 wasn't taken out"), findsNothing);
+      expect(says('l-3 is out of the lineup'), findsOneWidget);
+    });
+
+    testWidgets('a waiting removal dropped lets the next one go (#1071)', (
+      tester,
+    ) async {
+      final answers = await removeThree(tester);
+      lineupAnswer = (_) => [
+        _lineupGame('l-1', title: 'l-1'),
+        _lineupGame('l-3', title: 'l-3'),
+      ];
+      blocOf<EventLineupBloc>(tester).add(const EventLineupRequested('e-1'));
+      await animate(tester);
+      expect(removedIds(), ['l-1']);
+
+      await endRemoval(tester);
+
+      expect(removedIds(), ['l-1', 'l-3']);
+      expect(answers, {'l-1': true, 'l-2': false, 'l-3': true});
+      expect(says("l-2 wasn't taken out"), findsOneWidget);
+      expect(says('l-3 is out of the lineup'), findsOneWidget);
     });
   });
 
@@ -1975,6 +2211,76 @@ void main() {
       // Gone from the quick look, which says so and holds the outcome.
       expect(find.byKey(EventDetailScreen.quickLookGoneKey), findsOneWidget);
       expect(textIn('Catan is out of the lineup.'), findsOneWidget);
+    });
+
+    testWidgets('the quick look says a write that another, which waited for '
+        'it, followed before a frame, but not one from before it opened '
+        '(#1071)', (tester) async {
+      final handle = tester.ensureSemantics();
+      String dropped(String title) =>
+          "$title wasn't taken out: something changed on this event first.";
+      lineupAnswer = (_) => [_lineupGame('l-1')];
+      await showLineup(tester, detail: detailOf(viewer: host));
+      final lineup = blocOf<EventLineupBloc>(tester)
+        ..add(const LineupWriteDropped(LineupWrite.remove, title: 'Root'))
+        ..add(
+          const LineupWriteDropped(
+            LineupWrite.remove,
+            title: 'Wingspan',
+            waited: true,
+          ),
+        );
+      await settle(tester);
+      await openQuickLook(tester, 'l-1');
+
+      // Both before a frame, so the first is never drawn as the last one.
+      lineup
+        ..add(
+          const LineupWriteDropped(
+            LineupWrite.remove,
+            title: 'Azul',
+            waited: true,
+          ),
+        )
+        ..add(
+          const LineupWriteDropped(
+            LineupWrite.remove,
+            title: 'Brass',
+            waited: true,
+          ),
+        );
+      await settle(tester);
+
+      for (final title in ['Azul', 'Brass']) {
+        final said = textIn(dropped(title));
+        expect(said, findsOneWidget, reason: title);
+        expect(
+          tester.getSemantics(said),
+          isSemantics(isLiveRegion: true),
+          reason: title,
+        );
+      }
+      for (final title in ['Root', 'Wingspan']) {
+        expect(textIn(dropped(title)), findsNothing, reason: title);
+      }
+
+      // Each once: the footer's aren't read out as the barrier lifts.
+      await closeQuickLook(tester);
+      for (final title in ['Azul', 'Brass']) {
+        expect(
+          tester
+              .widget<BgeInlineBanner>(
+                find.ancestor(
+                  of: find.text(dropped(title)),
+                  matching: find.byType(BgeInlineBanner),
+                ),
+              )
+              .announce,
+          isFalse,
+          reason: title,
+        );
+      }
+      handle.dispose();
     });
 
     testWidgets('a started game in the quick look is disabled with its '

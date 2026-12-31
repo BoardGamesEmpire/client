@@ -8,6 +8,11 @@ import 'package:models/domain.dart';
 /// Each names the event by the id the screen shows, which a reconcile can
 /// move while it is open (#499), so the id travels with the request rather
 /// than with the bloc.
+///
+/// A write carries the screen's re-check along (`stillOffered`), which the
+/// bloc asks again once the session is confirmed, since a sync can change the
+/// event while it is (#1502). It is what the write does, not what it is, so
+/// it is left out of [props].
 sealed class EventNominationsEvent extends Equatable {
   const EventNominationsEvent();
 
@@ -43,11 +48,20 @@ final class EventNominationsRetryRequested extends EventNominationsEvent {
 /// The viewer nominates [game], a row of the event [eventId]'s pool, for the
 /// whole event or, with [occurrenceId], for one date.
 final class GameNominated extends EventNominationsEvent {
-  const GameNominated(this.eventId, this.game, {this.occurrenceId});
+  const GameNominated(
+    this.eventId,
+    this.game, {
+    this.occurrenceId,
+    this.stillOffered,
+  });
 
   final String eventId;
   final OfferedGame game;
   final String? occurrenceId;
+
+  /// Whether the event still takes it, asked again once the session is
+  /// confirmed (#1502). Null asks nothing.
+  final bool Function()? stillOffered;
 
   @override
   List<Object?> get props => [eventId, game, occurrenceId];
@@ -61,6 +75,8 @@ final class NominationVoteCast extends EventNominationsEvent {
     this.nomination,
     this.voteType, {
     this.comment,
+    this.stillOffered,
+    this.unchanged,
   });
 
   final String eventId;
@@ -68,16 +84,29 @@ final class NominationVoteCast extends EventNominationsEvent {
   final VoteType voteType;
   final String? comment;
 
+  /// Whether the event still takes it, asked again once the session is
+  /// confirmed (#1502). Null asks nothing.
+  final bool Function()? stillOffered;
+
+  /// Whether the vote is by now as this would leave it, as where a read
+  /// brought the same note from another device, asked with [stillOffered]
+  /// (#1502). It is then neither sent nor said. Null asks nothing.
+  final bool Function()? unchanged;
+
   @override
   List<Object?> get props => [eventId, nomination, voteType, comment];
 }
 
 /// The viewer withdraws their own [nomination] of the event [eventId].
 final class NominationWithdrawn extends EventNominationsEvent {
-  const NominationWithdrawn(this.eventId, this.nomination);
+  const NominationWithdrawn(this.eventId, this.nomination, {this.stillOffered});
 
   final String eventId;
   final EventNomination nomination;
+
+  /// Whether the event still takes it, asked again once the session is
+  /// confirmed (#1502). Null asks nothing.
+  final bool Function()? stillOffered;
 
   @override
   List<Object?> get props => [eventId, nomination];
@@ -86,10 +115,14 @@ final class NominationWithdrawn extends EventNominationsEvent {
 /// The host approves [nomination] of the event [eventId], which awaits
 /// approval, so its game joins the lineup (#518).
 final class NominationApproved extends EventNominationsEvent {
-  const NominationApproved(this.eventId, this.nomination);
+  const NominationApproved(this.eventId, this.nomination, {this.stillOffered});
 
   final String eventId;
   final EventNomination nomination;
+
+  /// Whether the event still takes it, asked again once the session is
+  /// confirmed (#1502). Null asks nothing.
+  final bool Function()? stillOffered;
 
   @override
   List<Object?> get props => [eventId, nomination];
@@ -98,10 +131,14 @@ final class NominationApproved extends EventNominationsEvent {
 /// The host rejects [nomination] of the event [eventId], which awaits
 /// approval (#518).
 final class NominationRejected extends EventNominationsEvent {
-  const NominationRejected(this.eventId, this.nomination);
+  const NominationRejected(this.eventId, this.nomination, {this.stillOffered});
 
   final String eventId;
   final EventNomination nomination;
+
+  /// Whether the event still takes it, asked again once the session is
+  /// confirmed (#1502). Null asks nothing.
+  final bool Function()? stillOffered;
 
   @override
   List<Object?> get props => [eventId, nomination];
@@ -110,10 +147,14 @@ final class NominationRejected extends EventNominationsEvent {
 /// The host closes the vote on [nomination] of the event [eventId], which is
 /// open, for the server to count and settle (#518).
 final class NominationResolved extends EventNominationsEvent {
-  const NominationResolved(this.eventId, this.nomination);
+  const NominationResolved(this.eventId, this.nomination, {this.stillOffered});
 
   final String eventId;
   final EventNomination nomination;
+
+  /// Whether the event still takes it, asked again once the session is
+  /// confirmed (#1502). Null asks nothing.
+  final bool Function()? stillOffered;
 
   @override
   List<Object?> get props => [eventId, nomination];

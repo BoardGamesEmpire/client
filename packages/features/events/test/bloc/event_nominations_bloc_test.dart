@@ -2282,6 +2282,143 @@ void main() {
     });
   });
 
+  group('asked about again once the session is confirmed (#1502)', () {
+    bool no() => false;
+    final named = _nomination(2, subtitle: 'Seafarers');
+    const title = 'Game 2';
+    const subtitle = 'Seafarers';
+
+    for (final (name, write, outcome)
+        in <(String, EventNominationsEvent, EventNominationsOutcome)>[
+          (
+            'a nominate',
+            GameNominated(
+              'e-1',
+              _game(2).copyWith(subtitle: subtitle),
+              stillOffered: no,
+            ),
+            const NominateOutcome(
+              NominateResult.dropped,
+              title: title,
+              subtitle: subtitle,
+            ),
+          ),
+          (
+            'a vote',
+            NominationVoteCast(
+              'e-1',
+              named,
+              VoteType.forGame,
+              stillOffered: no,
+            ),
+            const VoteOutcome(
+              VoteResult.dropped,
+              title: title,
+              subtitle: subtitle,
+            ),
+          ),
+          (
+            'a withdrawal',
+            NominationWithdrawn('e-1', named, stillOffered: no),
+            const WithdrawOutcome(
+              WithdrawResult.dropped,
+              title: title,
+              subtitle: subtitle,
+            ),
+          ),
+          (
+            'an approval',
+            NominationApproved('e-1', named, stillOffered: no),
+            const HostDecisionOutcome(
+              HostDecisionResult.dropped,
+              write: NominationWrite.approve,
+              title: title,
+              subtitle: subtitle,
+            ),
+          ),
+          (
+            'a rejection',
+            NominationRejected('e-1', named, stillOffered: no),
+            const HostDecisionOutcome(
+              HostDecisionResult.dropped,
+              write: NominationWrite.reject,
+              title: title,
+              subtitle: subtitle,
+            ),
+          ),
+          (
+            'a resolve',
+            NominationResolved('e-1', named, stillOffered: no),
+            const ResolveOutcome(
+              ResolveResult.dropped,
+              title: title,
+              subtitle: subtitle,
+            ),
+          ),
+        ]) {
+      test('$name no longer offered is dropped, and reads nothing', () async {
+        final bloc = await readFirst(
+          serving(nominations: (_) => two),
+          confirmSession: answering([true]),
+        );
+
+        bloc.add(write);
+        await pumpEventQueue();
+
+        expect(calls, ['session']);
+        // Every row stands, and Nominate waits on nothing.
+        expect(bloc.state, loaded(two, outcome: outcome));
+        verifyNoWarnings();
+      });
+    }
+
+    test('a note the vote has by then is neither sent nor said', () async {
+      final bloc = await readFirst(
+        serving(nominations: (_) => two),
+        confirmSession: answering([true]),
+      );
+
+      bloc.add(
+        NominationVoteCast(
+          'e-1',
+          named,
+          VoteType.forGame,
+          comment: 'Yes please',
+          stillOffered: () => true,
+          unchanged: () => true,
+        ),
+      );
+      await pumpEventQueue();
+
+      expect(calls, ['session']);
+      expect(bloc.state, loaded(two));
+      verifyNoWarnings();
+    });
+
+    test('a write still offered is sent, asked about after the '
+        'session', () async {
+      final bloc = await readFirst(
+        serving(),
+        confirmSession: answering([true]),
+      );
+
+      bloc.add(
+        NominationVoteCast(
+          'e-1',
+          n2,
+          VoteType.forGame,
+          stillOffered: () {
+            calls.add('asked');
+            return true;
+          },
+        ),
+      );
+      await pumpEventQueue();
+
+      expect(calls.take(3), ['session', 'asked', 'vote']);
+    });
+  });
+
   group('a dropped write', () {
     for (final (write, outcome) in <(NominationWrite, EventNominationsOutcome)>[
       (

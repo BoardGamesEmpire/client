@@ -47,6 +47,18 @@ extension NominationScopeDate on NominationScope {
   };
 }
 
+/// The modes a write was first checked under: its choice's ([scopeMode]), and
+/// the event's own beside it. Asked again once the session is confirmed
+/// (#1502), the write gives them back ([openChoicesIn]).
+typedef CheckedModes = ({GameAdditionMode? choice, GameAdditionMode? event});
+
+/// The [CheckedModes] of a write for [occurrenceId], or null for the whole
+/// event, as [detail] has them.
+CheckedModes checkedModes(EventDetailReady detail, String? occurrenceId) => (
+  choice: scopeMode(detail, occurrenceId),
+  event: scopeMode(detail, null),
+);
+
 /// The per-choice check Nominate and the direct add share (#1070): which of
 /// [scopes], what a control offers in [view] on [detail], it is offered
 /// for, by whether [open] says the control is offered under the mode it is
@@ -58,18 +70,47 @@ extension NominationScopeDate on NominationScope {
 /// still to come from a read (#1063). With no view each choice is checked
 /// under its own scope's mode ([scopeMode]): the whole event under the
 /// event's, a date under its own, and left out while that is unknown.
+///
+/// A write asked about again once the session is confirmed (#1502) gives the
+/// modes it was first [checked] under. A sync meanwhile can leave every date's
+/// rules unread, as one that brings a new date does, which says nothing
+/// against the choice's mode: it stands, read out or not, while the event's
+/// own mode is as it was. Where that changed too, a date is judged by it, as
+/// [scopeMode] has it, or by the checked mode while a read is out.
 List<NominateScope>? openChoicesIn(
   EventDetailReady detail, {
   required GamesDateView? view,
   required List<NominateScope> scopes,
   required bool Function(GameAdditionMode mode) open,
+  CheckedModes? checked,
 }) {
+  GameAdditionMode? modeOf(String? occurrenceId) {
+    final mode = scopeMode(detail, occurrenceId);
+    if (checked == null) return mode;
+    if (mode == null) return checked.choice;
+    final unread =
+        occurrenceId != null &&
+        detail.detail.snapshot.occurrencePolicies == null;
+    return unread && scopeMode(detail, null) == checked.event
+        ? checked.choice
+        : mode;
+  }
+
   // Not passed on unknown: the gates take a null mode as the event's.
-  bool offered(GameAdditionMode? mode) => mode != null && open(mode);
-  if (view != null) return offered(viewMode(detail, view)) ? scopes : null;
+  bool offered(GameAdditionMode? mode) => switch (mode) {
+    final known? => open(known),
+    null => false,
+  };
+  if (view != null) {
+    final mode = modeOf(switch (view) {
+      OneDateView(:final occurrenceId) => occurrenceId,
+      EveryDateView() => null,
+    });
+    return offered(mode) ? scopes : null;
+  }
   final choices = [
     for (final choice in scopes)
-      if (offered(scopeMode(detail, choice.scope.occurrenceId))) choice,
+      if (offered(modeOf(choice.scope.occurrenceId))) choice,
   ];
   return choices.isEmpty ? null : choices;
 }

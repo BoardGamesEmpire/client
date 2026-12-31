@@ -130,12 +130,14 @@ void main() {
     EventPolicy? policy,
     bool withPolicy = true,
     Future<bool> Function()? confirmSession,
+    void Function()? onRefused,
   }) => EditEventBloc(
     event: _event(),
     policy: withPolicy ? (policy ?? _policy()) : null,
     remote: remote,
     repository: repository,
     confirmSession: confirmSession,
+    onRefused: onRefused,
     logger: logger,
   );
 
@@ -617,6 +619,69 @@ void main() {
       expect(bloc.state, const EditEventFailed(EditEventFailure.refused));
       expect(calls, ['event']);
     });
+  });
+
+  group('a refusal is told (#1559)', () {
+    late int refusals;
+    setUp(() => refusals = 0);
+
+    test('once, by a 403 to the rules after the details saved', () async {
+      final bloc = build(
+        serving(policy: (_) => throw _refused),
+        onRefused: () => refusals++,
+      );
+      addTearDown(bloc.close);
+
+      bloc.add(
+        EditEventSubmitted(_values(title: 'Renamed', rules: _directRules)),
+      );
+      await pumpEventQueue();
+
+      expect(calls, ['event', 'policy']);
+      expect(refusals, 1);
+      expect(
+        bloc.state,
+        const EditEventFailed(EditEventFailure.refused, detailsSaved: true),
+      );
+    });
+
+    test('even after the page has closed', () async {
+      final answer = Completer<Event>();
+      final bloc = build(
+        serving(event: (_) => answer.future),
+        onRefused: () => refusals++,
+      )..add(EditEventSubmitted(_values(title: 'Renamed')));
+      await pumpEventQueue();
+      final closed = bloc.close();
+      answer.completeError(_refused);
+      await closed;
+      await pumpEventQueue();
+
+      expect(refusals, 1);
+    });
+
+    for (final (name, error) in <(String, EventRemoteException)>[
+      ('a 404', const EventRemoteNotFoundException('gone', statusCode: 404)),
+      ('no answer', const EventRemoteTransientException('offline')),
+      (
+        'a 400',
+        const EventWriteConflictException('bad', statusCode: 400),
+      ),
+    ]) {
+      test("$name isn't one", () async {
+        final bloc = build(
+          serving(event: (_) => throw error),
+          onRefused: () => refusals++,
+        );
+        addTearDown(bloc.close);
+
+        bloc.add(EditEventSubmitted(_values(title: 'Renamed')));
+        await pumpEventQueue();
+
+        expect(bloc.state, isA<EditEventFailed>());
+        expect(refusals, 0);
+      });
+    }
   });
 
   group('a chat level refused as posting wider (#1179)', () {

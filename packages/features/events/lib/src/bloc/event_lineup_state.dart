@@ -63,7 +63,8 @@ enum LineupAddResult {
   /// as this viewer's (#432).
   failed,
 
-  /// The screen's own re-check stopped the write, and nothing was sent.
+  /// The screen's own re-check stopped the write, before it was handed over
+  /// or once the session was confirmed (#1502), and nothing was sent.
   dropped,
 }
 
@@ -86,7 +87,8 @@ enum LineupRemoveResult {
   /// as this viewer's (#432).
   failed,
 
-  /// The screen's own re-check stopped the write, and nothing was sent.
+  /// The screen's own re-check stopped the write, before it was handed over
+  /// or once the session was confirmed (#1502), and nothing was sent.
   dropped,
 }
 
@@ -97,6 +99,9 @@ sealed class EventLineupOutcome extends Equatable {
 
   final String title;
   final String? subtitle;
+
+  /// Whether the write did what was asked.
+  bool get done;
 }
 
 /// How an add ended.
@@ -104,6 +109,9 @@ final class LineupAddOutcome extends EventLineupOutcome {
   const LineupAddOutcome(this.result, {required super.title, super.subtitle});
 
   final LineupAddResult result;
+
+  @override
+  bool get done => result == LineupAddResult.done;
 
   @override
   List<Object?> get props => [result, title, subtitle];
@@ -120,6 +128,9 @@ final class LineupRemoveOutcome extends EventLineupOutcome {
   final LineupRemoveResult result;
 
   @override
+  bool get done => result == LineupRemoveResult.done;
+
+  @override
   List<Object?> get props => [result, title, subtitle];
 }
 
@@ -134,6 +145,7 @@ final class EventLineupState extends Equatable {
     this.refreshing = false,
     this.writing,
     this.outcome,
+    this.earlier = const [],
   });
 
   final EventLineupLoad load;
@@ -160,8 +172,18 @@ final class EventLineupState extends Equatable {
   final LineupWriting? writing;
 
   /// A write's end the screen announces. Kept until dismissed, replaced, or
-  /// cleared as the next write starts.
+  /// cleared as the next write starts, or moved to [earlier] where that one
+  /// waited for it.
   final EventLineupOutcome? outcome;
+
+  /// The ends before [outcome] that a write which had waited for them would
+  /// have cleared before they could be seen or heard, oldest first: those
+  /// that weren't [EventLineupOutcome.done] (#1071). Each is kept until
+  /// dismissed, or cleared as a write that didn't wait starts.
+  final List<EventLineupOutcome> earlier;
+
+  /// Every end to show, oldest first: [earlier], then [outcome].
+  List<EventLineupOutcome> get outcomes => [...earlier, ?outcome];
 
   /// Whether a write is out. A write that arrives meanwhile is ignored.
   bool get busy => writing != null;
@@ -176,6 +198,7 @@ final class EventLineupState extends Equatable {
     bool? refreshing,
     LineupWriting? Function()? writing,
     EventLineupOutcome? Function()? outcome,
+    List<EventLineupOutcome>? earlier,
   }) => EventLineupState(
     load: load ?? this.load,
     games: games ?? this.games,
@@ -184,6 +207,7 @@ final class EventLineupState extends Equatable {
     refreshing: refreshing ?? this.refreshing,
     writing: writing == null ? this.writing : writing(),
     outcome: outcome == null ? this.outcome : outcome(),
+    earlier: earlier ?? this.earlier,
   );
 
   @override
@@ -195,6 +219,7 @@ final class EventLineupState extends Equatable {
     refreshing,
     writing,
     outcome,
+    earlier,
   ];
 }
 

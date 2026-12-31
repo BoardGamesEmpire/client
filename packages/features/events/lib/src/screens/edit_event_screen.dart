@@ -51,7 +51,9 @@ import 'package:ui/ui.dart';
 /// - Any other failure keeps the user on the page, in a banner directly
 ///   above Save, until the next edit takes it down. Its heading says what
 ///   wasn't saved: nothing, or the rules alone when the details were saved
-///   first.
+///   first. A refusal on a household's event also reads the households again
+///   ([refreshHouseholds], #1559), so a role lost elsewhere stops offering
+///   what the server refuses.
 ///
 /// The page holds its bloc, not a `BlocProvider`, so a save the user walks
 /// away from still ends (#464). Left while one is on its way, the bloc is
@@ -76,6 +78,7 @@ class EditEventScreen extends StatelessWidget {
     required this.onLeave,
     this.confirmSession,
     this.householdRole,
+    this.refreshHouseholds,
     super.key,
   });
 
@@ -119,6 +122,12 @@ class EditEventScreen extends StatelessWidget {
   /// without attending. Asked once, on a household event. Null, or a lookup
   /// that fails, gives household roles no say.
   final Future<HouseholdRole?> Function(String householdId)? householdRole;
+
+  /// Reads the user's households from the server again (#1559). Run where the
+  /// server refuses, with a 403, a save on the event of a household, also once
+  /// the page is left: the role that granted it may have changed on another
+  /// device, and the event's own read doesn't carry it. Null reads nothing.
+  final Future<void> Function()? refreshHouseholds;
 
   /// Leaves the page, with its context: once an edit is saved, when the
   /// event is gone, and from the way back where there is no form. Called
@@ -339,12 +348,17 @@ class _EditEventViewState extends State<_EditEventView> {
     final snapshot = widget.detail.snapshot;
     _session = screen.session;
     _onLeave = screen.onLeave;
+    // This build's, as the rest: a later build's may be the next session's.
+    final refresh = screen.refreshHouseholds;
     _bloc = EditEventBloc(
       event: snapshot.event,
       policy: snapshot.policy,
       remote: screen.remote,
       repository: screen.repository,
       confirmSession: screen.confirmSession,
+      onRefused: refresh == null || snapshot.event.householdId == null
+          ? null
+          : () => unawaited(refresh()),
     );
   }
 

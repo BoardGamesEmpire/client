@@ -79,6 +79,7 @@ void main() {
     FakeEventRemote remote, {
     bool unread = false,
     Future<bool> Function()? confirmSession,
+    void Function()? onRefused,
   }) => EditDateRulesBloc(
     eventId: 'ev_1',
     occurrenceId: 'o1',
@@ -86,6 +87,7 @@ void main() {
     remote: remote,
     repository: repository,
     confirmSession: confirmSession,
+    onRefused: onRefused,
     logger: logger,
   );
 
@@ -177,6 +179,42 @@ void main() {
     confirm.complete(true);
     await pumpEventQueue();
     expect(bloc.state, const EditDateRulesSaved());
+  });
+
+  group('a refusal is told (#1559)', () {
+    late int refusals;
+    setUp(() => refusals = 0);
+
+    test('once, even after the page has closed', () async {
+      final answer = Completer<EventOccurrencePolicy?>();
+      final bloc = build(
+        serving(answer: (_) => answer.future),
+        onRefused: () => refusals++,
+      )..add(const EditDateRulesSubmitted(_window6));
+      await pumpEventQueue();
+      final closed = bloc.close();
+      answer.completeError(_refused);
+      await closed;
+      await pumpEventQueue();
+
+      expect(refusals, 1);
+    });
+
+    for (final (name, error) in <(String, EventRemoteException)>[
+      ('a 404', const EventRemoteNotFoundException('gone', statusCode: 404)),
+      ('no answer', const EventRemoteTransientException('offline')),
+    ]) {
+      test("$name isn't one", () async {
+        final bloc = build(failing(error), onRefused: () => refusals++);
+        addTearDown(bloc.close);
+
+        bloc.add(const EditDateRulesSubmitted(_window6));
+        await pumpEventQueue();
+
+        expect(bloc.state, isA<EditDateRulesFailed>());
+        expect(refusals, 0);
+      });
+    }
   });
 
   group('each answer has its failure', () {

@@ -46,7 +46,9 @@ import 'package:ui/ui.dart';
 /// back (their own: [offerGamesGate]; anyone else's: [canTakeBackAnyGame]),
 /// their own game is no longer theirs, or it has left the pool: the page
 /// already shows that, and the footer says the take-back was dropped, or a
-/// screen reader would hear nothing happen. Whatever sends nothing disarms
+/// screen reader would hear nothing happen. The same is asked again once the
+/// session is confirmed, as the page is then (#1502). Whatever sends nothing
+/// here disarms
 /// [controller]'s hand-off from its Take back.
 Future<bool> takeBackGame(
   BuildContext context,
@@ -87,19 +89,25 @@ Future<bool> takeBackGame(
     return false;
   }
 
-  final viewer = state.detail.attendance;
-  final shown = games.state.games
-      .where((each) => each.id == game.id)
-      .firstOrNull;
-  // Pressed as the viewer's own, it goes only while it is theirs: it never
-  // asked.
-  final attendeeId = own
-      ? (offerGamesGate(state) != OfferGamesGate.hidden &&
-                viewer != null &&
-                viewer.id == shown?.attendeeId
-            ? viewer.id
-            : null)
-      : (canTakeBackAnyGame(state) ? shown?.attendeeId : null);
+  // Whose row it goes for, by the page as it is when asked, or null where it
+  // can't go. Pressed as the viewer's own, it goes only while it is theirs:
+  // it never asked.
+  String? takenBackFor() {
+    final state = detail.state;
+    if (state is! EventDetailReady) return null;
+    final shown = games.state.games
+        .where((each) => each.id == game.id)
+        .firstOrNull;
+    if (!own) return canTakeBackAnyGame(state) ? shown?.attendeeId : null;
+    final viewer = state.detail.attendance;
+    return offerGamesGate(state) != OfferGamesGate.hidden &&
+            viewer != null &&
+            viewer.id == shown?.attendeeId
+        ? viewer.id
+        : null;
+  }
+
+  final attendeeId = takenBackFor();
   if (attendeeId == null) {
     controller.disarmTakeBack(game.id);
     games.add(
@@ -122,6 +130,7 @@ Future<bool> takeBackGame(
       attendeeId,
       game,
       attendeeIds: poolReadIds(state.detail),
+      stillOffered: () => takenBackFor() == attendeeId,
     ),
   );
   return true;
@@ -133,25 +142,27 @@ Future<bool> takeBackGame(
 /// ([nominateGate], [scopeMode], #519, #1070), or null where none is.
 ///
 /// Under a view there is one scope, the view's, so the view's mode decides
-/// ([viewMode]): null where it offers no Nominate, or while it is unknown,
-/// its date's rules still to come from a read (#1063); otherwise the view's
+/// ([viewMode]): null where it offers no Nominate, or while it is unknown, its
+/// date's rules still to come from a read (#1063); otherwise the view's
 /// choice, none where its date can no longer be nominated for, which leaves
 /// Nominate offered but with nothing to nominate. With no view, the whole
 /// event, checked against the event's mode, then the one date there is,
 /// checked against its own (#1010): Nominate is offered for the date alone
-/// where only the date's rule allows it ([nominateScopeIn]).
-/// The check per choice is the add's ([openChoicesIn]). One rule for the
-/// pool's rows, their quick looks, a press's re-check ([nominateGame]) and
-/// the Nominations sub-tab's pointer to the Pool.
+/// where only the date's rule allows it ([nominateScopeIn]). The check per
+/// choice is the add's ([openChoicesIn], whose [checked] this passes on).
+/// One rule for the pool's rows, their quick looks, a press's re-check
+/// ([nominateGame]) and the Nominations sub-tab's pointer to the Pool.
 List<NominateScope>? nominateChoicesIn(
   EventDetailReady detail, {
   required GamesDateView? view,
   required DateTime now,
+  CheckedModes? checked,
 }) => openChoicesIn(
   detail,
   view: view,
   scopes: nominateScopes(detail.detail, now: now, view: view),
   open: (mode) => nominateGate(detail, mode: mode) == NominateGate.open,
+  checked: checked,
 );
 
 /// The one choice a Nominate press sends for in [view] on [detail] as of
@@ -163,7 +174,13 @@ NominateScope? nominateScopeIn(
   EventDetailReady detail, {
   required GamesDateView? view,
   required DateTime now,
-}) => nominateChoicesIn(detail, view: view, now: now)?.firstOrNull;
+  CheckedModes? checked,
+}) => nominateChoicesIn(
+  detail,
+  view: view,
+  now: now,
+  checked: checked,
+)?.firstOrNull;
 
 /// Whether the nominations [state] holds say what a pool row supplies
 /// (#517): there are some, or the last read to end, as [controller] draws
@@ -581,8 +598,9 @@ String? _nominateUnread(
 /// would hear nothing happen. So too where the view offers no choice as it
 /// is pressed, its date having started since the row was built. So [clock]
 /// is read as it is pressed and again then: the server takes a nomination
-/// for a date that has started. The view is the one it was pressed under,
-/// whatever is chosen meanwhile.
+/// for a date that has started. The same is asked again once the session is
+/// confirmed, as the page is then (#1502). The view is the one it was pressed
+/// under, whatever is chosen meanwhile.
 Future<bool> nominateGame(
   BuildContext context,
   OfferedGame game, {
@@ -615,25 +633,47 @@ Future<bool> nominateGame(
 
   final state = await readEnded(detail);
   if (state is! EventDetailReady || nominations.isClosed) return false;
-  final inPool = pool.state.games.any((shown) => shown.id == game.id);
-  // Offered still, for the choice made, under its own scope's mode: the
-  // choice a press sends for as the read left it.
-  final offered =
-      nominateScopeIn(state, view: view, now: clock())?.scope == scope;
-  if (!nominationsKnown(nominations.state, controller) ||
-      !inPool ||
-      !offered ||
-      nominateTaken(
-            game,
-            nominations.state.nominations,
-            scope: scope,
-            // As the lineup stands now, not as the row was built.
-            lineup: knownLineup(lineup.state),
-          ) !=
-          NominateTaken.no) {
+  // As first checked, with no read out, which the check after the session is
+  // given (#1063, #1502).
+  final modes = checkedModes(state, scope.occurrenceId);
+  // Whether the nominations were known when first checked. A read of them
+  // that fails after that has found nothing, so what was known stands.
+  var wasKnown = false;
+  // By the page as it is when asked. A read out then, or one that failed,
+  // doesn't count against it: what the last one found stands.
+  bool stillOffered() {
+    final state = detail.state;
+    return state is EventDetailReady &&
+        (nominationsKnown(nominations.state, controller) ||
+            wasKnown &&
+                !nominations.state.settling &&
+                controller.drawnNominationsLoad(nominations.state) ==
+                    EventNominationsLoad.failed) &&
+        pool.state.games.any((shown) => shown.id == game.id) &&
+        // Offered still, for the choice made, under its own scope's mode: the
+        // choice a press sends for as the read left it.
+        nominateScopeIn(
+              state,
+              view: view,
+              now: clock(),
+              checked: modes,
+            )?.scope ==
+            scope &&
+        nominateTaken(
+              game,
+              nominations.state.nominations,
+              scope: scope,
+              // As the lineup stands now, not as the row was built.
+              lineup: knownLineup(lineup.state),
+            ) ==
+            NominateTaken.no;
+  }
+
+  if (!stillOffered()) {
     dropped();
     return false;
   }
+  wasKnown = true;
   // One write at a time; the bloc would ignore this one.
   if (nominations.state.busy) return false;
   nominations.add(
@@ -641,6 +681,7 @@ Future<bool> nominateGame(
       state.detail.snapshot.event.id,
       game,
       occurrenceId: scope.occurrenceId,
+      stillOffered: stillOffered,
     ),
   );
   return true;

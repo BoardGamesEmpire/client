@@ -542,7 +542,8 @@ class NominationWriteButtonState extends State<NominationWriteButton>
 /// archived), the viewer may no longer nominate, or the nomination is gone,
 /// isn't theirs, or is no longer live: the page already shows that, and the
 /// footer says the withdrawal was dropped, or a screen reader would hear
-/// nothing happen.
+/// nothing happen. The same is asked again once the session is confirmed, as
+/// the page is then (#1502).
 Future<bool> withdrawNomination(
   BuildContext context,
   EventNomination nomination,
@@ -567,16 +568,27 @@ Future<bool> withdrawNomination(
 
   final state = await readEnded(detail);
   if (state is! EventDetailReady || nominations.isClosed) return false;
-  final viewer = state.detail.attendance;
-  final current = nominations.state.nominations
-      .where((shown) => shown.id == nomination.id)
-      .firstOrNull;
-  if (!takesDateWrites(state.detail.snapshot.event) ||
-      !state.actions.contains(EventAction.nominateGame) ||
-      viewer == null ||
-      current == null ||
-      current.nominatedById != viewer.id ||
-      !current.status.isLive) {
+  // The nomination to withdraw, by the page as it is when asked, or null
+  // where it can't be.
+  EventNomination? withdrawable() {
+    final state = detail.state;
+    if (state is! EventDetailReady) return null;
+    final viewer = state.detail.attendance;
+    final current = nominations.state.nominations
+        .where((shown) => shown.id == nomination.id)
+        .firstOrNull;
+    return takesDateWrites(state.detail.snapshot.event) &&
+            state.actions.contains(EventAction.nominateGame) &&
+            viewer != null &&
+            current != null &&
+            current.nominatedById == viewer.id &&
+            current.status.isLive
+        ? current
+        : null;
+  }
+
+  final current = withdrawable();
+  if (current == null) {
     nominations.add(
       NominationWriteDropped(
         NominationWrite.withdraw,
@@ -589,7 +601,11 @@ Future<bool> withdrawNomination(
   // One write at a time; the bloc would ignore this one.
   if (nominations.state.busy) return false;
   nominations.add(
-    NominationWithdrawn(state.detail.snapshot.event.id, current),
+    NominationWithdrawn(
+      state.detail.snapshot.event.id,
+      current,
+      stillOffered: () => withdrawable() != null,
+    ),
   );
   return true;
 }
@@ -614,7 +630,9 @@ Future<bool> withdrawNomination(
 /// carries neither, so the server would settle on what it holds then): the
 /// page already shows that, and the footer
 /// says the decision was dropped, or a screen reader would hear nothing
-/// happen. A host closes the vote on the counts they saw, or presses again.
+/// happen. The same is asked again once the session is confirmed, as the
+/// page is then (#1502). A host closes the vote on the counts they saw, or
+/// presses again.
 Future<bool> decideNomination(
   BuildContext context,
   EventNomination nomination,
@@ -663,17 +681,28 @@ Future<bool> decideNomination(
     state = await readEnded(detail);
   }
   if (state is! EventDetailReady || nominations.isClosed) return false;
-  final current = nominations.state.nominations
-      .where((shown) => shown.id == nomination.id)
-      .firstOrNull;
-  if (!takesDateWrites(state.detail.snapshot.event) ||
-      !state.actions.contains(decision.action) ||
-      current == null ||
-      current.status != decision.from ||
-      (decision == NominationDecision.resolve &&
-          (tallyOf(current) != tally ||
-              state.detail.snapshot.policy?.interestedWeight !=
-                  interestedWeight))) {
+  // The nomination to decide, by the page as it is when asked, or null where
+  // it can't be. A tally read meanwhile counts, as the host never saw it.
+  EventNomination? decidable() {
+    final state = detail.state;
+    if (state is! EventDetailReady) return null;
+    final current = nominations.state.nominations
+        .where((shown) => shown.id == nomination.id)
+        .firstOrNull;
+    return takesDateWrites(state.detail.snapshot.event) &&
+            state.actions.contains(decision.action) &&
+            current != null &&
+            current.status == decision.from &&
+            (decision != NominationDecision.resolve ||
+                (tallyOf(current) == tally &&
+                    state.detail.snapshot.policy?.interestedWeight ==
+                        interestedWeight))
+        ? current
+        : null;
+  }
+
+  final current = decidable();
+  if (current == null) {
     nominations.add(
       NominationWriteDropped(
         decision.write,
@@ -686,10 +715,23 @@ Future<bool> decideNomination(
   // One write at a time; the bloc would ignore this one.
   if (nominations.state.busy) return false;
   final eventId = state.detail.snapshot.event.id;
+  bool stillOffered() => decidable() != null;
   nominations.add(switch (decision) {
-    NominationDecision.approve => NominationApproved(eventId, current),
-    NominationDecision.reject => NominationRejected(eventId, current),
-    NominationDecision.resolve => NominationResolved(eventId, current),
+    NominationDecision.approve => NominationApproved(
+      eventId,
+      current,
+      stillOffered: stillOffered,
+    ),
+    NominationDecision.reject => NominationRejected(
+      eventId,
+      current,
+      stillOffered: stillOffered,
+    ),
+    NominationDecision.resolve => NominationResolved(
+      eventId,
+      current,
+      stillOffered: stillOffered,
+    ),
   });
   return true;
 }
@@ -777,8 +819,10 @@ Future<bool> editVoteNote(
 /// or archived), the viewer may no longer vote, or the nomination is gone or
 /// no longer open, or a note has no vote to go with: the page shows that
 /// already, and the footer says the vote was dropped, or a screen reader
-/// would hear nothing happen. A note the same as the one the vote has sends
-/// nothing, and says nothing.
+/// would hear nothing happen. The same is asked again once the session is
+/// confirmed, as the page is then, with a note's vote still the one it goes
+/// with (#1502). A note the same as the one the vote has, at either check,
+/// sends nothing, and says nothing.
 Future<bool> sendVote(
   EventDetailBloc detail,
   EventNominationsBloc nominations,
@@ -789,21 +833,32 @@ Future<bool> sendVote(
   final state = await readEnded(detail);
   if (state is! EventDetailReady || nominations.isClosed) return false;
 
-  final viewer = state.detail.attendance;
-  final current = nominations.state.nominations
-      .where((shown) => shown.id == nomination.id)
-      .firstOrNull;
-  final own = viewer == null || current == null
-      ? null
-      : viewerVote(current, viewer.id);
-  final voteType = type ?? own?.voteType;
-  if (!takesDateWrites(state.detail.snapshot.event) ||
-      !state.actions.contains(EventAction.voteGame) ||
-      viewer == null ||
-      current == null ||
-      current.status != NominationStatus.open ||
-      voteType == null ||
-      voteType == VoteType.unknown) {
+  // The vote to send, by the page as it is when asked, with the one the
+  // viewer has, or null where it can't go.
+  ({EventNomination nomination, VoteType voteType, EventNominationVote? own})?
+  votable() {
+    final state = detail.state;
+    if (state is! EventDetailReady) return null;
+    final viewer = state.detail.attendance;
+    final current = nominations.state.nominations
+        .where((shown) => shown.id == nomination.id)
+        .firstOrNull;
+    if (!takesDateWrites(state.detail.snapshot.event) ||
+        !state.actions.contains(EventAction.voteGame) ||
+        viewer == null ||
+        current == null ||
+        current.status != NominationStatus.open) {
+      return null;
+    }
+    final own = viewerVote(current, viewer.id);
+    final voteType = type ?? own?.voteType;
+    return voteType == null || voteType == VoteType.unknown
+        ? null
+        : (nomination: current, voteType: voteType, own: own);
+  }
+
+  final vote = votable();
+  if (vote == null) {
     nominations.add(
       NominationWriteDropped(
         NominationWrite.vote,
@@ -814,15 +869,19 @@ Future<bool> sendVote(
     return false;
   }
   // Nothing to send and nothing to say: the note the vote already has.
-  if (comment != null && comment == (own?.comment ?? '')) return false;
+  bool unchanged(EventNominationVote? own) =>
+      comment != null && comment == (own?.comment ?? '');
+  if (unchanged(vote.own)) return false;
   // One write at a time; the bloc would ignore this one.
   if (nominations.state.busy) return false;
   nominations.add(
     NominationVoteCast(
       state.detail.snapshot.event.id,
-      current,
-      voteType,
+      vote.nomination,
+      vote.voteType,
       comment: comment,
+      stillOffered: () => votable()?.voteType == vote.voteType,
+      unchanged: () => unchanged(votable()?.own),
     ),
   );
   return true;

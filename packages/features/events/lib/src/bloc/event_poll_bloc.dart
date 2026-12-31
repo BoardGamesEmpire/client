@@ -1,3 +1,4 @@
+import 'package:events/src/bloc/event_actions_event.dart';
 import 'package:events/src/bloc/event_actions_state.dart';
 import 'package:events/src/bloc/event_poll_event.dart';
 import 'package:events/src/bloc/event_poll_state.dart';
@@ -9,8 +10,12 @@ import 'package:network_interface/network_interface.dart';
 import 'package:observability/observability.dart';
 
 /// A vote to send on one date: the event the screen showed when it was
-/// tapped, and the answer.
-typedef _Vote = ({String eventId, AvailabilityResponse response});
+/// tapped, the answer, and the check to ask before it goes.
+typedef _Vote = ({
+  String eventId,
+  AvailabilityResponse response,
+  WriteRecheck? recheck,
+});
 
 /// Reads the availability poll on an event's detail screen and sends the
 /// viewer's votes (#507), beside the `EventActionsBloc` that sends the
@@ -80,6 +85,10 @@ typedef _Vote = ({String eventId, AvailabilityResponse response});
 ///   behind it: sent, and the failure isn't announced; event read again: no.
 /// - The session said no; outcome: failed, with no error; pending: dropped;
 ///   an answer queued behind it: dropped; event read again: no.
+/// - Not sent, since the date stopped taking answers while the session was
+///   checked ([EventPollVoted.recheck], #1502); outcome: changed, as dropped,
+///   or none where the check has nothing to say; pending: dropped; an answer
+///   queued behind it: dropped; event read again: no.
 ///
 /// [EventActionOutcome.rereads] says which, and the screen starts the event
 /// read.
@@ -87,7 +96,8 @@ typedef _Vote = ({String eventId, AvailabilityResponse response});
 /// A failure gives way to an answer queued behind it: the latest tap's own
 /// end decides the banner. A 400, 403 or 404 drops the queued answer, which
 /// the server would refuse for the same reason, and so does a session that
-/// said no, which would say it again.
+/// said no, which would say it again, and a check that stopped the vote before
+/// it. Each queued answer is asked about in its own turn.
 ///
 /// Once no vote is out or queued on any date, the run of votes has ended,
 /// and the poll is read once, however it ended. A vote changes no event
@@ -202,7 +212,11 @@ class EventPollBloc extends Bloc<EventPollEvent, EventPollState> {
     Emitter<EventPollState> emit,
   ) async {
     final date = event.occurrenceId;
-    var vote = (eventId: event.eventId, response: event.response);
+    var vote = (
+      eventId: event.eventId,
+      response: event.response,
+      recheck: event.recheck,
+    );
 
     // Before anything is awaited. A read out now went before this answer,
     // so the date's place in the count goes until this vote is done, and
@@ -245,26 +259,29 @@ class EventPollBloc extends Bloc<EventPollEvent, EventPollState> {
 
   /// Whether a vote that ended as [outcome] gives way to an answer queued
   /// behind it: it was done, or it failed in a way that says nothing about
-  /// the next one. A 400, 403 or 404 would meet the queued answer too, and a
-  /// session that said no would say it again.
-  static bool _givesWay(EventActionOutcome outcome) => switch (outcome.result) {
-    EventActionResult.done => true,
-    EventActionResult.failed => outcome.error != null,
-    EventActionResult.changed ||
-    EventActionResult.gone ||
-    EventActionResult.refused ||
-    EventActionResult.partlyDone => false,
-  };
+  /// the next one. A 400, 403 or 404 would meet the queued answer too, as
+  /// what stopped a vote before it was sent would, and a session that said no
+  /// would say it again.
+  static bool _givesWay(EventActionOutcome? outcome) =>
+      switch (outcome?.result) {
+        EventActionResult.done => true,
+        EventActionResult.failed => outcome?.error != null,
+        EventActionResult.changed ||
+        EventActionResult.gone ||
+        EventActionResult.refused ||
+        EventActionResult.partlyDone ||
+        null => false,
+      };
 
   /// Settles [date] after its last vote ended as [outcome]: done stays
   /// pending, numbered for the reads, and anything else drops the date's
-  /// answer and is announced.
+  /// answer and is announced. Null drops it with nothing to say.
   void _settle(
     String date,
-    EventActionOutcome outcome,
+    EventActionOutcome? outcome,
     Emitter<EventPollState> emit,
   ) {
-    if (outcome.result == EventActionResult.done) {
+    if (outcome?.result == EventActionResult.done) {
       _answeredAt[date] = ++_answered;
       return;
     }
@@ -281,9 +298,10 @@ class EventPollBloc extends Bloc<EventPollEvent, EventPollState> {
     );
   }
 
-  /// Sends [vote] on [date] once the session says yes, and answers how it
-  /// ended. Never throws.
-  Future<EventActionOutcome> _send(String date, _Vote vote) async {
+  /// Sends [vote] on [date] once the session says yes and its check, asked
+  /// after that, says the date still takes it (#1502). Answers how it ended,
+  /// or null where it wasn't sent and there is nothing to say. Never throws.
+  Future<EventActionOutcome?> _send(String date, _Vote vote) async {
     EventActionOutcome ended(EventActionResult result, [Object? error]) =>
         EventActionOutcome(
           action: EventAction.voteAvailability,
@@ -293,6 +311,16 @@ class EventPollBloc extends Bloc<EventPollEvent, EventPollState> {
 
     if (!await _confirmed('Vote not sent')) {
       return ended(EventActionResult.failed);
+    }
+    if (vote.recheck?.call() case (send: false, :final dropped)) {
+      _logger.info('Vote not sent: the event changed meanwhile');
+      if (dropped == null) return null;
+      return EventActionOutcome(
+        action: EventAction.voteAvailability,
+        result: EventActionResult.changed,
+        dropped: true,
+        dropReason: dropped.reason,
+      );
     }
 
     try {

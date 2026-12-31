@@ -38,6 +38,7 @@ class EditDateRulesBloc extends Bloc<EditDateRulesEvent, EditDateRulesState> {
     required this._remote,
     required this._repository,
     this._confirmSession,
+    this._onRefused,
     BgeLogger? logger,
   }) : _logger = logger ?? BgeLogger('bge.events.date_rules'),
        super(const EditDateRulesEditing()) {
@@ -58,6 +59,11 @@ class EditDateRulesBloc extends Bloc<EditDateRulesEvent, EditDateRulesState> {
   /// sign-in in another tab moves the session to another user (#432). Null,
   /// as on native, is always yes.
   final Future<bool> Function()? _confirmSession;
+
+  /// Told each time the server refuses a save with a 403, also once the page
+  /// has closed: the viewer's role may have changed on another device (#1559).
+  /// Null tells nobody.
+  final void Function()? _onRefused;
   final BgeLogger _logger;
 
   /// The fields a failed send carried that the server may hold anyway: its
@@ -110,8 +116,10 @@ class EditDateRulesBloc extends Bloc<EditDateRulesEvent, EditDateRulesState> {
       // Saved, whether or not there is an answer to cache.
       if (answer != null) await _cache(answer);
     } on Object catch (error, stackTrace) {
-      // Classified, and so logged, even when the page has closed.
+      // Classified, and so logged and a refusal told, even when the page has
+      // closed.
       final failure = _failure(error, stackTrace, sent);
+      if (failure == EditDateRulesFailure.refused) _onRefused?.call();
       if (isClosed) return;
       emit(EditDateRulesFailed(failure, unsettled: _unsettled(sent)));
       return;

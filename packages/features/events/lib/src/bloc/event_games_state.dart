@@ -47,10 +47,13 @@ enum EventOfferResult {
   /// Every pick is on the list, offered now or already.
   done,
 
-  /// Some picks are on the list and some aren't, and the run wasn't stopped.
+  /// Some picks are on the list and some aren't, and the run wasn't refused
+  /// and didn't fail. So too where the event stopped taking offers after a
+  /// batch had gone (#1502).
   partly,
 
-  /// No pick is on the list, and the run wasn't stopped.
+  /// No pick is on the list, though a batch went, and the run wasn't refused
+  /// and didn't fail.
   none,
 
   /// The server refused the write: a 403. The run stops there.
@@ -60,7 +63,8 @@ enum EventOfferResult {
   /// (#432). The run stops there.
   failed,
 
-  /// The screen's own re-check stopped the write, and nothing was sent.
+  /// The screen's own re-check stopped the write, before it was handed over
+  /// or once the session was confirmed (#1502), and nothing was sent.
   dropped,
 }
 
@@ -80,7 +84,8 @@ enum EventTakeBackResult {
   /// (#432).
   failed,
 
-  /// The screen's own re-check stopped the write, and nothing was sent.
+  /// The screen's own re-check stopped the write, before it was handed over
+  /// or once the session was confirmed (#1502), and nothing was sent.
   dropped,
 }
 

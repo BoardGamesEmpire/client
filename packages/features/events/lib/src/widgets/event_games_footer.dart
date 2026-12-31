@@ -147,7 +147,6 @@ class EventGamesFooter extends StatelessWidget {
     final nominations = this.nominations;
     final nominationsOutcome = nominations?.outcome;
     final lineup = this.lineup;
-    final lineupOutcome = lineup?.outcome;
 
     return Column(
       mainAxisSize: MainAxisSize.min,
@@ -186,12 +185,15 @@ class EventGamesFooter extends StatelessWidget {
             announce: !(saidInQuickLook?.call(nominationsOutcome) ?? false),
           ),
         ],
-        // The lineup's own: a host's add or removal (#519, #520).
-        if (lineupOutcome != null) ...[
+        // The lineup's own: a host's add or removal (#519, #520). What
+        // earlier ones ended with comes first (#1071), each keyed as the last
+        // one is, so the banner that moves there isn't built, or said, again.
+        for (final each
+            in lineup?.outcomes ?? const <EventLineupOutcome>[]) ...[
           const BgeGap.sm(),
           EventLineupOutcomeBanner(
-            outcome: lineupOutcome,
-            announce: !(saidInQuickLook?.call(lineupOutcome) ?? false),
+            outcome: each,
+            announce: !(saidInQuickLook?.call(each) ?? false),
           ),
         ],
         if (staleFor == EventGamesSection.pool &&
@@ -581,7 +583,7 @@ class EventLineupOutcomeBanner extends StatelessWidget {
       },
       action: TextButton(
         onPressed: () => context.read<EventLineupBloc>().add(
-          const EventLineupOutcomeDismissed(),
+          EventLineupOutcomeDismissed(outcome),
         ),
         child: Text(l10n.eventsActionDismiss),
       ),

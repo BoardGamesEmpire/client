@@ -11,6 +11,11 @@ import 'package:models/domain.dart';
 /// pool is for (#851): null for every attendee's, and otherwise a list that
 /// narrows the read to those attendees, as the viewer's own row where the
 /// roster is withheld or not read yet.
+///
+/// A write carries the screen's re-check along (`stillOffered`), which the
+/// bloc asks again once the session is confirmed, since a sync can change the
+/// event while it is (#1502). It is what the write does, not what it is, so
+/// it is left out of [props].
 sealed class EventGamesEvent extends Equatable {
   const EventGamesEvent();
 
@@ -58,12 +63,17 @@ final class EventGamesOffered extends EventGamesEvent {
     this.attendeeId,
     this.picks, {
     required this.attendeeIds,
+    this.stillOffered,
   });
 
   final String eventId;
   final String attendeeId;
   final List<OfferPick> picks;
   final List<String>? attendeeIds;
+
+  /// Whether the event still takes the offer, asked again once the session is
+  /// confirmed, before each batch (#1502). Null asks nothing.
+  final bool Function()? stillOffered;
 
   @override
   List<Object?> get props => [eventId, attendeeId, picks, attendeeIds];
@@ -79,12 +89,17 @@ final class EventGameTakenBack extends EventGamesEvent {
     this.attendeeId,
     this.game, {
     required this.attendeeIds,
+    this.stillOffered,
   });
 
   final String eventId;
   final String attendeeId;
   final OfferedGame game;
   final List<String>? attendeeIds;
+
+  /// Whether the event still takes it, asked again once the session is
+  /// confirmed (#1502). Null asks nothing.
+  final bool Function()? stillOffered;
 
   @override
   List<Object?> get props => [eventId, attendeeId, game, attendeeIds];

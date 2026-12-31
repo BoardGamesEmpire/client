@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:events/src/bloc/event_lineup_event.dart';
 import 'package:events/src/bloc/event_lineup_state.dart';
 import 'package:events/src/bloc/session_checked_reads.dart';
@@ -23,6 +25,25 @@ import 'package:observability/observability.dart';
 ///   event's own read since then didn't settle it.
 /// - Anything else, or a session that couldn't be confirmed: failed, keeping
 ///   the games read before.
+///
+/// ## Writing
+///
+/// One write is out at a time, and one that comes in meanwhile is ignored.
+/// So a press that waits for its turn takes it with [claim] before it is
+/// checked and sent, and any other goes on waiting ([claimed]): two that
+/// woke at once would both find the bloc free, and the second would be lost
+/// without a word (#1071). The claim is given up as the write starts, as a
+/// drop is announced, by [release] where nothing is added, and as the bloc
+/// closes, so nothing waits on it for good.
+///
+/// A write that waited for another keeps what the ones before it ended with,
+/// where that wasn't done, since it would clear them as they landed
+/// ([EventLineupState.earlier]).
+///
+/// A write carries the screen's re-check along (`stillOffered`), asked again
+/// once the session is confirmed, since a sync can change the event meanwhile
+/// (#1502). A no sends nothing, ends the write as dropped, as
+/// [LineupWriteDropped] does, and reads nothing.
 ///
 /// ## The session
 ///
@@ -68,6 +89,27 @@ class EventLineupBloc extends Bloc<EventLineupEvent, EventLineupState> {
   /// it again.
   final Set<String> _droppedSinceRead = {};
 
+  /// The turn taken for the next write, until it is given up.
+  Completer<void>? _claim;
+
+  /// Claims the next write in this turn. False while one is claimed, out, or
+  /// the bloc is closing.
+  bool claim() {
+    if (_reads.closing || _claim != null || state.busy) return false;
+    _claim = Completer<void>();
+    return true;
+  }
+
+  /// Gives the claim up. Does nothing without one.
+  void release() {
+    final claim = _claim;
+    _claim = null;
+    claim?.complete();
+  }
+
+  /// Completes when the claim held now is given up; null when none is held.
+  Future<void>? get claimed => _claim?.future;
+
   Future<void> _onRequested(
     EventLineupRequested event,
     Emitter<EventLineupState> emit,
@@ -91,10 +133,10 @@ class EventLineupBloc extends Bloc<EventLineupEvent, EventLineupState> {
     LineupGameAdded event,
     Emitter<EventLineupState> emit,
   ) async {
-    if (_reads.closing || state.busy) return;
+    if (_reads.closing || state.busy) return release();
 
     final game = event.game;
-    _started((write: LineupWrite.add, id: game.id), emit);
+    _started((write: LineupWrite.add, id: game.id), event.waited, emit);
 
     final (:result, :sent) = await _add(event);
     if (_reads.closing) return;
@@ -115,6 +157,10 @@ class EventLineupBloc extends Bloc<EventLineupEvent, EventLineupState> {
     const failed = (result: LineupAddResult.failed, sent: true);
     if (!await _reads.confirmed('Lineup add not sent')) return notSent;
     if (_reads.closing) return notSent;
+    if (!(event.stillOffered?.call() ?? true)) {
+      _logger.info('Lineup add not sent: the event changed meanwhile');
+      return (result: LineupAddResult.dropped, sent: false);
+    }
 
     try {
       await _remote.directAddGame(
@@ -152,10 +198,10 @@ class EventLineupBloc extends Bloc<EventLineupEvent, EventLineupState> {
     LineupGameRemoved event,
     Emitter<EventLineupState> emit,
   ) async {
-    if (_reads.closing || state.busy) return;
+    if (_reads.closing || state.busy) return release();
 
     final game = event.game;
-    _started((write: LineupWrite.remove, id: game.id), emit);
+    _started((write: LineupWrite.remove, id: game.id), event.waited, emit);
 
     final (:result, :sent) = await _remove(event);
     if (_reads.closing) return;
@@ -182,6 +228,10 @@ class EventLineupBloc extends Bloc<EventLineupEvent, EventLineupState> {
     const failed = (result: LineupRemoveResult.failed, sent: true);
     if (!await _reads.confirmed('Lineup removal not sent')) return notSent;
     if (_reads.closing) return notSent;
+    if (!(event.stillOffered?.call() ?? true)) {
+      _logger.info('Lineup removal not sent: the event changed meanwhile');
+      return (result: LineupRemoveResult.dropped, sent: false);
+    }
 
     try {
       await _remote.removeLineupGame(event.eventId, event.game.id);
@@ -221,11 +271,15 @@ class EventLineupBloc extends Bloc<EventLineupEvent, EventLineupState> {
     LineupWriteDropped event,
     Emitter<EventLineupState> emit,
   ) {
+    if (event.claimed) release();
     if (_reads.closing || state.busy) return;
     // Cleared first, so a drop like the last is a state of its own, which a
     // screen draws, and a screen reader hears, as new. Only when there is
     // one: Bloc emits a state equal to the initial one if it is the first.
-    if (state.outcome != null) emit(state.copyWith(outcome: () => null));
+    final earlier = _carried(event.waited);
+    if (state.outcome != null || state.earlier.isNotEmpty) {
+      emit(state.copyWith(outcome: () => null, earlier: earlier));
+    }
     final outcome = switch (event.write) {
       LineupWrite.add => LineupAddOutcome(
         LineupAddResult.dropped,
@@ -245,13 +299,50 @@ class EventLineupBloc extends Bloc<EventLineupEvent, EventLineupState> {
     EventLineupOutcomeDismissed event,
     Emitter<EventLineupState> emit,
   ) {
-    if (state.outcome == null || _reads.closing) return;
+    if (_reads.closing) return;
+    final dismissed = event.outcome;
+    if (state.earlier.any((each) => identical(each, dismissed))) {
+      emit(
+        state.copyWith(
+          earlier: List.unmodifiable(
+            state.earlier.where((each) => !identical(each, dismissed)),
+          ),
+        ),
+      );
+      return;
+    }
+    if (state.outcome == null) return;
+    if (dismissed != null && !identical(dismissed, state.outcome)) return;
     emit(state.copyWith(outcome: () => null));
   }
 
-  /// Emits [writing] as the write that is out, clearing the last outcome.
-  void _started(LineupWriting writing, Emitter<EventLineupState> emit) =>
-      emit(state.copyWith(writing: () => writing, outcome: () => null));
+  /// The ends to keep on screen as a write that [waited] or not takes the
+  /// place of the last one (`EventLineupState.earlier`, #1071).
+  List<EventLineupOutcome> _carried(bool waited) => !waited
+      ? const []
+      : List.unmodifiable([
+          ...state.earlier,
+          if (state.outcome case final last? when !last.done) last,
+        ]);
+
+  /// Emits [writing] as the write that is out, clearing the last outcome, or
+  /// keeping it where this write [waited] for it ([_carried]), and gives up
+  /// the claim it was sent under. In that order, so a press that was waiting
+  /// for the claim wakes to a bloc that is busy.
+  void _started(
+    LineupWriting writing,
+    bool waited,
+    Emitter<EventLineupState> emit,
+  ) {
+    emit(
+      state.copyWith(
+        writing: () => writing,
+        outcome: () => null,
+        earlier: _carried(waited),
+      ),
+    );
+    release();
+  }
 
   /// Ends the write that is out with [outcome], dropping the game [dropping]
   /// from the rows when there is one, and from the answer of a read that is
@@ -361,6 +452,7 @@ class EventLineupBloc extends Bloc<EventLineupEvent, EventLineupState> {
         refreshing: _reads.stillRefreshing,
         writing: state.writing,
         outcome: state.outcome,
+        earlier: state.earlier,
       ),
     );
   }
@@ -380,6 +472,8 @@ class EventLineupBloc extends Bloc<EventLineupEvent, EventLineupState> {
   @override
   Future<void> close() {
     _reads.startClosing();
+    // After it, so whoever waited for the claim can't take it again.
+    release();
     return super.close();
   }
 }

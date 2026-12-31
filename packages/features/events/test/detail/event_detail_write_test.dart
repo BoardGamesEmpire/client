@@ -79,6 +79,10 @@ void main() {
   /// Everything added to the actions bloc, in order. Fails where nothing was.
   List<Object?> added() => verify(() => actions.add(captureAny())).captured;
 
+  /// The request the one write in [events] carries, with its check (#1502).
+  EventActionsEvent sentIn(List<Object?> events) =>
+      (events.single! as EventCheckedWrite).request;
+
   /// A check that sends a delete of the event the detail shows then.
   DetailWriteCheck sendDelete(EventDetailReady state, Object _) =>
       SendWrite(EventDeleteRequested(state.detail.snapshot.event.id));
@@ -130,7 +134,7 @@ void main() {
 
     expect(await sending, isTrue);
     expect(seen, _ready(id: 'e-moved'));
-    expect(added(), [const EventDeleteRequested('e-moved')]);
+    expect(sentIn(added()), const EventDeleteRequested('e-moved'));
   });
 
   testWidgets('adds the request a SendWrite carries', (tester) async {
@@ -143,7 +147,51 @@ void main() {
     );
 
     expect(sent, isTrue);
-    expect(added(), [const EventDeleteRequested('e')]);
+    expect(sentIn(added()), const EventDeleteRequested('e'));
+  });
+
+  testWidgets('the write it adds carries the same check, asked of the detail '
+      'as it is then (#1502)', (tester) async {
+    final context = await pumpContext(tester);
+    const dropped = EventWriteDropped(EventAction.delete);
+
+    await sendDetailWrite<String>(
+      context,
+      ask: () async => 'yes',
+      check: (state, answer) {
+        expect(answer, 'yes');
+        return switch (state.detail.snapshot.event.id) {
+          'e-changed' => const DropWrite(dropped),
+          'e-done' => const SkipWrite(),
+          _ => sendDelete(state, answer),
+        };
+      },
+    );
+    // Once the screen has gone: the check outlives it.
+    await tester.pumpWidget(const SizedBox.shrink());
+    final write = added().single! as EventCheckedWrite;
+
+    // The request is built from the detail as it is then.
+    (EventActionsEvent?, EventWriteDropped?) asked() {
+      final answer = write.recheck();
+      return (answer.send, answer.dropped);
+    }
+
+    expect(asked(), (const EventDeleteRequested('e'), null));
+    for (final (state, expected)
+        in <(EventDetailState, (EventActionsEvent?, EventWriteDropped?))>[
+          // A read out then doesn't count against it.
+          (
+            _ready(reading: true, id: 'e-moved'),
+            (const EventDeleteRequested('e-moved'), null),
+          ),
+          (_ready(id: 'e-changed'), (null, dropped)),
+          (_ready(id: 'e-done'), (null, null)),
+          (const EventDetailNotFound(), (null, null)),
+        ]) {
+      when(() => detail.state).thenReturn(state);
+      expect(asked(), expected, reason: '$state');
+    }
   });
 
   testWidgets('adds the drop a DropWrite carries, and answers false', (
@@ -272,6 +320,6 @@ void main() {
     answer.complete('yes');
 
     expect(await sending, isTrue);
-    expect(added(), [const EventDeleteRequested('e')]);
+    expect(sentIn(added()), const EventDeleteRequested('e'));
   });
 }

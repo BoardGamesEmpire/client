@@ -37,7 +37,7 @@ NominateResult _nominated(NominationStatus status) => switch (status) {
 /// How a withdrawal or a host's decision ended at the server, before it is
 /// named for its outcome: a withdrawal's [WithdrawResult], an approval's or
 /// a rejection's [HostDecisionResult], or a resolve's [ResolveResult].
-enum _Decided { done, changed, refused, gone, failed }
+enum _Decided { done, changed, refused, gone, failed, dropped }
 
 /// A withdrawal that ended as [decided]: a changed is a status that doesn't
 /// allow it now.
@@ -47,6 +47,7 @@ WithdrawResult _withdrawn(_Decided decided) => switch (decided) {
   _Decided.refused => WithdrawResult.refused,
   _Decided.gone => WithdrawResult.gone,
   _Decided.failed => WithdrawResult.failed,
+  _Decided.dropped => WithdrawResult.dropped,
 };
 
 /// An approval or a rejection that ended as [decided].
@@ -56,6 +57,7 @@ HostDecisionResult _hostDecision(_Decided decided) => switch (decided) {
   _Decided.refused => HostDecisionResult.refused,
   _Decided.gone => HostDecisionResult.gone,
   _Decided.failed => HostDecisionResult.failed,
+  _Decided.dropped => HostDecisionResult.dropped,
 };
 
 /// A resolve that ended as [decided].
@@ -65,6 +67,7 @@ ResolveResult _resolved(_Decided decided) => switch (decided) {
   _Decided.refused => ResolveResult.refused,
   _Decided.gone => ResolveResult.gone,
   _Decided.failed => ResolveResult.failed,
+  _Decided.dropped => ResolveResult.dropped,
 };
 
 /// Reads every nomination on an event's Games tab, and sends the viewer's
@@ -214,6 +217,12 @@ ResolveResult _resolved(_Decided decided) => switch (decided) {
 /// still a new outcome. It is ignored while a write is out, whose own
 /// outcome says what happened.
 ///
+/// The same check travels with every write (`stillOffered`), and is asked
+/// again once the session says yes, since a sync can change the event
+/// meanwhile (#1502). A no sends nothing, ends the write as dropped, and
+/// reads nothing. A vote whose note a read brought meanwhile (`unchanged`)
+/// sends nothing either, and ends with no outcome.
+///
 /// ## The session
 ///
 /// On web every tab shares one session cookie, and a sign-in in another tab
@@ -335,6 +344,9 @@ class EventNominationsBloc
     const failed = (result: NominateResult.failed, answer: null, sent: true);
     if (!await _reads.confirmed('Nominate not sent')) return notSent;
     if (_closing) return notSent;
+    if (!_stillOffered('Nominate', event.stillOffered)) {
+      return (result: NominateResult.dropped, answer: null, sent: false);
+    }
 
     final EventNomination answer;
     try {
@@ -392,6 +404,10 @@ class EventNominationsBloc
 
     final (:result, :sent) = await _vote(event);
     if (_closing) return;
+    if (result == null) {
+      emit(state.copyWith(writing: () => null));
+      return;
+    }
 
     final outcome = VoteOutcome(
       result,
@@ -411,13 +427,21 @@ class EventNominationsBloc
   }
 
   /// Casts [event]'s vote once the session says yes, and answers how it
-  /// ended, and whether it was sent. Never throws.
-  Future<({VoteResult result, bool sent})> _vote(
+  /// ended, null where there was nothing to send, and whether it was sent.
+  /// Never throws.
+  Future<({VoteResult? result, bool sent})> _vote(
     NominationVoteCast event,
   ) async {
     const notSent = (result: VoteResult.failed, sent: false);
     if (!await _reads.confirmed('Vote not sent')) return notSent;
     if (_closing) return notSent;
+    if (!_stillOffered('Vote', event.stillOffered)) {
+      return (result: VoteResult.dropped, sent: false);
+    }
+    if (event.unchanged?.call() ?? false) {
+      _logger.info('Vote not sent: it already has this note');
+      return (result: null, sent: false);
+    }
 
     try {
       await _remote.castVote(
@@ -461,6 +485,7 @@ class EventNominationsBloc
     final (:result, :answer, :sent) = await _decide(
       'Withdrawal',
       () => _remote.withdrawNomination(event.eventId, nomination.id),
+      stillOffered: event.stillOffered,
     );
     if (_closing) return;
 
@@ -487,6 +512,7 @@ class EventNominationsBloc
     event.nomination,
     emit,
     send: () => _remote.approveNomination(event.eventId, event.nomination.id),
+    stillOffered: event.stillOffered,
   );
 
   Future<void> _onRejected(
@@ -498,6 +524,7 @@ class EventNominationsBloc
     event.nomination,
     emit,
     send: () => _remote.rejectNomination(event.eventId, event.nomination.id),
+    stillOffered: event.stillOffered,
   );
 
   /// Sends the host's approval or rejection, [write], of [nomination] of the
@@ -508,6 +535,7 @@ class EventNominationsBloc
     EventNomination nomination,
     Emitter<EventNominationsState> emit, {
     required Future<EventNomination> Function() send,
+    required bool Function()? stillOffered,
   }) async {
     if (_closing || state.busy) return;
 
@@ -517,6 +545,7 @@ class EventNominationsBloc
     final (:result, :answer, :sent) = await _decide(
       write == NominationWrite.approve ? 'Approval' : 'Rejection',
       send,
+      stillOffered: stillOffered,
     );
     if (_closing) return;
 
@@ -548,6 +577,7 @@ class EventNominationsBloc
     final (:result, :answer, :sent) = await _decide(
       'Resolve',
       () => _remote.resolveNomination(event.eventId, nomination.id),
+      stillOffered: event.stillOffered,
     );
     if (_closing) return;
 
@@ -568,17 +598,21 @@ class EventNominationsBloc
   }
 
   /// Sends a withdrawal or a host's decision through [send] once the session
-  /// says yes, and answers how it ended, with the answer to use on a done,
-  /// and whether it was sent. [name] names the write in the log. Never
-  /// throws.
+  /// says yes and [stillOffered] does, and answers how it ended, with the
+  /// answer to use on a done, and whether it was sent. [name] names the write
+  /// in the log. Never throws.
   Future<({_Decided result, A? answer, bool sent})> _decide<A extends Object>(
     String name,
-    Future<A> Function() send,
-  ) async {
+    Future<A> Function() send, {
+    required bool Function()? stillOffered,
+  }) async {
     const notSent = (result: _Decided.failed, answer: null, sent: false);
     const failed = (result: _Decided.failed, answer: null, sent: true);
     if (!await _reads.confirmed('$name not sent')) return notSent;
     if (_closing) return notSent;
+    if (!_stillOffered(name, stillOffered)) {
+      return (result: _Decided.dropped, answer: null, sent: false);
+    }
 
     final A answer;
     try {
@@ -600,6 +634,14 @@ class EventNominationsBloc
     }
     if (!await _reads.confirmed('$name answer dropped')) return failed;
     return (result: _Decided.done, answer: answer, sent: true);
+  }
+
+  /// Whether the event still takes the write [name] by [check], the screen's
+  /// re-check, asked once the session is confirmed (#1502). Null is yes.
+  bool _stillOffered(String name, bool Function()? check) {
+    if (check == null || check()) return true;
+    _logger.info('$name not sent: the event changed meanwhile');
+    return false;
   }
 
   /// Ends a withdrawal or a host's decision on the nomination [id], which

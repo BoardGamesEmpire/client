@@ -83,15 +83,17 @@ enum NominateResult {
   /// The pool row doesn't supply the game named: a 400.
   notSupplied,
 
-  /// The event, the date or the pool row is gone: a 404. The nominations are
-  /// read again.
+  /// The event, the date or the pool row is gone: a 404, which doesn't say
+  /// which. The nominations are read again, and the screen reads the event and
+  /// the pool, which settle it (#1055).
   gone,
 
   /// Anything else, a 429 among them, or the session could not be confirmed
   /// as this viewer's (#432).
   failed,
 
-  /// The screen's own re-check stopped the write, and nothing was sent.
+  /// The screen's own re-check stopped the write, before it was handed over
+  /// or once the session was confirmed (#1502), and nothing was sent.
   dropped,
 }
 
@@ -113,7 +115,8 @@ enum VoteResult {
   /// as this viewer's (#432).
   failed,
 
-  /// The screen's own re-check stopped the write, and nothing was sent.
+  /// The screen's own re-check stopped the write, before it was handed over
+  /// or once the session was confirmed (#1502), and nothing was sent.
   dropped,
 }
 
@@ -135,7 +138,8 @@ enum WithdrawResult {
   /// as this viewer's (#432).
   failed,
 
-  /// The screen's own re-check stopped the write, and nothing was sent.
+  /// The screen's own re-check stopped the write, before it was handed over
+  /// or once the session was confirmed (#1502), and nothing was sent.
   dropped,
 }
 
@@ -157,7 +161,8 @@ enum HostDecisionResult {
   /// as this viewer's (#432).
   failed,
 
-  /// The screen's own re-check stopped the write, and nothing was sent.
+  /// The screen's own re-check stopped the write, before it was handed over
+  /// or once the session was confirmed (#1502), and nothing was sent.
   dropped,
 }
 
@@ -179,7 +184,8 @@ enum ResolveResult {
   /// as this viewer's (#432).
   failed,
 
-  /// The screen's own re-check stopped the write, and nothing was sent.
+  /// The screen's own re-check stopped the write, before it was handed over
+  /// or once the session was confirmed (#1502), and nothing was sent.
   dropped,
 }
 
