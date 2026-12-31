@@ -8,6 +8,7 @@ enum ResourceType {
   game('Game'),
   household('Household'),
   plugin('Plugin'),
+  serverLog('ServerLog'),
   systemSetting('SystemSetting');
 
   const ResourceType(this.wireName);

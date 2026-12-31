@@ -16,6 +16,7 @@ final class AdminSection {
     required this.summary,
     required this.resourceType,
     required this.onOpen,
+    this.action = AccessAction.read,
   });
 
   /// Stable identifier, unique among the sections; it keys the entry.
@@ -31,9 +32,14 @@ final class AdminSection {
   /// One line saying what the section holds. Already localized.
   final String summary;
 
-  /// The resource type whose `read` decides whether the section shows. See
+  /// The resource type whose [action] decides whether the section shows. See
   /// [visibleAdminSections].
   final ResourceType resourceType;
+
+  /// What the caller must be able to do to every resource of [resourceType].
+  /// Reading them, unless the section is for server admins alone: a
+  /// Moderator reads every type, so one of those asks for more (#1527).
+  final AccessAction action;
 
   /// Opens the section, with the context of the entry that was pressed.
   final void Function(BuildContext context) onOpen;
@@ -41,8 +47,9 @@ final class AdminSection {
 
 /// The [sections] that [access] shows, in the order given.
 ///
-/// A section shows when the caller may read every resource of its type: its
-/// `read` extent is [AccessExtent.all] (#274). [AccessExtent.some] is what a
+/// A section shows when the caller may do its [AdminSection.action], which is
+/// reading unless it says otherwise, to every resource of its type: the
+/// action's extent is [AccessExtent.all] (#274). [AccessExtent.some] is what a
 /// plain member has, of the households they belong to, so it is not enough
 /// for a section that covers the whole server. Nothing shows while [access]
 /// is unknown.
@@ -51,7 +58,7 @@ List<AdminSection> visibleAdminSections(
   Iterable<AdminSection> sections,
 ) => [
   for (final section in sections)
-    if (access.extentOf(section.resourceType, AccessAction.read) ==
+    if (access.extentOf(section.resourceType, section.action) ==
         AccessExtent.all)
       section,
 ];

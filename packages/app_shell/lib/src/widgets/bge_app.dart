@@ -1158,12 +1158,12 @@ class _BgeAppState extends State<BgeApp> {
   /// They include the Admin entry, which [_navigationFor] takes out while
   /// it is hidden. #274, #684: the entry opens the admin dashboard, and
   /// shows while the session's access shows any of its sections, that is,
-  /// while the caller reads every resource of some section's type
-  /// ([visibleAdminSections]). Reading some is not enough: a
-  /// plain member reads some households, their own. For DataGateways this
-  /// agrees with the rule the entry had before the dashboard (#41), since a
-  /// plain user reads none. A section is offered only where the server
-  /// registers the client its screens read through ([_adminSections]).
+  /// while the caller may do what some section asks to every resource of its
+  /// type, which is reading for most ([visibleAdminSections]). Reading some is
+  /// not enough: a plain member reads some households, their own. For
+  /// DataGateways this agrees with the rule the entry had before the dashboard
+  /// (#41), since a plain user reads none. A section is offered only where the
+  /// server registers the client its screens read through ([_adminSections]).
   ///
   /// #456: hidden while the answer is unknown. It comes and goes as the
   /// answer changes: a sign-up's first answer lands after home is up, and a
