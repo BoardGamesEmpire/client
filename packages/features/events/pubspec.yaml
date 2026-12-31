@@ -50,6 +50,9 @@ dependencies:
     path: ../../ui/widgets
   ui_tokens:
     path: ../../ui/tokens
+  # Opens an event's venue in a maps app, and its link outside the app
+  # (#526).
+  url_launcher: ^6.3.2
   # The shared user search the create form picks invitees with (#499): one
   # of the three feature packages another may depend on, with `game_filters`
   # and `invites`.
@@ -81,7 +84,12 @@ dev_dependencies:
     sdk: flutter
   l10n_test_support:
     path: ../../testing/l10n
+  # Captures what the launcher logs, to check it holds no venue (#526).
+  logging: ^1.3.0
   mocktail: ^1.0.5
+  # The platform the tests of opening a venue or a link put in its place
+  # (#526).
+  url_launcher_platform_interface: ^2.3.2
 
 flutter:
   generate: true

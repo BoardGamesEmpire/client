@@ -7,6 +7,7 @@ import 'package:events/src/detail/event_status_now.dart';
 import 'package:events/src/screens/event_detail_screen.dart';
 import 'package:events/src/widgets/event_date_poll.dart';
 import 'package:events/src/widgets/event_labels.dart';
+import 'package:events/src/widgets/event_outside_lines.dart';
 import 'package:flutter/material.dart';
 import 'package:models/domain.dart';
 import 'package:ui/ui.dart';
@@ -29,11 +30,10 @@ import 'package:ui_tokens/ui_tokens.dart';
 /// households name it, so a friend or a public reader who isn't a member
 /// sees no household line (#498).
 ///
-/// The link is selectable text, not a link: opening it waits for a launcher
-/// this package doesn't have, so for now the user can copy it. Like every
-/// icon line, it wraps within the width its row leaves it, a long address
-/// with no spaces included. It is at least a tap target tall, since a long
-/// press selects it.
+/// The venue opens in a maps app and the link outside the app, each with a
+/// Copy button beside it ([EventVenueLine], [EventLinkLine], #526). Like
+/// every icon line, they wrap within the width their row leaves them, a long
+/// address with no spaces included.
 class EventDetailHeader extends StatelessWidget {
   const EventDetailHeader({
     required this.event,
@@ -127,21 +127,35 @@ class EventDetailHeader extends StatelessWidget {
               ],
             ),
           ),
+        // Keyed, since lines come and go, and the household's name may land
+        // after the rest: unkeyed, the venue and the link would each take
+        // another line's place, and lose the focus and the press they hold
+        // (#526).
         if (household != null)
-          _IconLine(icon: Icons.groups_outlined, child: Text(household)),
+          _IconLine(
+            key: const ValueKey('household'),
+            icon: Icons.groups_outlined,
+            child: Text(household),
+          ),
         if (reach != null)
-          _IconLine(icon: Icons.visibility_outlined, child: Text(reach)),
+          _IconLine(
+            key: const ValueKey('reach'),
+            icon: Icons.visibility_outlined,
+            child: Text(reach),
+          ),
         if (location != null)
-          _IconLine(icon: Icons.place_outlined, child: Text(location)),
+          _IconLine(
+            key: const ValueKey('venue'),
+            icon: Icons.place_outlined,
+            besideTarget: true,
+            child: EventVenueLine(venue: location),
+          ),
         if (url != null)
           _IconLine(
+            key: const ValueKey('link'),
             icon: Icons.link,
-            // At least a tap target tall: the link is selected by a long
-            // press, and a short link is a single line (#50).
-            child: ConstrainedBox(
-              constraints: BoxConstraints(minHeight: tokens.minTapTarget),
-              child: SelectableText(url),
-            ),
+            besideTarget: true,
+            child: EventLinkLine(url: url),
           ),
         if (description != null)
           Padding(
@@ -150,6 +164,7 @@ class EventDetailHeader extends StatelessWidget {
           ),
         if (rolePhrase != null)
           _IconLine(
+            key: const ValueKey('role'),
             icon: Icons.badge_outlined,
             child: Text(
               key: EventDetailScreen.roleKey,
@@ -484,9 +499,10 @@ class _DateMenu extends StatelessWidget {
 ///
 /// Its menu, where it has one, sits beside that node and outside it, so a
 /// screen reader reaches it as a control of its own rather than as part of
-/// the date's label, as a household member's does (#480). *Check-in* (#1302)
-/// and its poll (#507) sit under both, outside the node too, for the same
-/// reason.
+/// the date's label, as a household member's does (#480). Its venue, a link
+/// (#526), *Check-in* (#1302) and its poll (#507) sit under both, outside the
+/// node too, for the same reason: a link inside it would make the whole date
+/// the link.
 class _OccurrenceEntry extends StatelessWidget {
   const _OccurrenceEntry({
     required this.occurrence,
@@ -556,7 +572,6 @@ class _OccurrenceEntry extends StatelessWidget {
           ),
         if (reason != null)
           Text(l10n.eventsDateCancelReason(reason), style: quiet),
-        if (location != null) Text(location, style: quiet),
         if (ownRules.isNotEmpty)
           Text(
             l10n.eventsDateOwnRules(
@@ -586,6 +601,14 @@ class _OccurrenceEntry extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         row,
+        // Keyed: the row above changes shape as its menu goes, and Check-in
+        // may go with it, as when the event is cancelled (#526).
+        if (location != null)
+          EventVenueLine(
+            key: const ValueKey('venue'),
+            venue: location,
+            style: quiet,
+          ),
         if (onOpen != null)
           Align(
             alignment: AlignmentDirectional.centerStart,
@@ -1194,20 +1217,42 @@ class EventDetailNote extends StatelessWidget {
 /// A header line after an icon that says what it is. The icon is the eye's
 /// alone: the words carry the meaning, so it has no label of its own.
 class _IconLine extends StatelessWidget {
-  const _IconLine({required this.icon, required this.child});
+  const _IconLine({
+    required this.icon,
+    required this.child,
+    this.besideTarget = false,
+    super.key,
+  });
 
   final IconData icon;
   final Widget child;
 
+  /// Whether [child] is a tap target, whose words sit in the middle of its
+  /// height where they are one line. The icon then sits in the middle of the
+  /// same height, level with them.
+  final bool besideTarget;
+
   @override
-  Widget build(BuildContext context) => Row(
-    crossAxisAlignment: CrossAxisAlignment.start,
-    children: [
-      Icon(icon, color: Theme.of(context).colorScheme.onSurfaceVariant),
-      const BgeGap.sm(axis: Axis.horizontal),
-      Expanded(child: child),
-    ],
-  );
+  Widget build(BuildContext context) {
+    final drawn = Icon(
+      icon,
+      color: Theme.of(context).colorScheme.onSurfaceVariant,
+    );
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (besideTarget)
+          SizedBox(
+            height: BgeTokens.of(context).minTapTarget,
+            child: Center(widthFactor: 1, child: drawn),
+          )
+        else
+          drawn,
+        const BgeGap.sm(axis: Axis.horizontal),
+        Expanded(child: child),
+      ],
+    );
+  }
 }
 
 /// [text], or null where there is nothing in it to show.

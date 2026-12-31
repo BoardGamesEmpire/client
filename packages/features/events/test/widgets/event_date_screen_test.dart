@@ -359,6 +359,48 @@ void main() {
       expect(find.text('The Mill'), findsNothing);
     });
 
+    testWidgets('its place is a link of its own, whichever it is', (
+      tester,
+    ) async {
+      final handle = tester.ensureSemantics();
+      for (final (own, shown) in [
+        ('The Annexe', 'The Annexe'),
+        (null, 'The Mill'),
+      ]) {
+        holding(_date().copyWith(location: own));
+        // Its own navigator each time, back at the page that opens it.
+        await tester.pumpWidget(const SizedBox.shrink());
+        await open(tester);
+
+        // Outside the date's one node (#526).
+        expect(
+          tester.getSemantics(find.text('Friday games')).label,
+          isNot(contains(shown)),
+        );
+        expect(
+          tester.getSemantics(
+            find.ancestor(of: find.text(shown), matching: find.byType(InkWell)),
+          ),
+          isSemantics(
+            label: shown,
+            hint: 'Opens in a maps app',
+            isLink: true,
+            hasTapAction: true,
+          ),
+        );
+        expect(find.byTooltip('Copy the venue'), findsOneWidget);
+      }
+      handle.dispose();
+    });
+
+    testWidgets('with no place anywhere there is no link', (tester) async {
+      holding(_date(), event: _event.copyWith(location: ' '));
+      await open(tester);
+
+      expect(find.byType(BgeTextLink), findsNothing);
+      expect(find.byTooltip('Copy the venue'), findsNothing);
+    });
+
     testWidgets('a live date says so in words', (tester) async {
       holding(_live());
       await open(tester);
@@ -2038,6 +2080,20 @@ void main() {
         },
         settle: false,
       );
+    });
+
+    group('a venue that wraps', () {
+      setUp(
+        () => holding(
+          _date().copyWith(
+            location:
+                'The back room of the board game café on Privet Drive, up the '
+                'stairs and through the second door',
+          ),
+        ),
+      );
+
+      auditScreen('a long venue', build: page(), arrange: show);
     });
 
     group('an attendee who is here', () {

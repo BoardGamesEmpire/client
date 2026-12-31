@@ -26,6 +26,7 @@ import '../support/event_list_items.dart';
 import '../support/fake_event_invite_server.dart';
 import '../support/fake_event_remote.dart';
 import '../support/fake_household_role.dart';
+import '../support/fake_url_launcher.dart';
 import '../support/held_through_read.dart';
 import '../support/holding_cache.dart';
 
@@ -576,25 +577,142 @@ void main() {
       expect(find.text('The back room'), findsOneWidget);
       expect(find.text(link), findsOneWidget);
       expect(
-        tester.widget<SelectableText>(find.byType(SelectableText)).data,
-        link,
+        tester
+            .widgetList<BgeTextLink>(find.byType(BgeTextLink))
+            .map((link) => link.text),
+        ['The back room', link],
       );
+      expect(find.byType(SelectableText), findsNothing);
       expect(find.text('Bring snacks.'), findsOneWidget);
     });
 
-    testWidgets('the link is at least a tap target tall', (tester) async {
-      // A long press selects it, and a short link is a single line (#50).
-      // Measured on the link's own node, so another target on the page
-      // can't fail it.
-      await show(tester, _detail(event: _event(url: 'https://bge.app')));
-
-      final link = tester.getSemantics(find.byType(SelectableText));
-      expect(
-        link.getSemanticsData().hasAction(SemanticsAction.longPress),
-        isTrue,
+    testWidgets('the venue, the link and the Copy beside each are at least a '
+        'tap target, level with their icons', (tester) async {
+      // Each on one line, where the three centres can be told apart from the
+      // middle of a taller line (#526).
+      await show(
+        tester,
+        _detail(
+          event: _event(location: 'Home', url: 'https://bge.app'),
+        ),
       );
-      expect(link.rect.height, greaterThanOrEqualTo(kMinInteractiveDimension));
+
+      for (final (text, icon, copy) in [
+        ('Home', Icons.place_outlined, 'Copy the venue'),
+        ('https://bge.app', Icons.link, 'Copy the link'),
+      ]) {
+        final link = find.ancestor(
+          of: find.text(text),
+          matching: find.byType(InkWell),
+        );
+        // The tooltip is on the button's ink, inside its target.
+        final button = find.ancestor(
+          of: find.byTooltip(copy),
+          matching: find.byType(IconButton),
+        );
+        for (final target in [link, button]) {
+          final size = tester.getSize(target);
+          expect(
+            size.shortestSide,
+            greaterThanOrEqualTo(kMinInteractiveDimension),
+            reason: '$text: $target',
+          );
+        }
+
+        final middle = tester.getCenter(find.text(text)).dy;
+        final copyIcon = find.descendant(
+          of: find.byTooltip(copy),
+          matching: find.byIcon(Icons.copy_outlined),
+        );
+        for (final drawn in [find.byIcon(icon), copyIcon]) {
+          expect(
+            tester.getCenter(drawn).dy,
+            moreOrLessEquals(middle, epsilon: 0.5),
+            reason: '$text: $drawn',
+          );
+        }
+      }
     });
+
+    testWidgets('a blank venue and link show nothing', (tester) async {
+      await show(
+        tester,
+        _detail(
+          event: _event(location: '  ', url: ''),
+          occurrences: [_ahead().copyWith(location: '\n')],
+        ),
+      );
+
+      expect(find.byType(BgeTextLink), findsNothing);
+      expect(find.byIcon(Icons.copy_outlined), findsNothing);
+    });
+
+    testWidgets('the venue and the link keep focus when a line above them '
+        'comes and goes', (tester) async {
+      // The household's name is read apart from the event, and may land
+      // after it (#526).
+      final households = StreamController<List<Household>>();
+      addTearDown(households.close);
+      const link = 'https://example.com/catan-night';
+      await show(
+        tester,
+        _detail(
+          event: _event(
+            householdId: 'h-1',
+            location: 'The back room',
+            url: link,
+          ),
+        ),
+        households: households.stream,
+      );
+
+      for (final text in ['The back room', link]) {
+        final node = Focus.of(tester.element(find.text(text)))..requestFocus();
+        await tester.pump();
+        expect(node.hasPrimaryFocus, isTrue, reason: text);
+
+        for (final cached in [
+          [_household('h-1', 'The Smiths')],
+          <Household>[],
+        ]) {
+          households.add(cached);
+          await settle(tester);
+          expect(
+            find.text('The Smiths'),
+            cached.isEmpty ? findsNothing : findsOneWidget,
+          );
+          expect(FocusManager.instance.primaryFocus, same(node), reason: text);
+          expect(Focus.of(tester.element(find.text(text))), same(node));
+        }
+      }
+    });
+
+    testWidgets("a maps app picked after the household's name lands opens", (
+      tester,
+    ) async {
+      final launcher = useFakeUrlLauncher()..installed = {'waze'};
+      final households = StreamController<List<Household>>();
+      addTearDown(households.close);
+      await show(
+        tester,
+        _detail(
+          event: _event(householdId: 'h-1', location: 'Leeds'),
+        ),
+        households: households.stream,
+      );
+
+      await tester.tap(find.text('Leeds'));
+      await animate(tester);
+      expect(find.text('Open in'), findsOneWidget);
+
+      households.add([_household('h-1', 'The Smiths')]);
+      await settle(tester);
+      expect(find.text('The Smiths'), findsOneWidget);
+      await tester.tap(find.text('Waze'));
+      await animate(tester);
+
+      expect(launcher.launched, ['https://waze.com/ul?q=Leeds']);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
 
     testWidgets("the title is the page's heading", (tester) async {
       await show(tester, _detail());
@@ -825,9 +943,91 @@ void main() {
       );
 
       final label = tester.getSemantics(find.text('Confirmed')).label;
-      for (final part in ['Fri, Nov 6', '7:30 PM', 'Confirmed', 'back room']) {
+      for (final part in ['Fri, Nov 6', '7:30 PM', 'Confirmed']) {
         expect(label, contains(part));
       }
+    });
+
+    testWidgets('the venue is a link of its own, outside the date', (
+      tester,
+    ) async {
+      final handle = tester.ensureSemantics();
+      await show(
+        tester,
+        _detail(
+          occurrences: [
+            confirmed(
+              'o-1',
+              DateTime(2026, 11, 6, 19, 30),
+              location: 'The back room',
+            ).copyWith(liveState: OccurrenceLiveState.notOpen),
+          ],
+        ),
+        onOpenDate: (_, _) {},
+      );
+
+      // Inside the date's one node, the link would make the whole date the
+      // link (#526).
+      final date = tester.getSemantics(find.text('Confirmed'));
+      expect(date, isSemantics(hasTapAction: false, isLink: false));
+      expect(date.label, isNot(contains('back room')));
+      expect(
+        tester.getSemantics(
+          find.ancestor(
+            of: find.text('The back room'),
+            matching: find.byType(InkWell),
+          ),
+        ),
+        isSemantics(
+          label: 'The back room',
+          hint: 'Opens in a maps app',
+          isLink: true,
+          hasTapAction: true,
+        ),
+      );
+
+      // Under the date's own lines, over its Check-in.
+      final venue = tester.getRect(find.byType(BgeTextLink));
+      expect(
+        venue.top,
+        greaterThanOrEqualTo(tester.getRect(find.text('Confirmed')).bottom),
+      );
+      expect(
+        venue.bottom,
+        lessThanOrEqualTo(
+          tester
+              .getRect(find.byKey(EventDetailScreen.dateCheckInKey('o-1')))
+              .top,
+        ),
+      );
+      handle.dispose();
+    });
+
+    testWidgets("a date that goes keeps focus off the next date's venue", (
+      tester,
+    ) async {
+      EventOccurrence at(String id, int day, String venue) => confirmed(
+        id,
+        DateTime(2026, 11, day, 19, 30),
+        location: venue,
+      );
+      final next = at('o-2', 13, 'The hall');
+      await show(
+        tester,
+        _detail(occurrences: [at('o-1', 6, 'The back room'), next]),
+      );
+      FocusNode focusOf(String venue) =>
+          Focus.of(tester.element(find.text(venue)));
+
+      focusOf('The back room').requestFocus();
+      await tester.pump();
+      expect(focusOf('The back room').hasPrimaryFocus, isTrue);
+
+      cache.add(_detail(occurrences: [next]));
+      await settle(tester);
+
+      expect(find.text('The back room'), findsNothing);
+      expect(focusOf('The hall').hasPrimaryFocus, isFalse);
     });
   });
 
@@ -5917,6 +6117,45 @@ void main() {
       expect(focused(), isTrue);
     });
 
+    testWidgets("a date's venue keeps the focus as its menu and Check-in go", (
+      tester,
+    ) async {
+      // Cancelling the event cancels its dates with it, so the lines either
+      // side of the venue change at once (#526).
+      EventDetail held(EventStatus status, OccurrenceStatus dateStatus) =>
+          _detail(
+            event: _event(status: status),
+            occurrences: [
+              date('o-1', status: dateStatus).copyWith(
+                location: 'The back room',
+                liveState: OccurrenceLiveState.notOpen,
+              ),
+            ],
+            attendance: _attending(EventRole.host),
+          );
+      await show(
+        tester,
+        held(EventStatus.scheduled, OccurrenceStatus.confirmed),
+        remote: answering(),
+        onBack: back,
+        onOpenDate: (_, _) {},
+      );
+      final checkIn = find.byKey(EventDetailScreen.dateCheckInKey('o-1'));
+      expect(menuOf('o-1'), findsOneWidget);
+      expect(checkIn, findsOneWidget);
+      final node = Focus.of(tester.element(find.text('The back room')))
+        ..requestFocus();
+      await tester.pump();
+      expect(node.hasPrimaryFocus, isTrue);
+
+      cache.add(held(EventStatus.cancelled, OccurrenceStatus.cancelled));
+      await settle(tester);
+
+      expect(menuOf('o-1'), findsNothing);
+      expect(checkIn, findsNothing);
+      expect(FocusManager.instance.primaryFocus, same(node));
+    });
+
     testWidgets('no way to the page, no Rules for this date', (tester) async {
       await show(
         tester,
@@ -7148,7 +7387,7 @@ void main() {
         tester.getTopLeft(find.text('Cancelled')).dy,
         lessThan(tester.getTopLeft(reason).dy),
       );
-      // Quiet, as its venue is.
+      // Quiet, as its status is.
       expect(
         tester.widget<Text>(reason).style?.color,
         BgeTheme.light().colorScheme.onSurfaceVariant,
@@ -11972,6 +12211,27 @@ void main() {
       arrange: (tester) async {
         await showing(tester, host);
         expectHostsControls();
+      },
+    );
+
+    // A venue and a link that wrap, in the header and under a date (#526).
+    auditScreen(
+      'a long venue and link',
+      build: screen(),
+      arrange: (tester) async {
+        const venue =
+            'The back room of the board game café on Privet Drive, '
+            'up the stairs and through the second door';
+        final long = _detail(
+          event: _event(
+            location: venue,
+            url: 'https://example.com/${'a-long-path-with-no-spaces-' * 4}',
+          ),
+          occurrences: [_ahead().copyWith(location: venue)],
+        );
+        await showing(tester, long);
+        await useWholePage(tester);
+        expect(find.byType(BgeTextLink), findsNWidgets(3));
       },
     );
 

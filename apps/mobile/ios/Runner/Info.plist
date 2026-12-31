@@ -48,6 +48,14 @@
 	     iOS analog of the Android flutter_deeplinking_enabled=false meta-data. -->
 	<key>FlutterDeepLinkingEnabled</key>
 	<false/>
+	<!-- Venue in maps (#526): iOS says whether an app is installed only for
+	     the schemes named here. Pressing an event's venue asks which maps
+	     app to open when Google Maps or Waze is. -->
+	<key>LSApplicationQueriesSchemes</key>
+	<array>
+		<string>comgooglemaps</string>
+		<string>waze</string>
+	</array>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>UIApplicationSceneManifest</key>

@@ -307,7 +307,16 @@ The same flows as the keyboard tests, plus the screens they don't reach:
 7. Event detail from Events: an answer, with its note and not-going dialogs,
    then as host the actions and date menus and the dialogs they open. Then
    a roster row's menu, with its Remove dialog and the Not going dialog for
-   someone else. Check that each dialog names the person. Then Invite
+   someone else. Check that each dialog names the person. Then the venue and
+   the link (#526), on an event with both and a date with a venue of its own:
+   check each reads as a link with its hint ("Opens in a maps app", "Opens
+   outside the app"), that Copy beside it is a button of its own that says
+   "Venue copied." or "Link copied.", and that a date's venue is not read as
+   part of the date. Press each with the reader's double-tap: the maps app or
+   the browser opens, and on coming back the reader is on the link it left
+   from. On an iPhone with Google Maps or Waze, the venue opens a list named
+   "Open in" first: check its title is a heading, that each app is one item,
+   and that closing it puts the reader back on the venue. Then Invite
    (#1119): the page's search, its role list, its message and Send invite,
    and that focus is back on Invite once the page closes, with a banner
    saying who the invite went to. As host, the Invites section under who's
@@ -1162,9 +1171,10 @@ Fixed in this run, each with a regression test in the PR:
 - The feedback review's stack trace, one frame long, was a long-press target
   under 48dp tall. It now has the minimum height.
 - Event detail's link, a `SelectableText` like that stack trace, was a
-  long-press target 42dp tall. It now sits in a box at least 48dp tall
-  (`event_detail_sections.dart`), with a regression test in
-  `event_detail_screen_test.dart`.
+  long-press target 42dp tall, and then sat in a box at least 48dp tall.
+  Replaced by #526: it is a `BgeTextLink` now, a tap target of at least 48dp
+  with Copy beside it, and so is the venue. `event_detail_screen_test.dart`
+  measures all four.
 - At 320dp × 2.0 in SF Pro, the iOS and macOS font, "Add data gateway" and
   "Create household" made their floating buttons wider than the window,
   pushing the buttons' start edges 12dp and 8dp off screen. The guidelines

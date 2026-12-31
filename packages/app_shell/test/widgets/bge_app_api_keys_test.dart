@@ -632,7 +632,7 @@ void main() {
       await pumpSettings(tester, destinations: true);
       await openCreate(tester);
       await makeKey(tester);
-      final panel = tester.state(find.byType(SecretPanel));
+      final panel = tester.element(find.byType(SecretPanel));
 
       // A phone turned on its side, then a desktop window: the shell swaps
       // its bar for a rail, and the page keeps its state through both.
@@ -641,7 +641,7 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(find.text(_secret), findsOneWidget, reason: '$size');
-        expect(tester.state(find.byType(SecretPanel)), same(panel));
+        expect(tester.element(find.byType(SecretPanel)), same(panel));
       }
       expect(remote.creates, hasLength(1));
     });
@@ -840,14 +840,14 @@ void main() {
       final router = await pumpSettings(tester);
       await openCreate(tester);
       await makeKey(tester);
-      final panel = tester.state(find.byType(SecretPanel));
+      final panel = tester.element(find.byType(SecretPanel));
 
       states.add(const AppBootstrapReady());
       await tester.pumpAndSettle();
 
       expect(find.byType(AlertDialog), findsNothing);
       expect(find.text(_secret), findsOneWidget);
-      expect(tester.state(find.byType(SecretPanel)), same(panel));
+      expect(tester.element(find.byType(SecretPanel)), same(panel));
       expect(router.state.uri.toString(), AppRoutes.settingsApiKeyNew);
 
       // And the page is as guarded as it was.

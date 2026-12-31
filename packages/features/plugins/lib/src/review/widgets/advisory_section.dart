@@ -134,8 +134,8 @@ class _Finding extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         if (uri != null && uri.isScheme('https') && uri.host.isNotEmpty)
-          _AdvisoryLink(
-            title: finding.title,
+          BgeTextLink(
+            text: finding.title,
             onOpen: () => unawaited(openLink(uri)),
           )
         else
@@ -150,72 +150,6 @@ class _Finding extends StatelessWidget {
           ),
         ),
       ],
-    );
-  }
-}
-
-/// An advisory's title as the link to it, outside the app: a link's look, a
-/// target of its own and the keyboard's ring, as the style guide has them.
-class _AdvisoryLink extends StatefulWidget {
-  const _AdvisoryLink({required this.title, required this.onOpen});
-
-  final String title;
-  final VoidCallback onOpen;
-
-  @override
-  State<_AdvisoryLink> createState() => _AdvisoryLinkState();
-}
-
-class _AdvisoryLinkState extends State<_AdvisoryLink>
-    with BgePointerFocus<_AdvisoryLink> {
-  @override
-  Widget build(BuildContext context) {
-    final tokens = BgeTokens.of(context);
-    final scheme = Theme.of(context).colorScheme;
-    final radius = BorderRadius.circular(tokens.radiusSm);
-    final color = MediaQuery.highContrastOf(context)
-        ? scheme.onSurface
-        : scheme.primary;
-
-    return MergeSemantics(
-      child: Semantics(
-        link: true,
-        child: BgeFocusRing(
-          borderRadius: radius,
-          suppressed: pointerFocus,
-          // The words run to the box's sides.
-          outsideSides: true,
-          builder: (context, onFocusChange) => Material(
-            type: MaterialType.transparency,
-            child: InkWell(
-              onTapDown: (details) => notePointerPress(details.kind),
-              onTap: widget.onOpen,
-              onFocusChange: onFocusChange,
-              focusColor: pointerFocusColor,
-              borderRadius: radius,
-              child: ConstrainedBox(
-                constraints: BoxConstraints(
-                  minHeight: tokens.minTapTarget,
-                  minWidth: tokens.minTapTarget,
-                ),
-                child: Align(
-                  alignment: AlignmentDirectional.centerStart,
-                  widthFactor: 1,
-                  heightFactor: 1,
-                  child: Text(
-                    widget.title,
-                    style: TextStyle(
-                      color: color,
-                      decoration: TextDecoration.underline,
-                      decorationColor: color,
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
     );
   }
 }

@@ -1,7 +1,4 @@
-import 'dart:async';
-
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:notifications/l10n/notifications_localizations.dart';
 import 'package:notifications/src/presentation/notification_presentation.dart';
 import 'package:ui/ui.dart';
@@ -151,54 +148,27 @@ class NotificationTile extends StatelessWidget {
   }
 }
 
-/// Copies an error the server sent, as it came, to the clipboard.
-///
-/// The clipboard is a round trip to the platform, so the button can look
-/// idle and be pressed again: each press copies, and only the newest answer
-/// is said, in a SnackBar that replaces the last. The SnackBar is the whole
-/// confirmation, since it is a live region already. Never disabled, so it
-/// keeps focus through its own press. As on the API key's Copy
-/// (`SecretPanel`).
-class _CopyErrorButton extends StatefulWidget {
+/// Copies an error the server sent, as it came, to the clipboard
+/// ([BgeCopyAction]). Never disabled, so it keeps focus through its own
+/// press.
+class _CopyErrorButton extends StatelessWidget {
   const _CopyErrorButton(this.error);
 
   final String error;
 
   @override
-  State<_CopyErrorButton> createState() => _CopyErrorButtonState();
-}
-
-class _CopyErrorButtonState extends State<_CopyErrorButton> {
-  /// Counts copies, so an answer that a later press has overtaken says
-  /// nothing.
-  int _copyToken = 0;
-
-  Future<void> _copy(NotificationsLocalizations l10n) async {
-    // Claimed before the await: presses are not serialised, and the platform
-    // need not answer them in order.
-    final token = ++_copyToken;
-    var copied = false;
-    try {
-      await Clipboard.setData(ClipboardData(text: widget.error));
-      copied = true;
-    } on Object {
-      // Not rethrown: the press discards this future, so an error escaping
-      // it would raise the app's crash prompt over a failed copy.
-    }
-    if (!mounted || token != _copyToken) return;
-    ScaffoldMessenger.of(context).replaceSnackBar(
-      copied ? l10n.notificationErrorCopied : l10n.notificationErrorCopyFailed,
-    );
-  }
-
-  @override
   Widget build(BuildContext context) {
     final l10n = NotificationsLocalizations.of(context);
-    return TextButton.icon(
-      onPressed: () => unawaited(_copy(l10n)),
-      icon: const Icon(Icons.copy_outlined),
-      // TextButton.icon puts the label in a Flexible, so it wraps.
-      label: Text(l10n.notificationCopyError),
+    return BgeCopyAction(
+      text: error,
+      copiedMessage: l10n.notificationErrorCopied,
+      failedMessage: l10n.notificationErrorCopyFailed,
+      builder: (context, copy) => TextButton.icon(
+        onPressed: copy,
+        icon: const Icon(Icons.copy_outlined),
+        // TextButton.icon puts the label in a Flexible, so it wraps.
+        label: Text(l10n.notificationCopyError),
+      ),
     );
   }
 }

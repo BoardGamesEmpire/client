@@ -26,6 +26,7 @@ import 'package:events/src/widgets/event_date_dialogs.dart';
 import 'package:events/src/widgets/event_date_poll.dart' show PollRetryButton;
 import 'package:events/src/widgets/event_detail_sections.dart';
 import 'package:events/src/widgets/event_labels.dart';
+import 'package:events/src/widgets/event_outside_lines.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:interfaces/orchestration.dart';
@@ -1270,7 +1271,6 @@ class _DateHeader extends StatelessWidget {
                   eventMomentLabel(context, end, day: start, now: now),
                 ),
               ),
-            if (place != null) Text(place, style: quiet),
             if (standing != null)
               // In words, so the colour of a live one only adds to them.
               Text(
@@ -1281,6 +1281,9 @@ class _DateHeader extends StatelessWidget {
               ),
           ],
         ),
+        // Outside the node above: inside it, the link would make all of it
+        // the link (#526).
+        if (place != null) EventVenueLine(venue: place, style: quiet),
       ],
     );
   }

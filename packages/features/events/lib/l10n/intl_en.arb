@@ -2984,6 +2984,62 @@
       }
     }
   },
+  "eventsVenueOpenHint": "Opens in a maps app",
+  "@eventsVenueOpenHint": {
+    "description": "Read by a screen reader after an event's or a date's venue, which is a link: what pressing it does. It searches for the venue in the device's maps app, or in the browser."
+  },
+  "eventsVenueCopy": "Copy the venue",
+  "@eventsVenueCopy": {
+    "description": "Name of the button beside an event's or a date's venue, which copies its words to the clipboard. Shown as a tooltip and read by screen readers."
+  },
+  "eventsVenueCopied": "Venue copied.",
+  "@eventsVenueCopied": {
+    "description": "Brief message after eventsVenueCopy put the venue on the clipboard."
+  },
+  "eventsVenueCopyFailed": "We couldn't copy the venue.",
+  "@eventsVenueCopyFailed": {
+    "description": "Brief message when eventsVenueCopy couldn't put the venue on the clipboard."
+  },
+  "eventsVenueOpenFailed": "We couldn't open a maps app. You can copy the venue instead.",
+  "@eventsVenueOpenFailed": {
+    "description": "Brief message when pressing a venue opened nothing. The button eventsVenueCopy is beside the venue."
+  },
+  "eventsLinkOpenHint": "Opens outside the app",
+  "@eventsLinkOpenHint": {
+    "description": "Read by a screen reader after an event's own web link: that pressing it leaves the app, for the browser or the app that opens such links."
+  },
+  "eventsLinkCopy": "Copy the link",
+  "@eventsLinkCopy": {
+    "description": "Name of the button beside an event's own web link, which copies the link to the clipboard. Shown as a tooltip and read by screen readers."
+  },
+  "eventsLinkCopied": "Link copied.",
+  "@eventsLinkCopied": {
+    "description": "Brief message after eventsLinkCopy put the link on the clipboard."
+  },
+  "eventsLinkCopyFailed": "We couldn't copy the link.",
+  "@eventsLinkCopyFailed": {
+    "description": "Brief message when eventsLinkCopy couldn't put the link on the clipboard."
+  },
+  "eventsLinkOpenFailed": "We couldn't open the link. You can copy it instead.",
+  "@eventsLinkOpenFailed": {
+    "description": "Brief message when pressing an event's link opened nothing. The button eventsLinkCopy is beside the link."
+  },
+  "eventsMapsChoiceTitle": "Open in",
+  "@eventsMapsChoiceTitle": {
+    "description": "Title of the list that asks which maps app to open a venue in, on an iPhone with more than one. The apps' names are under it, such as Apple Maps and Waze."
+  },
+  "eventsMapsApple": "Apple Maps",
+  "@eventsMapsApple": {
+    "description": "The name of Apple's maps app, in the list under eventsMapsChoiceTitle. A product name: don't translate it, but use the name Apple gives it in your language."
+  },
+  "eventsMapsGoogle": "Google Maps",
+  "@eventsMapsGoogle": {
+    "description": "The name of Google's maps app, in the list under eventsMapsChoiceTitle. A product name: don't translate it, but use the name Google gives it in your language."
+  },
+  "eventsMapsWaze": "Waze",
+  "@eventsMapsWaze": {
+    "description": "The name of the Waze maps app, in the list under eventsMapsChoiceTitle. A product name: don't translate it."
+  },
   "eventsDetailUntil": "until {time}",
   "@eventsDetailUntil": {
     "description": "Under the start of one of an event's dates, on the event's screen: when it ends. The time arrives already formatted. It is the time of day alone ('11:00 PM') when the date ends on the day it starts, and the day and time in the eventsWhen form ('Sat, Nov 7 · 2:00 AM') when it ends on another day.",
