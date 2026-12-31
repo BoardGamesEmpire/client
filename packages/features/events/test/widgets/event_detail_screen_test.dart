@@ -6264,6 +6264,30 @@ void main() {
       expect(find.byKey(EventDetailScreen.addDateKey), findsNothing);
     });
 
+    testWidgets('a date added while the session is checked goes after it '
+        '(#1502)', (tester) async {
+      useViewSize(tester, const Size(400, 800));
+      final remote = answering();
+      await show(
+        tester,
+        hosted([date('o-1', sortOrder: 3)]),
+        remote: remote,
+        confirmSession: checkSession,
+        onBack: back,
+      );
+
+      await syncMidCheck(
+        tester,
+        submit: () => perform(tester, EventAction.addDate),
+        synced: hosted([
+          date('o-1', sortOrder: 3),
+          date('o-2', day: 13, sortOrder: 4),
+        ]),
+      );
+
+      expect(remote.dateRequests.single.sortOrder, 5);
+    });
+
     testWidgets('Add a date adds through the bloc and shows Date added', (
       tester,
     ) async {
@@ -9317,6 +9341,34 @@ void main() {
       // Let go of, so the next press goes.
       await press(tester, chip(maybe));
       expect(remote.rsvps.single.status, maybe);
+    });
+
+    testWidgets('a note saved as a sync brought another answer goes with that '
+        'answer, not the one before it (#1502)', (tester) async {
+      final remote = answering();
+      await showRsvp(
+        tester,
+        viewed(me(status: going)),
+        remote,
+        confirmSession: checkSession,
+      );
+      await press(tester, note());
+
+      cached = viewed(me(status: maybe));
+      await syncMidCheck(
+        tester,
+        submit: () => saveNote(tester, 'Running late'),
+        synced: cached,
+      );
+
+      expect(remote.rsvps, [
+        (
+          eventId: 'e-1',
+          attendeeId: 'att-me',
+          status: maybe,
+          notes: 'Running late',
+        ),
+      ]);
     });
 
     testWidgets('Going sends at once, and the banner says it is saved', (

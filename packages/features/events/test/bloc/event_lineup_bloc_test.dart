@@ -746,6 +746,25 @@ void main() {
       expect(bloc.claim(), isTrue);
     });
 
+    test('a drop by a press that took no claim leaves the one held '
+        '(#1071)', () async {
+      final bloc = build(writing());
+      addTearDown(bloc.close);
+      expect(bloc.claim(), isTrue);
+
+      bloc.add(
+        const LineupWriteDropped(
+          LineupWrite.add,
+          title: 'Game 1',
+          claimed: false,
+        ),
+      );
+      await pumpEventQueue();
+
+      expect(bloc.state.outcome, isNotNull);
+      expect(bloc.claimed, isNotNull);
+    });
+
     test('closing gives up a claim, so nothing waits on it (#1071)', () async {
       final bloc = build(writing());
       expect(bloc.claim(), isTrue);

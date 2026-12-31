@@ -171,16 +171,26 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
     final write = added().single! as EventCheckedWrite;
 
-    expect(write.recheck(), (send: true, dropped: null));
-    for (final (state, answer) in <(EventDetailState, Object)>[
-      // A read out then doesn't count against it.
-      (_ready(reading: true), (send: true, dropped: null)),
-      (_ready(id: 'e-changed'), (send: false, dropped: dropped)),
-      (_ready(id: 'e-done'), (send: false, dropped: null)),
-      (const EventDetailNotFound(), (send: false, dropped: null)),
-    ]) {
+    // The request is built from the detail as it is then.
+    (EventActionsEvent?, EventWriteDropped?) asked() {
+      final answer = write.recheck();
+      return (answer.send, answer.dropped);
+    }
+
+    expect(asked(), (const EventDeleteRequested('e'), null));
+    for (final (state, expected)
+        in <(EventDetailState, (EventActionsEvent?, EventWriteDropped?))>[
+          // A read out then doesn't count against it.
+          (
+            _ready(reading: true, id: 'e-moved'),
+            (const EventDeleteRequested('e-moved'), null),
+          ),
+          (_ready(id: 'e-changed'), (null, dropped)),
+          (_ready(id: 'e-done'), (null, null)),
+          (const EventDetailNotFound(), (null, null)),
+        ]) {
       when(() => detail.state).thenReturn(state);
-      expect(write.recheck(), answer, reason: '$state');
+      expect(asked(), expected, reason: '$state');
     }
   });
 

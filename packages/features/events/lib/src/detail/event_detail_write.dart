@@ -71,15 +71,15 @@ Future<EventDetailState> readEnded(EventDetailBloc detail) {
 /// event back as it was (#501, #589). [check] then sees the event as the
 /// detail shows it, whose id a reconcile can have moved (#499).
 ///
-/// The bloc then asks for the session, and a sync can change the event while
-/// it does. So the request goes as an [EventCheckedWrite], and [check] runs
-/// again on the detail once the session is confirmed (#1502): the request
-/// built here is sent where it still says to send one, a drop is said, and a
-/// skip is neither. A detail that shows no event by then sends nothing and
-/// says nothing, as here. [check] can run once the screen is gone, so it
-/// reads nothing from a context. The detail's bloc closes with its screen, so
-/// for a write the user walks away from, the check sees the event as it was
-/// when they left, and a change after that is the server's to refuse.
+/// The bloc then asks for the session, and a sync can change the event while it
+/// does. So the request goes as an [EventCheckedWrite], and [check] runs again
+/// on the detail once the session is confirmed (#1502): the request it builds
+/// then is sent, not this one, since a sync can have changed what goes in it, a
+/// drop is said, and a skip is neither. A detail that shows no event by then
+/// sends nothing and says nothing, as here. [check] can run once the screen is
+/// gone, so it reads nothing from a context. The detail's bloc closes with its
+/// screen, so for a write the user walks away from, the check sees the event as
+/// it was when they left, and a change after that is the server's to refuse.
 ///
 /// Answers whether a request was added: false when [ask] answers null, the
 /// actions bloc closed meanwhile, the detail isn't [EventDetailReady],
@@ -124,11 +124,11 @@ Future<bool> sendDetailWrite<T extends Object>(
           request,
           recheck: () => switch (detail.state) {
             final EventDetailReady state => switch (check(state, answer)) {
-              SendWrite() => (send: true, dropped: null),
-              DropWrite(:final dropped) => (send: false, dropped: dropped),
-              SkipWrite() => (send: false, dropped: null),
+              SendWrite(:final request) => (send: request, dropped: null),
+              DropWrite(:final dropped) => (send: null, dropped: dropped),
+              SkipWrite() => (send: null, dropped: null),
             },
-            _ => (send: false, dropped: null),
+            _ => (send: null, dropped: null),
           },
         ),
       );

@@ -186,7 +186,17 @@ class EventGamesFooter extends StatelessWidget {
             announce: !(saidInQuickLook?.call(nominationsOutcome) ?? false),
           ),
         ],
-        // The lineup's own: a host's add or removal (#519, #520).
+        // The lineup's own: a host's add or removal (#519, #520). What
+        // earlier ones ended with comes first (#1071), each keyed as the last
+        // one is, so the banner that moves there isn't built, or said, again.
+        for (final earlier
+            in lineup?.earlier ?? const <EventLineupOutcome>[]) ...[
+          const BgeGap.sm(),
+          EventLineupOutcomeBanner(
+            outcome: earlier,
+            announce: !(saidInQuickLook?.call(earlier) ?? false),
+          ),
+        ],
         if (lineupOutcome != null) ...[
           const BgeGap.sm(),
           EventLineupOutcomeBanner(
@@ -581,7 +591,7 @@ class EventLineupOutcomeBanner extends StatelessWidget {
       },
       action: TextButton(
         onPressed: () => context.read<EventLineupBloc>().add(
-          const EventLineupOutcomeDismissed(),
+          EventLineupOutcomeDismissed(outcome),
         ),
         child: Text(l10n.eventsActionDismiss),
       ),

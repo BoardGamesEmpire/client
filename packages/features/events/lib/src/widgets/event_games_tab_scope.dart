@@ -575,11 +575,12 @@ class EventGamesTabController extends ChangeNotifier {
   /// Notes a quick look closing (#957).
   void quickLookClosed() => _quickLooks--;
 
-  /// The pool's, the nominations' and the lineup's (#519) last outcomes to
-  /// land while a quick look was open (#957), which it said.
+  /// The pool's and the nominations' last outcomes to land while a quick
+  /// look was open (#957), which it said, and every one of the lineup's
+  /// (#519), since more than one of those can show at once (#1071).
   EventGamesOutcome? _poolSaid;
   EventNominationsOutcome? _nominationsSaid;
-  EventLineupOutcome? _lineupSaid;
+  final _lineupSaid = Set<EventLineupOutcome>.identity();
 
   /// Notes the pool's outcome going from [previous] to [outcome], as the
   /// pool emits it: one that lands while a quick look is open is said there.
@@ -612,7 +613,7 @@ class EventGamesTabController extends ChangeNotifier {
     EventLineupOutcome? outcome,
   ) {
     if (_quickLooks > 0 && outcome != null && !identical(outcome, previous)) {
-      _lineupSaid = outcome;
+      _lineupSaid.add(outcome);
     }
   }
 
@@ -624,7 +625,7 @@ class EventGamesTabController extends ChangeNotifier {
   bool saidInQuickLook(Object outcome) =>
       identical(outcome, _poolSaid) ||
       identical(outcome, _nominationsSaid) ||
-      identical(outcome, _lineupSaid);
+      _lineupSaid.contains(outcome);
 
   /// Hands focus on as the quick look of [entry] closes (#957), from
   /// [context], the scope's ([EventGamesTabScope.contextOf]), which outlives

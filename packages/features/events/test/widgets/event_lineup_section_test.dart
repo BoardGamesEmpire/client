@@ -5,6 +5,7 @@ import 'package:bge_test_support/session.dart';
 import 'package:bge_test_support/widgets.dart';
 import 'package:events/events.dart';
 import 'package:events/l10n/events_localizations.dart';
+import 'package:events/src/widgets/event_games_footer.dart';
 import 'package:events/src/widgets/lineup_row_controls.dart';
 import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/material.dart';
@@ -178,6 +179,9 @@ void main() {
     );
   }
 
+  /// The lineup game whose removal the server refuses, where one is named.
+  String? refusedRemoval;
+
   /// Set, the session check of what is sent then answers when the test says
   /// (#1502).
   Completer<bool>? heldCheck;
@@ -210,6 +214,7 @@ void main() {
     detailFailure = null;
     heldRead = null;
     heldCheck = null;
+    refusedRemoval = null;
     removeHold = null;
     addHold = null;
     addFailure = null;
@@ -254,6 +259,9 @@ void main() {
       },
       lineupRemoved: (request) async {
         await removeHold?.future;
+        if (request.lineupGameId == refusedRemoval) {
+          throw const EventWriteRefusedException('refused');
+        }
         // The fake throws what a test hands it.
         // ignore: only_throw_errors
         if (removeFailure case final failure?) throw failure;
@@ -1871,6 +1879,56 @@ void main() {
       expect(answers, {'l-1': true, 'l-2': true, 'l-3': true});
     });
 
+    Finder says(String words) =>
+        find.descendant(of: outcome, matching: find.textContaining(words));
+
+    testWidgets('a waiting removal that is refused is still said once the '
+        'next one has ended (#1071)', (tester) async {
+      await removeThree(tester);
+      refusedRemoval = 'l-2';
+      await endRemoval(tester);
+
+      expect(removedIds(), ['l-1', 'l-2', 'l-3']);
+      expect(says("l-2 wasn't taken out"), findsOneWidget);
+      expect(says('l-3 is out of the lineup'), findsOneWidget);
+    });
+
+    testWidgets('the banner of an earlier one stays the one that was said, '
+        'and its Dismiss takes it alone (#1071)', (tester) async {
+      await removeThree(tester);
+      refusedRemoval = 'l-2';
+      final first = removeHold!;
+      final second = removeHold = Completer<void>();
+      first.complete();
+      await animate(tester);
+      final third = removeHold = Completer<void>();
+      second.complete();
+      await animate(tester);
+      // l-2 refused, l-3 out.
+      Finder bannerSaying(String words) => find.ancestor(
+        of: says(words),
+        matching: find.byType(EventLineupOutcomeBanner),
+      );
+      final heard = tester.element(bannerSaying("l-2 wasn't taken out"));
+
+      third.complete();
+      await animate(tester);
+      await animate(tester);
+      expect(tester.element(bannerSaying("l-2 wasn't taken out")), same(heard));
+
+      final dismiss = find.descendant(
+        of: bannerSaying("l-2 wasn't taken out"),
+        matching: find.text('Dismiss'),
+      );
+      await tester.ensureVisible(dismiss);
+      await tester.pump();
+      await tester.tap(dismiss);
+      await animate(tester);
+
+      expect(says("l-2 wasn't taken out"), findsNothing);
+      expect(says('l-3 is out of the lineup'), findsOneWidget);
+    });
+
     testWidgets('a waiting removal dropped lets the next one go (#1071)', (
       tester,
     ) async {
@@ -1887,6 +1945,8 @@ void main() {
 
       expect(removedIds(), ['l-1', 'l-3']);
       expect(answers, {'l-1': true, 'l-2': false, 'l-3': true});
+      expect(says("l-2 wasn't taken out"), findsOneWidget);
+      expect(says('l-3 is out of the lineup'), findsOneWidget);
     });
   });
 

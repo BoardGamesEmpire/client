@@ -149,20 +149,20 @@ Future<bool> takeBackGame(
 /// event, checked against the event's mode, then the one date there is,
 /// checked against its own (#1010): Nominate is offered for the date alone
 /// where only the date's rule allows it ([nominateScopeIn]). The check per
-/// choice is the add's ([openChoicesIn], whose [unreadMode] this passes on).
+/// choice is the add's ([openChoicesIn], whose [checked] this passes on).
 /// One rule for the pool's rows, their quick looks, a press's re-check
 /// ([nominateGame]) and the Nominations sub-tab's pointer to the Pool.
 List<NominateScope>? nominateChoicesIn(
   EventDetailReady detail, {
   required GamesDateView? view,
   required DateTime now,
-  GameAdditionMode? unreadMode,
+  CheckedModes? checked,
 }) => openChoicesIn(
   detail,
   view: view,
   scopes: nominateScopes(detail.detail, now: now, view: view),
   open: (mode) => nominateGate(detail, mode: mode) == NominateGate.open,
-  unreadMode: unreadMode,
+  checked: checked,
 );
 
 /// The one choice a Nominate press sends for in [view] on [detail] as of
@@ -174,12 +174,12 @@ NominateScope? nominateScopeIn(
   EventDetailReady detail, {
   required GamesDateView? view,
   required DateTime now,
-  GameAdditionMode? unreadMode,
+  CheckedModes? checked,
 }) => nominateChoicesIn(
   detail,
   view: view,
   now: now,
-  unreadMode: unreadMode,
+  checked: checked,
 )?.firstOrNull;
 
 /// Whether the nominations [state] holds say what a pool row supplies
@@ -633,15 +633,22 @@ Future<bool> nominateGame(
 
   final state = await readEnded(detail);
   if (state is! EventDetailReady || nominations.isClosed) return false;
-  // Known now, with no read out. One that starts while the session is checked
-  // can leave a date's mode unknown again (#1063), which is no change to it.
-  final mode = scopeMode(state, scope.occurrenceId);
-  // By the page as it is when asked. A read out then doesn't count against
-  // it: what the last one found stands.
+  // As first checked, with no read out, which the check after the session is
+  // given (#1063, #1502).
+  final modes = checkedModes(state, scope.occurrenceId);
+  // Whether the nominations were known when first checked. A read of them
+  // that fails after that has found nothing, so what was known stands.
+  var wasKnown = false;
+  // By the page as it is when asked. A read out then, or one that failed,
+  // doesn't count against it: what the last one found stands.
   bool stillOffered() {
     final state = detail.state;
     return state is EventDetailReady &&
-        nominationsKnown(nominations.state, controller) &&
+        (nominationsKnown(nominations.state, controller) ||
+            wasKnown &&
+                !nominations.state.settling &&
+                controller.drawnNominationsLoad(nominations.state) ==
+                    EventNominationsLoad.failed) &&
         pool.state.games.any((shown) => shown.id == game.id) &&
         // Offered still, for the choice made, under its own scope's mode: the
         // choice a press sends for as the read left it.
@@ -649,7 +656,7 @@ Future<bool> nominateGame(
               state,
               view: view,
               now: clock(),
-              unreadMode: mode,
+              checked: modes,
             )?.scope ==
             scope &&
         nominateTaken(
@@ -666,6 +673,7 @@ Future<bool> nominateGame(
     dropped();
     return false;
   }
+  wasKnown = true;
   // One write at a time; the bloc would ignore this one.
   if (nominations.state.busy) return false;
   nominations.add(

@@ -79,19 +79,19 @@ List<NominateScope> lineupAddScopes(
 /// but with nothing to add for. With no view, as on an event of one date, the
 /// whole event is checked against the event's mode and the date against its
 /// own, which is left out while unknown, until its rules are read (#1063), the
-/// check Nominate shares ([openChoicesIn], whose [unreadMode] this passes on).
+/// check Nominate shares ([openChoicesIn], whose [checked] this passes on).
 /// One rule for the pool's rows, their quick looks, the Lineup sub-tab's Add a
 /// game and a press's re-check ([addToLineup]).
 List<NominateScope>? lineupAddChoicesIn(
   EventDetailReady detail, {
   required GamesDateView? view,
-  GameAdditionMode? unreadMode,
+  CheckedModes? checked,
 }) => openChoicesIn(
   detail,
   view: view,
   scopes: lineupAddScopes(detail.detail, view: view),
   open: (mode) => lineupAddGate(detail, mode: mode) == LineupAddGate.open,
-  unreadMode: unreadMode,
+  checked: checked,
 );
 
 /// Why a direct add (#519) in [view], the date view in use (#1042), can't be
@@ -191,17 +191,21 @@ Future<bool> _addToLineup(
   final shown = detail.state;
   if (shown is! EventDetailReady) return false;
 
-  void dropped() => lineup.add(
+  // Whether it has waited for another write, whose outcome it then keeps.
+  var waited = false;
+  void dropped({bool claimed = true}) => lineup.add(
     LineupWriteDropped(
       LineupWrite.add,
       title: game.title,
       subtitle: game.subtitle,
+      waited: waited,
+      claimed: claimed,
     ),
   );
 
   final choices = lineupAddChoicesIn(shown, view: view);
   if (choices == null || choices.isEmpty) {
-    dropped();
+    dropped(claimed: false);
     return false;
   }
   final snapshot = shown.detail.snapshot;
@@ -232,10 +236,9 @@ Future<bool> _addToLineup(
   final occurrenceId = chosen.occurrenceId;
   var told = warned[occurrenceId] ?? false;
 
-  // The choice's mode as last known, with no read out. One that starts while
-  // the session is checked can leave a date's unknown again (#1063), which is
-  // no change to it.
-  GameAdditionMode? mode;
+  // The modes the add was last checked under, with no read out, which the
+  // check after the session is given (#1063, #1502).
+  CheckedModes? modes;
   // By the page as it is when asked: in the pool, and offered still for the
   // choice made, under its own scope's mode.
   bool stillOffered() {
@@ -245,7 +248,7 @@ Future<bool> _addToLineup(
         (lineupAddChoicesIn(
               state,
               view: view,
-              unreadMode: mode,
+              checked: modes,
             )?.any((each) => each.scope.occurrenceId == occurrenceId) ??
             false);
   }
@@ -253,9 +256,11 @@ Future<bool> _addToLineup(
   while (true) {
     // Holds the lineup's claim from here, so nothing is awaited until the
     // write or the drop that uses it, or its release.
-    final state = await _writable(detail, lineup);
-    if (state == null) return false;
-    mode = scopeMode(state, occurrenceId);
+    final turn = await _writable(detail, lineup);
+    if (turn == null) return false;
+    final state = turn.state;
+    waited |= turn.waited;
+    modes = checkedModes(state, occurrenceId);
     if (!stillOffered()) {
       dropped();
       return false;
@@ -295,6 +300,7 @@ Future<bool> _addToLineup(
             ? chosen.maxPlayTime
             : null,
         stillOffered: stillOffered,
+        waited: waited,
       ),
     );
     return true;
@@ -326,8 +332,9 @@ Future<bool> pickAndAddToLineup(
 
 /// The detail once no detail read runs ([readEnded]) and no lineup write is
 /// out or claimed, all at once, with [lineup] claimed for the caller
-/// ([EventLineupBloc.claim]). Null, with nothing claimed, once [lineup] is
-/// closing or where the detail isn't ready.
+/// ([EventLineupBloc.claim]), and whether it `waited` for a write or a claim
+/// to get there. Null, with nothing claimed, once [lineup] is closing or
+/// where the detail isn't ready.
 ///
 /// A press confirmed while another write runs waits for it, since the bloc
 /// takes one write at a time and ignores a drop's announcement meanwhile
@@ -338,16 +345,19 @@ Future<bool> pickAndAddToLineup(
 ///
 /// The caller uses the claim before it awaits anything: it adds its write or
 /// its drop, which give it up, or releases it.
-Future<EventDetailReady?> _writable(
+Future<({EventDetailReady state, bool waited})?> _writable(
   EventDetailBloc detail,
   EventLineupBloc lineup,
 ) async {
+  var waited = false;
   while (true) {
     if (lineup.claimed case final claimed?) {
+      waited = true;
       await claimed;
       continue;
     }
     if (lineup.state.busy) {
+      waited = true;
       // The stream ends as the bloc closes, which the next line sees.
       await lineup.stream.firstWhere(
         (state) => !state.busy,
@@ -357,7 +367,7 @@ Future<EventDetailReady?> _writable(
     if (lineup.isClosed) return null;
     final state = await readEnded(detail);
     if (state is! EventDetailReady) return null;
-    if (lineup.claim()) return state;
+    if (lineup.claim()) return (state: state, waited: waited);
     // Another press claimed it, or its write started, while the read ran.
     // With neither, the bloc is closing, and never takes a claim again.
     if (lineup.claimed == null && !lineup.state.busy) return null;
@@ -552,8 +562,9 @@ Future<bool> removeFromLineup(
   if (!confirmed || lineup.isClosed) return false;
 
   // Holds the lineup's claim, which the drop or the removal below gives up.
-  final state = await _writable(detail, lineup);
-  if (state == null) return false;
+  final turn = await _writable(detail, lineup);
+  if (turn == null) return false;
+  final (:state, :waited) = turn;
   // The game to take out, by the page as it is when asked, or null where it
   // can't be.
   LineupGame? removable() {
@@ -576,6 +587,7 @@ Future<bool> removeFromLineup(
         LineupWrite.remove,
         title: game.title,
         subtitle: game.subtitle,
+        waited: waited,
       ),
     );
     return false;
@@ -585,6 +597,7 @@ Future<bool> removeFromLineup(
       state.detail.snapshot.event.id,
       current,
       stillOffered: () => removable() != null,
+      waited: waited,
     ),
   );
   return true;

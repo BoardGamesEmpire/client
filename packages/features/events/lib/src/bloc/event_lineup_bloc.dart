@@ -36,6 +36,10 @@ import 'package:observability/observability.dart';
 /// drop is announced, by [release] where nothing is added, and as the bloc
 /// closes, so nothing waits on it for good.
 ///
+/// A write that waited for another keeps what the ones before it ended with,
+/// where that wasn't done, since it would clear them as they landed
+/// ([EventLineupState.earlier]).
+///
 /// A write carries the screen's re-check along (`stillOffered`), asked again
 /// once the session is confirmed, since a sync can change the event meanwhile
 /// (#1502). A no sends nothing, ends the write as dropped, as
@@ -132,7 +136,7 @@ class EventLineupBloc extends Bloc<EventLineupEvent, EventLineupState> {
     if (_reads.closing || state.busy) return release();
 
     final game = event.game;
-    _started((write: LineupWrite.add, id: game.id), emit);
+    _started((write: LineupWrite.add, id: game.id), event.waited, emit);
 
     final (:result, :sent) = await _add(event);
     if (_reads.closing) return;
@@ -197,7 +201,7 @@ class EventLineupBloc extends Bloc<EventLineupEvent, EventLineupState> {
     if (_reads.closing || state.busy) return release();
 
     final game = event.game;
-    _started((write: LineupWrite.remove, id: game.id), emit);
+    _started((write: LineupWrite.remove, id: game.id), event.waited, emit);
 
     final (:result, :sent) = await _remove(event);
     if (_reads.closing) return;
@@ -267,12 +271,15 @@ class EventLineupBloc extends Bloc<EventLineupEvent, EventLineupState> {
     LineupWriteDropped event,
     Emitter<EventLineupState> emit,
   ) {
-    release();
+    if (event.claimed) release();
     if (_reads.closing || state.busy) return;
     // Cleared first, so a drop like the last is a state of its own, which a
     // screen draws, and a screen reader hears, as new. Only when there is
     // one: Bloc emits a state equal to the initial one if it is the first.
-    if (state.outcome != null) emit(state.copyWith(outcome: () => null));
+    final earlier = _carried(event.waited);
+    if (state.outcome != null || state.earlier.isNotEmpty) {
+      emit(state.copyWith(outcome: () => null, earlier: earlier));
+    }
     final outcome = switch (event.write) {
       LineupWrite.add => LineupAddOutcome(
         LineupAddResult.dropped,
@@ -292,15 +299,48 @@ class EventLineupBloc extends Bloc<EventLineupEvent, EventLineupState> {
     EventLineupOutcomeDismissed event,
     Emitter<EventLineupState> emit,
   ) {
-    if (state.outcome == null || _reads.closing) return;
+    if (_reads.closing) return;
+    final dismissed = event.outcome;
+    if (state.earlier.any((each) => identical(each, dismissed))) {
+      emit(
+        state.copyWith(
+          earlier: List.unmodifiable(
+            state.earlier.where((each) => !identical(each, dismissed)),
+          ),
+        ),
+      );
+      return;
+    }
+    if (state.outcome == null) return;
+    if (dismissed != null && !identical(dismissed, state.outcome)) return;
     emit(state.copyWith(outcome: () => null));
   }
 
-  /// Emits [writing] as the write that is out, clearing the last outcome, and
-  /// gives up the claim it was sent under. In that order, so a press that was
-  /// waiting for the claim wakes to a bloc that is busy.
-  void _started(LineupWriting writing, Emitter<EventLineupState> emit) {
-    emit(state.copyWith(writing: () => writing, outcome: () => null));
+  /// The ends to keep on screen as a write that [waited] or not takes the
+  /// place of the last one (`EventLineupState.earlier`, #1071).
+  List<EventLineupOutcome> _carried(bool waited) => !waited
+      ? const []
+      : List.unmodifiable([
+          ...state.earlier,
+          if (state.outcome case final last? when !last.done) last,
+        ]);
+
+  /// Emits [writing] as the write that is out, clearing the last outcome, or
+  /// keeping it where this write [waited] for it ([_carried]), and gives up
+  /// the claim it was sent under. In that order, so a press that was waiting
+  /// for the claim wakes to a bloc that is busy.
+  void _started(
+    LineupWriting writing,
+    bool waited,
+    Emitter<EventLineupState> emit,
+  ) {
+    emit(
+      state.copyWith(
+        writing: () => writing,
+        outcome: () => null,
+        earlier: _carried(waited),
+      ),
+    );
     release();
   }
 
@@ -412,6 +452,7 @@ class EventLineupBloc extends Bloc<EventLineupEvent, EventLineupState> {
         refreshing: _reads.stillRefreshing,
         writing: state.writing,
         outcome: state.outcome,
+        earlier: state.earlier,
       ),
     );
   }

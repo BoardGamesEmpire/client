@@ -18,6 +18,13 @@ sealed class EventActionsEvent extends Equatable {
 /// `send` false with no `dropped` is nothing to send and nothing to say.
 typedef WriteRecheck = ({bool send, EventWriteDropped? dropped}) Function();
 
+/// [WriteRecheck] for a write whose request is built from the event: `send` is
+/// the request as the check builds it now, or null where nothing is to be
+/// sent. The one built before the session was asked can be out of date, as an
+/// answer sent with a note is once a sync brings another.
+typedef RequestRecheck =
+    ({EventActionsEvent? send, EventWriteDropped? dropped}) Function();
+
 /// [request], to be asked about again with [recheck] before its first request
 /// goes out (#1502). The screen checked it against the event as it added it,
 /// and a sync can change the event while the session is asked.
@@ -26,8 +33,9 @@ final class EventCheckedWrite extends EventActionsEvent {
 
   final EventActionsEvent request;
 
-  /// Not in [props]: two closures over the same check aren't equal.
-  final WriteRecheck recheck;
+  /// Answers the request to send in [request]'s place, of the same type. Not
+  /// in [props]: two closures over the same check aren't equal.
+  final RequestRecheck recheck;
 
   @override
   List<Object?> get props => [request];
@@ -309,8 +317,8 @@ final class EventAttendeeAnswerRequested extends EventActionsEvent {
 /// a roster write (#510). Any of them may carry the [reason], which the
 /// banner then says instead (#1302, #722).
 ///
-/// Also what a [WriteRecheck] answers for a write the event stopped taking
-/// while the session was checked (#1502).
+/// Also what a [RequestRecheck] or a [WriteRecheck] answers for a write the
+/// event stopped taking while the session was checked (#1502).
 final class EventWriteDropped extends EventActionsEvent {
   /// Drops a date write.
   const EventWriteDropped(this.action, {this.reason})

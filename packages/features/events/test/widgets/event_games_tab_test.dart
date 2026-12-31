@@ -7530,6 +7530,30 @@ void main() {
       await animate(tester);
     });
 
+    testWidgets('a nominate is sent though a nominations read failed '
+        'meanwhile (#1502)', (tester) async {
+      await showGames(tester, guarded: true);
+      final read = Completer<List<EventNomination>>();
+      await syncMidCheck(
+        tester,
+        press: () => tap(tester, nominateOn(azul.id)),
+        meanwhile: () async {
+          nominationsAnswer = (_) => read.future;
+          blocOf<EventNominationsBloc>(
+            tester,
+          ).add(const EventNominationsRequested('e-1'));
+          await settle(tester);
+          read.completeError(_offline);
+          await settle(tester);
+          final state = blocOf<EventNominationsBloc>(tester).state;
+          expect(state.load, EventNominationsLoad.failed);
+          expect(state.nominations, isEmpty);
+        },
+      );
+
+      expect(remote.nominates, hasLength(1));
+    });
+
     testWidgets('a nominate is sent though a read of the event started '
         'meanwhile', (tester) async {
       await showGames(tester, guarded: true);
@@ -9904,6 +9928,73 @@ void main() {
         await readLands(tester, dated(fridayMode));
       });
     }
+
+    for (final (name, viewer, eventMode, fridayMode, control) in [
+      (
+        'a nominate',
+        me,
+        GameAdditionMode.hostOnly,
+        GameAdditionMode.requiresVote,
+        nominateOn(azul.id),
+      ),
+      (
+        'an add to the lineup',
+        host,
+        GameAdditionMode.requiresVote,
+        GameAdditionMode.hostOnly,
+        addOn(azul.id),
+      ),
+    ]) {
+      testWidgets("$name for a date is sent though a sync left the dates' "
+          'rules unread, with no read out (#1502)', (tester) async {
+        lineupAnswer = (_) => const [];
+        EventDetail dated(GameAdditionMode? friday) =>
+            twoDated(viewer: viewer, eventMode: eventMode, fridayMode: friday);
+        await showGames(tester, detail: dated(fridayMode), guarded: true);
+        await syncMidCheck(
+          tester,
+          press: () async {
+            await press(tester, control);
+            await animate(tester);
+            final confirm = find.byKey(EventDetailScreen.addToLineupConfirmKey);
+            if (confirm.evaluate().isEmpty) return;
+            await tester.ensureVisible(confirm);
+            await tester.pump();
+            await tester.tap(confirm);
+          },
+          synced: dated(null),
+        );
+
+        expect(
+          [
+            for (final sent in remote.nominates) sent.occurrenceId,
+            for (final sent in remote.directAdds) sent.occurrenceId,
+          ],
+          ['d-1'],
+        );
+      });
+    }
+
+    testWidgets("a nominate isn't sent for a date whose rules a sync left "
+        "unread, where the event's mode changed too (#1502)", (tester) async {
+      EventDetail dated(GameAdditionMode eventMode, GameAdditionMode? friday) =>
+          twoDated(viewer: me, eventMode: eventMode, fridayMode: friday);
+      await showGames(
+        tester,
+        detail: dated(
+          GameAdditionMode.requiresVote,
+          GameAdditionMode.requiresVote,
+        ),
+        guarded: true,
+      );
+      await syncMidCheck(
+        tester,
+        press: () => press(tester, nominateOn(azul.id)),
+        synced: dated(GameAdditionMode.hostOnly, null),
+      );
+
+      expect(remote.nominates, isEmpty);
+    });
 
     testWidgets('event Direct, date HostOnly: no Nominate or Add to lineup '
         'until the read lands, then Add to lineup', (tester) async {

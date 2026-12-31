@@ -1759,6 +1759,28 @@ void main() {
       verifyNoWarnings();
     });
 
+    test('each offer stopped at the session check is an outcome of its '
+        'own', () async {
+      final bloc = build(serving());
+      addTearDown(bloc.close);
+      final outcomes = <EventGamesOutcome?>[];
+      for (var press = 0; press < 2; press++) {
+        bloc.add(
+          EventGamesOffered(
+            'e-1',
+            'a-1',
+            _picks(2),
+            attendeeIds: _ids,
+            stillOffered: () => false,
+          ),
+        );
+        await pumpEventQueue();
+        outcomes.add(bloc.state.outcome);
+      }
+
+      expect(identical(outcomes.first, outcomes.last), isFalse);
+    });
+
     test('an offer stopped at its second batch is partly done', () async {
       final remote = serving();
       final bloc = build(remote);

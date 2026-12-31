@@ -281,7 +281,7 @@ class EventActionsBloc extends Bloc<EventActionsEvent, EventActionsState> {
 
   /// The check of the write being handed to its handler ([_onCheckedWrite]),
   /// which [_sendWrite] takes. Null outside that turn.
-  WriteRecheck? _recheck;
+  RequestRecheck? _recheck;
 
   /// Runs the write [event] carries as its own handler does, with its check
   /// for [_sendWrite] to take.
@@ -440,14 +440,15 @@ class EventActionsBloc extends Bloc<EventActionsEvent, EventActionsState> {
   ) => _runWrite(
     emit,
     () => _sendWrite(
+      event,
       EventAction.addDate,
       'Date add',
-      () => _remote.addOccurrence(
+      (event) => _remote.addOccurrence(
         event.eventId,
         event.draft,
         sortOrder: event.sortOrder,
       ),
-      _repository.cacheOccurrence,
+      (_, occurrence) => _repository.cacheOccurrence(occurrence),
     ),
   );
 
@@ -457,14 +458,15 @@ class EventActionsBloc extends Bloc<EventActionsEvent, EventActionsState> {
   ) => _runWrite(
     emit,
     () => _sendWrite(
+      event,
       EventAction.editDate,
       'Date edit',
-      () => _remote.updateOccurrence(
+      (event) => _remote.updateOccurrence(
         event.eventId,
         event.occurrenceId,
         event.update,
       ),
-      _repository.cacheOccurrence,
+      (_, occurrence) => _repository.cacheOccurrence(occurrence),
     ),
   );
 
@@ -479,10 +481,11 @@ class EventActionsBloc extends Bloc<EventActionsEvent, EventActionsState> {
   ) => _runWrite(
     emit,
     () => _sendWrite(
+      event,
       EventAction.declineDate,
       'Date decline',
-      () => _remote.declineOccurrence(event.eventId, event.occurrenceId),
-      _repository.cacheOccurrence,
+      (event) => _remote.declineOccurrence(event.eventId, event.occurrenceId),
+      (_, occurrence) => _repository.cacheOccurrence(occurrence),
     ),
   );
 
@@ -492,10 +495,11 @@ class EventActionsBloc extends Bloc<EventActionsEvent, EventActionsState> {
   ) => _runWrite(
     emit,
     () => _sendWrite(
+      event,
       EventAction.openDate,
       'Date open',
-      () => _remote.openOccurrence(event.eventId, event.occurrenceId),
-      _repository.cacheOccurrence,
+      (event) => _remote.openOccurrence(event.eventId, event.occurrenceId),
+      (_, occurrence) => _repository.cacheOccurrence(occurrence),
     ),
   );
 
@@ -505,10 +509,11 @@ class EventActionsBloc extends Bloc<EventActionsEvent, EventActionsState> {
   ) => _runWrite(
     emit,
     () => _sendWrite(
+      event,
       EventAction.endLiveDate,
       'Date end',
-      () => _remote.endOccurrence(event.eventId, event.occurrenceId),
-      _repository.cacheOccurrence,
+      (event) => _remote.endOccurrence(event.eventId, event.occurrenceId),
+      (_, occurrence) => _repository.cacheOccurrence(occurrence),
     ),
   );
 
@@ -518,10 +523,11 @@ class EventActionsBloc extends Bloc<EventActionsEvent, EventActionsState> {
   ) => _runWrite(
     emit,
     () => _sendWrite(
+      event,
       EventAction.reopenDate,
       'Date reopen',
-      () => _remote.reopenOccurrence(event.eventId, event.occurrenceId),
-      _repository.cacheOccurrence,
+      (event) => _remote.reopenOccurrence(event.eventId, event.occurrenceId),
+      (_, occurrence) => _repository.cacheOccurrence(occurrence),
     ),
   );
 
@@ -531,14 +537,15 @@ class EventActionsBloc extends Bloc<EventActionsEvent, EventActionsState> {
   ) => _runWrite(
     emit,
     () => _sendWrite(
+      event,
       EventAction.cancelDate,
       'Date cancel',
-      () => _remote.cancelOccurrence(
+      (event) => _remote.cancelOccurrence(
         event.eventId,
         event.occurrenceId,
         reason: event.reason,
       ),
-      _repository.cacheOccurrence,
+      (_, occurrence) => _repository.cacheOccurrence(occurrence),
     ),
   );
 
@@ -547,15 +554,16 @@ class EventActionsBloc extends Bloc<EventActionsEvent, EventActionsState> {
     Emitter<EventActionsState> emit,
   ) => _runWrite(emit, () async {
     final outcome = await _sendWrite(
+      event,
       EventAction.rsvp,
       'RSVP',
-      () => _remote.updateAttendeeStatus(
+      (event) => _remote.updateAttendeeStatus(
         event.eventId,
         event.attendeeId,
         event.status,
         notes: event.notes,
       ),
-      _repository.cacheAttendee,
+      (_, attendee) => _repository.cacheAttendee(attendee),
     );
     // Here, so an answer that lands once the screen is left counts too
     // (#976): nothing is emitted for it.
@@ -571,10 +579,11 @@ class EventActionsBloc extends Bloc<EventActionsEvent, EventActionsState> {
   ) => _runWrite(
     emit,
     () => _sendWrite(
+      event,
       EventAction.manageAttendees,
       'Attendee remove',
-      () => _remote.removeAttendee(event.eventId, event.attendeeId),
-      (_) => _repository.removeCachedAttendee(
+      (event) => _remote.removeAttendee(event.eventId, event.attendeeId),
+      (event, _) => _repository.removeCachedAttendee(
         eventId: event.eventId,
         attendeeId: event.attendeeId,
       ),
@@ -589,14 +598,15 @@ class EventActionsBloc extends Bloc<EventActionsEvent, EventActionsState> {
   ) => _runWrite(
     emit,
     () => _sendWrite(
+      event,
       EventAction.manageAttendees,
       'Attendee answer',
-      () => _remote.updateAttendeeStatus(
+      (event) => _remote.updateAttendeeStatus(
         event.eventId,
         event.attendeeId,
         event.status,
       ),
-      _repository.cacheAttendee,
+      (_, attendee) => _repository.cacheAttendee(attendee),
       attendeeWrite: EventAttendeeWrite.answer,
       attendeeName: event.name,
     ),
@@ -616,9 +626,10 @@ class EventActionsBloc extends Bloc<EventActionsEvent, EventActionsState> {
   ) => _runWrite(
     emit,
     () => _sendStatus(
+      event,
       EventStatusWrite.cancel,
       'Event cancel',
-      () => _remote.cancelEvent(event.eventId, reason: event.reason),
+      (event) => _remote.cancelEvent(event.eventId, reason: event.reason),
     ),
   );
 
@@ -628,9 +639,10 @@ class EventActionsBloc extends Bloc<EventActionsEvent, EventActionsState> {
   ) => _runWrite(
     emit,
     () => _sendStatus(
+      event,
       EventStatusWrite.reopen,
       'Event reopen',
-      () => _remote.reopenEvent(event.eventId),
+      (event) => _remote.reopenEvent(event.eventId),
     ),
   );
 
@@ -640,9 +652,10 @@ class EventActionsBloc extends Bloc<EventActionsEvent, EventActionsState> {
   ) => _runWrite(
     emit,
     () => _sendStatus(
+      event,
       EventStatusWrite.archive,
       'Event archive',
-      () => _remote.archiveEvent(event.eventId),
+      (event) => _remote.archiveEvent(event.eventId),
     ),
   );
 
@@ -652,22 +665,25 @@ class EventActionsBloc extends Bloc<EventActionsEvent, EventActionsState> {
   ) => _runWrite(
     emit,
     () => _sendStatus(
+      event,
       EventStatusWrite.unarchive,
       'Event unarchive',
-      () => _remote.unarchiveEvent(event.eventId),
+      (event) => _remote.unarchiveEvent(event.eventId),
     ),
   );
 
   /// Sends one status write with [send] and caches the row it answers.
-  Future<EventActionOutcome?> _sendStatus(
+  Future<EventActionOutcome?> _sendStatus<E extends EventActionsEvent>(
+    E event,
     EventStatusWrite write,
     String request,
-    Future<Event> Function() send,
+    Future<Event> Function(E event) send,
   ) => _sendWrite(
+    event,
     write.action,
     request,
     send,
-    _repository.cacheEventRow,
+    (_, row) => _repository.cacheEventRow(row),
     statusWrite: write,
   );
 
@@ -696,14 +712,15 @@ class EventActionsBloc extends Bloc<EventActionsEvent, EventActionsState> {
     EventDateRemoveRequested event,
   ) async {
     final cancelled = await _sendWrite(
+      event,
       EventAction.removeDate,
       'Date cancel before its remove',
-      () => _remote.cancelOccurrence(
+      (event) => _remote.cancelOccurrence(
         event.eventId,
         event.occurrenceId,
         reason: event.reason,
       ),
-      _repository.cacheOccurrence,
+      (_, occurrence) => _repository.cacheOccurrence(occurrence),
     );
     if (cancelled?.result != EventActionResult.done) return cancelled;
 
@@ -731,24 +748,31 @@ class EventActionsBloc extends Bloc<EventActionsEvent, EventActionsState> {
   Future<EventActionOutcome?> _confirmThenDecline(
     EventDateConfirmRequested event,
   ) async {
+    // As the confirm went out, whose check can have built the declines anew.
+    var sent = event;
     final confirmed = await _sendWrite(
+      event,
       EventAction.confirmDate,
       'Date confirm',
-      () => _remote.confirmOccurrence(event.eventId, event.occurrenceId),
-      _repository.cacheOccurrence,
+      (latest) {
+        sent = latest;
+        return _remote.confirmOccurrence(latest.eventId, latest.occurrenceId);
+      },
+      (_, occurrence) => _repository.cacheOccurrence(occurrence),
     );
-    if (confirmed?.result != EventActionResult.done || event.decline.isEmpty) {
+    if (confirmed?.result != EventActionResult.done || sent.decline.isEmpty) {
       return confirmed;
     }
 
     var missed = false;
     Object? firstError;
-    for (final occurrenceId in event.decline) {
+    for (final occurrenceId in sent.decline) {
       final declined = await _sendWrite(
+        sent,
         EventAction.declineDate,
         'Date decline after its confirm',
-        () => _remote.declineOccurrence(event.eventId, occurrenceId),
-        _repository.cacheOccurrence,
+        (sent) => _remote.declineOccurrence(sent.eventId, occurrenceId),
+        (_, occurrence) => _repository.cacheOccurrence(occurrence),
       );
       switch (declined?.result) {
         // That date moved or is gone, so there is nothing left to decline.
@@ -775,29 +799,32 @@ class EventActionsBloc extends Bloc<EventActionsEvent, EventActionsState> {
   /// Removes the date [event] names, as it stands. Never throws.
   Future<EventActionOutcome?> _removeDate(EventDateRemoveRequested event) =>
       _sendWrite(
+        event,
         EventAction.removeDate,
         'Date remove',
-        () => _remote.removeOccurrence(event.eventId, event.occurrenceId),
-        (_) => _repository.removeCachedOccurrence(
+        (event) => _remote.removeOccurrence(event.eventId, event.occurrenceId),
+        (event, _) => _repository.removeCachedOccurrence(
           eventId: event.eventId,
           occurrenceId: event.occurrenceId,
         ),
       );
 
-  /// Sends one write with [send], once the session says yes, and writes
-  /// what it answered to the cache with [cache]. Answers how it ended, as
-  /// [action], and logs it under [request]. A status write also names
-  /// itself as [statusWrite], and a roster write (#510) as [attendeeWrite] and
-  /// [attendeeName], for the outcome. Never throws.
+  /// Sends [event]'s write with [send], once the session says yes, and writes
+  /// what it answered to the cache with [cache]. Both are handed the request
+  /// that goes out: [event], or the one its check built in its place.
+  /// Answers how it ended, as [action], and logs it under [request]. A status
+  /// write also names itself as [statusWrite], and a roster write (#510) as
+  /// [attendeeWrite] and [attendeeName], for the outcome. Never throws.
   ///
   /// The check an [EventCheckedWrite] brought is asked after the session. A
   /// write it stops sends nothing, and answers its drop, or null where there
   /// is nothing to say.
-  Future<EventActionOutcome?> _sendWrite<T>(
+  Future<EventActionOutcome?> _sendWrite<E extends EventActionsEvent, T>(
+    E event,
     EventAction action,
     String request,
-    Future<T> Function() send,
-    Future<bool> Function(T answer) cache, {
+    Future<T> Function(E event) send,
+    Future<bool> Function(E event, T answer) cache, {
     EventStatusWrite? statusWrite,
     EventAttendeeWrite? attendeeWrite,
     String? attendeeName,
@@ -821,14 +848,18 @@ class EventActionsBloc extends Bloc<EventActionsEvent, EventActionsState> {
     if (!await _confirmed('$request not sent')) {
       return ended(EventActionResult.failed);
     }
-    if (recheck?.call() case (send: false, :final dropped)) {
-      _logger.info('$request not sent: the event changed meanwhile');
-      return dropped == null ? null : _droppedOutcome(dropped);
+    var latest = event;
+    if (recheck?.call() case (send: final rebuilt, :final dropped)) {
+      if (rebuilt == null) {
+        _logger.info('$request not sent: the event changed meanwhile');
+        return dropped == null ? null : _droppedOutcome(dropped);
+      }
+      latest = rebuilt as E;
     }
 
     final T answer;
     try {
-      answer = await send();
+      answer = await send(latest);
     } on EventWriteConflictException catch (error) {
       _logger.info(
         '$request refused for the event or date as it is now',
@@ -848,7 +879,7 @@ class EventActionsBloc extends Bloc<EventActionsEvent, EventActionsState> {
 
     // Before the outcome, and without asking the session again: the answer
     // is the server's for everyone who can read the event (above).
-    await _cacheAnswer(request, () => cache(answer));
+    await _cacheAnswer(request, () => cache(latest, answer));
     return ended(EventActionResult.done);
   }
 

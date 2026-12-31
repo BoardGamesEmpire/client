@@ -129,18 +129,23 @@ void main() {
   const busy = EventActionsState(busy: true);
 
   /// [request] with a check that answers [answer], by default to send it, and
-  /// is recorded each time it is asked (#1502).
+  /// is recorded each time it is asked (#1502). One that says to send builds
+  /// [rebuilt], or [request] again.
   EventCheckedWrite checked(
     EventActionsEvent request, {
     ({bool send, EventWriteDropped? dropped}) answer = (
       send: true,
       dropped: null,
     ),
+    EventActionsEvent? rebuilt,
   }) => EventCheckedWrite(
     request,
     recheck: () {
       calls.add('asked');
-      return answer;
+      return (
+        send: answer.send ? rebuilt ?? request : null,
+        dropped: answer.dropped,
+      );
     },
   );
 
@@ -292,6 +297,38 @@ void main() {
         );
       },
     );
+
+    test('a confirm declines the dates its check built, not the ones it was '
+        'added with', () async {
+      final date = confirmed('d-1', kItemInstant);
+      registerFallbackValue(date);
+      when(() => repository.cacheOccurrence(any()))
+          .thenAnswer((_) async => true);
+      final remote = FakeEventRemote.detail(
+        (_) => throw UnimplementedError('the actions read nothing'),
+        dateWritten: (_) => date,
+      );
+      final bloc = build(remote);
+      addTearDown(bloc.close);
+
+      bloc.add(
+        checked(
+          const EventDateConfirmRequested('e-1', 'd-1', decline: ['d-2']),
+          rebuilt: const EventDateConfirmRequested(
+            'e-1',
+            'd-1',
+            decline: ['d-3'],
+          ),
+        ),
+      );
+      await pumpEventQueue();
+
+      expect(
+        [for (final sent in remote.dateRequests) sent.occurrenceId],
+        ['d-1', 'd-3'],
+      );
+      expect(calls, ['asked']);
+    });
 
     test("a write after a dropped one isn't held to its check", () async {
       final date = confirmed('d-1', kItemInstant);

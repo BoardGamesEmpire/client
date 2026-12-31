@@ -290,14 +290,7 @@ class EventGamesBloc extends Bloc<EventGamesEvent, EventGamesState> {
       if (stopped == EventOfferResult.dropped && start == 0) {
         // Nothing went, so it ends as a run the screen dropped, and the pool
         // is as it was.
-        emit(
-          state.copyWith(
-            sending: () => null,
-            outcome: () => const EventOfferOutcome(
-              result: EventOfferResult.dropped,
-            ),
-          ),
-        );
+        emit(state.copyWith(sending: () => null, outcome: _droppedOffer));
         return;
       }
     }
@@ -473,12 +466,7 @@ class EventGamesBloc extends Bloc<EventGamesEvent, EventGamesState> {
     emit(
       state.copyWith(
         outcome: () => switch (event.write) {
-          // Not const: the footer keys its banner on the instance, so each
-          // drop needs one of its own to be drawn, and heard, anew.
-          // ignore: prefer_const_constructors
-          EventGamesWrite.offer => EventOfferOutcome(
-            result: EventOfferResult.dropped,
-          ),
+          EventGamesWrite.offer => _droppedOffer(),
           EventGamesWrite.takeBack => EventTakeBackOutcome(
             result: EventTakeBackResult.dropped,
             title: event.title,
@@ -488,6 +476,13 @@ class EventGamesBloc extends Bloc<EventGamesEvent, EventGamesState> {
       ),
     );
   }
+
+  /// The outcome of an offer dropped before any of it went.
+  static EventOfferOutcome _droppedOffer() =>
+      // Not const: the footer keys its banner on the instance, so each drop
+      // needs one of its own to be drawn, and heard, anew.
+      // ignore: prefer_const_constructors
+      EventOfferOutcome(result: EventOfferResult.dropped);
 
   /// A write's closing read, for the event and attendees named last. Not sent
   /// while the load is gone and no read is out: the screen reads again after
