@@ -3,5 +3,135 @@
   "serverLogsTitle": "Server logs",
   "@serverLogsTitle": {
     "description": "Title of the admin page that shows what the server's processes log, as it happens. Not the audit log, which is another thing."
+  },
+  "serverLogsLevelFatal": "Fatal",
+  "@serverLogsLevelFatal": {
+    "description": "A log level: the most severe, for what stops one of the server's processes."
+  },
+  "serverLogsLevelError": "Error",
+  "@serverLogsLevelError": {
+    "description": "A log level: something failed."
+  },
+  "serverLogsLevelWarn": "Warning",
+  "@serverLogsLevelWarn": {
+    "description": "A log level: something may need attention."
+  },
+  "serverLogsLevelInfo": "Info",
+  "@serverLogsLevelInfo": {
+    "description": "A log level: what the server does in the ordinary way."
+  },
+  "serverLogsLevelDebug": "Debug",
+  "@serverLogsLevelDebug": {
+    "description": "A log level: detail for finding out why something went wrong."
+  },
+  "serverLogsLevelTrace": "Trace",
+  "@serverLogsLevelTrace": {
+    "description": "A log level: the finest detail there is. Not the trace of serverLogsRecordTrace, which names one piece of work."
+  },
+  "serverLogsRoleApi": "API",
+  "@serverLogsRoleApi": {
+    "description": "A process role, the part of the server a process runs: the one that answers the apps."
+  },
+  "serverLogsRoleWorker": "Worker",
+  "@serverLogsRoleWorker": {
+    "description": "A process role, the part of the server a process runs: the one that does work in the background, such as imports."
+  },
+  "serverLogsRoleGatewayWorker": "Gateway worker",
+  "@serverLogsRoleGatewayWorker": {
+    "description": "A process role, the part of the server a process runs: the one that talks to the DataGateways, the sources of game data."
+  },
+  "serverLogsRoleCoordinator": "Coordinator",
+  "@serverLogsRoleCoordinator": {
+    "description": "A process role, the part of the server a process runs: the one that hands out scheduled work."
+  },
+  "serverLogsRecordNoMessage": "No message",
+  "@serverLogsRecordNoMessage": {
+    "description": "Shown in place of a log record's message when it has none."
+  },
+  "serverLogsRecordTime": "Time",
+  "@serverLogsRecordTime": {
+    "description": "Label in an open log record, above the full date and time it was logged, with the time zone."
+  },
+  "serverLogsRecordInstance": "Process instance",
+  "@serverLogsRecordInstance": {
+    "description": "Label in an open log record, above a code that tells apart two processes of the same process role."
+  },
+  "serverLogsRecordError": "Error",
+  "@serverLogsRecordError": {
+    "description": "Label in an open log record, above the error it was logged with."
+  },
+  "serverLogsRecordRequest": "Request",
+  "@serverLogsRecordRequest": {
+    "description": "Label in an open log record, above the request it is about: its method, path, status and duration."
+  },
+  "serverLogsRecordTrace": "Trace",
+  "@serverLogsRecordTrace": {
+    "description": "Label in an open log record, above the ID of the piece of work it belongs to, for looking it up elsewhere. Not the log level of the same name."
+  },
+  "serverLogsRecordStack": "Stack",
+  "@serverLogsRecordStack": {
+    "description": "Label in an open log record, above the stack trace of its error."
+  },
+  "serverLogsRecordMore": "More",
+  "@serverLogsRecordMore": {
+    "description": "Label in an open log record, above everything else it holds, as JSON."
+  },
+  "serverLogsRecordTruncated": "Cut short by the server",
+  "@serverLogsRecordTruncated": {
+    "description": "Note in an open log record that the server left some of it out, as it was too long."
+  },
+  "serverLogsRecordCopy": "Copy record",
+  "@serverLogsRecordCopy": {
+    "description": "Button in an open log record. Copies all of the record as text."
+  },
+  "serverLogsRecordCopied": "Record copied",
+  "@serverLogsRecordCopied": {
+    "description": "Confirms that a log record is on the clipboard."
+  },
+  "serverLogsRecordCopyFailed": "Couldn't copy the record",
+  "@serverLogsRecordCopyFailed": {
+    "description": "Says that a log record couldn't be put on the clipboard."
+  },
+  "serverLogsLineDropped": "{count, plural, =1{1 record left out by the server ({role}, {level})} other{{count} records left out by the server ({role}, {level})}}",
+  "@serverLogsLineDropped": {
+    "description": "A line in the list of log records, where the server logged more than it sends. The role is a process role, such as Worker, and the level a log level, such as Info.",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "format": "decimalPattern"
+      },
+      "role": {
+        "type": "String",
+        "example": "Worker"
+      },
+      "level": {
+        "type": "String",
+        "example": "Info"
+      }
+    }
+  },
+  "serverLogsLineGap": "The connection was lost here. Some records may be missing.",
+  "@serverLogsLineGap": {
+    "description": "A line in the list of log records, where the app lost its connection to the server for a while."
+  },
+  "serverLogsLineLevelOff": "{level} was off until here. Some of its records may be missing.",
+  "@serverLogsLineLevelOff": {
+    "description": "A line in the list of log records, where the reader turned a log level on again after having it off for a while. The records below it are from before. The level is a log level, such as Info.",
+    "placeholders": {
+      "level": {
+        "type": "String",
+        "example": "Info"
+      }
+    }
+  },
+  "serverLogsLineSkipped": "{count, plural, =1{1 waiting record was let go to make room.} other{{count} waiting records were let go to make room.}}",
+  "@serverLogsLineSkipped": {
+    "description": "A line in the list of log records. While the list was held still, more records came than the app keeps, and the oldest of them were dropped.",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
   }
 }

@@ -29,3 +29,5 @@ server's answer.
   list is held still. It has no clock and follows nothing.
 - `bloc/` follows the chosen levels, shows what comes four times a second, and
   says how the connection and the caller's access stand.
+- `widgets/` draws a record, closed and open, and the lines that say some are
+  missing. Only a record's level has a colour.
