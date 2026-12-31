@@ -4,6 +4,7 @@ import 'package:flutter/rendering.dart'
     show RenderSliverMultiBoxAdaptor, ScrollDirection;
 import 'package:ui/src/banners/banner_action_layout.dart';
 import 'package:ui/src/banners/banner_focus_ring.dart';
+import 'package:ui/src/layout/fill_on_phones.dart';
 import 'package:ui/src/layout/reveal_watch.dart';
 import 'package:ui_tokens/ui_tokens.dart';
 
@@ -90,6 +91,7 @@ class BgeInlineBanner extends StatefulWidget {
     this.tone = BgeBannerTone.info,
     this.title,
     this.action,
+    this.stackOnPhones = true,
     this.announce = true,
     this.reveal = true,
     super.key,
@@ -106,10 +108,25 @@ class BgeInlineBanner extends StatefulWidget {
 
   /// Optional trailing action, e.g. a retry button.
   ///
-  /// It sits beside the message while the message's text keeps at least
-  /// [minMessageWidthEms] ems of width, and below it, at the end edge,
-  /// otherwise.
+  /// On a phone, the [BgeWindowClass.compact] window, it goes under the
+  /// message at the banner's full width, where it reads as the banner's next
+  /// step (#646), unless [stackOnPhones] is false. In a wider window it sits
+  /// beside the message while the message's text keeps at least
+  /// [minMessageWidthEms] ems of width, and under it at full width otherwise.
+  ///
+  /// It is given that width, so pass one button, or two or more in a
+  /// `BgeBannerActions`.
   final Widget? action;
+
+  /// Whether the [action] goes under the message on a phone however much room
+  /// there is beside it.
+  ///
+  /// Set false only for a banner above a text field in a `BgePage.footer`,
+  /// with one button as its action. The footer takes at most half the body, so
+  /// with a keyboard up the height of one more line can push the field out of
+  /// it. The action then follows a wider window's rule on a phone too: beside
+  /// the message while its text keeps [minMessageWidthEms] ems.
+  final bool stackOnPhones;
 
   /// Whether the banner announces itself on appearance. Leave true unless the
   /// surrounding screen already announces the same information.
@@ -143,19 +160,18 @@ class BgeInlineBanner extends StatefulWidget {
 
   /// The narrowest the message's text may get beside an [action], in ems of
   /// the body text's scaled font size. Below it the action moves under the
-  /// message (#452).
+  /// message (#452). On a phone the action is there anyway, so this decides
+  /// only in a wider window, for a banner in a narrow part of it or at large
+  /// text (#646).
   ///
   /// In ems so that it scales with the text. A threshold in dp holds half as
   /// many characters at 200% text scale as it does at 100%: the 140dp that is
   /// ten ems at 1.0 is only five at 2.0. A rule that stacks only when the
-  /// message gets less than half the banner ignores text scale as well. At
-  /// 412dp and 2.0 the message gets about half and the action stays beside,
-  /// and #452 measured that half as a 135dp column nine lines tall.
+  /// message gets less than half the banner ignores text scale as well. In a
+  /// banner 412dp wide at 2.0 the message gets about half and the action stays
+  /// beside, and #452 measured that half as a 135dp column nine lines tall.
   ///
-  /// Ten ems is 140dp of text at 1.0 and 280dp at 2.0. By #452's real-font
-  /// measurements, that keeps a retry button beside the message at 412dp and
-  /// 1.0, and stacks it at 320 and 360dp at 1.0 and at every phone width at
-  /// 2.0.
+  /// Ten ems is 140dp of text at 1.0 and 280dp at 2.0.
   static const double minMessageWidthEms = 10;
 
   @override
@@ -549,7 +565,10 @@ class _BgeInlineBannerState extends State<BgeInlineBanner> {
             action: TextButtonTheme(
               data: TextButtonThemeData(
                 style: withBannerFocusRing(
-                  TextButton.styleFrom(foregroundColor: foreground),
+                  TextButton.styleFrom(
+                    foregroundColor: foreground,
+                    foregroundBuilder: centredButtonLabel,
+                  ),
                   app: theme.textButtonTheme.style,
                   placement: BgeButtonFocusRingPlacement.inside,
                   color: foreground,
@@ -583,6 +602,11 @@ class _BgeInlineBannerState extends State<BgeInlineBanner> {
                 BgeInlineBanner.minMessageWidthEms *
                     MediaQuery.textScalerOf(context)
                         .scale(bodyStyle?.fontSize ?? BgeTypography.bodyMedium),
+            // A property of the one render object, so a window turned while
+            // the action has focus only lays it out again (#452).
+            alwaysStacked:
+                widget.stackOnPhones &&
+                BgeWindowClass.of(context) == BgeWindowClass.compact,
           );
 
     return Container(

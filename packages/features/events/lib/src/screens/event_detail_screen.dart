@@ -4498,13 +4498,8 @@ class _ActionsMenu extends StatelessWidget {
         void choose(_DeleteChoice choice) =>
             Navigator.of(dialogContext).pop(choice);
 
-        return AlertDialog(
-          // At 2.0 text a long title and the body can outgrow a phone's
-          // height. Buttons that don't fit side by side stack, each as wide
-          // as its label needs, up to the dialog's width.
-          scrollable: true,
-          semanticLabel: dialogTitle,
-          title: Text(dialogTitle),
+        return BgeAlertDialog(
+          title: dialogTitle,
           content: Text(l10n.eventsDeleteConfirmBody),
           actions: [
             TextButton(

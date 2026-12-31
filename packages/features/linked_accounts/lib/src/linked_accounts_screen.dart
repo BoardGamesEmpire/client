@@ -252,10 +252,8 @@ class _LinkedAccountsScreenState extends State<LinkedAccountsScreen> {
     final confirmed = await showBgeDialog<bool>(
       context,
       semanticLabel: title,
-      builder: (dialogContext) => AlertDialog(
-        scrollable: true,
-        semanticLabel: title,
-        title: Text(title),
+      builder: (dialogContext) => BgeAlertDialog(
+        title: title,
         content: Text(
           l10n.linkedAccountsUnlinkBody(
             upstream ?? l10n.linkedAccountsUnknownUpstream,

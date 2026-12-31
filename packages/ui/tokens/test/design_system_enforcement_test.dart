@@ -178,21 +178,13 @@ void main() {
         // A directive hides only its own names, not the call after it.
         "import 'm.dart' hide showDialog;\nfinal open = showDialog;":
             'raw-dialog',
-        // An `AlertDialog` names its own route natively, so it passes the
-        // same `semanticLabel` as `showBgeDialog` does (#762).
-        'AlertDialog(title: t, actions: a)': 'alert-without-label',
-        'AlertDialog.adaptive(title: t)': 'alert-without-label',
-        // A `semanticLabel` nested in an argument is not the dialog's own.
-        'AlertDialog(title: t, content: f(semanticLabel: l))':
-            'alert-without-label',
-        'AlertDialog(actions: [B(semanticLabel: l)], title: t)':
-            'alert-without-label',
-        // Nor is one inside a string.
-        "AlertDialog(title: Text('semanticLabel: x'))": 'alert-without-label',
-        // A literal null is no label at all.
-        'AlertDialog(title: t, semanticLabel: null)': 'alert-without-label',
-        'AlertDialog(\n  semanticLabel:\n    null,\n  title: t,\n)':
-            'alert-without-label',
+        // A raw alert, whatever it passes: `BgeAlertDialog` scrolls, names its
+        // route and its heading, and stacks its actions on a phone (#646,
+        // #1399).
+        'AlertDialog(title: t)': 'raw-alert',
+        'AlertDialog.adaptive(title: t)': 'raw-alert',
+        'AlertDialog(semanticLabel: l, scrollable: true, title: t)':
+            'raw-alert',
         // A heading is a `BgeHeading`, or a `BgePage`'s or `BgeShelf`'s own
         // title. A raw one has no level, which iOS and Android need to read
         // it as a heading, or sets one by hand (#1101).
@@ -303,12 +295,8 @@ void main() {
         'showBgePopup(context, semanticLabel: l, builder: b)',
         '/// [showDialog] opens one, and leaves the route current',
         '// showModalBottomSheet(context: c, builder: b)',
-        // A dialog that passes its own `semanticLabel`, first or last, after
-        // an argument that spans lines and nests a call.
-        'AlertDialog(semanticLabel: l, title: t)',
-        'AlertDialog.adaptive(title: t, semanticLabel: l)',
-        'AlertDialog(\n  content: f(\n    a,\n  ),\n  semanticLabel: l,\n)',
-        // Names that only contain a dialog's.
+        // The shared alert, and a name that only contains a dialog's.
+        'BgeAlertDialog(title: t, content: c, actions: a)',
         'AlertDialogTheme(data: d, child: c)',
         // A heading through the shared widgets, a page's `header:` that is
         // its banner, and a flag that is off (#1101).
@@ -376,8 +364,8 @@ void main() {
         });
       }
 
-      // The shared opener builds on the raw route functions, and the alert
-      // it opens is the caller's, so these rules end at `packages/ui`.
+      // The shared opener builds on the raw route functions, and the shared
+      // alert on the raw one, so these rules end at `packages/ui`.
       for (final source in [
         'showDialog<T>(context: c, builder: b)',
         'showModalBottomSheet(context: c, builder: b)',
@@ -687,16 +675,14 @@ final List<_Rule> _rules = [
     'raw showModalBottomSheet, whose route is unnamed on iOS and macOS (use '
         'showBgePopup, #762)',
   ),
-  // Outside `packages/ui` only, reached only via `_scanAlertsWithoutLabel`.
-  // An `AlertDialog` names its own route natively, "Alert" on Android or its
-  // title on macOS, so `showBgeDialog`'s label reaches a screen reader only
-  // through the `AlertDialog`'s own `semanticLabel`. Whether it passes one is
-  // an argument anywhere in a call whose children nest calls of their own.
-  const _Rule(
-    'alert-without-label',
-    null,
-    'AlertDialog without semanticLabel, which leaves its route named "Alert" '
-        'or by its title natively (pass the same label as showBgeDialog, #762)',
+  // Outside `packages/ui` only. `BgeAlertDialog` is the one alert: a raw one
+  // cuts a body that doesn't fit unless it is told to scroll, and names its
+  // own route "Alert" on Android unless it is given a label (#762).
+  _Rule(
+    'raw-alert',
+    RegExp(r'\bAlertDialog(?:\.adaptive)?\s*\('),
+    'raw AlertDialog, which may not scroll, has no heading and keeps its '
+        'actions at the end edge on a phone (use BgeAlertDialog, #646, #1399)',
   ),
   // Outside `packages/ui` only. `BgeInertButton.heldStyle` is the one look of a
   // button that does nothing now: no hover, splash or feedback, the focus
@@ -717,7 +703,7 @@ const Set<String> _outsideUiRules = {
   'raw-heading',
   'raw-dialog',
   'raw-modal-sheet',
-  'alert-without-label',
+  'raw-alert',
   'held-style',
 };
 
@@ -993,34 +979,6 @@ int _interpolationEnd(String source, int start, {required bool singleLine}) {
   return source.length;
 }
 
-/// Finds alerts that don't pass their own `semanticLabel` (#762).
-///
-/// A bare `AlertDialog` names its route natively, as "Alert" on Android or by
-/// its title on macOS, so the name a screen reader gets is the one on the
-/// `AlertDialog` itself, equal to `showBgeDialog`'s. The check is only that
-/// the alert passes a `semanticLabel` of its own that is not a literal
-/// `null`, which is the same as passing none: one nested in an argument,
-/// such as a child's, names that child.
-List<_Violation> _scanAlertsWithoutLabel(String source) {
-  final found = <_Violation>[];
-  final rule = _rules.firstWhere((r) => r.id == 'alert-without-label');
-  final opener = RegExp(r'\bAlertDialog(?:\.adaptive)?\s*\(');
-  final label = RegExp(r'^\s*semanticLabel\s*:\s*([\s\S]*)$');
-
-  for (final m in opener.allMatches(source)) {
-    final end = _closingParen(source, m.end - 1);
-    if (end == -1) continue;
-    final labels = [
-      for (final arg in _topLevelArgs(source.substring(m.end, end)))
-        ?label.firstMatch(arg)?.group(1)!.trim(),
-    ];
-    if (labels.any((value) => value != 'null')) continue;
-    final line = '\n'.allMatches(source.substring(0, m.start)).length + 1;
-    found.add(_Violation('', line, rule, m.group(0)!));
-  }
-  return found;
-}
-
 /// Finds raw headings: a `Semantics` whose own arguments include
 /// `header: true` or a `headingLevel` (#1101).
 ///
@@ -1168,7 +1126,6 @@ List<_Violation> _scanSource(
   final found = <_Violation>[
     for (final v in [
       ..._scanDimensionalConstructors(calls),
-      ..._scanAlertsWithoutLabel(calls),
       ..._scanTilesWithoutRing(calls),
       ..._scanChipsWithoutMotion(calls),
       ..._scanRawHeadings(calls),

@@ -940,10 +940,8 @@ Future<bool?> _confirmDefault(BuildContext context, int added) {
         Navigator.of(context).pop(confirmed);
       }
 
-      return AlertDialog(
-        scrollable: true,
-        semanticLabel: title,
-        title: Text(title),
+      return BgeAlertDialog(
+        title: title,
         content: Text(l10n.homeCustomizeDefaultConfirmBody(added)),
         actions: [
           TextButton(

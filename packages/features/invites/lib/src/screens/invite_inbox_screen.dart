@@ -521,10 +521,7 @@ class _OutcomeBanner extends StatelessWidget {
       key: InviteInboxScreen.outcomeKey,
       tone: inviteAnswerOutcomeTone(outcome.result),
       message: inviteAnswerOutcomeMessage(l10n, outcome),
-      action: Wrap(
-        // The banner puts its action at the end edge. Once the two buttons
-        // no longer fit on one line, this keeps the second one there too.
-        alignment: WrapAlignment.end,
+      action: BgeBannerActions(
         children: [
           if ((accepted, openHousehold) case (
             JoinedHousehold(:final householdId),

@@ -419,6 +419,44 @@ void main() {
     expect(outcome('You and Dave are now friends.'), findsOneWidget);
   });
 
+  for (final (kind, name) in [
+    ('a short name', 'Alice Smith'),
+    ('a 60-character name with no spaces', 'Bartholomew' * 5 + 'Smith'),
+  ]) {
+    testWidgets('Remove shows its whole body at 320×568 and 2.0 for $kind '
+        '(#1399)', (tester) async {
+      const window = Size(320, 568);
+      useViewSize(tester, window);
+      remote.listing([
+        _friendWith(
+          UserSummary(id: 'u_alice', username: 'alice', displayName: name),
+          addedDay: 3,
+        ),
+      ]);
+      await tester.pumpWidget(
+        harness(
+          textScaler: const TextScaler.linear(BgeTextScale.maxScaleFactor),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final remove = action(FriendVerb.remove, 'f_alice');
+      await tester.ensureVisible(remove);
+      await tester.pumpAndSettle();
+      await tester.tap(remove);
+      await tester.pumpAndSettle();
+
+      await expectWholeDialogBody(
+        tester,
+        body: find.textContaining('To be friends again'),
+        buttons: [
+          find.text('Cancel'),
+          find.byKey(FriendsScreen.confirmKey),
+        ],
+        window: window,
+      );
+    });
+  }
+
   testWidgets('Withdraw on Sent sends withdraw at once, never remove', (
     tester,
   ) async {

@@ -15,14 +15,15 @@ enum BannerActionSlot {
 
 /// Lays out a banner's message and its action: the action beside the message
 /// while the message keeps at least [minMessageWidth], and below it, at the
-/// end edge, otherwise (#452).
+/// full width, otherwise (#452, #646). With [alwaysStacked], as on a phone,
+/// it goes below whatever the room.
 ///
 /// The action is measured first, at its natural width up to the full width.
 /// If what is left beside it, less [gap], is at least [minMessageWidth], the
-/// action sits at the end edge of the row and the message takes all of the
-/// rest. Otherwise the message takes the full width, and the action goes
-/// [gap] below it, at the end edge: the right in left-to-right text, the left
-/// in right-to-left. That is the Material banner's arrangement.
+/// action sits at the end edge of the row, the right in left-to-right text and
+/// the left in right-to-left, and the message takes all of the rest.
+/// Otherwise the message and the action each take the full width, the action
+/// [gap] below the message.
 ///
 /// The rule measures the children as they are laid out, rather than switching
 /// at a width tuned in advance. So it behaves the same under `flutter test`'s
@@ -35,8 +36,10 @@ enum BannerActionSlot {
 /// two arrangements, but swapping the parent widget rebuilds the action's
 /// element, and the button's state goes with it. The flip can come when the
 /// user presses the button: "Try again" becoming "Refreshing…" can cross the
-/// threshold. Here both arrangements place the same two children, so a flip
-/// is only a relayout, and the button keeps its element and its state.
+/// threshold. It can come when the window is resized or turned as well, which
+/// is why [alwaysStacked] is a property here and not a `Column`. Here both
+/// arrangements place the same two children, so a flip is only a relayout, and
+/// the button keeps its element and its state.
 ///
 /// A call site that disables its button on press loses focus anyway: a
 /// disabled `ButtonStyleButton` cannot hold focus (`canRequestFocus:
@@ -49,6 +52,7 @@ class BannerActionLayout
     required this.action,
     required this.gap,
     required this.minMessageWidth,
+    required this.alwaysStacked,
     super.key,
   });
 
@@ -66,6 +70,10 @@ class BannerActionLayout
   /// the action moves under the message.
   final double minMessageWidth;
 
+  /// Whether the action goes under the message whatever the room beside it,
+  /// as it does on a phone.
+  final bool alwaysStacked;
+
   @override
   Iterable<BannerActionSlot> get slots => BannerActionSlot.values;
 
@@ -80,6 +88,7 @@ class BannerActionLayout
       RenderBannerActionLayout(
         gap: gap,
         minMessageWidth: minMessageWidth,
+        alwaysStacked: alwaysStacked,
         textDirection: Directionality.of(context),
       );
 
@@ -91,6 +100,7 @@ class BannerActionLayout
     renderObject
       ..gap = gap
       ..minMessageWidth = minMessageWidth
+      ..alwaysStacked = alwaysStacked
       ..textDirection = Directionality.of(context);
   }
 }
@@ -111,6 +121,7 @@ class RenderBannerActionLayout extends RenderBox
   RenderBannerActionLayout({
     required this._gap,
     required this._minMessageWidth,
+    required this._alwaysStacked,
     required this._textDirection,
   });
 
@@ -132,7 +143,16 @@ class RenderBannerActionLayout extends RenderBox
     markNeedsLayout();
   }
 
-  /// Which edge is the end edge, where the action goes.
+  /// See [BannerActionLayout.alwaysStacked].
+  bool get alwaysStacked => _alwaysStacked;
+  bool _alwaysStacked;
+  set alwaysStacked(bool value) {
+    if (_alwaysStacked == value) return;
+    _alwaysStacked = value;
+    markNeedsLayout();
+  }
+
+  /// Which edge is the end edge, where an action beside the message goes.
   TextDirection get textDirection => _textDirection;
   TextDirection _textDirection;
   set textDirection(TextDirection value) {
@@ -177,35 +197,36 @@ class RenderBannerActionLayout extends RenderBox
     // the children still lay out at their full height and paint past the
     // bottom edge, with no overflow warning.
     final width = constraints.maxWidth;
-    final action = layoutChild(_action, BoxConstraints(maxWidth: width));
-    final ltr = textDirection == TextDirection.ltr;
-
-    final beside = _messageWidthBeside(width, action.width);
-    if (beside != null) {
-      final messageConstraints = BoxConstraints.tightFor(width: beside);
-      final message = layoutChild(_message, messageConstraints);
-      return (
-        size: constraints.constrain(
-          Size(width, math.max(message.height, action.height)),
-        ),
-        messageConstraints: messageConstraints,
-        messageOffset: Offset(ltr ? 0 : width - beside, 0),
-        actionOffset: Offset(ltr ? beside + gap : 0, 0),
-      );
+    if (!alwaysStacked) {
+      final action = layoutChild(_action, BoxConstraints(maxWidth: width));
+      final beside = _messageWidthBeside(width, action.width);
+      if (beside != null) {
+        final messageConstraints = BoxConstraints.tightFor(width: beside);
+        final message = layoutChild(_message, messageConstraints);
+        final ltr = textDirection == TextDirection.ltr;
+        return (
+          size: constraints.constrain(
+            Size(width, math.max(message.height, action.height)),
+          ),
+          messageConstraints: messageConstraints,
+          messageOffset: Offset(ltr ? 0 : width - beside, 0),
+          actionOffset: Offset(ltr ? beside + gap : 0, 0),
+        );
+      }
     }
 
-    final messageConstraints = BoxConstraints.tightFor(width: width);
-    final message = layoutChild(_message, messageConstraints);
+    // One above the other, both as wide as the banner. An action measured for
+    // the row above is laid out again, at the width it has here.
+    final stacked = BoxConstraints.tightFor(width: width);
+    final message = layoutChild(_message, stacked);
+    final action = layoutChild(_action, stacked);
     return (
       size: constraints.constrain(
         Size(width, message.height + gap + action.height),
       ),
-      messageConstraints: messageConstraints,
+      messageConstraints: stacked,
       messageOffset: Offset.zero,
-      actionOffset: Offset(
-        ltr ? width - action.width : 0,
-        message.height + gap,
-      ),
+      actionOffset: Offset(0, message.height + gap),
     );
   }
 
@@ -227,19 +248,21 @@ class RenderBannerActionLayout extends RenderBox
     _action.getMinIntrinsicWidth(double.infinity),
   );
 
-  // The message's share is at least [minMessageWidth]. A message whose
-  // natural width is below it would otherwise report a width at which the
-  // action stacks, when a little more width puts it beside and makes the
-  // banner shorter. That breaks the contract: past the max intrinsic width,
-  // more width never reduces the height.
+  // Always stacked, neither child has the other beside it, so the wider one is
+  // all the width there is a use for.
+  //
+  // Otherwise the message's share is at least [minMessageWidth]. A message
+  // whose natural width is below it would report a width at which the action
+  // stacks, when a little more width puts it beside and makes the banner
+  // shorter. That breaks the contract: past the max intrinsic width, more
+  // width never reduces the height.
   @override
-  double computeMaxIntrinsicWidth(double height) =>
-      math.max(
-        _message.getMaxIntrinsicWidth(double.infinity),
-        minMessageWidth,
-      ) +
-      gap +
-      _action.getMaxIntrinsicWidth(double.infinity);
+  double computeMaxIntrinsicWidth(double height) {
+    final message = _message.getMaxIntrinsicWidth(double.infinity);
+    final action = _action.getMaxIntrinsicWidth(double.infinity);
+    if (alwaysStacked) return math.max(message, action);
+    return math.max(message, minMessageWidth) + gap + action;
+  }
 
   @override
   double computeMinIntrinsicHeight(double width) => _intrinsicHeight(
@@ -264,15 +287,17 @@ class RenderBannerActionLayout extends RenderBox
     double width,
     double Function(RenderBox child, double width) heightOf,
   ) {
-    final actionWidth = _action
-        .getDryLayout(BoxConstraints(maxWidth: width))
-        .width;
-    final beside = _messageWidthBeside(width, actionWidth);
-    if (beside != null) {
-      return math.max(
-        heightOf(_message, beside),
-        heightOf(_action, actionWidth),
-      );
+    if (!alwaysStacked) {
+      final actionWidth = _action
+          .getDryLayout(BoxConstraints(maxWidth: width))
+          .width;
+      final beside = _messageWidthBeside(width, actionWidth);
+      if (beside != null) {
+        return math.max(
+          heightOf(_message, beside),
+          heightOf(_action, actionWidth),
+        );
+      }
     }
     return heightOf(_message, width) + gap + heightOf(_action, width);
   }
@@ -329,6 +354,13 @@ class RenderBannerActionLayout extends RenderBox
     properties
       ..add(DoubleProperty('gap', gap))
       ..add(DoubleProperty('minMessageWidth', minMessageWidth))
+      ..add(
+        FlagProperty(
+          'alwaysStacked',
+          value: alwaysStacked,
+          ifTrue: 'always stacked',
+        ),
+      )
       ..add(EnumProperty<TextDirection>('textDirection', textDirection));
   }
 }

@@ -57,6 +57,7 @@ class BgeRefreshBanner extends StatelessWidget {
     required this.retryLabel,
     required this.retryKey,
     this.refreshing = false,
+    this.stackOnPhones = true,
     this.onRetry,
     super.key,
   });
@@ -79,6 +80,10 @@ class BgeRefreshBanner extends StatelessWidget {
   /// A pass the user asked for is running.
   final bool refreshing;
 
+  /// Whether the retry goes under the message on a phone however much room
+  /// there is beside it: see [BgeInlineBanner.stackOnPhones].
+  final bool stackOnPhones;
+
   /// Dispatches the retry, or null where this composition cannot run a
   /// pass at all — in which case the banner still reports the stale data
   /// and simply offers nothing to press.
@@ -94,6 +99,7 @@ class BgeRefreshBanner extends StatelessWidget {
       // Furniture for as long as the data stays stale, and it already sits
       // at the top of the viewport.
       reveal: false,
+      stackOnPhones: stackOnPhones,
       action: retry == null
           ? null
           : _Retry(

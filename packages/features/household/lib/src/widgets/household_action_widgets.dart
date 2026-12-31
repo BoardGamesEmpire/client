@@ -23,11 +23,8 @@ Future<bool> confirmHouseholdAction(
   final confirmed = await showBgeDialog<bool>(
     context,
     semanticLabel: title,
-    builder: (dialogContext) => AlertDialog(
-      // At 2.0 text the title and body can outgrow a phone's height.
-      scrollable: true,
-      semanticLabel: title,
-      title: Text(title),
+    builder: (dialogContext) => BgeAlertDialog(
+      title: title,
       content: Text(body),
       actions: [
         TextButton(

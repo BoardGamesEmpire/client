@@ -45,6 +45,8 @@ class _ChatMutedBannerState extends State<ChatMutedBanner> {
     tone: BgeBannerTone.success,
     message: widget.message,
     action: widget.action,
+    // The field is under it.
+    stackOnPhones: false,
     announce: _announce,
   );
 }

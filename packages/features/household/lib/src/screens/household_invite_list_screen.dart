@@ -284,9 +284,8 @@ class _HouseholdInviteListViewState extends State<_HouseholdInviteListView>
     final confirmed = await showBgeDialog<bool>(
       context,
       semanticLabel: title,
-      builder: (dialogContext) => AlertDialog(
-        semanticLabel: title,
-        title: Text(title),
+      builder: (dialogContext) => BgeAlertDialog(
+        title: title,
         content: Text(
           awaiting
               ? l10n.householdInviteTurnDownConfirmBody

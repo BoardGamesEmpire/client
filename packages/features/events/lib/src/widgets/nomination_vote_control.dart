@@ -410,12 +410,8 @@ class _NoteDialogState extends State<_NoteDialog> {
 
     return ReactiveForm(
       formGroup: _form,
-      child: AlertDialog(
-        // At 2.0 text the body and a long note can outgrow a phone's height.
-        scrollable: true,
-        // The label [showNominationNoteDialog] names the route with (#762).
-        semanticLabel: title,
-        title: Text(title),
+      child: BgeAlertDialog(
+        title: title,
         content: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           mainAxisSize: MainAxisSize.min,

@@ -5,6 +5,7 @@ import 'package:bge_test_support/session.dart';
 import 'package:bge_test_support/widgets.dart';
 import 'package:events/events.dart';
 import 'package:events/l10n/events_localizations.dart';
+import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -975,6 +976,34 @@ void main() {
       await animate(tester);
       expect(picker, findsNothing);
     }
+
+    testWidgets('a pick row that a mouse focused draws no focus tint (#1425)', (
+      tester,
+    ) async {
+      pool = [azul];
+      await showLineup(tester, detail: detailOf(viewer: host));
+      await tester.tap(addGame);
+      await animate(tester);
+
+      // Pressed, and let go off the row, so that it picks nothing.
+      final mouse = await tester.startGesture(
+        tester.getCenter(pick('o-2')),
+        kind: PointerDeviceKind.mouse,
+      );
+      await mouse.moveTo(
+        tester.getRect(picker).bottomCenter - const Offset(0, 4),
+      );
+      await mouse.up();
+      await tester.pump();
+      tester.widget<ListTile>(pick('o-2')).focusNode!.requestFocus();
+      await tester.pump();
+      await tester.pump();
+
+      expect(picker, findsOneWidget);
+      final tile = tester.widget<ListTile>(pick('o-2'));
+      expect(tile.focusNode!.hasPrimaryFocus, isTrue);
+      expect(tile.focusColor?.a, 0);
+    });
 
     testWidgets('a participant has no Add a game', (tester) async {
       pool = [azul];

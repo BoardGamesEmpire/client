@@ -1,9 +1,11 @@
 import 'dart:async' show unawaited;
+import 'dart:math' as math;
 
 import 'package:bge_test_support/widgets.dart';
 import 'package:flutter/gestures.dart' show PointerScrollEvent;
 import 'package:flutter/material.dart';
-import 'package:flutter/rendering.dart' show RenderRepaintBoundary;
+import 'package:flutter/rendering.dart'
+    show RenderParagraph, RenderRepaintBoundary;
 import 'package:flutter/semantics.dart' show SemanticsAction;
 import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:flutter_test/flutter_test.dart';
@@ -293,34 +295,50 @@ Widget _refreshing() => TextButton.icon(
 );
 
 /// Hosts a banner carrying [action] the way a page does: in a scroll view,
-/// inset by `BgePage`'s horizontal padding, in a window [width] wide at
+/// inset by `BgePage`'s horizontal padding, in a page [width] wide at
 /// [textScale].
+///
+/// The window is as wide as the page, or [window] wide. A window's width
+/// picks the banner's form, so a test of the form a wider window has gives
+/// both.
 Future<void> _actionHost(
   WidgetTester tester, {
   required double width,
   required double textScale,
   required Widget action,
+  double? window,
   TextDirection dir = TextDirection.ltr,
 }) async {
-  useViewSize(tester, Size(width, 800));
+  final size = Size(window ?? width, 800);
+  useViewSize(tester, size);
   await tester.pumpWidget(
     MediaQuery(
-      data: MediaQueryData(textScaler: TextScaler.linear(textScale)),
+      // With its size, or the banner reads a window 0dp wide.
+      data: MediaQueryData(
+        size: size,
+        textScaler: TextScaler.linear(textScale),
+      ),
       child: MaterialApp(
         theme: BgeTheme.light(),
         home: Directionality(
           textDirection: dir,
           child: Scaffold(
             body: SingleChildScrollView(
-              child: Padding(
-                padding: EdgeInsets.symmetric(
-                  horizontal: BgeTokens.standard.spaceLg,
-                ),
-                child: BgeInlineBanner(
-                  tone: BgeBannerTone.warning,
-                  reveal: false,
-                  message: _refreshCopy,
-                  action: action,
+              child: Align(
+                alignment: Alignment.topLeft,
+                child: SizedBox(
+                  width: width,
+                  child: Padding(
+                    padding: EdgeInsets.symmetric(
+                      horizontal: BgeTokens.standard.spaceLg,
+                    ),
+                    child: BgeInlineBanner(
+                      tone: BgeBannerTone.warning,
+                      reveal: false,
+                      message: _refreshCopy,
+                      action: action,
+                    ),
+                  ),
                 ),
               ),
             ),
@@ -346,6 +364,15 @@ bool _stacked(
   Finder action, {
   String text = _refreshCopy,
 }) => tester.getRect(action).top >= _messageRect(tester, text: text).bottom;
+
+/// Expects [action] to run the whole width inside the banner's padding.
+void _expectFillsBanner(WidgetTester tester, Finder action) {
+  final banner = tester.getRect(find.byType(BgeInlineBanner));
+  final rect = tester.getRect(action);
+  final padding = BgeTokens.standard.spaceMd;
+  expect(rect.left, moreOrLessEquals(banner.left + padding));
+  expect(rect.right, moreOrLessEquals(banner.right - padding));
+}
 
 /// The body text's font size, as the banner reads it from the theme.
 double _bodyFontSize(WidgetTester tester) =>
@@ -886,6 +913,7 @@ void main() {
             (tester) async {
               await _actionHost(
                 tester,
+                window: 800,
                 width: width.toDouble(),
                 textScale: scale,
                 action: build(),
@@ -915,6 +943,7 @@ void main() {
         'room', (tester) async {
       await _actionHost(
         tester,
+        window: 800,
         width: 412,
         textScale: 1,
         action: IconButton(onPressed: () {}, icon: const Icon(Icons.close)),
@@ -934,6 +963,7 @@ void main() {
       for (final (scale, stacks) in const [(1.5, false), (2.0, true)]) {
         await _actionHost(
           tester,
+          window: 800,
           width: 412,
           textScale: scale,
           action: IconButton(onPressed: () {}, icon: const Icon(Icons.close)),
@@ -948,30 +978,235 @@ void main() {
       }
     });
 
-    testWidgets('stacks the action below, at the end edge, when the message '
-        'would be squeezed', (tester) async {
-      await _actionHost(tester, width: 320, textScale: 2, action: _tryAgain());
+    for (final (kind, width) in const [('a phone', 412.0), ('599dp', 599.0)]) {
+      testWidgets('at $kind the action goes under the message at full width, '
+          'with room beside it or not (#646)', (tester) async {
+        await _actionHost(
+          tester,
+          width: width,
+          textScale: 1,
+          action: TextButton(onPressed: () {}, child: const Text('OK')),
+        );
 
-      expect(tester.takeException(), isNull);
-      expect(_stacked(tester, find.byType(TextButton)), isTrue);
-      final banner = tester.getRect(find.byType(BgeInlineBanner));
-      final action = tester.getRect(find.byType(TextButton));
-      expect(
-        action.right,
-        moreOrLessEquals(
-          banner.right - BgeTokens.standard.spaceMd,
-          epsilon: 0.5,
-        ),
-      );
-    });
+        expect(tester.takeException(), isNull);
+        expect(_stacked(tester, find.byType(TextButton)), isTrue);
+        _expectFillsBanner(tester, find.byType(TextButton));
+      });
+    }
 
-    testWidgets('in RTL the action keeps to the end edge in both '
-        'arrangements', (tester) async {
+    testWidgets('a stacked action whose label wraps has it centred', (
+      tester,
+    ) async {
+      const long = 'Open the household you joined';
       await _actionHost(
         tester,
         width: 320,
         textScale: 2,
-        action: _tryAgain(),
+        action: TextButton(onPressed: () {}, child: const Text(long)),
+      );
+
+      final label = tester.renderObject<RenderParagraph>(find.text(long));
+      expect(
+        label.size.height,
+        greaterThan(label.getMaxIntrinsicHeight(double.infinity)),
+        reason: 'sanity: it wraps',
+      );
+      expect(label.textAlign, TextAlign.center);
+    });
+
+    testWidgets('from 600dp the action stays beside the message while there '
+        'is room', (tester) async {
+      await _actionHost(
+        tester,
+        width: 600,
+        textScale: 1,
+        action: TextButton(onPressed: () {}, child: const Text('OK')),
+      );
+
+      expect(_stacked(tester, find.byType(TextButton)), isFalse);
+      expect(
+        tester.getRect(find.byType(TextButton)).right,
+        moreOrLessEquals(
+          tester.getRect(find.byType(BgeInlineBanner)).right -
+              BgeTokens.standard.spaceMd,
+        ),
+      );
+    });
+
+    testWidgets('a stacked action takes the full width in a wide window too', (
+      tester,
+    ) async {
+      await _actionHost(
+        tester,
+        window: 800,
+        width: 320,
+        textScale: 2,
+        // Narrow enough that it fills nothing by itself, in the test font
+        // too.
+        action: TextButton(onPressed: () {}, child: const Text('OK')),
+      );
+
+      expect(tester.takeException(), isNull);
+      expect(_stacked(tester, find.byType(TextButton)), isTrue);
+      _expectFillsBanner(tester, find.byType(TextButton));
+    });
+
+    testWidgets("a resize across 600dp keeps the action's state and focus", (
+      tester,
+    ) async {
+      // The window's own media query, so that the resize reaches the banner.
+      useViewSize(tester, const Size(412, 800));
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: BgeTheme.light(),
+          home: Scaffold(
+            body: BgeInlineBanner(
+              reveal: false,
+              message: _refreshCopy,
+              action: _tryAgain(),
+            ),
+          ),
+        ),
+      );
+      final button = find.byType(TextButton);
+      Focus.of(tester.element(find.text('Try again'))).requestFocus();
+      await tester.pump();
+      final state = tester.state(button);
+      final focused = FocusManager.instance.primaryFocus;
+      expect(_stacked(tester, button), isTrue, reason: 'sanity: a phone');
+
+      for (final (width, stacked) in const [(800.0, false), (412.0, true)]) {
+        tester.view.physicalSize = Size(width, 800);
+        await tester.pumpAndSettle();
+
+        expect(_stacked(tester, button), stacked, reason: '${width}dp');
+        expect(tester.state(button), same(state), reason: '${width}dp');
+        expect(FocusManager.instance.primaryFocus, same(focused));
+      }
+    });
+
+    testWidgets('two buttons take a line each on a phone, and share one in a '
+        'wide window', (tester) async {
+      Widget pair() => BgeBannerActions(
+        children: [
+          TextButton(onPressed: () {}, child: const Text('Open')),
+          TextButton(onPressed: () {}, child: const Text('Dismiss')),
+        ],
+      );
+      final open = find.widgetWithText(TextButton, 'Open');
+      final dismiss = find.widgetWithText(TextButton, 'Dismiss');
+
+      await _actionHost(tester, width: 412, textScale: 1, action: pair());
+      expect(tester.takeException(), isNull);
+      expect(
+        tester.getRect(open).bottom,
+        lessThanOrEqualTo(tester.getRect(dismiss).top),
+      );
+      _expectFillsBanner(tester, open);
+      _expectFillsBanner(tester, dismiss);
+
+      await _actionHost(tester, width: 800, textScale: 1, action: pair());
+      expect(tester.takeException(), isNull);
+      expect(tester.getRect(open).top, tester.getRect(dismiss).top);
+      expect(
+        tester.getRect(open).right,
+        lessThanOrEqualTo(tester.getRect(dismiss).left),
+      );
+      expect(
+        tester.getRect(dismiss).right,
+        moreOrLessEquals(
+          tester.getRect(find.byType(BgeInlineBanner)).right -
+              BgeTokens.standard.spaceMd,
+        ),
+      );
+    });
+
+    testWidgets('a button keeps its state as one before it comes and goes', (
+      tester,
+    ) async {
+      // The invite inbox's Dismiss, which has no key, as another answer adds
+      // the button that opens what was joined. The button's node is the
+      // caller's, so focus stays either way; its focus ring goes with the
+      // state.
+      final node = FocusNode();
+      addTearDown(node.dispose);
+      Widget actions({required bool open}) => BgeBannerActions(
+        children: [
+          if (open)
+            TextButton(
+              key: const Key('open'),
+              onPressed: () {},
+              child: const Text('Open'),
+            ),
+          TextButton(
+            focusNode: node,
+            onPressed: () {},
+            child: const Text('Dismiss'),
+          ),
+        ],
+      );
+      final dismiss = find.widgetWithText(TextButton, 'Dismiss');
+
+      await _actionHost(
+        tester,
+        width: 412,
+        textScale: 1,
+        action: actions(open: false),
+      );
+      node.requestFocus();
+      await tester.pump();
+      final state = tester.state(dismiss);
+
+      for (final open in [true, false]) {
+        await _actionHost(
+          tester,
+          width: 412,
+          textScale: 1,
+          action: actions(open: open),
+        );
+        expect(
+          find.byKey(const Key('open')),
+          open ? findsOneWidget : findsNothing,
+        );
+        expect(tester.state(dismiss), same(state), reason: 'open: $open');
+        expect(node.hasPrimaryFocus, isTrue, reason: 'open: $open');
+      }
+    });
+
+    testWidgets('with stackOnPhones false the action stays beside the message '
+        'on a phone while the message has room', (tester) async {
+      Future<void> pump({required double textScale}) async {
+        useViewSize(tester, const Size(412, 800));
+        tester.platformDispatcher.textScaleFactorTestValue = textScale;
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        await tester.pumpWidget(
+          _host(
+            BgeInlineBanner(
+              message: _refreshCopy,
+              stackOnPhones: false,
+              action: TextButton(onPressed: () {}, child: const Text('OK')),
+            ),
+          ),
+        );
+      }
+
+      await pump(textScale: 1);
+      expect(_stacked(tester, find.byType(TextButton)), isFalse);
+
+      await pump(textScale: 2);
+      expect(_stacked(tester, find.byType(TextButton)), isTrue);
+      _expectFillsBanner(tester, find.byType(TextButton));
+    });
+
+    testWidgets('in RTL a stacked action takes the full width, and one beside '
+        'the message keeps to the end edge', (tester) async {
+      await _actionHost(
+        tester,
+        width: 320,
+        textScale: 2,
+        // Narrow enough that it fills nothing by itself, in the test font
+        // too.
+        action: TextButton(onPressed: () {}, child: const Text('OK')),
         dir: TextDirection.rtl,
       );
       expect(tester.takeException(), isNull);
@@ -980,19 +1215,11 @@ void main() {
         isTrue,
         reason: 'sanity: stacked',
       );
-      var banner = tester.getRect(find.byType(BgeInlineBanner));
-      final stacked = tester.getRect(find.byType(TextButton));
-      expect(
-        stacked.left,
-        moreOrLessEquals(
-          banner.left + BgeTokens.standard.spaceMd,
-          epsilon: 0.5,
-        ),
-        reason: 'below the message, at the left end',
-      );
+      _expectFillsBanner(tester, find.byType(TextButton));
 
       await _actionHost(
         tester,
+        window: 800,
         width: 412,
         textScale: 1,
         action: IconButton(onPressed: () {}, icon: const Icon(Icons.close)),
@@ -1003,7 +1230,7 @@ void main() {
         isFalse,
         reason: 'sanity: beside',
       );
-      banner = tester.getRect(find.byType(BgeInlineBanner));
+      final banner = tester.getRect(find.byType(BgeInlineBanner));
       final beside = tester.getRect(find.byType(IconButton));
       expect(
         beside.left,
@@ -1019,34 +1246,44 @@ void main() {
       );
     });
 
-    testWidgets('a two-button action wraps inside the banner at 320dp and '
-        '2.0', (tester) async {
-      // The invite inbox's action, the widest one passed today.
-      await _actionHost(
-        tester,
-        width: 320,
-        textScale: 2,
-        action: Wrap(
-          children: [
-            TextButton(onPressed: () {}, child: const Text('Open household')),
-            TextButton(onPressed: () {}, child: const Text('Dismiss')),
-          ],
-        ),
-      );
-
-      expect(tester.takeException(), isNull);
-      final banner = tester.getRect(find.byType(BgeInlineBanner));
-      for (final button in find.byType(TextButton).evaluate()) {
-        final rect = tester.getRect(find.byWidget(button.widget));
-        expect(
-          banner.contains(rect.topLeft) &&
-              banner.contains(rect.bottomRight - const Offset(1, 1)),
-          isTrue,
-          reason: '${button.widget} has to stay inside the banner',
+    for (final (kind, window) in const [
+      ('a phone', null),
+      ('a wide window', 800.0),
+    ]) {
+      testWidgets('a two-button action stays inside the banner at 320dp and '
+          '2.0 in $kind', (tester) async {
+        // The invite inbox's action, the widest one passed today.
+        await _actionHost(
+          tester,
+          window: window,
+          width: 320,
+          textScale: 2,
+          action: BgeBannerActions(
+            children: [
+              TextButton(onPressed: () {}, child: const Text('Open household')),
+              TextButton(onPressed: () {}, child: const Text('Dismiss')),
+            ],
+          ),
         );
-      }
-      _expectMessageHasRoom(tester, find.byType(Wrap), textScale: 2);
-    });
+
+        expect(tester.takeException(), isNull);
+        final banner = tester.getRect(find.byType(BgeInlineBanner));
+        for (final button in find.byType(TextButton).evaluate()) {
+          final rect = tester.getRect(find.byWidget(button.widget));
+          expect(
+            banner.contains(rect.topLeft) &&
+                banner.contains(rect.bottomRight - const Offset(1, 1)),
+            isTrue,
+            reason: '${button.widget} has to stay inside the banner',
+          );
+        }
+        _expectMessageHasRoom(
+          tester,
+          find.byType(BgeBannerActions),
+          textScale: 2,
+        );
+      });
+    }
 
     testWidgets('a focused action keeps focus when its label change flips '
         'the layout', (tester) async {
@@ -1061,6 +1298,7 @@ void main() {
 
       await _actionHost(
         tester,
+        window: 800,
         width: 412,
         textScale: 1,
         action: ValueListenableBuilder<String>(
@@ -1097,6 +1335,33 @@ void main() {
         same(button),
         reason: 'the flip must not rebuild the button',
       );
+    });
+
+    testWidgets('on a phone a focused action keeps its state and focus when '
+        'its label changes', (tester) async {
+      final label = ValueNotifier<String>('Try again');
+      addTearDown(label.dispose);
+      await _actionHost(
+        tester,
+        width: 412,
+        textScale: 1,
+        action: ValueListenableBuilder<String>(
+          valueListenable: label,
+          builder: (context, value, _) =>
+              TextButton(onPressed: () {}, child: Text(value)),
+        ),
+      );
+      Focus.of(tester.element(find.text('Try again'))).requestFocus();
+      await tester.pump();
+      final state = tester.state(find.byType(TextButton));
+      final focused = FocusManager.instance.primaryFocus;
+
+      label.value = 'Refreshing…';
+      await tester.pump();
+
+      expect(tester.state(find.byType(TextButton)), same(state));
+      expect(FocusManager.instance.primaryFocus, same(focused));
+      _expectFillsBanner(tester, find.byType(TextButton));
     });
 
     testWidgets('reports intrinsic widths from its children', (tester) async {
@@ -1149,6 +1414,7 @@ void main() {
             child: SizedBox(
               width: width,
               child: BannerActionLayout(
+                alwaysStacked: false,
                 gap: 8,
                 minMessageWidth: 100,
                 message: Text('word ' * 40),
@@ -1201,7 +1467,10 @@ void main() {
       for (final scale in const [1.0, 1.01]) {
         await tester.pumpWidget(
           MediaQuery(
-            data: MediaQueryData(textScaler: TextScaler.linear(scale)),
+            data: MediaQueryData(
+              size: const Size(800, 800),
+              textScaler: TextScaler.linear(scale),
+            ),
             child: MaterialApp(
               theme: BgeTheme.light(),
               home: Scaffold(
@@ -1241,7 +1510,13 @@ void main() {
       };
       for (final MapEntry(key: arrangement, value: (action, finder))
           in cases.entries) {
-        await _actionHost(tester, width: 412, textScale: 1, action: action);
+        await _actionHost(
+          tester,
+          window: 800,
+          width: 412,
+          textScale: 1,
+          action: action,
+        );
         expect(
           _stacked(tester, finder),
           arrangement == 'stacked',
@@ -1258,6 +1533,40 @@ void main() {
         );
       }
     });
+
+    for (final (kind, action) in <(String, Widget Function())>[
+      ('one button', _tryAgain),
+      (
+        'two buttons',
+        () => BgeBannerActions(
+          children: [
+            _tryAgain(),
+            TextButton(onPressed: () {}, child: const Text('Dismiss')),
+          ],
+        ),
+      ),
+    ]) {
+      testWidgets('dry layout and intrinsic sizes match layout when always '
+          'stacked, with $kind', (tester) async {
+        // A dialog sizes its content by its intrinsic width.
+        await _actionHost(tester, width: 412, textScale: 1, action: action());
+
+        final box = tester.renderObject<RenderBannerActionLayout>(
+          find.byType(BannerActionLayout),
+        );
+        expect(box.alwaysStacked, isTrue, reason: 'sanity: a phone');
+        expect(box.getDryLayout(box.constraints), box.size);
+        expect(box.getMinIntrinsicHeight(box.size.width), box.size.height);
+        expect(box.getMaxIntrinsicHeight(box.size.width), box.size.height);
+        // Nothing sits beside anything, so the wider child is all it needs:
+        // past that width no more of it makes the banner shorter.
+        final widest = [
+          for (final child in box.children)
+            child.getMaxIntrinsicWidth(double.infinity),
+        ].reduce(math.max);
+        expect(box.getMaxIntrinsicWidth(double.infinity), widest);
+      });
+    }
 
     testWidgets('reports its message baseline, laid out and dry', (
       tester,

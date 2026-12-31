@@ -6,7 +6,8 @@ import 'package:app_shell/src/bootstrap/app_bootstrap_state.dart';
 import 'package:app_shell/src/widgets/router_back_interceptor.dart';
 import 'package:flutter/material.dart';
 import 'package:models/domain.dart';
-import 'package:ui/ui.dart' show bgeWebSemantics, nodeTakesFocus;
+import 'package:ui/ui.dart'
+    show BgeAlertDialog, bgeWebSemantics, nodeTakesFocus;
 
 /// Tells the user that the data saved on this device for a server could not
 /// be opened and was rebuilt empty, so changes made on this device that the
@@ -23,8 +24,8 @@ import 'package:ui/ui.dart' show bgeWebSemantics, nodeTakesFocus;
 /// it. The notice stays until the user acknowledges it.
 ///
 /// While it is up, its barrier hides the app behind it from assistive
-/// technology, and its [AlertDialog] carries the route semantics that make
-/// screen readers announce it. System back acknowledges it, as it would
+/// technology, and its [BgeAlertDialog] carries the route semantics that
+/// make screen readers announce it. System back acknowledges it, as it would
 /// close a dialog. A back handler that took priority after the notice's,
 /// as the crash flow's does when a crash arrives under it, must defer to
 /// it while it is up; [onShown] and [onAcknowledged] say when that is.
@@ -230,13 +231,8 @@ class _NoticeDialog extends StatelessWidget {
   Widget build(BuildContext context) {
     final i18n = ShellLocalizations.of(context);
     final title = i18n.shellDatabaseRecoveredTitle;
-    final alert = AlertDialog(
-      // Named explicitly: AlertDialog names its route only on some
-      // platforms by default, and the title is what should be announced.
-      semanticLabel: title,
-      // Large text or several server names can outgrow a short screen.
-      scrollable: true,
-      title: Text(title),
+    final alert = BgeAlertDialog(
+      title: title,
       content: Text(
         i18n.shellDatabaseRecoveredBody(
           servers.length,
@@ -255,7 +251,7 @@ class _NoticeDialog extends StatelessWidget {
       ],
     );
     // The web engine names the alertdialog element only from that element's
-    // own node, and the label above sits on a node inside it. The notice is
+    // own node, and the alert's label sits on a node inside it. The notice is
     // no route, so showBgeDialog can't do this for it (#762). Not a
     // container: it joins the node AlertDialog gives its role.
     if (!bgeWebSemantics) return alert;

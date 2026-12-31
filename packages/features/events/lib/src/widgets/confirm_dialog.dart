@@ -7,9 +7,6 @@ import 'package:ui/ui.dart';
 /// alike. The caller gives the copy. A [destructive] action is drawn in the
 /// error colour, as Delete's is.
 ///
-/// Scrollable, since at 2.0 text a long title and the body can outgrow a
-/// phone's height. Buttons that don't fit side by side stack.
-///
 /// [wrap] puts something of the caller's around the dialog, such as what takes
 /// it away once there is nothing left to ask about. That answers false.
 Future<bool> showConfirmDialog(
@@ -27,10 +24,8 @@ Future<bool> showConfirmDialog(
     context,
     semanticLabel: title,
     builder: (dialogContext) {
-      final dialog = AlertDialog(
-        scrollable: true,
-        semanticLabel: title,
-        title: Text(title),
+      final dialog = BgeAlertDialog(
+        title: title,
         content: Text(body),
         actions: [
           TextButton(

@@ -54,6 +54,8 @@ class ChatWriteFailedBanner extends StatelessWidget {
       },
       announce: announce,
       action: action,
+      // The field is under it.
+      stackOnPhones: false,
     );
   }
 }

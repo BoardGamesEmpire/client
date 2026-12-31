@@ -57,8 +57,7 @@ Future<SignOutChoice> showSignOutUnsentDialog(
 ///
 /// It says what happens to the stuck changes and to the waiting ones apart:
 /// only the waiting ones are sent by signing in again. Sign out isn't drawn
-/// as destructive, since nothing is lost. It scrolls, since at 2x text the
-/// sentences can outgrow a phone's height.
+/// as destructive, since nothing is lost.
 class SignOutUnsentDialog extends StatefulWidget {
   const SignOutUnsentDialog({
     required this.unsent,
@@ -117,10 +116,8 @@ class _SignOutUnsentDialogState extends State<SignOutUnsentDialog> {
     final l10n = SyncLocalizations.of(context);
     final (:waiting, :stuck) = widget.unsent;
 
-    return AlertDialog(
-      scrollable: true,
-      semanticLabel: l10n.signOutUnsentTitle,
-      title: Text(l10n.signOutUnsentTitle),
+    return BgeAlertDialog(
+      title: l10n.signOutUnsentTitle,
       content: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,

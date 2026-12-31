@@ -8,7 +8,8 @@
 /// that render a screen under the app's text-selection region (#338), the
 /// lookup of the node that names a dialog's or a pop-up's route (#762), the
 /// keyboard walks and whole-word check the invite lists' suites share (#475,
-/// #741), and the lookup of the node that is a heading at a level (#1101).
+/// #741), the lookup of the node that is a heading at a level (#1101), and the
+/// check that a dialog's whole body can be scrolled to (#1399).
 ///
 /// Needs `flutter_test`, which is why it is a separate library from
 /// `network.dart` (#354).
@@ -17,6 +18,7 @@ library;
 // One cell's body is for the package's own test, which watches a cell fail.
 export 'src/widgets/accessibility_audit.dart' hide runAuditCell;
 export 'src/widgets/audit_scroll.dart';
+export 'src/widgets/dialog_body.dart';
 export 'src/widgets/focus_ring.dart';
 export 'src/widgets/focus_walk.dart';
 export 'src/widgets/fonts.dart';

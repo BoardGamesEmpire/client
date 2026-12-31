@@ -1685,12 +1685,8 @@ class _RoleDialogState extends State<_RoleDialog> {
     final l10n = HouseholdLocalizations.of(context);
     final chosen = _chosen;
 
-    return AlertDialog(
-      // Three options, each with a line on what the role may do, outgrow a
-      // phone's height at 2.0 text.
-      scrollable: true,
-      semanticLabel: l10n.householdMemberRoleDialogTitle,
-      title: Text(l10n.householdMemberRoleDialogTitle),
+    return BgeAlertDialog(
+      title: l10n.householdMemberRoleDialogTitle,
       content: RadioGroup<HouseholdRole>(
         groupValue: chosen,
         onChanged: (role) => setState(() => _chosen = role),

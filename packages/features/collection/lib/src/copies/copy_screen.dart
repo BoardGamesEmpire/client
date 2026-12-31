@@ -565,9 +565,8 @@ class _CopyScreenState extends State<CopyScreen> {
     final confirmed = await showBgeDialog<bool>(
       context,
       semanticLabel: l10n.collectionCopyTakeBackTitle,
-      builder: (context) => AlertDialog(
-        semanticLabel: l10n.collectionCopyTakeBackTitle,
-        title: Text(l10n.collectionCopyTakeBackTitle),
+      builder: (context) => BgeAlertDialog(
+        title: l10n.collectionCopyTakeBackTitle,
         content: Text(l10n.collectionCopyTakeBackBody),
         actions: [
           TextButton(

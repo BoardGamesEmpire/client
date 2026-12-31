@@ -45,7 +45,7 @@ void main() {
   const unreachable =
       "Couldn't reach the server. Check your connection, then try again.";
   const noneWarning = 'With no permissions, this key works nowhere.';
-  const criticalQuestion = 'Give this key Critical permissions?';
+  const criticalQuestion = 'Give this key Critical access?';
   const leaveQuestion = 'Leave this page?';
   const failedTitle = "Couldn't create the key";
 

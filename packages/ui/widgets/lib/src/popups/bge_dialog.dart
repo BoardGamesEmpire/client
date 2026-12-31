@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
+import 'package:ui/src/popups/bge_alert_dialog.dart';
 import 'package:ui/src/popups/bge_web_semantics.dart';
 import 'package:ui_tokens/ui_tokens.dart';
 
@@ -7,19 +8,20 @@ import 'package:ui_tokens/ui_tokens.dart';
 /// on every platform, the web's `alertdialog` element included, and with no
 /// fade under reduced motion (#762, #1096).
 ///
-/// **[builder] returns an [AlertDialog] whose own `semanticLabel` is
-/// [semanticLabel]**, the string its title shows. [semanticLabel] is read
-/// once, as the dialog opens, so a title that could change while it is open
-/// is worked out once too and passed to both. Natively that names the
-/// dialog's route once, from a node inside the dialog that a screen reader
-/// announces as the dialog arrives and doesn't stop on as it reads the
-/// dialog through. Nothing here can do it instead. An `AlertDialog` with no
-/// `semanticLabel` names its route itself: "Alert", from
-/// `MaterialLocalizations.alertDialogLabel`, on Android, Linux, Windows and
-/// Fuchsia, which Android announces in place of any other name; by its title
-/// on macOS; and not at all on iOS. A name added around it can't take those
-/// away. Debug builds check this after the dialog's first frame, and report
-/// a [FlutterError] when the [AlertDialog] is missing or its label differs.
+/// **[builder] returns a [BgeAlertDialog] whose title is [semanticLabel]**,
+/// which passes it to its [AlertDialog] as that one's own label.
+/// [semanticLabel] is read once, as the dialog opens, so a title that could
+/// change while it is open is worked out once too and passed to both.
+/// Natively that names the dialog's route once, from a node inside the dialog
+/// that a screen reader announces as the dialog arrives and doesn't stop on
+/// as it reads the dialog through. Nothing here can do it instead. An
+/// `AlertDialog` with no `semanticLabel` names its route itself: "Alert",
+/// from `MaterialLocalizations.alertDialogLabel`, on Android, Linux, Windows
+/// and Fuchsia, which Android announces in place of any other name; by its
+/// title on macOS; and not at all on iOS. A name added around it can't take
+/// those away. Debug builds check this after the dialog's first frame, and
+/// report a [FlutterError] when the [AlertDialog] is missing or its label
+/// differs.
 ///
 /// **On the web [semanticLabel] names the `alertdialog` element too**
 /// ([bgeWebSemantics]). The web engine gives a dialog's element a name only
@@ -121,8 +123,8 @@ void _debugCheckAlertLabel(BuildContext context, String semanticLabel) {
   if (found != null && found.semanticLabel == semanticLabel) return;
   throw FlutterError.fromParts([
     ErrorSummary(
-      "showBgeDialog's builder must return an AlertDialog whose own "
-      "semanticLabel is showBgeDialog's.",
+      "showBgeDialog's builder must return a BgeAlertDialog whose title is "
+      "showBgeDialog's semanticLabel.",
     ),
     ErrorDescription(switch (found) {
       null =>
@@ -136,8 +138,9 @@ void _debugCheckAlertLabel(BuildContext context, String semanticLabel) {
             'AlertDialog its builder built has semanticLabel "$label".',
     }),
     ErrorHint(
-      "Pass the string the dialog's title shows as both. Natively the "
-      "AlertDialog's label is what names the dialog for a screen reader.",
+      'Pass the same string as both. BgeAlertDialog gives its title to the '
+      'AlertDialog inside it, whose label is what names the dialog for a '
+      'screen reader natively.',
     ),
   ]);
 }

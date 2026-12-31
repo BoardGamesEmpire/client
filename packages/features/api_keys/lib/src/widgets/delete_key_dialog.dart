@@ -32,11 +32,8 @@ class DeleteKeyDialog extends StatelessWidget {
   Widget build(BuildContext context) {
     final l10n = ApiKeysLocalizations.of(context);
 
-    return AlertDialog(
-      // A name of 32 characters at 200% text runs to several lines.
-      scrollable: true,
-      semanticLabel: l10n.apiKeyDeleteConfirmTitle(name),
-      title: Text(l10n.apiKeyDeleteConfirmTitle(name)),
+    return BgeAlertDialog(
+      title: l10n.apiKeyDeleteConfirmTitle(name),
       content: Text(l10n.apiKeyDeleteConfirmBody),
       actions: [
         TextButton(

@@ -93,14 +93,8 @@ class LanguageTagPickerDialog extends StatelessWidget {
   Widget build(BuildContext context) {
     final l10n = LanguagePickerLocalizations.of(context);
 
-    return AlertDialog(
-      // Title and content scroll together; the actions stay below.
-      scrollable: true,
-      // What a screen reader says as the dialog opens: the label
-      // [showLanguageTagPicker] names the route with. Left out, Android says
-      // "Alert", and the title is not read until the reader finds it (#762).
-      semanticLabel: title,
-      title: Text(title),
+    return BgeAlertDialog(
+      title: title,
       // Without a width of its own the dialog sizes itself to what its
       // content says it needs, which a column of rows answers as the width of
       // the widest of them.

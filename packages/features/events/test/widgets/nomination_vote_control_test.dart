@@ -925,8 +925,10 @@ void main() {
       await press(tester, note('n-1'));
       await animate(tester);
 
-      final dialog = tester.widget<AlertDialog>(find.byType(AlertDialog));
-      routeNameNode(tester, (dialog.title! as Text).data!);
+      final dialog = tester.widget<BgeAlertDialog>(
+        find.byType(BgeAlertDialog),
+      );
+      routeNameNode(tester, dialog.title);
     });
   });
 

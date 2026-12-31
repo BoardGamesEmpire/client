@@ -122,10 +122,8 @@ class _ChatMuteDialogState extends State<ChatMuteDialog> {
     // The mute may be made already, so there is nothing to back out of.
     return PopScope(
       canPop: !sending,
-      child: AlertDialog(
-        scrollable: true,
-        semanticLabel: title,
-        title: Text(title),
+      child: BgeAlertDialog(
+        title: title,
         content: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           mainAxisSize: MainAxisSize.min,

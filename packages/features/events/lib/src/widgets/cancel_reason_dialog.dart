@@ -90,10 +90,8 @@ class _CancelReasonDialogState extends State<_CancelReasonDialog> {
 
     return ReactiveForm(
       formGroup: _form,
-      child: AlertDialog(
-        scrollable: true,
-        semanticLabel: widget.title,
-        title: Text(widget.title),
+      child: BgeAlertDialog(
+        title: widget.title,
         content: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           mainAxisSize: MainAxisSize.min,

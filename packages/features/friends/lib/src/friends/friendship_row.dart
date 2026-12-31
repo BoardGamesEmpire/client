@@ -88,9 +88,8 @@ class _FriendshipRowState extends State<FriendshipRow> {
     final confirmed = await showBgeDialog<bool>(
       context,
       semanticLabel: title,
-      builder: (dialogContext) => AlertDialog(
-        semanticLabel: title,
-        title: Text(title),
+      builder: (dialogContext) => BgeAlertDialog(
+        title: title,
         content: Text(body),
         actions: [
           TextButton(

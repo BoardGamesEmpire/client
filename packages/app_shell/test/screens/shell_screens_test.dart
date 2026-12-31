@@ -1,6 +1,7 @@
 import 'package:app_shell/app_shell.dart';
 import 'package:bge_test_support/widgets.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ui_tokens/ui_tokens.dart';
 
@@ -410,6 +411,44 @@ void main() {
       expect(find.text('Delete local data?'), findsNothing);
     });
 
+    Future<void> openReset(WidgetTester tester, {VoidCallback? onReset}) async {
+      await tester.pumpWidget(
+        buildScreen(
+          canOfferReset: true,
+          onReset: onReset,
+          theme: BgeTheme.light(),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(BootstrapErrorScreen.resetButtonKey));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('the delete confirm is an error-coloured TextButton (#1403)', (
+      tester,
+    ) async {
+      await openReset(tester);
+
+      final confirm = find.byKey(BootstrapErrorScreen.resetConfirmButtonKey);
+      expect(
+        tester.widget<TextButton>(confirm).style!.foregroundColor!.resolve({}),
+        Theme.of(tester.element(confirm)).colorScheme.error,
+      );
+    });
+
+    testWidgets('Enter pressed as the dialog opens cancels (#1403)', (
+      tester,
+    ) async {
+      var resets = 0;
+      await openReset(tester, onReset: () => resets++);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+
+      expect(find.text('Delete local data?'), findsNothing);
+      expect(resets, 0);
+    });
+
     group('reset confirmation width', () {
       /// Opens the confirmation at [window] and returns the dialog's size.
       ///
@@ -457,14 +496,12 @@ void main() {
       });
 
       testWidgets('still lays out in a 320-wide window', (tester) async {
-        // The theme restates a 280 minimum, which is wider than the 240 left
-        // inside the 40dp insets here. A minimum must yield to the window,
-        // not overflow it, so the dialog takes exactly the 240 and not the
-        // window's 320.
+        // The dialog stands 16dp from each side of a phone's window (#646),
+        // so it takes exactly the 288 left and not the window's 320.
         final size = await openAt(tester, const Size(320, 640));
 
         expect(tester.takeException(), isNull);
-        expect(size.width, 240);
+        expect(size.width, 288);
       });
     });
 

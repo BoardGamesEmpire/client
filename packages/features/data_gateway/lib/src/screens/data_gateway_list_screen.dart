@@ -563,9 +563,8 @@ class _RowMenu extends StatelessWidget {
     final confirmed = await showBgeDialog<bool>(
       context,
       semanticLabel: title,
-      builder: (dialogContext) => AlertDialog(
-        semanticLabel: title,
-        title: Text(title),
+      builder: (dialogContext) => BgeAlertDialog(
+        title: title,
         content: Text(l10n.dataGatewayDeleteConfirmBody),
         actions: [
           TextButton(

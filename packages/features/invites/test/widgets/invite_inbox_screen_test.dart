@@ -505,12 +505,15 @@ void main() {
       expect(tester.getRect(button).right, lessThanOrEqualTo(width));
     }
 
-    // On two lines, both buttons keep to the end edge, where the banner
-    // puts its action.
+    // A line each, both at the banner's full width (#646).
     expect(
       tester.getRect(dismiss).top,
       greaterThanOrEqualTo(tester.getRect(open).bottom),
       reason: 'sanity: the buttons are on separate lines',
+    );
+    expect(
+      tester.getRect(dismiss).left,
+      moreOrLessEquals(tester.getRect(open).left),
     );
     expect(
       tester.getRect(dismiss).right,

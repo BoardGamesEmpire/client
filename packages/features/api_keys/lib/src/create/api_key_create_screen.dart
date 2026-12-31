@@ -657,10 +657,8 @@ class _LeaveDialog extends StatelessWidget {
   Widget build(BuildContext context) {
     final l10n = ApiKeysLocalizations.of(context);
 
-    return AlertDialog(
-      scrollable: true,
-      semanticLabel: l10n.apiKeyLeaveTitle,
-      title: Text(l10n.apiKeyLeaveTitle),
+    return BgeAlertDialog(
+      title: l10n.apiKeyLeaveTitle,
       content: Text(l10n.apiKeyLeaveBody),
       actions: [
         TextButton(

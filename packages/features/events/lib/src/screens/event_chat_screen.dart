@@ -1297,6 +1297,8 @@ class _ChatPageState extends State<_ChatPage> {
             retryLabel: l10n.eventsRefreshRetry,
             retryKey: EventChatScreen.staleRetryKey,
             refreshing: state.reading,
+            // The field is under it.
+            stackOnPhones: false,
             onRetry: () => _bloc.add(const EventChatRefreshed()),
           ),
         if (state.restarted)

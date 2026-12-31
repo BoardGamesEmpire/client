@@ -144,9 +144,6 @@ String _removalTitle(
 /// what goes was acquired, as the server has it: for the game, before any of
 /// the copies this device holds. It is refused here, at its field, since a
 /// copy's removal that the server refuses is stuck with its date.
-///
-/// It scrolls, since at 2x text it can outgrow a phone's height, and so can the
-/// room a keyboard leaves it.
 class RemoveFromCollectionDialog extends StatefulWidget {
   const RemoveFromCollectionDialog({
     required this.title,
@@ -259,10 +256,8 @@ class _RemoveFromCollectionDialogState
 
     return ReactiveForm(
       formGroup: _form,
-      child: AlertDialog(
-        scrollable: true,
-        semanticLabel: title,
-        title: Text(title),
+      child: BgeAlertDialog(
+        title: title,
         content: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           mainAxisSize: MainAxisSize.min,
