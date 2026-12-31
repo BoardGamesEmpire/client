@@ -761,10 +761,18 @@ class _BgeAppState extends State<BgeApp> {
 
   /// Seeds the #76 review surface from [draft] plus the comment typed on
   /// the compact prompt, remembering the draft identity for #105.
-  void _openReview(FeedbackReport draft, String comment) {
+  ///
+  /// As it would be sent now, not as it was built: a draft can outlive its
+  /// session, and the next user must not read or copy that one's breadcrumbs
+  /// (#1517).
+  void _openReview(
+    FeedbackService service,
+    FeedbackReport draft,
+    String comment,
+  ) {
     _reviewOpenedFor = draft;
     _reviewPreview.value = FeedbackReportPreview.fromReport(
-      draft.withUserComment(comment),
+      service.forCurrentSession(draft).withUserComment(comment),
     );
     _focusCrashFlow();
   }
@@ -6115,6 +6123,7 @@ class _BgeAppState extends State<BgeApp> {
                                                   // surface below.
                                                   onReviewDetails: (comment) =>
                                                       _openReview(
+                                                        reporter.service,
                                                         draft,
                                                         comment,
                                                       ),

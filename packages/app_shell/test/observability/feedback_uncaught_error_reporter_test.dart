@@ -372,6 +372,9 @@ class _FakeFeedbackService implements FeedbackService {
   }
 
   @override
+  FeedbackReport forCurrentSession(FeedbackReport report) => report;
+
+  @override
   Future<FeedbackSubmitResult> submit(FeedbackReport report) async {
     submitted.add(report);
     return FeedbackSubmitResult.sent;

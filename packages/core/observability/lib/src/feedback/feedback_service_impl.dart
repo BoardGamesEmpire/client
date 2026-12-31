@@ -1,5 +1,6 @@
 import 'package:cuid2/cuid2.dart';
 import 'package:observability/src/breadcrumbs/breadcrumb.dart';
+import 'package:observability/src/breadcrumbs/breadcrumb_session.dart';
 import 'package:observability/src/feedback/feedback_category.dart';
 import 'package:observability/src/feedback/feedback_constants.dart';
 import 'package:observability/src/feedback/feedback_context.dart';
@@ -18,8 +19,12 @@ import 'package:observability/src/logging/bge_logger.dart';
 /// All collaborators are injected as providers so this stays pure Dart
 /// and unit-testable without platform machinery:
 ///
-/// - `breadcrumbSource` — the shell breadcrumb ring, snapshotted at
-///   build time (wired to `ShellObservability.breadcrumbs.snapshot`).
+/// - `breadcrumbSource` — one session's trail from the shell breadcrumb
+///   ring, snapshotted at build time (wired to
+///   `ShellObservability.breadcrumbs.snapshotFor`). With null it answers
+///   only the crumbs logged with no server active.
+/// - `sessionSource` — the session now, or null with no server active. One
+///   that can't be read throws (#1517).
 /// - `environmentSource` — the [FeedbackEnvironment] assembled at the
 ///   composition root (BuildInfo/platform/locale live there).
 /// - `targetResolver` — yields the active server's [FeedbackTarget]
@@ -31,9 +36,25 @@ import 'package:observability/src/logging/bge_logger.dart';
 ///   as [QueuedFeedbackReport] records tagged with their server.
 /// - `clientRequestIdGenerator` — defaults to cuid2 ([cuid]), the repo's
 ///   id convention.
+///
+/// ## Whose breadcrumbs a report carries (#1517)
+///
+/// A report is built with its own session's crumbs and those logged with no
+/// server active. A draft can outlive its session: the user signs out or
+/// switches server, and then sends it. So [submit] reads the session again,
+/// and leaves out the crumbs of any other ([forCurrentSession]).
+///
+/// Signing in on the same server is no such change. The crumbs of a draft
+/// built while nobody was signed in are nobody else's, and they are the
+/// lead-up to a crash at startup.
+///
+/// Each crumb's session is remembered here, not in the report, for as long as
+/// the crumb is. A crumb no report was built with is never sent. A report
+/// already queued is drained as it was stored.
 class FeedbackServiceImpl implements FeedbackService {
   FeedbackServiceImpl({
     required this._breadcrumbSource,
+    required this._sessionSource,
     required this._environmentSource,
     required this._targetResolver,
     required this._sink,
@@ -44,7 +65,8 @@ class FeedbackServiceImpl implements FeedbackService {
        _now = now ?? DateTime.now,
        _logger = logger ?? BgeLogger('bge.observability.feedback');
 
-  final List<Breadcrumb> Function() _breadcrumbSource;
+  final List<Breadcrumb> Function(BreadcrumbSession? session) _breadcrumbSource;
+  final BreadcrumbSession? Function() _sessionSource;
   final FeedbackEnvironment Function() _environmentSource;
   final FeedbackTargetResolver _targetResolver;
   final FeedbackSink _sink;
@@ -54,6 +76,11 @@ class FeedbackServiceImpl implements FeedbackService {
   /// [DateTime.now].
   final DateTime Function() _now;
   final BgeLogger _logger;
+
+  /// The session of each crumb a report was built with. By the crumb and not
+  /// the report: a comment or a redaction copies the report, and the copy
+  /// holds the same crumbs.
+  final Expando<_CrumbSession> _crumbSessions = Expando();
 
   @override
   FeedbackReport buildReport({
@@ -73,6 +100,10 @@ class FeedbackServiceImpl implements FeedbackService {
       );
     }
     final environment = _environmentSource();
+    final clientRequestId = _clientRequestIdGenerator();
+    final session = _readSession();
+    final breadcrumbs = _trimBreadcrumbs(_breadcrumbSource(session?.value));
+    _remember(breadcrumbs, session?.value);
     return FeedbackReport(
       category: category,
       context: context,
@@ -84,8 +115,8 @@ class FeedbackServiceImpl implements FeedbackService {
       platform: environment.platform,
       locale: environment.locale,
       deviceInfo: environment.deviceInfo,
-      clientRequestId: _clientRequestIdGenerator(),
-      breadcrumbs: _trimBreadcrumbs(_breadcrumbSource()),
+      clientRequestId: clientRequestId,
+      breadcrumbs: breadcrumbs,
     );
   }
 
@@ -129,6 +160,37 @@ class FeedbackServiceImpl implements FeedbackService {
       );
     }
 
+    return _sendOrQueue(forCurrentSession(report));
+  }
+
+  @override
+  FeedbackReport forCurrentSession(FeedbackReport report) {
+    final now = _readSession();
+    final kept = [
+      for (final crumb in report.breadcrumbs)
+        if (_crumbSessions[crumb] case final logged?
+            when _mayGoWith(logged.session, now))
+          crumb,
+    ];
+    return kept.length == report.breadcrumbs.length
+        ? report
+        : report.copyWith(breadcrumbs: kept);
+  }
+
+  /// Whether a crumb logged in [logged] may be sent in the session [now],
+  /// which is null when it can't be read.
+  static bool _mayGoWith(
+    BreadcrumbSession? logged,
+    ({BreadcrumbSession? value})? now,
+  ) {
+    if (logged == null) return true;
+    final session = now?.value;
+    if (session == null) return false;
+    return logged == session ||
+        (logged.userId == null && logged.serverId == session.serverId);
+  }
+
+  Future<FeedbackSubmitResult> _sendOrQueue(FeedbackReport report) async {
     final target = _targetResolver.resolve();
     final transport = target?.transport;
     if (target == null || transport == null) {
@@ -497,6 +559,32 @@ class FeedbackServiceImpl implements FeedbackService {
     return trace.substring(trace.length - max);
   }
 
+  /// The session now, in a record so that no server active (a null value)
+  /// can be told from a session that can't be read (null).
+  ({BreadcrumbSession? value})? _readSession() {
+    try {
+      return (value: _sessionSource());
+    } on Object catch (error, stackTrace) {
+      _logger.warn(
+        "Could not read the session for a feedback report's breadcrumbs",
+        error: error,
+        stackTrace: stackTrace,
+      );
+      return null;
+    }
+  }
+
+  /// Remembers whose each of [breadcrumbs] is: [session]'s, or nobody's when
+  /// it was logged with no server active.
+  void _remember(List<Breadcrumb> breadcrumbs, BreadcrumbSession? session) {
+    final noServer = _breadcrumbSource(null).toSet();
+    for (final crumb in breadcrumbs) {
+      _crumbSessions[crumb] = (
+        session: noServer.contains(crumb) ? null : session,
+      );
+    }
+  }
+
   /// Trims [crumbs] oldest-first until the serialized trail fits
   /// [FeedbackConstants.maxBreadcrumbsBytes]; the newest survive. Runs
   /// once per report build (not a hot path), so the repeated
@@ -512,3 +600,7 @@ class FeedbackServiceImpl implements FeedbackService {
     return kept;
   }
 }
+
+/// The session a crumb was logged in, null with no server active. A record,
+/// since a crumb that is not remembered is null too.
+typedef _CrumbSession = ({BreadcrumbSession? session});

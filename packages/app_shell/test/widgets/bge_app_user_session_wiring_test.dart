@@ -272,6 +272,9 @@ class _CountingFeedbackService implements FeedbackService {
   }) => throw UnimplementedError();
 
   @override
+  FeedbackReport forCurrentSession(FeedbackReport report) => report;
+
+  @override
   Future<FeedbackSubmitResult> submit(FeedbackReport report) =>
       throw UnimplementedError();
 }
