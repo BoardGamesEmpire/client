@@ -277,6 +277,7 @@ Use these. They exist because the hand-rolled versions drifted.
 | `BgePinnedFooter` | nothing: `BgePage` pinned its `footer:` itself, so a pop-up that pinned an action under its own scroll view had nothing to lay it out (#1037) | A scrolling body over a footer pinned under it, one tree whatever the footer draws, so pass a footer on every build. The footer takes at most half the height on offer: pass one that scrolls when it is taller. A footer that gets shorter gives back only what the body has left below its view, so no row drops under a pointer; one that gets taller takes its room from the foot of the view; the body keeps its scroll position either way. For a pop-up, `shrinkWrap` takes only the height the pair needs, `footerPadding` goes with a footer that draws nothing, and `emptiedFooterKeepsRoom: false` gives back at once the room of a footer that has come to draw nothing. `BgePage` builds its `footer:` on it, and so do the catalog's quick look (`QuickLookLayout.footer`) and its picks pop-up; a page passes `BgePage.footer`, not this |
 | `BgeGapAboveUnlessEmpty` | the catalog quick look's private gap, which the profile page's sections would have copied (#1477) | A child with a gap above it that goes when the child draws nothing, so a section that reads for itself and has nothing to show leaves no strip between its neighbours. The child keeps its state either way. Where the caller knows whether there is a child, leave out the child and its `BgeGap` instead |
 | `BgeHeading` | a hand-made `Semantics(header: true, child: Text(...))`, which iOS and Android don't read as a heading without a level (#931) | A heading with its level: `BgeHeading('Members', headingLevel: 2)`. The level follows the page outline (§5, #1101) and never picks the style: it is `titleMedium` unless `style:` says otherwise, and `textAlign` passes through. An outer `Focus` stays outside it and merges into its node. Tests find it with `headingNode(tester, label, level:)` from `bge_test_support` |
+| `BgeTextLink` | the plugin review's private advisory link, which an event's venue and its link would have copied (#526) | Words on a line of their own that are a link and not a heading, by the rules of *Links* below; the target is at least `minTapTarget` each way and hugs the words, however wide the row; `semanticsHint` says where it goes. A title that opens a page of the app is a `BgeTitleLink` |
 | `BgeDangerZone` | nothing: a destructive action sat among a screen's other rows, with nothing to set it apart (#1272) | A red-outlined section that holds an owner's or member's destructive actions, last on a settings screen (#1272). The outline is `colorScheme.error` at the default width with `radiusMd` corners and `spaceMd` inside; the title is a level-2 `BgeHeading`, and its rows follow in order under it. `headingFocus` puts a `Focus` on the heading, for parking focus there when a row's control goes; make it `FocusNode(skipTraversal: true)` so it is no Tab stop |
 | `BgeKeyedSliverList` | a `SliverList.builder` whose rows carried their key one level in, or keyed the child with no lookup (#549) | Each row is keyed and the sliver finds it by that key, so a row keeps its state — focus included — when rows above it leave or arrive. A list whose rows go two to a line at `expanded` keeps the same for each row through a sliver that sets them in lines: its key, its index among the rows, and its state as it moves between lines (`EventGamesRowLines`, #949). That sliver is the events feature's own while it has one user: the second list to need it moves it into `packages/ui` beside this one, rather than copying it |
 | `BgeShortSliverList` | the Customize home page screen's private list, which built all its rows at once so that one off screen could take focus (#1381) | For a list that is short by design: every row is built at once, so focus handed to a row far off screen lands on it. Each row is keyed, so it keeps its state and focus as rows above it come and go, and is an item of the page's list, counted on from `firstIndex`. For a list that is paged, or as long as the user's data, use `BgeKeyedSliverList` |
@@ -323,6 +324,7 @@ Use these. They exist because the hand-rolled versions drifted.
 | `closeWhenSettled` | the collection entry screen's hand-rolled `_sayWhenSettled`, which every screen that saves and then leaves would have copied (#464) | A bloc left with a save under way closes once the save settles, and not before; its outcome is said then, through the screen's `SessionMessenger`, on the page the user went to; it never navigates; with nothing under way the bloc closes at once and nothing is said; a stream that ends or fails still closes it |
 | `SessionMessenger` | a `_say` guard copied into each screen that saves and then leaves, beside a second copy in `closeWhenSettled` (#464) | Every bar such a screen says, its listener's and its late one, goes through `replaceSnackBar` on the messenger it captured while mounted, and only while the session it was opened in is live (#694) and that messenger is mounted |
 | `BgeErrorState` | the bootstrap failure screen and the session-unreachable view, which had drifted apart | Title and body announced as one live region; retry autofocused, save with `autofocus: false`, for a failure of one section of a surface (#1047); the icon says nothing; content, not a page — the caller supplies the `BgePage` |
+| `BgeCopyAction` | the API key's Copy and a notification's Copy error, which each counted their copies and worded a failure the same way (#526) | Copies a text exactly as it is and says how it went in a SnackBar, only for the newest press; a copy the platform refuses says so rather than raising the crash prompt, and nothing is logged, since the text may be a secret. It draws nothing: `builder` makes the button, which stays enabled, so it keeps focus through its press |
 | `BgeInertButton` | a busy control's own semantics node, focus node and press guard, copied per control with the copies drifting (#607) | Enabled while inert, so it keeps focus; a press does nothing; one semantics node, the same inert or not, that reads as not enabled and offers no tap while inert; a held Enter or Space presses once; a null `onPressed` disables it in place, taking no focus, so a control that is inert after its own press and disabled after another's keeps one node; `selected` keeps a choice's selected state through all three (#508); it owns the held look, `BgeInertButton.heldStyle`, so a hand-built held style (`NoSplash.splashFactory` outside `ui/`) is a rule breach (#695); it takes a caller's `focusNode` and a `hint`, the same in every state; it is never a live region, which every platform reads as it appears: a caller that says its busy label puts a `LiveErrorRegion` beside it while busy, as `BgeErrorState`'s Try again does (#854) |
 | `BgeExtendedFab` | `FloatingActionButton.extended` on six screens, whose only focus cue was a 1.17:1 overlay on its fill (#760) | A `focusOutlineWidth` ring inside the button's edge, on keyboard focus only: the page under a floating button can be any colour, so the fill is the one thing a ring can stand against. The ring is `primary` where that stands 3:1 on the fill, `primaryContainer`, and otherwise the fill's foreground, `onPrimaryContainer`; dark takes the foreground. Its label is a `BgeFabLabel`. It is the only extended FAB outside `packages/ui`: the enforcement test fails a raw one |
 | `BgeFabLabel` | an extended FAB's plain `Text` label, which at 200% text on a narrow window made the button wider than the window and pushed its start edge off screen (#50) | Held to what the window leaves it after the button's margins, padding and icon, and scaled down to fit on one line, never cut; a label with room keeps its size. `BgeExtendedFab` builds it from the string it is given, so a screen passes the words, not this widget |
@@ -820,8 +822,8 @@ The pieces, and the rules the build proved:
 A link opens a page in the app from words that are content as well, where a
 button beside them would only repeat them. The quick looks' titles are the
 first: Home's and an event's each open the game's page (#798, #1279), and so
-does a collection entry's title (#1207). A link in Markdown, which leaves the
-app, has rules of its own at the end.
+does a collection entry's title (#1207). A link that leaves the app, on a line
+of its own or in Markdown, has rules of its own at the end.
 
 - **A game's name is the way to its page.** Wherever a screen or pop-up
   names a game and could offer a button to open the game's page, the title
@@ -872,6 +874,28 @@ app, has rules of its own at the end.
   such as a removal that is about to close the page.
 - **With nowhere to go, the words are plain text**: not a disabled link, as
   there is nothing to wait for.
+
+**A link that leaves the app, on a line of its own** (`BgeTextLink`, as an
+event's venue and its link are, #526) looks and works as the links above do,
+but isn't a heading:
+
+- **A hint says that it leaves**: "Opens in a maps app", "Opens outside the
+  app".
+- **Copy sits beside it wherever its words are an address**, an
+  `Icons.copy_outlined` button with a tooltip, through `BgeCopyAction`: text
+  isn't selectable on a touch platform (#322). It copies the words exactly as
+  they are.
+- **When nothing opened, a SnackBar says so**, and points to Copy. A browser
+  can't tell, so nothing is said on the web.
+- **An address the app won't open is plain text**, still with its Copy, and
+  as tall as a link, so that it stays level with it.
+- **A press while an earlier one is still being handled does nothing**, and
+  the link stays enabled, so that it keeps focus. One whose page has been left
+  opens nothing over the next.
+- **On the web, wait for nothing between the press and the launch**: a browser
+  opens a new tab only for a recent press.
+- **Inside a row that is one semantics node, it sits outside that node**, as
+  a date's venue does: merged in, it would make the whole row the link.
 
 **A link in Markdown** (`BgeMarkdown`: a description, a bio, a policy, a chat
 message) sits in a sentence, so it is laid out as words are:
