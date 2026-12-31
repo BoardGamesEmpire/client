@@ -47,7 +47,6 @@ const Map<String, String> _protoContentTypes = {
   'CONTENT_TYPE_EXPANSION': 'Expansion',
   'CONTENT_TYPE_DLC': 'DLC',
   'CONTENT_TYPE_STANDALONE_EXPANSION': 'StandaloneExpansion',
-  'CONTENT_TYPE_ACCESSORY': 'Accessory',
   'CONTENT_TYPE_BUNDLE': 'Bundle',
   'CONTENT_TYPE_REMAKE': 'Remake',
   'CONTENT_TYPE_REMASTER': 'Remaster',

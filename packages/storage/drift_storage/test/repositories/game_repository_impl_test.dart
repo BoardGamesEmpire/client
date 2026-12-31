@@ -132,6 +132,17 @@ void main() {
         expect(found.contentType, ContentType.expansion);
       });
 
+      test('a game cached as Accessory, which the server no longer has, opens '
+          'with an unknown content type (#1144)', () async {
+        await repo.cacheGame(_makeGame(id: 'g-acc'));
+        await db.customStatement(
+          "UPDATE games SET content_type = 'Accessory' WHERE id = 'g-acc'",
+        );
+
+        final found = (await repo.getGame('g-acc'))!;
+        expect(found.contentType, ContentType.unknown);
+      });
+
       test('round-trips denormalized list fields (categories/mechanics/designers/publishers)', () async {
         await repo.cacheGame(
           _makeGame(

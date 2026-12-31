@@ -30,7 +30,6 @@ class GameFilterOptions {
     ContentType.expansion,
     ContentType.standaloneExpansion,
     ContentType.expandedEdition,
-    ContentType.accessory,
     ContentType.bundle,
     ContentType.dlc,
     ContentType.mod,

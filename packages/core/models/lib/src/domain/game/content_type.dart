@@ -20,8 +20,6 @@ import 'package:freezed_annotation/freezed_annotation.dart';
 /// See: `prisma/models/game/content-type.prisma` in
 /// `board-games-empire-backend`.
 enum ContentType {
-  @JsonValue('Accessory')
-  accessory,
   @JsonValue('BaseGame')
   baseGame,
   @JsonValue('Bundle')
@@ -48,7 +46,6 @@ enum ContentType {
   /// Parses a wire-format string back to a [ContentType]. Unknown values
   /// fall back to [ContentType.unknown] rather than throwing.
   static ContentType fromWire(String value) => switch (value) {
-    'Accessory' => accessory,
     'BaseGame' => baseGame,
     'Bundle' => bundle,
     'DLC' => dlc,
@@ -64,7 +61,6 @@ enum ContentType {
 
   /// PascalCase wire representation matching the server `ContentType` enum.
   String toWire() => switch (this) {
-    accessory => 'Accessory',
     baseGame => 'BaseGame',
     bundle => 'Bundle',
     dlc => 'DLC',

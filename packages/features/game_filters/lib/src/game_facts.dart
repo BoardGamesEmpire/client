@@ -20,7 +20,6 @@ String? contentTypeLabel(GameFiltersLocalizations l10n, ContentType type) =>
       ContentType.standaloneExpansion =>
         l10n.gameFiltersContentTypeStandaloneExpansion,
       ContentType.expandedEdition => l10n.gameFiltersContentTypeExpandedEdition,
-      ContentType.accessory => l10n.gameFiltersContentTypeAccessory,
       ContentType.bundle => l10n.gameFiltersContentTypeBundle,
       ContentType.dlc => l10n.gameFiltersContentTypeDlc,
       ContentType.mod => l10n.gameFiltersContentTypeMod,

@@ -84,10 +84,6 @@
   "@gameFiltersContentTypeExpandedEdition": {
     "description": "A game released again with its expansions included."
   },
-  "gameFiltersContentTypeAccessory": "Accessory",
-  "@gameFiltersContentTypeAccessory": {
-    "description": "Something to play a game with that is not a game itself, such as card sleeves or an organizer."
-  },
   "gameFiltersContentTypeBundle": "Bundle",
   "@gameFiltersContentTypeBundle": {
     "description": "Several games or expansions sold together."

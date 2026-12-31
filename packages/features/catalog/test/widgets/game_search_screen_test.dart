@@ -2619,7 +2619,7 @@ void main() {
       await openFilters(tester);
 
       expect(find.byKey(GameSearchScreen.filterSheetKey), findsOneWidget);
-      expect(GameSearchScreen.filterTypes, hasLength(11));
+      expect(GameSearchScreen.filterTypes, hasLength(10));
       for (final type in GameSearchScreen.filterTypes) {
         expect(find.byKey(GameSearchScreen.filterKey(type)), findsOneWidget);
       }

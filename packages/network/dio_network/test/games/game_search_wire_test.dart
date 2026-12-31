@@ -24,6 +24,19 @@ void main() {
     expect(searchFilterFields(const GameSearchFilter()), isEmpty);
   });
 
+  group('mapSearchHit', () {
+    test('reads the Accessory a DataGateway may still send as an unknown '
+        'content type (#1144)', () {
+      final hit = mapSearchHit({
+        'externalId': 'bgg-1',
+        'title': 'Metal Coins',
+        'contentType': 'CONTENT_TYPE_ACCESSORY',
+      });
+
+      expect(hit.contentType, ContentType.unknown);
+    });
+  });
+
   group('searchSourceFields', () {
     test('sends nothing for no choice', () {
       expect(searchSourceFields(const GameSearchSources()), isEmpty);

@@ -24,7 +24,6 @@ void main() {
           'gameFiltersContentTypeExpansion',
           'gameFiltersContentTypeStandaloneExpansion',
           'gameFiltersContentTypeExpandedEdition',
-          'gameFiltersContentTypeAccessory',
           'gameFiltersContentTypeBundle',
           'gameFiltersContentTypeDlc',
           'gameFiltersContentTypeMod',
