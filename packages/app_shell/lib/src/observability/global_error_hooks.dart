@@ -75,12 +75,19 @@ typedef RecordUncaughtError = void Function(UncaughtErrorRecord record);
 ///    console presenter.
 /// 2. The static-message [logger] call (PII-free by construction — only
 ///    the error's runtime type enters crumb context) is guarded.
-/// 3. One [UncaughtErrorRecord] is built and handed to [recordError] (the
+/// 3. What the framework was doing ([FlutterErrorDetails.context]) is rendered
+///    in its own guard, since it runs code from wherever the error was
+///    reported. One that throws is left out, and the error is still captured.
+/// 4. One [UncaughtErrorRecord] is built and handed to [recordError] (the
 ///    last-error slot) and [reporter], each in its own guard so a throwing
 ///    `recordError` (e.g. a public caller invoking this before
 ///    [ShellObservability.initialize]) cannot prevent the [reporter] — the
 ///    component that actually uploads crashes — from being notified, and
 ///    vice versa.
+///
+/// [FlutterErrorDetails.informationCollector] is deliberately not read. The
+/// "relevant error-causing widget" it is known for is collected in debug
+/// builds only, so in the builds people run it holds close to nothing (#340).
 ///
 /// Every guard routes its own failure to [logger] at warn, so a
 /// crash-inside-crash never propagates (which, on the framework path,
@@ -121,7 +128,9 @@ void installGlobalErrorHooks({
     String message,
     Object error,
     StackTrace stackTrace, {
+    required UncaughtErrorSource source,
     String? library,
+    DiagnosticsNode? context,
   }) {
     // Present first and always — it is the framework's console presenter,
     // guarded only so a broken presenter can't skip capture below.
@@ -157,7 +166,21 @@ void installGlobalErrorHooks({
         );
       });
 
-      final record = UncaughtErrorRecord.capture(error, stackTrace);
+      String? frameworkContext;
+      guarded(
+        'Uncaught-error context rendering failed',
+        // Not toString(): in a release build that is "Instance of ..." for
+        // every node but an error message's own parts.
+        () => frameworkContext = context?.toDescription(),
+      );
+
+      final record = UncaughtErrorRecord.capture(
+        error,
+        stackTrace,
+        source: source,
+        library: library,
+        frameworkContext: frameworkContext,
+      );
       // Independent guards: a throwing recordError (e.g. invoked before
       // ShellObservability.initialize) must not prevent the reporter — the
       // component that uploads crashes — from being notified, and vice
@@ -181,13 +204,21 @@ void installGlobalErrorHooks({
       // when it happens the hook's own stack is a poorer localisation than
       // the (absent) failure site, but better than an empty trace.
       details.stack ?? StackTrace.current,
+      source: UncaughtErrorSource.framework,
       library: details.library,
+      context: details.context,
     );
   };
 
   PlatformDispatcher.instance.onError = (error, stackTrace) {
     // No presenter on the platform path; pass a no-op.
-    capture(() {}, 'Uncaught platform error', error, stackTrace);
+    capture(
+      () {},
+      'Uncaught platform error',
+      error,
+      stackTrace,
+      source: UncaughtErrorSource.platform,
+    );
     return true;
   };
 }

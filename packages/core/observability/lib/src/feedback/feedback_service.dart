@@ -1,4 +1,5 @@
 import 'package:observability/src/feedback/feedback_category.dart';
+import 'package:observability/src/feedback/feedback_context.dart';
 import 'package:observability/src/feedback/feedback_report.dart';
 import 'package:observability/src/feedback/feedback_severity.dart';
 
@@ -31,6 +32,10 @@ abstract class FeedbackService {
   ///   relevant crumbs long since evicted — trimmed oldest-first to
   ///   `FeedbackConstants.maxBreadcrumbsBytes`.
   ///
+  /// [context] says which side the report is about. A captured error is about
+  /// the client. A report the user writes may be about the server, so it
+  /// keeps the default, [FeedbackContext.unknown].
+  ///
   /// [severity] must be supplied when [category] is crash or bug
   /// (constructor assert on the model).
   ///
@@ -45,6 +50,7 @@ abstract class FeedbackService {
   /// answers by keeping the first (`FeedbackSink.persist`).
   FeedbackReport buildReport({
     required FeedbackCategory category,
+    FeedbackContext context = FeedbackContext.unknown,
     FeedbackSeverity? severity,
     String? title,
     String? errorMessage,

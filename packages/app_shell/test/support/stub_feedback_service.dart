@@ -14,6 +14,7 @@ class StubFeedbackService implements FeedbackService {
   @override
   FeedbackReport buildReport({
     required FeedbackCategory category,
+    FeedbackContext context = FeedbackContext.unknown,
     FeedbackSeverity? severity,
     String? title,
     String? errorMessage,
@@ -21,6 +22,7 @@ class StubFeedbackService implements FeedbackService {
     String? userComment,
   }) => FeedbackReport(
     category: category,
+    context: context,
     severity: severity ?? FeedbackSeverity.critical,
     message: errorMessage ?? 'crash',
     stackTrace: stackTrace,

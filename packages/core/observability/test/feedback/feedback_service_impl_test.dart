@@ -77,6 +77,25 @@ void main() {
       expect(report.deviceInfo, {'operatingSystem': 'android'});
     });
 
+    test('says which side the report is about, or that it is unknown '
+        '(#340)', () {
+      final service = buildService();
+
+      final crash = service.buildReport(
+        category: FeedbackCategory.crash,
+        context: FeedbackContext.client,
+        severity: FeedbackSeverity.critical,
+        errorMessage: 'It broke',
+      );
+      final written = service.buildReport(
+        category: FeedbackCategory.featureRequest,
+        userComment: 'Please add dark mode',
+      );
+
+      expect(crash.context, FeedbackContext.client);
+      expect(written.context, FeedbackContext.unknown);
+    });
+
     test('composes message from errorMessage and userComment', () {
       final service = buildService();
 

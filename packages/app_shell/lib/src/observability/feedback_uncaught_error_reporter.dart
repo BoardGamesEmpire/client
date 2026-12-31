@@ -1,3 +1,4 @@
+import 'package:app_shell/src/observability/cut_text.dart';
 import 'package:app_shell/src/observability/global_error_hooks.dart';
 import 'package:app_shell/src/observability/uncaught_error_record.dart';
 import 'package:flutter/foundation.dart';
@@ -43,14 +44,34 @@ final class FeedbackUncaughtErrorReporter implements UncaughtErrorReporter {
     try {
       _pending.value = _service.buildReport(
         category: FeedbackCategory.crash,
+        context: FeedbackContext.client,
         severity: FeedbackSeverity.critical,
         title: record.errorType,
-        errorMessage: record.message,
+        errorMessage: _messageFor(record),
         stackTrace: record.stackTrace.toString(),
       );
     } on Object {
       // Total — see class doc.
     }
+  }
+
+  /// The error's text, then a paragraph saying what the framework was doing
+  /// (#340).
+  ///
+  /// The error's text is cut to leave that paragraph its room, so the message
+  /// is always within [FeedbackConstants.maxMessageLength]. A longer one makes
+  /// the report unsendable. The record caps both parts of the paragraph, so
+  /// it takes about 1,000 characters at most.
+  static String _messageFor(UncaughtErrorRecord record) {
+    final doing = switch ((record.frameworkContext, record.library)) {
+      (final context?, final library?) => 'Thrown $context ($library)',
+      (final context?, null) => 'Thrown $context',
+      (null, final library?) => 'Caught by the framework ($library)',
+      (null, null) => null,
+    };
+    final paragraph = doing == null ? '' : '\n\n$doing';
+    final room = FeedbackConstants.maxMessageLength - paragraph.length;
+    return '${cutText(record.message, room)}$paragraph';
   }
 
   /// Empties the draft slot (submitted, or declined), notifying the

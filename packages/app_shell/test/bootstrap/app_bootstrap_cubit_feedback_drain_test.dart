@@ -98,6 +98,7 @@ class _RecordingFeedbackService implements FeedbackService {
   @override
   FeedbackReport buildReport({
     required FeedbackCategory category,
+    FeedbackContext context = FeedbackContext.unknown,
     FeedbackSeverity? severity,
     String? title,
     String? errorMessage,
