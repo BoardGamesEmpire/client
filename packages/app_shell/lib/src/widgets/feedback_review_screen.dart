@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:app_shell/l10n/shell_localizations.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:intl/intl.dart';
 import 'package:observability/observability.dart';
 import 'package:ui/ui.dart';
 import 'package:ui_tokens/ui_tokens.dart';
@@ -503,22 +504,48 @@ class _FeedbackReviewScreenState extends State<FeedbackReviewScreen> {
         ],
       );
 
-  Widget _breadcrumbsSection(
-    ShellLocalizations i18n,
-    List<Breadcrumb> crumbs,
-  ) => ExpansionTile(
-    key: FeedbackReviewScreen.breadcrumbsSectionKey,
-    title: Text(i18n.feedbackReviewBreadcrumbs),
-    children: [
-      for (final crumb in crumbs)
-        ListTile(
-          dense: true,
-          leading: Text(crumb.level.toWire()),
-          title: Text(crumb.message),
-          subtitle: Text(crumb.loggerName),
-        ),
-    ],
-  );
+  /// Every part of each crumb, since all of it is sent (#1517). A value is
+  /// never cut short: what it hides would be sent unseen.
+  Widget _breadcrumbsSection(ShellLocalizations i18n, List<Breadcrumb> crumbs) {
+    // The locale on screen, not the report's own: that one can be redacted.
+    final locale = Intl.verifiedLocale(
+      Localizations.localeOf(context).toLanguageTag(),
+      DateFormat.localeExists,
+      onFailure: (_) => 'en',
+    );
+    // To the second, in the device's zone. It is sent in UTC.
+    final time = DateFormat.yMMMd(locale).add_jms();
+    return ExpansionTile(
+      key: FeedbackReviewScreen.breadcrumbsSectionKey,
+      title: Text(i18n.feedbackReviewBreadcrumbs),
+      children: [
+        for (final crumb in crumbs)
+          ListTile(
+            dense: true,
+            leading: Text(crumb.level.toWire()),
+            title: Text(crumb.message),
+            subtitle: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '${time.format(crumb.timestamp.toLocal())}'
+                  ' · ${crumb.loggerName}',
+                ),
+                for (final MapEntry(:key, :value)
+                    in (crumb.sanitizedContext ?? const {}).entries)
+                  Text('$key: ${_contextText(value)}'),
+              ],
+            ),
+          ),
+      ],
+    );
+  }
+
+  /// A crumb's context value as text: a string as it is, and anything else as
+  /// JSON. What JSON can't hold becomes its own text, as in [_copy].
+  static String _contextText(Object? value) => value is String
+      ? value
+      : jsonEncode(value, toEncodable: (value) => value.toString());
 
   /// Puts the reviewed report on the clipboard (#322).
   ///
