@@ -56,6 +56,7 @@ abstract final class ShellObservability {
   }
 
   /// Single-slot, RAM-only record of the last uncaught error (issue #34).
+  /// One the framework marks silent isn't recorded (#624).
   ///
   /// Stack traces stay **out** of the [BreadcrumbBuffer] by design (the
   /// backend DTO has a dedicated `stackTrace` field, traces aren't

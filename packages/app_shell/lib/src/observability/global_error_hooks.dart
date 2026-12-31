@@ -9,11 +9,11 @@ import 'package:observability/observability.dart';
 /// default is [NoopUncaughtErrorReporter]: capture (logging, breadcrumbs,
 /// the last-error slot) happens regardless; *reporting* is opt-in.
 abstract interface class UncaughtErrorReporter {
-  /// Called once per uncaught error with the same record instance that
-  /// filled the last-error slot. Implementations must not assume they run
-  /// on any particular zone or that UI exists yet; errors thrown here are
-  /// swallowed by the hooks (a crash inside crash reporting must never
-  /// take the app down).
+  /// Called once per uncaught error the framework doesn't mark silent, with
+  /// the same record instance that filled the last-error slot.
+  /// Implementations must not assume they run on any particular zone or that
+  /// UI exists yet; errors thrown here are swallowed by the hooks (a crash
+  /// inside crash reporting must never take the app down).
   void report(UncaughtErrorRecord record);
 }
 
@@ -74,7 +74,10 @@ typedef RecordUncaughtError = void Function(UncaughtErrorRecord record);
 ///    because swallowing its output is not its job — it is the framework's
 ///    console presenter.
 /// 2. The static-message [logger] call (PII-free by construction — only
-///    the error's runtime type enters crumb context) is guarded.
+///    the error's runtime type and library enter crumb context) is guarded.
+///    An error the framework marks [FlutterErrorDetails.silent] is noise by
+///    its own account, so it is logged at warn rather than error, and nothing
+///    after this step runs for it (#624).
 /// 3. What the framework was doing ([FlutterErrorDetails.context]) is rendered
 ///    in its own guard, since it runs code from wherever the error was
 ///    reported. One that throws is left out, and the error is still captured.
@@ -131,6 +134,7 @@ void installGlobalErrorHooks({
     required UncaughtErrorSource source,
     String? library,
     DiagnosticsNode? context,
+    bool silent = false,
   }) {
     // Present first and always — it is the framework's console presenter,
     // guarded only so a broken presenter can't skip capture below.
@@ -155,7 +159,7 @@ void installGlobalErrorHooks({
       // could throw. errorType is recomputed in UncaughtErrorRecord.capture;
       // the duplication is deliberate for exactly this ordering.
       guarded('Uncaught-error logging failed', () {
-        log.error(
+        (silent ? log.warn : log.error)(
           message,
           error: error,
           stackTrace: stackTrace,
@@ -165,6 +169,7 @@ void installGlobalErrorHooks({
           },
         );
       });
+      if (silent) return;
 
       String? frameworkContext;
       guarded(
@@ -184,8 +189,8 @@ void installGlobalErrorHooks({
       // Independent guards: a throwing recordError (e.g. invoked before
       // ShellObservability.initialize) must not prevent the reporter — the
       // component that uploads crashes — from being notified, and vice
-      // versa. UncaughtErrorReporter.report's "called once per uncaught
-      // error" contract depends on this.
+      // versa. UncaughtErrorReporter.report's "called once" contract depends
+      // on this.
       guarded('Uncaught-error slot update failed', () => recordError(record));
       guarded('Uncaught-error report failed', () => reporter.report(record));
     } finally {
@@ -198,7 +203,7 @@ void installGlobalErrorHooks({
       () => (presentError ?? FlutterError.presentError)(
         _withoutBoundValues(details),
       ),
-      'Uncaught framework error',
+      details.silent ? 'Silent framework error' : 'Uncaught framework error',
       details.exception,
       // Best-effort fallback: a framework error without a stack is rare;
       // when it happens the hook's own stack is a poorer localisation than
@@ -207,6 +212,7 @@ void installGlobalErrorHooks({
       source: UncaughtErrorSource.framework,
       library: details.library,
       context: details.context,
+      silent: details.silent,
     );
   };
 

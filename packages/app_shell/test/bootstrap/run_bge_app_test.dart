@@ -457,7 +457,8 @@ void main() {
       expect(handled, isTrue);
       final draft = reporter.pendingCrashReport.value;
       expect(draft, isNotNull);
-      expect(draft!.category, FeedbackCategory.crash);
+      expect(draft!.category, FeedbackCategory.bug);
+      expect(draft.severity, FeedbackSeverity.high);
       expect(draft.message, contains('uncaught async boom'));
       expect(draft.stackTrace, contains('#0 somewhere (file.dart:1)'));
       expect(

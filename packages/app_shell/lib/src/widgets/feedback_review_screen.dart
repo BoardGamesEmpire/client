@@ -129,7 +129,7 @@ class _FeedbackReviewScreenState extends State<FeedbackReviewScreen> {
   ///
   /// Do NOT re-seed this from `widget.preview` in `didUpdateWidget`: that
   /// would wipe the user's in-progress redactions on any parent rebuild
-  /// that hands down a new preview instance. Newest-crash-wins is a host
+  /// that hands down a new preview instance. Which draft is shown is a host
   /// concern (see `BgeApp`'s review slot), not this widget's.
   late FeedbackReportPreview _preview = widget.preview;
   _ReviewPhase _phase = _ReviewPhase.reviewing;

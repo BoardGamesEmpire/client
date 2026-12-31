@@ -201,14 +201,16 @@ const List<LocalizationsDelegate<dynamic>> bgeFeatureLocalizationsDelegates = [
 /// reporter's device-global service; discard/close clear the crash-draft
 /// RAM slots.
 ///
-/// Newest crash wins, even mid-review (#105): the review slot remembers
-/// the draft **instance** it was opened for; when the pending draft
-/// changes identity while the review surface is open, the slot is cleared
-/// and the flow bounces back to the compact prompt — which reads the live
-/// draft each build, so the newer crash is what the user sees. (Comparing
-/// `clientRequestId` would be equivalent today; `identical()` was chosen as
-/// the smaller primitive. Revisit with `clientRequestId` if the reporter
-/// ever starts rebuilding equal drafts as new instances.)
+/// A newer error that is at least as severe as the pending draft replaces
+/// it, even mid-review (#105, #624); a less severe one changes nothing here.
+/// The review slot remembers the draft **instance** it was opened for; when
+/// the pending draft changes identity while the review surface is open, the
+/// slot is cleared and the flow bounces back to the compact prompt — which
+/// reads the live draft each build, so the newer error is what the user
+/// sees. (Comparing `clientRequestId` would be equivalent today;
+/// `identical()` was chosen as the smaller primitive. Revisit with
+/// `clientRequestId` if the reporter ever starts rebuilding equal drafts as
+/// new instances.)
 ///
 /// System back (#106): while the crash flow is up, a
 /// [RouterBackInterceptor] takes priority on the router's own
@@ -395,10 +397,10 @@ class _BgeAppState extends State<BgeApp> {
 
   /// The draft **instance** the open review surface was seeded from
   /// (#105). When [FeedbackUncaughtErrorReporter.pendingCrashReport] holds
-  /// a different instance while [_reviewPreview] is set — a second crash
-  /// overwrote the slot mid-review — the review is closed, bouncing back
-  /// to the compact prompt, which reads the live draft each build
-  /// (graceful newest-wins). Null whenever the review surface is closed.
+  /// a different instance while [_reviewPreview] is set — a second error,
+  /// at least as severe, overwrote the slot mid-review — the review is
+  /// closed, bouncing back to the compact prompt, which reads the live draft
+  /// each build. Null whenever the review surface is closed.
   FeedbackReport? _reviewOpenedFor;
 
   /// Whether a first intercepted system back has "armed" prompt dismissal
@@ -698,7 +700,7 @@ class _BgeAppState extends State<BgeApp> {
   /// window belongs to the draft it was armed on); an emptied draft closes
   /// the review surface (#76); a draft that changed **identity** while the
   /// review surface is open closes it too, bouncing back to the compact
-  /// prompt showing the newer crash (#105 newest-wins).
+  /// prompt showing the newer error (#105).
   void _handlePendingCrashChanged() {
     _disarmPromptDismiss();
     final draft = widget.feedbackReporter?.pendingCrashReport.value;

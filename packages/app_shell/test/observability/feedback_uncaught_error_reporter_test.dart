@@ -6,23 +6,43 @@ import 'package:observability/observability.dart';
 
 /// Semantics pinned:
 ///
-/// - **Draft at capture, not at approval.** `report()` builds the crash
+/// - **Draft at capture, not at approval.** `report()` builds the
 ///   `FeedbackReport` immediately via `FeedbackService.buildReport`, so
 ///   the breadcrumb snapshot reflects the moments *before* the crash —
 ///   waiting for the user's approval (minutes later) would snapshot
 ///   post-crash noise instead. The user's comment is woven in at
 ///   approval time (`withUserComment`), which never re-snapshots.
-/// - **Single slot, newest wins** — mirroring
-///   `ShellObservability.lastUncaughtError`.
+/// - **Filed by where it was caught** (#624): one test per row of the
+///   reporter's table.
+/// - **Single slot. A newer error replaces the draft only when it is at
+///   least as severe** (#624), so between equals the newest wins.
 /// - **Never auto-submits.** Privacy contract: submission happens only
 ///   through the prompt, on explicit approval.
 /// - **Total.** The hooks guard reporter throws, but a throwing
 ///   reporter still burns a warn per crash — buildReport failures are
 ///   swallowed here.
 void main() {
-  UncaughtErrorRecord record(String message) => UncaughtErrorRecord.capture(
+  UncaughtErrorRecord record(
+    String message, {
+    UncaughtErrorSource source = UncaughtErrorSource.platform,
+    String? library,
+  }) => UncaughtErrorRecord.capture(
     StateError(message),
     StackTrace.fromString('#0 main (file.dart:1)'),
+    source: source,
+    library: library,
+  );
+
+  UncaughtErrorRecord critical(String message) => record(
+    message,
+    source: UncaughtErrorSource.framework,
+    library: 'widgets library',
+  );
+
+  UncaughtErrorRecord medium(String message) => record(
+    message,
+    source: UncaughtErrorSource.framework,
+    library: 'scheduler library',
   );
 
   group('FeedbackUncaughtErrorReporter', () {
@@ -33,15 +53,13 @@ void main() {
       );
     });
 
-    test('builds a crash draft from the record at capture time and '
-        'publishes it', () {
+    test('builds a draft from the record at capture time and publishes '
+        'it', () {
       final service = _FakeFeedbackService();
       final reporter = FeedbackUncaughtErrorReporter(service: service)
         ..report(record('bad state'));
 
       final call = service.buildCalls.single;
-      expect(call.category, FeedbackCategory.crash);
-      expect(call.severity, FeedbackSeverity.critical);
       expect(call.errorMessage, contains('bad state'));
       expect(call.stackTrace, contains('#0 main (file.dart:1)'));
       expect(call.title, contains('StateError'));
@@ -155,17 +173,97 @@ void main() {
       expect(service.builtReports.single.context, FeedbackContext.client);
     });
 
-    test('is single-slot — a newer crash replaces the pending draft', () {
-      final service = _FakeFeedbackService();
-      final reporter = FeedbackUncaughtErrorReporter(service: service)
-        ..report(record('first'))
-        ..report(record('second'));
+    group('files an error by where it was caught (#624)', () {
+      const framework = UncaughtErrorSource.framework;
+      const platform = UncaughtErrorSource.platform;
+      const crash = FeedbackCategory.crash;
+      const bug = FeedbackCategory.bug;
 
-      expect(service.buildCalls, hasLength(2));
-      expect(
-        reporter.pendingCrashReport.value,
-        same(service.builtReports.last),
-      );
+      for (final (source, library, category, severity) in [
+        (framework, 'widgets library', crash, FeedbackSeverity.critical),
+        (framework, 'rendering library', crash, FeedbackSeverity.critical),
+        (platform, null, bug, FeedbackSeverity.high),
+        (framework, 'scheduler library', bug, FeedbackSeverity.medium),
+        (framework, null, bug, FeedbackSeverity.medium),
+      ]) {
+        test('${source.name}, ${library ?? 'no library'}: '
+            '${severity.name} ${category.name}', () {
+          final service = _FakeFeedbackService();
+          FeedbackUncaughtErrorReporter(service: service)
+              .report(record('boom', source: source, library: library));
+
+          final call = service.buildCalls.single;
+          expect(call.category, category);
+          expect(call.severity, severity);
+        });
+      }
+    });
+
+    group('one draft waits at a time (#624)', () {
+      late _FakeFeedbackService service;
+      late FeedbackUncaughtErrorReporter reporter;
+      late int notified;
+
+      setUp(() {
+        service = _FakeFeedbackService();
+        reporter = FeedbackUncaughtErrorReporter(service: service);
+        notified = 0;
+        reporter.pendingCrashReport.addListener(() => notified++);
+      });
+
+      test('between equals the newest wins', () {
+        reporter
+          ..report(critical('first'))
+          ..report(critical('second'));
+
+        expect(service.buildCalls, hasLength(2));
+        expect(
+          reporter.pendingCrashReport.value,
+          same(service.builtReports.last),
+        );
+      });
+
+      test('a less severe error leaves the draft alone, however often it '
+          'repeats, and builds no report', () {
+        reporter
+          ..report(critical('first'))
+          ..report(medium('again'))
+          ..report(medium('again'))
+          ..report(medium('again'));
+
+        expect(
+          reporter.pendingCrashReport.value,
+          same(service.builtReports.single),
+        );
+        expect(notified, 1);
+        // A report copies the breadcrumbs, which is too much to do on every
+        // frame for a draft nobody will see.
+        expect(service.buildCalls, hasLength(1));
+      });
+
+      test('a more severe error replaces the draft', () {
+        reporter
+          ..report(medium('first'))
+          ..report(critical('second'));
+
+        expect(
+          reporter.pendingCrashReport.value?.message,
+          contains('second'),
+        );
+        expect(notified, 2);
+      });
+
+      test('once the draft is gone, a less severe error is drafted', () {
+        reporter
+          ..report(critical('first'))
+          ..clearPendingCrashReport()
+          ..report(medium('second'));
+
+        expect(
+          reporter.pendingCrashReport.value?.message,
+          contains('second'),
+        );
+      });
     });
 
     test('never auto-submits — privacy contract', () {

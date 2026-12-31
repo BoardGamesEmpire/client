@@ -3,6 +3,7 @@ import 'dart:ui';
 import 'package:app_shell/app_shell.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:logging/logging.dart';
 import 'package:observability/observability.dart';
 
 /// Design decisions pinned here (see #34 for rationale):
@@ -243,6 +244,46 @@ void main() {
           (c) => c.level == BgeLogLevel.warn,
         ),
         hasLength(1),
+      );
+    });
+  });
+
+  group('installGlobalErrorHooks — silent errors (#624)', () {
+    test('an error the framework marks silent is presented and logged at '
+        'warn, and goes no further, whatever its library', () {
+      final logged = <LogRecord>[];
+      final previousLevel = Logger.root.level;
+      Logger.root.level = Level.ALL;
+      addTearDown(() => Logger.root.level = previousLevel);
+      final subscription = Logger.root.onRecord.listen(logged.add);
+      addTearDown(subscription.cancel);
+      var presented = 0;
+      var recorded = 0;
+      final reporter = _CountingReporter();
+      installGlobalErrorHooks(
+        presentError: (_) => presented++,
+        reporter: reporter,
+        recordError: (_) => recorded++,
+      );
+
+      FlutterError.onError!(
+        FlutterErrorDetails(
+          exception: StateError('noise'),
+          stack: StackTrace.current,
+          library: 'widgets library',
+          silent: true,
+        ),
+      );
+
+      expect(presented, 1);
+      expect(reporter.calls, 0);
+      expect(recorded, 0);
+      final record = logged.single;
+      expect(record.loggerName, 'bge.shell.uncaught');
+      expect(record.level, BgeLogLevel.warn.level);
+      expect(
+        (record.object! as ContextLogMessage).context,
+        {'errorType': 'StateError', 'library': 'widgets library'},
       );
     });
   });
