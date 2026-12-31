@@ -36,6 +36,11 @@ import 'package:observability/observability.dart';
 /// drop is announced, by [release] where nothing is added, and as the bloc
 /// closes, so nothing waits on it for good.
 ///
+/// A write carries the screen's re-check along (`stillOffered`), asked again
+/// once the session is confirmed, since a sync can change the event meanwhile
+/// (#1502). A no sends nothing, ends the write as dropped, as
+/// [LineupWriteDropped] does, and reads nothing.
+///
 /// ## The session
 ///
 /// On web every tab shares one session cookie, and a sign-in in another tab
@@ -148,6 +153,10 @@ class EventLineupBloc extends Bloc<EventLineupEvent, EventLineupState> {
     const failed = (result: LineupAddResult.failed, sent: true);
     if (!await _reads.confirmed('Lineup add not sent')) return notSent;
     if (_reads.closing) return notSent;
+    if (!(event.stillOffered?.call() ?? true)) {
+      _logger.info('Lineup add not sent: the event changed meanwhile');
+      return (result: LineupAddResult.dropped, sent: false);
+    }
 
     try {
       await _remote.directAddGame(
@@ -215,6 +224,10 @@ class EventLineupBloc extends Bloc<EventLineupEvent, EventLineupState> {
     const failed = (result: LineupRemoveResult.failed, sent: true);
     if (!await _reads.confirmed('Lineup removal not sent')) return notSent;
     if (_reads.closing) return notSent;
+    if (!(event.stillOffered?.call() ?? true)) {
+      _logger.info('Lineup removal not sent: the event changed meanwhile');
+      return (result: LineupRemoveResult.dropped, sent: false);
+    }
 
     try {
       await _remote.removeLineupGame(event.eventId, event.game.id);

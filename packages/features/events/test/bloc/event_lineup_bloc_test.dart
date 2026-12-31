@@ -759,6 +759,53 @@ void main() {
       await closed;
     });
 
+    test('an add no longer offered once the session is confirmed is '
+        'dropped (#1502)', () async {
+      final remote = writing();
+      final bloc = build(remote, confirmSession: () async => true);
+      addTearDown(bloc.close);
+
+      bloc.add(LineupGameAdded('e-1', pool(2), stillOffered: () => false));
+      await pumpEventQueue();
+
+      expect(remote.directAdds, isEmpty);
+      expect(remote.lineupRequests, isEmpty);
+      expect(bloc.state.busy, isFalse);
+      expect(
+        bloc.state.outcome,
+        const LineupAddOutcome(
+          LineupAddResult.dropped,
+          title: 'Game 2',
+          subtitle: 'Sub 2',
+        ),
+      );
+    });
+
+    test('a removal no longer offered once the session is confirmed is '
+        'dropped, its row kept (#1502)', () async {
+      final remote = writing();
+      final bloc = build(remote, confirmSession: () async => true);
+      addTearDown(bloc.close);
+      bloc.add(const EventLineupRequested('e-1'));
+      await pumpEventQueue();
+
+      bloc.add(LineupGameRemoved('e-1', _game(1), stillOffered: () => false));
+      await pumpEventQueue();
+
+      expect(remote.lineupRemovals, isEmpty);
+      expect(remote.lineupRequests, hasLength(1));
+      expect(
+        bloc.state,
+        seen(
+          two,
+          outcome: const LineupRemoveOutcome(
+            LineupRemoveResult.dropped,
+            title: 'Game 1',
+          ),
+        ),
+      );
+    });
+
     test('a dropped write says so and sends nothing', () async {
       final remote = writing();
       final bloc = build(remote);

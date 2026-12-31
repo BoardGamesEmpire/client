@@ -11,7 +11,8 @@ import 'package:observability/observability.dart';
 typedef _PoolRead = ({String eventId, List<String>? attendeeIds});
 
 /// How one batch of an offer run ended: the entries it sent that are on the
-/// list now, and, where the run stops there, refused or failed, with none.
+/// list now, and, where the run stops there, refused, failed or dropped, with
+/// none.
 typedef _BatchEnd = ({Set<String> offered, EventOfferResult? stopped});
 
 /// Reads the games pool on an event's Games tab, sends the viewer's offers
@@ -105,18 +106,22 @@ typedef _BatchEnd = ({Set<String> offered, EventOfferResult? stopped});
 ///   run: stops, failed.
 /// - The session said no, or threw (below): nothing is sent; the picks: not
 ///   offered; the run: stops, failed.
+/// - The event stopped taking the offer while the session was asked (below):
+///   nothing is sent; the picks: not offered; the run: stops, dropped.
 ///
 /// A run that stops sends no later batch, and the picks of those batches
 /// are not offered. The outcome counts both, [EventOfferOutcome.offered] and
 /// [EventOfferOutcome.notOffered], which add up to the picks: a pick counts
 /// as its entry went, and one with no entry as not offered. A stopped run
 /// keeps its refused or failed, whatever it offered before it stopped. One
-/// that wasn't stopped is done when every pick is offered, none when none
-/// is, and partly otherwise.
+/// dropped before its first batch ends as any dropped write does (below), and
+/// one dropped after it by what it had offered, as a run that wasn't stopped
+/// does: done when every pick is offered, none when none is, and partly
+/// otherwise.
 ///
 /// When the run ends, `sending` goes and the outcome comes in one state, and
 /// then the pool is read again, once, however it ended, unless the event is
-/// gone (see Reads).
+/// gone (see Reads), or the run was dropped with nothing sent.
 ///
 /// ## Taking back
 ///
@@ -131,6 +136,8 @@ typedef _BatchEnd = ({Set<String> offered, EventOfferResult? stopped});
 /// - A 403; refused.
 /// - Anything else, or the session said no or threw (below), when nothing is
 ///   sent, or after a 404; failed.
+/// - None: the event stopped taking it while the session was asked (below),
+///   and nothing is sent; dropped.
 ///
 /// The outcome carries the game's title and subtitle as the event carried
 /// them (#851), and the offered game's id, by which the screen finds the
@@ -138,8 +145,8 @@ typedef _BatchEnd = ({Set<String> offered, EventOfferResult? stopped});
 /// game from [EventGamesState.games], since the answer already says it is
 /// off the pool, and a read that was out as it ended leaves the game out of
 /// its answer, which can predate the take-back. Then the pool is read again,
-/// unless the take-back failed, when the pool is as it was, or the event is
-/// gone (see Reads).
+/// unless the take-back failed or was dropped, when the pool is as it was, or
+/// the event is gone (see Reads).
 ///
 /// ## A dropped write
 ///
@@ -149,6 +156,11 @@ typedef _BatchEnd = ({Set<String> offered, EventOfferResult? stopped});
 /// when a press sends nothing. It clears the last outcome first, as a write
 /// starting does, so a drop like the one before it is still a new outcome.
 /// It is ignored while a write is out, whose own outcome says what happened.
+///
+/// The same check travels with an offer and a take-back (`stillOffered`), and
+/// is asked again once the session says yes to each send, since a sync can
+/// change the event meanwhile (#1502). A no sends nothing, and ends the write
+/// as above.
 ///
 /// ## The session
 ///
@@ -275,7 +287,22 @@ class EventGamesBloc extends Bloc<EventGamesEvent, EventGamesState> {
       if (_closing) return;
       onList.addAll(sent.offered);
       stopped = sent.stopped;
+      if (stopped == EventOfferResult.dropped && start == 0) {
+        // Nothing went, so it ends as a run the screen dropped, and the pool
+        // is as it was.
+        emit(
+          state.copyWith(
+            sending: () => null,
+            outcome: () => const EventOfferOutcome(
+              result: EventOfferResult.dropped,
+            ),
+          ),
+        );
+        return;
+      }
     }
+    // Dropped after a batch went: what that offered is what there is to say.
+    if (stopped == EventOfferResult.dropped) stopped = null;
 
     final offered = event.picks
         .where((pick) => onList.contains(pick.collectionId))
@@ -313,6 +340,10 @@ class EventGamesBloc extends Bloc<EventGamesEvent, EventGamesState> {
     if (!await _confirmed('Offer not sent')) return failed;
     // A run that sees close stops sending.
     if (_closing) return failed;
+    if (!(event.stillOffered?.call() ?? true)) {
+      _logger.info('Offer not sent: the event changed meanwhile');
+      return (offered: const <String>{}, stopped: EventOfferResult.dropped);
+    }
 
     final List<GameOfferResult> results;
     try {
@@ -383,8 +414,12 @@ class EventGamesBloc extends Bloc<EventGamesEvent, EventGamesState> {
       ),
     );
 
-    // A failed take-back changed nothing the screen can know of.
-    if (result == EventTakeBackResult.failed) return;
+    // A failed take-back changed nothing the screen can know of, and a
+    // dropped one was never sent.
+    if (result == EventTakeBackResult.failed ||
+        result == EventTakeBackResult.dropped) {
+      return;
+    }
     await _readAfterWrite(emit);
   }
 
@@ -395,6 +430,10 @@ class EventGamesBloc extends Bloc<EventGamesEvent, EventGamesState> {
       return EventTakeBackResult.failed;
     }
     if (_closing) return EventTakeBackResult.failed;
+    if (!(event.stillOffered?.call() ?? true)) {
+      _logger.info('Take-back not sent: the event changed meanwhile');
+      return EventTakeBackResult.dropped;
+    }
 
     try {
       await _remote.takeBackGame(

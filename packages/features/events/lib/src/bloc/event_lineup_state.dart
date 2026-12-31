@@ -63,7 +63,8 @@ enum LineupAddResult {
   /// as this viewer's (#432).
   failed,
 
-  /// The screen's own re-check stopped the write, and nothing was sent.
+  /// The screen's own re-check stopped the write, before it was handed over
+  /// or once the session was confirmed (#1502), and nothing was sent.
   dropped,
 }
 
@@ -86,7 +87,8 @@ enum LineupRemoveResult {
   /// as this viewer's (#432).
   failed,
 
-  /// The screen's own re-check stopped the write, and nothing was sent.
+  /// The screen's own re-check stopped the write, before it was handed over
+  /// or once the session was confirmed (#1502), and nothing was sent.
   dropped,
 }
 

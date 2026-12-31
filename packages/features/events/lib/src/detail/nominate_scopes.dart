@@ -58,14 +58,22 @@ extension NominationScopeDate on NominationScope {
 /// still to come from a read (#1063). With no view each choice is checked
 /// under its own scope's mode ([scopeMode]): the whole event under the
 /// event's, a date under its own, and left out while that is unknown.
+///
+/// An unknown mode is taken as [unreadMode] where it is given: a write asked
+/// about again once the session is confirmed (#1502) gives the mode it was
+/// first checked under, since a read out then has said nothing against it.
 List<NominateScope>? openChoicesIn(
   EventDetailReady detail, {
   required GamesDateView? view,
   required List<NominateScope> scopes,
   required bool Function(GameAdditionMode mode) open,
+  GameAdditionMode? unreadMode,
 }) {
   // Not passed on unknown: the gates take a null mode as the event's.
-  bool offered(GameAdditionMode? mode) => mode != null && open(mode);
+  bool offered(GameAdditionMode? mode) => switch (mode ?? unreadMode) {
+    final known? => open(known),
+    null => false,
+  };
   if (view != null) return offered(viewMode(detail, view)) ? scopes : null;
   final choices = [
     for (final choice in scopes)

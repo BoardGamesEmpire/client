@@ -1043,7 +1043,9 @@ class _PoolHeader extends StatelessWidget {
   /// the event, the viewer's row and the roster as the detail shows them
   /// then, whose ids a reconcile can have moved (#499), but only if the
   /// viewer may still offer games: otherwise nothing is sent, and the
-  /// footer says the picks weren't offered, as Take back's drop does.
+  /// footer says the picks weren't offered, as Take back's drop does. The
+  /// same is asked again once the session is confirmed, before each batch, as
+  /// the page is then (#1502).
   Future<bool> _offer(BuildContext context, OpenOfferGames open) async {
     // Read before anything is awaited: the page covers the tab, and a
     // rebuild can take this context with the header.
@@ -1064,8 +1066,18 @@ class _PoolHeader extends StatelessWidget {
 
     final state = await readEnded(detail);
     if (state is! EventDetailReady || pool.isClosed) return false;
-    final viewer = state.detail.attendance;
-    if (offerGamesGate(state) != OfferGamesGate.open || viewer == null) {
+    // Whose row it offers for, by the page as it is when asked, or null where
+    // the viewer can't offer games.
+    String? offeredFor() {
+      final state = detail.state;
+      return state is EventDetailReady &&
+              offerGamesGate(state) == OfferGamesGate.open
+          ? state.detail.attendance?.id
+          : null;
+    }
+
+    final attendeeId = offeredFor();
+    if (attendeeId == null) {
       pool.add(const EventGamesWriteDropped(EventGamesWrite.offer));
       return false;
     }
@@ -1074,9 +1086,10 @@ class _PoolHeader extends StatelessWidget {
     pool.add(
       EventGamesOffered(
         state.detail.snapshot.event.id,
-        viewer.id,
+        attendeeId,
         picks,
         attendeeIds: poolReadIds(state.detail),
+        stillOffered: () => offeredFor() == attendeeId,
       ),
     );
     return true;

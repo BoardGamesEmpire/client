@@ -256,6 +256,10 @@ void main() {
     attendance: viewerGiven ? viewer ?? me : null,
   );
 
+  /// Set, the session check of what is sent then answers when the test says
+  /// (#1502).
+  Completer<bool>? heldCheck;
+
   setUpAll(() {
     registerFallbackValue(detailOf().snapshot);
     registerFallbackValue(EventAccessSource.read);
@@ -307,6 +311,7 @@ void main() {
       ),
     );
     heldRead = null;
+    heldCheck = null;
     openedGames.clear();
     openGameAnswer = (_, _) {};
   });
@@ -330,6 +335,7 @@ void main() {
       repository: repository,
       session: FakeSessionLease(),
       remote: remote,
+      confirmSession: () => heldCheck?.future ?? Future.value(true),
       households: household?.households,
       householdRole: householdRole ?? household?.roleIn,
       refreshHouseholds: household?.refresh,
@@ -455,6 +461,26 @@ void main() {
         EventDetailScreen.sectionTabKey(EventGamesSection.nominations),
       ),
     );
+    await animate(tester);
+  }
+
+  /// Presses with [press], which leaves its write waiting on the session
+  /// check, brings [synced] through the cache meanwhile, then says yes
+  /// (#1502).
+  Future<void> syncMidCheck(
+    WidgetTester tester, {
+    required Future<void> Function() press,
+    EventDetail? synced,
+    Future<void> Function()? meanwhile,
+  }) async {
+    final check = heldCheck = Completer<bool>();
+    await press();
+    await animate(tester);
+    heldCheck = null;
+    if (synced != null) cache.add(synced);
+    await meanwhile?.call();
+    await settle(tester);
+    check.complete(true);
     await animate(tester);
   }
 
@@ -2617,6 +2643,146 @@ void main() {
         expect(linesNode(tester).getSemanticsData().label, contains('Passed'));
         handle.dispose();
       });
+    });
+  });
+
+  group('changed while the session was checked (#1502)', () {
+    final host = me.copyWith(role: EventRole.host);
+    Finder said(String text) =>
+        find.descendant(of: outcome(), matching: find.text(text));
+
+    testWidgets('a vote is not sent for an event cancelled meanwhile', (
+      tester,
+    ) async {
+      nominationsAnswer = (_) => [_nomination('n-1')];
+      await showGames(tester);
+      final reads = remote.nominationReads.length;
+      await syncMidCheck(
+        tester,
+        press: () => press(
+          tester,
+          find.byKey(
+            EventDetailScreen.nominationVoteKey('n-1', VoteType.forGame),
+            skipOffstage: false,
+          ),
+        ),
+        synced: detailOf(status: EventStatus.cancelled),
+      );
+
+      expect(remote.votes, isEmpty);
+      expect(remote.nominationReads, hasLength(reads));
+      expect(
+        said(
+          "Your vote on Catan wasn't sent: something changed on this event "
+          'first.',
+        ),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('a note read from another device meanwhile is neither sent '
+        'nor said', (tester) async {
+      EventNomination catan(String? note) => _nomination(
+        'n-1',
+        votes: [_vote('att-me', VoteType.forGame, comment: note)],
+      );
+      nominationsAnswer = (_) => [catan(null)];
+      await showGames(tester);
+      final note = find.byKey(
+        EventDetailScreen.nominationNoteKey('n-1'),
+        skipOffstage: false,
+      );
+      if (note.evaluate().isEmpty) {
+        await tester.tap(head('n-1'));
+        await animate(tester);
+      }
+      await tester.ensureVisible(note);
+      await tester.pump();
+      await tester.tap(note);
+      await animate(tester);
+      await tester.enterText(
+        find.byKey(EventDetailScreen.nominationNoteFieldKey),
+        'With the big map',
+      );
+      await tester.pump();
+      await syncMidCheck(
+        tester,
+        press: () =>
+            tester.tap(find.byKey(EventDetailScreen.nominationNoteSaveKey)),
+        meanwhile: () async {
+          nominationsAnswer = (_) => [catan('With the big map')];
+          blocOf<EventNominationsBloc>(
+            tester,
+          ).add(const EventNominationsRequested('e-1'));
+          await settle(tester);
+        },
+      );
+
+      expect(remote.votes, isEmpty);
+      final state = blocOf<EventNominationsBloc>(tester).state;
+      expect(state.busy, isFalse);
+      expect(state.outcome, isNull);
+    });
+
+    testWidgets('a withdrawal is not sent for an event cancelled '
+        'meanwhile', (tester) async {
+      nominationsAnswer = (_) => [
+        _nomination('n-1', title: 'Azul', by: 'att-me'),
+      ];
+      await showGames(tester);
+      await tester.tap(head('n-1'));
+      await animate(tester);
+      await tester.tap(find.byKey(EventDetailScreen.quickLookWithdrawKey));
+      await animate(tester);
+      await syncMidCheck(
+        tester,
+        press: () => tester.tap(confirmWithdraw()),
+        synced: detailOf(status: EventStatus.cancelled),
+      );
+
+      expect(remote.withdrawals, isEmpty);
+      expect(
+        blocOf<EventNominationsBloc>(tester).state.outcome,
+        const WithdrawOutcome(WithdrawResult.dropped, title: 'Azul'),
+      );
+    });
+
+    testWidgets('a close of the vote is not sent on a tally read '
+        'meanwhile', (tester) async {
+      EventNomination catan(List<EventNominationVote> votes) =>
+          _nomination('n-1', votes: votes);
+      nominationsAnswer = (_) => [
+        catan([_vote('att-ada', VoteType.forGame)]),
+      ];
+      await showGames(tester, detail: detailOf(viewer: host));
+      await tester.tap(head('n-1'));
+      await animate(tester);
+      await tester.tap(find.byKey(EventDetailScreen.quickLookCloseVoteKey));
+      await animate(tester);
+      await syncMidCheck(
+        tester,
+        press: () =>
+            tester.tap(find.byKey(EventDetailScreen.hostDecisionConfirmKey)),
+        meanwhile: () async {
+          // A vote the dialog never showed.
+          nominationsAnswer = (_) => [
+            catan([
+              _vote('att-ada', VoteType.forGame),
+              _vote('att-bo', VoteType.against),
+            ]),
+          ];
+          blocOf<EventNominationsBloc>(
+            tester,
+          ).add(const EventNominationsRequested('e-1'));
+          await settle(tester);
+        },
+      );
+
+      expect(remote.resolutions, isEmpty);
+      expect(
+        blocOf<EventNominationsBloc>(tester).state.outcome,
+        const ResolveOutcome(ResolveResult.dropped, title: 'Catan'),
+      );
     });
   });
 

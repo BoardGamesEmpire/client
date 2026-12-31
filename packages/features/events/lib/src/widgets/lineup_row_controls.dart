@@ -76,20 +76,22 @@ List<NominateScope> lineupAddScopes(
 /// ([viewMode]): null where it refuses the add, or while it is unknown, its
 /// date's rules still to come from a read (#1063); otherwise the view's
 /// choice, none where its date was called off, which leaves the add offered
-/// but with nothing to add for. With no view, as on an event of one date,
-/// the whole event is checked against the event's mode and the date against
-/// its own, which is left out while unknown, until its rules are read
-/// (#1063), the check Nominate shares ([openChoicesIn]). One rule for the
-/// pool's rows, their quick looks, the Lineup sub-tab's Add a game and a
-/// press's re-check ([addToLineup]).
+/// but with nothing to add for. With no view, as on an event of one date, the
+/// whole event is checked against the event's mode and the date against its
+/// own, which is left out while unknown, until its rules are read (#1063), the
+/// check Nominate shares ([openChoicesIn], whose [unreadMode] this passes on).
+/// One rule for the pool's rows, their quick looks, the Lineup sub-tab's Add a
+/// game and a press's re-check ([addToLineup]).
 List<NominateScope>? lineupAddChoicesIn(
   EventDetailReady detail, {
   required GamesDateView? view,
+  GameAdditionMode? unreadMode,
 }) => openChoicesIn(
   detail,
   view: view,
   scopes: lineupAddScopes(detail.detail, view: view),
   open: (mode) => lineupAddGate(detail, mode: mode) == LineupAddGate.open,
+  unreadMode: unreadMode,
 );
 
 /// Why a direct add (#519) in [view], the date view in use (#1042), can't be
@@ -141,22 +143,25 @@ int? fillerMaxPlayTimeFor(EventSnapshot snapshot, String? occurrenceId) {
 /// dialog cancelled, or as below.
 ///
 /// It goes once any running detail read and any other lineup write have ended,
-/// one waiting press at a time ([_writable]), for the event as the detail shows
-/// it then, whose id a reconcile can have moved (#499). Nothing is sent if, by
-/// then, the viewer isn't offered the add for the choice made under its own
-/// scope's mode, as the read left it ([lineupAddChoicesIn], #1070), the game
-/// has left the pool, or the choice is no longer offered, as a date called off
-/// meanwhile isn't: the page already shows that, and the footer says the add
-/// was dropped, or a screen reader would hear nothing happen. So too where the
-/// view offers no choice as it is pressed. A date that has started still takes
-/// it (#519), and the dialog says up front that a game added to it can't then
-/// be taken out ([lineupStartedFor], #520). Where the choice made has started
-/// by the time the add would go, and the dialog didn't say so as it closed, as
-/// where the date started while it was open, it asks again first, with the same
-/// words: Don't add sends nothing, and the checks above are made again once it
-/// is answered. The view is the one it was pressed under, whatever is chosen
-/// meanwhile, and [clock] names the dates the dialog offers. Whoever brings it
-/// not going is the server's to refuse, which the outcome says.
+/// one waiting press at a time ([_writable]), for the event as the detail
+/// shows it then, whose id a reconcile can have moved (#499). Nothing is sent
+/// if, by then, the viewer isn't offered the add for the choice made under its
+/// own scope's mode, as the read left it ([lineupAddChoicesIn], #1070), the
+/// game has left the pool, or the choice is no longer offered, as a date
+/// called off meanwhile isn't: the page already shows that, and the footer
+/// says the add was dropped, or a screen reader would hear nothing happen. So
+/// too where the view offers no choice as it is pressed. A date that has
+/// started still takes it (#519), and the dialog says up front that a game
+/// added to it can't then be taken out ([lineupStartedFor], #520). Where the
+/// choice made has started by the time the add would go, and the dialog didn't
+/// say so as it closed, as where the date started while it was open, it asks
+/// again first, with the same words: Don't add sends nothing, and the checks
+/// above are made again once it is answered. Whether it is in the pool and
+/// offered is asked once more when the session is confirmed, as the page is
+/// then (#1502); whether it has started isn't, being a question for the user.
+/// The view is the one it was pressed under, whatever is chosen meanwhile, and
+/// [clock] names the dates the dialog offers. Whoever brings it not going is
+/// the server's to refuse, which the outcome says.
 Future<bool> addToLineup(
   BuildContext context,
   OfferedGame game, {
@@ -227,20 +232,31 @@ Future<bool> _addToLineup(
   final occurrenceId = chosen.occurrenceId;
   var told = warned[occurrenceId] ?? false;
 
+  // The choice's mode as last known, with no read out. One that starts while
+  // the session is checked can leave a date's unknown again (#1063), which is
+  // no change to it.
+  GameAdditionMode? mode;
+  // By the page as it is when asked: in the pool, and offered still for the
+  // choice made, under its own scope's mode.
+  bool stillOffered() {
+    final state = detail.state;
+    return state is EventDetailReady &&
+        pool.state.games.any((each) => each.id == game.id) &&
+        (lineupAddChoicesIn(
+              state,
+              view: view,
+              unreadMode: mode,
+            )?.any((each) => each.scope.occurrenceId == occurrenceId) ??
+            false);
+  }
+
   while (true) {
     // Holds the lineup's claim from here, so nothing is awaited until the
     // write or the drop that uses it, or its release.
     final state = await _writable(detail, lineup);
     if (state == null) return false;
-    final inPool = pool.state.games.any((each) => each.id == game.id);
-    // Offered still, for the choice made, under its own scope's mode.
-    final offered =
-        lineupAddChoicesIn(
-          state,
-          view: view,
-        )?.any((each) => each.scope.occurrenceId == occurrenceId) ??
-        false;
-    if (!inPool || !offered) {
+    mode = scopeMode(state, occurrenceId);
+    if (!stillOffered()) {
       dropped();
       return false;
     }
@@ -278,6 +294,7 @@ Future<bool> _addToLineup(
         maxPlayTime: chosen.role == ScheduledGameRole.filler
             ? chosen.maxPlayTime
             : null,
+        stillOffered: stillOffered,
       ),
     );
     return true;
@@ -505,9 +522,11 @@ class AddToLineupButtonState extends State<AddToLineupButton>
 ///
 /// Nothing is sent if, by then, the game has left the lineup, or the viewer
 /// isn't offered the removal any more ([lineupRemoveGate], by [clock]): the
-/// page already shows that, and the footer says the removal was dropped, or
-/// a screen reader would hear nothing happen. A lineup that has started is
-/// dropped too, which the page shows as Remove disabled with its reason.
+/// page already shows that, and the footer says the removal was dropped, or a
+/// screen reader would hear nothing happen. The same is asked again once the
+/// session is confirmed, as the page is then (#1502). A lineup that has
+/// started is dropped too, which the page shows as Remove disabled with its
+/// reason.
 Future<bool> removeFromLineup(
   BuildContext context,
   LineupGame game, {
@@ -535,11 +554,23 @@ Future<bool> removeFromLineup(
   // Holds the lineup's claim, which the drop or the removal below gives up.
   final state = await _writable(detail, lineup);
   if (state == null) return false;
-  final current = lineup.state.games
-      .where((each) => each.id == game.id)
-      .firstOrNull;
-  if (current == null ||
-      lineupRemoveGate(state, current, now: clock()) != LineupRemoveGate.open) {
+  // The game to take out, by the page as it is when asked, or null where it
+  // can't be.
+  LineupGame? removable() {
+    final state = detail.state;
+    final current = lineup.state.games
+        .where((each) => each.id == game.id)
+        .firstOrNull;
+    return state is EventDetailReady &&
+            current != null &&
+            lineupRemoveGate(state, current, now: clock()) ==
+                LineupRemoveGate.open
+        ? current
+        : null;
+  }
+
+  final current = removable();
+  if (current == null) {
     lineup.add(
       LineupWriteDropped(
         LineupWrite.remove,
@@ -549,7 +580,13 @@ Future<bool> removeFromLineup(
     );
     return false;
   }
-  lineup.add(LineupGameRemoved(state.detail.snapshot.event.id, current));
+  lineup.add(
+    LineupGameRemoved(
+      state.detail.snapshot.event.id,
+      current,
+      stillOffered: () => removable() != null,
+    ),
+  );
   return true;
 }
 

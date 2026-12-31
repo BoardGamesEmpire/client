@@ -7,6 +7,11 @@ import 'package:models/domain.dart';
 /// Each names the event by the id the screen shows, which a reconcile can
 /// move while it is open (#499), so the id travels with the request rather
 /// than with the bloc.
+///
+/// A write carries the screen's re-check along (`stillOffered`), which the
+/// bloc asks again once the session is confirmed, since a sync can change the
+/// event while it is (#1502). It is what the write does, not what it is, so
+/// it is left out of [props].
 sealed class EventLineupEvent extends Equatable {
   const EventLineupEvent();
 
@@ -49,6 +54,7 @@ final class LineupGameAdded extends EventLineupEvent {
     this.role = ScheduledGameRole.primary,
     this.notes,
     this.maxPlayTime,
+    this.stillOffered,
   });
 
   final String eventId;
@@ -57,6 +63,10 @@ final class LineupGameAdded extends EventLineupEvent {
   final ScheduledGameRole role;
   final String? notes;
   final int? maxPlayTime;
+
+  /// Whether the event still takes it, asked again once the session is
+  /// confirmed (#1502). Null asks nothing.
+  final bool Function()? stillOffered;
 
   @override
   List<Object?> get props => [
@@ -71,10 +81,14 @@ final class LineupGameAdded extends EventLineupEvent {
 
 /// A host takes [game] out of the lineup of the event [eventId] (#520).
 final class LineupGameRemoved extends EventLineupEvent {
-  const LineupGameRemoved(this.eventId, this.game);
+  const LineupGameRemoved(this.eventId, this.game, {this.stillOffered});
 
   final String eventId;
   final LineupGame game;
+
+  /// Whether the event still takes it, asked again once the session is
+  /// confirmed (#1502). Null asks nothing.
+  final bool Function()? stillOffered;
 
   @override
   List<Object?> get props => [eventId, game];

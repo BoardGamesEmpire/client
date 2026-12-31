@@ -178,6 +178,10 @@ void main() {
     );
   }
 
+  /// Set, the session check of what is sent then answers when the test says
+  /// (#1502).
+  Completer<bool>? heldCheck;
+
   setUpAll(() {
     registerFallbackValue(detailOf().snapshot);
     registerFallbackValue(EventAccessSource.read);
@@ -205,6 +209,7 @@ void main() {
     ).thenAnswer((_) async => true);
     detailFailure = null;
     heldRead = null;
+    heldCheck = null;
     removeHold = null;
     addHold = null;
     addFailure = null;
@@ -270,6 +275,7 @@ void main() {
           repository: repository,
           session: FakeSessionLease(),
           remote: remote,
+          confirmSession: () => heldCheck?.future ?? Future.value(true),
           date: date,
           onBack: (_) {},
           onOpenGame: (context, gameId) => openedGames.add(gameId),
@@ -315,6 +321,26 @@ void main() {
     final shown = detail ?? detailOf();
     await tester.pumpWidget(harness(shown, theme: theme));
     await arrangeGames(tester, shown);
+  }
+
+  /// Presses with [press], which leaves its write waiting on the session
+  /// check, brings [synced] through the cache meanwhile, then says yes
+  /// (#1502).
+  Future<void> syncMidCheck(
+    WidgetTester tester, {
+    required Future<void> Function() press,
+    EventDetail? synced,
+    Future<void> Function()? meanwhile,
+  }) async {
+    final check = heldCheck = Completer<bool>();
+    await press();
+    await animate(tester);
+    heldCheck = null;
+    if (synced != null) cache.add(synced);
+    await meanwhile?.call();
+    await settle(tester);
+    check.complete(true);
+    await animate(tester);
   }
 
   /// The screen's blocs. Their providers are inside the screen, so the
@@ -1604,6 +1630,76 @@ void main() {
       // the pool with it.
       expect(remote.detailRequests, hasLength(detailReads + 1));
       expect(remote.poolRequests.length, greaterThan(poolReads));
+    });
+
+    testWidgets('an add is not sent for a date called off while the session '
+        'was checked (#1502)', (tester) async {
+      pool = [azul];
+      await showLineup(tester, detail: detailOf(viewer: host));
+      await tester.tap(find.byKey(EventDetailScreen.lineupAddKey));
+      await animate(tester);
+      await tester.tap(find.byKey(EventDetailScreen.lineupPickKey('o-2')));
+      await animate(tester);
+      await tester.tap(
+        find.byKey(EventDetailScreen.addToLineupScopeKey('d-1')),
+      );
+      await animate(tester);
+      final confirm = find.byKey(EventDetailScreen.addToLineupConfirmKey);
+      await tester.ensureVisible(confirm);
+      await tester.pump();
+      await syncMidCheck(
+        tester,
+        press: () => tester.tap(confirm),
+        synced: detailOf(
+          viewer: host,
+          dates: [friday.copyWith(status: OccurrenceStatus.cancelled)],
+        ),
+      );
+
+      expect(remote.directAdds, isEmpty);
+      expect(blocOf<EventLineupBloc>(tester).claimed, isNull);
+      expect(
+        find.descendant(
+          of: outcome,
+          matching: find.text(
+            "Azul wasn't added: something changed on this event first.",
+          ),
+        ),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('a removal is not sent for an event cancelled while the '
+        'session was checked (#1502)', (tester) async {
+      lineupAnswer = (_) => [_lineupGame('l-1')];
+      await showLineup(tester, detail: detailOf(viewer: host));
+      final remove = find.byKey(
+        EventDetailScreen.lineupRemoveKey('l-1'),
+        skipOffstage: false,
+      );
+      await tester.ensureVisible(remove);
+      await tester.pump();
+      await tester.tap(remove);
+      await animate(tester);
+      final shown = detailOf(viewer: host);
+      await syncMidCheck(
+        tester,
+        press: () => tester.tap(
+          find.byKey(EventDetailScreen.lineupRemoveConfirmKey),
+        ),
+        synced: shown.copyWith(
+          snapshot: shown.snapshot.copyWith(
+            event: shown.snapshot.event.copyWith(status: EventStatus.cancelled),
+          ),
+        ),
+      );
+
+      expect(remote.lineupRemovals, isEmpty);
+      expect(
+        (blocOf<EventLineupBloc>(tester).state.outcome! as LineupRemoveOutcome)
+            .result,
+        LineupRemoveResult.dropped,
+      );
     });
 
     testWidgets('a removal refused as started reads the event again', (

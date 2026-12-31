@@ -268,6 +268,10 @@ void main() {
     );
   }
 
+  /// Set, the session check of what is sent then answers when the test says
+  /// (#1502).
+  Completer<bool>? heldCheck;
+
   setUpAll(() {
     registerFallbackValue(detailOf().snapshot);
     registerFallbackValue(EventAccessSource.read);
@@ -333,6 +337,7 @@ void main() {
     lineupRemoveAnswer = (_) =>
         throw UnimplementedError('no lineup removal answer');
     heldRead = null;
+    heldCheck = null;
     openedGames.clear();
     openGameAnswer = (_, _) {};
   });
@@ -355,8 +360,10 @@ void main() {
   /// The session check's answers, in order, once a test guards the
   /// screen with one; yes once they run out.
   final sessionAnswers = <bool>[];
+
   Future<bool> confirmSession() async =>
-      sessionAnswers.isEmpty || sessionAnswers.removeAt(0);
+      await heldCheck?.future ??
+      (sessionAnswers.isEmpty || sessionAnswers.removeAt(0));
 
   Widget harness({
     required EventDetail detail,
@@ -498,6 +505,26 @@ void main() {
     await tester.tap(tab(EventDetailTab.games));
     await animate(tester);
     await chooseSection(tester, EventGamesSection.pool);
+  }
+
+  /// Presses with [press], which leaves its write waiting on the session
+  /// check, brings [synced] through the cache meanwhile, then says yes
+  /// (#1502).
+  Future<void> syncMidCheck(
+    WidgetTester tester, {
+    required Future<void> Function() press,
+    EventDetail? synced,
+    Future<void> Function()? meanwhile,
+  }) async {
+    final check = heldCheck = Completer<bool>();
+    await press();
+    await animate(tester);
+    heldCheck = null;
+    if (synced != null) cache.add(synced);
+    await meanwhile?.call();
+    await settle(tester);
+    check.complete(true);
+    await animate(tester);
   }
 
   /// Shows [detail] and opens the Games tab on Pool, with the pool's read
@@ -7394,6 +7421,150 @@ void main() {
     });
   });
 
+  group('changed while the session was checked (#1502)', () {
+    Future<void> tap(WidgetTester tester, Finder finder) async {
+      await tester.ensureVisible(finder);
+      await tester.pump();
+      await tester.tap(finder);
+    }
+
+    Finder nominationsOutcome(String text) => find.descendant(
+      of: find.byKey(EventDetailScreen.nominationsOutcomeKey),
+      matching: find.text(text),
+    );
+    Finder poolOutcome(String text) =>
+        find.descendant(of: outcome(), matching: find.text(text));
+
+    testWidgets('a nominate is not sent for an event cancelled meanwhile', (
+      tester,
+    ) async {
+      await showGames(tester, guarded: true);
+      await syncMidCheck(
+        tester,
+        press: () => tap(tester, nominateOn(azul.id)),
+        synced: detailOf(status: EventStatus.cancelled),
+      );
+
+      expect(remote.nominates, isEmpty);
+      expect(
+        nominationsOutcome(
+          "Azul wasn't nominated: something changed on this event first.",
+        ),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('a nominate is sent though a nominations read started '
+        'meanwhile', (tester) async {
+      await showGames(tester, guarded: true);
+      final read = Completer<List<EventNomination>>();
+      await syncMidCheck(
+        tester,
+        press: () => tap(tester, nominateOn(azul.id)),
+        meanwhile: () async {
+          nominationsAnswer = (_) => read.future;
+          blocOf<EventNominationsBloc>(
+            tester,
+          ).add(const EventNominationsRequested('e-1'));
+          await settle(tester);
+          // Out still, with none held: the last answer, none, stands.
+          final state = blocOf<EventNominationsBloc>(tester).state;
+          expect(state.load, EventNominationsLoad.loading);
+          expect(state.nominations, isEmpty);
+        },
+      );
+
+      expect(remote.nominates, hasLength(1));
+      read.complete(const []);
+      await animate(tester);
+    });
+
+    testWidgets('a nominate is sent though a read of the event started '
+        'meanwhile', (tester) async {
+      await showGames(tester, guarded: true);
+      await syncMidCheck(
+        tester,
+        press: () => tap(tester, nominateOn(azul.id)),
+        meanwhile: () async {
+          heldRead = Completer<EventSnapshot>();
+          final detail = blocOf<EventDetailBloc>(tester)
+            ..add(const EventDetailRetryRequested());
+          await settle(tester);
+          expect((detail.state as EventDetailReady).reading, isTrue);
+        },
+      );
+
+      expect(remote.nominates, hasLength(1));
+      heldRead!.complete(detailOf().snapshot);
+      heldRead = null;
+      await animate(tester);
+    });
+
+    testWidgets('a nominate still waiting as the user leaves sends nothing, '
+        'and nothing throws', (tester) async {
+      await showGames(tester, guarded: true);
+      final check = heldCheck = Completer<bool>();
+      await tap(tester, nominateOn(azul.id));
+      await animate(tester);
+      heldCheck = null;
+
+      // The screen's Games tab closes its blocs with it, and a closed one
+      // sends nothing more.
+      await tester.pumpWidget(const SizedBox());
+      check.complete(true);
+      await tester.pump(const Duration(seconds: 1));
+
+      expect(remote.nominates, isEmpty);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets("a take-back of the viewer's game is not sent for an event "
+        'cancelled meanwhile', (tester) async {
+      // Take back is the main action on a host-only event (#946).
+      defaultPolicy = policyOf(GameAdditionMode.hostOnly);
+      await showGames(tester, guarded: true);
+      final reads = remote.poolRequests.length;
+      await syncMidCheck(
+        tester,
+        press: () => tap(tester, takeBack(catanMine.id)),
+        synced: detailOf(status: EventStatus.cancelled),
+      );
+
+      expect(remote.takeBacks, isEmpty);
+      expect(remote.poolRequests, hasLength(reads));
+      expect(row(catanMine.id), findsOneWidget);
+      expect(
+        poolOutcome("Catan wasn't taken back: the event changed first."),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('an offer is not sent once the viewer is no longer going', (
+      tester,
+    ) async {
+      pageAnswer = (_) async => const [
+        OfferPick(collectionId: 'c-9', title: 'Hive'),
+      ];
+      await showGames(tester, guarded: true);
+      await syncMidCheck(
+        tester,
+        press: () => tap(tester, offerGames()),
+        synced: detailOf(
+          viewer: me.copyWith(status: EventParticipationStatus.notAttending),
+        ),
+      );
+
+      expect(remote.offerBatches, isEmpty);
+      expect(
+        poolOutcome(
+          "Those games weren't offered: the event changed while you were "
+          'choosing.',
+        ),
+        findsOneWidget,
+      );
+    });
+  });
+
   // The Pool under the row of dates (#1042): the same games in every view,
   // with each row's Nominate under the view's rules and for its scope.
   group('the date view (#1042)', () {
@@ -9622,6 +9793,65 @@ void main() {
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await animate(tester);
       expect(quickLook, findsNothing);
+    }
+
+    for (final (name, viewer, eventMode, fridayMode, control) in [
+      (
+        'a nominate',
+        me,
+        GameAdditionMode.hostOnly,
+        GameAdditionMode.requiresVote,
+        nominateOn(azul.id),
+      ),
+      (
+        'an add to the lineup',
+        host,
+        GameAdditionMode.requiresVote,
+        GameAdditionMode.hostOnly,
+        addOn(azul.id),
+      ),
+    ]) {
+      testWidgets('$name for a date is sent though a read began, with the '
+          "dates' rules unread, while the session was checked (#1502)", (
+        tester,
+      ) async {
+        lineupAnswer = (_) => const [];
+        EventDetail dated(GameAdditionMode? friday) =>
+            twoDated(viewer: viewer, eventMode: eventMode, fridayMode: friday);
+        await showGames(tester, detail: dated(fridayMode), guarded: true);
+        await syncMidCheck(
+          tester,
+          press: () async {
+            await press(tester, control);
+            await animate(tester);
+            final confirm = find.byKey(EventDetailScreen.addToLineupConfirmKey);
+            if (confirm.evaluate().isEmpty) return;
+            await tester.ensureVisible(confirm);
+            await tester.pump();
+            await tester.tap(confirm);
+          },
+          // A sync that brings a date leaves every date's rules unread.
+          synced: dated(null),
+          meanwhile: () async {
+            await settle(tester);
+            heldRead = Completer<EventSnapshot>();
+            final detail = blocOf<EventDetailBloc>(tester)
+              ..add(const EventDetailRetryRequested());
+            await settle(tester);
+            final state = detail.state as EventDetailReady;
+            expect(scopeMode(state, 'd-1'), isNull);
+          },
+        );
+
+        expect(
+          [
+            for (final sent in remote.nominates) sent.occurrenceId,
+            for (final sent in remote.directAdds) sent.occurrenceId,
+          ],
+          ['d-1'],
+        );
+        await readLands(tester, dated(fridayMode));
+      });
     }
 
     testWidgets('event Direct, date HostOnly: no Nominate or Add to lineup '

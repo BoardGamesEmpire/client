@@ -1730,6 +1730,115 @@ void main() {
     });
   });
 
+  group('asked about again once the session is confirmed (#1502)', () {
+    test('an offer no longer open is dropped, and reads nothing', () async {
+      final remote = serving();
+      final bloc = build(remote, confirmSession: answering([true]));
+      addTearDown(bloc.close);
+      final states = record(bloc);
+
+      bloc.add(
+        EventGamesOffered(
+          'e-1',
+          'a-1',
+          _picks(2),
+          attendeeIds: _ids,
+          stillOffered: () => false,
+        ),
+      );
+      await pumpEventQueue();
+
+      expect(calls, ['session']);
+      expect(states, [
+        const EventGamesState(sending: 2),
+        // As one the screen dropped, which counts no picks.
+        const EventGamesState(
+          outcome: EventOfferOutcome(result: EventOfferResult.dropped),
+        ),
+      ]);
+      verifyNoWarnings();
+    });
+
+    test('an offer stopped at its second batch is partly done', () async {
+      final remote = serving();
+      final bloc = build(remote);
+      addTearDown(bloc.close);
+      final asked = [true, false];
+
+      bloc.add(
+        EventGamesOffered(
+          'e-1',
+          'a-1',
+          _picks(101),
+          attendeeIds: _ids,
+          stillOffered: () => asked.removeAt(0),
+        ),
+      );
+      await pumpEventQueue();
+
+      expect(remote.offerBatches, hasLength(1));
+      expect(asked, isEmpty);
+      expect(
+        bloc.state.outcome,
+        _offerEnded(EventOfferResult.partly, offered: 100, notOffered: 1),
+      );
+      // A batch went, so the pool is read, once.
+      expect(calls.where((call) => call == 'pool'), hasLength(1));
+    });
+
+    test('a take-back no longer offered is dropped, and reads '
+        'nothing', () async {
+      final remote = serving(pool: (_) => two);
+      final bloc = build(remote);
+      addTearDown(bloc.close);
+      bloc.add(const EventGamesRequested('e-1', _ids));
+      await pumpEventQueue();
+      calls.clear();
+
+      final game = _game(2).copyWith(subtitle: 'Seafarers');
+      bloc.add(
+        EventGameTakenBack(
+          'e-1',
+          'a-1',
+          game,
+          attendeeIds: _ids,
+          stillOffered: () => false,
+        ),
+      );
+      await pumpEventQueue();
+
+      expect(calls, isEmpty);
+      expect(
+        bloc.state,
+        loaded(two, outcome: _takeBackEnded(EventTakeBackResult.dropped, game)),
+      );
+    });
+
+    test(
+      'a session that says no is failed, and nothing else is asked',
+      () async {
+        final bloc = build(serving(), confirmSession: answering([false]));
+        addTearDown(bloc.close);
+
+        bloc.add(
+          EventGameTakenBack(
+            'e-1',
+            'a-1',
+            _game(1),
+            attendeeIds: _ids,
+            stillOffered: () => throw StateError('asked'),
+          ),
+        );
+        await pumpEventQueue();
+
+        expect(
+          bloc.state.outcome,
+          _takeBackEnded(EventTakeBackResult.failed, _game(1)),
+        );
+      },
+    );
+  });
+
   group('a dropped write', () {
     for (final (write, title, subtitle)
         in <(EventGamesWrite, String?, String?)>[
