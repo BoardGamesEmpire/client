@@ -45,7 +45,7 @@ class _EventVenueLineState extends State<EventVenueLine>
           if (app == null || !isOnTop()) return true;
         }
       }
-      return openVenueInMaps(venue, app: app);
+      return openVenueInMaps(venue, app: app, isStillWanted: isOnTop);
     },
     failedMessage: EventsLocalizations.of(context).eventsVenueOpenFailed,
   );

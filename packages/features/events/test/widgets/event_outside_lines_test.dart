@@ -433,6 +433,21 @@ void main() {
     }
   });
 
+  testWidgets('with no maps app on Android the browser opens instead', (
+    tester,
+  ) async {
+    launcher.opens = (url) => !url.startsWith('geo:');
+    await show(tester, const EventVenueLine(venue: _venue));
+    await tester.tap(link());
+    await tester.pumpAndSettle();
+
+    expect(launcher.launched, [
+      'geo:0,0?q=$_encoded',
+      'https://www.google.com/maps/search/?api=1&query=$_encoded',
+    ]);
+    expect(find.byType(SnackBar), findsNothing);
+  }, variant: _android);
+
   group('does nothing more once the page has been left', () {
     const exit = Duration(milliseconds: 50);
 
@@ -491,6 +506,53 @@ void main() {
         expect(find.byType(SnackBar), findsNothing);
         expect(tester.takeException(), isNull);
       }, variant: _ios);
+    }
+
+    // Android tries a maps app, and then the browser.
+    for (final (how, go) in <(String, Future<void> Function(WidgetTester))>[
+      (
+        'during its exit',
+        (tester) async {
+          leave(tester);
+          await tester.pump();
+          await tester.pump(exit);
+          expect(link(), findsOneWidget);
+        },
+      ),
+      (
+        'after its exit',
+        (tester) async {
+          leave(tester);
+          await tester.pumpAndSettle();
+          expect(link(), findsNothing);
+        },
+      ),
+      (
+        'under another page',
+        (tester) async {
+          tester
+              .state<NavigatorState>(find.byType(Navigator))
+              .push<void>(MaterialPageRoute(builder: (_) => const Scaffold()));
+          await tester.pumpAndSettle();
+        },
+      ),
+    ]) {
+      testWidgets('with no maps app on Android, answered $how', (tester) async {
+        launcher
+          ..opens = ((url) => !url.startsWith('geo:'))
+          ..holdLaunch = Completer<void>();
+        await show(tester, const EventVenueLine(venue: _venue));
+
+        await tester.tap(link());
+        await tester.pump();
+        await go(tester);
+        launcher.holdLaunch!.complete();
+        await tester.pumpAndSettle();
+
+        expect(launcher.launched, ['geo:0,0?q=$_encoded']);
+        expect(find.byType(SnackBar), findsNothing);
+        expect(tester.takeException(), isNull);
+      }, variant: _android);
     }
   });
 

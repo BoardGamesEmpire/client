@@ -90,9 +90,15 @@ Future<bool> _isInstalled(String scheme) async {
 ///
 /// [app] is the user's answer on iOS; elsewhere it is ignored. [venue] must
 /// have something in it. One too long for an address is cut to what fits.
+///
+/// [isStillWanted] is asked before the browser is tried in place of a missing
+/// maps app: the wait to find that out is long enough to leave the page in.
+/// Where it says no, nothing more opens, and the answer is true, since there
+/// is no failure left to tell anyone about.
 Future<bool> openVenueInMaps(
   String venue, {
   MapsApp? app,
+  bool Function()? isStillWanted,
   @visibleForTesting bool web = kIsWeb,
 }) {
   assert(venue.trim().isNotEmpty, 'A blank venue has nowhere to open.');
@@ -101,7 +107,7 @@ Future<bool> openVenueInMaps(
 
   if (web) return openOutside(_search(_google, words));
   return switch (defaultTargetPlatform) {
-    TargetPlatform.android => _openOnAndroid(words),
+    TargetPlatform.android => _openOnAndroid(words, isStillWanted),
     TargetPlatform.iOS => openOutside(
       _search(switch (app) {
         MapsApp.apple || null => _apple,
@@ -116,10 +122,15 @@ Future<bool> openVenueInMaps(
   };
 }
 
-Future<bool> _openOnAndroid(String words) async =>
-    await openOutside(_search(_geo, words)) ||
-    // No maps app is installed.
-    await openOutside(_search(_google, words));
+Future<bool> _openOnAndroid(
+  String words,
+  bool Function()? isStillWanted,
+) async {
+  if (await openOutside(_search(_geo, words))) return true;
+  // No maps app is installed.
+  if (!(isStillWanted?.call() ?? true)) return true;
+  return openOutside(_search(_google, words));
+}
 
 /// [text] as a link the app may open, trimmed, or null: only a full http or
 /// https one ([isFullLink]). The server, or an older client, may hold
