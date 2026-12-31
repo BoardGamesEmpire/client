@@ -1,6 +1,7 @@
 import 'package:freezed_annotation/freezed_annotation.dart';
 
 import 'package:models/src/domain/game/content_type.dart';
+import 'package:models/src/domain/game/game_type.dart';
 import 'package:models/src/domain/game/platform_type.dart';
 
 part 'game_search_results.freezed.dart';
@@ -28,6 +29,9 @@ abstract class GameSearchHit with _$GameSearchHit {
     required String externalId,
     required String title,
     required ContentType contentType,
+
+    /// What kind of game it is, or null when it isn't classified (#1138).
+    GameType? gameType,
 
     /// The server's game id when the game is already on this server. Null
     /// for a DataGateway result the server does not hold.
@@ -82,5 +86,11 @@ abstract class GameSearchResults with _$GameSearchResults {
     /// DataGateways the search's filter skipped: they can't apply a player
     /// count or play time it names (#580).
     @Default(<String>{}) Set<String> unfilterableDataGateways,
+
+    /// The game types the server says this search left out (#1138), the
+    /// default's when the search chose none. One this client can't read is
+    /// [GameType.unknown]. Null when the server didn't say: only a finished
+    /// answer does.
+    Set<GameType>? hiddenGameTypes,
   }) = _GameSearchResults;
 }

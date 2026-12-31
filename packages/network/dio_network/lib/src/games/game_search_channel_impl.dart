@@ -117,7 +117,9 @@ final class GameSearchStreamSourceImpl implements GameSearchStreamSource {
 ///   [GameSearchResults.unavailableDataGateways] or
 ///   [GameSearchResults.unfilterableDataGateways]. The last is that
 ///   DataGateway's last frame.
-/// - `search:done`: the last answer, with [GameSearchProgress.done].
+/// - `search:done`: the last answer, with [GameSearchProgress.done]. Its
+///   `filter` says which game types the search left out, in
+///   [GameSearchResults.hiddenGameTypes] (#1138).
 ///
 /// The stream answers again after every frame that changes the answer, and
 /// never mutates an answer it has given.
@@ -421,6 +423,9 @@ final class _Search {
   /// nothing.
   void _read(String event, Map<Object?, Object?> frame) {
     if (event == _Wire.done) {
+      _results = _results.copyWith(
+        hiddenGameTypes: hiddenGameTypesOf(frame['filter']),
+      );
       _answer(done: true);
       _finish();
       return;

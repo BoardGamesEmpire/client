@@ -88,6 +88,7 @@ export 'src/domain/game/game_search_filter.dart';
 export 'src/domain/game/game_search_results.dart';
 export 'src/domain/game/game_search_sources.dart';
 export 'src/domain/game/game_sort.dart';
+export 'src/domain/game/game_type.dart';
 export 'src/domain/game/money.dart';
 export 'src/domain/game/partial_date.dart';
 export 'src/domain/game/platform_game.dart';

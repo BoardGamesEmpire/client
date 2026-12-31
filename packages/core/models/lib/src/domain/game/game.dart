@@ -3,6 +3,7 @@ import 'package:freezed_annotation/freezed_annotation.dart';
 import 'package:models/src/domain/common/reach.dart';
 import 'package:models/src/domain/game/content_type.dart';
 import 'package:models/src/domain/game/expansion_link.dart';
+import 'package:models/src/domain/game/game_type.dart';
 
 part 'game.freezed.dart';
 part 'game.g.dart';
@@ -45,6 +46,10 @@ abstract class Game with _$Game {
     @JsonKey(unknownEnumValue: ContentType.unknown)
     @Default(ContentType.baseGame)
     ContentType contentType,
+
+    // What kind of game it is (#1138), or null when it isn't classified. A
+    // type the server adds later reads as unknown, as contentType's does.
+    @JsonKey(unknownEnumValue: GameType.unknown) GameType? gameType,
 
     // The base games this game expands (#711); none for a base game.
     @Default(<ExpansionLink>[]) List<ExpansionLink> baseGames,

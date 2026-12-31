@@ -517,6 +517,7 @@ class GamesRemoteDataSourceImpl implements GamesRemoteDataSource {
     ratingsCount: json['ratingsCount'] as int?,
     ownedByCount: json['ownedByCount'] as int? ?? 0,
     contentType: ContentType.fromWire(json['contentType'] as String),
+    gameType: gameTypeOf(json['gameType']),
     baseGames: mapExpansionLinks(json['baseGames']) ?? const [],
     reach: _reach(json['reach']),
     createdById: json['createdById'] as String?,
@@ -625,6 +626,7 @@ class GamesRemoteDataSourceImpl implements GamesRemoteDataSource {
       rateLimitedDataGateways: _sources(body['rateLimitedSources']),
       unavailableDataGateways: _sources(body['unavailableSources']),
       unfilterableDataGateways: _sources(body['unfilterableSources']),
+      hiddenGameTypes: hiddenGameTypesOf(body['filter']),
     );
   }
 

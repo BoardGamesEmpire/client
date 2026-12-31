@@ -75,6 +75,9 @@ abstract class CollectionFilter with _$CollectionFilter {
 
   /// The facets that narrow: a non-empty set, a range with a bound that
   /// isn't reversed, or the missing-base switch on.
+  ///
+  /// [GameSearchFilter.gameTypes] and [GameSearchFilter.allGameTypes] are the
+  /// game search's alone (#1138), and no facet reads them.
   Set<CollectionFacet> get facetsInUse {
     bool inUse(GameSearchRange range) => range.narrows && !range.isReversed;
     return {

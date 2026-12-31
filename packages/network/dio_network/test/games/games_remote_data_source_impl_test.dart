@@ -336,6 +336,7 @@ String _batchBody({
 typedef _Sent = ({
   String method,
   String path,
+  Uri uri,
   Map<String, dynamic> query,
   Duration? receiveTimeout,
   Object? data,
@@ -359,6 +360,7 @@ class _RecordingAdapter implements HttpClientAdapter {
     sent.add((
       method: options.method,
       path: options.path,
+      uri: options.uri,
       query: options.queryParameters,
       receiveTimeout: options.receiveTimeout,
       data: options.data,
@@ -676,6 +678,25 @@ void main() {
       expect(read.game.baseGames, const [
         ExpansionLink(gameId: 'b1', isStandalone: true),
       ]);
+    });
+
+    test('reads the game type, and none where the game is not '
+        'classified (#1138)', () async {
+      for (final (wire, type) in [
+        ('VideoGame', GameType.videoGame),
+        ('Something', GameType.unknown),
+        (null, null),
+      ]) {
+        final remote = answering(
+          jsonEncode({
+            'game': {..._detailRow(), 'gameType': wire},
+          }),
+        );
+
+        final read = await remote.fetchGame('g_catan');
+
+        expect(read.game.gameType, type, reason: '$wire');
+      }
     });
 
     test('has no platform games while the server sends none', () async {
@@ -1219,6 +1240,64 @@ void main() {
         'contentTypes': 'BaseGame,StandaloneExpansion',
         'platformTypes': 'Tabletop,PC',
       });
+    });
+
+    test('names the game types chosen (#1138)', () async {
+      final remote = answering(searchBody());
+
+      await remote.search(
+        'catan',
+        filter: const GameSearchFilter(
+          gameTypes: {GameType.boardGame, GameType.tradingCardGame},
+        ),
+      );
+
+      final query = adapter.sent.single.uri.queryParameters;
+      expect(query, containsPair('gameTypes', 'BoardGame,TradingCardGame'));
+      expect(query, isNot(contains('excludedGameTypes')));
+    });
+
+    test('sends an empty exclusion for every game type (#1138)', () async {
+      final remote = answering(searchBody());
+
+      await remote.search(
+        'catan',
+        filter: const GameSearchFilter(allGameTypes: true),
+      );
+
+      // On the URI, since an empty value has to survive being encoded.
+      final query = adapter.sent.single.uri.queryParameters;
+      expect(query, containsPair('excludedGameTypes', ''));
+      expect(query, isNot(contains('gameTypes')));
+    });
+
+    test('reads the game types the server says it left out (#1138)', () async {
+      Future<Set<GameType>?> hidden(Object? filter) async {
+        final remote = answering(
+          jsonEncode({
+            'correlationId': 'c-1',
+            'resultsBySource': <String, dynamic>{},
+            'filter': ?filter,
+          }),
+        );
+        return (await remote.search('catan')).hiddenGameTypes;
+      }
+
+      expect(
+        await hidden({
+          'gameTypes': <String>[],
+          'excludedGameTypes': ['TabletopRolePlayingGame', 'TradingCardGame'],
+        }),
+        GameType.hiddenByDefault,
+      );
+      expect(
+        await hidden({
+          'gameTypes': <String>[],
+          'excludedGameTypes': <String>[],
+        }),
+        isEmpty,
+      );
+      expect(await hidden(null), isNull);
     });
 
     test('leaves an empty filter out', () async {
