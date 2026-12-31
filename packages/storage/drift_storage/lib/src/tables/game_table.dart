@@ -22,6 +22,11 @@ class GamesTable extends Table {
   TextColumn get contentType =>
       text().withDefault(const Constant('BaseGame'))();
 
+  /// `GameType`, as the backend's enum name; a name this client can't read is
+  /// stored as 'Unknown' (#1138). Null for a game that isn't classified, and
+  /// for a row cached before v33 until a read writes it.
+  TextColumn get gameType => text().nullable()();
+
   /// Aggregate play count across all users (server-provided).
   IntColumn get totalPlayCount => integer().withDefault(const Constant(0))();
 

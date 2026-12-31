@@ -9,7 +9,7 @@ than migrated (see below).
 
 ## Current state
 
-`ServerDatabase` is at `schemaVersion == 32`; `MetaDatabase` is at
+`ServerDatabase` is at `schemaVersion == 33`; `MetaDatabase` is at
 `schemaVersion == 2`. Both databases have real forward migrations, so each has
 a generated `<name>_database.steps.dart` and a `test/drift/<name>/**` scaffold
 (schema helpers + migration tests), all **committed** — regenerate them with
@@ -291,6 +291,11 @@ Server schema history:
   `addColumn` calls, so no table is rebuilt and #54 stays deferred. Nothing is
   backfilled: no earlier version kept it. v6 → v7 creates `event_access` from
   the live table, so it drops both again.
+- **v32 → v33 (#1138):** adds a nullable `games.game_type`, what kind of game
+  each one is, by one `addColumn`. No default and no backfill: a game cached
+  before it has no type, which a search keeps, until a read writes what the
+  server sends. No earlier step creates `games`, so none drops the column
+  again. Additive (one nullable column, no rebuild), so #54 stays deferred.
 
 Meta schema history:
 
@@ -301,7 +306,7 @@ Meta schema history:
 
 Committed, generated artefacts (never hand-edited):
 
-- `drift_schemas/server/drift_schema_v1.json` … `drift_schema_v32.json`
+- `drift_schemas/server/drift_schema_v1.json` … `drift_schema_v33.json`
 - `drift_schemas/meta/drift_schema_v1.json`, `drift_schema_v2.json`
 
 CI fails if the latest snapshot of either database drifts from the live

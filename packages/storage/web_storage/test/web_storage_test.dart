@@ -428,7 +428,7 @@ void main() {
       final serverId = _uniqueServerId();
       final first = await open(serverId);
       await first.customSelect('SELECT 1').get();
-      // Back to v20: undo what the v21 to v32 steps do.
+      // Back to v20: undo what the v21 to v33 steps do.
       await first.customStatement('ALTER TABLE sync_queue DROP COLUMN refusal');
       for (final column in [
         'reach',
@@ -486,6 +486,7 @@ void main() {
           'ALTER TABLE event_access DROP COLUMN $column',
         );
       }
+      await first.customStatement('ALTER TABLE games DROP COLUMN game_type');
       await first.customStatement('PRAGMA user_version = 20');
       await first.close();
 
@@ -496,7 +497,7 @@ void main() {
         WebWasmExecutorFactory.databaseName(serverId),
       );
       expect(header?.userVersion, second.schemaVersion);
-      expect(second.schemaVersion, 32);
+      expect(second.schemaVersion, 33);
     });
   });
 
@@ -603,6 +604,7 @@ void main() {
           'ALTER TABLE event_access DROP COLUMN $column',
         );
       }
+      await first.customStatement('ALTER TABLE games DROP COLUMN game_type');
       await first.customStatement('PRAGMA user_version = 20');
       await first.close();
 

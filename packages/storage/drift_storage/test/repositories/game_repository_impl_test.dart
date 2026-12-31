@@ -20,6 +20,7 @@ Game _makeGame({
   int? minPlayTime,
   int? maxPlayTime,
   int totalPlayCount = 0,
+  GameType? gameType,
   List<String> categories = const <String>[],
   List<String> mechanics = const <String>[],
   List<String> designers = const <String>[],
@@ -41,6 +42,7 @@ Game _makeGame({
     minPlayTime: minPlayTime,
     maxPlayTime: maxPlayTime,
     totalPlayCount: totalPlayCount,
+    gameType: gameType,
     categories: categories,
     mechanics: mechanics,
     designers: designers,
@@ -141,6 +143,16 @@ void main() {
 
         final found = (await repo.getGame('g-acc'))!;
         expect(found.contentType, ContentType.unknown);
+      });
+
+      test("a game's type reads back as saved, none and unknown "
+          'included (#1138)', () async {
+        for (final type in [GameType.tradingCardGame, GameType.unknown, null]) {
+          await repo.cacheGame(_makeGame(id: 'g-type', gameType: type));
+
+          final found = (await repo.getGame('g-type'))!;
+          expect(found.gameType, type, reason: '$type');
+        }
       });
 
       test('round-trips denormalized list fields (categories/mechanics/designers/publishers)', () async {
@@ -611,6 +623,65 @@ void main() {
           ),
         );
         expect(result.map((g) => g.title), ['Game 22', 'Game 23', 'Game 24']);
+      });
+    });
+
+    group('searchGames() leaves out the game types the server does '
+        '(#1138)', () {
+      /// The titles of the games matching "game" that [filter] keeps.
+      Future<List<String>> titles(GameSearchFilter filter) async => [
+        for (final game in await repo.searchGames('game', filter: filter))
+          game.title,
+      ];
+
+      setUp(
+        () => repo.cacheGames([
+          _makeGame(id: 'g-b', title: 'Game A', gameType: GameType.boardGame),
+          _makeGame(
+            id: 'g-r',
+            title: 'Game B',
+            gameType: GameType.tabletopRolePlayingGame,
+          ),
+          _makeGame(
+            id: 'g-t',
+            title: 'Game C',
+            gameType: GameType.tradingCardGame,
+          ),
+          _makeGame(id: 'g-u', title: 'Game D', gameType: GameType.unknown),
+          _makeGame(id: 'g-n', title: 'Game E'),
+        ]),
+      );
+
+      test('with no type chosen, tabletop RPGs and trading card games go, and '
+          'a game with no type or an unknown one stays', () async {
+        expect(await titles(const GameSearchFilter()), [
+          'Game A',
+          'Game D',
+          'Game E',
+        ]);
+      });
+
+      test('every game type finds them all', () async {
+        expect(
+          await titles(const GameSearchFilter(allGameTypes: true)),
+          ['Game A', 'Game B', 'Game C', 'Game D', 'Game E'],
+        );
+      });
+
+      test('a type chosen finds its games alone, so one with no type goes, '
+          'whatever allGameTypes says', () async {
+        const rpgs = GameSearchFilter(
+          gameTypes: {GameType.tabletopRolePlayingGame},
+        );
+
+        expect(await titles(rpgs), ['Game B']);
+        expect(await titles(rpgs.copyWith(allGameTypes: true)), ['Game B']);
+      });
+
+      test('the default narrows before the limit', () async {
+        final found = await repo.searchGames('game', limit: 2);
+
+        expect([for (final game in found) game.title], ['Game A', 'Game D']);
       });
     });
 

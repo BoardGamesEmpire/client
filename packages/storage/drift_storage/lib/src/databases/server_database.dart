@@ -65,7 +65,7 @@ part 'server_database.g.dart';
 ///
 /// ## Migrations
 ///
-/// `schemaVersion` is **32**.
+/// `schemaVersion` is **33**.
 ///
 /// - **v1 → v2 (#39):** adds `households.is_dirty` and
 ///   `households.is_local_only`, the optimistic-write flags the household
@@ -265,6 +265,10 @@ part 'server_database.g.dart';
 ///   nullable `addColumn` calls, so no table is rebuilt. Nothing is
 ///   backfilled: no earlier version kept it, so a row cached before them holds
 ///   none until a read writes what the server sends.
+/// - **v32 → v33 (#1138):** adds `games.game_type`, what kind of game it is.
+///   One nullable `addColumn`, so no table is rebuilt. Nothing is backfilled:
+///   no earlier version kept it, so a game cached before it has no type until
+///   a read writes what the server sends.
 ///
 /// The [migration] strategy is built by `bgeMigrationStrategy()` (see
 /// `migration_policy.dart`), which refuses schema *downgrades* by throwing a
@@ -282,7 +286,7 @@ part 'server_database.g.dart';
 /// closure below for the generated `stepByStep(...)` dispatcher. Either
 /// way, the committed schema snapshot must be refreshed:
 /// `melos run schema:dump` writes
-/// `drift_schemas/server/drift_schema_v32.json`, and
+/// `drift_schemas/server/drift_schema_v33.json`, and
 /// `melos run schema:migrations` regenerates `server_database.steps.dart`
 /// plus the `test/drift/` scaffold; the CI schema freshness job
 /// byte-compares the snapshot against a fresh dump.
@@ -338,7 +342,7 @@ class ServerDatabase extends _$ServerDatabase {
   // `web_storage` (#288).
 
   @override
-  int get schemaVersion => 32;
+  int get schemaVersion => 33;
 
   @override
   MigrationStrategy get migration => bgeMigrationStrategy(
@@ -802,6 +806,14 @@ class ServerDatabase extends _$ServerDatabase {
           eventAccessTable.chatLastReadSequence,
         );
         await m.addColumn(eventAccessTable, eventAccessTable.chatUnreadCount);
+      }
+      if (from < 33 && to >= 33) {
+        // v32 → v33 (#1138): what kind of game each one is. One nullable
+        // column: ALTER TABLE ADD COLUMN adds it in place and every game
+        // reads with no type, so no FK-off wrapper is needed (#54 stays
+        // deferred). No earlier step creates `games`, so none has to drop it
+        // again.
+        await m.addColumn(gamesTable, gamesTable.gameType);
       }
     },
   );
