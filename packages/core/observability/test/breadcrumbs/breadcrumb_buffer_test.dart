@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:logging/logging.dart';
 import 'package:observability/observability.dart';
 import 'package:test/test.dart';
@@ -113,15 +115,16 @@ void main() {
     const s1b = BreadcrumbSession(serverId: 's-1', userId: 'b');
     const s2a = BreadcrumbSession(serverId: 's-2', userId: 'a');
 
+    tearDown(() => BreadcrumbOrigin.sessionSource = null);
+
     /// Logs [message] while [source] says which session it is.
     void addUnder(
       BreadcrumbBuffer buffer,
       String message,
       BreadcrumbSession? Function()? source,
     ) {
-      buffer
-        ..sessionSource = source
-        ..add(LogRecord(Level.INFO, message, 'bge.test'));
+      BreadcrumbOrigin.sessionSource = source;
+      buffer.add(LogRecord(Level.INFO, message, 'bge.test'));
     }
 
     List<String> messages(List<Breadcrumb> crumbs) => [
@@ -180,7 +183,7 @@ void main() {
       final buffer = BreadcrumbBuffer()..attach();
       addTearDown(buffer.detach);
       final logger = BgeLogger('bge.test.session');
-      buffer.sessionSource = () {
+      BreadcrumbOrigin.sessionSource = () {
         logger.info('reading the session');
         return s1a;
       };
@@ -190,6 +193,77 @@ void main() {
       expect(messages(buffer.snapshot()), contains('logged'));
       expect(buffer.snapshotFor(s1a), isEmpty);
       expect(buffer.snapshotFor(null), isEmpty);
+    });
+
+    group('work that outlives the session it started in', () {
+      late BreadcrumbBuffer buffer;
+      final logger = BgeLogger('bge.test.session');
+
+      setUp(() {
+        buffer = BreadcrumbBuffer()..attach();
+        addTearDown(buffer.detach);
+      });
+
+      void sessionIs(BreadcrumbSession? session) =>
+          BreadcrumbOrigin.sessionSource = () => session;
+
+      for (final (name, later) in [
+        ('another user', s1b),
+        ('another server', s2a),
+        ('nobody signed in', s1SignedOut),
+        ('no server', null),
+      ]) {
+        test('is in no report once it is $name', () {
+          sessionIs(s1a);
+          final origin = BreadcrumbOrigin.start();
+          sessionIs(later);
+          origin.run(() => logger.error('late'));
+
+          expect(messages(buffer.snapshot()), ['late']);
+          for (final session in [s1a, later]) {
+            expect(buffer.snapshotFor(session), isEmpty);
+          }
+        });
+      }
+
+      test("is in its own session's report while that lasts, and again once "
+          'the user is back', () {
+        sessionIs(s1a);
+        final origin = BreadcrumbOrigin.start()
+          ..run(() => logger.info('during'));
+        sessionIs(s1SignedOut);
+        sessionIs(s1a);
+        origin.run(() => logger.info('back'));
+
+        expect(messages(buffer.snapshotFor(s1a)), ['during', 'back']);
+      });
+
+      test('keeps its session across a wait, and gives it to work it '
+          'starts', () async {
+        final answer = Completer<void>();
+        sessionIs(s1a);
+        final work = BreadcrumbOrigin.start().run(() async {
+          await answer.future;
+          // Started late, by work that is s1a's.
+          BreadcrumbOrigin.start().run(() => logger.info('inner'));
+          logger.info('outer');
+        });
+        sessionIs(s1b);
+        answer.complete();
+        await work;
+
+        expect(messages(buffer.snapshot()), ['inner', 'outer']);
+        expect(buffer.snapshotFor(s1b), isEmpty);
+      });
+
+      test('is in no report when its session could not be read', () {
+        BreadcrumbOrigin.sessionSource = () => throw StateError('no scope');
+        final origin = BreadcrumbOrigin.start();
+        sessionIs(null);
+        origin.run(() => logger.info('whose'));
+
+        expect(buffer.snapshotFor(null), isEmpty);
+      });
     });
 
     test('the oldest record goes first, whatever its session', () {

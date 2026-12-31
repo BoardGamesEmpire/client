@@ -161,11 +161,13 @@ abstract final class ShellObservability {
   /// [initialize] raised it — otherwise the `Level.ALL` override would leak
   /// across tests and into embedding apps. Cancels the sink subscription
   /// and closes the sink (flushing a file sink), and disposes the
-  /// last-error notifier so recorded crash state cannot leak either.
+  /// last-error notifier so recorded crash state cannot leak either. It drops
+  /// the breadcrumbs' session source too (#1517).
   @visibleForTesting
   static Future<void> reset() async {
     await _buffer?.detach();
     _buffer = null;
+    BreadcrumbOrigin.sessionSource = null;
     _lastUncaughtError?.dispose();
     _lastUncaughtError = null;
     await _sinkSubscription?.cancel();

@@ -32,6 +32,10 @@ import 'package:observability/observability.dart';
 /// layer's semantic logging (e.g. `AuthBloc` categorises a 401 as an
 /// invalid-credentials warning), so expected rejections are not
 /// double-logged at the transport layer.
+///
+/// A request can end after its user has signed out or switched server. Its
+/// end is logged as work of the session it was sent in, so the next session's
+/// feedback report doesn't name the last one's server and ids (#1517).
 class NetworkLogInterceptor extends Interceptor {
   NetworkLogInterceptor({BgeLogger? logger, bool? traceRequests})
     : _logger = logger ?? BgeLogger('bge.network'),
@@ -40,8 +44,19 @@ class NetworkLogInterceptor extends Interceptor {
   final BgeLogger _logger;
   final bool _traceRequests;
 
+  /// Where a request's [RequestOptions.extra] keeps the session it was sent in.
+  static const String _originKey = 'bge.breadcrumb_origin';
+
+  /// Logs a request's end as work of the session it was sent in. One that
+  /// never passed [onRequest] can't say which, so its line is in no report.
+  static void _asSentIn(RequestOptions options, void Function() log) {
+    final origin = options.extra[_originKey];
+    (origin is BreadcrumbOrigin ? origin : BreadcrumbOrigin.unknown).run(log);
+  }
+
   @override
   void onRequest(RequestOptions options, RequestInterceptorHandler handler) {
+    options.extra[_originKey] = BreadcrumbOrigin.start();
     if (_traceRequests) {
       _logger.debug(
         'HTTP request',
@@ -63,6 +78,11 @@ class NetworkLogInterceptor extends Interceptor {
     Response<dynamic> response,
     ResponseInterceptorHandler handler,
   ) {
+    _asSentIn(response.requestOptions, () => _logResponse(response));
+    handler.next(response);
+  }
+
+  void _logResponse(Response<dynamic> response) {
     final status = response.statusCode;
     if (status != null && status >= 500) {
       // A 5xx arrives here (not onError) because the factory sets
@@ -87,11 +107,15 @@ class NetworkLogInterceptor extends Interceptor {
         },
       );
     }
-    handler.next(response);
   }
 
   @override
   void onError(DioException err, ErrorInterceptorHandler handler) {
+    _asSentIn(err.requestOptions, () => _logFailure(err));
+    handler.next(err);
+  }
+
+  void _logFailure(DioException err) {
     // Transport-level failures ONLY: no response at all (connection
     // refused/reset, DNS, TLS) or a timeout. HTTP error *responses* (4xx/
     // 5xx) do NOT reach here — the factory sets validateStatus:(_)=>true,
@@ -114,7 +138,6 @@ class NetworkLogInterceptor extends Interceptor {
         'status': err.response?.statusCode,
       },
     );
-    handler.next(err);
   }
 }
 

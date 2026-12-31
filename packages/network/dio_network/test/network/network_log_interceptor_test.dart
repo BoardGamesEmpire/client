@@ -35,6 +35,37 @@ class _StubAdapter implements HttpClientAdapter {
   }
 }
 
+/// Calls [onSent] once the request is out, then answers it with [status], or
+/// times it out where it [fails].
+class _HeldAdapter extends _StubAdapter {
+  _HeldAdapter({
+    required int status,
+    required this.fails,
+    required this.onSent,
+  }) {
+    this.status = status;
+  }
+
+  final bool fails;
+  final void Function() onSent;
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) {
+    onSent();
+    if (fails) {
+      error = DioException.receiveTimeout(
+        timeout: const Duration(seconds: 10),
+        requestOptions: options,
+      );
+    }
+    return super.fetch(options, requestStream, cancelFuture);
+  }
+}
+
 void main() {
   late List<LogRecord> records;
   late StreamSubscription<LogRecord> sub;
@@ -121,6 +152,64 @@ void main() {
       LogRecordFormatter.contextOf(errors.single)?['dio_error_type'],
       'connectionError',
     );
+  });
+
+  // #1517: a request can fail after its user signed out or switched server.
+  group('a request that ends in another session', () {
+    const before = BreadcrumbSession(serverId: 's-1', userId: 'a');
+    const after = BreadcrumbSession(serverId: 's-2', userId: 'b');
+    late BreadcrumbBuffer buffer;
+
+    setUp(() {
+      BreadcrumbOrigin.sessionSource = () => before;
+      buffer = BreadcrumbBuffer()..attach();
+    });
+    tearDown(() async {
+      BreadcrumbOrigin.sessionSource = null;
+      await buffer.detach();
+    });
+
+    List<String> trail(BreadcrumbSession session) => [
+      for (final crumb in buffer.snapshotFor(session)) crumb.message,
+    ];
+
+    for (final (name, status, fails, message) in [
+      ('fails', 200, true, 'HTTP transport failure (no response)'),
+      ('gets a 5xx', 503, false, 'HTTP server error response'),
+      ('is answered', 200, false, 'HTTP response'),
+    ]) {
+      Future<void> get({required BreadcrumbSession endsIn}) async {
+        final dio = buildDio(
+          _HeldAdapter(
+            status: status,
+            fails: fails,
+            onSent: () => BreadcrumbOrigin.sessionSource = () => endsIn,
+          ),
+        );
+        try {
+          await dio.get<dynamic>('/api/households/h-1');
+        } on DioException {
+          expect(fails, isTrue);
+        }
+      }
+
+      test("and $name is in neither session's report", () async {
+        await get(endsIn: after);
+
+        expect(
+          [for (final crumb in buffer.snapshot()) crumb.message],
+          ['HTTP request', message],
+        );
+        expect(trail(before), ['HTTP request']);
+        expect(trail(after), isEmpty);
+      });
+
+      test('one that $name in its own session is in its report', () async {
+        await get(endsIn: before);
+
+        expect(trail(before), ['HTTP request', message]);
+      });
+    }
   });
 
   group('a transport error that names the request URI is logged without '

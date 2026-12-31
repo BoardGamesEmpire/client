@@ -420,6 +420,42 @@ void main() {
     );
   });
 
+  // #1517: a pass can end after its user signed out or switched server, and
+  // what it logs names a household.
+  test("what a pass logs after its session ended is in neither session's "
+      'report', () async {
+    const before = BreadcrumbSession(serverId: 's-1', userId: 'a');
+    const after = BreadcrumbSession(serverId: 's-2', userId: 'b');
+    captureLogs();
+    final buffer = BreadcrumbBuffer()..attach();
+    addTearDown(() async {
+      BreadcrumbOrigin.sessionSource = null;
+      await buffer.detach();
+    });
+    final logger = BgeLogger(_loggerName);
+    BreadcrumbOrigin.sessionSource = () => before;
+    final pass = build(
+      drainWith: () async {
+        logger.info('reading');
+        final outcome = await drain();
+        logger.warn('failed to read');
+        return outcome;
+      },
+    ).run();
+    await pumpEventQueue();
+
+    BreadcrumbOrigin.sessionSource = () => after;
+    drain.complete(_Outcome.failed);
+    await pass;
+
+    List<String> messages(List<Breadcrumb> crumbs) => [
+      for (final crumb in crumbs) crumb.message,
+    ];
+    expect(messages(buffer.snapshot()), ['reading', 'failed to read']);
+    expect(messages(buffer.snapshotFor(before)), ['reading']);
+    expect(buffer.snapshotFor(after), isEmpty);
+  });
+
   group('markStale during a drain (#407)', () {
     test('a call joining after markStale leaves the drain unstamped', () async {
       final pass = build();
