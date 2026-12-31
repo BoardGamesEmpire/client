@@ -13,11 +13,17 @@ class FakeLiveTopics implements LiveTopics {
   FakeLiveTopicSubscription get current =>
       follows.lastWhere((follow) => !follow.cancelled);
 
+  /// The latest follow of [topic] still listened to. Throws when there is
+  /// none.
+  FakeLiveTopicSubscription followOf(String topic) => follows.lastWhere(
+    (follow) => follow.topic == topic && !follow.cancelled,
+  );
+
   /// Whether anything is followed now.
   bool get isFollowed => follows.any((follow) => !follow.cancelled);
 
   /// Has the follower of the live topic hear [event].
-  void hear(LiveTopicEvent event) => current._events.add(event);
+  void hear(LiveTopicEvent event) => current.hear(event);
 
   @override
   LiveTopicSubscription follow(String topic) {
@@ -49,6 +55,9 @@ class FakeLiveTopicSubscription implements LiveTopicSubscription {
 
   /// Every signal sent, in order, one sent after [cancel] included.
   final List<String> signals = [];
+
+  /// Has this follower hear [event].
+  void hear(LiveTopicEvent event) => _events.add(event);
 
   @override
   final String topic;

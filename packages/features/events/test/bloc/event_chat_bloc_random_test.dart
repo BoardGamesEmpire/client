@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math';
 
+import 'package:bge_test_support/live_topics.dart';
 import 'package:events/src/bloc/event_chat_bloc.dart';
 import 'package:events/src/bloc/event_chat_event.dart';
 import 'package:events/src/bloc/event_chat_state.dart';
@@ -13,7 +14,6 @@ import 'package:models/domain.dart';
 import 'package:network_interface/network_interface.dart';
 
 import '../support/fake_event_chat_server.dart';
-import '../support/fake_live_topics.dart';
 
 const _dates = ['o1', 'o2'];
 

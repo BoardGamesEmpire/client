@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:game_catalog/src/import/import_batch_poller.dart';
+import 'package:game_catalog/src/import/import_live_batch.dart';
 import 'package:models/domain.dart';
 import 'package:network_interface/network_interface.dart';
 import 'package:observability/observability.dart';
@@ -61,8 +62,8 @@ void main() {
     final second = poller.read(_second);
     answer.complete([_batch(_first), _batch(_second)]);
 
-    expect((await first)?.batchId, _first);
-    expect((await second)?.batchId, _second);
+    expect((await first)?.batch.batchId, _first);
+    expect((await second)?.batch.batchId, _second);
     expect(remote.calls, [
       'fetchImports(${GamesRemoteDataSource.importsPageSize})',
     ]);
@@ -75,7 +76,7 @@ void main() {
     elapsed += const Duration(seconds: 3);
     final reused = await poller.read(_second);
 
-    expect(reused?.batchId, _second);
+    expect(reused?.batch.batchId, _second);
     expect(remote.calls, hasLength(1));
   });
 
@@ -145,7 +146,7 @@ void main() {
       expect(remote.calls, hasLength(1));
 
       elapsed += const Duration(seconds: 1);
-      expect((await poller.read(_first))?.batchId, _first);
+      expect((await poller.read(_first))?.batch.batchId, _first);
       expect(remote.calls, hasLength(2));
     },
   );
@@ -176,7 +177,7 @@ void main() {
     poller.close();
     answer.complete([_batch(_first)]);
 
-    expect((await pending)?.batchId, _first);
+    expect((await pending)?.batch.batchId, _first);
   });
 
   group('routes', () {
@@ -187,7 +188,7 @@ void main() {
     });
 
     /// Reads [batchId] once the last answer has aged out.
-    Future<ImportBatch?> next(String batchId) {
+    Future<ImportBatchReport?> next(String batchId) {
       elapsed += ImportBatchPoller.defaultMaxAge;
       return poller.read(batchId);
     }
@@ -197,7 +198,7 @@ void main() {
     test('one followed batch is read on its own route', () async {
       poller.follow(_first);
 
-      expect((await poller.read(_first))?.batchId, _first);
+      expect((await poller.read(_first))?.batch.batchId, _first);
       expect(remote.calls, ['fetchImport($_first)']);
     });
 
@@ -206,8 +207,8 @@ void main() {
         ..follow(_first)
         ..follow(_second);
 
-      expect((await poller.read(_first))?.batchId, _first);
-      expect((await poller.read(_second))?.batchId, _second);
+      expect((await poller.read(_first))?.batch.batchId, _first);
+      expect((await poller.read(_second))?.batch.batchId, _second);
       expect(remote.calls, [list]);
     });
 
@@ -225,9 +226,9 @@ void main() {
 
       expect(await next(_first), isNull);
       expect(await next(_first), isNull);
-      expect((await next(_first))?.batchId, _first);
+      expect((await next(_first))?.batch.batchId, _first);
       // Found, it asks for no more, and for no fewer.
-      expect((await next(_first))?.batchId, _first);
+      expect((await next(_first))?.batch.batchId, _first);
       expect(remote.calls, [
         list,
         'fetchImports(40)',
@@ -271,7 +272,7 @@ void main() {
 
       poller.unfollow(_first);
 
-      expect((await next(_second))?.batchId, _second);
+      expect((await next(_second))?.batch.batchId, _second);
       expect(remote.calls, [list, 'fetchImport($_second)']);
     });
 
@@ -280,7 +281,7 @@ void main() {
       await poller.read(_first);
       poller.follow(_second);
 
-      expect((await poller.read(_second))?.batchId, _second);
+      expect((await poller.read(_second))?.batch.batchId, _second);
       expect(remote.calls, ['fetchImport($_first)', list]);
     });
 
@@ -333,8 +334,8 @@ void main() {
       final joined = poller.read(_first);
       listed.complete([_batch(_first), _batch(_second)]);
 
-      expect((await second)?.batchId, _second);
-      expect((await joined)?.batchId, _first);
+      expect((await second)?.batch.batchId, _second);
+      expect((await joined)?.batch.batchId, _first);
       expect(remote.calls, ['fetchImport($_first)', list]);
     });
   });

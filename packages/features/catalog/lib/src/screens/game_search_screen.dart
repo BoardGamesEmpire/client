@@ -166,6 +166,7 @@ class GameSearchScreen extends StatelessWidget {
     this.access,
     this.grant,
     this.watchOwned,
+    this.liveTopics,
     super.key,
   });
 
@@ -334,6 +335,11 @@ class GameSearchScreen extends StatelessWidget {
   /// session can't write the collection, marks nothing.
   final WatchOwnedEntries? watchOwned;
 
+  /// The session's live topics, which an import from a quick look or from
+  /// the picks is followed on (#1131). Null, as on a server with no socket,
+  /// follows them by polling.
+  final LiveTopics? liveTopics;
+
   @override
   Widget build(BuildContext context) => MultiBlocProvider(
     providers: [
@@ -359,6 +365,7 @@ class GameSearchScreen extends StatelessWidget {
       onGone: onGone,
       access: access,
       watchOwned: watchOwned,
+      liveTopics: liveTopics,
     ),
   );
 
@@ -409,6 +416,7 @@ class _GameSearchPage extends StatefulWidget {
     this.onGone,
     this.access,
     this.watchOwned,
+    this.liveTopics,
   });
 
   final GamesRemoteDataSource remote;
@@ -417,6 +425,7 @@ class _GameSearchPage extends StatefulWidget {
   final void Function(String gameId)? onGone;
   final CallerAccessRepository? access;
   final WatchOwnedEntries? watchOwned;
+  final LiveTopics? liveTopics;
 
   @override
   State<_GameSearchPage> createState() => _GameSearchPageState();
@@ -569,6 +578,7 @@ class _GameSearchPageState extends State<_GameSearchPage> {
         context,
         picks: picks,
         remote: widget.remote,
+        liveTopics: widget.liveTopics,
         mayChooseExpansions: search.grant.mayAsk,
         // As known now, not as each pick was found: one found before the
         // names had been read carries none.
@@ -1208,9 +1218,11 @@ class _GameSearchPageState extends State<_GameSearchPage> {
     final GameSearchSourceHit(:source, :hit) = result;
     final sourceName = source.name;
     final remote = widget.remote;
+    final liveTopics = widget.liveTopics;
     final open = widget.onOpen;
     return (_, layout) => GameImportPanel(
       remote: remote,
+      liveTopics: liveTopics,
       gatewayId: source.id,
       hit: hit,
       mayChooseExpansions: mayChooseExpansions,

@@ -110,6 +110,13 @@ cannot fail for any implementation satisfying it.
 A loaded font stays for the rest of the file, so keep such tests in a file of
 their own.
 
+## `live_topics.dart`
+
+| Helper | Use |
+|---|---|
+| `FakeLiveTopics` | A `LiveTopics` that records each follow and each retry, and has its follower hear what the test says |
+| `followOf(topic)` | The latest follow of one topic still listened to, where a test follows several |
+
 ## `images.dart`
 
 The test binding answers every HTTP request with a 400, so a network image

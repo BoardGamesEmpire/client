@@ -109,21 +109,21 @@ then each family game alone.
 
 Pressed with no family game ticked, the button and the checklists give way to
 `GameImportProgress`, in place, over the panel's `GameImportBloc`. The bloc sends
-`POST /api/games/import` with the game and its ticked expansions, then polls
-`GET /api/games/import/:batchId` every 4 seconds until every job in the
-batch has ended (#824). If the game needs a base game the server doesn't
+`POST /api/games/import` with the game and its ticked expansions, then follows
+the batch, as [below](#following-an-import), until every job in it has ended
+(#824). If the game needs a base game the server doesn't
 hold, the server adds one to the batch (backend#971), and the progress says
 which game needed it. The server sets no deadline, so after 90 seconds, 30
-more for each job after the first, counting the time each poll takes, or
+more for each job after the first, counting the time each read takes, or
 after 10 minutes in which no job of the batch ended, the progress says the
 import is still running. That
-isn't a failure: "Check again" polls the same batch and starts nothing.
+isn't a failure: "Check again" follows the same batch and starts nothing.
 
 The import ends when no job is pending or running (#824). A job in a
-status this client doesn't know keeps the polls going too, even once the
+status this client doesn't know keeps the reads going too, even once the
 requested game's own job has failed: the server cancels only the pending
-jobs that needed it, and a running one goes on. A poll that got no answer
-keeps polling, while a 403 or an unknown batch ends the import. Once every
+jobs that needed it, and a running one goes on. A read that got no answer
+is tried again, while a 403 or an unknown batch ends the import. Once every
 job has ended, a requested game that failed or was cancelled fails the
 import, with copy for its error code, and so does one that has when the
 deadline passes. A DataGateway that stayed busy longer than the server waits
@@ -144,6 +144,36 @@ so trying again sends the same one: if the server had already queued that
 start, it answers with that batch, and otherwise it starts it. A start the
 server answered drops its id, so trying again after a failure takes a new one.
 
+### Following an import
+
+An import is followed live where the session has a socket (#1131), over its
+batch's live topic, `import:<batchId>`, and by polling
+`GET /api/games/import/:batchId` every 4 seconds everywhere else: until the
+topic has joined, while it is interrupted, once it is lost, and on a server
+with no live topics. A server that refuses the topic of a batch it still
+serves is no error, and that batch is polled.
+
+`ImportBatchPoller` does both, for one game's import and for several. A frame
+of the topic carries ids and a status only, and moves its job forward where
+the import shows it. **Only a read ends an import**, since the server adds
+jobs to a batch and cancels them without a frame, and doesn't say in one why a
+job failed. So the batch is read again:
+
+- whenever the topic joins, as anything may have happened before it did;
+- when a frame says a job failed, or names one the batch didn't list, or says
+  a game's import has ended;
+- when a frame says the batch has ended, with the next redraw. The other reads
+  are at least 4 seconds apart, to stay under the server's 20 requests a
+  minute. So is this one where another batch's end was read so in the last 15
+  seconds, since batches share a route;
+- once 30 seconds have passed with no read, in case a frame was lost, and
+  before the import is said to be still running;
+- as the app comes back to the foreground, since no frame is heard while it is
+  suspended.
+
+What frames change is drawn at once and then at most every 2 seconds, however
+many come.
+
 ### Several games
 
 The search's picks are imported together (#1047), and so are a quick look's
@@ -155,20 +185,24 @@ a game's are read only when its section is first unfolded. A game never
 unfolded imports alone.
 
 Several games are one request and one batch. `GameImportGroup` sends the
-start, follows the batch, and gives each game a `GameImportBloc` of its own,
-which reads that game's part of the batch: its job, the expansions chosen with
-it, including one another game chose too, and the base games added for any of
-those. So each game's import stands, fails and is tried again as it would
-alone. Past ten games each game's progress starts folded, its heading saying
-where it stands.
+start, follows the batch, on one live topic for all its games, and gives each
+game a `GameImportBloc` of its own, which reads that game's part of the batch:
+its job, the expansions chosen with it, including one another game chose too,
+and the base games added for any of those. So each game's import stands, fails
+and is tried again as it would alone. Past ten games each game's progress
+starts folded, its heading saying where it stands.
 
 One summary under the list says how they all stand, and is the only live
-region. Once every import has ended it offers, for all of them:
+region. It counts a game once a read has confirmed how it ended. Once every
+import has ended it offers, for all of them:
 
 - **Try again**, where two or more games may be tried again: one request for
   those, with a new `correlationId`. One game alone is tried again from its
   own section.
-- **Check again**, where any was still running as its polls ran out.
+- **Check again**, where any was still running as its time ran out.
+
+Try again and Check again also try the live topics again at once, where they
+were last heard interrupted.
 
 A start of several games that got no answer may have been queued, so only
 those games with that same id are sent again: each game's own Try again goes,
@@ -185,14 +219,14 @@ game's page over the quick look, which removes itself once the page has
 arrived, so back from the page lands on the search. An import completed in
 part opens the game only when the user asks. One that completes while a
 dialog covers the quick look opens the game once the dialog has closed.
-Closing the quick look, or the router dropping it, stops the polling and
+Closing the quick look, or the router dropping it, stops following it and
 opens nothing. The games the server holds by then show it in the results at
 once. The server finishes an import anyway, and the next search shows the
 rest as ones it holds. Following an import after its quick look is
 gone is #596.
 
 Nothing is cached here. The detail caches the game it reads, for this user,
-as it does any game it opens. The poll's platform games are read but unused:
+as it does any game it opens. The batch's platform games are read but unused:
 adding to a collection (#45) starts from the detail, which reads them from
 `GET /games/:id` (backend#791).
 

@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:bge_test_support/live_topics.dart';
 import 'package:bge_test_support/widgets.dart';
 import 'package:events/l10n/events_localizations.dart';
 import 'package:events/src/screens/event_chat_screen.dart';
@@ -15,7 +16,6 @@ import 'package:ui_tokens/ui_tokens.dart';
 import 'event_list_items.dart';
 import 'fake_event_chat_server.dart';
 import 'fake_event_remote.dart';
-import 'fake_live_topics.dart';
 
 class _MockEventRepository extends Mock implements EventRepository {}
 
