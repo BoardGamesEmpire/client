@@ -4322,6 +4322,69 @@ void main() {
         handle.dispose();
       });
 
+      testWidgets('an outcome a waiting write followed while the lineup '
+          "game's is open is said there, and not again here (#1071)", (
+        tester,
+      ) async {
+        final handle = tester.ensureSemantics();
+        nominationsAnswer = (_) => [
+          _nomination(
+            'n-1',
+            status: NominationStatus.passed,
+            elevatedTo: (id: 'l-1', occurrenceId: null),
+          ),
+        ];
+        lineupAnswer = (_) => [_lineupGame('l-1', nominationId: 'n-1')];
+        await showGames(tester);
+        await openQuickLook(tester, 'n-1');
+        await press(tester, lineupIn);
+        await animate(tester);
+        expect(quickLook, findsNWidgets(2));
+
+        // Both before a frame.
+        blocOf<EventLineupBloc>(tester)
+          ..add(const LineupWriteDropped(LineupWrite.remove, title: 'Azul'))
+          ..add(
+            const LineupWriteDropped(
+              LineupWrite.remove,
+              title: 'Catan',
+              waited: true,
+            ),
+          );
+        await settle(tester);
+        String copy(String title) =>
+            "$title wasn't taken out: something changed on this event first.";
+        for (final title in ['Azul', 'Catan']) {
+          expect(
+            tester.getSemantics(
+              find.descendant(
+                of: quickLook.last,
+                matching: find.text(copy(title)),
+              ),
+            ),
+            isSemantics(isLiveRegion: true),
+            reason: title,
+          );
+        }
+
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await animate(tester);
+        expect(quickLook, findsOneWidget);
+        for (final title in ['Azul', 'Catan']) {
+          final here = find.descendant(
+            of: quickLook,
+            matching: find.text(copy(title)),
+          );
+          expect(here, findsOneWidget, reason: title);
+          expect(
+            tester.getSemantics(here),
+            isSemantics(isLiveRegion: false),
+            reason: title,
+          );
+        }
+        handle.dispose();
+      });
+
       // Not offered where the lineup isn't known to hold the game, so the
       // stacked quick look never says it has gone for a lineup not read.
       for (final (name, answer) in <(String, List<LineupGame> Function())>[

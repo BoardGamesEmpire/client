@@ -330,6 +330,49 @@ void main() {
       expect(calls, ['asked']);
     });
 
+    test('a remove after a cancel names the event its check built, as the '
+        'cancel does', () async {
+      final date = confirmed('d-1', kItemInstant);
+      registerFallbackValue(date);
+      when(() => repository.cacheOccurrence(any()))
+          .thenAnswer((_) async => true);
+      when(
+        () => repository.removeCachedOccurrence(
+          eventId: any(named: 'eventId'),
+          occurrenceId: any(named: 'occurrenceId'),
+        ),
+      ).thenAnswer((_) async => true);
+      final remote = FakeEventRemote.detail(
+        (_) => throw UnimplementedError('the actions read nothing'),
+        dateWritten: (request) => request.call == 'cancel' ? date : null,
+      );
+      final bloc = build(remote);
+      addTearDown(bloc.close);
+
+      bloc.add(
+        checked(
+          const EventDateRemoveRequested('e-1', 'd-1', cancelFirst: true),
+          rebuilt: const EventDateRemoveRequested(
+            'e-2',
+            'd-1',
+            cancelFirst: true,
+          ),
+        ),
+      );
+      await pumpEventQueue();
+
+      expect(
+        [for (final sent in remote.dateRequests) (sent.call, sent.eventId)],
+        [('cancel', 'e-2'), ('remove', 'e-2')],
+      );
+      verify(
+        () => repository.removeCachedOccurrence(
+          eventId: 'e-2',
+          occurrenceId: 'd-1',
+        ),
+      ).called(1);
+    });
+
     test("a write after a dropped one isn't held to its check", () async {
       final date = confirmed('d-1', kItemInstant);
       registerFallbackValue(date);

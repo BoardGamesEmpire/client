@@ -2213,6 +2213,76 @@ void main() {
       expect(textIn('Catan is out of the lineup.'), findsOneWidget);
     });
 
+    testWidgets('the quick look says a write that another, which waited for '
+        'it, followed before a frame, but not one from before it opened '
+        '(#1071)', (tester) async {
+      final handle = tester.ensureSemantics();
+      String dropped(String title) =>
+          "$title wasn't taken out: something changed on this event first.";
+      lineupAnswer = (_) => [_lineupGame('l-1')];
+      await showLineup(tester, detail: detailOf(viewer: host));
+      final lineup = blocOf<EventLineupBloc>(tester)
+        ..add(const LineupWriteDropped(LineupWrite.remove, title: 'Root'))
+        ..add(
+          const LineupWriteDropped(
+            LineupWrite.remove,
+            title: 'Wingspan',
+            waited: true,
+          ),
+        );
+      await settle(tester);
+      await openQuickLook(tester, 'l-1');
+
+      // Both before a frame, so the first is never drawn as the last one.
+      lineup
+        ..add(
+          const LineupWriteDropped(
+            LineupWrite.remove,
+            title: 'Azul',
+            waited: true,
+          ),
+        )
+        ..add(
+          const LineupWriteDropped(
+            LineupWrite.remove,
+            title: 'Brass',
+            waited: true,
+          ),
+        );
+      await settle(tester);
+
+      for (final title in ['Azul', 'Brass']) {
+        final said = textIn(dropped(title));
+        expect(said, findsOneWidget, reason: title);
+        expect(
+          tester.getSemantics(said),
+          isSemantics(isLiveRegion: true),
+          reason: title,
+        );
+      }
+      for (final title in ['Root', 'Wingspan']) {
+        expect(textIn(dropped(title)), findsNothing, reason: title);
+      }
+
+      // Each once: the footer's aren't read out as the barrier lifts.
+      await closeQuickLook(tester);
+      for (final title in ['Azul', 'Brass']) {
+        expect(
+          tester
+              .widget<BgeInlineBanner>(
+                find.ancestor(
+                  of: find.text(dropped(title)),
+                  matching: find.byType(BgeInlineBanner),
+                ),
+              )
+              .announce,
+          isFalse,
+          reason: title,
+        );
+      }
+      handle.dispose();
+    });
+
     testWidgets('a started game in the quick look is disabled with its '
         'reason', (tester) async {
       final begun = confirmed(

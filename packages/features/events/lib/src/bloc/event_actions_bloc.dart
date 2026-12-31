@@ -711,20 +711,25 @@ class EventActionsBloc extends Bloc<EventActionsEvent, EventActionsState> {
   Future<EventActionOutcome?> _cancelThenRemove(
     EventDateRemoveRequested event,
   ) async {
+    // As the cancel went out, so both name the event its check found.
+    var sent = event;
     final cancelled = await _sendWrite(
       event,
       EventAction.removeDate,
       'Date cancel before its remove',
-      (event) => _remote.cancelOccurrence(
-        event.eventId,
-        event.occurrenceId,
-        reason: event.reason,
-      ),
+      (latest) {
+        sent = latest;
+        return _remote.cancelOccurrence(
+          latest.eventId,
+          latest.occurrenceId,
+          reason: latest.reason,
+        );
+      },
       (_, occurrence) => _repository.cacheOccurrence(occurrence),
     );
     if (cancelled?.result != EventActionResult.done) return cancelled;
 
-    final removed = await _removeDate(event);
+    final removed = await _removeDate(sent);
     return switch (removed?.result) {
       EventActionResult.done || EventActionResult.gone => removed,
       // The cancel landed and the remove didn't come back done: a remove

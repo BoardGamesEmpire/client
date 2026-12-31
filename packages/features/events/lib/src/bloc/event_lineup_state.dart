@@ -182,6 +182,9 @@ final class EventLineupState extends Equatable {
   /// dismissed, or cleared as a write that didn't wait starts.
   final List<EventLineupOutcome> earlier;
 
+  /// Every end to show, oldest first: [earlier], then [outcome].
+  List<EventLineupOutcome> get outcomes => [...earlier, ?outcome];
+
   /// Whether a write is out. A write that arrives meanwhile is ignored.
   bool get busy => writing != null;
 

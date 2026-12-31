@@ -293,14 +293,15 @@ class _EventGameQuickLookState extends State<EventGameQuickLook> {
   /// The nominations' outcome showing as it opened, not said again.
   EventNominationsOutcome? _nominationsOpenedWith;
 
-  /// The lineup's outcome showing as it opened, not said again (#519).
-  EventLineupOutcome? _lineupOpenedWith;
+  /// The lineup's outcomes showing as it opened, not said again (#519):
+  /// more than one can show at once (#1071).
+  final _lineupOpenedWith = Set<EventLineupOutcome>.identity();
 
   /// The outcomes that landed while a quick look opened from this one was
   /// open over it (#519), which that one said: shown here, not said again.
   EventGamesOutcome? _poolSaidAbove;
   EventNominationsOutcome? _nominationsSaidAbove;
-  EventLineupOutcome? _lineupSaidAbove;
+  final _lineupSaidAbove = Set<EventLineupOutcome>.identity();
 
   /// The copy as the pool last held it, for the heading once it has gone.
   OfferedGame? _copy;
@@ -318,7 +319,7 @@ class _EventGameQuickLookState extends State<EventGameQuickLook> {
     super.initState();
     _poolOpenedWith = context.read<EventGamesBloc>().state.outcome;
     _nominationsOpenedWith = context.read<EventNominationsBloc>().state.outcome;
-    _lineupOpenedWith = context.read<EventLineupBloc>().state.outcome;
+    _lineupOpenedWith.addAll(context.read<EventLineupBloc>().state.outcomes);
   }
 
   @override
@@ -431,16 +432,18 @@ class _EventGameQuickLookState extends State<EventGameQuickLook> {
     );
   }
 
-  /// The lineup's banner (#519), for an outcome that landed since the quick
-  /// look opened, else null.
-  Widget? _lineupOutcome(EventLineupState lineup) {
-    final outcome = lineup.outcome;
-    if (outcome == null || identical(outcome, _lineupOpenedWith)) return null;
-    return EventLineupOutcomeBanner(
-      outcome: outcome,
-      announce: !identical(outcome, _lineupSaidAbove),
-    );
-  }
+  /// The lineup's banners (#519), one for each outcome that landed since the
+  /// quick look opened. An earlier one among them can have been followed by a
+  /// write that waited for it before a frame drew it (#1071), and the footer
+  /// takes it as said here.
+  List<Widget> _lineupOutcomes(EventLineupState lineup) => [
+    for (final outcome in lineup.outcomes)
+      if (!_lineupOpenedWith.contains(outcome))
+        EventLineupOutcomeBanner(
+          outcome: outcome,
+          announce: !_lineupSaidAbove.contains(outcome),
+        ),
+  ];
 
   /// Opens the quick look of the lineup game [lineupGameId], named [title],
   /// over this one (#519), and completes once it has closed. The outcomes
@@ -453,7 +456,7 @@ class _EventGameQuickLookState extends State<EventGameQuickLook> {
     final before = (
       pool: pool.state.outcome,
       nominations: nominations.state.outcome,
-      lineup: lineup.state.outcome,
+      lineup: Set<EventLineupOutcome>.identity()..addAll(lineup.state.outcomes),
     );
     await showEventGameQuickLook(
       context,
@@ -468,9 +471,9 @@ class _EventGameQuickLookState extends State<EventGameQuickLook> {
       if (!identical(nominations.state.outcome, before.nominations)) {
         _nominationsSaidAbove = nominations.state.outcome;
       }
-      if (!identical(lineup.state.outcome, before.lineup)) {
-        _lineupSaidAbove = lineup.state.outcome;
-      }
+      _lineupSaidAbove.addAll(
+        lineup.state.outcomes.where((each) => !before.lineup.contains(each)),
+      );
     });
   }
 
@@ -534,7 +537,7 @@ class _EventGameQuickLookState extends State<EventGameQuickLook> {
         names: names,
       ),
       ?_nominationsOutcome(nominations),
-      ?_lineupOutcome(lineup),
+      ..._lineupOutcomes(lineup),
     ];
     if (shown == null || detail is! EventDetailReady) {
       return _QuickLookFrame(
@@ -687,7 +690,7 @@ class _EventGameQuickLookState extends State<EventGameQuickLook> {
             : poolNames(ready.detail),
       ),
       ?_nominationsOutcome(nominations),
-      ?_lineupOutcome(lineup),
+      ..._lineupOutcomes(lineup),
     ];
     if (shown == null || detail is! EventDetailReady) {
       return _QuickLookFrame(
@@ -768,7 +771,7 @@ class _EventGameQuickLookState extends State<EventGameQuickLook> {
         names: names,
       ),
       ?_nominationsOutcome(nominations),
-      ?_lineupOutcome(lineup),
+      ..._lineupOutcomes(lineup),
     ];
     if (shown == null || detail is! EventDetailReady) {
       return _QuickLookFrame(
