@@ -25,3 +25,5 @@ server's answer.
 
 - `wire/` reads a frame. It takes what it can of an odd one.
 - `record/` lays a record out for reading, and writes it as text to copy.
+- `feed/` holds the list: its order, its limits, and what waits while the
+  list is held still. It has no clock and follows nothing.
