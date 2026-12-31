@@ -41,6 +41,11 @@ import 'package:observability/observability.dart';
 /// undone meanwhile. The event is the page's to read again
 /// (`CheckInOutcome.rereadsEvent`).
 ///
+/// The page checks a write as it asks for it, and it is asked about again
+/// just before it goes: in its turn, once the session is confirmed (#1502). One
+/// the date or the viewer's role stopped offering meanwhile is not sent, ends
+/// as one the page dropped does, and reads nothing.
+///
 /// ## The session
 ///
 /// On web every tab shares one session cookie, and a sign-in in another tab
@@ -212,6 +217,7 @@ class EventCheckInsBloc extends Bloc<EventCheckInsEvent, EventCheckInsState> {
     person: event.attendeeId ?? EventCheckInsState.self,
     name: event.name,
     already: EventWriteConflictException.checkInAlreadyExists,
+    recheck: event.recheck,
     send: () async {
       final row = await _remote.checkIn(
         _eventId,
@@ -243,6 +249,7 @@ class EventCheckInsBloc extends Bloc<EventCheckInsEvent, EventCheckInsState> {
       name: event.checkIn.attendee?.name,
       already: EventWriteConflictException.checkInNotFound,
       onAlready: without,
+      recheck: event.recheck,
       send: () async {
         await _remote.undoCheckIn(_eventId, _occurrenceId, id);
         return without;
@@ -254,13 +261,15 @@ class EventCheckInsBloc extends Bloc<EventCheckInsEvent, EventCheckInsState> {
   ///
   /// [send] answers with the change it makes to the rows. [already] is the
   /// server's code for a write that was so before it came, which is done,
-  /// and [onAlready] the change that makes, if any.
+  /// and [onAlready] the change that makes, if any. [recheck] is asked in its
+  /// turn, and what it answers is said in place of sending it.
   Future<void> _write(
     CheckInWrite write,
     Emitter<EventCheckInsState> emit, {
     required String person,
     required String? name,
     required String already,
+    required CheckInDropped? Function()? recheck,
     required Future<_RowsChange> Function() send,
     _RowsChange? onAlready,
   }) async {
@@ -271,16 +280,29 @@ class EventCheckInsBloc extends Bloc<EventCheckInsEvent, EventCheckInsState> {
     );
 
     final turn = _lastWrite.then(
-      (_) => _attempt(write, send, already: already, onAlready: onAlready),
+      (_) => _attempt(
+        write,
+        send,
+        already: already,
+        onAlready: onAlready,
+        recheck: recheck,
+      ),
     );
     _lastWrite = turn;
-    final (:result, :error, :change, :sent) = await turn;
+    final (:result, :error, :change, :sent, :dropped) = await turn;
     if (_reads.closing) return;
 
     if (sent) _answered++;
     final rows = state.rows;
     _says(
-      CheckInOutcome(write: write, result: result, error: error, name: name),
+      dropped != null
+          ? _droppedOutcome(dropped)
+          : CheckInOutcome(
+              write: write,
+              result: result,
+              error: error,
+              name: name,
+            ),
       emit,
       busy: {...state.busy}..remove(person),
       rows: rows == null || change == null
@@ -292,24 +314,27 @@ class EventCheckInsBloc extends Bloc<EventCheckInsEvent, EventCheckInsState> {
     if (sent) await _read(emit);
   }
 
-  /// Sends [send] once the session is confirmed, and answers how it ended.
-  /// Never throws.
+  /// Sends [send] once the session is confirmed and [recheck] says nothing
+  /// against it, and answers how it ended. Never throws.
   Future<_Ended> _attempt(
     CheckInWrite write,
     Future<_RowsChange> Function() send, {
     required String already,
     required _RowsChange? onAlready,
+    required CheckInDropped? Function()? recheck,
   }) async {
     _Ended ended(
       EventActionResult result, {
       Object? error,
       _RowsChange? change,
       bool sent = true,
+      CheckInDropped? dropped,
     }) => (
       result: result,
       error: error,
       change: change,
       sent: sent,
+      dropped: dropped,
     );
 
     final request = switch (write) {
@@ -320,6 +345,10 @@ class EventCheckInsBloc extends Bloc<EventCheckInsEvent, EventCheckInsState> {
       return ended(EventActionResult.failed, sent: false);
     }
     if (_reads.closing) return ended(EventActionResult.failed, sent: false);
+    if (recheck?.call() case final dropped?) {
+      _logger.info('$request not sent: the date changed meanwhile');
+      return ended(EventActionResult.changed, sent: false, dropped: dropped);
+    }
 
     try {
       return ended(EventActionResult.done, change: await send());
@@ -342,17 +371,17 @@ class EventCheckInsBloc extends Bloc<EventCheckInsEvent, EventCheckInsState> {
 
   void _onDropped(CheckInDropped event, Emitter<EventCheckInsState> emit) {
     if (_reads.closing) return;
-    _says(
-      CheckInOutcome(
-        write: event.write,
-        result: EventActionResult.changed,
-        name: event.name,
-        dropped: true,
-        dropReason: event.reason,
-      ),
-      emit,
-    );
+    _says(_droppedOutcome(event), emit);
   }
+
+  static CheckInOutcome _droppedOutcome(CheckInDropped dropped) =>
+      CheckInOutcome(
+        write: dropped.write,
+        result: EventActionResult.changed,
+        name: dropped.name,
+        dropped: true,
+        dropReason: dropped.reason,
+      );
 
   /// Emits [outcome], with [busy] and [rows] where they changed. The last
   /// outcome is cleared first, so one like it is a new one to the page, and
@@ -391,11 +420,12 @@ class EventCheckInsBloc extends Bloc<EventCheckInsEvent, EventCheckInsState> {
 /// What a write's answer makes of the rows.
 typedef _RowsChange = List<EventCheckIn> Function(List<EventCheckIn> rows);
 
-/// How a write ended: whether it was sent, and what its answer makes of the
-/// rows.
+/// How a write ended: whether it was sent, what its answer makes of the rows,
+/// and the drop its check answered, if it did.
 typedef _Ended = ({
   EventActionResult result,
   Object? error,
   _RowsChange? change,
   bool sent,
+  CheckInDropped? dropped,
 });

@@ -13,6 +13,26 @@ sealed class EventActionsEvent extends Equatable {
   List<Object?> get props => [];
 }
 
+/// Asked once the session is confirmed, just before a write's first request
+/// goes out: whether to send it still, and what to say where not (#1502).
+/// `send` false with no `dropped` is nothing to send and nothing to say.
+typedef WriteRecheck = ({bool send, EventWriteDropped? dropped}) Function();
+
+/// [request], to be asked about again with [recheck] before its first request
+/// goes out (#1502). The screen checked it against the event as it added it,
+/// and a sync can change the event while the session is asked.
+final class EventCheckedWrite extends EventActionsEvent {
+  const EventCheckedWrite(this.request, {required this.recheck});
+
+  final EventActionsEvent request;
+
+  /// Not in [props]: two closures over the same check aren't equal.
+  final WriteRecheck recheck;
+
+  @override
+  List<Object?> get props => [request];
+}
+
 /// Delete the event [eventId].
 ///
 /// The id is the one the screen shows, which a reconcile can move while it
@@ -288,6 +308,9 @@ final class EventAttendeeAnswerRequested extends EventActionsEvent {
 /// change the event's own status, and [attendeeWrite] and [attendeeName] for
 /// a roster write (#510). Any of them may carry the [reason], which the
 /// banner then says instead (#1302, #722).
+///
+/// Also what a [WriteRecheck] answers for a write the event stopped taking
+/// while the session was checked (#1502).
 final class EventWriteDropped extends EventActionsEvent {
   /// Drops a date write.
   const EventWriteDropped(this.action, {this.reason})

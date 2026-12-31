@@ -110,7 +110,8 @@ final class CheckInOutcome extends Equatable {
   /// someone with no name.
   final String? name;
 
-  /// Whether the page dropped the write without sending it.
+  /// Whether the write was dropped without being sent: by the page, or by its
+  /// check once the session was confirmed (#1502).
   final bool dropped;
 
   /// Why a [dropped] write was, where there are words for it: the date ended,

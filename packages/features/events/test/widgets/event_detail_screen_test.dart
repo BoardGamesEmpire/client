@@ -243,6 +243,10 @@ void main() {
   /// sets it.
   Completer<EventSnapshot>? heldRead;
 
+  /// Holds each session check open while a test sets it (#1502). Set just
+  /// before a write is submitted, it is the write's own.
+  Completer<bool>? heldCheck;
+
   setUpAll(() {
     registerFallbackValue(_detail().snapshot);
     registerFallbackValue(EventAccessSource.read);
@@ -255,6 +259,7 @@ void main() {
     lease = FakeSessionLease();
     analytics = RecordedAnalytics();
     heldRead = null;
+    heldCheck = null;
     when(() => repository.watchEvent(any())).thenAnswer((_) => cache.stream);
     holdsWhatItCaches(repository);
     when(() => repository.lastWrite(any())).thenAnswer((_) async => 7);
@@ -491,6 +496,25 @@ void main() {
   void endRead(EventDetail detail) {
     heldRead!.complete(detail.snapshot);
     heldRead = null;
+  }
+
+  /// The session check of a test that holds one open: [heldCheck]'s, or yes.
+  Future<bool> checkSession() => heldCheck?.future ?? Future.value(true);
+
+  /// Holds the session check of the write [submit] sends, has a sync bring
+  /// [synced] while it is out, and then says yes.
+  Future<void> syncMidCheck(
+    WidgetTester tester, {
+    required Future<void> Function() submit,
+    required EventDetail synced,
+  }) async {
+    final check = heldCheck = Completer<bool>();
+    await submit();
+    cache.add(synced);
+    await settle(tester);
+    heldCheck = null;
+    check.complete(true);
+    await animate(tester);
   }
 
   testWidgets('shows a spinner until the cache answers', (tester) async {
@@ -4458,6 +4482,7 @@ void main() {
       EventRemoteDataSource? remote,
       Future<HouseholdRole?> Function(String householdId)? householdRole,
       FakeHouseholdRole? household,
+      Future<bool> Function()? confirmSession,
       TextScaler textScaler = TextScaler.noScaling,
       ValueListenable<bool>? offline,
     }) async {
@@ -4466,6 +4491,7 @@ void main() {
         tester,
         detail,
         remote: remote ?? answering(),
+        confirmSession: confirmSession,
         households: household?.households,
         householdRole: householdRole ?? household?.roleIn,
         refreshHouseholds: household?.refresh,
@@ -5181,6 +5207,51 @@ void main() {
       expect(toneOf(tester), BgeBannerTone.warning);
       // Nothing reached the server, so nothing is read again.
       expect(remote.detailRequests, ['e-1']);
+    });
+
+    testWidgets('an archive is not sent for an event archived while the '
+        'session was checked, and the banner says so (#1502)', (tester) async {
+      final remote = answering();
+      await showStatus(
+        tester,
+        viewed(EventStatus.completed),
+        remote: remote,
+        confirmSession: checkSession,
+      );
+
+      await syncMidCheck(
+        tester,
+        submit: () => choose(tester, EventDetailScreen.archiveKey),
+        synced: viewed(EventStatus.archived),
+      );
+
+      expect(remote.statusRequests, isEmpty);
+      expect(inOutcome(_statusChangedCopy), findsOneWidget);
+      expect(remote.detailRequests, ['e-1']);
+    });
+
+    testWidgets('a cancel confirmed as the user leaves still goes, once the '
+        'session is confirmed (#1502)', (tester) async {
+      final remote = answering();
+      await showStatus(
+        tester,
+        viewed(EventStatus.scheduled),
+        remote: remote,
+        confirmSession: checkSession,
+      );
+      await choose(tester, EventDetailScreen.cancelKey);
+      final check = heldCheck = Completer<bool>();
+      await tester.tap(find.byKey(EventDetailScreen.cancelConfirmKey));
+      await animate(tester);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await settle(tester);
+      expect(remote.statusRequests, isEmpty);
+      check.complete(true);
+      await animate(tester);
+
+      expect(remote.statusRequests, hasLength(1));
+      expect(tester.takeException(), isNull);
     });
 
     for (final (name, status, copy) in [
@@ -6731,6 +6802,62 @@ void main() {
       });
     }
 
+    for (final action in [EventAction.editDate, EventAction.removeDate]) {
+      testWidgets('${action.name} is not sent for an event cancelled while the '
+          'session was checked, and the banner says so (#1502)', (
+        tester,
+      ) async {
+        final remote = answering();
+        await show(
+          tester,
+          hosted([date('o-1')]),
+          remote: remote,
+          onBack: back,
+          confirmSession: checkSession,
+        );
+
+        await syncMidCheck(
+          tester,
+          submit: () => perform(tester, action),
+          synced: _detail(
+            event: _event(
+              schedulingMode: EventSchedulingMode.poll,
+              status: EventStatus.cancelled,
+            ),
+            occurrences: [date('o-1')],
+            attendance: _attending(EventRole.host),
+          ),
+        );
+
+        expect(remote.dateRequests, isEmpty);
+        expect(inOutcome(_dateChangedCopy), findsOneWidget);
+        expect(toneOf(tester), BgeBannerTone.warning);
+        // The page already shows the event as cached.
+        expect(remote.detailRequests, ['e-1']);
+      });
+    }
+
+    testWidgets('a confirm is not sent for a host made an organizer while the '
+        'session was checked, and the banner says so (#1502)', (tester) async {
+      final remote = answering();
+      await show(
+        tester,
+        hosted([date('o-1')]),
+        remote: remote,
+        onBack: back,
+        confirmSession: checkSession,
+      );
+
+      await syncMidCheck(
+        tester,
+        submit: () => perform(tester, EventAction.confirmDate),
+        synced: hosted([date('o-1')], role: EventRole.organizer),
+      );
+
+      expect(remote.dateRequests, isEmpty);
+      expect(inOutcome(_dateRefusedCopy), findsOneWidget);
+    });
+
     for (final (name, status, copy) in [
       ('a lost role', EventStatus.scheduled, _dateRefusedCopy),
       (
@@ -7439,6 +7566,52 @@ void main() {
       // Done isn't announced.
       expect(pollOutcome(), findsNothing);
     });
+
+    for (final (name, status, role, copy) in [
+      (
+        'an event cancelled',
+        EventStatus.cancelled,
+        EventRole.participant,
+        _pollChangedCopy,
+      ),
+      (
+        'a role lost',
+        EventStatus.scheduled,
+        EventRole.spectator,
+        _pollRefusedCopy,
+      ),
+    ]) {
+      testWidgets('an answer is not sent for $name while the session was '
+          'checked, and the banner says so (#1502)', (tester) async {
+        final remote = serving();
+        await show(
+          tester,
+          poll([date('o-1')]),
+          remote: remote,
+          onBack: back,
+          confirmSession: checkSession,
+        );
+
+        await syncMidCheck(
+          tester,
+          submit: () => tapAnswer(tester, 'o-1', maybe),
+          synced: poll(
+            [date('o-1')],
+            status: status,
+            viewer: me(role: role),
+          ),
+        );
+
+        expect(remote.voteRequests, isEmpty);
+        expect(inPollOutcome(copy), findsOneWidget);
+        // The answer isn't shown as given, and nothing is read again.
+        final bloc = BlocProvider.of<EventPollBloc>(
+          tester.element(pollOutcome()),
+        );
+        expect(bloc.state.pending, isEmpty);
+        expect(remote.detailRequests, ['e-1']);
+      });
+    }
 
     testWidgets("tallies, the leader and who hasn't answered show from the "
         'summary', (tester) async {
@@ -9020,6 +9193,7 @@ void main() {
       FakeEventRemote remote, {
       Future<HouseholdRole?> Function(String householdId)? householdRole,
       FakeHouseholdRole? household,
+      Future<bool> Function()? confirmSession,
       TextScaler textScaler = TextScaler.noScaling,
       ValueListenable<bool>? offline,
     }) async {
@@ -9028,6 +9202,7 @@ void main() {
         tester,
         detail,
         remote: remote,
+        confirmSession: confirmSession,
         households: household?.households,
         householdRole: householdRole ?? household?.roleIn,
         refreshHouseholds: household?.refresh,
@@ -9092,6 +9267,55 @@ void main() {
       await tester.tap(find.byKey(EventDetailScreen.rsvpNoteSaveKey));
       await animate(tester);
     }
+
+    testWidgets('an answer is not sent for an event cancelled while the '
+        'session was checked, and the banner says so (#1502)', (tester) async {
+      final remote = answering();
+      await showRsvp(
+        tester,
+        viewed(me()),
+        remote,
+        confirmSession: checkSession,
+      );
+      final reads = remote.detailRequests.length;
+
+      await syncMidCheck(
+        tester,
+        submit: () => press(tester, chip(going)),
+        synced: viewed(me(), status: EventStatus.cancelled),
+      );
+
+      expect(remote.rsvps, isEmpty);
+      expect(inOutcome(_rsvpChangedCopy), findsOneWidget);
+      expect(remote.detailRequests, hasLength(reads));
+    });
+
+    testWidgets('an answer a sync brought while the session was checked is not '
+        'sent again, nothing is said, and the answers can be pressed (#1502)', (
+      tester,
+    ) async {
+      final remote = answering();
+      await showRsvp(
+        tester,
+        viewed(me()),
+        remote,
+        confirmSession: checkSession,
+      );
+
+      cached = viewed(me(status: going));
+      await syncMidCheck(
+        tester,
+        submit: () => press(tester, chip(going)),
+        synced: cached,
+      );
+
+      expect(remote.rsvps, isEmpty);
+      expect(outcome(), findsNothing);
+
+      // Let go of, so the next press goes.
+      await press(tester, chip(maybe));
+      expect(remote.rsvps.single.status, maybe);
+    });
 
     testWidgets('Going sends at once, and the banner says it is saved', (
       tester,
@@ -10025,6 +10249,7 @@ void main() {
       EventDetail detail,
       FakeEventRemote remote, {
       FakeHouseholdRole? household,
+      Future<bool> Function()? confirmSession,
       TextScaler? textScaler,
     }) async {
       cached = detail;
@@ -10032,6 +10257,7 @@ void main() {
         tester,
         detail,
         remote: remote,
+        confirmSession: confirmSession,
         households: household?.households,
         householdRole: household?.roleIn,
         refreshHouseholds: household?.refresh,
@@ -10411,6 +10637,36 @@ void main() {
       await animate(tester);
       expect(itemOf('att-6', 'notGoing'), findsOneWidget);
       expect(itemOf('att-6', 'remove'), findsNothing);
+    });
+
+    testWidgets('a remove is not sent for someone gone from the roster while '
+        'the session was checked, and the banner says so (#1502)', (
+      tester,
+    ) async {
+      final remote = answering();
+      await showRoster(
+        tester,
+        viewed(),
+        remote,
+        confirmSession: checkSession,
+      );
+      final reads = remote.detailRequests.length;
+      await choose(tester, 'att-2', 'remove');
+
+      await syncMidCheck(
+        tester,
+        submit: () async {
+          await tester.tap(
+            find.byKey(EventDetailScreen.attendeeRemoveConfirmKey),
+          );
+          await animate(tester);
+        },
+        synced: viewed(others: [bo]),
+      );
+
+      expect(remote.removes, isEmpty);
+      expect(inOutcome(_rosterChangedCopy), findsOneWidget);
+      expect(remote.detailRequests, hasLength(reads));
     });
 
     /// `e-1` as the server serves it to someone it no longer shows the

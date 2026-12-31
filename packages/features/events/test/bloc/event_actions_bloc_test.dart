@@ -128,6 +128,22 @@ void main() {
 
   const busy = EventActionsState(busy: true);
 
+  /// [request] with a check that answers [answer], by default to send it, and
+  /// is recorded each time it is asked (#1502).
+  EventCheckedWrite checked(
+    EventActionsEvent request, {
+    ({bool send, EventWriteDropped? dropped}) answer = (
+      send: true,
+      dropped: null,
+    ),
+  }) => EventCheckedWrite(
+    request,
+    recheck: () {
+      calls.add('asked');
+      return answer;
+    },
+  );
+
   EventActionsState settled(EventActionResult result, {Object? error}) =>
       EventActionsState(
         outcome: EventActionOutcome(
@@ -162,6 +178,144 @@ void main() {
     addTearDown(bloc.close);
 
     expect(bloc.state, const EventActionsState());
+  });
+
+  group('asked about again once the session is confirmed (#1502)', () {
+    const going = EventParticipationStatus.attending;
+    const drop = EventWriteDropped(
+      EventAction.editDate,
+      reason: EventDropReason.notAllowed,
+    );
+    const droppedEdit = EventActionOutcome(
+      action: EventAction.editDate,
+      result: EventActionResult.changed,
+      dropped: true,
+      dropReason: EventDropReason.notAllowed,
+    );
+    final edit = EventDateEditRequested(
+      'e-1',
+      'd-1',
+      OccurrenceUpdate(label: 'Finals'),
+    );
+
+    /// A server with no answer for any write, so one that went out would end
+    /// as failed.
+    FakeEventRemote silent() => FakeEventRemote.detail(
+      (_) => throw UnimplementedError('the actions read nothing'),
+    );
+
+    for (final write in [
+      const EventDateAddRequested('e-1', EventOccurrenceDraft(), sortOrder: 0),
+      edit,
+      const EventDateConfirmRequested('e-1', 'd-1', decline: ['d-2']),
+      const EventDateDeclineRequested('e-1', 'd-1'),
+      const EventDateOpenRequested('e-1', 'd-1'),
+      const EventDateEndRequested('e-1', 'd-1'),
+      const EventDateReopenRequested('e-1', 'd-1'),
+      const EventDateCancelRequested('e-1', 'd-1'),
+      const EventDateRemoveRequested('e-1', 'd-1'),
+      const EventDateRemoveRequested('e-1', 'd-1', cancelFirst: true),
+      const EventCancelRequested('e-1'),
+      const EventReopenRequested('e-1'),
+      const EventArchiveRequested('e-1'),
+      const EventUnarchiveRequested('e-1'),
+      const EventRsvpRequested('e-1', 'att-1', going, changesAnswer: true),
+      const EventAttendeeRemoveRequested('e-1', 'att-2'),
+      const EventAttendeeAnswerRequested('e-1', 'att-2', going),
+    ]) {
+      test('$write is not sent once its check drops it, and ends as '
+          'dropped', () async {
+        final bloc = build(silent(), confirmSession: answering([true]));
+        addTearDown(bloc.close);
+        final states = record(bloc);
+
+        bloc.add(checked(write, answer: (send: false, dropped: drop)));
+        await pumpEventQueue();
+
+        expect(calls, ['session', 'asked']);
+        expect(states, [busy, const EventActionsState(outcome: droppedEdit)]);
+        expect(droppedEdit.rereads, isFalse);
+      });
+    }
+
+    test('one with nothing to say sends nothing, and says nothing', () async {
+      final bloc = build(silent(), confirmSession: answering([true]));
+      addTearDown(bloc.close);
+      final states = record(bloc);
+
+      bloc.add(checked(edit, answer: (send: false, dropped: null)));
+      await pumpEventQueue();
+
+      expect(calls, ['session', 'asked']);
+      expect(states, [busy, const EventActionsState()]);
+    });
+
+    test("a delete is sent, and its check isn't asked", () async {
+      final remote = serving((_) {});
+      final bloc = build(remote, confirmSession: answering([true]));
+      addTearDown(bloc.close);
+
+      bloc.add(
+        checked(
+          const EventDeleteRequested('e-1'),
+          answer: (send: false, dropped: drop),
+        ),
+      );
+      await pumpEventQueue();
+
+      expect(calls, ['session', 'delete', 'remove']);
+      expect(bloc.state, settled(EventActionResult.done));
+
+      // Nor is it left for the write after it, which brings none.
+      calls.clear();
+      bloc.add(edit);
+      await pumpEventQueue();
+      expect(calls, ['session']);
+    });
+
+    test(
+      "a session that says no is failed, and the check isn't asked",
+      () async {
+        final bloc = build(silent(), confirmSession: answering([false]));
+        addTearDown(bloc.close);
+
+        bloc.add(checked(edit, answer: (send: false, dropped: drop)));
+        await pumpEventQueue();
+
+        expect(calls, ['session']);
+        expect(
+          bloc.state.outcome,
+          const EventActionOutcome(
+            action: EventAction.editDate,
+            result: EventActionResult.failed,
+          ),
+        );
+      },
+    );
+
+    test("a write after a dropped one isn't held to its check", () async {
+      final date = confirmed('d-1', kItemInstant);
+      registerFallbackValue(date);
+      when(() => repository.cacheOccurrence(any()))
+          .thenAnswer((_) async => true);
+      final remote = FakeEventRemote.detail(
+        (_) => throw UnimplementedError('the actions read nothing'),
+        dateWritten: (_) => date,
+      );
+      final bloc = build(remote);
+      addTearDown(bloc.close);
+
+      bloc.add(checked(edit, answer: (send: false, dropped: drop)));
+      await pumpEventQueue();
+      expect(bloc.state.outcome, droppedEdit);
+      expect(remote.dateRequests, isEmpty);
+
+      bloc.add(edit);
+      await pumpEventQueue();
+      expect(calls, ['asked']);
+      expect(remote.dateRequests, hasLength(1));
+      expect(bloc.state.outcome?.result, EventActionResult.done);
+    });
   });
 
   group('the answers', () {
@@ -957,6 +1111,23 @@ void main() {
 
       setUp(() => holding(confirmedDate));
 
+      test('a cancel then remove asks again before the cancel only '
+          '(#1502)', () async {
+        final remote = dating(
+          (request) => request.call == 'cancel' ? cancelledDate : null,
+        );
+        final bloc = over(remote, confirmSession: answering([true]));
+        addTearDown(bloc.close);
+
+        bloc.add(checked(cancelThenRemove));
+        final outcome = await answered(bloc);
+
+        // The cancel changes the date, so the same check would stop the
+        // remove.
+        expect(calls, ['session', 'asked', 'cancel', 'session', 'remove']);
+        expect(outcome.result, EventActionResult.done);
+      });
+
       test('cancel then remove cancels, then removes', () async {
         final remote = dating(
           (request) => request.call == 'cancel' ? cancelledDate : null,
@@ -1176,6 +1347,27 @@ void main() {
             result: EventActionResult.done,
           ),
         );
+      });
+
+      test('a confirm with declines asks again before the confirm only '
+          '(#1502)', () async {
+        final remote = confirming();
+        final bloc = over(remote, confirmSession: answering([true]));
+        addTearDown(bloc.close);
+
+        bloc.add(checked(withDeclines));
+        final outcome = await answered(bloc);
+
+        expect(calls, [
+          'session',
+          'asked',
+          'confirm',
+          'session',
+          'decline',
+          'session',
+          'decline',
+        ]);
+        expect(outcome.result, EventActionResult.done);
       });
 
       test('a done confirm declines each listed date in order, then is '

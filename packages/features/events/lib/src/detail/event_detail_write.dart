@@ -6,12 +6,13 @@ import 'package:events/src/bloc/event_detail_state.dart';
 import 'package:events/src/detail/event_actions.dart';
 import 'package:events/src/detail/event_date_actions.dart';
 import 'package:events/src/detail/event_date_outcome.dart';
+import 'package:events/src/detail/event_poll.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:models/domain.dart';
 
 /// What a write's re-check decided, once its dialog closed and any running
-/// read ended (#751).
+/// read ended (#751), and again once the session was confirmed (#1502).
 sealed class DetailWriteCheck {
   const DetailWriteCheck();
 }
@@ -24,10 +25,10 @@ final class SendWrite extends DetailWriteCheck {
 }
 
 /// Send nothing, and say so with [dropped]'s banner: while the dialog was
-/// open, a sync changed the event or the viewer's grant, or the clock moved
-/// on (a date passed, or one ended and moved the status on), and the page
-/// already shows it without the control. Silent, a screen reader would hear
-/// nothing happen (#655).
+/// open, or the session was checked, a sync changed the event or the viewer's
+/// grant, or the clock moved on (a date passed, or one ended and moved the
+/// status on), and the page already shows it without the control. Silent, a
+/// screen reader would hear nothing happen (#655).
 final class DropWrite extends DetailWriteCheck {
   const DropWrite(this.dropped);
 
@@ -70,6 +71,16 @@ Future<EventDetailState> readEnded(EventDetailBloc detail) {
 /// event back as it was (#501, #589). [check] then sees the event as the
 /// detail shows it, whose id a reconcile can have moved (#499).
 ///
+/// The bloc then asks for the session, and a sync can change the event while
+/// it does. So the request goes as an [EventCheckedWrite], and [check] runs
+/// again on the detail once the session is confirmed (#1502): the request
+/// built here is sent where it still says to send one, a drop is said, and a
+/// skip is neither. A detail that shows no event by then sends nothing and
+/// says nothing, as here. [check] can run once the screen is gone, so it
+/// reads nothing from a context. The detail's bloc closes with its screen, so
+/// for a write the user walks away from, the check sees the event as it was
+/// when they left, and a change after that is the server's to refuse.
+///
 /// Answers whether a request was added: false when [ask] answers null, the
 /// actions bloc closed meanwhile, the detail isn't [EventDetailReady],
 /// [check] drops or skips, or a request is already out
@@ -83,6 +94,8 @@ Future<EventDetailState> readEnded(EventDetailBloc detail) {
 /// and the bloc ignores that too while a request is out, whose own outcome
 /// says what happened. A write whose control holds nothing while its request
 /// is out doesn't use what this answers, so for it nobody sees a difference.
+/// A request the second check stops was added all the same, so this answers
+/// true, and the control is let go as the bloc stops being busy.
 Future<bool> sendDetailWrite<T extends Object>(
   BuildContext context, {
   required Future<T?> Function() ask,
@@ -106,16 +119,56 @@ Future<bool> sendDetailWrite<T extends Object>(
       return false;
     case SendWrite(:final request):
       if (actions.state.busy) return false;
-      actions.add(request);
+      actions.add(
+        EventCheckedWrite(
+          request,
+          recheck: () => switch (detail.state) {
+            final EventDetailReady state => switch (check(state, answer)) {
+              SendWrite() => (send: true, dropped: null),
+              DropWrite(:final dropped) => (send: false, dropped: dropped),
+              SkipWrite() => (send: false, dropped: null),
+            },
+            _ => (send: false, dropped: null),
+          },
+        ),
+      );
       return true;
   }
 }
 
-/// Decides whether [action], on the date [occurrenceId] or null for an add,
-/// is sent against [state], the detail as it stands once the write's dialog
-/// has closed: the check the event's dates and a date's own page share
-/// (#506, #1302). [request] builds what is sent, from the event as [state]
-/// shows it, whose id a reconcile can have moved (#499).
+/// The check of a vote on the poll's date [occurrenceId], against [detail] as
+/// it is once the session is confirmed (#1502). A vote has no other: its
+/// answers are offered only where [takesVotes] holds, and a press sends it at
+/// once.
+///
+/// A date gone from the event goes on to the server, whose answer says so, as
+/// a date write does ([checkDateWrite]). Dropped, it says the viewer may not
+/// answer where only their role keeps them from it (#722).
+WriteRecheck voteRecheck(EventDetailBloc detail, String occurrenceId) => () {
+  final state = detail.state;
+  if (state is! EventDetailReady) return (send: false, dropped: null);
+
+  final shown = state.detail.snapshot;
+  final date = shown.occurrences.where((o) => o.id == occurrenceId).firstOrNull;
+  if (date == null || takesVotes(shown.event, date, state.actions)) {
+    return (send: true, dropped: null);
+  }
+  final onlyRole = takesVotes(shown.event, date, EventAction.values.toSet());
+  return (
+    send: false,
+    dropped: EventWriteDropped(
+      EventAction.voteAvailability,
+      reason: onlyRole ? EventDropReason.notAllowed : null,
+    ),
+  );
+};
+
+/// Decides whether [action], on the date [occurrenceId] or null for an add, is
+/// sent against [state], the detail as it stands once the write's dialog has
+/// closed, and again once the session is confirmed (#1502): the check the
+/// event's dates and a date's own page share (#506, #1302). [request] builds
+/// what is sent, from the event as [state] shows it, whose id a reconcile can
+/// have moved (#499).
 DetailWriteCheck checkDateWrite(
   EventDetailReady state, {
   required EventAction action,

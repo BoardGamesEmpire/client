@@ -57,9 +57,9 @@ import 'package:ui_tokens/ui_tokens.dart';
 ///   organizer (`runsCheckIn`).
 ///
 /// Opening, ending and undoing ask first. A write is checked again as its
-/// dialog closes, and one the date no longer takes is dropped, with a banner
-/// saying so. Every write needs a connection, so offline the controls stay
-/// in place, disabled.
+/// dialog closes, and once more when the session is confirmed (#1502), and one
+/// the date no longer takes is dropped, with a banner saying so. Every write
+/// needs a connection, so offline the controls stay in place, disabled.
 ///
 /// ## Reading again
 ///
@@ -1103,7 +1103,8 @@ class _EventDateViewState extends State<_EventDateView>
 
   void _checkMeIn() => _sendCheckIn(
     CheckInWrite.checkIn,
-    const CheckInRequested(),
+    (recheck) => CheckInRequested(recheck: recheck),
+    self: true,
     offered: (state, date, now) {
       final me = state.detail.attendance;
       return me != null &&
@@ -1129,7 +1130,11 @@ class _EventDateViewState extends State<_EventDateView>
     final name = picked.name ?? l10n.eventsCheckInNoName;
     _sendCheckIn(
       CheckInWrite.checkIn,
-      CheckInRequested(attendeeId: picked.id, name: name),
+      (recheck) => CheckInRequested(
+        attendeeId: picked.id,
+        name: name,
+        recheck: recheck,
+      ),
       name: name,
       offered: (state, date, now) =>
           runsCheckIn(state.detail.attendance?.role) &&
@@ -1154,7 +1159,7 @@ class _EventDateViewState extends State<_EventDateView>
     if (!confirmed || !mounted) return;
     _sendCheckIn(
       CheckInWrite.undo,
-      CheckInUndoRequested(row),
+      (recheck) => CheckInUndoRequested(row, recheck: recheck),
       name: row.attendee?.name,
       offered: (state, date, now) =>
           runsCheckIn(state.detail.attendance?.role) &&
@@ -1162,52 +1167,72 @@ class _EventDateViewState extends State<_EventDateView>
     );
   }
 
-  /// Sends [request] where [offered] still says the date takes it, and
-  /// otherwise says it wasn't sent: `checkDateWrite`'s equal for a check-in,
-  /// in its order. An event cancelled or archived says only that it changed.
-  /// A role lost, which everybody's check-in but the viewer's own needs, says
-  /// so in the refusal's words (#722), though the date ended too.
+  /// Sends what [request] builds where [offered] still says the date takes
+  /// it, and otherwise says it wasn't sent ([_checkInDrop]). The bloc asks the
+  /// same again through the check [request] is handed, once the write's turn
+  /// has come and the session is confirmed (#1502).
   ///
   /// A pop-up can have stood open past the date's end, and a sync can have
   /// changed the event under it. It waits for no read, as a date write does:
-  /// nothing of a check-in's answer is cached for one to put back. A date
-  /// gone meanwhile goes on to the server, whose answer says so.
+  /// nothing of a check-in's answer is cached for one to put back.
   void _sendCheckIn(
     CheckInWrite write,
-    EventCheckInsEvent request, {
-    required bool Function(
-      EventDetailReady state,
-      EventOccurrence date,
-      DateTime now,
-    )
-    offered,
+    EventCheckInsEvent Function(CheckInDropped? Function() recheck) request, {
+    required _CheckInOffered offered,
+    bool self = false,
     String? name,
   }) {
-    final state = _detail.state;
-    if (state is! EventDetailReady) return;
+    // Held, since the second ask can come once the page has gone, and its
+    // context with it.
+    final detail = _detail;
+    if (detail.state is! EventDetailReady) return;
+    CheckInDropped? drop() => _checkInDrop(
+      detail.state,
+      write,
+      offered: offered,
+      self: self,
+      name: name,
+    );
+    _checkIns.add(drop() ?? request(drop));
+  }
+
+  /// The drop to say in place of [write] on [name], or null where [state]
+  /// still takes it: `checkDateWrite`'s equal for a check-in, in its order. An
+  /// event cancelled or archived says only that it changed, and so does one
+  /// the page no longer shows. A role lost, which everybody's check-in but the
+  /// viewer's own ([self]) needs, says so in the refusal's words (#722),
+  /// though the date ended too. A date gone meanwhile goes on to the server,
+  /// whose answer says so.
+  CheckInDropped? _checkInDrop(
+    EventDetailState state,
+    CheckInWrite write, {
+    required _CheckInOffered offered,
+    required bool self,
+    required String? name,
+  }) {
+    if (state is! EventDetailReady ||
+        !takesDateWrites(state.detail.snapshot.event)) {
+      return CheckInDropped(write, name: name);
+    }
     final date = _dateOf(state, widget.occurrenceId);
     final now = widget.now();
-    final takesWrites = takesDateWrites(state.detail.snapshot.event);
-    if (!takesWrites || (date != null && !offered(state, date, now))) {
-      final roleHolds =
-          request == const CheckInRequested() ||
-          runsCheckIn(state.detail.attendance?.role);
-      _checkIns.add(
-        CheckInDropped(
-          write,
-          name: name,
-          reason: date == null || !takesWrites
-              ? null
-              : roleHolds
-              ? dropReasonOf(date, now)
-              : EventDropReason.notAllowed,
-        ),
-      );
-      return;
-    }
-    _checkIns.add(request);
+    if (date == null || offered(state, date, now)) return null;
+    final roleHolds = self || runsCheckIn(state.detail.attendance?.role);
+    return CheckInDropped(
+      write,
+      name: name,
+      reason: roleHolds ? dropReasonOf(date, now) : EventDropReason.notAllowed,
+    );
   }
 }
+
+/// Whether the viewer is offered a check-in, or its undo, on [date] as [state]
+/// shows the event at [now].
+typedef _CheckInOffered = bool Function(
+  EventDetailReady state,
+  EventOccurrence date,
+  DateTime now,
+);
 
 /// The date's name, its event, when it is, where, and whether it is live.
 class _DateHeader extends StatelessWidget {

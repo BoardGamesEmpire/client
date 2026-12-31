@@ -33,6 +33,8 @@ const _notGoing =
 const _changed =
     'This date changed meanwhile, so nothing was saved. Look at it again '
     'before you try again.';
+const _dateChanged =
+    'This date changed meanwhile. Check it below before trying again.';
 const _undoRefused = "You can't undo check-ins on this date.";
 const _otherRefused = "You can't check other people in to this date.";
 const _gone = "This date isn't on the event any more.";
@@ -212,6 +214,7 @@ void main() {
 
   Widget harness({
     FakeEventRemote? remote,
+    Future<bool> Function()? confirmSession,
     TextScaler? textScaler,
     ThemeData? theme,
   }) => MaterialApp(
@@ -244,6 +247,7 @@ void main() {
                 repository: repository,
                 remote: remote ?? events(),
                 checkIns: server,
+                confirmSession: confirmSession,
                 session: lease,
                 analytics: RecordedAnalytics().recorder,
                 viewerUserId: () => 'user-me',
@@ -264,9 +268,16 @@ void main() {
   Future<void> open(
     WidgetTester tester, {
     FakeEventRemote? remote,
+    Future<bool> Function()? confirmSession,
     TextScaler? textScaler,
   }) async {
-    await tester.pumpWidget(harness(remote: remote, textScaler: textScaler));
+    await tester.pumpWidget(
+      harness(
+        remote: remote,
+        confirmSession: confirmSession,
+        textScaler: textScaler,
+      ),
+    );
     await tester.tap(find.text('open'));
     await tester.pumpAndSettle();
   }
@@ -904,6 +915,71 @@ void main() {
     );
   });
 
+  group('changed while the session was checked (#1502)', () {
+    /// Holds each session check open while a test sets it.
+    Completer<bool>? heldCheck;
+
+    setUp(() => heldCheck = null);
+
+    Future<bool> checkSession() => heldCheck?.future ?? Future.value(true);
+
+    /// Presses [button], has a sync cancel the event while the session is
+    /// checked for it, and then says yes.
+    Future<void> cancelMidCheck(WidgetTester tester, Finder button) async {
+      await reveal(tester, button);
+      await tester.pumpAndSettle();
+      final check = heldCheck = Completer<bool>();
+      await tester.tap(button);
+      // Not pumpAndSettle: a write that is out shows a spinner.
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      store(
+        seen(
+          held.copyWith(
+            event: held.event.copyWith(status: EventStatus.cancelled),
+          ),
+        ),
+      );
+      await tester.pump();
+      heldCheck = null;
+      check.complete(true);
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('a check-in is not sent for an event cancelled meanwhile, and '
+        'the banner says so', (tester) async {
+      holding(_live());
+      await open(
+        tester,
+        confirmSession: checkSession,
+      );
+      final reads = server.reads.length;
+
+      await cancelMidCheck(tester, find.byKey(EventDateScreen.checkInKey));
+
+      expect(server.writes, isEmpty);
+      expect(inOutcome(_changed), findsOneWidget);
+      expect(server.reads, hasLength(reads));
+    });
+
+    testWidgets('a reopen is not sent for an event cancelled meanwhile, and '
+        'the banner says so', (tester) async {
+      role = EventRole.host;
+      holding(endedAt(_date(), clock));
+      final remote = events(written: (_) => _live());
+      await open(
+        tester,
+        remote: remote,
+        confirmSession: checkSession,
+      );
+
+      await cancelMidCheck(tester, action(EventAction.reopenDate));
+
+      expect(remote.dateRequests, isEmpty);
+      expect(inOutcome(_dateChanged), findsOneWidget);
+    });
+  });
+
   group('a page that was left', () {
     Future<void> leave(WidgetTester tester) async {
       Navigator.of(tester.element(find.text('Finals'))).pop();
@@ -915,6 +991,29 @@ void main() {
       of: find.byType(SnackBar),
       matching: find.textContaining(text),
     );
+
+    testWidgets('a check-in made as the user leaves still goes, once the '
+        'session is confirmed (#1502)', (tester) async {
+      Completer<bool>? heldCheck;
+      server.onCheckIn = (_) async => checkInRow('m', attendeeId: 'att-me');
+      await open(
+        tester,
+        confirmSession: () => heldCheck?.future ?? Future.value(true),
+      );
+      final check = heldCheck = Completer<bool>();
+      await tester.tap(find.byKey(EventDateScreen.checkInKey));
+      await tester.pump();
+
+      await leave(tester);
+      expect(find.byType(EventDateScreen), findsNothing);
+      expect(server.writes, isEmpty);
+      heldCheck = null;
+      check.complete(true);
+      await tester.pumpAndSettle();
+
+      expect(server.writes, ['checkIn(e-1, o-1, self)']);
+      expect(tester.takeException(), isNull);
+    });
 
     testWidgets('a first check-in that lands late still reads the event', (
       tester,

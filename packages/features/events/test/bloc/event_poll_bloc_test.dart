@@ -785,6 +785,76 @@ void main() {
       ]);
     });
 
+    test("behind a dropped one isn't sent (#1502)", () async {
+      final asked = Completer<bool>();
+      final remote = serving();
+      final bloc = build(remote, confirmSession: () => asked.future);
+      addTearDown(bloc.close);
+      EventPollVoted tap(AvailabilityResponse response) => EventPollVoted(
+        'e-1',
+        'd-1',
+        response,
+        recheck: () {
+          calls.add('asked');
+          return (
+            send: false,
+            dropped: const EventWriteDropped(
+              EventAction.voteAvailability,
+              reason: EventDropReason.notAllowed,
+            ),
+          );
+        },
+      );
+
+      bloc
+        ..add(tap(_available))
+        ..add(tap(_maybe));
+      await pumpEventQueue();
+      asked.complete(true);
+      await pumpEventQueue();
+
+      expect(remote.voteRequests, isEmpty);
+      // The one that was out alone: the date would stop the next one too.
+      expect(calls, ['asked', 'summary']);
+      expect(bloc.state.pending, isEmpty);
+      expect(
+        bloc.state.outcome,
+        const EventActionOutcome(
+          action: EventAction.voteAvailability,
+          result: EventActionResult.changed,
+          dropped: true,
+          dropReason: EventDropReason.notAllowed,
+        ),
+      );
+    });
+
+    test('is asked about in its own turn (#1502)', () async {
+      final votes = _HeldVotes();
+      final remote = serving(voted: votes.call);
+      final bloc = build(remote);
+      addTearDown(bloc.close);
+      var takesVotes = true;
+      EventPollVoted tap(AvailabilityResponse response) => EventPollVoted(
+        'e-1',
+        'd-1',
+        response,
+        recheck: () => (send: takesVotes, dropped: null),
+      );
+
+      bloc.add(tap(_available));
+      await pumpEventQueue();
+      bloc.add(tap(_maybe));
+      await pumpEventQueue();
+      takesVotes = false;
+      votes.answer(0);
+      await pumpEventQueue();
+
+      expect(remote.voteRequests, [_sent(_available)]);
+      // Nothing to say, so the answer goes with no banner.
+      expect(bloc.state.outcome, isNull);
+      expect(bloc.state.pending, isEmpty);
+    });
+
     test('asks the session again before it is sent', () async {
       final votes = _HeldVotes();
       final remote = serving(voted: votes.call);
@@ -1006,6 +1076,15 @@ void main() {
       expect(_ended(EventActionResult.failed, _rejected).rereads, isFalse);
       expect(_ended(EventActionResult.failed).rereads, isFalse);
       expect(_ended(EventActionResult.partlyDone).rereads, isFalse);
+      // Nothing was sent: the page is the event as cached (#1502).
+      expect(
+        const EventActionOutcome(
+          action: EventAction.voteAvailability,
+          result: EventActionResult.changed,
+          dropped: true,
+        ).rereads,
+        isFalse,
+      );
     });
 
     blocTest<EventPollBloc, EventPollState>(

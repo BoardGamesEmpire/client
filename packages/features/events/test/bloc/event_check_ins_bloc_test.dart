@@ -499,6 +499,77 @@ void main() {
       expect(bloc.state.rows, [one, two, three]);
     });
 
+    test(
+      'a check-in that waited its turn is asked about then (#1502)',
+      () async {
+        final bloc = await loaded();
+        final answer = Completer<EventCheckIn>();
+        var ended = false;
+        server
+          ..calls.clear()
+          ..onCheckIn = (_) => answer.future;
+        CheckInDropped? recheck() => ended
+            ? const CheckInDropped(
+                CheckInWrite.checkIn,
+                name: 'Cy',
+                reason: EventDropReason.dateEnded,
+              )
+            : null;
+        bloc
+          ..add(CheckInRequested(attendeeId: 'att-c-2', recheck: recheck))
+          ..add(
+            CheckInRequested(
+              attendeeId: 'att-c-3',
+              name: 'Cy',
+              recheck: recheck,
+            ),
+          );
+        await pumpEventQueue();
+        expect(server.writes, ['checkIn(e-1, o-1, att-c-2)']);
+
+        ended = true;
+        server.listing([one, two]);
+        answer.complete(two);
+        await pumpEventQueue();
+
+        expect(server.writes, ['checkIn(e-1, o-1, att-c-2)']);
+        // Read after the one that went, not after the one that didn't.
+        expect(server.reads, hasLength(1));
+        expect(bloc.state.busy, isEmpty);
+        expect(
+          bloc.state.outcome,
+          const CheckInOutcome(
+            write: CheckInWrite.checkIn,
+            result: EventActionResult.changed,
+            name: 'Cy',
+            dropped: true,
+            dropReason: EventDropReason.dateEnded,
+          ),
+        );
+      },
+    );
+
+    test(
+      'an undo its check drops is not sent, and reads nothing (#1502)',
+      () async {
+        final bloc = await loaded(confirmSession: () async => true);
+        server.calls.clear();
+
+        bloc.add(
+          CheckInUndoRequested(
+            one,
+            recheck: () => const CheckInDropped(CheckInWrite.undo, name: 'Ada'),
+          ),
+        );
+        await pumpEventQueue();
+
+        expect(server.calls, isEmpty);
+        expect(bloc.state.rows, [one]);
+        expect(bloc.state.outcome?.dropped, isTrue);
+        expect(bloc.state.outcome?.rereadsEvent, isFalse);
+      },
+    );
+
     test('an undo waits for the check-in that is out', () async {
       final bloc = await loaded();
       final answer = Completer<EventCheckIn>();

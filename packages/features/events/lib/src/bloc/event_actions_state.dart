@@ -109,12 +109,12 @@ final class EventActionOutcome extends Equatable {
   /// before it went out.
   final Object? error;
 
-  /// Whether the screen dropped the write without sending it (#502, #655).
-  /// Once its dialog closed, the event no longer offered it: a sync changed
-  /// the event or the viewer's role, or a date passed. Its result is
-  /// [EventActionResult.changed], as the server's 400 for a write the event
-  /// has moved past is, so it says so in the same words unless [dropReason]
-  /// has its own. Nothing reached the server.
+  /// Whether the write was dropped without being sent (#502, #655). Once its
+  /// dialog closed, or once the session was confirmed (#1502), the event no
+  /// longer offered it: a sync changed the event or the viewer's role, or a
+  /// date passed. Its result is [EventActionResult.changed], as the server's
+  /// 400 for a write the event has moved past is, so it says so in the same
+  /// words unless [dropReason] has its own. Nothing reached the server.
   final bool dropped;
 
   /// Why a [dropped] write was dropped, where there are words for it: the
@@ -149,24 +149,24 @@ final class EventActionOutcome extends Equatable {
   /// leaves the roster stale. The read shows what the server holds before
   /// the controls are pressed again.
   ///
-  /// A write the screen dropped isn't read again: the page it was checked
-  /// against is the event as the cache now holds it.
+  /// A write that was [dropped] isn't read again, a vote included: the page
+  /// it was checked against is the event as the cache now holds it.
   ///
   /// A failure before the request went out, from a session that no longer
   /// matches (no write reads a cache before it sends), has no error and isn't
   /// read again: nothing reached the server, and a read would ask the same
   /// session.
   ///
-  /// For a vote (#507), only changed, gone and refused: the date moved, went,
-  /// or the viewer's role changed, and the read shows which. A vote changes
-  /// no event status, so a done or failed one reads the poll again, not the
-  /// event, and the poll's bloc does that itself once a run of votes ends.
+  /// For a vote (#507), only a sent one's changed, gone and refused: the date
+  /// moved, went, or the viewer's role changed, and the read shows which. A
+  /// vote changes no event status, so a done or failed one reads the poll
+  /// again, not the event, and the poll's bloc does that itself once a run of
+  /// votes ends.
   bool get rereads {
     if (action == EventAction.voteAvailability) {
       return switch (result) {
-        EventActionResult.changed ||
-        EventActionResult.gone ||
-        EventActionResult.refused => true,
+        EventActionResult.changed => !dropped,
+        EventActionResult.gone || EventActionResult.refused => true,
         EventActionResult.done ||
         EventActionResult.failed ||
         EventActionResult.partlyDone => false,

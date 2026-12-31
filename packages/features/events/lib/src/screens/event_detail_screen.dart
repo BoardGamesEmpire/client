@@ -342,6 +342,14 @@ typedef OpenEventGame = void Function(BuildContext context, String gameId);
 /// other request's end is a banner over the event, which went with the
 /// screen, so nothing is said of it. The bloc closes either way.
 ///
+/// ## A write is checked twice
+///
+/// Each write below but Delete is checked against the event as it is handed
+/// over, and again once the session is confirmed, since a sync can change the
+/// event during that check too (#1502). One it no longer takes is dropped
+/// either way, with the same banner. One there is nothing left to send for, as
+/// where the sync brought the same answer, ends with no banner.
+///
 /// ## The event's status
 ///
 /// The menu offers Cancel or Reopen, then Archive or Unarchive, by the
@@ -440,19 +448,20 @@ typedef OpenEventGame = void Function(BuildContext context, String gameId);
 /// it still shows a poll the server knows. Offline, the dates show from
 /// the cache and the poll says it couldn't load, with a retry.
 ///
-/// A vote goes out at once, and waits for no read: no read can overwrite
-/// it, so the chips stay enabled while one runs, and a keyboard user on one
-/// keeps their place. They wait for a date write or Delete, as the dates'
-/// menus do, and for the viewer's own answers to be read. A vote's end other
-/// than done shows a banner of its own, and reads the event again where
-/// [EventActionOutcome.rereads] says to: a date no longer open for answers
-/// has been confirmed, declined or cancelled meanwhile. A poll read that
-/// finds the event gone reads it again too, since nothing else would tell
-/// the screen. Either read waits for a running read to end, whose answer may
-/// predate what the vote or the poll found, and for a date write or Delete
-/// (#589), and isn't made once the event is deleted (#501). *Who answered*
-/// opens a page of everyone's answers, through [onWhoAnswered], where the
-/// roster can be read.
+/// A vote goes out at once, and waits for no read: no read can overwrite it,
+/// so the chips stay enabled while one runs, and a keyboard user on one keeps
+/// their place. They wait for a date write or Delete, as the dates' menus do,
+/// and for the viewer's own answers to be read. A vote's one check comes once
+/// the session is confirmed (#1502), and a date that stopped taking answers by
+/// then drops it, reading nothing. A vote's end other than done shows a banner
+/// of its own, and reads the event again where [EventActionOutcome.rereads]
+/// says to: a date no longer open for answers has been confirmed, declined or
+/// cancelled meanwhile. A poll read that finds the event gone reads it again
+/// too, since nothing else would tell the screen. Either read waits for a
+/// running read to end, whose answer may predate what the vote or the poll
+/// found, and for a date write or Delete (#589), and isn't made once the event
+/// is deleted (#501). *Who answered* opens a page of everyone's answers,
+/// through [onWhoAnswered], where the roster can be read.
 ///
 /// ## Your answer
 ///
@@ -466,16 +475,17 @@ typedef OpenEventGame = void Function(BuildContext context, String gameId);
 /// out, as the dates' controls do, and the control pressed keeps its focus
 /// through the write and the read it starts ([EventRsvpControls]).
 ///
-/// Going and Maybe go at once. Not going asks first, since it pauses the
-/// games the viewer nominated and takes the ones they offered off the dates
-/// ahead. Coming back brings the nominations back, but not the games they
-/// offered. The note opens a dialog, and goes with the answer they have. If a
-/// read started while a dialog was open, the write waits for it to end, as a
-/// date's does, and is sent for the event and the row the detail shows then.
-/// Not at all if the event was cancelled or archived meanwhile, or the viewer
-/// was taken off it. Every end shows a banner, done included, and is read
-/// again as [EventActionOutcome.rereads] says, which reads a poll again too:
-/// whether the viewer's answers on its dates count follows their answer.
+/// Going and Maybe go at once. Not going asks first, since it pauses the games
+/// the viewer nominated and takes the ones they offered off the dates ahead.
+/// Coming back brings the nominations back, but not the games they offered.
+/// The note opens a dialog, and goes with the answer they have. If a read
+/// started while a dialog was open, the write waits for it to end, as a date's
+/// does, and is sent for the event and the row the detail shows then. Not at
+/// all if the event was cancelled or archived meanwhile, or the viewer was
+/// taken off it. Every end of an answer sent or dropped shows a banner, done
+/// included, and is read again as [EventActionOutcome.rereads] says, which
+/// reads a poll again too: whether the viewer's answers on its dates count
+/// follows their answer.
 ///
 /// ## The roster
 ///
@@ -497,8 +507,9 @@ typedef OpenEventGame = void Function(BuildContext context, String gameId);
 /// if the row has left, its menu would no longer offer the write, or the
 /// event was cancelled meanwhile, and the banner says the roster changed, or
 /// that the viewer may not where only their role keeps it from them (#722).
-/// An answer the row already has sends nothing. Every end shows a banner,
-/// done included, and is read again as [EventActionOutcome.rereads] says.
+/// An answer the row already has sends nothing and says nothing. Every other
+/// end shows a banner, done included, and is read again as
+/// [EventActionOutcome.rereads] says.
 ///
 /// ## Invites
 ///
@@ -4783,9 +4794,15 @@ class _Dates extends StatelessWidget {
       poll: poll,
       acting: acting,
       // Sent at once: no read can overwrite a vote, since the summary
-      // isn't cached.
+      // isn't cached. Its one check comes once the session is confirmed
+      // (#1502).
       onVote: (occurrence, response) => context.read<EventPollBloc>().add(
-        EventPollVoted(event.id, occurrence.id, response),
+        EventPollVoted(
+          event.id,
+          occurrence.id,
+          response,
+          recheck: voteRecheck(context.read<EventDetailBloc>(), occurrence.id),
+        ),
       ),
       onRetry: () =>
           context.read<EventPollBloc>().add(EventPollRetryRequested(event.id)),
@@ -5601,9 +5618,11 @@ class _ActionOutcomeBannerState extends State<_ActionOutcomeBanner> {
   }
 
   /// A vote's copy (#507). A failure never says the answer wasn't saved:
-  /// one whose answer was lost may have landed.
+  /// one whose answer was lost may have landed. One dropped for a role the
+  /// viewer lost says what a refusal does (#1502).
   String _voteMessage(EventsLocalizations l10n) => switch (outcome.result) {
-    EventActionResult.changed => l10n.eventsPollVoteChanged,
+    EventActionResult.changed =>
+      _droppedForRole ? l10n.eventsPollVoteRefused : l10n.eventsPollVoteChanged,
     EventActionResult.gone => l10n.eventsDateGone,
     EventActionResult.refused => l10n.eventsPollVoteRefused,
     // Done and partly done never come here: done shows on the chip, and a

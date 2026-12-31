@@ -1,4 +1,5 @@
 import 'package:equatable/equatable.dart';
+import 'package:events/src/bloc/event_actions_event.dart';
 import 'package:models/domain.dart';
 
 /// Input to the availability poll on an event's detail screen (#507).
@@ -40,11 +41,21 @@ final class EventPollRetryRequested extends EventPollEvent {
 /// The viewer answered [response] on the proposed date [occurrenceId] of the
 /// event [eventId].
 final class EventPollVoted extends EventPollEvent {
-  const EventPollVoted(this.eventId, this.occurrenceId, this.response);
+  const EventPollVoted(
+    this.eventId,
+    this.occurrenceId,
+    this.response, {
+    this.recheck,
+  });
 
   final String eventId;
   final String occurrenceId;
   final AvailabilityResponse response;
+
+  /// Asked once the session is confirmed, whether the date still takes the
+  /// answer (#1502). Null asks nothing. Not in [props]: two closures over the
+  /// same check aren't equal.
+  final WriteRecheck? recheck;
 
   @override
   List<Object?> get props => [eventId, occurrenceId, response];

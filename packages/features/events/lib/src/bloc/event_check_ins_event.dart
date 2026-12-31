@@ -21,10 +21,15 @@ final class CheckInsLoadRequested extends EventCheckInsEvent {
 /// [name] is who the outcome says it was, and null only for the viewer: for
 /// someone with no name, it is the words that stand for one.
 final class CheckInRequested extends EventCheckInsEvent {
-  const CheckInRequested({this.attendeeId, this.name});
+  const CheckInRequested({this.attendeeId, this.name, this.recheck});
 
   final String? attendeeId;
   final String? name;
+
+  /// Asked in the write's turn, once the session is confirmed: the drop to
+  /// say instead of sending it, or null to send it (#1502). Not in [props]:
+  /// two closures over the same check aren't equal.
+  final CheckInDropped? Function()? recheck;
 
   @override
   List<Object?> get props => [attendeeId, name];
@@ -32,9 +37,12 @@ final class CheckInRequested extends EventCheckInsEvent {
 
 /// Delete [checkIn], which a host asked for.
 final class CheckInUndoRequested extends EventCheckInsEvent {
-  const CheckInUndoRequested(this.checkIn);
+  const CheckInUndoRequested(this.checkIn, {this.recheck});
 
   final EventCheckIn checkIn;
+
+  /// As [CheckInRequested.recheck].
+  final CheckInDropped? Function()? recheck;
 
   @override
   List<Object?> get props => [checkIn];
@@ -42,7 +50,8 @@ final class CheckInUndoRequested extends EventCheckInsEvent {
 
 /// The page dropped a [write] on [name] before it was sent, because its
 /// date or the viewer's role no longer offers it. [reason] is why, where
-/// there are words for it.
+/// there are words for it. Also what [CheckInRequested.recheck] answers for
+/// one to drop once the session is confirmed (#1502).
 final class CheckInDropped extends EventCheckInsEvent {
   const CheckInDropped(this.write, {this.name, this.reason});
 
