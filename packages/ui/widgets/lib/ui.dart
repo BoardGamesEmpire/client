@@ -189,11 +189,12 @@
 /// for its second call site: the profile page, whose sections read for
 /// themselves and may draw nothing, as the quick look's may.
 /// `BgeTextLink` came out of the plugin review's advisories with #526, for
-/// an event's venue and its link, which it adds in the same change.
+/// an event's venue and its link: 2 call sites in `lib/`, both outside this
+/// package.
 /// `BgeCopyAction` came out of the API key's secret and the notifications'
-/// Copy error with #526, which adds an event's venue and its link. The
-/// feedback review's copy isn't one: it copies what is on screen and logs a
-/// failure.
+/// Copy error with #526, for an event's venue and its link: 3 call sites in
+/// `lib/`, all outside this package. The feedback review's copy isn't one: it
+/// copies what is on screen and logs a failure.
 library;
 
 export 'src/banners/bge_banner_actions.dart';
