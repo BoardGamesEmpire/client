@@ -110,6 +110,68 @@ void main() {
     });
   });
 
+  // #1138
+  group('the game type', () {
+    test('comes first in the detail facts, before the content type', () {
+      final game = timed().copyWith(gameType: GameType.boardGame);
+
+      expect(detailFacts(l10n, filterL10n, game), [
+        (
+          label: 'Game type',
+          value: (shown: 'Board game', spoken: 'Board game'),
+        ),
+        (label: 'Type', value: (shown: 'Base game', spoken: 'Base game')),
+      ]);
+    });
+
+    for (final type in [null, GameType.unknown]) {
+      test('is no detail fact when $type', () {
+        expect(
+          detailFacts(l10n, filterL10n, timed().copyWith(gameType: type)),
+          [(label: 'Type', value: (shown: 'Base game', spoken: 'Base game'))],
+        );
+      });
+    }
+
+    test('follows the players in a row, before the content type', () {
+      expect(
+        rowFacts(
+          filterL10n,
+          year: 2024,
+          minPlayers: 1,
+          maxPlayers: 4,
+          gameType: GameType.videoGame,
+          contentType: ContentType.dlc,
+        ).map((fact) => fact.shown),
+        ['2024', '1–4 players', 'Video game', 'DLC'],
+      );
+    });
+
+    test('follows the players in the play facts too', () {
+      final game = timed(min: 30, max: 45).copyWith(
+        minPlayers: 1,
+        maxPlayers: 5,
+        gameType: GameType.tabletopRolePlayingGame,
+      );
+
+      expect(playFacts(l10n, filterL10n, game).map((fact) => fact.shown), [
+        '1–5 players',
+        'Tabletop RPG',
+        'Play time 30–45 min',
+      ]);
+    });
+
+    for (final type in [null, GameType.boardGame, GameType.unknown]) {
+      test('is not named in a row or the play facts when $type', () {
+        expect(rowFacts(filterL10n, gameType: type), isEmpty);
+        expect(
+          playFacts(l10n, filterL10n, timed().copyWith(gameType: type)),
+          isEmpty,
+        );
+      });
+    }
+  });
+
   group('playersValue', () {
     test('reads the players without the word', () {
       expect(playersValue(l10n, 2, 2), (shown: '2', spoken: '2'));

@@ -52,12 +52,16 @@ const openSheetKey = Key('test.open_filter_sheet');
 /// With [reduceMotion], the app asks for reduced motion (see
 /// [gameFiltersApp]).
 ///
+/// [hiddenGameTypes] is what the sheet says a search with no game type
+/// chosen leaves out.
+///
 /// Returns the list each filter the sheet sends is added to, in order.
 Future<List<CollectionFilter>> openFilterSheet(
   WidgetTester tester, {
   CollectionFilter initial = const CollectionFilter(),
   GameFilterOptions options = const GameFilterOptions(),
   GameFilterSources? sources,
+  Set<GameType> hiddenGameTypes = GameType.hiddenByDefault,
   ThemeData? theme,
   bool nested = false,
   bool reduceMotion = false,
@@ -72,6 +76,7 @@ Future<List<CollectionFilter>> openFilterSheet(
           initial: initial,
           options: options,
           sources: sources,
+          hiddenGameTypes: hiddenGameTypes,
           onChanged: sent.add,
         ),
         child: const Text('Open'),

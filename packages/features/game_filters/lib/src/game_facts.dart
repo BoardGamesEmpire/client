@@ -12,6 +12,18 @@ typedef GameFact = ({String shown, String spoken});
 /// A fact that reads the same both ways.
 GameFact sameFact(String text) => (shown: text, spoken: text);
 
+/// The label of [type], or null for one this client does not know (#1138).
+String? gameTypeLabel(GameFiltersLocalizations l10n, GameType type) =>
+    switch (type) {
+      GameType.boardGame => l10n.gameFiltersGameTypeBoardGame,
+      GameType.videoGame => l10n.gameFiltersGameTypeVideoGame,
+      GameType.tabletopRolePlayingGame => l10n.gameFiltersGameTypeTabletopRpg,
+      GameType.tradingCardGame => l10n.gameFiltersGameTypeTradingCardGame,
+      GameType.traditionalCardGame =>
+        l10n.gameFiltersGameTypeTraditionalCardGame,
+      GameType.unknown => null,
+    };
+
 /// The label of [type], or null for one this client does not know.
 String? contentTypeLabel(GameFiltersLocalizations l10n, ContentType type) =>
     switch (type) {
@@ -20,7 +32,6 @@ String? contentTypeLabel(GameFiltersLocalizations l10n, ContentType type) =>
       ContentType.standaloneExpansion =>
         l10n.gameFiltersContentTypeStandaloneExpansion,
       ContentType.expandedEdition => l10n.gameFiltersContentTypeExpandedEdition,
-      ContentType.accessory => l10n.gameFiltersContentTypeAccessory,
       ContentType.bundle => l10n.gameFiltersContentTypeBundle,
       ContentType.dlc => l10n.gameFiltersContentTypeDlc,
       ContentType.mod => l10n.gameFiltersContentTypeMod,
@@ -39,6 +50,8 @@ String? platformTypeLabel(GameFiltersLocalizations l10n, PlatformType type) =>
       PlatformType.pc => l10n.gameFiltersPlatformTypePc,
       PlatformType.mobile => l10n.gameFiltersPlatformTypeMobile,
       PlatformType.arcade => l10n.gameFiltersPlatformTypeArcade,
+      PlatformType.virtualTabletop =>
+        l10n.gameFiltersPlatformTypeVirtualTabletop,
       PlatformType.other => l10n.gameFiltersPlatformTypeOther,
       PlatformType.unknown => null,
     };

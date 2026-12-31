@@ -14,6 +14,10 @@ enum PlatformType {
   pc,
   mobile,
   arcade,
+
+  /// A site or app that stands in for a table, such as Board Game Arena or
+  /// Tabletop Simulator (#1139).
+  virtualTabletop,
   other,
 
   /// A name this client does not know. Shown, never sent.
@@ -28,6 +32,7 @@ enum PlatformType {
     'PC' => PlatformType.pc,
     'Mobile' => PlatformType.mobile,
     'Arcade' => PlatformType.arcade,
+    'VirtualTabletop' => PlatformType.virtualTabletop,
     'Other' => PlatformType.other,
     _ => PlatformType.unknown,
   };
@@ -41,6 +46,7 @@ enum PlatformType {
     PlatformType.pc => 'PC',
     PlatformType.mobile => 'Mobile',
     PlatformType.arcade => 'Arcade',
+    PlatformType.virtualTabletop => 'VirtualTabletop',
     PlatformType.other => 'Other',
     PlatformType.unknown => throw StateError(
       'PlatformType.unknown has no wire name',

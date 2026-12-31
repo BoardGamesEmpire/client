@@ -15,8 +15,13 @@ import 'package:ui_tokens/ui_tokens.dart';
 /// What the filter sheet offers on the Exclude games page, and so what its
 /// chips name and its Filters button counts: the sections, the medium, and
 /// a flip under each, as on Offer games. No expansions-missing-their-base
-/// switch: the list marks no row as one.
-const _filterOptions = GameFilterOptions(medium: true, exclusion: true);
+/// switch: the list marks no row as one. No game types either: only the
+/// search has those (#1138).
+const _filterOptions = GameFilterOptions(
+  gameTypes: [],
+  medium: true,
+  exclusion: true,
+);
 
 /// The Exclude games page (#493): the viewer's collection, less the games
 /// they have excluded from the household [householdId] already, to pick

@@ -33,6 +33,7 @@ void main() {
       final built = GameSearchFilter(
         contentTypes: <ContentType>{},
         platformTypes: <PlatformType>{},
+        gameTypes: <GameType>{},
       );
 
       expect(empty.narrows, isFalse);
@@ -44,6 +45,7 @@ void main() {
       const narrowing = [
         GameSearchFilter(contentTypes: {ContentType.expansion}),
         GameSearchFilter(platformTypes: {PlatformType.pc}),
+        GameSearchFilter(gameTypes: {GameType.boardGame}),
         GameSearchFilter(publishYear: GameSearchRange(min: -3000)),
         GameSearchFilter(playerCount: GameSearchRange(max: 4)),
         GameSearchFilter(playTime: GameSearchRange(min: 0)),
@@ -52,6 +54,21 @@ void main() {
       for (final filter in narrowing) {
         expect(filter.narrows, isTrue, reason: '$filter');
       }
+    });
+
+    test('all game types widens the search, so it does not make the filter '
+        'narrow, but it is a choice of game types (#1138)', () {
+      const all = GameSearchFilter(allGameTypes: true);
+
+      expect(all.narrows, isFalse);
+      expect(all.choosesGameTypes, isTrue);
+      expect(
+        const GameSearchFilter(
+          gameTypes: {GameType.boardGame},
+        ).choosesGameTypes,
+        isTrue,
+      );
+      expect(const GameSearchFilter().choosesGameTypes, isFalse);
     });
 
     test('a range that keeps unknown values but has no bound does not make '

@@ -517,6 +517,7 @@ class GamesRemoteDataSourceImpl implements GamesRemoteDataSource {
     ratingsCount: json['ratingsCount'] as int?,
     ownedByCount: json['ownedByCount'] as int? ?? 0,
     contentType: ContentType.fromWire(json['contentType'] as String),
+    gameType: gameTypeOf(json['gameType']),
     baseGames: mapExpansionLinks(json['baseGames']) ?? const [],
     reach: _reach(json['reach']),
     createdById: json['createdById'] as String?,
@@ -599,6 +600,10 @@ class GamesRemoteDataSourceImpl implements GamesRemoteDataSource {
   /// The server's name for this half of its results.
   static const String _localSource = 'local';
 
+  /// What the server's `errors` calls the search of the DataGateways as a
+  /// whole. Beside it and [_localSource], each key is a DataGateway's id.
+  static const String _dataGatewaysHalf = 'coordinator';
+
   static GameSearchResults _mapSearchResults(Map<String, dynamic> body) {
     final bySource = body['resultsBySource'];
     if (bySource is! Map<String, dynamic>) {
@@ -621,10 +626,16 @@ class GamesRemoteDataSourceImpl implements GamesRemoteDataSource {
         for (final entry in bySource.entries)
           if (entry.key != _localSource) entry.key: hits(entry.value),
       },
-      failedDataGateways: errors.keys.toSet(),
+      failedDataGateways: {
+        for (final key in errors.keys)
+          if (key != _localSource && key != _dataGatewaysHalf) key,
+      },
+      serverFailed: errors.containsKey(_localSource),
+      dataGatewaysCutShort: errors.containsKey(_dataGatewaysHalf),
       rateLimitedDataGateways: _sources(body['rateLimitedSources']),
       unavailableDataGateways: _sources(body['unavailableSources']),
       unfilterableDataGateways: _sources(body['unfilterableSources']),
+      hiddenGameTypes: hiddenGameTypesOf(body['filter']),
     );
   }
 

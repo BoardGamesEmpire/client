@@ -10,8 +10,9 @@ import 'package:models/domain.dart';
 ///
 /// A start that is owned already gives way to the free one, and a platform
 /// with one free medium starts on it whatever its type. That is how Tabletop,
-/// which offers Physical only, starts on Physical (#797). It is only a start
-/// where there is a choice: the user can change it, as a PS4 disc is
+/// which offers Physical only, starts on Physical (#797), and a virtual
+/// tabletop, which offers Digital only, on Digital (#1139). It is only a
+/// start where there is a choice: the user can change it, as a PS4 disc is
 /// physical.
 GameMedium? startingMedium(PlatformType? type, Set<GameMedium> free) {
   if (free.length == 1) return free.single;

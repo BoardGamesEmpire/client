@@ -164,12 +164,16 @@ abstract class GameRepository {
   /// without touching the database.
   ///
   /// [filter] narrows the search by the server's own rules (#474, #565,
-  /// #580), before [limit], so [limit] counts only the games it keeps:
+  /// #580, #1138), before [limit], so [limit] counts only the games it keeps:
   ///
   /// - **Content types:** a game of any type named. None named matches every
   ///   type.
   /// - **Platform types:** the cache holds none, so a filter naming one finds
   ///   nothing rather than games it can't vouch for (#474).
+  /// - **Game types (#1138):** a game of any type named, whatever
+  ///   `allGameTypes` says. None named leaves out
+  ///   [GameType.hiddenByDefault], unless `allGameTypes` asks for every type.
+  ///   A game with no type is left out only when a type is named.
   /// - **Publish year:** a year inside the bounds given. An undated game is
   ///   left out unless the range keeps unknown values.
   /// - **Player count:** a game that supports every count in the range. A

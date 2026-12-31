@@ -18,7 +18,8 @@ GameFact? playTimeFact(GameFiltersLocalizations l10n, Game game) =>
     playTimeRangeFact(l10n, game.minPlayTime, game.maxPlayTime);
 
 /// Who a game is for and how long it takes: its players, its play time and
-/// the youngest age it is for, each where it is known.
+/// the youngest age it is for, each where it is known. Its game type follows
+/// the players where it is not a board game, as in a row (#1138).
 ///
 /// The quick look lists them, with the year in its header (#707).
 List<GameFact> playFacts(
@@ -28,8 +29,10 @@ List<GameFact> playFacts(
 ) {
   final age = game.minAge;
   final time = playTimeFact(filterL10n, game);
+  final gameType = _unusualGameType(filterL10n, game.gameType);
   return [
     ?playersFact(filterL10n, game.minPlayers, game.maxPlayers),
+    if (gameType != null) sameFact(gameType),
     if (time != null)
       // "Up to 2 hr" is written to stand alone; after the label it takes
       // its own strings, so it doesn't read as "Play time Up to 2 hr".
@@ -80,19 +83,23 @@ GameFact? playersValue(GameCatalogLocalizations l10n, int? min, int? max) =>
       (null, final int max) => sameFact(l10n.catalogDetailPlayersUpTo('$max')),
     };
 
-/// The rows of the game page's list of facts, in order: type, year, players,
-/// play time and age. A row whose fact is not known is left out.
+/// The rows of the game page's list of facts, in order: game type (#1138),
+/// type, year, players, play time and age. A row whose fact is not known is
+/// left out.
 List<LabelledFact> detailFacts(
   GameCatalogLocalizations l10n,
   GameFiltersLocalizations filterL10n,
   Game game,
 ) {
+  final gameType = _gameTypeName(filterL10n, game.gameType);
   final type = contentTypeLabel(filterL10n, game.contentType);
   final year = game.publishYear;
   final players = playersValue(l10n, game.minPlayers, game.maxPlayers);
   final time = playTimeFact(filterL10n, game);
   final age = game.minAge;
   return [
+    if (gameType != null)
+      (label: l10n.catalogDetailFactGameType, value: sameFact(gameType)),
     if (type != null)
       (label: l10n.catalogDetailFactType, value: sameFact(type)),
     if (year != null)
@@ -113,21 +120,35 @@ List<LabelledFact> detailFacts(
   ];
 }
 
-/// The facts a row lists after the title: the year, the players, and the
-/// content type when the game is not a base game, which most are.
+/// The label of [type], or null when there is none or this client doesn't
+/// know it.
+String? _gameTypeName(GameFiltersLocalizations l10n, GameType? type) =>
+    type == null ? null : gameTypeLabel(l10n, type);
+
+/// [_gameTypeName], or null for a board game too: most games are one, so a
+/// line of facts leaves it out (#1138).
+String? _unusualGameType(GameFiltersLocalizations l10n, GameType? type) =>
+    type == GameType.boardGame ? null : _gameTypeName(l10n, type);
+
+/// The facts a row lists after the title: the year, the players, the game
+/// type when it is not a board game (#1138), and the content type when the
+/// game is not a base game. Most are both.
 List<GameFact> rowFacts(
   GameFiltersLocalizations l10n, {
   int? year,
   int? minPlayers,
   int? maxPlayers,
+  GameType? gameType,
   ContentType contentType = ContentType.baseGame,
 }) {
+  final kind = _unusualGameType(l10n, gameType);
   final type = contentType == ContentType.baseGame
       ? null
       : contentTypeLabel(l10n, contentType);
   return [
     if (year != null) sameFact(yearText(l10n, year)),
     ?playersFact(l10n, minPlayers, maxPlayers),
+    if (kind != null) sameFact(kind),
     if (type != null) sameFact(type),
   ];
 }

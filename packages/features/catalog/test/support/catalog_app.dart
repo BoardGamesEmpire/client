@@ -94,22 +94,25 @@ class FakeGamesCache extends Fake implements GameRepository {
     return ordered.skip(offset).take(limit).toList();
   }
 
-  /// Narrows by content type and finds nothing for a platform type, as the
-  /// real cache does. The ranges are ignored: the screens' tests don't search
-  /// by them offline, and the drift cache's own tests hold those rules.
+  /// Narrows by content type and by a chosen game type, which drops a game
+  /// with none, and finds nothing for a platform type, as the real cache does.
+  /// The ranges and the game types hidden by default are ignored: the screens'
+  /// tests don't search by them offline, and the drift cache's own tests hold
+  /// those rules.
   @override
   Future<List<Game>> searchGames(
     String query, {
     int limit = 20,
     GameSearchFilter filter = const GameSearchFilter(),
   }) async {
-    final GameSearchFilter(:contentTypes, :platformTypes) = filter;
+    final GameSearchFilter(:contentTypes, :platformTypes, :gameTypes) = filter;
     if (platformTypes.isNotEmpty) return const [];
     return _games
         .where((g) => g.title.toLowerCase().contains(query.toLowerCase()))
         .where(
           (g) => contentTypes.isEmpty || contentTypes.contains(g.contentType),
         )
+        .where((g) => gameTypes.isEmpty || gameTypes.contains(g.gameType))
         .take(limit)
         .toList();
   }

@@ -191,6 +191,7 @@ class GameRepositoryImpl with WatchDisposal implements GameRepository {
                     (types.isEmpty
                         ? const Constant(true)
                         : t.contentType.isIn(types)) &
+                    _ofGameTypes(t, filter) &
                     _inRanges(t, filter),
               )
               ..orderBy([
@@ -207,6 +208,28 @@ class GameRepositoryImpl with WatchDisposal implements GameRepository {
             .get();
 
     return rows.map(_mapGame).toList();
+  }
+
+  /// [filter]'s game types as one condition (#1138), by the server's own
+  /// rule: the types chosen, else every type when it asks for all, else all
+  /// but [GameType.hiddenByDefault].
+  ///
+  /// A game with no type is kept unless a type is chosen, and so is one
+  /// cached before v33, which has none yet.
+  static Expression<bool> _ofGameTypes(
+    $GamesTableTable t,
+    GameSearchFilter filter,
+  ) {
+    if (filter.gameTypes.isNotEmpty) {
+      return t.gameType.isIn([
+        for (final type in filter.gameTypes) type.toWire(),
+      ]);
+    }
+    if (filter.allGameTypes) return const Constant(true);
+    return t.gameType.isNull() |
+        t.gameType.isNotIn([
+          for (final type in GameType.hiddenByDefault) type.toWire(),
+        ]);
   }
 
   /// [filter]'s ranges as one condition, mirroring the server's
@@ -579,6 +602,10 @@ class GameRepositoryImpl with WatchDisposal implements GameRepository {
     minAge: row.minAge,
     complexity: row.complexity,
     contentType: ContentType.fromWire(row.contentType),
+    gameType: switch (row.gameType) {
+      final String type => GameType.fromWire(type),
+      null => null,
+    },
     totalPlayCount: row.totalPlayCount,
     averageRating: row.averageRating,
     bayesRating: row.bayesRating,
@@ -614,6 +641,7 @@ class GameRepositoryImpl with WatchDisposal implements GameRepository {
         minAge: Value(g.minAge),
         complexity: Value(g.complexity),
         contentType: Value(g.contentType.toWire()),
+        gameType: Value(g.gameType?.toWire()),
         totalPlayCount: Value(g.totalPlayCount),
         averageRating: Value(g.averageRating),
         bayesRating: Value(g.bayesRating),

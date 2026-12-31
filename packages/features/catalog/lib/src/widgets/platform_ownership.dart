@@ -41,17 +41,21 @@ final class PlatformOwnership {
   /// The mediums [platformGame] offers that no owned entry holds.
   ///
   /// A Tabletop platform offers Physical only: a digital edition of a board
-  /// game is its own listing on another platform (#797). An entry already
-  /// held as Tabletop · Digital still counts as owned and still shows, it is
-  /// just never offered again. A platform with no type, or one this client
-  /// can't read, offers both.
+  /// game is its own listing on another platform (#797). A virtual tabletop
+  /// offers Digital only: there is no physical copy of a game on Board Game
+  /// Arena (#1139). An entry already held in the other medium still counts as
+  /// owned and still shows, it is just never offered again. A platform of any
+  /// other type, with no type, or with one this client can't read, offers
+  /// both.
   Set<GameMedium> _freeMediums(PlatformGame platformGame) {
     final owned = {
       for (final entry in entriesOn(platformGame.id)) entry.medium,
     };
-    final offered = platformGame.platformType == PlatformType.tabletop
-        ? const [GameMedium.physical]
-        : GameMedium.values;
+    final offered = switch (platformGame.platformType) {
+      PlatformType.tabletop => const [GameMedium.physical],
+      PlatformType.virtualTabletop => const [GameMedium.digital],
+      _ => GameMedium.values,
+    };
     return {
       for (final medium in offered)
         if (!owned.contains(medium)) medium,

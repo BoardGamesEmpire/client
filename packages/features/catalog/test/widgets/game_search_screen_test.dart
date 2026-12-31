@@ -312,6 +312,36 @@ void main() {
     expect(find.textContaining('**'), findsNothing);
   });
 
+  testWidgets('a row names its game type, unless a board game or one it '
+      "can't name (#1138)", (tester) async {
+    remote.onSearch = (_, _, _) async => GameSearchResults(
+      local: [
+        hit('rpg', gameId: 'rpg', gameType: GameType.tabletopRolePlayingGame),
+        hit('board', gameId: 'board', gameType: GameType.boardGame),
+        hit('none', gameId: 'none'),
+        hit('new', gameId: 'new', gameType: GameType.unknown),
+      ],
+    );
+
+    await show(tester);
+    await search(tester, 'hit');
+
+    Finder texts(String id) => find.descendant(
+      of: find.byKey(GameSearchScreen.serverRowKey(id)),
+      matching: find.byType(Text),
+    );
+    expect(
+      [for (final text in tester.widgetList<Text>(texts('rpg'))) text.data],
+      ['Hit rpg', 'Tabletop RPG'],
+    );
+    for (final id in ['board', 'none', 'new']) {
+      expect(
+        [for (final text in tester.widgetList<Text>(texts(id))) text.data],
+        ['Hit $id'],
+      );
+    }
+  });
+
   testWidgets("this server's rows show no summary line", (tester) async {
     remote.onSearch = (_, _, _) async => results;
 
@@ -2087,6 +2117,68 @@ void main() {
     });
   });
 
+  group('a half of the search that failed (#1556)', () {
+    const serverNote =
+        "This server's own games couldn't be searched, so some may be "
+        'missing.';
+
+    testWidgets("this server's, with nothing found, says so beside the "
+        'no-results line', (tester) async {
+      final handle = tester.ensureSemantics();
+      remote.onSearch = (_, _, _) async =>
+          const GameSearchResults(serverFailed: true);
+
+      await show(tester);
+      await search(tester, 'catan');
+
+      expect(find.byKey(GameSearchScreen.noResultsKey), findsOneWidget);
+      final note = find.byKey(GameSearchScreen.serverFailedKey);
+      expect(
+        tester.getSemantics(note),
+        isSemantics(label: serverNote, isLiveRegion: false),
+      );
+      expect(find.byKey(GameSearchScreen.cutShortKey), findsNothing);
+      handle.dispose();
+    });
+
+    testWidgets("this server's is said under the DataGateways' rows, before "
+        'the sources that did not answer', (tester) async {
+      remote.onSearch = (_, _, _) async => GameSearchResults(
+        serverFailed: true,
+        byDataGateway: {
+          'dg_bgg': [hit('926')],
+        },
+        failedDataGateways: const {'dg_down'},
+      );
+
+      await show(tester);
+      await search(tester, 'catan');
+
+      double top(Key key) => tester.getTopLeft(find.byKey(key)).dy;
+      final note = top(GameSearchScreen.serverFailedKey);
+      expect(
+        note,
+        greaterThan(top(GameSearchScreen.sourceRowKey('dg_bgg', '926'))),
+      );
+      expect(note, lessThan(top(GameSearchScreen.missingSourcesKey)));
+    });
+
+    testWidgets("the DataGateways' says the search was cut short, and counts "
+        'no data source', (tester) async {
+      remote.onSearch = (_, _, _) async => GameSearchResults(
+        local: [hit('g_catan', gameId: 'g_catan')],
+        dataGatewaysCutShort: true,
+      );
+
+      await show(tester);
+      await search(tester, 'catan');
+
+      expect(find.byKey(GameSearchScreen.cutShortKey), findsOneWidget);
+      expect(find.byKey(GameSearchScreen.missingSourcesKey), findsNothing);
+      expect(find.byKey(GameSearchScreen.serverFailedKey), findsNothing);
+    });
+  });
+
   group('the data sources that did not answer', () {
     testWidgets('are counted where they cannot be named', (tester) async {
       remote.onSearch = (_, _, _) async => results;
@@ -2347,7 +2439,10 @@ void main() {
     ) async {
       await showSheet(tester);
       await tester.tap(
-        find.byKey(GameSearchScreen.filterKey(ContentType.expansion)),
+        await reveal(
+          tester,
+          find.byKey(GameSearchScreen.filterKey(ContentType.expansion)),
+        ),
       );
       await tester.pumpAndSettle();
       final from = await reveal(
@@ -2609,6 +2704,67 @@ void main() {
     expect(find.byKey(GameSearchScreen.serverRowKey('g_catan')), findsNothing);
   });
 
+  testWidgets('offline, a game-type filter says games with none are left out '
+      '(#1138)', (tester) async {
+    remote.onSearch = (_, _, _) async => throw unreachable();
+    final note = find.byKey(GameSearchScreen.gameTypeOfflineNoteKey);
+
+    await show(
+      tester,
+      cache: FakeGamesCache([
+        game('g_catan', title: 'Catan'),
+        game('g_dice', title: 'Catan Dice', gameType: GameType.boardGame),
+      ]),
+    );
+    await search(tester, 'catan');
+    expect(note, findsNothing);
+    expect(
+      find.byKey(GameSearchScreen.serverRowKey('g_catan')),
+      findsOneWidget,
+    );
+
+    await narrow(
+      tester,
+      const GameSearchFilter(gameTypes: {GameType.boardGame}),
+    );
+    expect(note, findsOneWidget);
+    expect(find.byKey(GameSearchScreen.serverRowKey('g_catan')), findsNothing);
+    expect(find.byKey(GameSearchScreen.serverRowKey('g_dice')), findsOneWidget);
+
+    // Every type keeps a game with none, so nothing is left out.
+    await narrow(tester, const GameSearchFilter(allGameTypes: true));
+    expect(note, findsNothing);
+    expect(
+      find.byKey(GameSearchScreen.serverRowKey('g_catan')),
+      findsOneWidget,
+    );
+
+    // A platform type leaves out every game, so its note is the only one.
+    await narrow(
+      tester,
+      const GameSearchFilter(
+        gameTypes: {GameType.boardGame},
+        platformTypes: {PlatformType.console},
+      ),
+    );
+    expect(find.byKey(GameSearchScreen.platformOfflineNoteKey), findsOneWidget);
+    expect(note, findsNothing);
+  });
+
+  testWidgets('a game-type filter the server answered needs no offline note '
+      '(#1138)', (tester) async {
+    remote.onSearch = (_, _, _) async => const GameSearchResults();
+    await show(tester);
+    await search(tester, 'catan');
+    await narrow(
+      tester,
+      const GameSearchFilter(gameTypes: {GameType.boardGame}),
+    );
+
+    expect(find.byKey(GameSearchScreen.noResultsKey), findsOneWidget);
+    expect(find.byKey(GameSearchScreen.gameTypeOfflineNoteKey), findsNothing);
+  });
+
   group('the filter sheet', () {
     setUp(() => remote.onSearch = (_, _, _) async => const GameSearchResults());
 
@@ -2619,11 +2775,11 @@ void main() {
       await openFilters(tester);
 
       expect(find.byKey(GameSearchScreen.filterSheetKey), findsOneWidget);
-      expect(GameSearchScreen.filterTypes, hasLength(11));
+      expect(GameSearchScreen.filterTypes, hasLength(10));
       for (final type in GameSearchScreen.filterTypes) {
         expect(find.byKey(GameSearchScreen.filterKey(type)), findsOneWidget);
       }
-      expect(GameSearchScreen.platformFilterTypes, hasLength(7));
+      expect(GameSearchScreen.platformFilterTypes, hasLength(8));
       for (final type in GameSearchScreen.platformFilterTypes) {
         expect(
           find.byKey(GameSearchScreen.platformFilterKey(type)),
@@ -2654,7 +2810,10 @@ void main() {
       await search(tester, 'catan');
       await openFilters(tester);
       await tester.tap(
-        find.byKey(GameSearchScreen.filterKey(ContentType.expansion)),
+        await reveal(
+          tester,
+          find.byKey(GameSearchScreen.filterKey(ContentType.expansion)),
+        ),
       );
       await tester.pumpAndSettle();
 
@@ -2679,6 +2838,48 @@ void main() {
       expect(remote.calls.last, 'search(catan {console})');
     });
 
+    testWidgets('choosing a game type searches again, narrowed (#1138)', (
+      tester,
+    ) async {
+      await show(tester);
+      await search(tester, 'dungeon');
+      await openFilters(tester);
+      await tester.tap(
+        await reveal(
+          tester,
+          find.byKey(
+            GameFilterKeys.gameType(GameType.tabletopRolePlayingGame),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await closeFilters(tester);
+
+      expect(remote.calls.last, 'search(dungeon <tabletopRolePlayingGame>)');
+      expect(
+        inUseLabel(tester, 'game_type_tabletopRolePlayingGame'),
+        'Tabletop RPG',
+      );
+      expect(filtersButtonLabel(tester), 'Filters (1)');
+    });
+
+    testWidgets('says what the server hides by default, as last heard '
+        '(#1138)', (tester) async {
+      remote.onSearch = (_, _, _) async =>
+          const GameSearchResults(hiddenGameTypes: {GameType.videoGame});
+      await show(tester);
+      await openFilters(tester);
+      expect(
+        find.text('None chosen hides tabletop RPGs and trading card games.'),
+        findsOneWidget,
+      );
+      await closeFilters(tester);
+
+      await search(tester, 'catan');
+      await openFilters(tester);
+      expect(find.text('None chosen hides video games.'), findsOneWidget);
+    });
+
     testWidgets('each filter in use shows as a chip, and the button counts '
         'them', (tester) async {
       await show(tester);
@@ -2687,7 +2888,10 @@ void main() {
 
       await openFilters(tester);
       await tester.tap(
-        find.byKey(GameSearchScreen.filterKey(ContentType.expansion)),
+        await reveal(
+          tester,
+          find.byKey(GameSearchScreen.filterKey(ContentType.expansion)),
+        ),
       );
       await tester.pumpAndSettle();
       await tester.tap(
@@ -2797,7 +3001,10 @@ void main() {
         await tester.tap(find.byKey(GameFilterKeys.sourceThisServer));
         await tester.pumpAndSettle();
         await tester.tap(
-          find.byKey(GameSearchScreen.filterKey(ContentType.expansion)),
+          await reveal(
+            tester,
+            find.byKey(GameSearchScreen.filterKey(ContentType.expansion)),
+          ),
         );
         await tester.pumpAndSettle();
         await closeFilters(tester);
@@ -2813,12 +3020,17 @@ void main() {
         await tester.tap(find.byKey(GameFilterKeys.sourceThisServer));
         await tester.pumpAndSettle();
         await tester.tap(
-          find.byKey(GameSearchScreen.filterKey(ContentType.expansion)),
+          await reveal(
+            tester,
+            find.byKey(GameSearchScreen.filterKey(ContentType.expansion)),
+          ),
         );
         await tester.pumpAndSettle();
         final searches = remote.calls.length;
 
-        await tester.tap(find.byKey(GameSearchScreen.clearAllKey));
+        await tester.tap(
+          await reveal(tester, find.byKey(GameSearchScreen.clearAllKey)),
+        );
         await tester.pumpAndSettle();
         await closeFilters(tester);
 

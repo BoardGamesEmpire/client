@@ -274,6 +274,16 @@ void main() {
       },
     );
 
+    test('every game type goes as an empty exclusion (#1138)', () {
+      channel
+          .search('catan', filter: const GameSearchFilter(allGameTypes: true))
+          .listen(null);
+
+      final sent = lease.sent.single.data! as Map<String, Object?>;
+      expect(sent, containsPair('excludedGameTypes', isEmpty));
+      expect(sent, isNot(contains('gameTypes')));
+    });
+
     test('a blank DataGateway id is refused before anything is sent', () {
       expect(
         () => channel.search(
@@ -635,10 +645,10 @@ void main() {
     );
 
     test(
-      "a local error finishes this server's half with nothing, and the "
-      'search goes on',
+      "a local error finishes this server's half, failed, and the search "
+      'goes on',
       () async {
-        // As REST reads the same failure: an empty local half (#473).
+        // As REST reads the same failure (#473, #1556).
         final heard = _Heard(channel.search('catan'));
 
         hear('search:error', {
@@ -652,12 +662,13 @@ void main() {
         await pumpEventQueue();
 
         final found = GameSearchResults(
+          serverFailed: true,
           byDataGateway: {
             'dg_bgg': [mapSearchHit(_gatewayGame())],
           },
         );
         expect(heard.answers, [
-          _answer(const GameSearchResults(), localDone: true),
+          _answer(const GameSearchResults(serverFailed: true), localDone: true),
           _answer(found, localDone: true),
           _answer(found, localDone: true, done: true),
         ]);
@@ -698,6 +709,27 @@ void main() {
       expect(heard.done, isTrue);
       expect(lease.listened, isFalse, reason: 'it stops listening');
       expect(lease.cancels, isEmpty, reason: 'the server has finished it');
+    });
+
+    test("search:done's filter says which game types were left out, on the "
+        'last answer only (#1138)', () async {
+      final heard = _Heard(channel.search('catan'));
+
+      heardResult('local', [_localGame()]);
+      hear('search:source_done', {'source': 'local'});
+      hear('search:done', {
+        'filter': {
+          'gameTypes': <String>[],
+          'excludedGameTypes': ['TabletopRolePlayingGame', 'TradingCardGame'],
+        },
+      });
+      await pumpEventQueue();
+
+      expect(
+        [for (final answer in heard.answers) answer.results.hiddenGameTypes],
+        [null, null, GameType.hiddenByDefault],
+      );
+      expect(heard.answers.last.done, isTrue);
     });
 
     test('a frame it cannot read fails the search as permanent', () async {

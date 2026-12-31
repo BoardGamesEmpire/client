@@ -2,11 +2,33 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:game_filters/l10n/game_filters_localizations.dart';
 import 'package:game_filters/src/game_facts.dart';
+import 'package:models/domain.dart';
 
 /// The formatters' copy, from #474's table of play times (#579) and its
 /// rule for years before the common era (#565).
 void main() {
   final l10n = lookupGameFiltersLocalizations(const Locale('en'));
+
+  test('platformTypeLabel names a virtual tabletop platform (#1139)', () {
+    expect(
+      platformTypeLabel(l10n, PlatformType.virtualTabletop),
+      'Virtual tabletop',
+    );
+  });
+
+  test('gameTypeLabel names every game type but unknown (#1138)', () {
+    expect(
+      [for (final type in GameType.values) gameTypeLabel(l10n, type)],
+      [
+        'Board game',
+        'Video game',
+        'Tabletop RPG',
+        'Trading card game',
+        'Traditional card game',
+        null,
+      ],
+    );
+  });
 
   group('durationFact', () {
     test('under an hour reads in minutes', () {

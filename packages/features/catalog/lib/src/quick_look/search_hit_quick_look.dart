@@ -106,6 +106,7 @@ class SearchHitQuickLook extends StatelessWidget {
           l10n,
           minPlayers: hit.minPlayers,
           maxPlayers: hit.maxPlayers,
+          gameType: hit.gameType,
           contentType: hit.contentType,
         ),
         if (sourceName != null) sameFact(sourceName),

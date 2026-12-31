@@ -84,10 +84,6 @@
   "@gameFiltersContentTypeExpandedEdition": {
     "description": "A game released again with its expansions included."
   },
-  "gameFiltersContentTypeAccessory": "Accessory",
-  "@gameFiltersContentTypeAccessory": {
-    "description": "Something to play a game with that is not a game itself, such as card sleeves or an organizer."
-  },
   "gameFiltersContentTypeBundle": "Bundle",
   "@gameFiltersContentTypeBundle": {
     "description": "Several games or expansions sold together."
@@ -136,9 +132,57 @@
   "@gameFiltersPlatformTypeArcade": {
     "description": "A kind of platform games are played on: a filter choice on the search screen, and a filter in use under the search field. Arcade cabinet games."
   },
+  "gameFiltersPlatformTypeVirtualTabletop": "Virtual tabletop",
+  "@gameFiltersPlatformTypeVirtualTabletop": {
+    "description": "A kind of platform games are played on: a filter choice on the search screen, and a filter in use under the search field. Sites and apps that stand in for a table, such as Board Game Arena, Tabletop Simulator and Roll20."
+  },
   "gameFiltersPlatformTypeOther": "Other",
   "@gameFiltersPlatformTypeOther": {
     "description": "A kind of platform games are played on: a filter choice on the search screen, and a filter in use under the search field. Any platform that is none of the others."
+  },
+  "gameFiltersGameTypeBoardGame": "Board game",
+  "@gameFiltersGameTypeBoardGame": {
+    "description": "A kind of game: a filter choice on the search screen, a filter in use under the search field, and a fact on a game's detail. A game played on a table with a board, tiles or cards of its own."
+  },
+  "gameFiltersGameTypeVideoGame": "Video game",
+  "@gameFiltersGameTypeVideoGame": {
+    "description": "A kind of game: a filter choice on the search screen, a filter in use under the search field, and a fact on a game's detail. A game played on a screen."
+  },
+  "gameFiltersGameTypeTabletopRpg": "Tabletop RPG",
+  "@gameFiltersGameTypeTabletopRpg": {
+    "description": "A kind of game: a filter choice on the search screen, a filter in use under the search field, and a fact on a game's detail. A roleplaying game played around a table, such as Dungeons & Dragons. RPG stands for roleplaying game."
+  },
+  "gameFiltersGameTypeTradingCardGame": "Trading card game",
+  "@gameFiltersGameTypeTradingCardGame": {
+    "description": "A kind of game: a filter choice on the search screen, a filter in use under the search field, and a fact on a game's detail. A card game whose players collect and trade cards, such as Magic: The Gathering."
+  },
+  "gameFiltersGameTypeTraditionalCardGame": "Traditional card game",
+  "@gameFiltersGameTypeTraditionalCardGame": {
+    "description": "A kind of game: a filter choice on the search screen, a filter in use under the search field, and a fact on a game's detail. A game played with an ordinary deck of cards, such as Bridge."
+  },
+  "gameFiltersGameTypesBoardGame": "board games",
+  "@gameFiltersGameTypesBoardGame": {
+    "description": "Several games of one kind, in the middle of the sentence gameFiltersGameTypesHidden: see gameFiltersGameTypeBoardGame."
+  },
+  "gameFiltersGameTypesVideoGame": "video games",
+  "@gameFiltersGameTypesVideoGame": {
+    "description": "Several games of one kind, in the middle of the sentence gameFiltersGameTypesHidden: see gameFiltersGameTypeVideoGame."
+  },
+  "gameFiltersGameTypesTabletopRpg": "tabletop RPGs",
+  "@gameFiltersGameTypesTabletopRpg": {
+    "description": "Several games of one kind, in the middle of the sentence gameFiltersGameTypesHidden: see gameFiltersGameTypeTabletopRpg."
+  },
+  "gameFiltersGameTypesTradingCardGame": "trading card games",
+  "@gameFiltersGameTypesTradingCardGame": {
+    "description": "Several games of one kind, in the middle of the sentence gameFiltersGameTypesHidden: see gameFiltersGameTypeTradingCardGame."
+  },
+  "gameFiltersGameTypesTraditionalCardGame": "traditional card games",
+  "@gameFiltersGameTypesTraditionalCardGame": {
+    "description": "Several games of one kind, in the middle of the sentence gameFiltersGameTypesHidden: see gameFiltersGameTypeTraditionalCardGame."
+  },
+  "gameFiltersGameTypesOther": "some other game types",
+  "@gameFiltersGameTypesOther": {
+    "description": "Several games of one kind, in the middle of the sentence gameFiltersGameTypesHidden: kinds this version of the app has no name for. Comes last in the list."
   },
   "gameFiltersButton": "{count, plural, =0{Filters} other{Filters ({count})}}",
   "@gameFiltersButton": {
@@ -177,6 +221,56 @@
   "gameFiltersFilterContentType": "Content type",
   "@gameFiltersFilterContentType": {
     "description": "Heading over the content-type filter choices, such as 'Base game' and 'Expansion'. With none chosen, every type is shown."
+  },
+  "gameFiltersFilterGameType": "Game type",
+  "@gameFiltersFilterGameType": {
+    "description": "Heading over the game-type filter choices, such as 'Board game' and 'Tabletop RPG'. It is the kind of game, not the kind of release, which is Content type."
+  },
+  "gameFiltersAllGameTypes": "All game types",
+  "@gameFiltersAllGameTypes": {
+    "description": "The first game-type filter choice, and a filter in use under the search field: the search leaves out no kind of game. Choosing it unchooses the kinds, and choosing a kind unchooses it."
+  },
+  "gameFiltersGameTypesHidden": "None chosen hides {types}.",
+  "@gameFiltersGameTypesHidden": {
+    "description": "Help under the Game type heading in the filter sheet: with no game type chosen, the search leaves these kinds of game out.",
+    "placeholders": {
+      "types": {
+        "type": "String",
+        "example": "tabletop RPGs and trading card games"
+      }
+    }
+  },
+  "gameFiltersGameTypesNoneHidden": "None chosen searches every game type.",
+  "@gameFiltersGameTypesNoneHidden": {
+    "description": "Help under the Game type heading in the filter sheet, where a search with no game type chosen leaves none out."
+  },
+  "gameFiltersListLast": "{first} and {last}",
+  "@gameFiltersListLast": {
+    "description": "The end of a list of kinds of game in the middle of a sentence: the last two, or the only two.",
+    "placeholders": {
+      "first": {
+        "type": "String",
+        "example": "tabletop RPGs"
+      },
+      "last": {
+        "type": "String",
+        "example": "trading card games"
+      }
+    }
+  },
+  "gameFiltersListMore": "{first}, {rest}",
+  "@gameFiltersListMore": {
+    "description": "The start of a list of three or more kinds of game in the middle of a sentence. The rest is the list after its first, already joined.",
+    "placeholders": {
+      "first": {
+        "type": "String",
+        "example": "video games"
+      },
+      "rest": {
+        "type": "String",
+        "example": "tabletop RPGs and trading card games"
+      }
+    }
   },
   "gameFiltersFilterPlatformType": "Platform",
   "@gameFiltersFilterPlatformType": {

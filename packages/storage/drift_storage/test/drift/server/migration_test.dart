@@ -35,6 +35,7 @@ import 'generated/schema_v3.dart' as v3;
 import 'generated/schema_v30.dart' as v30;
 import 'generated/schema_v31.dart' as v31;
 import 'generated/schema_v32.dart' as v32;
+import 'generated/schema_v33.dart' as v33;
 import 'generated/schema_v4.dart' as v4;
 import 'generated/schema_v5.dart' as v5;
 import 'generated/schema_v6.dart' as v6;
@@ -2920,6 +2921,65 @@ void main() {
             attendeeId: 'att_v31_1',
             attendanceStatus: 'Attending',
             rosterShown: 0,
+          ),
+        ]);
+      },
+    );
+  });
+
+  // Data-integrity coverage for v32 → v33 (#1138): the step adds a nullable
+  // `games.game_type`. A game cached before it keeps what it held and has no
+  // type.
+  test('v32 to v33 keeps the games, with no game type', () async {
+    const at = '2024-01-15T10:30:00.000Z';
+
+    await verifier.testWithDataIntegrity(
+      oldVersion: 32,
+      newVersion: 33,
+      createOld: v32.DatabaseAtV32.new,
+      createNew: v33.DatabaseAtV33.new,
+      openTestedDatabase: ServerDatabase.new,
+      createItems: (batch, oldDb) {
+        batch.insert(
+          oldDb.games,
+          const v32.GamesData(
+            id: 'g_v32_1',
+            title: 'Dungeon Crawler Carl RPG',
+            contentType: 'BaseGame',
+            totalPlayCount: 0,
+            ownedByCount: 1,
+            categoriesJson: '[]',
+            mechanicsJson: '[]',
+            designersJson: '[]',
+            publishersJson: '[]',
+            tagsJson: '[]',
+            baseGamesJson: '[]',
+            reach: 'Public',
+            createdAt: at,
+            updatedAt: at,
+            fullRecordCachedAt: at,
+          ),
+        );
+      },
+      validateItems: (newDb) async {
+        // `gameType` left out is null.
+        expect(await newDb.select(newDb.games).get(), const [
+          v33.GamesData(
+            id: 'g_v32_1',
+            title: 'Dungeon Crawler Carl RPG',
+            contentType: 'BaseGame',
+            totalPlayCount: 0,
+            ownedByCount: 1,
+            categoriesJson: '[]',
+            mechanicsJson: '[]',
+            designersJson: '[]',
+            publishersJson: '[]',
+            tagsJson: '[]',
+            baseGamesJson: '[]',
+            reach: 'Public',
+            createdAt: at,
+            updatedAt: at,
+            fullRecordCachedAt: at,
           ),
         ]);
       },

@@ -4,7 +4,7 @@ import 'package:test/test.dart';
 void main() {
   group('PlatformType', () {
     test('every Prisma PlatformType value has a Dart binding', () {
-      // Mirrors prisma/models/game/platform.prisma at backend a21cd51e.
+      // Mirrors prisma/models/game/platform.prisma at backend bf56b5462.
       const serverValues = <String, PlatformType>{
         'Tabletop': PlatformType.tabletop,
         'Console': PlatformType.console,
@@ -12,6 +12,7 @@ void main() {
         'PC': PlatformType.pc,
         'Mobile': PlatformType.mobile,
         'Arcade': PlatformType.arcade,
+        'VirtualTabletop': PlatformType.virtualTabletop,
         'Other': PlatformType.other,
       };
 

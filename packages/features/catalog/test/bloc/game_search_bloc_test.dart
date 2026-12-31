@@ -692,6 +692,203 @@ void main() {
     ]),
   );
 
+  group('a half that failed (#1556)', () {
+    blocTest<GameSearchBloc, GameSearchState>(
+      "the DataGateways' over REST cuts the answer short, and names no "
+      'missing source',
+      setUp: () => remote.onSearch = (_, _, _) async => GameSearchResults(
+        local: [hit('catan')],
+        dataGatewaysCutShort: true,
+      ),
+      build: build,
+      act: (bloc) async {
+        bloc.add(const GameSearchQueryChanged('catan'));
+        await settle();
+      },
+      skip: 1,
+      expect: () => [
+        GameSearchReady(
+          query: 'catan',
+          onServer: [hit('catan')],
+          cutShort: true,
+        ),
+      ],
+    );
+
+    final gone = StreamController<String>.broadcast();
+    tearDownAll(gone.close);
+    const missing = GameSearchSource(id: 'dg_down');
+
+    blocTest<GameSearchBloc, GameSearchState>(
+      "this server's is said, and stays said when a name arrives and a game "
+      'is found gone',
+      setUp: () {
+        lateNames = Completer();
+        remote.onSearch = (_, _, _) async => GameSearchResults(
+          serverFailed: true,
+          dataGatewaysCutShort: true,
+          byDataGateway: {
+            'dg_down': [hit('926', gameId: 'g_1')],
+          },
+        );
+      },
+      build: () =>
+          build(gone: gone.stream, sourceNames: () => lateNames.future),
+      act: (bloc) async {
+        bloc.add(const GameSearchQueryChanged('catan'));
+        await settle();
+        lateNames.complete({'dg_down': 'Steam'});
+        await settle();
+        gone.add('g_1');
+        await settle();
+      },
+      skip: 1,
+      expect: () => [
+        GameSearchReady(
+          query: 'catan',
+          fromSources: [
+            GameSearchSourceHit(
+              source: missing,
+              hit: hit('926', gameId: 'g_1'),
+            ),
+          ],
+          serverFailed: true,
+          cutShort: true,
+        ),
+        GameSearchReady(
+          query: 'catan',
+          fromSources: [
+            GameSearchSourceHit(
+              source: const GameSearchSource(id: 'dg_down', name: 'Steam'),
+              hit: hit('926', gameId: 'g_1'),
+            ),
+          ],
+          serverFailed: true,
+          cutShort: true,
+        ),
+        const GameSearchReady(
+          query: 'catan',
+          serverFailed: true,
+          cutShort: true,
+        ),
+      ],
+    );
+  });
+
+  group('the game types (#1138)', () {
+    const all = GameSearchFilter(allGameTypes: true);
+    const rpg = GameSearchFilter(gameTypes: {GameType.tabletopRolePlayingGame});
+
+    blocTest<GameSearchBloc, GameSearchState>(
+      'turning All on searches again',
+      setUp: () =>
+          remote.onSearch = (_, _, _) async => const GameSearchResults(),
+      build: build,
+      act: (bloc) async {
+        bloc.add(const GameSearchQueryChanged('catan'));
+        await settle();
+        bloc.add(const GameSearchFilterChanged(all));
+        await settle();
+      },
+      skip: 2,
+      expect: () => [
+        const GameSearchLoading(query: 'catan', filter: all),
+        const GameSearchReady(query: 'catan', filter: all),
+      ],
+      verify: (_) =>
+          expect(remote.calls, ['search(catan)', 'search(catan <all>)']),
+    );
+
+    test('hiddenGameTypes follows what an unchosen search says it '
+        'hides', () async {
+      Set<GameType>? hidden;
+      remote.onSearch = (_, _, _) async =>
+          GameSearchResults(hiddenGameTypes: hidden);
+      final bloc = build();
+      addTearDown(bloc.close);
+      expect(bloc.hiddenGameTypes, GameType.hiddenByDefault);
+
+      Future<void> searchFor(String query) async {
+        bloc.add(GameSearchQueryChanged(query));
+        await settle();
+      }
+
+      hidden = const {GameType.videoGame, GameType.unknown};
+      await searchFor('a');
+      expect(bloc.hiddenGameTypes, {GameType.videoGame, GameType.unknown});
+
+      // A server that says nothing leaves what was last heard.
+      hidden = null;
+      await searchFor('b');
+      expect(bloc.hiddenGameTypes, {GameType.videoGame, GameType.unknown});
+
+      // A search that chose its types says what that choice hides, not what
+      // choosing none does.
+      hidden = const {};
+      for (final chosen in [all, rpg]) {
+        bloc.add(GameSearchFilterChanged(chosen));
+        await settle();
+        expect(remote.calls.last, isNot('search(b)'));
+        expect(bloc.hiddenGameTypes, {GameType.videoGame, GameType.unknown});
+      }
+
+      // Hiding nothing is an answer too.
+      bloc.add(const GameSearchFilterChanged(GameSearchFilter()));
+      await settle();
+      expect(bloc.hiddenGameTypes, isEmpty);
+    });
+
+    test('hiddenGameTypes is heard over the stream too', () async {
+      final channel = FakeGameSearchChannel();
+      final bloc = build(stream: channel);
+      addTearDown(bloc.close);
+      bloc.add(const GameSearchQueryChanged('catan'));
+      await settle();
+      channel.searches.single.answer(
+        const GameSearchResults(hiddenGameTypes: {GameType.tradingCardGame}),
+        localDone: true,
+        done: true,
+      );
+      await settle();
+
+      expect(bloc.hiddenGameTypes, {GameType.tradingCardGame});
+    });
+
+    blocTest<GameSearchBloc, GameSearchState>(
+      'an answer from this device names each type and changes nothing hidden',
+      setUp: () => remote.onSearch = (_, _, _) async => throw unreachable(),
+      build: () => build(
+        cache: FakeGamesCache([
+          game(
+            'g_root',
+            title: 'Root RPG',
+            gameType: GameType.traditionalCardGame,
+          ),
+        ]),
+      ),
+      act: (bloc) async {
+        bloc.add(const GameSearchQueryChanged('root'));
+        await settle();
+      },
+      skip: 1,
+      expect: () => [
+        GameSearchReady(
+          query: 'root',
+          fromCache: true,
+          onServer: [
+            hit(
+              'g_root',
+              gameId: 'g_root',
+              title: 'Root RPG',
+              gameType: GameType.traditionalCardGame,
+            ),
+          ],
+        ),
+      ],
+      verify: (bloc) => expect(bloc.hiddenGameTypes, GameType.hiddenByDefault),
+    );
+  });
+
   group('when the DataGateways are refused', () {
     const refused = GamesForbiddenException('403', apiMessage: 'm');
 

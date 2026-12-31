@@ -125,6 +125,47 @@ void main() {
     });
   });
 
+  // There is no physical copy of a game on Board Game Arena (#1139).
+  group('a virtual tabletop platform', () {
+    final arena = platform(
+      'pg_5',
+      'Board Game Arena',
+      PlatformType.virtualTabletop,
+    );
+
+    test('a virtual tabletop platform offers Digital only', () {
+      final ownership = PlatformOwnership.of(
+        platformGames: [arena],
+        entries: const [],
+      );
+
+      expect(ownership.addOptions.single.freeMediums, {GameMedium.digital});
+    });
+
+    test('a virtual tabletop platform owned as Digital has nothing to '
+        'add', () {
+      final ownership = PlatformOwnership.of(
+        platformGames: [arena],
+        entries: [entry('pg_5', GameMedium.digital)],
+      );
+
+      expect(ownership.addOptions, isEmpty);
+      expect(ownership.owns('pg_5'), isTrue);
+    });
+
+    test('a virtual tabletop platform owned only as Physical still shows, '
+        'and still offers Digital', () {
+      final held = entry('pg_5', GameMedium.physical);
+      final ownership = PlatformOwnership.of(
+        platformGames: [arena],
+        entries: [held],
+      );
+
+      expect(ownership.entriesOn('pg_5'), [held]);
+      expect(ownership.addOptions.single.freeMediums, {GameMedium.digital});
+    });
+  });
+
   test('an unknown or missing type keeps both mediums', () {
     for (final type in [PlatformType.unknown, null]) {
       final ownership = PlatformOwnership.of(

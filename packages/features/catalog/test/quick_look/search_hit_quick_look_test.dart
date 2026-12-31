@@ -143,6 +143,21 @@ void main() {
     expect(find.byKey(SearchHitQuickLook.platformsKey), findsNothing);
   });
 
+  testWidgets('the game type is a fact, unless a board game (#1138)', (
+    tester,
+  ) async {
+    await open(
+      tester,
+      hit.copyWith(gameType: GameType.tabletopRolePlayingGame),
+    );
+    expect(factsShown(tester), '1–5 players · Tabletop RPG');
+  });
+
+  testWidgets('a board game names no game type (#1138)', (tester) async {
+    await open(tester, hit.copyWith(gameType: GameType.boardGame));
+    expect(factsShown(tester), '1–5 players');
+  });
+
   testWidgets('the source is a fact', (tester) async {
     await open(tester, hit, sourceName: 'BoardGameGeek');
 

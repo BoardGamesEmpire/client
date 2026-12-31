@@ -1,6 +1,7 @@
 import 'package:freezed_annotation/freezed_annotation.dart';
 
 import 'package:models/src/domain/game/content_type.dart';
+import 'package:models/src/domain/game/game_type.dart';
 import 'package:models/src/domain/game/platform_type.dart';
 
 part 'game_search_filter.freezed.dart';
@@ -37,11 +38,24 @@ abstract class GameSearchRange with _$GameSearchRange {
 ///
 /// A game matches a set when it has any value the set names, and the filter
 /// when it matches every set and range that narrows.
+///
+/// Game types are the exception (#1138): with none named, the search leaves
+/// out [GameType.hiddenByDefault], and [allGameTypes] is what searches every
+/// type.
 @freezed
 abstract class GameSearchFilter with _$GameSearchFilter {
   const factory GameSearchFilter({
     @Default(<ContentType>{}) Set<ContentType> contentTypes,
     @Default(<PlatformType>{}) Set<PlatformType> platformTypes,
+
+    /// The game types to keep (#1138). Naming any leaves out the games with
+    /// no type.
+    @Default(<GameType>{}) Set<GameType> gameTypes,
+
+    /// Whether to search every game type, the ones a search leaves out by
+    /// default included (#1138). Never with [gameTypes]: a remote search
+    /// refuses the two together.
+    @Default(false) bool allGameTypes,
 
     /// Publish years, negative before the common era (#565).
     @Default(GameSearchRange()) GameSearchRange publishYear,
@@ -54,10 +68,16 @@ abstract class GameSearchFilter with _$GameSearchFilter {
   }) = _GameSearchFilter;
   const GameSearchFilter._();
 
-  /// Whether any axis narrows the search.
+  /// Whether the filter says which game types to search, so that the default
+  /// doesn't apply (#1138).
+  bool get choosesGameTypes => allGameTypes || gameTypes.isNotEmpty;
+
+  /// Whether any axis narrows the search. [allGameTypes] widens it, so it is
+  /// not one.
   bool get narrows =>
       contentTypes.isNotEmpty ||
       platformTypes.isNotEmpty ||
+      gameTypes.isNotEmpty ||
       publishYear.narrows ||
       playerCount.narrows ||
       playTime.narrows;

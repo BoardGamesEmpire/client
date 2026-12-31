@@ -1,6 +1,7 @@
 import 'package:freezed_annotation/freezed_annotation.dart';
 
 import 'package:models/src/domain/game/content_type.dart';
+import 'package:models/src/domain/game/game_type.dart';
 import 'package:models/src/domain/game/platform_type.dart';
 
 part 'game_search_results.freezed.dart';
@@ -28,6 +29,9 @@ abstract class GameSearchHit with _$GameSearchHit {
     required String externalId,
     required String title,
     required ContentType contentType,
+
+    /// What kind of game it is, or null when it isn't classified (#1138).
+    GameType? gameType,
 
     /// The server's game id when the game is already on this server. Null
     /// for a DataGateway result the server does not hold.
@@ -59,6 +63,10 @@ abstract class GameSearchHit with _$GameSearchHit {
 /// can fail to answer, and [unfilterableDataGateways] for one the search's
 /// filter skipped (#580). So a source that dropped out, or wasn't asked,
 /// does not read as one that found nothing.
+///
+/// A half of the search that failed as a whole is no DataGateway, and is in
+/// none of those sets (#1556): [serverFailed] is this server's, and
+/// [dataGatewaysCutShort] the DataGateways'.
 @freezed
 abstract class GameSearchResults with _$GameSearchResults {
   const factory GameSearchResults({
@@ -73,6 +81,15 @@ abstract class GameSearchResults with _$GameSearchResults {
     /// DataGateways whose search failed.
     @Default(<String>{}) Set<String> failedDataGateways,
 
+    /// Whether this server's own search failed, so [local] is empty for
+    /// want of an answer, not of matches (#1556).
+    @Default(false) bool serverFailed,
+
+    /// Whether the search of the DataGateways failed as a whole, so
+    /// [byDataGateway] may be missing any of them (#1556). REST's word for
+    /// it: the socket marks the answer cut short instead.
+    @Default(false) bool dataGatewaysCutShort,
+
     /// DataGateways that refused the search for now.
     @Default(<String>{}) Set<String> rateLimitedDataGateways,
 
@@ -82,5 +99,11 @@ abstract class GameSearchResults with _$GameSearchResults {
     /// DataGateways the search's filter skipped: they can't apply a player
     /// count or play time it names (#580).
     @Default(<String>{}) Set<String> unfilterableDataGateways,
+
+    /// The game types the server says this search left out (#1138), the
+    /// default's when the search chose none. One this client can't read is
+    /// [GameType.unknown]. Null when the server didn't say: only a finished
+    /// answer does.
+    Set<GameType>? hiddenGameTypes,
   }) = _GameSearchResults;
 }

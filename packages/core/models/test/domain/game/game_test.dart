@@ -138,6 +138,28 @@ void main() {
       expect(game.contentType, equals(ContentType.unknown));
     });
 
+    test('gameType round-trips, none included (#1138)', () {
+      for (final type in [null, GameType.tabletopRolePlayingGame]) {
+        final game = _make().copyWith(gameType: type);
+        expect(Game.fromJson(game.toJson()).gameType, type);
+      }
+    });
+
+    test('Game.fromJson reads a missing gameType as none, and one this client '
+        'does not know as unknown (#1138)', () {
+      final json = _make().toJson()..remove('gameType');
+      expect(Game.fromJson(json).gameType, isNull);
+
+      json['gameType'] = null;
+      expect(Game.fromJson(json).gameType, isNull);
+
+      json['gameType'] = 'BoardGame';
+      expect(Game.fromJson(json).gameType, GameType.boardGame);
+
+      json['gameType'] = 'Something';
+      expect(Game.fromJson(json).gameType, GameType.unknown);
+    });
+
     group('playerCountDisplay', () {
       test('shows range', () {
         expect(_make().playerCountDisplay, equals('3–4'));

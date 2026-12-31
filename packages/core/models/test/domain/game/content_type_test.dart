@@ -28,7 +28,6 @@ void main() {
 
     test('wire format is PascalCase to match server', () {
       const expectations = <ContentType, String>{
-        ContentType.accessory: 'Accessory',
         ContentType.baseGame: 'BaseGame',
         ContentType.bundle: 'Bundle',
         ContentType.dlc: 'DLC',
@@ -57,7 +56,6 @@ void main() {
     test('every Prisma ContentType value has a Dart binding', () {
       // Mirrors prisma/models/game/content-type.prisma at the time of writing.
       const serverValues = <String>[
-        'Accessory',
         'BaseGame',
         'Bundle',
         'DLC',
@@ -104,6 +102,11 @@ void main() {
 
     test('fromWire falls back to unknown for unrecognized values', () {
       expect(ContentType.fromWire('SomeFutureType'), ContentType.unknown);
+    });
+
+    test('Accessory, which the server no longer has, reads as unknown '
+        '(#1144)', () {
+      expect(ContentType.fromWire('Accessory'), ContentType.unknown);
     });
   });
 }

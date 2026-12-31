@@ -61,7 +61,8 @@ import 'package:ui_tokens/ui_tokens.dart';
 /// lists are keyed by result, so a row keeps its element, and the focus on
 /// it, as rows arrive above it and push it down. A search that ends before
 /// every source answered keeps what it found, and says some results may be
-/// missing. Over REST the answer arrives whole, as it always did.
+/// missing. Over REST the answer arrives whole, as it always did. Either way,
+/// a note under the results says when this server's own half failed (#1556).
 ///
 /// ## What a screen reader hears
 ///
@@ -191,6 +192,10 @@ class GameSearchScreen extends StatelessWidget {
   static const Key footerDataGatewaysRefusedKey = Key(
     'catalog_search.footer_data_gateways_refused',
   );
+
+  /// The note under the results saying this server's own half of the search
+  /// failed (#1556).
+  static const Key serverFailedKey = Key('catalog_search.server_failed');
   static const Key missingSourcesKey = Key('catalog_search.missing_sources');
   static const Key unfilterableNoteKey = Key('catalog_search.unfilterable');
   static const Key stillSearchingKey = Key('catalog_search.still_searching');
@@ -207,6 +212,9 @@ class GameSearchScreen extends StatelessWidget {
   static const Key platformOfflineNoteKey = Key(
     'catalog_search.platform_offline',
   );
+  static const Key gameTypeOfflineNoteKey = Key(
+    'catalog_search.game_type_offline',
+  );
 
   // The filter controls' keys are `GameFilterKeys`' (#715); these name them
   // for the search's callers and tests.
@@ -221,8 +229,9 @@ class GameSearchScreen extends StatelessWidget {
   static Key platformFilterKey(PlatformType type) =>
       GameFilterKeys.platformType(type);
 
-  /// The chip under the field for one filter in use: `content_<name>`,
-  /// `platform_<name>`, `year`, `players` or `time`.
+  /// The chip under the field for one filter in use: `game_type_<name>`,
+  /// `game_type_all`, `content_<name>`, `platform_<name>`, `year`, `players`
+  /// or `time`.
   static Key inUseKey(String id) => GameFilterKeys.inUse(id);
 
   /// A range's From or To field in the filter sheet: [range] is `year`,
@@ -617,8 +626,9 @@ class _GameSearchPageState extends State<_GameSearchPage> {
       bloc.add(GameSearchSourcesChanged(sources));
 
   /// Opens the filter sheet on the filter and sources as the bloc holds
-  /// them. The DataGateways it offers by name are those the bloc has read by
-  /// now, so a sheet opened before that read lands offers them as one choice
+  /// them, naming the game types the server was last heard to hide (#1138).
+  /// The DataGateways it offers by name are those the bloc has read by now,
+  /// so a sheet opened before that read lands offers them as one choice
   /// (#634).
   static Future<void> _openFilters(BuildContext context) {
     // The sheet's route sits above the screen's provider, so the bloc is
@@ -628,6 +638,7 @@ class _GameSearchPageState extends State<_GameSearchPage> {
     return showGameFilterSheet(
       context,
       initial: CollectionFilter(game: bloc.state.filter),
+      hiddenGameTypes: bloc.hiddenGameTypes,
       onChanged: (filter) {
         if (bloc.isClosed) return;
         _filterChanged(bloc, filter);
@@ -931,6 +942,20 @@ class _GameSearchPageState extends State<_GameSearchPage> {
                 style: Theme.of(context).textTheme.bodySmall,
               ),
             ),
+          )
+        // A game cached before the device kept game types has none until it
+        // is read again, and a chosen type leaves it out (#1138). A platform
+        // type leaves out every game, so its note above stands alone.
+        else if (ready.fromCache && ready.filter.gameTypes.isNotEmpty)
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: EdgeInsets.only(bottom: tokens.spaceMd),
+              child: Text(
+                l10n.catalogSearchGameTypeOffline,
+                key: GameSearchScreen.gameTypeOfflineNoteKey,
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+            ),
           ),
         // The announcement for an answer that came whole, over REST or from
         // this device: a live region whose label changes with each answer,
@@ -1043,6 +1068,14 @@ class _GameSearchPageState extends State<_GameSearchPage> {
               ),
             ),
         ],
+        // This server's own half first, as its section is.
+        if (ready.serverFailed)
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: EdgeInsets.only(top: tokens.spaceMd),
+              child: const _ServerFailedNote(),
+            ),
+          ),
         if (ready.missingSources.isNotEmpty)
           SliverToBoxAdapter(
             child: Padding(
@@ -1248,6 +1281,7 @@ class _GameSearchPageState extends State<_GameSearchPage> {
     year: hit.yearPublished,
     minPlayers: hit.minPlayers,
     maxPlayers: hit.maxPlayers,
+    gameType: hit.gameType,
     contentType: hit.contentType,
   );
 }
@@ -1468,6 +1502,21 @@ class _MissingSourcesNote extends StatelessWidget {
       style: Theme.of(context).textTheme.bodySmall,
     );
   }
+}
+
+/// The quiet note under the results when this server's own half of the search
+/// failed (#1556), so its missing games don't read as ones it doesn't have.
+///
+/// Not a live region, as [_CutShortNote] isn't: the count is what is heard.
+class _ServerFailedNote extends StatelessWidget {
+  const _ServerFailedNote();
+
+  @override
+  Widget build(BuildContext context) => Text(
+    GameCatalogLocalizations.of(context).catalogSearchServerFailed,
+    key: GameSearchScreen.serverFailedKey,
+    style: Theme.of(context).textTheme.bodySmall,
+  );
 }
 
 /// The quiet note under the results when the search ended before every

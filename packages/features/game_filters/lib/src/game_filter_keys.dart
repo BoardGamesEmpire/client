@@ -30,6 +30,13 @@ abstract final class GameFilterKeys {
   static Key sourceDataGateway(String id) =>
       Key('catalog_search.source_gateway_$id');
 
+  /// The sheet's choice of every game type (#1138).
+  static const Key allGameTypes = Key('catalog_search.game_type_all');
+
+  /// The sheet's chip for [type] (#1138).
+  static Key gameType(GameType type) =>
+      Key('catalog_search.game_type_${type.name}');
+
   /// The sheet's chip for [type].
   static Key contentType(ContentType type) =>
       Key('catalog_search.filter_${type.name}');
@@ -54,11 +61,12 @@ abstract final class GameFilterKeys {
   static Key exclude(CollectionFacet facet) =>
       Key('catalog_search.exclude_${facet.name}');
 
-  /// The chip for one filter in use: `content_<name>`, `platform_<name>`,
-  /// `medium_<name>`, `reach_<name>`, `year`, `players`, `time` or
-  /// `missing_base_game`; or for one source chosen (#634): `source_server`,
-  /// `source_gateways` or `source_gateway_<id>` for a DataGateway chosen by
-  /// its id, as the sheet's own keys name them.
+  /// The chip for one filter in use: `game_type_<name>`, `game_type_all`,
+  /// `content_<name>`, `platform_<name>`, `medium_<name>`, `reach_<name>`,
+  /// `year`, `players`, `time` or `missing_base_game`; or for one source
+  /// chosen (#634): `source_server`, `source_gateways` or
+  /// `source_gateway_<id>` for a DataGateway chosen by its id, as the
+  /// sheet's own keys name them.
   static Key inUse(String id) => Key('catalog_search.in_use_$id');
 
   /// A range's From field, or its To field when [from] is false. [range]

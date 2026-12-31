@@ -100,6 +100,63 @@ void main() {
     expect(find.byKey(GameFilterKeys.inUse('reach_friends')), findsNothing);
   });
 
+  group('game types (#1138)', () {
+    const rpg = GameSearchFilter(gameTypes: {GameType.tabletopRolePlayingGame});
+    const all = GameSearchFilter(allGameTypes: true);
+
+    for (final (id, label, game) in [
+      ('game_type_tabletopRolePlayingGame', 'Tabletop RPG', rpg),
+      ('game_type_all', 'All game types', all),
+    ]) {
+      testWidgets('$label shows as a chip, counts once, and goes when '
+          'removed', (tester) async {
+        final filter = CollectionFilter(game: game);
+        final sent = await _showChips(tester, filter);
+
+        expect(_shown(tester, id), label);
+        expect(find.byType(InputChip), findsOneWidget);
+        expect(gameFiltersInUseCount(filter), 1);
+
+        await tester.tap(find.byKey(GameFilterKeys.inUse(id)));
+        await tester.pumpAndSettle();
+        expect(sent.single, const CollectionFilter());
+      });
+
+      testWidgets('$label is no chip where the options leave game types out', (
+        tester,
+      ) async {
+        const without = GameFilterOptions(gameTypes: []);
+        final filter = CollectionFilter(game: game);
+        await _showChips(tester, filter, options: without);
+
+        expect(find.byType(InputChip), findsNothing);
+        expect(gameFiltersInUseCount(filter, options: without), 0);
+      });
+    }
+
+    testWidgets('they come before the content types', (tester) async {
+      await _showChips(
+        tester,
+        CollectionFilter(
+          game: rpg.copyWith(contentTypes: {ContentType.baseGame}),
+        ),
+      );
+
+      expect(
+        [
+          for (final chip in tester.widgetList<InputChip>(
+            find.byType(InputChip),
+          ))
+            chip.key,
+        ],
+        [
+          GameFilterKeys.inUse('game_type_tabletopRolePlayingGame'),
+          GameFilterKeys.inUse('content_baseGame'),
+        ],
+      );
+    });
+  });
+
   testWidgets("a flipped filter's chip says Not", (tester) async {
     final handle = tester.ensureSemantics();
     await _showChips(
@@ -319,6 +376,28 @@ void main() {
       await focusAndPress(tester, removeFocus(tester, 'platform_console'));
 
       expect(chip('platform_console'), findsNothing);
+      expect(chipFocus(tester, 'platform_pc').hasPrimaryFocus, isTrue);
+    });
+
+    testWidgets('a game type chip hands focus on the same way (#1138)', (
+      tester,
+    ) async {
+      await holdChips(
+        tester,
+        const CollectionFilter(
+          game: GameSearchFilter(
+            gameTypes: {GameType.tabletopRolePlayingGame},
+            platformTypes: {PlatformType.pc},
+          ),
+        ),
+      );
+
+      await focusAndPress(
+        tester,
+        chipFocus(tester, 'game_type_tabletopRolePlayingGame'),
+      );
+
+      expect(chip('game_type_tabletopRolePlayingGame'), findsNothing);
       expect(chipFocus(tester, 'platform_pc').hasPrimaryFocus, isTrue);
     });
 

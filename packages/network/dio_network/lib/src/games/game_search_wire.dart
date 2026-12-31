@@ -20,6 +20,7 @@ GameSearchHit mapSearchHit(Map<String, dynamic> json) => GameSearchHit(
   externalId: json['externalId'] as String,
   title: json['title'] as String,
   contentType: _searchContentType(json['contentType'] as String),
+  gameType: gameTypeOf(json['gameType']),
   // The server's id only means "on this server" alongside `inSystem`.
   gameId: json['inSystem'] == true ? json['gameId'] as String? : null,
   yearPublished: json['yearPublished'] as int?,
@@ -47,7 +48,6 @@ const Map<String, String> _protoContentTypes = {
   'CONTENT_TYPE_EXPANSION': 'Expansion',
   'CONTENT_TYPE_DLC': 'DLC',
   'CONTENT_TYPE_STANDALONE_EXPANSION': 'StandaloneExpansion',
-  'CONTENT_TYPE_ACCESSORY': 'Accessory',
   'CONTENT_TYPE_BUNDLE': 'Bundle',
   'CONTENT_TYPE_REMAKE': 'Remake',
   'CONTENT_TYPE_REMASTER': 'Remaster',
@@ -64,6 +64,7 @@ const Map<String, String> _protoPlatformTypes = {
   'PLATFORM_TYPE_PC': 'PC',
   'PLATFORM_TYPE_MOBILE': 'Mobile',
   'PLATFORM_TYPE_ARCADE': 'Arcade',
+  'PLATFORM_TYPE_VIRTUAL_TABLETOP': 'VirtualTabletop',
   'PLATFORM_TYPE_OTHER': 'Other',
 };
 
@@ -75,6 +76,27 @@ ContentType _searchContentType(String wire) =>
 
 PlatformType _searchPlatformType(String wire) =>
     PlatformType.fromWire(_protoPlatformTypes[wire] ?? wire);
+
+/// Reads a game's type, which every route sends by its stored name, or null
+/// for a game that isn't classified (#1138). A server older than backend#1568
+/// sends no type, which reads as null too.
+GameType? gameTypeOf(Object? wire) =>
+    wire is String ? GameType.fromWire(wire) : null;
+
+/// The game types a search's echoed [filter] says it left out (#1138), or
+/// null when there is no echo, or none this client can read.
+///
+/// A type this client doesn't know is kept as [GameType.unknown], so what is
+/// shown as hidden is never less than what is.
+///
+/// Shared by the REST search, whose body carries the echo, and the
+/// `games/search` socket, whose `search:done` does.
+Set<GameType>? hiddenGameTypesOf(Object? filter) => switch (filter) {
+  {'excludedGameTypes': final List<Object?> excluded} => {
+    for (final type in excluded) gameTypeOf(type) ?? GameType.unknown,
+  },
+  _ => null,
+};
 
 /// Refuses a page [limit] the server would answer with a 400 rather than
 /// clamping it.
@@ -95,7 +117,9 @@ void checkPageLimit(int limit) {
 
 /// Refuses a search the server would answer with a 400: a [limit] or
 /// [offset] out of range, a filter naming an unknown kind, a range out of
-/// bounds or reversed, or a blank DataGateway id in [sources].
+/// bounds or reversed, or a blank DataGateway id in [sources]. It also
+/// refuses a filter that names game types and asks for every one, which says
+/// two things at once (#1138).
 ///
 /// Shared by the REST search and the `games/search` socket so both transports
 /// validate alike (#473).
@@ -123,7 +147,7 @@ void checkSearchArguments({
       'cannot name a blank or whitespace-only DataGateway id',
     );
   }
-  final GameSearchFilter(:contentTypes, :platformTypes) = filter;
+  final GameSearchFilter(:contentTypes, :platformTypes, :gameTypes) = filter;
   if (contentTypes.contains(ContentType.unknown)) {
     // The server refuses `Unknown` as a filter: it names no kind of game.
     throw ArgumentError.value(
@@ -137,6 +161,20 @@ void checkSearchArguments({
       platformTypes,
       'platformTypes',
       'cannot name PlatformType.unknown',
+    );
+  }
+  if (gameTypes.contains(GameType.unknown)) {
+    throw ArgumentError.value(
+      gameTypes,
+      'gameTypes',
+      'cannot name GameType.unknown',
+    );
+  }
+  if (gameTypes.isNotEmpty && filter.allGameTypes) {
+    throw ArgumentError.value(
+      gameTypes,
+      'gameTypes',
+      'cannot be named beside allGameTypes',
     );
   }
   _checkRange(
@@ -183,6 +221,9 @@ void _checkRange(
 /// a bound as its `int`, and the include-unknown flag as `true` only when
 /// set. An axis that names nothing contributes no field.
 ///
+/// Every game type is the one empty list sent (#1138): an exclusion that
+/// names nothing turns the server's default off, where no list leaves it on.
+///
 /// Shared by the REST search, which stringifies and comma-joins these into
 /// its query, and the `games/search` socket, which sends them as they are,
 /// so both transports name the filter alike (#473).
@@ -191,6 +232,10 @@ Map<String, Object> searchFilterFields(GameSearchFilter filter) => {
     'contentTypes': [for (final t in filter.contentTypes) t.toWire()],
   if (filter.platformTypes.isNotEmpty)
     'platformTypes': [for (final t in filter.platformTypes) t.toWire()],
+  if (filter.gameTypes.isNotEmpty)
+    'gameTypes': [for (final t in filter.gameTypes) t.toWire()]
+  else if (filter.allGameTypes)
+    'excludedGameTypes': const <String>[],
   ..._rangeFields('publishYear', filter.publishYear),
   ..._rangeFields('playerCount', filter.playerCount),
   ..._rangeFields('playTime', filter.playTime),

@@ -109,6 +109,32 @@ void main() {
     expect(find.text('Select all'), findsOneWidget);
   });
 
+  testWidgets('a row names a game type that is not a board game (#1138)', (
+    tester,
+  ) async {
+    remote.onFetchExpansions = (_) async => GameSearchResults(
+      byDataGateway: {
+        'bgg': [
+          hit('e_rpg', gameType: GameType.tabletopRolePlayingGame),
+          hit('e_board', gameType: GameType.boardGame),
+        ],
+      },
+    );
+    final cubit = make();
+    addTearDown(cubit.close);
+    await tester.pumpWidget(harness(cubit));
+    await cubit.load();
+    await tester.pumpAndSettle();
+
+    final rpg = tile(tester, ExpansionChecklist.rowKey('bgg', 'e_rpg'));
+    expect(rpg.subtitle, isNotNull);
+    expect(find.text('Tabletop RPG'), findsOneWidget);
+    expect(
+      tile(tester, ExpansionChecklist.rowKey('bgg', 'e_board')).subtitle,
+      isNull,
+    );
+  });
+
   testWidgets('select all is mixed when some rows are ticked', (tester) async {
     remote.onFetchExpansions = (_) async => _bgg(2);
     final cubit = make();

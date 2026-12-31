@@ -39,10 +39,10 @@ typedef DataGatewayDirectory = ({
 /// search that stops short of hearing from every source keeps what it found,
 /// marked [GameSearchReady.cutShort]: the connection dropped, nothing came
 /// for too long, or the server's search of the DataGateways failed as a
-/// whole. Every answer that came over the socket is
-/// [GameSearchReady.streamed], its last included, so the screen can tell it
-/// from one that came whole. The bloc owns the channel, and closes it with
-/// itself.
+/// whole, which a REST answer says too (#1556). Every answer that came over
+/// the socket is [GameSearchReady.streamed], its last included, so the
+/// screen can tell it from one that came whole. The bloc owns the channel,
+/// and closes it with itself.
 ///
 /// A search whose sources leave out this server has no such half to wait
 /// for (#634): the channel marks it finished from the first answer, so
@@ -93,6 +93,13 @@ typedef DataGatewayDirectory = ({
 /// They come from the read that names them, so there are none until it
 /// lands, and none for good for a user who may not read DataGateways: the
 /// screen then offers the DataGateways as one choice.
+///
+/// ## The game types a search hides
+///
+/// A search that chooses no game type leaves some out, and the server says
+/// which with each answer (#1138). [hiddenGameTypes] is what it last said, for
+/// the filter's note. An answer to a search that chose its types says what
+/// that choice hides, so it teaches nothing, and nor does this device's.
 ///
 /// ## Typing, filtering and the order of answers
 ///
@@ -281,6 +288,11 @@ class GameSearchBloc extends Bloc<GameSearchEvent, GameSearchState> {
 
   /// The sources the user chose to search (#634). None chosen asks them all.
   GameSearchSources _sources = const GameSearchSources();
+
+  /// What a search that chooses no game type leaves out, as the server last
+  /// said, or as it does by default until then (#1138).
+  Set<GameType> get hiddenGameTypes => _hiddenGameTypes;
+  Set<GameType> _hiddenGameTypes = GameType.hiddenByDefault;
 
   /// Which search is the latest. An older one that answers late is dropped.
   int _sequence = 0;
@@ -745,7 +757,12 @@ class GameSearchBloc extends Bloc<GameSearchEvent, GameSearchState> {
     if (search != _sequence) return;
     _show(
       emit,
-      GameSearchProgress(results: results, localDone: true, done: true),
+      GameSearchProgress(
+        results: results,
+        localDone: true,
+        done: true,
+        cutShort: results.dataGatewaysCutShort,
+      ),
       streamed: false,
       refusal: refusal,
     );
@@ -807,6 +824,8 @@ class GameSearchBloc extends Bloc<GameSearchEvent, GameSearchState> {
   }) {
     if (!_shows(progress)) return;
     final GameSearchProgress(:results, :done, :cutShort) = progress;
+    final hidden = results.hiddenGameTypes;
+    if (hidden != null && !_filter.choosesGameTypes) _hiddenGameTypes = hidden;
     _shown = (results: results, refusal: refusal);
     emit(
       _ready(
@@ -921,6 +940,7 @@ class GameSearchBloc extends Bloc<GameSearchEvent, GameSearchState> {
     externalId: game.id,
     title: game.title,
     contentType: game.contentType,
+    gameType: game.gameType,
     gameId: game.id,
     yearPublished: game.publishYear,
     minPlayers: game.minPlayers,
@@ -1012,6 +1032,7 @@ class GameSearchBloc extends Bloc<GameSearchEvent, GameSearchState> {
       streamed: streamed,
       searching: searching,
       cutShort: cutShort,
+      serverFailed: results.serverFailed,
       onServer: [
         for (final hit in _onceEach(results.local))
           if (!_gone.contains(hit.gameId)) hit,

@@ -1971,6 +1971,8 @@ void main() {
         findsOneWidget,
       );
       expect(find.byKey(GameFilterKeys.missingBaseGame), findsOneWidget);
+      // Only the search has game types (#1138).
+      expect(find.byKey(GameFilterKeys.allGameTypes), findsNothing);
       expect(
         find.byKey(GameFilterKeys.exclude(CollectionFacet.platformType)),
         findsOneWidget,

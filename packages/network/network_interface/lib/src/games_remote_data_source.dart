@@ -133,10 +133,11 @@ enum ClearableGameField {
 ///
 /// A call that cannot produce a valid request throws [ArgumentError]
 /// unwrapped: a page, limit or offset out of range, a filter naming an
-/// unknown type, a filter range whose minimum is above its maximum or whose
-/// bound is past the server's limits, an id that is not one path segment, an
-/// import of no games, an empty DataGateway, family or external id, or a
-/// correlation or batch id that is not a UUID.
+/// unknown type, a filter naming game types and every game type at once
+/// (#1138), a filter range whose minimum is above its maximum or whose bound
+/// is past the server's limits, an id that is not one path segment, an import
+/// of no games, an empty DataGateway, family or external id, or a correlation
+/// or batch id that is not a UUID.
 abstract class GamesRemoteDataSource {
   /// The backend's `limit` ceiling on both list reads
   /// (`DEFAULT_MAX_PAGE_SIZE`). A larger limit is a 400, not clamped.
