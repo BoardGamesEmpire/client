@@ -1,0 +1,7 @@
+{
+  "@@locale": "en",
+  "serverLogsTitle": "Server logs",
+  "@serverLogsTitle": {
+    "description": "Title of the admin page that shows what the server's processes log, as it happens. Not the audit log, which is another thing."
+  }
+}
