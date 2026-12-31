@@ -1107,6 +1107,7 @@ count them; they are listed after the audited screens.
 | `SendHouseholdInviteScreen` | `packages/features/household/test/widgets/send_household_invite_screen_test.dart` | audited |
 | `SentInvitesScreen` | `packages/features/invites/test/widgets/sent_invites_screen_test.dart` | audited |
 | `ServerAddScreen` | `packages/features/server_onboarding/test/widget/server_add_screen_test.dart` | audited |
+| `ServerLogsScreen` | `packages/features/server_logs/test/screens/server_logs_screen_test.dart` (#1527) | audited: connecting, waiting for records at both ends of the page, access denied, failed, a record at every level with a line for left-out ones, and a record open with the connection down and another waiting |
 | `SettingsScreen` | `packages/app_shell/test/screens/settings_screen_test.dart` | audited |
 | `ShellPlaceholderScreen` | `packages/app_shell/test/screens/shell_screens_test.dart` | audited |
 | `SplashScreen` | `packages/app_shell/test/screens/shell_screens_test.dart` | audited |

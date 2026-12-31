@@ -31,3 +31,5 @@ server's answer.
   says how the connection and the caller's access stand.
 - `widgets/` draws a record, closed and open, and the lines that say some are
   missing. Only a record's level has a colour.
+- `screens/` is the page. It tells the bloc while someone is reading in the
+  list, so that new records wait instead of pushing the rest down.

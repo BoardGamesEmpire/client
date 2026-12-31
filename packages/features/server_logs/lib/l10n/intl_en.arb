@@ -126,7 +126,153 @@
   },
   "serverLogsLineSkipped": "{count, plural, =1{1 waiting record was let go to make room.} other{{count} waiting records were let go to make room.}}",
   "@serverLogsLineSkipped": {
-    "description": "A line in the list of log records. While the list was held still, more records came than the app keeps, and the oldest of them were dropped.",
+    "description": "A line in the list of log records, and a note under it while the list is held still. More records came meanwhile than the app keeps, and the oldest of them were dropped.",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
+  "serverLogsLevels": "Levels",
+  "@serverLogsLevels": {
+    "description": "Heading above the filter chips that choose which log levels to follow."
+  },
+  "serverLogsRoles": "Process roles",
+  "@serverLogsRoles": {
+    "description": "Heading above the filter chips that show or hide the records of each part of the server."
+  },
+  "serverLogsVerboseNote": "While you follow Debug or Trace, every process on the server logs at that level.",
+  "@serverLogsVerboseNote": {
+    "description": "Note under the log level chips while Debug or Trace is chosen. Following them makes the whole server write more, not just this page."
+  },
+  "serverLogsSearch": "Search these records",
+  "@serverLogsSearch": {
+    "description": "Label of the field that narrows the list of log records to those that hold what is typed. It searches only what the page holds."
+  },
+  "serverLogsSearchClear": "Clear search",
+  "@serverLogsSearchClear": {
+    "description": "Tooltip of the button that empties the search field."
+  },
+  "serverLogsAnnounce": "Read out new records",
+  "@serverLogsAnnounce": {
+    "description": "Switch. While on, a screen reader says how many log records have come."
+  },
+  "serverLogsAnnounceHelp": "A screen reader says how many came, at most every 10 seconds.",
+  "@serverLogsAnnounceHelp": {
+    "description": "Under the switch that has new log records read out."
+  },
+  "serverLogsCopyShown": "Copy shown records",
+  "@serverLogsCopyShown": {
+    "description": "Button. Copies every log record the filters let through, as text."
+  },
+  "serverLogsCopyShownDone": "Copied. Logs can hold user ids and request paths, so check before you share them.",
+  "@serverLogsCopyShownDone": {
+    "description": "Confirms that the log records shown are on the clipboard, and warns that they can say what people did."
+  },
+  "serverLogsCopyShownFailed": "Couldn't copy the records. If there are many, filter the list and try again.",
+  "@serverLogsCopyShownFailed": {
+    "description": "Says that the log records shown couldn't be put on the clipboard. Android refuses a text of about a megabyte."
+  },
+  "serverLogsExpandAll": "Expand all",
+  "@serverLogsExpandAll": {
+    "description": "Button. Opens every log record, and has those that come after arrive open."
+  },
+  "serverLogsCollapseAll": "Collapse all",
+  "@serverLogsCollapseAll": {
+    "description": "Button in place of serverLogsExpandAll. Closes every log record, and has those that come after arrive closed."
+  },
+  "serverLogsLoading": "Connecting to the server's logs…",
+  "@serverLogsLoading": {
+    "description": "Announced while the page waits to follow the server's logs."
+  },
+  "serverLogsDeniedTitle": "You don't have access to the server's logs",
+  "@serverLogsDeniedTitle": {
+    "description": "Heading shown in place of the log records when the server refuses this user."
+  },
+  "serverLogsDeniedBody": "Ask an admin of this server if you need to see them.",
+  "@serverLogsDeniedBody": {
+    "description": "Under serverLogsDeniedTitle."
+  },
+  "serverLogsNoLevels": "Choose a level to follow",
+  "@serverLogsNoLevels": {
+    "description": "Shown in place of the log records while no log level is chosen."
+  },
+  "serverLogsNoMatch": "No records match",
+  "@serverLogsNoMatch": {
+    "description": "Shown in place of the log records when the filters or the search hide all of them."
+  },
+  "serverLogsEmptyTitle": "Waiting for records",
+  "@serverLogsEmptyTitle": {
+    "description": "Heading shown in place of the log records until the first one comes."
+  },
+  "serverLogsEmptyBody": "Only what the server logs while this page is open shows here.",
+  "@serverLogsEmptyBody": {
+    "description": "Under serverLogsEmptyTitle. There is no history to load."
+  },
+  "serverLogsFailedTitle": "We couldn't follow the server's logs",
+  "@serverLogsFailedTitle": {
+    "description": "Heading shown in place of the log records when the server stopped sending them for a reason other than the user's access."
+  },
+  "serverLogsFailedBody": "The server may be busy. Wait a little, then try again.",
+  "@serverLogsFailedBody": {
+    "description": "Under serverLogsFailedTitle."
+  },
+  "serverLogsNotConnected": "Not connected. New records aren't arriving.",
+  "@serverLogsNotConnected": {
+    "description": "Banner over the log records while the connection to the server is down."
+  },
+  "serverLogsStopped": "New records aren't arriving.",
+  "@serverLogsStopped": {
+    "description": "Banner over the log records when the server stopped sending them for a reason other than the connection."
+  },
+  "serverLogsRetry": "Try again",
+  "@serverLogsRetry": {
+    "description": "Button that tries again to follow the server's logs."
+  },
+  "serverLogsRetrying": "Connecting…",
+  "@serverLogsRetrying": {
+    "description": "The button's label and the banner's text while it tries again."
+  },
+  "serverLogsPause": "Pause",
+  "@serverLogsPause": {
+    "description": "Button. Holds the list of log records still, so that new ones wait."
+  },
+  "serverLogsResume": "Resume",
+  "@serverLogsResume": {
+    "description": "Button in place of serverLogsPause. Lets new log records into the list again."
+  },
+  "serverLogsShowWaiting": "Show {count} new",
+  "@serverLogsShowWaiting": {
+    "description": "Button. Puts the log records that wait into the list, and goes to the newest.",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
+  "serverLogsShowNotes": "Show what's new",
+  "@serverLogsShowNotes": {
+    "description": "In place of serverLogsShowWaiting while no log records wait, but a line does that says some are missing."
+  },
+  "serverLogsNothingWaiting": "Nothing waiting",
+  "@serverLogsNothingWaiting": {
+    "description": "In place of serverLogsShowWaiting while no log records wait. The button does nothing then."
+  },
+  "serverLogsSummary": "{count, plural, =1{1 new record} other{{count} new records}}",
+  "@serverLogsSummary": {
+    "description": "Read out by a screen reader as log records come into the list.",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
+  "serverLogsSummaryWaiting": "{count, plural, =1{1 new record waiting} other{{count} new records waiting}}",
+  "@serverLogsSummaryWaiting": {
+    "description": "Read out by a screen reader as log records come while the list is held still.",
     "placeholders": {
       "count": {
         "type": "int",

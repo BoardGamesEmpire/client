@@ -1,3 +1,4 @@
+import 'package:server_logs/src/feed/server_log_entry.dart';
 import 'package:server_logs/src/record/server_log_details.dart';
 import 'package:server_logs/src/wire/server_log_frame.dart';
 
@@ -45,7 +46,25 @@ String serverLogRecordText(ServerLogRecord record) {
   ].join('\n');
 }
 
-/// The records of [newestFirst] as text, oldest first, as a log file has
-/// them.
-String serverLogEntriesText(Iterable<ServerLogRecord> newestFirst) =>
-    newestFirst.toList().reversed.map(serverLogRecordText).join('\n\n');
+/// The list [newestFirst] as text, oldest first, as a log file has it. A note
+/// that some records are missing stays in its place, so that whoever reads the
+/// copy knows it too.
+String serverLogEntriesText(Iterable<ServerLogEntry> newestFirst) =>
+    newestFirst.toList().reversed.map(_entryText).join('\n\n');
+
+String _entryText(ServerLogEntry entry) => switch (entry) {
+  ServerLogRecordEntry(:final record) => serverLogRecordText(record),
+  ServerLogDroppedEntry(:final level, :final processRole, :final count) =>
+    '[${_records(count)} left out by the server ($processRole, ${level.name})]',
+  ServerLogGapEntry(:final level?) =>
+    '[${level.name} was off until here, and some of its records may be '
+        'missing]',
+  ServerLogGapEntry() =>
+    '[the connection was lost here, and some records may be missing]',
+  ServerLogSkippedEntry(count: 1) =>
+    '[1 waiting record was let go to make room]',
+  ServerLogSkippedEntry(:final count) =>
+    '[$count waiting records were let go to make room]',
+};
+
+String _records(int count) => count == 1 ? '1 record' : '$count records';

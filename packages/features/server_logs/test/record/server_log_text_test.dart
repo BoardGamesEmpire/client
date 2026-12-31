@@ -83,8 +83,43 @@ at connect''',
     );
 
     expect(
-      serverLogEntriesText([newer, older]),
+      serverLogEntriesText([
+        ServerLogRecordEntry(1, newer),
+        ServerLogRecordEntry(0, older),
+      ]),
       '${serverLogRecordText(older)}\n\n${serverLogRecordText(newer)}',
+    );
+  });
+
+  test('a copied list says where records are missing', () {
+    final record = sampleRecord(fields: const {});
+
+    expect(
+      serverLogEntriesText([
+        const ServerLogSkippedEntry(4, count: 1),
+        const ServerLogSkippedEntry(3, count: 40),
+        const ServerLogGapEntry(2),
+        const ServerLogGapEntry(5, level: ServerLogLevel.warn),
+        const ServerLogDroppedEntry(
+          1,
+          level: ServerLogLevel.info,
+          processRole: 'worker',
+          count: 2,
+        ),
+        ServerLogRecordEntry(0, record),
+      ]),
+      '''
+${serverLogRecordText(record)}
+
+[2 records left out by the server (worker, info)]
+
+[warn was off until here, and some of its records may be missing]
+
+[the connection was lost here, and some records may be missing]
+
+[40 waiting records were let go to make room]
+
+[1 waiting record was let go to make room]''',
     );
   });
 }
