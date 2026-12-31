@@ -14,13 +14,16 @@ import 'package:logging/logging.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:models/domain.dart';
 import 'package:network_interface/network_interface.dart';
+import 'package:observability/observability.dart';
 
-/// A scope with no server active, whose watch a test can fail.
+/// A scope whose watch a test can fail.
 class _FailingScope implements ActiveServerScope {
+  _FailingScope([this.active]);
+
   final changes = StreamController<ActiveServer?>.broadcast();
 
   @override
-  ActiveServer? get active => null;
+  final ActiveServer? active;
 
   @override
   Stream<ActiveServer?> watchActive() => changes.stream;
@@ -97,6 +100,50 @@ void main() {
     expect(logged.single.level, Level.WARNING);
     expect(logged.single.error, same(error));
     expect(logged.single.stackTrace, isNotNull);
+  });
+
+  testWidgets("a failed active-server watch logs the server's own id, not the "
+      "client's key for it (#702)", (tester) async {
+    final container = DependencyContainerImpl();
+    addTearDown(container.dispose);
+    final scope = _FailingScope(
+      ActiveServer(
+        serverId: 'local-1',
+        displayName: 'Test BGE Server',
+        identity: testServerIdentity(),
+        container: container,
+      ),
+    );
+    addTearDown(scope.changes.close);
+    final bloc = _MockAuthBloc();
+    whenListen(
+      bloc,
+      const Stream<AuthBlocState>.empty(),
+      initialState: const AuthInitial(),
+    );
+    final records = captureLogs();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: BlocProvider<AuthBloc>.value(
+          value: bloc,
+          child: AuthRouteHost(
+            scope: scope,
+            splash: const Text('Splash'),
+            unsentChangesCountOf: (_) => null,
+          ),
+        ),
+      ),
+    );
+
+    scope.changes.addError(StateError('reset'), StackTrace.current);
+    await tester.pump();
+
+    final logged = records.singleWhere(
+      (record) => record.loggerName == 'bge.shell.auth_route_host',
+    );
+    expect((logged.object! as ContextLogMessage).context, {
+      'serverId': testServerIdentity().serverId,
+    });
   });
 
   group('the privacy policy link (#593)', () {

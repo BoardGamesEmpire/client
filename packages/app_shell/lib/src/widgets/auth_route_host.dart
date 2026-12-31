@@ -100,7 +100,7 @@ class _AuthRouteHostState extends State<AuthRouteHost> {
         'server it has',
         error: error,
         stackTrace: stackTrace,
-        context: {'serverId': _active?.serverId},
+        context: {'serverId': _active?.identity.serverId},
       ),
     );
   }

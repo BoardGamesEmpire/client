@@ -122,6 +122,15 @@ void main() {
       );
     });
 
+    test('stores and writes the time in UTC (#623)', () {
+      final record = LogRecord(Level.INFO, 'm', 'bge.test');
+      final buffer = BreadcrumbBuffer()..add(record);
+      final crumb = buffer.snapshot().single;
+      expect(crumb.timestamp.isUtc, isTrue);
+      expect(crumb.timestamp.isAtSameMomentAs(record.time), isTrue);
+      expect(crumb.toJson()['timestamp'], endsWith('Z'));
+    });
+
     test('masks emails embedded in the message', () {
       final buffer = BreadcrumbBuffer(capacity: 5)..attach();
       addTearDown(buffer.detach);
@@ -212,6 +221,20 @@ void main() {
         sanitizedContext: const {'k': 'v'},
       );
       expect(Breadcrumb.fromJson(crumb.toJson()), crumb);
+    });
+
+    test('a time queued without a zone is read as local and written in UTC '
+        '(#623)', () {
+      final crumb = Breadcrumb.fromJson({
+        'timestamp': '2026-10-27T10:21:06.207',
+        'level': 'info',
+        'loggerName': 'bge.test',
+        'message': 'm',
+      });
+      expect(
+        crumb.toJson()['timestamp'],
+        DateTime(2026, 10, 27, 10, 21, 6, 207).toUtc().toIso8601String(),
+      );
     });
 
     test('level serialises to its camelCase wire string', () {

@@ -3,6 +3,7 @@ import 'dart:ui';
 import 'package:app_shell/app_shell.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:logging/logging.dart';
 import 'package:observability/observability.dart';
 
 /// Design decisions pinned here (see #34 for rationale):
@@ -44,6 +45,15 @@ class _CountingReporter implements UncaughtErrorReporter {
 
   @override
   void report(UncaughtErrorRecord record) => calls++;
+}
+
+/// A context that can't be rendered.
+class _ThrowingContext extends ErrorDescription {
+  _ThrowingContext() : super('never rendered');
+
+  @override
+  String toDescription({TextTreeConfiguration? parentConfiguration}) =>
+      throw StateError('context exploded');
 }
 
 void main() {
@@ -166,6 +176,115 @@ void main() {
                     'report failed',
       );
       expect(warns, hasLength(1));
+    });
+  });
+
+  group('installGlobalErrorHooks — what the framework was doing (#340)', () {
+    UncaughtErrorRecord recordFor(void Function() raise) {
+      final reporter = _RecordingReporter();
+      installGlobalErrorHooks(
+        presentError: (_) {},
+        reporter: reporter,
+        recordError: (_) {},
+      );
+      raise();
+      return reporter.records.single;
+    }
+
+    test("a framework error's record carries its library and context", () {
+      final record = recordFor(
+        () => FlutterError.onError!(
+          FlutterErrorDetails(
+            exception: StateError('framework boom'),
+            stack: StackTrace.current,
+            library: 'scheduler library',
+            context: ErrorDescription('during a scheduler callback'),
+          ),
+        ),
+      );
+
+      expect(record.source, UncaughtErrorSource.framework);
+      expect(record.library, 'scheduler library');
+      expect(record.frameworkContext, 'during a scheduler callback');
+    });
+
+    test("a platform error's record says so, and has neither", () {
+      final record = recordFor(
+        () => PlatformDispatcher.instance.onError!(
+          StateError('async boom'),
+          StackTrace.current,
+        ),
+      );
+
+      expect(record.source, UncaughtErrorSource.platform);
+      expect(record.library, isNull);
+      expect(record.frameworkContext, isNull);
+    });
+
+    test('an error whose context throws as it is rendered is still '
+        'reported, without it, and the failure is logged at warn', () {
+      ShellObservability.initialize();
+
+      final record = recordFor(
+        () => FlutterError.onError!(
+          FlutterErrorDetails(
+            exception: StateError('framework boom'),
+            stack: StackTrace.current,
+            library: 'scheduler library',
+            context: _ThrowingContext(),
+          ),
+        ),
+      );
+
+      expect(record.errorType, 'StateError');
+      expect(record.library, 'scheduler library');
+      expect(record.frameworkContext, isNull);
+      expect(
+        ShellObservability.breadcrumbs.snapshot().where(
+          (c) => c.level == BgeLogLevel.warn,
+        ),
+        hasLength(1),
+      );
+    });
+  });
+
+  group('installGlobalErrorHooks — silent errors (#624)', () {
+    test('an error the framework marks silent is presented and logged at '
+        'warn, and goes no further, whatever its library', () {
+      final logged = <LogRecord>[];
+      final previousLevel = Logger.root.level;
+      Logger.root.level = Level.ALL;
+      addTearDown(() => Logger.root.level = previousLevel);
+      final subscription = Logger.root.onRecord.listen(logged.add);
+      addTearDown(subscription.cancel);
+      var presented = 0;
+      var recorded = 0;
+      final reporter = _CountingReporter();
+      installGlobalErrorHooks(
+        presentError: (_) => presented++,
+        reporter: reporter,
+        recordError: (_) => recorded++,
+      );
+
+      FlutterError.onError!(
+        FlutterErrorDetails(
+          exception: StateError('noise'),
+          stack: StackTrace.current,
+          library: 'widgets library',
+          silent: true,
+        ),
+      );
+
+      expect(presented, 1);
+      expect(reporter.calls, 0);
+      expect(recorded, 0);
+      final record = logged.single;
+      expect(record.loggerName, 'bge.shell.uncaught');
+      expect(record.level, BgeLogLevel.warn.level);
+      expect(
+        (record.object! as ContextLogMessage).context,
+        {'errorType': 'StateError', 'library': 'widgets library'},
+      );
     });
   });
 

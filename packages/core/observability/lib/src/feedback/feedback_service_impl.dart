@@ -2,6 +2,7 @@ import 'package:cuid2/cuid2.dart';
 import 'package:observability/src/breadcrumbs/breadcrumb.dart';
 import 'package:observability/src/feedback/feedback_category.dart';
 import 'package:observability/src/feedback/feedback_constants.dart';
+import 'package:observability/src/feedback/feedback_context.dart';
 import 'package:observability/src/feedback/feedback_environment.dart';
 import 'package:observability/src/feedback/feedback_report.dart';
 import 'package:observability/src/feedback/feedback_service.dart';
@@ -57,6 +58,7 @@ class FeedbackServiceImpl implements FeedbackService {
   @override
   FeedbackReport buildReport({
     required FeedbackCategory category,
+    FeedbackContext context = FeedbackContext.unknown,
     FeedbackSeverity? severity,
     String? title,
     String? errorMessage,
@@ -73,6 +75,7 @@ class FeedbackServiceImpl implements FeedbackService {
     final environment = _environmentSource();
     return FeedbackReport(
       category: category,
+      context: context,
       severity: severity,
       title: title,
       message: message,

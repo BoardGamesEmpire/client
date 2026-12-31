@@ -91,6 +91,78 @@ void main() {
       expect(record.timestamp, fixed);
     });
   });
+
+  group('UncaughtErrorRecord.capture, what the framework was doing (#340)', () {
+    UncaughtErrorRecord capture({String? library, String? frameworkContext}) =>
+        UncaughtErrorRecord.capture(
+          StateError('boom'),
+          StackTrace.current,
+          source: UncaughtErrorSource.framework,
+          library: library,
+          frameworkContext: frameworkContext,
+        );
+
+    test('an error is a platform one, with neither, unless it says so', () {
+      final record = UncaughtErrorRecord.capture(
+        StateError('boom'),
+        StackTrace.current,
+      );
+
+      expect(record.source, UncaughtErrorSource.platform);
+      expect(record.library, isNull);
+      expect(record.frameworkContext, isNull);
+    });
+
+    test('an email in the context is masked', () {
+      final record = capture(
+        frameworkContext: 'while saving for john.doe@email.com',
+      );
+
+      expect(record.frameworkContext, 'while saving for j**n.d*e@email.com');
+    });
+
+    test('the context carries no bound values', () {
+      final record = capture(
+        frameworkContext:
+            'while handling SqliteException(5): database is locked\n'
+            '  Causing statement: UPDATE t SET a = ?, parameters: user-42',
+      );
+
+      expect(record.frameworkContext, contains('database is locked'));
+      expect(record.frameworkContext, isNot(contains('user-42')));
+    });
+
+    test('a long context and a long library each keep their start', () {
+      final context = 'during ${'c' * 593}';
+      final library = 'the ${'l' * 596}';
+      expect(context, hasLength(600));
+      expect(library, hasLength(600));
+
+      final record = capture(frameworkContext: context, library: library);
+
+      expect(record.frameworkContext, context.substring(0, 500));
+      expect(record.library, library.substring(0, 500));
+    });
+
+    test('a cut never leaves half a character', () {
+      final record = capture(
+        frameworkContext: '${'c' * 499}😀 and more',
+        library: '${'l' * 498}😀 and more',
+      );
+
+      expect(record.frameworkContext, 'c' * 499);
+      expect(record.library, '${'l' * 498}😀');
+    });
+
+    test('a blank context or library is none', () {
+      for (final blank in ['', '  ']) {
+        final record = capture(frameworkContext: blank, library: blank);
+
+        expect(record.frameworkContext, isNull, reason: '"$blank"');
+        expect(record.library, isNull, reason: '"$blank"');
+      }
+    });
+  });
 }
 
 /// An error whose text is a `SqliteException`'s. The email sits ahead of

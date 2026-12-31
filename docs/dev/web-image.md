@@ -103,6 +103,27 @@ else:
 find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum
 ```
 
+## Which build is this?
+
+Only releases are published, so a version names one build.
+
+To see which one a deployment serves, read the version its build wrote:
+
+```sh
+curl https://<host>/version.json
+```
+
+A feedback report from the web app carries the same version as its
+`appVersion`.
+
+To read a web report's stack trace, copy the files out of that release's
+image, `bge-client-web:X.Y.Z`, with the `docker create` commands above. The
+line and column numbers in the trace point into its `main.dart.js`. An
+`X.Y.Z` tag never moves, so an old report's file can always be fetched.
+
+A build made locally reports the last release's version, whatever it was
+built from, so the version doesn't identify one.
+
 ## How it is published
 
 The `publish-web` job in `.github/workflows/ci.yaml` publishes a release

@@ -9,6 +9,7 @@ import 'package:app_shell/src/deep_links/pending_deep_link_holder.dart';
 import 'package:app_shell/src/deep_links/server_link_address.dart';
 import 'package:app_shell/src/navigation/shell_modal_guard.dart';
 import 'package:app_shell/src/router/moved_id_location.dart';
+import 'package:app_shell/src/router/navigation_breadcrumbs.dart';
 import 'package:app_shell/src/screens/bootstrap_error_screen.dart';
 import 'package:app_shell/src/screens/not_yet_available_screen.dart';
 import 'package:app_shell/src/screens/route_not_found_screen.dart';
@@ -3259,6 +3260,7 @@ GoRouter buildAppRouter({
   );
   // After the router's own listener: see `refreshing`.
   refreshListenable.addListener(() => refreshing = false);
+  logNavigation(router);
   return router;
 }
 

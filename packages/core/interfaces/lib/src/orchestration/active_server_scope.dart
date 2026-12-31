@@ -36,12 +36,11 @@ class ActiveServer {
   ///
   /// Safe for keying rebuilds and for same-server checks within one run.
   /// Never parse it, compare it across platforms, or send it to a server
-  /// as an identifier: no server can resolve it. Diagnostic log context
-  /// may carry it, and so the breadcrumbs a feedback report uploads, but
-  /// only as a client-side label. Anything that needs a stable server
-  /// identity reads [identity]'s
-  /// [ServerIdentity.serverId], as `ActiveServerFeedbackTargetResolver`
-  /// does.
+  /// as an identifier: no server can resolve it. Anything that needs a
+  /// stable server identity reads [identity]'s [ServerIdentity.serverId], as
+  /// `ActiveServerFeedbackTargetResolver` does. So does log context, whose
+  /// `serverId` ends up in the breadcrumbs a feedback report uploads, and
+  /// means the server's own id wherever it is logged (#702).
   final String serverId;
 
   /// Human-readable server name, shown by auth UI for attribution.
