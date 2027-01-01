@@ -90,7 +90,7 @@ final class WebProviderSignInReturn {
 
   /// The address's `error_description` as it came, or null when there was
   /// none. Not checked here: `serverRefusalMessage` decides whether it can be
-  /// shown (#1358). Never logged.
+  /// shown (#1358), and a link's return shows none of it. Never logged.
   final String? errorDescription;
 
   /// The provider a link's return was for, or null for a sign-in's return

@@ -588,6 +588,7 @@ class _OutcomeBanner extends StatelessWidget {
         :final providerId,
         :final reason,
         :final retryAfter,
+        :final serverMessage,
       ) =>
         (
           BgeBannerTone.error,
@@ -596,15 +597,21 @@ class _OutcomeBanner extends StatelessWidget {
             l10n,
             reason,
             retryAfter,
+            serverMessage,
             unlink: false,
             provider: _providerName(providerId),
           ),
         ),
-      SignInMethodUnlinkFailed(:final reason, :final retryAfter) => (
-        BgeBannerTone.error,
-        l10n.signInMethodsUnlinkFailedTitle,
-        _failure(l10n, reason, retryAfter, unlink: true),
-      ),
+      SignInMethodUnlinkFailed(
+        :final reason,
+        :final retryAfter,
+        :final serverMessage,
+      ) =>
+        (
+          BgeBannerTone.error,
+          l10n.signInMethodsUnlinkFailedTitle,
+          _failure(l10n, reason, retryAfter, serverMessage, unlink: true),
+        ),
     };
 
     return BgeInlineBanner(
@@ -620,13 +627,15 @@ class _OutcomeBanner extends StatelessWidget {
     );
   }
 
-  /// Why a link or an unlink failed, by its reason, never by any text the
-  /// server or the provider sent (#582). [provider] names the provider a
-  /// link was for, when discovery still lists it.
+  /// Why a link or an unlink failed, by its reason (#582). A refusal the app
+  /// doesn't know shows [serverMessage], where the server sent one (#1358).
+  /// [provider] names the provider a link was for, when discovery still lists
+  /// it.
   static String _failure(
     AuthLocalizations l10n,
     ProviderLinkFailureReason reason,
-    Duration? retryAfter, {
+    Duration? retryAfter,
+    String? serverMessage, {
     required bool unlink,
     String? provider,
   }) => switch (reason) {
@@ -652,6 +661,7 @@ class _OutcomeBanner extends StatelessWidget {
       retryAfter,
     ),
     ProviderLinkFailureReason.network => l10n.authErrorNetwork,
-    ProviderLinkFailureReason.generic => l10n.signInMethodsErrorGeneric,
+    ProviderLinkFailureReason.generic =>
+      serverMessage ?? l10n.signInMethodsErrorGeneric,
   };
 }

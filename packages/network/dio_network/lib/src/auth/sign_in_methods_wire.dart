@@ -140,8 +140,9 @@ SignInMethod _parseRow(Map<Object?, Object?> row) {
 ///
 /// A 429 is the rate limit, with its wait read from [headers]. A rejection
 /// body that carries a `code` is an [AuthProviderLinkException] with the
-/// reason that code maps to. Anything else is an [AuthServerException] for
-/// [status].
+/// reason that code maps to, and the body's message, where
+/// [authRejectionMessage] allows it, for the screen to show where that reason
+/// is generic (#1358). Anything else is an [AuthServerException] for [status].
 ///
 /// Logs the status and the code only, never the body or its message.
 AuthException signInMethodsRefusal(
@@ -165,6 +166,7 @@ AuthException signInMethodsRefusal(
     return AuthProviderLinkException(
       ProviderLinkFailureReason.forCode(code),
       code: code,
+      serverMessage: authRejectionMessage(status, body),
     );
   }
 

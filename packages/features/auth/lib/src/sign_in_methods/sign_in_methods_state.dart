@@ -5,8 +5,12 @@ import 'package:models/domain.dart' show OidcStrategy;
 
 enum SignInMethodsStatus { loading, loaded, loadFailed }
 
-/// How the last link or unlink ended, for the screen to word (#582). It
-/// carries reasons, never text.
+/// How the last link or unlink ended, for the screen to word (#582).
+///
+/// A failure carries its reason, and the server's message when it sent one
+/// (#1358). The screen shows that message for
+/// [ProviderLinkFailureReason.generic], which has no reason of its own to
+/// give, and has words of its own for every other reason.
 sealed class SignInMethodsOutcome extends Equatable {
   const SignInMethodsOutcome();
 }
@@ -34,25 +38,36 @@ final class SignInMethodUnlinked extends SignInMethodsOutcome {
 /// A link was refused or failed. [providerId] is null when a return trip
 /// did not say which provider.
 final class SignInMethodLinkFailed extends SignInMethodsOutcome {
-  const SignInMethodLinkFailed(this.providerId, this.reason, {this.retryAfter});
+  const SignInMethodLinkFailed(
+    this.providerId,
+    this.reason, {
+    this.retryAfter,
+    this.serverMessage,
+  });
 
   final String? providerId;
   final ProviderLinkFailureReason reason;
   final Duration? retryAfter;
+  final String? serverMessage;
 
   @override
-  List<Object?> get props => [providerId, reason, retryAfter];
+  List<Object?> get props => [providerId, reason, retryAfter, serverMessage];
 }
 
 /// An unlink was refused or failed.
 final class SignInMethodUnlinkFailed extends SignInMethodsOutcome {
-  const SignInMethodUnlinkFailed(this.reason, {this.retryAfter});
+  const SignInMethodUnlinkFailed(
+    this.reason, {
+    this.retryAfter,
+    this.serverMessage,
+  });
 
   final ProviderLinkFailureReason reason;
   final Duration? retryAfter;
+  final String? serverMessage;
 
   @override
-  List<Object?> get props => [reason, retryAfter];
+  List<Object?> get props => [reason, retryAfter, serverMessage];
 }
 
 final class SignInMethodsState extends Equatable {

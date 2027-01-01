@@ -144,7 +144,7 @@ class SignInMethodsBloc extends Bloc<SignInMethodsEvent, SignInMethodsState> {
       return;
     } on Exception catch (e) {
       if (emit.isDone) return;
-      final (reason, retryAfter) = _reasonOf(e);
+      final (reason, retryAfter, serverMessage) = _reasonOf(e);
       emit(
         state.copyWith(
           linkingProviderId: () => null,
@@ -152,6 +152,7 @@ class SignInMethodsBloc extends Bloc<SignInMethodsEvent, SignInMethodsState> {
             providerId,
             reason,
             retryAfter: retryAfter,
+            serverMessage: serverMessage,
           ),
         ),
       );
@@ -197,12 +198,15 @@ class SignInMethodsBloc extends Bloc<SignInMethodsEvent, SignInMethodsState> {
       // comes up, reload after a network failure only: a reload after a
       // rate limit spends another request, and one that fails mustn't turn
       // this into a load failure.
-      final (reason, retryAfter) = _reasonOf(e);
+      final (reason, retryAfter, serverMessage) = _reasonOf(e);
       emit(
         state.copyWith(
           unlinkingId: () => null,
-          outcome: () =>
-              SignInMethodUnlinkFailed(reason, retryAfter: retryAfter),
+          outcome: () => SignInMethodUnlinkFailed(
+            reason,
+            retryAfter: retryAfter,
+            serverMessage: serverMessage,
+          ),
         ),
       );
       return;
@@ -255,18 +259,33 @@ class SignInMethodsBloc extends Bloc<SignInMethodsEvent, SignInMethodsState> {
   SignInMethodsOutcome _outcomeOfReturn(ProviderLinkReturn r) => switch (r) {
     ProviderLinkSucceeded(:final providerId) => SignInMethodLinked(providerId),
     ProviderLinkFailed(:final providerId, :final failure) =>
-      SignInMethodLinkFailed(providerId, failure.reason),
+      SignInMethodLinkFailed(
+        providerId,
+        failure.reason,
+        serverMessage: failure.serverMessage,
+      ),
   };
 
-  /// Maps what the repository threw to a reason, by type, never by text.
-  /// Anything it does not name is generic.
-  (ProviderLinkFailureReason, Duration?) _reasonOf(Exception e) => switch (e) {
-    AuthProviderLinkException(:final reason) => (reason, null),
-    AuthRateLimitedException(:final retryAfter) => (
-      ProviderLinkFailureReason.rateLimited,
-      retryAfter,
-    ),
-    AuthNetworkException() => (ProviderLinkFailureReason.network, null),
-    _ => (ProviderLinkFailureReason.generic, null),
-  };
+  /// Maps what the repository threw to a reason, by type, never by text, with
+  /// the wait a rate limit asked for and the server's message for a refusal
+  /// (#1358). Anything it does not name is generic.
+  (ProviderLinkFailureReason, Duration?, String?) _reasonOf(Exception e) =>
+      switch (e) {
+        AuthProviderLinkException(:final reason, :final serverMessage) => (
+          reason,
+          null,
+          serverMessage,
+        ),
+        AuthRateLimitedException(:final retryAfter) => (
+          ProviderLinkFailureReason.rateLimited,
+          retryAfter,
+          null,
+        ),
+        AuthNetworkException() => (
+          ProviderLinkFailureReason.network,
+          null,
+          null,
+        ),
+        _ => (ProviderLinkFailureReason.generic, null, null),
+      };
 }

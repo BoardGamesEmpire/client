@@ -622,13 +622,15 @@ final class AuthProviderSignInException extends AuthException {
 
 /// A link or unlink refused by the server or by the provider (#582).
 ///
-/// [reason] is what the screen words; it comes from the wire [code] through
-/// [ProviderLinkFailureReason.forCode], never from any text the provider or
-/// server sent.
+/// [reason] comes from the wire [code] through
+/// [ProviderLinkFailureReason.forCode], and the screen has words for each.
+/// [ProviderLinkFailureReason.generic] says only that something went wrong,
+/// so there the screen shows [serverMessage] when there is one (#1358).
 final class AuthProviderLinkException extends AuthException {
   const AuthProviderLinkException(
     this.reason, {
     this.code,
+    this.serverMessage,
     super.message = 'The provider link was refused.',
     super.cause,
   });
@@ -637,6 +639,9 @@ final class AuthProviderLinkException extends AuthException {
 
   /// The wire code, for logs only.
   final String? code;
+
+  /// What the server said, as on [AuthProviderSignInException.serverMessage].
+  final String? serverMessage;
 }
 
 /// Reads an `X-Retry-After` header as a whole number of seconds, or null when

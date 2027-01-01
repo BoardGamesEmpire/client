@@ -1600,7 +1600,9 @@ class WebAuthRepositoryImpl implements AuthRepository, Disposable {
       return ProviderLinkSucceeded(providerId);
     }
 
-    // `error_description` never reaches here.
+    // The server's description is left out, and never logged. The server
+    // words nearly every code for a sign-in, even on a link's return, so a
+    // signed-in user would read that they weren't signed in (#1358).
     _log.warn(
       'The provider link came back with an error',
       context: {'code': code},

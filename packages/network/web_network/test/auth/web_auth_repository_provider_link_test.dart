@@ -773,6 +773,50 @@ void main() {
       );
     });
 
+    // The server words these codes for a sign-in, even on a link's return. A
+    // signed-in user would read that they weren't signed in, so the text
+    // isn't shown (#1358).
+    for (final code in ['invalid_code', 'email_does_not_match', '']) {
+      test("the server's message is dropped beside the code '$code', and "
+          'never logged', () async {
+        const description = "You weren't signed in.";
+        const formatter = LogRecordFormatter(includeTimestamp: false);
+        final lines = <String>[];
+        final subscription = Logger.root.onRecord.listen(
+          (r) => lines.add('${formatter.formatLine(r)} ${r.error}'),
+        );
+        addTearDown(subscription.cancel);
+        final repo = repoWith(
+          _dio(_Route()),
+          providerSignIn: bindings(
+            startupReturn: WebProviderSignInReturn(
+              linkProviderId: 'authentik',
+              linkUserId: 'user-1',
+              errorCode: code,
+              errorDescription: description,
+            ),
+          ),
+        );
+
+        expect(
+          repo.takeProviderLinkReturn(),
+          isA<ProviderLinkFailed>()
+              .having(
+                (r) => r.failure,
+                'failure',
+                _linkFailure(ProviderLinkFailureReason.generic, code: code),
+              )
+              .having(
+                (r) => r.failure.serverMessage,
+                'serverMessage',
+                isNull,
+              ),
+        );
+        expect(lines, isNotEmpty, reason: 'the refusal itself is logged');
+        expect(lines.join('\n'), isNot(contains(description)));
+      });
+    }
+
     test("a failed link return's error never surfaces as a sign-in's, and "
         'taking the sign-in return first leaves the link return', () {
       final repo = repoWith(
