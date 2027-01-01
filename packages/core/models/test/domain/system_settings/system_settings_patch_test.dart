@@ -36,6 +36,9 @@ void main() {
       'allowUserRegistration': SystemSettingsPatch(
         allowUserRegistration: false,
       ),
+      'allowEmailRegistration': SystemSettingsPatch(
+        allowEmailRegistration: false,
+      ),
       'allowUsernameChange': SystemSettingsPatch(allowUsernameChange: false),
       'feedbackReportRetentionDays': SystemSettingsPatch(
         feedbackReportRetentionDays: 30,
