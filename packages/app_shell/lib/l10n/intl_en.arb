@@ -875,5 +875,45 @@
   "shellServersRetry": "Try again",
   "@shellServersRetry": {
     "description": "Button under shellServersFailedBody that reads the servers added on this device again (#134)."
+  },
+  "shareLinkCopied": "Link copied.",
+  "@shareLinkCopied": {
+    "description": "SnackBar after Copy link, on an event or a game, put the link on the clipboard (#525)."
+  },
+  "shareLinkCopiedAppOnly": "Link copied. This server has no web page, so it opens only in the app.",
+  "@shareLinkCopiedAppOnly": {
+    "description": "SnackBar after Copy link put a link on the clipboard that no browser can open, because the server runs without its web client (#525). 'The app' is the Board Games Empire app."
+  },
+  "shareLinkAppOnly": "This server has no web page, so the link opens only in the app.",
+  "@shareLinkAppOnly": {
+    "description": "SnackBar after a link was sent through the system's share sheet, when no browser can open that link, because the server runs without its web client (#525). 'The app' is the Board Games Empire app."
+  },
+  "shareLinkCopiedNoOtherDevice": "Link copied. It won't open on other devices, because this server has no public address set.",
+  "@shareLinkCopiedNoOtherDevice": {
+    "description": "SnackBar after Copy link put a link on the clipboard that opens only on the computer the server runs on, because whoever runs the server left its public address at localhost (#525)."
+  },
+  "shareLinkNoOtherDevice": "The link won't open on other devices, because this server has no public address set.",
+  "@shareLinkNoOtherDevice": {
+    "description": "SnackBar after a link was sent through the system's share sheet, when it opens only on the computer the server runs on, because whoever runs the server left its public address at localhost (#525)."
+  },
+  "shareLinkCopyFailed": "Couldn't copy the link.",
+  "@shareLinkCopyFailed": {
+    "description": "SnackBar when Copy link, on an event or a game, couldn't put the link on the clipboard (#525)."
+  },
+  "shareLinkSheetFailedCopied": "Couldn't open sharing, so the link was copied.",
+  "@shareLinkSheetFailedCopied": {
+    "description": "SnackBar when Share link couldn't open the system's share sheet, and the link was put on the clipboard in its place (#525)."
+  },
+  "shareLinkSheetFailedCopiedAppOnly": "Couldn't open sharing, so the link was copied. This server has no web page, so it opens only in the app.",
+  "@shareLinkSheetFailedCopiedAppOnly": {
+    "description": "As shareLinkSheetFailedCopied, when no browser can open the link, because the server runs without its web client (#525). 'The app' is the Board Games Empire app."
+  },
+  "shareLinkSheetFailedCopiedNoOtherDevice": "Couldn't open sharing, so the link was copied. It won't open on other devices, because this server has no public address set.",
+  "@shareLinkSheetFailedCopiedNoOtherDevice": {
+    "description": "As shareLinkSheetFailedCopied, when the link opens only on the computer the server runs on, because whoever runs the server left its public address at localhost (#525)."
+  },
+  "shareLinkFailed": "Couldn't share the link.",
+  "@shareLinkFailed": {
+    "description": "SnackBar when Share link could neither open the system's share sheet nor put the link on the clipboard (#525)."
   }
 }

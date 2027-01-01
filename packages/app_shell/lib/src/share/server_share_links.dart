@@ -21,6 +21,21 @@ final class ServerShareLinks {
   /// issuer (see [web]).
   String? get webBase => _base()?.toString();
 
+  /// Whether the issuer names whatever machine reads it: `localhost`, or
+  /// another loopback address. The backend's compose file sets that when the
+  /// operator sets no address, and a link built from it opens on no other
+  /// device.
+  bool get loopbackOnly {
+    final host = _base()?.host;
+    if (host == null) return false;
+    return host == 'localhost' ||
+        host.endsWith('.localhost') ||
+        host == '::1' ||
+        _loopbackIpv4.hasMatch(host);
+  }
+
+  static final _loopbackIpv4 = RegExp(r'^127(\.\d{1,3}){3}$');
+
   /// The `https` link, which opens the server's web client at [page].
   ///
   /// Null unless the issuer is an http or https address with a host, and

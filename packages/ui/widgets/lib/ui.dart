@@ -195,6 +195,8 @@
 /// Copy error with #526, for an event's venue and its link: 3 call sites in
 /// `lib/`, all outside this package. The feedback review's copy isn't one: it
 /// copies what is on screen and logs a failure.
+/// `BgeShareLink` came with #525 for two call sites at once, the event's
+/// and the game's More actions menus, which offer the link the shell shares.
 library;
 
 export 'src/banners/bge_banner_actions.dart';
@@ -270,6 +272,7 @@ export 'src/routes/bge_outer_route.dart';
 export 'src/routes/close_when_settled.dart';
 export 'src/routes/read_again_when_uncovered.dart';
 export 'src/routes/session_messenger.dart';
+export 'src/share/bge_share_link.dart';
 export 'src/states/bge_empty_state.dart';
 export 'src/states/bge_error_state.dart';
 export 'src/states/bge_loading_state.dart';

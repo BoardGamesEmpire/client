@@ -2,6 +2,7 @@ import 'package:build_info_platform/build_info_platform.dart';
 import 'package:connectivity_platform/connectivity_platform.dart';
 import 'package:di/di.dart';
 import 'package:dio_network/dio_network.dart';
+import 'package:flutter/foundation.dart';
 import 'package:game_collection/game_collection.dart';
 import 'package:interfaces/orchestration.dart';
 import 'package:interfaces/plugins.dart';
@@ -12,6 +13,7 @@ import 'package:native_platform/src/data_export/file_picker_user_data_export_sin
 import 'package:native_platform/src/device_info/native_device_info_reader.dart';
 import 'package:native_platform/src/feedback/file_feedback_sink.dart';
 import 'package:native_platform/src/plugins/file_picker_plugin_artifact_picker.dart';
+import 'package:native_platform/src/share/share_plus_link_share_sheet.dart';
 import 'package:network_interface/network_interface.dart';
 import 'package:observability/observability.dart';
 import 'package:profile/profile.dart';
@@ -60,6 +62,11 @@ import 'package:profile/profile.dart';
 /// [UserDataExportBundler], and the lazy [UserDataExportSink] (#92), the
 /// save dialog, which touches its plugin only on a save. The lazy
 /// [PluginArtifactPicker] (#236), the file dialog of the Add plugin page. The
+/// two services behind sharing a link (#525), both lazy: the [WebPageProbe],
+/// which builds its own unauthenticated `Dio` on the first share, and, on iOS
+/// and Android only, the [LinkShareSheet], which touches its plugin only when
+/// a sheet opens. A desktop registers no sheet, and a link is copied there.
+/// Web registers neither. The
 /// [FeedbackService] itself is composed and registered by `runBgeApp` — it
 /// needs shell-side collaborators (breadcrumb ring, locale, the transport
 /// resolver) that don't exist at this altitude.
@@ -114,5 +121,16 @@ Future<void> registerNativeRootModule(
     // the plugin's copies of them.
     ..registerLazySingleton<PluginArtifactPicker>(
       FilePickerPluginArtifactPicker.new,
+    )
+    // #525: asked before a link is shared, so a server without its web
+    // client gets a link that opens.
+    ..registerLazySingleton<WebPageProbe>(WebPageProbeImpl.new);
+  // #525: the share sheet where people expect one. Its absence is what makes
+  // a desktop copy the link.
+  if (defaultTargetPlatform == TargetPlatform.iOS ||
+      defaultTargetPlatform == TargetPlatform.android) {
+    container.registerLazySingleton<LinkShareSheet>(
+      SharePlusLinkShareSheet.new,
     );
+  }
 }

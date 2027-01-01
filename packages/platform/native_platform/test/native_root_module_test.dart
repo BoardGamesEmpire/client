@@ -1,5 +1,6 @@
 import 'package:di/di.dart';
 import 'package:dio_network/dio_network.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:interfaces/orchestration.dart';
 import 'package:interfaces/plugins.dart';
@@ -9,6 +10,7 @@ import 'package:models/domain.dart';
 import 'package:native_platform/native_platform.dart';
 import 'package:native_platform/src/data_export/file_picker_user_data_export_sink.dart';
 import 'package:native_platform/src/plugins/file_picker_plugin_artifact_picker.dart';
+import 'package:native_platform/src/share/share_plus_link_share_sheet.dart';
 import 'package:network_interface/network_interface.dart';
 import 'package:observability/observability.dart';
 
@@ -146,6 +148,46 @@ void main() {
     final picker = container.get<PluginArtifactPicker>();
     expect(picker, isA<FilePickerPluginArtifactPicker>());
     expect(container.get<PluginArtifactPicker>(), same(picker));
+  });
+
+  group('sharing a link (#525)', () {
+    tearDown(() => debugDefaultTargetPlatformOverride = null);
+
+    const sheetPlatforms = {TargetPlatform.iOS, TargetPlatform.android};
+    const nativePlatforms = [
+      TargetPlatform.iOS,
+      TargetPlatform.android,
+      TargetPlatform.macOS,
+      TargetPlatform.windows,
+      TargetPlatform.linux,
+    ];
+
+    for (final platform in nativePlatforms) {
+      final hasSheet = sheetPlatforms.contains(platform);
+
+      test('${platform.name} registers the web page check, and '
+          '${hasSheet ? 'the share sheet' : 'no share sheet'}', () async {
+        debugDefaultTargetPlatformOverride = platform;
+        final container = DependencyContainerImpl();
+        addTearDown(container.dispose);
+
+        await registerNativeRootModule(
+          container,
+          buildInfoReader: const _StubBuildInfoReader(_info),
+        );
+
+        final probe = container.get<WebPageProbe>();
+        expect(probe, isA<WebPageProbeImpl>());
+        expect(container.get<WebPageProbe>(), same(probe));
+        expect(container.isRegistered<LinkShareSheet>(), hasSheet);
+        if (hasSheet) {
+          expect(
+            container.get<LinkShareSheet>(),
+            isA<SharePlusLinkShareSheet>(),
+          );
+        }
+      });
+    }
   });
 
   group('DeviceInfoReader registration (#324)', () {

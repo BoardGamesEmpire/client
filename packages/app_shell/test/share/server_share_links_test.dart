@@ -138,6 +138,36 @@ void main() {
     });
   });
 
+  group('loopbackOnly', () {
+    for (final issuer in const [
+      'http://localhost:33333',
+      'http://LOCALHOST',
+      'http://bge.localhost/prefix',
+      'http://127.0.0.1:33333',
+      'http://127.8.0.1',
+      'http://[::1]:33333',
+    ]) {
+      test('is true of $issuer', () {
+        expect(linksFor(issuer).loopbackOnly, isTrue);
+      });
+    }
+
+    for (final issuer in const [
+      'https://bge.example',
+      'http://192.168.1.10:33333',
+      'http://10.0.0.1',
+      'https://localhost.example',
+      'https://127.example',
+      'https://127.0.0.1.example',
+      'not a url',
+      '',
+    ]) {
+      test('is false of "$issuer"', () {
+        expect(linksFor(issuer).loopbackOnly, isFalse);
+      });
+    }
+  });
+
   test('links are equal by identity', () {
     final identity = testServerIdentity();
 
