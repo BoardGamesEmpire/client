@@ -3413,6 +3413,9 @@ class _BgeAppState extends State<BgeApp> {
   /// late, as the edit page's are: a link to the edit page builds this page
   /// beneath it in the same go, while the session scope may still be
   /// installing ([_lateCallerAccess], [_sessionViewer]).
+  ///
+  /// More actions shares the game's link through [_shareLink] (#1577). The
+  /// same late user decides whether the screen asks first.
   Widget? _buildGameDetailRoute(BuildContext context, String gameId) {
     final container = _catalogContainer();
     if (container == null) return null;
@@ -3427,6 +3430,7 @@ class _BgeAppState extends State<BgeApp> {
       userId: _sessionViewer(container),
       onEdit: (id) => context.push<void>(AppRoutes.gameEditOf(id)),
       edited: _gamesEdited.stream,
+      shareLink: _shareLink(SharedGame.new),
     );
   }
 
