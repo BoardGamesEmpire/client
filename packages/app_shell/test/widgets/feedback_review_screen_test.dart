@@ -3,8 +3,10 @@ import 'dart:async';
 import 'package:app_shell/app_shell.dart';
 import 'package:bge_test_support/widgets.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:intl/intl.dart';
 import 'package:observability/observability.dart';
 import 'package:ui_tokens/ui_tokens.dart';
 
@@ -65,6 +67,7 @@ void main() {
     Future<FeedbackSubmitResult> Function(FeedbackReport)? onSubmit,
     VoidCallback? onCancel,
     VoidCallback? onClose,
+    Size size = const Size(1200, 2400),
   }) async {
     // The review surface is a SliverList through BgePage.slivers, so rows
     // below the fold are not built at all — they can be neither found nor
@@ -75,7 +78,7 @@ void main() {
     // tap was blocked, because `tester.tap` needs an on-screen target. Now
     // `find` cannot reach them either, which is a stricter requirement met by
     // the same fix.
-    useViewSize(tester, const Size(1200, 2400));
+    useViewSize(tester, size);
     await tester.pumpWidget(
       reviewApp(
         preview: preview,
@@ -526,6 +529,130 @@ void main() {
       expect(find.text('opened the add-game screen'), findsOneWidget);
     });
 
+    // #1517: all of a crumb is sent, so all of it is here to be seen.
+    group('a breadcrumb', () {
+      final at = DateTime.utc(2026, 1, 1, 12, 0, 5);
+
+      Breadcrumb crumb(Map<String, dynamic>? context) => Breadcrumb(
+        timestamp: at,
+        level: BgeLogLevel.warn,
+        loggerName: 'bge.network',
+        message: 'Request failed',
+        sanitizedContext: context,
+      );
+
+      /// Opens the breadcrumbs section over one crumb with [context].
+      Future<void> open(
+        WidgetTester tester,
+        Map<String, dynamic>? context, {
+        Size size = const Size(1200, 2400),
+      }) async {
+        await pumpReview(
+          tester,
+          size: size,
+          preview: FeedbackReportPreview.fromReport(
+            buildReport().copyWith(breadcrumbs: [crumb(context)]),
+          ),
+        );
+        await tester.tap(
+          find.byKey(FeedbackReviewScreen.breadcrumbsSectionKey),
+        );
+        await tester.pumpAndSettle();
+      }
+
+      Finder row() => find.ancestor(
+        of: find.text('Request failed'),
+        matching: find.byType(ListTile),
+      );
+
+      /// Every line of the crumb's row, in order.
+      List<String?> lines(WidgetTester tester) => [
+        for (final text in tester.widgetList<Text>(
+          find.descendant(of: row().first, matching: find.byType(Text)),
+        ))
+          text.data,
+      ];
+
+      // In the device's own zone, whichever the test runs in. Read once the
+      // app is up, which is what loads the date symbols.
+      String local() => DateFormat.yMMMd('en').add_jms().format(at.toLocal());
+
+      testWidgets('shows its level, message, time, logger and context', (
+        tester,
+      ) async {
+        await open(tester, const {
+          'uri': 'https://bge.example/api/events/e-1',
+          'statusCode': 500,
+          'nested': {'a': 1},
+          'gone': null,
+        });
+
+        expect(lines(tester), [
+          'warn',
+          'Request failed',
+          '${local()} · bge.network',
+          'uri: https://bge.example/api/events/e-1',
+          'statusCode: 500',
+          'nested: {"a":1}',
+          'gone: null',
+        ]);
+      });
+
+      for (final (name, context) in [
+        ('no', null),
+        ('an empty', const <String, dynamic>{}),
+      ]) {
+        testWidgets('with $name context shows no line for it', (tester) async {
+          await open(tester, context);
+
+          expect(lines(tester), [
+            'warn',
+            'Request failed',
+            '${local()} · bge.network',
+          ]);
+        });
+      }
+
+      testWidgets("shows the text of a context value JSON can't hold", (
+        tester,
+      ) async {
+        await open(tester, {'uri': Uri.parse('https://bge.example/events')});
+
+        expect(tester.takeException(), isNull);
+        expect(lines(tester).last, contains('https://bge.example/events'));
+      });
+
+      testWidgets('is whole at 320dp and twice the text size', (tester) async {
+        final long = 'https://bge.example/${'a' * 280}';
+        tester.platformDispatcher.textScaleFactorTestValue = 2;
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        await open(tester, {
+          'uri': long,
+          'nested': {'deep': 'b' * 300},
+        }, size: const Size(320, 6000));
+
+        expect(tester.takeException(), isNull);
+        final screen = tester.getRect(find.byType(FeedbackReviewScreen));
+        for (final text in [
+          'uri: $long',
+          'nested: {"deep":"${'b' * 300}"}',
+        ]) {
+          final line = find.text(text);
+          expect(line, findsOneWidget);
+          final rect = tester.getRect(line);
+          expect(rect.left, greaterThanOrEqualTo(screen.left));
+          expect(rect.right, lessThanOrEqualTo(screen.right));
+          final paragraph = tester.renderObject<RenderParagraph>(
+            find.descendant(of: line, matching: find.byType(RichText)),
+          );
+          expect(paragraph.didExceedMaxLines, isFalse);
+          // It wrapped, rather than running on past the edge.
+          expect(paragraph.textSize.width, lessThanOrEqualTo(rect.width));
+          expect(rect.height, greaterThan(100));
+        }
+      });
+    });
+
     testWidgets('redacting a top-level field populates userRedactedFields '
         'and masks the submitted value', (tester) async {
       FeedbackReport? submitted;
@@ -763,7 +890,21 @@ void main() {
       String trace = crashTrace,
     }) => reviewApp(
       preview: FeedbackReportPreview.fromReport(
-        buildReport().copyWith(stackTrace: trace),
+        buildReport().copyWith(
+          stackTrace: trace,
+          breadcrumbs: [
+            Breadcrumb(
+              timestamp: DateTime.utc(2026, 1, 1, 12, 0, 5),
+              level: BgeLogLevel.warn,
+              loggerName: 'bge.network',
+              message: 'Request failed',
+              sanitizedContext: const {
+                'uri': 'https://bge.example/api/events/e-1',
+                'statusCode': 500,
+              },
+            ),
+          ],
+        ),
       ),
       onSubmit: onSubmit,
       theme: theme,

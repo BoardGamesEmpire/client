@@ -18,7 +18,12 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:interfaces/repositories.dart';
 import 'package:interfaces/services.dart';
 import 'package:logging/logging.dart';
-import 'package:observability/observability.dart' show LogRecordFormatter;
+import 'package:observability/observability.dart'
+    show
+        BreadcrumbBuffer,
+        BreadcrumbOrigin,
+        BreadcrumbSession,
+        LogRecordFormatter;
 
 import 'package:web_network/src/auth/web_auth_repository_impl.dart';
 import 'package:web_network/src/network/register_server_network_web.dart';
@@ -152,6 +157,28 @@ void main() {
       expect(
         records.map(rendered.formatLine).join(),
         isNot(contains('secret')),
+      );
+    });
+
+    test("what it records is in its own server's report (#1517)", () async {
+      final session = BreadcrumbSession(
+        serverId: testServerIdentity().serverId,
+        userId: 'a',
+      );
+      BreadcrumbOrigin.sessionSource = () => session;
+      final buffer = BreadcrumbBuffer()..attach();
+      addTearDown(() async {
+        BreadcrumbOrigin.sessionSource = null;
+        await buffer.detach();
+      });
+      register();
+      final dio = container.get<Dio>()..httpClientAdapter = ScriptedAdapter();
+
+      await dio.get<dynamic>('/session');
+
+      expect(
+        buffer.snapshotFor(session).map((crumb) => crumb.message),
+        ['HTTP request', 'HTTP response'],
       );
     });
 

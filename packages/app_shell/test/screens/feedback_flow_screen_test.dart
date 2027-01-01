@@ -470,6 +470,9 @@ class _RecordingFeedbackService implements FeedbackService {
   }
 
   @override
+  FeedbackReport forCurrentSession(FeedbackReport report) => report;
+
+  @override
   Future<FeedbackSubmitResult> submit(FeedbackReport report) {
     submitted.add(report);
     return onSubmit?.call(report) ?? Future.value(FeedbackSubmitResult.sent);

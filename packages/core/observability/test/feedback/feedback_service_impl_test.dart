@@ -9,7 +9,8 @@ import 'package:test/test.dart';
 ///
 /// ```dart
 /// FeedbackServiceImpl({
-///   required List<Breadcrumb> Function() breadcrumbSource,
+///   required List<Breadcrumb> Function(BreadcrumbSession?) breadcrumbSource,
+///   required BreadcrumbSession? Function() sessionSource, // #1517
 ///   required FeedbackEnvironment Function() environmentSource,
 ///   required FeedbackTargetResolver targetResolver,   // #97
 ///   required FeedbackSink sink,
@@ -49,13 +50,15 @@ void main() {
       utf8.encode(jsonEncode(crumbs.map((c) => c.toJson()).toList())).length;
 
   FeedbackServiceImpl buildService({
-    List<Breadcrumb> Function()? breadcrumbSource,
+    List<Breadcrumb> Function(BreadcrumbSession? session)? breadcrumbSource,
+    BreadcrumbSession? Function()? sessionSource,
     FeedbackTargetResolver? targetResolver,
     FeedbackSink? sink,
     String Function()? clientRequestIdGenerator,
     DateTime Function()? now,
   }) => FeedbackServiceImpl(
-    breadcrumbSource: breadcrumbSource ?? () => const [],
+    breadcrumbSource: breadcrumbSource ?? (_) => const [],
+    sessionSource: sessionSource ?? () => null,
     environmentSource: () => environment,
     targetResolver: targetResolver ?? _StaticTargetResolver(null),
     sink: sink ?? _RecordingSink(),
@@ -175,7 +178,7 @@ void main() {
     test('snapshots breadcrumbs at build time — later source mutation '
         'does not change the report', () {
       final backing = <Breadcrumb>[crumb('one'), crumb('two')];
-      final service = buildService(breadcrumbSource: () => backing);
+      final service = buildService(breadcrumbSource: (_) => backing);
 
       final report = service.buildReport(
         category: FeedbackCategory.bug,
@@ -195,7 +198,7 @@ void main() {
         serializedBytes(backing) > FeedbackConstants.maxBreadcrumbsBytes,
         'the setup crumbs should exceed the byte cap',
       );
-      final service = buildService(breadcrumbSource: () => backing);
+      final service = buildService(breadcrumbSource: (_) => backing);
 
       final report = service.buildReport(
         category: FeedbackCategory.bug,
@@ -250,6 +253,297 @@ void main() {
 
       expect(generated.clientRequestId, 'generated-key');
     });
+  });
+
+  // #1517: a report carries its own session's trail and no other's.
+  group("the session's trail", () {
+    const s1a = BreadcrumbSession(serverId: 's-1', userId: 'a');
+    const s1b = BreadcrumbSession(serverId: 's-1', userId: 'b');
+    const s1SignedOut = BreadcrumbSession(serverId: 's-1');
+    const s2a = BreadcrumbSession(serverId: 's-2', userId: 'a');
+
+    /// The session now. Read through [readSession], which a test can fail.
+    late BreadcrumbSession? now;
+    late bool readable;
+    late _RecordingTransport transport;
+    late _RecordingSink sink;
+
+    setUp(() {
+      now = s1a;
+      readable = true;
+      transport = _RecordingTransport();
+      sink = _RecordingSink();
+    });
+
+    BreadcrumbSession? readSession() =>
+        readable ? now : throw StateError('no scope');
+
+    /// The trail the way `BreadcrumbBuffer.snapshotFor` answers it.
+    List<Breadcrumb> trail(BreadcrumbSession? session) => [
+      crumb('boot'),
+      if (session != null) crumb('${session.serverId}/${session.userId}'),
+    ];
+
+    FeedbackServiceImpl service({FeedbackTransport? through}) => buildService(
+      breadcrumbSource: trail,
+      sessionSource: readSession,
+      targetResolver: _SessionTargetResolver(
+        () => now?.serverId,
+        through ?? transport,
+      ),
+      sink: sink,
+    );
+
+    FeedbackReport build(FeedbackServiceImpl service) => service.buildReport(
+      category: FeedbackCategory.crash,
+      severity: FeedbackSeverity.critical,
+      errorMessage: 'It broke',
+      stackTrace: '#0 main (file.dart:1)',
+    );
+
+    List<String> messages(FeedbackReport report) => [
+      for (final crumb in report.breadcrumbs) crumb.message,
+    ];
+
+    test("a report is built with its own session's crumbs and those logged "
+        'with no server active', () {
+      expect(messages(build(service())), ['boot', 's-1/a']);
+    });
+
+    test('sent in the session it was built in, it goes unchanged', () async {
+      final s = service();
+      final report = build(s);
+
+      await s.submit(report);
+
+      expect(transport.sent.single, report);
+    });
+
+    test('sent in any other session, it keeps everything but the earlier '
+        "session's crumbs", () async {
+      for (final later in [s1b, s2a, s1SignedOut, null]) {
+        now = s1a;
+        final s = service();
+        final report = build(s);
+
+        now = later;
+        await s.submit(report);
+
+        // With no server active there is nowhere to send it, so it queues.
+        final sent = later == null
+            ? sink.persisted.last.report
+            : transport.sent.last;
+        final reason = 'sent as ${later?.serverId}/${later?.userId}';
+        expect(messages(sent), ['boot'], reason: reason);
+        expect(
+          sent.copyWith(breadcrumbs: report.breadcrumbs),
+          report,
+          reason: '$reason: the rest is unchanged',
+        );
+      }
+    });
+
+    test('a comment and a review in between do not hide whose report it '
+        'is', () async {
+      final s = service();
+      final reviewed = FeedbackReportPreview.fromReport(
+        build(s).withUserComment('I was adding a game'),
+      ).redactField('platform').toSubmittableReport();
+
+      now = s1b;
+      await s.submit(reviewed);
+
+      final sent = transport.sent.single;
+      expect(sent.message, contains('I was adding a game'));
+      expect(sent.platform, FeedbackReportPreview.redactedMarker);
+      expect(messages(sent), ['boot']);
+    });
+
+    test('signing out and back in as the same user keeps the trail', () async {
+      final s = service();
+      final report = build(s);
+
+      now = s1SignedOut;
+      build(s);
+      now = s1a;
+      await s.submit(report);
+
+      expect(transport.sent.single, report);
+    });
+
+    test('a session that cannot be read as the report is built leaves only '
+        'the crumbs logged with no server active', () async {
+      final s = service();
+      readable = false;
+      final report = build(s);
+      expect(messages(report), ['boot']);
+
+      readable = true;
+      await s.submit(report);
+
+      expect(messages(transport.sent.single), ['boot']);
+    });
+
+    test('a session that cannot be read as the report is sent leaves only '
+        'those too, and it is still sent', () async {
+      final s = service();
+      final report = build(s);
+
+      readable = false;
+
+      expect(await s.submit(report), FeedbackSubmitResult.sent);
+      expect(messages(transport.sent.single), ['boot']);
+    });
+
+    test(
+      'a report this service did not build is sent with no crumbs',
+      () async {
+        final report = build(service());
+
+        await service().submit(report);
+
+        expect(transport.sent.single, report.copyWith(breadcrumbs: const []));
+      },
+    );
+
+    // An error on every frame builds one report after another behind the one
+    // being reviewed.
+    test('a report keeps its crumbs however many are built after it', () async {
+      final s = service();
+      final report = build(s);
+      for (var i = 0; i < 100; i++) {
+        build(s);
+      }
+
+      await s.submit(report);
+
+      expect(transport.sent.single, report);
+    });
+
+    // A crash while the saved session is restored, sent once it has been.
+    test('built with nobody signed in, it keeps its crumbs once a user signs '
+        'in on that server, and not on another', () async {
+      now = s1SignedOut;
+      final s = service();
+      final report = build(s);
+      expect(messages(report), ['boot', 's-1/null']);
+
+      now = s2a;
+      expect(messages(s.forCurrentSession(report)), ['boot']);
+
+      now = s1a;
+      expect(s.forCurrentSession(report), report);
+      await s.submit(report);
+      expect(transport.sent.single, report);
+    });
+
+    test('what is shown for review is what is sent', () async {
+      final s = service();
+      final report = build(s);
+      expect(s.forCurrentSession(report), same(report));
+
+      now = s1b;
+      final shown = s.forCurrentSession(report);
+      expect(messages(shown), ['boot']);
+
+      await s.submit(shown);
+      expect(transport.sent.single, shown);
+    });
+
+    test(
+      'a submit the server refuses can be tried again with its crumbs',
+      () async {
+        final refusing = _RecordingTransport(
+          error: const FeedbackPermanentSubmissionException('no'),
+          failOnCall: 1,
+          failOnCallOnly: true,
+        );
+        final s = service(through: refusing);
+        final report = build(s);
+
+        await expectLater(
+          s.submit(report),
+          throwsA(isA<FeedbackPermanentSubmissionException>()),
+        );
+        await s.submit(report);
+
+        expect(refusing.sent, [report, report]);
+      },
+    );
+
+    test('so can one that could not be stored', () async {
+      final failing = _RecordingSink(persistError: StateError('disk full'));
+      var online = false;
+      final s = buildService(
+        breadcrumbSource: trail,
+        sessionSource: readSession,
+        targetResolver: _SessionTargetResolver(
+          () => 's-1',
+          transport,
+          canSend: () => online,
+        ),
+        sink: failing,
+      );
+      final report = build(s);
+
+      await expectLater(
+        s.submit(report),
+        throwsA(isA<FeedbackPersistenceException>()),
+      );
+      online = true;
+      await s.submit(report);
+
+      expect(transport.sent, [report]);
+    });
+
+    test('a queued report is drained as it was stored', () async {
+      final report = build(service());
+      sink = _RecordingSink(
+        pendingList: [
+          QueuedFeedbackReport(
+            report: report,
+            serverId: 's-1',
+            queuedAt: DateTime.utc(2026, 7, 9),
+          ),
+        ],
+      );
+      now = s1b;
+
+      await service().drainPending();
+
+      expect(transport.sent.single, report);
+    });
+
+    // A trail over the byte cap loses its oldest crumbs as the report is
+    // built. They were logged with no server active, so they could come back
+    // in a list trimmed on its own, and the review screen never showed them.
+    test(
+      'what a changed session leaves was all in the report as built',
+      () async {
+        final filler = 'x' * 2000;
+        final s = buildService(
+          breadcrumbSource: (session) => [
+            crumb('oldest boot'),
+            if (session != null)
+              for (var i = 0; i < 40; i++) crumb('$i $filler'),
+            crumb('late, no server'),
+          ],
+          sessionSource: readSession,
+          targetResolver: _SessionTargetResolver(
+            () => now?.serverId,
+            transport,
+          ),
+          sink: sink,
+        );
+        final report = build(s);
+        expect(messages(report), isNot(contains('oldest boot')));
+
+        now = s1b;
+        await s.submit(report);
+
+        expect(messages(transport.sent.single), ['late, no server']);
+      },
+    );
   });
 
   group('submit', () {
@@ -1440,6 +1734,26 @@ class _StaticTargetResolver implements FeedbackTargetResolver {
 
   @override
   FeedbackTarget? resolve() => target;
+}
+
+/// The active server is whichever the test's session names, sending through
+/// [transport] while [canSend] allows.
+class _SessionTargetResolver implements FeedbackTargetResolver {
+  _SessionTargetResolver(this.serverId, this.transport, {this.canSend});
+
+  final String? Function() serverId;
+  final FeedbackTransport transport;
+  final bool Function()? canSend;
+
+  @override
+  FeedbackTarget? resolve() {
+    final id = serverId();
+    if (id == null) return null;
+    return FeedbackTarget(
+      serverId: id,
+      transport: canSend?.call() ?? true ? transport : null,
+    );
+  }
 }
 
 class _RecordingTransport implements FeedbackTransport {

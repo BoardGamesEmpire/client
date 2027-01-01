@@ -118,7 +118,7 @@ void registerServerNetworkWeb({
       // request trace, so nothing web-specific is needed. Web had none of
       // this: until now the browser stack kept no record of any request it
       // made.
-      NetworkLogInterceptor(),
+      NetworkLogInterceptor(serverId: identity.serverId),
       // #484: reports a 401 from any endpoint outside the auth API, so the
       // session is re-read. After the log, which stays first, and ahead of
       // the clock-skew interceptors, as on native. Dio runs response

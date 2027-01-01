@@ -17,6 +17,7 @@ import 'package:di/di.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:interfaces/orchestration.dart';
+import 'package:interfaces/repositories.dart';
 import 'package:interfaces/services.dart';
 import 'package:models/domain.dart';
 import 'package:observability/observability.dart';
@@ -246,8 +247,44 @@ Future<void> runBgeApp({
     rootContainer.registerSingleton<FeedbackTargetResolver>(targetResolver);
   }
 
+  // #1517: whose breadcrumbs are whose. The buffer asks as each record is
+  // logged, and the feedback service as a report is built and as it is sent.
+  // The server is named by its own id: `ActiveServer.serverId` is the
+  // client's key for it on native.
+  //
+  // The user is the user scope's, or else the auth state's. The scope names
+  // them only once its installers have finished, and what those log as they
+  // start is the user's. The auth state stops naming them at sign-out, before
+  // the scope has closed. When the two name different people, one user is
+  // taking over from another, and nothing says whose a record is.
+  //
+  // `get`, not `tryGet`: a service that is missing or fails has to throw,
+  // which both read as a session they can't tell. `tryGet` would answer null,
+  // and null means signed out, so one user's breadcrumbs could reach
+  // another's report. It also logs, which a record's own listener must not.
+  BreadcrumbSession? readSession() {
+    final active = bootstrapCubitRef?.activeServerScope?.active;
+    if (active == null) return null;
+    final container = active.container;
+    final scoped = container.get<UserSessionScope>().activeUserId;
+    final signedIn = switch (container.get<AuthRepository>().currentAuthState) {
+      AuthStateAuthenticated(:final session) => session.user.id,
+      _ => null,
+    };
+    if (scoped != null && signedIn != null && scoped != signedIn) {
+      throw StateError('One user is taking over from another');
+    }
+    return BreadcrumbSession(
+      serverId: active.identity.serverId,
+      userId: scoped ?? signedIn,
+    );
+  }
+
+  BreadcrumbOrigin.sessionSource = readSession;
+
   final feedbackService = FeedbackServiceImpl(
-    breadcrumbSource: () => ShellObservability.breadcrumbs.snapshot(),
+    breadcrumbSource: ShellObservability.breadcrumbs.snapshotFor,
+    sessionSource: readSession,
     environmentSource: () => FeedbackEnvironment(
       appVersion: buildInfo.version,
       platform: kIsWeb ? 'web' : defaultTargetPlatform.name,

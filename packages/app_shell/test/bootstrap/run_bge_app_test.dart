@@ -8,12 +8,15 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:interfaces/orchestration.dart';
+import 'package:interfaces/repositories.dart';
 import 'package:interfaces/services.dart';
 import 'package:models/domain.dart';
 import 'package:observability/observability.dart';
 
 import '../support/active_server_fakes.dart';
 import '../support/fake_platform_bootstrap.dart';
+import '../support/fake_user_session_scope.dart';
 import '../support/spy_root_container.dart';
 
 /// Design decisions pinned here (see #72 for rationale):
@@ -498,6 +501,209 @@ void main() {
     });
   });
 
+  group('runBgeApp — whose breadcrumbs a report carries (#1517)', () {
+    late BgeLogger logger;
+    late MemoryFeedbackSink sink;
+    late FakeUserSessionScope userScope;
+    late SwitchableActiveServerScope servers;
+
+    setUp(() {
+      logger = BgeLogger('bge.test.session');
+      sink = MemoryFeedbackSink();
+      userScope = FakeUserSessionScope();
+    });
+
+    /// The client's key for it is [localId], and its own id is [ownId], or
+    /// the one every server here shares.
+    ActiveServer server({
+      UserSessionScope? scope,
+      String localId = 'local-1',
+      String? ownId,
+      FakeAuthRepository? auth,
+    }) {
+      final active = buildActiveServer(
+        auth ?? FakeAuthRepository(),
+        serverId: localId,
+        userSessionScope: scope,
+      );
+      addTearDown(active.container.dispose);
+      return ActiveServer(
+        serverId: active.serverId,
+        displayName: active.displayName,
+        identity: ownId == null
+            ? active.identity
+            : active.identity.copyWith(serverId: ownId),
+        container: active.container,
+      );
+    }
+
+    /// Boots on [active], having logged one record before any server was.
+    Future<FeedbackService> bootOn(
+      WidgetTester tester,
+      ActiveServer active,
+    ) async {
+      servers = SwitchableActiveServerScope(active);
+      final root = SpyRootContainer()..registerSingleton<FeedbackSink>(sink);
+      await boot(
+        tester,
+        FakePlatformBootstrap(
+          rootContainerOutcome: root,
+          onCreateRootContainer: () => logger.info('before any server'),
+          activeServerScope: servers,
+        ),
+      );
+      return root.get<FeedbackService>();
+    }
+
+    FeedbackReport build(FeedbackService service) => service.buildReport(
+      category: FeedbackCategory.bug,
+      severity: FeedbackSeverity.low,
+      userComment: 'x',
+    );
+
+    /// What this group logged that [report] carries.
+    List<String> logged(FeedbackReport report) => [
+      for (final crumb in report.breadcrumbs)
+        if (crumb.loggerName == 'bge.test.session') crumb.message,
+    ];
+
+    testWidgets("the next user's report has none of the last one's, and "
+        'what was logged before any server', (tester) async {
+      final service = await bootOn(tester, server(scope: userScope));
+
+      userScope.activeUserId = 'u-1';
+      logger.info('as u-1');
+      userScope.activeUserId = 'u-2';
+      logger.info('as u-2');
+
+      expect(logged(build(service)), ['before any server', 'as u-2']);
+    });
+
+    testWidgets("a draft sent after the user changed leaves the first one's "
+        'out', (tester) async {
+      final service = await bootOn(tester, server(scope: userScope));
+      userScope.activeUserId = 'u-1';
+      logger.info('as u-1');
+      final draft = build(service);
+      expect(logged(draft), ['before any server', 'as u-1']);
+
+      userScope.activeUserId = 'u-2';
+      await service.submit(draft);
+
+      final queued = (await sink.pending()).single.report;
+      expect(logged(queued), ['before any server']);
+    });
+
+    testWidgets("the server is told by its own id, not the client's key for "
+        'it', (tester) async {
+      final service = await bootOn(tester, server(scope: userScope));
+      userScope.activeUserId = 'u-1';
+      logger.info('under local-1');
+
+      servers.switchTo(server(scope: userScope, localId: 'local-2'));
+      await tester.pump();
+      userScope.activeUserId = 'u-1';
+
+      expect(logged(build(service)), ['before any server', 'under local-1']);
+    });
+
+    testWidgets("one server's records are not in another's report, though "
+        'both gave their user the same id', (tester) async {
+      final service = await bootOn(tester, server(scope: userScope));
+      userScope.activeUserId = 'u-1';
+      logger.info('on the first');
+      final draft = build(service);
+
+      servers.switchTo(
+        server(scope: userScope, localId: 'local-2', ownId: 'another'),
+      );
+      await tester.pump();
+      userScope.activeUserId = 'u-1';
+      logger.info('on the second');
+
+      expect(logged(build(service)), ['before any server', 'on the second']);
+      expect(logged(service.forCurrentSession(draft)), ['before any server']);
+    });
+
+    testWidgets("work that ends after a server switch is in neither one's "
+        'report', (tester) async {
+      final service = await bootOn(tester, server(scope: userScope));
+      userScope.activeUserId = 'u-1';
+      final origin = BreadcrumbOrigin.start();
+
+      servers.switchTo(
+        server(scope: userScope, localId: 'local-2', ownId: 'another'),
+      );
+      await tester.pump();
+      userScope.activeUserId = 'u-2';
+      origin.run(() => logger.warn('late, from the first'));
+
+      expect(logged(build(service)), ['before any server']);
+    });
+
+    testWidgets("what is logged while a user's session starts is theirs, and "
+        'not in a signed-out report', (tester) async {
+      final started = Completer<void>();
+      final scope = StartingUserSessionScope(started.future);
+      final auth = FakeAuthRepository(initialSession: testAuthResponse());
+      final service = await bootOn(tester, server(scope: scope, auth: auth));
+      expect(auth.currentAuthState, isA<AuthStateAuthenticated>());
+      expect(scope.activeUserId, isNull);
+
+      logger.warn('while starting');
+      final draft = build(service);
+      expect(logged(draft), ['before any server', 'while starting']);
+
+      started.complete();
+      await tester.pump();
+      expect(scope.activeUserId, 'u1');
+      expect(logged(build(service)), ['before any server', 'while starting']);
+      expect(service.forCurrentSession(draft), draft);
+
+      await auth.signOut();
+      await scope.deactivate();
+      expect(logged(build(service)), ['before any server']);
+    });
+
+    testWidgets('while one user takes over from another, nobody can say '
+        'whose a record is', (tester) async {
+      final auth = FakeAuthRepository();
+      final service = await bootOn(
+        tester,
+        server(scope: userScope, auth: auth),
+      );
+      await auth.signIn(email: 'e', password: 'p');
+      userScope.activeUserId = 'u-1';
+      logger.info('during');
+
+      expect(logged(build(service)), ['before any server']);
+      userScope.activeUserId = 'u1';
+      expect(logged(build(service)), ['before any server']);
+    });
+
+    testWidgets('with no user scope on the server, a report has only what '
+        'was logged before any server', (tester) async {
+      final service = await bootOn(tester, server());
+
+      logger.info('nobody knows whose');
+
+      expect(logged(build(service)), ['before any server']);
+    });
+
+    testWidgets('with a user scope that fails, a report has only what was '
+        'logged before any server', (tester) async {
+      final failing = _FailingUserSessionScope();
+      final service = await bootOn(tester, server(scope: failing));
+
+      failing.fails = true;
+      logger.info('nobody knows whose');
+      final report = build(service);
+      failing.fails = false;
+
+      expect(logged(report), ['before any server']);
+    });
+  });
+
   group('runBgeApp — AnalyticsService (#17)', () {
     testWidgets('registers the disabled service by default', (tester) async {
       final bootstrap = FakePlatformBootstrap();
@@ -721,6 +927,15 @@ class _SpyReporter implements UncaughtErrorReporter {
 
   @override
   void report(UncaughtErrorRecord record) => reported.add(record);
+}
+
+/// Refuses to say who is signed in while [fails].
+class _FailingUserSessionScope extends FakeUserSessionScope {
+  bool fails = false;
+
+  @override
+  String? get activeUserId =>
+      fails ? throw StateError('scope is gone') : super.activeUserId;
 }
 
 class _FakeDeepLinkSource implements DeepLinkSource {

@@ -139,7 +139,7 @@ void registerServerNetwork({
       // bodies, headers, query parameters, or tokens. Request/response
       // tracing is at debug and self-gates to non-release builds; a
       // transport failure logs at error always.
-      NetworkLogInterceptor(),
+      NetworkLogInterceptor(serverId: config.cachedIdentity.serverId),
       // #484: reports a 401 from any endpoint outside the auth API, so the
       // session is re-read. After the log, which stays first, and ahead of
       // the token and clock interceptors, so the clock's send stamp stays

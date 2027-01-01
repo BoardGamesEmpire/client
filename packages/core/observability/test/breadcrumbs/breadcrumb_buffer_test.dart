@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:logging/logging.dart';
 import 'package:observability/observability.dart';
 import 'package:test/test.dart';
@@ -104,6 +106,228 @@ void main() {
       BgeLogger('bge.test.kept').info('kept');
 
       expect(buffer.snapshot().map((c) => c.message), ['kept']);
+    });
+  });
+
+  group('BreadcrumbBuffer sessions (#1517)', () {
+    const s1a = BreadcrumbSession(serverId: 's-1', userId: 'a');
+    const s1SignedOut = BreadcrumbSession(serverId: 's-1');
+    const s1b = BreadcrumbSession(serverId: 's-1', userId: 'b');
+    const s2a = BreadcrumbSession(serverId: 's-2', userId: 'a');
+
+    tearDown(() => BreadcrumbOrigin.sessionSource = null);
+
+    /// Logs [message] while [source] says which session it is.
+    void addUnder(
+      BreadcrumbBuffer buffer,
+      String message,
+      BreadcrumbSession? Function()? source,
+    ) {
+      BreadcrumbOrigin.sessionSource = source;
+      buffer.add(LogRecord(Level.INFO, message, 'bge.test'));
+    }
+
+    List<String> messages(List<Breadcrumb> crumbs) => [
+      for (final crumb in crumbs) crumb.message,
+    ];
+
+    BreadcrumbBuffer oneOfEach() {
+      final buffer = BreadcrumbBuffer();
+      addUnder(buffer, 'no source', null);
+      addUnder(buffer, 'S1/A', () => s1a);
+      addUnder(buffer, 'S1/none', () => s1SignedOut);
+      addUnder(buffer, 'S1/B', () => s1b);
+      addUnder(buffer, 'S2/A', () => s2a);
+      addUnder(buffer, 'no server', () => null);
+      addUnder(buffer, 'unreadable', () => throw StateError('no scope'));
+      return buffer;
+    }
+
+    test('sessions compare by value', () {
+      // Built at run time, so that two equal ones aren't one constant.
+      BreadcrumbSession session(String server, String? user) =>
+          BreadcrumbSession(serverId: server, userId: user);
+
+      expect(session('s-1', 'a'), session('s-1', 'a'));
+      expect(session('s-1', 'a').hashCode, session('s-1', 'a').hashCode);
+      expect(session('s-1', null), session('s-1', null));
+      expect(session('s-1', 'a'), isNot(session('s-1', 'b')));
+      expect(session('s-1', 'a'), isNot(session('s-1', null)));
+      expect(session('s-1', 'a'), isNot(session('s-2', 'a')));
+    });
+
+    for (final (name, session, expected) in [
+      ('a user on a server', s1a, ['no source', 'S1/A', 'no server']),
+      (
+        'nobody signed in on a server',
+        s1SignedOut,
+        ['no source', 'S1/none', 'no server'],
+      ),
+      // The same user id as the first, given by another server.
+      ('a user on another', s2a, ['no source', 'S2/A', 'no server']),
+      ('no server', null, ['no source', 'no server']),
+    ]) {
+      test('the trail for $name holds its own records and those logged with '
+          'no server active', () {
+        expect(messages(oneOfEach().snapshotFor(session)), expected);
+      });
+    }
+
+    test('a record whose session could not be read is kept, and is in no '
+        "session's trail", () {
+      expect(messages(oneOfEach().snapshot()), contains('unreadable'));
+    });
+
+    test('a source that logs neither loops nor breaks logging, and its '
+        "record is in no session's trail", () {
+      final buffer = BreadcrumbBuffer()..attach();
+      addTearDown(buffer.detach);
+      final logger = BgeLogger('bge.test.session');
+      BreadcrumbOrigin.sessionSource = () {
+        logger.info('reading the session');
+        return s1a;
+      };
+
+      expect(() => logger.info('logged'), returnsNormally);
+
+      expect(messages(buffer.snapshot()), contains('logged'));
+      expect(buffer.snapshotFor(s1a), isEmpty);
+      expect(buffer.snapshotFor(null), isEmpty);
+    });
+
+    group('work that outlives the session it started in', () {
+      late BreadcrumbBuffer buffer;
+      final logger = BgeLogger('bge.test.session');
+
+      setUp(() {
+        buffer = BreadcrumbBuffer()..attach();
+        addTearDown(buffer.detach);
+      });
+
+      void sessionIs(BreadcrumbSession? session) =>
+          BreadcrumbOrigin.sessionSource = () => session;
+
+      for (final (name, later) in [
+        ('another user', s1b),
+        ('another server', s2a),
+        ('nobody signed in', s1SignedOut),
+        ('no server', null),
+      ]) {
+        test('is in no report once it is $name', () {
+          sessionIs(s1a);
+          final origin = BreadcrumbOrigin.start();
+          sessionIs(later);
+          origin.run(() => logger.error('late'));
+
+          expect(messages(buffer.snapshot()), ['late']);
+          for (final session in [s1a, later]) {
+            expect(buffer.snapshotFor(session), isEmpty);
+          }
+        });
+      }
+
+      test("is in its own session's report while that lasts, and again once "
+          'the user is back', () {
+        sessionIs(s1a);
+        final origin = BreadcrumbOrigin.start()
+          ..run(() => logger.info('during'));
+        sessionIs(s1SignedOut);
+        sessionIs(s1a);
+        origin.run(() => logger.info('back'));
+
+        expect(messages(buffer.snapshotFor(s1a)), ['during', 'back']);
+      });
+
+      test('keeps its session across a wait, and gives it to work it '
+          'starts', () async {
+        final answer = Completer<void>();
+        sessionIs(s1a);
+        final work = BreadcrumbOrigin.start().run(() async {
+          await answer.future;
+          // Started late, by work that is s1a's.
+          BreadcrumbOrigin.start().run(() => logger.info('inner'));
+          logger.info('outer');
+        });
+        sessionIs(s1b);
+        answer.complete();
+        await work;
+
+        expect(messages(buffer.snapshot()), ['inner', 'outer']);
+        expect(buffer.snapshotFor(s1b), isEmpty);
+      });
+
+      for (final (name, session, kept) in [
+        ('its server is active', s1a, true),
+        ('no server is active', null, true),
+        ('another server is active', s2a, false),
+      ]) {
+        test("one server's work started while $name is "
+            "${kept ? '' : 'not '}in that session's report", () {
+          sessionIs(session);
+          BreadcrumbOrigin.startOn('s-1').run(() => logger.info('its'));
+
+          expect(messages(buffer.snapshot()), ['its']);
+          expect(
+            messages(buffer.snapshotFor(session)),
+            kept ? ['its'] : isEmpty,
+          );
+        });
+      }
+
+      test("one server's work begun inside another's is in no report", () {
+        sessionIs(s2a);
+        final outer = BreadcrumbOrigin.start();
+        sessionIs(s1a);
+        outer.run(
+          () => BreadcrumbOrigin.startOn('s-1').run(() => logger.info('its')),
+        );
+
+        expect(messages(buffer.snapshot()), ['its']);
+        for (final session in [s1a, s2a, null]) {
+          expect(buffer.snapshotFor(session), isEmpty);
+        }
+      });
+
+      test('is in no report when its session could not be read', () {
+        BreadcrumbOrigin.sessionSource = () => throw StateError('no scope');
+        final origin = BreadcrumbOrigin.start();
+        sessionIs(null);
+        origin.run(() => logger.info('whose'));
+
+        expect(buffer.snapshotFor(null), isEmpty);
+      });
+    });
+
+    test('the oldest record goes first, whatever its session', () {
+      final buffer = BreadcrumbBuffer(capacity: 2);
+      addUnder(buffer, 'one', () => s1a);
+      addUnder(buffer, 'two', () => s2a);
+      addUnder(buffer, 'three', () => s2a);
+
+      expect(buffer.length, 2);
+      expect(buffer.snapshotFor(s1a), isEmpty);
+      expect(messages(buffer.snapshotFor(s2a)), ['two', 'three']);
+    });
+
+    test('the trail is an unmodifiable copy', () {
+      final buffer = oneOfEach();
+      final trail = buffer.snapshotFor(s1a);
+
+      expect(trail.clear, throwsUnsupportedError);
+      addUnder(buffer, 'later', () => s1a);
+      expect(messages(trail), isNot(contains('later')));
+    });
+
+    test('nothing of the session is in what a crumb writes', () {
+      for (final crumb in oneOfEach().snapshot()) {
+        expect(crumb.toJson().keys, {
+          'timestamp',
+          'level',
+          'loggerName',
+          'message',
+          'sanitizedContext',
+        });
+      }
     });
   });
 

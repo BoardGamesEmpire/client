@@ -11,7 +11,7 @@ import 'package:mocktail/mocktail.dart';
 import 'package:models/dto.dart';
 import 'package:native_network/src/auth/auth_repository_impl.dart';
 import 'package:native_network/src/auth/token_storage_service.dart';
-import 'package:observability/observability.dart' show LogRecordFormatter;
+import 'package:observability/observability.dart';
 
 class MockDio extends Mock implements Dio {}
 
@@ -932,6 +932,45 @@ void main() {
     });
 
     group('getSession()', () {
+      // #1517: the line names the server's address.
+      for (final (name, later, kept) in [
+        ('another server is active', 's-2', false),
+        ('its server is still active', testServerIdentity().serverId, true),
+      ]) {
+        test('a session refused once $name is ${kept ? '' : 'not '}in that '
+            "server's report", () async {
+          BreadcrumbSession on(String id) => BreadcrumbSession(serverId: id);
+          BreadcrumbOrigin.sessionSource = () =>
+              on(testServerIdentity().serverId);
+          final buffer = BreadcrumbBuffer()..attach();
+          addTearDown(() async {
+            BreadcrumbOrigin.sessionSource = null;
+            await buffer.detach();
+          });
+          stubRetrieve();
+          stubClear();
+          when(
+            () => mockDio.get<String>(any(), options: any(named: 'options')),
+          ).thenAnswer((_) async {
+            BreadcrumbOrigin.sessionSource = () => on(later);
+            return _status(401);
+          });
+
+          await repo.getSession();
+
+          Iterable<String> refusals(List<Breadcrumb> crumbs) => crumbs
+              .map((crumb) => crumb.message)
+              .where(
+                (message) => message.startsWith('Stored session rejected'),
+              );
+          expect(refusals(buffer.snapshot()), hasLength(1));
+          expect(
+            refusals(buffer.snapshotFor(on(later))),
+            hasLength(kept ? 1 : 0),
+          );
+        });
+      }
+
       test(
         'returns null and emits unauthenticated when no stored token',
         () async {

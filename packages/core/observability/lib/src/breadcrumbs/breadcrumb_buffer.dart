@@ -3,6 +3,8 @@ import 'dart:collection';
 
 import 'package:logging/logging.dart';
 import 'package:observability/src/breadcrumbs/breadcrumb.dart';
+import 'package:observability/src/breadcrumbs/breadcrumb_origin.dart';
+import 'package:observability/src/breadcrumbs/breadcrumb_session.dart';
 import 'package:observability/src/logging/bge_log_level.dart';
 import 'package:observability/src/logging/context_log_message.dart';
 import 'package:observability/src/redaction/redaction.dart';
@@ -10,8 +12,9 @@ import 'package:observability/src/redaction/redaction.dart';
 /// Bounded ring buffer of sanitised [Breadcrumb]s captured from
 /// `Logger.root` (issue #8).
 ///
-/// When a crash or bug report is assembled, [snapshot] supplies the last
-/// [capacity] log records as context. Sanitisation happens at capture —
+/// When a crash or bug report is assembled, [snapshotFor] supplies what is
+/// left of its session's trail among the last [capacity] log records.
+/// Sanitisation happens at capture —
 /// not at emit — so local dev consoles keep full fidelity while anything
 /// that could leave the device is scrubbed:
 ///
@@ -27,6 +30,14 @@ import 'package:observability/src/redaction/redaction.dart';
 /// Capture is level-gated by `Logger.root.level` like any other root
 /// listener — records filtered out by the root level never reach the
 /// buffer.
+///
+/// ## Whose trail a record is part of (#1517)
+///
+/// The buffer lasts as long as the app, through sign-outs and server
+/// switches, so each record is marked with its session as it is logged
+/// ([BreadcrumbOrigin.of]). The mark stays in memory beside the crumb. One
+/// whose session can't be read is in no report's trail, since nothing says
+/// whose it is. Nor is one logged by work that started in another session.
 class BreadcrumbBuffer {
   /// Creates a buffer holding at most [capacity] crumbs.
   ///
@@ -60,7 +71,7 @@ class BreadcrumbBuffer {
 
   final int _capacity;
   final Set<String> _redactedContextFields;
-  final Queue<Breadcrumb> _buffer = Queue<Breadcrumb>();
+  final Queue<_Entry> _buffer = Queue<_Entry>();
   StreamSubscription<LogRecord>? _subscription;
 
   /// Maximum number of crumbs retained.
@@ -97,14 +108,29 @@ class BreadcrumbBuffer {
   /// oldest entries beyond [capacity]. Public so tests and synthetic
   /// capture paths can feed records without going through `Logger.root`.
   void add(LogRecord record) {
-    _buffer.add(_toBreadcrumb(record));
+    _buffer.add((
+      crumb: _toBreadcrumb(record),
+      origin: BreadcrumbOrigin.of(record),
+    ));
     while (_buffer.length > _capacity) {
       _buffer.removeFirst();
     }
   }
 
-  /// A point-in-time, unmodifiable copy of the buffer, oldest first.
-  List<Breadcrumb> snapshot() => List.unmodifiable(_buffer);
+  /// A point-in-time, unmodifiable copy of the buffer, oldest first,
+  /// whatever session each crumb is from. A report takes [snapshotFor]
+  /// instead.
+  List<Breadcrumb> snapshot() =>
+      List.unmodifiable([for (final entry in _buffer) entry.crumb]);
+
+  /// The crumbs logged under [session], and those logged with no server
+  /// active, oldest first, as an unmodifiable copy. With null, only the
+  /// latter.
+  List<Breadcrumb> snapshotFor(BreadcrumbSession? session) =>
+      List.unmodifiable([
+        for (final entry in _buffer)
+          if (entry.origin.isIn(session)) entry.crumb,
+      ]);
 
   /// Drops all buffered crumbs without detaching.
   void clear() => _buffer.clear();
@@ -141,3 +167,6 @@ class BreadcrumbBuffer {
     );
   }
 }
+
+/// A crumb and whose trail it is part of.
+typedef _Entry = ({Breadcrumb crumb, BreadcrumbOrigin origin});

@@ -26,7 +26,7 @@ abstract class FeedbackService {
   ///   (the model requires a non-empty message).
   /// - **Environment stamping**: filling `appVersion`, `platform`,
   ///   `locale`, and `deviceInfo` from an injected environment value.
-  /// - **Context capture**: snapshotting the breadcrumb trail into
+  /// - **Context capture**: snapshotting the session's breadcrumb trail into
   ///   [FeedbackReport.breadcrumbs] at build time — not at submit time,
   ///   which for an offline-queued report could be hours later with the
   ///   relevant crumbs long since evicted — trimmed oldest-first to
@@ -58,9 +58,21 @@ abstract class FeedbackService {
     String? userComment,
   });
 
+  /// [report] as [submit] would send it now, for a screen that shows one
+  /// built earlier (#1517).
+  ///
+  /// When another user is signed in since [buildReport], or none is, or
+  /// another server is active, the earlier session's breadcrumbs are left
+  /// out. One built with nobody signed in keeps its own once a user signs in
+  /// on the same server. A report this service didn't build has none. The
+  /// rest of [report] is unchanged.
+  FeedbackReport forCurrentSession(FeedbackReport report);
+
   /// Submits [report], returning whether it was [FeedbackSubmitResult.sent]
   /// to the server or [FeedbackSubmitResult.queued] to the durable sink
   /// for a later drain (offline, unauthenticated, or no active server).
+  ///
+  /// It goes as [forCurrentSession] answers it.
   ///
   /// Implementations run [FeedbackReport.validate] first and throw
   /// [FeedbackPermanentSubmissionException] on violations rather than

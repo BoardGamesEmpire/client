@@ -6,6 +6,8 @@ library;
 
 export 'src/breadcrumbs/breadcrumb.dart';
 export 'src/breadcrumbs/breadcrumb_buffer.dart';
+export 'src/breadcrumbs/breadcrumb_origin.dart';
+export 'src/breadcrumbs/breadcrumb_session.dart';
 export 'src/feedback/feedback_category.dart';
 export 'src/feedback/feedback_constants.dart';
 export 'src/feedback/feedback_context.dart';

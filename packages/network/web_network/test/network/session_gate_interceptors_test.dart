@@ -7,7 +7,7 @@ import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:interfaces/orchestration.dart';
 import 'package:logging/logging.dart';
-import 'package:observability/observability.dart' show LogRecordFormatter;
+import 'package:observability/observability.dart';
 import 'package:web_network/src/auth/web_session_monitor.dart';
 import 'package:web_network/src/network/session_gate_interceptors.dart';
 
@@ -522,6 +522,90 @@ void main() {
       for (final wait in SessionAnswerGate.defaultAsksAgain) {
         expect(wait, greaterThan(WebSessionMonitor.failedReadHold));
       }
+    });
+  });
+
+  // #1517: a refusal names the address, with a household's id, and is logged
+  // just as another user's session takes over.
+  group("a refusal's breadcrumb", () {
+    const mine = BreadcrumbSession(serverId: 's-1', userId: _userId);
+    const next = BreadcrumbSession(serverId: 's-1', userId: 'user-b');
+    late BreadcrumbBuffer buffer;
+
+    setUp(() {
+      BreadcrumbOrigin.sessionSource = () => mine;
+      buffer = BreadcrumbBuffer()..attach();
+    });
+
+    tearDown(() async {
+      BreadcrumbOrigin.sessionSource = null;
+      await buffer.detach();
+    });
+
+    Future<void> refused(Dio dio) => expectLater(
+      dio.get<String>('/api/households/h-1'),
+      throwsA(isA<DioException>()),
+    );
+
+    void expectInNoReport() {
+      expect(buffer.snapshot(), hasLength(1));
+      expect(buffer.snapshotFor(mine), isEmpty);
+      expect(buffer.snapshotFor(next), isEmpty);
+    }
+
+    for (final (name, before) in [
+      ('before it is sent', <SessionConfirmation>[]),
+      ('once it is answered', [SessionConfirmation.confirmed]),
+    ]) {
+      test(
+        "is in no report when the session is another user's $name",
+        () async {
+          final guard = ScriptedSessionGuard([
+            ...before,
+            SessionConfirmation.notThisUser,
+          ]);
+          await refused(gatedDio(guard, answering(200)));
+
+          expectInNoReport();
+        },
+      );
+
+      test('is in no report when another session has begun $name and nobody '
+          'answered for this one', () async {
+        final guard = ScriptedSessionGuard([
+          ...before,
+          SessionConfirmation.unanswered,
+        ]);
+        guard.onAsked = () {
+          if (guard.asked.length > before.length) {
+            BreadcrumbOrigin.sessionSource = () => next;
+          }
+        };
+        await refused(gatedDio(guard, answering(200)));
+
+        expectInNoReport();
+      });
+
+      test("is in the user's own report while the session is theirs, and "
+          'nobody answered $name', () async {
+        final guard = ScriptedSessionGuard([
+          ...before,
+          SessionConfirmation.unanswered,
+        ]);
+        await refused(gatedDio(guard, answering(200)));
+
+        expect(buffer.snapshotFor(mine), hasLength(1));
+        expect(buffer.snapshotFor(next), isEmpty);
+      });
+    }
+
+    test('is in no report from remotes that are no session\u{2019}s', () async {
+      await refused(
+        Dio(BaseOptions(baseUrl: 'https://bge.example.com'))
+          ..interceptors.add(NoSessionGate()),
+      );
+
+      expectInNoReport();
     });
   });
 

@@ -55,6 +55,12 @@ import 'package:observability/observability.dart';
 ///
 /// No guard, as on native, is a confirmed session.
 ///
+/// ## What a drain logs (#1517)
+///
+/// A drain can end after its session has, and its lines name a household. So
+/// it runs as work of the session it started in, and what it logs in another
+/// is in no feedback report.
+///
 /// ## Registering to be re-run (#302)
 ///
 /// [registerRehydrate] hands [run] to the session's [SessionRehydrator],
@@ -121,7 +127,7 @@ final class HydratePass<O extends Object> {
     // after the one it waited out ended. Identity-checked so a drain cannot
     // clear its successor.
     late final Future<O> pass;
-    pass = _drainOnce().whenComplete(() {
+    pass = BreadcrumbOrigin.start().run(_drainOnce).whenComplete(() {
       if (identical(_inFlight, pass)) _inFlight = null;
     });
     _inFlight = pass;

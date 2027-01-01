@@ -1,5 +1,6 @@
 import 'package:dio/dio.dart';
 import 'package:dio_network/src/network/redact_uri.dart';
+import 'package:dio_network/src/network/request_origin.dart';
 import 'package:flutter/foundation.dart';
 import 'package:observability/observability.dart';
 
@@ -32,30 +33,47 @@ import 'package:observability/observability.dart';
 /// layer's semantic logging (e.g. `AuthBloc` categorises a 401 as an
 /// invalid-credentials warning), so expected rejections are not
 /// double-logged at the transport layer.
+///
+/// A request can end after its user has signed out or switched server. Its
+/// end is logged as work of the session it was sent in, so the next session's
+/// feedback report doesn't name the last one's server and ids (#1517). It can
+/// also be sent late, once another server is active. Every line of it is then
+/// in no report.
 class NetworkLogInterceptor extends Interceptor {
-  NetworkLogInterceptor({BgeLogger? logger, bool? traceRequests})
-    : _logger = logger ?? BgeLogger('bge.network'),
-      _traceRequests = traceRequests ?? !kReleaseMode;
+  /// Logs the requests of one server's Dio. `serverId` is the server's own id,
+  /// as a [BreadcrumbSession] names it.
+  NetworkLogInterceptor({
+    required this._serverId,
+    BgeLogger? logger,
+    bool? traceRequests,
+  }) : _logger = logger ?? BgeLogger('bge.network'),
+       _traceRequests = traceRequests ?? !kReleaseMode;
 
+  final String _serverId;
   final BgeLogger _logger;
   final bool _traceRequests;
 
   @override
   void onRequest(RequestOptions options, RequestInterceptorHandler handler) {
+    keepRequestOrigin(options, serverId: _serverId);
     if (_traceRequests) {
-      _logger.debug(
-        'HTTP request',
-        context: {
-          'method': options.method,
-          // Resolved absolute URI, redacted. baseUrl/path are deliberately
-          // NOT logged verbatim: baseUrl can carry userInfo and a
-          // hand-appended path can carry a query string, either of which
-          // would breach the redaction contract.
-          'uri': redactUri(options.uri),
-        },
-      );
+      requestOrigin(options).run(() => _logRequest(options));
     }
     handler.next(options);
+  }
+
+  void _logRequest(RequestOptions options) {
+    _logger.debug(
+      'HTTP request',
+      context: {
+        'method': options.method,
+        // Resolved absolute URI, redacted. baseUrl/path are deliberately
+        // NOT logged verbatim: baseUrl can carry userInfo and a
+        // hand-appended path can carry a query string, either of which
+        // would breach the redaction contract.
+        'uri': redactUri(options.uri),
+      },
+    );
   }
 
   @override
@@ -63,6 +81,11 @@ class NetworkLogInterceptor extends Interceptor {
     Response<dynamic> response,
     ResponseInterceptorHandler handler,
   ) {
+    requestOrigin(response.requestOptions).run(() => _logResponse(response));
+    handler.next(response);
+  }
+
+  void _logResponse(Response<dynamic> response) {
     final status = response.statusCode;
     if (status != null && status >= 500) {
       // A 5xx arrives here (not onError) because the factory sets
@@ -87,11 +110,15 @@ class NetworkLogInterceptor extends Interceptor {
         },
       );
     }
-    handler.next(response);
   }
 
   @override
   void onError(DioException err, ErrorInterceptorHandler handler) {
+    requestOrigin(err.requestOptions).run(() => _logFailure(err));
+    handler.next(err);
+  }
+
+  void _logFailure(DioException err) {
     // Transport-level failures ONLY: no response at all (connection
     // refused/reset, DNS, TLS) or a timeout. HTTP error *responses* (4xx/
     // 5xx) do NOT reach here — the factory sets validateStatus:(_)=>true,
@@ -114,7 +141,6 @@ class NetworkLogInterceptor extends Interceptor {
         'status': err.response?.statusCode,
       },
     );
-    handler.next(err);
   }
 }
 
