@@ -464,10 +464,13 @@ BgePage.slivers(
 **A list that new rows join at the top while the user is on it** holds still
 while someone reads in it, and offers the new rows on a button such as "Show 12
 new" (#1527). Someone reads in it when its first row is above the view, a row
-is open, or keyboard focus, a screen reader or selected text is in it. Work it
-out again whenever a row leaves, or a filter can leave the list held for a row
-that is no longer there. The button stays while nothing waits, inert, so that
-it never takes focus away with it. The server's logs are the case.
+is open, or keyboard focus, a screen reader or selected text is in it. Where
+one control opens every row and new rows then arrive open, an open row holds
+nothing while they are all open, or the first to arrive would stop every one
+after it. Work it out again whenever a row leaves, or a filter can leave the
+list held for a row that is no longer there. The button stays while nothing
+waits, inert, so that it never takes focus away with it. The server's logs are
+the case.
 
 **A list that is short by design, where a row must take focus while it is off
 screen,** uses **`BgeShortSliverList`**, which builds every row at once
