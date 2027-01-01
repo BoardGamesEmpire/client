@@ -353,7 +353,8 @@ void main() {
   /// [collection] is the session's collection cache, which the Offer games
   /// page lists, and [games] the games server, which a game's page reads.
   /// [chat] is the server's event chat client, and [liveTopics] the session's
-  /// live topics.
+  /// live topics. [activeServerId] is the id the device saved the server
+  /// under, where a test tells it from the one the server gives itself.
   Future<void> pumpHome(
     WidgetTester tester, {
     int events = 1,
@@ -383,6 +384,7 @@ void main() {
     EventChatRemoteDataSource? chat,
     LiveTopics? liveTopics,
     DependencyContainer? rootContainer,
+    String? activeServerId,
   }) async {
     when(repository.watchAttendingEventListItems).thenAnswer(
       (_) =>
@@ -476,7 +478,7 @@ void main() {
       addTearDown(status.close);
     }
 
-    final active = buildActiveServer(
+    var active = buildActiveServer(
       FakeAuthRepository(initialSession: testAuthResponse()),
       householdRepository: households,
       eventRepository: withRepository ? repository : null,
@@ -502,6 +504,14 @@ void main() {
     );
     if (lease != null) {
       active.container.registerSingleton<SessionLease>(lease);
+    }
+    if (activeServerId != null) {
+      active = ActiveServer(
+        serverId: activeServerId,
+        displayName: active.displayName,
+        identity: active.identity,
+        container: active.container,
+      );
     }
     when(
       () => cubit.activeServerScope,
@@ -3421,6 +3431,7 @@ void main() {
         WidgetTester tester, {
         String id = 'e-0',
         bool secondDate = false,
+        String? activeServerId,
       }) {
         final me = _hosting(id);
         final first = _upcoming(id).occurrences.single;
@@ -3455,6 +3466,7 @@ void main() {
         return pumpHome(
           tester,
           remote: remote,
+          activeServerId: activeServerId,
           detailCache: Stream.multi(
             (cache) => cache.add(EventDetail(snapshot: hosted, attendance: me)),
           ),
@@ -3941,6 +3953,68 @@ void main() {
 
       test("AppRoutes.eventPoolTab is the screen's own value", () {
         expect(AppRoutes.eventPoolTab, EventScreenTab.pool.query);
+      });
+
+      group('its link (#525)', () {
+        late List<String> copied;
+
+        setUp(() {
+          copied = [];
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+              .setMockMethodCallHandler(SystemChannels.platform, (call) async {
+                if (call.method == 'Clipboard.setData') {
+                  copied.add((call.arguments as Map)['text'] as String);
+                }
+                return null;
+              });
+        });
+
+        tearDown(() {
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+              .setMockMethodCallHandler(SystemChannels.platform, null);
+        });
+
+        Future<void> copyLink(WidgetTester tester) async {
+          await choose(tester, find.byKey(EventDetailScreen.moreActionsKey));
+          await choose(tester, find.byKey(EventDetailScreen.shareKey));
+        }
+
+        testWidgets("Copy link copies the event's web link, by the id the "
+            'server gives itself, with no tab or date', (tester) async {
+          // The device saved the server under an id of its own, which
+          // nobody else's app knows.
+          await pumpHosted(tester, secondDate: true, activeServerId: 'saved-1');
+          routerOf(tester).go('/events/e-0?tab=pool&date=o-e-0-2');
+          await tester.pumpAndSettle();
+
+          await copyLink(tester);
+
+          expect(find.text('Copy link'), findsNothing);
+          expect(copied, ['$testServerUrl/server/server-uuid-1/event/e-0']);
+          expect(find.text('Link copied.'), findsOneWidget);
+          // Sharing moved nothing.
+          expect(
+            routerOf(tester).state.uri.toString(),
+            AppRoutes.eventDetailOf('e-0', tab: 'pool', date: 'o-e-0-2'),
+          );
+        });
+
+        testWidgets('with no share sheet on the device the item reads Copy '
+            'link', (tester) async {
+          await pumpHosted(tester);
+          await openTheOverview(tester);
+          await openRow(tester, 'e-0');
+
+          await choose(tester, find.byKey(EventDetailScreen.moreActionsKey));
+
+          expect(
+            find.descendant(
+              of: find.byKey(EventDetailScreen.shareKey),
+              matching: find.text('Copy link'),
+            ),
+            findsOneWidget,
+          );
+        });
       });
     });
   });

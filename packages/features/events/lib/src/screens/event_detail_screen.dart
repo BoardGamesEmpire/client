@@ -632,6 +632,7 @@ class EventDetailScreen extends StatefulWidget {
     this.onLocationChanged,
     this.onOpenPerson,
     this.onIdMoved,
+    this.shareLink,
     super.key,
   });
 
@@ -1176,6 +1177,10 @@ class EventDetailScreen extends StatefulWidget {
   /// Key on the app bar's More actions button (#501).
   static const Key moreActionsKey = Key('event_detail.more_actions');
 
+  /// Key on the menu's Share link item, or Copy link where the link is
+  /// copied (#525).
+  static const Key shareKey = Key('event_detail.share');
+
   /// Key on the menu's Edit item (#500).
   static const Key editKey = Key('event_detail.edit');
 
@@ -1428,6 +1433,13 @@ class EventDetailScreen extends StatefulWidget {
   /// with the new [eventId] keeps the screen as it is.
   final void Function(BuildContext context)? onIdMoved;
 
+  /// Shares a link to the event (#525), by the id it has now: the feature
+  /// package knows neither the route table nor the server. With it the More
+  /// actions menu shows for everyone who can open the event, holding Share
+  /// link, or Copy link where the link is copied. Null offers neither, as
+  /// does an event the server doesn't have yet, whose id would open nothing.
+  final BgeShareLink? shareLink;
+
   @override
   State<EventDetailScreen> createState() => _EventDetailScreenState();
 }
@@ -1668,6 +1680,7 @@ class _EventDetailBlocsState extends State<_EventDetailBlocs> {
       onOpenChat: screen.onOpenChat,
       viewerUserId: screen.viewerUserId,
       onEdit: screen.onEdit,
+      shareLink: screen.shareLink,
       onEditDateRules: screen.onEditDateRules,
       onOpenDate: screen.onOpenDate,
       onInvite: screen.onInvite,
@@ -2413,6 +2426,7 @@ class _EventDetailView extends StatelessWidget {
     this.onOpenChat,
     this.viewerUserId,
     this.onEdit,
+    this.shareLink,
     this.onEditDateRules,
     this.onOpenDate,
     this.onInvite,
@@ -2431,6 +2445,9 @@ class _EventDetailView extends StatelessWidget {
   /// [EventDetailScreen.viewerUserId].
   final String? Function()? viewerUserId;
   final Future<void> Function(BuildContext context)? onEdit;
+
+  /// [EventDetailScreen.shareLink].
+  final BgeShareLink? shareLink;
   final Future<void> Function(BuildContext context, String occurrenceId)?
   onEditDateRules;
   final void Function(BuildContext context, String occurrenceId)? onOpenDate;
@@ -2510,6 +2527,7 @@ class _EventDetailView extends StatelessWidget {
               onOpenChat: onOpenChat,
               viewerUserId: viewerUserId,
               onEdit: onEdit,
+              shareLink: shareLink,
               onEditDateRules: onEditDateRules,
               onOpenDate: openDate,
               onInvite: onInvite,
@@ -3499,6 +3517,7 @@ class _ReadyPage extends StatelessWidget {
     this.onOpenChat,
     this.viewerUserId,
     this.onEdit,
+    this.shareLink,
     this.onEditDateRules,
     this.onOpenDate,
     this.onInvite,
@@ -3534,6 +3553,9 @@ class _ReadyPage extends StatelessWidget {
   /// [EventDetailScreen.viewerUserId].
   final String? Function()? viewerUserId;
   final Future<void> Function(BuildContext context)? onEdit;
+
+  /// [EventDetailScreen.shareLink].
+  final BgeShareLink? shareLink;
   final Future<void> Function(BuildContext context, String occurrenceId)?
   onEditDateRules;
   final void Function(BuildContext context, String occurrenceId)? onOpenDate;
@@ -3670,7 +3692,8 @@ class _ReadyPage extends StatelessWidget {
 
   /// [actionsState], [pollState], [gamesState], [nominationsState],
   /// [lineupState] and [tabs] are null where there are no such blocs, and
-  /// then the app bar offers no menu, no poll shows and there are no tabs.
+  /// then the app bar's menu offers Share alone (#525), or isn't there, no
+  /// poll shows and there are no tabs.
   /// [invitesState] and [receivedState] are null where there are no invites
   /// blocs, and then nothing invites and no invite shows.
   Widget _build(
@@ -3701,6 +3724,13 @@ class _ReadyPage extends StatelessWidget {
     final deletes = state.actions.contains(EventAction.delete);
     // Where there is a way to the page (#500).
     final edits = onEdit != null && state.actions.contains(EventAction.edit);
+    // Whether the menu holds anything the viewer may do to the event. Each
+    // is sent through a bloc, which there is none of without the actions'.
+    final changes =
+        actionsState != null && (edits || deletes || writes.isNotEmpty);
+    // An event the server doesn't have yet has an id that opens nothing
+    // (#525).
+    final share = event.isLocalOnly ? null : shareLink;
     // The bar shows only where there is a server that knows the event.
     final shownTabs = event.isLocalOnly ? null : tabs;
     if (tabs != null &&
@@ -3742,13 +3772,19 @@ class _ReadyPage extends StatelessWidget {
       actions: [
         // Only with something in it: a menu would otherwise open on
         // nothing, as an archived event does for a viewer holding cancel
-        // alone. An organizer or a moderator holds edit alone (#500).
-        if (actionsState != null && (edits || deletes || writes.isNotEmpty))
+        // alone, where there is no link to share. An organizer or a
+        // moderator holds edit alone (#500).
+        if (changes || share != null)
           _ActionsMenu(
             title: event.title,
-            onEdit: edits ? onEdit : null,
-            writes: writes,
-            deletes: deletes,
+            // The id as it is now, which a reconcile can have moved (#499).
+            onShare: share == null
+                ? null
+                : (context) => share.share(context, event.id),
+            sharesBySheet: share?.opensSheet ?? false,
+            onEdit: changes && edits ? onEdit : null,
+            writes: changes ? writes : const [],
+            deletes: changes && deletes,
             now: now,
             // Not while a read runs, whose answer landing after the write,
             // or after the edit page's save (#500), would cache the event
@@ -4380,22 +4416,32 @@ Future<void> _edit(
   detail.add(const EventDetailRetryRequested());
 }
 
-/// The app bar's More actions menu (#501): Edit where the viewer may edit
-/// the event (#500), then the status changes they may make as it stands
-/// (#502), then Delete where they may delete it. See [EventDetailScreen] on
-/// how each is sent.
-class _ActionsMenu extends StatelessWidget {
+/// The app bar's More actions menu (#501): Share link where there is a link
+/// to share (#525), then Edit where the viewer may edit the event (#500),
+/// then the status changes they may make as it stands (#502), then Delete
+/// where they may delete it. See [EventDetailScreen] on how each is sent.
+class _ActionsMenu extends StatefulWidget {
   const _ActionsMenu({
     required this.title,
     required this.writes,
     required this.deletes,
     required this.enabled,
     required this.now,
+    this.onShare,
+    this.sharesBySheet = false,
     this.onEdit,
   });
 
   /// The event's title, for the dialogs'.
   final String title;
+
+  /// Shares the event's link ([EventDetailScreen.shareLink]), given the
+  /// menu button's context, or null where the menu offers no Share.
+  final Future<void> Function(BuildContext context)? onShare;
+
+  /// Whether [onShare] opens the system's share sheet, and so reads Share
+  /// link. Otherwise it copies the link, and reads Copy link.
+  final bool sharesBySheet;
 
   /// Opens the edit page ([EventDetailScreen.onEdit]), or null where the
   /// menu offers no Edit.
@@ -4407,8 +4453,9 @@ class _ActionsMenu extends StatelessWidget {
   /// Whether the menu offers Delete.
   final bool deletes;
 
-  /// Whether the items may be pressed now. When they may not, they stay in
-  /// the menu, disabled, rather than leaving it empty.
+  /// Whether the items that change the event may be pressed now. When they
+  /// may not, they stay in the menu, disabled, rather than leaving it empty.
+  /// Share changes nothing, and may always be pressed.
   final bool enabled;
 
   /// The screen's clock, which a status change is checked against again
@@ -4416,25 +4463,75 @@ class _ActionsMenu extends StatelessWidget {
   final DateTime Function() now;
 
   @override
+  State<_ActionsMenu> createState() => _ActionsMenuState();
+}
+
+class _ActionsMenuState extends State<_ActionsMenu> {
+  /// The button's focus. The menu needs it, with an item that takes focus as
+  /// the menu opens, or the arrow keys skip the open menu, and a closed one
+  /// doesn't hand focus back to its button.
+  final FocusNode _buttonFocus = FocusNode(debugLabel: 'event more actions');
+
+  /// On the button, for what Share is pressed on: an item goes as the menu
+  /// closes, and a share sheet points at what is still there.
+  final GlobalKey _button = GlobalKey(debugLabel: 'event more actions');
+
+  @override
+  void dispose() {
+    _buttonFocus.dispose();
+    super.dispose();
+  }
+
+  void _share() {
+    final button = _button.currentContext;
+    final onShare = widget.onShare;
+    if (button == null || onShare == null) return;
+    unawaited(onShare(button));
+  }
+
+  @override
   Widget build(BuildContext context) {
     final l10n = EventsLocalizations.of(context);
     // Each is a direct write, or opens a page whose save is one (#500), so it
     // waits for a connection (#49). The anchor button stays enabled, so the
-    // menu can be opened to read why.
-    final pressable = enabled && !BgeConnectivityScope.offlineOf(context);
-    final onEdit = this.onEdit;
+    // menu can be opened to read why. Share sends nothing to the server, so
+    // it waits for neither (#525).
+    final pressable =
+        widget.enabled && !BgeConnectivityScope.offlineOf(context);
+    final onEdit = widget.onEdit;
+    final shares = widget.onShare != null;
+    final writes = widget.writes;
+    // The first item that can take focus takes it as the menu opens. A
+    // disabled item can't.
+    var position = 0;
+    bool first() => pressable && !shares && position++ == 0;
 
     return BgeOnlineOnlyMenu(
+      closesOnDrop: onEdit != null || writes.isNotEmpty || widget.deletes,
       builder: (context, menu) => MenuAnchor(
         controller: menu,
+        childFocusNode: _buttonFocus,
         // Left unconstrained, the panel sits in a hard-clipped box as wide as
         // its widest entry, which at 2.0 text runs past a phone's edge. Held
         // to the screen, the entries wrap instead.
         crossAxisUnconstrained: false,
         menuChildren: [
+          if (shares)
+            MenuItemButton(
+              key: EventDetailScreen.shareKey,
+              autofocus: true,
+              overflowAxis: Axis.vertical,
+              onPressed: _share,
+              child: Text(
+                widget.sharesBySheet
+                    ? l10n.eventsDetailShareLink
+                    : l10n.eventsDetailCopyLink,
+              ),
+            ),
           if (onEdit != null)
             MenuItemButton(
               key: EventDetailScreen.editKey,
+              autofocus: first(),
               overflowAxis: Axis.vertical,
               onPressed: pressable
                   ? () => unawaited(_edit(context, onEdit))
@@ -4449,6 +4546,7 @@ class _ActionsMenu extends StatelessWidget {
                 EventStatusWrite.archive => EventDetailScreen.archiveKey,
                 EventStatusWrite.unarchive => EventDetailScreen.unarchiveKey,
               },
+              autofocus: first(),
               overflowAxis: Axis.vertical,
               onPressed: pressable
                   ? () => unawaited(_writeStatus(context, write))
@@ -4460,19 +4558,22 @@ class _ActionsMenu extends StatelessWidget {
                 EventStatusWrite.unarchive => l10n.eventsDetailUnarchive,
               }),
             ),
-          if (deletes)
+          if (widget.deletes)
             MenuItemButton(
               key: EventDetailScreen.deleteKey,
+              autofocus: first(),
               overflowAxis: Axis.vertical,
               onPressed: pressable ? () => unawaited(_delete(context)) : null,
               child: BgeOnlineOnlyLabel(l10n.eventsDetailDelete),
             ),
         ],
         builder: (context, controller, _) => MergeSemantics(
+          key: _button,
           child: Semantics(
             expanded: controller.isOpen,
             child: IconButton(
               key: EventDetailScreen.moreActionsKey,
+              focusNode: _buttonFocus,
               icon: const Icon(Icons.more_vert),
               tooltip: l10n.eventsDetailMoreActions,
               onPressed: controller.isOpen ? controller.close : controller.open,
@@ -4512,8 +4613,8 @@ class _ActionsMenu extends StatelessWidget {
   /// its two.
   Future<_DeleteChoice> _confirmDelete(BuildContext context) async {
     final l10n = EventsLocalizations.of(context);
-    final offersCancel = writes.contains(EventStatusWrite.cancel);
-    final dialogTitle = l10n.eventsDeleteConfirmTitle(title);
+    final offersCancel = widget.writes.contains(EventStatusWrite.cancel);
+    final dialogTitle = l10n.eventsDeleteConfirmTitle(widget.title);
     final choice = await showBgeDialog<_DeleteChoice>(
       context,
       semanticLabel: dialogTitle,
@@ -4578,7 +4679,7 @@ class _ActionsMenu extends StatelessWidget {
         final status = eventStatusAt(
           shown.event,
           shown.occurrences,
-          now: now(),
+          now: widget.now(),
         );
         if (!_statusWritesFor(status, state.actions).contains(write)) {
           final offeredToSomebody = _statusWritesFor(
@@ -4603,7 +4704,7 @@ class _ActionsMenu extends StatelessWidget {
     final l10n = EventsLocalizations.of(context);
     final reason = await showCancelReasonDialog(
       context,
-      title: l10n.eventsCancelConfirmTitle(title),
+      title: l10n.eventsCancelConfirmTitle(widget.title),
       body: l10n.eventsCancelConfirmBody,
       keepLabel: l10n.eventsCancelConfirmKeep,
       confirmLabel: l10n.eventsCancelConfirm,
@@ -4622,7 +4723,7 @@ class _ActionsMenu extends StatelessWidget {
     final l10n = EventsLocalizations.of(context);
     final confirmed = await showConfirmDialog(
       context,
-      title: l10n.eventsReopenConfirmTitle(title),
+      title: l10n.eventsReopenConfirmTitle(widget.title),
       body: l10n.eventsReopenConfirmBody,
       keepLabel: l10n.eventsReopenConfirmKeep,
       confirmLabel: l10n.eventsReopenConfirm,

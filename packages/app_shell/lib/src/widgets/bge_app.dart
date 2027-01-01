@@ -46,6 +46,8 @@ import 'package:app_shell/src/settings/entries/sign_in_methods_settings_entry.da
 import 'package:app_shell/src/settings/locale_cubit.dart';
 import 'package:app_shell/src/settings/settings_sections_builder.dart';
 import 'package:app_shell/src/settings/theme_mode_cubit.dart';
+import 'package:app_shell/src/share/link_sharer.dart';
+import 'package:app_shell/src/share/shared_page.dart';
 import 'package:app_shell/src/widgets/auth_route_host.dart';
 import 'package:app_shell/src/widgets/crash_report_prompt.dart';
 import 'package:app_shell/src/widgets/database_recovery_notice.dart';
@@ -114,6 +116,7 @@ import 'package:ui/ui.dart'
         BgeConnectivityScope,
         BgeImageLoader,
         BgeImageSource,
+        BgeShareLink,
         BgeSnackBars,
         UnverifiedSessionBanner,
         nodeTakesFocus;
@@ -918,6 +921,36 @@ class _BgeAppState extends State<BgeApp> {
   /// parent-scope lookup (#38) — these are device-global concerns
   /// registered once at the root.
   T? _rootService<T extends Object>() => widget.rootContainer?.tryGet<T>();
+
+  /// Shares or copies a link to one of a server's pages (#525). Both of its
+  /// services are optional, and only a native composition registers them:
+  /// without the probe the web link goes out unchecked, as it does from the
+  /// web client, which is the page the link opens. Without the sheet the
+  /// link is copied.
+  ///
+  /// One for the app, because it remembers which servers it found a web
+  /// page on.
+  late final LinkSharer _linkSharer = LinkSharer(
+    probe: _rootService<WebPageProbe>(),
+    sheet: _rootService<LinkShareSheet>(),
+  );
+
+  /// What a page shares its own link with (#525): [pageOf] names the page
+  /// from the id the screen gives, so a feature package learns nothing of
+  /// the routes or the server. Null without an active server, where there is
+  /// nothing to link to.
+  ///
+  /// The link is to the server the page was built for. A press on a page
+  /// that is on its way out after a server switch shares that server's
+  /// link, which is the one its id belongs to.
+  BgeShareLink? _shareLink(SharedPage Function(String id) pageOf) {
+    final identity = widget.bootstrapCubit.activeServerScope?.active?.identity;
+    if (identity == null) return null;
+    return BgeShareLink(
+      opensSheet: _linkSharer.opensSheet,
+      share: (context, id) => _linkSharer.share(context, identity, pageOf(id)),
+    );
+  }
 
   /// Root-scoped [ConnectivityService] for the auth bloc's offline fast
   /// path and reconnect revalidation (#98). Null (no container, or a
@@ -3716,6 +3749,8 @@ class _BgeAppState extends State<BgeApp> {
   /// [date], and each tab it settles on replaces the location, with the date
   /// beside it (#856, #1042): see [_replaceEventLocation], which replaces it
   /// only while the router's top location is still this event's detail.
+  ///
+  /// More actions shares the event's link through [_shareLink] (#525).
   Widget? _buildEventDetailRoute(
     BuildContext context,
     String eventId,
@@ -3730,6 +3765,7 @@ class _BgeAppState extends State<BgeApp> {
       eventId: eventId,
       tab: tab,
       date: date,
+      shareLink: _shareLink(SharedEvent.new),
       onLocationChanged: (ctx, chosen, chosenDate) =>
           _replaceEventLocation(ctx, eventId, chosen, chosenDate),
       // #642: the address follows the event to the server's id, with the tab

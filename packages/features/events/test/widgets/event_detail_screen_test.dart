@@ -305,6 +305,7 @@ void main() {
     void Function(BuildContext context, UserProfileSeed person)? onOpenPerson,
     void Function(BuildContext context)? onOpenChat,
     void Function(BuildContext context)? onIdMoved,
+    BgeShareLink? shareLink,
   }) => MaterialApp(
     theme: theme ?? BgeTheme.light(),
     locale: const Locale('en', 'US'),
@@ -361,6 +362,7 @@ void main() {
       onOpenPerson: onOpenPerson,
       onOpenChat: onOpenChat,
       onIdMoved: onIdMoved,
+      shareLink: shareLink,
       analytics: analytics.recorder,
     ),
   );
@@ -391,6 +393,7 @@ void main() {
     TextScaler? textScaler,
     ValueListenable<bool>? offline,
     DateTime Function()? clock,
+    BgeShareLink? shareLink,
   }) async {
     await tester.pumpWidget(
       harness(
@@ -407,6 +410,7 @@ void main() {
         textScaler: textScaler,
         offline: offline,
         clock: clock,
+        shareLink: shareLink,
       ),
     );
     cache.add(detail);
@@ -3650,6 +3654,530 @@ void main() {
       expect(reads, hasLength(1));
       expect(find.byKey(EventDetailScreen.refreshBannerKey), findsNothing);
       expect(find.text(_inProgressCopy), findsNothing);
+    });
+  });
+
+  group('share link (#525)', () {
+    /// The ids Share was pressed for, and what each press was made on.
+    late List<String> shared;
+    late List<BuildContext> pressedOn;
+
+    setUp(() {
+      shared = [];
+      pressedOn = [];
+    });
+
+    BgeShareLink link({bool opensSheet = true}) => BgeShareLink(
+      opensSheet: opensSheet,
+      share: (context, id) async {
+        shared.add(id);
+        pressedOn.add(context);
+      },
+    );
+
+    void back(BuildContext _) {}
+
+    Future<void> edit(BuildContext _) async {}
+
+    /// Event `e-1`, Scheduled by a date ahead, to a viewer holding [role].
+    EventDetail viewed(EventRole role, {Event? event}) => _detail(
+      event: event,
+      occurrences: [_ahead()],
+      attendance: _attending(role),
+    );
+
+    FakeEventRemote answering(EventRole role) =>
+        FakeEventRemote.detail((_) => viewed(role).snapshot);
+
+    Finder menuButton() => find.byKey(EventDetailScreen.moreActionsKey);
+
+    Finder shareItem() => find.byKey(EventDetailScreen.shareKey);
+
+    Future<void> openMenu(WidgetTester tester) async {
+      await tester.tap(menuButton());
+      await animate(tester);
+    }
+
+    /// The open menu's items, by label, in order.
+    List<String> offered(WidgetTester tester) => [
+      for (final item in tester.widgetList<MenuItemButton>(
+        find.byType(MenuItemButton),
+      ))
+        switch (item.child) {
+          final BgeOnlineOnlyLabel label => label.label,
+          final Text text => text.data!,
+          _ => '?',
+        },
+    ];
+
+    FocusNode focusOfItem(WidgetTester tester, Finder item) => Focus.of(
+      tester.element(
+        find.descendant(of: item, matching: find.byType(Text)).first,
+      ),
+    );
+
+    testWidgets('someone who can change nothing gets a menu holding only '
+        'Share', (tester) async {
+      await show(
+        tester,
+        viewed(EventRole.participant),
+        remote: answering(EventRole.participant),
+        onBack: back,
+        shareLink: link(),
+      );
+
+      expect(find.byTooltip('More actions'), findsOneWidget);
+      await openMenu(tester);
+
+      expect(offered(tester), ['Share link']);
+    });
+
+    testWidgets('with no link to share, they still get no menu', (
+      tester,
+    ) async {
+      await show(
+        tester,
+        viewed(EventRole.participant),
+        remote: answering(EventRole.participant),
+        onBack: back,
+      );
+
+      expect(menuButton(), findsNothing);
+    });
+
+    testWidgets('Share comes first', (tester) async {
+      await show(
+        tester,
+        viewed(EventRole.host),
+        remote: answering(EventRole.host),
+        onBack: back,
+        onEdit: edit,
+        shareLink: link(),
+      );
+      await openMenu(tester);
+
+      expect(offered(tester), [
+        'Share link',
+        'Edit',
+        'Cancel event',
+        'Delete event',
+      ]);
+    });
+
+    testWidgets('it reads Copy link where the link is copied', (tester) async {
+      await show(
+        tester,
+        viewed(EventRole.participant),
+        remote: answering(EventRole.participant),
+        onBack: back,
+        shareLink: link(opensSheet: false),
+      );
+      await openMenu(tester);
+
+      expect(offered(tester), ['Copy link']);
+    });
+
+    testWidgets("pressing it shares the event, by the menu button's context", (
+      tester,
+    ) async {
+      await show(
+        tester,
+        viewed(EventRole.participant),
+        remote: answering(EventRole.participant),
+        onBack: back,
+        shareLink: link(),
+      );
+      await openMenu(tester);
+
+      await tester.tap(shareItem());
+      // A menu item's press lands after the frame its tap ends in.
+      await animate(tester);
+
+      expect(shared, ['e-1']);
+      // The item has gone with the menu. What the press is made on is the
+      // button, which is still there for a share sheet to point at.
+      expect(shareItem(), findsNothing);
+      final context = pressedOn.single;
+      expect(context.mounted, isTrue);
+      final box = context.findRenderObject()! as RenderBox;
+      expect(
+        box.localToGlobal(Offset.zero) & box.size,
+        tester.getRect(menuButton()),
+      );
+    });
+
+    testWidgets('it shares the event by the id it has now', (tester) async {
+      await show(
+        tester,
+        viewed(EventRole.participant),
+        remote: answering(EventRole.participant),
+        onBack: back,
+        shareLink: link(),
+      );
+      cache.add(
+        viewed(EventRole.participant, event: _event().copyWith(id: 'srv-9')),
+      );
+      await settle(tester);
+      await openMenu(tester);
+
+      await tester.tap(shareItem());
+      await animate(tester);
+
+      expect(shared, ['srv-9']);
+    });
+
+    testWidgets("an event the server doesn't have yet offers no Share", (
+      tester,
+    ) async {
+      final local = _event().copyWith(isLocalOnly: true);
+      await show(
+        tester,
+        viewed(EventRole.participant, event: local),
+        remote: answering(EventRole.participant),
+        onBack: back,
+        shareLink: link(),
+      );
+
+      // Nothing else for the menu to hold, so there is none.
+      expect(menuButton(), findsNothing);
+
+      // Nor for its host: nothing is sent for an event until the server has
+      // it.
+      cache.add(viewed(EventRole.host, event: local));
+      await settle(tester);
+
+      expect(menuButton(), findsNothing);
+
+      // Once it has, Share is there.
+      cache.add(viewed(EventRole.participant));
+      await settle(tester);
+      await openMenu(tester);
+
+      expect(offered(tester), ['Share link']);
+    });
+
+    testWidgets('offline, Share is enabled while Edit is not, and gives no '
+        'reason', (tester) async {
+      final offline = ValueNotifier(true);
+      addTearDown(offline.dispose);
+      await show(
+        tester,
+        viewed(EventRole.host),
+        remote: answering(EventRole.host),
+        onBack: back,
+        onEdit: edit,
+        offline: offline,
+        shareLink: link(),
+      );
+      await openMenu(tester);
+
+      expect(
+        tester
+            .widget<MenuItemButton>(find.byKey(EventDetailScreen.editKey))
+            .onPressed,
+        isNull,
+      );
+      expect(tester.widget<MenuItemButton>(shareItem()).onPressed, isNotNull);
+      // Its whole name: the items that wait for a connection add why.
+      expect(
+        tester.getSemantics(shareItem()),
+        isSemantics(
+          label: 'Share link',
+          isEnabled: true,
+          hasTapAction: true,
+        ),
+      );
+      expect(
+        tester.getSemantics(find.byKey(EventDetailScreen.editKey)),
+        isSemantics(label: 'Edit\n$_onlineOnlyCopy', isEnabled: false),
+      );
+
+      await tester.tap(shareItem());
+      await animate(tester);
+
+      expect(shared, ['e-1']);
+    });
+
+    // Nothing in it waits for a connection, so losing one changes nothing.
+    testWidgets('a menu holding only Share stays open as the connection '
+        'drops', (tester) async {
+      final offline = ValueNotifier(false);
+      addTearDown(offline.dispose);
+      await show(
+        tester,
+        viewed(EventRole.participant),
+        remote: answering(EventRole.participant),
+        onBack: back,
+        offline: offline,
+        shareLink: link(),
+      );
+      await openMenu(tester);
+
+      offline.value = true;
+      await animate(tester);
+
+      expect(offered(tester), ['Share link']);
+      await tester.tap(shareItem());
+      await animate(tester);
+      expect(shared, ['e-1']);
+    });
+
+    testWidgets('a menu holding Share and Edit closes as the connection '
+        'drops', (tester) async {
+      final offline = ValueNotifier(false);
+      addTearDown(offline.dispose);
+      await show(
+        tester,
+        viewed(EventRole.host),
+        remote: answering(EventRole.host),
+        onBack: back,
+        onEdit: edit,
+        offline: offline,
+        shareLink: link(),
+      );
+      await openMenu(tester);
+      expect(shareItem(), findsOneWidget);
+
+      offline.value = true;
+      await animate(tester);
+
+      expect(shareItem(), findsNothing);
+    });
+
+    testWidgets('Share stays enabled while a read runs', (tester) async {
+      final reads = <Completer<EventSnapshot>>[];
+      await show(
+        tester,
+        viewed(EventRole.host),
+        remote: scripted(reads),
+        onBack: back,
+        onEdit: edit,
+        shareLink: link(),
+      );
+      await openMenu(tester);
+
+      expect(
+        tester
+            .widget<MenuItemButton>(find.byKey(EventDetailScreen.editKey))
+            .onPressed,
+        isNull,
+      );
+      expect(tester.widget<MenuItemButton>(shareItem()).onPressed, isNotNull);
+    });
+
+    testWidgets('Share stays enabled while a write is under way', (
+      tester,
+    ) async {
+      registerFallbackValue(_event());
+      when(
+        () => repository.cacheEventRow(any()),
+      ).thenAnswer((_) async => true);
+      final cancelling = Completer<Event>();
+      final remote = FakeEventRemote.detail(
+        (_) => viewed(EventRole.host).snapshot,
+        statusWritten: (_) => cancelling.future,
+      );
+      await show(
+        tester,
+        viewed(EventRole.host),
+        remote: remote,
+        onBack: back,
+        onEdit: edit,
+        shareLink: link(),
+      );
+      await openMenu(tester);
+      await tester.tap(find.byKey(EventDetailScreen.cancelKey));
+      await animate(tester);
+      await tester.tap(find.byKey(EventDetailScreen.cancelConfirmKey));
+      await animate(tester);
+      expect(remote.statusRequests, hasLength(1));
+
+      await openMenu(tester);
+
+      expect(
+        tester
+            .widget<MenuItemButton>(find.byKey(EventDetailScreen.editKey))
+            .onPressed,
+        isNull,
+      );
+      expect(tester.widget<MenuItemButton>(shareItem()).onPressed, isNotNull);
+      await tester.tap(shareItem());
+      await animate(tester);
+      expect(shared, ['e-1']);
+
+      cancelling.complete(
+        viewed(
+          EventRole.host,
+        ).snapshot.event.copyWith(status: EventStatus.cancelled),
+      );
+      await settle(tester);
+    });
+
+    // With no server there are no blocs to send an edit, a status change or a
+    // delete through, whatever the event's actions name. Sharing needs none.
+    testWidgets('with no server to write to, the menu holds only Share', (
+      tester,
+    ) async {
+      await show(
+        tester,
+        viewed(EventRole.host),
+        onEdit: edit,
+        shareLink: link(),
+      );
+      await openMenu(tester);
+
+      expect(offered(tester), ['Share link']);
+
+      await tester.tap(shareItem());
+      await animate(tester);
+
+      expect(shared, ['e-1']);
+    });
+
+    testWidgets('with no server and no link, there is no menu', (tester) async {
+      await show(tester, viewed(EventRole.host), onEdit: edit);
+
+      expect(menuButton(), findsNothing);
+    });
+
+    testWidgets('opened from the keyboard, focus lands on Share, and Escape '
+        'returns it to the button', (tester) async {
+      await show(
+        tester,
+        viewed(EventRole.host),
+        remote: answering(EventRole.host),
+        onBack: back,
+        onEdit: edit,
+        shareLink: link(),
+      );
+      final button = focusOfControl(tester, menuButton())..requestFocus();
+      await tester.pump();
+      expect(button.hasPrimaryFocus, isTrue);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await animate(tester);
+
+      expect(focusOfItem(tester, shareItem()).hasPrimaryFocus, isTrue);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pump();
+
+      expect(
+        focusOfItem(
+          tester,
+          find.byKey(EventDetailScreen.editKey),
+        ).hasPrimaryFocus,
+        isTrue,
+      );
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await animate(tester);
+
+      expect(find.byType(MenuItemButton), findsNothing);
+      expect(button.hasPrimaryFocus, isTrue);
+    });
+
+    testWidgets('a press on Share returns focus to the button', (tester) async {
+      await show(
+        tester,
+        viewed(EventRole.participant),
+        remote: answering(EventRole.participant),
+        onBack: back,
+        shareLink: link(),
+      );
+      final button = focusOfControl(tester, menuButton())..requestFocus();
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await animate(tester);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await animate(tester);
+
+      expect(shared, ['e-1']);
+      expect(button.hasPrimaryFocus, isTrue);
+    });
+
+    testWidgets('a menu with no Share opens from the keyboard the same way', (
+      tester,
+    ) async {
+      await show(
+        tester,
+        viewed(EventRole.host),
+        remote: answering(EventRole.host),
+        onBack: back,
+        onEdit: edit,
+      );
+      final button = focusOfControl(tester, menuButton())..requestFocus();
+      await tester.pump();
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await animate(tester);
+
+      expect(
+        focusOfItem(
+          tester,
+          find.byKey(EventDetailScreen.editKey),
+        ).hasPrimaryFocus,
+        isTrue,
+      );
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await animate(tester);
+
+      expect(button.hasPrimaryFocus, isTrue);
+    });
+
+    // Offline, every item but Share is disabled, and a disabled item takes
+    // no focus.
+    testWidgets('offline, a menu opened from the keyboard lands on Share', (
+      tester,
+    ) async {
+      final offline = ValueNotifier(true);
+      addTearDown(offline.dispose);
+      await show(
+        tester,
+        viewed(EventRole.host),
+        remote: answering(EventRole.host),
+        onBack: back,
+        onEdit: edit,
+        offline: offline,
+        shareLink: link(),
+      );
+      focusOfControl(tester, menuButton()).requestFocus();
+      await tester.pump();
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await animate(tester);
+
+      expect(focusOfItem(tester, shareItem()).hasPrimaryFocus, isTrue);
+    });
+
+    testWidgets('the menu fits at 320dp and 2.0 text', (tester) async {
+      useViewSize(tester, const Size(320, 640));
+      await show(
+        tester,
+        viewed(EventRole.host),
+        remote: answering(EventRole.host),
+        onBack: back,
+        onEdit: edit,
+        textScaler: const TextScaler.linear(BgeTextScale.maxScaleFactor),
+        shareLink: link(opensSheet: false),
+      );
+      await openMenu(tester);
+
+      expect(tester.takeException(), isNull);
+      const window = Rect.fromLTWH(0, 0, 320, 640);
+      for (final label in offered(tester)) {
+        final text = find.text(label);
+        expect(text, findsOneWidget, reason: label);
+        final rect = tester.getRect(text);
+        expect(window.intersect(rect), rect, reason: '$label on screen');
+        final item = tester.getRect(
+          find.ancestor(of: text, matching: find.byType(MenuItemButton)),
+        );
+        expect(item.intersect(rect), rect, reason: '$label within its item');
+        expect(item.height, greaterThanOrEqualTo(48), reason: label);
+      }
     });
   });
 
