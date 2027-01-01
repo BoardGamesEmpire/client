@@ -11,15 +11,23 @@ import 'package:ui/ui.dart';
 import 'package:ui_tokens/ui_tokens.dart';
 
 /// The Registration and sign-in group of the server settings (#807, #894):
-/// whether people may create an account, change their username and reset a
-/// forgotten password, how long a reset link works, and when the server
-/// links a sign-in provider to an account that already exists.
+/// whether people may create an account, and with an email and a password
+/// (#1575), change their username and reset a forgotten password, how long a
+/// reset link works, and when the server links a sign-in provider to an
+/// account that already exists.
 ///
 /// A [SettingsGroupForm], which says how it takes new values from the server
 /// and what a role that may not save sees. The patch [binding] gets is what
 /// changed, against the settings the form last took: each setting only when it
 /// changed, and the linking policy not at all while it is one this app doesn't
 /// know and no other was picked.
+///
+/// Under the email sign-ups switch, what it means beside the others. While
+/// nobody may create an account at all, a note says it has no effect, and it
+/// can still be changed and saved. While they may, but not with an email, and
+/// [listsSignInProviders] is false, a warning says nobody new can register.
+/// Both follow the switches as they stand, saved or not, and neither stops a
+/// save.
 ///
 /// The reset switch says reset links go out by email, through the Mail
 /// group's settings. Under the linking menu, what the chosen policy means.
@@ -28,11 +36,21 @@ import 'package:ui_tokens/ui_tokens.dart';
 class RegistrationSettingsForm extends StatelessWidget {
   const RegistrationSettingsForm({
     required this.binding,
+    this.listsSignInProviders,
     super.key,
   });
 
   static const Key signUpsSwitchKey = Key(
     'registration_settings_form.sign_ups',
+  );
+  static const Key emailSignUpsSwitchKey = Key(
+    'registration_settings_form.email_sign_ups',
+  );
+  static const Key emailSignUpsNoteKey = Key(
+    'registration_settings_form.email_sign_ups_note',
+  );
+  static const Key noProviderWarningKey = Key(
+    'registration_settings_form.no_provider_warning',
   );
   static const Key usernameChangeSwitchKey = Key(
     'registration_settings_form.username_change',
@@ -50,6 +68,7 @@ class RegistrationSettingsForm extends StatelessWidget {
   static const Key failureKey = Key('registration_settings_form.failure');
 
   static const String _signUps = 'signUps';
+  static const String _emailSignUps = 'emailSignUps';
   static const String _usernameChange = 'usernameChange';
   static const String _passwordResets = 'passwordResets';
   static const String _lifetime = 'lifetime';
@@ -57,8 +76,13 @@ class RegistrationSettingsForm extends StatelessWidget {
 
   final SettingsGroupBinding binding;
 
+  /// Whether the server lists a provider people can sign in with. Null while
+  /// that isn't known, which shows no warning.
+  final bool? listsSignInProviders;
+
   static FormGroup _buildForm(Map<String, Object?> values) => FormGroup({
     _signUps: FormControl<bool>(value: values[_signUps] as bool?),
+    _emailSignUps: FormControl<bool>(value: values[_emailSignUps] as bool?),
     _usernameChange: FormControl<bool>(
       value: values[_usernameChange] as bool?,
     ),
@@ -76,6 +100,7 @@ class RegistrationSettingsForm extends StatelessWidget {
 
   static Map<String, Object?> _valuesOf(SystemSettings settings) => {
     _signUps: settings.allowUserRegistration,
+    _emailSignUps: settings.allowEmailRegistration,
     _usernameChange: settings.allowUsernameChange,
     _passwordResets: settings.allowPasswordResets,
     _lifetime: '${settings.passwordResetLinkLifetimeMinutes}',
@@ -99,6 +124,10 @@ class RegistrationSettingsForm extends StatelessWidget {
       allowUserRegistration: changed(
         _signUps,
         stored: base.allowUserRegistration,
+      ),
+      allowEmailRegistration: changed(
+        _emailSignUps,
+        stored: base.allowEmailRegistration,
       ),
       allowUsernameChange: changed(
         _usernameChange,
@@ -158,6 +187,25 @@ class RegistrationSettingsForm extends StatelessWidget {
           label: l10n.registrationSignUpsLabel,
           readOnly: readOnly,
           switchKey: signUpsSwitchKey,
+        ),
+        BgeSwitchField(
+          formControlName: _emailSignUps,
+          label: l10n.registrationEmailSignUpsLabel,
+          subtitle: l10n.registrationEmailSignUpsSubtitle,
+          readOnly: readOnly,
+          switchKey: emailSignUpsSwitchKey,
+        ),
+        ReactiveValueListenableBuilder<bool>(
+          formControlName: _signUps,
+          builder: (context, signUps, _) =>
+              ReactiveValueListenableBuilder<bool>(
+                formControlName: _emailSignUps,
+                builder: (context, emailSignUps, _) => _underEmailSignUps(
+                  l10n,
+                  signUps: signUps.value ?? false,
+                  emailSignUps: emailSignUps.value ?? false,
+                ),
+              ),
         ),
         BgeSwitchField(
           formControlName: _usernameChange,
@@ -272,5 +320,49 @@ class RegistrationSettingsForm extends StatelessWidget {
         ),
       ],
     );
+  }
+
+  /// What the email sign-ups switch means beside the others, as they stand.
+  Widget _underEmailSignUps(
+    ServerSettingsLocalizations l10n, {
+    required bool signUps,
+    required bool emailSignUps,
+  }) {
+    if (!signUps) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const BgeGap.sm(),
+          // A live region: turning sign-ups off brings up only this line, and
+          // the switch that keeps focus doesn't say it.
+          Semantics(
+            key: emailSignUpsNoteKey,
+            container: true,
+            liveRegion: true,
+            child: Text(l10n.registrationEmailSignUpsNoEffect),
+          ),
+          const BgeGap.sm(),
+        ],
+      );
+    }
+    if (!emailSignUps && listsSignInProviders == false) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const BgeGap.sm(),
+          BgeInlineBanner(
+            key: noProviderWarningKey,
+            tone: BgeBannerTone.warning,
+            message: l10n.registrationEmailSignUpsNoProviderWarning,
+            // As the linking warning below: heard, with nothing to scroll to.
+            reveal: false,
+          ),
+          const BgeGap.sm(),
+        ],
+      );
+    }
+    return const SizedBox.shrink();
   }
 }

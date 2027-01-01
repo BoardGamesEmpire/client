@@ -5216,7 +5216,40 @@ class _BgeAppState extends State<BgeApp> {
       remote: container.get<SystemSettingsRemoteDataSource>(),
       notifications: container.get<NotificationRemoteDataSource>(),
       access: _lateCallerAccess(container, _homeSession),
+      readListsSignInProviders: () => _readListsSignInProviders(active),
     );
+  }
+
+  /// Whether [active]'s server lists a provider people can sign in with
+  /// (#1575), or null when that couldn't be read.
+  ///
+  /// A registered [ServerIdentityReader] decides. Without one the identity is
+  /// as new as the page load that read it, as on the web.
+  Future<bool?> _readListsSignInProviders(ActiveServer active) async {
+    final container = active.container;
+    if (!container.isRegistered<ServerIdentityReader>()) {
+      return active.identity.hasOidc;
+    }
+    try {
+      return (await container.get<ServerIdentityReader>().read()).hasOidc;
+    } on WellKnownException catch (error) {
+      // Not the exception itself: it names the server's address.
+      _log.warn(
+        "Couldn't read which sign-in providers the server lists; its "
+        'settings say nothing about it',
+        context: {
+          'serverId': active.identity.serverId,
+          'failure': switch (error) {
+            WellKnownUnreachableException() => 'unreachable',
+            WellKnownNotFoundException() => 'not found',
+            WellKnownServerErrorException(:final statusCode) =>
+              'HTTP $statusCode',
+            WellKnownInvalidResponseException() => 'invalid response',
+          },
+        },
+      );
+      return null;
+    }
   }
 
   /// One household's #685 staff detail. Same resolution and null contract as

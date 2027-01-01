@@ -42,6 +42,13 @@ import 'package:ui_tokens/ui_tokens.dart';
 /// role. The banner is furniture rather than news, so it doesn't scroll
 /// itself into view.
 ///
+/// ## Whether the server lists a sign-in provider
+///
+/// [readListsSignInProviders] is asked once, as the screen opens, beside the
+/// settings rather than before them (#1575): the page doesn't wait for it. The
+/// Registration group warns when its answer is no. Retry asks again only where
+/// there is no answer and no read still out.
+///
 /// ## The test email
 ///
 /// [MailTestBloc] reads the notifications until the test's outcome arrives.
@@ -65,6 +72,7 @@ class ServerSettingsScreen extends StatefulWidget {
     required this.remote,
     required this.notifications,
     this.access,
+    this.readListsSignInProviders,
     super.key,
   });
 
@@ -82,6 +90,11 @@ class ServerSettingsScreen extends StatefulWidget {
   /// composition without one, which opens the settings read-only.
   final CallerAccessRepository? access;
 
+  /// Reads whether the server lists a provider people can sign in with now.
+  /// Answers null where that couldn't be read. Null for a composition that
+  /// can't ask, which shows nothing about it.
+  final Future<bool?> Function()? readListsSignInProviders;
+
   @override
   State<ServerSettingsScreen> createState() => _ServerSettingsScreenState();
 }
@@ -94,6 +107,12 @@ class _ServerSettingsScreenState extends State<ServerSettingsScreen> {
   /// the bloc: `isClosed` turns true only once its close has run, and a
   /// request sent meanwhile would throw.
   bool _mailTestStopped = false;
+
+  /// Whether the server lists a sign-in provider. Null while not known.
+  bool? _listsSignInProviders;
+
+  /// Whether a read of it is out.
+  bool _readingSignInProviders = false;
 
   /// The route the screen's polling stops with: see "The test email".
   ModalRoute<Object?>? _route;
@@ -114,6 +133,25 @@ class _ServerSettingsScreenState extends State<ServerSettingsScreen> {
       settings: widget.remote,
       notifications: widget.notifications,
     );
+    unawaited(_readSignInProviders());
+  }
+
+  /// Asks whether the server lists a sign-in provider, unless that is known or
+  /// being read: see "Whether the server lists a sign-in provider".
+  Future<void> _readSignInProviders() async {
+    final read = widget.readListsSignInProviders;
+    if (read == null ||
+        _readingSignInProviders ||
+        _listsSignInProviders != null) {
+      return;
+    }
+    _readingSignInProviders = true;
+    try {
+      final lists = await read();
+      if (mounted) setState(() => _listsSignInProviders = lists);
+    } finally {
+      _readingSignInProviders = false;
+    }
   }
 
   @override
@@ -144,6 +182,7 @@ class _ServerSettingsScreenState extends State<ServerSettingsScreen> {
   void _retry() {
     _heading.requestFocus();
     _settings.add(const ServerSettingsRetried());
+    unawaited(_readSignInProviders());
   }
 
   @override
@@ -253,7 +292,10 @@ class _ServerSettingsScreenState extends State<ServerSettingsScreen> {
         const BgeGap.xl(),
         BgeHeading(l10n.registrationGroupTitle, headingLevel: 2),
         const BgeGap.sm(),
-        RegistrationSettingsForm(binding: bind(SettingsGroup.registration)),
+        RegistrationSettingsForm(
+          binding: bind(SettingsGroup.registration),
+          listsSignInProviders: _listsSignInProviders,
+        ),
         const BgeGap.xl(),
         BgeHeading(l10n.mailGroupTitle, headingLevel: 2),
         const BgeGap.sm(),

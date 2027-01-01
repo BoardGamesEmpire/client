@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:bge_test_support/access.dart';
 import 'package:bge_test_support/widgets.dart';
 import 'package:flutter/material.dart';
@@ -42,6 +44,7 @@ SystemSettings _settings({
   String name = 'Board Games Empire',
   Reach household = Reach.public,
   Reach event = Reach.public,
+  bool emailSignUps = true,
   bool approval = false,
   int feedbackDays = 90,
   bool redaction = true,
@@ -55,6 +58,7 @@ SystemSettings _settings({
   name: name,
   householdInviteePolicy: household,
   eventInviteePolicy: event,
+  allowEmailRegistration: emailSignUps,
   requireContributionApproval: approval,
   feedbackReportRetentionDays: feedbackDays,
   feedbackReportServerRedactionEnabled: redaction,
@@ -63,8 +67,10 @@ SystemSettings _settings({
 );
 
 /// Every group showing all it can: the linking warning, the longest invitee
-/// descriptions, the redaction warning and the audit days.
+/// descriptions, the redaction warning and the audit days. On a server that
+/// lists no sign-in provider, the warning about that too (#1575).
 SystemSettings _everythingShown() => _settings(
+  emailSignUps: false,
   linking: ProviderLinkingPolicy.automaticWhenVerified,
   household: Reach.friendsOfFriends,
   event: Reach.friendsOfFriends,
@@ -92,6 +98,9 @@ const _automaticLabel = 'Automatically, when both have verified the email';
 const _warningCopy =
     "Anyone who controls a registered user's verified email at a sign-in "
     'provider can sign in as that user, the Owner included.';
+const _noProviderCopy =
+    'This server lists no sign-in provider, so nobody new can register. People '
+    'who already have an account can still sign in.';
 const _registrationTitle = 'Registration and sign-in';
 const _mailSavedCopy = 'Mail settings saved.';
 const _registrationSavedCopy = 'Registration and sign-in settings saved.';
@@ -136,19 +145,27 @@ void main() {
 
   tearDown(() => access.dispose());
 
-  Widget screen() => ServerSettingsScreen(
-    remote: remote,
-    notifications: notifications,
-    access: access,
-  );
+  Widget screen({Future<bool?> Function()? readListsSignInProviders}) =>
+      ServerSettingsScreen(
+        remote: remote,
+        notifications: notifications,
+        access: access,
+        readListsSignInProviders: readListsSignInProviders,
+      );
 
   /// Pumps the screen and answers its read with [settings].
   Future<void> pumpScreen(
     WidgetTester tester, {
     SystemSettings? settings,
     ThemeData? theme,
+    Future<bool?> Function()? readListsSignInProviders,
   }) async {
-    await tester.pumpWidget(_app(screen(), theme: theme));
+    await tester.pumpWidget(
+      _app(
+        screen(readListsSignInProviders: readListsSignInProviders),
+        theme: theme,
+      ),
+    );
     await tester.pump();
     remote.fetches.single.complete(settings ?? _settings());
     await tester.pumpAndSettle();
@@ -369,6 +386,133 @@ void main() {
     });
   });
 
+  // Whether the server lists a provider is its own read, which can land
+  // before the settings, after them or never (#1575).
+  group('whether the server lists a sign-in provider', () {
+    final warning = find.byKey(RegistrationSettingsForm.noProviderWarningKey);
+
+    /// One completer for each time the screen asked.
+    late List<Completer<bool?>> reads;
+    setUp(() => reads = []);
+
+    Future<bool?> read() {
+      final completer = Completer<bool?>();
+      reads.add(completer);
+      return completer.future;
+    }
+
+    testWidgets('a no brings the warning up once it lands', (tester) async {
+      await pumpScreen(
+        tester,
+        settings: _settings(emailSignUps: false),
+        readListsSignInProviders: read,
+      );
+      expect(reads, hasLength(1));
+      expect(warning, findsNothing);
+
+      reads.single.complete(false);
+      await tester.pumpAndSettle();
+
+      expect(
+        find.descendant(of: warning, matching: find.text(_noProviderCopy)),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('a no that lands before the settings still shows once they '
+        'do', (tester) async {
+      await pumpScreen(
+        tester,
+        settings: _settings(emailSignUps: false),
+        readListsSignInProviders: () async => false,
+      );
+
+      expect(warning, findsOneWidget);
+    });
+
+    for (final (name, answer) in [
+      ('a yes', true),
+      ('an answer that could not be read', null),
+    ]) {
+      testWidgets('$name brings up no warning', (tester) async {
+        await pumpScreen(
+          tester,
+          settings: _settings(emailSignUps: false),
+          readListsSignInProviders: read,
+        );
+
+        reads.single.complete(answer);
+        await tester.pumpAndSettle();
+
+        expect(warning, findsNothing);
+      });
+    }
+
+    testWidgets('an answer that lands once the page is gone is dropped', (
+      tester,
+    ) async {
+      await pumpScreen(tester, readListsSignInProviders: read);
+      await tester.pumpWidget(_app(const SizedBox()));
+
+      reads.single.complete(false);
+      await tester.pumpAndSettle();
+
+      expect(tester.takeException(), isNull);
+    });
+
+    /// Fails the settings read on a screen whose provider read answers
+    /// [answer], or is still out when [answered] is false, then retries.
+    Future<void> failThenRetry(
+      WidgetTester tester, {
+      required bool? answer,
+      bool answered = true,
+    }) async {
+      await tester.pumpWidget(_app(screen(readListsSignInProviders: read)));
+      await tester.pump();
+      if (answered) reads.single.complete(answer);
+      remote.fetches.single.completeError(
+        const SystemSettingsTransientException('down'),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Try again'));
+      await tester.pump();
+      await tester.pump();
+      remote.fetches.last.complete(_settings(emailSignUps: false));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('Retry asks again where there was no answer, and the warning '
+        'follows the new one', (tester) async {
+      await failThenRetry(tester, answer: null);
+      expect(reads, hasLength(2));
+      expect(warning, findsNothing);
+
+      reads.last.complete(false);
+      await tester.pumpAndSettle();
+
+      expect(warning, findsOneWidget);
+    });
+
+    testWidgets('Retry keeps an answer it has', (tester) async {
+      await failThenRetry(tester, answer: false);
+
+      expect(reads, hasLength(1));
+      expect(warning, findsOneWidget);
+    });
+
+    testWidgets('Retry waits for a read still out, rather than start '
+        'another', (tester) async {
+      await failThenRetry(tester, answer: null, answered: false);
+      expect(reads, hasLength(1));
+
+      reads.single.complete(false);
+      await tester.pumpAndSettle();
+
+      expect(warning, findsOneWidget);
+    });
+  });
+
   group('access', () {
     testWidgets('a Moderator sees every group read-only, is told why at the '
         'top', (tester) async {
@@ -429,6 +573,7 @@ void main() {
       // A switch reads as read-only, as assistive tech hears it.
       for (final key in [
         RegistrationSettingsForm.signUpsSwitchKey,
+        RegistrationSettingsForm.emailSignUpsSwitchKey,
         RegistrationSettingsForm.usernameChangeSwitchKey,
         RegistrationSettingsForm.passwordResetsSwitchKey,
         ContributionsSettingsForm.approvalSwitchKey,
@@ -897,7 +1042,11 @@ void main() {
       addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
       access.current = account;
 
-      await pumpScreen(tester, settings: _everythingShown());
+      await pumpScreen(
+        tester,
+        settings: _everythingShown(),
+        readListsSignInProviders: () async => false,
+      );
       final page = find.byType(Scrollable).first;
       for (final end in ends) {
         await tester.scrollUntilVisible(
@@ -916,6 +1065,7 @@ void main() {
       expect(tester.takeException(), isNull);
       expect(find.text(_warningCopy), findsOneWidget);
       expect(find.text(_redactionOffCopy), findsOneWidget);
+      expect(find.text(_noProviderCopy), findsOneWidget);
     });
   }
 
@@ -924,7 +1074,12 @@ void main() {
       CallerAccess? as,
     }) => (tester, theme) async {
       if (as != null) access.current = as;
-      await pumpScreen(tester, theme: theme, settings: _everythingShown());
+      await pumpScreen(
+        tester,
+        theme: theme,
+        settings: _everythingShown(),
+        readListsSignInProviders: () async => false,
+      );
     };
 
     /// The whole page in view. At 320dp × 2.0 the seven groups run past

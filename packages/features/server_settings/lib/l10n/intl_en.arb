@@ -270,11 +270,27 @@
   },
   "registrationGroupTitle": "Registration and sign-in",
   "@registrationGroupTitle": {
-    "description": "Heading of the group of server settings about how people join the server and sign in: whether they may create an account, change their username or reset a forgotten password, how long a reset link works, and how a sign-in provider is linked to an account."
+    "description": "Heading of the group of server settings about how people join the server and sign in: whether they may create an account, and with an email and a password, change their username or reset a forgotten password, how long a reset link works, and how a sign-in provider is linked to an account."
   },
   "registrationSignUpsLabel": "Let people create an account",
   "@registrationSignUpsLabel": {
     "description": "Label of the switch that lets people create their own account on the server."
+  },
+  "registrationEmailSignUpsLabel": "Let people create an account with an email and password",
+  "@registrationEmailSignUpsLabel": {
+    "description": "Label of the switch that lets people create their own account with an email and a password, rather than through a sign-in provider. It sits under the switch that lets them create an account at all."
+  },
+  "registrationEmailSignUpsSubtitle": "When this is off, people who already have a password can still sign in with it.",
+  "@registrationEmailSignUpsSubtitle": {
+    "description": "Second line of the switch that lets people create an account with an email and a password: turning it off stops new accounts, not signing in with a password."
+  },
+  "registrationEmailSignUpsNoEffect": "While people can't create an account, the email and password setting has no effect.",
+  "@registrationEmailSignUpsNoEffect": {
+    "description": "Shown under the switch that lets people create an account with an email and a password, while the switch above it, which lets them create an account at all, is off."
+  },
+  "registrationEmailSignUpsNoProviderWarning": "This server lists no sign-in provider, so nobody new can register. People who already have an account can still sign in.",
+  "@registrationEmailSignUpsNoProviderWarning": {
+    "description": "Warning under the switch that lets people create an account with an email and a password, while it is off and the server lists no sign-in provider to create one through instead. The settings can still be saved."
   },
   "registrationUsernameChangeLabel": "Let people change their username",
   "@registrationUsernameChangeLabel": {
