@@ -191,6 +191,41 @@ TypeMatcher<AuthProviderSignInException> _providerFailure(
     .having((e) => e.reason, 'reason', reason)
     .having((e) => e.code, 'code', code);
 
+/// A refusal the app has no words for, with what the server said about it
+/// (#1358).
+TypeMatcher<AuthProviderSignInException> _explainedFailure(
+  String? serverMessage, {
+  required String code,
+}) => _providerFailure(ProviderSignInFailureReason.generic, code: code)
+    .having((e) => e.serverMessage, 'serverMessage', serverMessage)
+    // The message is logged, so the server's words stay out of it.
+    .having(
+      (e) => e.message,
+      'message',
+      serverMessage == null ? anything : isNot(contains(serverMessage)),
+    );
+
+/// Every line logged from here to the end of the test, errors and stack
+/// traces included.
+List<String> _recordLogLines() {
+  const formatter = LogRecordFormatter(includeTimestamp: false);
+  final lines = <String>[];
+  final previousLevel = Logger.root.level;
+  Logger.root.level = Level.ALL;
+  final subscription = Logger.root.onRecord.listen(
+    (record) => lines.addAll([
+      formatter.formatLine(record),
+      '${record.error}',
+      '${record.stackTrace}',
+    ]),
+  );
+  addTearDown(() async {
+    Logger.root.level = previousLevel;
+    await subscription.cancel();
+  });
+  return lines;
+}
+
 void main() {
   late MockTokenStorage storage;
 
@@ -576,6 +611,49 @@ void main() {
       expect(server.requests, isEmpty);
     });
 
+    // Only the server can explain a code the app doesn't know, so its words
+    // go to the screen, and never to the log (#1358).
+    for (final (label, error, description, serverMessage) in [
+      (
+        "an error code the app does not know carries the server's message",
+        'unable_to_get_user_info',
+        'Tell the admin.',
+        'Tell the admin.',
+      ),
+      (
+        'an error code the app does not know with no message carries none',
+        'unable_to_get_user_info',
+        null,
+        null,
+      ),
+      ('an empty error code carries no message', '', 'Tell the admin.', null),
+    ]) {
+      test(label, () async {
+        final lines = _recordLogLines();
+        final browser = FakeProviderSignInBrowser();
+        final (:repo, server: _) = build(browser: browser);
+
+        final outcome = repo.signInWithProvider(_kStrategy);
+        await settle();
+        browser.returnTo(
+          0,
+          _returnFor(
+            browser.opened.single,
+            code: null,
+            error: error,
+            errorDescription: description,
+          ),
+        );
+
+        await expectLater(
+          outcome,
+          throwsA(_explainedFailure(serverMessage, code: error)),
+        );
+        expect(lines, isNotEmpty, reason: 'the refusal itself is logged');
+        expect(lines.join('\n'), isNot(contains('Tell the admin.')));
+      });
+    }
+
     test('an error return with another state is refused as generic, not '
         'mapped', () async {
       final browser = FakeProviderSignInBrowser();
@@ -690,17 +768,26 @@ void main() {
       },
     );
 
+    test('a 403 BANNED_USER from the token route is the generic refusal, '
+        "with the server's message, which is not logged (#1358)", () async {
+      final lines = _recordLogLines();
+
+      expect(
+        await exchangeAnswered(
+          _json({'code': 'BANNED_USER', 'message': 'Banned'}, 403),
+        ),
+        _explainedFailure('Banned', code: 'BANNED_USER'),
+      );
+      expect(lines, isNotEmpty, reason: 'the refusal itself is logged');
+      expect(lines.join('\n'), isNot(contains('Banned')));
+    });
+
     test(
-      'a 403 BANNED_USER from the token route is the generic refusal',
+      'an empty code from the token route carries no message (#1358)',
       () async {
         expect(
-          await exchangeAnswered(
-            _json({'code': 'BANNED_USER', 'message': 'Banned'}, 403),
-          ),
-          _providerFailure(
-            ProviderSignInFailureReason.generic,
-            code: 'BANNED_USER',
-          ),
+          await exchangeAnswered(_json({'code': '', 'message': 'x'}, 403)),
+          _explainedFailure(null, code: ''),
         );
       },
     );

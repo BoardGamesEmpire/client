@@ -282,6 +282,50 @@ void main() {
       });
     }
 
+    // A code the app doesn't know has no copy of its own, so the server's
+    // message is shown where it sent one (#1358).
+    testWidgets("generic shows the server's message where it sent one", (
+      tester,
+    ) async {
+      await pumpScreen(tester);
+      states.add(
+        const AuthFailureProviderSignIn(
+          ProviderSignInFailureReason.generic,
+          serverMessage: 'You are banned.',
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(
+        find.descendant(of: _banner, matching: find.text('You are banned.')),
+        findsOneWidget,
+      );
+      expect(find.text(_genericCopy), findsNothing);
+    });
+
+    testWidgets("a reason the app knows keeps its own copy over the server's "
+        'message', (tester) async {
+      await pumpScreen(tester);
+      states.add(
+        const AuthFailureProviderSignIn(
+          ProviderSignInFailureReason.accessDenied,
+          serverMessage: 'You are banned.',
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(
+        find.descendant(
+          of: _banner,
+          matching: find.text(
+            copies[ProviderSignInFailureReason.accessDenied]!,
+          ),
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('You are banned.'), findsNothing);
+    });
+
     testWidgets('each reason shows its copy: rateLimited with a wait', (
       tester,
     ) async {

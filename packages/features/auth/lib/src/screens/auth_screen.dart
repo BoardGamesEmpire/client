@@ -566,8 +566,7 @@ class _AuthScreenState extends State<AuthScreen> {
       l10n.authEmailRegistrationDisabledUseProvider,
     AuthFailureEmailRegistrationDisabled() =>
       l10n.authEmailRegistrationDisabled,
-    // The one failure with no copy of the app's own: only the server can say
-    // why (#1358).
+    // No copy of the app's own: only the server can say why (#1358).
     AuthFailureRefused(:final serverMessage) => serverMessage,
     AuthFailureNetwork() => l10n.authErrorNetwork,
     AuthFailureLocalDecode() => l10n.authErrorLocalDecode,
@@ -581,7 +580,11 @@ class _AuthScreenState extends State<AuthScreen> {
       l10n,
       retryAfter,
     ),
-    AuthFailureProviderSignIn(:final reason, :final retryAfter) =>
+    AuthFailureProviderSignIn(
+      :final reason,
+      :final retryAfter,
+      :final serverMessage,
+    ) =>
       switch (reason) {
         ProviderSignInFailureReason.registrationDisabled =>
           l10n.authProviderErrorRegistrationDisabled,
@@ -611,7 +614,10 @@ class _AuthScreenState extends State<AuthScreen> {
         ProviderSignInFailureReason.network => l10n.authErrorNetwork,
         ProviderSignInFailureReason.deviceStorage =>
           l10n.authProviderErrorDeviceStorage,
-        ProviderSignInFailureReason.generic => l10n.authProviderErrorGeneric,
+        // A refusal the app doesn't know: the server's message says more
+        // than the app can (#1358).
+        ProviderSignInFailureReason.generic =>
+          serverMessage ?? l10n.authProviderErrorGeneric,
       },
   };
 

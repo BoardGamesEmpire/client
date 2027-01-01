@@ -326,7 +326,11 @@ class AuthBloc extends Bloc<AuthEvent, AuthBlocState> {
         // unsent-changes notice survives sign-in (#142).
         // ignore: avoid_redundant_argument_values
         ? const AuthUnauthenticated(cause: SignOutCause.sessionLost)
-        : AuthFailureProviderSignIn(failure.reason, cause: failure);
+        : AuthFailureProviderSignIn(
+            failure.reason,
+            serverMessage: failure.serverMessage,
+            cause: failure,
+          );
   }
 
   /// #98: re-check a session entered without server confirmation.
@@ -533,8 +537,14 @@ class AuthBloc extends Bloc<AuthEvent, AuthBlocState> {
         case AuthSupersededException():
           // See _onSignIn: the sign-out already won; return quietly.
           _mirrorUnauthenticated(emit);
-        case AuthProviderSignInException(:final reason):
-          emit(AuthFailureProviderSignIn(reason, cause: e));
+        case AuthProviderSignInException(:final reason, :final serverMessage):
+          emit(
+            AuthFailureProviderSignIn(
+              reason,
+              serverMessage: serverMessage,
+              cause: e,
+            ),
+          );
         case AuthRateLimitedException(:final retryAfter):
           emit(
             AuthFailureProviderSignIn(
@@ -882,7 +892,8 @@ class AuthBloc extends Bloc<AuthEvent, AuthBlocState> {
           },
         );
       // The cause can hold the returned address, so only the reason (and the
-      // wire code) are logged, never the exception itself (#583).
+      // wire code) are logged, never the exception itself (#583), nor the
+      // server's message (#1358).
       case AuthFailureProviderSignIn(:final reason, :final cause):
         _log.warn(
           'Provider sign-in failed',

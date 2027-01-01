@@ -597,13 +597,15 @@ final class AuthRateLimitedException extends AuthException {
 
 /// A sign-in through a sign-in provider was refused (#583).
 ///
-/// [reason] is what the screen words; it comes from the wire [code] through
-/// [ProviderSignInFailureReason.forCode], never from any text the provider or
-/// server sent.
+/// [reason] comes from the wire [code] through
+/// [ProviderSignInFailureReason.forCode], and the screen has words for each.
+/// [ProviderSignInFailureReason.generic] says only that something went wrong,
+/// so there the screen shows [serverMessage] when there is one (#1358).
 final class AuthProviderSignInException extends AuthException {
   const AuthProviderSignInException(
     this.reason, {
     this.code,
+    this.serverMessage,
     super.message = 'The provider sign-in was refused.',
     super.cause,
   });
@@ -612,6 +614,10 @@ final class AuthProviderSignInException extends AuthException {
 
   /// The wire code, for logs only.
   final String? code;
+
+  /// What the server said, in its fallback language, or null when it sent
+  /// nothing to show. Never logged, and never put in [message], which is.
+  final String? serverMessage;
 }
 
 /// A link or unlink refused by the server or by the provider (#582).

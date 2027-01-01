@@ -14,6 +14,7 @@ import 'package:dio_network/dio_network.dart'
         SessionReadSuperseded,
         assertAuthSuccess,
         authRejectionCode,
+        authRejectionMessage,
         decodeAuthBody,
         decodeJsonBody,
         isAuthSuccessStatus,
@@ -29,6 +30,7 @@ import 'package:dio_network/dio_network.dart'
         readSignInMethods,
         requireEmailPasswordStrategy,
         sendSignInMethodsRequest,
+        serverRefusalMessage,
         signInMethodsRefusal,
         unlinkSignInMethodPath;
 import 'package:http_status/http_status.dart';
@@ -1334,7 +1336,8 @@ class WebAuthRepositoryImpl implements AuthRepository, Disposable {
   /// every other rejection envelope, is worded by
   /// [ProviderSignInFailureReason.forCode]: a provider that is down answers a
   /// 404 `PROVIDER_NOT_FOUND` here (#583). A code outside that table, and a
-  /// refusal with no readable code, is the generic failure. The credential
+  /// refusal with no readable code, is the generic failure; the first carries
+  /// the server's message for the screen to show (#1358). The credential
   /// grants' vocabulary is never read.
   AuthProviderSignInException _providerStartRefused(int? status, Object? body) {
     final code = authRejectionCode(body);
@@ -1347,6 +1350,7 @@ class WebAuthRepositoryImpl implements AuthRepository, Disposable {
           ? ProviderSignInFailureReason.generic
           : ProviderSignInFailureReason.forCode(code),
       code: code,
+      serverMessage: authRejectionMessage(status, body),
       message: 'The server refused to start the provider sign-in.',
     );
   }
@@ -1378,7 +1382,8 @@ class WebAuthRepositoryImpl implements AuthRepository, Disposable {
     final code = startupReturn.errorCode;
     if (code == null) return null;
 
-    // Mapped by the code alone. `error_description` never reaches here.
+    // Mapped by the code alone. The server's description is for the screen,
+    // for a code the app doesn't know (#1358); it is never logged.
     _log.warn(
       'The provider sign-in came back with an error',
       context: {'code': code},
@@ -1386,6 +1391,10 @@ class WebAuthRepositoryImpl implements AuthRepository, Disposable {
     return AuthProviderSignInException(
       ProviderSignInFailureReason.forCode(code),
       code: code,
+      serverMessage: serverRefusalMessage(
+        code: code,
+        text: startupReturn.errorDescription,
+      ),
     );
   }
 

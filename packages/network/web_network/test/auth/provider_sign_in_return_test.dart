@@ -28,6 +28,43 @@ void main() {
       expect(r.cleanedAddress.toString(), 'https://bge.example.com/?keep=1');
     });
 
+    // Whoever shows it decides whether it can be shown (#1358).
+    test('a failed return carries the description as it came, and takes it '
+        'out of the address', () {
+      for (final (query, description) in [
+        ('error_description=+Tell+the%20admin.+', ' Tell the admin. '),
+        ('error_description=', ''),
+        ('error_description=first&error_description=second', 'first'),
+      ]) {
+        final r = readProviderSignInReturn(
+          marker: _kId,
+          address: Uri.parse(
+            'https://bge.example.com/?$_kReturn&error=x&$query&keep=1',
+          ),
+        );
+        expect(
+          r.startupReturn!.errorDescription,
+          description,
+          reason: query,
+        );
+        expect(
+          r.cleanedAddress.toString(),
+          'https://bge.example.com/?keep=1',
+          reason: query,
+        );
+      }
+    });
+
+    test('a return with no description has none', () {
+      for (final query in ['error=x', 'keep=1']) {
+        final r = readProviderSignInReturn(
+          marker: _kId,
+          address: Uri.parse('https://bge.example.com/?$_kReturn&$query'),
+        );
+        expect(r.startupReturn!.errorDescription, isNull, reason: query);
+      }
+    });
+
     test('marker and no error: a success return, the id taken out', () {
       final r = readProviderSignInReturn(
         marker: _kId,
@@ -194,6 +231,7 @@ void main() {
         r.startupReturn!.errorCode,
         'account_already_linked_to_different_user',
       );
+      expect(r.startupReturn!.errorDescription, 'Taken');
       expect(r.cleanedAddress.toString(), '$page?keep=1');
     });
 
