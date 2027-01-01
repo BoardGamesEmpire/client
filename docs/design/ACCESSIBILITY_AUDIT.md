@@ -1011,6 +1011,35 @@ own.
   oldest version of each platform the app supports. A browser gets them from
   fonts.gstatic.com (#421): note what it draws where it can't reach that.
 
+### Share links from #525 and #1577
+
+The menus, the dialog and the banner are covered by tests: what each node
+says, where Tab and the arrow keys go, and where focus returns. These need a
+person:
+
+- **More actions on an event and on a game**, with TalkBack and VoiceOver:
+  the button is read as "More actions", collapsed or expanded. Opened, focus
+  is on *Share link*. After the share sheet closes, note where accessibility
+  focus ends: the tests show input focus back on the button, not what the
+  reader does after a system sheet.
+- **The share sheet** is the system's. Check that it opens over the menu's
+  button on an iPad, and that the link it offers is the `https` one.
+- **A game the user created that not everyone can see**: the dialog is read
+  by its title, "Not everyone can see this game", then its body. Cancel
+  returns to the More actions button.
+- **A server with no web client**: after the sheet, "This server has no web
+  page, so the link opens only in the app." is read once. On Android it
+  follows the sheet's own Copy button too, and a sheet that was closed
+  without sending anything.
+- **The web banner**, in a browser with a screen reader, on a page opened by
+  a shared link: "You can open this in the Board Games Empire app, if it's
+  installed." is read once as it appears, and not again as sign-in gives way
+  to the page. *Open in app* and *Dismiss* follow it, in that order, and
+  *Dismiss* is read once, not twice.
+- **Copy link in Safari**: the copy is made a frame after the press, which
+  Safari may refuse. Check that "Link copied." follows on an event, on a
+  public game, and on a private game through its dialog (#525).
+
 ### #322's selection and copy checks
 
 - **Pointer platforms** (macOS, Windows, Linux, native and in a browser): a
