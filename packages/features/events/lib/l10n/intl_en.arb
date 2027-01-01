@@ -3052,7 +3052,15 @@
   },
   "eventsDetailMoreActions": "More actions",
   "@eventsDetailMoreActions": {
-    "description": "Tooltip and accessible name of the three-dot button in the top bar of an event's screen. Opens a menu of what the user may do to the event, such as deleting it. Shown only to someone who may do one of those things. The top bar of the event's chat has the same button for the people who run the event, with Refresh and Muted people in its menu."
+    "description": "Tooltip and accessible name of the three-dot button in the top bar of an event's screen. Opens a menu that starts with sharing a link to the event, followed by what the user may do to the event, such as deleting it. Shown to everyone who can open the event, unless the event hasn't reached the server yet and the user may do nothing to it. The top bar of the event's chat has the same button for the people who run the event, with Refresh and Muted people in its menu."
+  },
+  "eventsDetailShareLink": "Share link",
+  "@eventsDetailShareLink": {
+    "description": "First item of the More actions menu on an event's screen, on a phone or tablet (#525). Opens the system's share sheet with a link to the event."
+  },
+  "eventsDetailCopyLink": "Copy link",
+  "@eventsDetailCopyLink": {
+    "description": "First item of the More actions menu on an event's screen, in a browser or on a desktop (#525). Puts a link to the event on the clipboard. Takes the place of eventsDetailShareLink there."
   },
   "eventsDetailDelete": "Delete event",
   "@eventsDetailDelete": {

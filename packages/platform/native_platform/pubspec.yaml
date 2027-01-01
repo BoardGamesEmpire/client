@@ -66,6 +66,9 @@ dependencies:
     path: ../../features/server_logs
   server_settings:
     path: ../../features/server_settings
+  # The system share sheet on iOS and Android, for an event's or a game's
+  # link (#525). Desktop and web copy the link and never call it.
+  share_plus: ^13.3.1
   storage_interface:
     path: ../../storage/storage_interface
   # The sync queue's sender and drain (#121). Both platforms compose both;

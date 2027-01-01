@@ -233,8 +233,16 @@ _Avoid_: Current server, selected server
 
 **Server link**:
 A `bge://server/…` link into one server's resources. It names that server, so opening
-it can mean looking the server up and switching to it first.
+it can mean looking the server up and switching to it first. The web client's "Open in
+app" makes one, for the event or game a shared link opened. Share makes one too for a
+server that has no web client, and says so.
 _Avoid_: Deep link, when the kind matters
+
+**Shared link**:
+The `https` address that Share produces, which opens the server's web client at one
+event or game. It carries no tab, date or title, and anyone who has it still needs to
+sign in and to be allowed to see the page.
+_Avoid_: Deep link, invite link
 
 **App link**:
 A link to a page of the app itself, such as `bge://settings`. It names no server, so it

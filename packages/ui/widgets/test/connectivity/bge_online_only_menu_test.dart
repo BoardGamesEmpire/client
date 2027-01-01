@@ -6,7 +6,10 @@ import 'package:ui_tokens/ui_tokens.dart';
 
 const _reason = "Available when you're online";
 
-Widget _host(ValueNotifier<bool> offline) => MaterialApp(
+Widget _host(
+  ValueNotifier<bool> offline, {
+  bool closesOnDrop = true,
+}) => MaterialApp(
   theme: BgeTheme.light(),
   home: ValueListenableBuilder<bool>(
     valueListenable: offline,
@@ -17,6 +20,7 @@ Widget _host(ValueNotifier<bool> offline) => MaterialApp(
       child: Scaffold(
         body: Center(
           child: BgeOnlineOnlyMenu(
+            closesOnDrop: closesOnDrop,
             builder: (context, menu) => MenuAnchor(
               controller: menu,
               menuChildren: [
@@ -54,6 +58,19 @@ void main() {
 
     expect(tester.takeException(), isNull);
     expect(find.text('Delete'), findsNothing);
+  });
+
+  testWidgets('a menu holding nothing that waits stays open', (tester) async {
+    final offline = ValueNotifier(false);
+    addTearDown(offline.dispose);
+    await tester.pumpWidget(_host(offline, closesOnDrop: false));
+    await tester.tap(find.byKey(const Key('anchor')));
+    await tester.pumpAndSettle();
+
+    offline.value = true;
+    await tester.pumpAndSettle();
+
+    expect(find.byType(MenuItemButton), findsOneWidget);
   });
 
   testWidgets('a focused item going disabled leaves focus a Tab can leave', (

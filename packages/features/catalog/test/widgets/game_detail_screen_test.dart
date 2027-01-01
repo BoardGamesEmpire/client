@@ -68,6 +68,7 @@ void main() {
     String? Function()? readUserId,
     Future<void> Function(String gameId)? onEdit,
     Stream<String>? edited,
+    BgeShareLink? shareLink,
     bool settle = true,
   }) async {
     await tester.pumpWidget(
@@ -81,6 +82,7 @@ void main() {
           userId: readUserId ?? () => userId,
           onEdit: onEdit,
           edited: edited,
+          shareLink: shareLink,
           openLink: (uri) async => opened.add(uri),
         ),
         theme: theme,
@@ -2251,6 +2253,518 @@ void main() {
     });
   });
 
+  group('Share (#1577)', () {
+    /// The ids Share was pressed for, and what each press was made on.
+    late List<String> shared;
+    late List<BuildContext> pressedOn;
+
+    setUp(() {
+      shared = [];
+      pressedOn = [];
+    });
+
+    BgeShareLink link({bool opensSheet = true}) => BgeShareLink(
+      opensSheet: opensSheet,
+      share: (context, id) async {
+        shared.add(id);
+        pressedOn.add(context);
+      },
+    );
+
+    final mine = catan.copyWith(createdById: 'u_me');
+    final theirs = catan.copyWith(createdById: 'u_other');
+
+    Finder menuButton() => find.byKey(GameDetailScreen.moreActionsKey);
+
+    Finder shareItem() => find.byKey(GameDetailScreen.shareKey);
+
+    Finder goOn() => find.byKey(GameDetailScreen.shareAnywayKey);
+
+    Finder warning() => find.text('Not everyone can see this game');
+
+    bool menuButtonFocused(WidgetTester tester) => Focus.of(
+      tester.element(
+        find.descendant(of: menuButton(), matching: find.byType(Icon)),
+      ),
+    ).hasPrimaryFocus;
+
+    void serve(Game game) =>
+        remote.onFetchGame = (_) async =>
+            (game: game, platformGames: const <PlatformGame>[]);
+
+    Future<void> openMenu(WidgetTester tester) async {
+      await tester.tap(menuButton());
+      await tester.pumpAndSettle();
+    }
+
+    /// Opens the menu and presses its one item.
+    Future<void> pressShare(WidgetTester tester) async {
+      await openMenu(tester);
+      await tester.tap(shareItem());
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('a loaded game shows Edit and then More actions', (
+      tester,
+    ) async {
+      final handle = tester.ensureSemantics();
+      try {
+        serve(catan);
+        await show(
+          tester,
+          access: FakeCallerAccessRepository(_mayUpdate(AccessExtent.all)),
+          onEdit: (_) async {},
+          shareLink: link(),
+        );
+
+        expect(find.byTooltip('More actions'), findsOneWidget);
+        expect(
+          tester.getRect(find.byKey(GameDetailScreen.editKey)).right,
+          lessThanOrEqualTo(tester.getRect(menuButton()).left),
+        );
+        expect(
+          tester.getSemantics(menuButton()),
+          // Named by its tooltip, as every icon button in an app bar is.
+          isSemantics(
+            tooltip: 'More actions',
+            isButton: true,
+            hasTapAction: true,
+            hasExpandedState: true,
+            isExpanded: false,
+          ),
+        );
+
+        await openMenu(tester);
+
+        expect(
+          tester.widgetList<MenuItemButton>(find.byType(MenuItemButton)),
+          hasLength(1),
+        );
+        expect(
+          tester.getSemantics(menuButton()),
+          isSemantics(hasExpandedState: true, isExpanded: true),
+        );
+        expect(
+          tester.getSemantics(shareItem()),
+          isSemantics(
+            label: 'Share link',
+            isEnabled: true,
+            hasTapAction: true,
+          ),
+        );
+      } finally {
+        handle.dispose();
+      }
+    });
+
+    testWidgets('someone who may not edit gets More actions alone', (
+      tester,
+    ) async {
+      serve(catan);
+      await show(tester, shareLink: link());
+
+      expect(find.byKey(GameDetailScreen.editKey), findsNothing);
+      expect(menuButton(), findsOneWidget);
+    });
+
+    testWidgets("a game from this device's copy shows More actions too", (
+      tester,
+    ) async {
+      remote.onFetchGame = (_) async => throw unreachable();
+      await show(
+        tester,
+        cache: FakeGamesCache([catan]),
+        access: FakeCallerAccessRepository(_mayUpdate(AccessExtent.all)),
+        onEdit: (_) async {},
+        shareLink: link(),
+      );
+
+      expect(find.byKey(GameDetailScreen.fromCacheBannerKey), findsOneWidget);
+      expect(find.byKey(GameDetailScreen.editKey), findsNothing);
+      await pressShare(tester);
+
+      expect(shared, ['g_catan']);
+    });
+
+    testWidgets('a page with no game on it shows no menu', (tester) async {
+      final pending = Completer<GameWithPlatformGames>();
+      addTearDown(
+        () => pending.complete((
+          game: catan,
+          platformGames: const <PlatformGame>[],
+        )),
+      );
+      remote.onFetchGame = (_) => pending.future;
+      await show(tester, shareLink: link(), settle: false);
+      await tester.pump();
+      expect(find.byKey(GameDetailScreen.loadingKey), findsOneWidget);
+      expect(menuButton(), findsNothing);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      remote.onFetchGame = (_) async => throw unreachable();
+      await show(tester, cache: FakeGamesCache(), shareLink: link());
+      expect(find.byKey(GameDetailScreen.errorKey), findsOneWidget);
+      expect(menuButton(), findsNothing);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      remote.onFetchGame = (_) async =>
+          throw const GameNotFoundException('404');
+      await show(tester, shareLink: link());
+      expect(find.byKey(GameDetailScreen.unavailableKey), findsOneWidget);
+      expect(menuButton(), findsNothing);
+    });
+
+    testWidgets('without a link to share there is no menu', (tester) async {
+      serve(catan);
+      await show(tester);
+
+      expect(menuButton(), findsNothing);
+    });
+
+    testWidgets('the item reads Copy link where the link is copied', (
+      tester,
+    ) async {
+      serve(catan);
+      await show(tester, shareLink: link(opensSheet: false));
+      await openMenu(tester);
+
+      expect(
+        find.descendant(of: shareItem(), matching: find.text('Copy link')),
+        findsOneWidget,
+      );
+      expect(find.text('Share link'), findsNothing);
+    });
+
+    testWidgets("a public game shares at once, on the menu's button", (
+      tester,
+    ) async {
+      serve(mine);
+      await show(tester, userId: 'u_me', shareLink: link());
+      final button = tester.getRect(menuButton());
+
+      await pressShare(tester);
+
+      expect(warning(), findsNothing);
+      expect(shared, ['g_catan']);
+      // The button is still there for a share sheet to point at; the item
+      // went as the menu closed.
+      final pressed = pressedOn.single;
+      expect(pressed.mounted, isTrue);
+      final box = pressed.findRenderObject()! as RenderBox;
+      expect(box.localToGlobal(Offset.zero) & box.size, button);
+      expect(shareItem(), findsNothing);
+    });
+
+    for (final reach in [
+      Reach.private,
+      Reach.friends,
+      Reach.friendsOfFriends,
+      Reach.extendedNetwork,
+      Reach.unknown,
+    ]) {
+      testWidgets('a game the user created asks first when its reach is '
+          '${reach.name}', (tester) async {
+        serve(mine.copyWith(reach: reach));
+        await show(tester, userId: 'u_me', shareLink: link());
+
+        await pressShare(tester);
+
+        expect(shared, isEmpty);
+        expect(warning(), findsOneWidget);
+        expect(
+          find.text("People who can't see it can't open the link."),
+          findsOneWidget,
+        );
+        expect(
+          [
+            for (final action in tester.widgetList<TextButton>(
+              find.descendant(
+                of: find.byType(AlertDialog),
+                matching: find.byType(TextButton),
+              ),
+            ))
+              (action.child! as Text).data,
+          ],
+          ['Cancel', 'Share link'],
+        );
+
+        await tester.tap(goOn());
+        await tester.pumpAndSettle();
+
+        expect(warning(), findsNothing);
+        expect(shared, ['g_catan']);
+        expect(pressedOn.single.mounted, isTrue);
+      });
+    }
+
+    testWidgets("the warning's action reads Copy link where the link is "
+        'copied', (tester) async {
+      serve(mine.copyWith(reach: Reach.private));
+      await show(tester, userId: 'u_me', shareLink: link(opensSheet: false));
+
+      await pressShare(tester);
+
+      expect(
+        find.descendant(of: goOn(), matching: find.text('Copy link')),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('Cancel shares nothing, and focus returns to the menu '
+        'button', (tester) async {
+      serve(mine.copyWith(reach: Reach.private));
+      await show(tester, userId: 'u_me', shareLink: link());
+      await pressShare(tester);
+
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+
+      expect(warning(), findsNothing);
+      expect(shared, isEmpty);
+      expect(menuButtonFocused(tester), isTrue);
+    });
+
+    testWidgets('Escape shares nothing, and focus returns to the menu '
+        'button', (tester) async {
+      serve(mine.copyWith(reach: Reach.private));
+      await show(tester, userId: 'u_me', shareLink: link());
+      await pressShare(tester);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+
+      expect(warning(), findsNothing);
+      expect(shared, isEmpty);
+      expect(menuButtonFocused(tester), isTrue);
+    });
+
+    testWidgets('a game someone else created shares at once, whatever its '
+        'reach', (tester) async {
+      serve(theirs.copyWith(reach: Reach.private));
+      await show(tester, userId: 'u_me', shareLink: link());
+
+      await pressShare(tester);
+
+      expect(warning(), findsNothing);
+      expect(shared, ['g_catan']);
+    });
+
+    testWidgets('a game nobody is named as creating shares at once', (
+      tester,
+    ) async {
+      serve(catan.copyWith(reach: Reach.private));
+      await show(tester, userId: 'u_me', shareLink: link());
+
+      await pressShare(tester);
+
+      expect(warning(), findsNothing);
+      expect(shared, ['g_catan']);
+    });
+
+    testWidgets("while the user's id isn't known, the game shares at once", (
+      tester,
+    ) async {
+      serve(mine.copyWith(reach: Reach.private));
+      await show(tester, shareLink: link());
+
+      await pressShare(tester);
+
+      expect(warning(), findsNothing);
+      expect(shared, ['g_catan']);
+    });
+
+    testWidgets("the user's id is asked at the press", (tester) async {
+      // Named only after the page was built, as a link to the page can
+      // build it while the session is still opening.
+      String? user;
+      serve(mine.copyWith(reach: Reach.private));
+      await show(tester, readUserId: () => user, shareLink: link());
+      user = 'u_me';
+
+      await pressShare(tester);
+
+      expect(warning(), findsOneWidget);
+      expect(shared, isEmpty);
+    });
+
+    testWidgets('leaving the page while the warning is open shares nothing', (
+      tester,
+    ) async {
+      serve(mine.copyWith(reach: Reach.private));
+      final showing = ValueNotifier<bool>(true);
+      addTearDown(showing.dispose);
+      await tester.pumpWidget(
+        catalogApp(
+          ValueListenableBuilder<bool>(
+            valueListenable: showing,
+            builder: (context, show, _) => show
+                ? GameDetailScreen(
+                    gameId: 'g_catan',
+                    remote: remote,
+                    userId: () => 'u_me',
+                    shareLink: link(),
+                  )
+                : const SizedBox.shrink(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await pressShare(tester);
+      expect(warning(), findsOneWidget);
+
+      // The router takes the page, as the browser's Back does. The dialog
+      // is on the root navigator, above it.
+      showing.value = false;
+      await tester.pumpAndSettle();
+      await tester.tap(goOn());
+      await tester.pumpAndSettle();
+
+      expect(warning(), findsNothing);
+      expect(shared, isEmpty);
+    });
+
+    testWidgets('a tap outside the warning shares nothing', (tester) async {
+      serve(mine.copyWith(reach: Reach.private));
+      await show(tester, userId: 'u_me', shareLink: link());
+      await pressShare(tester);
+      expect(warning(), findsOneWidget);
+
+      await tester.tapAt(const Offset(4, 4));
+      await tester.pumpAndSettle();
+
+      expect(warning(), findsNothing);
+      expect(shared, isEmpty);
+    });
+
+    testWidgets('opened by keyboard, focus lands on the item, the press '
+        'returns it to the button, and Escape does too', (tester) async {
+      serve(catan);
+      await show(tester, shareLink: link());
+      Focus.of(
+        tester.element(
+          find.descendant(of: menuButton(), matching: find.byType(Icon)),
+        ),
+      ).requestFocus();
+      await tester.pump();
+      expect(menuButtonFocused(tester), isTrue);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+
+      expect(shareItem(), findsOneWidget);
+      expect(
+        Focus.of(
+          tester.element(
+            find.descendant(of: shareItem(), matching: find.byType(Text)),
+          ),
+        ).hasPrimaryFocus,
+        isTrue,
+      );
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+
+      expect(shareItem(), findsNothing);
+      expect(menuButtonFocused(tester), isTrue);
+      expect(shared, isEmpty);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+
+      expect(shared, ['g_catan']);
+      expect(shareItem(), findsNothing);
+      expect(menuButtonFocused(tester), isTrue);
+    });
+
+    testWidgets('at 320 dp and 2.0 text, pushed, Back, Edit and More actions '
+        'fit, and so do the menu and the warning', (tester) async {
+      const view = Size(320, 640);
+      useViewSize(tester, view);
+      serve(mine.copyWith(reach: Reach.private));
+      await tester.pumpWidget(
+        MediaQuery(
+          data: const MediaQueryData(
+            size: view,
+            textScaler: TextScaler.linear(2),
+          ),
+          child: catalogApp(
+            Builder(
+              builder: (context) => TextButton(
+                onPressed: () => Navigator.of(context).push<void>(
+                  MaterialPageRoute(
+                    builder: (_) => GameDetailScreen(
+                      gameId: 'g_catan',
+                      remote: remote,
+                      access: FakeCallerAccessRepository(
+                        _mayUpdate(AccessExtent.all),
+                      ),
+                      userId: () => 'u_me',
+                      onEdit: (_) async {},
+                      shareLink: link(opensSheet: false),
+                    ),
+                  ),
+                ),
+                child: const Text('open'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(BackButton), findsOneWidget);
+      expect(find.byKey(GameDetailScreen.editKey), findsOneWidget);
+      expect(tester.getRect(menuButton()).right, lessThanOrEqualTo(view.width));
+      // The app bar's title is still drawn whole on one line.
+      final title = find.descendant(
+        of: find.byType(AppBar),
+        matching: find.text('Catan'),
+      );
+      final paragraph = tester.renderObject<RenderParagraph>(title);
+      expect(paragraph.didExceedMaxLines, isFalse);
+      final whole = TextPainter(
+        text: TextSpan(text: 'Catan', style: paragraph.text.style),
+        textDirection: TextDirection.ltr,
+        textScaler: paragraph.textScaler,
+      )..layout();
+      addTearDown(whole.dispose);
+      expect(paragraph.size.width, greaterThanOrEqualTo(whole.width));
+      expect(tester.takeException(), isNull);
+
+      await openMenu(tester);
+
+      const window = Rect.fromLTWH(0, 0, 320, 640);
+      final label = find.descendant(
+        of: shareItem(),
+        matching: find.text('Copy link'),
+      );
+      final labelRect = tester.getRect(label);
+      expect(window.intersect(labelRect), labelRect);
+      final item = tester.getRect(shareItem());
+      expect(item.intersect(labelRect), labelRect);
+      expect(item.height, greaterThanOrEqualTo(48));
+      expect(tester.takeException(), isNull);
+
+      await tester.tap(shareItem());
+      await tester.pumpAndSettle();
+
+      expect(warning(), findsOneWidget);
+      for (final text in [
+        warning(),
+        find.text("People who can't see it can't open the link."),
+        find.text('Cancel'),
+        find.descendant(of: goOn(), matching: find.text('Copy link')),
+      ]) {
+        final rect = tester.getRect(text);
+        expect(window.intersect(rect), rect, reason: '$text');
+      }
+      expect(tester.takeException(), isNull);
+    });
+  });
+
   group('accessibility audit', () {
     final steam = PlatformGame(
       id: 'pg_2',
@@ -2457,6 +2971,51 @@ void main() {
         await show(tester, theme: theme, cache: FakeGamesCache([catan]));
         expect(find.byKey(GameDetailScreen.fromCacheBannerKey), findsOneWidget);
         expect(find.text('Trade, build, settle'), findsOneWidget);
+      },
+    );
+
+    // A game the user created that not everyone can see, with Edit beside
+    // More actions (#1577).
+    Future<void> showOwnPrivate(WidgetTester tester, ThemeData theme) async {
+      remote.onFetchGame = (_) async => (
+        game: catan.copyWith(createdById: 'u_me', reach: Reach.private),
+        platformGames: [tabletop, steam],
+      );
+      await show(
+        tester,
+        theme: theme,
+        userId: 'u_me',
+        access: FakeCallerAccessRepository(_mayUpdate(AccessExtent.all)),
+        onEdit: (_) async {},
+        shareLink: BgeShareLink(
+          opensSheet: false,
+          share: (context, id) async {},
+        ),
+      );
+      expect(find.byKey(GameDetailScreen.moreActionsKey), findsOneWidget);
+    }
+
+    auditScreen('ready, with More actions (#1577)', pump: showOwnPrivate);
+
+    auditScreen(
+      'ready, More actions open (#1577)',
+      pump: showOwnPrivate,
+      arrange: (tester) async {
+        await tester.tap(find.byKey(GameDetailScreen.moreActionsKey));
+        await tester.pumpAndSettle();
+        expect(find.byKey(GameDetailScreen.shareKey), findsOneWidget);
+      },
+    );
+
+    auditScreen(
+      'ready, the share warning open (#1577)',
+      pump: showOwnPrivate,
+      arrange: (tester) async {
+        await tester.tap(find.byKey(GameDetailScreen.moreActionsKey));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(GameDetailScreen.shareKey));
+        await tester.pumpAndSettle();
+        expect(find.byKey(GameDetailScreen.shareAnywayKey), findsOneWidget);
       },
     );
   });

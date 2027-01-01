@@ -11,12 +11,22 @@ import 'package:ui/src/connectivity/bge_connectivity_scope.dart';
 /// panel, so focus falls to the route and the next Tab reaches the page.
 ///
 /// A menu opened while already offline is left open, so its items can be
-/// read; Escape closes it.
+/// read; Escape closes it. So is one with no item that waits, for a caller
+/// whose menu doesn't always hold one ([closesOnDrop]).
 class BgeOnlineOnlyMenu extends StatefulWidget {
-  const BgeOnlineOnlyMenu({required this.builder, this.controller, super.key});
+  const BgeOnlineOnlyMenu({
+    required this.builder,
+    this.controller,
+    this.closesOnDrop = true,
+    super.key,
+  });
 
   /// The menu's controller, for a caller that keeps its own.
   final MenuController? controller;
+
+  /// Whether the menu closes when the connection drops. False while it holds
+  /// no item that waits for one: nothing in it goes disabled.
+  final bool closesOnDrop;
 
   /// Builds the [MenuAnchor], given the controller to pass it.
   final Widget Function(BuildContext context, MenuController controller)
@@ -39,7 +49,7 @@ class _BgeOnlineOnlyMenuState extends State<BgeOnlineOnlyMenu> {
     final dropped = offline && !_offline;
     _offline = offline;
     // Closing rebuilds the anchor, which cannot happen mid-build.
-    if (dropped && _controller.isOpen) {
+    if (dropped && widget.closesOnDrop && _controller.isOpen) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted && _controller.isOpen) _controller.close();
       });

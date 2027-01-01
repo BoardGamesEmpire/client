@@ -195,11 +195,19 @@
 /// Copy error with #526, for an event's venue and its link: 3 call sites in
 /// `lib/`, all outside this package. The feedback review's copy isn't one: it
 /// copies what is on screen and logs a failure.
+/// `BgeShareLink` came with #525 for two call sites at once, the event's
+/// and the game's More actions menus, which offer the link the shell shares.
+/// `BgeOpenInAppBanner` came with #525 for one call site, the shell's host
+/// for someone who opened a shared link in a browser, by that issue's
+/// decision: it is the look of a banner above the shell's navigator, which
+/// belongs beside `UnverifiedSessionBanner`, and shares its layout with
+/// `BgeInlineBanner` through a rule private to this package.
 library;
 
 export 'src/banners/bge_banner_actions.dart';
 export 'src/banners/bge_inline_banner.dart';
 export 'src/banners/bge_offline_strip.dart';
+export 'src/banners/bge_open_in_app_banner.dart';
 export 'src/banners/bge_refresh_banner.dart';
 export 'src/banners/bge_snack_bars.dart';
 export 'src/banners/unverified_session_banner.dart';
@@ -270,6 +278,7 @@ export 'src/routes/bge_outer_route.dart';
 export 'src/routes/close_when_settled.dart';
 export 'src/routes/read_again_when_uncovered.dart';
 export 'src/routes/session_messenger.dart';
+export 'src/share/bge_share_link.dart';
 export 'src/states/bge_empty_state.dart';
 export 'src/states/bge_error_state.dart';
 export 'src/states/bge_loading_state.dart';

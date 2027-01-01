@@ -150,6 +150,27 @@ void main() {
     expect(find.byType(NotYetAvailableScreen), findsOneWidget);
   });
 
+  // The game link opens the game's page over the games list (#1577), so the
+  // page has somewhere to go back to.
+  testWidgets('a cold load at a game link opens the game after sign-in', (
+    tester,
+  ) async {
+    final page = await loadAt(tester, '/server/s1/game/g1');
+    expect(page.cubit.state, isA<AppBootstrapNeedsAuth>());
+
+    await signIn(tester, page.repo);
+
+    final router = routerOf(tester);
+    expect(router.state.uri.toString(), AppRoutes.gameDetailOf('g1'));
+    expect(page.holder.peek, isNull);
+    expect(router.canPop(), isTrue);
+
+    router.pop();
+    await tester.pumpAndSettle();
+
+    expect(router.state.uri.toString(), AppRoutes.games);
+  });
+
   testWidgets('back from a resumed screen leaves the app', (tester) async {
     final page = await loadAt(tester, coldLoad);
     await signIn(tester, page.repo);

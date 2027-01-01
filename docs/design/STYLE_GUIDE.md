@@ -325,6 +325,8 @@ Use these. They exist because the hand-rolled versions drifted.
 | `SessionMessenger` | a `_say` guard copied into each screen that saves and then leaves, beside a second copy in `closeWhenSettled` (#464) | Every bar such a screen says, its listener's and its late one, goes through `replaceSnackBar` on the messenger it captured while mounted, and only while the session it was opened in is live (#694) and that messenger is mounted |
 | `BgeErrorState` | the bootstrap failure screen and the session-unreachable view, which had drifted apart | Title and body announced as one live region; retry autofocused, save with `autofocus: false`, for a failure of one section of a surface (#1047); the icon says nothing; content, not a page — the caller supplies the `BgePage` |
 | `BgeCopyAction` | the API key's Copy and a notification's Copy error, which each counted their copies and worded a failure the same way (#526) | Copies a text exactly as it is and says how it went in a SnackBar, only for the newest press; a copy the platform refuses says so rather than raising the crash prompt, and nothing is logged, since the text may be a secret. It draws nothing: `builder` makes the button, which stays enabled, so it keeps focus through its press |
+| `BgeShareLink` | nothing: no screen could share a link to itself, and a menu that built one would have had to know the route table and the server (#525, #1577) | What a screen is handed to offer Share in its More actions menu: a callback that takes the id, and whether it opens the system's share sheet. The item reads *Share link* when it does and *Copy link* when the link is copied, comes first in the menu, is a plain `Text`, and stays enabled offline and while the screen is busy, since it sends nothing. The screen passes the menu button's context, never the item's, which goes as the menu closes. The shell builds the link and says how it went in a SnackBar. Null offers no Share |
+| `BgeOpenInAppBanner` | nothing: someone who opened a shared link in a browser had no way from the page to the installed app (#525) | One banner above the shell's navigator, over sign-in and over the page alike, hosted by the shell, which takes the top inset off the content while it shows. The icon and message are one live region, read once as it appears; *Open in app* and *Dismiss* are buttons of their own, in that order, each with its focus ring in the banner's foreground. *Open in app* sits beside the message while the message keeps its width and under it otherwise, by the layout `BgeInlineBanner` uses, so it keeps focus as the window changes. It says "if it's installed", because a page can't tell, and a press leaves it up |
 | `BgeInertButton` | a busy control's own semantics node, focus node and press guard, copied per control with the copies drifting (#607) | Enabled while inert, so it keeps focus; a press does nothing; one semantics node, the same inert or not, that reads as not enabled and offers no tap while inert; a held Enter or Space presses once; a null `onPressed` disables it in place, taking no focus, so a control that is inert after its own press and disabled after another's keeps one node; `selected` keeps a choice's selected state through all three (#508); it owns the held look, `BgeInertButton.heldStyle`, so a hand-built held style (`NoSplash.splashFactory` outside `ui/`) is a rule breach (#695); it takes a caller's `focusNode` and a `hint`, the same in every state; it is never a live region, which every platform reads as it appears: a caller that says its busy label puts a `LiveErrorRegion` beside it while busy, as `BgeErrorState`'s Try again does (#854) |
 | `BgeExtendedFab` | `FloatingActionButton.extended` on six screens, whose only focus cue was a 1.17:1 overlay on its fill (#760) | A `focusOutlineWidth` ring inside the button's edge, on keyboard focus only: the page under a floating button can be any colour, so the fill is the one thing a ring can stand against. The ring is `primary` where that stands 3:1 on the fill, `primaryContainer`, and otherwise the fill's foreground, `onPrimaryContainer`; dark takes the foreground. Its label is a `BgeFabLabel`. It is the only extended FAB outside `packages/ui`: the enforcement test fails a raw one |
 | `BgeFabLabel` | an extended FAB's plain `Text` label, which at 200% text on a narrow window made the button wider than the window and pushed its start edge off screen (#50) | Held to what the window leaves it after the button's margins, padding and icon, and scaled down to fit on one line, never cut; a label with room keeps its size. `BgeExtendedFab` builds it from the string it is given, so a screen passes the words, not this widget |
@@ -820,7 +822,16 @@ The pieces, and the rules the build proved:
 - **A menu that is open when the connection drops closes.** With every item
   disabled, Tab cannot leave the menu's panel (Escape can; measured). Own the
   menu's controller with `BgeOnlineOnlyMenu`, which closes it on the drop. One
-  opened while already offline stays open, so its items can be read.
+  opened while already offline stays open, so its items can be read. A menu
+  that doesn't always hold an item that waits passes `closesOnDrop: false`
+  while it holds none.
+- **An item that sends nothing is not gated.** Share link, in an event's More
+  actions menu, is a plain `Text` beside items that wait for a connection,
+  and stays enabled offline (#525). A menu with no item that waits takes a
+  plain `MenuAnchor`: the game page's More actions holds Share alone
+  (#1577). Either way the menu's button is the menu's `childFocusNode` and
+  its first enabled item has `autofocus`, or the arrow keys skip the open
+  menu and a closed one doesn't hand focus back to its button.
 - **Popup menu items follow the scope while open.** A `PopupMenuItem` fixes
   `enabled` when the menu opens, so use `BgeOnlineOnlyPopupMenuItem`, which
   builds from the live scope. `onSelected` still guards a press that lands as
@@ -1014,6 +1025,14 @@ both rows: success pops the screen, so its confirmation must outlive the route
 and is a SnackBar owned by the `ScaffoldMessenger` above it; failure stays put,
 so it is a banner on the screen. Splitting them by "is it a form outcome?"
 would have put an inline banner on a screen that is about to be destroyed.
+
+**A copy or a share answers in a SnackBar, though its screen stays.**
+`BgeCopyAction` says *Copied*, and Share link or Copy link in a More actions
+menu says how it went (#525, #1577), both through `replaceSnackBar`. The
+press changed nothing on the screen, so no place on it is the answer's, and
+the menu that held Share has closed by the time the answer is known. A
+share sheet that opened says nothing more, unless the link it sent opens
+only in the app, or on no other device.
 
 **A banner has to be retired; a SnackBar retires itself.** This is the half
 that is easy to miss on the way from one surface to the other. A SnackBar

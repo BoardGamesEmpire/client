@@ -996,6 +996,59 @@ void main() {
     expect(find.byKey(GameBrowseScreen.rowKey('g_catan')), findsOneWidget);
   });
 
+  testWidgets("Copy link on a game's page copies its web link, which opens "
+      'the game again (#1577)', (tester) async {
+    final copied = <String>[];
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(SystemChannels.platform, (call) async {
+          if (call.method == 'Clipboard.setData') {
+            copied.add((call.arguments as Map)['text'] as String);
+          }
+          return null;
+        });
+    addTearDown(
+      () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(SystemChannels.platform, null),
+    );
+    await pumpHome(tester);
+    await openGames(tester);
+    await tester.tap(find.byKey(GameBrowseScreen.rowKey('g_catan')));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(GameDetailScreen.moreActionsKey));
+    await tester.pumpAndSettle();
+    // No share sheet on this device, so the link is copied.
+    expect(
+      find.descendant(
+        of: find.byKey(GameDetailScreen.shareKey),
+        matching: find.text('Copy link'),
+      ),
+      findsOneWidget,
+    );
+    await tester.tap(find.byKey(GameDetailScreen.shareKey));
+    await tester.pumpAndSettle();
+
+    expect(copied, ['$testServerUrl/server/server-uuid-1/game/g_catan']);
+    expect(find.text('Link copied.'), findsOneWidget);
+
+    // The link's own path opens the game, from anywhere in the app.
+    final router =
+        tester.widget<MaterialApp>(find.byType(MaterialApp)).routerConfig!
+              as GoRouter
+          ..go(AppRoutes.home);
+    await tester.pumpAndSettle();
+    expect(find.byType(GameDetailScreen), findsNothing);
+
+    router.go(Uri.parse(copied.single).path);
+    await tester.pumpAndSettle();
+
+    expect(router.state.uri.toString(), AppRoutes.gameDetailOf('g_catan'));
+    expect(
+      tester.widget<GameDetailScreen>(find.byType(GameDetailScreen)).gameId,
+      'g_catan',
+    );
+  });
+
   testWidgets('a detail page that answers 403 after its session ended leaves '
       'the list alone (#734)', (tester) async {
     final lease = FakeSessionLease();

@@ -46,6 +46,9 @@ import 'package:app_shell/src/settings/entries/sign_in_methods_settings_entry.da
 import 'package:app_shell/src/settings/locale_cubit.dart';
 import 'package:app_shell/src/settings/settings_sections_builder.dart';
 import 'package:app_shell/src/settings/theme_mode_cubit.dart';
+import 'package:app_shell/src/share/link_sharer.dart';
+import 'package:app_shell/src/share/shared_link_banner_host.dart';
+import 'package:app_shell/src/share/shared_page.dart';
 import 'package:app_shell/src/widgets/auth_route_host.dart';
 import 'package:app_shell/src/widgets/crash_report_prompt.dart';
 import 'package:app_shell/src/widgets/database_recovery_notice.dart';
@@ -69,8 +72,9 @@ import 'package:di/di.dart'
 import 'package:events/events.dart';
 import 'package:events/l10n/events_localizations.dart';
 import 'package:feedback/feedback.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/scheduler.dart' show SchedulerBinding;
+import 'package:flutter/scheduler.dart' show SchedulerBinding, SchedulerPhase;
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:friends/friends.dart';
 import 'package:game_catalog/game_catalog.dart';
@@ -116,10 +120,12 @@ import 'package:ui/ui.dart'
         BgeConnectivityScope,
         BgeImageLoader,
         BgeImageSource,
+        BgeShareLink,
         BgeSnackBars,
         UnverifiedSessionBanner,
         nodeTakesFocus;
 import 'package:ui_tokens/ui_tokens.dart';
+import 'package:url_launcher/url_launcher.dart';
 import 'package:user_search/l10n/user_search_localizations.dart';
 
 /// The feature single delegates (#36 / #37 / #107): app_shell owns the feature
@@ -278,6 +284,7 @@ class BgeApp extends StatefulWidget {
     this.locale,
     this.additionalLocalizationsDelegates = const [],
     this.browserOwnsBack = false,
+    this.openAppLink,
     super.key,
   });
 
@@ -359,6 +366,27 @@ class BgeApp extends StatefulWidget {
   /// flow stays, such as the feedback review's cancel, which is an action
   /// rather than navigation. False by default, as on native.
   final bool browserOwnsBack;
+
+  /// Opens one of the app's own `bge://` links (#525), for the banner that
+  /// offers the installed app to someone who opened a shared link in a
+  /// browser. Null hands the link to the browser in the page's own tab
+  /// ([openAppLinkInPlace]); tests pass their own. A failure is the
+  /// caller's to log: nothing is shown either way, since nothing says
+  /// whether the app opened.
+  final Future<void> Function(Uri link)? openAppLink;
+
+  /// The default [openAppLink]: hands [link] to the browser in the tab the
+  /// page is in, so no blank tab is left open behind the app.
+  ///
+  /// Without the app, Chrome on Android leaves the page as it is. A page
+  /// shown inside another app, such as a chat, is replaced by an error when
+  /// that app doesn't hand links on. Measured on Android 17: an `intent://`
+  /// link and a new tab lose the page there too. A hidden iframe keeps it,
+  /// but the server's content security policy has no `frame-src` for
+  /// `bge:`, and under that policy the iframe didn't open the app in Chrome.
+  static Future<void> openAppLinkInPlace(Uri link) async {
+    await launchUrl(link, webOnlyWindowName: '_self');
+  }
 
   @override
   State<BgeApp> createState() => _BgeAppState();
@@ -660,7 +688,11 @@ class _BgeAppState extends State<BgeApp> {
       // #83: a web cold load's location waits here for the consumer below.
       pendingDeepLinkHolder: widget.pendingDeepLinkHolder,
       movedId: _movedId,
+      // #525: a shared link the browser was loaded at offers the app. Set
+      // before anything listens, during the router's first redirect.
+      onColdLoad: (location) => _arrivedBy.value = sharedPageOf(location),
     );
+    _router.routerDelegate.addListener(_followArrival);
     // #82: the lookup and the orchestrator exist only once bootstrap has
     // succeeded, so they are read when a drain runs, not captured now.
     final holder = widget.pendingDeepLinkHolder;
@@ -851,6 +883,9 @@ class _BgeAppState extends State<BgeApp> {
     connectivity: _rootConnectivity(),
     unsentChanges: _unsentChanges,
     homeSession: _homeSession,
+    arrivedBy: _arrivedBy,
+    onOpenAppLink: _openAppLink,
+    onArrivalDismissed: () => _arrivedBy.value = null,
     child: child,
   );
 
@@ -922,6 +957,125 @@ class _BgeAppState extends State<BgeApp> {
   /// parent-scope lookup (#38) — these are device-global concerns
   /// registered once at the root.
   T? _rootService<T extends Object>() => widget.rootContainer?.tryGet<T>();
+
+  /// Shares or copies a link to one of a server's pages (#525). Both of its
+  /// services are optional, and only a native composition registers them:
+  /// without the probe the web link goes out unchecked, as it does from the
+  /// web client, which is the page the link opens. Without the sheet the
+  /// link is copied.
+  ///
+  /// One for the app, because it remembers which servers it found a web
+  /// page on.
+  late final LinkSharer _linkSharer = LinkSharer(
+    probe: _rootService<WebPageProbe>(),
+    sheet: _rootService<LinkShareSheet>(),
+  );
+
+  /// What a page shares its own link with (#525): [pageOf] names the page
+  /// from the id the screen gives, so a feature package learns nothing of
+  /// the routes or the server. Null without an active server, where there is
+  /// nothing to link to.
+  ///
+  /// The link is to the server the page was built for. A press on a page
+  /// that is on its way out after a server switch shares that server's
+  /// link, which is the one its id belongs to.
+  BgeShareLink? _shareLink(SharedPage Function(String id) pageOf) {
+    final identity = widget.bootstrapCubit.activeServerScope?.active?.identity;
+    if (identity == null) return null;
+    return BgeShareLink(
+      opensSheet: _linkSharer.opensSheet,
+      share: (context, id) => _linkSharer.share(context, identity, pageOf(id)),
+    );
+  }
+
+  /// The event or game the browser was loaded at by a shared link (#525),
+  /// while the banner that offers the app is wanted for it. Null on native,
+  /// which starts at the splash.
+  ///
+  /// Set once, from the router's first location. It goes back to null when
+  /// the visitor dismisses the banner, or leaves the page: see
+  /// [_followArrival].
+  final ValueNotifier<SharedPage?> _arrivedBy = ValueNotifier(null);
+
+  /// Whether the page [_arrivedBy] names has shown yet. Sign-in, home and
+  /// the privacy policy can all show first, and none of them is the visitor
+  /// leaving it.
+  bool _arrivalLanded = false;
+
+  /// Ends [_arrivedBy] once the visitor has left its page: the location has
+  /// been the page's at least once, and its path is now another. A tab or a
+  /// date on the event changes only the query, and keeps it. The browser's
+  /// Back to the page doesn't bring it back.
+  ///
+  /// Hears the router's delegate, which can notify while a frame is being
+  /// built. The notifier's listeners rebuild, so the change then waits for
+  /// the frame's end.
+  void _followArrival() {
+    final page = _arrivedBy.value;
+    if (page == null) return;
+    if (_router.routerDelegate.currentConfiguration.isEmpty) return;
+    final onPage = listEquals(
+      _router.state.uri.pathSegments,
+      Uri.parse(page.location).pathSegments,
+    );
+    if (onPage) {
+      _arrivalLanded = true;
+    } else if (_arrivalLanded) {
+      _endArrival();
+    }
+  }
+
+  void _endArrival() {
+    if (SchedulerBinding.instance.schedulerPhase ==
+        SchedulerPhase.persistentCallbacks) {
+      SchedulerBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _arrivedBy.value = null;
+      });
+    } else {
+      _arrivedBy.value = null;
+    }
+  }
+
+  /// Opens the app's own [link] for the banner (#525). A failure is logged
+  /// by its type alone, since the link says which page someone shared, and
+  /// never escapes: an uncaught error would raise the crash prompt.
+  void _openAppLink(Uri link) {
+    final open = widget.openAppLink ?? BgeApp.openAppLinkInPlace;
+    Future<void> run() async {
+      try {
+        await open(link);
+      } on Object catch (error) {
+        _shareLog.warn("Opening the app's link failed: ${error.runtimeType}");
+      }
+    }
+
+    unawaited(run());
+  }
+
+  static final BgeLogger _shareLog = BgeLogger('bge.shell.share');
+
+  /// Goes to the events list without the event's own query, where a pop of
+  /// the event has just left it there (#966).
+  ///
+  /// An event opened by a link has the list beneath it by that link's
+  /// location, and go_router's pop keeps the location's query, so the
+  /// event's tab and date end on the list's. An event pushed from another
+  /// page pops back to that page's own location, which this leaves alone.
+  ///
+  /// A plain `go`, neither neglected nor replacing: the router reports once
+  /// a frame, so the pop and this make one history entry, and the list with
+  /// the query is never reported. Replacing would give the list the event's
+  /// own entry, and the browser's Back would then skip the event.
+  void _leaveEventQueryBehind() {
+    if (_router.routerDelegate.currentConfiguration.isEmpty) return;
+    final state = _router.state;
+    final query = state.uri.queryParameters;
+    if (state.fullPath == AppRoutes.events &&
+        (query.containsKey(AppRoutes.eventTabParam) ||
+            query.containsKey(AppRoutes.eventDateParam))) {
+      _router.go(AppRoutes.events);
+    }
+  }
 
   /// Root-scoped [ConnectivityService] for the auth bloc's offline fast
   /// path and reconnect revalidation (#98). Null (no container, or a
@@ -3361,6 +3515,9 @@ class _BgeAppState extends State<BgeApp> {
   /// late, as the edit page's are: a link to the edit page builds this page
   /// beneath it in the same go, while the session scope may still be
   /// installing ([_lateCallerAccess], [_sessionViewer]).
+  ///
+  /// More actions shares the game's link through [_shareLink] (#1577). The
+  /// same late user decides whether the screen asks first.
   Widget? _buildGameDetailRoute(BuildContext context, String gameId) {
     final container = _catalogContainer();
     if (container == null) return null;
@@ -3375,6 +3532,7 @@ class _BgeAppState extends State<BgeApp> {
       userId: _sessionViewer(container),
       onEdit: (id) => context.push<void>(AppRoutes.gameEditOf(id)),
       edited: _gamesEdited.stream,
+      shareLink: _shareLink(SharedGame.new),
     );
   }
 
@@ -3720,6 +3878,15 @@ class _BgeAppState extends State<BgeApp> {
   /// [date], and each tab it settles on replaces the location, with the date
   /// beside it (#856, #1042): see [_replaceEventLocation], which replaces it
   /// only while the router's top location is still this event's detail.
+  ///
+  /// Back is a pop, whichever way it is asked for: the app bar's button, the
+  /// system's gesture, or the screen's own after a delete or from its
+  /// not-found page. Each is followed by [_leaveEventQueryBehind] (#966),
+  /// from the route's pop, which the router has taken the event off its
+  /// location for by then. A `go` elsewhere pops nothing, and leaves a
+  /// location of its own.
+  ///
+  /// More actions shares the event's link through [_shareLink] (#525).
   Widget? _buildEventDetailRoute(
     BuildContext context,
     String eventId,
@@ -3730,74 +3897,81 @@ class _BgeAppState extends State<BgeApp> {
     if (container == null) return null;
 
     final session = _sessionLease(container);
-    return EventDetailScreen(
-      eventId: eventId,
-      tab: tab,
-      date: date,
-      onLocationChanged: (ctx, chosen, chosenDate) =>
-          _replaceEventLocation(ctx, eventId, chosen, chosenDate),
-      // #642: the address follows the event to the server's id, with the tab
-      // and the date it names.
-      onIdMoved: MovedIdLocation.recheck,
-      repository: container.get<EventRepository>(),
-      session: session,
-      analytics: _analytics(container),
-      remote: _eventRemote(container),
-      confirmSession: _confirmSession(container),
-      households: _eventHouseholds(container),
-      householdRole: _eventHouseholdRole(container),
-      // #1256: a refusal can mean the viewer's household role changed on
-      // another device, which only the households' own read brings.
-      refreshHouseholds: _afterMembershipChange(container),
-      onBack: (ctx) => ctx.pop(),
-      // #540: an attendee's row opens their profile; a guest's opens none.
-      onOpenPerson: _openPerson,
-      onWhoAnswered: (ctx) =>
-          unawaited(ctx.push<void>(AppRoutes.eventAvailabilityOf(eventId))),
-      // #1128: where the server has a chat client. The screen offers it only
-      // for an event with a chat for the viewer.
-      onOpenChat: _eventChatRemote(container) == null
-          ? null
-          : (ctx) => unawaited(ctx.push<void>(AppRoutes.eventChatOf(eventId))),
-      onEdit: _eventRemote(container) == null
-          ? null
-          : (ctx) => ctx.push<void>(AppRoutes.eventEditOf(eventId)),
-      onEditDateRules: _eventRemote(container) == null
-          ? null
-          : (ctx, occurrenceId) => ctx.push<void>(
-              AppRoutes.eventDateRulesOf(eventId, occurrenceId),
-            ),
-      onOpenDate:
-          _eventRemote(container) == null ||
-              _eventCheckInClient(container) == null
-          ? null
-          : (ctx, occurrenceId) => unawaited(
-              ctx.push<void>(AppRoutes.eventDateOf(eventId, occurrenceId)),
-            ),
-      inviteRemote: _eventInviteClient(container),
-      partyInvites: _partyInviteClient(container),
-      viewerUserId: _sessionViewer(container),
-      onInvite: container.isRegistered<UserRemoteDataSource>()
-          ? (ctx, args) => ctx.push<EventInviteRequest>(
-              AppRoutes.eventInviteOf(eventId),
-              extra: args,
-            )
-          : null,
-      // #1229: resolved here, as the inbox's is, for when the accept answers
-      // after the session has ended.
-      onInviteAccepted: _afterAttending(container),
-      onInviteAnswered: () {
-        if (session.isLive && !_eventInvitesAnswered.isClosed) {
-          _eventInvitesAnswered.add(null);
-        }
+    return PopScope<Object?>(
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop) _leaveEventQueryBehind();
       },
-      onOfferGames: container.isRegistered<GameCollectionRepository>()
-          ? (ctx, args) => ctx.push<List<OfferPick>>(
-              AppRoutes.eventOfferGamesOf(eventId, date: args.date),
-              extra: args,
-            )
-          : null,
-      onOpenGame: _catalogContainer() == null ? null : _openGame,
+      child: EventDetailScreen(
+        eventId: eventId,
+        tab: tab,
+        date: date,
+        shareLink: _shareLink(SharedEvent.new),
+        onLocationChanged: (ctx, chosen, chosenDate) =>
+            _replaceEventLocation(ctx, eventId, chosen, chosenDate),
+        // #642: the address follows the event to the server's id, with the tab
+        // and the date it names.
+        onIdMoved: MovedIdLocation.recheck,
+        repository: container.get<EventRepository>(),
+        session: session,
+        analytics: _analytics(container),
+        remote: _eventRemote(container),
+        confirmSession: _confirmSession(container),
+        households: _eventHouseholds(container),
+        householdRole: _eventHouseholdRole(container),
+        // #1256: a refusal can mean the viewer's household role changed on
+        // another device, which only the households' own read brings.
+        refreshHouseholds: _afterMembershipChange(container),
+        onBack: (ctx) => ctx.pop(),
+        // #540: an attendee's row opens their profile; a guest's opens none.
+        onOpenPerson: _openPerson,
+        onWhoAnswered: (ctx) =>
+            unawaited(ctx.push<void>(AppRoutes.eventAvailabilityOf(eventId))),
+        // #1128: where the server has a chat client. The screen offers it only
+        // for an event with a chat for the viewer.
+        onOpenChat: _eventChatRemote(container) == null
+            ? null
+            : (ctx) =>
+                  unawaited(ctx.push<void>(AppRoutes.eventChatOf(eventId))),
+        onEdit: _eventRemote(container) == null
+            ? null
+            : (ctx) => ctx.push<void>(AppRoutes.eventEditOf(eventId)),
+        onEditDateRules: _eventRemote(container) == null
+            ? null
+            : (ctx, occurrenceId) => ctx.push<void>(
+                AppRoutes.eventDateRulesOf(eventId, occurrenceId),
+              ),
+        onOpenDate:
+            _eventRemote(container) == null ||
+                _eventCheckInClient(container) == null
+            ? null
+            : (ctx, occurrenceId) => unawaited(
+                ctx.push<void>(AppRoutes.eventDateOf(eventId, occurrenceId)),
+              ),
+        inviteRemote: _eventInviteClient(container),
+        partyInvites: _partyInviteClient(container),
+        viewerUserId: _sessionViewer(container),
+        onInvite: container.isRegistered<UserRemoteDataSource>()
+            ? (ctx, args) => ctx.push<EventInviteRequest>(
+                AppRoutes.eventInviteOf(eventId),
+                extra: args,
+              )
+            : null,
+        // #1229: resolved here, as the inbox's is, for when the accept answers
+        // after the session has ended.
+        onInviteAccepted: _afterAttending(container),
+        onInviteAnswered: () {
+          if (session.isLive && !_eventInvitesAnswered.isClosed) {
+            _eventInvitesAnswered.add(null);
+          }
+        },
+        onOfferGames: container.isRegistered<GameCollectionRepository>()
+            ? (ctx, args) => ctx.push<List<OfferPick>>(
+                AppRoutes.eventOfferGamesOf(eventId, date: args.date),
+                extra: args,
+              )
+            : null,
+        onOpenGame: _catalogContainer() == null ? null : _openGame,
+      ),
     );
   }
 
@@ -5804,7 +5978,9 @@ class _BgeAppState extends State<BgeApp> {
     // through. The holder is not this widget's to dispose: `runBgeApp`
     // creates it.
     _deepLinkConsumer?.dispose();
+    _router.routerDelegate.removeListener(_followArrival);
     _router.dispose();
+    _arrivedBy.dispose();
     _refreshListenable.dispose();
     final reporter = widget.feedbackReporter;
     if (reporter != null) {
@@ -6355,6 +6531,9 @@ class _AuthScope extends StatefulWidget {
     required this.onSignedInServer,
     required this.unsentChanges,
     required this.homeSession,
+    required this.arrivedBy,
+    required this.onOpenAppLink,
+    required this.onArrivalDismissed,
     required this.child,
     this.connectivity,
   });
@@ -6382,6 +6561,17 @@ class _AuthScope extends StatefulWidget {
   /// Told when a user or a server switch begins and when a session goes
   /// live (#432, #134); see `_BgeAppState._homeSession`.
   final ValueNotifier<_HomeSession> homeSession;
+
+  /// The event or game the browser was loaded at by a shared link, while
+  /// the banner that offers the app is wanted (#525); see
+  /// `_BgeAppState._arrivedBy`.
+  final ValueListenable<SharedPage?> arrivedBy;
+
+  /// Opens the app's own link, for that banner.
+  final void Function(Uri link) onOpenAppLink;
+
+  /// Told the visitor dismissed that banner.
+  final VoidCallback onArrivalDismissed;
 
   final Widget child;
 
@@ -6883,7 +7073,16 @@ class _AuthScopeState extends State<_AuthScope> {
             // trigger rather than chrome, hence a sibling of the banner
             // host; rationale lives on the widget.
             child: AuthLifecycleRevalidationTrigger(
-              child: _UnverifiedSessionBannerHost(child: widget.child),
+              // #525: here, where there is a server whose identity the
+              // app's link is built from. Around the unverified-session
+              // banner, so the offer sits above it.
+              child: SharedLinkBannerHost(
+                arrivedBy: widget.arrivedBy,
+                identity: active.identity,
+                onOpen: widget.onOpenAppLink,
+                onDismiss: widget.onArrivalDismissed,
+                child: _UnverifiedSessionBannerHost(child: widget.child),
+              ),
             ),
           ),
         );

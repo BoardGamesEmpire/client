@@ -486,6 +486,30 @@
   "@catalogDetailEdit": {
     "description": "Name and tooltip of the pencil button in a game's top bar, shown to whoever may change the game, which opens the page where they change its details (catalogEditTitle). An action, not a page title (#1290)."
   },
+  "catalogDetailMoreActions": "More actions",
+  "@catalogDetailMoreActions": {
+    "description": "Tooltip and accessible name of the three-dot button in a game's top bar, after the Edit button where there is one (#1577). Opens a menu that holds sharing a link to the game. The same words as the button on an event's screen (eventsDetailMoreActions)."
+  },
+  "catalogDetailShareLink": "Share link",
+  "@catalogDetailShareLink": {
+    "description": "The item in a game's More actions menu, on a phone or tablet (#1577). Opens the system's share sheet with a link to the game. Also the label of the button that goes on in the dialog catalogShareNotPublicTitle, which repeats the item that was pressed."
+  },
+  "catalogDetailCopyLink": "Copy link",
+  "@catalogDetailCopyLink": {
+    "description": "The item in a game's More actions menu, in a browser or on a desktop (#1577). Puts a link to the game on the clipboard. Takes the place of catalogDetailShareLink there, in the menu and in the dialog catalogShareNotPublicTitle."
+  },
+  "catalogShareNotPublicTitle": "Not everyone can see this game",
+  "@catalogShareNotPublicTitle": {
+    "description": "Title of the dialog that asks before a link is shared to a game the user created themselves and limited to some people, such as their friends (#1577). Shown after they press Share link or Copy link."
+  },
+  "catalogShareNotPublicBody": "People who can't see it can't open the link.",
+  "@catalogShareNotPublicBody": {
+    "description": "Body of the dialog catalogShareNotPublicTitle. 'It' is the game. Says what happens if the link reaches someone the game is hidden from: the link opens nothing for them."
+  },
+  "catalogShareCancel": "Cancel",
+  "@catalogShareCancel": {
+    "description": "Button in the dialog catalogShareNotPublicTitle that closes it without sharing or copying the link."
+  },
   "catalogDetailPublished": "Published {year}",
   "@catalogDetailPublished": {
     "description": "The year a game was first published.",

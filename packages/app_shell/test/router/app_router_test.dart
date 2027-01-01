@@ -17,11 +17,11 @@ class _MockAppBootstrapCubit extends MockCubit<AppBootstrapState>
 /// Reserved deep-link resource paths (#10). Declared from day one so the
 /// resolution machinery exists even before any UI is behind them; every one
 /// of them resolves to [NotYetAvailableScreen] in this issue's scope, except
-/// the event link, which redirects to the event's detail (#82).
+/// the event link, which redirects to the event's detail (#82), and the game
+/// link, which redirects to the game's page (#1577).
 const _reservedDeepLinkPaths = <String>[
   '/server/srv-1/household/hh-1/invite/tok-1',
   '/server/srv-1/event/ev-1/rsvp/tok-2',
-  '/server/srv-1/game/game-1',
   '/server/srv-1/collection/user-1',
 ];
 
@@ -268,6 +268,38 @@ void main() {
       expect(
         router.routerDelegate.currentConfiguration.uri.toString(),
         '/events/a%20b',
+      );
+    });
+
+    testWidgets("the reserved game link redirects to the game's page", (
+      tester,
+    ) async {
+      final router = await pumpRouter(
+        tester,
+        initialState: const AppBootstrapReady(),
+      );
+
+      router.go('/server/srv-1/game/game%201');
+      await tester.pumpAndSettle();
+
+      expect(
+        router.routerDelegate.currentConfiguration.uri.toString(),
+        '/games/game%201',
+      );
+    });
+
+    testWidgets('the reserved game link drops its query', (tester) async {
+      final router = await pumpRouter(
+        tester,
+        initialState: const AppBootstrapReady(),
+      );
+
+      router.go('/server/srv-1/game/game-1?address=https%3A%2F%2Fx.example');
+      await tester.pumpAndSettle();
+
+      expect(
+        router.routerDelegate.currentConfiguration.uri.toString(),
+        '/games/game-1',
       );
     });
 

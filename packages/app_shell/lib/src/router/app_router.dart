@@ -796,6 +796,10 @@ abstract final class AppRoutes {
 /// detail rather than building a page of its own.
 const _eventDeepLinkPathPattern = '/server/:serverId/event/:eventId';
 
+/// The reserved game link (#1577), which the router redirects to the game's
+/// page the same way.
+const _gameDeepLinkPathPattern = '/server/:serverId/game/:gameId';
+
 /// Reserved deep-link resource path patterns (#10), declared from day one
 /// so the URL scheme is stable before any UI exists behind it. On native
 /// these arrive via `bge://server/{serverId}/...`; on web they are plain
@@ -806,13 +810,13 @@ const _eventDeepLinkPathPattern = '/server/:serverId/event/:eventId';
 /// switches to a registered server that isn't active, and sends a link for
 /// a server this device hasn't added to [AppRoutes.deepLinkUnknownServer].
 /// Web is single-server (same-origin) and ignores it. The event pattern
-/// redirects to the event's detail; the others resolve to
-/// [NotYetAvailableScreen] until their features land.
+/// redirects to the event's detail and the game pattern to the game's page;
+/// the others resolve to [NotYetAvailableScreen] until their features land.
 const reservedDeepLinkPathPatterns = <String>[
   '/server/:serverId/household/:householdId/invite/:token',
   _eventDeepLinkPathPattern,
   '/server/:serverId/event/:eventId/rsvp/:token',
-  '/server/:serverId/game/:gameId',
+  _gameDeepLinkPathPattern,
   '/server/:serverId/collection/:userId',
 ];
 
@@ -1676,9 +1680,10 @@ void reflectPushedRoutesInUrl() =>
 /// they chose adds its entry, so Back returns to that page. Once ready,
 /// bootstrap-owned
 /// locations bounce to home and the reserved deep-link paths resolve (the
-/// event link to the event's detail, the others to [NotYetAvailableScreen]
-/// until real features land). #37 feeds authenticated-session state into
-/// this same seam by emitting [AppBootstrapReady] / [AppBootstrapNeedsAuth].
+/// event link to the event's detail, the game link to the game's page, the
+/// others to [NotYetAvailableScreen] until real features land). #37 feeds
+/// authenticated-session state into this same seam by emitting
+/// [AppBootstrapReady] / [AppBootstrapNeedsAuth].
 ///
 /// [movedId] says where a household, an event or a collection entry created on
 /// this device went once its create synced. Each route that names one puts the
@@ -1763,6 +1768,7 @@ GoRouter buildAppRouter({
   ServerLogsScreenBuilder? serverLogsBuilder,
   PendingDeepLinkHolder? pendingDeepLinkHolder,
   MovedIdLookup? movedId,
+  void Function(Uri location)? onColdLoad,
 }) {
   // #414: a modal on the root navigator leaves with the navigation shell
   // page it was opened over. One per router.
@@ -1879,6 +1885,9 @@ GoRouter buildAppRouter({
       if (!coldLoadSeen) {
         coldLoadSeen = true;
         coldLoad = routerState.uri;
+        // Once a router: the location it starts from, before any redirect
+        // has moved it (#525). Native starts at the splash.
+        onColdLoad?.call(routerState.uri);
       }
       if (routerState.uri != coldLoad) {
         // The page no longer shows it: the visitor went elsewhere, or a
@@ -3256,8 +3265,17 @@ GoRouter buildAppRouter({
           date: state.uri.queryParameters[AppRoutes.eventDateParam],
         ),
       ),
+      // The reserved game link opens the game's page (#1577), over the games
+      // list, and drops every parameter: the page reads none. The id arrives
+      // decoded, and gameDetailOf encodes it again.
+      GoRoute(
+        path: _gameDeepLinkPathPattern,
+        redirect: (_, state) =>
+            AppRoutes.gameDetailOf(state.pathParameters['gameId']!),
+      ),
       for (final pattern in reservedDeepLinkPathPatterns)
-        if (pattern != _eventDeepLinkPathPattern)
+        if (pattern != _eventDeepLinkPathPattern &&
+            pattern != _gameDeepLinkPathPattern)
           GoRoute(
             path: pattern,
             pageBuilder: (_, state) => _materialPage(
