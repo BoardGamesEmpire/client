@@ -17,6 +17,9 @@ that codes against these types works unchanged on every platform.
   split into `WellKnownUnreachableException` (network or timeout),
   `WellKnownNotFoundException` (404 — not a BGE server), and
   `WellKnownInvalidResponseException` (non-200 or unparseable body).
+- **`ServerIdentityReader`** — reads the active server's discovery document
+  again (#1575). Registered on native, where the saved identity is only as new
+  as the day the server was added (#87).
 - **`HouseholdRemoteDataSource`** — the first domain REST client (#39):
   `POST /api/households`. Failures are wrapped as
   `HouseholdRemoteTransientException` (retryable — connection errors,

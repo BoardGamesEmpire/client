@@ -54,7 +54,8 @@ import 'package:ui_tokens/ui_tokens.dart';
 /// i18n (#37): all copy comes from [AuthLocalizations]; the bloc emits
 /// semantic failure kinds ([AuthOperationFailure]) which
 /// `_localizedFailure` maps to localized messages here — never in the
-/// bloc.
+/// bloc. A refusal whose code the app doesn't know is the one exception: it
+/// shows the server's message, when it sent one (#1358).
 ///
 /// Callers are responsible for navigating away when the bloc emits
 /// [AuthAuthenticated] — typically via a [BlocListener] in the router.

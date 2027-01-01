@@ -149,7 +149,7 @@
   },
   "authProviderErrorGeneric": "Something went wrong signing in with the provider. Try again.",
   "@authProviderErrorGeneric": {
-    "description": "Provider sign-in failure, under the heading authSignInErrorTitle, for any cause no other message covers. The server's and the provider's own error text is never shown, so this must not promise a specific reason."
+    "description": "Provider sign-in failure, under the heading authSignInErrorTitle, for any cause no other message covers. Where the server sent a message beside a reason the app doesn't know, that message shows in place of this one (#1358), so this must not promise a specific reason."
   },
   "authProviderErrorDeviceStorage": "Couldn't save your sign-in on this device. Make sure it has free storage space, then try again.",
   "@authProviderErrorDeviceStorage": {
@@ -529,7 +529,7 @@
   },
   "signInMethodsErrorGeneric": "Something went wrong. Try again.",
   "@signInMethodsErrorGeneric": {
-    "description": "Link or unlink failure, under signInMethodsLinkFailedTitle or signInMethodsUnlinkFailedTitle, for any cause no other message covers (#582). The heading names the operation, so this doesn't. The server's and the provider's own error text is never shown, so this must not promise a specific reason."
+    "description": "Link or unlink failure, under signInMethodsLinkFailedTitle or signInMethodsUnlinkFailedTitle, for any cause no other message covers (#582). The heading names the operation, so this doesn't. Where the server sent a message beside a reason the app doesn't know, that message shows in place of this one (#1358), so this must not promise a specific reason."
   },
   "signInMethodsDismiss": "Dismiss",
   "@signInMethodsDismiss": {

@@ -16,6 +16,9 @@ live in `native_network`.
 - **`auth/`** — the auth code both repositories share: the wire-error mapping
   (`mapAuthDioException`), the success and body checks, the email/password
   sign-in and sign-up requests, and the rate-limit and session-read rules.
+  `serverRefusalMessage` decides when a refusal shows the server's message:
+  only beside a code the client has no copy for (#1358). A 401's or a 500's
+  text is never shown, nor is a provider link's redirect text.
   The native and web auth repositories each keep only their own grant
   handling. Also `MergedSessionRevalidation`, the `SessionRejectionSignal`
   that merges concurrent reports into one session re-read when the session

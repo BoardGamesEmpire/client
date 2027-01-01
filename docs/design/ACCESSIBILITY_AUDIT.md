@@ -588,7 +588,13 @@ The same flows as the keyboard tests, plus the screens they don't reach:
       not sent"). With unsaved Mail changes, check the button reads as
       unavailable with its reason ("Save your changes first…") as its hint.
       In Registration and sign-in, pick Automatically, when both have verified the email,
-      and check its warning is read.
+      and check its warning is read. Turn Let people create an account off,
+      and check "While people can't create an account, the email and password
+      setting has no effect." is read, with the focus staying on the switch.
+      Turn it on again. On a server that lists no sign-in provider, turn Let
+      people create an account with an email and password off, and check "This
+      server lists no sign-in provider, so nobody new can register…" is read,
+      with the focus staying on the switch.
     - Server settings as a Moderator, whose role reads the settings but
       cannot change them: the role reads every setting, so the entry is on
       the dashboard; open the section from it. The banner "Your role can
