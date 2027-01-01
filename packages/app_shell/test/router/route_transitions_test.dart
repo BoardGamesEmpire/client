@@ -178,7 +178,7 @@ void main() {
       AppRoutes.pluginAdd,
       AppRoutes.pluginReviewOf('a' * 64),
       AppRoutes.pluginDetailOf('bgg'),
-      '/server/srv-1/game/game-1',
+      '/server/srv-1/collection/user-1',
       AppRoutes.deepLinkUnknownServer,
     ];
     for (final location in locations) {
