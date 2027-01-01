@@ -301,6 +301,86 @@ void main() {
       handle.dispose();
     });
 
+    for (final platform in [TargetPlatform.macOS, TargetPlatform.android]) {
+      testWidgets('says when a screen reader comes to any part of it, on '
+          '${platform.name}', (tester) async {
+        final handle = tester.ensureSemantics();
+        final heard = <bool>[];
+        await show(
+          tester,
+          open: true,
+          platform: platform,
+          record: sampleRecord(truncated: true),
+          onScreenReader: heard.add,
+        );
+        void perform(String text, SemanticsAction action) {
+          final node = tester.getSemantics(find.text(text));
+          node.owner!.performAction(node.id, action);
+        }
+
+        for (final text in [
+          _message,
+          'Copy record',
+          'Cut short by the server',
+          serverLogTime(sampleTime),
+          '3f2a',
+          'POST /api/games/import · 503 · 5012 ms',
+          'ConnectTimeoutError: timed out after 5000 ms',
+          '4bf92f3577b34da6',
+          'ConnectTimeoutError: timed out\n    at connect (net.js:1:2)',
+          '{\n  "req": {\n    "id": "r1"\n  },\n  "gatewayId": "cm3"\n}',
+        ]) {
+          perform(text, SemanticsAction.didGainAccessibilityFocus);
+          expect(heard, [true], reason: text);
+          perform(text, SemanticsAction.didLoseAccessibilityFocus);
+          expect(heard, [true, false], reason: text);
+          heard.clear();
+        }
+
+        // The word that it left one part can come after it is on the next.
+        perform(_message, SemanticsAction.didGainAccessibilityFocus);
+        perform('Copy record', SemanticsAction.didGainAccessibilityFocus);
+        perform(_message, SemanticsAction.didLoseAccessibilityFocus);
+        expect(heard, isNot(contains(false)));
+        handle.dispose();
+      });
+    }
+
+    testWidgets('closed under a screen reader, says that it has left', (
+      tester,
+    ) async {
+      final handle = tester.ensureSemantics();
+      final heard = <bool>[];
+      await show(tester, open: true, onScreenReader: heard.add);
+      final node = tester.getSemantics(find.text('4bf92f3577b34da6'));
+      node.owner!.performAction(
+        node.id,
+        SemanticsAction.didGainAccessibilityFocus,
+      );
+
+      await tester.tap(find.text('ImportService'));
+      await tester.pumpAndSettle();
+      expect(heard, [true, false]);
+      handle.dispose();
+    });
+
+    testWidgets('closed from its button, leaves a screen reader there', (
+      tester,
+    ) async {
+      final handle = tester.ensureSemantics();
+      final heard = <bool>[];
+      await show(tester, open: true, onScreenReader: heard.add);
+      final button = tester.getSemantics(find.text('ImportService'));
+      button.owner!
+        ..performAction(button.id, SemanticsAction.didGainAccessibilityFocus)
+        ..performAction(button.id, SemanticsAction.tap);
+      await tester.pumpAndSettle();
+
+      expect(find.text('Copy record'), findsNothing);
+      expect(heard, [true]);
+      handle.dispose();
+    });
+
     testWidgets('copies the whole record', (tester) async {
       final copies = captureClipboardCopies();
       await show(tester, open: true);

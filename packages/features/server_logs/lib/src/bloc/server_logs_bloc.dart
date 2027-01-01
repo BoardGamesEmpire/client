@@ -162,10 +162,10 @@ class ServerLogsBloc extends Bloc<ServerLogsEvent, ServerLogsState> {
   /// Whether records may have been missed since the last line that says so.
   bool _missed = false;
 
-  /// The levels that had joined when the page failed, until they are back.
+  /// The levels that had started when the page failed, until they are back.
   final Set<ServerLogLevel> _returning = {};
 
-  /// The levels that had joined when the reader turned them off, until they
+  /// The levels that had started when the reader turned them off, until they
   /// are back.
   final Set<ServerLogLevel> _turnedOff = {};
 
@@ -234,12 +234,15 @@ class ServerLogsBloc extends Bloc<ServerLogsEvent, ServerLogsState> {
 
     switch (event) {
       case LiveTopicJoined():
-        if ((follow.joined && follow.interrupted) || _returning.remove(level)) {
-          _missed = true;
-        }
+        // Removed whatever the follow says: one left behind would hold back
+        // every later line.
+        final returned = _returning.remove(level);
+        if (follow.missed || returned) _missed = true;
         follow
           ..joined = true
-          ..interrupted = false;
+          ..started = true
+          ..interrupted = false
+          ..missed = false;
         _answered();
         if (_turnedOff.remove(level)) {
           _flush();
@@ -247,12 +250,14 @@ class ServerLogsBloc extends Bloc<ServerLogsEvent, ServerLogsState> {
         }
         _markMissed();
       case LiveTopicInterrupted():
-        follow.interrupted = true;
+        follow
+          ..interrupted = true
+          ..missed = follow.started;
         _answered();
       case LiveTopicLost(:final code):
         _returning.addAll([
           for (final MapEntry(key: level, value: follow) in _follows.entries)
-            if (follow.joined) level,
+            if (follow.started) level,
         ]);
         if (code != _notFound) _flush();
         _stop();
@@ -264,6 +269,7 @@ class ServerLogsBloc extends Bloc<ServerLogsEvent, ServerLogsState> {
           _standing = ServerLogsStanding.failed;
         }
       case LiveTopicFrame():
+        follow.started = true;
         if (!_receive(event, level)) return;
       case LiveTopicStateChanged():
         return;
@@ -299,10 +305,12 @@ class ServerLogsBloc extends Bloc<ServerLogsEvent, ServerLogsState> {
     Emitter<ServerLogsState> emit,
   ) {
     _levels = _toggled(_levels, event.level);
-    if (!_levels.contains(event.level) &&
-        ((_follows[event.level]?.joined ?? false) ||
-            _returning.remove(event.level))) {
-      _turnedOff.add(event.level);
+    if (!_levels.contains(event.level)) {
+      // Removed whatever the follow says, so that one absence isn't said twice.
+      final returning = _returning.remove(event.level);
+      if (returning || (_follows[event.level]?.started ?? false)) {
+        _turnedOff.add(event.level);
+      }
     }
     if (_standing == ServerLogsStanding.watching) {
       if (_levels.contains(event.level)) {
@@ -494,6 +502,14 @@ class _Follow {
   late final StreamSubscription<LiveTopicEvent> listen;
   bool joined = false;
   bool interrupted = false;
+
+  /// Whether anything has been heard of it. The server can send records before
+  /// it says that the level has joined, and what comes after those can be
+  /// missed too.
+  bool started = false;
+
+  /// Whether it had [started] when it was interrupted, until it joins again.
+  bool missed = false;
 
   /// Cancelling the listen ends the follow.
   void end() => listen.cancel().ignore();

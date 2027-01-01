@@ -455,6 +455,29 @@ void main() {
       expect(page.shown, isEmpty);
     });
 
+    // The server can send records before it says that the level has joined.
+    _run('a level that had sent records before it joined missed some', (page) {
+      page
+        ..log(ServerLogLevel.info, ['before'])
+        ..hearAll(_interrupted)
+        ..hearAll(_rejoined)
+        ..log(ServerLogLevel.info, ['after'])
+        ..flush();
+
+      expect(page.shown, ['after', 'gap', 'before']);
+    });
+
+    _run('a level whose first records come after an interruption missed '
+        'nothing', (page) {
+      page
+        ..hearAll(_interrupted)
+        ..log(ServerLogLevel.info, ['first'])
+        ..hearAll(_rejoined)
+        ..flush();
+
+      expect(page.shown, ['first']);
+    });
+
     _run('turning off the only level that is down ends the outage', (page) {
       page
         ..hearAll(_joined)
@@ -654,6 +677,31 @@ void main() {
       expect(page.shown, ['after', 'gap', 'before']);
     });
 
+    _run('and so they may where none had joined, but some had come', (page) {
+      page
+        ..log(ServerLogLevel.info, ['before'])
+        ..hear(ServerLogLevel.warn, _overLimit)
+        ..add(const ServerLogsRetried())
+        ..hearAll(_joined)
+        ..log(ServerLogLevel.info, ['after'])
+        ..flush();
+
+      expect(page.shown, ['after', 'gap', 'before']);
+    });
+
+    _run('and a level that sends some before it is back, and is interrupted, '
+        'still comes back', (page) {
+      page
+        ..log(ServerLogLevel.info, ['before'])
+        ..hear(ServerLogLevel.warn, _overLimit)
+        ..add(const ServerLogsRetried())
+        ..log(ServerLogLevel.info, ['meanwhile'])
+        ..hear(ServerLogLevel.info, _interrupted)
+        ..hearAll(_rejoined);
+
+      expect(page.shown, ['gap', 'meanwhile', 'before']);
+    });
+
     _run('and only once every level that it had is back', (page) {
       page
         ..hearAll(_joined)
@@ -709,6 +757,36 @@ void main() {
       page.add(const ServerLogsLevelToggled(ServerLogLevel.info));
       expect(page.shown, isEmpty);
     });
+
+    _run('says so when it had sent records and not joined', (page) {
+      page
+        ..log(ServerLogLevel.info, ['before'])
+        ..flush()
+        ..add(const ServerLogsLevelToggled(ServerLogLevel.info))
+        ..add(const ServerLogsLevelToggled(ServerLogLevel.info))
+        ..hear(ServerLogLevel.info, _joined);
+
+      expect(page.shown, ['info was off', 'before']);
+    });
+
+    _run(
+      'on a page that had failed, after it sent some again, says that alone',
+      (
+        page,
+      ) {
+        page
+          ..log(ServerLogLevel.info, ['before'])
+          ..hear(ServerLogLevel.warn, _overLimit)
+          ..add(const ServerLogsRetried())
+          ..log(ServerLogLevel.info, ['meanwhile'])
+          ..flush()
+          ..add(const ServerLogsLevelToggled(ServerLogLevel.info))
+          ..add(const ServerLogsLevelToggled(ServerLogLevel.info))
+          ..hearAll(_joined);
+
+        expect(page.shown, ['info was off', 'meanwhile', 'before']);
+      },
+    );
 
     _run('says so once, however often before it joins', (page) {
       page.hearAll(_joined);

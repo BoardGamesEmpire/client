@@ -695,6 +695,34 @@ void main() {
       expect(opened(tester), 0);
     });
 
+    testWidgets('a screen reader anywhere in one holds the list until it '
+        'leaves', (tester) async {
+      final handle = tester.ensureSemantics();
+      await open(tester);
+      await log(tester, ['a']);
+      await tester.tap(expand('Expand all'));
+      await tester.pumpAndSettle();
+      void perform(Finder on, SemanticsAction action) {
+        final node = tester.getSemantics(on);
+        node.owner!.performAction(node.id, action);
+      }
+
+      // From the record's button into what is under it.
+      final header = find.text('Info').last;
+      perform(header, SemanticsAction.didGainAccessibilityFocus);
+      perform(header, SemanticsAction.didLoseAccessibilityFocus);
+      perform(find.text('a'), SemanticsAction.didGainAccessibilityFocus);
+      await tester.pump(const Duration(seconds: 1));
+      await log(tester, ['b']);
+      expect(shown(tester), ['a']);
+
+      perform(find.text('a'), SemanticsAction.didLoseAccessibilityFocus);
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pump();
+      expect(shown(tester), ['b', 'a']);
+      handle.dispose();
+    });
+
     testWidgets('leaves one closed by hand closed, and lets the list go on', (
       tester,
     ) async {

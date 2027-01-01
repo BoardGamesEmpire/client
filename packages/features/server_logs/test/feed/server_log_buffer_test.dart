@@ -195,8 +195,26 @@ void main() {
         ], held: true);
       }
 
-      expect(buffer.waiting, hasLength(6));
-      expect(buffer.skipped, 94 * 2);
+      // One line fewer than the list shows, kept for the note of what went.
+      expect(buffer.waiting, hasLength(5));
+      expect(buffer.skipped, 95 * 2);
+    });
+
+    test('a release of as many lines as can wait still says how many were let '
+        'go', () {
+      final buffer = ServerLogBuffer(maxRecords: 3)
+        ..add([
+          _frame([0]),
+        ], held: false);
+      for (var i = 0; i < 100; i++) {
+        buffer.add([
+          _frame([], dropped: 2, processRole: i.isEven ? 'api' : 'worker'),
+        ], held: true);
+      }
+      buffer.release();
+
+      expect(buffer.shown, hasLength(6));
+      expect(_read(buffer.shown).last, 'skipped 190');
     });
   });
 

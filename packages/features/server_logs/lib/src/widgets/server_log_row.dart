@@ -21,7 +21,7 @@ const int _closedPathLines = 2;
 /// The closed row is one button. Open, the button is the line at its top, and
 /// the message goes under it with the details: text in a button can't be
 /// selected on a phone, as the button takes the long press.
-class ServerLogRow extends StatelessWidget {
+class ServerLogRow extends StatefulWidget {
   const ServerLogRow({
     required this.record,
     required this.open,
@@ -40,18 +40,35 @@ class ServerLogRow extends StatelessWidget {
   /// The button's focus node, or null for one of its own.
   final FocusNode? focusNode;
 
-  /// Told true as a screen reader comes to the button, and false as it leaves.
+  /// Told true as a screen reader comes to the button or to anything in the
+  /// open record, and false as it leaves them.
   final ValueChanged<bool>? onScreenReader;
 
   @override
+  State<ServerLogRow> createState() => _ServerLogRowState();
+}
+
+class _ServerLogRowState extends State<ServerLogRow> {
+  /// The part of the record a screen reader is on.
+  Object? _screenReaderOn;
+
+  void _onScreenReader(Object part, {required bool on}) {
+    // Stepping from one part to the next, it can say that it came to the
+    // second before it says that it left the first.
+    if (!on && part != _screenReaderOn) return;
+    _screenReaderOn = on ? part : null;
+    widget.onScreenReader?.call(on);
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final ServerLogRow(:record, :open, :onToggle, :focusNode) = widget;
     final l10n = ServerLogsLocalizations.of(context);
     final theme = Theme.of(context);
     final tokens = BgeTokens.of(context);
     final quiet = theme.textTheme.bodySmall?.copyWith(
       color: theme.colorScheme.onSurfaceVariant,
     );
-    final onScreenReader = this.onScreenReader;
     final ServerLogDetails(:asked, :answered) = record.details;
 
     return Column(
@@ -59,16 +76,11 @@ class ServerLogRow extends StatelessWidget {
       children: [
         BgeRowFocusRing(
           focusNode: focusNode,
-          builder: (context, row) => MergeSemantics(
+          builder: (context, row) => ServerLogRecordPart(
+            onScreenReader: _onScreenReader,
             child: Semantics(
               button: true,
               expanded: open,
-              onDidGainAccessibilityFocus: onScreenReader == null
-                  ? null
-                  : () => onScreenReader(true),
-              onDidLoseAccessibilityFocus: onScreenReader == null
-                  ? null
-                  : () => onScreenReader(false),
               child: InkWell(
                 focusNode: row.focusNode,
                 onFocusChange: row.onFocusChange,
@@ -160,7 +172,11 @@ class ServerLogRow extends StatelessWidget {
             ),
           ),
         ),
-        if (open) ServerLogRecordDetails(record: record),
+        if (open)
+          ServerLogRecordDetails(
+            record: record,
+            onScreenReader: _onScreenReader,
+          ),
         const ServerLogSeparator(),
       ],
     );

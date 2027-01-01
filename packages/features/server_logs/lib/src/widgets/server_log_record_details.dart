@@ -10,9 +10,16 @@ import 'package:ui_tokens/ui_tokens.dart';
 /// labelled part for each thing a reader looks for first, and the rest as
 /// JSON. Nothing the server sent is left out.
 class ServerLogRecordDetails extends StatelessWidget {
-  const ServerLogRecordDetails({required this.record, super.key});
+  const ServerLogRecordDetails({
+    required this.record,
+    required this.onScreenReader,
+    super.key,
+  });
 
   final ServerLogRecord record;
+
+  /// Told as a screen reader comes to each part of it, and leaves.
+  final ServerLogPartCallback onScreenReader;
 
   @override
   Widget build(BuildContext context) {
@@ -36,6 +43,7 @@ class ServerLogRecordDetails extends StatelessWidget {
           _CopyableText(
             record.message ?? l10n.serverLogsRecordNoMessage,
             style: message,
+            onScreenReader: onScreenReader,
           ),
           const BgeGap.sm(),
           Align(
@@ -44,44 +52,105 @@ class ServerLogRecordDetails extends StatelessWidget {
               textOf: () => serverLogRecordText(record),
               copiedMessage: l10n.serverLogsRecordCopied,
               failedMessage: l10n.serverLogsRecordCopyFailed,
-              builder: (context, copy) => OutlinedButton.icon(
-                onPressed: copy,
-                icon: const Icon(Icons.copy_outlined),
-                label: Text(l10n.serverLogsRecordCopy),
+              builder: (context, copy) => ServerLogRecordPart(
+                onScreenReader: onScreenReader,
+                child: OutlinedButton.icon(
+                  onPressed: copy,
+                  icon: const Icon(Icons.copy_outlined),
+                  label: Text(l10n.serverLogsRecordCopy),
+                ),
               ),
             ),
           ),
           if (record.truncated) ...[
             const BgeGap.sm(),
-            BgeNoteText(l10n.serverLogsRecordTruncated, live: false),
+            ServerLogRecordPart(
+              onScreenReader: onScreenReader,
+              child: BgeNoteText(l10n.serverLogsRecordTruncated, live: false),
+            ),
           ],
-          _Part(l10n.serverLogsRecordTime, serverLogTime(record.time)),
-          if (record.instance.isNotEmpty)
-            _Part(l10n.serverLogsRecordInstance, record.instance),
-          if (error?.text case final text?)
-            _Part(l10n.serverLogsRecordError, text),
-          if (request != null) _Part(l10n.serverLogsRecordRequest, request),
-          if (traceId != null) _Part(l10n.serverLogsRecordTrace, traceId),
-          if (error?.stack case final stack?)
-            _Part(l10n.serverLogsRecordStack, stack, code: true),
-          if (rest.isNotEmpty)
-            _Part(l10n.serverLogsRecordMore, serverLogJson(rest), code: true),
+          for (final (label, value, code) in [
+            (l10n.serverLogsRecordTime, serverLogTime(record.time), false),
+            if (record.instance.isNotEmpty)
+              (l10n.serverLogsRecordInstance, record.instance, false),
+            if (error?.text case final text?)
+              (l10n.serverLogsRecordError, text, false),
+            if (request != null) (l10n.serverLogsRecordRequest, request, false),
+            if (traceId != null) (l10n.serverLogsRecordTrace, traceId, false),
+            if (error?.stack case final stack?)
+              (l10n.serverLogsRecordStack, stack, true),
+            if (rest.isNotEmpty)
+              (l10n.serverLogsRecordMore, serverLogJson(rest), true),
+          ])
+            _LabelledValue(
+              label,
+              value,
+              code: code,
+              onScreenReader: onScreenReader,
+            ),
         ],
       ),
     );
   }
 }
 
+/// Told that a screen reader came to [part] of a record, or that it isn't on
+/// it. Each part is the same object for as long as it is on the page.
+typedef ServerLogPartCallback = void Function(Object part, {required bool on});
+
+/// One thing in a record that a screen reader stops at: [child], as one
+/// semantics node that tells [onScreenReader] as it comes and goes.
+///
+/// It says so too when it is taken off the page, as closing the record does,
+/// since no screen reader says that it left what is no longer there.
+class ServerLogRecordPart extends StatefulWidget {
+  const ServerLogRecordPart({
+    required this.onScreenReader,
+    required this.child,
+    super.key,
+  });
+
+  final ServerLogPartCallback onScreenReader;
+  final Widget child;
+
+  @override
+  State<ServerLogRecordPart> createState() => _ServerLogRecordPartState();
+}
+
+class _ServerLogRecordPartState extends State<ServerLogRecordPart> {
+  @override
+  void dispose() {
+    widget.onScreenReader(this, on: false);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => MergeSemantics(
+    child: Semantics(
+      onDidGainAccessibilityFocus: () => widget.onScreenReader(this, on: true),
+      onDidLoseAccessibilityFocus: () => widget.onScreenReader(this, on: false),
+      child: widget.child,
+    ),
+  );
+}
+
 /// A part of a record under its label. The value's own node is named by the
 /// label, so the two are read together.
-class _Part extends StatelessWidget {
-  const _Part(this.label, this.value, {this.code = false});
+class _LabelledValue extends StatelessWidget {
+  const _LabelledValue(
+    this.label,
+    this.value, {
+    required this.code,
+    required this.onScreenReader,
+  });
 
   final String label;
   final String value;
 
   /// Whether [value]'s spaces and line breaks say something, as a stack's do.
   final bool code;
+
+  final ServerLogPartCallback onScreenReader;
 
   @override
   Widget build(BuildContext context) {
@@ -104,7 +173,12 @@ class _Part extends StatelessWidget {
               ),
             ),
           ),
-          _CopyableText(value, label: label, style: style),
+          _CopyableText(
+            value,
+            label: label,
+            style: style,
+            onScreenReader: onScreenReader,
+          ),
         ],
       ),
     );
@@ -115,7 +189,12 @@ class _Part extends StatelessWidget {
 /// region where there is one, so that one drag can take in several parts, and
 /// by a long press where there isn't.
 class _CopyableText extends StatelessWidget {
-  const _CopyableText(this.text, {this.label, this.style});
+  const _CopyableText(
+    this.text, {
+    required this.onScreenReader,
+    this.label,
+    this.style,
+  });
 
   final String text;
 
@@ -123,16 +202,19 @@ class _CopyableText extends StatelessWidget {
   final String? label;
 
   final TextStyle? style;
+  final ServerLogPartCallback onScreenReader;
 
   @override
   Widget build(BuildContext context) {
     final inRegion = BgeSelection.isEnabledOn(Theme.of(context).platform);
-    final node = Semantics(
-      container: true,
-      label: label,
-      child: inRegion
-          ? Text(text, style: style)
-          : SelectableText(text, style: style),
+    final node = ServerLogRecordPart(
+      onScreenReader: onScreenReader,
+      child: Semantics(
+        label: label,
+        child: inRegion
+            ? Text(text, style: style)
+            : SelectableText(text, style: style),
+      ),
     );
     if (inRegion) return node;
 

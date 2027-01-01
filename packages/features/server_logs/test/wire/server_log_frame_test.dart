@@ -144,6 +144,27 @@ void main() {
     expect(frame.records.single.time, receivedAt);
   });
 
+  test('the lowest whole number there is, which has no positive, is the '
+      'arrival time too, and costs no other record', () {
+    final frame = readServerLogFrame(
+      LiveTopicFrame(
+        event: 'server-logs:records',
+        data: jsonDecode(
+          '{"processRole":"api","records":['
+          '{"message":"odd","time":-9223372036854775808},'
+          '{"message":"fine","time":0}]}',
+        ),
+      ),
+      level: ServerLogLevel.info,
+      receivedAt: receivedAt,
+    )!;
+
+    expect(frame.records.map((record) => record.time), [
+      receivedAt,
+      DateTime.fromMillisecondsSinceEpoch(0),
+    ]);
+  });
+
   test('what else is missing reads as nothing', () {
     final frame = readServerLogFrame(
       const LiveTopicFrame(

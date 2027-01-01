@@ -158,9 +158,13 @@ ServerLogFrame? readServerLogFrame(
 }
 
 /// Null for anything `DateTime` can't hold: JSON's `1e400` reads as infinity,
-/// which has no `toInt`.
+/// which has no `toInt`. Both ends are checked, as the `abs` of the lowest
+/// `int` is that same negative number.
 DateTime? _readTime(Object? time) =>
-    time is num && time.isFinite && time.abs() <= _furthestTime
+    time is num &&
+        time.isFinite &&
+        time >= -_furthestTime &&
+        time <= _furthestTime
     ? DateTime.fromMillisecondsSinceEpoch(time.toInt())
     : null;
 

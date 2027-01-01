@@ -77,7 +77,9 @@ final class ServerLogBuffer {
 
   void _put(List<ServerLogEntry> newer, {required bool held}) {
     final all = _joined(newer, held ? _waiting : _shown);
-    final kept = _keptOf(all);
+    // One line fewer waits than shows, so that a [release] has room for its
+    // note of what was let go.
+    final kept = _keptOf(all, held ? _maxEntries - 1 : _maxEntries);
     final list = List<ServerLogEntry>.unmodifiable(all.take(kept));
     if (!held) {
       _shown = list;
@@ -94,12 +96,13 @@ final class ServerLogBuffer {
     }
   }
 
-  /// How many of [entries], from the newest, are within the limits. A note
-  /// just after the last record kept stays, as it is about that record's time.
-  int _keptOf(List<ServerLogEntry> entries) {
+  /// How many of [entries], from the newest, are within [maxRecords] and
+  /// [most] lines. A note just after the last record kept stays, as it is about
+  /// that record's time.
+  int _keptOf(List<ServerLogEntry> entries, int most) {
     var records = 0;
     for (var i = 0; i < entries.length; i++) {
-      if (i == _maxEntries) return i;
+      if (i == most) return i;
       if (entries[i] is ServerLogRecordEntry && ++records > maxRecords) {
         return i;
       }
