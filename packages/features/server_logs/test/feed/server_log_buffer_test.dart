@@ -216,6 +216,82 @@ void main() {
       expect(buffer.shown, hasLength(6));
       expect(_read(buffer.shown).last, 'skipped 190');
     });
+
+    group('a gap let go with nothing counted', () {
+      /// Holds [lines] lines that are no records, above what waits already.
+      void wait(ServerLogBuffer buffer, int lines) {
+        for (var i = 0; i < lines; i++) {
+          buffer.add([
+            _frame([], dropped: 2, processRole: i.isEven ? 'api' : 'worker'),
+          ], held: true);
+        }
+      }
+
+      test('is back where it was once they show', () {
+        final buffer = ServerLogBuffer(maxRecords: 3)
+          ..add([
+            _frame([0]),
+          ], held: false)
+          ..addGap(held: true);
+        wait(buffer, 5);
+        expect(_read(buffer.waiting), isNot(contains('gap')));
+        expect(buffer.skipped, 0);
+
+        buffer.release();
+        expect(buffer.shown, hasLength(6));
+        expect(_read(buffer.shown).last, 'gap');
+
+        // And only the once.
+        buffer
+          ..add([
+            _frame([1]),
+          ], held: true)
+          ..release();
+        expect(_read(buffer.shown).where((line) => line == 'gap'), isEmpty);
+      });
+
+      test('gives way to the count of what goes after it', () {
+        final buffer = ServerLogBuffer(maxRecords: 3)..addGap(held: true);
+        wait(buffer, 6);
+        buffer.release();
+
+        expect(_read(buffer.shown).last, 'skipped 2');
+        expect(_read(buffer.shown), isNot(contains('gap')));
+      });
+
+      for (final levels in [
+        [null, ServerLogLevel.info],
+        [ServerLogLevel.info, null],
+      ]) {
+        test('is the lost connection, of that and a level that was off '
+            '($levels)', () {
+          final buffer = ServerLogBuffer(maxRecords: 3);
+          for (final level in levels) {
+            buffer.addGap(held: true, level: level);
+          }
+          wait(buffer, 5);
+          buffer.release();
+
+          expect(
+            buffer.shown.last,
+            isA<ServerLogGapEntry>().having((gap) => gap.level, 'level', null),
+          );
+        });
+      }
+
+      test('does not come back to a list that was cleared', () {
+        final buffer = ServerLogBuffer(maxRecords: 3)..addGap(held: true);
+        wait(buffer, 5);
+        buffer
+          ..clear()
+          ..add([
+            _frame([1]),
+          ], held: true)
+          ..release();
+
+        expect(_read(buffer.shown), ['1']);
+      });
+    });
   });
 
   group('holding', () {

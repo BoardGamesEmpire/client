@@ -22,6 +22,10 @@ final class ServerLogBuffer {
   List<ServerLogEntry> _waiting = const [];
   int _skipped = 0;
 
+  /// A waiting gap that was let go since the last [release]. It counts as no
+  /// record, so [_skipped] alone could say that nothing is missing.
+  ServerLogGapEntry? _gapLetGo;
+
   /// What the list shows. A new list on each change, and never changed after.
   List<ServerLogEntry> get shown => _shown;
 
@@ -56,16 +60,20 @@ final class ServerLogBuffer {
     _put([ServerLogGapEntry(_nextId++, level: level)], held: held);
   }
 
-  /// Shows what waits, with a note between it and what was shown when some of
-  /// it was let go.
+  /// Shows what waits, with a line between it and what was shown when some of
+  /// it was let go: how many records, or the gap when it was no record.
   void release() {
     if (_waiting.isEmpty) return;
     final waiting = [
       ..._waiting,
-      if (_skipped > 0) ServerLogSkippedEntry(_nextId++, count: _skipped),
+      if (_skipped > 0)
+        ServerLogSkippedEntry(_nextId++, count: _skipped)
+      else
+        ?_gapLetGo,
     ];
     _waiting = const [];
     _skipped = 0;
+    _gapLetGo = null;
     _put(waiting, held: false);
   }
 
@@ -73,12 +81,13 @@ final class ServerLogBuffer {
     _shown = const [];
     _waiting = const [];
     _skipped = 0;
+    _gapLetGo = null;
   }
 
   void _put(List<ServerLogEntry> newer, {required bool held}) {
     final all = _joined(newer, held ? _waiting : _shown);
-    // One line fewer waits than shows, so that a [release] has room for its
-    // note of what was let go.
+    // One line fewer waits than shows, so that a [release] has room for the
+    // line that says what was let go.
     final kept = _keptOf(all, held ? _maxEntries - 1 : _maxEntries);
     final list = List<ServerLogEntry>.unmodifiable(all.take(kept));
     if (!held) {
@@ -93,6 +102,11 @@ final class ServerLogBuffer {
         ServerLogDroppedEntry(:final count) => count,
         ServerLogGapEntry() || ServerLogSkippedEntry() => 0,
       };
+      // There is room for one, and a lost connection is about every level.
+      if (entry is ServerLogGapEntry &&
+          (_gapLetGo == null || entry.level == null)) {
+        _gapLetGo = entry;
+      }
     }
   }
 
