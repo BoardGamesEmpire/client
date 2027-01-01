@@ -1754,6 +1754,7 @@ GoRouter buildAppRouter({
   ServerSettingsScreenBuilder? serverSettingsBuilder,
   PendingDeepLinkHolder? pendingDeepLinkHolder,
   MovedIdLookup? movedId,
+  void Function(Uri location)? onColdLoad,
 }) {
   // #414: a modal on the root navigator leaves with the navigation shell
   // page it was opened over. One per router.
@@ -1870,6 +1871,9 @@ GoRouter buildAppRouter({
       if (!coldLoadSeen) {
         coldLoadSeen = true;
         coldLoad = routerState.uri;
+        // Once a router: the location it starts from, before any redirect
+        // has moved it (#525). Native starts at the splash.
+        onColdLoad?.call(routerState.uri);
       }
       if (routerState.uri != coldLoad) {
         // The page no longer shows it: the visitor went elsewhere, or a

@@ -81,6 +81,9 @@ dependencies:
     path: ../ui/widgets
   ui_tokens:
     path: ../ui/tokens
+  # Hands the app's own link to the browser from the web client's "Open in
+  # app" banner (#525). The catalog already opens description links with it.
+  url_launcher: ^6.3.2
   user_search:
     path: ../features/user_search
 

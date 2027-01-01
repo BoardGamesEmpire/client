@@ -47,6 +47,7 @@ import 'package:app_shell/src/settings/locale_cubit.dart';
 import 'package:app_shell/src/settings/settings_sections_builder.dart';
 import 'package:app_shell/src/settings/theme_mode_cubit.dart';
 import 'package:app_shell/src/share/link_sharer.dart';
+import 'package:app_shell/src/share/shared_link_banner_host.dart';
 import 'package:app_shell/src/share/shared_page.dart';
 import 'package:app_shell/src/widgets/auth_route_host.dart';
 import 'package:app_shell/src/widgets/crash_report_prompt.dart';
@@ -71,8 +72,9 @@ import 'package:di/di.dart'
 import 'package:events/events.dart';
 import 'package:events/l10n/events_localizations.dart';
 import 'package:feedback/feedback.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/scheduler.dart' show SchedulerBinding;
+import 'package:flutter/scheduler.dart' show SchedulerBinding, SchedulerPhase;
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:friends/friends.dart';
 import 'package:game_catalog/game_catalog.dart';
@@ -121,6 +123,7 @@ import 'package:ui/ui.dart'
         UnverifiedSessionBanner,
         nodeTakesFocus;
 import 'package:ui_tokens/ui_tokens.dart';
+import 'package:url_launcher/url_launcher.dart';
 import 'package:user_search/l10n/user_search_localizations.dart';
 
 /// The feature single delegates (#36 / #37 / #107): app_shell owns the feature
@@ -278,6 +281,7 @@ class BgeApp extends StatefulWidget {
     this.locale,
     this.additionalLocalizationsDelegates = const [],
     this.browserOwnsBack = false,
+    this.openAppLink,
     super.key,
   });
 
@@ -359,6 +363,27 @@ class BgeApp extends StatefulWidget {
   /// flow stays, such as the feedback review's cancel, which is an action
   /// rather than navigation. False by default, as on native.
   final bool browserOwnsBack;
+
+  /// Opens one of the app's own `bge://` links (#525), for the banner that
+  /// offers the installed app to someone who opened a shared link in a
+  /// browser. Null hands the link to the browser in the page's own tab
+  /// ([openAppLinkInPlace]); tests pass their own. A failure is the
+  /// caller's to log: nothing is shown either way, since nothing says
+  /// whether the app opened.
+  final Future<void> Function(Uri link)? openAppLink;
+
+  /// The default [openAppLink]: hands [link] to the browser in the tab the
+  /// page is in, so no blank tab is left open behind the app.
+  ///
+  /// Without the app, Chrome on Android leaves the page as it is. A page
+  /// shown inside another app, such as a chat, is replaced by an error when
+  /// that app doesn't hand links on. Measured on Android 17: an `intent://`
+  /// link and a new tab lose the page there too. A hidden iframe keeps it,
+  /// but the server's content security policy has no `frame-src` for
+  /// `bge:`, and under that policy the iframe didn't open the app in Chrome.
+  static Future<void> openAppLinkInPlace(Uri link) async {
+    await launchUrl(link, webOnlyWindowName: '_self');
+  }
 
   @override
   State<BgeApp> createState() => _BgeAppState();
@@ -659,7 +684,11 @@ class _BgeAppState extends State<BgeApp> {
       // #83: a web cold load's location waits here for the consumer below.
       pendingDeepLinkHolder: widget.pendingDeepLinkHolder,
       movedId: _movedId,
+      // #525: a shared link the browser was loaded at offers the app. Set
+      // before anything listens, during the router's first redirect.
+      onColdLoad: (location) => _arrivedBy.value = sharedPageOf(location),
     );
+    _router.routerDelegate.addListener(_followArrival);
     // #82: the lookup and the orchestrator exist only once bootstrap has
     // succeeded, so they are read when a drain runs, not captured now.
     final holder = widget.pendingDeepLinkHolder;
@@ -850,6 +879,9 @@ class _BgeAppState extends State<BgeApp> {
     connectivity: _rootConnectivity(),
     unsentChanges: _unsentChanges,
     homeSession: _homeSession,
+    arrivedBy: _arrivedBy,
+    onOpenAppLink: _openAppLink,
+    onArrivalDismissed: () => _arrivedBy.value = null,
     child: child,
   );
 
@@ -951,6 +983,72 @@ class _BgeAppState extends State<BgeApp> {
       share: (context, id) => _linkSharer.share(context, identity, pageOf(id)),
     );
   }
+
+  /// The event or game the browser was loaded at by a shared link (#525),
+  /// while the banner that offers the app is wanted for it. Null on native,
+  /// which starts at the splash.
+  ///
+  /// Set once, from the router's first location. It goes back to null when
+  /// the visitor dismisses the banner, or leaves the page: see
+  /// [_followArrival].
+  final ValueNotifier<SharedPage?> _arrivedBy = ValueNotifier(null);
+
+  /// Whether the page [_arrivedBy] names has shown yet. Sign-in, home and
+  /// the privacy policy can all show first, and none of them is the visitor
+  /// leaving it.
+  bool _arrivalLanded = false;
+
+  /// Ends [_arrivedBy] once the visitor has left its page: the location has
+  /// been the page's at least once, and its path is now another. A tab or a
+  /// date on the event changes only the query, and keeps it. The browser's
+  /// Back to the page doesn't bring it back.
+  ///
+  /// Hears the router's delegate, which can notify while a frame is being
+  /// built. The notifier's listeners rebuild, so the change then waits for
+  /// the frame's end.
+  void _followArrival() {
+    final page = _arrivedBy.value;
+    if (page == null) return;
+    if (_router.routerDelegate.currentConfiguration.isEmpty) return;
+    final onPage = listEquals(
+      _router.state.uri.pathSegments,
+      Uri.parse(page.location).pathSegments,
+    );
+    if (onPage) {
+      _arrivalLanded = true;
+    } else if (_arrivalLanded) {
+      _endArrival();
+    }
+  }
+
+  void _endArrival() {
+    if (SchedulerBinding.instance.schedulerPhase ==
+        SchedulerPhase.persistentCallbacks) {
+      SchedulerBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _arrivedBy.value = null;
+      });
+    } else {
+      _arrivedBy.value = null;
+    }
+  }
+
+  /// Opens the app's own [link] for the banner (#525). A failure is logged
+  /// by its type alone, since the link says which page someone shared, and
+  /// never escapes: an uncaught error would raise the crash prompt.
+  void _openAppLink(Uri link) {
+    final open = widget.openAppLink ?? BgeApp.openAppLinkInPlace;
+    Future<void> run() async {
+      try {
+        await open(link);
+      } on Object catch (error) {
+        _shareLog.warn("Opening the app's link failed: ${error.runtimeType}");
+      }
+    }
+
+    unawaited(run());
+  }
+
+  static final BgeLogger _shareLog = BgeLogger('bge.shell.share');
 
   /// Goes to the events list without the event's own query, where a pop of
   /// the event has just left it there (#966).
@@ -5836,7 +5934,9 @@ class _BgeAppState extends State<BgeApp> {
     // through. The holder is not this widget's to dispose: `runBgeApp`
     // creates it.
     _deepLinkConsumer?.dispose();
+    _router.routerDelegate.removeListener(_followArrival);
     _router.dispose();
+    _arrivedBy.dispose();
     _refreshListenable.dispose();
     final reporter = widget.feedbackReporter;
     if (reporter != null) {
@@ -6387,6 +6487,9 @@ class _AuthScope extends StatefulWidget {
     required this.onSignedInServer,
     required this.unsentChanges,
     required this.homeSession,
+    required this.arrivedBy,
+    required this.onOpenAppLink,
+    required this.onArrivalDismissed,
     required this.child,
     this.connectivity,
   });
@@ -6414,6 +6517,17 @@ class _AuthScope extends StatefulWidget {
   /// Told when a user or a server switch begins and when a session goes
   /// live (#432, #134); see `_BgeAppState._homeSession`.
   final ValueNotifier<_HomeSession> homeSession;
+
+  /// The event or game the browser was loaded at by a shared link, while
+  /// the banner that offers the app is wanted (#525); see
+  /// `_BgeAppState._arrivedBy`.
+  final ValueListenable<SharedPage?> arrivedBy;
+
+  /// Opens the app's own link, for that banner.
+  final void Function(Uri link) onOpenAppLink;
+
+  /// Told the visitor dismissed that banner.
+  final VoidCallback onArrivalDismissed;
 
   final Widget child;
 
@@ -6915,7 +7029,16 @@ class _AuthScopeState extends State<_AuthScope> {
             // trigger rather than chrome, hence a sibling of the banner
             // host; rationale lives on the widget.
             child: AuthLifecycleRevalidationTrigger(
-              child: _UnverifiedSessionBannerHost(child: widget.child),
+              // #525: here, where there is a server whose identity the
+              // app's link is built from. Around the unverified-session
+              // banner, so the offer sits above it.
+              child: SharedLinkBannerHost(
+                arrivedBy: widget.arrivedBy,
+                identity: active.identity,
+                onOpen: widget.onOpenAppLink,
+                onDismiss: widget.onArrivalDismissed,
+                child: _UnverifiedSessionBannerHost(child: widget.child),
+              ),
             ),
           ),
         );

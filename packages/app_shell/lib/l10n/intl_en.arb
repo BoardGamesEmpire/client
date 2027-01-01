@@ -915,5 +915,17 @@
   "shareLinkFailed": "Couldn't share the link.",
   "@shareLinkFailed": {
     "description": "SnackBar when Share link could neither open the system's share sheet nor put the link on the clipboard (#525)."
+  },
+  "shareOpenInAppMessage": "You can open this in the Board Games Empire app, if it's installed.",
+  "@shareOpenInAppMessage": {
+    "description": "Banner across the top of the web app for someone who opened a shared link to an event or a game in a browser (#525). 'This' is that event or game. Says 'if it's installed' because a web page can't tell whether the app is on the device. Shown over the sign-in screen and over the page itself, until dismissed or until the visitor goes to another page."
+  },
+  "shareOpenInApp": "Open in app",
+  "@shareOpenInApp": {
+    "description": "Button on the banner shareOpenInAppMessage. Hands the link to the browser to open in the Board Games Empire app. Without the app, a browser does nothing, and a page shown inside another app, such as a chat, may turn into an error page."
+  },
+  "shareOpenInAppDismiss": "Dismiss",
+  "@shareOpenInAppDismiss": {
+    "description": "Tooltip and accessible name of the close button on the banner shareOpenInAppMessage, which hides the banner."
   }
 }

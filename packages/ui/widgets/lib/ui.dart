@@ -197,11 +197,17 @@
 /// copies what is on screen and logs a failure.
 /// `BgeShareLink` came with #525 for two call sites at once, the event's
 /// and the game's More actions menus, which offer the link the shell shares.
+/// `BgeOpenInAppBanner` came with #525 for one call site, the shell's host
+/// for someone who opened a shared link in a browser, by that issue's
+/// decision: it is the look of a banner above the shell's navigator, which
+/// belongs beside `UnverifiedSessionBanner`, and shares its layout with
+/// `BgeInlineBanner` through a rule private to this package.
 library;
 
 export 'src/banners/bge_banner_actions.dart';
 export 'src/banners/bge_inline_banner.dart';
 export 'src/banners/bge_offline_strip.dart';
+export 'src/banners/bge_open_in_app_banner.dart';
 export 'src/banners/bge_refresh_banner.dart';
 export 'src/banners/bge_snack_bars.dart';
 export 'src/banners/unverified_session_banner.dart';
