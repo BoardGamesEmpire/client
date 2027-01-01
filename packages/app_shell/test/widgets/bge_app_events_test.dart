@@ -3478,6 +3478,19 @@ void main() {
         await tester.pumpAndSettle();
       }
 
+      /// The screen's own Back, which its Back button and its not-found page
+      /// call. The web draws no Back button over a page opened by its link,
+      /// so a tap can't reach it there.
+      Future<void> leave(WidgetTester tester) async {
+        final screen = find.byType(EventDetailScreen);
+        tester.widget<EventDetailScreen>(screen).onBack!(
+          tester.element(
+            find.descendant(of: screen, matching: find.byType(Scaffold)).first,
+          ),
+        );
+        await tester.pumpAndSettle();
+      }
+
       testWidgets('choosing Pool on an event opened from Home replaces its '
           'location, keeps its screen and keeps Back', (tester) async {
         // Home pushes the event, so the stack beneath it isn't the one its
@@ -3953,6 +3966,188 @@ void main() {
 
       test("AppRoutes.eventPoolTab is the screen's own value", () {
         expect(AppRoutes.eventPoolTab, EventScreenTab.pool.query);
+      });
+
+      group('Back to the list (#966)', () {
+        /// Nothing the router told the browser is the list with the
+        /// event's query on it.
+        void expectNoListWithAQuery(FakeBrowserHistory history) {
+          expect(
+            history.reported.where(
+              (location) => Uri.parse(location).path == AppRoutes.events,
+            ),
+            everyElement(AppRoutes.events),
+          );
+        }
+
+        testWidgets('from an event opened by a link with a tab, the list has '
+            'no tab, and browser Back returns to the event on it', (
+          tester,
+        ) async {
+          final history = FakeBrowserHistory.install(tester);
+          await pumpHosted(tester);
+          routerOf(tester).go('/events/e-0?tab=pool');
+          await tester.pumpAndSettle();
+          expect(find.byKey(EventDetailScreen.poolSearchKey), findsOneWidget);
+
+          await leave(tester);
+
+          expect(find.byType(EventDetailScreen), findsNothing);
+          expect(find.byType(EventOverviewScreen), findsOneWidget);
+          expect(routerOf(tester).state.uri.toString(), AppRoutes.events);
+          expect(history.locations.last, AppRoutes.events);
+          expectNoListWithAQuery(history);
+
+          // The event keeps its own entry, with its tab.
+          await history.back();
+
+          expect(find.byType(EventDetailScreen), findsOneWidget);
+          expect(find.byKey(EventDetailScreen.poolSearchKey), findsOneWidget);
+          expect(
+            history.locations.last,
+            AppRoutes.eventDetailOf('e-0', tab: 'pool'),
+          );
+        });
+
+        testWidgets('the same by the Back button, where there is one', (
+          tester,
+        ) async {
+          final history = FakeBrowserHistory.install(tester);
+          await pumpHosted(tester);
+          routerOf(tester).go('/events/e-0?tab=pool');
+          await tester.pumpAndSettle();
+
+          await tester.pageBack();
+          await tester.pumpAndSettle();
+
+          expect(find.byType(EventOverviewScreen), findsOneWidget);
+          expect(routerOf(tester).state.uri.toString(), AppRoutes.events);
+          expectNoListWithAQuery(history);
+        });
+
+        testWidgets('the same after a tab chosen on an event opened by a '
+            'plain link', (tester) async {
+          // Choosing a tab replaces the event's location, which leaves the
+          // router holding it as a pushed one, over a list that has the
+          // query too.
+          final history = FakeBrowserHistory.install(tester);
+          await pumpHosted(tester);
+          routerOf(tester).go('/events/e-0');
+          await tester.pumpAndSettle();
+          await choose(
+            tester,
+            find.byKey(EventDetailScreen.tabKey(EventDetailTab.games)),
+          );
+          await choose(
+            tester,
+            find.byKey(EventDetailScreen.sectionTabKey(EventGamesSection.pool)),
+          );
+          expect(
+            history.locations.last,
+            AppRoutes.eventDetailOf('e-0', tab: 'pool'),
+          );
+
+          await leave(tester);
+
+          expect(find.byType(EventOverviewScreen), findsOneWidget);
+          expect(routerOf(tester).state.uri.toString(), AppRoutes.events);
+          expect(history.locations.last, AppRoutes.events);
+          expectNoListWithAQuery(history);
+
+          await history.back();
+
+          expect(find.byKey(EventDetailScreen.poolSearchKey), findsOneWidget);
+          expect(
+            history.locations.last,
+            AppRoutes.eventDetailOf('e-0', tab: 'pool'),
+          );
+        });
+
+        testWidgets('the same with a tab and a date', (tester) async {
+          final history = FakeBrowserHistory.install(tester);
+          await pumpHosted(tester, secondDate: true);
+          routerOf(tester).go('/events/e-0?tab=lineup&date=o-e-0-2');
+          await tester.pumpAndSettle();
+          expect(find.byType(EventDetailScreen), findsOneWidget);
+
+          await leave(tester);
+
+          expect(find.byType(EventOverviewScreen), findsOneWidget);
+          expect(routerOf(tester).state.uri.toString(), AppRoutes.events);
+          expect(history.locations.last, AppRoutes.events);
+          expectNoListWithAQuery(history);
+
+          await history.back();
+
+          expect(find.byType(EventDetailScreen), findsOneWidget);
+          expect(
+            history.locations.last,
+            AppRoutes.eventDetailOf('e-0', tab: 'lineup', date: 'o-e-0-2'),
+          );
+        });
+
+        testWidgets('a date alone is left behind too', (tester) async {
+          final history = FakeBrowserHistory.install(tester);
+          await pumpHosted(tester, secondDate: true);
+          routerOf(tester).go('/events/e-0?date=o-e-0-2');
+          await tester.pumpAndSettle();
+
+          await leave(tester);
+
+          expect(routerOf(tester).state.uri.toString(), AppRoutes.events);
+          expectNoListWithAQuery(history);
+        });
+
+        testWidgets('an event opened from Home on a tab still goes back to '
+            'Home', (tester) async {
+          // Pushed, so Home is what is beneath it, and its pop leaves no
+          // query anywhere.
+          final history = FakeBrowserHistory.install(tester);
+          await pumpHosted(tester);
+          await choose(tester, find.byKey(UpcomingEventsSection.rowKey('e-0')));
+          await choose(
+            tester,
+            find.byKey(EventDetailScreen.tabKey(EventDetailTab.games)),
+          );
+          await choose(
+            tester,
+            find.byKey(EventDetailScreen.sectionTabKey(EventGamesSection.pool)),
+          );
+
+          await leave(tester);
+
+          expect(find.byType(EventDetailScreen), findsNothing);
+          expect(find.byType(HomeScreen), findsOneWidget);
+          expect(history.locations.last, AppRoutes.home);
+          expect(
+            history.reported.where(
+              (location) => Uri.parse(location).path == AppRoutes.events,
+            ),
+            isEmpty,
+          );
+        });
+
+        testWidgets('an event opened from the list still goes back to it', (
+          tester,
+        ) async {
+          final history = FakeBrowserHistory.install(tester);
+          await pumpHosted(tester);
+          await openTheOverview(tester);
+          await openRow(tester, 'e-0');
+          await choose(
+            tester,
+            find.byKey(EventDetailScreen.tabKey(EventDetailTab.games)),
+          );
+          final entries = history.allLocations.length;
+
+          await leave(tester);
+
+          expect(find.byType(EventOverviewScreen), findsOneWidget);
+          expect(routerOf(tester).state.uri.toString(), AppRoutes.events);
+          expectNoListWithAQuery(history);
+          // The list was there already: nothing more than its own entry.
+          expect(history.allLocations.length, lessThanOrEqualTo(entries + 1));
+        });
       });
 
       group('its link (#525)', () {

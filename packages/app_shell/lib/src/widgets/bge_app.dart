@@ -952,6 +952,29 @@ class _BgeAppState extends State<BgeApp> {
     );
   }
 
+  /// Goes to the events list without the event's own query, where a pop of
+  /// the event has just left it there (#966).
+  ///
+  /// An event opened by a link has the list beneath it by that link's
+  /// location, and go_router's pop keeps the location's query, so the
+  /// event's tab and date end on the list's. An event pushed from another
+  /// page pops back to that page's own location, which this leaves alone.
+  ///
+  /// A plain `go`, neither neglected nor replacing: the router reports once
+  /// a frame, so the pop and this make one history entry, and the list with
+  /// the query is never reported. Replacing would give the list the event's
+  /// own entry, and the browser's Back would then skip the event.
+  void _leaveEventQueryBehind() {
+    if (_router.routerDelegate.currentConfiguration.isEmpty) return;
+    final state = _router.state;
+    final query = state.uri.queryParameters;
+    if (state.fullPath == AppRoutes.events &&
+        (query.containsKey(AppRoutes.eventTabParam) ||
+            query.containsKey(AppRoutes.eventDateParam))) {
+      _router.go(AppRoutes.events);
+    }
+  }
+
   /// Root-scoped [ConnectivityService] for the auth bloc's offline fast
   /// path and reconnect revalidation (#98). Null (no container, or a
   /// composition without connectivity wiring — tests, or a platform that
@@ -3750,6 +3773,13 @@ class _BgeAppState extends State<BgeApp> {
   /// beside it (#856, #1042): see [_replaceEventLocation], which replaces it
   /// only while the router's top location is still this event's detail.
   ///
+  /// Back is a pop, whichever way it is asked for: the app bar's button, the
+  /// system's gesture, or the screen's own after a delete or from its
+  /// not-found page. Each is followed by [_leaveEventQueryBehind] (#966),
+  /// from the route's pop, which the router has taken the event off its
+  /// location for by then. A `go` elsewhere pops nothing, and leaves a
+  /// location of its own.
+  ///
   /// More actions shares the event's link through [_shareLink] (#525).
   Widget? _buildEventDetailRoute(
     BuildContext context,
@@ -3761,75 +3791,81 @@ class _BgeAppState extends State<BgeApp> {
     if (container == null) return null;
 
     final session = _sessionLease(container);
-    return EventDetailScreen(
-      eventId: eventId,
-      tab: tab,
-      date: date,
-      shareLink: _shareLink(SharedEvent.new),
-      onLocationChanged: (ctx, chosen, chosenDate) =>
-          _replaceEventLocation(ctx, eventId, chosen, chosenDate),
-      // #642: the address follows the event to the server's id, with the tab
-      // and the date it names.
-      onIdMoved: MovedIdLocation.recheck,
-      repository: container.get<EventRepository>(),
-      session: session,
-      analytics: _analytics(container),
-      remote: _eventRemote(container),
-      confirmSession: _confirmSession(container),
-      households: _eventHouseholds(container),
-      householdRole: _eventHouseholdRole(container),
-      // #1256: a refusal can mean the viewer's household role changed on
-      // another device, which only the households' own read brings.
-      refreshHouseholds: _afterMembershipChange(container),
-      onBack: (ctx) => ctx.pop(),
-      // #540: an attendee's row opens their profile; a guest's opens none.
-      onOpenPerson: _openPerson,
-      onWhoAnswered: (ctx) =>
-          unawaited(ctx.push<void>(AppRoutes.eventAvailabilityOf(eventId))),
-      // #1128: where the server has a chat client. The screen offers it only
-      // for an event with a chat for the viewer.
-      onOpenChat: _eventChatRemote(container) == null
-          ? null
-          : (ctx) => unawaited(ctx.push<void>(AppRoutes.eventChatOf(eventId))),
-      onEdit: _eventRemote(container) == null
-          ? null
-          : (ctx) => ctx.push<void>(AppRoutes.eventEditOf(eventId)),
-      onEditDateRules: _eventRemote(container) == null
-          ? null
-          : (ctx, occurrenceId) => ctx.push<void>(
-              AppRoutes.eventDateRulesOf(eventId, occurrenceId),
-            ),
-      onOpenDate:
-          _eventRemote(container) == null ||
-              _eventCheckInClient(container) == null
-          ? null
-          : (ctx, occurrenceId) => unawaited(
-              ctx.push<void>(AppRoutes.eventDateOf(eventId, occurrenceId)),
-            ),
-      inviteRemote: _eventInviteClient(container),
-      partyInvites: _partyInviteClient(container),
-      viewerUserId: _sessionViewer(container),
-      onInvite: container.isRegistered<UserRemoteDataSource>()
-          ? (ctx, args) => ctx.push<EventInviteRequest>(
-              AppRoutes.eventInviteOf(eventId),
-              extra: args,
-            )
-          : null,
-      // #1229: resolved here, as the inbox's is, for when the accept answers
-      // after the session has ended.
-      onInviteAccepted: _afterAttending(container),
-      onInviteAnswered: () {
-        if (session.isLive && !_eventInvitesAnswered.isClosed) {
-          _eventInvitesAnswered.add(null);
-        }
+    return PopScope<Object?>(
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop) _leaveEventQueryBehind();
       },
-      onOfferGames: container.isRegistered<GameCollectionRepository>()
-          ? (ctx, args) => ctx.push<List<OfferPick>>(
-              AppRoutes.eventOfferGamesOf(eventId, date: args.date),
-              extra: args,
-            )
-          : null,
-      onOpenGame: _catalogContainer() == null ? null : _openGame,
+      child: EventDetailScreen(
+        eventId: eventId,
+        tab: tab,
+        date: date,
+        shareLink: _shareLink(SharedEvent.new),
+        onLocationChanged: (ctx, chosen, chosenDate) =>
+            _replaceEventLocation(ctx, eventId, chosen, chosenDate),
+        // #642: the address follows the event to the server's id, with the tab
+        // and the date it names.
+        onIdMoved: MovedIdLocation.recheck,
+        repository: container.get<EventRepository>(),
+        session: session,
+        analytics: _analytics(container),
+        remote: _eventRemote(container),
+        confirmSession: _confirmSession(container),
+        households: _eventHouseholds(container),
+        householdRole: _eventHouseholdRole(container),
+        // #1256: a refusal can mean the viewer's household role changed on
+        // another device, which only the households' own read brings.
+        refreshHouseholds: _afterMembershipChange(container),
+        onBack: (ctx) => ctx.pop(),
+        // #540: an attendee's row opens their profile; a guest's opens none.
+        onOpenPerson: _openPerson,
+        onWhoAnswered: (ctx) =>
+            unawaited(ctx.push<void>(AppRoutes.eventAvailabilityOf(eventId))),
+        // #1128: where the server has a chat client. The screen offers it only
+        // for an event with a chat for the viewer.
+        onOpenChat: _eventChatRemote(container) == null
+            ? null
+            : (ctx) =>
+                  unawaited(ctx.push<void>(AppRoutes.eventChatOf(eventId))),
+        onEdit: _eventRemote(container) == null
+            ? null
+            : (ctx) => ctx.push<void>(AppRoutes.eventEditOf(eventId)),
+        onEditDateRules: _eventRemote(container) == null
+            ? null
+            : (ctx, occurrenceId) => ctx.push<void>(
+                AppRoutes.eventDateRulesOf(eventId, occurrenceId),
+              ),
+        onOpenDate:
+            _eventRemote(container) == null ||
+                _eventCheckInClient(container) == null
+            ? null
+            : (ctx, occurrenceId) => unawaited(
+                ctx.push<void>(AppRoutes.eventDateOf(eventId, occurrenceId)),
+              ),
+        inviteRemote: _eventInviteClient(container),
+        partyInvites: _partyInviteClient(container),
+        viewerUserId: _sessionViewer(container),
+        onInvite: container.isRegistered<UserRemoteDataSource>()
+            ? (ctx, args) => ctx.push<EventInviteRequest>(
+                AppRoutes.eventInviteOf(eventId),
+                extra: args,
+              )
+            : null,
+        // #1229: resolved here, as the inbox's is, for when the accept answers
+        // after the session has ended.
+        onInviteAccepted: _afterAttending(container),
+        onInviteAnswered: () {
+          if (session.isLive && !_eventInvitesAnswered.isClosed) {
+            _eventInvitesAnswered.add(null);
+          }
+        },
+        onOfferGames: container.isRegistered<GameCollectionRepository>()
+            ? (ctx, args) => ctx.push<List<OfferPick>>(
+                AppRoutes.eventOfferGamesOf(eventId, date: args.date),
+                extra: args,
+              )
+            : null,
+        onOpenGame: _catalogContainer() == null ? null : _openGame,
+      ),
     );
   }
 
