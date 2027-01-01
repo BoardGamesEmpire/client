@@ -146,6 +146,8 @@ void main() {
       'http://127.0.0.1:33333',
       'http://127.8.0.1',
       'http://[::1]:33333',
+      'http://[0:0:0:0:0:0:0:1]:33333',
+      'http://[::0001]',
     ]) {
       test('is true of $issuer', () {
         expect(linksFor(issuer).loopbackOnly, isTrue);
@@ -156,6 +158,8 @@ void main() {
       'https://bge.example',
       'http://192.168.1.10:33333',
       'http://10.0.0.1',
+      'http://[::2]:33333',
+      'http://[2001:db8::1]',
       'https://localhost.example',
       'https://127.example',
       'https://127.0.0.1.example',

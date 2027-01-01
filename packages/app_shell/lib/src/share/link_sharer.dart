@@ -128,6 +128,8 @@ class LinkSharer {
         case WebPageAnswer.page:
           _servesPages.add(base);
         case WebPageAnswer.noPage:
+          // Also where the issuer is `localhost`: the app finds the server by
+          // its id, so this link does open on another device that has it.
           link = links.app(page);
           reach = _Reach.appOnly;
         case WebPageAnswer.unknown:
@@ -155,6 +157,9 @@ class LinkSharer {
       outcome = await sheet.share(link, anchor: anchor);
     } on Object catch (error) {
       _logger.warn('The share sheet failed: ${error.runtimeType}');
+      // Left or covered while the sheet was up: a copy now would replace what
+      // is on the clipboard without a word.
+      if (!wanted()) return;
       final copied = await _copy(link);
       say(switch ((copied, reach)) {
         (false, _) => l10n.shareLinkFailed,
@@ -215,18 +220,16 @@ class LinkSharer {
   }
 }
 
-/// One press of Share: what was pressed, and the page it was on.
+/// One press of Share, on what [context] is.
 class _Press {
-  _Press(this.context) : _route = ModalRoute.of(context);
+  _Press(this.context);
 
   final BuildContext context;
 
-  /// Null where the press was under no route.
-  final ModalRoute<Object?>? _route;
-
   /// Whether what was pressed is still there, on the page that shows. A page
-  /// with another pushed over it stays mounted, so being there isn't enough.
-  bool get onScreen => context.mounted && (_route?.isCurrent ?? true);
+  /// with a page or a dialog over it stays mounted, so being there isn't
+  /// enough.
+  bool get onScreen => context.mounted && !anyRouteOver(context);
 }
 
 /// Where the link that goes out can be opened, which decides what is said.

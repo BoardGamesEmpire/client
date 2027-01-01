@@ -581,6 +581,27 @@ void main() {
       expect(find.byType(SnackBar), findsNothing);
     });
 
+    testWidgets('a sheet that fails once the page is covered copies '
+        'nothing', (tester) async {
+      await pumpPage(tester, button: first);
+      final open = Completer<void>();
+      final sheet = _FakeSheet()..open = open;
+
+      final done = LinkSharer(
+        probe: _FakeProbe(),
+        sheet: sheet,
+      ).share(contextOf(tester), identity, event);
+      await tester.pump();
+      expect(sheet.shared, [Uri.parse(_webEvent)]);
+      await pushPage(tester, second);
+      open.completeError(Exception('no sheet'));
+      await done;
+      await tester.pump();
+
+      expect(copied, isEmpty);
+      expect(find.byType(SnackBar), findsNothing);
+    });
+
     testWidgets('a probe that fails leaves the next press working', (
       tester,
     ) async {
@@ -594,6 +615,94 @@ void main() {
       await sharer.share(contextOf(tester), identity, event);
 
       expect(sheet.shared, hasLength(2));
+    });
+  });
+
+  // As the app's shell holds its pages: a dialog goes on the root navigator,
+  // and leaves the page the current one on its own.
+  group('on a page of a nested navigator', () {
+    final root = GlobalKey<NavigatorState>();
+
+    Future<void> pumpNested(WidgetTester tester) => tester.pumpWidget(
+      MaterialApp(
+        navigatorKey: root,
+        localizationsDelegates: ShellLocalizations.localizationsDelegates,
+        supportedLocales: ShellLocalizations.supportedLocales,
+        home: Navigator(
+          onGenerateRoute: (_) => MaterialPageRoute<void>(
+            builder: (_) => const Scaffold(
+              body: Center(child: SizedBox(key: first, width: 50, height: 60)),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    Future<void> openDialog(WidgetTester tester) async {
+      unawaited(
+        showDialog<void>(
+          context: root.currentContext!,
+          builder: (_) => const Text('dialog'),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('a dialog over it while the probe is out stops the share', (
+      tester,
+    ) async {
+      await pumpNested(tester);
+      final held = Completer<WebPageAnswer>();
+      final sheet = _FakeSheet();
+      final done = LinkSharer(
+        probe: _FakeProbe()..held = held,
+        sheet: sheet,
+      ).share(contextOf(tester), identity, event);
+
+      await openDialog(tester);
+      held.complete(WebPageAnswer.page);
+      await done;
+      await tester.pump();
+
+      expect(sheet.shared, isEmpty);
+      expect(copied, isEmpty);
+      expect(find.byType(SnackBar), findsNothing);
+    });
+
+    testWidgets('a dialog closed again before the answer lets it share', (
+      tester,
+    ) async {
+      await pumpNested(tester);
+      final held = Completer<WebPageAnswer>();
+      final sheet = _FakeSheet();
+      final done = LinkSharer(
+        probe: _FakeProbe()..held = held,
+        sheet: sheet,
+      ).share(contextOf(tester), identity, event);
+
+      await openDialog(tester);
+      root.currentState!.pop();
+      await tester.pumpAndSettle();
+      held.complete(WebPageAnswer.page);
+      await done;
+
+      expect(sheet.shared, [Uri.parse(_webEvent)]);
+    });
+
+    // A game not everyone can see asks first, and shares as its dialog
+    // closes: before the frame that shows the page uncovered.
+    testWidgets('a share made as a dialog closes is still said', (
+      tester,
+    ) async {
+      await pumpNested(tester);
+      await openDialog(tester);
+
+      root.currentState!.pop();
+      await LinkSharer().share(contextOf(tester), identity, event);
+      await tester.pumpAndSettle();
+
+      expect(copied, [_webEvent]);
+      expect(find.text(_copied), findsOneWidget);
     });
   });
 

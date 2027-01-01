@@ -87,6 +87,8 @@ class WebPageProbeImpl implements WebPageProbe {
     // A redirect that wasn't followed (no Location, or a transport that
     // doesn't follow them), or an interim status.
     if (status < 200 || status >= 300) return WebPageAnswer.unknown;
+    // No Content and Reset Content: there is no page, whatever type they name.
+    if (status == 204 || status == 205) return WebPageAnswer.noPage;
 
     return _isHtml(contentType) ? WebPageAnswer.page : WebPageAnswer.noPage;
   }

@@ -101,6 +101,12 @@ void main() {
       expect(await answerTo(200, null), WebPageAnswer.noPage);
     });
 
+    // Neither can carry a page, whatever type it names.
+    test('a success with no content is no page', () async {
+      expect(await answerTo(204, 'text/html'), WebPageAnswer.noPage);
+      expect(await answerTo(205, 'text/html'), WebPageAnswer.noPage);
+    });
+
     // An API with no web client answers a path it doesn't know with its own
     // 404, which Express sends as a small HTML page.
     test("a 404 is no page, whatever its body's type", () async {

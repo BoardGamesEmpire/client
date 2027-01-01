@@ -30,11 +30,23 @@ final class ServerShareLinks {
     if (host == null) return false;
     return host == 'localhost' ||
         host.endsWith('.localhost') ||
-        host == '::1' ||
-        _loopbackIpv4.hasMatch(host);
+        _loopbackIpv4.hasMatch(host) ||
+        _isLoopbackIpv6(host);
   }
 
   static final _loopbackIpv4 = RegExp(r'^127(\.\d{1,3}){3}$');
+
+  /// Whether [host] is `::1`, however it is written: [Uri] keeps the issuer's
+  /// own spelling, as in `0:0:0:0:0:0:0:1`.
+  static bool _isLoopbackIpv6(String host) {
+    if (!host.contains(':')) return false;
+    try {
+      final bytes = Uri.parseIPv6Address(host);
+      return bytes.last == 1 && bytes.take(15).every((byte) => byte == 0);
+    } on FormatException {
+      return false;
+    }
+  }
 
   /// The `https` link, which opens the server's web client at [page].
   ///
