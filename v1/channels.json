@@ -2,12 +2,12 @@
   "channels": {
     "edge": {
       "android": {
-        "version": "0.64.0",
-        "buildNumber": 455,
-        "url": "https://github.com/BoardGamesEmpire/client/releases/download/v0.64.0/bge-0.64.0-android-universal.apk",
-        "sha256": "fdd74ab0a3a767a24066dcae3cb67cbf71e7aa8206d57130e61573c75755460f",
-        "notesUrl": "https://github.com/BoardGamesEmpire/client/releases/tag/v0.64.0",
-        "publishedAt": "2026-12-31T19:00:27Z"
+        "version": "0.65.0",
+        "buildNumber": 460,
+        "url": "https://github.com/BoardGamesEmpire/client/releases/download/v0.65.0/bge-0.65.0-android-universal.apk",
+        "sha256": "7134634297cd569c97acfba6aeacf98b7ae4e36f61e0ab7f9b6527abc3b79fd8",
+        "notesUrl": "https://github.com/BoardGamesEmpire/client/releases/tag/v0.65.0",
+        "publishedAt": "2027-01-01T19:01:48Z"
       }
     }
   }
