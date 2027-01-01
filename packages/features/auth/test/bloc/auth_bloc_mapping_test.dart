@@ -44,7 +44,9 @@ void main() {
   const invalidCredentials = AuthInvalidCredentialsException();
   const emailNotVerified = AuthEmailNotVerifiedException();
   const registrationDisabled = AuthRegistrationDisabledException();
+  const emailRegistrationDisabled = AuthEmailRegistrationDisabledException();
   const emailAlreadyExists = AuthEmailAlreadyExistsException();
+  const refused = AuthRefusedException('You are banned.', code: 'BANNED_USER');
   const sessionNotGranted = AuthSessionNotGrantedException();
   const localDecode = AuthLocalDecodeException(message: 'x');
   const network = AuthNetworkException(message: 'x');
@@ -77,6 +79,11 @@ void main() {
       const AuthFailureRegistrationDisabled(),
     ),
     (
+      emailRegistrationDisabled,
+      serverFailure(emailRegistrationDisabled),
+      const AuthFailureEmailRegistrationDisabled(),
+    ),
+    (
       emailAlreadyExists,
       serverFailure(emailAlreadyExists),
       const AuthFailureEmailAlreadyExists(),
@@ -90,6 +97,11 @@ void main() {
       localDecode,
       localDecodeFailure(localDecode),
       localDecodeFailure(localDecode),
+    ),
+    (
+      refused,
+      const AuthFailureRefused('You are banned.'),
+      const AuthFailureRefused('You are banned.'),
     ),
     (network, const AuthFailureNetwork(), const AuthFailureNetwork()),
     (

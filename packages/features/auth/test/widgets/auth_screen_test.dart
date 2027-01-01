@@ -239,12 +239,15 @@ void main() {
       /// Pumps the screen on the register form, with the bloc's states under
       /// the test's control. Returns the stream.
       Future<StreamController<AuthBlocState>> pumpOnRegister(
-        WidgetTester tester,
-      ) async {
+        WidgetTester tester, {
+        ServerIdentity? identity,
+      }) async {
         final states = StreamController<AuthBlocState>();
         addTearDown(states.close);
         whenListen(mockBloc, states.stream, initialState: const AuthInitial());
-        await tester.pumpWidget(_wrap(_screen(testServerIdentity()), mockBloc));
+        await tester.pumpWidget(
+          _wrap(_screen(identity ?? testServerIdentity()), mockBloc),
+        );
         await tester.pumpAndSettle();
         await tester.tap(find.text("Don't have an account? Register"));
         await tester.pumpAndSettle();
@@ -291,6 +294,82 @@ void main() {
           isNull,
         );
         expect(find.text("Don't have an account? Register"), findsNothing);
+      });
+
+      // Only email sign-up closed, so the providers stay (#1575).
+      testWidgets('a refused email sign-up hides Create account too, and '
+          'leaves the provider buttons', (tester) async {
+        final states = await pumpOnRegister(
+          tester,
+          identity: testIdentityWithOidc(),
+        );
+
+        states.add(const AuthFailureEmailRegistrationDisabled());
+        await tester.pumpAndSettle();
+        await switchToSignIn(tester, states);
+
+        expect(
+          tester.widget<LoginForm>(find.byType(LoginForm)).onSwitchToRegister,
+          isNull,
+        );
+        expect(find.text("Don't have an account? Register"), findsNothing);
+        expect(find.byType(OidcStrategyButton), findsOneWidget);
+      });
+
+      group('a refused email sign-up (#1575)', () {
+        const plain =
+            "This server isn't accepting sign-ups with an email and password.";
+        const useProvider =
+            "This server isn't accepting sign-ups with an email and password. "
+            'Use a sign-in provider below instead.';
+
+        for (final (name, identity, availability, copy) in [
+          (
+            'points to the providers where one can be used',
+            testIdentityWithOidc(),
+            const ProviderSignInAvailable(),
+            useProvider,
+          ),
+          (
+            'points nowhere where the server lists no provider',
+            testServerIdentity(),
+            const ProviderSignInAvailable(),
+            plain,
+          ),
+          (
+            "points nowhere where this device can't use one",
+            testIdentityWithOidc(),
+            const ProviderSignInUnsupportedDevice(),
+            plain,
+          ),
+          (
+            "points nowhere where the server's address rules them out",
+            testIdentityWithOidc(),
+            const ProviderSignInAddressMismatch('https://bge.example.com'),
+            plain,
+          ),
+        ]) {
+          testWidgets(name, (tester) async {
+            stubProviderSignInAvailability(mockBloc, availability);
+            final states = await pumpOnRegister(tester, identity: identity);
+
+            states.add(const AuthFailureEmailRegistrationDisabled());
+            await tester.pumpAndSettle();
+
+            final banner = find.byKey(AuthScreen.failureBannerKey);
+            expect(
+              find.descendant(
+                of: find.byType(RegisterForm),
+                matching: banner,
+              ),
+              findsOneWidget,
+            );
+            expect(
+              find.descendant(of: banner, matching: find.text(copy)),
+              findsOneWidget,
+            );
+          });
+        }
       });
 
       testWidgets('a server that never refused registration still offers '
@@ -779,6 +858,44 @@ void main() {
           findsOneWidget,
         );
         expect(find.text('Incorrect email or password.'), findsNothing);
+      });
+
+      // A ban, say: only the server can say why, so its words are shown
+      // (#1358).
+      testWidgets("a refusal the app does not know shows the server's "
+          'message, in one live region', (tester) async {
+        final handle = tester.ensureSemantics();
+        const message = 'You are banned.';
+        whenListen(
+          mockBloc,
+          Stream.value(const AuthFailureRefused(message, code: 'BANNED_USER')),
+          initialState: const AuthInitial(),
+        );
+        await tester.pumpWidget(
+          _wrap(_screen(testIdentityWithOidc()), mockBloc),
+        );
+        await tester.pumpAndSettle();
+
+        expect(
+          find.descendant(
+            of: find.byType(LoginForm),
+            matching: find.byKey(AuthScreen.failureBannerKey),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          tester.getSemantics(find.text(message)),
+          isSemantics(
+            label: "Couldn't sign in\n$message",
+            isLiveRegion: true,
+            isFocusable: false,
+          ),
+        );
+        // The code is for the log.
+        expect(find.textContaining('BANNED_USER'), findsNothing);
+        // The provider section leaves it to the form.
+        expect(find.byKey(AuthScreen.providerFailureBannerKey), findsNothing);
+        handle.dispose();
       });
 
       testWidgets('retires the failure when the user edits a field', (

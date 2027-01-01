@@ -25,7 +25,9 @@ import 'package:ui_tokens/ui_tokens.dart';
 /// Strategy-aware: renders exactly the forms and buttons that the server
 /// advertises via [identity]. If the server disables registration,
 /// the registration form and toggle link are suppressed, and the same goes
-/// once the server refuses a registration while the screen is up (#443).
+/// once the server refuses a registration while the screen is up (#443), even
+/// where it only closed sign-up with an email and password (#1575). The
+/// provider buttons stay in every case.
 ///
 /// Accessibility:
 /// - Operation failures surface in a banner directly above the submit that
@@ -126,7 +128,9 @@ class _AuthScreenState extends State<AuthScreen> {
   /// [_registrationClosed] is not set.
   bool _isSignIn = true;
 
-  /// Whether the server has refused a registration on this screen.
+  /// Whether the server has refused a registration on this screen, for
+  /// everyone or for an email and password alone (#1575). The register form
+  /// is the email one, so both close it.
   ///
   /// Discovery was read before the form was shown, and a server can close
   /// registration after that (#443). Once it refuses, the register form
@@ -196,7 +200,8 @@ class _AuthScreenState extends State<AuthScreen> {
         ),
         BlocListener<AuthBloc, AuthBlocState>(
           listenWhen: (_, current) =>
-              current is AuthFailureRegistrationDisabled,
+              current is AuthFailureRegistrationDisabled ||
+              current is AuthFailureEmailRegistrationDisabled,
           listener: (_, _) => setState(() => _registrationClosed = true),
         ),
       ],
@@ -553,6 +558,17 @@ class _AuthScreenState extends State<AuthScreen> {
     AuthFailureInvalidCredentials() => l10n.authErrorInvalidCredentials,
     AuthFailureEmailAlreadyExists() => l10n.authErrorEmailExists,
     AuthFailureRegistrationDisabled() => l10n.authRegistrationDisabled,
+    // Points to the provider buttons only where a press on one can work
+    // (#1575).
+    AuthFailureEmailRegistrationDisabled()
+        when widget.identity.hasOidc &&
+            _providerAvailability is ProviderSignInAvailable =>
+      l10n.authEmailRegistrationDisabledUseProvider,
+    AuthFailureEmailRegistrationDisabled() =>
+      l10n.authEmailRegistrationDisabled,
+    // The one failure with no copy of the app's own: only the server can say
+    // why (#1358).
+    AuthFailureRefused(:final serverMessage) => serverMessage,
     AuthFailureNetwork() => l10n.authErrorNetwork,
     AuthFailureLocalDecode() => l10n.authErrorLocalDecode,
     AuthFailureSessionNotGranted() => l10n.authErrorSessionNotGranted,

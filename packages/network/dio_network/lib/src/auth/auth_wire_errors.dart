@@ -157,23 +157,85 @@ bool isEmailAlreadyExists(int? status, Object? body) {
 
 /// What a 403 on a credential grant means, read by its body code (#394).
 ///
-/// BetterAuth answers two refusals with a 403 that are not a wrong
-/// password: `EMAIL_NOT_VERIFIED` on sign-in, after the password check has
-/// passed, and `REGISTRATION_DISABLED` from the `/sign-up/email` route gate
-/// once the server has closed registration (#443). Each code comes from one
-/// route only, so the code decides, not which grant made the request.
+/// The server answers three refusals this client knows with a 403, and none
+/// is a wrong password: `EMAIL_NOT_VERIFIED` on sign-in, after the password
+/// check has passed, and two from the `/sign-up/email` route gate,
+/// `REGISTRATION_DISABLED` once the server has closed registration (#443) and
+/// `EMAIL_REGISTRATION_DISABLED` once it has closed email sign-up alone
+/// (#1575). Each code comes from one route only, so the code decides, not
+/// which grant made the request.
+///
+/// A code this client doesn't know, such as a banned user's `BANNED_USER`, is
+/// refused with the server's own message, when it sent one
+/// ([serverRefusalMessage], #1358).
 ///
 /// The code is read under the same bound as the duplicate-email envelope.
 /// The status still decides first: only a 403 gets here, and the body only
-/// refines it. A 403 without a readable envelope (a proxy's HTML page, an
-/// envelope past [probeJsonMaxChars], no body at all) stays the invalid
-/// credentials it always was.
-AuthException forbiddenRefusal(Object? body) =>
-    switch (authRejectionCode(body)) {
-      'EMAIL_NOT_VERIFIED' => const AuthEmailNotVerifiedException(),
-      'REGISTRATION_DISABLED' => const AuthRegistrationDisabledException(),
-      _ => const AuthInvalidCredentialsException(),
-    };
+/// refines it. A 403 that gives no reason stays the invalid credentials it
+/// always was: one without a readable envelope (a proxy's HTML page, an
+/// envelope past [probeJsonMaxChars], no body at all), or whose unknown code
+/// has no message beside it.
+AuthException forbiddenRefusal(Object? body) {
+  final code = authRejectionCode(body);
+  return switch (code) {
+    'EMAIL_NOT_VERIFIED' => const AuthEmailNotVerifiedException(),
+    'REGISTRATION_DISABLED' => const AuthRegistrationDisabledException(),
+    'EMAIL_REGISTRATION_DISABLED' =>
+      const AuthEmailRegistrationDisabledException(),
+    _ => switch (authRejectionMessage(HttpStatusCode.forbidden, body)) {
+      final message? => AuthRefusedException(message, code: code),
+      null => const AuthInvalidCredentialsException(),
+    },
+  };
+}
+
+/// The longest message from the server that is shown, in characters, once
+/// trimmed (#1358). Its own are well under this; anything longer isn't one.
+const int maxServerRefusalMessageChars = 500;
+
+/// The server's [text] for a refusal, trimmed, or null when there is nothing
+/// to show (#1358).
+///
+/// Null when [code] is null or blank, since nothing then says the text is the
+/// server's. Null too when [text] isn't a string, is blank, or is over
+/// [maxServerRefusalMessageChars]: text that long is dropped rather than cut,
+/// because half a sentence can mislead.
+///
+/// The one rule for every refusal that carries the server's message: a JSON
+/// body's `message` and a redirect's `error_description` alike. The result is
+/// for the screen, beside a code the client has no copy for. It is never
+/// logged.
+String? serverRefusalMessage({required String? code, required Object? text}) {
+  if (code == null || code.trim().isEmpty || text is! String) return null;
+  final trimmed = text.trim();
+  return trimmed.isEmpty || trimmed.length > maxServerRefusalMessageChars
+      ? null
+      : trimmed;
+}
+
+/// The `message` of a rejection envelope, as [serverRefusalMessage] allows it
+/// beside the envelope's own `code`.
+///
+/// Null for a 401 or a 500. better-auth answers an ended session
+/// "Unauthorized", and a coded 500 of its own reaches the client as it was;
+/// neither is written for the user. The 500 the server does word itself says
+/// no more than the client's generic copy. A 503 is kept: it says sign-in is
+/// unavailable just now.
+///
+/// [body] is read as [authRejectionCode] reads it.
+String? authRejectionMessage(int? status, Object? body) {
+  if (status == HttpStatusCode.unauthorized ||
+      status == HttpStatusCode.internalServerError) {
+    return null;
+  }
+
+  final decoded = probeJsonBody(body);
+  if (decoded is! Map) return null;
+  return serverRefusalMessage(
+    code: authRejectionCode(decoded),
+    text: decoded['message'],
+  );
+}
 
 /// The `code` of a rejection envelope, or null when [body] is not one.
 ///

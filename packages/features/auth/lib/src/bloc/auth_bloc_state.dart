@@ -220,6 +220,30 @@ final class AuthFailureRegistrationDisabled extends AuthOperationFailure {
   const AuthFailureRegistrationDisabled();
 }
 
+/// Registration rejected: the server takes no sign-ups with an email and a
+/// password (#1575). It may still register people through a provider, so the
+/// copy points to one where one can be used here.
+final class AuthFailureEmailRegistrationDisabled extends AuthOperationFailure {
+  const AuthFailureEmailRegistrationDisabled();
+}
+
+/// Sign-in or registration refused for a reason only the server can give: it
+/// sent a code this app doesn't know, and a message (#1358). A banned user's
+/// sign-in ends here.
+final class AuthFailureRefused extends AuthOperationFailure {
+  const AuthFailureRefused(this.serverMessage, {this.code});
+
+  /// What the server said, shown as it is. Never logged.
+  final String serverMessage;
+
+  /// The wire code, for the log. Excluded from equality like
+  /// [AuthFailureServer.cause].
+  final String? code;
+
+  @override
+  List<Object?> get props => [serverMessage];
+}
+
 /// Connectivity failure or timeout reaching the server.
 final class AuthFailureNetwork extends AuthOperationFailure {
   const AuthFailureNetwork();

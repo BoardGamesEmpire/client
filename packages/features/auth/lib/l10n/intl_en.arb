@@ -266,6 +266,14 @@
   "@authRegistrationDisabled": {
     "description": "Error when server disables sign-up"
   },
+  "authEmailRegistrationDisabled": "This server isn't accepting sign-ups with an email and password.",
+  "@authEmailRegistrationDisabled": {
+    "description": "Error above the Create Account button when the server takes no new accounts with an email and password (#1575). Shown where this device has no sign-in provider it can use instead; otherwise authEmailRegistrationDisabledUseProvider is shown."
+  },
+  "authEmailRegistrationDisabledUseProvider": "This server isn't accepting sign-ups with an email and password. Use a sign-in provider below instead.",
+  "@authEmailRegistrationDisabledUseProvider": {
+    "description": "Error above the Create Account button when the server takes no new accounts with an email and password, and the sign-in provider buttons further down the same page can be used instead (#1575). A sign-in provider is a service such as Google that signs people in. 'Below' is where those buttons are."
+  },
   "authNoStrategiesMessage": "This server has no authentication methods configured. Please contact the server administrator.",
   "@authNoStrategiesMessage": {
     "description": "Shown when the server advertises no usable auth strategies"

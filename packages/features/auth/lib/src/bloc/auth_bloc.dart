@@ -107,13 +107,14 @@ import 'package:observability/observability.dart';
 /// emitted failure states by the #100 severity buckets — warn for the
 /// modelled, recoverable outcomes (invalid credentials, network, local
 /// decode, session not granted, a session the device could not store, a
-/// session this tab could not start, email taken, registration disabled),
-/// error for [AuthFailureServer] and for an [AuthSessionCheckFailed] whose
-/// cause is an unexpected non-auth fault. [onError] is the backstop for the
-/// genuinely unexpected: a session end's `addError`, the credential handlers'
-/// `addError` for a throw they don't model (#726), or any future uncaught
-/// throw in a handler. The decision to enter on a cached session is logged by
-/// the repository, which owns the reasoning; this bloc does not duplicate it.
+/// session this tab could not start, email taken, registration disabled, a
+/// refusal only the server can explain), error for [AuthFailureServer] and for
+/// an [AuthSessionCheckFailed] whose cause is an unexpected non-auth fault.
+/// [onError] is the backstop for the genuinely unexpected: a session end's
+/// `addError`, the credential handlers' `addError` for a throw they don't model
+/// (#726), or any future uncaught throw in a handler. The decision to enter on
+/// a cached session is logged by the repository, which owns the reasoning; this
+/// bloc does not duplicate it.
 class AuthBloc extends Bloc<AuthEvent, AuthBlocState> {
   AuthBloc({
     required this._authRepository,
@@ -436,6 +437,8 @@ class AuthBloc extends Bloc<AuthEvent, AuthBlocState> {
       switch (e) {
         case AuthRegistrationDisabledException():
           emit(const AuthFailureRegistrationDisabled());
+        case AuthEmailRegistrationDisabledException():
+          emit(const AuthFailureEmailRegistrationDisabled());
         case AuthEmailAlreadyExistsException():
           emit(const AuthFailureEmailAlreadyExists());
         case _:
@@ -471,10 +474,9 @@ class AuthBloc extends Bloc<AuthEvent, AuthBlocState> {
   /// Emits the state for a sign-in or register failure the two handlers
   /// share (#880).
   ///
-  /// Each handler's switch words its own two failures first and hands
-  /// everything else here, so a failure one handler words never reaches
-  /// these arms: the other handler's two fall through to
-  /// [AuthFailureServer] as before.
+  /// Each handler's switch words its own failures first and hands everything
+  /// else here, so a failure one handler words never reaches these arms: the
+  /// other handler's fall through to [AuthFailureServer] as before.
   ///
   /// It emits rather than returning a state because the superseded arm
   /// hands off to [_mirrorUnauthenticated], which decides for itself
@@ -501,6 +503,8 @@ class AuthBloc extends Bloc<AuthEvent, AuthBlocState> {
         emit(const AuthFailureNetwork());
       case AuthRateLimitedException(:final retryAfter):
         emit(AuthFailureRateLimited(retryAfter));
+      case AuthRefusedException(:final serverMessage, :final code):
+        emit(AuthFailureRefused(serverMessage, code: code));
       case _:
         emit(AuthFailureServer(e));
     }
@@ -854,6 +858,7 @@ class AuthBloc extends Bloc<AuthEvent, AuthBlocState> {
       case AuthFailureInvalidCredentials():
       case AuthFailureEmailAlreadyExists():
       case AuthFailureRegistrationDisabled():
+      case AuthFailureEmailRegistrationDisabled():
       case AuthFailureNetwork():
       case AuthFailureSessionNotGranted():
       case AuthFailureDeviceStorage():
@@ -864,6 +869,17 @@ class AuthBloc extends Bloc<AuthEvent, AuthBlocState> {
         _log.warn(
           'Auth operation failed',
           context: {'event': event, 'failure': next.runtimeType.toString()},
+        );
+      // The wire code says which refusal it was. The server's message is for
+      // the screen and stays out of the log (#1358).
+      case AuthFailureRefused(:final code):
+        _log.warn(
+          'Auth operation failed',
+          context: {
+            'event': event,
+            'failure': 'AuthFailureRefused',
+            'code': ?code,
+          },
         );
       // The cause can hold the returned address, so only the reason (and the
       // wire code) are logged, never the exception itself (#583).

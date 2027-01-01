@@ -15,9 +15,12 @@ import 'package:models/dto.dart';
 abstract class AuthRepository {
   /// Signs in with email and password.
   ///
-  /// Throws [AuthInvalidCredentialsException] for a 401, or a 403 whose body
-  /// carries no code it recognises.
+  /// Throws [AuthInvalidCredentialsException] for a 401, and for a 403 that
+  /// gives no reason: one with no readable code, or with a code this client
+  /// doesn't know and no message.
   /// Throws [AuthEmailNotVerifiedException] for a 403 `EMAIL_NOT_VERIFIED`.
+  /// Throws [AuthRefusedException] for a 403 with a code this client doesn't
+  /// know and a message, as a banned user gets (#1575).
   /// Throws [AuthTwoFactorRequiredException] for BetterAuth's
   /// `twoFactorRedirect` answer, with nothing stored and no reconcile (#704).
   /// Throws [AuthNetworkException] for connectivity failures.
@@ -45,6 +48,12 @@ abstract class AuthRepository {
   /// Throws [AuthRegistrationDisabledException] if registration is disabled:
   /// discovery says so, or the server refuses with a 403
   /// `REGISTRATION_DISABLED`.
+  /// Throws [AuthEmailRegistrationDisabledException] if only registering with
+  /// an email and password is (#1575): discovery closes it and leaves a
+  /// provider's sign-up open, or the server refuses with a 403
+  /// `EMAIL_REGISTRATION_DISABLED`.
+  /// Throws [AuthRefusedException] and [AuthInvalidCredentialsException] for
+  /// any other 403, as on [signIn].
   /// Throws [AuthEmailAlreadyExistsException] if the email is taken.
   /// Throws [AuthNetworkException] for connectivity failures.
   /// Throws [AuthLocalDecodeException] when the server answered but this
@@ -525,6 +534,35 @@ final class AuthRegistrationDisabledException extends AuthException {
   const AuthRegistrationDisabledException({
     super.message = 'Registration is currently disabled on this server.',
   });
+}
+
+/// The server takes no sign-ups with an email and a password, and may still
+/// take new people through a sign-in provider (#1575).
+///
+/// Apart from [AuthRegistrationDisabledException], which closes every way to
+/// register, so the copy can point to a provider where one can be used.
+final class AuthEmailRegistrationDisabledException extends AuthException {
+  const AuthEmailRegistrationDisabledException({
+    super.message = 'Email registration is disabled on this server.',
+  });
+}
+
+/// A credential grant refused with a code this client doesn't know (#1358).
+///
+/// A banned user's sign-in ends here. Only the server can say why, so its
+/// message is shown. It is kept out of [message], which is logged.
+final class AuthRefusedException extends AuthException {
+  const AuthRefusedException(
+    this.serverMessage, {
+    this.code,
+    super.message = 'The server refused the sign-in.',
+  });
+
+  /// What the server said, in its fallback language. Shown, never logged.
+  final String serverMessage;
+
+  /// The wire code, for logs only.
+  final String? code;
 }
 
 /// The server checked the credentials and refused the sign-in because the

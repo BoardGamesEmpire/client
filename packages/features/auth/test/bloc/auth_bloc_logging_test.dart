@@ -179,6 +179,69 @@ void main() {
   );
 
   blocTest<AuthBloc, AuthBlocState>(
+    'warns (not errors) when the server takes no email sign-ups — its '
+    'setting, not a fault (#1575)',
+    build: () {
+      when(
+        () => repo.signUp(
+          email: any(named: 'email'),
+          password: any(named: 'password'),
+          username: any(named: 'username'),
+          firstName: any(named: 'firstName'),
+          lastName: any(named: 'lastName'),
+        ),
+      ).thenThrow(const AuthEmailRegistrationDisabledException());
+      return AuthBloc(authRepository: repo);
+    },
+    act: (b) => b.add(
+      const AuthRegisterRequested(
+        email: 'a@b.co',
+        password: 'x',
+        username: 'u',
+      ),
+    ),
+    verify: (_) {
+      expect((warns().single.object! as ContextLogMessage).context, {
+        'event': 'AuthRegisterRequested',
+        'failure': 'AuthFailureEmailRegistrationDisabled',
+      });
+      expect(errors(), isEmpty);
+    },
+  );
+
+  blocTest<AuthBloc, AuthBlocState>(
+    'warns with the code of a refusal the app does not know, and never with '
+    "the server's words (#1358)",
+    build: () {
+      when(
+        () => repo.signIn(
+          email: any(named: 'email'),
+          password: any(named: 'password'),
+        ),
+      ).thenThrow(
+        const AuthRefusedException('You are banned.', code: 'BANNED_USER'),
+      );
+      return AuthBloc(authRepository: repo);
+    },
+    act: (b) =>
+        b.add(const AuthSignInRequested(email: 'a@b.co', password: 'x')),
+    verify: (_) {
+      expect((warns().single.object! as ContextLogMessage).context, {
+        'event': 'AuthSignInRequested',
+        'failure': 'AuthFailureRefused',
+        'code': 'BANNED_USER',
+      });
+      expect(errors(), isEmpty);
+      for (final record in records) {
+        expect(
+          const LogRecordFormatter().formatLine(record),
+          isNot(contains('You are banned.')),
+        );
+      }
+    },
+  );
+
+  blocTest<AuthBloc, AuthBlocState>(
     'errors on an unexpected server failure (AuthFailureServer)',
     build: () {
       when(

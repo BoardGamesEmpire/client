@@ -474,6 +474,9 @@ class WebAuthRepositoryImpl implements AuthRepository, Disposable {
     final response = await postSignUp(
       _dio,
       requireEmailPasswordStrategy(_identity, log: _log, dio: _dio),
+      providerSignUpOpen: _identity.oidcStrategies.any(
+        (provider) => !provider.signUpDisabled,
+      ),
       email: email,
       password: password,
       username: username,
