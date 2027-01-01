@@ -424,7 +424,8 @@ These stay plain: settings and drawer rows, a detail page's action and
 navigation rows, read-only fact rows, switch rows, rows in sheets and dialogs,
 and user search results, which are a picker inside a form. Event rows are
 separated by a divider instead, in the `separator` role, which is neutral and
-never `error` (#659). A row whose tile had no horizontal padding takes
+never `error` (#659), and so are the server's log records, which come close
+together and are read as one run (#1527). A row whose tile had no horizontal padding takes
 `spaceSm` once outlined, so its content clears the border. Outlining caps
 nothing: a row's facts wrap at 200% and its title is never limited to a line
 count, so a row may reach about 286dp tall and a screen show two. The theme
@@ -459,6 +460,17 @@ BgePage.slivers(
   ],
 )
 ```
+
+**A list that new rows join at the top while the user is on it** holds still
+while someone reads in it, and offers the new rows on a button such as "Show 12
+new" (#1527). Someone reads in it when its first row is above the view, a row
+is open, or keyboard focus, a screen reader or selected text is in it. Where
+one control opens every row and new rows then arrive open, an open row holds
+nothing while they are all open, or the first to arrive would stop every one
+after it. Work it out again whenever a row leaves, or a filter can leave the
+list held for a row that is no longer there. The button stays while nothing
+waits, inert, so that it never takes focus away with it. The server's logs are
+the case.
 
 **A list that is short by design, where a row must take focus while it is off
 screen,** uses **`BgeShortSliverList`**, which builds every row at once
@@ -706,7 +718,10 @@ The pages that pin, and this list is where a new one is added:
   list is of any length, and the field belongs beside its newest message (#1128). It is
   the one page that reads from the foot up: `BgePage.slivers(reverse: true)`,
   which takes no `header` and no `onRefresh`, so it refreshes from the app
-  bar.
+  bar;
+- the Server logs page, whose footer holds Pause and the button that shows the
+  records waiting, with their count, over a list of any length that grows at
+  its top (#1527).
 
 A pop-up has no `BgePage`, so the quick look pins through
 `QuickLookLayout.footer`, not `BgePage.footer`, and keeps its rules, save

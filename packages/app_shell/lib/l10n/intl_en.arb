@@ -162,6 +162,10 @@
   "@adminSectionServerSettingsSummary": {
     "description": "One line under the Server settings entry on the admin dashboard (#807, #894), saying what the section holds: the server's name, the rules for registering and signing in, outgoing mail, who may be invited, contribution rules, and how long records are kept."
   },
+  "adminSectionServerLogsSummary": "Watch what the server logs, as it happens",
+  "@adminSectionServerLogsSummary": {
+    "description": "One line under the Server logs entry on the admin dashboard (#1527), saying what the section holds: what the server's processes write about what they are doing, live. Not the audit log."
+  },
   "adminDashboardTitle": "Admin",
   "@adminDashboardTitle": {
     "description": "Title of the admin dashboard (#684), the screen listing the server administration sections the signed-in user may open, such as data gateways and households."

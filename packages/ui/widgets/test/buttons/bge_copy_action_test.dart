@@ -54,6 +54,52 @@ void main() {
     expect(find.text(copied), findsOneWidget);
   });
 
+  group('lazy', () {
+    Future<void> showLazy(WidgetTester tester, String Function() textOf) =>
+        tester.pumpWidget(
+          hostAtSize(
+            tester,
+            Scaffold(
+              body: BgeCopyAction.lazy(
+                textOf: textOf,
+                copiedMessage: copied,
+                failedMessage: failed,
+                builder: (context, copy) =>
+                    TextButton(onPressed: copy, child: const Text('Copy')),
+              ),
+            ),
+          ),
+        );
+
+    testWidgets('makes the text at each press and not before', (tester) async {
+      final copies = captureClipboardCopies();
+      var made = 0;
+      await showLazy(tester, () => 'copy ${++made}');
+      expect(made, 0);
+
+      await tester.tap(find.text('Copy'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Copy'));
+      await tester.pumpAndSettle();
+
+      expect(copies, ['copy 1', 'copy 2']);
+    });
+
+    testWidgets('says it failed when the text could not be made', (
+      tester,
+    ) async {
+      final copies = captureClipboardCopies();
+      await showLazy(tester, () => throw StateError('no text'));
+
+      await tester.tap(find.text('Copy'));
+      await tester.pumpAndSettle();
+
+      expect(copies, isEmpty);
+      expect(find.text(failed), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  });
+
   testWidgets('says when it failed', (tester) async {
     answerCopies(() async => throw PlatformException(code: 'denied'));
     await show(tester);

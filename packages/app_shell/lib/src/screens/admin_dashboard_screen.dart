@@ -16,9 +16,9 @@ import 'package:ui_tokens/ui_tokens.dart';
 ///
 /// ## What it shows
 ///
-/// - **Each section whose `read` is all** ([visibleAdminSections]), as a row
-///   with its icon, title and summary, in the order given. No counts: each
-///   section has a screen of its own.
+/// - **Each section whose action is all** ([visibleAdminSections]), which is
+///   `read` for most, as a row with its icon, title and summary, in the order
+///   given. No counts: each section has a screen of its own.
 /// - **While the answer is unknown, loading**, and it asks [access] again,
 ///   once. The drawer hides its entry until the answer is known, so this is
 ///   reached only from a deep link, a web reload, or a session whose answer

@@ -125,6 +125,56 @@ void main() {
       expect(shown, [households]);
     });
 
+    group('a section gated on manage (#1527)', () {
+      final logs = AdminSection(
+        id: 'server_logs',
+        icon: Icons.article_outlined,
+        title: 'Server logs',
+        summary: 'What the server logs, as it happens',
+        resourceType: ResourceType.serverLog,
+        action: AccessAction.manage,
+        onOpen: (_) {},
+      );
+
+      List<AdminSection> shownFor({
+        required AccessExtent read,
+        required AccessExtent manage,
+      }) => visibleAdminSections(
+        CallerAccess.known({
+          ResourceType.serverLog: ResourceAccess(
+            create: AccessExtent.none,
+            read: read,
+            update: AccessExtent.none,
+            delete: AccessExtent.none,
+            manage: manage,
+          ),
+        }),
+        [logs],
+      );
+
+      test('shows when manage is all', () {
+        expect(
+          shownFor(read: AccessExtent.all, manage: AccessExtent.all),
+          [logs],
+        );
+      });
+
+      // A Moderator reads every type.
+      test('is dropped for a caller who only reads every one', () {
+        expect(
+          shownFor(read: AccessExtent.all, manage: AccessExtent.none),
+          isEmpty,
+        );
+      });
+
+      test('is dropped when manage is some', () {
+        expect(
+          shownFor(read: AccessExtent.all, manage: AccessExtent.some),
+          isEmpty,
+        );
+      });
+    });
+
     test('shows none while the answer is unknown', () {
       expect(
         visibleAdminSections(const CallerAccess.unknown(), [

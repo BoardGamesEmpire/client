@@ -15,7 +15,8 @@ import 'package:native_platform/native_platform.dart';
 /// `packages/platform/web/test/web_user_scope_installers_test.dart`.
 void main() {
   test('has one CallerAccessInstaller, asking for the DataGateway, '
-      'household, plugin and system setting types (#807, #238)', () {
+      'household, plugin, server log and system setting types (#807, #238, '
+      '#1527)', () {
     final callerAccess = buildNativeUserScopeInstallers()
         .whereType<CallerAccessInstaller>();
 
@@ -26,6 +27,7 @@ void main() {
         ResourceType.dataGateway,
         ResourceType.household,
         ResourceType.plugin,
+        ResourceType.serverLog,
         ResourceType.systemSetting,
       ]),
     );

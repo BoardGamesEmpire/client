@@ -36,6 +36,7 @@ import 'package:native_platform/src/servers/server_repository_registered_servers
 import 'package:observability/observability.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:plugins/plugins.dart' show pluginResourceTypes;
+import 'package:server_logs/server_logs.dart' show serverLogsResourceTypes;
 import 'package:server_settings/server_settings.dart'
     show serverSettingsResourceTypes;
 import 'package:storage_interface/storage_interface.dart';
@@ -202,6 +203,7 @@ List<UserScopeInstaller> buildNativeUserScopeInstallers({
       ...dataGatewayResourceTypes,
       ...householdAdminResourceTypes,
       ...pluginResourceTypes,
+      ...serverLogsResourceTypes,
       ...serverSettingsResourceTypes,
     },
   ),
