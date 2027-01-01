@@ -87,7 +87,9 @@ void main() {
   Dio buildDio(_StubAdapter adapter, {bool traceRequests = true}) =>
       Dio(BaseOptions(baseUrl: 'https://api.test', validateStatus: (_) => true))
         ..httpClientAdapter = adapter
-        ..interceptors.add(NetworkLogInterceptor(traceRequests: traceRequests));
+        ..interceptors.add(
+          NetworkLogInterceptor(serverId: 's-1', traceRequests: traceRequests),
+        );
 
   Iterable<Map<String, dynamic>> contextsOf(Iterable<LogRecord> rs) =>
       rs.map(LogRecordFormatter.contextOf).whereType<Map<String, dynamic>>();
@@ -208,6 +210,19 @@ void main() {
         await get(endsIn: before);
 
         expect(trail(before), ['HTTP request', message]);
+      });
+
+      test("one that $name, sent late under another server, is in neither's "
+          'report', () async {
+        BreadcrumbOrigin.sessionSource = () => after;
+        await get(endsIn: after);
+
+        expect(
+          [for (final crumb in buffer.snapshot()) crumb.message],
+          ['HTTP request', message],
+        );
+        expect(trail(before), isEmpty);
+        expect(trail(after), isEmpty);
       });
     }
   });

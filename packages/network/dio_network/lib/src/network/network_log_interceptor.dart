@@ -36,32 +36,44 @@ import 'package:observability/observability.dart';
 ///
 /// A request can end after its user has signed out or switched server. Its
 /// end is logged as work of the session it was sent in, so the next session's
-/// feedback report doesn't name the last one's server and ids (#1517).
+/// feedback report doesn't name the last one's server and ids (#1517). It can
+/// also be sent late, once another server is active. Every line of it is then
+/// in no report.
 class NetworkLogInterceptor extends Interceptor {
-  NetworkLogInterceptor({BgeLogger? logger, bool? traceRequests})
-    : _logger = logger ?? BgeLogger('bge.network'),
-      _traceRequests = traceRequests ?? !kReleaseMode;
+  /// Logs the requests of one server's Dio. `serverId` is the server's own id,
+  /// as a [BreadcrumbSession] names it.
+  NetworkLogInterceptor({
+    required this._serverId,
+    BgeLogger? logger,
+    bool? traceRequests,
+  }) : _logger = logger ?? BgeLogger('bge.network'),
+       _traceRequests = traceRequests ?? !kReleaseMode;
 
+  final String _serverId;
   final BgeLogger _logger;
   final bool _traceRequests;
 
   @override
   void onRequest(RequestOptions options, RequestInterceptorHandler handler) {
-    keepRequestOrigin(options);
+    keepRequestOrigin(options, serverId: _serverId);
     if (_traceRequests) {
-      _logger.debug(
-        'HTTP request',
-        context: {
-          'method': options.method,
-          // Resolved absolute URI, redacted. baseUrl/path are deliberately
-          // NOT logged verbatim: baseUrl can carry userInfo and a
-          // hand-appended path can carry a query string, either of which
-          // would breach the redaction contract.
-          'uri': redactUri(options.uri),
-        },
-      );
+      requestOrigin(options).run(() => _logRequest(options));
     }
     handler.next(options);
+  }
+
+  void _logRequest(RequestOptions options) {
+    _logger.debug(
+      'HTTP request',
+      context: {
+        'method': options.method,
+        // Resolved absolute URI, redacted. baseUrl/path are deliberately
+        // NOT logged verbatim: baseUrl can carry userInfo and a
+        // hand-appended path can carry a query string, either of which
+        // would breach the redaction contract.
+        'uri': redactUri(options.uri),
+      },
+    );
   }
 
   @override

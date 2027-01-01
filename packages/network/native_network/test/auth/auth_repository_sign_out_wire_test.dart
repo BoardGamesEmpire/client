@@ -113,7 +113,10 @@ void main() {
           // interceptor, which sits after the token one and cannot affect it.
           // Request tracing is off so a passing run prints nothing.
           ..interceptors.addAll([
-            NetworkLogInterceptor(traceRequests: false),
+            NetworkLogInterceptor(
+              serverId: testServerIdentity().serverId,
+              traceRequests: false,
+            ),
             TokenInterceptor(tokenStorage: storage),
           ]);
     repository = AuthRepositoryImpl(

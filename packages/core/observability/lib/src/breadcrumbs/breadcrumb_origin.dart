@@ -19,6 +19,18 @@ final class BreadcrumbOrigin {
     return outer is BreadcrumbOrigin ? outer : BreadcrumbOrigin._now();
   }
 
+  /// [BreadcrumbOrigin.start], for work that belongs to one server, such as a
+  /// request to it. Work that starts once another server is the active one is
+  /// in no report: the session then is not its own.
+  ///
+  /// Work that starts with no server active is marked as such, like any other.
+  factory BreadcrumbOrigin.startOn(String serverId) {
+    final started = BreadcrumbOrigin.start();
+    final session = started._session;
+    final another = session != null && session.serverId != serverId;
+    return another ? unknown : started;
+  }
+
   /// Whose trail [record] is part of: the session now, unless the work that
   /// logged it started in another.
   factory BreadcrumbOrigin.of(LogRecord record) {

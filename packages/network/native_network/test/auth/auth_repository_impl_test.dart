@@ -935,12 +935,13 @@ void main() {
       // #1517: the line names the server's address.
       for (final (name, later, kept) in [
         ('another server is active', 's-2', false),
-        ('its server is still active', 's-1', true),
+        ('its server is still active', testServerIdentity().serverId, true),
       ]) {
         test('a session refused once $name is ${kept ? '' : 'not '}in that '
             "server's report", () async {
           BreadcrumbSession on(String id) => BreadcrumbSession(serverId: id);
-          BreadcrumbOrigin.sessionSource = () => on('s-1');
+          BreadcrumbOrigin.sessionSource = () =>
+              on(testServerIdentity().serverId);
           final buffer = BreadcrumbBuffer()..attach();
           addTearDown(() async {
             BreadcrumbOrigin.sessionSource = null;

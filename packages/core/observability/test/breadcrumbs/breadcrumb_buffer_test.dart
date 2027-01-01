@@ -256,6 +256,38 @@ void main() {
         expect(buffer.snapshotFor(s1b), isEmpty);
       });
 
+      for (final (name, session, kept) in [
+        ('its server is active', s1a, true),
+        ('no server is active', null, true),
+        ('another server is active', s2a, false),
+      ]) {
+        test("one server's work started while $name is "
+            "${kept ? '' : 'not '}in that session's report", () {
+          sessionIs(session);
+          BreadcrumbOrigin.startOn('s-1').run(() => logger.info('its'));
+
+          expect(messages(buffer.snapshot()), ['its']);
+          expect(
+            messages(buffer.snapshotFor(session)),
+            kept ? ['its'] : isEmpty,
+          );
+        });
+      }
+
+      test("one server's work begun inside another's is in no report", () {
+        sessionIs(s2a);
+        final outer = BreadcrumbOrigin.start();
+        sessionIs(s1a);
+        outer.run(
+          () => BreadcrumbOrigin.startOn('s-1').run(() => logger.info('its')),
+        );
+
+        expect(messages(buffer.snapshot()), ['its']);
+        for (final session in [s1a, s2a, null]) {
+          expect(buffer.snapshotFor(session), isEmpty);
+        }
+      });
+
       test('is in no report when its session could not be read', () {
         BreadcrumbOrigin.sessionSource = () => throw StateError('no scope');
         final origin = BreadcrumbOrigin.start();
