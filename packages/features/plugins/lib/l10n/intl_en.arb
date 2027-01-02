@@ -1335,6 +1335,14 @@
   "@pluginSettingsNotSet": {
     "description": "The choice of no value in a plugin setting chosen from a list."
   },
+  "pluginSettingsGroupRemove": "Optional. To remove it, clear everything here.",
+  "@pluginSettingsGroupRemove": {
+    "description": "Under the heading of a group of plugin settings that is saved and may be left out. It goes with the next save once its fields are empty."
+  },
+  "pluginSettingsGroupRemoveSwitches": "Optional. To remove it, clear everything here and switch everything off.",
+  "@pluginSettingsGroupRemoveSwitches": {
+    "description": "As pluginSettingsGroupRemove, for a group with a switch in it."
+  },
   "pluginSecretSaved": "Saved",
   "@pluginSecretSaved": {
     "description": "Says that a plugin secret, such as an API key, has a value on the server. The value is never shown."

@@ -48,6 +48,8 @@ class PluginSettingsBloc
   final PluginRemoteDataSource? _plugins;
   final BgeLogger _logger;
 
+  /// Whether a first read, or a retry of one, is out.
+  bool _loading = false;
   int _readings = 0;
   int _answers = 0;
 
@@ -55,7 +57,9 @@ class PluginSettingsBloc
     PluginSettingsLoadRequested event,
     Emitter<PluginSettingsState> emit,
   ) async {
-    if (state is PluginSettingsReady) return;
+    // A second read would land on a form being filled in, and replace it.
+    if (_loading || state is PluginSettingsReady) return;
+    _loading = true;
     emit(const PluginSettingsLoading());
     try {
       final settings = await _remote.fetchSettings(_unit, _slug);
@@ -68,6 +72,8 @@ class PluginSettingsBloc
     } on Object catch (error, stackTrace) {
       if (isClosed) return;
       emit(_unreadable(error, stackTrace));
+    } finally {
+      _loading = false;
     }
   }
 
@@ -152,7 +158,31 @@ class PluginSettingsBloc
       ready,
       outcome: (_) => outcome,
       unread: outcome,
+      applied: write,
       documentSaved: (_) => write.config != null,
+    );
+  }
+
+  /// What [settings] are once [write] has applied, as far as is known without
+  /// a read: which hosts a new document reaches is the server's to say.
+  PluginSettings _after(PluginSettings settings, PluginSettingsWrite write) {
+    final config = write.config;
+    return settings.copyWith(
+      config: config ?? settings.config,
+      outboundHosts:
+          config == null || _documents.equals(config, settings.config)
+          ? settings.outboundHosts
+          : null,
+      secrets: [
+        for (final secret in settings.secrets)
+          if (write.secrets.containsKey(secret.name))
+            secret.copyWith(
+              isSet: write.secrets[secret.name] != null,
+              updatedAt: null,
+            )
+          else
+            secret,
+      ],
     );
   }
 
@@ -205,7 +235,8 @@ class PluginSettingsBloc
   }
 
   /// Reads the settings after a save, and reports what [outcome] makes of
-  /// them, or [unread] on the form as it stands when they can't be read. The
+  /// them, or [unread] when they can't be read: on the form as it stands, or on
+  /// one of what [applied] sent, so that no secret in it is sent again. The
   /// new form keeps what was typed when [keepsTyping] says so, and by default
   /// unless the save is known to have applied. [documentSaved] says whether
   /// what was read is a document the save stored, and without it none was.
@@ -214,6 +245,7 @@ class PluginSettingsBloc
     PluginSettingsReady ready, {
     required PluginSettingsOutcome Function(PluginSettings read) outcome,
     required PluginSettingsOutcome unread,
+    PluginSettingsWrite? applied,
     bool Function(PluginSettings read)? documentSaved,
     bool? keepsTyping,
   }) async {
@@ -223,6 +255,16 @@ class PluginSettingsBloc
     } on Object catch (error, stackTrace) {
       if (isClosed) return;
       switch (_unreadable(error, stackTrace)) {
+        case PluginSettingsFailed() when applied != null:
+          emit(
+            PluginSettingsReady(
+              settings: _after(ready.settings, applied),
+              reading: ++_readings,
+              documentSaved: ready.documentSaved || applied.config != null,
+              outcome: unread,
+              answers: ++_answers,
+            ),
+          );
         case PluginSettingsFailed():
           _report(emit, ready, unread);
         case final state:

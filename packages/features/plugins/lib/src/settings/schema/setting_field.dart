@@ -127,6 +127,8 @@ final class GroupSetting extends SettingField {
     required this.children,
     super.description,
     super.nullable,
+    super.hasDefault,
+    super.defaultValue,
   });
 
   final List<SettingField> children;

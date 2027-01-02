@@ -246,6 +246,36 @@ void main() {
       expect(row, findsOneWidget);
     });
 
+    for (final (name, next, offered) in [
+      ('the same plugin', plugin('bgg'), findsNothing),
+      (
+        'another version',
+        plugin('bgg').copyWith(
+          version: '99.0.0',
+          provenance: const PluginProvenance(sha256: 'another'),
+        ),
+        findsOneWidget,
+      ),
+    ]) {
+      testWidgets('a read that failed after one that found no settings, of '
+          '$name', (tester) async {
+        units.onFetch = () async => null;
+        await pumpScreen(tester, units: units);
+        expect(row, findsNothing);
+
+        server = next;
+        units.onFetch = () async =>
+            throw const PluginTransientException('down');
+        tester
+            .element(find.byKey(PluginDetailScreen.switchKey))
+            .read<PluginDetailBloc>()
+            .add(const PluginDetailLoadRequested());
+        await tester.pumpAndSettle();
+
+        expect(row, offered);
+      });
+    }
+
     testWidgets('the Settings row appears once access is known, when the page '
         'opened before it was', (tester) async {
       access.current = const CallerAccess.unknown();

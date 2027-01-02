@@ -136,7 +136,7 @@ class SettingFieldView extends StatelessWidget {
           label: choice.label,
           readOnly: readOnly,
           items: [
-            if (!choice.required || choice.nullable)
+            if (controller.offersNotSet(choice))
               BgeDropdownItem(
                 value: notSetChoice,
                 label: l10n.pluginSettingsNotSet,
@@ -187,6 +187,7 @@ class SettingFieldView extends StatelessWidget {
   }
 
   Widget _group(BuildContext context, GroupSetting group) {
+    final l10n = PluginsLocalizations.of(context);
     final note = controller.noteOf(group.pointer);
     final description = group.description;
 
@@ -224,6 +225,13 @@ class SettingFieldView extends StatelessWidget {
         LiveErrorRegion(message: note),
         if (description != null && description.isNotEmpty)
           BgeNoteText(description, live: false),
+        if (controller.isRemovable(group))
+          BgeNoteText(
+            group.children.any((child) => child is SwitchSetting)
+                ? l10n.pluginSettingsGroupRemoveSwitches
+                : l10n.pluginSettingsGroupRemove,
+            live: false,
+          ),
         for (final child in group.children)
           if (child is! ConstantSetting) ...[
             const BgeGap.sm(),

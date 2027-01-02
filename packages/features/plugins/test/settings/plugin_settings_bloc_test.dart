@@ -182,15 +182,75 @@ void main() {
   test('a save is reported even when the plugin or the settings cannot be '
       'read after it', () async {
     final settings = await loaded();
-    final first = ready(settings).reading;
     plugins.onFetchOne = (_) async => throw _lost;
     remote.onFetch = () async => throw _lost;
 
     await save(settings);
 
     expect(ready(settings).outcome, const PluginSettingsSaved());
-    expect(ready(settings).reading, first);
     expect(ready(settings).saving, isFalse);
+  });
+
+  test('a save that cannot be read back shows what was sent', () async {
+    server = server.copyWith(
+      secrets: [
+        pluginSecret('new', isSet: false),
+        pluginSecret('old'),
+        pluginSecret('kept'),
+      ],
+      outboundHosts: ['a'],
+    );
+    final settings = await loaded();
+    final first = ready(settings);
+    remote.onFetch = () async => throw _lost;
+
+    await save(settings, secrets: {'new': 's3cret', 'old': null});
+
+    final shown = ready(settings);
+    expect(shown.reading, isNot(first.reading));
+    expect(shown.keepsTyping, isFalse);
+    expect(shown.documentSaved, isTrue);
+    expect(shown.settings.config, {'url': 'b'});
+    expect(
+      {for (final secret in shown.settings.secrets) secret.name: secret.isSet},
+      {'new': true, 'old': false, 'kept': true},
+    );
+    // Which hosts the new document reaches is the server's to say.
+    expect(shown.settings.outboundHosts, isNull);
+  });
+
+  test('a save of secrets alone that cannot be read back leaves the document '
+      'and its hosts', () async {
+    server = server.copyWith(
+      secrets: [pluginSecret('new', isSet: false)],
+      outboundHosts: ['a'],
+    );
+    final settings = await loaded();
+    remote.onFetch = () async => throw _lost;
+
+    await save(settings, config: null, secrets: {'new': 's3cret'});
+
+    final shown = ready(settings);
+    expect(shown.documentSaved, isFalse);
+    expect(shown.settings.config, {'url': 'a'});
+    expect(shown.settings.outboundHosts, ['a']);
+  });
+
+  test('a second try while a read is out reads nothing more', () async {
+    remote.onFetch = () async => throw _lost;
+    final settings = await loaded();
+    final answer = Completer<PluginSettings?>();
+    remote.onFetch = () => answer.future;
+
+    settings
+      ..add(const PluginSettingsLoadRequested())
+      ..add(const PluginSettingsLoadRequested());
+    await settle();
+    answer.complete(server);
+    await settle();
+
+    expect(remote.calls, ['fetchSettings(bgg)']);
+    expect(ready(settings).reading, 1);
   });
 
   test('sends one save at a time', () async {

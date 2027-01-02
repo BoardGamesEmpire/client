@@ -63,19 +63,14 @@ class _PluginSettingsFormState extends State<PluginSettingsForm> {
       if (!mounted || widget.controller != controller) return;
       // Whatever is over the page keeps its focus.
       if (!(ModalRoute.isCurrentOf(context) ?? true)) return;
-      if (flagged.any(controller.hasErrorLine)) {
+      // The first drawn is in error itself, or has its message in an area.
+      final first = flagged.first;
+      if (controller.hasErrorLine(first)) {
         controller.form.rejectSubmit();
         return;
       }
-      // No control of these is in error, so the first is found by its place.
-      final areas = [
-        for (final target in flagged)
-          if (controller.areaOf(target) case final area
-              when area.context != null)
-            area,
-      ];
-      if (areas.isEmpty) return;
-      final area = ReadingOrderTraversalPolicy.sort(areas).first;
+      final area = controller.areaOf(first);
+      if (area.context == null) return;
       for (final node in area.descendants) {
         if (node.canRequestFocus) {
           node.requestFocus();

@@ -101,6 +101,10 @@ class PluginDetailBloc extends Bloc<PluginDetailEvent, PluginDetailState> {
 
   _Settings _settings = _Settings.unread;
 
+  /// The plugin artifact [_settings] was read of, by its checksum. Another one
+  /// may declare others.
+  String? _settingsOf;
+
   /// Which read of the settings is the latest.
   int _settingsSequence = 0;
 
@@ -263,6 +267,7 @@ class PluginDetailBloc extends Bloc<PluginDetailEvent, PluginDetailState> {
     final units = _units;
     if (units == null || !_mayManage) return;
     final read = ++_settingsSequence;
+    final artifact = _plugin?.provenance.sha256;
     try {
       final settings = await units.fetchSettings(
         const PluginServerUnit(),
@@ -270,6 +275,7 @@ class PluginDetailBloc extends Bloc<PluginDetailEvent, PluginDetailState> {
       );
       if (read != _settingsSequence || isClosed) return;
       _settings = settings == null ? _Settings.none : _Settings.present;
+      _settingsOf = artifact;
     } on Object catch (error, stackTrace) {
       if (read != _settingsSequence || isClosed) return;
       if (error is PluginForbiddenException) unawaited(_access?.refresh());
@@ -278,8 +284,12 @@ class PluginDetailBloc extends Bloc<PluginDetailEvent, PluginDetailState> {
         error: error,
         stackTrace: stackTrace,
       );
-      // The last answer stands. With none, there may be some.
-      if (_settings == _Settings.unread) _settings = _Settings.present;
+      // The last answer stands for the plugin artifact it was about. With none,
+      // there may be some.
+      if (_settings == _Settings.unread || _settingsOf != artifact) {
+        _settings = _Settings.present;
+        _settingsOf = artifact;
+      }
     }
     _emitReady(emit);
   }

@@ -431,6 +431,72 @@ void main() {
     expect(remote.writes.single.config, <String, Object?>{});
   });
 
+  for (final (name, schema, config, saved)
+      in <
+        (
+          String,
+          Map<String, Object?>,
+          Map<String, Object?>,
+          Map<String, Object?>,
+        )
+      >[
+        (
+          'holds what the schema no longer allows',
+          {'type': 'object', 'additionalProperties': false},
+          {'legacy': 1},
+          {},
+        ),
+        (
+          'lacks a constant it must have',
+          {
+            'type': 'object',
+            'properties': {
+              'version': {'const': 2},
+            },
+            'required': ['version'],
+          },
+          {},
+          {'version': 2},
+        ),
+      ]) {
+    testWidgets('a document that $name can be saved, with no field', (
+      tester,
+    ) async {
+      server = pluginSettings(schema: schema, config: config);
+
+      await pumpScreen(tester);
+      await press(tester, saveButton);
+
+      expect(remote.writes.single.config, saved);
+    });
+  }
+
+  testWidgets('a secret that was saved is not sent again when the settings '
+      'cannot be read back', (tester) async {
+    server = server.copyWith(
+      secrets: [pluginSecret('token', label: 'API token', isSet: false)],
+    );
+    await pumpScreen(tester);
+    final input = find.descendant(
+      of: find.byKey(PluginSecretSection.keyOf('token')),
+      matching: find.byType(TextField),
+    );
+    await type(tester, input, 's3cret');
+    remote.onFetch = () async => throw const PluginTransientException('down');
+
+    await press(tester, saveButton);
+
+    expect(within(outcome, 'saved'), findsOneWidget);
+    expect(find.byKey(PluginSecretSection.changeKeyOf('token')), findsOne);
+    expect(input, findsNothing);
+
+    await type(tester, inputAt('/url'), 'https://other.example');
+    await press(tester, saveButton);
+
+    expect(remote.writes.first.secrets, {'token': 's3cret'});
+    expect(remote.writes.last.secrets, isEmpty);
+  });
+
   testWidgets('shows the addresses the plugin can reach, and that the network '
       'policy still applies', (tester) async {
     await pumpScreen(tester);
@@ -645,6 +711,28 @@ void main() {
       expectInView(tester, find.byKey(SettingFieldView.keyOf('/loud')));
       expect(
         focusIsIn(tester, find.byKey(SettingFieldView.keyOf('/loud'))),
+        isTrue,
+      );
+    });
+
+    testWidgets('a switch, before a text field further down', (tester) async {
+      await pumpLong(tester, [issue('/f8'), issue('/loud')]);
+
+      await save(tester);
+
+      final view = find.byKey(SettingFieldView.keyOf('/loud'));
+      expectInView(tester, view);
+      expect(focusIsIn(tester, view), isTrue);
+    });
+
+    testWidgets('a text field, before a switch further down', (tester) async {
+      await pumpLong(tester, [issue('/loud'), issue('/url')]);
+
+      await save(tester);
+
+      expectInView(tester, find.byKey(SettingFieldView.keyOf('/url')));
+      expect(
+        tester.widget<TextField>(inputAt('/url')).focusNode!.hasPrimaryFocus,
         isTrue,
       );
     });

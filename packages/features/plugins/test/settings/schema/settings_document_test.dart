@@ -813,4 +813,260 @@ void main() {
       });
     });
   });
+
+  group('on or off that also allows null', () {
+    const flag = {
+      'type': ['boolean', 'null'],
+    };
+
+    test('stays null, or unset, through a save of something else', () {
+      final schema = _object({'flag': flag, 'a': _text});
+
+      expect(
+        _document(schema: schema, stored: {'flag': null}, values: {'/a': 'x'}),
+        {'flag': null, 'a': 'x'},
+      );
+      expect(_document(schema: schema, values: {'/a': 'x'}), {'a': 'x'});
+    });
+
+    test('is put back to null where it is required', () {
+      expect(
+        _document(
+          schema: _object(
+            {'flag': flag},
+            {
+              'required': ['flag'],
+            },
+          ),
+          stored: {'flag': true},
+          values: {'/flag': null},
+        ),
+        {'flag': null},
+      );
+    });
+  });
+
+  group("an object's own default", () {
+    Map<String, Object?> schema([Map<String, Object?> more = const {}]) =>
+        _object({
+          'mail': _object(
+            {
+              'host': _text,
+              'port': {'type': 'integer', 'default': 25},
+              'tls': _switch,
+            },
+            {
+              'default': {'host': 'smtp.example', 'tls': true},
+              ...more,
+            },
+          ),
+        });
+
+    test('fills a group that is absent, and is written', () {
+      expect(_initial(schema()), {
+        '/mail/host': 'smtp.example',
+        '/mail/port': 25,
+        '/mail/tls': true,
+      });
+      expect(_document(schema: schema()), {
+        'mail': {'host': 'smtp.example', 'tls': true, 'port': 25},
+      });
+    });
+
+    test('fills nothing in a group that is stored', () {
+      expect(
+        _initial(schema(), {
+          'mail': {'port': 1},
+        }),
+        {'/mail/host': '', '/mail/port': 1, '/mail/tls': false},
+      );
+    });
+
+    test('does not come back for an optional group that was left out', () {
+      expect(_initial(schema(), {'other': 1})['/mail/host'], '');
+    });
+
+    test('fills a required group that allows null, rather than null', () {
+      final nullable = _object(
+        {
+          'mail': {
+            'type': ['object', 'null'],
+            'properties': {'host': _text},
+            'default': {'host': 'smtp.example'},
+          },
+        },
+        {
+          'required': ['mail'],
+        },
+      );
+
+      expect(_document(schema: nullable), {
+        'mail': {'host': 'smtp.example'},
+      });
+      expect(_document(schema: nullable, stored: {'mail': null}), {
+        'mail': null,
+      });
+    });
+
+    test('fills the whole document until one is saved', () {
+      final root = _object(
+        {'a': _text},
+        {
+          'default': {'a': 'x'},
+        },
+      );
+
+      expect(_initial(root), {'/a': 'x'});
+      expect(_document(schema: root), {'a': 'x'});
+      expect(_initial(root, {'b': 1}), {'/a': ''});
+      expect(
+        initialSettingValues(_plan(root, {}), const {}, saved: true),
+        {'/a': ''},
+      );
+    });
+
+    test('fills the one box too', () {
+      final root = {
+        'anyOf': <Object?>[],
+        'default': {'a': 1},
+      };
+
+      expect(jsonDecode(_initial(root)['']! as String), {'a': 1});
+    });
+  });
+
+  group('a default nobody touched is written as it is', () {
+    for (final (name, property) in <(String, Map<String, Object?>)>[
+      (
+        'a list with blanks round an item',
+        {
+          ..._list,
+          'default': [' guest '],
+        },
+      ),
+      (
+        'a list with an empty item',
+        {
+          ..._list,
+          'default': [''],
+        },
+      ),
+      ('the empty text', {..._text, 'default': ''}),
+    ]) {
+      test(name, () {
+        expect(
+          _document(
+            schema: _object(
+              {'a': property},
+              {
+                'required': ['a'],
+              },
+            ),
+          ),
+          {'a': property['default']},
+        );
+      });
+    }
+  });
+
+  group('a stored group that may stay out, once emptied', () {
+    Map<String, Object?> schema({
+      required bool nullable,
+      bool required = false,
+    }) => _object(
+      {
+        'mail': {
+          'type': nullable ? ['object', 'null'] : 'object',
+          'properties': {'host': _text, 'user': _text, 'tls': _switch},
+          'required': ['host'],
+        },
+      },
+      {
+        'required': [if (required) 'mail'],
+      },
+    );
+    const stored = {
+      'mail': {'host': 'h', 'tls': false},
+    };
+
+    test('is null where it allows that', () {
+      for (final required in [true, false]) {
+        expect(
+          _document(
+            schema: schema(nullable: true, required: required),
+            stored: stored,
+            values: {'/mail/host': ''},
+          ),
+          {'mail': null},
+          reason: 'required: $required',
+        );
+      }
+    });
+
+    test('goes where it is optional', () {
+      expect(
+        _document(
+          schema: schema(nullable: false),
+          stored: stored,
+          values: {'/mail/host': ''},
+        ),
+        <String, Object?>{},
+      );
+    });
+
+    test('stays while untouched, and while anything is left in it', () {
+      expect(
+        _document(schema: schema(nullable: true), stored: stored),
+        stored,
+      );
+      expect(
+        _document(
+          schema: schema(nullable: true),
+          stored: stored,
+          values: {'/mail/host': '', '/mail/user': 'ada'},
+        ),
+        {
+          'mail': {'user': 'ada', 'tls': false},
+        },
+      );
+      expect(
+        _document(
+          schema: schema(nullable: true),
+          stored: stored,
+          values: {'/mail/host': '', '/mail/tls': true},
+        ),
+        {
+          'mail': {'tls': true},
+        },
+      );
+    });
+
+    test('stays when it holds what the form does not draw', () {
+      expect(
+        _document(
+          schema: schema(nullable: true),
+          stored: {
+            'mail': {'host': 'h', 'old': 1},
+          },
+          values: {'/mail/host': ''},
+        ),
+        {
+          'mail': {'old': 1, 'tls': false},
+        },
+      );
+    });
+
+    test('stays where it is required and can be nothing else', () {
+      expect(
+        _document(
+          schema: schema(nullable: false, required: true),
+          stored: stored,
+          values: {'/mail/host': ''},
+        ),
+        {
+          'mail': {'tls': false},
+        },
+      );
+    });
+  });
 }

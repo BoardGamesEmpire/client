@@ -9,19 +9,22 @@ import 'package:models/domain.dart';
 import 'package:plugins/src/settings/schema/setting_field.dart';
 
 sealed class SettingsFormPlan {
-  const SettingsFormPlan();
+  const SettingsFormPlan({this.defaults = const {}});
+
+  /// The schema's own default: what the document holds while there is none.
+  final Map<dynamic, dynamic> defaults;
 }
 
 /// A field for each setting.
 final class SettingsFields extends SettingsFormPlan {
-  const SettingsFields(this.fields);
+  const SettingsFields(this.fields, {super.defaults});
 
   final List<SettingField> fields;
 }
 
 /// The whole document as one box of JSON.
 final class SettingsWholeDocument extends SettingsFormPlan {
-  const SettingsWholeDocument();
+  const SettingsWholeDocument({super.defaults});
 }
 
 /// Text that may be longer than this gets a field of several lines.
@@ -36,6 +39,7 @@ const List<String> _beyondFields = [
   'oneOf',
   'if',
   'patternProperties',
+  'dependentSchemas',
 ];
 
 const Set<String> _knownTypes = {
@@ -52,13 +56,23 @@ final RegExp _lineBreak = RegExp(r'[\r\n]');
 SettingsFormPlan planSettingsForm(PluginSettings settings) {
   final schema = settings.schema;
   final properties = schema['properties'];
+  final defaults = switch (schema['default']) {
+    final Map<dynamic, dynamic> defaults => defaults,
+    _ => const <dynamic, dynamic>{},
+  };
   if (!_isObject(schema) ||
       _isBeyondFields(schema) ||
+      _asksForMore(schema) ||
       (properties != null && properties is! Map)) {
-    return const SettingsWholeDocument();
+    return SettingsWholeDocument(defaults: defaults);
   }
   return SettingsFields(
-    _fields(schema, path: const [], stored: settings.config),
+    _fields(
+      schema,
+      path: const [],
+      stored: settings.config.isEmpty ? defaults : settings.config,
+    ),
+    defaults: defaults,
   );
 }
 
@@ -73,7 +87,33 @@ bool _isObject(Map<String, Object?> schema) => switch (schema['type']) {
 
 bool _isBeyondFields(Map<dynamic, dynamic> schema) =>
     _beyondFields.any(schema.containsKey) ||
-    schema['additionalProperties'] is Map;
+    schema['additionalProperties'] is Map ||
+    _hasSchemaDependency(schema['dependencies']);
+
+/// Whether the older `dependencies` holds more than lists of names.
+bool _hasSchemaDependency(Object? dependencies) =>
+    dependencies is Map && dependencies.values.any((value) => value is! List);
+
+/// Whether the object [schema] can require a setting it does not declare,
+/// which no field could then give.
+bool _asksForMore(Map<dynamic, dynamic> schema) {
+  final declared = switch (schema['properties']) {
+    final Map<dynamic, dynamic> properties => properties.keys.toSet(),
+    _ => const <dynamic>{},
+  };
+  final required = [
+    schema['required'],
+    for (final keyword in ['dependentRequired', 'dependencies'])
+      if (schema[keyword] case final Map<dynamic, dynamic> dependencies)
+        ...dependencies.values,
+  ];
+  final atLeast = schema['minProperties'];
+  return (atLeast is num && atLeast > declared.length) ||
+      required.whereType<List<dynamic>>().any(
+        (names) =>
+            names.any((name) => name is String && !declared.contains(name)),
+      );
+}
 
 /// The fields of the object [schema], in its own order.
 List<SettingField> _fields(
@@ -226,6 +266,13 @@ SettingField _field(
         exclusiveMinimum: bound('exclusiveMinimum'),
         exclusiveMaximum: bound('exclusiveMaximum'),
       );
+    // A switch has no third place for null.
+    case 'boolean' when nullable:
+      return choice(const [
+        (value: null, label: ''),
+        (value: true, label: 'true'),
+        (value: false, label: 'false'),
+      ]);
     case 'boolean':
       return SwitchSetting(
         path: path,
@@ -259,7 +306,10 @@ SettingField _field(
           : json();
     default:
       final properties = schema['properties'];
-      if (path.length > 1 || properties is! Map || properties.isEmpty) {
+      if (path.length > 1 ||
+          properties is! Map ||
+          properties.isEmpty ||
+          _asksForMore(schema)) {
         return json();
       }
       return GroupSetting(
@@ -268,7 +318,13 @@ SettingField _field(
         required: required,
         description: description,
         nullable: nullable,
-        children: _fields(schema, path: path, stored: stored),
+        hasDefault: hasDefault,
+        defaultValue: defaultValue,
+        children: _fields(
+          schema,
+          path: path,
+          stored: stored is Map ? stored : defaultValue,
+        ),
       );
   }
 }

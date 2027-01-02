@@ -257,6 +257,114 @@ void main() {
       expect(find.text('v2'), findsNothing);
     });
 
+    group('a group says how to remove it', () {
+      const plain = 'Optional. To remove it, clear everything here.';
+      const switched =
+          'Optional. To remove it, clear everything here and switch '
+          'everything off.';
+      const host = {'host': _text};
+      const stored = {
+        'mail': {'host': 'h'},
+      };
+
+      for (final (name, mail, required, config, hint)
+          in <
+            (
+              String,
+              Map<String, Object?>,
+              List<String>,
+              Map<String, Object?>,
+              String?,
+            )
+          >[
+            ('where it is optional', {'properties': host}, [], stored, plain),
+            (
+              'where it allows null',
+              {
+                'type': ['object', 'null'],
+                'properties': host,
+              },
+              ['mail'],
+              stored,
+              plain,
+            ),
+            (
+              'with a switch in it',
+              {
+                'properties': {
+                  ...host,
+                  'tls': {'type': 'boolean'},
+                },
+              },
+              [],
+              stored,
+              switched,
+            ),
+            (
+              'where its default fills it',
+              {
+                'properties': host,
+                'default': {'host': 'h'},
+              },
+              [],
+              {},
+              plain,
+            ),
+            ('but not before it is saved', {'properties': host}, [], {}, null),
+            (
+              'but not where it must be there',
+              {'properties': host},
+              ['mail'],
+              stored,
+              null,
+            ),
+            (
+              'but not where it may be saved empty',
+              {'properties': host, 'required': <String>[]},
+              [],
+              stored,
+              null,
+            ),
+            (
+              'but not where it holds what the form does not draw',
+              {'properties': host},
+              [],
+              {
+                'mail': {'host': 'h', 'old': 1},
+              },
+              null,
+            ),
+          ]) {
+        testWidgets(name, (tester) async {
+          final controller = controllerFor(
+            pluginSettings(
+              properties: {
+                'mail': {
+                  'type': 'object',
+                  'required': ['host'],
+                  ...mail,
+                },
+              },
+              required: required,
+              config: config,
+            ),
+          );
+          await pump(tester, controller);
+
+          expect(
+            find.textContaining('To remove it'),
+            hint == null ? findsNothing : findsOneWidget,
+          );
+          if (hint == null) return;
+          expect(find.text(hint), findsOneWidget);
+
+          await type(tester, inputAt('/mail/host'), '');
+          final write = await submit(tester, controller);
+          expect(write!.config!['mail'], isNull);
+        });
+      }
+    });
+
     testWidgets('an optional choice can be put back to not set', (
       tester,
     ) async {
@@ -318,6 +426,24 @@ void main() {
       await pump(tester, required);
       expect((await submit(tester, required))!.config, <String, Object?>{});
       expect(required.hasFields, isFalse);
+    });
+
+    testWidgets('what the schema no longer allows is taken out, with no field '
+        'to draw', (tester) async {
+      final controller = controllerFor(
+        pluginSettings(
+          schema: const {
+            'type': 'object',
+            'properties': <String, Object?>{},
+            'additionalProperties': false,
+          },
+          config: {'legacy': 1},
+          secrets: [pluginSecret('token')],
+        ),
+      );
+      await pump(tester, controller);
+
+      expect((await submit(tester, controller))!.config, <String, Object?>{});
     });
   });
 
@@ -695,6 +821,92 @@ void main() {
       expect(find.widgetWithText(MenuItemButton, 'Not set'), findsNothing);
     });
 
+    for (final (name, property, config)
+        in <(String, Map<String, Object?>, Map<String, Object?>)>[
+          ('stored', _text, {'prefix': ''}),
+          ('blank and stored', _text, {'prefix': ' '}),
+          ('the default', {..._text, 'default': ''}, {}),
+        ]) {
+      testWidgets('a required text that is empty already may stay so, $name', (
+        tester,
+      ) async {
+        final controller = controllerFor(
+          pluginSettings(
+            properties: {'prefix': property, 'other': _text},
+            required: ['prefix'],
+            config: config,
+          ),
+        );
+        await pump(tester, controller);
+        final started = shown(tester, inputAt('/prefix'));
+
+        await type(tester, inputAt('/other'), 'x');
+        expect((await submit(tester, controller))!.config, {
+          'prefix': started,
+          'other': 'x',
+        });
+      });
+    }
+
+    testWidgets('a required text that is emptied is refused', (tester) async {
+      final controller = controllerFor(
+        pluginSettings(
+          properties: {'prefix': _text},
+          required: ['prefix'],
+          config: {'prefix': 'x'},
+        ),
+      );
+      await pump(tester, controller);
+
+      await type(tester, inputAt('/prefix'), '');
+
+      expect(await submit(tester, controller), isNull);
+      expect(find.text('Enter a value.'), findsOneWidget);
+    });
+
+    testWidgets('a stored group that may stay out can be emptied, a choice in '
+        'it included', (tester) async {
+      final controller = controllerFor(
+        pluginSettings(
+          properties: {
+            'mail': {
+              'type': ['object', 'null'],
+              'properties': {
+                'host': _text,
+                'user': _text,
+                'mode': {
+                  'title': 'Mode',
+                  'enum': ['smtp', 'api'],
+                },
+              },
+              'required': ['host', 'mode'],
+            },
+          },
+          required: ['mail'],
+          config: {
+            'mail': {'host': 'h', 'user': 'ada', 'mode': 'smtp'},
+          },
+        ),
+      );
+      await pump(tester, controller);
+
+      await type(tester, inputAt('/mail/host'), '');
+      await press(
+        tester,
+        find.descendant(
+          of: fieldAt('/mail/mode'),
+          matching: find.byType(InputDecorator),
+        ),
+      );
+      await press(tester, find.widgetWithText(MenuItemButton, 'Not set').last);
+      expect(await submit(tester, controller), isNull);
+      expect(find.text('Enter a value.'), findsOneWidget);
+      expect(find.text('Choose a value.'), findsOneWidget);
+
+      await type(tester, inputAt('/mail/user'), '');
+      expect((await submit(tester, controller))!.config, {'mail': null});
+    });
+
     testWidgets('a required list left empty is an empty list', (tester) async {
       final controller = controllerFor(
         pluginSettings(
@@ -1037,7 +1249,13 @@ void main() {
   group('accessibility audit', () {
     /// Every field, with errors and server messages of each kind.
     Future<void> pumpAll(WidgetTester tester, ThemeData theme) async {
-      final controller = controllerFor(_everything());
+      final controller = controllerFor(
+        _everything().copyWith(
+          config: {
+            'mail': {'host': 'smtp.example'},
+          },
+        ),
+      );
       await pump(tester, controller, theme: theme);
       await press(
         tester,

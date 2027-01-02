@@ -247,7 +247,7 @@ class _PluginSettingsViewState extends State<_PluginSettingsView> {
     final settings = state.settings;
     final hosts = widget.showsHosts ? settings.outboundHosts : null;
     // With no field, an empty document may still have to be saved.
-    final savable = controller.hasFields || settings.documentRequired;
+    final savable = controller.savable;
 
     return PluginSection(
       heading: l10n.pluginSettingsHeading,

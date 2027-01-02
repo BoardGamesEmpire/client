@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:collection/collection.dart';
 import 'package:flutter/widgets.dart';
 import 'package:models/domain.dart';
 import 'package:plugins/src/settings/schema/setting_field.dart';
@@ -38,6 +39,8 @@ enum SecretEdit {
   remove,
 }
 
+const DeepCollectionEquality _documents = DeepCollectionEquality();
+
 /// The choice item that stands for no value.
 const int notSetChoice = -1;
 
@@ -59,6 +62,7 @@ final class PluginSettingsController extends ChangeNotifier {
     PluginSettingsController? carryFrom,
   }) : plan = planSettingsForm(settings) {
     _decimalMark = carryFrom?._decimalMark ?? '.';
+    _start = startingDocument(plan, settings.config, saved: saved);
     _initial = initialSettingValues(plan, settings.config, saved: saved);
     for (final field in _inputs) {
       _controls[field.pointer] = _controlOf(field);
@@ -95,6 +99,9 @@ final class PluginSettingsController extends ChangeNotifier {
 
   late final StreamSubscription<Object?> _changes;
   final ValueNotifier<int> _edits = ValueNotifier(0);
+
+  /// The document the fields started from.
+  late final Map<String, Object?> _start;
 
   /// What each field started with.
   late final Map<String, Object?> _initial;
@@ -149,6 +156,32 @@ final class PluginSettingsController extends ChangeNotifier {
   /// The server's messages that belong to no field.
   List<String> get unplacedIssues => _unplaced;
 
+  /// Whether there is anything a save could send. With no field, a document
+  /// may still have to be saved, or hold what the schema no longer allows, or
+  /// lack a constant.
+  bool get savable =>
+      hasFields || settings.documentRequired || _changesDocument(_document());
+
+  /// Whether [choice] can be put back to no value: where it may be absent or
+  /// null, or its group may.
+  bool offersNotSet(ChoiceSetting choice) =>
+      !choice.required || choice.nullable || _mayStayOut(choice.path);
+
+  late final Set<String> _removable = {
+    for (final group in fields.whereType<GroupSetting>())
+      if (clearingRemoves(
+        group,
+        plan,
+        schema: settings.schema,
+        stored: settings.config,
+        saved: saved,
+      ))
+        group.pointer,
+  };
+
+  /// Whether clearing everything in [group] takes it out of the settings.
+  bool isRemovable(GroupSetting group) => _removable.contains(group.pointer);
+
   /// The name in [form] of the control of [target].
   String controlName(String target) => _names[target]!;
 
@@ -159,8 +192,21 @@ final class PluginSettingsController extends ChangeNotifier {
   /// Whether the last [showIssues] was about a setting or a secret.
   bool get flagsSettings => _flagged.isNotEmpty;
 
-  /// The targets [showIssues] flagged, for the form to move to: empty once
-  /// taken.
+  /// Every target an issue can be placed at, in the order the form draws them.
+  Iterable<String> get _drawnTargets sync* {
+    for (final field in fields) {
+      yield field.pointer;
+      if (field is GroupSetting) {
+        yield* field.children.map((child) => child.pointer);
+      }
+    }
+    for (final secret in settings.secrets) {
+      yield '$_secretTarget${secret.name}';
+    }
+  }
+
+  /// The targets [showIssues] flagged, first drawn first, for the form to move
+  /// to: empty once taken.
   List<String> takeFlagged() {
     if (!_unshown) return const [];
     _unshown = false;
@@ -228,13 +274,7 @@ final class PluginSettingsController extends ChangeNotifier {
     for (final control in _controls.values) {
       control.updateValueAndValidity();
     }
-    final document = settingsDocument(
-      plan,
-      schema: settings.schema,
-      stored: settings.config,
-      values: _values(),
-      saved: saved,
-    );
+    final document = _document();
     _demandFilledGroups(document);
     _seen = _current();
     notifyListeners();
@@ -245,7 +285,8 @@ final class PluginSettingsController extends ChangeNotifier {
     final sendsDocument =
         settings.documentRequired ||
         switch (plan) {
-          SettingsFields(:final fields) => fields.isNotEmpty,
+          SettingsFields(:final fields) =>
+            fields.isNotEmpty || _changesDocument(document),
           SettingsWholeDocument() => true,
         };
     return PluginSettingsWrite(
@@ -253,6 +294,17 @@ final class PluginSettingsController extends ChangeNotifier {
       secrets: _changedSecrets(),
     );
   }
+
+  Map<String, Object?> _document() => settingsDocument(
+    plan,
+    schema: settings.schema,
+    stored: settings.config,
+    values: _values(),
+    saved: saved,
+  );
+
+  bool _changesDocument(Map<String, Object?> document) =>
+      !_documents.equals(document, settings.config);
 
   /// Shows what the server says is wrong with a save.
   void showIssues(List<PluginSettingsIssue> issues) {
@@ -264,7 +316,7 @@ final class PluginSettingsController extends ChangeNotifier {
     _seen = _current();
     _notes.clear();
     _unplaced = placed.unplaced;
-    _flagged = [...placed.byField.keys];
+    _flagged = [..._drawnTargets.where(placed.byField.containsKey)];
     _unshown = _flagged.isNotEmpty;
     for (final MapEntry(key: target, value: messages)
         in placed.byField.entries) {
@@ -309,7 +361,14 @@ final class PluginSettingsController extends ChangeNotifier {
     // A group that may stay out demands nothing until it is filled in.
     final demanded =
         field.required && !field.nullable && !_mayStayOut(field.path);
-    final missing = [if (demanded) Validators.required];
+    final missing = [
+      if (demanded)
+        Validators.delegate(
+          (control) => _lacksValue(field, control)
+              ? {SettingErrors.missing: true}
+              : null,
+        ),
+    ];
 
     return switch (field) {
       SwitchSetting() => FormControl<bool>(value: initial == true),
@@ -360,11 +419,31 @@ final class PluginSettingsController extends ChangeNotifier {
         ],
       );
 
+  /// Whether [control] holds no value for [field]. A text the document or the
+  /// schema already has is one, even an empty one, until it is changed.
+  bool _lacksValue(SettingField field, AbstractControl<dynamic> control) {
+    final Object? value = control.value;
+    if (value is! String) return value == null || value == notSetChoice;
+    if (value.trim().isNotEmpty) return false;
+    return !(field is TextSetting &&
+        value == _initial[field.pointer] &&
+        _startsWith(field.path));
+  }
+
+  /// Whether the document the form started from has a setting at [path].
+  bool _startsWith(List<String> path) {
+    Object? within = _start;
+    for (final name in path) {
+      if (within is! Map || !within.containsKey(name)) return false;
+      within = within[name];
+    }
+    return true;
+  }
+
   /// Whether the setting at [path] is in a group the document may leave out,
   /// or write as null.
   bool _mayStayOut(List<String> path) =>
       path.length > 1 &&
-      settings.config[path.first] is! Map &&
       fields.any(
         (field) =>
             field is GroupSetting &&
@@ -382,8 +461,7 @@ final class PluginSettingsController extends ChangeNotifier {
       if (field is SwitchSetting || field is TextListSetting) continue;
       if (document[field.path.first] is! Map) continue;
       final control = _controls[field.pointer]!;
-      final value = control.value;
-      if (value == null || (value is String && value.trim().isEmpty)) {
+      if (_lacksValue(field, control)) {
         control.setErrors({SettingErrors.missing: true}, markAsDirty: false);
       }
     }
@@ -392,7 +470,7 @@ final class PluginSettingsController extends ChangeNotifier {
   int? _choiceIndex(ChoiceSetting field, Object? value) {
     final index = field.options.indexWhere((option) => option.value == value);
     if (value != null && index >= 0) return index;
-    return !field.required || field.nullable ? notSetChoice : null;
+    return offersNotSet(field) ? notSetChoice : null;
   }
 
   String _numberText(num? number) {

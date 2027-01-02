@@ -67,6 +67,43 @@ void main() {
         }),
       ),
       ('properties that are no map', {'type': 'object', 'properties': 3}),
+      (
+        'a root with dependentSchemas',
+        _object({}, {'dependentSchemas': <String, Object?>{}}),
+      ),
+      (
+        'a root with a dependency that is a schema',
+        _object({}, {
+          'dependencies': {
+            'a': {
+              'required': ['b'],
+            },
+          },
+        }),
+      ),
+      (
+        'a root that requires a setting it does not declare',
+        _object({}, {
+          'required': ['b'],
+        }),
+      ),
+      (
+        'a root where one setting requires another it does not declare',
+        _object(
+          {
+            'a': {'type': 'string'},
+          },
+          {
+            'dependentRequired': {
+              'a': ['b'],
+            },
+          },
+        ),
+      ),
+      (
+        'a root that must have more settings than it declares',
+        {'type': 'object', 'minProperties': 1},
+      ),
     ]) {
       test('for $name', () {
         expect(_plan(schema), isA<SettingsWholeDocument>());
@@ -89,6 +126,32 @@ void main() {
       );
 
       expect((plan as SettingsFields).fields.single, isA<TextSetting>());
+    });
+
+    test('nor for a dependency between settings that are drawn', () {
+      for (final keyword in ['dependentRequired', 'dependencies']) {
+        final plan = _plan(
+          _object(
+            {
+              'a': {'type': 'string'},
+              'b': {'type': 'string'},
+            },
+            {
+              keyword: {
+                'a': ['b'],
+              },
+            },
+          ),
+        );
+
+        expect((plan as SettingsFields).fields, hasLength(2), reason: keyword);
+      }
+    });
+
+    test('nor for an open root with nothing in it, as with secrets only', () {
+      final plan = _plan({'type': 'object'});
+
+      expect((plan as SettingsFields).fields, isEmpty);
     });
 
     test('and a root of no type with properties is an object', () {
@@ -133,6 +196,26 @@ void main() {
       );
     });
 
+    test('with more in it than it declares', () {
+      for (final more in <Map<String, Object?>>[
+        {'dependentSchemas': <String, Object?>{}},
+        {
+          'required': ['c'],
+        },
+        {'minProperties': 2},
+      ]) {
+        expect(
+          _field(
+            _object({
+              'b': {'type': 'string'},
+            }, more),
+          ),
+          isA<JsonSetting>(),
+          reason: '$more',
+        );
+      }
+    });
+
     test('with a type it does not know', () {
       expect(_field({'type': 'date'}), isA<JsonSetting>());
       expect(_field({'type': 7}), isA<JsonSetting>());
@@ -174,6 +257,21 @@ void main() {
 
     expect(field, isA<NumberSetting>());
     expect(field.nullable, isTrue);
+  });
+
+  // A switch has no third place for null.
+  test('on or off that also allows null is a choice', () {
+    final field = _field({
+      'type': ['boolean', 'null'],
+      'default': true,
+    });
+
+    expect((field as ChoiceSetting).options, [
+      (value: true, label: 'true'),
+      (value: false, label: 'false'),
+    ]);
+    expect(field.nullable, isTrue);
+    expect(field.defaultValue, isTrue);
   });
 
   test('any other list of types is a JSON box', () {
