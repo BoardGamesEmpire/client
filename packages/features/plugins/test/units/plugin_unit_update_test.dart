@@ -188,6 +188,39 @@ void main() {
     expect(choice('extra'), findsOneWidget);
   });
 
+  testWidgets('a waiting update names the feature each permission is for', (
+    tester,
+  ) async {
+    server
+      ..features = [featureState('sync'), featureState('search')]
+      ..update = [
+        own('low'),
+        requested(
+          'more',
+          scope: PluginConsentScope.household,
+          stagedOnly: true,
+          feature: 'sync',
+        ),
+        requested(
+          'extra',
+          scope: PluginConsentScope.household,
+          required: false,
+          stagedOnly: true,
+          feature: 'search',
+        ),
+      ];
+
+    await pumpScreen(tester);
+
+    for (final name in ['sync', 'search']) {
+      expect(
+        find.text('For the feature “Feature $name”'),
+        findsOneWidget,
+        reason: name,
+      );
+    }
+  });
+
   testWidgets('offers no decline', (tester) async {
     await pumpScreen(tester);
 
