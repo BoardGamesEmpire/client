@@ -65,6 +65,18 @@ final class DeclinedInviteTarget extends NotificationTarget {
   List<Object?> get props => [householdId];
 }
 
+/// The page of the plugin [pluginSlug] for the household [householdId], or for
+/// the user where it is null, where its permissions are answered (#1230).
+final class PluginConsentTarget extends NotificationTarget {
+  const PluginConsentTarget(this.pluginSlug, {this.householdId});
+
+  final String pluginSlug;
+  final String? householdId;
+
+  @override
+  List<Object?> get props => [pluginSlug, householdId];
+}
+
 /// A DataGateway's own page, where a server admin sees why it stopped and
 /// what it can still do. Only server admins get its notifications.
 final class DataGatewayTarget extends NotificationTarget {

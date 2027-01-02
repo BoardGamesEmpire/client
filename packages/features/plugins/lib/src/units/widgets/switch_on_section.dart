@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:models/domain.dart';
 import 'package:plugins/l10n/plugins_localizations.dart';
 import 'package:plugins/src/consent/plugin_consent_state.dart';
+import 'package:plugins/src/consent/widgets/permission_choice_row.dart';
 import 'package:plugins/src/consent/widgets/permission_row.dart';
 import 'package:plugins/src/settings/plugin_settings_controller.dart';
 import 'package:plugins/src/settings/plugin_settings_form.dart';
@@ -251,22 +252,13 @@ class SwitchOnSection extends StatelessWidget {
       );
     }
 
-    return BgeRowFocusRing(
-      outsideSides: true,
-      builder: (context, row) => SwitchListTile(
-        key: choiceKey(permission.slug),
-        focusNode: row.focusNode,
-        onFocusChange: row.onFocusChange,
-        contentPadding: EdgeInsets.zero,
-        title: Text(permission.reason),
-        subtitle: facts,
-        value: isAllowed(permission, choices),
-        // Held while the switch-on is out, and not disabled, which would drop
-        // the focus on it.
-        onChanged: (allowed) {
-          if (!state.busy) onChosen(permission.slug, allowed: allowed);
-        },
-      ),
+    return PermissionChoiceRow(
+      switchKey: choiceKey(permission.slug),
+      reason: permission.reason,
+      facts: facts,
+      allowed: isAllowed(permission, choices),
+      held: state.busy,
+      onChosen: (allowed) => onChosen(permission.slug, allowed: allowed),
     );
   }
 

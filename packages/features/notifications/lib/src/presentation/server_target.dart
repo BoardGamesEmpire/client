@@ -13,7 +13,9 @@ import 'package:notifications/src/presentation/notification_target.dart';
 ///
 /// A friend request opens Friends on its Incoming tab, without the request
 /// itself, even when it has since been withdrawn: the list shows what is
-/// current (#1214). A user opens that user's profile (#540).
+/// current (#1214). A user opens that user's profile (#540). A plugin's
+/// permissions open the plugin's page for the household they are for, or for
+/// the user (#1230).
 NotificationTarget? notificationTargetFor(ServerNotificationTarget target) =>
     switch (target) {
       ServerGameTarget(:final gameId) => GameTarget(gameId),
@@ -47,6 +49,8 @@ NotificationTarget? notificationTargetFor(ServerNotificationTarget target) =>
       ) =>
         const InviteInboxTarget(),
       ServerReceivedInviteTarget() => null,
+      ServerPluginConsentTarget(:final pluginSlug, :final householdId) =>
+        PluginConsentTarget(pluginSlug, householdId: householdId),
       ServerDataGatewayTarget(:final gatewayId) => DataGatewayTarget(gatewayId),
       ServerFriendRequestTarget() => const FriendsTarget(
         FriendsTargetTab.incoming,

@@ -36,6 +36,11 @@ Future<String> notificationTargetLocation(
       householdId,
       awaitingApproval: awaitingApproval,
     ),
+  PluginConsentTarget(:final pluginSlug, :final householdId?) =>
+    AppRoutes.householdPluginOf(householdId, pluginSlug),
+  PluginConsentTarget(:final pluginSlug) => AppRoutes.settingsPluginOf(
+    pluginSlug,
+  ),
   DataGatewayTarget(:final gatewayId) => AppRoutes.dataGatewayDetailOf(
     gatewayId,
   ),

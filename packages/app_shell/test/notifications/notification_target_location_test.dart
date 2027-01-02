@@ -120,6 +120,35 @@ void main() {
     );
   });
 
+  test("a household's plugin permissions open the plugin's page for it "
+      '(#1230)', () async {
+    expect(
+      await notificationTargetLocation(
+        const PluginConsentTarget('alice.s3-storage', householdId: _id),
+        households: households,
+      ),
+      AppRoutes.householdPluginOf(_id, 'alice.s3-storage'),
+    );
+    expect(
+      AppRoutes.householdPluginOf(_id, 'alice.s3-storage'),
+      '/household/$_id/settings/plugins/alice.s3-storage',
+    );
+  });
+
+  test("the user's own open the plugin's page for them (#1230)", () async {
+    expect(
+      await notificationTargetLocation(
+        const PluginConsentTarget('alice.s3-storage'),
+        households: households,
+      ),
+      AppRoutes.settingsPluginOf('alice.s3-storage'),
+    );
+    expect(
+      AppRoutes.settingsPluginOf('alice.s3-storage'),
+      '/settings/plugins/alice.s3-storage',
+    );
+  });
+
   group('an event notification (#504)', () {
     Future<String> open(EventTarget target) =>
         notificationTargetLocation(target, households: households);

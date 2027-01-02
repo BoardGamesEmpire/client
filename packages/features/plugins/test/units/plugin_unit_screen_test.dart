@@ -332,6 +332,41 @@ void main() {
       }
     });
 
+    testWidgets('an optional permission switched on here goes off once its '
+        'risk is higher, and one switched off stays off', (tester) async {
+      server.permissions = [
+        own('low'),
+        own('extra', required: false),
+        own(
+          'had',
+          required: false,
+          decision: PluginConsentDecision.granted,
+        ),
+      ];
+      await pumpScreen(tester);
+      await press(tester, choice('extra'));
+      await press(tester, choice('had'));
+
+      for (final permission in ['extra', 'had']) {
+        server.change(
+          permission,
+          (p) => p.copyWith(riskLevel: RiskLevel.high),
+        );
+      }
+      await leaveAndReturn(tester);
+      await useWholePage(tester);
+
+      for (final permission in ['extra', 'had']) {
+        expect(
+          tester.widget<SwitchListTile>(choice(permission)).value,
+          isFalse,
+          reason: permission,
+        );
+      }
+      await press(tester, switchOn);
+      expect(sent(), {'low': true, 'had': false});
+    });
+
     testWidgets('a permission that only a server admin decides says so, and '
         'is not answered', (tester) async {
       server

@@ -1,4 +1,5 @@
 import 'package:models/domain.dart';
+import 'package:network_interface/network_interface.dart';
 
 import 'fake_plugin_unit_remote.dart';
 
@@ -14,6 +15,7 @@ PluginRequestedPermission requested(
   RiskLevel risk = RiskLevel.low,
   bool staleRisk = false,
   bool grantable = true,
+  bool stagedOnly = false,
   String? reason,
   String? feature,
 }) => PluginRequestedPermission(
@@ -25,6 +27,7 @@ PluginRequestedPermission requested(
   riskLevel: risk,
   staleRisk: staleRisk,
   grantable: grantable,
+  stagedOnly: stagedOnly,
   reason: reason ?? 'Reason for $slug',
   feature: feature,
 );
@@ -69,11 +72,22 @@ class ConsentServer {
   /// A household's or a user's settings, null for a plugin with none.
   PluginSettings? settings;
 
+  /// What an update waiting for a server admin asks for, null with none.
+  List<PluginRequestedPermission>? update;
+  String updateVersion = '2.0.0';
+  String updateSha = 'sha-2';
+
   /// Scripts [remote] to answer from here.
   void attach(FakePluginUnitRemote remote) {
     remote
       ..onFetchConsent = (() async => surface)
       ..onFetchFeatures = (() async => unitFeatures)
+      ..onFetchStaged = (() async {
+        if (update == null) {
+          throw const PluginNotFoundException('no update', statusCode: 404);
+        }
+        return updateSurface;
+      })
       ..onToggle = ((answer) async => record([answer]))
       ..onReview = ((answers) async => record(answers));
   }
@@ -116,14 +130,31 @@ class ConsentServer {
     }
   }
 
+  /// Changes the permission [slug] as the plugin asks for it now, and as the
+  /// waiting update does: a unit has one answer for both.
   void change(
     String slug,
     PluginRequestedPermission Function(PluginRequestedPermission permission)
     change,
-  ) => permissions = [
-    for (final permission in permissions)
-      if (permission.slug == slug) change(permission) else permission,
-  ];
+  ) {
+    List<PluginRequestedPermission> changed(
+      List<PluginRequestedPermission> list,
+    ) => [
+      for (final permission in list)
+        if (permission.slug == slug) change(permission) else permission,
+    ];
+    permissions = changed(permissions);
+    if (update case final waiting?) update = changed(waiting);
+  }
+
+  /// The waiting update becomes the version the plugin runs.
+  void activate() {
+    permissions = [
+      for (final permission in update!) permission.copyWith(stagedOnly: false),
+    ];
+    sha = updateSha;
+    update = null;
+  }
 
   PluginConsentSurface get surface => PluginConsentSurface(
     displayName: 'BoardGameGeek',
@@ -140,6 +171,17 @@ class ConsentServer {
     manifestSha256: sha,
     locale: 'en',
     permissions: permissions,
+    stagedUpdate: update == null
+        ? null
+        : (version: updateVersion, sha256: updateSha),
+  );
+
+  PluginConsentSurface get updateSurface => surface.copyWith(
+    version: updateVersion,
+    manifestSha256: updateSha,
+    permissions: update!,
+    staged: true,
+    stagedUpdate: null,
   );
 
   PluginUnitFeatures get unitFeatures => PluginUnitFeatures(

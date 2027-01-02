@@ -479,6 +479,46 @@ void main() {
         );
       });
 
+      for (final granted in [true, false]) {
+        test('a permission the server decides and allows by then is not one '
+            'that was ${granted ? 'allowed' : 'refused'} here', () async {
+          final bloc = await loaded();
+          remote.onSwitchOn = (_) async {
+            server
+              ..change(
+                'a',
+                (p) => p.copyWith(
+                  decision: PluginConsentDecision.granted,
+                ),
+              )
+              ..change(
+                'b',
+                (p) => p.copyWith(
+                  consentScope: PluginConsentScope.server,
+                  decidableByUnit: false,
+                  decision: PluginConsentDecision.granted,
+                ),
+              )
+              ..sha = 'sha-3'
+              ..state = PluginUnitState.on;
+            throw refused(PluginRefusalCode.consentStale);
+          };
+
+          await send(
+            bloc,
+            PluginConsentSwitchedOn(
+              shown: ready(bloc).surface,
+              answers: [
+                answerTo(bloc, 'a'),
+                answerTo(bloc, 'b', granted: granted),
+              ],
+            ),
+          );
+
+          expect(outcome(bloc), unsaved);
+        });
+      }
+
       test('a lost answer is a success only where all of it '
           'stands', () async {
         final lost = unreachable();

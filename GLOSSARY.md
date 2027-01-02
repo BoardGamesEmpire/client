@@ -386,6 +386,17 @@ secrets to a switched-on plugin that is not loaded, a change of the execution mo
 plugin runs in, or an uninstall. The server names the process role to restart.
 _Avoid_: pending restart, hot reload
 
+**Staged update**:
+A plugin's new version, checked and waiting for a server admin to approve it before it
+runs.
+_Avoid_: pending update (pending means a consent awaiting an answer)
+
+**Pre-consent**:
+Consent a household or a user gives ahead of a staged update, which takes effect when the
+update does. It can only accept, and only permissions the current version doesn't already
+ask of them. It is deleted if the update is rejected.
+_Avoid_: dormant grant, early approval
+
 ### Notifications
 
 **Notification**:

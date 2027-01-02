@@ -618,6 +618,106 @@
   "@pluginConsentNotSaved": {
     "description": "Banner when an answer about a plugin's permissions didn't take effect."
   },
+  "pluginStagedHeading": "Waiting update",
+  "@pluginStagedHeading": {
+    "description": "Heading on a household's or the user's page for a plugin, over what an update that a server admin hasn't approved yet asks of them."
+  },
+  "pluginStagedIntro": "Version {version} is waiting for a server admin. You can agree now to what it adds.",
+  "@pluginStagedIntro": {
+    "description": "Under the heading of the waiting update, over the permissions it adds.",
+    "placeholders": {
+      "version": {
+        "type": "String"
+      }
+    }
+  },
+  "pluginStagedAccept": "Accept for the update",
+  "@pluginStagedAccept": {
+    "description": "Button that agrees to every permission the waiting update adds, before the update is approved."
+  },
+  "pluginStagedLeave": "You can leave this. {name} keeps running on what you agreed, and you can decide after the update.",
+  "@pluginStagedLeave": {
+    "description": "Under the button that agrees early to an update's permissions. There is no way to turn them down before the update.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "pluginStagedAgreed": "Version {version} is waiting for a server admin. You've already agreed to what it asks.",
+  "@pluginStagedAgreed": {
+    "description": "On a plugin's page when a waiting update asks nothing the person hasn't agreed to.",
+    "placeholders": {
+      "version": {
+        "type": "String"
+      }
+    }
+  },
+  "pluginStagedWaiting": "Version {version} is waiting for a server admin.",
+  "@pluginStagedWaiting": {
+    "description": "On a plugin's page when there is nothing of a waiting update to agree to here.",
+    "placeholders": {
+      "version": {
+        "type": "String"
+      }
+    }
+  },
+  "pluginStagedUnread": "Version {version} is waiting for a server admin. What it asks couldn't be read.",
+  "@pluginStagedUnread": {
+    "description": "On a plugin's page when a waiting update's permissions failed to load.",
+    "placeholders": {
+      "version": {
+        "type": "String"
+      }
+    }
+  },
+  "pluginStagedAgreedRequired": "Version {version} is waiting for a server admin. You've already agreed to what it requires.",
+  "@pluginStagedAgreedRequired": {
+    "description": "Said of a waiting update once everything it requires is agreed to and optional permissions of it are not.",
+    "placeholders": {
+      "version": {
+        "type": "String"
+      }
+    }
+  },
+  "pluginStagedOptional": "Version {version} is waiting for a server admin. It adds optional permissions. The plugin works without them. You can allow any you want now.",
+  "@pluginStagedOptional": {
+    "description": "Said of a waiting update that adds only optional permissions.",
+    "placeholders": {
+      "version": {
+        "type": "String"
+      }
+    }
+  },
+  "pluginStagedLasting": "An early yes can only be changed after the update.",
+  "@pluginStagedLasting": {
+    "description": "Under the switches for the optional permissions a waiting update adds."
+  },
+  "pluginStagedChooseFirst": "Turn on a permission first.",
+  "@pluginStagedChooseFirst": {
+    "description": "Read by a screen reader on the button that agrees to a waiting update's permissions while it is disabled because none is switched on."
+  },
+  "pluginStagedAnswerOptional": "The update requires this. Answer it under “Optional permissions”.",
+  "@pluginStagedAnswerOptional": {
+    "description": "Under a permission a waiting update requires that the installed version asks for as optional. The quoted words are the heading Optional permissions."
+  },
+  "pluginStagedAnswerReview": "The update requires this. Answer it under “Permissions to review”.",
+  "@pluginStagedAnswerReview": {
+    "description": "Under a permission a waiting update requires that the installed version requires too. The quoted words are the heading Permissions to review."
+  },
+  "pluginConsentPreConsented": "{count, plural, =1{1 permission is allowed for the update.} other{{count} permissions are allowed for the update.}}",
+  "@pluginConsentPreConsented": {
+    "description": "Banner after agreeing early to what an update adds.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "pluginConsentUpdateGone": "That update isn't waiting any more. This page shows what the plugin asks now.",
+  "@pluginConsentUpdateGone": {
+    "description": "Banner when the update someone was agreeing to was withdrawn or replaced before the answer took effect."
+  },
   "pluginCriticalConfirmTitle": "Allow Critical access?",
   "@pluginCriticalConfirmTitle": {
     "description": "Title of the dialog that asks before a plugin is allowed Critical permissions. Critical is the highest risk level."

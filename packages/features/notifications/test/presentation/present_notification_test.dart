@@ -1766,6 +1766,29 @@ void main() {
   });
 
   group('a plain row', () {
+    // The server words these itself (#1230).
+    for (final type in [
+      'PluginReviewPending',
+      'PluginUpdateStaged',
+      'PluginUpdateActivated',
+    ]) {
+      test("$type shows the server's words and opens the plugin's page", () {
+        final presentation = present(
+          type,
+          {'pluginSlug': 'alice.s3-storage', 'consentScope': 'user'},
+          message: const NotificationMessage(title: 'Title', body: 'Body'),
+          target: const ServerPluginConsentTarget('alice.s3-storage'),
+        );
+
+        expect(presentation.title, 'Title');
+        expect(presentation.quote, 'Body');
+        expect(
+          presentation.target,
+          const PluginConsentTarget('alice.s3-storage'),
+        );
+      });
+    }
+
     test('unknown type is a plain row', () {
       final presentation = present('SomethingNew', {'anything': 1});
 

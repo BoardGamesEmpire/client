@@ -100,6 +100,7 @@ void main() {
         ServerDataGatewayTarget.new,
         ServerFriendRequestTarget.new,
         ServerUserTarget.new,
+        ServerPluginConsentTarget.new,
       ];
 
       for (final build in builders) {
@@ -111,6 +112,15 @@ void main() {
         hasLength(builders.length),
         reason: 'targets of different kinds with one id are unequal',
       );
+    });
+
+    test('a plugin consent target compares its household', () {
+      ServerPluginConsentTarget consent([String? householdId]) =>
+          ServerPluginConsentTarget('a.b', householdId: householdId);
+
+      expect(consent('h1'), consent('h1'));
+      expect(consent('h1'), isNot(consent('h2')));
+      expect(consent('h1'), isNot(consent()));
     });
 
     test('an event target compares its occurrence and its nomination', () {

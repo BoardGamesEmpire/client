@@ -78,6 +78,18 @@ final class ServerReceivedInviteTarget extends ServerNotificationTarget {
   List<Object?> get props => [inviteId, eventId, householdId];
 }
 
+/// What the plugin [pluginSlug] asks for, as the household [householdId]
+/// answers it, or the reader themselves where it is null (#1230).
+final class ServerPluginConsentTarget extends ServerNotificationTarget {
+  const ServerPluginConsentTarget(this.pluginSlug, {this.householdId});
+
+  final String pluginSlug;
+  final String? householdId;
+
+  @override
+  List<Object?> get props => [pluginSlug, householdId];
+}
+
 /// A DataGateway.
 final class ServerDataGatewayTarget extends ServerNotificationTarget {
   const ServerDataGatewayTarget(this.gatewayId);

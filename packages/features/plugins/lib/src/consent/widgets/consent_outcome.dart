@@ -55,6 +55,14 @@ class PluginConsentOutcomeBanner extends StatelessWidget {
         l10n.pluginConsentAllowedMany(answers.length),
         BgeBannerTone.success,
       ),
+      PluginConsentPreConsentRecorded(:final answers) => (
+        l10n.pluginConsentPreConsented(answers.length),
+        BgeBannerTone.success,
+      ),
+      PluginConsentUpdateGone() => (
+        l10n.pluginConsentUpdateGone,
+        BgeBannerTone.warning,
+      ),
       PluginConsentNotRecorded() => (
         l10n.pluginConsentNotSaved,
         BgeBannerTone.warning,

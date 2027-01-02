@@ -142,6 +142,7 @@ final class PluginConsentReady extends PluginConsentShown {
     required this.surface,
     required this.features,
     this.settings,
+    this.update,
     super.writing,
     super.outcome,
     super.answers,
@@ -157,6 +158,11 @@ final class PluginConsentReady extends PluginConsentShown {
   /// What reading the unit's settings came to. Null for the server, whose
   /// settings have a page that reads them for itself.
   final PluginUnitSettings? settings;
+
+  /// What reading the staged update's permissions came to. Null where there is
+  /// nothing to pre-consent to: no update waits, the plugin is off, or this is
+  /// the server's unit.
+  final PluginStagedUpdate? update;
 
   /// Whether the unit has the plugin switched off.
   bool get switchedOff => features.standing.state == PluginUnitState.off;
@@ -292,7 +298,13 @@ final class PluginConsentReady extends PluginConsentShown {
   }
 
   @override
-  List<Object?> get props => [...super.props, surface, features, settings];
+  List<Object?> get props => [
+    ...super.props,
+    surface,
+    features,
+    settings,
+    update,
+  ];
 }
 
 /// Why a household or a user can't switch a plugin on. All but [asksNothing]
@@ -315,6 +327,114 @@ enum PluginSwitchOnBlock {
 
   /// It requires a permission whose risk this client can't show.
   newerApp,
+}
+
+/// What reading an update that waits for a server admin came to (#801).
+sealed class PluginStagedUpdate extends Equatable {
+  const PluginStagedUpdate();
+
+  @override
+  List<Object?> get props => [];
+}
+
+/// What the update asks of the unit.
+final class PluginStagedUpdateRead extends PluginStagedUpdate {
+  const PluginStagedUpdateRead(this.surface);
+
+  /// The staged version's, which a pre-consent names.
+  final PluginConsentSurface surface;
+
+  /// The permissions of the update that the unit decides.
+  Iterable<PluginRequestedPermission> get _own =>
+      surface.permissions.where((permission) => permission.decidableByUnit);
+
+  /// What the update adds, which is all that a pre-consent can name: the
+  /// server takes none for what the running version asks of the unit.
+  Iterable<PluginRequestedPermission> get _added =>
+      _own.where((permission) => permission.stagedOnly);
+
+  static bool _granted(PluginRequestedPermission permission) =>
+      permission.decision == PluginConsentDecision.granted;
+
+  /// The required permissions the update adds that every Accept agrees to.
+  List<PluginRequestedPermission> get acceptable => [
+    for (final permission in _added)
+      if (permission.required && permission.answerable && !_granted(permission))
+        permission,
+  ];
+
+  /// The optional ones it adds that the unit can choose to agree to as well.
+  List<PluginRequestedPermission> get choosable => [
+    for (final permission in _added)
+      if (!permission.required &&
+          permission.answerable &&
+          !_granted(permission))
+        permission,
+  ];
+
+  /// Every optional permission the update adds, whatever can be done with it.
+  List<PluginRequestedPermission> get optional => [
+    for (final permission in _added)
+      if (!permission.required) permission,
+  ];
+
+  /// What the update requires and the unit lacks: what it adds, and what the
+  /// running version asks for too, which is answered as that asks and not
+  /// ahead of the update.
+  List<PluginRequestedPermission> get required => [
+    for (final permission in _own)
+      if (permission.required && !_granted(permission)) permission,
+  ];
+
+  /// Whether the unit has agreed to all that the update asks of it: false
+  /// where it asks nothing of them. An optional permission the running version
+  /// asks for too is their choice, and counts for nothing here.
+  bool get agreed {
+    final asked = _own.where(
+      (permission) => permission.required || permission.stagedOnly,
+    );
+    return asked.isNotEmpty && asked.every(_granted);
+  }
+
+  /// Whether the update adds a required permission for the unit.
+  bool get addsRequired => _added.any((permission) => permission.required);
+
+  /// Whether the unit has agreed to all that the update requires of it, where
+  /// it adds to that.
+  bool get agreedRequired =>
+      addsRequired &&
+      _own.where((permission) => permission.required).every(_granted);
+
+  @override
+  List<Object?> get props => [surface];
+}
+
+/// It is being read, with nothing of it to show yet.
+final class PluginStagedUpdateReading extends PluginStagedUpdate {
+  const PluginStagedUpdateReading(this.version);
+
+  /// The version that waits, as the running version's surface names it.
+  final String version;
+
+  @override
+  List<Object?> get props => [version];
+}
+
+/// It couldn't be read this time.
+final class PluginStagedUpdateUnread extends PluginStagedUpdate {
+  const PluginStagedUpdateUnread({
+    required this.version,
+    this.retrying = false,
+  });
+
+  /// The version that waits, as the running version's surface names it.
+  final String version;
+
+  /// Whether it is being read again.
+  final bool retrying;
+
+  @override
+  List<Object?> get props => [version, retrying];
 }
 
 /// What reading a household's or a user's settings came to.
@@ -392,6 +512,11 @@ final class PluginConsentToggling extends PluginConsentWrite {
   List<Object?> get props => [slug, granted];
 }
 
+/// Pre-consenting to what a staged update adds.
+final class PluginConsentPreConsenting extends PluginConsentWrite {
+  const PluginConsentPreConsenting();
+}
+
 /// What became of the last answer, for the banner at the foot of the page.
 sealed class PluginConsentOutcome extends Equatable {
   const PluginConsentOutcome();
@@ -419,6 +544,23 @@ final class PluginConsentNotRecorded extends PluginConsentOutcome {
 
   @override
   List<Object?> get props => [answers];
+}
+
+/// The server holds the pre-consent [answers]: their update waits still, or is
+/// the version the plugin runs by now.
+final class PluginConsentPreConsentRecorded extends PluginConsentOutcome {
+  const PluginConsentPreConsentRecorded(this.answers);
+
+  final List<PluginConsentAnswer> answers;
+
+  @override
+  List<Object?> get props => [answers];
+}
+
+/// The update that was being agreed to waits no more, and the plugin doesn't
+/// have what was agreed to, as after a server admin rejected it.
+final class PluginConsentUpdateGone extends PluginConsentOutcome {
+  const PluginConsentUpdateGone();
 }
 
 /// The plugin is switched on or off for the unit, as was asked.
