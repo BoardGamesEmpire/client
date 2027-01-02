@@ -16,6 +16,7 @@ import 'package:app_shell/src/home/added_shelf_builder.dart';
 import 'package:app_shell/src/home/home_layout_view.dart';
 import 'package:app_shell/src/home/home_section_access.dart';
 import 'package:app_shell/src/home/home_section_ids.dart';
+import 'package:app_shell/src/home/sync/home_layout_hydration_status.dart';
 import 'package:app_shell/src/home/sync/home_layout_refresher.dart';
 import 'package:app_shell/src/i18n/active_locale.dart';
 import 'package:app_shell/src/navigation/nav_destination.dart';
@@ -1667,9 +1668,13 @@ class _BgeAppState extends State<BgeApp> {
 
     final bell = _notificationsBell(container);
     final layouts = _homeLayouts(container);
+    final firstRead = container.isRegistered<HomeLayoutHydrationStatus>()
+        ? container.get<HomeLayoutHydrationStatus>()
+        : null;
 
     HomeLayoutView home({bool canConnect = false}) => HomeLayoutView(
       repository: layouts,
+      hydration: firstRead?.watch,
       known: HomeSectionIds.defaultOrder,
       access: sections,
       labelOf: _homeSectionLabel,

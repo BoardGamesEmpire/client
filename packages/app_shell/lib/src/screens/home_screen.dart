@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:app_shell/l10n/shell_localizations.dart';
+import 'package:app_shell/src/home/home_layout_resolution.dart';
 import 'package:app_shell/src/screens/home_sections.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
@@ -23,8 +24,9 @@ import 'package:ui_tokens/ui_tokens.dart';
 /// - **[sections] null:** nothing. The layout isn't known yet, and drawing
 ///   the default order or the welcome line first would flash something the
 ///   user's layout then takes away.
-/// - **[everySectionHidden]:** a line saying the user hid every section, with
-///   a button to customize the page when [onCustomize] is given.
+/// - **[emptied]:** a line saying that every section is hidden, by the user or
+///   by the server's default home page (#1371), with a button to customize the
+///   page when [onCustomize] is given.
 /// - **No sections, not every one hidden:** a welcome line, for a composition
 ///   that can offer none of them.
 /// - **Sections that all draw nothing,** such as a refused shelf beside
@@ -50,7 +52,7 @@ class HomeScreen extends StatefulWidget {
   const HomeScreen({
     this.notice,
     this.sections = const [],
-    this.everySectionHidden = false,
+    this.emptied,
     this.onCustomize,
     this.headerAction,
     super.key,
@@ -65,9 +67,9 @@ class HomeScreen extends StatefulWidget {
   /// isn't known yet, which draws no sections and no welcome line.
   final List<HomeSection>? sections;
 
-  /// Whether the user has hidden every section they could see (#1369). Only
-  /// read when [sections] is empty.
-  final bool everySectionHidden;
+  /// Whose layout hides every section the user could see (#1369, #1371), or
+  /// null when none does. Only read when [sections] is empty.
+  final HomeEmptied? emptied;
 
   /// Opens the Customize home page screen (#1369). When given, the header has
   /// an action for it, and so does the line a page with every section hidden
@@ -279,8 +281,8 @@ class _HomeScreenState extends State<HomeScreen> {
           nodeOf: _nodeOf,
         ),
       );
-    } else if (widget.everySectionHidden) {
-      content = _EmptiedLine(onCustomize: onCustomize);
+    } else if (widget.emptied case final emptied?) {
+      content = _EmptiedLine(emptied, onCustomize: onCustomize);
     } else {
       content = const _WelcomeLine();
     }
@@ -368,12 +370,14 @@ class _CustomizeAction extends StatelessWidget {
   }
 }
 
-/// What the page shows when the user has hidden every section (#1369): not
-/// the welcome line, which is for a page with nothing to offer, but a way
-/// back to the sections.
+/// What the page shows when every section is hidden (#1369): not the welcome
+/// line, which is for a page with nothing to offer, but a way back to the
+/// sections. It says whose doing that is, since a user who follows the
+/// server's default has hidden nothing (#1371).
 class _EmptiedLine extends StatelessWidget {
-  const _EmptiedLine({required this.onCustomize});
+  const _EmptiedLine(this.emptied, {required this.onCustomize});
 
+  final HomeEmptied emptied;
   final VoidCallback? onCustomize;
 
   @override
@@ -383,7 +387,10 @@ class _EmptiedLine extends StatelessWidget {
     return BgeEmptyState(
       icon: Icons.visibility_off_outlined,
       title: l10n.homeEmptiedTitle,
-      body: l10n.homeEmptiedBody,
+      body: switch (emptied) {
+        HomeEmptied.byUser => l10n.homeEmptiedBody,
+        HomeEmptied.byDefault => l10n.homeEmptiedByDefaultBody,
+      },
       action: onCustomize == null
           ? null
           : FilledButton(

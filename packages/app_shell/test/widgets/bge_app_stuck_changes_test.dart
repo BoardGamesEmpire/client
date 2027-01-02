@@ -648,7 +648,8 @@ void main() {
     final homeLayouts = _MockHomeLayouts();
     stuck = [_stuckHomeLayout];
     when(() => queue.getEntry('q4')).thenAnswer((_) async => _stuckHomeLayout);
-    when(homeLayouts.watchOwn).thenAnswer((_) => Stream.value(null));
+    when(homeLayouts.watch)
+        .thenAnswer((_) => Stream.value(const HomeLayouts()));
     when(() => homeLayouts.discardQueuedOp('q4')).thenAnswer((_) async => true);
     final reads = <String>[];
     await pumpHome(

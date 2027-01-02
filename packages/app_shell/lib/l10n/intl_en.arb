@@ -222,11 +222,15 @@
   },
   "homeEmptiedTitle": "Your home page is empty",
   "@homeEmptiedTitle": {
-    "description": "Title of the line Home shows when the user has hidden every section they could see (#1369). Not the welcome line, which is for a page with no sections to offer."
+    "description": "Title of the line Home shows when every section the user could see is hidden, by them or by the server's default home page (#1369, #1371). Not the welcome line, which is for a page with no sections to offer."
   },
   "homeEmptiedBody": "You've hidden every section.",
   "@homeEmptiedBody": {
     "description": "Body under homeEmptiedTitle, saying why Home is empty (#1369)."
+  },
+  "homeEmptiedByDefaultBody": "This server's default home page shows no sections.",
+  "@homeEmptiedByDefaultBody": {
+    "description": "Body under homeEmptiedTitle in place of homeEmptiedBody, for a user with no home page of their own on a server whose admin designed a default that hides every section (#1371)."
   },
   "homeEmptiedAction": "Customize",
   "@homeEmptiedAction": {

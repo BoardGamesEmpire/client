@@ -2,8 +2,9 @@ import 'package:app_shell/src/home/home_section_access.dart';
 import 'package:app_shell/src/home/home_section_ids.dart';
 import 'package:models/domain.dart';
 
-// How a user's saved Home layout becomes the page and the Customize screen's
-// rows (#1369).
+// How a Home layout becomes the page and the Customize screen's rows (#1369):
+// the one the user saved, or the server's default, which a user without one
+// follows by the same rules (#1371).
 //
 // [known] is every built-in section id this app can build, in the default
 // order. [access] says which entries this session may draw: a section the user
@@ -33,23 +34,34 @@ List<HomeLayoutEntry> homePageEntries({
     if (!entry.hidden && access.draws(entry)) entry,
 ];
 
-/// Whether the user has hidden every section they could see.
+/// Whose layout hides every section the user could see (#1369, #1371).
+enum HomeEmptied {
+  /// The user's own.
+  byUser,
+
+  /// The server's default, which the user follows.
+  byDefault,
+}
+
+/// Whose layout leaves Home with nothing on it by hiding every section, or
+/// null when none does.
 ///
-/// False with no saved layout, and false when nothing [access] draws was
-/// hidden, where Home's welcome line says more than "you hid everything"
+/// Null with no layout at all, and null when nothing [access] draws was
+/// hidden, where Home's welcome line says more than "every section is hidden"
 /// would.
-bool homeEverySectionHidden({
-  required HomeLayout? saved,
+HomeEmptied? homeEmptied({
+  required HomeLayouts layouts,
   required List<String> known,
   required HomeSectionAccess access,
-}) =>
-    saved != null &&
-    homePageEntries(saved: saved, known: known, access: access).isEmpty &&
-    homeEditorEntries(
-      saved: saved,
-      known: known,
-      access: access,
-    ).any((entry) => entry.hidden && access.draws(entry));
+}) {
+  final drawable = homeEditorEntries(
+    saved: layouts.effective,
+    known: known,
+    access: access,
+  ).where(access.draws);
+  if (drawable.isEmpty || drawable.any((entry) => !entry.hidden)) return null;
+  return layouts.own == null ? HomeEmptied.byDefault : HomeEmptied.byUser;
+}
 
 /// The entries the Customize screen starts from.
 ///
