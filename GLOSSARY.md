@@ -450,9 +450,14 @@ _Avoid_: custom shelf, user shelf; shelf for a collection (see **Collection**)
 
 **Home layout**:
 A user's chosen order of home sections, each shown or hidden, and with its settings
-where it has any. Kept per user on the device for now. A user with no layout follows the
-default, and "Use the default" deletes theirs rather than copying the default into it.
-Syncing it through the server, and an admin's default, come with backend#1830, which
-will add the server's entries for both terms.
+where it has any. Kept per user on the server, with a copy on each of their devices, which
+can change it offline. Of two devices that change it at once, the one the server hears
+first stands, and the other's change is dropped. A user with no layout follows the
+**Default home layout**, and "Use the default" deletes theirs rather than copying the
+default into it.
 _Avoid_: dashboard, home config; layout on its own where it could be a list's layout
 (#710)
+
+**Default home layout**:
+The home layout a server admin designs for users who haven't chosen their own. Without
+one, the app's built-in order applies.
