@@ -5,6 +5,7 @@
 
 import 'dart:async';
 
+import 'package:app_shell/app_shell.dart' show HomeLayoutHydrationStatus;
 import 'package:bge_test_support/waits.dart';
 import 'package:events/events.dart';
 import 'package:game_collection/game_collection.dart';
@@ -12,8 +13,8 @@ import 'package:household/household.dart';
 import 'package:interfaces/orchestration.dart';
 import 'package:sync_queue/sync_queue.dart';
 
-/// Waits until the household, collection and event hydrates in [container]
-/// have each landed a pass ([HydrationState.refreshed]).
+/// Waits until the household, collection, event and home layout hydrates in
+/// [container] have each landed a pass ([HydrationState.refreshed]).
 ///
 /// The user tier sends its first requests after `UserSessionScope.activate`
 /// returns, so a test that reads the cache or counts requests waits on this
@@ -27,6 +28,7 @@ Future<void> awaitHydrated(
   'GameCollectionHydrationStatus': container
       .get<GameCollectionHydrationStatus>(),
   'EventHydrationStatus': container.get<EventHydrationStatus>(),
+  'HomeLayoutHydrationStatus': container.get<HomeLayoutHydrationStatus>(),
 }, timeout: timeout);
 
 /// Joins the user tier's [SyncQueueDrain] pass in flight in [container], or

@@ -45,6 +45,10 @@ dependencies:
     path: ../features/household
   # State management
   hydrated_bloc: ^11.0.0
+  # The pass that reads the user's home layout, and whose session it is
+  # (#1371).
+  hydration:
+    path: ../core/hydration
   interfaces:
     path: ../core/interfaces
   intl: ^0.20.2
@@ -77,6 +81,8 @@ dependencies:
     path: ../features/server_onboarding
   server_settings:
     path: ../features/server_settings
+  session_check:
+    path: ../core/session_check
   sync_queue:
     path: ../features/sync
   ui:

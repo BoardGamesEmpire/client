@@ -16,6 +16,7 @@ import 'package:app_shell/src/home/added_shelf_builder.dart';
 import 'package:app_shell/src/home/home_layout_view.dart';
 import 'package:app_shell/src/home/home_section_access.dart';
 import 'package:app_shell/src/home/home_section_ids.dart';
+import 'package:app_shell/src/home/sync/home_layout_refresher.dart';
 import 'package:app_shell/src/i18n/active_locale.dart';
 import 'package:app_shell/src/navigation/nav_destination.dart';
 import 'package:app_shell/src/navigation/navigation_shell.dart';
@@ -4333,6 +4334,9 @@ class _BgeAppState extends State<BgeApp> {
         refreshHouseholds: _householdRetry(container),
         refreshEvents: _eventsRetry(container),
         refreshExcludedGames: _excludedGamesRefreshAfterChange(container),
+        refreshHomeLayout: container.isRegistered<HomeLayoutRefresher>()
+            ? container.get<HomeLayoutRefresher>().refreshAfterChange
+            : null,
       ),
       // Where the form can't be built, there is nothing to change one on.
       onChangeEvent: _canCreateEvents(container)

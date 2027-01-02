@@ -8,6 +8,7 @@
 // Plain `test()`, not `testWidgets`: drift and the real async work under the
 // root need real time, and the widget tester's fake async would stall them.
 
+import 'package:app_shell/app_shell.dart' show HomeLayoutHydrationStatus;
 import 'package:bge_test_support/waits.dart';
 import 'package:drift_storage/drift_storage.dart';
 import 'package:events/events.dart';
@@ -97,6 +98,10 @@ void main() {
               container.isRegistered<GameCollectionHydrationStatus>,
           'EventHydrationStatus, by EventHydrateInstaller':
               container.isRegistered<EventHydrationStatus>,
+          'HomeLayoutRepository, by UserSessionScopeInstaller':
+              container.isRegistered<HomeLayoutRepository>,
+          'HomeLayoutHydrationStatus, by HomeLayoutHydrateInstaller':
+              container.isRegistered<HomeLayoutHydrationStatus>,
           'CallerAccessRepository, by CallerAccessInstaller':
               container.isRegistered<CallerAccessRepository>,
           'DataGatewaySearchGrant, by DataGatewaySearchGrantInstaller':
@@ -185,6 +190,7 @@ void main() {
           '/api/households',
           '/api/game-collections',
           '/api/events',
+          '/api/users/me/home-layout',
         ]) {
           final requests = harness.server.requestsTo('GET', path);
           expect(requests, hasLength(1), reason: path);

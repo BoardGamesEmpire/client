@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:app_shell/app_shell.dart' show HomeLayoutRefresher;
 import 'package:bge_test_support/domain.dart';
 import 'package:di/di.dart';
 import 'package:events/events.dart';
@@ -334,6 +335,7 @@ ActiveServer buildActiveServer(
   GameRepository? gameRepository,
   ListLayoutRepository? listLayoutRepository,
   HomeLayoutRepository? homeLayoutRepository,
+  HomeLayoutRefresher? homeLayoutRefresher,
   DataGatewaySearchGrant? dataGatewaySearchGrant,
   GameSearchStreamSource? gameSearchStreamSource,
   SessionLease? sessionLease,
@@ -523,6 +525,9 @@ ActiveServer buildActiveServer(
   }
   if (homeLayoutRepository != null) {
     container.registerSingleton<HomeLayoutRepository>(homeLayoutRepository);
+  }
+  if (homeLayoutRefresher != null) {
+    container.registerSingleton<HomeLayoutRefresher>(homeLayoutRefresher);
   }
   if (dataGatewaySearchGrant != null) {
     container.registerSingleton<DataGatewaySearchGrant>(
