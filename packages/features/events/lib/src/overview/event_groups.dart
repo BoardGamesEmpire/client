@@ -1,4 +1,5 @@
 import 'package:equatable/equatable.dart';
+import 'package:events/src/detail/date_end.dart';
 import 'package:events/src/detail/event_live_date.dart';
 import 'package:events/src/detail/event_status_now.dart';
 import 'package:models/domain.dart';
@@ -126,9 +127,9 @@ final class EventGroups extends Equatable {
 ///
 /// Only a date with a start counts, or one that is live. An event with one
 /// that hasn't ended is upcoming; one whose every such date has ended is
-/// past; one with none is planning. A date has ended once its end, or its
-/// start when it has no end, is before [now], so a date ending at [now] is
-/// still upcoming.
+/// past; one with none is planning. A date has ended once its end
+/// ([dateEndOf]) is at or before [now], as the server and the event's own
+/// screen have it, so a date ending at [now] is past (#654).
 ///
 /// A live date (#1302, [isLiveAt]) hasn't ended whatever its times, and one
 /// with no start counts only while it is live, as starting at [now]. A
@@ -197,9 +198,7 @@ EventGroups groupEvents(
       continue;
     }
 
-    final notEnded = dates
-        .where((d) => d.live || !d.end.isBefore(now))
-        .toList();
+    final notEnded = dates.where((d) => d.live || d.end.isAfter(now)).toList();
     if (notEnded.isNotEmpty) {
       final soonest = notEnded.reduce(
         (a, b) => _liveFirst(a, b) <= 0 ? a : b,
@@ -245,10 +244,10 @@ EventGroups groupEvents(
 }
 
 /// The first instant after [now] at which [groupEvents] over [items] answers
-/// differently (#497): just past the earliest end among the dates that
-/// haven't ended, or a live date's `endsAt` (#1302). At that instant an event
-/// moves to past or back to planning, or shows its next date. Null when no
-/// date's end lies ahead, so nothing will move.
+/// differently (#497): the earliest end among the dates that haven't ended,
+/// or a live date's `endsAt` (#1302). At that instant an event moves to past
+/// or back to planning, or shows its next date. Null when no date's end lies
+/// ahead, so nothing will move.
 DateTime? nextRegroupAt(List<EventListItem> items, {required DateTime now}) {
   DateTime? earliest;
   for (final item in items) {
@@ -263,9 +262,10 @@ DateTime? nextRegroupAt(List<EventListItem> items, {required DateTime now}) {
         if (endsAt == null) continue;
         moves = endsAt;
       } else {
-        if (date.end.isBefore(now)) continue;
-        // A date ending at an instant has not ended at it.
-        moves = date.end.add(const Duration(microseconds: 1));
+        // One ending now has ended. Answered, it would have the overview
+        // group again with no wait, over and over.
+        if (!date.end.isAfter(now)) continue;
+        moves = date.end;
       }
       if (earliest == null || moves.isBefore(earliest)) earliest = moves;
     }
@@ -273,9 +273,9 @@ DateTime? nextRegroupAt(List<EventListItem> items, {required DateTime now}) {
   return earliest;
 }
 
-/// A date that counts: an occurrence, its start, its end by its times (its
-/// end, or its start when it has none), and whether it is live, which keeps it
-/// from having ended whatever those times say.
+/// A date that counts: an occurrence, its start, its end by its times
+/// ([dateEndOf]), and whether it is live, which keeps it from having ended
+/// whatever those times say.
 typedef _Date = ({
   EventOccurrence occurrence,
   DateTime start,
@@ -336,7 +336,8 @@ List<_Date> _datesWhere(
     final start = o.startDate ?? (live ? now : null);
     if (start == null) continue;
 
-    final end = o.endDate ?? start;
+    // A live date with no start has no end by its times either.
+    final end = dateEndOf(o) ?? start;
     dates.add((occurrence: o, start: start, end: end, live: live));
   }
   return dates;

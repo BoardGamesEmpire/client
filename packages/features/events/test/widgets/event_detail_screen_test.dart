@@ -12018,8 +12018,8 @@ void main() {
       expect(offered(tester), ['Confirm', 'Edit', 'Decline', 'Remove']);
       await toggle(tester, dateMenu());
 
-      // Just past its end: a date ending at an instant hasn't passed at it.
-      await elapse(tester, const Duration(hours: 2, microseconds: 1));
+      // To its end: a date ending at an instant has passed at it.
+      await elapse(tester, const Duration(hours: 2));
 
       expect(
         inSection(EventDetailScreen.datesKey, 'Date passed'),

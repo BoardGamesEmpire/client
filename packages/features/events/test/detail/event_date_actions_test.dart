@@ -1,4 +1,5 @@
 import 'package:events/events.dart';
+import 'package:events/src/detail/date_end.dart';
 import 'package:events/src/detail/event_date_actions.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:models/domain.dart';
@@ -98,8 +99,14 @@ void main() {
         );
       });
 
-      test('a date ending now is still open', () {
-        expect(actions(proposed(now)), contains(EventAction.confirmDate));
+      test('a date ending now has passed', () {
+        expect(actions(proposed(now)), closed);
+        expect(
+          actions(
+            proposed(now.subtract(const Duration(hours: 1)), end: now),
+          ),
+          closed,
+        );
       });
 
       test('a date with no start stays open, whatever its end', () {
@@ -290,10 +297,10 @@ void main() {
       );
     });
 
-    test('a date ending now has not passed', () {
+    test('a date ending now has passed', () {
       expect(
         actions(at(OccurrenceStatus.confirmed, yesterday, end: now)),
-        contains(EventAction.editDateRules),
+        isEmpty,
       );
     });
 
@@ -350,7 +357,7 @@ void main() {
         for (final status in OccurrenceStatus.values) {
           expect(dateHasPassed(at(status, yesterday), now), isTrue);
           expect(dateHasPassed(at(status, tomorrow), now), isFalse);
-          expect(dateHasPassed(at(status, now), now), isFalse);
+          expect(dateHasPassed(at(status, now), now), isTrue);
           expect(dateHasPassed(at(status, null), now), isFalse);
           expect(
             dateHasPassed(at(status, yesterday, end: tomorrow), now),

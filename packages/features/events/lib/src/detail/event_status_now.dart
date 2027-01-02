@@ -1,3 +1,4 @@
+import 'package:events/src/detail/date_end.dart';
 import 'package:events/src/detail/event_live_date.dart';
 import 'package:models/domain.dart';
 
@@ -7,11 +8,10 @@ import 'package:models/domain.dart';
 /// write changes them, and the detail reads again after every write. Any other
 /// status is worked out as the server works it out. A live date ([isLiveAt])
 /// makes the event ongoing, whatever its times (#1302). Otherwise only a
-/// confirmed date with a start counts, and a date ends at its end, or at its
-/// start when it has no end or an end before it. With no such date the event
-/// is planning. Before the earliest start it is scheduled, from then until
-/// the latest end it is ongoing, and from the latest end on it is completed,
-/// so a date ending at [now] has ended.
+/// confirmed date with a start counts, and a date ends where [dateEndOf] has
+/// it. With no such date the event is planning. Before the earliest start it
+/// is scheduled, from then until the latest end it is ongoing, and from the
+/// latest end on it is completed, so a date ending at [now] has ended.
 ///
 /// Worked out here rather than read from the cache because the status moves
 /// as time passes without any write: an event that ends while its screen is
@@ -46,9 +46,8 @@ bool wasCancelled(Event event) => switch (event.status) {
 /// (#502, #655): the earliest of the next start and the next end when
 /// [eventStatusAt] is worked out from the dates, with the edges of the window
 /// each date may be opened in ([mayOpenAt], #1302), of each live date's end,
-/// and of the moment each proposed date passes, as `proposalHasPassed` has
-/// it: just past its end, or its start when it has none. Null when none of
-/// them lies ahead, so nothing will change.
+/// and of the moment each proposed date passes, its end ([dateEndOf]). Null
+/// when none of them lies ahead, so nothing will change.
 ///
 /// A cancelled or archived event has no start, end or window to wait for,
 /// but a proposed date on it still passes, so that boundary stays.
@@ -87,10 +86,7 @@ DateTime? nextDetailBoundary(
       if (o.endsAt case final endsAt?) consider(endsAt);
     }
     if (o.status != OccurrenceStatus.proposed) continue;
-    final start = o.startDate;
-    if (start == null) continue;
-    // A date ending at an instant has not passed at it.
-    consider((o.endDate ?? start).add(const Duration(microseconds: 1)));
+    if (dateEndOf(o) case final end?) consider(end);
   }
   return earliest;
 }
@@ -107,9 +103,8 @@ bool _isDerived(Event event) => switch (event.status) {
   EventStatus.completed => true,
 };
 
-/// The earliest start and the latest end among the confirmed dates that have
-/// a start. A date's end is its start when it has no end or one before it.
-/// Null when no date counts.
+/// The earliest start and the latest end ([dateEndOf]) among the confirmed
+/// dates that have a start. Null when no date counts.
 ({DateTime start, DateTime end})? _confirmedSpan(
   List<EventOccurrence> occurrences,
 ) {
@@ -117,9 +112,9 @@ bool _isDerived(Event event) => switch (event.status) {
   DateTime? latestEnd;
   for (final o in occurrences) {
     final start = o.startDate;
-    if (o.status != OccurrenceStatus.confirmed || start == null) continue;
-    final rawEnd = o.endDate;
-    final end = rawEnd != null && rawEnd.isAfter(start) ? rawEnd : start;
+    final end = dateEndOf(o);
+    if (o.status != OccurrenceStatus.confirmed) continue;
+    if (start == null || end == null) continue;
     if (earliestStart == null || start.isBefore(earliestStart)) {
       earliestStart = start;
     }

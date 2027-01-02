@@ -1,6 +1,6 @@
 import 'package:events/l10n/events_localizations.dart';
 import 'package:events/src/date_rules/date_rules_controls.dart';
-import 'package:events/src/detail/event_date_actions.dart';
+import 'package:events/src/detail/date_end.dart';
 import 'package:events/src/detail/event_live_date.dart';
 import 'package:events/src/overview/event_groups.dart';
 import 'package:flutter/material.dart';

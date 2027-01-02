@@ -258,19 +258,14 @@ void main() {
       expect(next(const [], start), isNull);
     });
 
-    test('a proposed date: just past its end', () {
+    test('a proposed date: its end', () {
       final dates = [date(start, end: end, status: OccurrenceStatus.proposed)];
-      expect(next(dates, before), end.add(const Duration(microseconds: 1)));
+      expect(next(dates, before), end);
     });
 
-    test('a proposed date ending now has not passed yet', () {
+    test('a proposed date ending now has passed, and is no boundary', () {
       final dates = [date(start, end: end, status: OccurrenceStatus.proposed)];
-      expect(next(dates, end), end.add(const Duration(microseconds: 1)));
-    });
-
-    test('a proposed date that has passed is no boundary', () {
-      final dates = [date(start, end: end, status: OccurrenceStatus.proposed)];
-      expect(next(dates, end.add(const Duration(microseconds: 1))), isNull);
+      expect(next(dates, end), isNull);
     });
 
     test('the earliest of the confirmed and proposed boundaries', () {
@@ -285,7 +280,7 @@ void main() {
       ];
       expect(
         next(dates, start.subtract(const Duration(days: 2))),
-        start.subtract(const Duration(hours: 20, microseconds: -1)),
+        start.subtract(const Duration(hours: 20)),
       );
     });
 
@@ -296,7 +291,7 @@ void main() {
       ];
       expect(
         next(dates, before, EventStatus.cancelled),
-        end.add(const Duration(microseconds: 1)),
+        end,
       );
     });
   });

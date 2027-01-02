@@ -67,13 +67,26 @@ void main() {
       expect(row.group, EventGroup.past);
     });
 
-    test('ending exactly now is upcoming', () {
-      // At or after now has not ended.
+    test('ending exactly now is past', () {
+      // At or before now has ended, as the server has it (#654).
       final row = only([
         item('e-1', occurrences: [confirmed('o-1', at(23, 15), end: now)]),
       ]);
 
-      expect(row.group, EventGroup.upcoming);
+      expect(row.group, EventGroup.past);
+    });
+
+    test('whose end is before its start is upcoming until it starts', () {
+      final items = [
+        item(
+          'e-1',
+          occurrences: [confirmed('o-1', at(23, 19), end: at(23, 17))],
+        ),
+      ];
+
+      expect(only(items).group, EventGroup.upcoming);
+      expect(nextRegroupAt(items, now: now), at(23, 19));
+      expect(groupEvents(items, now: at(23, 19)).past, hasLength(1));
     });
 
     test('with no start date does not count', () {
@@ -521,10 +534,7 @@ void main() {
       expect(groups.past.single.event.id, 'e-ended');
       expect(groups.past.single.cancelled, isTrue);
       expect(groups.planning, isEmpty);
-      expect(
-        nextRegroupAt(items, now: now),
-        at(30, 19).add(const Duration(microseconds: 1)),
-      );
+      expect(nextRegroupAt(items, now: now), at(30, 19));
     });
 
     test('an archived event is in archived only', () {
@@ -592,10 +602,7 @@ void main() {
         ),
       ];
 
-      expect(
-        nextRegroupAt(items, now: now),
-        at(24, 19).add(const Duration(microseconds: 1)),
-      );
+      expect(nextRegroupAt(items, now: now), at(24, 19));
     });
 
     test('nextRegroupAt skips an archived event', () {
@@ -612,7 +619,7 @@ void main() {
   });
 
   group('the next regroup', () {
-    test('is just past the earliest end that lies ahead', () {
+    test('is the earliest end that lies ahead', () {
       final items = [
         item(
           'e-1',
@@ -631,24 +638,25 @@ void main() {
 
       final next = nextRegroupAt(items, now: now)!;
 
-      expect(next, at(23, 20).add(const Duration(microseconds: 1)));
+      expect(next, at(23, 20));
       // At it, the event that ended has moved; just before, nothing has.
       expect(groupEvents(items, now: next).past.map((r) => r.event.id), [
         'e-2',
         'e-past',
       ]);
-      expect(groupEvents(items, now: at(23, 20)), groupEvents(items, now: now));
+      expect(
+        groupEvents(items, now: next.subtract(const Duration(microseconds: 1))),
+        groupEvents(items, now: now),
+      );
     });
 
-    test('counts a date ending exactly now as ahead', () {
+    test('counts a date ending exactly now as over', () {
+      // Answering now, the overview would regroup over and over.
       final items = [
         item('e-1', occurrences: [confirmed('o-1', at(23, 15), end: now)]),
       ];
 
-      expect(
-        nextRegroupAt(items, now: now),
-        now.add(const Duration(microseconds: 1)),
-      );
+      expect(nextRegroupAt(items, now: now), isNull);
     });
 
     test('is null when no end lies ahead', () {
@@ -823,10 +831,7 @@ void main() {
         ),
       ];
       expect(nextRegroupAt(early, now: now), at(23, 19));
-      expect(
-        nextRegroupAt(early, now: at(23, 19)),
-        at(23, 22).add(microsecond),
-      );
+      expect(nextRegroupAt(early, now: at(23, 19)), at(23, 22));
 
       // And with no start at all.
       final undated = [
