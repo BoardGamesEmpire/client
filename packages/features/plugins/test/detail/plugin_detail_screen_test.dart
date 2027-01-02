@@ -1887,9 +1887,26 @@ void main() {
       await tester.pumpAndSettle();
       expect(accept, findsNothing);
       consent.attach(units);
+      final sent = Completer<void>();
+      units.onReview = (answers) async {
+        await sent.future;
+        consent.record(answers);
+      };
       await tester.tap(find.widgetWithText(TextButton, 'Allow'));
+      // Not settled, as the page says that it is reading.
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      bool takesPress(Finder control) =>
+          tester.widget<ButtonStyleButton>(control).enabled;
+      final modeButton = find.byKey(PluginDetailScreen.modeKey);
+      expect(takesPress(switchButton), isFalse);
+      expect(takesPress(modeButton), isFalse);
+
+      sent.complete();
       await tester.pumpAndSettle();
 
+      expect(takesPress(switchButton), isTrue);
+      expect(takesPress(modeButton), isTrue);
       expect(units.calls, contains('reviewConsent(asked)'));
       expect(answered('“Reason for asked” is allowed.'), findsOneWidget);
     });

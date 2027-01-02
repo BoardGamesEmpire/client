@@ -83,7 +83,9 @@ class PluginReviewSection extends StatelessWidget {
         const BgeGap.sm(),
         for (final entry in outstanding) ...[
           PermissionRow(
-            reason: entry.reason,
+            // This, the feature and the risk are those an answer goes out on.
+            // The entry is from another read, which a change can come between.
+            reason: state.permissionOf(entry.slug)?.reason ?? entry.reason,
             facts: PermissionFacts(
               slug: entry.slug,
               required: true,
@@ -91,8 +93,6 @@ class PluginReviewSection extends StatelessWidget {
                 state.surface.features,
                 state.permissionOf(entry.slug)?.feature ?? entry.feature,
               ),
-              // The risk an answer goes out with. The entry is from another
-              // read, which a change can come between.
               risk:
                   state.permissionOf(entry.slug)?.riskLevel ?? entry.riskLevel,
               standing: [

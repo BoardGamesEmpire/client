@@ -6,13 +6,23 @@ import 'package:network_interface/network_interface.dart';
 sealed class PluginConsentState extends Equatable {
   const PluginConsentState();
 
+  /// Whether an answer is under way, when no other can start. It can be with
+  /// nothing to show, where a read failed before the answer was confirmed.
+  bool get busy => false;
+
   @override
   List<Object?> get props => [];
 }
 
 /// They are being read from the server, with nothing to show meanwhile.
 final class PluginConsentLoading extends PluginConsentState {
-  const PluginConsentLoading();
+  const PluginConsentLoading({this.busy = false});
+
+  @override
+  final bool busy;
+
+  @override
+  List<Object?> get props => [busy];
 }
 
 /// The server refused the read: the caller may not see them.
@@ -27,7 +37,11 @@ final class PluginConsentGone extends PluginConsentState {
 
 /// They couldn't be read.
 final class PluginConsentFailed extends PluginConsentState {
-  const PluginConsentFailed({this.refusal, this.retrying = false});
+  const PluginConsentFailed({
+    this.refusal,
+    this.retrying = false,
+    this.busy = false,
+  });
 
   /// Why, where the server said so. Null for a failure that says nothing
   /// about the plugin.
@@ -37,7 +51,10 @@ final class PluginConsentFailed extends PluginConsentState {
   final bool retrying;
 
   @override
-  List<Object?> get props => [refusal?.code, retrying];
+  final bool busy;
+
+  @override
+  List<Object?> get props => [refusal?.code, retrying, busy];
 }
 
 /// What the plugin asks for, and where the unit's answers stand.
@@ -57,10 +74,11 @@ final class PluginConsentReady extends PluginConsentState {
   /// The answer on its way, or being read back. Null with none.
   final PluginConsentWrite? writing;
 
-  /// Whether an answer is under way, when no other can start.
+  @override
   bool get busy => writing != null;
 
-  /// What became of the last answer, until dismissed or until the next one.
+  /// What became of the last answer, until dismissed or until the next one is
+  /// reported. It stays while that one is under way.
   final PluginConsentOutcome? outcome;
 
   /// How many answers have been reported, so that an [outcome] that repeats
@@ -70,7 +88,10 @@ final class PluginConsentReady extends PluginConsentState {
   PluginConsentStanding get _consent => features.standing.consent;
 
   /// The required permissions the plugin doesn't have.
-  List<PluginConsentEntry> get outstanding => _consent.outstanding;
+  List<PluginConsentEntry> get outstanding => [
+    for (final entry in _lacking)
+      if (_requires(entry)) entry,
+  ];
 
   /// What the plugin asks for under [slug], if it does.
   PluginRequestedPermission? permissionOf(String slug) {
@@ -82,11 +103,23 @@ final class PluginConsentReady extends PluginConsentState {
 
   /// Why the plugin doesn't have the permission [slug], or null when it does.
   PluginConsentEntry? entryOf(String slug) {
-    for (final entry in [..._consent.outstanding, ..._consent.optionalOff]) {
+    for (final entry in _lacking) {
       if (entry.slug == slug) return entry;
     }
     return null;
   }
+
+  /// Every permission the plugin doesn't have.
+  List<PluginConsentEntry> get _lacking => [
+    ..._consent.outstanding,
+    ..._consent.optionalOff,
+  ];
+
+  /// Whether the plugin requires what [entry] is for. The surface says, as an
+  /// answer is given on it, and the entry is from another read, which a change
+  /// can come between.
+  bool _requires(PluginConsentEntry entry) =>
+      permissionOf(entry.slug)?.required ?? entry.required;
 
   /// The permission to answer for [entry], or null when this unit, or this
   /// client, can't.
@@ -125,13 +158,15 @@ final class PluginConsentReady extends PluginConsentState {
   /// The slugs of the optional permissions this unit decides or lacks. One
   /// whose risk has gone up is first, since it waits for an answer.
   List<String> get optional => <String>{
-    for (final entry in _consent.optionalOff)
-      if (entry.kind == PluginConsentKind.riskRaised) entry.slug,
+    for (final entry in _lacking)
+      if (!_requires(entry) && entry.kind == PluginConsentKind.riskRaised)
+        entry.slug,
     for (final permission in surface.permissions)
       if (!permission.required &&
           (permission.decidableByUnit || entryOf(permission.slug) != null))
         permission.slug,
-    for (final entry in _consent.optionalOff) entry.slug,
+    for (final entry in _lacking)
+      if (!_requires(entry)) entry.slug,
   }.toList();
 
   /// The rest: what is allowed and required, and what others decide.

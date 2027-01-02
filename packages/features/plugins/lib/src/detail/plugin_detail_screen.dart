@@ -387,7 +387,7 @@ class _PluginDetailViewState extends State<_PluginDetailView> {
         bloc: permissions,
         builder: (consent) => BlocBuilder<PluginDetailBloc, PluginDetailState>(
           builder: (context, state) {
-            final answering = consent is PluginConsentReady && consent.busy;
+            final answering = consent?.busy ?? false;
             final bloc = context.read<PluginDetailBloc>();
 
             return BgePage.slivers(

@@ -95,7 +95,7 @@ class OptionalPermissionsSection extends StatelessWidget {
     final answerable = entry == null
         ? (permission?.answerable ?? false ? permission : null)
         : state.answerableFor(entry);
-    final reason = entry?.reason ?? permission?.reason ?? slug;
+    final reason = permission?.reason ?? entry?.reason ?? slug;
     final facts = PermissionFacts(
       slug: slug,
       required: false,

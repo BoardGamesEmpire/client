@@ -198,21 +198,6 @@ void main() {
       expect(accept, findsNothing);
     });
 
-    testWidgets('shows the risk that is sent, where the two reads differ', (
-      tester,
-    ) async {
-      server.permissions = [requested('p')];
-      // The features were read before the risk went up.
-      final before = server.unitFeatures;
-      server.change('p', (p) => p.copyWith(riskLevel: RiskLevel.critical));
-      remote.onFetchFeatures = () async => before;
-
-      await pumpSections(tester);
-
-      expect(find.text('Critical risk'), findsOneWidget);
-      expect(find.text('Low risk'), findsNothing);
-    });
-
     testWidgets('one Accept allows each that can be, and leaves the rest', (
       tester,
     ) async {
@@ -231,6 +216,31 @@ void main() {
       expect(find.text('Allowed'), findsNWidgets(2));
     });
   });
+
+  for (final required in [true, false]) {
+    testWidgets('${required ? 'a required' : 'an optional'} permission shows '
+        'the risk and the reason that are answered for, where the two reads '
+        'differ', (tester) async {
+      server.permissions = [requested('p', required: required)];
+      // The features were read before the plugin changed.
+      final before = server.unitFeatures;
+      server.change(
+        'p',
+        (p) => p.copyWith(
+          riskLevel: RiskLevel.critical,
+          reason: 'A newer reason',
+        ),
+      );
+      remote.onFetchFeatures = () async => before;
+
+      await pumpSections(tester);
+
+      expect(find.text('Critical risk'), findsOneWidget);
+      expect(find.text('Low risk'), findsNothing);
+      expect(find.text('A newer reason'), findsOneWidget);
+      expect(find.text('Reason for p'), findsNothing);
+    });
+  }
 
   group('an optional permission', () {
     for (final (name, permission, words, on) in [

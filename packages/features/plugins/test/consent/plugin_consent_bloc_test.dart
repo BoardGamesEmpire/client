@@ -260,7 +260,10 @@ void main() {
 
         consent.add(confirmed);
         await settle();
-        expect(consent.state, const PluginConsentFailed(retrying: true));
+        expect(
+          consent.state,
+          const PluginConsentFailed(retrying: true, busy: true),
+        );
 
         sent.complete();
         await settle();
@@ -284,6 +287,40 @@ void main() {
         consent.add(const PluginConsentLoadRequested());
         await settle();
         expect(ready(consent).outcome, isA<PluginConsentRecorded>());
+      });
+
+      test('is under way until it has been read back', () async {
+        final consent = await failed();
+        final read = Completer<PluginConsentSurface>();
+        remote.onFetchConsent = () => read.future;
+
+        consent.add(confirmed);
+        await settle();
+        expect(remote.calls, contains('fetchConsent(bgg)'));
+        expect(consent.state.busy, isTrue);
+
+        read.complete(server.surface);
+        await settle();
+        expect(consent.state.busy, isFalse);
+      });
+
+      test('is under way where the read was refused, too', () async {
+        final consent = await loaded();
+        confirmed = review(consent);
+        remote.onFetchConsent = () async => throw forbidden();
+        consent.add(const PluginConsentLoadRequested());
+        await settle();
+        expect(consent.state, const PluginConsentDenied());
+        final sent = Completer<void>();
+        remote.onReview = (_) => sent.future;
+
+        consent.add(confirmed);
+        await settle();
+        expect(consent.state, const PluginConsentLoading(busy: true));
+
+        sent.complete();
+        await settle();
+        expect(consent.state.busy, isFalse);
       });
     });
 
@@ -636,6 +673,25 @@ void main() {
       expect(ready(consent).answers, 1);
     });
 
+    test('stays while the next answer is under way', () async {
+      final consent = await loaded();
+      consent.add(toggle(consent));
+      await settle();
+      final reported = ready(consent).outcome;
+      final sent = Completer<void>();
+      remote.onToggle = (_) => sent.future;
+
+      consent.add(toggle(consent, on: false));
+      await settle();
+      expect(consent.state.busy, isTrue);
+      expect(ready(consent).outcome, reported);
+
+      sent.complete();
+      await settle();
+      expect(ready(consent).outcome, isNot(reported));
+      expect(ready(consent).answers, 2);
+    });
+
     test(
       'stays through a read that agrees, and goes with one that does not',
       () async {
@@ -873,5 +929,21 @@ void main() {
         'household-choice',
       ]);
     });
+
+    for (final required in [true, false]) {
+      test('puts one that became ${required ? 'required' : 'optional'} between '
+          'the two reads where the surface has it', () async {
+        server.permissions = [requested('p', required: !required)];
+        final before = server.unitFeatures;
+        server.change('p', (p) => p.copyWith(required: required));
+        remote.onFetchFeatures = () async => before;
+
+        final state = ready(await loaded());
+
+        expect(state.outstanding.map((e) => e.slug), [if (required) 'p']);
+        expect(state.optional, [if (!required) 'p']);
+        expect(state.settled, isEmpty);
+      });
+    }
   });
 }

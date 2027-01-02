@@ -381,15 +381,16 @@ class PluginConsentBloc extends Bloc<PluginConsentEvent, PluginConsentState> {
   }
 
   /// Says that both are on their way, where there is nothing to show until
-  /// they are here.
+  /// they are here, and whether an answer is too.
   void _emitReading(Emitter<PluginConsentState> emit) {
     if (_shown != null) return;
     emit(switch (state) {
       PluginConsentFailed(:final refusal) => PluginConsentFailed(
         refusal: refusal,
         retrying: true,
+        busy: _writing != null,
       ),
-      _ => const PluginConsentLoading(),
+      _ => PluginConsentLoading(busy: _writing != null),
     });
   }
 
