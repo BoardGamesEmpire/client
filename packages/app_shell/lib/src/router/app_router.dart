@@ -106,6 +106,25 @@ abstract final class AppRoutes {
   static String settingsApiKeyOf(String id) =>
       '$settingsApiKeys/${Uri.encodeComponent(id)}';
 
+  /// The plugins the user can switch on for themselves on the active server
+  /// (#801): a child of [settings].
+  static const settingsPlugins = '$settings/$_unitPluginsSegment';
+
+  /// The location of one plugin's page, beneath [settingsPlugins].
+  static String settingsPluginOf(String slug) =>
+      '$settingsPlugins/${Uri.encodeComponent(slug)}';
+
+  /// The location of the user's own settings of one plugin (#1241), beneath
+  /// its page.
+  static String settingsPluginSettingsOf(String slug) =>
+      '${settingsPluginOf(slug)}/$_pluginSettingsSegment';
+
+  /// The plugins of a household or of the user, beneath each one's settings,
+  /// and one of them beneath that. Nothing else is beneath the list, so a slug
+  /// is a whole segment there.
+  static const _unitPluginsSegment = 'plugins';
+  static const _unitPluginSegment = ':$pluginSlugParam';
+
   /// The household list (#269). Singular, consistent with
   /// [householdCreate] and with the reserved
   /// `/server/:serverId/household/:householdId/invite/:token` deep link.
@@ -224,6 +243,20 @@ abstract final class AppRoutes {
   /// The location of one household's settings screen.
   static String householdSettingsOf(String householdId) =>
       '${householdDetailOf(householdId)}/$_householdSettingsSegment';
+
+  /// The location of the plugins one household can switch on (#801), beneath
+  /// its settings.
+  static String householdPluginsOf(String householdId) =>
+      '${householdSettingsOf(householdId)}/$_unitPluginsSegment';
+
+  /// The location of one plugin's page, beneath [householdPluginsOf].
+  static String householdPluginOf(String householdId, String slug) =>
+      '${householdPluginsOf(householdId)}/${Uri.encodeComponent(slug)}';
+
+  /// The location of a household's settings of one plugin (#1241), beneath
+  /// its page.
+  static String householdPluginSettingsOf(String householdId, String slug) =>
+      '${householdPluginOf(householdId, slug)}/$_pluginSettingsSegment';
 
   /// The location of one household's game pool page.
   static String householdGamesOf(String householdId) =>
@@ -1605,6 +1638,35 @@ typedef PluginSettingsScreenBuilder = Widget? Function(
   String? name,
 );
 
+/// Builds the plugins [unit], a household or the user, can switch on (#801).
+/// Same null contract as [PluginListScreenBuilder], for
+/// `PluginUnitRemoteDataSource`.
+///
+/// Not gated on the viewer's role, as [HouseholdSettingsScreenBuilder] isn't:
+/// the screens say so when the server refuses them.
+typedef PluginUnitListScreenBuilder = Widget? Function(
+  BuildContext context,
+  PluginUnit unit,
+);
+
+/// Builds one plugin's page for [unit], for [slug]. Same null contract as
+/// [PluginUnitListScreenBuilder].
+typedef PluginUnitScreenBuilder = Widget? Function(
+  BuildContext context,
+  PluginUnit unit,
+  String slug,
+);
+
+/// Builds the settings [unit] has for the plugin [slug] (#1241). [name] is as
+/// [PluginSettingsScreenBuilder]'s. Same null contract as
+/// [PluginUnitListScreenBuilder].
+typedef PluginUnitSettingsScreenBuilder = Widget? Function(
+  BuildContext context,
+  PluginUnit unit,
+  String slug,
+  String? name,
+);
+
 /// Builds the page that adds a plugin (#236). Same null contract as
 /// [PluginListScreenBuilder], for `PluginArtifactRemoteDataSource`.
 typedef PluginAddScreenBuilder = Widget? Function(BuildContext context);
@@ -1781,6 +1843,9 @@ GoRouter buildAppRouter({
   PluginSettingsScreenBuilder? pluginSettingsBuilder,
   PluginAddScreenBuilder? pluginAddBuilder,
   PluginReviewScreenBuilder? pluginReviewBuilder,
+  PluginUnitListScreenBuilder? pluginUnitListBuilder,
+  PluginUnitScreenBuilder? pluginUnitBuilder,
+  PluginUnitSettingsScreenBuilder? pluginUnitSettingsBuilder,
   AdminDashboardScreenBuilder? adminDashboardBuilder,
   AdminHouseholdListScreenBuilder? adminHouseholdListBuilder,
   AdminHouseholdDetailScreenBuilder? adminHouseholdDetailBuilder,
@@ -1819,6 +1884,50 @@ GoRouter buildAppRouter({
       child: screen ?? const NotYetAvailableScreen(),
     ),
   );
+
+  // The plugins of a household or of the user (#801), as the child of its
+  // settings: the list, one plugin's page beneath it, and the unit's settings
+  // of that plugin (#1241) beneath that, so leaving each is a plain pop.
+  GoRoute pluginUnitRoute({
+    required PluginUnit Function(GoRouterState state) unitOf,
+    required Page<void> Function(GoRouterState state, Widget? screen) pageOf,
+  }) {
+    String slugOf(GoRouterState state) =>
+        state.pathParameters[AppRoutes.pluginSlugParam] ?? '';
+    return GoRoute(
+      path: AppRoutes._unitPluginsSegment,
+      pageBuilder: (context, state) => pageOf(
+        state,
+        pluginUnitListBuilder?.call(context, unitOf(state)),
+      ),
+      routes: [
+        GoRoute(
+          path: AppRoutes._unitPluginSegment,
+          pageBuilder: (context, state) => pageOf(
+            state,
+            pluginUnitBuilder?.call(context, unitOf(state), slugOf(state)),
+          ),
+          routes: [
+            GoRoute(
+              path: AppRoutes._pluginSettingsSegment,
+              pageBuilder: (context, state) {
+                final extra = state.extra;
+                return pageOf(
+                  state,
+                  pluginUnitSettingsBuilder?.call(
+                    context,
+                    unitOf(state),
+                    slugOf(state),
+                    extra is String ? extra : null,
+                  ),
+                );
+              },
+            ),
+          ],
+        ),
+      ],
+    );
+  }
 
   // The first redirect is handed the location the router starts from: on
   // web, the address the page was loaded at (#83). It is remembered while
@@ -2227,6 +2336,15 @@ GoRouter buildAppRouter({
                           const NotYetAvailableScreen(),
                     ),
                   ),
+                  // #801: your plugins, beside privacy and for the same reason
+                  // not a [BgeTopLevelRoute].
+                  pluginUnitRoute(
+                    unitOf: (_) => const PluginUserUnit(),
+                    pageOf: (state, screen) => _materialPage(
+                      state,
+                      screen ?? const NotYetAvailableScreen(),
+                    ),
+                  ),
                   // #1028: API keys, beside sign-in methods and for the same
                   // reason not a [BgeTopLevelRoute]. A key's page and the
                   // new-key page are children of the list, as the DataGateway
@@ -2449,6 +2567,25 @@ GoRouter buildAppRouter({
                             householdSettingsBuilder?.call(context, id),
                           );
                         },
+                        routes: [
+                          // #801: the household's plugins, from its Plugins
+                          // row.
+                          pluginUnitRoute(
+                            unitOf: (state) => PluginHouseholdUnit(
+                              state.pathParameters[AppRoutes
+                                      .householdIdParam] ??
+                                  '',
+                            ),
+                            pageOf: (state, screen) => movablePage(
+                              state,
+                              MovableId.household,
+                              state.pathParameters[AppRoutes
+                                      .householdIdParam] ??
+                                  '',
+                              screen,
+                            ),
+                          ),
+                        ],
                       ),
                       // #492: the household's game pool, from its Games
                       // entry.

@@ -1,5 +1,6 @@
+import 'package:models/domain.dart';
 import 'package:network_interface/network_interface.dart';
-import 'package:plugins/src/list/plugin_list_bloc.dart';
+import 'package:plugins/src/access/read_every_page.dart';
 
 /// Every plugin's label by its id, for a screen that names the plugin
 /// something comes from (#962).
@@ -14,15 +15,12 @@ import 'package:plugins/src/list/plugin_list_bloc.dart';
 Future<Map<String, String>> readPluginNames(
   PluginRemoteDataSource remote,
 ) async {
-  final names = <String, String>{};
-  for (var page = 1; page <= pluginListMaxPages; page++) {
-    final result = await remote.fetchPage(page: page, includeUninstalled: true);
-    for (final plugin in result.items) {
-      names[plugin.id] = plugin.label;
-    }
-    if (!result.meta.hasMore) return names;
-  }
-  throw StateError(
-    'the plugin list still had more after $pluginListMaxPages pages',
+  final plugins = await readEveryPage(
+    (page) => remote.fetchPage(page: page, includeUninstalled: true),
+    dropped: () => false,
   );
+  return {
+    for (final plugin in plugins ?? const <InstalledPlugin>[])
+      plugin.id: plugin.label,
+  };
 }

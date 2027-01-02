@@ -58,7 +58,7 @@ class PluginConsentUnread extends StatelessWidget {
           ),
         ),
       ),
-      PluginConsentReady() ||
+      PluginConsentShown() ||
       PluginConsentDenied() ||
       PluginConsentGone() => null,
     };

@@ -130,6 +130,56 @@ Map<String, dynamic> _featuresJson([
   },
 };
 
+const _lists = <(PluginUnit, String)>[
+  (PluginHouseholdUnit('household-1'), '/api/households/household-1/plugins'),
+  (PluginUserUnit(), '/api/users/me/plugins'),
+];
+
+/// A row of a household's or a user's list as the server sends it, with
+/// [overrides] on top.
+Map<String, dynamic> _rowJson([Map<String, dynamic> overrides = const {}]) => {
+  'id': 'plugin-1',
+  'slug': 'alice.bgg',
+  'category': 'DataGateway',
+  'scope': 'Household',
+  'displayName': 'BoardGameGeek',
+  'description': 'Game data',
+  'manifestUnreadable': false,
+  'serverEnabled': true,
+  'unit': {
+    'anchored': true,
+    'enabled': true,
+    'state': 'review_pending',
+    'dormancy': null,
+    'consent': {
+      'outstanding': [
+        {
+          'slug': 'game:read',
+          'kind': 'never_asked',
+          'required': true,
+          'feature': null,
+          'riskLevel': 'High',
+          'reason': 'To read games',
+        },
+      ],
+      'optionalOff': <Object>[],
+      'lastActAt': null,
+    },
+  },
+  ...overrides,
+};
+
+Map<String, dynamic> _pageJson(List<Map<String, dynamic>> rows) => {
+  'plugins': rows,
+  'pagination': {
+    'page': 1,
+    'limit': 100,
+    'total': rows.length,
+    'totalPages': 1,
+    'hasMore': false,
+  },
+};
+
 /// What an answer was given on.
 const _shown = PluginConsentSurface(
   displayName: 'BoardGameGeek',
@@ -181,6 +231,101 @@ void main() {
   }
 
   setUp(() => server = ScriptedServer());
+
+  group('fetchPage', () {
+    test("reads each unit's list from its own path", () async {
+      for (final (unit, path) in _lists) {
+        server.json('GET', path, _pageJson([_rowJson()]));
+
+        final page = await remoteWith().fetchPage(unit, page: 2);
+
+        final row = page.items.single;
+        expect(row.id, 'plugin-1');
+        expect(row.slug, 'alice.bgg');
+        expect(row.category, PluginCategory.dataGateway);
+        expect(row.scope, PluginScope.household);
+        expect(row.label, 'BoardGameGeek');
+        expect(row.description, 'Game data');
+        expect(row.manifestUnreadable, isFalse);
+        expect(row.serverEnabled, isTrue);
+        expect(row.anchored, isTrue);
+        expect(row.enabled, isTrue);
+        expect(row.standing.state, PluginUnitState.reviewPending);
+        expect(row.standing.consent.outstanding.single.slug, 'game:read');
+        expect(server.requestsTo('GET', path).single.queryParameters, {
+          'page': 2,
+          'limit': 100,
+        });
+      }
+    });
+
+    test('a plugin never switched on, whose manifest can not be read, is still '
+        'a row', () async {
+      final (unit, path) = _lists.first;
+      server.json(
+        'GET',
+        path,
+        _pageJson([
+          _rowJson({
+            'category': 'Hologram',
+            'displayName': null,
+            'description': null,
+            'manifestUnreadable': true,
+            'serverEnabled': false,
+            'unit': {
+              'anchored': false,
+              'enabled': false,
+              'state': 'off',
+              'dormancy': 'unavailable',
+              'consent': {
+                'outstanding': <Object>[],
+                'optionalOff': <Object>[],
+                'lastActAt': null,
+              },
+            },
+          }),
+        ]),
+      );
+
+      final row = (await remoteWith().fetchPage(unit)).items.single;
+
+      expect(row.label, 'alice.bgg');
+      expect(row.manifestUnreadable, isTrue);
+      expect(row.category, PluginCategory.unknown);
+      expect(row.serverEnabled, isFalse);
+      expect(row.anchored, isFalse);
+      expect(row.standing.dormancy, PluginDormancy.unavailable);
+    });
+
+    test('the server has a list of its own', () async {
+      await expectLater(
+        remoteWith().fetchPage(const PluginServerUnit()),
+        throwsArgumentError,
+      );
+      expect(server.requests, isEmpty);
+    });
+
+    test('a page or a limit the server would refuse is not sent', () async {
+      await expectLater(
+        remoteWith().fetchPage(const PluginUserUnit(), limit: 101),
+        throwsArgumentError,
+      );
+      expect(server.requests, isEmpty);
+    });
+
+    test('a refused list is forbidden, and a missing one no missing '
+        'plugin', () async {
+      final (unit, path) = _lists.first;
+      for (final (status, failure) in [
+        (403, isA<PluginForbiddenException>()),
+        (404, isA<PluginTransientException>()),
+      ]) {
+        server.json('GET', path, _refusal(status), status: status);
+
+        await expectLater(remoteWith().fetchPage(unit), throwsA(failure));
+      }
+    });
+  });
 
   group('fetchSettings', () {
     test("reads each unit's settings from its own path", () async {
@@ -263,6 +408,40 @@ void main() {
         throwsA(_refusedWith(PluginRefusalCode.unitScope)),
       );
     });
+
+    for (final throwing in [false, true]) {
+      test('a manifest the server cannot read is told from any other 500 '
+          '(${throwing ? 'thrown' : 'answered'})', () async {
+        Future<Object?> settingsAt500(Map<String, dynamic> body) {
+          server.json('GET', _household, body, status: 500);
+          return remoteWith(throwing: throwing).fetchSettings(
+            const PluginHouseholdUnit('household-1'),
+            'bgg',
+          );
+        }
+
+        for (final code in [
+          'PLUGIN_CONSENT_PRESENTATION_MANIFEST',
+          'PLUGIN_FEATURE_STATE_MANIFEST',
+          'PLUGIN_UNIT_MANIFEST',
+        ]) {
+          await expectLater(
+            settingsAt500(
+              _refusal(500, code: code, fields: {'issues': <Object>[]}),
+            ),
+            throwsA(_refusedWith(PluginRefusalCode.manifestUnreadable)),
+            reason: code,
+          );
+        }
+        for (final code in [null, 'PLUGIN_SOMETHING_ELSE']) {
+          await expectLater(
+            settingsAt500(_refusal(500, code: code)),
+            throwsA(isA<PluginTransientException>()),
+            reason: '$code',
+          );
+        }
+      });
+    }
 
     test('a body that is not a settings read is permanent', () async {
       server.json('GET', _server, {'schema': 'no'});
@@ -753,7 +932,7 @@ void main() {
                   'reason': 'To send mail',
                 },
               ],
-              'lastActAt': null,
+              'lastActAt': '2026-12-01T10:00:00.000Z',
             },
             'features': [
               {
@@ -782,12 +961,12 @@ void main() {
 
         expect(
           features,
-          const PluginUnitFeatures(
+          PluginUnitFeatures(
             standing: PluginUnitStanding(
               state: PluginUnitState.reviewPending,
               dormancy: PluginDormancy.needsConfiguration,
               consent: PluginConsentStanding(
-                outstanding: [
+                outstanding: const [
                   PluginConsentEntry(
                     slug: 'game:read',
                     kind: PluginConsentKind.riskRaised,
@@ -797,7 +976,7 @@ void main() {
                     reason: 'To read games',
                   ),
                 ],
-                optionalOff: [
+                optionalOff: const [
                   PluginConsentEntry(
                     slug: 'mail:send',
                     kind: PluginConsentKind.unknown,
@@ -806,11 +985,12 @@ void main() {
                     reason: 'To send mail',
                   ),
                 ],
+                lastActAt: DateTime.utc(2026, 12, 1, 10),
               ),
             ),
             served: true,
             serverEnabled: true,
-            features: [
+            features: const [
               PluginFeatureState(
                 name: 'search',
                 displayName: 'Search',
@@ -991,5 +1171,157 @@ void main() {
         );
       });
     }
+  });
+
+  group('the switch of a household or a user', () {
+    const settings = PluginSettingsWrite(
+      config: {'webhookUrl': 'https://example.com/hook'},
+      secrets: {'token': 'hunter2', 'extra': null},
+    );
+
+    test('switching on sends the answers as shown, and no settings without '
+        'any', () async {
+      for (final (unit, path) in _paths.skip(1)) {
+        server.json('POST', '$path/enable', {'changed': true});
+
+        await remoteWith().switchOn(unit, 'bgg', _shown, [_allow]);
+
+        expect(server.requestsTo('POST', '$path/enable').single.data, {
+          'manifestSha256': 'abc123',
+          'locale': 'de',
+          'answers': [
+            {
+              'permissionSlug': 'game:read',
+              'status': 'Granted',
+              'riskLevel': 'Critical',
+            },
+          ],
+        }, reason: path);
+      }
+    });
+
+    test('switching on sends the settings with it, and an empty list of '
+        'answers where it asks for none', () async {
+      const path = '/api/users/me/plugins/bgg/enable';
+      server.json('POST', path, {'changed': true});
+
+      await remoteWith().switchOn(
+        const PluginUserUnit(),
+        'bgg',
+        _shown,
+        const [],
+        settings: settings,
+      );
+
+      expect(server.requestsTo('POST', path).single.data, {
+        'manifestSha256': 'abc123',
+        'locale': 'de',
+        'answers': <Object>[],
+        'config': {'webhookUrl': 'https://example.com/hook'},
+        'secrets': {'token': 'hunter2', 'extra': null},
+      });
+    });
+
+    test('switching off sends nothing but the request', () async {
+      for (final (unit, path) in _paths.skip(1)) {
+        server.json('POST', '$path/disable', {'changed': true});
+
+        await remoteWith().switchOff(unit, 'bgg');
+
+        expect(server.requestsTo('POST', '$path/disable').single.data, isNull);
+      }
+    });
+
+    test("the slug keeps its author's part, and is one segment of the "
+        'path', () async {
+      server
+        ..json('POST', '/api/users/me/plugins/alice.s3-storage/enable', {})
+        ..json('POST', '/api/users/me/plugins/alice.s3-storage/disable', {})
+        ..json('POST', '/api/users/me/plugins/a%2Fb/disable', {});
+
+      await remoteWith().switchOn(
+        const PluginUserUnit(),
+        'alice.s3-storage',
+        _shown,
+        [_allow],
+      );
+      await remoteWith().switchOff(const PluginUserUnit(), 'alice.s3-storage');
+      await remoteWith().switchOff(const PluginUserUnit(), 'a/b');
+
+      expect(server.requests, hasLength(3));
+    });
+
+    test("the server's own switch is not here", () async {
+      await expectLater(
+        remoteWith().switchOn(const PluginServerUnit(), 'bgg', _shown, [
+          _allow,
+        ], settings: settings),
+        throwsA(
+          isA<ArgumentError>().having(
+            (error) => '$error',
+            'words',
+            isNot(contains('hunter2')),
+          ),
+        ),
+      );
+      await expectLater(
+        remoteWith().switchOff(const PluginServerUnit(), 'bgg'),
+        throwsArgumentError,
+      );
+      expect(server.requests, isEmpty);
+    });
+
+    for (final (wire, status, code) in [
+      ('PLUGIN_CONSENT_ACT_STALE', 409, PluginRefusalCode.consentStale),
+      (
+        'PLUGIN_SERVER_SETTINGS_REQUIRED',
+        409,
+        PluginRefusalCode.serverSettingsRequired,
+      ),
+      (
+        'PLUGIN_UNIT_CONFIG_REQUIRED',
+        409,
+        PluginRefusalCode.unitSettingsRequired,
+      ),
+      (
+        'PLUGIN_CONSENT_ACT_NO_USER_SCOPE',
+        422,
+        PluginRefusalCode.consentNoUserScope,
+      ),
+      ('PLUGIN_UNIT_SCOPE', 422, PluginRefusalCode.unitScope),
+    ]) {
+      test('a switch-on refused with $wire is one the client words', () async {
+        server.json(
+          'POST',
+          '/api/households/household-1/plugins/bgg/enable',
+          _refusal(status, code: wire),
+          status: status,
+        );
+
+        await expectLater(
+          remoteWith().switchOn(
+            const PluginHouseholdUnit('household-1'),
+            'bgg',
+            _shown,
+            [_allow],
+          ),
+          throwsA(_refusedWith(code)),
+        );
+      });
+    }
+
+    test('switching off a plugin that was never on says so', () async {
+      server.json(
+        'POST',
+        '/api/users/me/plugins/bgg/disable',
+        _refusal(404, code: 'PLUGIN_UNIT_NOT_ENROLLED'),
+        status: 404,
+      );
+
+      await expectLater(
+        remoteWith().switchOff(const PluginUserUnit(), 'bgg'),
+        throwsA(_refusedWith(PluginRefusalCode.neverSwitchedOn)),
+      );
+    });
   });
 }

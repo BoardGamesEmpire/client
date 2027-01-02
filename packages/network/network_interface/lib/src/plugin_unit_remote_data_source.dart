@@ -1,5 +1,6 @@
 import 'package:models/domain.dart';
 
+import 'package:network_interface/src/paginated_result.dart';
 import 'package:network_interface/src/plugin_refusal.dart';
 import 'package:network_interface/src/plugin_remote_data_source.dart';
 import 'package:network_interface/src/plugin_remote_exception.dart';
@@ -24,6 +25,9 @@ import 'package:network_interface/src/plugin_remote_exception.dart';
 /// | [PluginHouseholdUnit] | `/api/households/:id/plugins/:slug` |
 /// | [PluginUserUnit] | `/api/users/me/plugins/:slug` |
 ///
+/// [fetchPage] reads that path without the slug, and answers
+/// `{ plugins: [...], pagination }`.
+///
 /// | Method | Route | Body, or what it answers |
 /// |---|---|---|
 /// | [fetchSettings] | `GET settings` | the settings, unwrapped |
@@ -32,6 +36,8 @@ import 'package:network_interface/src/plugin_remote_exception.dart';
 /// | [fetchFeatures] | `GET features` | `{ featureState }` |
 /// | [toggleConsent] | `POST consent/toggle` | `{ manifestSha256, locale, answer }` |
 /// | [reviewConsent] | `POST consent/review` | `{ manifestSha256, locale, answers }` |
+/// | [switchOn] | `POST enable` | the review's, and `{ config?, secrets? }` |
+/// | [switchOff] | `POST disable` | nothing |
 ///
 /// The settings are `{ schema, required?, config, outboundHosts?, secrets }`.
 /// An answer is `{ permissionSlug, status: 'Granted' | 'Denied', riskLevel }`.
@@ -40,8 +46,21 @@ import 'package:network_interface/src/plugin_remote_exception.dart';
 ///
 /// ## Failure classification
 ///
-/// As [PluginRemoteDataSource] files them, on routes that name one plugin.
+/// As [PluginRemoteDataSource] files them, on routes that name one plugin, and
+/// for [fetchPage] as its own list.
 abstract class PluginUnitRemoteDataSource {
+  /// One page of the plugins [unit] could switch on, each with where it stands
+  /// there. For a household, those that serve households; for the user, every
+  /// plugin the server has, whether or not it asks anything of a user.
+  ///
+  /// The server's own plugins are [PluginRemoteDataSource.fetchPage]'s, so
+  /// [PluginServerUnit] throws [ArgumentError].
+  Future<PaginatedResult<PluginUnitRow>> fetchPage(
+    PluginUnit unit, {
+    int page = 1,
+    int limit = PluginRemoteDataSource.maxPageSize,
+  });
+
   /// The settings of [unit] for the plugin [slug], or null when the plugin
   /// has no settings for that kind of unit.
   Future<PluginSettings?> fetchSettings(PluginUnit unit, String slug);
@@ -95,4 +114,36 @@ abstract class PluginUnitRemoteDataSource {
     PluginConsentSurface shown,
     List<PluginConsentAnswer> answers,
   );
+
+  /// Switches the plugin on for a household or the user, with [answers] to
+  /// what it asks as [shown] had it, and [settings] where they have any to
+  /// save with it (#801).
+  ///
+  /// [answers] must allow every required permission that [unit] decides. An
+  /// optional one left out stays as it is. All of it applies, or nothing.
+  ///
+  /// Throws as [toggleConsent] does, and [PluginRefusedException] with
+  /// [PluginRefusalCode.serverSettingsRequired], or with
+  /// [PluginRefusalCode.unitSettingsRequired] or
+  /// [PluginRefusalCode.settingsInvalid] and its settings issues. With none,
+  /// [PluginRefusalCode.unitSettingsRequired] asks for settings that weren't
+  /// sent.
+  ///
+  /// The server's switch is [PluginRemoteDataSource.setEnabled], so
+  /// [PluginServerUnit] throws [ArgumentError].
+  Future<void> switchOn(
+    PluginUnit unit,
+    String slug,
+    PluginConsentSurface shown,
+    List<PluginConsentAnswer> answers, {
+    PluginSettingsWrite? settings,
+  });
+
+  /// Switches the plugin off for a household or the user. Their answers and
+  /// settings are kept.
+  ///
+  /// It works for a plugin that no longer serves that kind of unit too. Throws
+  /// [PluginRefusedException] with [PluginRefusalCode.neverSwitchedOn] when it
+  /// was never on there, and [ArgumentError] for [PluginServerUnit].
+  Future<void> switchOff(PluginUnit unit, String slug);
 }

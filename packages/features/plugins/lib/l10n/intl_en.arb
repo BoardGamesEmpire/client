@@ -40,6 +40,115 @@
   "@pluginDeniedBody": {
     "description": "Body under the access-denied heading on the plugin screens."
   },
+  "pluginUnitDeniedHouseholdBody": "Ask an owner or admin of this household if you need them.",
+  "@pluginUnitDeniedHouseholdBody": {
+    "description": "Body of a household's plugin pages when the server refuses to show them."
+  },
+  "pluginUnitDeniedUserBody": "Ask an admin of this server if you need them.",
+  "@pluginUnitDeniedUserBody": {
+    "description": "Body of the user's own plugin pages when the server refuses to show them."
+  },
+  "pluginUnitListHouseholdTitle": "Household plugins",
+  "@pluginUnitListHouseholdTitle": {
+    "description": "Title of the list of the plugins a household can switch on."
+  },
+  "pluginUnitListUserTitle": "Your plugins",
+  "@pluginUnitListUserTitle": {
+    "description": "Title of the list of the plugins the user can switch on for themselves."
+  },
+  "pluginUnitListFilterLabel": "Show: {choice}",
+  "@pluginUnitListFilterLabel": {
+    "description": "Button that opens the filter of a household's or a user's plugin list. The choice is one of the pluginUnitFilter… strings.",
+    "placeholders": {
+      "choice": {
+        "type": "String"
+      }
+    }
+  },
+  "pluginUnitFilterAll": "All",
+  "@pluginUnitFilterAll": {
+    "description": "Filter choice: every plugin."
+  },
+  "pluginUnitFilterNeedsAttention": "Needs attention",
+  "@pluginUnitFilterNeedsAttention": {
+    "description": "Filter choice: plugins that wait for a review or for settings, or can't run. The other two choices read pluginStateOn and pluginStateOff."
+  },
+  "pluginUnitListEmptyHouseholdBody": "Once a server admin installs a plugin that works for households, it's listed here.",
+  "@pluginUnitListEmptyHouseholdBody": {
+    "description": "Under “No plugins yet” in a household's list."
+  },
+  "pluginUnitListEmptyUserBody": "Once a plugin on this server asks something of you, it's listed here.",
+  "@pluginUnitListEmptyUserBody": {
+    "description": "Under “No plugins yet” in the user's own list."
+  },
+  "pluginUnitListEmptyTitle": "No plugins yet",
+  "@pluginUnitListEmptyTitle": {
+    "description": "Shown when a household's or a user's plugin list has nothing in it at all."
+  },
+  "pluginUnitListEmptyOn": "No plugins are switched on",
+  "@pluginUnitListEmptyOn": {
+    "description": "Shown when the filter for plugins that are switched on leaves none."
+  },
+  "pluginUnitListEmptyOff": "No plugins are switched off",
+  "@pluginUnitListEmptyOff": {
+    "description": "Shown when the filter for plugins that are switched off leaves none."
+  },
+  "pluginUnitListEmptyAttention": "No plugin needs attention",
+  "@pluginUnitListEmptyAttention": {
+    "description": "Shown when the filter for plugins that need attention leaves none."
+  },
+  "pluginUnitSwitchOnHeading": "Switch it on",
+  "@pluginUnitSwitchOnHeading": {
+    "description": "Heading over the button that switches a plugin on for a household or the user."
+  },
+  "pluginUnitSwitchOffHeading": "Switch it off",
+  "@pluginUnitSwitchOffHeading": {
+    "description": "Heading over the button that switches a plugin off for a household or the user."
+  },
+  "pluginUnitRequiredHeading": "Required permissions",
+  "@pluginUnitRequiredHeading": {
+    "description": "Heading over the permissions a plugin can't do without, on its page for a household or the user."
+  },
+  "pluginUnitRequiredHouseholdIntro": "Switching the plugin on allows all of these for this household.",
+  "@pluginUnitRequiredHouseholdIntro": {
+    "description": "Under “Required permissions”, for a household."
+  },
+  "pluginUnitRequiredUserIntro": "Switching the plugin on allows all of these for you.",
+  "@pluginUnitRequiredUserIntro": {
+    "description": "Under “Required permissions”, for the user."
+  },
+  "pluginUnitServerOffNote": "It won't run until a server admin switches it on.",
+  "@pluginUnitServerOffNote": {
+    "description": "On a household's or the user's page for a plugin that is switched off for the whole server. They can switch it on for themselves all the same."
+  },
+  "pluginUnitAsksNothing": "This plugin doesn't ask anything of you.",
+  "@pluginUnitAsksNothing": {
+    "description": "In place of the button that switches a plugin on, when it asks nothing of a user."
+  },
+  "pluginUnitBlockedPermission": "You can't switch it on: a permission it requires can't be allowed here. A server admin has to fix that.",
+  "@pluginUnitBlockedPermission": {
+    "description": "In place of the button that switches a plugin on, when a permission it requires can't be allowed."
+  },
+  "pluginUnitBlockedUnavailable": "You can't switch it on: it can't run here. A server admin has to fix that.",
+  "@pluginUnitBlockedUnavailable": {
+    "description": "In place of the button that switches a plugin on, when the server says that it can't run."
+  },
+  "pluginUnitBlockedNewerApp": "You can't switch it on with this version of the app. Update the app.",
+  "@pluginUnitBlockedNewerApp": {
+    "description": "In place of the button that switches a plugin on, when it requires a permission this app can't show the risk of."
+  },
+  "pluginUnitSettingsUnusable": "This version's settings can't be used. A server admin has to fix that.",
+  "@pluginUnitSettingsUnusable": {
+    "description": "On a household's or the user's page for a plugin whose settings nobody can use."
+  },
+  "pluginUnitOutOfScope": "It can't run here: it works for the whole server only now. A server admin decides about it.",
+  "@pluginUnitOutOfScope": {
+    "description": "On a household's or the user's page for a plugin that an update made the server's alone."
+  },
+  "pluginUnitUnreadable": "The server can't read this plugin. It can't run here until a server admin fixes that.",
+  "@pluginUnitUnreadable": {
+    "description": "Said on a household's or a user's page for a plugin whose stored manifest the server can't read. All the page offers is to switch the plugin off."
+  },
   "pluginAdd": "Add plugin",
   "@pluginAdd": {
     "description": "Button on the plugin list that starts adding a plugin to the server."
@@ -125,6 +234,18 @@
   "pluginStateUnavailable": "Can't run: the server can't use its manifest or its settings",
   "@pluginStateUnavailable": {
     "description": "State of a switched-on plugin the server can't run. The manifest is the file in which a plugin says what it is."
+  },
+  "pluginStateServerOff": "Switched off for the whole server",
+  "@pluginStateServerOff": {
+    "description": "Where a household's or a user's plugin stands while the server switch is off, whatever their own switch says."
+  },
+  "pluginStateUnreadable": "The server can't read this plugin",
+  "@pluginStateUnreadable": {
+    "description": "Where a household's or a user's plugin stands when the server can't read what it is."
+  },
+  "pluginStateNeedsServerAdmin": "It can't run here until a server admin fixes it",
+  "@pluginStateNeedsServerAdmin": {
+    "description": "Where a household's or a user's plugin stands when something only a server admin can change keeps it from running."
   },
   "pluginManifestUnreadable": "The server can't read this plugin's manifest.",
   "@pluginManifestUnreadable": {
@@ -230,6 +351,14 @@
   "@pluginSwitchOffConfirmBody": {
     "description": "Body of the dialog that asks before a plugin is switched off. Their choices are the switches households and users set for themselves."
   },
+  "pluginSwitchOffHouseholdConfirmBody": "It stops for this household. Your choices and settings are kept.",
+  "@pluginSwitchOffHouseholdConfirmBody": {
+    "description": "Body of the question before a plugin is switched off for a household."
+  },
+  "pluginSwitchOffUserConfirmBody": "It stops for you. Your choices and settings are kept.",
+  "@pluginSwitchOffUserConfirmBody": {
+    "description": "Body of the question before a plugin is switched off for the user."
+  },
   "pluginCancel": "Cancel",
   "@pluginCancel": {
     "description": "Button that closes a plugin dialog without doing anything."
@@ -241,6 +370,48 @@
       "name": {
         "type": "String",
         "example": "BoardGameGeek"
+      }
+    }
+  },
+  "pluginSwitchedOnUnsaved": "{name} is switched on here, but what you chose or entered wasn't saved.{place, select, both{ You can change the optional permissions on this page and the settings under Settings.} permissions{ You can change the optional permissions on this page.} settings{ You can change the settings under Settings.} other{}}",
+  "@pluginSwitchedOnUnsaved": {
+    "description": "Banner for a household or a user who was choosing permissions and entering settings to switch a plugin on with, when somebody else switched it on meanwhile. The sentence after it says where to change them now, and place says which of them this plugin has. 'Settings' is the row named by pluginSettingsHeading. Each choice starts with the space after the first sentence.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "BoardGameGeek"
+      },
+      "place": {
+        "type": "String",
+        "example": "both"
+      }
+    }
+  },
+  "pluginSwitchedOnUnconfirmed": "{name} is switched on here, but we couldn't confirm that what you chose or entered was saved.{place, select, both{ Check the optional permissions on this page and the settings under Settings.} permissions{ Check the optional permissions on this page.} settings{ Check the settings under Settings.} other{}}",
+  "@pluginSwitchedOnUnconfirmed": {
+    "description": "As pluginSwitchedOnUnsaved, when the choices were sent and no answer came back, so that they may have been saved.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "BoardGameGeek"
+      },
+      "place": {
+        "type": "String",
+        "example": "both"
+      }
+    }
+  },
+  "pluginSettingsIssueNamed": "{field}: {message}",
+  "@pluginSettingsIssueNamed": {
+    "description": "One line for a setting the server refused, where its field isn't on screen: the field's name, then the server's own words.",
+    "placeholders": {
+      "field": {
+        "type": "String",
+        "example": "Webhook address"
+      },
+      "message": {
+        "type": "String",
+        "example": "Must be a web address."
       }
     }
   },
@@ -271,6 +442,15 @@
       "name": {
         "type": "String",
         "example": "BoardGameGeek"
+      }
+    }
+  },
+  "pluginSwitchOffUnconfirmed": "We couldn't confirm that {name} was switched off. Try again.",
+  "@pluginSwitchOffUnconfirmed": {
+    "description": "Shown after a switch-off that got no answer, where the server doesn't say whether the plugin is on.",
+    "placeholders": {
+      "name": {
+        "type": "String"
       }
     }
   },
@@ -317,6 +497,23 @@
   "pluginConsentDecline": "Decline",
   "@pluginConsentDecline": {
     "description": "Button beside Accept that turns down what a plugin requires."
+  },
+  "pluginConsentDeclining": "Declining…",
+  "@pluginConsentDeclining": {
+    "description": "The Decline button while the answer is on its way."
+  },
+  "pluginDeclineConfirmTitle": "Decline these?",
+  "@pluginDeclineConfirmTitle": {
+    "description": "Title of the question before a household or a user declines the permissions a plugin waits for."
+  },
+  "pluginDeclineConfirmBody": "Declining switches {name} off here.",
+  "@pluginDeclineConfirmBody": {
+    "description": "Body of the question before a household or a user declines the permissions a plugin waits for.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
   },
   "pluginConsentOptionalHeading": "Optional permissions",
   "@pluginConsentOptionalHeading": {
@@ -365,6 +562,14 @@
   "pluginConsentElsewhere": "Waiting for a server admin",
   "@pluginConsentElsewhere": {
     "description": "Where a plugin's permission stands on a household's or a user's page: a server admin decides it, and hasn't allowed it."
+  },
+  "pluginConsentServerDecides": "Not allowed: a server admin decides",
+  "@pluginConsentServerDecides": {
+    "description": "Where an optional permission stands for a household or a user when only a server admin can allow it and none has."
+  },
+  "pluginConsentServerAllowed": "Allowed by a server admin",
+  "@pluginConsentServerAllowed": {
+    "description": "Where a permission stands for a household or a user when a server admin has allowed it for the whole server."
   },
   "pluginConsentEachHousehold": "Each household decides",
   "@pluginConsentEachHousehold": {
@@ -1464,6 +1669,10 @@
   "pluginRefusedNeverSwitchedOn": "Switch this plugin on first. Its settings are saved with that.",
   "@pluginRefusedNeverSwitchedOn": {
     "description": "Said when settings were saved for a household or user that never switched the plugin on."
+  },
+  "pluginRefusedUnreadable": "The server can't read this plugin. A server admin has to fix that.",
+  "@pluginRefusedUnreadable": {
+    "description": "Shown when the server can't read what it stored about a plugin, and so can't say what the plugin asks for or has."
   },
   "pluginRefusedConsentChanged": "This plugin changed while you were reading. Check it and choose again.",
   "@pluginRefusedConsentChanged": {

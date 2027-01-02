@@ -23,6 +23,12 @@ import 'package:plugins/src/settings/plugin_settings_state.dart';
 /// A lost answer may have applied, so it is settled by what the server then
 /// holds. A secret can't be read back, so a lost answer to a save that sent
 /// one stays unconfirmed.
+///
+/// ## An empty document
+///
+/// It reads the same whether it was saved or never was. A household or a user
+/// comes here once the plugin is on, and its switch-on brought the settings,
+/// so theirs counts as saved. The server's does once this page has saved it.
 class PluginSettingsBloc
     extends Bloc<PluginSettingsEvent, PluginSettingsState> {
   /// The plugin is read after a save, for the restart it may ask for, where
@@ -67,7 +73,11 @@ class PluginSettingsBloc
       emit(
         settings == null
             ? const PluginSettingsNone()
-            : PluginSettingsReady(settings: settings, reading: ++_readings),
+            : PluginSettingsReady(
+                settings: settings,
+                reading: ++_readings,
+                documentSaved: _unit is! PluginServerUnit,
+              ),
       );
     } on Object catch (error, stackTrace) {
       if (isClosed) return;
@@ -84,10 +94,16 @@ class PluginSettingsBloc
         return const PluginSettingsDenied();
       case PluginNotFoundException() || PluginUninstalledException():
         return const PluginSettingsGone();
+      // Reading again changes none of these.
       case PluginRefusedException(
-        refusal: PluginRefusal(code: PluginRefusalCode.settingsUnusable),
+        refusal: PluginRefusal(
+          code: final code &&
+              (PluginRefusalCode.settingsUnusable ||
+                  PluginRefusalCode.manifestUnreadable ||
+                  PluginRefusalCode.unitScope),
+        ),
       ):
-        return const PluginSettingsUnusable();
+        return PluginSettingsUnusable(code);
       default:
         _logger.warn(
           'Plugin settings read failed',
@@ -193,8 +209,11 @@ class PluginSettingsBloc
   ) async {
     final outcome = PluginSettingsRefused(refusal);
     switch (refusal.code) {
-      case PluginRefusalCode.settingsUnusable:
-        emit(const PluginSettingsUnusable());
+      // As on a read: saving again changes none of these.
+      case PluginRefusalCode.settingsUnusable ||
+          PluginRefusalCode.manifestUnreadable ||
+          PluginRefusalCode.unitScope:
+        emit(PluginSettingsUnusable(refusal.code));
       case PluginRefusalCode.settingsUndeclared:
         emit(const PluginSettingsNone());
       case PluginRefusalCode.pluginChanged:

@@ -77,16 +77,16 @@ class PluginSettingsScreen extends StatelessWidget {
     )..add(const PluginSettingsLoadRequested()),
     child: _PluginSettingsView(
       name: name,
-      showsHosts: unit is PluginServerUnit,
+      unit: unit,
     ),
   );
 }
 
 class _PluginSettingsView extends StatefulWidget {
-  const _PluginSettingsView({required this.name, required this.showsHosts});
+  const _PluginSettingsView({required this.name, required this.unit});
 
   final String name;
-  final bool showsHosts;
+  final PluginUnit unit;
 
   @override
   State<_PluginSettingsView> createState() => _PluginSettingsViewState();
@@ -189,7 +189,11 @@ class _PluginSettingsViewState extends State<_PluginSettingsView> {
                 key: PluginSettingsScreen.deniedKey,
                 icon: Icons.lock_outline,
                 title: l10n.pluginDeniedTitle,
-                body: l10n.pluginDeniedBody,
+                body: switch (widget.unit) {
+                  PluginServerUnit() => l10n.pluginDeniedBody,
+                  PluginHouseholdUnit() => l10n.pluginUnitDeniedHouseholdBody,
+                  PluginUserUnit() => l10n.pluginUnitDeniedUserBody,
+                },
               ),
             ),
             PluginSettingsGone() => BgeStateSliver(
@@ -208,12 +212,21 @@ class _PluginSettingsViewState extends State<_PluginSettingsView> {
                 body: l10n.pluginRefusedSettingsUndeclared,
               ),
             ),
-            PluginSettingsUnusable() => BgeStateSliver(
+            PluginSettingsUnusable(:final code) => BgeStateSliver(
               child: BgeEmptyState(
                 key: PluginSettingsScreen.unusableKey,
                 icon: Icons.error_outline,
                 title: l10n.pluginSettingsUnusableTitle,
-                body: l10n.pluginRefusedSettingsUnusable,
+                // Nothing a household or a user can put right (#801).
+                body: widget.unit is PluginServerUnit
+                    ? pluginRefusalCopy(l10n, PluginRefusal(code: code))
+                    : switch (code) {
+                        PluginRefusalCode.unitScope =>
+                          l10n.pluginUnitOutOfScope,
+                        PluginRefusalCode.manifestUnreadable =>
+                          l10n.pluginUnitUnreadable,
+                        _ => l10n.pluginUnitSettingsUnusable,
+                      },
               ),
             ),
             PluginSettingsFailed() => BgeStateSliver(
@@ -245,7 +258,9 @@ class _PluginSettingsViewState extends State<_PluginSettingsView> {
     final l10n = PluginsLocalizations.of(context);
     final controller = _controllerFor(state);
     final settings = state.settings;
-    final hosts = widget.showsHosts ? settings.outboundHosts : null;
+    final hosts = widget.unit is PluginServerUnit
+        ? settings.outboundHosts
+        : null;
     // With no field, an empty document may still have to be saved.
     final savable = controller.savable;
 
@@ -317,7 +332,11 @@ class _PluginSettingsViewState extends State<_PluginSettingsView> {
     final l10n = PluginsLocalizations.of(context);
     final offline = BgeConnectivityScope.offlineOf(context);
     final failure = switch (state.outcome) {
-      PluginSettingsRefused(:final refusal) => pluginRefusalCopy(l10n, refusal),
+      PluginSettingsRefused(:final refusal) => pluginRefusalCopyAt(
+        l10n,
+        refusal,
+        widget.unit,
+      ),
       PluginSettingsForbidden() => l10n.pluginChangeRefused,
       PluginSettingsNotSaved() => l10n.pluginSettingsNotSaved,
       PluginSettingsRejected() => l10n.pluginSettingsRejected,

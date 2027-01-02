@@ -711,6 +711,9 @@ The pages that pin, and this list is where a new one is added:
 - a plugin's page, whose footer says how its Server switch or its choice of
   execution mode went (#238, #1267), and, in a banner of its own, how an
   answer about a permission did, on a list of any length of them (#237);
+- a plugin's page for a household or the user, whose footer says how switching
+  it on or off, or an answer about a permission, went. Its Switch on is inline,
+  at the end of the form of permissions and settings it sends (#801);
 - the review of a plugin before it is installed, a long review whose footer
   holds Install and how the last press went, or says why there is no Install,
   over a button that reads the review again (#236);

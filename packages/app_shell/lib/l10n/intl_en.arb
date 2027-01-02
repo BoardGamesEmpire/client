@@ -510,6 +510,16 @@
       }
     }
   },
+  "pluginsSettingsSubtitle": "What plugins do for you on {serverName}",
+  "@pluginsSettingsSubtitle": {
+    "description": "Subtitle of the per-server Settings row titled 'Your plugins', which opens the plugins the user can switch on for themselves on that server, and their own settings for each. A plugin adds something to the server, such as a source of game data.",
+    "placeholders": {
+      "serverName": {
+        "type": "String",
+        "example": "Game Night HQ"
+      }
+    }
+  },
   "homeLayoutSettingsTitle": "Home page",
   "@homeLayoutSettingsTitle": {
     "description": "Title of the per-server Settings row that opens the Customize home page screen (#1369)."

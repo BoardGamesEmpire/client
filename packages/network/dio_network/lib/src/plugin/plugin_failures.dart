@@ -118,6 +118,14 @@ final Map<String, _Worded> _wordedCodes = {
   'PLUGIN_LIFECYCLE_PLUGIN_CHANGED': _worded(PluginRefusalCode.pluginChanged),
   'PLUGIN_UNIT_PLUGIN_CHANGED': _worded(PluginRefusalCode.pluginChanged),
   'PLUGIN_UNIT_NOT_ENROLLED': _worded(PluginRefusalCode.neverSwitchedOn),
+  // A 500 each, by what was asked: the consent, the features, and the settings
+  // or an answer (#801).
+  for (final code in const [
+    'PLUGIN_CONSENT_PRESENTATION_MANIFEST',
+    'PLUGIN_FEATURE_STATE_MANIFEST',
+    'PLUGIN_UNIT_MANIFEST',
+  ])
+    code: _worded(PluginRefusalCode.manifestUnreadable),
 };
 
 /// The statuses that say nothing about the request, whatever their body says:

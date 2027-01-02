@@ -85,6 +85,26 @@ class _Plugins implements PluginRemoteDataSource {
 /// BoardGameGeek's settings, with one field.
 class _Units implements PluginUnitRemoteDataSource {
   @override
+  Future<PaginatedResult<PluginUnitRow>> fetchPage(
+    PluginUnit unit, {
+    int page = 1,
+    int limit = PluginRemoteDataSource.maxPageSize,
+  }) => throw UnimplementedError('fetchPage');
+
+  @override
+  Future<void> switchOn(
+    PluginUnit unit,
+    String slug,
+    PluginConsentSurface shown,
+    List<PluginConsentAnswer> answers, {
+    PluginSettingsWrite? settings,
+  }) => throw UnimplementedError('switchOn');
+
+  @override
+  Future<void> switchOff(PluginUnit unit, String slug) =>
+      throw UnimplementedError('switchOff');
+
+  @override
   Future<PluginSettings?> fetchSettings(PluginUnit unit, String slug) async =>
       const PluginSettings(
         schema: {

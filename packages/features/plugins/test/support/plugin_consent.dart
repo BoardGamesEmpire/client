@@ -60,6 +60,14 @@ class ConsentServer {
   String sha = 'sha-1';
   PluginUnitState state = PluginUnitState.on;
   bool served = true;
+  bool serverEnabled = true;
+  PluginDormancy? dormancy;
+
+  /// When the unit last answered or switched the plugin on.
+  DateTime? lastActAt;
+
+  /// A household's or a user's settings, null for a plugin with none.
+  PluginSettings? settings;
 
   /// Scripts [remote] to answer from here.
   void attach(FakePluginUnitRemote remote) {
@@ -70,7 +78,31 @@ class ConsentServer {
       ..onReview = ((answers) async => record(answers));
   }
 
+  /// As [attach], with what only a household's or a user's page reads and
+  /// sends.
+  void attachUnit(FakePluginUnitRemote remote) {
+    attach(remote);
+    remote
+      ..onFetch = (() async => settings)
+      ..onSwitchOn = ((answers) async {
+        record(answers);
+        state = PluginUnitState.on;
+      })
+      ..onSwitchOff = (() async => state = PluginUnitState.off);
+  }
+
+  /// Takes the refusal of a required permission as a household's or a user's
+  /// review does: it switches the plugin off.
+  void declinable(FakePluginUnitRemote remote) =>
+      remote.onReview = (answers) async {
+        record(answers);
+        if (answers.any((answer) => !answer.granted)) {
+          state = PluginUnitState.off;
+        }
+      };
+
   void record(List<PluginConsentAnswer> answers) {
+    lastActAt = DateTime.utc(2027);
     for (final answer in answers) {
       change(
         answer.slug,
@@ -111,9 +143,13 @@ class ConsentServer {
   );
 
   PluginUnitFeatures get unitFeatures => PluginUnitFeatures(
-    standing: PluginUnitStanding(state: state, consent: standing),
+    standing: PluginUnitStanding(
+      state: state,
+      consent: standing,
+      dormancy: dormancy,
+    ),
     served: served,
-    serverEnabled: true,
+    serverEnabled: serverEnabled,
     features: features,
   );
 
@@ -126,6 +162,7 @@ class ConsentServer {
       for (final permission in permissions)
         if (!permission.required) ?_entry(permission),
     ],
+    lastActAt: lastActAt,
   );
 
   PluginConsentEntry? _entry(PluginRequestedPermission permission) {

@@ -36,10 +36,18 @@ final class PluginSettingsNone extends PluginSettingsState {
   const PluginSettingsNone();
 }
 
-/// The installed version declares settings the server can't use, so there is
-/// no form to draw.
+/// There is no form to draw until the plugin is put right, for the reason in
+/// [code]: the server can't use the settings the installed version declares,
+/// can't read its manifest, or no longer has it for this kind of unit.
 final class PluginSettingsUnusable extends PluginSettingsState {
-  const PluginSettingsUnusable();
+  const PluginSettingsUnusable([
+    this.code = PluginRefusalCode.settingsUnusable,
+  ]);
+
+  final PluginRefusalCode code;
+
+  @override
+  List<Object?> get props => [code];
 }
 
 /// The settings, to show in a form.

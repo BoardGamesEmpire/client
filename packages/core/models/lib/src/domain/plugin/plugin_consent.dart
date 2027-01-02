@@ -33,7 +33,24 @@ abstract class PluginConsentStanding with _$PluginConsentStanding {
     /// kind [PluginConsentKind.riskRaised] holds the unit in review too, with
     /// [outstanding] empty.
     @Default(<PluginConsentEntry>[]) List<PluginConsentEntry> optionalOff,
+
+    /// When the unit last answered for the plugin as it is installed now.
+    /// Switching it on is an answer, so null is a household or a user that has
+    /// never had it on.
+    DateTime? lastActAt,
   }) = _PluginConsentStanding;
+  const PluginConsentStanding._();
+
+  /// Whether anything that holds the unit in review is its own to answer. With
+  /// nothing, a review waits for a server admin or a plugin update, and the
+  /// unit can only wait (#801).
+  bool get waitsForUnit =>
+      outstanding.any(
+        (entry) =>
+            entry.kind != PluginConsentKind.outstandingElsewhere &&
+            entry.kind != PluginConsentKind.ungrantable,
+      ) ||
+      optionalOff.any((entry) => entry.kind == PluginConsentKind.riskRaised);
 }
 
 /// One permission a plugin doesn't have at a unit (#237).

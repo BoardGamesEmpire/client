@@ -140,7 +140,10 @@ class OptionalPermissionsSection extends StatelessWidget {
       );
     }
 
-    final available = enabled && state.writing is! PluginConsentReviewing;
+    // Held through a switch's own answer, and disabled by any other.
+    final available =
+        enabled &&
+        (state.writing == null || state.writing is PluginConsentToggling);
     return BgeOnlineOnly(
       enabled: available,
       showNote: false,
