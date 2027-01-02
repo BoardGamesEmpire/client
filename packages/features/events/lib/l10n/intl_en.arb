@@ -3912,7 +3912,7 @@
   },
   "eventsOccurrencePassed": "Date passed",
   "@eventsOccurrencePassed": {
-    "description": "Where one of an event's dates stands, in the dates on the event's screen: a suggested date whose time went by before the host chose it, so it is closed unless moved to a later time."
+    "description": "Where one of an event's dates stands, in the dates on the event's screen, and under a date's name above its column on the page of who answered: a suggested date whose time went by before the host chose it, so it is closed unless moved to a later time."
   },
   "eventsOccurrenceConfirmed": "Confirmed",
   "@eventsOccurrenceConfirmed": {

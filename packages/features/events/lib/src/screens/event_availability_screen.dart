@@ -8,6 +8,7 @@ import 'package:events/src/bloc/event_detail_state.dart';
 import 'package:events/src/bloc/event_poll_bloc.dart';
 import 'package:events/src/bloc/event_poll_event.dart';
 import 'package:events/src/bloc/event_poll_state.dart';
+import 'package:events/src/detail/date_end.dart';
 import 'package:events/src/detail/event_poll.dart';
 import 'package:events/src/widgets/dates_scroller.dart';
 import 'package:events/src/widgets/event_date_poll.dart';
@@ -34,6 +35,11 @@ import 'package:ui_tokens/ui_tokens.dart';
 /// The detail beneath reads it too, but what becomes of that read can't reach
 /// this page, and a page opened from the detail never needs it: the detail
 /// offers it only with a roster, so this read can't race a write there.
+///
+/// A date that has passed keeps its column, since what people answered helps
+/// the host pick another, and its heading says so under its name (#654). The
+/// page sets no timer for it: the mark is as of the last time the page was
+/// built, and a date passing while it is open is marked at the next.
 ///
 /// ## A cell
 ///
@@ -136,8 +142,8 @@ class EventAvailabilityScreen extends StatelessWidget {
   /// on native, is always yes.
   final Future<bool> Function()? confirmSession;
 
-  /// The clock that decides whether a date is this year's. Defaults to the
-  /// device's.
+  /// The clock that decides whether a date is this year's, and whether it has
+  /// passed (#654). Defaults to the device's.
   final DateTime Function()? now;
 
   @override
@@ -437,8 +443,17 @@ class _PollGrid extends StatelessWidget {
     final names = [
       for (final row in rows) row.attendee?.name ?? l10n.eventsPollUnknownVoter,
     ];
-    final headings = [
+    final dateNames = [
       for (final date in dates) eventDateName(context, date, now: now),
+    ];
+    // What each column shows, measured and drawn as one text. A cell names
+    // its date by the name alone.
+    final headings = [
+      for (final (j, date) in dates.indexed)
+        if (proposalHasPassed(date, now))
+          '${dateNames[j]}\n${l10n.eventsOccurrencePassed}'
+        else
+          dateNames[j],
     ];
     // Each date's votes, by roster row.
     final votes = [
@@ -570,7 +585,7 @@ class _PollGrid extends StatelessWidget {
                                 date.id,
                               ),
                               name: names[i],
-                              date: headings[j],
+                              date: dateNames[j],
                               vote: votes[j][row.attendeeId],
                               text: text,
                               width: columns[j],
@@ -603,7 +618,8 @@ class _AnswerCell extends StatelessWidget {
     super.key,
   });
 
-  /// The row's person and the column's date, as their headings name them.
+  /// The row's person and the column's date, as their headings name them. A
+  /// heading's mark that its date has passed is no part of the name.
   final String name;
   final String date;
 

@@ -68,6 +68,16 @@ EventOccurrence _date(
   sortOrder: sortOrder,
 ).copyWith(eventId: 'e-1', status: status, label: label);
 
+/// How the page names the date [_passed] makes.
+const _oct20 = 'Tue, Oct 20 · 7:00 PM';
+
+/// A Proposed date of `e-1` that went by three days before the tests' clock.
+EventOccurrence _passed(String id, {String? label, int sortOrder = 0}) => _date(
+  id,
+  label: label,
+  sortOrder: sortOrder,
+).copyWith(startDate: DateTime(2026, 10, 20, 19));
+
 /// Event `e-1`, a poll unless [mode] says otherwise, holding [dates], with
 /// [roster] on it and its first person as the viewer.
 EventDetail _poll(
@@ -268,6 +278,27 @@ void main() {
     return [...ids]..sort((a, b) => at(a).compareTo(at(b)));
   }
 
+  /// Expects [box]'s text drawn whole in it, wrapped as it was measured: a box
+  /// too short cuts its text off, and nothing overflows to say so.
+  void expectDrawnWhole(WidgetTester tester, Finder box, String reason) {
+    final text = find.descendant(of: box, matching: find.byType(RichText));
+    final paragraph = tester.renderObject<RenderParagraph>(text);
+    expect(
+      paragraph.size.height,
+      greaterThanOrEqualTo(
+        paragraph.getMinIntrinsicHeight(paragraph.size.width),
+      ),
+      reason: reason,
+    );
+    final drawn = tester.getRect(text);
+    final inside = tester.getRect(box).inflate(0.5);
+    expect(
+      inside.contains(drawn.topLeft) && inside.contains(drawn.bottomRight),
+      isTrue,
+      reason: '$reason: $drawn in $inside',
+    );
+  }
+
   testWidgets('rows are the voting attendees, columns the proposed dates', (
     tester,
   ) async {
@@ -328,6 +359,45 @@ void main() {
     // The event it is about, as the page's heading.
     expect(find.text('Catan night'), findsOneWidget);
     expect(tester.takeException(), isNull);
+  });
+
+  group('a date that has passed (#654)', () {
+    final dates = [_passed('o-1'), _date('o-2', day: 13, sortOrder: 2)];
+
+    testWidgets('keeps its column, headed with Date passed', (tester) async {
+      await show(tester, _poll(dates, roster: _roster), remote: serving());
+
+      expect(textIn(tester, header('o-1')), '$_oct20\nDate passed');
+      expect(textIn(tester, header('o-2')), _nov13);
+      // What people answered still shows.
+      expect(textIn(tester, cell('att-me', 'o-1')), 'Available');
+      expect(textIn(tester, cell('att-2', 'o-1')), 'Maybe');
+    });
+
+    testWidgets('is named in its cells by its name alone', (tester) async {
+      final semantics = tester.ensureSemantics();
+      await show(tester, _poll(dates, roster: _roster), remote: serving());
+
+      expect(find.bySemanticsLabel('Sam, $_oct20: Available'), findsOneWidget);
+      semantics.dispose();
+    });
+
+    testWidgets('has its heading whole at 320dp and 2.0 text', (tester) async {
+      useViewSize(tester, const Size(320, 640));
+      await show(
+        tester,
+        _poll([
+          _passed('o-1', label: 'The first evening'),
+          _date('o-2', day: 13, sortOrder: 2),
+        ], roster: _roster),
+        remote: serving(),
+        textScaler: const TextScaler.linear(BgeTextScale.maxScaleFactor),
+      );
+
+      expect(textIn(tester, header('o-1')), 'The first evening\nDate passed');
+      expectDrawnWhole(tester, header('o-1'), 'o-1');
+      expect(tester.takeException(), isNull);
+    });
   });
 
   testWidgets("a vote that doesn't count is marked", (tester) async {
@@ -1017,30 +1087,13 @@ void main() {
       }
     }
 
-    // Each name, heading and answer drawn whole in its box, wrapped as it
-    // was measured: a box too short cuts its text off, and nothing
-    // overflows to say so.
+    // Each name, heading and answer drawn whole in its box.
     for (final (reason, box) in [
       for (final person in people) (person.id, name(person.id)),
       for (final date in dates) (date.id, header(date.id)),
       for (final date in dates) ('att-1 on ${date.id}', cell('att-1', date.id)),
     ]) {
-      final text = find.descendant(of: box, matching: find.byType(RichText));
-      final paragraph = tester.renderObject<RenderParagraph>(text);
-      expect(
-        paragraph.size.height,
-        greaterThanOrEqualTo(
-          paragraph.getMinIntrinsicHeight(paragraph.size.width),
-        ),
-        reason: reason,
-      );
-      final drawn = tester.getRect(text);
-      final inside = tester.getRect(box).inflate(0.5);
-      expect(
-        inside.contains(drawn.topLeft) && inside.contains(drawn.bottomRight),
-        isTrue,
-        reason: '$reason: $drawn in $inside',
-      );
+      expectDrawnWhole(tester, box, reason);
     }
     // The names wrap here, so their rows are taller than an answer needs:
     // what the lining up above is about.
@@ -1116,8 +1169,8 @@ void main() {
     Widget build(ThemeData theme, {bool remote = true}) =>
         harness(remote: remote ? serving() : null, theme: theme);
 
-    // Eight people on four dates, one with a long label: taller and wider
-    // than the narrow window at 2.0 text.
+    // Eight people on five dates, one with a long label and one that has
+    // passed: taller and wider than the narrow window at 2.0 text.
     final people = [
       for (var n = 1; n <= 8; n++) _person('att-$n', 'Person number $n'),
     ];
@@ -1125,6 +1178,7 @@ void main() {
       _date('o-1', label: 'The first and longest evening of the tournament'),
       for (var n = 2; n <= 4; n++)
         _date('o-$n', day: 6 + (n - 1) * 7, sortOrder: n),
+      _passed('o-5', sortOrder: 5),
     ];
     final bigSummary = AvailabilitySummary(
       occurrences: [
@@ -1158,9 +1212,10 @@ void main() {
       'ready',
       build: build,
       arrange: (tester) async {
-        await feed(tester, _poll(_dates, roster: _roster));
+        await feed(tester, _poll([_passed('o-0'), ..._dates], roster: _roster));
         expect(find.byKey(EventAvailabilityScreen.gridKey), findsOneWidget);
         expect(find.byKey(EventAvailabilityScreen.legendKey), findsOneWidget);
+        expect(find.textContaining('Date passed'), findsOneWidget);
       },
     );
 
