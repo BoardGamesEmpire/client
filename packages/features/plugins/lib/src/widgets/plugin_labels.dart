@@ -39,6 +39,35 @@ String pluginStateLine(PluginsLocalizations l10n, InstalledPlugin plugin) {
   };
 }
 
+/// Where a plugin stands for a household or a user, in one line (#801).
+///
+/// One that can't run there says what keeps it from it, which is never the
+/// household's or the user's to fix (#1255). A review that holds nothing they
+/// can answer says whose turn it is. A state this client doesn't know reads as
+/// their own switch says.
+String pluginUnitStateLine(
+  PluginsLocalizations l10n,
+  PluginUnitStanding standing, {
+  required bool enabled,
+  required bool serverEnabled,
+  required bool manifestUnreadable,
+}) => switch (standing.state) {
+  PluginUnitState.off => l10n.pluginStateOff,
+  PluginUnitState.on => l10n.pluginStateOn,
+  PluginUnitState.reviewPending =>
+    standing.consent.waitsForUnit
+        ? l10n.pluginStateReviewPending
+        : l10n.pluginConsentElsewhere,
+  PluginUnitState.needsConfiguration => l10n.pluginStateNeedsConfiguration,
+  PluginUnitState.unavailable =>
+    !serverEnabled
+        ? l10n.pluginStateServerOff
+        : manifestUnreadable
+        ? l10n.pluginStateUnreadable
+        : l10n.pluginStateNeedsServerAdmin,
+  PluginUnitState.unknown => enabled ? l10n.pluginStateOn : l10n.pluginStateOff,
+};
+
 /// Whether [pluginStateLine] says of [plugin] no more than that it is switched
 /// on, which a plugin that isn't running says otherwise (#1267).
 bool pluginReadsSwitchedOn(InstalledPlugin plugin) =>

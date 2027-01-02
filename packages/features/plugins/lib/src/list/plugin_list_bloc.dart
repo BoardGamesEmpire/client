@@ -6,15 +6,9 @@ import 'package:models/domain.dart';
 import 'package:network_interface/network_interface.dart';
 import 'package:observability/observability.dart';
 import 'package:plugins/src/access/read_allowed_since.dart';
+import 'package:plugins/src/access/read_every_page.dart';
 import 'package:plugins/src/list/plugin_list_event.dart';
 import 'package:plugins/src/list/plugin_list_state.dart';
-
-/// A bound on how many pages one read of the plugin list follows.
-///
-/// A server has few plugins, so a real list is one page; this only stops a
-/// server that always says `hasMore` from looping forever. Reaching it is a
-/// failed read, not a partial list.
-const int pluginListMaxPages = 50;
 
 /// Drives the plugin list (#238): the server's plugins, and whether the caller
 /// may add one.
@@ -81,22 +75,14 @@ class PluginListBloc extends Bloc<PluginListEvent, PluginListState> {
       emit(PluginListLoading(includeUninstalled: includeUninstalled));
     }
     try {
-      final rows = <InstalledPlugin>[];
-      var whole = false;
-      for (var page = 1; page <= pluginListMaxPages && !whole; page++) {
-        final result = await _remote.fetchPage(
+      final rows = await readEveryPage(
+        (page) => _remote.fetchPage(
           page: page,
           includeUninstalled: includeUninstalled,
-        );
-        if (read != _readSequence || isClosed) return;
-        rows.addAll(result.items);
-        whole = !result.meta.hasMore;
-      }
-      if (!whole) {
-        throw StateError(
-          'the list still had more after $pluginListMaxPages pages',
-        );
-      }
+        ),
+        dropped: () => read != _readSequence || isClosed,
+      );
+      if (rows == null) return;
       _rows = rows;
       _emitReady(emit);
       if (_access?.current.isKnown == false) unawaited(_access?.refresh());

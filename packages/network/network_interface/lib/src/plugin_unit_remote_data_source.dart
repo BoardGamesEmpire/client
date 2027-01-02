@@ -1,5 +1,6 @@
 import 'package:models/domain.dart';
 
+import 'package:network_interface/src/paginated_result.dart';
 import 'package:network_interface/src/plugin_refusal.dart';
 import 'package:network_interface/src/plugin_remote_data_source.dart';
 import 'package:network_interface/src/plugin_remote_exception.dart';
@@ -24,6 +25,9 @@ import 'package:network_interface/src/plugin_remote_exception.dart';
 /// | [PluginHouseholdUnit] | `/api/households/:id/plugins/:slug` |
 /// | [PluginUserUnit] | `/api/users/me/plugins/:slug` |
 ///
+/// [fetchPage] reads that path without the slug, and answers
+/// `{ plugins: [...], pagination }`.
+///
 /// | Method | Route | Body, or what it answers |
 /// |---|---|---|
 /// | [fetchSettings] | `GET settings` | the settings, unwrapped |
@@ -40,8 +44,21 @@ import 'package:network_interface/src/plugin_remote_exception.dart';
 ///
 /// ## Failure classification
 ///
-/// As [PluginRemoteDataSource] files them, on routes that name one plugin.
+/// As [PluginRemoteDataSource] files them, on routes that name one plugin, and
+/// for [fetchPage] as its own list.
 abstract class PluginUnitRemoteDataSource {
+  /// One page of the plugins [unit] could switch on, each with where it stands
+  /// there. For a household, those that serve households; for the user, every
+  /// plugin the server has, whether or not it asks anything of a user.
+  ///
+  /// The server's own plugins are [PluginRemoteDataSource.fetchPage]'s, so
+  /// [PluginServerUnit] throws [ArgumentError].
+  Future<PaginatedResult<PluginUnitRow>> fetchPage(
+    PluginUnit unit, {
+    int page = 1,
+    int limit = PluginRemoteDataSource.maxPageSize,
+  });
+
   /// The settings of [unit] for the plugin [slug], or null when the plugin
   /// has no settings for that kind of unit.
   Future<PluginSettings?> fetchSettings(PluginUnit unit, String slug);

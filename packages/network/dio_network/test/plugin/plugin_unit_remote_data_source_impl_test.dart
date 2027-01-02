@@ -130,6 +130,56 @@ Map<String, dynamic> _featuresJson([
   },
 };
 
+const _lists = <(PluginUnit, String)>[
+  (PluginHouseholdUnit('household-1'), '/api/households/household-1/plugins'),
+  (PluginUserUnit(), '/api/users/me/plugins'),
+];
+
+/// A row of a household's or a user's list as the server sends it, with
+/// [overrides] on top.
+Map<String, dynamic> _rowJson([Map<String, dynamic> overrides = const {}]) => {
+  'id': 'plugin-1',
+  'slug': 'alice.bgg',
+  'category': 'DataGateway',
+  'scope': 'Household',
+  'displayName': 'BoardGameGeek',
+  'description': 'Game data',
+  'manifestUnreadable': false,
+  'serverEnabled': true,
+  'unit': {
+    'anchored': true,
+    'enabled': true,
+    'state': 'review_pending',
+    'dormancy': null,
+    'consent': {
+      'outstanding': [
+        {
+          'slug': 'game:read',
+          'kind': 'never_asked',
+          'required': true,
+          'feature': null,
+          'riskLevel': 'High',
+          'reason': 'To read games',
+        },
+      ],
+      'optionalOff': <Object>[],
+      'lastActAt': null,
+    },
+  },
+  ...overrides,
+};
+
+Map<String, dynamic> _pageJson(List<Map<String, dynamic>> rows) => {
+  'plugins': rows,
+  'pagination': {
+    'page': 1,
+    'limit': 100,
+    'total': rows.length,
+    'totalPages': 1,
+    'hasMore': false,
+  },
+};
+
 /// What an answer was given on.
 const _shown = PluginConsentSurface(
   displayName: 'BoardGameGeek',
@@ -181,6 +231,101 @@ void main() {
   }
 
   setUp(() => server = ScriptedServer());
+
+  group('fetchPage', () {
+    test("reads each unit's list from its own path", () async {
+      for (final (unit, path) in _lists) {
+        server.json('GET', path, _pageJson([_rowJson()]));
+
+        final page = await remoteWith().fetchPage(unit, page: 2);
+
+        final row = page.items.single;
+        expect(row.id, 'plugin-1');
+        expect(row.slug, 'alice.bgg');
+        expect(row.category, PluginCategory.dataGateway);
+        expect(row.scope, PluginScope.household);
+        expect(row.label, 'BoardGameGeek');
+        expect(row.description, 'Game data');
+        expect(row.manifestUnreadable, isFalse);
+        expect(row.serverEnabled, isTrue);
+        expect(row.anchored, isTrue);
+        expect(row.enabled, isTrue);
+        expect(row.standing.state, PluginUnitState.reviewPending);
+        expect(row.standing.consent.outstanding.single.slug, 'game:read');
+        expect(server.requestsTo('GET', path).single.queryParameters, {
+          'page': 2,
+          'limit': 100,
+        });
+      }
+    });
+
+    test('a plugin never switched on, whose manifest can not be read, is still '
+        'a row', () async {
+      final (unit, path) = _lists.first;
+      server.json(
+        'GET',
+        path,
+        _pageJson([
+          _rowJson({
+            'category': 'Hologram',
+            'displayName': null,
+            'description': null,
+            'manifestUnreadable': true,
+            'serverEnabled': false,
+            'unit': {
+              'anchored': false,
+              'enabled': false,
+              'state': 'off',
+              'dormancy': 'unavailable',
+              'consent': {
+                'outstanding': <Object>[],
+                'optionalOff': <Object>[],
+                'lastActAt': null,
+              },
+            },
+          }),
+        ]),
+      );
+
+      final row = (await remoteWith().fetchPage(unit)).items.single;
+
+      expect(row.label, 'alice.bgg');
+      expect(row.manifestUnreadable, isTrue);
+      expect(row.category, PluginCategory.unknown);
+      expect(row.serverEnabled, isFalse);
+      expect(row.anchored, isFalse);
+      expect(row.standing.dormancy, PluginDormancy.unavailable);
+    });
+
+    test('the server has a list of its own', () async {
+      await expectLater(
+        remoteWith().fetchPage(const PluginServerUnit()),
+        throwsArgumentError,
+      );
+      expect(server.requests, isEmpty);
+    });
+
+    test('a page or a limit the server would refuse is not sent', () async {
+      await expectLater(
+        remoteWith().fetchPage(const PluginUserUnit(), limit: 101),
+        throwsArgumentError,
+      );
+      expect(server.requests, isEmpty);
+    });
+
+    test('a refused list is forbidden, and a missing one no missing '
+        'plugin', () async {
+      final (unit, path) = _lists.first;
+      for (final (status, failure) in [
+        (403, isA<PluginForbiddenException>()),
+        (404, isA<PluginTransientException>()),
+      ]) {
+        server.json('GET', path, _refusal(status), status: status);
+
+        await expectLater(remoteWith().fetchPage(unit), throwsA(failure));
+      }
+    });
+  });
 
   group('fetchSettings', () {
     test("reads each unit's settings from its own path", () async {

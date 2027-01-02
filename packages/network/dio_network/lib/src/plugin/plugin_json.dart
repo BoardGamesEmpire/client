@@ -54,6 +54,24 @@ InstalledPlugin installedPluginFromJson(Map<String, dynamic> json) {
   );
 }
 
+/// A row of a household's or a user's own list (#801).
+PluginUnitRow pluginUnitRowFromJson(Map<String, dynamic> json) {
+  final unit = requireObject(json['unit'], 'unit');
+  return PluginUnitRow(
+    id: json['id'] as String,
+    slug: json['slug'] as String,
+    category: PluginCategory.fromWire(json['category'] as String),
+    scope: PluginScope.fromWire(json['scope'] as String),
+    displayName: json['displayName'] as String?,
+    description: json['description'] as String?,
+    manifestUnreadable: json['manifestUnreadable'] as bool,
+    serverEnabled: json['serverEnabled'] as bool,
+    anchored: unit['anchored'] as bool,
+    enabled: unit['enabled'] as bool,
+    standing: _standingFromJson(unit),
+  );
+}
+
 /// A unit's standing, which the server spreads over the object that holds it.
 PluginUnitStanding _standingFromJson(Map<String, dynamic> json) {
   final consent = requireObject(json['consent'], 'consent');

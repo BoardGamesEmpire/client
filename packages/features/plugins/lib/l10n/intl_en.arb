@@ -40,6 +40,63 @@
   "@pluginDeniedBody": {
     "description": "Body under the access-denied heading on the plugin screens."
   },
+  "pluginUnitDeniedHouseholdBody": "Ask an owner or admin of this household if you need them.",
+  "@pluginUnitDeniedHouseholdBody": {
+    "description": "Body of a household's plugin pages when the server refuses to show them."
+  },
+  "pluginUnitDeniedUserBody": "Ask an admin of this server if you need them.",
+  "@pluginUnitDeniedUserBody": {
+    "description": "Body of the user's own plugin pages when the server refuses to show them."
+  },
+  "pluginUnitListHouseholdTitle": "Household plugins",
+  "@pluginUnitListHouseholdTitle": {
+    "description": "Title of the list of the plugins a household can switch on."
+  },
+  "pluginUnitListUserTitle": "Your plugins",
+  "@pluginUnitListUserTitle": {
+    "description": "Title of the list of the plugins the user can switch on for themselves."
+  },
+  "pluginUnitListFilterLabel": "Show: {choice}",
+  "@pluginUnitListFilterLabel": {
+    "description": "Button that opens the filter of a household's or a user's plugin list. The choice is one of the pluginUnitFilter… strings.",
+    "placeholders": {
+      "choice": {
+        "type": "String"
+      }
+    }
+  },
+  "pluginUnitFilterAll": "All",
+  "@pluginUnitFilterAll": {
+    "description": "Filter choice: every plugin."
+  },
+  "pluginUnitFilterNeedsAttention": "Needs attention",
+  "@pluginUnitFilterNeedsAttention": {
+    "description": "Filter choice: plugins that wait for a review or for settings, or can't run. The other two choices read pluginStateOn and pluginStateOff."
+  },
+  "pluginUnitListEmptyHouseholdBody": "Once a server admin installs a plugin that works for households, it's listed here.",
+  "@pluginUnitListEmptyHouseholdBody": {
+    "description": "Under “No plugins yet” in a household's list."
+  },
+  "pluginUnitListEmptyUserBody": "Once a plugin on this server asks something of you, it's listed here.",
+  "@pluginUnitListEmptyUserBody": {
+    "description": "Under “No plugins yet” in the user's own list."
+  },
+  "pluginUnitListEmptyTitle": "No plugins yet",
+  "@pluginUnitListEmptyTitle": {
+    "description": "Shown when a household's or a user's plugin list has nothing in it at all."
+  },
+  "pluginUnitListEmptyOn": "No plugins are switched on",
+  "@pluginUnitListEmptyOn": {
+    "description": "Shown when the filter for plugins that are switched on leaves none."
+  },
+  "pluginUnitListEmptyOff": "No plugins are switched off",
+  "@pluginUnitListEmptyOff": {
+    "description": "Shown when the filter for plugins that are switched off leaves none."
+  },
+  "pluginUnitListEmptyAttention": "No plugin needs attention",
+  "@pluginUnitListEmptyAttention": {
+    "description": "Shown when the filter for plugins that need attention leaves none."
+  },
   "pluginAdd": "Add plugin",
   "@pluginAdd": {
     "description": "Button on the plugin list that starts adding a plugin to the server."
@@ -125,6 +182,18 @@
   "pluginStateUnavailable": "Can't run: the server can't use its manifest or its settings",
   "@pluginStateUnavailable": {
     "description": "State of a switched-on plugin the server can't run. The manifest is the file in which a plugin says what it is."
+  },
+  "pluginStateServerOff": "Switched off for the whole server",
+  "@pluginStateServerOff": {
+    "description": "Where a household's or a user's plugin stands while the server switch is off, whatever their own switch says."
+  },
+  "pluginStateUnreadable": "The server can't read this plugin",
+  "@pluginStateUnreadable": {
+    "description": "Where a household's or a user's plugin stands when the server can't read what it is."
+  },
+  "pluginStateNeedsServerAdmin": "It can't run here until a server admin fixes it",
+  "@pluginStateNeedsServerAdmin": {
+    "description": "Where a household's or a user's plugin stands when something only a server admin can change keeps it from running."
   },
   "pluginManifestUnreadable": "The server can't read this plugin's manifest.",
   "@pluginManifestUnreadable": {

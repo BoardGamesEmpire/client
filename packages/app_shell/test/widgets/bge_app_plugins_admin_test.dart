@@ -85,6 +85,13 @@ class _Plugins implements PluginRemoteDataSource {
 /// BoardGameGeek's settings, with one field.
 class _Units implements PluginUnitRemoteDataSource {
   @override
+  Future<PaginatedResult<PluginUnitRow>> fetchPage(
+    PluginUnit unit, {
+    int page = 1,
+    int limit = PluginRemoteDataSource.maxPageSize,
+  }) => throw UnimplementedError('fetchPage');
+
+  @override
   Future<PluginSettings?> fetchSettings(PluginUnit unit, String slug) async =>
       const PluginSettings(
         schema: {

@@ -22,6 +22,20 @@ class FakePluginUnitRemote implements PluginUnitRemoteDataSource {
   Future<void> Function(PluginConsentAnswer answer)? onToggle;
   Future<void> Function(List<PluginConsentAnswer> answers)? onReview;
 
+  Future<PaginatedResult<PluginUnitRow>> Function(int page)? onFetchPage;
+
+  @override
+  Future<PaginatedResult<PluginUnitRow>> fetchPage(
+    PluginUnit unit, {
+    int page = 1,
+    int limit = PluginRemoteDataSource.maxPageSize,
+  }) {
+    calls.add('fetchPage($page)');
+    final handler =
+        onFetchPage ?? (throw StateError('unscripted call: fetchPage'));
+    return handler(page);
+  }
+
   @override
   Future<PluginSettings?> fetchSettings(PluginUnit unit, String slug) {
     calls.add('fetchSettings($slug)');

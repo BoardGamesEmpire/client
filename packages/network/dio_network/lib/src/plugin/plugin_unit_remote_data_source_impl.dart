@@ -23,6 +23,45 @@ class PluginUnitRemoteDataSourceImpl implements PluginUnitRemoteDataSource {
   static const PluginFailures _failures = PluginFailures(namesPlugin: true);
 
   @override
+  Future<PaginatedResult<PluginUnitRow>> fetchPage(
+    PluginUnit unit, {
+    int page = 1,
+    int limit = PluginRemoteDataSource.maxPageSize,
+  }) async {
+    _checkOwnSwitch(unit);
+    checkPage(
+      page: page,
+      limit: limit,
+      maxSize: PluginRemoteDataSource.maxPageSize,
+      maxDepth: serverMaxPageDepth,
+    );
+    final path = _basePathOf(unit);
+
+    const action = 'Plugin unit list';
+    // As in PluginRemoteDataSourceImpl.fetchPage.
+    const failures = PluginFailures(namesPlugin: false);
+    final response = await sendPluginRequest(
+      () => _dio.get<String>(
+        path,
+        options: _plainBody,
+        queryParameters: {'page': page, 'limit': limit},
+      ),
+      action: action,
+      family: failures,
+    );
+    return sendForParsed(
+      () async => response,
+      action: action,
+      family: failures,
+      map: (body) => PaginatedResult.fromEnvelope(
+        body,
+        key: 'plugins',
+        item: pluginUnitRowFromJson,
+      ),
+    );
+  }
+
+  @override
   Future<PluginSettings?> fetchSettings(PluginUnit unit, String slug) async {
     final path = '${_pathOf(unit, slug)}/settings';
 
@@ -198,17 +237,29 @@ class PluginUnitRemoteDataSourceImpl implements PluginUnitRemoteDataSource {
     };
   }
 
+  /// Refuses the server's unit on a route only the others have.
+  static void _checkOwnSwitch(PluginUnit unit) {
+    if (unit is PluginServerUnit) {
+      throw ArgumentError.value(
+        unit,
+        'unit',
+        "The server's list and switch are PluginRemoteDataSource's",
+      );
+    }
+  }
+
   /// The routes of one plugin for [unit].
   static String _pathOf(PluginUnit unit, String slug) {
     checkPathId(slug, name: 'slug');
-    final base = switch (unit) {
-      PluginServerUnit() => '/api/plugins',
-      PluginHouseholdUnit(:final householdId) =>
-        '/api/households/${_householdSegment(householdId)}/plugins',
-      PluginUserUnit() => '/api/users/me/plugins',
-    };
-    return '$base/${Uri.encodeComponent(slug)}';
+    return '${_basePathOf(unit)}/${Uri.encodeComponent(slug)}';
   }
+
+  static String _basePathOf(PluginUnit unit) => switch (unit) {
+    PluginServerUnit() => '/api/plugins',
+    PluginHouseholdUnit(:final householdId) =>
+      '/api/households/${_householdSegment(householdId)}/plugins',
+    PluginUserUnit() => '/api/users/me/plugins',
+  };
 
   static String _householdSegment(String householdId) {
     checkPathId(householdId, name: 'householdId');
