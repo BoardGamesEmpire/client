@@ -1,13 +1,15 @@
 import 'dart:async';
 
 import 'package:app_shell/l10n/shell_localizations.dart';
+import 'package:app_shell/src/home/first_home_layout_read.dart';
+import 'package:app_shell/src/home/home_layout_editing.dart';
 import 'package:app_shell/src/home/home_layout_resolution.dart';
 import 'package:app_shell/src/home/home_section_access.dart';
 import 'package:app_shell/src/home/home_section_ids.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
-import 'package:interfaces/repositories.dart';
+import 'package:hydration/hydration.dart';
 import 'package:models/domain.dart';
 import 'package:observability/observability.dart';
 import 'package:ui/ui.dart';
@@ -20,9 +22,10 @@ enum HomeCustomizeButton { moveUp, moveDown, hide, add, remove, settings }
 ///
 /// Three groups, each left out while empty: the sections Home shows, in its
 /// order, each with Move up, Move down and Hide; the ones the user hid, each
-/// with Add; and saved ones this app can't draw, each with Remove. "Use the
-/// default" deletes the user's layout, and asks first when that would delete
-/// shelves the user added.
+/// with Add; and saved ones this app can't draw, each with Remove. A user
+/// with no layout of their own starts from the server's default (#1371). "Use
+/// the default" deletes the user's, and asks first when that would delete
+/// shelves they added that the default doesn't hold.
 ///
 /// "Add a shelf" opens a form ([addShelf]) and puts the new shelf at the end,
 /// up to [HomeSectionIds.maxAddedShelves] of them (#1481). A shelf the user
@@ -34,37 +37,63 @@ enum HomeCustomizeButton { moveUp, moveDown, hide, add, remove, settings }
 /// saves the answer, over the entry as it stands by then, not as it stood
 /// when the form opened, since another writer may have changed it meanwhile.
 ///
-/// Nothing is offered until [repository] has said what is stored, so nothing
-/// is written over a layout the screen hasn't read, and nothing is written
+/// A layout has room for [HomeLayout.maxEntries] sections (#1371). A built-in
+/// one that is new to the app once it is full is still a row, and isn't
+/// saved. A press that only that stops from doing anything says so, as does
+/// adding a shelf.
+///
+/// Nothing is offered until [editing] has said what is stored, so nothing
+/// is saved over a layout the screen hasn't read, and nothing is saved
 /// until the user acts, so opening and leaving keeps a user on the default.
+/// On a device that has never read the server, a layout that isn't there may
+/// only not be known yet, so the page waits for the first read as Home does
+/// ([FirstHomeLayoutRead]). A change made before it would take the place of a
+/// default the user was never shown.
 /// A read that fails offers nothing either, only Try again, which reads the
 /// layout anew.
 ///
-/// Every change is written at once, one after another through a queue. While
+/// Every change is saved at once, one after another through a queue. While
 /// any is on its way, the rows show what the user did and the store's own
-/// word waits. Each write is the whole layout, so the last one decides: if
+/// word waits. Each save is the whole layout, so the last one decides: if
 /// it fails, the rows go back as stored once the queue drains, and the
 /// screen says so. What each action did is said in a live region
 /// in the header, and focus stays on the control the user pressed, or moves
 /// to the one that took its place.
+///
+/// A save names the layout its rows came from. Once one from elsewhere has
+/// taken its place, the save is refused; or the store took it, and drops it
+/// when the server refuses it. Either way the rows show the other layout, and
+/// the screen says why. One that no change was lost to is shown without a
+/// word.
 class HomeCustomizeScreen extends StatefulWidget {
   const HomeCustomizeScreen({
-    required this.repository,
+    required this.editing,
     required this.known,
     required this.access,
     required this.labelOf,
     required this.hasSettings,
     required this.openSettings,
+    this.hydration,
+    this.firstReadWait = FirstHomeLayoutRead.defaultWait,
     this.addShelf,
     this.newShelfId = HomeSectionIds.newShelfId,
     super.key,
   });
 
-  /// The signed-in user's layout.
-  final HomeLayoutRepository repository;
+  /// The home page shown, and where changes to it go.
+  final HomeLayoutEditing editing;
 
   /// Every section id the app can build, in the default order.
   final List<String> known;
+
+  /// Gives how the read of the server that [editing] asks for is going, a
+  /// stream of its own each time. Null where nothing reads it behind
+  /// [editing], and then the page offers what [editing] first says.
+  final Stream<Hydration> Function()? hydration;
+
+  /// How long the page waits for the server's first answer on a device that
+  /// has never read it.
+  final Duration firstReadWait;
 
   /// The sections this session may draw, each one of [known].
   final HomeSectionAccess access;
@@ -123,19 +152,34 @@ typedef _ButtonId = (String id, HomeCustomizeButton button);
 class _HomeCustomizeScreenState extends State<HomeCustomizeScreen> {
   static final BgeLogger _log = BgeLogger('bge.shell.home');
 
-  StreamSubscription<HomeLayout?>? _subscription;
+  StreamSubscription<HomeLayouts>? _subscription;
+  StreamSubscription<void>? _failures;
 
-  /// Whether the store has said what it holds since [_subscribe].
+  /// The wait for the server's first answer, for a device without one.
+  late final FirstHomeLayoutRead _firstRead = FirstHomeLayoutRead(
+    onGivenUp: _showWithoutAnswer,
+  );
+
+  /// Whether the rows are up, from the store's word since [_subscribe].
   bool _loaded = false;
 
   /// Whether the store's read failed, so the screen offers only Try again.
   bool _readFailed = false;
 
-  /// What the store last said.
-  HomeLayout? _lastStored;
+  /// What the store last said, since [_subscribe].
+  HomeLayouts? _stored;
 
-  /// The layout the rows stand for: what the store said, or what the user
-  /// made of it since. Sections coming and going are laid over it.
+  /// The [HomeLayouts.adoption] of what the rows came from, which every save
+  /// of them names.
+  int _adoption = 0;
+
+  /// The [HomeLayouts.dropped] there is nothing to say of: the first one
+  /// heard, then each one said.
+  int? _droppedSaid;
+
+  /// The layout the rows stand for: the user's own or the default they
+  /// follow, as the store said it or as they have changed it since. Sections
+  /// coming and going are laid over it.
   HomeLayout? _basis;
 
   /// The rows, as the user last left them.
@@ -144,27 +188,27 @@ class _HomeCustomizeScreenState extends State<HomeCustomizeScreen> {
   /// Whether the user has a layout of their own, as [_entries] stands.
   bool _customized = false;
 
-  /// The tail of the write queue.
+  /// The tail of the save queue.
   Future<void> _pending = Future<void>.value();
 
-  /// Writes queued and not yet finished.
+  /// Saves queued and not yet finished.
   int _inFlight = 0;
 
-  /// Whether the latest write in the current batch failed.
+  /// Whether the latest save failed.
   bool _failed = false;
 
-  /// What the write on its way stores, null for none.
+  /// The [_adoption] the latest save named, when it was refused. The store's
+  /// word of the layout it was refused for may be still to come.
+  int? _refusedAt;
+
+  /// What the save on its way stores, null for none.
   HomeLayout? _writing;
 
-  /// Whether the store has said [_writing] since that write started, which
-  /// marks it landed.
+  /// Whether the store has said [_writing] since that save started, which
+  /// marks it landed: whatever it says from then on is as new, or newer.
   bool _echoed = false;
 
-  /// Whether the store said something else after [_echoed]: another
-  /// writer's layout, newer than this screen's.
-  bool _newerWord = false;
-
-  /// Bumped on each new repository, so that the last one's writes and words
+  /// Bumped on each new store, so that the last one's saves and words
   /// change nothing here.
   int _generation = 0;
 
@@ -178,6 +222,10 @@ class _HomeCustomizeScreenState extends State<HomeCustomizeScreen> {
   String _status = '';
   int _statusToken = 0;
 
+  /// Where the user's last action sends focus, until the frame it asked for
+  /// is built. What the store says before then doesn't move it.
+  FocusNode Function()? _focusNext;
+
   final Map<_ButtonId, FocusNode> _nodes = {};
   final FocusNode _useDefaultNode = FocusNode(
     debugLabel: 'HomeCustomizeScreen.useDefault',
@@ -190,22 +238,27 @@ class _HomeCustomizeScreenState extends State<HomeCustomizeScreen> {
   void initState() {
     super.initState();
     _subscribe();
+    widget.editing.refresh();
+    _awaitFirstRead();
   }
 
   @override
   void didUpdateWidget(HomeCustomizeScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (!identical(widget.repository, oldWidget.repository)) {
+    if (widget.editing != oldWidget.editing) {
       // Another user's store: nothing of the last one's stays, and nothing
       // is offered until this one has said what it holds.
-      unawaited(_subscription?.cancel());
+      _unsubscribe();
       _generation++;
       _pending = Future<void>.value();
       _inFlight = 0;
       _failed = false;
+      _refusedAt = null;
       _loaded = false;
       _readFailed = false;
-      _lastStored = null;
+      _stored = null;
+      _adoption = 0;
+      _droppedSaid = null;
       _basis = null;
       _entries = const [];
       _customized = false;
@@ -213,19 +266,22 @@ class _HomeCustomizeScreenState extends State<HomeCustomizeScreen> {
       _statusToken++;
       _status = '';
       _subscribe();
+      widget.editing.refresh();
+      _awaitFirstRead();
     } else if (_loaded &&
         (!listEquals(widget.known, oldWidget.known) ||
             widget.access != oldWidget.access)) {
       // Laid over what the rows stand for, not what the store last said,
       // which a change still on its way, or just landed, has outrun.
-      _show(_basis);
+      _entries = _rowsOf(_basis);
       _afterRowsChange(_focusedButton());
     }
   }
 
   @override
   void dispose() {
-    unawaited(_subscription?.cancel());
+    _unsubscribe();
+    _firstRead.end();
     for (final node in _nodes.values) {
       node.dispose();
     }
@@ -236,28 +292,20 @@ class _HomeCustomizeScreenState extends State<HomeCustomizeScreen> {
 
   void _subscribe() {
     final generation = _generation;
-    _subscription = widget.repository.watchOwn().listen(
-      (layout) {
+    _subscription = widget.editing.watch().listen(
+      (layouts) {
         if (!mounted || generation != _generation) return;
-        _lastStored = layout;
+        _stored = layouts;
+        _droppedSaid ??= layouts.dropped;
         if (_inFlight > 0) {
-          if (layout == _writing) {
-            _echoed = true;
-            _newerWord = false;
-          } else if (_echoed) {
-            _newerWord = true;
-          }
+          if (layouts.own == _writing) _echoed = true;
           // While a change is on its way, the rows keep what the user did,
-          // once there are rows: after Try again, writes from before the
+          // once there are rows: after Try again, saves from before the
           // failed read may still be on their way.
           if (_loaded) return;
         }
-        final focused = _focusedButton();
-        setState(() {
-          _loaded = true;
-          _show(layout);
-        });
-        _afterRowsChange(focused);
+        if (!_loaded && _firstRead.isAwaitedBy(layouts)) return;
+        _showStored();
       },
       onError: (Object error, StackTrace stackTrace) {
         // Never rethrown, which would open the crash report. Nor are the
@@ -270,74 +318,122 @@ class _HomeCustomizeScreenState extends State<HomeCustomizeScreen> {
           stackTrace: stackTrace,
         );
         if (!mounted || generation != _generation) return;
-        unawaited(_subscription?.cancel());
-        _subscription = null;
+        _unsubscribe();
+        _firstRead.end();
         setState(() => _readFailed = true);
       },
     );
+    _failures = widget.editing.failures.listen((_) {
+      if (!mounted || generation != _generation) return;
+      _failed = true;
+      if (_inFlight == 0) _drained();
+    });
+  }
+
+  void _unsubscribe() {
+    unawaited(_subscription?.cancel());
+    unawaited(_failures?.cancel());
+    _subscription = null;
+    _failures = null;
+  }
+
+  /// Waits for the read just asked for. Asked for first, so that the failure
+  /// of one before it doesn't end the wait.
+  void _awaitFirstRead() =>
+      _firstRead.start(widget.hydration, wait: widget.firstReadWait);
+
+  /// No answer came: offers what the store has said, or will say first.
+  void _showWithoutAnswer() {
+    if (!_loaded && _stored != null) _showStored();
   }
 
   /// Reads the layout anew after a read that failed.
   void _retry() {
-    unawaited(_subscription?.cancel());
+    _unsubscribe();
     setState(() {
       _readFailed = false;
       _loaded = false;
-      _lastStored = null;
+      _stored = null;
       _statusToken++;
       _status = '';
     });
     _subscribe();
+    _awaitFirstRead();
   }
 
-  /// Sets the rows from [layout].
-  void _show(HomeLayout? layout) {
-    _basis = layout;
-    _entries = homeEditorEntries(
-      saved: layout,
-      known: widget.known,
-      access: widget.access,
-    );
-    _customized = layout != null;
+  /// Sets the rows from the user's [own] layout, or from the server's default
+  /// when they have none.
+  void _show(HomeLayout? own) {
+    _basis = own ?? _stored?.serverDefault;
+    _customized = own != null;
+    _entries = _rowsOf(_basis);
   }
 
-  /// Puts the rows back as the store last said, keeping focus off nothing.
+  /// The rows [layout] gives, or the app's own order without one.
+  List<HomeLayoutEntry> _rowsOf(HomeLayout? layout) => homeEditorEntries(
+    saved: layout,
+    known: widget.known,
+    access: widget.access,
+  );
+
+  /// Sets the rows as the store last said, keeping focus off nothing, and
+  /// says so when a change of the user's was lost to that.
   void _showStored() {
+    _firstRead.end();
+    final stored = _stored!;
     final focused = _focusedButton();
-    setState(() => _show(_lastStored));
+    final loss = _lossTo(stored);
+    setState(() {
+      _loaded = true;
+      _adoption = stored.adoption;
+      _show(stored.own);
+    });
     _afterRowsChange(focused);
+    if (loss != null) _say(loss);
+  }
+
+  /// What to say of a change of the user's that [stored] is without, or null
+  /// with none lost since the last one said.
+  String? _lossTo(HomeLayouts stored) {
+    final l10n = ShellLocalizations.of(context);
+    final refusedAt = _refusedAt;
+    if (stored.dropped > _droppedSaid! ||
+        (refusedAt != null && refusedAt != stored.adoption)) {
+      _droppedSaid = stored.dropped;
+      _refusedAt = null;
+      _failed = false;
+      return l10n.homeCustomizeChangedElsewhere;
+    }
+    if (_failed) {
+      _failed = false;
+      return l10n.homeCustomizeNotSaved;
+    }
+    return null;
   }
 
   // ── Saving ──────────────────────────────────────────────────────────────
 
-  void _save(List<HomeLayoutEntry> entries) {
-    final layout = HomeLayout(entries);
-    // An empty layout is stored as none.
-    _enqueue(
-      entries.isEmpty ? null : layout,
-      (repository) => repository.write(layout),
-    );
-  }
-
-  /// Queues [operation], which leaves [stores] in the store.
-  void _enqueue(
-    HomeLayout? stores,
-    Future<void> Function(HomeLayoutRepository) operation,
-  ) {
-    final repository = widget.repository;
+  /// Shows [own], null for the default, and queues its save.
+  void _put(HomeLayout? own) {
+    setState(() => _show(own));
+    _pruneAfterFrame();
+    final editing = widget.editing;
     final generation = _generation;
+    final adoption = _adoption;
     _inFlight++;
     _pending = _pending.then((_) async {
       if (generation == _generation) {
-        _writing = stores;
+        _writing = own;
         _echoed = false;
-        _newerWord = false;
       }
       try {
-        await operation(repository);
-        // Each write is the whole layout, so the last one decides what is
+        final saved = await editing.save(own, adoption: adoption);
+        // Each save is the whole layout, so the last one decides what is
         // stored: one that lands makes good a failure before it.
-        if (generation == _generation) _failed = false;
+        if (generation == _generation) {
+          _failed = false;
+          _refusedAt = saved ? null : adoption;
+        }
       } on Object catch (error, stackTrace) {
         _log.warn(
           "Couldn't save a home layout change",
@@ -352,19 +448,26 @@ class _HomeCustomizeScreenState extends State<HomeCustomizeScreen> {
     });
   }
 
-  /// The queue has emptied. On success the rows already show what was
-  /// written, and the store's word of it confirms them when it comes; it
-  /// can come after the write has finished, so taking the rows from the
-  /// last word now would flicker back to an older layout. The exception is
-  /// a word heard after the store said the last write: another writer's,
-  /// newer than it, which no later word may repeat. On a failure, the rows
-  /// go back to what the store last said.
+  /// The queue has emptied. The rows already show what was saved, and the
+  /// store's word of it confirms them when it comes. It can come after the
+  /// save has finished, so taking the rows from the last word now would
+  /// flicker back to an older layout.
+  ///
+  /// The exceptions are a save that failed, and a word that is newer than
+  /// what the rows show, which no later one may repeat. That is a layout from
+  /// elsewhere in the place of the one they came from, or anything else the
+  /// store said after the last save: another writer's layout, or a default
+  /// that changed as the user went back to it.
+  ///
+  /// A save refused for a layout the store hasn't said yet waits for it.
   void _drained() {
-    if (_failed) {
-      _failed = false;
-      _showStored();
-      _say(ShellLocalizations.of(context).homeCustomizeNotSaved);
-    } else if (_newerWord && _lastStored != _writing) {
+    final stored = _stored;
+    // None since Try again: its first word brings the rows.
+    if (stored == null) return;
+    if (!_loaded && _firstRead.isAwaitedBy(stored)) return;
+    if (_failed ||
+        stored.adoption != (_refusedAt ?? _adoption) ||
+        (_echoed && (stored.own != _writing || stored.effective != _basis))) {
       _showStored();
     }
   }
@@ -390,32 +493,34 @@ class _HomeCustomizeScreenState extends State<HomeCustomizeScreen> {
             ? l10n.homeCustomizeAlreadyFirst(name)
             : l10n.homeCustomizeAlreadyLast(name),
       );
-      _focusAfterFrame(() => _node(id, button));
+      _focusButtonAfterFrame((id, button));
       return;
     }
-    final shown = [
-      for (final entry in moved)
-        if (_isShown(entry)) entry.id,
-    ];
-    _change(moved);
-    _say(l10n.homeCustomizeMoved(name, shown.indexOf(id) + 1, shown.length));
-    _focusAfterFrame(() => _node(id, button));
+    if (_change(moved)) {
+      final shown = [
+        for (final entry in _entries)
+          if (_isShown(entry)) entry.id,
+      ];
+      _say(l10n.homeCustomizeMoved(name, shown.indexOf(id) + 1, shown.length));
+    }
+    _focusButtonAfterFrame((id, button));
   }
 
   void _setHidden(HomeLayoutEntry entry, {required bool hidden}) {
     final l10n = ShellLocalizations.of(context);
     final id = entry.id;
     final name = _name(context, entry);
-    _change(setHomeEntryHidden(_entries, id, hidden: hidden));
-    _say(
-      hidden ? l10n.homeCustomizeHidden(name) : l10n.homeCustomizeAdded(name),
-    );
-    _focusAfterFrame(
-      () => _node(
-        id,
-        hidden ? HomeCustomizeButton.add : HomeCustomizeButton.hide,
-      ),
-    );
+    if (_change(setHomeEntryHidden(_entries, id, hidden: hidden))) {
+      _say(
+        hidden ? l10n.homeCustomizeHidden(name) : l10n.homeCustomizeAdded(name),
+      );
+    }
+    // The one the row ends up with, which is the one pressed when nothing
+    // changed.
+    _focusButtonAfterFrame((
+      id,
+      hidden ? HomeCustomizeButton.add : HomeCustomizeButton.hide,
+    ));
   }
 
   void _remove(HomeLayoutEntry entry) {
@@ -429,12 +534,15 @@ class _HomeCustomizeScreenState extends State<HomeCustomizeScreen> {
         group.elementAtOrNull(at + 1) ?? (at > 0 ? group[at - 1] : null);
     _change(removeHomeEntry(_entries, entry.id));
     _say(ShellLocalizations.of(context).homeCustomizeRemoved(name));
-    _focusAfterFrame(() {
-      if (next != null) return _node(next.id, _landingButton(next));
-      return _groupOf(entry) == _RowGroup.unavailable || widget.addShelf == null
+    if (next != null) {
+      _focusButtonAfterFrame((next.id, _landingButton(next)));
+      return;
+    }
+    _focusAfterFrame(
+      () => _groupOf(entry) == _RowGroup.unavailable || widget.addShelf == null
           ? _useDefaultNode
-          : _addShelfNode;
-    });
+          : _addShelfNode,
+    );
   }
 
   /// The button of [entry]'s row that takes focus as the row beside it is
@@ -487,7 +595,7 @@ class _HomeCustomizeScreenState extends State<HomeCustomizeScreen> {
       _afterRowsChange(button);
       return;
     }
-    _focusAfterFrame(() => _node(opened.id, HomeCustomizeButton.settings));
+    _focusButtonAfterFrame(button);
     if (chosen == null) return;
     final entry = _entries.firstWhere((entry) => entry.id == opened.id);
     final updated = entry.copyWith(settings: chosen.writeOver(entry.settings));
@@ -496,8 +604,11 @@ class _HomeCustomizeScreenState extends State<HomeCustomizeScreen> {
       _say(l10n.homeCustomizeNotSaved);
       return;
     }
-    if (chosen != HomeShelfSettings.parse(entry.settings)) {
-      _change(setHomeEntrySettings(_entries, entry.id, updated.settings!));
+    if (chosen != HomeShelfSettings.parse(entry.settings) &&
+        !_change(
+          setHomeEntrySettings(_entries, entry.id, updated.settings!),
+        )) {
+      return;
     }
     // Read from the rows as they now are, so a new title is said.
     final name = _name(context, updated);
@@ -508,14 +619,23 @@ class _HomeCustomizeScreenState extends State<HomeCustomizeScreen> {
     );
   }
 
-  /// Whether the user has as many shelves of their own as they can add.
-  bool get _atShelfLimit =>
-      homeAddedShelfCount(_entries) >= HomeSectionIds.maxAddedShelves;
+  /// Why there is no adding another shelf now, or null when there is: the
+  /// user has as many as they can add, or the layout has no room.
+  String? _noMoreShelves(BuildContext context) {
+    final l10n = ShellLocalizations.of(context);
+    if (homeAddedShelfCount(_entries) >= HomeSectionIds.maxAddedShelves) {
+      return l10n.homeCustomizeShelfLimit(HomeSectionIds.maxAddedShelves);
+    }
+    return homeHasRoom(_entries, basis: _basis, known: widget.known)
+        ? null
+        : l10n.homeCustomizeFull(HomeLayout.maxEntries);
+  }
 
   Future<void> _addShelf() async {
     final open = widget.addShelf;
     if (open == null) return;
-    if (!_atShelfLimit) {
+    var refusal = _noMoreShelves(context);
+    if (refusal == null) {
       final asked = await _ask(() => open(context));
       if (asked == null || !mounted) return;
       final chosen = asked.answer;
@@ -534,22 +654,19 @@ class _HomeCustomizeScreenState extends State<HomeCustomizeScreen> {
         return;
       }
       // Asked again: another writer may have added one meanwhile.
-      if (!_atShelfLimit) {
+      refusal = _noMoreShelves(context);
+      if (refusal == null) {
         _change(addHomeShelf(_entries, shelf));
         _say(
           ShellLocalizations.of(
             context,
           ).homeCustomizeShelfAdded(_name(context, shelf)),
         );
-        _focusAfterFrame(() => _node(shelf.id, _landingButton(shelf)));
+        _focusButtonAfterFrame((shelf.id, _landingButton(shelf)));
         return;
       }
     }
-    _say(
-      ShellLocalizations.of(
-        context,
-      ).homeCustomizeShelfLimit(HomeSectionIds.maxAddedShelves),
-    );
+    _say(refusal);
     _focusAfterFrame(_addShelfOrDefault);
   }
 
@@ -557,15 +674,19 @@ class _HomeCustomizeScreenState extends State<HomeCustomizeScreen> {
       widget.addShelf == null ? _useDefaultNode : _addShelfNode;
 
   Future<void> _useDefault() async {
-    final added = homeAddedShelfCount(_entries);
-    if (added > 0) {
-      // It deletes them, and there is no undo.
-      final asked = await _ask(() => _confirmDefault(context, added));
+    // How many shelves the user has agreed to lose. There is no undo, so they
+    // are asked again when there are more by the time they answer, as when
+    // another device's layout has come meanwhile.
+    var agreed = 0;
+    for (var lost = _shelvesLost; lost > agreed; lost = _shelvesLost) {
+      final count = lost;
+      final asked = await _ask(() => _confirmDefault(context, count));
       if (asked == null || !mounted) return;
       if (asked.answer != true) {
         _focusAfterFrame(() => _useDefaultNode);
         return;
       }
+      agreed = count;
     }
     final l10n = ShellLocalizations.of(context);
     _focusAfterFrame(() => _useDefaultNode);
@@ -573,23 +694,44 @@ class _HomeCustomizeScreenState extends State<HomeCustomizeScreen> {
       _say(l10n.homeCustomizeAlreadyDefault);
       return;
     }
-    setState(() => _show(null));
-    _pruneAfterFrame();
-    _enqueue(null, (repository) => repository.clear());
+    _put(null);
     _say(l10n.homeCustomizeUsingDefault);
   }
 
-  /// Shows [entries] at once, and queues their write.
-  void _change(List<HomeLayoutEntry> entries) {
-    setState(() {
-      _entries = entries;
-      // An empty layout is stored as none.
-      _basis = entries.isEmpty ? null : HomeLayout(entries);
-      _customized = _basis != null;
-    });
-    _pruneAfterFrame();
-    _save(entries);
+  int get _shelvesLost =>
+      homeShelvesLost(_entries, serverDefault: _stored?.serverDefault);
+
+  /// Shows [entries] and queues their save. False, having only said why, when
+  /// the layout has no room for the change: with the sections left out of what
+  /// is saved, the page would be as it was.
+  bool _change(List<HomeLayoutEntry> entries) {
+    final saved = homeEntriesToSave(
+      entries,
+      basis: _basis,
+      known: widget.known,
+    );
+    // An empty layout is stored as none.
+    final own = saved.isEmpty ? null : HomeLayout(saved);
+    if (entries.length > HomeLayout.maxEntries &&
+        listEquals(_asListed(_rowsOf(own)), _asListed(_entries))) {
+      _say(
+        ShellLocalizations.of(context).homeCustomizeFull(HomeLayout.maxEntries),
+      );
+      return false;
+    }
+    // The rows come from what is saved, not from [entries]: a section left out
+    // would count as listed there, and the next change would save 101.
+    _put(own);
+    return true;
   }
+
+  /// [entries] in the order the page lists them, a group after another. Where
+  /// one of a group stands among those of another doesn't show.
+  List<HomeLayoutEntry> _asListed(List<HomeLayoutEntry> entries) => [
+    for (final group in _RowGroup.values)
+      for (final entry in entries)
+        if (_groupOf(entry) == group) entry,
+  ];
 
   // ── Status and focus ────────────────────────────────────────────────────
 
@@ -610,10 +752,14 @@ class _HomeCustomizeScreenState extends State<HomeCustomizeScreen> {
     () => FocusNode(debugLabel: 'HomeCustomizeScreen $id ${button.name}'),
   );
 
-  /// Moves focus to [target] once the frame has built its row, or to "Use the
-  /// default" when its row has gone again, as one whose write failed at once.
+  /// Moves focus to [target] once the frame is built, or to "Use the default"
+  /// when that is gone by then.
   void _focusAfterFrame(FocusNode Function() target) {
+    _focusNext = target;
     SchedulerBinding.instance.addPostFrameCallback((_) {
+      // A later action's goes instead.
+      if (!identical(_focusNext, target)) return;
+      _focusNext = null;
       if (!mounted || _readFailed) return;
       final wanted = target();
       final node = (wanted.parent == null ? _useDefaultNode : wanted)
@@ -623,6 +769,25 @@ class _HomeCustomizeScreenState extends State<HomeCustomizeScreen> {
         Scrollable.ensureVisible(context);
       }
     }, debugLabel: 'HomeCustomizeScreen.focus');
+  }
+
+  /// As [_focusAfterFrame], to a row's [button] or its stand-in.
+  void _focusButtonAfterFrame(_ButtonId button) =>
+      _focusAfterFrame(() => _standIn(button));
+
+  /// [button]'s node, or when the rows don't have it any more, as when a save
+  /// failed at once, another of the same row's, or else "Use the default".
+  FocusNode _standIn(_ButtonId button) {
+    final offered = _offered();
+    final (id, _) = button;
+    final here = [
+      button,
+      (id, HomeCustomizeButton.hide),
+      (id, HomeCustomizeButton.add),
+      (id, HomeCustomizeButton.settings),
+      (id, HomeCustomizeButton.remove),
+    ].where(offered.contains).firstOrNull;
+    return here == null ? _useDefaultNode : _node(here.$1, here.$2);
   }
 
   /// The row button that has focus, if any.
@@ -653,25 +818,14 @@ class _HomeCustomizeScreenState extends State<HomeCustomizeScreen> {
   };
 
   /// After the rows changed by something other than the user's own action,
-  /// keeps focus off nothing: a button of [focused]'s that left hands focus
-  /// to another of the same row, or to "Use the default".
+  /// keeps focus off nothing: it goes from [focused] to its [_standIn], unless
+  /// an action of the user's has still to move it.
   void _afterRowsChange(_ButtonId? focused) {
-    if (focused != null) {
+    if (focused != null && _focusNext == null) {
       SchedulerBinding.instance.addPostFrameCallback((_) {
         if (!mounted || _readFailed) return;
-        final offered = _offered();
-        if (offered.contains(focused)) return;
-        final (id, _) = focused;
-        final instead = [
-          HomeCustomizeButton.hide,
-          HomeCustomizeButton.add,
-          HomeCustomizeButton.settings,
-          HomeCustomizeButton.remove,
-          HomeCustomizeButton.moveDown,
-          HomeCustomizeButton.moveUp,
-        ].map((button) => (id, button)).where(offered.contains).firstOrNull;
-        (instead == null ? _useDefaultNode : _node(instead.$1, instead.$2))
-            .requestFocus();
+        if (_offered().contains(focused)) return;
+        _standIn(focused).requestFocus();
       }, debugLabel: 'HomeCustomizeScreen.refocus');
     }
     _pruneAfterFrame();
@@ -703,6 +857,11 @@ class _HomeCustomizeScreenState extends State<HomeCustomizeScreen> {
   /// another row has that name already.
   String _name(BuildContext context, HomeLayoutEntry entry) {
     _numberRows(context);
+    return _rowName(context, entry);
+  }
+
+  /// As [_name], with the rows numbered already.
+  String _rowName(BuildContext context, HomeLayoutEntry entry) {
     final row = _numbers[entry.id];
     return row == null
         ? _sectionName(context, entry)
@@ -777,6 +936,9 @@ class _HomeCustomizeScreenState extends State<HomeCustomizeScreen> {
       );
     }
 
+    // Once for all the rows, of which there can be a hundred.
+    _numberRows(context);
+
     final shown = <HomeLayoutEntry>[];
     final hidden = <HomeLayoutEntry>[];
     final unavailable = <HomeLayoutEntry>[];
@@ -792,7 +954,7 @@ class _HomeCustomizeScreenState extends State<HomeCustomizeScreen> {
       HomeLayoutEntry entry,
       List<_RowButton> Function(HomeLayoutEntry entry, String name) buttons,
     ) {
-      final name = _name(context, entry);
+      final name = _rowName(context, entry);
       return _Row(name: name, buttons: buttons(entry, name));
     }
 
@@ -921,7 +1083,7 @@ class _HomeCustomizeScreenState extends State<HomeCustomizeScreen> {
   }
 }
 
-/// Which of the screen's groups a row is in.
+/// Which of the screen's groups a row is in, as they come down the page.
 enum _RowGroup { shown, hidden, unavailable }
 
 /// Asks whether to go back to the default, which deletes the [added] shelves

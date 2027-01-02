@@ -570,6 +570,151 @@ void main() {
     });
   });
 
+  group('what is saved of the rows (#1371)', () {
+    /// [count] entries this app can't draw.
+    List<HomeLayoutEntry> foreign(int count) => [
+      for (var i = 0; i < count; i++) HomeLayoutEntry('plugin.p.s$i'),
+    ];
+
+    const shelf = HomeLayoutEntry('${HomeSectionIds.addedShelfPrefix}0');
+
+    /// The rows of a user whose saved layout is [basis].
+    List<HomeLayoutEntry> rowsOf(List<HomeLayoutEntry> basis) =>
+        homeEditorEntries(
+          saved: HomeLayout(basis),
+          known: _known,
+          access: _all,
+        );
+
+    List<HomeLayoutEntry> toSave(
+      List<HomeLayoutEntry> rows, {
+      required List<HomeLayoutEntry> basis,
+    }) => homeEntriesToSave(rows, basis: HomeLayout(basis), known: _known);
+
+    bool hasRoom(List<HomeLayoutEntry> basis) => homeHasRoom(
+      rowsOf(basis),
+      basis: HomeLayout(basis),
+      known: _known,
+    );
+
+    test('up to 100, every row, those the layout never listed included', () {
+      final basis = foreign(96);
+      final rows = rowsOf(basis);
+      expect(rows, hasLength(100));
+
+      expect(toSave(rows, basis: basis), rows);
+      expect(
+        homeEntriesToSave(
+          rowsOf(const []),
+          basis: null,
+          known: _known,
+        ),
+        rowsOf(const []),
+      );
+    });
+
+    test('past 100, built-in sections the layout never listed are left out, '
+        'the last first, until 100 are left', () {
+      final basis = foreign(98);
+
+      expect(toSave(rowsOf(basis), basis: basis), [
+        ...basis,
+        const HomeLayoutEntry(_events),
+        const HomeLayoutEntry(_stats),
+      ]);
+    });
+
+    test('a built-in section the layout lists is never left out, though it is '
+        'last', () {
+      final basis = [
+        ...foreign(97),
+        const HomeLayoutEntry(_toPlay),
+        const HomeLayoutEntry(_newest, hidden: true),
+        const HomeLayoutEntry(_stats),
+      ];
+      expect(_ids(rowsOf(basis)).last, _events);
+
+      expect(toSave(rowsOf(basis), basis: basis), basis);
+    });
+
+    test('moving one of those left out up puts it in the place of the one it '
+        'passed', () {
+      final basis = foreign(99);
+      final moved = moveHomeEntry(
+        rowsOf(basis),
+        _stats,
+        HomeEntryMove.up,
+        access: _all,
+      );
+
+      expect(toSave(moved, basis: basis), [
+        ...basis,
+        const HomeLayoutEntry(_stats),
+      ]);
+    });
+
+    test('nothing else is left out, so what has no room comes back too '
+        'long', () {
+      final basis = [
+        ...foreign(96),
+        for (final id in _known) HomeLayoutEntry(id),
+      ];
+      final rows = [...rowsOf(basis), shelf];
+
+      expect(toSave(rows, basis: basis), rows);
+    });
+
+    test('there is room for another until 100 have to stay', () {
+      expect(hasRoom(foreign(99)), isTrue);
+      expect(hasRoom(foreign(100)), isFalse);
+      expect(
+        hasRoom([...foreign(99), const HomeLayoutEntry(_stats)]),
+        isFalse,
+      );
+      expect(
+        homeHasRoom(rowsOf(const []), basis: null, known: _known),
+        isTrue,
+      );
+    });
+  });
+
+  group('homeShelvesLost (#1371)', () {
+    String id(int i) => '${HomeSectionIds.addedShelfPrefix}$i';
+    final entries = [
+      HomeLayoutEntry(id(0), settings: '{"count":5}'),
+      HomeLayoutEntry(id(1), hidden: true),
+      const HomeLayoutEntry(_stats),
+      const HomeLayoutEntry(_plugin),
+      HomeLayoutEntry(id(2)),
+    ];
+
+    test('counts every shelf with no default, hidden ones included', () {
+      expect(homeShelvesLost(entries, serverDefault: null), 3);
+    });
+
+    test('leaves out the ones the default holds, whatever became of them '
+        'since', () {
+      expect(
+        homeShelvesLost(
+          entries,
+          serverDefault: _layout([
+            HomeLayoutEntry(id(1)),
+            HomeLayoutEntry(id(0), hidden: true),
+            HomeLayoutEntry(id(7)),
+          ]),
+        ),
+        1,
+      );
+    });
+
+    test('is none when the default holds them all', () {
+      expect(
+        homeShelvesLost(entries, serverDefault: _layout(entries)),
+        0,
+      );
+    });
+  });
+
   group('moveHomeEntry (#1369)', () {
     const entries = [
       HomeLayoutEntry(_events),

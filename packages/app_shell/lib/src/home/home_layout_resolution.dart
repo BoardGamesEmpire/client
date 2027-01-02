@@ -161,8 +161,72 @@ List<HomeLayoutEntry> removeHomeEntry(
 int homeAddedShelfCount(List<HomeLayoutEntry> entries) =>
     entries.where((entry) => HomeSectionIds.isAddedShelf(entry.id)).length;
 
+/// How many of the shelves [entries] hold that the user added would be gone
+/// with the server's default in their place (#1371): those [serverDefault]
+/// doesn't hold, hidden ones included.
+int homeShelvesLost(
+  List<HomeLayoutEntry> entries, {
+  required HomeLayout? serverDefault,
+}) {
+  final kept = {
+    for (final entry in serverDefault?.entries ?? const <HomeLayoutEntry>[])
+      entry.id,
+  };
+  return homeAddedShelfCount([
+    for (final entry in entries)
+      if (!kept.contains(entry.id)) entry,
+  ]);
+}
+
 /// [entries] with [shelf] at the end.
 List<HomeLayoutEntry> addHomeShelf(
   List<HomeLayoutEntry> entries,
   HomeLayoutEntry shelf,
 ) => [...entries, shelf];
+
+/// What to save of [entries], the rows as the user left them (#1371): all of
+/// them, or [HomeLayout.maxEntries] when there are more, which is as many as
+/// the server keeps.
+///
+/// Built-in sections that [basis], the layout the rows came from, doesn't
+/// list are left out to get there, the last first. They are new to the app
+/// since it was saved, and [homeEditorEntries] puts them at the end again, so
+/// they are drawn all the same.
+///
+/// Nothing else is ever left out, since it would be lost. So more than that
+/// many come back when the rest alone are too many: see [homeHasRoom].
+List<HomeLayoutEntry> homeEntriesToSave(
+  List<HomeLayoutEntry> entries, {
+  required HomeLayout? basis,
+  required List<String> known,
+}) {
+  var over = entries.length - HomeLayout.maxEntries;
+  if (over <= 0) return entries;
+  final spare = _unlisted(known, basis);
+  final kept = <HomeLayoutEntry>[];
+  for (final entry in entries.reversed) {
+    if (over > 0 && spare.contains(entry.id)) {
+      over--;
+    } else {
+      kept.add(entry);
+    }
+  }
+  return kept.reversed.toList();
+}
+
+/// Whether what [homeEntriesToSave] saves of [entries] has room for one more.
+bool homeHasRoom(
+  List<HomeLayoutEntry> entries, {
+  required HomeLayout? basis,
+  required List<String> known,
+}) {
+  final spare = _unlisted(known, basis);
+  return entries.where((entry) => !spare.contains(entry.id)).length <
+      HomeLayout.maxEntries;
+}
+
+/// The ids of [known] that [basis] doesn't list.
+Set<String> _unlisted(List<String> known, HomeLayout? basis) =>
+    known.toSet().difference({
+      for (final entry in basis?.entries ?? const <HomeLayoutEntry>[]) entry.id,
+    });

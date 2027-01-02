@@ -114,9 +114,9 @@ abstract interface class SyncOperationSender {
 /// invite, a member's approval, an RSVP, an admin setting.
 ///
 /// The household create, the event create, the collection add, edit and
-/// removal, the add and removal of a copy (#1134), and a member's collection
-/// sharing change, excluded games, reasons and put-backs (#493) send this
-/// way.
+/// removal, the add and removal of a copy (#1134), a member's collection
+/// sharing change, excluded games, reasons and put-backs (#493), and a change
+/// to the user's home page (#1371) send this way.
 extension SendQueuedOpNow on SyncOperationSender {
   /// Sends the op a write just queued under [entryId], as
   /// [SyncOperationSender.deliver] does.

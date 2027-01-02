@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'dart:convert';
 
 import 'package:drift/drift.dart' show Variable;
@@ -12,6 +11,8 @@ import 'package:models/domain.dart';
 
 import '../support/fixed_clock.dart';
 
+/// How the user's own layout is kept on the device (#1369): what reads back,
+/// whatever is there.
 void main() {
   late ServerDatabase db;
   late HomeLayoutRepositoryImpl layouts;
@@ -52,7 +53,16 @@ void main() {
         variables: [Variable.withString(userId), Variable.withString(entries)],
       );
 
-  Future<HomeLayout?> first() => layouts.watchOwn().first;
+  /// The user's own layouts, as [repository] says them.
+  Stream<HomeLayout?> ownOf(HomeLayoutRepositoryImpl repository) =>
+      repository.watch().map((known) => known.own);
+
+  Future<HomeLayout?> first() => ownOf(layouts).first;
+
+  /// Makes [layout] the user's, null for the default. Nothing here comes from
+  /// elsewhere, so nothing has taken the place of what it is made to.
+  Future<void> save(HomeLayout? layout, {HomeLayoutRepositoryImpl? by}) async =>
+      expect(await (by ?? layouts).save(layout, adoption: 0), isNotNull);
 
   Future<String> storedEntries({String userId = 'a'}) async {
     final row = await (db.select(
@@ -61,15 +71,15 @@ void main() {
     return row.entries;
   }
 
-  test('watch emits null with no layout, then each write', () async {
+  test('watch says none with no layout, then each one saved', () async {
     final seen = <HomeLayout?>[];
-    final sub = layouts.watchOwn().listen(seen.add);
+    final sub = ownOf(layouts).listen(seen.add);
     addTearDown(sub.cancel);
     await pumpEventQueue();
 
-    await layouts.write(HomeLayout(const [stats, newest]));
+    await save(HomeLayout(const [stats, newest]));
     await pumpEventQueue();
-    await layouts.write(HomeLayout(const [newest]));
+    await save(HomeLayout(const [newest]));
     await pumpEventQueue();
 
     expect(seen, [
@@ -79,15 +89,15 @@ void main() {
     ]);
   });
 
-  test('write replaces the whole layout', () async {
-    await layouts.write(HomeLayout(const [stats, newest]));
-    await layouts.write(HomeLayout(const [newest]));
+  test('a save replaces the whole layout', () async {
+    await save(HomeLayout(const [stats, newest]));
+    await save(HomeLayout(const [newest]));
 
     expect(await first(), HomeLayout(const [newest]));
   });
 
   test('a layout keeps its order and each entry its hidden flag', () async {
-    await layouts.write(HomeLayout(const [newest, stats]));
+    await save(HomeLayout(const [newest, stats]));
 
     final read = await first();
 
@@ -95,16 +105,16 @@ void main() {
     expect(read.entries.first.hidden, isTrue);
   });
 
-  test('clear goes back to null', () async {
-    await layouts.write(HomeLayout(const [stats]));
+  test('saving none goes back to none', () async {
+    await save(HomeLayout(const [stats]));
 
-    await layouts.clear();
+    await save(null);
 
     expect(await first(), isNull);
   });
 
-  test('clear with nothing saved is fine', () async {
-    await layouts.clear();
+  test('saving none with nothing saved is fine', () async {
+    await save(null);
 
     expect(await first(), isNull);
   });
@@ -113,36 +123,36 @@ void main() {
     final other = layoutsOf('b');
     addTearDown(other.onDispose);
 
-    await layouts.write(HomeLayout(const [stats]));
+    await save(HomeLayout(const [stats]));
 
-    expect(await other.watchOwn().first, isNull);
-    await other.write(HomeLayout(const [newest]));
+    expect(await ownOf(other).first, isNull);
+    await save(HomeLayout(const [newest]), by: other);
     expect(await first(), HomeLayout(const [stats]));
-    expect(await other.watchOwn().first, HomeLayout(const [newest]));
+    expect(await ownOf(other).first, HomeLayout(const [newest]));
 
-    await other.clear();
+    await save(null, by: other);
 
     expect(await first(), HomeLayout(const [stats]));
-    expect(await other.watchOwn().first, isNull);
+    expect(await ownOf(other).first, isNull);
   });
 
-  test("another user's write emits nothing to this user's watch", () async {
+  test("another user's save says nothing to this user's watch", () async {
     final other = layoutsOf('b');
     addTearDown(other.onDispose);
     final seen = <HomeLayout?>[];
-    final sub = layouts.watchOwn().listen(seen.add);
+    final sub = ownOf(layouts).listen(seen.add);
     addTearDown(sub.cancel);
     await pumpEventQueue();
 
-    await other.write(HomeLayout(const [stats]));
+    await save(HomeLayout(const [stats]), by: other);
     await pumpEventQueue();
 
     expect(seen, [null]);
   });
 
-  test('settings come back exactly as written', () async {
+  test('settings come back exactly as saved', () async {
     const settings = '{"limit":5,"tags":["a","b"],"nested":{"on":true}}';
-    await layouts.write(
+    await save(
       HomeLayout(const [HomeLayoutEntry('core.stats', settings: settings)]),
     );
 
@@ -150,7 +160,7 @@ void main() {
 
     expect(read!.entries.single.settings, settings);
     for (final value in ['"text"', '7', '[1,2]', 'true']) {
-      await layouts.write(
+      await save(
         HomeLayout([HomeLayoutEntry('core.stats', settings: value)]),
       );
       expect((await first())!.entries.single.settings, value);
@@ -160,7 +170,7 @@ void main() {
   test(
     'an object settings value round-trips, nested in the stored text',
     () async {
-      await layouts.write(
+      await save(
         HomeLayout(const [
           HomeLayoutEntry('core.stats', settings: '{"limit":5}'),
         ]),
@@ -180,11 +190,11 @@ void main() {
 
   test("settings that aren't JSON text are refused, naming the entry, and "
       'what was saved stays', () async {
-    await layouts.write(HomeLayout(const [stats]));
+    await save(HomeLayout(const [stats]));
     final before = await storedEntries();
 
     await expectLater(
-      layouts.write(
+      save(
         HomeLayout(const [
           newest,
           HomeLayoutEntry('plugin.x.news', settings: 'not json'),
@@ -205,7 +215,7 @@ void main() {
 
   test('settings that would read back different are refused, and what was '
       'saved stays', () async {
-    await layouts.write(HomeLayout(const [stats]));
+    await save(HomeLayout(const [stats]));
     final before = await storedEntries();
 
     // JSON null reads back as none; the others read back in jsonEncode's
@@ -214,7 +224,7 @@ void main() {
     // that reads back unequal to the one written.
     for (final settings in ['null', '{ "a": 1 }', ' 7', '1e2', '[1e401]']) {
       await expectLater(
-        layouts.write(
+        save(
           HomeLayout([HomeLayoutEntry('plugin.x.news', settings: settings)]),
         ),
         throwsA(
@@ -234,7 +244,7 @@ void main() {
 
   test("ids that wouldn't read back are refused, naming the entry, and what "
       'was saved stays', () async {
-    await layouts.write(HomeLayout(const [stats]));
+    await save(HomeLayout(const [stats]));
     final before = await storedEntries();
 
     // Reading drops a blank id and every entry after the first of an id, so
@@ -253,7 +263,7 @@ void main() {
     ];
     for (final (layout, named) in refused) {
       await expectLater(
-        layouts.write(layout),
+        save(layout),
         throwsA(
           isA<ArgumentError>().having(
             (error) => error.message.toString(),
@@ -270,7 +280,7 @@ void main() {
   });
 
   test('an entry without settings stores no settings key', () async {
-    await layouts.write(HomeLayout(const [stats]));
+    await save(HomeLayout(const [stats]));
 
     final stored = jsonDecode(await storedEntries()) as List<Object?>;
 
@@ -411,31 +421,31 @@ void main() {
     ]);
   });
 
-  test('writing an empty layout clears it', () async {
-    await layouts.write(HomeLayout(const [stats]));
+  test('saving an empty layout is saving none', () async {
+    await save(HomeLayout(const [stats]));
 
-    await layouts.write(HomeLayout(const []));
+    await save(HomeLayout(const []));
 
     expect(await first(), isNull);
     final rows = await db.select(db.homeLayoutsTable).get();
     expect(rows, isEmpty);
   });
 
-  test('writing an empty layout with none saved keeps no row', () async {
-    await layouts.write(HomeLayout(const []));
+  test('saving an empty layout with none saved keeps no row', () async {
+    await save(HomeLayout(const []));
 
     expect(await db.select(db.homeLayoutsTable).get(), isEmpty);
   });
 
-  test('a write of the same layout emits nothing new', () async {
+  test('saving the same layout again says nothing new', () async {
     final seen = <HomeLayout?>[];
-    final sub = layouts.watchOwn().listen(seen.add);
+    final sub = ownOf(layouts).listen(seen.add);
     addTearDown(sub.cancel);
     await pumpEventQueue();
 
-    await layouts.write(HomeLayout(const [stats]));
+    await save(HomeLayout(const [stats]));
     await pumpEventQueue();
-    await layouts.write(HomeLayout(const [stats]));
+    await save(HomeLayout(const [stats]));
     await pumpEventQueue();
 
     expect(seen, [
@@ -444,44 +454,19 @@ void main() {
     ]);
   });
 
-  test('a read of a garbled row, then a good write, emits the write', () async {
+  test('a garbled row, then a save over it: the save is said', () async {
     await insertRaw('{oops');
     final seen = <HomeLayout?>[];
-    final sub = layouts.watchOwn().listen(seen.add);
+    final sub = ownOf(layouts).listen(seen.add);
     addTearDown(sub.cancel);
     await pumpEventQueue();
 
-    await layouts.write(HomeLayout(const [stats]));
+    await save(HomeLayout(const [stats]));
     await pumpEventQueue();
 
     expect(seen, [
       null,
       HomeLayout(const [stats]),
     ]);
-  });
-
-  test(
-    'after dispose, write and clear throw StateError and watch closes',
-    () async {
-      await layouts.onDispose();
-
-      await expectLater(
-        layouts.write(HomeLayout(const [stats])),
-        throwsStateError,
-      );
-      await expectLater(layouts.clear(), throwsStateError);
-      expect(await layouts.watchOwn().toList(), isEmpty);
-    },
-  );
-
-  test('dispose closes a stream already being watched', () async {
-    final done = Completer<void>();
-    final sub = layouts.watchOwn().listen((_) {}, onDone: done.complete);
-    addTearDown(sub.cancel);
-    await pumpEventQueue();
-
-    await layouts.onDispose();
-
-    await done.future.timeout(const Duration(seconds: 5));
   });
 }

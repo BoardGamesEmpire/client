@@ -67,8 +67,16 @@ void main() {
   Future<QueuedHomeLayout> save(HomeLayout? layout) async =>
       (await layouts.save(layout, adoption: (await known()).adoption))!;
 
-  /// A layout saved on this device before home layouts were synced.
-  Future<void> saveBeforeSync(HomeLayout layout) => layouts.write(layout);
+  /// A layout saved on this device before home layouts were synced: its row
+  /// alone, with nothing queued.
+  Future<void> saveBeforeSync(HomeLayout layout) => db
+      .into(db.homeLayoutsTable)
+      .insert(
+        HomeLayoutsTableCompanion.insert(
+          userId: 'a',
+          entries: jsonEncode(encodeHomeLayout(layout)),
+        ),
+      );
 
   Future<QueuedHomeLayout?> read({
     VersionedHomeLayout? own,
@@ -174,6 +182,7 @@ void main() {
       await layouts.onDispose();
 
       await done;
+      expect(await layouts.watch().toList(), isEmpty);
       for (final call in <Future<void> Function()>[
         () => layouts.save(b, adoption: 0),
         layouts.readMark,

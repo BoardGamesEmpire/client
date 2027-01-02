@@ -13,11 +13,14 @@ import 'package:app_shell/src/deep_links/deep_link_handler.dart';
 import 'package:app_shell/src/deep_links/deep_link_normalizer.dart';
 import 'package:app_shell/src/deep_links/pending_deep_link_holder.dart';
 import 'package:app_shell/src/home/added_shelf_builder.dart';
+import 'package:app_shell/src/home/home_layout_editing.dart';
 import 'package:app_shell/src/home/home_layout_view.dart';
 import 'package:app_shell/src/home/home_section_access.dart';
 import 'package:app_shell/src/home/home_section_ids.dart';
 import 'package:app_shell/src/home/sync/home_layout_hydration_status.dart';
 import 'package:app_shell/src/home/sync/home_layout_refresher.dart';
+import 'package:app_shell/src/home/sync/home_layout_saver.dart';
+import 'package:app_shell/src/home/user_home_layout_editing.dart';
 import 'package:app_shell/src/i18n/active_locale.dart';
 import 'package:app_shell/src/navigation/nav_destination.dart';
 import 'package:app_shell/src/navigation/navigation_shell.dart';
@@ -1668,13 +1671,11 @@ class _BgeAppState extends State<BgeApp> {
 
     final bell = _notificationsBell(container);
     final layouts = _homeLayouts(container);
-    final firstRead = container.isRegistered<HomeLayoutHydrationStatus>()
-        ? container.get<HomeLayoutHydrationStatus>()
-        : null;
+    final firstRead = _homeLayoutRead(container);
 
     HomeLayoutView home({bool canConnect = false}) => HomeLayoutView(
       repository: layouts,
-      hydration: firstRead?.watch,
+      hydration: firstRead,
       known: HomeSectionIds.defaultOrder,
       access: sections,
       labelOf: _homeSectionLabel,
@@ -5656,7 +5657,7 @@ class _BgeAppState extends State<BgeApp> {
   /// One check for the Settings entry and the route, so the entry is never
   /// offered for a route that would fall back.
   /// Home's Customize stands on the same two session checks.
-  ({ActiveServer active, HomeLayoutRepository layouts})? _homeCustomizeDeps() {
+  ({ActiveServer active, HomeLayoutEditing editing})? _homeCustomizeDeps() {
     final active = widget.bootstrapCubit.activeServerScope?.active;
     if (active == null) return null;
     final container = active.container;
@@ -5664,7 +5665,18 @@ class _BgeAppState extends State<BgeApp> {
     if (layouts == null || _homeSectionAccess(container).isEmpty) {
       return null;
     }
-    return (active: active, layouts: layouts);
+    return (
+      active: active,
+      editing: UserHomeLayoutEditing(
+        repository: layouts,
+        saver: container.isRegistered<HomeLayoutSaver>()
+            ? container.get<HomeLayoutSaver>()
+            : null,
+        refresher: container.isRegistered<HomeLayoutRefresher>()
+            ? container.get<HomeLayoutRefresher>()
+            : null,
+      ),
+    );
   }
 
   /// The Customize home page screen (#1369), offering the sections Home can
@@ -5679,7 +5691,8 @@ class _BgeAppState extends State<BgeApp> {
     final sources = access.shelfSources;
     return HomeCustomizeScreen(
       key: ValueKey((deps.active, _sessionLease(container))),
-      repository: deps.layouts,
+      editing: deps.editing,
+      hydration: _homeLayoutRead(container),
       known: HomeSectionIds.defaultOrder,
       access: access,
       labelOf: _homeSectionLabel,
@@ -5699,6 +5712,14 @@ class _BgeAppState extends State<BgeApp> {
             ),
     );
   }
+
+  /// How the session's read of the home layout is going, or null where nothing
+  /// reads it.
+  static Stream<Hydration> Function()? _homeLayoutRead(
+    DependencyContainer container,
+  ) => container.isRegistered<HomeLayoutHydrationStatus>()
+      ? container.get<HomeLayoutHydrationStatus>().watch
+      : null;
 
   /// What the sign-in methods screen (#582) needs, or null when it cannot be
   /// offered: no active server, or its container lacks the [AuthRepository].

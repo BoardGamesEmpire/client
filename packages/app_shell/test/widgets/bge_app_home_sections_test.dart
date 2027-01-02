@@ -274,7 +274,7 @@ class _Events implements EventRepository {
 /// What a device knows of a user's Home layout (#1369, #1371). Each watcher
 /// hears what is stored, unless it hasn't answered yet, then each change.
 /// [answer] says the user's own for the first time or anew, and [say] all
-/// there is to know. `write` and `clear` store at once.
+/// there is to know. `save` stores at once.
 class _HomeLayouts extends Fake implements HomeLayoutRepository {
   _HomeLayouts([HomeLayout? own]) : this.of(HomeLayouts(own: own));
 
@@ -287,6 +287,7 @@ class _HomeLayouts extends Fake implements HomeLayoutRepository {
   bool _answered;
   final _changes = StreamController<HomeLayouts>.broadcast();
   int watches = 0;
+  int _saves = 0;
 
   HomeLayout? get stored => _stored.own;
 
@@ -301,6 +302,8 @@ class _HomeLayouts extends Fake implements HomeLayoutRepository {
       own: own,
       serverDefault: _stored.serverDefault,
       everRead: _stored.everRead,
+      adoption: _stored.adoption,
+      dropped: _stored.dropped,
     ),
   );
 
@@ -312,14 +315,17 @@ class _HomeLayouts extends Fake implements HomeLayoutRepository {
   }
 
   @override
-  Stream<HomeLayout?> watchOwn() => watch().map((layouts) => layouts.own);
-
-  @override
-  Future<void> write(HomeLayout layout) async =>
-      answer(layout.entries.isEmpty ? null : layout);
-
-  @override
-  Future<void> clear() async => answer(null);
+  Future<QueuedHomeLayout?> save(
+    HomeLayout? layout, {
+    required int adoption,
+  }) async {
+    if (adoption != _stored.adoption) return null;
+    answer(layout);
+    return (
+      entryId: 'q${++_saves}',
+      operation: SaveHomeLayoutOperation(layout),
+    );
+  }
 
   /// Fails every watch's read, once.
   void fail(Object error) => _changes.addError(error);
@@ -333,12 +339,17 @@ class _FailingHomeLayouts extends Fake implements HomeLayoutRepository {
   @override
   Stream<HomeLayouts> watch() =>
       Stream.error(StateError('the layout could not be read'));
+}
+
+/// A sender that takes every op, and keeps it.
+class _Sender extends Fake implements SyncOperationSender {
+  final List<(String, SyncOperation)> sent = [];
 
   @override
-  Future<void> write(HomeLayout layout) async {}
-
-  @override
-  Future<void> clear() async {}
+  Future<SyncDelivery> deliver(String entryId, SyncOperation operation) async {
+    sent.add((entryId, operation));
+    return const SyncDelivered();
+  }
 }
 
 /// A games cache with nothing saved in it, standing for one user's session.
@@ -2091,6 +2102,30 @@ void main() {
       );
     });
 
+    testWidgets('nor does the Customize screen offer anything until then '
+        '(#1371)', (tester) async {
+      final layouts = _HomeLayouts();
+      final read = HomeLayoutHydrationStatus()..started();
+      addTearDown(read.close);
+      await pumpHome(
+        tester,
+        collection: _Collection(['a']),
+        events: _Events(),
+        homeLayouts: layouts,
+        arrange: (server) =>
+            server.container.registerSingleton<HomeLayoutHydrationStatus>(read),
+      );
+      unawaited(routerOf(tester).push<void>(AppRoutes.homeCustomize));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.byType(HomeCustomizeScreen), findsOneWidget);
+      expect(find.byKey(HomeCustomizeScreen.rowKey(stats)), findsNothing);
+
+      layouts.say(const HomeLayouts(everRead: true));
+      await tester.pumpAndSettle();
+      expect(find.byKey(HomeCustomizeScreen.rowKey(stats)), findsOneWidget);
+    });
+
     for (final byRouter in [false, true]) {
       testWidgets("the header's Customize opens /home/customize, and "
           '${byRouter ? 'going' : 'popping'} back returns home with the new '
@@ -2135,6 +2170,55 @@ void main() {
         expect(customizeHasFocus(tester), isTrue);
       });
     }
+
+    testWidgets('the Customize screen asks the server as it opens, and keeps '
+        'and sends each change; built again, it goes on as it was '
+        '(#1371)', (tester) async {
+      final layouts = _HomeLayouts.of(
+        const HomeLayouts(everRead: true, adoption: 3),
+      );
+      final sender = _Sender();
+      var reads = 0;
+      await pumpHome(
+        tester,
+        games: _GamesRemote([_game('a')]),
+        collection: _Collection(['a']),
+        events: _Events(),
+        homeLayouts: layouts,
+        arrange: (server) => server.container
+          ..registerSingleton<HomeLayoutRefresher>(
+            HomeLayoutRefresher(() async => reads++),
+          )
+          ..registerSingleton<HomeLayoutSaver>(HomeLayoutSaver(() => sender)),
+      );
+      expect(reads, 0);
+
+      await press(tester, find.byKey(HomeScreen.customizeButtonKey));
+      expect(reads, 1);
+      final watches = layouts.watches;
+
+      routerOf(tester).refresh();
+      await tester.pumpAndSettle();
+      expect(reads, 1);
+      expect(layouts.watches, watches);
+
+      await press(
+        tester,
+        find.byKey(
+          HomeCustomizeScreen.buttonKey(events, HomeCustomizeButton.moveDown),
+        ),
+      );
+      final saved = layouts.stored;
+      expect(saved?.entries.map((entry) => entry.id), [
+        stats,
+        events,
+        newest,
+        toPlay,
+      ]);
+      final (entryId, operation) = sender.sent.single;
+      expect(entryId, 'q1');
+      expect((operation as SaveHomeLayoutOperation).layout, saved);
+    });
 
     testWidgets('every section hidden: the emptied line, whose Customize '
         'opens the screen', (tester) async {

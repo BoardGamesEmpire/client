@@ -298,33 +298,6 @@ class HomeLayoutRepositoryImpl
     });
   }
 
-  // ── The device copy alone ───────────────────────────────────────────
-
-  @override
-  Stream<HomeLayout?> watchOwn() => untilDisposed(
-    () =>
-        (_db.select(_db.homeLayoutsTable)
-              ..where((t) => t.userId.equals(_userId)))
-            .watchSingleOrNull()
-            .map((row) => _decode(row?.entries))
-            // Drift emits on every write to the table, to another user's row
-            // or to this one with the same layout, equal or not.
-            .distinct(),
-  );
-
-  @override
-  Future<void> write(HomeLayout layout) async {
-    checkNotDisposed();
-    if (layout.entries.isEmpty) return clear();
-    await _writeOwn(_encode(layout));
-  }
-
-  @override
-  Future<void> clear() async {
-    checkNotDisposed();
-    await _writeOwn(null);
-  }
-
   // ── Helpers ─────────────────────────────────────────────────────────
 
   /// The user's home layout changes not yet settled, in queue order, stuck
