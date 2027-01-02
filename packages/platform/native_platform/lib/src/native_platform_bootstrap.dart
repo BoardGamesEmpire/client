@@ -143,10 +143,12 @@ List<ServerScopeInstaller> buildNativeServerScopeInstallers({
 /// resolves the [HouseholdRepository] the storage installer registers and
 /// starts the #267 household hydrate, [GameCollectionHydrateInstaller]
 /// does the same for the [GameCollectionRepository] and the collection
-/// hydrate (#259), and [EventHydrateInstaller] for the [EventRepository] and
-/// the event hydrate (#496). Each starts its drain unawaited — activation is
-/// the bootstrap gate, and a throw here signs the user out, so an unreachable
-/// server must not reach this list's caller.
+/// hydrate (#259), [EventHydrateInstaller] for the [EventRepository] and the
+/// event hydrate (#496), and [HomeLayoutHydrateInstaller] for the
+/// [HomeLayoutRepository] and the read of the user's home layout (#1371).
+/// Each starts its drain unawaited — activation is the bootstrap gate, and a
+/// throw here signs the user out, so an unreachable server must not reach
+/// this list's caller.
 ///
 /// [GameImageLoaderInstaller] runs right after [UserSessionScopeInstaller]
 /// (#449). It registers the session's `BgeImageLoader`, which the app's
@@ -197,6 +199,7 @@ List<UserScopeInstaller> buildNativeUserScopeInstallers({
   const HouseholdHydrateInstaller(),
   const GameCollectionHydrateInstaller(),
   const EventHydrateInstaller(),
+  const HomeLayoutHydrateInstaller(),
   const CallerAccessInstaller(
     resourceTypes: {
       ...catalogResourceTypes,

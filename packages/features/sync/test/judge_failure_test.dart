@@ -9,7 +9,7 @@ import 'package:sync_queue/sync_queue.dart';
 
 typedef _Build = Object Function(int? status);
 
-/// Every final variant of the four families, built with the status the
+/// Every final variant of the five families, built with the status the
 /// remote builds it with, and the delivery that status draws.
 final _variants = <_Variant, ({_Build build, int status, _Expect expect})>{
   _Variant.gameCollectionRemotePermanentException: (
@@ -51,6 +51,21 @@ final _variants = <_Variant, ({_Build build, int status, _Expect expect})>{
     build: (s) => CollectionSharingNotExcludedException('x', statusCode: s),
     status: 404,
     expect: _Expect.localFault,
+  ),
+  _Variant.homeLayoutPermanentException: (
+    build: (s) => HomeLayoutPermanentException('x', statusCode: s),
+    status: 400,
+    expect: _Expect.parked,
+  ),
+  _Variant.homeLayoutChangedException: (
+    build: (s) => HomeLayoutChangedException(null, statusCode: s),
+    status: 409,
+    expect: _Expect.localFault,
+  ),
+  _Variant.homeLayoutNotSupportedException: (
+    build: (s) => HomeLayoutNotSupportedException('x', statusCode: s),
+    status: 404,
+    expect: _Expect.notSupported,
   ),
   _Variant.householdRemotePermanentException: (
     build: (s) => HouseholdRemotePermanentException('x', statusCode: s),
@@ -108,9 +123,11 @@ final _transients = <_Variant, _Build>{
       GameCollectionRemoteTransientException('x', statusCode: s),
   _Variant.collectionSharingTransientException: (s) =>
       CollectionSharingTransientException('x', statusCode: s),
+  _Variant.homeLayoutTransientException: (s) =>
+      HomeLayoutTransientException('x', statusCode: s),
 };
 
-/// One value per final variant of the four families. The switches below
+/// One value per final variant of the five families. The switches below
 /// are exhaustive over each family's sealed base, so a new variant does not
 /// compile until it has a value here, and the coverage test then wants it a
 /// row.
@@ -136,6 +153,10 @@ enum _Variant {
   collectionSharingNotMemberException,
   collectionSharingEntryNotFoundException,
   collectionSharingNotExcludedException,
+  homeLayoutTransientException,
+  homeLayoutPermanentException,
+  homeLayoutChangedException,
+  homeLayoutNotSupportedException,
 }
 
 _Variant _householdVariant(HouseholdRemoteException error) => switch (error) {
@@ -185,15 +206,23 @@ _Variant _collectionSharingVariant(CollectionSharingRemoteException error) =>
         _Variant.collectionSharingNotExcludedException,
     };
 
+_Variant _homeLayoutVariant(HomeLayoutRemoteException error) => switch (error) {
+  HomeLayoutTransientException() => _Variant.homeLayoutTransientException,
+  HomeLayoutPermanentException() => _Variant.homeLayoutPermanentException,
+  HomeLayoutChangedException() => _Variant.homeLayoutChangedException,
+  HomeLayoutNotSupportedException() => _Variant.homeLayoutNotSupportedException,
+};
+
 _Variant _variantOf(Object error) => switch (error) {
   HouseholdRemoteException() => _householdVariant(error),
   EventRemoteException() => _eventVariant(error),
   GameCollectionRemoteException() => _gameCollectionVariant(error),
   CollectionSharingRemoteException() => _collectionSharingVariant(error),
+  HomeLayoutRemoteException() => _homeLayoutVariant(error),
   _ => throw ArgumentError.value(error, 'error', 'not a remote failure'),
 };
 
-enum _Expect { parked, localFault }
+enum _Expect { parked, localFault, notSupported }
 
 void _expectFailed(Object error, SyncFailure failure) {
   final delivery = SyncOperationSenderImpl.judgeFailure(error);
@@ -232,6 +261,7 @@ void main() {
       _Variant.eventRemotePermanentException,
       _Variant.gameCollectionRemotePermanentException,
       _Variant.collectionSharingPermanentException,
+      _Variant.homeLayoutPermanentException,
     ];
     for (final variant in permanents) {
       final error = _variants[variant]!.build(null);
@@ -250,6 +280,8 @@ void main() {
             _expectParked(error);
           case _Expect.localFault:
             _expectFailed(error, SyncFailure.localFault);
+          case _Expect.notSupported:
+            _expectFailed(error, SyncFailure.notSupported);
         }
       });
     }

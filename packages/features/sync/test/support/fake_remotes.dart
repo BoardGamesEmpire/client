@@ -509,6 +509,99 @@ class FakeSharingRemote implements CollectionSharingRemoteDataSource {
       throw UnimplementedError('fetchExcludedGames is not a send');
 }
 
+/// One home layout request as the sender sent it (#1371): its method, the
+/// layout it carried, and the version it named.
+typedef HomeLayoutRequest = ({
+  String method,
+  HomeLayout? layout,
+  int? baseVersion,
+});
+
+/// A home layout remote that answers as the server does for one user, and
+/// records each request before it is answered (#1371).
+///
+/// A write made from another version than the one it holds is refused with the
+/// layout it holds, unless it saves equal entries or removes none. Versions
+/// are never given out twice, and jump, so nothing can count on the next one.
+class FakeHomeLayoutRemote implements HomeLayoutRemoteDataSource {
+  /// The user's layout as the server holds it, or null for none.
+  VersionedHomeLayout? stored;
+
+  /// What a read answers as the server's default.
+  VersionedHomeLayout? serverDefault;
+
+  /// Whether a read answers that the user's own layout was withheld.
+  bool ownWithheld = false;
+
+  /// Called with each request before it is applied, once [until] is over:
+  /// what it throws is the request's failure, and the server holds what it
+  /// did. Swappable mid-test.
+  void Function(HomeLayoutRequest request)? refuse;
+
+  /// Called with each request once it is applied: what it throws is an answer
+  /// that was lost on its way. Swappable mid-test.
+  void Function(HomeLayoutRequest request)? lose;
+
+  /// While set, a write is answered only once it completes.
+  Future<void>? until;
+
+  final List<HomeLayoutRequest> requests = [];
+
+  int _version = 0;
+
+  /// What the server comes to hold when [layout] is saved by another device.
+  VersionedHomeLayout saveElsewhere(HomeLayout layout) =>
+      stored = VersionedHomeLayout(layout: layout, version: _version += 3);
+
+  Future<T> _answer<T>(HomeLayoutRequest request, T Function() apply) async {
+    requests.add(request);
+    await until;
+    refuse?.call(request);
+    final answer = apply();
+    lose?.call(request);
+    return answer;
+  }
+
+  @override
+  Future<HomeLayoutRead> fetch() => _answer(
+    (method: 'GET', layout: null, baseVersion: null),
+    () => HomeLayoutRead(
+      own: ownWithheld ? null : stored,
+      serverDefault: serverDefault,
+      ownWithheld: ownWithheld,
+    ),
+  );
+
+  @override
+  Future<VersionedHomeLayout> save(
+    HomeLayout layout, {
+    required int? baseVersion,
+  }) => _answer(
+    (method: 'PUT', layout: layout, baseVersion: baseVersion),
+    () {
+      final held = stored;
+      if (held != null && held.layout == layout) return held;
+      if (held?.version != baseVersion) throw HomeLayoutChangedException(held);
+      return saveElsewhere(layout);
+    },
+  );
+
+  @override
+  Future<void> remove({required int baseVersion}) => _answer(
+    (method: 'DELETE', layout: null, baseVersion: baseVersion),
+    () {
+      final held = stored;
+      if (held == null) return;
+      if (held.version != baseVersion) throw HomeLayoutChangedException(held);
+      stored = null;
+    },
+  );
+
+  @override
+  Object? noSuchMethod(Invocation invocation) =>
+      throw UnimplementedError('${invocation.memberName} is not a send');
+}
+
 /// A [GamePoolRefresher] that records each household it is asked about, and
 /// fails with [failure] when one is set (#493), which a real one never does.
 /// With [until] set, each read ends only once it completes.

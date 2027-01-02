@@ -1,4 +1,5 @@
 import 'package:access/access.dart' show CallerAccessInstaller;
+import 'package:app_shell/app_shell.dart' show HomeLayoutHydrateInstaller;
 import 'package:data_gateway/data_gateway.dart' show dataGatewayResourceTypes;
 import 'package:di/di.dart' show SessionRehydratorInstaller;
 import 'package:dio_network/dio_network.dart' show RealtimeInstaller;
@@ -43,11 +44,12 @@ import 'package:web_platform/src/storage/persistent_storage_request.dart';
 /// resolve what a predecessor registered. The hydrate installers run after
 /// the tier above them for the same reason: [HouseholdHydrateInstaller]
 /// resolves the `HouseholdRepository` it registers,
-/// [GameCollectionHydrateInstaller] the `GameCollectionRepository` (#259), and
-/// [EventHydrateInstaller] the `EventRepository` (#496).
+/// [GameCollectionHydrateInstaller] the `GameCollectionRepository` (#259),
+/// [EventHydrateInstaller] the `EventRepository` (#496), and
+/// [HomeLayoutHydrateInstaller] the `HomeLayoutRepository` (#1371).
 ///
 /// [SessionRemotesInstaller] is web's own (#587) and runs second, ahead of
-/// every installer that resolves a remote data source: the three hydrates,
+/// every installer that resolves a remote data source: the four hydrates,
 /// [CallerAccessInstaller] and [SyncSenderInstaller]. It registers the remote
 /// data sources again in the user scope, over a copy of the server's Dio
 /// that asks, before each request and again before its answer is handed
@@ -124,8 +126,8 @@ import 'package:web_platform/src/storage/persistent_storage_request.dart';
 /// server database and user (#447). Where the browser has no Web Locks it
 /// drains without one and logs a warning.
 ///
-/// The household, collection and event hydrates ask the same question before
-/// each pass (#432).
+/// The household, collection, event and home layout hydrates ask the same
+/// question before each pass (#432).
 ///
 /// [PersistentStorageRequestInstaller] is web's own and runs last. It
 /// resolves nothing and depends on nothing, so its place in the list is not
@@ -156,6 +158,7 @@ List<UserScopeInstaller> buildWebUserScopeInstallers({
   const HouseholdHydrateInstaller(),
   const GameCollectionHydrateInstaller(),
   const EventHydrateInstaller(),
+  const HomeLayoutHydrateInstaller(),
   const CallerAccessInstaller(
     resourceTypes: {
       ...catalogResourceTypes,

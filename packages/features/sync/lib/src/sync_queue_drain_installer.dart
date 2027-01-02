@@ -19,15 +19,15 @@ import 'package:sync_queue/src/sync_queue_drain.dart';
 ///
 /// ## When it runs
 ///
-/// - **Once at install**, unawaited, as the household, collection and event
-///   hydrates start: work a previous session left queued goes out without
-///   waiting for a trigger.
+/// - **Once at install**, unawaited, as the household, collection, event and
+///   home layout hydrates start: work a previous session left queued goes out
+///   without waiting for a trigger.
 /// - **Whenever the session's [SessionRehydrator] runs a pass** and the
 ///   drain reports itself stale: a connectivity edge, an app resume, the
 ///   household list's entry, and #311's backoff once it exists. Registered
-///   after the household, collection and event hydrates, so each pass runs
-///   it after them, though each entry's failure is isolated, so "after" is
-///   not "after a successful".
+///   after the household, collection, event and home layout hydrates, so each
+///   pass runs it after them, though each entry's failure is isolated, so
+///   "after" is not "after a successful".
 ///
 /// Either way, a send can be acknowledged while a hydrate's request is in
 /// flight, and the answer that request brings back, read before the send
@@ -35,7 +35,9 @@ import 'package:sync_queue/src/sync_queue_drain.dart';
 /// stamped later than its own copy, and merges with
 /// [GameCollectionRepository.removalMark], so an entry confirmed removed
 /// stays removed. A household hydrate purges only the memberships it read
-/// before asking for page 1, so a household created meanwhile stays.
+/// before asking for page 1, so a household created meanwhile stays. A home
+/// layout read is stored under the [HomeLayoutRepository.readMark] it took
+/// before asking, which a send that lands moves on (#1371).
 ///
 /// Nothing wakes it on an enqueue: the inline create sends its own op, and
 /// a wake would race that send for the claim.

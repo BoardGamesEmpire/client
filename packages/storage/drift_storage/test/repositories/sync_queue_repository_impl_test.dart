@@ -650,6 +650,25 @@ void main() {
         expect(await clockRepo.claim(on.id), isTrue);
       });
 
+      test('home layout changes go one at a time, and hold nothing else '
+          '(#1371)', () async {
+        final layout = HomeLayout(const [HomeLayoutEntry('core.stats')]);
+        final first = await clockRepo.enqueue(SaveHomeLayoutOperation(layout));
+        final second = await clockRepo.enqueue(
+          const SaveHomeLayoutOperation(null),
+        );
+        final add = await addFor('own');
+        expect(await clockRepo.claim(first.id), isTrue);
+
+        expect(await clockRepo.claim(second.id), isFalse);
+        expect(await statusOf(second.id), SyncStatus.pending);
+        // A collection entry of the lane's own id is in another lane.
+        expect(await clockRepo.claim(add.id), isTrue);
+
+        await clockRepo.markCompleted(first.id);
+        expect(await clockRepo.claim(second.id), isTrue);
+      });
+
       test('a household create is never held', () async {
         final add = await addFor('e1');
         final household = await clockRepo.enqueue(
@@ -1070,6 +1089,7 @@ void main() {
                   SetCollectionSharingOperation() => op.recordId,
                   ExcludeGameOperation() => op.recordId,
                   RestoreExcludedGameOperation() => op.recordId,
+                  SaveHomeLayoutOperation() => op.recordId,
                   CreateHouseholdOperation() => op.localId,
                   CreateEventOperation() => op.localId,
                 },
@@ -1241,6 +1261,7 @@ void main() {
                 SetCollectionSharingOperation() => op.recordId,
                 ExcludeGameOperation() => op.recordId,
                 RestoreExcludedGameOperation() => op.recordId,
+                SaveHomeLayoutOperation() => op.recordId,
                 CreateHouseholdOperation() => op.localId,
                 CreateEventOperation() => op.localId,
               },

@@ -210,23 +210,41 @@ void main() {
     });
   });
 
-  group('homeEverySectionHidden (#1369)', () {
+  group('homeEmptied (#1369, #1371)', () {
     final everyHidden = _layout([
       for (final id in _known) HomeLayoutEntry(id, hidden: true),
     ]);
 
-    test('true when every available id is saved hidden', () {
+    HomeEmptied? emptied(
+      HomeLayout? own, {
+      HomeLayout? serverDefault,
+      HomeSectionAccess? access,
+    }) => homeEmptied(
+      layouts: HomeLayouts(own: own, serverDefault: serverDefault),
+      known: _known,
+      access: access ?? _all,
+    );
+
+    test('by the user when every available id is saved hidden', () {
+      expect(emptied(everyHidden), HomeEmptied.byUser);
+    });
+
+    test('by the default when a user with no layout follows one that hides '
+        'every available id', () {
       expect(
-        homeEverySectionHidden(
-          saved: everyHidden,
-          known: _known,
-          access: _all,
-        ),
-        isTrue,
+        emptied(null, serverDefault: everyHidden),
+        HomeEmptied.byDefault,
       );
     });
 
-    test('true when every available id is hidden, though others are shown', () {
+    test("a user's own layout decides, whatever the default does", () {
+      final shown = _layout(const [HomeLayoutEntry(_events)]);
+      expect(emptied(everyHidden, serverDefault: shown), HomeEmptied.byUser);
+      expect(emptied(shown, serverDefault: everyHidden), isNull);
+    });
+
+    test('by the user when every available id is hidden, though others are '
+        'shown', () {
       final saved = _layout(const [
         HomeLayoutEntry(_events),
         HomeLayoutEntry(_stats, hidden: true),
@@ -234,41 +252,24 @@ void main() {
         HomeLayoutEntry(_toPlay, hidden: true),
       ]);
       expect(
-        homeEverySectionHidden(
-          saved: saved,
-          known: _known,
-          access: const HomeSectionAccess({_stats}),
-        ),
-        isTrue,
+        emptied(saved, access: const HomeSectionAccess({_stats})),
+        HomeEmptied.byUser,
       );
     });
 
-    test('false when nothing is available, even with a saved layout', () {
-      expect(
-        homeEverySectionHidden(
-          saved: everyHidden,
-          known: _known,
-          access: const HomeSectionAccess({}),
-        ),
-        isFalse,
-      );
+    test('by no one when nothing is available, even with a saved layout', () {
+      expect(emptied(everyHidden, access: const HomeSectionAccess({})), isNull);
     });
 
-    test('false with no saved layout', () {
-      expect(
-        homeEverySectionHidden(saved: null, known: _known, access: _all),
-        isFalse,
-      );
+    test('by no one with no layout at all', () {
+      expect(emptied(null), isNull);
     });
 
-    test('false while one is shown', () {
+    test('by no one while one is shown', () {
       final saved = _layout([
         for (final id in _known) HomeLayoutEntry(id, hidden: id != _newest),
       ]);
-      expect(
-        homeEverySectionHidden(saved: saved, known: _known, access: _all),
-        isFalse,
-      );
+      expect(emptied(saved), isNull);
     });
   });
 
@@ -399,11 +400,12 @@ void main() {
 
     group('every section hidden', () {
       bool hidden(List<HomeLayoutEntry> entries, HomeSectionAccess access) =>
-          homeEverySectionHidden(
-            saved: _layout(entries),
+          homeEmptied(
+            layouts: HomeLayouts(own: _layout(entries)),
             known: _known,
             access: access,
-          );
+          ) !=
+          null;
       final builtInHidden = [
         for (final id in _known) HomeLayoutEntry(id, hidden: true),
       ];
@@ -564,6 +566,151 @@ void main() {
           ),
         ),
         [_events, _newest, _toPlay],
+      );
+    });
+  });
+
+  group('what is saved of the rows (#1371)', () {
+    /// [count] entries this app can't draw.
+    List<HomeLayoutEntry> foreign(int count) => [
+      for (var i = 0; i < count; i++) HomeLayoutEntry('plugin.p.s$i'),
+    ];
+
+    const shelf = HomeLayoutEntry('${HomeSectionIds.addedShelfPrefix}0');
+
+    /// The rows of a user whose saved layout is [basis].
+    List<HomeLayoutEntry> rowsOf(List<HomeLayoutEntry> basis) =>
+        homeEditorEntries(
+          saved: HomeLayout(basis),
+          known: _known,
+          access: _all,
+        );
+
+    List<HomeLayoutEntry> toSave(
+      List<HomeLayoutEntry> rows, {
+      required List<HomeLayoutEntry> basis,
+    }) => homeEntriesToSave(rows, basis: HomeLayout(basis), known: _known);
+
+    bool hasRoom(List<HomeLayoutEntry> basis) => homeHasRoom(
+      rowsOf(basis),
+      basis: HomeLayout(basis),
+      known: _known,
+    );
+
+    test('up to 100, every row, those the layout never listed included', () {
+      final basis = foreign(96);
+      final rows = rowsOf(basis);
+      expect(rows, hasLength(100));
+
+      expect(toSave(rows, basis: basis), rows);
+      expect(
+        homeEntriesToSave(
+          rowsOf(const []),
+          basis: null,
+          known: _known,
+        ),
+        rowsOf(const []),
+      );
+    });
+
+    test('past 100, built-in sections the layout never listed are left out, '
+        'the last first, until 100 are left', () {
+      final basis = foreign(98);
+
+      expect(toSave(rowsOf(basis), basis: basis), [
+        ...basis,
+        const HomeLayoutEntry(_events),
+        const HomeLayoutEntry(_stats),
+      ]);
+    });
+
+    test('a built-in section the layout lists is never left out, though it is '
+        'last', () {
+      final basis = [
+        ...foreign(97),
+        const HomeLayoutEntry(_toPlay),
+        const HomeLayoutEntry(_newest, hidden: true),
+        const HomeLayoutEntry(_stats),
+      ];
+      expect(_ids(rowsOf(basis)).last, _events);
+
+      expect(toSave(rowsOf(basis), basis: basis), basis);
+    });
+
+    test('moving one of those left out up puts it in the place of the one it '
+        'passed', () {
+      final basis = foreign(99);
+      final moved = moveHomeEntry(
+        rowsOf(basis),
+        _stats,
+        HomeEntryMove.up,
+        access: _all,
+      );
+
+      expect(toSave(moved, basis: basis), [
+        ...basis,
+        const HomeLayoutEntry(_stats),
+      ]);
+    });
+
+    test('nothing else is left out, so what has no room comes back too '
+        'long', () {
+      final basis = [
+        ...foreign(96),
+        for (final id in _known) HomeLayoutEntry(id),
+      ];
+      final rows = [...rowsOf(basis), shelf];
+
+      expect(toSave(rows, basis: basis), rows);
+    });
+
+    test('there is room for another until 100 have to stay', () {
+      expect(hasRoom(foreign(99)), isTrue);
+      expect(hasRoom(foreign(100)), isFalse);
+      expect(
+        hasRoom([...foreign(99), const HomeLayoutEntry(_stats)]),
+        isFalse,
+      );
+      expect(
+        homeHasRoom(rowsOf(const []), basis: null, known: _known),
+        isTrue,
+      );
+    });
+  });
+
+  group('homeShelvesLost (#1371)', () {
+    String id(int i) => '${HomeSectionIds.addedShelfPrefix}$i';
+    final entries = [
+      HomeLayoutEntry(id(0), settings: '{"count":5}'),
+      HomeLayoutEntry(id(1), hidden: true),
+      const HomeLayoutEntry(_stats),
+      const HomeLayoutEntry(_plugin),
+      HomeLayoutEntry(id(2)),
+    ];
+
+    test('counts every shelf with no default, hidden ones included', () {
+      expect(homeShelvesLost(entries, serverDefault: null), 3);
+    });
+
+    test('leaves out the ones the default holds, whatever became of them '
+        'since', () {
+      expect(
+        homeShelvesLost(
+          entries,
+          serverDefault: _layout([
+            HomeLayoutEntry(id(1)),
+            HomeLayoutEntry(id(0), hidden: true),
+            HomeLayoutEntry(id(7)),
+          ]),
+        ),
+        1,
+      );
+    });
+
+    test('is none when the default holds them all', () {
+      expect(
+        homeShelvesLost(entries, serverDefault: _layout(entries)),
+        0,
       );
     });
   });

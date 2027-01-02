@@ -143,6 +143,12 @@ const _unnamedSharingOps = [
   StuckSyncOp(entryId: 'u11', kind: StuckSyncOpKind.restoreExcludedGame),
 ];
 
+/// A stuck home layout change of each kind (#1371).
+const _homeLayoutOps = [
+  StuckSyncOp(entryId: 'h1', kind: StuckSyncOpKind.saveHomeLayout),
+  StuckSyncOp(entryId: 'h2', kind: StuckSyncOpKind.useDefaultHomeLayout),
+];
+
 /// The retry-or-discard screen (#190) over a mocked [SyncRecovery].
 void main() {
   late _MockRecovery recovery;
@@ -248,6 +254,24 @@ void main() {
       await tester.scrollUntilVisible(find.text(text), 100);
       expect(find.text(text), findsOneWidget);
     }
+  });
+
+  testWidgets('describes a stuck home layout change in plain words '
+      '(#1371)', (tester) async {
+    await show(tester, _homeLayoutOps);
+
+    expect(find.text('Save your home page'), findsOneWidget);
+    expect(find.text('Use the default home page'), findsOneWidget);
+
+    await tester.tap(find.byKey(StuckSyncOpsScreen.discardKey('h1')));
+    await tester.pumpAndSettle();
+    expect(
+      find.text(
+        "It won't be sent, and it's undone on this device. This can't be "
+        'reversed.',
+      ),
+      findsOneWidget,
+    );
   });
 
   testWidgets('describes a stuck collection sharing op in plain words '
@@ -926,6 +950,12 @@ void main() {
           find.byKey(StuckSyncOpsScreen.discardKey('s5')),
         );
       },
+    );
+
+    auditScreen(
+      'ready, with home layout changes (#1371)',
+      build: build,
+      arrange: (tester) => ready(tester, _homeLayoutOps),
     );
 
     auditScreen(

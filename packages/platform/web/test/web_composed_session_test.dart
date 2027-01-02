@@ -27,6 +27,7 @@
 @TestOn('browser')
 library;
 
+import 'package:app_shell/app_shell.dart' show HomeLayoutHydrationStatus;
 import 'package:bge_test_support/network.dart';
 import 'package:bge_test_support/waits.dart';
 import 'package:dio/dio.dart';
@@ -60,6 +61,7 @@ void main() {
       ..json('GET', '/api/households', emptyHouseholdPage)
       ..json('GET', '/api/game-collections', emptyCollectionPage)
       ..json('GET', '/api/events', emptyEventPage)
+      ..json('GET', '/api/users/me/home-layout', noHomeLayouts)
       ..json('GET', '/api/users/me/access', someAccess);
 
     // Registered first, so that it runs last: tear-downs run in reverse, and
@@ -148,6 +150,10 @@ void main() {
         container.isRegistered<GameCollectionHydrationStatus>,
     'EventHydrationStatus, by EventHydrateInstaller':
         container.isRegistered<EventHydrationStatus>,
+    'HomeLayoutRepository, by UserSessionScopeInstaller':
+        container.isRegistered<HomeLayoutRepository>,
+    'HomeLayoutHydrationStatus, by HomeLayoutHydrateInstaller':
+        container.isRegistered<HomeLayoutHydrationStatus>,
     'CallerAccessRepository, by CallerAccessInstaller':
         container.isRegistered<CallerAccessRepository>,
     'DataGatewaySearchGrant, by DataGatewaySearchGrantInstaller':
@@ -176,6 +182,7 @@ void main() {
       '/api/households',
       '/api/game-collections',
       '/api/events',
+      '/api/users/me/home-layout',
     ]) {
       expect(server.requestsTo('GET', path), hasLength(1), reason: path);
     }
@@ -264,6 +271,7 @@ void main() {
       '/api/households',
       '/api/game-collections',
       '/api/events',
+      '/api/users/me/home-layout',
     ]) {
       expect(
         server.requestsTo('GET', path),

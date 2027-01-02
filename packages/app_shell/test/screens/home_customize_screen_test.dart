@@ -1,12 +1,12 @@
 import 'dart:async';
 
 import 'package:app_shell/app_shell.dart';
+import 'package:app_shell/src/home/sync/home_layout_hydrator.dart';
 import 'package:bge_test_support/widgets.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:interfaces/repositories.dart';
 import 'package:models/domain.dart';
 import 'package:ui/ui.dart';
 import 'package:ui_tokens/ui_tokens.dart';
@@ -124,12 +124,24 @@ class _Forms {
   }
 }
 
-/// A layout store the test drives: [emit] is what `watch` says, and each
-/// `write` or `clear` is recorded at once, then waits for the next of
-/// [holds] if any, then throws if [failNext] is set, then stores and emits,
-/// as drift's does after the write lands.
-class _FakeHomeLayouts implements HomeLayoutRepository {
-  final _controller = StreamController<HomeLayout?>.broadcast();
+/// A home page the test drives. Another writer on this device stores a layout
+/// with [emit], and another device's takes its place with [adopt].
+///
+/// Each `save` is recorded at once, then waits for the next of [holds] if
+/// any, then throws if [failNext] is set. One made to a layout since replaced
+/// is refused. Any other is stored and said, as drift's is after the write
+/// lands.
+class _FakeHomeLayouts implements HomeLayoutEditing {
+  _FakeHomeLayouts({this.stored = const HomeLayouts(everRead: true)});
+
+  final _controller = StreamController<HomeLayouts>.broadcast();
+  final _failures = StreamController<void>.broadcast();
+
+  /// What is stored, heard by the screen or not.
+  HomeLayouts stored;
+
+  /// Every layout the screen asked to save, refused ones included, and how
+  /// many times it asked for the default.
   final List<HomeLayout> writes = [];
   int clears = 0;
   final List<Completer<void>> holds = [];
@@ -139,66 +151,114 @@ class _FakeHomeLayouts implements HomeLayoutRepository {
   /// runs again only once the write has finished. None: at once.
   Duration? emitAfter;
 
+  /// Whether a write returns only once its word has been heard.
+  bool returnsLast = false;
+
   /// What another writer on the same store puts there just after the next
   /// write lands, said before that write returns.
   List<HomeLayout?> thenOthers = [];
 
-  /// How many times the screen has asked to watch.
+  /// How many times the screen has asked to watch, and to read the server.
   int watches = 0;
+  int refreshes = 0;
 
-  void emit(HomeLayout? layout) => _controller.add(layout);
+  void emit(HomeLayout? own) => say(
+    HomeLayouts(
+      own: own,
+      serverDefault: stored.serverDefault,
+      everRead: stored.everRead,
+      adoption: stored.adoption,
+      dropped: stored.dropped,
+    ),
+  );
+
+  /// Another device's layout replaces this one's, which the user's change is
+  /// [dropped] for or not. Said at once unless [heard] is false.
+  void adopt(HomeLayout? own, {bool dropped = false, bool heard = true}) {
+    stored = HomeLayouts(
+      own: own,
+      serverDefault: stored.serverDefault,
+      everRead: true,
+      adoption: stored.adoption + 1,
+      dropped: stored.dropped + (dropped ? 1 : 0),
+    );
+    if (heard) say(stored);
+  }
+
+  void say(HomeLayouts layouts) {
+    stored = layouts;
+    _controller.add(layouts);
+  }
 
   /// The store's read fails.
   void fail() => _controller.addError(StateError('database is locked'));
 
+  /// The newest save, taken before, couldn't be stored after all.
+  void failTaken() => _failures.add(null);
+
   @override
-  Stream<HomeLayout?> watch() {
+  Stream<HomeLayouts> watch() {
     watches++;
     return _controller.stream;
   }
 
-  Future<void> _land(HomeLayout? layout) async {
+  @override
+  void refresh() => refreshes++;
+
+  @override
+  Stream<void> get failures => _failures.stream;
+
+  @override
+  Future<bool> save(HomeLayout? layout, {required int adoption}) async {
+    if (layout == null) {
+      clears++;
+    } else {
+      writes.add(layout);
+    }
     if (holds.isNotEmpty) await holds.removeAt(0).future;
     if (failNext) {
       failNext = false;
       throw StateError('disk full');
     }
+    if (adoption != stored.adoption) return false;
     final after = emitAfter;
     if (after == null) {
       emit(layout);
     } else {
-      Timer(after, () => emit(layout));
+      stored = HomeLayouts(
+        own: layout,
+        serverDefault: stored.serverDefault,
+        everRead: stored.everRead,
+        adoption: stored.adoption,
+        dropped: stored.dropped,
+      );
+      final word = stored;
+      Timer(after, () => _controller.add(word));
     }
-    if (thenOthers.isEmpty) return;
+    if (thenOthers.isEmpty && !returnsLast) return true;
     thenOthers.forEach(emit);
     thenOthers = [];
     // Returns once every word is heard, as a write whose return is slower
     // than the other writer's word.
     await Future<void>.delayed(Duration.zero);
+    return true;
   }
 
-  @override
-  Future<void> write(HomeLayout layout) {
-    writes.add(layout);
-    return _land(layout.entries.isEmpty ? null : layout);
+  Future<void> close() async {
+    await _controller.close();
+    await _failures.close();
   }
-
-  @override
-  Future<void> clear() {
-    clears++;
-    return _land(null);
-  }
-
-  Future<void> close() => _controller.close();
 }
 
 Widget _screen(
-  HomeLayoutRepository repository, {
+  HomeLayoutEditing editing, {
   HomeSectionAccess? access,
   _Forms? forms,
   bool canAdd = false,
+  HomeLayoutHydrationStatus? read,
 }) => HomeCustomizeScreen(
-  repository: repository,
+  editing: editing,
+  hydration: read?.watch,
   known: _known,
   access: access ?? _all,
   labelOf: _labelOf,
@@ -224,10 +284,11 @@ Future<_FakeHomeLayouts> _pump(
   _FakeHomeLayouts? fake,
   _Forms? forms,
   bool canAdd = false,
+  double height = 1600,
 }) async {
   final layouts = fake ?? _FakeHomeLayouts();
   addTearDown(layouts.close);
-  useViewSize(tester, const Size(400, 1600));
+  useViewSize(tester, Size(400, height));
   await tester.pumpWidget(
     _app(_screen(layouts, access: access, forms: forms, canAdd: canAdd)),
   );
@@ -241,15 +302,20 @@ Future<_FakeHomeLayouts> _pump(
 Key _button(String id, HomeCustomizeButton button) =>
     HomeCustomizeScreen.buttonKey(id, button);
 
-/// Focuses [key]'s button from the keyboard and presses it with Enter, then
-/// lets the frame and the status line's next frame through.
-Future<void> _press(WidgetTester tester, Key key) async {
+/// Focuses [key]'s button, as the keyboard would.
+Future<void> _focusOn(WidgetTester tester, Key key) async {
   Focus.of(
     tester.element(
       find.descendant(of: find.byKey(key), matching: find.byType(Icon)),
     ),
   ).requestFocus();
   await tester.pump();
+}
+
+/// Focuses [key]'s button from the keyboard and presses it with Enter, then
+/// lets the frame and the status line's next frame through.
+Future<void> _press(WidgetTester tester, Key key) async {
+  await _focusOn(tester, key);
   await tester.sendKeyEvent(LogicalKeyboardKey.enter);
   await tester.pump();
   await tester.pump();
@@ -324,6 +390,137 @@ void main() {
     expect(find.byType(IconButton), findsNothing);
     expect(find.byKey(HomeCustomizeScreen.useDefaultKey), findsNothing);
     expect(find.byKey(HomeCustomizeScreen.rowKey(_events)), findsNothing);
+  });
+
+  group('on a device that has never read the server', () {
+    final theirs = HomeLayout(const [
+      HomeLayoutEntry(_toPlay),
+      HomeLayoutEntry(_stats, hidden: true),
+    ]);
+
+    /// The page over a store that has said it holds nothing, with the
+    /// session's read on its way.
+    Future<(_FakeHomeLayouts, HomeLayoutHydrationStatus)> open(
+      WidgetTester tester,
+    ) async {
+      final layouts = _FakeHomeLayouts(stored: const HomeLayouts());
+      addTearDown(layouts.close);
+      final read = HomeLayoutHydrationStatus()..started();
+      addTearDown(read.close);
+      useViewSize(tester, const Size(400, 1600));
+      await tester.pumpWidget(_app(_screen(layouts, read: read)));
+      layouts.say(const HomeLayouts());
+      await tester.pump();
+      return (layouts, read);
+    }
+
+    void expectWaiting(WidgetTester tester) {
+      expect(find.byType(BgeLoadingState), findsOneWidget);
+      expect(find.byKey(HomeCustomizeScreen.rowKey(_events)), findsNothing);
+    }
+
+    testWidgets("offers nothing until the read lands, then the server's "
+        'default', (tester) async {
+      final (layouts, read) = await open(tester);
+      expectWaiting(tester);
+
+      // The store's word of what it brought follows.
+      read.finished(HomeLayoutHydrateOutcome.stored);
+      await tester.pump();
+      await tester.pump();
+      expectWaiting(tester);
+
+      layouts.say(HomeLayouts(serverDefault: theirs, everRead: true));
+      await tester.pump();
+      expect(_group(tester, 'On your home page').first, _toPlay);
+      expect(_group(tester, 'Hidden'), [_stats]);
+    });
+
+    testWidgets("offers the app's order once the read fails", (tester) async {
+      final (layouts, read) = await open(tester);
+
+      read.finished(HomeLayoutHydrateOutcome.failed);
+      await tester.pump();
+      await tester.pump();
+      expect(_group(tester, 'On your home page'), _known);
+
+      await _press(tester, _button(_stats, HomeCustomizeButton.hide));
+      expect(layouts.writes, hasLength(1));
+    });
+
+    testWidgets("offers the app's order after 2 seconds, and what the read "
+        'then brings', (tester) async {
+      final (layouts, _) = await open(tester);
+
+      await tester.pump(const Duration(milliseconds: 1999));
+      expectWaiting(tester);
+      await tester.pump(const Duration(milliseconds: 1));
+      expect(_group(tester, 'On your home page'), _known);
+
+      layouts.say(HomeLayouts(serverDefault: theirs, everRead: true));
+      await tester.pump();
+      expect(_group(tester, 'Hidden'), [_stats]);
+    });
+
+    testWidgets("offers the user's own layout at once", (tester) async {
+      final (layouts, _) = await open(tester);
+
+      layouts.emit(theirs);
+      await tester.pump();
+      expect(_group(tester, 'Hidden'), [_stats]);
+    });
+
+    testWidgets('a store that never answers while it waits still gets its '
+        'word in after', (tester) async {
+      final layouts = _FakeHomeLayouts(stored: const HomeLayouts());
+      addTearDown(layouts.close);
+      final read = HomeLayoutHydrationStatus()..started();
+      addTearDown(read.close);
+      useViewSize(tester, const Size(400, 1600));
+      await tester.pumpWidget(_app(_screen(layouts, read: read)));
+      await tester.pump(const Duration(seconds: 3));
+      expectWaiting(tester);
+
+      layouts.say(const HomeLayouts());
+      await tester.pump();
+      expect(_group(tester, 'On your home page'), _known);
+    });
+
+    testWidgets('a read that can no longer be followed is not waited for', (
+      tester,
+    ) async {
+      final layouts = _FakeHomeLayouts(stored: const HomeLayouts());
+      addTearDown(layouts.close);
+      useViewSize(tester, const Size(400, 1600));
+      await tester.pumpWidget(
+        _app(
+          HomeCustomizeScreen(
+            editing: layouts,
+            hydration: () => Stream.error(StateError('closed')),
+            known: _known,
+            access: _all,
+            labelOf: _labelOf,
+            hasSettings: _hasSettings,
+            openSettings: _Forms().open,
+          ),
+        ),
+      );
+      layouts.say(const HomeLayouts());
+      await tester.pump();
+      await tester.pump();
+
+      expect(_group(tester, 'On your home page'), _known);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('left while it waits, nothing reaches it', (tester) async {
+      final (_, read) = await open(tester);
+      await tester.pumpWidget(const SizedBox());
+
+      read.finished(HomeLayoutHydrateOutcome.failed);
+      await tester.pump(const Duration(seconds: 3));
+      expect(tester.takeException(), isNull);
+    });
   });
 
   testWidgets('rows render in the three groups, in order, each with its '
@@ -876,7 +1073,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('a new repository goes back to loading, then shows its own '
+  testWidgets('another store goes back to loading, then shows its own '
       'layout once it emits', (tester) async {
     final a = await _pump(
       tester,
@@ -890,7 +1087,7 @@ void main() {
     expect(find.byType(BgeLoadingState), findsOneWidget);
     expect(find.byKey(HomeCustomizeScreen.rowKey(_toPlay)), findsNothing);
 
-    // A late word from the old repository changes nothing.
+    // A late word from the old store changes nothing.
     a.emit(HomeLayout(const [HomeLayoutEntry(_newest)]));
     await tester.pump();
     expect(find.byType(BgeLoadingState), findsOneWidget);
@@ -969,7 +1166,7 @@ void main() {
     await tester.pumpWidget(
       _app(
         HomeCustomizeScreen(
-          repository: layouts,
+          editing: layouts,
           known: known,
           access: HomeSectionAccess(known.toSet()),
           labelOf: (_, entry) => entry.id,
@@ -1003,7 +1200,7 @@ void main() {
     await tester.pumpWidget(
       _app(
         HomeCustomizeScreen(
-          repository: layouts,
+          editing: layouts,
           known: known,
           access: HomeSectionAccess(known.toSet()),
           labelOf: (_, entry) => entry.id,
@@ -2037,8 +2234,8 @@ void main() {
       const title = 'Use the default home page?';
 
       for (final (count, body) in [
-        (1, 'This deletes the shelf you added.'),
-        (3, 'This deletes the 3 shelves you added.'),
+        (1, 'This deletes the shelf you added, on all your devices.'),
+        (3, 'This deletes the 3 shelves you added, on all your devices.'),
       ]) {
         testWidgets('asks before it deletes $count, hidden and not available '
             'ones included, and Cancel changes nothing', (tester) async {
@@ -2188,6 +2385,628 @@ void main() {
     });
   });
 
+  group('kept in step with the server (#1371)', () {
+    const changedElsewhere =
+        "That change wasn't saved, because your home page was changed on "
+        'another device.';
+    const mine = [_stats, _events, _newest, _toPlay];
+    final theirs = HomeLayout(const [
+      HomeLayoutEntry(_toPlay),
+      HomeLayoutEntry(_newest),
+      HomeLayoutEntry(_stats),
+      HomeLayoutEntry(_events),
+    ]);
+    const theirRows = [_toPlay, _newest, _stats, _events];
+
+    /// Lets a word be heard, its rows drawn and the status line said.
+    Future<void> hear(WidgetTester tester) async {
+      for (var i = 0; i < 3; i++) {
+        await tester.pump();
+      }
+    }
+
+    /// That nothing is said again as the store repeats what it holds.
+    Future<void> expectSaidOnce(
+      WidgetTester tester,
+      _FakeHomeLayouts layouts,
+    ) async {
+      final first = _group(tester, 'On your home page').first;
+      await _press(tester, _button(first, HomeCustomizeButton.moveUp));
+      final said = _status(tester);
+      expect(said, endsWith('is already first'));
+      layouts.say(layouts.stored);
+      await hear(tester);
+      expect(_status(tester), said);
+    }
+
+    testWidgets('opening asks the server again, once', (tester) async {
+      final layouts = await _pump(tester);
+      expect(layouts.refreshes, 1);
+
+      await tester.pumpWidget(_app(_screen(layouts, access: _withShelves)));
+      expect(layouts.refreshes, 1);
+
+      final other = _FakeHomeLayouts();
+      addTearDown(other.close);
+      await tester.pumpWidget(_app(_screen(other)));
+      expect(other.refreshes, 1);
+      expect(layouts.refreshes, 1);
+    });
+
+    testWidgets('following a default with a shelf: the first change saves the '
+        'whole default, under the same ids', (tester) async {
+      final standard = [
+        const HomeLayoutEntry(_toPlay, settings: '{"count":5}'),
+        _shelf(_shelfA, title: 'Ours'),
+        const HomeLayoutEntry(_stats, hidden: true),
+        const HomeLayoutEntry(_pluginX),
+        const HomeLayoutEntry(_events),
+      ];
+      final layouts = await _pump(
+        tester,
+        fake: _FakeHomeLayouts(
+          stored: HomeLayouts(
+            serverDefault: HomeLayout(standard),
+            everRead: true,
+          ),
+        ),
+        access: _withShelves,
+      );
+      expect(_group(tester, 'On your home page'), [
+        _toPlay,
+        _shelfA,
+        _events,
+        _newest,
+      ]);
+      expect(_group(tester, 'Hidden'), [_stats]);
+      expect(find.text('Using the default home page'), findsOneWidget);
+
+      await _press(tester, _button(_events, HomeCustomizeButton.hide));
+
+      expect(layouts.writes.single.entries, [
+        ...standard.take(4),
+        const HomeLayoutEntry(_events, hidden: true),
+        const HomeLayoutEntry(_newest),
+      ]);
+      expect(find.text("You've customized your home page"), findsOneWidget);
+    });
+
+    testWidgets('a layout from another device replaces the rows, and says '
+        'nothing with no change lost; a change made to it is saved', (
+      tester,
+    ) async {
+      final layouts = await _pump(tester, stored: HomeLayout(_builtIn));
+
+      layouts.adopt(theirs);
+      await hear(tester);
+
+      expect(_group(tester, 'On your home page'), theirRows);
+      expect(_status(tester), isEmpty);
+
+      await _press(tester, _button(_toPlay, HomeCustomizeButton.moveDown));
+      await hear(tester);
+      const changed = [_newest, _toPlay, _stats, _events];
+      expect(_group(tester, 'On your home page'), changed);
+      expect(layouts.stored.own!.entries.map((entry) => entry.id), changed);
+      expect(_status(tester), 'To play moved to 2 of 4');
+    });
+
+    for (final (order, heard) in [
+      ('before the answer', true),
+      ('after the answer', false),
+    ]) {
+      testWidgets('a refused save puts the rows back and says why, once, the '
+          'other layout heard $order', (tester) async {
+        final layouts = _FakeHomeLayouts();
+        final hold = Completer<void>();
+        layouts.holds.add(hold);
+        await _pump(tester, fake: layouts);
+
+        final down = _button(_events, HomeCustomizeButton.moveDown);
+        await _press(tester, down);
+        layouts.adopt(theirs, heard: heard);
+        await hear(tester);
+        expect(_group(tester, 'On your home page'), mine);
+
+        hold.complete();
+        await hear(tester);
+        if (!heard) {
+          // No older rows in between, and nothing said of them.
+          expect(_group(tester, 'On your home page'), mine);
+          expect(_status(tester), 'Events moved to 2 of 4');
+          layouts.say(layouts.stored);
+          await hear(tester);
+        }
+
+        expect(layouts.stored.own, theirs);
+        expect(_group(tester, 'On your home page'), theirRows);
+        expect(_status(tester), changedElsewhere);
+        expect(_hasFocus(tester, down), isTrue);
+        await expectSaidOnce(tester, layouts);
+      });
+    }
+
+    testWidgets('a change dropped after it was kept on this device puts the '
+        'rows back and says why, once for each', (tester) async {
+      final layouts = await _pump(tester);
+      await _press(tester, _button(_events, HomeCustomizeButton.moveDown));
+      await hear(tester);
+      expect(layouts.stored.own!.entries.map((entry) => entry.id), mine);
+
+      layouts.adopt(theirs, dropped: true);
+      await hear(tester);
+
+      expect(_group(tester, 'On your home page'), theirRows);
+      expect(_status(tester), changedElsewhere);
+      await expectSaidOnce(tester, layouts);
+
+      layouts.adopt(HomeLayout(_builtIn), dropped: true);
+      await hear(tester);
+      expect(_group(tester, 'On your home page'), _known);
+      expect(_status(tester), changedElsewhere);
+    });
+
+    testWidgets('a change dropped while a later one was on its way, which is '
+        'then refused, is said once', (tester) async {
+      final layouts = await _pump(tester);
+      final down = _button(_events, HomeCustomizeButton.moveDown);
+      await _press(tester, down);
+      await hear(tester);
+
+      final hold = Completer<void>();
+      layouts.holds.add(hold);
+      await _press(tester, down);
+      layouts.adopt(theirs, dropped: true);
+      await hear(tester);
+      expect(_status(tester), 'Events moved to 3 of 4');
+      hold.complete();
+      await hear(tester);
+
+      expect(_group(tester, 'On your home page'), theirRows);
+      expect(_status(tester), changedElsewhere);
+      await expectSaidOnce(tester, layouts);
+    });
+
+    testWidgets('a change dropped before the screen opened is not said', (
+      tester,
+    ) async {
+      final layouts = await _pump(
+        tester,
+        fake: _FakeHomeLayouts(
+          stored: const HomeLayouts(everRead: true, adoption: 2, dropped: 2),
+        ),
+      );
+      await hear(tester);
+      expect(_status(tester), isEmpty);
+
+      await _press(tester, _button(_events, HomeCustomizeButton.moveDown));
+      await hear(tester);
+      expect(_status(tester), 'Events moved to 2 of 4');
+      expect(layouts.stored.own!.entries.map((entry) => entry.id), mine);
+    });
+
+    testWidgets('two presses queued, the first refused: the second is not '
+        'saved over the other device', (tester) async {
+      final layouts = _FakeHomeLayouts();
+      final hold = Completer<void>();
+      layouts.holds.add(hold);
+      await _pump(tester, fake: layouts);
+
+      await _press(tester, _button(_events, HomeCustomizeButton.moveDown));
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await hear(tester);
+      layouts.adopt(theirs);
+      await hear(tester);
+      hold.complete();
+      await hear(tester);
+
+      expect(layouts.writes, hasLength(2));
+      expect(layouts.stored.own, theirs);
+      expect(_group(tester, 'On your home page'), theirRows);
+      expect(_status(tester), changedElsewhere);
+      await expectSaidOnce(tester, layouts);
+    });
+
+    testWidgets("a shelf's form is open as another device's layout arrives: "
+        'its save goes over the new entry, and keeps the keys this version '
+        'does not know', (tester) async {
+      final forms = _Forms();
+      final layouts = await _pump(
+        tester,
+        stored: HomeLayout(const [
+          HomeLayoutEntry(_toPlay, settings: '{"x":1,"count":5}'),
+        ]),
+        forms: forms,
+      );
+      await _press(tester, _button(_toPlay, HomeCustomizeButton.settings));
+      await tester.pumpAndSettle();
+
+      layouts.adopt(
+        HomeLayout(const [
+          HomeLayoutEntry(_stats),
+          HomeLayoutEntry(_toPlay, settings: '{"x":2,"y":[3],"count":5}'),
+        ]),
+      );
+      await hear(tester);
+      await forms.close(tester, const HomeShelfSettings(count: 20));
+
+      expect(layouts.stored.own!.entries, const [
+        HomeLayoutEntry(_stats),
+        HomeLayoutEntry(_toPlay, settings: '{"x":2,"y":[3],"count":20}'),
+        HomeLayoutEntry(_events),
+        HomeLayoutEntry(_newest),
+      ]);
+      expect(_status(tester), 'To play shows 20 games');
+    });
+
+    testWidgets('a change taken and then not stored puts the rows back, and '
+        "says it wasn't saved", (tester) async {
+      final layouts = await _pump(tester);
+      final down = _button(_events, HomeCustomizeButton.moveDown);
+      await _press(tester, down);
+      await hear(tester);
+
+      layouts
+        ..adopt(null)
+        ..failTaken();
+      await hear(tester);
+
+      expect(_group(tester, 'On your home page'), _known);
+      expect(find.text('Using the default home page'), findsOneWidget);
+      expect(_status(tester), "That change wasn't saved.");
+      expect(_hasFocus(tester, down), isTrue);
+      await expectSaidOnce(tester, layouts);
+    });
+
+    testWidgets('a default that changed as the user went back to it is the '
+        'one shown', (tester) async {
+      final layouts = _FakeHomeLayouts()..returnsLast = true;
+      final hold = Completer<void>();
+      layouts.holds.add(hold);
+      await _pump(tester, fake: layouts, stored: theirs);
+
+      await _pressUseDefault(tester);
+      expect(_group(tester, 'On your home page'), _known);
+      // What the server now has, read while the change was on its way.
+      layouts.stored = HomeLayouts(
+        own: theirs,
+        serverDefault: HomeLayout([
+          for (final id in mine) HomeLayoutEntry(id),
+        ]),
+        everRead: true,
+      );
+      hold.complete();
+      await tester.pump(const Duration(milliseconds: 1));
+      await hear(tester);
+
+      expect(layouts.stored.own, isNull);
+      expect(_group(tester, 'On your home page'), mine);
+      expect(_status(tester), 'Using the default home page');
+    });
+
+    // The store's word can come between a press and the frame it asks for.
+    testWidgets('a removal heard of before its row has gone leaves focus to '
+        'the next row', (tester) async {
+      final layouts = _FakeHomeLayouts()
+        ..emitAfter = const Duration(milliseconds: 1);
+      await _pump(
+        tester,
+        fake: layouts,
+        stored: HomeLayout([
+          _shelf(_shelfA),
+          _shelf(_shelfB),
+          ..._builtIn,
+        ]),
+        access: _withShelves,
+      );
+
+      await _focusOn(tester, _button(_shelfA, HomeCustomizeButton.remove));
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pump(const Duration(milliseconds: 5));
+      await hear(tester);
+
+      expect(find.byKey(HomeCustomizeScreen.rowKey(_shelfA)), findsNothing);
+      expect(
+        _hasFocus(tester, _button(_shelfB, HomeCustomizeButton.settings)),
+        isTrue,
+      );
+    });
+
+    testWidgets('a hide refused before its frame leaves focus on the row', (
+      tester,
+    ) async {
+      final layouts = await _pump(tester, stored: HomeLayout(_builtIn));
+      final hide = _button(_stats, HomeCustomizeButton.hide);
+
+      await _focusOn(tester, hide);
+      layouts.adopt(theirs, heard: false);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      layouts.say(layouts.stored);
+      await hear(tester);
+
+      expect(_group(tester, 'On your home page'), theirRows);
+      expect(_status(tester), changedElsewhere);
+      expect(_hasFocus(tester, hide), isTrue);
+    });
+
+    group('Use the default asks only about shelves the default does not '
+        'hold:', () {
+      const title = 'Use the default home page?';
+      final standard = HomeLayout([..._builtIn, _shelf(_shelfA)]);
+
+      Future<_FakeHomeLayouts> pump(
+        WidgetTester tester,
+        List<HomeLayoutEntry>? stored,
+      ) => _pump(
+        tester,
+        fake: _FakeHomeLayouts(
+          stored: HomeLayouts(serverDefault: standard, everRead: true),
+        ),
+        stored: stored == null ? null : HomeLayout(stored),
+        access: _withShelves,
+        canAdd: true,
+      );
+
+      testWidgets('one of two', (tester) async {
+        final layouts = await pump(tester, [
+          _shelf(_shelfA, title: 'Renamed', hidden: true),
+          _shelf(_shelfB),
+          ..._builtIn.reversed,
+        ]);
+
+        await _pressUseDefault(tester);
+        await tester.pumpAndSettle();
+        expect(find.text(title), findsOneWidget);
+        expect(
+          find.text('This deletes the shelf you added, on all your devices.'),
+          findsOneWidget,
+        );
+        await tester.tap(find.byKey(HomeCustomizeScreen.confirmDefaultKey));
+        await tester.pumpAndSettle();
+
+        expect(layouts.clears, 1);
+        expect(_group(tester, 'On your home page'), [..._known, _shelfA]);
+        expect(find.byKey(HomeCustomizeScreen.rowKey(_shelfB)), findsNothing);
+        expect(_status(tester), 'Using the default home page');
+      });
+
+      testWidgets('none, when it holds them all', (tester) async {
+        final layouts = await pump(tester, [
+          _shelf(_shelfA),
+          ..._builtIn.reversed,
+        ]);
+
+        await _pressUseDefault(tester);
+
+        expect(find.text(title), findsNothing);
+        expect(layouts.clears, 1);
+        expect(_group(tester, 'On your home page'), [..._known, _shelfA]);
+      });
+
+      testWidgets('none, for a user who follows it', (tester) async {
+        final layouts = await pump(tester, null);
+        expect(_group(tester, 'On your home page'), [..._known, _shelfA]);
+
+        await _pressUseDefault(tester);
+
+        expect(find.text(title), findsNothing);
+        expect(layouts.clears, 0);
+        expect(_status(tester), 'Already using the default home page');
+      });
+
+      testWidgets('again, for more that came from another device while it '
+          'asked', (tester) async {
+        final layouts = await pump(tester, [..._builtIn, _shelf(_shelfB)]);
+
+        await _pressUseDefault(tester);
+        await tester.pumpAndSettle();
+        layouts.adopt(
+          HomeLayout([..._builtIn, _shelf(_shelfB), _shelf(_shelfC)]),
+        );
+        await hear(tester);
+        await tester.tap(find.byKey(HomeCustomizeScreen.confirmDefaultKey));
+        await tester.pumpAndSettle();
+
+        expect(layouts.clears, 0);
+        expect(
+          find.text(
+            'This deletes the 2 shelves you added, on all your devices.',
+          ),
+          findsOneWidget,
+        );
+        await tester.tap(find.byKey(HomeCustomizeScreen.confirmDefaultKey));
+        await tester.pumpAndSettle();
+        expect(find.text(title), findsNothing);
+        expect(layouts.clears, 1);
+      });
+    });
+
+    group('with 100 sections,', () {
+      const full = 'Your home page can have up to 100 sections.';
+
+      /// What makes [others] up to 100, none of which this app can draw.
+      List<HomeLayoutEntry> hundred(List<HomeLayoutEntry> others) => [
+        ...others,
+        for (var i = others.length; i < 100; i++)
+          HomeLayoutEntry('plugin.p.s$i'),
+      ];
+
+      /// 100 without [_toPlay], which is a 101st row.
+      final withoutToPlay = hundred([
+        const HomeLayoutEntry(_events),
+        const HomeLayoutEntry(_stats),
+        const HomeLayoutEntry(_newest),
+        for (final id in _shelves.take(3)) _shelf(id),
+      ]);
+
+      testWidgets('every row builds, a row moves, and Tab goes on to the '
+          'last', (tester) async {
+        final stored = hundred([
+          ..._builtIn,
+          for (final id in _shelves.take(9)) _shelf(id),
+        ]);
+        final layouts = await _pump(
+          tester,
+          stored: HomeLayout(stored),
+          access: _withShelves,
+        );
+        for (final entry in stored) {
+          expect(
+            find.byKey(HomeCustomizeScreen.rowKey(entry.id)),
+            findsOneWidget,
+          );
+        }
+
+        await _press(tester, _button(_events, HomeCustomizeButton.moveDown));
+        expect(layouts.writes.single.entries, [
+          stored[1],
+          stored[0],
+          ...stored.skip(2),
+        ]);
+
+        final last = _button(stored.last.id, HomeCustomizeButton.remove);
+        await _focusOn(
+          tester,
+          _button(stored[98].id, HomeCustomizeButton.remove),
+        );
+        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+        await tester.pumpAndSettle();
+        expect(_hasFocus(tester, last), isTrue);
+        expect(find.byKey(last).hitTestable(), findsOneWidget);
+      });
+
+      testWidgets('Add a shelf opens nothing and says the limit', (
+        tester,
+      ) async {
+        final forms = _Forms();
+        final layouts = await _pump(
+          tester,
+          stored: HomeLayout(hundred(_builtIn)),
+          access: _withShelves,
+          forms: forms,
+          canAdd: true,
+        );
+
+        await _pressText(tester, HomeCustomizeScreen.addShelfKey);
+        await tester.pumpAndSettle();
+
+        expect(forms.added, 0);
+        expect(layouts.writes, isEmpty);
+        expect(_status(tester), full);
+        expect(_hasFocus(tester, HomeCustomizeScreen.addShelfKey), isTrue);
+      });
+
+      testWidgets("another device's filling it while the form is open: saving "
+          'adds nothing and says the limit', (tester) async {
+        final forms = _Forms();
+        final layouts = await _pump(
+          tester,
+          access: _withShelves,
+          forms: forms,
+          canAdd: true,
+        );
+
+        await _pressText(tester, HomeCustomizeScreen.addShelfKey);
+        await tester.pumpAndSettle();
+        layouts.adopt(HomeLayout(hundred(_builtIn)));
+        await hear(tester);
+        await forms.close(
+          tester,
+          const HomeShelfSettings(source: HomeShelfSource.serverRandom),
+        );
+
+        expect(layouts.writes, isEmpty);
+        expect(_status(tester), full);
+        expect(_hasFocus(tester, HomeCustomizeScreen.addShelfKey), isTrue);
+      });
+
+      testWidgets('a built-in section not among them is a row, and no press '
+          'on it changes anything', (tester) async {
+        final forms = _Forms();
+        final layouts = await _pump(
+          tester,
+          stored: HomeLayout(withoutToPlay),
+          access: _withShelves,
+          forms: forms,
+          height: 10000,
+        );
+        final rows = _group(tester, 'On your home page');
+        expect(rows, [_events, _stats, _newest, ..._shelves.take(3), _toPlay]);
+
+        for (final (id, button) in [
+          (_toPlay, HomeCustomizeButton.moveUp),
+          (_toPlay, HomeCustomizeButton.hide),
+          // Down past it.
+          (_shelfC, HomeCustomizeButton.moveDown),
+        ]) {
+          await _press(tester, _button(_events, HomeCustomizeButton.moveUp));
+          expect(_status(tester), 'Events is already first');
+
+          await _press(tester, _button(id, button));
+
+          expect(layouts.writes, isEmpty, reason: '$id $button');
+          expect(_status(tester), full, reason: '$id $button');
+          expect(_group(tester, 'On your home page'), rows);
+          expect(_hasFocus(tester, _button(id, button)), isTrue);
+        }
+
+        final settings = _button(_toPlay, HomeCustomizeButton.settings);
+        await _press(tester, settings);
+        await tester.pumpAndSettle();
+        await forms.close(tester, const HomeShelfSettings(count: 20));
+        expect(layouts.writes, isEmpty);
+        expect(_status(tester), full);
+        expect(_hasFocus(tester, settings), isTrue);
+      });
+
+      testWidgets('two changes to the others each save 100, and drop nothing '
+          "this app can't draw", (tester) async {
+        final layouts = await _pump(
+          tester,
+          stored: HomeLayout(withoutToPlay),
+          access: _withShelves,
+          height: 10000,
+        );
+
+        await _press(tester, _button(_events, HomeCustomizeButton.moveDown));
+        await _press(tester, _button(_newest, HomeCustomizeButton.hide));
+
+        expect(layouts.writes.map((layout) => layout.entries), [
+          [withoutToPlay[1], withoutToPlay[0], ...withoutToPlay.skip(2)],
+          [
+            withoutToPlay[1],
+            withoutToPlay[0],
+            const HomeLayoutEntry(_newest, hidden: true),
+            ...withoutToPlay.skip(3),
+          ],
+        ]);
+        expect(_group(tester, 'On your home page').last, _toPlay);
+      });
+
+      testWidgets('removing one makes room for the section that had none', (
+        tester,
+      ) async {
+        final layouts = await _pump(
+          tester,
+          stored: HomeLayout(withoutToPlay),
+          access: _withShelves,
+          height: 10000,
+        );
+
+        await _press(tester, _button(_shelfB, HomeCustomizeButton.remove));
+
+        expect(layouts.writes.single.entries, [
+          for (final entry in withoutToPlay)
+            if (entry.id != _shelfB) entry,
+          const HomeLayoutEntry(_toPlay),
+        ]);
+        await _press(tester, _button(_toPlay, HomeCustomizeButton.hide));
+        expect(_status(tester), 'To play hidden');
+        expect(_group(tester, 'Hidden'), [_toPlay]);
+      });
+    });
+  });
+
   testWidgets('each row is an item of the list, counted across the groups', (
     tester,
   ) async {
@@ -2291,19 +3110,19 @@ void main() {
       'loading',
       settle: false,
       build: (theme) => _app(
-        _screen(_NeverEmits()),
+        _screen(_neverSays()),
         theme: theme,
       ),
     );
     auditScreen(
       'read failed',
-      build: (theme) => _app(_screen(_ReadFails()), theme: theme),
+      build: (theme) => _app(_screen(_readFails()), theme: theme),
     );
     auditScreen(
       'every group',
       build: (theme) => _app(
         _screen(
-          _Emits(
+          _says(
             HomeLayout(const [
               HomeLayoutEntry(_stats),
               HomeLayoutEntry(_events, hidden: true),
@@ -2320,7 +3139,7 @@ void main() {
       '10 added shelves',
       build: (theme) => _app(
         _screen(
-          _Emits(
+          _says(
             HomeLayout([
               ..._builtIn,
               for (var i = 0; i < 8; i++) _shelf(_shelves[i], hidden: i > 5),
@@ -2335,10 +3154,27 @@ void main() {
       ),
     );
     auditScreen(
+      '100 sections and a built-in one more',
+      build: (theme) => _app(
+        _screen(
+          _says(
+            HomeLayout([
+              ..._builtIn.take(3),
+              for (final id in _shelves.take(9)) _shelf(id),
+              for (var i = 12; i < 100; i++) HomeLayoutEntry('plugin.p.s$i'),
+            ]),
+          ),
+          access: _withShelves,
+          canAdd: true,
+        ),
+        theme: theme,
+      ),
+    );
+    auditScreen(
       'every section hidden',
       build: (theme) => _app(
         _screen(
-          _Emits(
+          _says(
             HomeLayout([
               for (final id in _known) HomeLayoutEntry(id, hidden: true),
             ]),
@@ -2350,42 +3186,28 @@ void main() {
   });
 }
 
-/// A store that never answers.
-class _NeverEmits implements HomeLayoutRepository {
-  @override
-  Stream<HomeLayout?> watch() => const Stream.empty();
+/// A store that only ever says [words].
+class _Says extends Fake implements HomeLayoutEditing {
+  _Says(this.words);
+
+  final Stream<HomeLayouts> words;
 
   @override
-  Future<void> write(HomeLayout layout) async {}
+  Stream<HomeLayouts> watch() => words;
 
   @override
-  Future<void> clear() async {}
+  void refresh() {}
+
+  @override
+  Stream<void> get failures => const Stream.empty();
 }
+
+/// A store that never answers.
+_Says _neverSays() => _Says(const Stream.empty());
 
 /// A store whose read fails.
-class _ReadFails implements HomeLayoutRepository {
-  @override
-  Stream<HomeLayout?> watch() => Stream.error(StateError('database is locked'));
+_Says _readFails() => _Says(Stream.error(StateError('database is locked')));
 
-  @override
-  Future<void> write(HomeLayout layout) async {}
-
-  @override
-  Future<void> clear() async {}
-}
-
-/// A store that says [layout] once.
-class _Emits implements HomeLayoutRepository {
-  _Emits(this.layout);
-
-  final HomeLayout? layout;
-
-  @override
-  Stream<HomeLayout?> watch() => Stream.value(layout);
-
-  @override
-  Future<void> write(HomeLayout layout) async {}
-
-  @override
-  Future<void> clear() async {}
-}
+/// A store that says the user's [own] layout once.
+_Says _says(HomeLayout? own) =>
+    _Says(Stream.value(HomeLayouts(own: own, everRead: true)));

@@ -9,7 +9,7 @@ than migrated (see below).
 
 ## Current state
 
-`ServerDatabase` is at `schemaVersion == 33`; `MetaDatabase` is at
+`ServerDatabase` is at `schemaVersion == 34`; `MetaDatabase` is at
 `schemaVersion == 2`. Both databases have real forward migrations, so each has
 a generated `<name>_database.steps.dart` and a `test/drift/<name>/**` scaffold
 (schema helpers + migration tests), all **committed** — regenerate them with
@@ -296,6 +296,13 @@ Server schema history:
   before it has no type, which a search keeps, until a read writes what the
   server sends. No earlier step creates `games`, so none drops the column
   again. Additive (one nullable column, no rebuild), so #54 stays deferred.
+- **v33 → v34 (#1371):** adds `home_layout_sync` (`user_id` primary key), what
+  the server was last known to hold of each user's home layout and of its
+  default, the layouts sent with no answer yet, and the counters that say when
+  a read or an edit is out of date. A new, empty table with no FK edges,
+  created by one `createTable`, so #54 stays deferred. `home_layouts` is
+  untouched, and nothing is backfilled: a layout there with no row in
+  `home_layout_sync` was saved before home layouts were synced.
 
 Meta schema history:
 
@@ -306,7 +313,7 @@ Meta schema history:
 
 Committed, generated artefacts (never hand-edited):
 
-- `drift_schemas/server/drift_schema_v1.json` … `drift_schema_v33.json`
+- `drift_schemas/server/drift_schema_v1.json` … `drift_schema_v34.json`
 - `drift_schemas/meta/drift_schema_v1.json`, `drift_schema_v2.json`
 
 CI fails if the latest snapshot of either database drifts from the live

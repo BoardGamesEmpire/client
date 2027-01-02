@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:app_shell/app_shell.dart';
 import 'package:app_shell/src/home/added_shelf_builder.dart';
+import 'package:app_shell/src/home/sync/home_layout_hydrator.dart';
 import 'package:bge_test_support/access.dart';
 import 'package:bge_test_support/domain.dart';
 import 'package:bge_test_support/session.dart';
@@ -270,41 +271,61 @@ class _Events implements EventRepository {
       throw UnimplementedError('${invocation.memberName}');
 }
 
-/// A user's saved Home layout (#1369). Each watcher hears what is stored,
-/// unless it hasn't answered yet, then each change; [answer] says it for the
-/// first time or anew. `write` and `clear` store at once.
-class _HomeLayouts implements HomeLayoutRepository {
-  _HomeLayouts([this._stored]) : _answered = true;
+/// What a device knows of a user's Home layout (#1369, #1371). Each watcher
+/// hears what is stored, unless it hasn't answered yet, then each change.
+/// [answer] says the user's own for the first time or anew, and [say] all
+/// there is to know. `save` stores at once.
+class _HomeLayouts extends Fake implements HomeLayoutRepository {
+  _HomeLayouts([HomeLayout? own]) : this.of(HomeLayouts(own: own));
+
+  _HomeLayouts.of(this._stored) : _answered = true;
 
   /// A store that hasn't said what it holds yet.
-  _HomeLayouts.unanswered() : _stored = null, _answered = false;
+  _HomeLayouts.unanswered() : _stored = const HomeLayouts(), _answered = false;
 
-  HomeLayout? _stored;
+  HomeLayouts _stored;
   bool _answered;
-  final _changes = StreamController<HomeLayout?>.broadcast();
+  final _changes = StreamController<HomeLayouts>.broadcast();
   int watches = 0;
+  int _saves = 0;
 
-  HomeLayout? get stored => _stored;
+  HomeLayout? get stored => _stored.own;
 
-  void answer(HomeLayout? layout) {
-    _stored = layout;
+  void say(HomeLayouts layouts) {
+    _stored = layouts;
     _answered = true;
-    _changes.add(layout);
+    _changes.add(layouts);
   }
 
+  void answer(HomeLayout? own) => say(
+    HomeLayouts(
+      own: own,
+      serverDefault: _stored.serverDefault,
+      everRead: _stored.everRead,
+      adoption: _stored.adoption,
+      dropped: _stored.dropped,
+    ),
+  );
+
   @override
-  Stream<HomeLayout?> watch() async* {
+  Stream<HomeLayouts> watch() async* {
     watches++;
     if (_answered) yield _stored;
     yield* _changes.stream;
   }
 
   @override
-  Future<void> write(HomeLayout layout) async =>
-      answer(layout.entries.isEmpty ? null : layout);
-
-  @override
-  Future<void> clear() async => answer(null);
+  Future<QueuedHomeLayout?> save(
+    HomeLayout? layout, {
+    required int adoption,
+  }) async {
+    if (adoption != _stored.adoption) return null;
+    answer(layout);
+    return (
+      entryId: 'q${++_saves}',
+      operation: SaveHomeLayoutOperation(layout),
+    );
+  }
 
   /// Fails every watch's read, once.
   void fail(Object error) => _changes.addError(error);
@@ -314,16 +335,21 @@ class _HomeLayouts implements HomeLayoutRepository {
 }
 
 /// A layout store whose read fails.
-class _FailingHomeLayouts implements HomeLayoutRepository {
+class _FailingHomeLayouts extends Fake implements HomeLayoutRepository {
   @override
-  Stream<HomeLayout?> watch() =>
+  Stream<HomeLayouts> watch() =>
       Stream.error(StateError('the layout could not be read'));
+}
+
+/// A sender that takes every op, and keeps it.
+class _Sender extends Fake implements SyncOperationSender {
+  final List<(String, SyncOperation)> sent = [];
 
   @override
-  Future<void> write(HomeLayout layout) async {}
-
-  @override
-  Future<void> clear() async {}
+  Future<SyncDelivery> deliver(String entryId, SyncOperation operation) async {
+    sent.add((entryId, operation));
+    return const SyncDelivered();
+  }
 }
 
 /// A games cache with nothing saved in it, standing for one user's session.
@@ -2041,6 +2067,65 @@ void main() {
       );
     });
 
+    testWidgets("a device that has never read the server's layouts draws "
+        "nothing until the session's read lands (#1371)", (tester) async {
+      final layouts = _HomeLayouts();
+      final read = HomeLayoutHydrationStatus()..started();
+      addTearDown(read.close);
+      final readEvents = _Events();
+      await pumpHome(
+        tester,
+        games: _GamesRemote([_game('a')]),
+        collection: _Collection(['a']),
+        events: readEvents,
+        homeLayouts: layouts,
+        arrange: (server) =>
+            server.container.registerSingleton<HomeLayoutHydrationStatus>(read),
+      );
+      expect(find.byKey(HomeScreen.sectionsKey), findsNothing);
+      expect(readEvents.watches, 0);
+
+      layouts.say(
+        HomeLayouts(
+          serverDefault: HomeLayout(const [
+            HomeLayoutEntry(stats),
+            HomeLayoutEntry(events),
+          ]),
+          everRead: true,
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(
+        topOf(tester, StatsCard),
+        lessThan(topOf(tester, UpcomingEventsSection)),
+      );
+    });
+
+    testWidgets('nor does the Customize screen offer anything until then '
+        '(#1371)', (tester) async {
+      final layouts = _HomeLayouts();
+      final read = HomeLayoutHydrationStatus()..started();
+      addTearDown(read.close);
+      await pumpHome(
+        tester,
+        collection: _Collection(['a']),
+        events: _Events(),
+        homeLayouts: layouts,
+        arrange: (server) =>
+            server.container.registerSingleton<HomeLayoutHydrationStatus>(read),
+      );
+      unawaited(routerOf(tester).push<void>(AppRoutes.homeCustomize));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.byType(HomeCustomizeScreen), findsOneWidget);
+      expect(find.byKey(HomeCustomizeScreen.rowKey(stats)), findsNothing);
+
+      layouts.say(const HomeLayouts(everRead: true));
+      await tester.pumpAndSettle();
+      expect(find.byKey(HomeCustomizeScreen.rowKey(stats)), findsOneWidget);
+    });
+
     for (final byRouter in [false, true]) {
       testWidgets("the header's Customize opens /home/customize, and "
           '${byRouter ? 'going' : 'popping'} back returns home with the new '
@@ -2085,6 +2170,55 @@ void main() {
         expect(customizeHasFocus(tester), isTrue);
       });
     }
+
+    testWidgets('the Customize screen asks the server as it opens, and keeps '
+        'and sends each change; built again, it goes on as it was '
+        '(#1371)', (tester) async {
+      final layouts = _HomeLayouts.of(
+        const HomeLayouts(everRead: true, adoption: 3),
+      );
+      final sender = _Sender();
+      var reads = 0;
+      await pumpHome(
+        tester,
+        games: _GamesRemote([_game('a')]),
+        collection: _Collection(['a']),
+        events: _Events(),
+        homeLayouts: layouts,
+        arrange: (server) => server.container
+          ..registerSingleton<HomeLayoutRefresher>(
+            HomeLayoutRefresher(() async => reads++),
+          )
+          ..registerSingleton<HomeLayoutSaver>(HomeLayoutSaver(() => sender)),
+      );
+      expect(reads, 0);
+
+      await press(tester, find.byKey(HomeScreen.customizeButtonKey));
+      expect(reads, 1);
+      final watches = layouts.watches;
+
+      routerOf(tester).refresh();
+      await tester.pumpAndSettle();
+      expect(reads, 1);
+      expect(layouts.watches, watches);
+
+      await press(
+        tester,
+        find.byKey(
+          HomeCustomizeScreen.buttonKey(events, HomeCustomizeButton.moveDown),
+        ),
+      );
+      final saved = layouts.stored;
+      expect(saved?.entries.map((entry) => entry.id), [
+        stats,
+        events,
+        newest,
+        toPlay,
+      ]);
+      final (entryId, operation) = sender.sent.single;
+      expect(entryId, 'q1');
+      expect((operation as SaveHomeLayoutOperation).layout, saved);
+    });
 
     testWidgets('every section hidden: the emptied line, whose Customize '
         'opens the screen', (tester) async {
@@ -2823,10 +2957,19 @@ void main() {
         return SizedBox(key: ValueKey('section.${entry.id}'), height: 50);
       };
 
+      /// A read of the server that is running.
+      HomeLayoutHydrationStatus reading() {
+        final status = HomeLayoutHydrationStatus()..started();
+        addTearDown(status.close);
+        return status;
+      }
+
       Future<void> pumpView(
         WidgetTester tester,
         HomeLayoutRepository? repository, {
+        HomeLayoutHydrationStatus? read,
         Map<String, int>? builds,
+        Widget Function(HomeLayoutEntry entry)? buildSection,
       }) async {
         useViewSize(tester, const Size(400, 1200));
         await tester.pumpWidget(
@@ -2835,9 +2978,10 @@ void main() {
             supportedLocales: ShellLocalizations.supportedLocales,
             home: HomeLayoutView(
               repository: repository,
+              hydration: read?.watch,
               access: access,
               labelOf: (_, entry) => entry.id,
-              buildSection: sections(builds),
+              buildSection: buildSection ?? sections(builds),
               known: HomeSectionIds.defaultOrder,
               onCustomize: () {},
             ),
@@ -2998,6 +3142,282 @@ void main() {
         await pumpView(tester, _HomeLayouts.unanswered(), builds: builds);
 
         expect(builds, isEmpty);
+      });
+
+      group('the first read of the server (#1371)', () {
+        final toPlayFirst = HomeLayout(const [HomeLayoutEntry(toPlay)]);
+        const toPlayFirstDrawn = [toPlay, events, stats, newest];
+
+        /// A word from the store takes a turn to reach the view, and a frame
+        /// to draw.
+        Future<void> hear(WidgetTester tester) async {
+          await tester.pump();
+          await tester.pump();
+        }
+
+        void expectNothingDrawn(WidgetTester tester, {String? reason}) {
+          expect(drawn(tester), isEmpty, reason: reason);
+          expect(find.byKey(HomeScreen.sectionsKey), findsNothing);
+          expect(find.text(welcome, skipOffstage: false), findsNothing);
+        }
+
+        for (final (what, read, order) in [
+          (
+            'the saved layout',
+            HomeLayouts(own: toPlayFirst, everRead: true),
+            toPlayFirstDrawn,
+          ),
+          (
+            "the server's default",
+            HomeLayouts(serverDefault: toPlayFirst, everRead: true),
+            toPlayFirstDrawn,
+          ),
+          (
+            "the app's order",
+            const HomeLayouts(everRead: true),
+            HomeSectionIds.defaultOrder,
+          ),
+        ]) {
+          testWidgets('never read: nothing is drawn until the read lands, then '
+              '$what', (tester) async {
+            final builds = <String, int>{};
+            final layouts = _HomeLayouts();
+            await pumpView(tester, layouts, read: reading(), builds: builds);
+            expectNothingDrawn(tester);
+            expect(builds, isEmpty);
+
+            layouts.say(read);
+            await hear(tester);
+
+            expect(drawn(tester), order);
+          });
+        }
+
+        testWidgets('refreshed arrives before the stored layout: the app order '
+            'is never drawn', (tester) async {
+          final layouts = _HomeLayouts();
+          final read = reading();
+          await pumpView(tester, layouts, read: read);
+
+          read.finished(HomeLayoutHydrateOutcome.stored);
+          for (var frame = 1; frame <= 5; frame++) {
+            await tester.pump(const Duration(milliseconds: 16));
+            expectNothingDrawn(tester, reason: 'frame $frame after refreshed');
+          }
+
+          layouts.say(HomeLayouts(serverDefault: toPlayFirst, everRead: true));
+          for (var frame = 1; frame <= 5; frame++) {
+            await tester.pump(const Duration(milliseconds: 16));
+            expect(
+              drawn(tester),
+              anyOf(isEmpty, toPlayFirstDrawn),
+              reason: 'frame $frame after the stored layout',
+            );
+          }
+          expect(drawn(tester), toPlayFirstDrawn);
+        });
+
+        testWidgets('never read: a failed read draws at once, and another read '
+            'starting takes nothing away', (tester) async {
+          final read = reading();
+          await pumpView(tester, _HomeLayouts(), read: read);
+          expectNothingDrawn(tester);
+
+          read.finished(HomeLayoutHydrateOutcome.failed);
+          await hear(tester);
+          expect(drawn(tester), HomeSectionIds.defaultOrder);
+
+          read.started();
+          await hear(tester);
+          expect(drawn(tester), HomeSectionIds.defaultOrder);
+        });
+
+        testWidgets('2 seconds without an answer draw the app order, and a '
+            'later answer replaces it', (tester) async {
+          final layouts = _HomeLayouts();
+          await pumpView(tester, layouts, read: reading());
+
+          await tester.pump(const Duration(milliseconds: 1999));
+          expectNothingDrawn(tester);
+          await tester.pump(const Duration(milliseconds: 1));
+          expect(drawn(tester), HomeSectionIds.defaultOrder);
+
+          layouts.say(HomeLayouts(serverDefault: toPlayFirst, everRead: true));
+          await hear(tester);
+          expect(drawn(tester), toPlayFirstDrawn);
+        });
+
+        testWidgets('the store has not answered by the end of the wait: what '
+            'it then says is drawn at once', (tester) async {
+          final layouts = _HomeLayouts.unanswered();
+          await pumpView(tester, layouts, read: reading());
+          await tester.pump(const Duration(seconds: 3));
+          expectNothingDrawn(tester);
+
+          layouts.answer(null);
+          await hear(tester);
+
+          expect(drawn(tester), HomeSectionIds.defaultOrder);
+        });
+
+        for (final (what, stored) in [
+          (
+            'read before: drawn at once while a pass runs',
+            HomeLayouts(serverDefault: toPlayFirst, everRead: true),
+          ),
+          (
+            'a saved layout is drawn at once though never read',
+            HomeLayouts(own: toPlayFirst),
+          ),
+        ]) {
+          testWidgets(what, (tester) async {
+            await pumpView(tester, _HomeLayouts.of(stored), read: reading());
+
+            expect(drawn(tester), toPlayFirstDrawn);
+          });
+        }
+
+        testWidgets('a layout given up before the first read leaves the page '
+            'drawn', (tester) async {
+          final layouts = _HomeLayouts(toPlayFirst);
+          await pumpView(tester, layouts, read: reading());
+
+          layouts.answer(null);
+          await hear(tester);
+
+          expect(drawn(tester), HomeSectionIds.defaultOrder);
+        });
+
+        testWidgets('Home left while it waits: neither an answer nor the end '
+            'of the wait reaches it', (tester) async {
+          final read = reading();
+          await pumpView(tester, _HomeLayouts(), read: read);
+          await tester.pumpWidget(const SizedBox());
+
+          read.finished(HomeLayoutHydrateOutcome.failed);
+          await tester.pump(const Duration(seconds: 3));
+
+          expect(tester.takeException(), isNull);
+        });
+
+        testWidgets('another user switched in place waits for their own '
+            'read', (tester) async {
+          final firstRead = reading();
+          await pumpView(tester, _HomeLayouts(), read: firstRead);
+          await tester.pump(const Duration(milliseconds: 1500));
+
+          final layouts = _HomeLayouts();
+          await pumpView(tester, layouts, read: reading());
+          // Neither the last user's answer nor the time spent waiting for it
+          // is this one's.
+          firstRead.finished(HomeLayoutHydrateOutcome.failed);
+          await tester.pump(const Duration(milliseconds: 1500));
+          expectNothingDrawn(tester);
+
+          layouts.say(HomeLayouts(own: toPlayFirst, everRead: true));
+          await hear(tester);
+          expect(drawn(tester), toPlayFirstDrawn);
+        });
+      });
+
+      group("the server's default (#1371)", () {
+        final read = HomeLayouts(
+          serverDefault: HomeLayout(const [
+            HomeLayoutEntry(newest),
+            HomeLayoutEntry(stats, hidden: true),
+          ]),
+          everRead: true,
+        );
+
+        testWidgets('is followed by a user with no layout, with a built-in '
+            'section it does not list at the end', (tester) async {
+          await pumpView(tester, _HomeLayouts.of(read));
+
+          expect(drawn(tester), [newest, events, toPlay]);
+        });
+
+        testWidgets('changes: a user with no layout follows it, a user with '
+            'one does not', (tester) async {
+          final changed = HomeLayout(const [HomeLayoutEntry(toPlay)]);
+          for (final (own, before, after) in [
+            (null, [newest, events, toPlay], [toPlay, events, stats, newest]),
+            (
+              HomeLayout(const [HomeLayoutEntry(stats)]),
+              [stats, events, newest, toPlay],
+              [stats, events, newest, toPlay],
+            ),
+          ]) {
+            final layouts = _HomeLayouts.of(
+              HomeLayouts(
+                own: own,
+                serverDefault: read.serverDefault,
+                everRead: true,
+              ),
+            );
+            await pumpView(tester, layouts);
+            expect(drawn(tester), before, reason: 'own: $own');
+
+            layouts.say(
+              HomeLayouts(own: own, serverDefault: changed, everRead: true),
+            );
+            await tester.pump();
+            await tester.pump();
+            expect(drawn(tester), after, reason: 'own: $own');
+          }
+        });
+
+        testWidgets('hiding everything does not say that the user did, and '
+            'offers Customize', (tester) async {
+          final nothing = HomeLayout([
+            for (final id in HomeSectionIds.defaultOrder)
+              HomeLayoutEntry(id, hidden: true),
+          ]);
+          await pumpView(
+            tester,
+            _HomeLayouts.of(
+              HomeLayouts(serverDefault: nothing, everRead: true),
+            ),
+          );
+
+          expect(
+            find.text("This server's default home page shows no sections."),
+            findsOneWidget,
+          );
+          expect(find.text("You've hidden every section."), findsNothing);
+          expect(find.byKey(HomeScreen.emptiedCustomizeKey), findsOneWidget);
+        });
+      });
+
+      testWidgets('a layout from another device takes the focused section off: '
+          'focus moves on and it is said (#1505)', (tester) async {
+        final layouts = _HomeLayouts.of(const HomeLayouts(everRead: true));
+        await pumpView(
+          tester,
+          layouts,
+          buildSection: (entry) =>
+              TextButton(onPressed: () {}, child: Text('in ${entry.id}')),
+        );
+        FocusNode nodeIn(String id) =>
+            Focus.of(tester.element(find.text('in $id')));
+        nodeIn(stats).requestFocus();
+        await tester.pump();
+
+        layouts.say(
+          HomeLayouts(
+            own: HomeLayout(const [
+              HomeLayoutEntry(events),
+              HomeLayoutEntry(stats, hidden: true),
+              HomeLayoutEntry(newest),
+            ]),
+            everRead: true,
+            adoption: 1,
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text('in $stats'), findsNothing);
+        expect(nodeIn(newest).hasPrimaryFocus, isTrue);
+        expect(find.text('$stats is no longer shown'), findsOneWidget);
       });
     });
   });

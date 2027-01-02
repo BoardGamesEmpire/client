@@ -45,7 +45,7 @@ Future<void> _pumpSections(
   WidgetTester tester, {
   double width = 400,
   List<HomeSection>? sections = const [],
-  bool everySectionHidden = false,
+  HomeEmptied? emptied,
   VoidCallback? onCustomize,
   Widget? notice,
   double textScale = 1,
@@ -64,7 +64,7 @@ Future<void> _pumpSections(
       home: HomeScreen(
         notice: notice,
         sections: sections,
-        everySectionHidden: everySectionHidden,
+        emptied: emptied,
         onCustomize: onCustomize,
       ),
     ),
@@ -877,6 +877,8 @@ void main() {
   group('customizable layout (#1369)', () {
     const emptiedTitle = 'Your home page is empty';
     const emptiedBody = "You've hidden every section.";
+    const emptiedByDefaultBody =
+        "This server's default home page shows no sections.";
     const welcomeTitle = 'Welcome to Board Games Empire';
 
     testWidgets('sections null draws neither sections nor the welcome line', (
@@ -909,12 +911,13 @@ void main() {
       var customized = 0;
       await _pumpSections(
         tester,
-        everySectionHidden: true,
+        emptied: HomeEmptied.byUser,
         onCustomize: () => customized++,
       );
 
       expect(find.text(emptiedTitle), findsOneWidget);
       expect(find.text(emptiedBody), findsOneWidget);
+      expect(find.text(emptiedByDefaultBody), findsNothing);
       expect(_welcomeShown(tester), isFalse);
       expect(find.text(welcomeTitle, skipOffstage: false), findsNothing);
       expect(find.byKey(HomeScreen.sectionsKey), findsNothing);
@@ -931,9 +934,26 @@ void main() {
       semantics.dispose();
     });
 
+    testWidgets("a server's default that shows no sections is said to be the "
+        "server's, with the same Customize button (#1371)", (tester) async {
+      var customized = 0;
+      await _pumpSections(
+        tester,
+        emptied: HomeEmptied.byDefault,
+        onCustomize: () => customized++,
+      );
+
+      expect(find.text(emptiedTitle), findsOneWidget);
+      expect(find.text(emptiedByDefaultBody), findsOneWidget);
+      expect(find.text(emptiedBody), findsNothing);
+
+      await tester.tap(find.byKey(HomeScreen.emptiedCustomizeKey));
+      expect(customized, 1);
+    });
+
     testWidgets('every section hidden and no onCustomize shows the emptied '
         'line without a button', (tester) async {
-      await _pumpSections(tester, everySectionHidden: true);
+      await _pumpSections(tester, emptied: HomeEmptied.byUser);
 
       expect(find.text(emptiedTitle), findsOneWidget);
       expect(find.byKey(HomeScreen.emptiedCustomizeKey), findsNothing);
@@ -1060,13 +1080,13 @@ void main() {
       WidgetTester tester, {
       Iterable<String>? order,
       bool canCustomize = true,
-      bool everySectionHidden = false,
+      HomeEmptied? emptied,
     }) => _pumpSections(
       tester,
       sections: _sectionsOf({
         for (final id in order ?? draws.keys) id: draws[id]!,
       }),
-      everySectionHidden: everySectionHidden,
+      emptied: emptied,
       onCustomize: canCustomize ? () {} : null,
     );
 
@@ -1228,7 +1248,7 @@ void main() {
       await pumpHome(tester, order: [_statsId]);
       await _focusOn(tester, 'Stats A');
 
-      await pumpHome(tester, order: [], everySectionHidden: true);
+      await pumpHome(tester, order: [], emptied: HomeEmptied.byUser);
       await tester.pumpAndSettle();
 
       _expectFocusOnCustomize(tester);
@@ -1498,19 +1518,19 @@ void main() {
       ),
     );
     // Every section hidden: the emptied line and its Customize button
-    // (#1369), with the header's Customize action.
-    auditScreen(
-      'every section hidden',
-      build: (theme) => MaterialApp(
-        theme: theme,
-        localizationsDelegates: ShellLocalizations.localizationsDelegates,
-        supportedLocales: ShellLocalizations.supportedLocales,
-        home: HomeScreen(
-          everySectionHidden: true,
-          onCustomize: () {},
+    // (#1369), with the header's Customize action. The longer of its two
+    // bodies is the server's default's (#1371).
+    for (final emptied in HomeEmptied.values) {
+      auditScreen(
+        'every section hidden, ${emptied.name}',
+        build: (theme) => MaterialApp(
+          theme: theme,
+          localizationsDelegates: ShellLocalizations.localizationsDelegates,
+          supportedLocales: ShellLocalizations.supportedLocales,
+          home: HomeScreen(emptied: emptied, onCustomize: () {}),
         ),
-      ),
-    );
+      );
+    }
     // A section went with focus inside it, and the page says so (#1505).
     late Map<String, _Draws> draws;
     setUp(() {

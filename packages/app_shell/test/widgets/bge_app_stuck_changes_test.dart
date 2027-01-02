@@ -48,6 +48,8 @@ class _MockSharing extends Mock implements CollectionSharingRepository {}
 
 class _MockExcludedGamesSync extends Mock implements ExcludedGamesSync {}
 
+class _MockHomeLayouts extends Mock implements HomeLayoutRepository {}
+
 /// A parked add for the game [_title] names.
 final _stuckAdd = SyncQueueEntry(
   id: 'q1',
@@ -79,6 +81,17 @@ final _stuckExclusion = SyncQueueEntry(
   payload: const ExcludeGameOperation(
     householdId: _householdId,
     collectionEntryId: 'gc-1',
+  ).serialized,
+  status: SyncStatus.failed,
+  retryCount: SyncQueueEntry.maxRetries,
+  createdAt: DateTime.utc(2026, 10),
+);
+
+/// A parked change to the home page (#1371).
+final _stuckHomeLayout = SyncQueueEntry(
+  id: 'q4',
+  payload: SaveHomeLayoutOperation(
+    HomeLayout(const [HomeLayoutEntry(HomeSectionIds.stats)]),
   ).serialized,
   status: SyncStatus.failed,
   retryCount: SyncQueueEntry.maxRetries,
@@ -188,6 +201,8 @@ void main() {
     EventRefresher? eventRefresher,
     CollectionSharingRepository? sharing,
     ExcludedGamesSync? excludedGamesSync,
+    HomeLayoutRepository? homeLayouts,
+    HomeLayoutRefresher? homeLayoutRefresher,
   }) async {
     when(() => cubit.activeServerScope).thenReturn(
       FakeActiveServerScope(
@@ -204,6 +219,8 @@ void main() {
           eventRefresher: eventRefresher,
           collectionSharingRepository: sharing,
           excludedGamesSync: excludedGamesSync,
+          homeLayoutRepository: homeLayouts,
+          homeLayoutRefresher: homeLayoutRefresher,
         ),
       ),
     );
@@ -622,5 +639,36 @@ void main() {
 
       verify(() => sharing.discardQueuedOp('q3')).called(1);
     });
+  });
+
+  testWidgets("a discarded home page change undoes through the session's "
+      "home layouts, and reads the server's with a pass of its own (#1371)", (
+    tester,
+  ) async {
+    final homeLayouts = _MockHomeLayouts();
+    stuck = [_stuckHomeLayout];
+    when(() => queue.getEntry('q4')).thenAnswer((_) async => _stuckHomeLayout);
+    when(homeLayouts.watch)
+        .thenAnswer((_) => Stream.value(const HomeLayouts()));
+    when(() => homeLayouts.discardQueuedOp('q4')).thenAnswer((_) async => true);
+    final reads = <String>[];
+    await pumpHome(
+      tester,
+      homeLayouts: homeLayouts,
+      homeLayoutRefresher: HomeLayoutRefresher(
+        () async => reads.add('joins a running one'),
+        afterChange: () async => reads.add('its own'),
+      ),
+    );
+
+    await tester.tap(find.byKey(StuckSyncOpsNotice.reviewKey));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(StuckSyncOpsScreen.discardKey('q4')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(StuckSyncOpsScreen.discardConfirmKey));
+    await tester.pumpAndSettle();
+
+    verify(() => homeLayouts.discardQueuedOp('q4')).called(1);
+    expect(reads, ['its own']);
   });
 }

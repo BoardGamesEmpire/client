@@ -165,6 +165,7 @@ CollectionEntrySnapshot replayCollectionOps(
         }
       case CreateHouseholdOperation():
       case CreateEventOperation():
+      case SaveHomeLayoutOperation():
         // Not an op of a collection entry.
         break;
       case SetCollectionSharingOperation():

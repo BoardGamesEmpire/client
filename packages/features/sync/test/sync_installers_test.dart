@@ -93,6 +93,7 @@ void main() {
     bool sharing = true,
     bool sharingRemote = true,
     bool gamePool = false,
+    bool homeLayouts = false,
   }) {
     if (queue) {
       container.registerSingleton<SyncQueueRepository>(
@@ -142,6 +143,14 @@ void main() {
     }
     if (gamePool) {
       container.registerSingleton<GamePoolRefresher>(h.gamePool);
+    }
+    if (homeLayouts) {
+      container
+        ..registerSingleton<HomeLayoutRepository>(
+          h.homeLayouts,
+          dispose: harnessOwned,
+        )
+        ..registerSingleton<HomeLayoutRemoteDataSource>(h.homeLayoutRemote);
     }
   }
 
@@ -223,6 +232,99 @@ void main() {
         false,
         true,
       ]);
+    });
+
+    group('a home layout change (#1371)', () {
+      final layout = homeLayout(['core.stats']);
+
+      test('is sent, with the home layout repository and client '
+          'registered', () async {
+        register(homeLayouts: true);
+        final queued = await h.queuedHomeLayout(layout);
+        await installSender();
+
+        expect(
+          await container.get<SyncOperationSender>().deliver(
+            queued.entryId,
+            queued.operation,
+          ),
+          isA<SyncDelivered>(),
+        );
+        expect(h.homeLayoutRemote.stored?.layout, layout);
+      });
+
+      test('has no way out without them, and the sender sends the '
+          'rest', () async {
+        register();
+        final queued = await h.queuedHomeLayout(layout);
+        final create = await h.queuedCreate();
+        await installSender();
+        final sender = container.get<SyncOperationSender>();
+
+        expect(
+          await sender.deliver(queued.entryId, queued.operation),
+          isA<SyncFailed>(),
+        );
+        expect(
+          await sender.deliver(create.id, create.op),
+          isA<SyncDelivered>(),
+        );
+      });
+
+      // Each press in Customize sends at once, so a run of quick ones meets
+      // the server's limit, and nothing else would wake the queue.
+      for (final (who, meetIt) in [
+        (
+          'the immediate send',
+          (QueuedHomeLayout queued) => container
+              .get<SyncOperationSender>()
+              .deliver(queued.entryId, queued.operation),
+        ),
+        (
+          'a drain pass',
+          (QueuedHomeLayout _) => container.get<SyncQueueDrain>().drain(),
+        ),
+      ]) {
+        test('a 429 that $who meets asks the drain for one pass, 60 seconds '
+            'later', () async {
+          register(homeLayouts: true);
+          await installSender();
+          await installDrain();
+          await pumpEventQueue();
+          h.homeLayoutRemote.refuse = (_) =>
+              throw const HomeLayoutTransientException(
+                'Request returned 429',
+                statusCode: 429,
+              );
+          final later = <void Function()>[];
+
+          await runZoned(
+            () async {
+              for (final id in ['core.events', 'core.newest', 'core.stats']) {
+                await meetIt(await h.queuedHomeLayout(homeLayout([id])));
+              }
+            },
+            zoneSpecification: ZoneSpecification(
+              createTimer: (self, parent, zone, duration, callback) {
+                if (duration != const Duration(seconds: 60)) {
+                  return parent.createTimer(zone, duration, callback);
+                }
+                later.add(callback);
+                // The teardown stops the drain, which cancels it.
+                return parent.createTimer(zone, duration, () {});
+              },
+            ),
+          );
+
+          expect(h.homeLayoutRemote.requests, hasLength(3));
+          expect(later, hasLength(1));
+          h.homeLayoutRemote.refuse = null;
+          later.single();
+          await pumpEventQueue();
+          expect(h.homeLayoutRemote.stored?.layout, layout);
+          expect(await h.queue.getOutstandingEntries(), isEmpty);
+        });
+      }
     });
 
     // #432: on web another tab can move the shared session cookie to another

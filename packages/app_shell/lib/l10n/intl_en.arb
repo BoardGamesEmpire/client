@@ -222,11 +222,15 @@
   },
   "homeEmptiedTitle": "Your home page is empty",
   "@homeEmptiedTitle": {
-    "description": "Title of the line Home shows when the user has hidden every section they could see (#1369). Not the welcome line, which is for a page with no sections to offer."
+    "description": "Title of the line Home shows when every section the user could see is hidden, by them or by the server's default home page (#1369, #1371). Not the welcome line, which is for a page with no sections to offer."
   },
   "homeEmptiedBody": "You've hidden every section.",
   "@homeEmptiedBody": {
     "description": "Body under homeEmptiedTitle, saying why Home is empty (#1369)."
+  },
+  "homeEmptiedByDefaultBody": "This server's default home page shows no sections.",
+  "@homeEmptiedByDefaultBody": {
+    "description": "Body under homeEmptiedTitle in place of homeEmptiedBody, for a user with no home page of their own on a server whose admin designed a default that hides every section (#1371)."
   },
   "homeEmptiedAction": "Customize",
   "@homeEmptiedAction": {
@@ -470,9 +474,9 @@
   "@homeCustomizeDefaultConfirmTitle": {
     "description": "Title of the question asked when Use the default would delete shelves the user added (#1481)."
   },
-  "homeCustomizeDefaultConfirmBody": "{count, plural, =1{This deletes the shelf you added.} other{This deletes the {count} shelves you added.}}",
+  "homeCustomizeDefaultConfirmBody": "{count, plural, =1{This deletes the shelf you added, on all your devices.} other{This deletes the {count} shelves you added, on all your devices.}}",
   "@homeCustomizeDefaultConfirmBody": {
-    "description": "Body under homeCustomizeDefaultConfirmTitle: how many shelves the user added would be deleted, hidden ones included (#1481). There is no undo.",
+    "description": "Body under homeCustomizeDefaultConfirmTitle: how many shelves the user added would be deleted, hidden ones included (#1481), on this device and the user's others (#1371). There is no undo.",
     "placeholders": {
       "count": {
         "type": "int",
@@ -487,6 +491,20 @@
   "homeCustomizeNotSaved": "That change wasn't saved.",
   "@homeCustomizeNotSaved": {
     "description": "Said when the Customize home page screen couldn't save a change, and has put the sections back as they were stored (#1369). Also when a shelf's settings were saved but the shelf had gone meanwhile (#1480), or a new shelf's when what it shows had (#1481)."
+  },
+  "homeCustomizeChangedElsewhere": "That change wasn't saved, because your home page was changed on another device.",
+  "@homeCustomizeChangedElsewhere": {
+    "description": "Said on the Customize home page screen in place of homeCustomizeNotSaved when a layout from another of the user's devices came first. The rows now show that one (#1371)."
+  },
+  "homeCustomizeFull": "Your home page can have up to {count} sections.",
+  "@homeCustomizeFull": {
+    "description": "Said on the Customize home page screen when the home page has as many sections as the server keeps, so a shelf can't be added, or a section that has no room can't be changed (#1371). count is always 100.",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "100"
+      }
+    }
   },
   "homeCustomizeReadFailedTitle": "Couldn't read your home page layout",
   "@homeCustomizeReadFailedTitle": {

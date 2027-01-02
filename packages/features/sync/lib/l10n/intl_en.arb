@@ -276,6 +276,14 @@
       }
     }
   },
+  "syncStuckHomeLayout": "Save your home page",
+  "@syncStuckHomeLayout": {
+    "description": "Describes a change that couldn't be sent: the user arranged the sections of their home page (#1371)."
+  },
+  "syncStuckHomeLayoutDefault": "Use the default home page",
+  "@syncStuckHomeLayoutDefault": {
+    "description": "Describes a change that couldn't be sent: the user set their home page back to the default (#1371)."
+  },
   "syncStuckUnreadable": "A change this version of the app can't read",
   "@syncStuckUnreadable": {
     "description": "A stuck change whose stored form this build can't decode, such as one saved by a newer version (#190). It can be discarded; trying it again won't help."

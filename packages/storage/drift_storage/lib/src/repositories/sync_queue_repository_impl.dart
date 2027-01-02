@@ -172,7 +172,8 @@ class SyncQueueRepositoryImpl
     // collection entry is refused while another op of the same entry holds
     // a live claim: two ops of one entry sent together can land out of
     // order (#677). So is a household's collection sharing change while
-    // another of the same household's does (#493). Drift transactions on
+    // another of the same household's does (#493), and a home layout change
+    // while another does (#1371). Drift transactions on
     // one connection serialise, so of two such claims racing, the second
     // reads the first's stamp. Then comes one conditional UPDATE, so the
     // take re-checks the claimable predicate itself: of two senders racing
@@ -540,13 +541,17 @@ class SyncQueueRepositoryImpl
   }
 
   /// The ops [payload]'s op goes out in order with, for [claim]: those of
-  /// its collection entry, or a household's collection sharing changes
-  /// (#493). Null for an op of neither, and for a payload that won't decode.
+  /// its collection entry, a household's collection sharing changes (#493),
+  /// or the user's home layout changes (#1371). Null for an op of none of
+  /// them, and for a payload that won't decode.
   static _Lane? _laneOf(String payload) {
     try {
       final op = SyncOperation.deserialize(payload);
       if (op case SetCollectionSharingOperation(:final householdId)) {
         return (kind: 'collection-sharing', id: householdId);
+      }
+      if (op is SaveHomeLayoutOperation) {
+        return (kind: 'home-layout', id: 'own');
       }
       final collectionId = op.collectionEntryId;
       return collectionId == null
@@ -737,6 +742,7 @@ class SyncQueueRepositoryImpl
         collectionEntryId: newId,
       ),
       SetCollectionSharingOperation() => null,
+      SaveHomeLayoutOperation() => null,
       CreateHouseholdOperation() => null,
       CreateEventOperation() => null,
     };

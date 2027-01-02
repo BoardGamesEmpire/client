@@ -225,13 +225,16 @@ class UserSessionScopeInstaller implements UserScopeInstaller {
       ..registerSingleton<ListLayoutRepository>(
         ListLayoutRepositoryImpl(db, userId: userId),
       )
-      // Data-scoped like the list layouts (#1369): `home_layouts` keeps a row
-      // per user, and this instance reads and writes only this user's. Its
-      // watch stream is tied to the per-server database, which outlives this
-      // scope, so it is Disposable (WatchDisposal) and the container closes
-      // it without a callback.
+      // Data-scoped like the list layouts (#1369): `home_layouts` and
+      // `home_layout_sync` keep a row per user, and this instance reads and
+      // writes only this user's. It takes the `syncQueue` instance over the
+      // same database, as the collection does: a change writes its row and
+      // enqueues its op in one transaction (#1371). Its watch streams are
+      // tied to the per-server database, which outlives this scope, so it is
+      // Disposable (WatchDisposal) and the container closes it without a
+      // callback.
       ..registerSingleton<HomeLayoutRepository>(
-        HomeLayoutRepositoryImpl(db, userId: userId),
+        HomeLayoutRepositoryImpl(db, userId: userId, syncQueue: syncQueue),
       )
       // Data-scoped like the layouts (#492): each household's game pool is
       // stored per user, as the server answered that user, and this instance

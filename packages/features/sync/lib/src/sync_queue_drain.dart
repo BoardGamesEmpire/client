@@ -16,14 +16,14 @@ import 'package:observability/observability.dart';
 /// ## Where a pass stops
 ///
 /// A failure that is about the op itself lets the pass go on: a refusal is
-/// parked and a client fault counted, and neither says anything about the
-/// next op. Any other failure stops it ([SyncFailure.stopsPass]): a server
-/// that is down, throttling or refusing the session would fail every op the
-/// same way, so a pass costs one request rather than one per queued op. A
-/// refused session (401) also asks the auth layer whether the session still
-/// stands, at most once per pass, so a revoked session signs the user out
-/// through the existing path instead of leaving the drain stopped behind an
-/// app that looks signed in.
+/// parked, a client fault counted, and an op the server has no route for handed
+/// back. None says anything about the next op. Any other failure stops it
+/// ([SyncFailure.stopsPass]): a server that is down, throttling or refusing the
+/// session would fail every op the same way, so a pass costs one request rather
+/// than one per queued op. A refused session (401) also asks the auth layer
+/// whether the session still stands, at most once per pass, so a revoked
+/// session signs the user out through the existing path instead of leaving the
+/// drain stopped behind an app that looks signed in.
 ///
 /// ## One entry's ops stay in order
 ///
@@ -66,7 +66,8 @@ import 'package:observability/observability.dart';
 /// An exclusion of a game from a household's game pool, and a restore of one,
 /// go out in their collection entry's order, and wait behind its add while
 /// the entry is local-only (#493). The collection sharing changes for one
-/// household go out in their own order, one at a time, as one entry's ops do.
+/// household go out in their own order, one at a time, as one entry's ops do,
+/// and so do the user's home layout changes (#1371).
 ///
 /// An add's acknowledgement rewrites ops queued behind it. An entry add's
 /// moves the entry's other ops to the server's id, and either add's moves a
@@ -116,7 +117,10 @@ import 'package:observability/observability.dart';
 ///
 /// Nothing wakes it on an enqueue; the inline create sends its own op, and a
 /// wake would race it. It runs when its installer starts it and whenever the
-/// session's rehydrator asks, which consults [isStale] first.
+/// session's rehydrator asks, which consults [isStale] first. The sender asks
+/// for one too: when an op it held back may go (#493), and, through
+/// [drainLater], a while after the server throttled a home layout change
+/// (#1371).
 ///
 /// ## Across tabs
 ///
@@ -265,6 +269,9 @@ class SyncQueueDrain {
   /// listener on it goes with the pass rather than piling up until close.
   Completer<void>? _abandon;
 
+  /// The pass [drainLater] was asked for and hasn't started, or null.
+  Timer? _later;
+
   /// When a pass last purged completed history, on the device clock. Null
   /// until the first pass.
   DateTime? _purgedAt;
@@ -338,8 +345,21 @@ class SyncQueueDrain {
     return drain();
   }
 
+  /// Runs a pass [wait] from now (#1371), or after one still running then,
+  /// which may have read the queue before the change this is for.
+  ///
+  /// Asked again before the wait is over, it changes nothing: that pass sends
+  /// whatever is queued by then.
+  void drainLater(Duration wait) {
+    if (_closed || _later != null) return;
+    _later = Timer(wait, () {
+      _later = null;
+      unawaited(drainAfterChange());
+    });
+  }
+
   /// Stops the drain. A pass in flight stops at its next op; nothing runs
-  /// after this. Idempotent.
+  /// after this, one asked for by [drainLater] included. Idempotent.
   ///
   /// It doesn't wait for that pass: the op in flight may be waiting on the
   /// network, and the scope teardown that calls this must not. That op's
@@ -348,6 +368,7 @@ class SyncQueueDrain {
   Future<void> close() async {
     if (_closed) return;
     _closed = true;
+    _later?.cancel();
     final abandon = _abandon;
     if (abandon != null && !abandon.isCompleted) abandon.complete();
     await _counts.cancel();
@@ -786,6 +807,7 @@ class _Snapshot {
     SetCollectionSharingOperation() ||
     ExcludeGameOperation() ||
     RestoreExcludedGameOperation() ||
+    SaveHomeLayoutOperation() ||
     null => false,
   };
 
@@ -818,7 +840,8 @@ class _Snapshot {
   /// moves it to the server's id, so the pass reads it again after one. A
   /// household's collection sharing changes share one key, their record
   /// ([SetCollectionSharingOperation.recordIdFor]), so the last one made is
-  /// the last one the server hears.
+  /// the last one the server hears. So do the user's home layout changes
+  /// (#1371).
   static String _targetOf(SyncOperation op) => switch (op) {
     AddToCollectionOperation() ||
     UpdateCollectionOperation() ||
@@ -829,7 +852,8 @@ class _Snapshot {
     RestoreExcludedGameOperation() => 'collection:${op.collectionEntryId}',
     CreateHouseholdOperation(:final localId) => 'household:$localId',
     CreateEventOperation(:final localId) => 'event:$localId',
-    SetCollectionSharingOperation(:final recordId) => recordId,
+    SetCollectionSharingOperation(:final recordId) ||
+    SaveHomeLayoutOperation(:final recordId) => recordId,
   };
 }
 

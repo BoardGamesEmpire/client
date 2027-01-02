@@ -5,6 +5,7 @@
 library;
 
 import 'package:access/access.dart';
+import 'package:app_shell/app_shell.dart' show HomeLayoutHydrateInstaller;
 import 'package:di/di.dart';
 import 'package:dio_network/dio_network.dart';
 import 'package:drift_storage/drift_storage.dart';
@@ -29,7 +30,7 @@ void main() {
       // Order is structural: the re-hydrate registry has to exist before any
       // hydrating installer can register itself with it (#302), and each
       // hydrate installer resolves a repository the tier above it registers.
-      expect(installers, hasLength(13));
+      expect(installers, hasLength(14));
       expect(installers[0], isA<SessionRehydratorInstaller>());
       expect(installers[1], isA<SessionRemotesInstaller>());
       expect(installers[2], isA<RealtimeInstaller>());
@@ -37,12 +38,13 @@ void main() {
       expect(installers[4], isA<HouseholdHydrateInstaller>());
       expect(installers[5], isA<GameCollectionHydrateInstaller>());
       expect(installers[6], isA<EventHydrateInstaller>());
-      expect(installers[7], isA<CallerAccessInstaller>());
-      expect(installers[8], isA<DataGatewaySearchGrantInstaller>());
-      expect(installers[9], isA<FriendshipStoreInstaller>());
-      expect(installers[10], isA<SyncSenderInstaller>());
-      expect(installers[11], isA<SyncQueueDrainInstaller>());
-      expect(installers[12], isA<PersistentStorageRequestInstaller>());
+      expect(installers[7], isA<HomeLayoutHydrateInstaller>());
+      expect(installers[8], isA<CallerAccessInstaller>());
+      expect(installers[9], isA<DataGatewaySearchGrantInstaller>());
+      expect(installers[10], isA<FriendshipStoreInstaller>());
+      expect(installers[11], isA<SyncSenderInstaller>());
+      expect(installers[12], isA<SyncQueueDrainInstaller>());
+      expect(installers[13], isA<PersistentStorageRequestInstaller>());
     });
 
     test('runs SessionRemotesInstaller before every installer that resolves a '
@@ -65,6 +67,7 @@ void main() {
         installers.indexWhere((i) => i is HouseholdHydrateInstaller),
         installers.indexWhere((i) => i is GameCollectionHydrateInstaller),
         installers.indexWhere((i) => i is EventHydrateInstaller),
+        installers.indexWhere((i) => i is HomeLayoutHydrateInstaller),
         installers.indexWhere((i) => i is CallerAccessInstaller),
         installers.indexWhere((i) => i is FriendshipStoreInstaller),
         installers.indexWhere((i) => i is SyncSenderInstaller),
@@ -240,6 +243,29 @@ void main() {
       // Native's equivalent is
       // `native_platform/test/event_hydrate_installer_ordering_test.dart`.
       expect(installers.whereType<EventHydrateInstaller>(), hasLength(1));
+      expect(hydrate, greaterThan(storage));
+      expect(hydrate, greaterThan(rehydrator));
+    });
+
+    test('runs the same home layout hydrate installer native does, after the '
+        'tiers it depends on (#1371)', () {
+      final installers = buildWebUserScopeInstallers(
+        requestPersistentStorage: () async {},
+      );
+
+      final rehydrator = installers.indexWhere(
+        (i) => i is SessionRehydratorInstaller,
+      );
+      final storage = installers.indexWhere(
+        (i) => i is UserSessionScopeInstaller,
+      );
+      final hydrate = installers.indexWhere(
+        (i) => i is HomeLayoutHydrateInstaller,
+      );
+
+      // Native's equivalent is
+      // `native_platform/test/home_layout_hydrate_installer_ordering_test.dart`.
+      expect(installers.whereType<HomeLayoutHydrateInstaller>(), hasLength(1));
       expect(hydrate, greaterThan(storage));
       expect(hydrate, greaterThan(rehydrator));
     });

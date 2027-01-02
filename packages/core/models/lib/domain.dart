@@ -96,6 +96,8 @@ export 'src/domain/game/platform_game_summary.dart';
 export 'src/domain/game/platform_type.dart';
 export 'src/domain/game/rating_change.dart';
 export 'src/domain/home_layout.dart';
+export 'src/domain/home_layout_codec.dart';
+export 'src/domain/home_layouts.dart';
 export 'src/domain/home_shelf_settings.dart';
 export 'src/domain/household/admin_household.dart';
 export 'src/domain/household/excluded_game.dart';

@@ -1,3 +1,4 @@
+import 'package:app_shell/app_shell.dart' show HomeLayoutHydrateInstaller;
 import 'package:di/di.dart';
 import 'package:drift_storage/drift_storage.dart';
 import 'package:events/events.dart';
@@ -37,7 +38,7 @@ void main() {
   });
 
   test('the drain runs after the sender it resolves, the rehydrator it '
-      'registers with, and the household, collection and event '
+      'registers with, and the household, collection, event and home layout '
       'hydrates', () {
     final installers = buildNativeUserScopeInstallers();
     int indexOf(bool Function(Object) test) => installers.indexWhere(test);
@@ -47,12 +48,13 @@ void main() {
     expect(drain, greaterThan(indexOf((i) => i is SyncSenderInstaller)));
     expect(drain, greaterThan(indexOf((i) => i is SessionRehydratorInstaller)));
     // The rehydrator runs its entries in registration order, so each pass
-    // runs the drain after the three hydrates.
+    // runs the drain after the four hydrates.
     expect(drain, greaterThan(indexOf((i) => i is HouseholdHydrateInstaller)));
     expect(
       drain,
       greaterThan(indexOf((i) => i is GameCollectionHydrateInstaller)),
     );
     expect(drain, greaterThan(indexOf((i) => i is EventHydrateInstaller)));
+    expect(drain, greaterThan(indexOf((i) => i is HomeLayoutHydrateInstaller)));
   });
 }

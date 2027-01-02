@@ -391,6 +391,10 @@ wait is a `BgeLoadingState`; a paged list's loading tail is not one, and keeps
 its own row. On a sliver page, wrap the state in `BgeStateSliver`, which fills
 the rest of the page and centres it.
 
+Where a page is empty because someone chose so, a `BgeEmptyState` says who did.
+Home says "You've hidden every section" only to a user who has. One who follows
+a default that hides them all is told that it is the server's default (#1371).
+
 A state inside a *section* of a page is the exception: the DataGateway language
 worklist, and the search's no-results line under its count. There the state
 sits in a `SliverToBoxAdapter`, because `BgeStateSliver` fills the rest of the
@@ -757,10 +761,11 @@ without it. While the app is offline its control is disabled, through the
 and sent when the connection returns, so its control stays enabled. Offline
 is the state the app is built to work in, and a queued write is the work.
 
-Ten operations are queued today (`SyncOperation`): add, update and remove a
+Eleven operations are queued today (`SyncOperation`): add, update and remove a
 collection entry; add and remove a copy; create a household; create an event;
 turn a member's collection sharing on or off; exclude a game from a
-household's game pool, with its reason; put an excluded game back (#493).
+household's game pool, with its reason; put an excluded game back (#493); save
+the user's home page, or go back to the default one (#1371).
 Every other write is direct. A new direct-write control takes the gate; a new
 queued operation leaves its control alone.
 

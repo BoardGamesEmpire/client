@@ -26,6 +26,8 @@ export 'src/repositories/event_repository_impl.dart';
 export 'src/repositories/game_collection_repository_impl.dart';
 export 'src/repositories/game_image_cache_impl.dart';
 export 'src/repositories/game_repository_impl.dart';
+export 'src/repositories/home_layout_repository_impl.dart'
+    show HomeLayoutRepositoryImpl;
 export 'src/repositories/household_game_pool_repository_impl.dart'
     show HouseholdGamePoolRepositoryImpl;
 export 'src/repositories/household_repository_impl.dart';

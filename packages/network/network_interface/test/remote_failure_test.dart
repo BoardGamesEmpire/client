@@ -1,3 +1,4 @@
+import 'package:models/domain.dart';
 import 'package:network_interface/network_interface.dart';
 import 'package:test/test.dart';
 
@@ -54,6 +55,7 @@ void main() {
       const EventRemoteTransientException('x', statusCode: 429),
       const GameCollectionRemoteTransientException('x', statusCode: 429),
       const CollectionSharingTransientException('x', statusCode: 429),
+      const HomeLayoutTransientException('x', statusCode: 429),
     ];
     for (final failure in transient) {
       expect(failure.kind, RemoteFailureKind.throttled, reason: '$failure');
@@ -64,6 +66,7 @@ void main() {
       const EventRemotePermanentException('x', statusCode: 422),
       const GameCollectionRemotePermanentException('x', statusCode: 422),
       const CollectionSharingPermanentException('x', statusCode: 422),
+      const HomeLayoutPermanentException('x', statusCode: 422),
     ];
     for (final failure in permanent) {
       expect(failure.kind, RemoteFailureKind.refused, reason: '$failure');
@@ -85,6 +88,24 @@ void main() {
       expect(build(404).kind, RemoteFailureKind.refused);
       expect(build(200).kind, RemoteFailureKind.unreadableSuccess);
     }
+  });
+
+  test('a changed home layout is refused, and carries its 409 and what the '
+      'server holds', () {
+    const current = VersionedHomeLayout(layout: null, version: 7);
+    const failure = HomeLayoutChangedException(current);
+
+    expect(failure.current, current);
+    expect(failure.statusCode, 409);
+    expect(failure.kind, RemoteFailureKind.refused);
+    expect(const HomeLayoutChangedException(null).current, isNull);
+  });
+
+  test('a server with no home layout routes is not a refusal', () {
+    const failure = HomeLayoutNotSupportedException('x');
+
+    expect(failure.statusCode, 404);
+    expect(failure.kind, RemoteFailureKind.notTheApi);
   });
 
   test('a failure carries the status it was built with', () {

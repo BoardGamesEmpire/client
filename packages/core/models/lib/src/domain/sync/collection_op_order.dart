@@ -175,6 +175,7 @@ class CollectionOpOrder {
     RestoreExcludedGameOperation() => true,
     AddToCollectionOperation() ||
     SetCollectionSharingOperation() ||
+    SaveHomeLayoutOperation() ||
     CreateHouseholdOperation() ||
     CreateEventOperation() => false,
   };
@@ -193,6 +194,7 @@ extension CollectionEntryOfOp on SyncOperation {
     ExcludeGameOperation(:final collectionEntryId) ||
     RestoreExcludedGameOperation(:final collectionEntryId) => collectionEntryId,
     SetCollectionSharingOperation() ||
+    SaveHomeLayoutOperation() ||
     CreateHouseholdOperation() ||
     CreateEventOperation() => null,
   };
@@ -216,6 +218,7 @@ extension CollectionEntryOfOp on SyncOperation {
     ExcludeGameOperation() ||
     RestoreExcludedGameOperation() ||
     SetCollectionSharingOperation() ||
+    SaveHomeLayoutOperation() ||
     CreateHouseholdOperation() ||
     CreateEventOperation() => false,
   };
@@ -231,6 +234,7 @@ extension CollectionEntryOfOp on SyncOperation {
     SetCollectionSharingOperation() ||
     ExcludeGameOperation() ||
     RestoreExcludedGameOperation() ||
+    SaveHomeLayoutOperation() ||
     CreateHouseholdOperation() ||
     CreateEventOperation() => null,
   };

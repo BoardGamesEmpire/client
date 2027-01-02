@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:app_shell/app_shell.dart' show HomeLayoutHydrationStatus;
 import 'package:bge_test_support/domain.dart';
 import 'package:bge_test_support/network.dart';
 import 'package:bge_test_support/waits.dart';
@@ -290,8 +291,8 @@ class NativeRootHarness {
   Future<void> activateUser() =>
       container.get<UserSessionScope>().activate(userId);
 
-  /// Waits until the household, collection and event hydrates have each
-  /// landed a pass ([HydrationState.refreshed]).
+  /// Waits until the household, collection, event and home layout hydrates
+  /// have each landed a pass ([HydrationState.refreshed]).
   ///
   /// The user tier sends its first requests after [activateUser] returns, so
   /// a test that reads the cache or counts requests waits on this first. It
@@ -305,6 +306,7 @@ class NativeRootHarness {
     'GameCollectionHydrationStatus': container
         .get<GameCollectionHydrationStatus>(),
     'EventHydrationStatus': container.get<EventHydrationStatus>(),
+    'HomeLayoutHydrationStatus': container.get<HomeLayoutHydrationStatus>(),
   }, timeout: timeout);
 
   /// Waits until [server] has recorded at least [count] requests to
@@ -422,6 +424,7 @@ class NativeRootHarness {
       ..json('GET', '/api/households', _emptyHouseholdPage)
       ..json('GET', '/api/game-collections', _emptyCollectionPage)
       ..json('GET', '/api/events', _emptyEventPage)
+      ..json('GET', '/api/users/me/home-layout', _noHomeLayouts)
       ..json('GET', '/api/users/me/access', _someAccess);
   }
 }
@@ -491,6 +494,9 @@ const Map<String, Object> _emptyEventPage = {
     'hasMore': false,
   },
 };
+
+// A user with no home layout, on a server with no default (#1371).
+const Map<String, Object?> _noHomeLayouts = {'layout': null, 'default': null};
 
 // `dio_network/test/user/user_remote_data_source_impl_test.dart`, the
 // `fetchAccess` success case. It allows something on purpose: an answer that

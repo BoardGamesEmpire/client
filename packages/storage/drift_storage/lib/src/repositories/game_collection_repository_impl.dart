@@ -1880,6 +1880,7 @@ class GameCollectionRepositoryImpl
     SetCollectionSharingOperation() ||
     ExcludeGameOperation() ||
     RestoreExcludedGameOperation() ||
+    SaveHomeLayoutOperation() ||
     CreateHouseholdOperation() ||
     CreateEventOperation() => false,
   };
@@ -1971,6 +1972,7 @@ class GameCollectionRepositoryImpl
           SetCollectionSharingOperation() ||
           ExcludeGameOperation() ||
           RestoreExcludedGameOperation() ||
+          SaveHomeLayoutOperation() ||
           CreateHouseholdOperation() ||
           CreateEventOperation():
         break;

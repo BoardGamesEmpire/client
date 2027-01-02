@@ -26,8 +26,9 @@
 /// - **The sign-in methods,** which go through the auth repository, over the
 ///   server's own Dio, which is not gated, before each action and before a
 ///   list is shown (#587).
-/// - **The household, collection and event hydrates,** before each pass. The
-///   household's and the event's ask again before they write a page.
+/// - **The household, collection, event and home layout hydrates,** before
+///   each pass. All but the collection's ask again before they write what
+///   came back.
 /// - **The caller's access read,** before its answer is kept.
 /// - **The session's sync sender,** before each delivery.
 /// - **The event detail, edit and availability screens,** before each request

@@ -42,7 +42,17 @@ import 'package:sync_queue/src/sync_refusal_of.dart';
 ///   pool is then read again ([GamePoolRefresher]), without waiting for it,
 ///   once no other sharing op for the household is still to go: several
 ///   exclusions sent one after another read it once, after the last, rather
-///   than once each against the server's per-route limit.
+///   than once each against the server's per-route limit;
+/// - a home layout change goes out with the version of the layout the server
+///   last gave this device, and is settled with
+///   [HomeLayoutRepository.settleSaved] (#1371). One the server refuses
+///   because it holds another layout is settled with
+///   [HomeLayoutRepository.settleChanged], which takes that layout as the
+///   user's, or asks for the change to be sent again over it, once, when it is
+///   one this device sent and never heard back about. Either way the op is
+///   delivered, and never parked for it. One that fails once a newer one
+///   waits behind it is over with ([HomeLayoutRepository.settleOvertaken]),
+///   since the newer one holds the whole layout.
 ///
 /// When [deliver] has held an op back behind an earlier op of its lane, the
 /// next delivery through this sender that ends asks for a drain pass
@@ -73,8 +83,11 @@ class SyncOperationSenderImpl implements SyncOperationSender {
     required this._eventRemote,
     required this._sharing,
     required this._sharingRemote,
+    this._homeLayouts,
+    this._homeLayoutRemote,
     this._gamePool,
     this._onHeldOpMayGo,
+    this._onHomeLayoutThrottled,
     BgeLogger? logger,
   }) : _log = logger ?? BgeLogger('bge.sync.sender');
 
@@ -87,6 +100,12 @@ class SyncOperationSenderImpl implements SyncOperationSender {
   final EventRemoteDataSource _eventRemote;
   final CollectionSharingRepository _sharing;
   final CollectionSharingRemoteDataSource _sharingRemote;
+
+  /// What a home layout change is sent and settled through (#1371). Without
+  /// either, one is counted as a fault and everything else still goes out.
+  final HomeLayoutRepository? _homeLayouts;
+  final HomeLayoutRemoteDataSource? _homeLayoutRemote;
+
   final GamePoolRefresher? _gamePool;
   final BgeLogger _log;
 
@@ -97,6 +116,14 @@ class SyncOperationSenderImpl implements SyncOperationSender {
   /// Asks for a drain pass, to send an op [deliver] held back; null asks for
   /// none. Called without waiting, and never twice for one hold.
   final void Function()? _onHeldOpMayGo;
+
+  /// Asks for a drain pass once the server's limit has passed, after it
+  /// throttled a home layout change (#1371); null asks for none.
+  ///
+  /// Each press on the Customize page sends at once, so a run of quick ones
+  /// meets the limit, and then nothing else would wake the queue. It is asked
+  /// whoever sent the change: one [deliver] held back goes out from the drain.
+  final void Function()? _onHomeLayoutThrottled;
 
   /// Whether [deliver] has held an op back since [_onHeldOpMayGo] was last
   /// called.
@@ -140,11 +167,11 @@ class SyncOperationSenderImpl implements SyncOperationSender {
           return _hold(endedBefore);
         }
         return _claimOrHold(stored, endedBefore);
-      case SetCollectionSharingOperation(:final householdId):
-        if (await _sharingHeldBack(entryId, householdId)) {
+      case SetCollectionSharingOperation() || SaveHomeLayoutOperation():
+        if (await _laneHeldBack(entryId, operation)) {
           _log.debug(
-            'An earlier collection sharing change for the same household '
-            'goes first; held until a delivery ends',
+            'An earlier change to the same thing goes first; held until a '
+            'delivery ends',
             context: _context(entryId, operation),
           );
           return _hold(endedBefore);
@@ -213,13 +240,14 @@ class SyncOperationSenderImpl implements SyncOperationSender {
     return order.next(op) != CollectionOpHold.none;
   }
 
-  /// Whether an earlier collection sharing change for [householdId] is
-  /// still to go out, so sending [entryId] now could land it first (#493).
+  /// Whether an earlier op for what [operation] changes is still to go out, so
+  /// sending [entryId] now could land it first: a collection sharing change
+  /// for its household (#493), or another home layout change (#1371).
   ///
   /// The queue drain's rule for one target: an earlier change holds it back
   /// unless that one is exhausted. The last change sent is the one the
   /// server keeps.
-  Future<bool> _sharingHeldBack(String entryId, String householdId) async {
+  Future<bool> _laneHeldBack(String entryId, SyncOperation operation) async {
     for (final queued in await _queue.getOutstandingEntries()) {
       if (queued.id == entryId) return false;
       if (queued.isExhausted) continue;
@@ -229,10 +257,7 @@ class SyncOperationSenderImpl implements SyncOperationSender {
       } on Object {
         continue;
       }
-      if (op case SetCollectionSharingOperation(householdId: final other)
-          when other == householdId) {
-        return true;
-      }
+      if (op.recordId == operation.recordId) return true;
     }
     return false;
   }
@@ -305,8 +330,10 @@ class SyncOperationSenderImpl implements SyncOperationSender {
         entryId,
         operation,
       ),
+      SaveHomeLayoutOperation() => _saveHomeLayout(entryId, operation),
     };
     _report(entryId, operation, delivery);
+    if (operation is SaveHomeLayoutOperation) _askForLaterPassIf(delivery);
     if (operation case CollectionSharingOperation(:final householdId)) {
       await _readGamePoolOnceLast(entryId, householdId, delivery);
     }
@@ -811,6 +838,110 @@ class SyncOperationSenderImpl implements SyncOperationSender {
     return const SyncDelivered();
   });
 
+  // ── Home layouts ───────────────────────────────────────────────────
+
+  /// Sends a home layout change, and settles what the server answers (#1371).
+  ///
+  /// The version it names is read as it goes out, not as it was queued: the
+  /// answer to the change before it may have come in between.
+  ///
+  /// A refusal because the server holds another layout settles the change too:
+  /// see [HomeLayoutRepository.settleChanged]. With [mayResend] that may ask
+  /// for the change to be sent again, over a layout of this device's own.
+  ///
+  /// A failure is recorded only while this is the newest change. Otherwise
+  /// there is nothing left to try again, or to ask the user about, and a
+  /// refusal counts as delivered so that a pass goes on to the newer one. What
+  /// says something of the server is still answered, for the pass to stop.
+  ///
+  /// A fault on this device, on either side of the request, is counted. The
+  /// retry is safe: a save of what the server already holds, or a removal with
+  /// nothing there, answers as the first did.
+  Future<SyncDelivery> _saveHomeLayout(
+    String entryId,
+    SaveHomeLayoutOperation op, {
+    bool mayResend = true,
+  }) => _acknowledge(entryId, () async {
+    final homeLayouts = _homeLayouts;
+    final remote = _homeLayoutRemote;
+    if (homeLayouts == null || remote == null) {
+      throw StateError('Nothing to send a home layout change through');
+    }
+    final baseVersion = await homeLayouts.beginSend(op);
+    final VersionedHomeLayout? stored;
+    try {
+      stored = await _sendHomeLayout(remote, op.layout, baseVersion);
+    } on HomeLayoutChangedException catch (refusal) {
+      final resend = await homeLayouts.settleChanged(
+        entryId,
+        refusal.current,
+        mayResend: mayResend,
+      );
+      return resend
+          ? _saveHomeLayout(entryId, op, mayResend: false)
+          : const SyncDelivered();
+    } on Object catch (error) {
+      if (!await homeLayouts.settleOvertaken(entryId)) {
+        return _failedRequest(entryId, error, operation: op);
+      }
+      return switch (judgeFailure(error)) {
+        SyncParked() => const SyncDelivered(),
+        final failed => failed,
+      };
+    }
+    await homeLayouts.settleSaved(entryId, stored);
+    return const SyncDelivered();
+  });
+
+  /// Makes [layout] the user's on the server, over the one at [baseVersion],
+  /// and answers what the server then holds, or null for none.
+  ///
+  /// A removal has to name a version. Without one the server is asked what it
+  /// holds: nothing is what was wanted, and a layout there is one this change
+  /// wasn't made from, as a refusal would say.
+  static Future<VersionedHomeLayout?> _sendHomeLayout(
+    HomeLayoutRemoteDataSource remote,
+    HomeLayout? layout,
+    int? baseVersion,
+  ) async {
+    if (layout != null) return remote.save(layout, baseVersion: baseVersion);
+    if (baseVersion != null) {
+      await remote.remove(baseVersion: baseVersion);
+      return null;
+    }
+    final read = await remote.fetch();
+    if (read.ownWithheld) {
+      throw const HomeLayoutPermanentException(
+        "the server withheld the user's home layout",
+        statusCode: 403,
+      );
+    }
+    final held = read.own;
+    if (held == null) return null;
+    throw HomeLayoutChangedException(held);
+  }
+
+  /// Asks for a later drain pass ([_onHomeLayoutThrottled]) when [delivery] is
+  /// of a request the server throttled.
+  void _askForLaterPassIf(SyncDelivery delivery) {
+    final throttled = switch (delivery) {
+      SyncFailed(error: RemoteFailure(:final kind)) =>
+        kind == RemoteFailureKind.throttled,
+      _ => false,
+    };
+    if (!throttled) return;
+    try {
+      _onHomeLayoutThrottled?.call();
+    } on Object catch (error, stackTrace) {
+      // The session may have ended, and its drain with it.
+      _log.debug(
+        'Could not ask for a later drain pass',
+        error: error,
+        stackTrace: stackTrace,
+      );
+    }
+  }
+
   /// Starts a read of [householdId]'s game pool, without waiting for it, once
   /// [delivery] of the sharing op [entryId] has landed and no other sharing op
   /// for the household is still to go (#492).
@@ -995,6 +1126,7 @@ class SyncOperationSenderImpl implements SyncOperationSender {
     ),
     GameCollectionRemoteException() => _judgeCollection(error),
     CollectionSharingRemoteException() => _judgeSharing(error),
+    HomeLayoutRemoteException() => _judgeHomeLayout(error),
     // Each is settled before it gets here, or never comes from a queued op.
     // Counted, so it is bounded. They were the catch-all's before #727, and
     // are named so that a failure read by its kind cannot park them.
@@ -1052,6 +1184,26 @@ class SyncOperationSenderImpl implements SyncOperationSender {
         // A 400 included: an invalid body, such as a reason the server finds
         // too long, is refused the same way on every attempt.
         CollectionSharingPermanentException() => _byKind(error),
+      };
+
+  /// [judgeFailure] for what the home layout remote throws (#1371). A switch
+  /// of its own, so that a new variant has to be placed here.
+  static SyncDelivery _judgeHomeLayout(HomeLayoutRemoteException error) =>
+      switch (error) {
+        // Settles the op before it gets here. Counted, so it is bounded, and
+        // never parked: the user has nothing to decide about it.
+        HomeLayoutChangedException() => SyncFailed(
+          SyncFailure.localFault,
+          error,
+        ),
+        // By its kind it would stop the pass, and every pass after it, until
+        // the server is updated: nothing queued behind it would ever go.
+        HomeLayoutNotSupportedException() => SyncFailed(
+          SyncFailure.notSupported,
+          error,
+        ),
+        HomeLayoutTransientException() ||
+        HomeLayoutPermanentException() => _byKind(error),
       };
 
   /// What a failure that settles nothing by its variant is, by its
@@ -1179,6 +1331,7 @@ class SyncOperationSenderImpl implements SyncOperationSender {
       SetCollectionSharingOperation() => SetCollectionSharingOperation.type,
       ExcludeGameOperation() => ExcludeGameOperation.type,
       RestoreExcludedGameOperation() => RestoreExcludedGameOperation.type,
+      SaveHomeLayoutOperation() => SaveHomeLayoutOperation.type,
     },
   };
 }

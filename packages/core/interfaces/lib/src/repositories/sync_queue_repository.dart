@@ -75,7 +75,8 @@ abstract class SyncQueueRepository {
   /// [SyncQueueEntry.claimLease] ago, at any retry count. Two ops of one
   /// entry sent together can reach the server out of order, so the later one
   /// waits and stays pending (#677). A collection sharing change waits the
-  /// same way on another for the same household. A claim past its lease
+  /// same way on another for the same household, and a home layout change on
+  /// another (#1371). A claim past its lease
   /// holds nothing back, and household and event creates have no entry and
   /// are never held. The check and the take run in one transaction, so it is
   /// atomic wherever a transaction is: native, and web's three durable

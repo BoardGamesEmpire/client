@@ -13,9 +13,9 @@ import 'package:sync_queue/src/recovery/stuck_sync_reason.dart';
 ///
 /// A stuck op is one the server refused or that ran out of retries. Nothing
 /// sends it on its own. A later op that lands completes the stuck ones it
-/// makes moot: a collection sharing change, those of its household, and an
-/// exclusion or a restore, those of its game (#493). Any other stuck op
-/// leaves the queue only through here.
+/// makes moot: a collection sharing change, those of its household, an
+/// exclusion or a restore, those of its game (#493), and a home layout change,
+/// any other (#1371). Any other stuck op leaves the queue only through here.
 ///
 /// - **Retry** puts the op back as new and sends it through the session's
 ///   drain, on every platform. The drain holds a collection op behind an
@@ -28,7 +28,8 @@ import 'package:sync_queue/src/recovery/stuck_sync_reason.dart';
 ///   collection sharing change refreshes the households, whose member rows
 ///   hold collection sharing, and an exclusion or a restore refreshes that
 ///   household's excluded games (#493): a reason a discard took back is shown
-///   until the server's comes.
+///   until the server's comes. A home layout change puts back the layout the
+///   server last gave, and reads it again (#1371).
 ///
 /// Built per screen from the session's container, so it never outlives the
 /// repositories it reads.
@@ -36,8 +37,9 @@ class SyncRecovery {
   /// `drain` runs a pass that reads the queue after the call. The refreshes
   /// each run a hydrate of their cache, `refreshExcludedGames` of one
   /// household's. Each is optional because a composition may not have it,
-  /// and then that step is skipped. So is `sharing`, without which a
-  /// collection sharing op can't be discarded ([discard]) (#493).
+  /// and then that step is skipped. So are `sharing` (#493) and
+  /// `homeLayouts` (#1371), without which the ops each discards can't be
+  /// ([discard]).
   SyncRecovery({
     required this._queue,
     required this._collection,
@@ -45,10 +47,12 @@ class SyncRecovery {
     required this._events,
     required this._drain,
     this._sharing,
+    this._homeLayouts,
     this._refreshCollection,
     this._refreshHouseholds,
     this._refreshEvents,
     this._refreshExcludedGames,
+    this._refreshHomeLayout,
     BgeLogger? logger,
   }) : _log = logger ?? BgeLogger('bge.sync.recovery');
 
@@ -62,6 +66,8 @@ class SyncRecovery {
   final Future<void> Function()? _refreshEvents;
   final CollectionSharingRepository? _sharing;
   final Future<void> Function(String householdId)? _refreshExcludedGames;
+  final HomeLayoutRepository? _homeLayouts;
+  final Future<void> Function()? _refreshHomeLayout;
   final BgeLogger _log;
 
   /// Every stuck op, in queue order, on subscribe and whenever the stuck set
@@ -107,7 +113,7 @@ class SyncRecovery {
   /// statement that deletes it, so a retry from another tab can't slip in
   /// between. Throws, changing nothing, when the undo would delete a later
   /// op for the same entry that is being sent, and for a collection sharing
-  /// op without the repository that discards it.
+  /// op or a home layout change without the repository that discards it.
   Future<void> discard(String entryId) async {
     final entry = await _queue.getEntry(entryId);
     if (entry == null) return;
@@ -117,7 +123,8 @@ class SyncRecovery {
     } on Object {
       // A household or event create a newer build queued still names its
       // local household or event, and that repository deletes the two
-      // together.
+      // together. A home layout change still holds the device's layout back
+      // from the server's until its own repository discards it.
       if (CreateHouseholdOperation.localIdOf(entry.payload) != null) {
         if (await _households.discardQueuedOp(entryId)) {
           _refresh(_refreshHouseholds, 'households');
@@ -126,6 +133,8 @@ class SyncRecovery {
         if (await _events.discardQueuedOp(entryId)) {
           _refresh(_refreshEvents, 'events');
         }
+      } else if (SaveHomeLayoutOperation.isPayload(entry.payload)) {
+        await _discardHomeLayout(entryId);
       } else {
         await _queue.discardStuck(entryId);
       }
@@ -161,6 +170,20 @@ class SyncRecovery {
             'excluded games',
           );
         }
+      case SaveHomeLayoutOperation():
+        await _discardHomeLayout(entryId);
+    }
+  }
+
+  /// Discards [entryId], a home layout change, and starts a read of the
+  /// server's layout if it did (#1371).
+  Future<void> _discardHomeLayout(String entryId) async {
+    final homeLayouts = _homeLayouts;
+    if (homeLayouts == null) {
+      throw StateError('No home layout repository to discard a change through');
+    }
+    if (await homeLayouts.discardQueuedOp(entryId)) {
+      _refresh(_refreshHomeLayout, 'home layout');
     }
   }
 
@@ -280,6 +303,13 @@ class SyncRecovery {
           household: await _householdNameOf(householdId),
           reason: reason,
         ),
+      SaveHomeLayoutOperation(:final layout) => StuckSyncOp(
+        entryId: entry.id,
+        kind: layout == null
+            ? StuckSyncOpKind.useDefaultHomeLayout
+            : StuckSyncOpKind.saveHomeLayout,
+        reason: reason,
+      ),
     };
   }
 

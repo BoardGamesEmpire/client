@@ -137,6 +137,9 @@ const Map<String, Object?> emptyEventPage = {
   },
 };
 
+/// A user with no home layout, on a server with no default (#1371).
+const Map<String, Object?> noHomeLayouts = {'layout': null, 'default': null};
+
 /// The caller's access to the types the session asks about: DataGateway,
 /// Game, Household, Plugin and SystemSetting.
 ///

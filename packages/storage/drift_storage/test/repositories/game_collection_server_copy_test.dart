@@ -2062,6 +2062,7 @@ class _Walk {
       case SetCollectionSharingOperation() ||
           ExcludeGameOperation() ||
           RestoreExcludedGameOperation() ||
+          SaveHomeLayoutOperation() ||
           CreateHouseholdOperation() ||
           CreateEventOperation():
         throw StateError('not a collection op');

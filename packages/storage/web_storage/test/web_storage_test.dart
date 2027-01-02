@@ -428,7 +428,7 @@ void main() {
       final serverId = _uniqueServerId();
       final first = await open(serverId);
       await first.customSelect('SELECT 1').get();
-      // Back to v20: undo what the v21 to v33 steps do.
+      // Back to v20: undo what the v21 to v34 steps do.
       await first.customStatement('ALTER TABLE sync_queue DROP COLUMN refusal');
       for (final column in [
         'reach',
@@ -441,6 +441,7 @@ void main() {
           'ALTER TABLE households DROP COLUMN $column',
         );
       }
+      await first.customStatement('DROP TABLE home_layout_sync');
       await first.customStatement('DROP TABLE home_layouts');
       for (final column in [
         'chat_enabled',
@@ -497,7 +498,7 @@ void main() {
         WebWasmExecutorFactory.databaseName(serverId),
       );
       expect(header?.userVersion, second.schemaVersion);
-      expect(second.schemaVersion, 33);
+      expect(second.schemaVersion, 34);
     });
   });
 
@@ -556,6 +557,7 @@ void main() {
           'ALTER TABLE households DROP COLUMN $column',
         );
       }
+      await first.customStatement('DROP TABLE home_layout_sync');
       await first.customStatement('DROP TABLE home_layouts');
       for (final column in [
         'chat_enabled',

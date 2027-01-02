@@ -1217,6 +1217,119 @@ void main() {
     });
   });
 
+  group('SaveHomeLayoutOperation', () {
+    final layout = HomeLayout(const [
+      HomeLayoutEntry('core.stats'),
+      HomeLayoutEntry(
+        'core.shelf_1',
+        hidden: true,
+        settings: '{"count":5,"sort":{"by":"title"}}',
+      ),
+      HomeLayoutEntry('plugin.x.news'),
+    ]);
+
+    test('type discriminator is save_home_layout', () {
+      expect(SaveHomeLayoutOperation.type, 'save_home_layout');
+    });
+
+    test('round-trips the whole layout', () {
+      final back = SyncOperation.deserialize(
+        SaveHomeLayoutOperation(layout).serialized,
+      );
+
+      expect((back as SaveHomeLayoutOperation).layout, layout);
+      expect(back.layout!.entries[1].settings, layout.entries[1].settings);
+    });
+
+    test('writes its entries as the server takes them, settings nested', () {
+      expect(SaveHomeLayoutOperation(layout).toJson(), {
+        'type': 'save_home_layout',
+        'entries': [
+          {'id': 'core.stats', 'hidden': false},
+          {
+            'id': 'core.shelf_1',
+            'hidden': true,
+            'settings': {
+              'count': 5,
+              'sort': {'by': 'title'},
+            },
+          },
+          {'id': 'plugin.x.news', 'hidden': false},
+        ],
+      });
+    });
+
+    test('no layout, to use the default, is written and round-trips', () {
+      const op = SaveHomeLayoutOperation(null);
+
+      expect(op.toJson(), {'type': 'save_home_layout', 'entries': null});
+      final back = SyncOperation.deserialize(op.serialized);
+      expect((back as SaveHomeLayoutOperation).layout, isNull);
+    });
+
+    // Read as less than it says, it would take sections off the user's home
+    // page on every device, or the whole of it.
+    test('one this build cannot read whole does not decode', () {
+      String holding(Object entries) =>
+          jsonEncode({'type': 'save_home_layout', 'entries': entries});
+      const stats = {'id': 'core.stats'};
+      for (final payload in [
+        '{"type":"save_home_layout"}',
+        holding(const <Object>[]),
+        holding(const <String, Object>{}),
+        holding(const [
+          {'id': ''},
+        ]),
+        holding(const [stats, stats]),
+        holding(const [
+          stats,
+          {'id': 'a', 'hidden': 'maybe'},
+        ]),
+      ]) {
+        expect(
+          () => SyncOperation.deserialize(payload),
+          throwsFormatException,
+          reason: payload,
+        );
+        expect(
+          SaveHomeLayoutOperation.isPayload(payload),
+          isTrue,
+          reason: payload,
+        );
+      }
+    });
+
+    test('isPayload is false for any other payload', () {
+      for (final payload in [
+        const SetCollectionSharingOperation(
+          householdId: 'h1',
+          collectionSharing: true,
+        ).serialized,
+        '{"entries":null}',
+        '[]',
+        '{oops',
+      ]) {
+        expect(
+          SaveHomeLayoutOperation.isPayload(payload),
+          isFalse,
+          reason: payload,
+        );
+      }
+    });
+
+    test('a user has one home layout, so each names the same record, and no '
+        'collection entry', () {
+      for (final op in [
+        SaveHomeLayoutOperation(layout),
+        const SaveHomeLayoutOperation(null),
+      ]) {
+        expect(op.recordId, 'home-layout');
+        expect(op.collectionEntryId, isNull);
+        expect(SyncOperation.recordIdOf(op.serialized), isNull);
+      }
+    });
+  });
+
   group('SyncOperation.fromJson dispatch', () {
     test('dispatches create_household to CreateHouseholdOperation', () {
       final op = SyncOperation.fromJson(const {
