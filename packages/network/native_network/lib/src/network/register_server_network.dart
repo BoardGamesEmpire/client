@@ -28,6 +28,7 @@ import 'package:network_interface/network_interface.dart'
         FriendshipRemoteDataSource,
         GameCollectionRemoteDataSource,
         GamesRemoteDataSource,
+        HomeLayoutRemoteDataSource,
         HouseholdInviteRemoteDataSource,
         HouseholdMemberRemoteDataSource,
         HouseholdRemoteDataSource,
@@ -259,6 +260,13 @@ void registerServerNetwork({
     // Const and stateless; the container owns the Dio.
     ..registerSingleton<CollectionSharingRemoteDataSource>(
       CollectionSharingRemoteDataSourceImpl(dio),
+    )
+    // #1371: the per-server home layout remote, for the user's own home page
+    // and the default a server admin designs. Same convention and placement as
+    // the sharing remote above, and the sync queue's sender sends the user's
+    // changes through it too. Const and stateless; the container owns the Dio.
+    ..registerSingleton<HomeLayoutRemoteDataSource>(
+      HomeLayoutRemoteDataSourceImpl(dio),
     )
     // #499: the per-server user remote, for the screens that pick people by
     // searching. Same convention and placement as the invite remote above: it
