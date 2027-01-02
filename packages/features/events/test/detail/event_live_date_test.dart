@@ -55,6 +55,34 @@ void main() {
     }
   });
 
+  test('a date has started from its start on, or once a host has opened '
+      'it', () {
+    final before = start.subtract(const Duration(hours: 2));
+
+    for (final state in OccurrenceLiveState.values) {
+      final opened =
+          state == OccurrenceLiveState.live ||
+          state == OccurrenceLiveState.ended;
+      final dated = date(startsAt: start, liveState: state, endsAt: end);
+
+      // Opened early, it has started whatever its start says (#1069).
+      expect(dateHasStarted(dated, before), opened, reason: state.name);
+      expect(
+        dateHasStarted(dated, start.subtract(microsecond)),
+        opened,
+        reason: state.name,
+      );
+      expect(dateHasStarted(dated, start), isTrue, reason: state.name);
+      expect(dateHasStarted(dated, end), isTrue, reason: state.name);
+      // With no start, only a host's opening starts it.
+      expect(
+        dateHasStarted(date(liveState: state), end),
+        opened,
+        reason: state.name,
+      );
+    }
+  });
+
   test('a date is live only while it is confirmed', () {
     for (final status in OccurrenceStatus.values) {
       expect(

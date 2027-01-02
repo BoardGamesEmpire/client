@@ -27,6 +27,17 @@ bool isLiveAt(EventOccurrence date, DateTime now) =>
     date.status == OccurrenceStatus.confirmed &&
     liveStateAt(date, now) == OccurrenceLiveState.live;
 
+/// Whether [date] has started as of [now] (#1069): a host has opened it, which
+/// can be up to [openWindow] before its start, or its start is at or before
+/// [now]. One ended early has started too. A date with no start that nobody
+/// has opened hasn't.
+bool dateHasStarted(EventOccurrence date, DateTime now) =>
+    switch (date.liveState) {
+      OccurrenceLiveState.live || OccurrenceLiveState.ended => true,
+      OccurrenceLiveState.notOpen || OccurrenceLiveState.unknown =>
+        date.startDate != null && !date.startDate!.isAfter(now),
+    };
+
 /// How long before its start, and after its end, a host may open a date: the
 /// server's fixed window, not a setting of it.
 const Duration openWindow = Duration(hours: 12);

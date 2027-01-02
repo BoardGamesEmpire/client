@@ -1,4 +1,5 @@
 import 'package:events/src/detail/date_end.dart';
+import 'package:events/src/detail/event_date_actions.dart';
 import 'package:events/src/detail/event_live_date.dart';
 import 'package:models/domain.dart';
 
@@ -43,14 +44,16 @@ bool wasCancelled(Event event) => switch (event.status) {
 };
 
 /// The first instant after [now] at which the detail has to be built again
-/// (#502, #655): the earliest of the next start and the next end when
-/// [eventStatusAt] is worked out from the dates, with the edges of the window
-/// each date may be opened in ([mayOpenAt], #1302), of each live date's end,
-/// and of the moment each proposed date passes, its end ([dateEndOf]). Null
-/// when none of them lies ahead, so nothing will change.
+/// (#502, #655). When [eventStatusAt] is worked out from the dates, that is
+/// the earliest of the start and the end ([dateEndOf]) of each proposed or
+/// confirmed one, and of the edges of the window each may be opened in
+/// ([mayOpenAt], #1302). Each date's start counts, not the event's first
+/// alone: the lineup for that date has started then (#1069). Each live
+/// date's end counts too, whatever the event's status. Null when none of them
+/// lies ahead, so nothing will change.
 ///
-/// A cancelled or archived event has no start, end or window to wait for,
-/// but a proposed date on it still passes, so that boundary stays.
+/// A cancelled or archived event has no start, confirmed end or window to
+/// wait for, but a proposed date on it still passes, so its end stays.
 DateTime? nextDetailBoundary(
   Event event,
   List<EventOccurrence> occurrences, {
@@ -63,10 +66,10 @@ DateTime? nextDetailBoundary(
   }
 
   if (_isDerived(event)) {
-    final span = _confirmedSpan(occurrences);
-    if (span != null) {
-      consider(span.start);
-      consider(span.end);
+    for (final o in occurrences) {
+      if (!_inPlay(o)) continue;
+      if (o.startDate case final start?) consider(start);
+      if (dateEndOf(o) case final end?) consider(end);
     }
     for (final o in occurrences) {
       if (o.status != OccurrenceStatus.confirmed ||
@@ -90,6 +93,37 @@ DateTime? nextDetailBoundary(
   }
   return earliest;
 }
+
+/// Whether one of [dates] has started by the clock since it was last looked at
+/// (#1069): a proposed or confirmed one whose start falls after [since] and at
+/// or before [now]. The games in its lineup can come off their owners' games
+/// from then on.
+///
+/// Never on an event that takes no writes ([takesDateWrites]): it offers no
+/// Take back to free.
+bool anyDateStarted(
+  Event event,
+  List<EventOccurrence> dates, {
+  required DateTime since,
+  required DateTime now,
+}) =>
+    takesDateWrites(event) &&
+    dates.any((date) {
+      final start = date.startDate;
+      return _inPlay(date) &&
+          start != null &&
+          start.isAfter(since) &&
+          !start.isAfter(now);
+    });
+
+/// Whether [date] is one the event may still be held on: proposed or
+/// confirmed.
+bool _inPlay(EventOccurrence date) => switch (date.status) {
+  OccurrenceStatus.proposed || OccurrenceStatus.confirmed => true,
+  OccurrenceStatus.declined ||
+  OccurrenceStatus.cancelled ||
+  OccurrenceStatus.unknown => false,
+};
 
 /// Whether [event]'s status is worked out from its dates, not read as cached.
 ///

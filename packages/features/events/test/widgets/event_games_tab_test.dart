@@ -2894,6 +2894,175 @@ void main() {
         expect(reasonOnCatan(_stillInLineupCopy), findsNothing);
       });
 
+      group('the clock passing a date (#1069)', () {
+        const hour = Duration(hours: 1);
+
+        EventOccurrence dateAt(
+          DateTime start, {
+          DateTime? end,
+          OccurrenceStatus status = OccurrenceStatus.confirmed,
+        }) => confirmed(
+          'o-1',
+          start,
+          end: end,
+        ).copyWith(eventId: 'e-1', status: status);
+
+        /// Shows the Games tab with the viewer's Catan in the lineup of
+        /// [date], by the pool's count and the lineup's own read.
+        Future<void> showPlanned(
+          WidgetTester tester,
+          EventOccurrence date, {
+          EventStatus status = EventStatus.scheduled,
+        }) async {
+          served = [catanCounted(lineup: 1), azul];
+          lineupAnswer = (_) => [catanInLineup(occurrenceId: 'o-1')];
+          await showGames(
+            tester,
+            detail: detailOf(status: status, occurrences: [date]),
+          );
+          expect(remote.poolRequests, hasLength(1));
+          // What the server counts from here on: none still ahead.
+          served = [catanCounted(), azul];
+        }
+
+        /// Counts the page's clock ticks, so a test that expects no read
+        /// can tell that the page did move on.
+        List<void> ticksOf(WidgetTester tester) {
+          final ticks = <void>[];
+          void tick() => ticks.add(null);
+          EventGamesTabScope.of(
+            tester.element(row(azul.id)),
+          ).clockTicks.addListener(tick);
+          return ticks;
+        }
+
+        testWidgets('Take back comes back when the date its game is on '
+            'starts', (tester) async {
+          await showPlanned(tester, dateAt(now.add(hour)));
+          expect(catanPress(tester), isNull);
+          expect(reasonOnCatan(_stillInLineupCopy), findsOneWidget);
+          final details = remote.detailRequests.length;
+
+          clock = now.add(hour);
+          await tester.pump(hour);
+          await animate(tester);
+
+          expect(remote.poolRequests, hasLength(2));
+          expect(remote.detailRequests, hasLength(details));
+          expect(catanPress(tester), isNotNull);
+          expect(reasonOnCatan(_stillInLineupCopy), findsNothing);
+        });
+
+        testWidgets('a clock that jumps past the start reads the pool once', (
+          tester,
+        ) async {
+          await showPlanned(tester, dateAt(now.add(hour)));
+
+          // A device asleep past the start: one timer, hours late.
+          clock = now.add(hour * 3);
+          await tester.pump(hour);
+          await animate(tester);
+          await tester.pump(hour * 2);
+          await animate(tester);
+
+          expect(remote.poolRequests, hasLength(2));
+          expect(catanPress(tester), isNotNull);
+        });
+
+        testWidgets('a start that passed before a rebuild re-armed the timer '
+            'still reads the pool once', (tester) async {
+          // No end, so no later boundary would catch the start.
+          final date = dateAt(now.add(hour));
+          await showPlanned(tester, date);
+
+          // The device woke, and a sync landed ahead of the overdue timer.
+          clock = now.add(hour * 2);
+          cache.add(
+            detailOf(occurrences: [date.copyWith(label: 'Board night')]),
+          );
+          await settle(tester);
+          await animate(tester);
+          await tester.pump(hour * 2);
+          await animate(tester);
+
+          expect(remote.poolRequests, hasLength(2));
+          expect(catanPress(tester), isNotNull);
+        });
+
+        testWidgets("a date's end, or a nomination's deadline, reads no "
+            'pool', (tester) async {
+          nominationsAnswer = (_) => [
+            EventNomination(
+              id: 'n-1',
+              eventId: 'e-1',
+              platformGameId: azul.platformGameId,
+              gameId: azul.gameId,
+              title: 'Azul',
+              platformName: 'Tabletop',
+              status: NominationStatus.open,
+              nominatedById: 'att-ada',
+              suppliedFromId: azul.id,
+              votingDeadline: now.add(hour),
+              createdAt: kItemInstant,
+            ),
+          ];
+          // Under way as the screen opens.
+          await showPlanned(
+            tester,
+            dateAt(now.subtract(hour), end: now.add(hour * 2)),
+          );
+          final ticks = ticksOf(tester);
+
+          clock = now.add(hour + const Duration(milliseconds: 1));
+          await tester.pump(hour + const Duration(milliseconds: 1));
+          await animate(tester);
+          expect(ticks, hasLength(1));
+
+          clock = now.add(hour * 2);
+          await tester.pump(hour);
+          await animate(tester);
+          expect(ticks, hasLength(2));
+
+          expect(remote.poolRequests, hasLength(1));
+        });
+
+        testWidgets("on a cancelled event, a proposed date's end reads no "
+            'pool for the start before it', (tester) async {
+          await showPlanned(
+            tester,
+            dateAt(
+              now.add(hour),
+              end: now.add(hour * 2),
+              status: OccurrenceStatus.proposed,
+            ),
+            status: EventStatus.cancelled,
+          );
+          final ticks = ticksOf(tester);
+
+          clock = now.add(hour * 2);
+          await tester.pump(hour * 2);
+          await animate(tester);
+
+          expect(ticks, hasLength(1));
+          expect(remote.poolRequests, hasLength(1));
+        });
+
+        testWidgets('a start before the Games tab has shown reads nothing', (
+          tester,
+        ) async {
+          await show(
+            tester,
+            detail: detailOf(occurrences: [dateAt(now.add(hour))]),
+          );
+
+          clock = now.add(hour);
+          await tester.pump(hour);
+          await animate(tester);
+
+          expect(remote.poolRequests, isEmpty);
+        });
+      });
+
       testWidgets('a live nomination the pool counts names its step, with no '
           'nominations held to say whose', (tester) async {
         final handle = tester.ensureSemantics();

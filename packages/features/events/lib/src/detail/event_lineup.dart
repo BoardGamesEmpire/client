@@ -6,6 +6,7 @@ import 'package:events/src/bloc/event_detail_state.dart';
 import 'package:events/src/bloc/event_lineup_state.dart';
 import 'package:events/src/detail/event_actions.dart';
 import 'package:events/src/detail/event_date_actions.dart';
+import 'package:events/src/detail/event_live_date.dart';
 import 'package:events/src/detail/event_nominations.dart';
 import 'package:events/src/detail/event_status_now.dart';
 import 'package:events/src/detail/games_date_view.dart';
@@ -205,9 +206,9 @@ enum LineupRemoveGate {
 /// archived event arrives with that status, [wasCancelled]); or the game's
 /// date has started by the dates ([lineupStartedFor]): for a date's game,
 /// its date is no longer proposed or confirmed, or started
-/// (`startDate <= now`); for the event's own game, the event has dates and
-/// none is still to come, which is a proposed or confirmed date with no
-/// start or one after [now]. An event with no dates hasn't started. A game
+/// ([dateHasStarted]); for the event's own game, the event has dates and
+/// none is still to come, which is a proposed or confirmed date that hasn't
+/// started. An event with no dates hasn't started. A game
 /// whose date the event doesn't list is [LineupRemoveGate.open], since the
 /// client can't say, and the server answers. Otherwise
 /// [LineupRemoveGate.open].
@@ -234,7 +235,7 @@ LineupRemoveGate lineupRemoveGate(
 /// for the event as a whole where it is null, can no longer be taken out of
 /// it as of [now], by its dates, as the server judges a removal (#520): a
 /// date's game once its date is no longer proposed or confirmed, or has
-/// started (`startDate <= now`); the event's own once the event has dates
+/// started ([dateHasStarted]); the event's own once the event has dates
 /// and none is still to come. An event with no dates hasn't started, and a
 /// date the event doesn't list can't be told, so it hasn't either. The
 /// remove gate ([lineupRemoveGate]) and the add dialog's warning (#519)
@@ -256,9 +257,9 @@ bool lineupStartedFor(
   };
 }
 
-/// Whether [date] is still to come as of [now]: proposed or confirmed, with
-/// no start or one after [now]. A date the server would still play a lineup
-/// on (#520).
+/// Whether [date] is still to come as of [now]: proposed or confirmed, and
+/// not started ([dateHasStarted]). A date the server would still play a
+/// lineup on (#520).
 bool _dateAhead(EventOccurrence date, {required DateTime now}) =>
     switch (date.status) {
       OccurrenceStatus.proposed || OccurrenceStatus.confirmed => true,
@@ -266,7 +267,7 @@ bool _dateAhead(EventOccurrence date, {required DateTime now}) =>
       OccurrenceStatus.cancelled ||
       OccurrenceStatus.unknown => false,
     } &&
-    (date.startDate == null || date.startDate!.isAfter(now));
+    !dateHasStarted(date, now);
 
 /// Whether [game] is still ahead on [detail] as of [now], as a take-back's
 /// 409 counts a lineup game (#905): a date's game while its date is

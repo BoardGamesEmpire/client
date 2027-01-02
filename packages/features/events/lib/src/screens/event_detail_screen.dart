@@ -594,11 +594,16 @@ typedef OpenEventGame = void Function(BuildContext context, String gameId);
 /// ## The clock
 ///
 /// Nothing writes to the cache as time passes, so the page is built again at
-/// its next time boundary: the event's start or end, or a proposed date
-/// passing (#502, #655), or an open nomination's deadline passing (#517).
-/// The status line, the menu, the dates' controls and a nomination's
-/// deadline line move on with the clock while the screen is open, with no
-/// read.
+/// its next time boundary: a date's start or end (#502, #655, #1069), or an
+/// open nomination's deadline passing (#517). The status line, the menu, the
+/// dates' controls and a nomination's deadline line move on with the clock
+/// while the screen is open, with no read.
+///
+/// One boundary does read. Once a date starts, a game in its lineup can be
+/// taken back, but the pool's count of what each game supplies was worked out
+/// before that and would go on saying it can't. So the games pool is read
+/// once as a proposed or confirmed date starts, where the Games tab has shown
+/// (#1069).
 ///
 /// ## Not found is an answer
 ///
@@ -3484,7 +3489,13 @@ bool _staleDetail(Object? outcome) => switch (outcome) {
 
 /// Reads the games pool again after a write ([_changesPoolRow], #905), as
 /// the Games tab asked for it, where it has shown.
-void _readPoolAfterWrite(BuildContext context, Object _) {
+void _readPoolAfterWrite(BuildContext context, Object _) =>
+    _readPoolWhereShown(context);
+
+/// Reads the games pool again where the Games tab has shown: after a write
+/// ([_readPoolAfterWrite]), and as a date starts, when the games in its
+/// lineup can be taken back (#1069).
+void _readPoolWhereShown(BuildContext context) {
   final state = context.read<EventDetailBloc>().state;
   final scope = EventGamesTabScope.of(context);
   if (state is! EventDetailReady || !scope.shown) return;
@@ -3585,6 +3596,7 @@ class _ReadyPage extends StatelessWidget {
       nominations: nominations,
       now: now,
       onTick: onTick,
+      onStarted: hasActions ? () => _readPoolWhereShown(context) : null,
       builder: _page,
     );
 
@@ -4251,10 +4263,10 @@ typedef _OpenInvite = Future<EventInviteRequest?> Function(
   InviteToEventArgs args,
 );
 
-/// Builds the page again at its next time boundary (#502, #655): the
-/// event's start or end, or a proposed date passing ([nextDetailBoundary]),
-/// or an open nomination's deadline passing, which turns its line
-/// ([nextDeadlinePassing], #517).
+/// Builds the page again at its next time boundary (#502, #655): a date's
+/// start or end, or an edge of the window it may be opened in
+/// ([nextDetailBoundary]), or an open nomination's deadline passing, which
+/// turns its line ([nextDeadlinePassing], #517).
 ///
 /// Nothing writes to the cache as time passes, and the page reads the clock
 /// only as it builds, so without this its status line, its menu and the
@@ -4266,7 +4278,9 @@ typedef _OpenInvite = Future<EventInviteRequest?> Function(
 ///
 /// Each time it fires it tells [onTick] too, for what reads the clock
 /// outside the page: a Games tab quick look, on the root navigator, moves
-/// on at the page's boundaries, by the page's clock (#957).
+/// on at the page's boundaries, by the page's clock (#957). Where a date
+/// started since it last fired, it tells [onStarted] as well (#1069), once
+/// however many did.
 class _ClockedPage extends StatefulWidget {
   const _ClockedPage({
     required this.event,
@@ -4275,6 +4289,7 @@ class _ClockedPage extends StatefulWidget {
     required this.now,
     required this.builder,
     this.onTick,
+    this.onStarted,
   });
 
   final Event event;
@@ -4291,6 +4306,10 @@ class _ClockedPage extends StatefulWidget {
   /// [EventGamesTabController.clockTicked]. Null tells nobody.
   final VoidCallback? onTick;
 
+  /// Told after [onTick] when a date has started since the timer last fired,
+  /// or since the page opened ([anyDateStarted]). Null tells nobody.
+  final VoidCallback? onStarted;
+
   @override
   State<_ClockedPage> createState() => _ClockedPageState();
 }
@@ -4302,10 +4321,15 @@ class _ClockedPageState extends State<_ClockedPage> {
   /// Fires when the page next moves on with the clock, if it will.
   Timer? _timer;
 
+  /// What the clock read as the page opened, or as [_timer] last fired: a
+  /// date that starts after it hasn't been told to [_ClockedPage.onStarted].
+  late DateTime _handled;
+
   @override
   void initState() {
     super.initState();
-    _arm();
+    _handled = widget.now();
+    _arm(_handled);
   }
 
   @override
@@ -4313,7 +4337,7 @@ class _ClockedPageState extends State<_ClockedPage> {
     super.didUpdateWidget(oldWidget);
     // A read or a sync can have moved the dates, and a nominations read the
     // deadlines, and the boundary with them.
-    _arm();
+    _arm(widget.now());
   }
 
   @override
@@ -4322,10 +4346,25 @@ class _ClockedPageState extends State<_ClockedPage> {
     super.dispose();
   }
 
-  void _arm() {
+  /// Whether a date has started by [now] that nobody has been told of.
+  bool _startedBy(DateTime now) => anyDateStarted(
+    widget.event,
+    widget.occurrences,
+    since: _handled,
+    now: now,
+  );
+
+  /// Sets [_timer] for the next boundary after [now].
+  void _arm(DateTime now) {
     _timer?.cancel();
     _timer = null;
-    final now = widget.now();
+    // A rebuild can land after a start and before the timer that was due at
+    // it, which the cancel above has just dropped. Nothing later need bring
+    // it back: a date with no end has no other boundary.
+    if (_startedBy(now)) {
+      _timer = Timer(Duration.zero, _tick);
+      return;
+    }
     final boundaries = [
       ?nextDetailBoundary(widget.event, widget.occurrences, now: now),
       ?nextDeadlinePassing(widget.nominations, now: now),
@@ -4339,10 +4378,16 @@ class _ClockedPageState extends State<_ClockedPage> {
   }
 
   void _tick() {
-    _arm();
+    final now = widget.now();
+    final started = _startedBy(now);
+    // Moved on before the timer is set, which fires at once for a start not
+    // yet told of.
+    _handled = now;
+    _arm(now);
     // The page reads the clock again as it builds.
     setState(() {});
     widget.onTick?.call();
+    if (started) widget.onStarted?.call();
   }
 
   @override

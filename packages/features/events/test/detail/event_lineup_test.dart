@@ -524,6 +524,16 @@ void main() {
       expect(started('d-gone', [past]), isFalse);
     });
 
+    test('a date a host opened early has started, though its start is '
+        'ahead (#1069)', () {
+      final start = now.add(const Duration(hours: 2));
+      final opened = liveUntil(confirmed('d-early', start), start);
+
+      expect(started('d-early', [opened]), isTrue);
+      expect(started(null, [opened]), isTrue);
+      expect(started('d-early', [endedAt(opened, now)]), isTrue);
+    });
+
     test('it asks for no right to take the game out', () {
       final state = ready(
         dates: [past],
@@ -567,6 +577,17 @@ void main() {
           reason: '$status',
         );
       }
+    });
+
+    test('a date a host opened early holds no game ahead (#1069)', () {
+      final start = now.add(const Duration(hours: 2));
+      final opened = liveUntil(confirmed('d-early', start), start);
+
+      expect(
+        isAhead(game('l', occurrenceId: 'd-early'), dates: [opened]),
+        isFalse,
+      );
+      expect(isAhead(game('l'), dates: [opened]), isFalse);
     });
 
     test("the event's own game is ahead while a date is, or while it has "
