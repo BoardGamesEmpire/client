@@ -89,6 +89,7 @@ void main() {
       await postSignUp(
         dio,
         testEmailAndPasswordStrategy(),
+        providerSignUpOpen: false,
         email: 'a@example.com',
         password: 'secret',
         username: 'ada',
@@ -111,6 +112,7 @@ void main() {
       await postSignUp(
         dio,
         testEmailAndPasswordStrategy(),
+        providerSignUpOpen: false,
         email: 'a@example.com',
         password: 'secret',
         username: 'ada',
@@ -127,40 +129,51 @@ void main() {
       });
     });
 
-    test('with sign-up disabled refuses before any request', () async {
-      final (:dio, :server, sent: _) = _wire();
-
-      await expectLater(
-        postSignUp(
-          dio,
+    // Where a provider can still register people, only email sign-up is
+    // closed, and the refusal says so (#1575).
+    for (final (:providerSignUpOpen, :refusal, :name) in [
+      (
+        providerSignUpOpen: true,
+        refusal: isA<AuthEmailRegistrationDisabledException>(),
+        name: 'the email refusal where a provider takes new people',
+      ),
+      (
+        providerSignUpOpen: false,
+        refusal: isA<AuthRegistrationDisabledException>(),
+        name: 'closed registration where none does',
+      ),
+    ]) {
+      for (final (closed, strategy) in [
+        (
+          'sign-up disabled',
           testEmailAndPasswordStrategy(signUpDisabled: true),
-          email: 'a@example.com',
-          password: 'secret',
-          username: 'ada',
         ),
-        throwsA(isA<AuthRegistrationDisabledException>()),
-      );
-      expect(server.requests, isEmpty);
-    });
-
-    test('with no sign-up endpoint refuses before any request', () async {
-      final (:dio, :server, sent: _) = _wire();
-
-      await expectLater(
-        postSignUp(
-          dio,
+        (
+          'no sign-up endpoint',
           const EmailAndPasswordStrategy(
             signUpDisabled: false,
             signInEndpoint: _signIn,
           ),
-          email: 'a@example.com',
-          password: 'secret',
-          username: 'ada',
         ),
-        throwsA(isA<AuthRegistrationDisabledException>()),
-      );
-      expect(server.requests, isEmpty);
-    });
+      ]) {
+        test('with $closed, before any request, it is $name', () async {
+          final (:dio, :server, sent: _) = _wire();
+
+          await expectLater(
+            postSignUp(
+              dio,
+              strategy,
+              providerSignUpOpen: providerSignUpOpen,
+              email: 'a@example.com',
+              password: 'secret',
+              username: 'ada',
+            ),
+            throwsA(refusal),
+          );
+          expect(server.requests, isEmpty);
+        });
+      }
+    }
 
     test('maps a thrown rejection as a credential grant', () async {
       final (:dio, server: _, sent: _) = _wire(
@@ -172,6 +185,7 @@ void main() {
         postSignUp(
           dio,
           testEmailAndPasswordStrategy(),
+          providerSignUpOpen: false,
           email: 'a@example.com',
           password: 'secret',
           username: 'ada',

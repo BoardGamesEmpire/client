@@ -99,6 +99,41 @@ Matcher _providerFailure(ProviderSignInFailureReason reason, {String? code}) =>
         .having((e) => e.reason, 'reason', reason)
         .having((e) => e.code, 'code', code);
 
+/// A refusal the app has no words for, with what the server said about it
+/// (#1358).
+Matcher _explainedFailure(String? serverMessage, {String? code}) =>
+    isA<AuthProviderSignInException>()
+        .having((e) => e.reason, 'reason', ProviderSignInFailureReason.generic)
+        .having((e) => e.code, 'code', code)
+        .having((e) => e.serverMessage, 'serverMessage', serverMessage)
+        // The message is logged, so the server's words stay out of it.
+        .having(
+          (e) => e.message,
+          'message',
+          serverMessage == null ? anything : isNot(contains(serverMessage)),
+        );
+
+/// Every line logged from here to the end of the test, errors and stack
+/// traces included.
+List<String> _recordLogLines() {
+  const formatter = LogRecordFormatter(includeTimestamp: false);
+  final lines = <String>[];
+  final previousLevel = Logger.root.level;
+  Logger.root.level = Level.ALL;
+  final subscription = Logger.root.onRecord.listen(
+    (record) => lines.addAll([
+      formatter.formatLine(record),
+      '${record.error}',
+      '${record.stackTrace}',
+    ]),
+  );
+  addTearDown(() async {
+    Logger.root.level = previousLevel;
+    await subscription.cancel();
+  });
+  return lines;
+}
+
 void main() {
   late List<Uri> left;
   late List<String> returnIds;
@@ -324,6 +359,73 @@ void main() {
         });
       }
 
+      // Only the server can explain a code the app doesn't know, so its
+      // words go to the screen, and never to the log (#1358).
+      for (final (label, body, code, serverMessage) in [
+        (
+          "an unknown code carries the server's message",
+          '{"code":"SOMETHING_NEW","message":"Not now."}',
+          'SOMETHING_NEW',
+          'Not now.',
+        ),
+        (
+          'a message with no code is not carried',
+          '{"message":"Not now."}',
+          null,
+          null,
+        ),
+        (
+          'a message with an empty code is not carried',
+          '{"code":"","message":"Not now."}',
+          '',
+          null,
+        ),
+      ]) {
+        test('$shape 404: $label', () async {
+          final lines = _recordLogLines();
+          final repo = repoWith(
+            _dio(
+              _StartRoute(statusCode: 404, body: body),
+              permissiveStatus: permissive,
+            ),
+            providerSignIn: bindings(),
+          );
+
+          await expectLater(
+            repo.signInWithProvider(_kStrategy),
+            throwsA(_explainedFailure(serverMessage, code: code)),
+          );
+          expect(lines, isNotEmpty, reason: 'the refusal itself is logged');
+          expect(lines.join('\n'), isNot(contains('Not now.')));
+        });
+      }
+
+      // A 401 and a 500 carry text that isn't written for the user.
+      for (final (status, serverMessage) in [
+        (401, null),
+        (500, null),
+        (503, 'Not now.'),
+      ]) {
+        test('$shape $status: the message is '
+            '${serverMessage == null ? 'dropped' : 'kept'}', () async {
+          final repo = repoWith(
+            _dio(
+              _StartRoute(
+                statusCode: status,
+                body: '{"code":"SOMETHING_NEW","message":"Not now."}',
+              ),
+              permissiveStatus: permissive,
+            ),
+            providerSignIn: bindings(),
+          );
+
+          await expectLater(
+            repo.signInWithProvider(_kStrategy),
+            throwsA(_explainedFailure(serverMessage, code: 'SOMETHING_NEW')),
+          );
+        });
+      }
+
       for (final (label, body) in [
         ('no body', ''),
         ('a body that is not JSON', '<html><body>proxy</body></html>'),
@@ -509,6 +611,43 @@ void main() {
         _providerFailure(ProviderSignInFailureReason.generic, code: ''),
       );
     });
+
+    // The return holds the description as it came, so the repository decides
+    // whether it can be shown, however the return was built (#1358).
+    for (final (label, code, description, serverMessage) in [
+      (
+        "an unknown code carries the server's message",
+        'BANNED_USER',
+        ' You are banned. ',
+        'You are banned.',
+      ),
+      ('an unknown code with no description', 'BANNED_USER', null, null),
+      ('a blank description', 'BANNED_USER', '   ', null),
+      ('a description too long to be one', 'BANNED_USER', 'x' * 501, null),
+      ('a description beside an empty code', '', 'You are banned.', null),
+    ]) {
+      test('$label: the message is '
+          '${serverMessage == null ? 'dropped' : 'kept'}, and never '
+          'logged', () {
+        final lines = _recordLogLines();
+        final repo = repoWith(
+          _dio(_StartRoute()),
+          providerSignIn: bindings(
+            startupReturn: WebProviderSignInReturn(
+              errorCode: code,
+              errorDescription: description,
+            ),
+          ),
+        );
+
+        expect(
+          repo.takeProviderSignInReturn(),
+          _explainedFailure(serverMessage, code: code),
+        );
+        expect(lines, isNotEmpty, reason: 'the refusal itself is logged');
+        expect(lines.join('\n'), isNot(contains('You are banned.')));
+      });
+    }
 
     test('is null for a successful return', () {
       final repo = repoWith(

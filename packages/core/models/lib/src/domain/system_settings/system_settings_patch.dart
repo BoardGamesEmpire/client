@@ -49,6 +49,7 @@ final class SystemSettingsPatch extends Equatable {
     this.providerLinkingPolicy,
     this.name,
     this.allowUserRegistration,
+    this.allowEmailRegistration,
     this.allowUsernameChange,
     this.feedbackReportRetentionDays,
     this.feedbackReportServerRedactionEnabled,
@@ -72,6 +73,7 @@ final class SystemSettingsPatch extends Equatable {
   final ProviderLinkingPolicy? providerLinkingPolicy;
   final String? name;
   final bool? allowUserRegistration;
+  final bool? allowEmailRegistration;
   final bool? allowUsernameChange;
   final int? feedbackReportRetentionDays;
   final bool? feedbackReportServerRedactionEnabled;
@@ -107,6 +109,7 @@ final class SystemSettingsPatch extends Equatable {
     providerLinkingPolicy,
     name,
     allowUserRegistration,
+    allowEmailRegistration,
     allowUsernameChange,
     feedbackReportRetentionDays,
     feedbackReportServerRedactionEnabled,

@@ -14,6 +14,18 @@ import 'package:web_network/src/auth/web_auth_repository_impl.dart';
 
 class MockDio extends Mock implements Dio {}
 
+/// A provider beside the email strategy, for the refusals that depend on
+/// whether one can still register people (#1575).
+OidcStrategy _provider({required bool signUpDisabled}) => OidcStrategy(
+  signUpDisabled: signUpDisabled,
+  providerId: 'authentik',
+  displayName: 'Authentik',
+  discoveryUrl: 'https://auth.example.com/.well-known/openid-configuration',
+  authorizationEndpoint: '$testAuthBasePath/sign-in/social',
+  appSignInEndpoint: '$testAuthBasePath/app-sign-in/start',
+  appTokenEndpoint: '$testAuthBasePath/app-sign-in/token',
+);
+
 /// The shared identity, with sign-up open unless [signUpDisabled].
 ///
 /// Its endpoints are relative paths, which the per-server Dio (set via
@@ -218,6 +230,37 @@ void main() {
         }
       });
 
+      // A ban is the server's to explain, so its words reach the screen
+      // (#1358).
+      test('a 403 with a code the client does not know carries the '
+          "server's message", () async {
+        when(
+          () => mockDio.post<String>(
+            any(),
+            data: any(named: 'data'),
+            options: any(named: 'options'),
+          ),
+        ).thenAnswer(
+          (_) async => _status(403, {
+            'code': 'BANNED_USER',
+            'message': 'You have been banned from this application.',
+          }),
+        );
+
+        await expectLater(
+          repo.signIn(email: 'a@b.com', password: 'pass'),
+          throwsA(
+            isA<AuthRefusedException>()
+                .having(
+                  (e) => e.serverMessage,
+                  'serverMessage',
+                  'You have been banned from this application.',
+                )
+                .having((e) => e.code, 'code', 'BANNED_USER'),
+          ),
+        );
+      });
+
       test('a 401 carrying a code stays invalid credentials', () {
         when(
           () => mockDio.post<String>(
@@ -275,6 +318,67 @@ void main() {
           await disabledRepo.onDispose();
         },
       );
+
+      // Discovery closes email sign-up alone when a provider can still
+      // register people, and closes registration when none can (#1575).
+      for (final (:providerClosed, :refusal) in [
+        (
+          providerClosed: false,
+          refusal: isA<AuthEmailRegistrationDisabledException>(),
+        ),
+        (
+          providerClosed: true,
+          refusal: isA<AuthRegistrationDisabledException>(),
+        ),
+      ]) {
+        test('with email sign-up closed and a provider whose own is '
+            '${providerClosed ? 'closed too' : 'open'}, refuses before any '
+            'request', () async {
+          final closedRepo = WebAuthRepositoryImpl(
+            identity: testServerIdentity().copyWith(
+              strategies: [
+                testEmailAndPasswordStrategy(signUpDisabled: true),
+                _provider(signUpDisabled: providerClosed),
+              ],
+            ),
+            dio: mockDio,
+          );
+          addTearDown(closedRepo.onDispose);
+
+          await expectLater(
+            closedRepo.signUp(email: 'a@b.com', password: 'p', username: 'u'),
+            throwsA(refusal),
+          );
+          verifyNever(
+            () => mockDio.post<String>(
+              any(),
+              data: any(named: 'data'),
+              options: any(named: 'options'),
+            ),
+          );
+        });
+      }
+
+      test('a 403 EMAIL_REGISTRATION_DISABLED means email sign-up closed '
+          'after discovery was read', () async {
+        when(
+          () => mockDio.post<String>(
+            any(),
+            data: any(named: 'data'),
+            options: any(named: 'options'),
+          ),
+        ).thenAnswer(
+          (_) async => _status(403, {
+            'code': 'EMAIL_REGISTRATION_DISABLED',
+            'message': 'Email registration is disabled on this server.',
+          }),
+        );
+
+        await expectLater(
+          repo.signUp(email: 'a@b.com', password: 'p', username: 'u'),
+          throwsA(isA<AuthEmailRegistrationDisabledException>()),
+        );
+      });
 
       test('throws AuthEmailAlreadyExistsException on 409', () async {
         when(

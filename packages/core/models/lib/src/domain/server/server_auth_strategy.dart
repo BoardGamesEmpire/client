@@ -157,8 +157,10 @@ final class OidcStrategy extends ServerAuthStrategy {
   /// Existing accounts still sign in through the provider, so the strategy
   /// stays listed either way. Optional on the wire: a server older than
   /// backend#585 doesn't send it, and failing the whole discovery parse over
-  /// it would report a working server as an invalid one (#443). Nothing reads
-  /// it yet (#583).
+  /// it would report a working server as an invalid one (#443).
+  ///
+  /// It tells a server that closed email sign-up alone from one that closed
+  /// registration (#1575).
   final bool signUpDisabled;
 
   /// Provider identifier, sent as `provider` to both sign-in flows.

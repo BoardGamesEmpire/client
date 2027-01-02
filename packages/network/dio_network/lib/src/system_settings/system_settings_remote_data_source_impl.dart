@@ -261,6 +261,7 @@ class SystemSettingsRemoteDataSourceImpl
       // The server trims the name, so it goes as given.
       'name': ?patch.name,
       'allowUserRegistration': ?patch.allowUserRegistration,
+      'allowEmailRegistration': ?patch.allowEmailRegistration,
       'allowUsernameChange': ?patch.allowUsernameChange,
       'feedbackReportRetentionDays': ?patch.feedbackReportRetentionDays,
       'feedbackReportServerRedactionEnabled':
@@ -313,6 +314,7 @@ class SystemSettingsRemoteDataSourceImpl
       ),
       name: json['name'] as String,
       allowUserRegistration: json['allowUserRegistration'] as bool,
+      allowEmailRegistration: json['allowEmailRegistration'] as bool,
       allowUsernameChange: json['allowUsernameChange'] as bool,
       feedbackReportRetentionDays: json['feedbackReportRetentionDays'] as int,
       feedbackReportServerRedactionEnabled:

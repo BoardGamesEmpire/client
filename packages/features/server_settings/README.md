@@ -5,9 +5,10 @@ row. An admin reads it and saves it one group at a time, in seven groups, in
 this order on the page (#894):
 
 - General: the server's name.
-- Registration and sign-in: whether people may create an account, change
-  their username and reset a forgotten password, the reset link lifetime,
-  and how a sign-in provider is linked to an existing account.
+- Registration and sign-in: whether people may create an account, whether
+  they may with an email and a password (#1575), change their username and
+  reset a forgotten password, the reset link lifetime, and how a sign-in
+  provider is linked to an existing account.
 - Mail: host, port, connection security, user, password and From, with a
   test email.
 - Invitations: who can be invited to a household, and who can be added to
@@ -32,6 +33,24 @@ The save is offered while the session's `CallerAccessRepository` allows
 update on `ResourceType.systemSetting` (#456). While the answer is unknown,
 and with no repository to ask, nothing can be saved and a save is dropped. A
 403 asks again, and the controls follow what the next answer says.
+
+## Closing email sign-up alone
+
+`allowEmailRegistration` stops new accounts made with an email and a
+password, and nothing else (#1575): people who have a password still sign in
+with it, and a provider can still create an account. Two lines under its
+switch follow the switches as they stand, saved or not, and neither stops a
+save:
+
+- While nobody may create an account at all, a note says the switch has no
+  effect. It can still be changed and saved.
+- While only email sign-up is off and the server lists no sign-in provider, a
+  warning says nobody new can register.
+
+Whether the server lists a provider comes from its discovery document, not
+from the settings row, so the caller passes it in as
+`readListsSignInProviders`. The page doesn't wait for it, and an answer that
+can't be read shows no warning.
 
 ## Shape
 

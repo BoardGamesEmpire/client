@@ -149,7 +149,7 @@
   },
   "authProviderErrorGeneric": "Something went wrong signing in with the provider. Try again.",
   "@authProviderErrorGeneric": {
-    "description": "Provider sign-in failure, under the heading authSignInErrorTitle, for any cause no other message covers. The server's and the provider's own error text is never shown, so this must not promise a specific reason."
+    "description": "Provider sign-in failure, under the heading authSignInErrorTitle, for any cause no other message covers. Where the server sent a message beside a reason the app doesn't know, that message shows in place of this one (#1358), so this must not promise a specific reason."
   },
   "authProviderErrorDeviceStorage": "Couldn't save your sign-in on this device. Make sure it has free storage space, then try again.",
   "@authProviderErrorDeviceStorage": {
@@ -265,6 +265,14 @@
   "authRegistrationDisabled": "Registration is currently disabled on this server.",
   "@authRegistrationDisabled": {
     "description": "Error when server disables sign-up"
+  },
+  "authEmailRegistrationDisabled": "This server isn't accepting sign-ups with an email and password.",
+  "@authEmailRegistrationDisabled": {
+    "description": "Error above the Create Account button when the server takes no new accounts with an email and password (#1575). Shown where this device has no sign-in provider it can use instead; otherwise authEmailRegistrationDisabledUseProvider is shown."
+  },
+  "authEmailRegistrationDisabledUseProvider": "This server isn't accepting sign-ups with an email and password. Use a sign-in provider below instead.",
+  "@authEmailRegistrationDisabledUseProvider": {
+    "description": "Error above the Create Account button when the server takes no new accounts with an email and password, and the sign-in provider buttons further down the same page can be used instead (#1575). A sign-in provider is a service such as Google that signs people in. 'Below' is where those buttons are."
   },
   "authNoStrategiesMessage": "This server has no authentication methods configured. Please contact the server administrator.",
   "@authNoStrategiesMessage": {
@@ -521,7 +529,7 @@
   },
   "signInMethodsErrorGeneric": "Something went wrong. Try again.",
   "@signInMethodsErrorGeneric": {
-    "description": "Link or unlink failure, under signInMethodsLinkFailedTitle or signInMethodsUnlinkFailedTitle, for any cause no other message covers (#582). The heading names the operation, so this doesn't. The server's and the provider's own error text is never shown, so this must not promise a specific reason."
+    "description": "Link or unlink failure, under signInMethodsLinkFailedTitle or signInMethodsUnlinkFailedTitle, for any cause no other message covers (#582). The heading names the operation, so this doesn't. Where the server sent a message beside a reason the app doesn't know, that message shows in place of this one (#1358), so this must not promise a specific reason."
   },
   "signInMethodsDismiss": "Dismiss",
   "@signInMethodsDismiss": {

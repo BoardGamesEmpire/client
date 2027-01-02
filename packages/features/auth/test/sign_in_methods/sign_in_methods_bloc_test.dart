@@ -162,6 +162,33 @@ void main() {
       ],
     );
 
+    // For a code the app doesn't know, only the server can say why (#1358).
+    blocTest<SignInMethodsBloc, SignInMethodsState>(
+      "a failed startup link return carries the server's message",
+      setUp: () => when(() => repo.takeProviderLinkReturn()).thenReturn(
+        const ProviderLinkFailed(
+          'authentik',
+          AuthProviderLinkException(
+            ProviderLinkFailureReason.generic,
+            serverMessage: 'The emails differ.',
+          ),
+        ),
+      ),
+      build: build,
+      act: (b) => b.add(const SignInMethodsRequested()),
+      skip: 1,
+      expect: () => [
+        loaded(
+          [_password],
+          outcome: const SignInMethodLinkFailed(
+            'authentik',
+            ProviderLinkFailureReason.generic,
+            serverMessage: 'The emails differ.',
+          ),
+        ),
+      ],
+    );
+
     blocTest<SignInMethodsBloc, SignInMethodsState>(
       'takes the link return on the first request only',
       build: build,
@@ -282,6 +309,18 @@ void main() {
               const SignInMethodLinkFailed(
                 'authentik',
                 ProviderLinkFailureReason.needsRecentSignIn,
+              ),
+            ),
+            (
+              "a refusal carries the server's message",
+              const AuthProviderLinkException(
+                ProviderLinkFailureReason.generic,
+                serverMessage: 'Create an account, then link it.',
+              ),
+              const SignInMethodLinkFailed(
+                'authentik',
+                ProviderLinkFailureReason.generic,
+                serverMessage: 'Create an account, then link it.',
               ),
             ),
             (
@@ -457,6 +496,41 @@ void main() {
           loaded([_password], outcome: SignInMethodUnlinked(row.label)),
         ],
       );
+
+      blocTest<SignInMethodsBloc, SignInMethodsState>(
+        "a refused unlink carries the server's message (#1358)",
+        setUp: () => when(() => repo.unlinkSignInMethod(any())).thenThrow(
+          const AuthProviderLinkException(
+            ProviderLinkFailureReason.generic,
+            serverMessage: 'Ask an administrator to unlink it.',
+          ),
+        ),
+        build: build,
+        seed: () => loaded([_password, _authentik]),
+        act: (b) => b.add(SignInMethodUnlinkRequested(row)),
+        skip: 1,
+        expect: () => [
+          loaded(
+            [_password, _authentik],
+            outcome: const SignInMethodUnlinkFailed(
+              ProviderLinkFailureReason.generic,
+              serverMessage: 'Ask an administrator to unlink it.',
+            ),
+          ),
+        ],
+      );
+
+      test('two failures with different messages are different outcomes', () {
+        const reason = ProviderLinkFailureReason.generic;
+        expect(
+          const SignInMethodLinkFailed('a', reason, serverMessage: 'x'),
+          isNot(const SignInMethodLinkFailed('a', reason)),
+        );
+        expect(
+          const SignInMethodUnlinkFailed(reason, serverMessage: 'x'),
+          isNot(const SignInMethodUnlinkFailed(reason)),
+        );
+      });
 
       blocTest<SignInMethodsBloc, SignInMethodsState>(
         'a refused unlink sets SignInMethodUnlinkFailed',

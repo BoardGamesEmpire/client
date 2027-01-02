@@ -6,6 +6,8 @@ import 'package:dio/dio.dart';
 import 'package:dio_network/dio_network.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:interfaces/repositories.dart';
+import 'package:logging/logging.dart';
+import 'package:observability/observability.dart' show LogRecordFormatter;
 
 // A live `GET /api/auth/list-accounts` answer (task 0 probe, 2026-11-19).
 const _liveList =
@@ -20,6 +22,27 @@ Matcher _linkFailure(ProviderLinkFailureReason reason, String code) =>
     isA<AuthProviderLinkException>()
         .having((e) => e.reason, 'reason', reason)
         .having((e) => e.code, 'code', code);
+
+/// Every line logged from here to the end of the test, errors and stack
+/// traces included.
+List<String> _recordLogLines() {
+  const formatter = LogRecordFormatter(includeTimestamp: false);
+  final lines = <String>[];
+  final previousLevel = Logger.root.level;
+  Logger.root.level = Level.ALL;
+  final subscription = Logger.root.onRecord.listen(
+    (record) => lines.addAll([
+      formatter.formatLine(record),
+      '${record.error}',
+      '${record.stackTrace}',
+    ]),
+  );
+  addTearDown(() async {
+    Logger.root.level = previousLevel;
+    await subscription.cancel();
+  });
+  return lines;
+}
 
 const _list = '$testAuthBasePath/list-accounts';
 
@@ -201,6 +224,82 @@ void main() {
         _linkFailure(ProviderLinkFailureReason.generic, 'ACCOUNT_NOT_FOUND'),
       );
     });
+
+    // Only the server can explain a code the app doesn't know, so its words
+    // go to the screen, and never to the log (#1358).
+    test("an unlisted code carries the server's message, which is not "
+        'logged', () {
+      const message = 'Create an account, then link it.';
+      final lines = _recordLogLines();
+
+      final error = signInMethodsRefusal(
+        403,
+        {'code': 'PROVIDER_LINK_NEEDS_REGISTRATION', 'message': message},
+        context: 'link',
+      );
+
+      expect(
+        error,
+        isA<AuthProviderLinkException>()
+            .having(
+              (e) => e.reason,
+              'reason',
+              ProviderLinkFailureReason.generic,
+            )
+            .having((e) => e.serverMessage, 'serverMessage', message)
+            .having((e) => e.message, 'message', isNot(contains(message))),
+      );
+      expect(lines, isNotEmpty, reason: 'the refusal itself is logged');
+      expect(lines.join('\n'), isNot(contains(message)));
+    });
+
+    test('an empty code is still a refused link, and carries no message', () {
+      final error = signInMethodsRefusal(
+        403,
+        {'code': '', 'message': 'x'},
+        context: 'link',
+      );
+
+      expect(
+        error,
+        isA<AuthProviderLinkException>()
+            .having(
+              (e) => e.reason,
+              'reason',
+              ProviderLinkFailureReason.generic,
+            )
+            .having((e) => e.serverMessage, 'serverMessage', isNull),
+      );
+    });
+
+    // better-auth's own text on these two isn't written for the user. The
+    // server writes a 503's itself.
+    for (final (status, code, message, serverMessage) in [
+      (401, 'UNAUTHORIZED', 'Unauthorized', null),
+      (500, 'FAILED_TO_GET_SESSION', 'Failed to get session', null),
+      (503, 'AUTH_UNAVAILABLE', 'Try again soon.', 'Try again soon.'),
+    ]) {
+      test('a $status $code ${serverMessage == null ? 'drops' : 'keeps'} '
+          'its message', () {
+        final error = signInMethodsRefusal(
+          status,
+          {'code': code, 'message': message},
+          context: 'unlink',
+        );
+
+        expect(
+          error,
+          isA<AuthProviderLinkException>()
+              .having(
+                (e) => e.reason,
+                'reason',
+                ProviderLinkFailureReason.generic,
+              )
+              .having((e) => e.code, 'code', code)
+              .having((e) => e.serverMessage, 'serverMessage', serverMessage),
+        );
+      });
+    }
 
     test('a 500 with an HTML body is AuthServerException(500)', () {
       final error = signInMethodsRefusal(

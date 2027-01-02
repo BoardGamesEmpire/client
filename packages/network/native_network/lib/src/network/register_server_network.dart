@@ -14,6 +14,7 @@ import 'package:interfaces/services.dart'
 import 'package:models/domain.dart';
 import 'package:native_network/src/auth/auth_repository_impl.dart';
 import 'package:native_network/src/auth/token_storage_service.dart';
+import 'package:native_network/src/network/server_identity_reader_impl.dart';
 import 'package:native_network/src/network/token_interceptor.dart';
 import 'package:network_interface/network_interface.dart'
     show
@@ -38,11 +39,13 @@ import 'package:network_interface/network_interface.dart'
         PluginRemoteDataSource,
         PluginUnitRemoteDataSource,
         PrivacyPolicyRemoteDataSource,
+        ServerIdentityReader,
         SystemSettingsRemoteDataSource,
         UpstreamAccountRemoteDataSource,
         UserProfileRemoteDataSource,
         UserRemoteDataSource,
-        UserSettingsRemoteDataSource;
+        UserSettingsRemoteDataSource,
+        WellKnownClient;
 import 'package:observability/observability.dart' show FeedbackTransport;
 
 /// Registers the mobile/desktop network stack for [config] into the per-server
@@ -73,12 +76,16 @@ import 'package:observability/observability.dart' show FeedbackTransport;
 ///
 /// [sessionTombstones] is passed in rather than built here because it reads the
 /// meta database, which outlives every per-server scope (#356).
+///
+/// [wellKnownClient] builds the client the [ServerIdentityReader] reads the
+/// discovery document with, on its first read (#1575).
 void registerServerNetwork({
   required DependencyContainer container,
   required ServerConfig config,
   required SessionTombstoneStore sessionTombstones,
   ProviderSignInBrowser providerBrowser =
       const UnsupportedProviderSignInBrowser(),
+  WellKnownClient Function() wellKnownClient = WellKnownClientImpl.new,
 }) {
   // #12: per-server skew-corrected clock. Registered here — not in its
   // own installer — per the registration convention: it is fed by this
@@ -355,6 +362,16 @@ void registerServerNetwork({
     )
     ..registerSingleton<NotificationRemoteDataSource>(
       NotificationRemoteDataSourceImpl(dio),
+    )
+    // #1575: reads the server's discovery document again, for the server
+    // settings page: the saved identity is only as new as the day the server
+    // was added (#87). Not over the shared Dio, as the document is read
+    // without the session.
+    ..registerSingleton<ServerIdentityReader>(
+      ServerIdentityReaderImpl(
+        serverUrl: config.serverUrl,
+        buildClient: wellKnownClient,
+      ),
     )
     // #42: the per-server games remote, for browse, search and the game
     // detail. Same convention and placement as the remotes above: the

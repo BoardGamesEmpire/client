@@ -38,6 +38,7 @@ Map<String, dynamic> _row({String smtpSecurity = 'StartTls'}) => {
   'providerLinkingPolicy': 'SignedIn',
   'name': 'Board Games Empire',
   'allowUserRegistration': true,
+  'allowEmailRegistration': true,
   'allowUsernameChange': true,
   'feedbackReportRetentionDays': 90,
   'feedbackReportServerRedactionEnabled': true,
@@ -137,6 +138,7 @@ void main() {
           providerLinkingPolicy: ProviderLinkingPolicy.signedIn,
           name: 'Board Games Empire',
           allowUserRegistration: true,
+          allowEmailRegistration: true,
           allowUsernameChange: true,
           feedbackReportRetentionDays: 90,
           feedbackReportServerRedactionEnabled: true,
@@ -165,6 +167,33 @@ void main() {
       expect(settings.liveDateAutoEndHours, 72);
       expect(settings.selfCheckInHoursBeforeStart, 0);
     });
+
+    test('email sign-ups closed on their own are read as closed', () async {
+      final remote = answering(
+        _settings({..._row(), 'allowEmailRegistration': false}),
+      );
+
+      final settings = await remote.fetch();
+
+      expect(settings.allowEmailRegistration, isFalse);
+      expect(settings.allowUserRegistration, isTrue);
+    });
+
+    // A server from before the setting (#1575) gets the same answer as one
+    // missing any other switch.
+    for (final missing in [
+      'allowUserRegistration',
+      'allowEmailRegistration',
+    ]) {
+      test('a row without $missing is permanent', () async {
+        final remote = answering(_settings(_row()..remove(missing)));
+
+        await expectLater(
+          remote.fetch(),
+          throwsA(isA<SystemSettingsPermanentException>()),
+        );
+      });
+    }
 
     test('maps a null audit retention and an invitee policy it does not '
         'offer', () async {
@@ -281,6 +310,7 @@ void main() {
           providerLinkingPolicy: ProviderLinkingPolicy.automaticWhenVerified,
           name: 'Home',
           allowUserRegistration: false,
+          allowEmailRegistration: false,
           allowUsernameChange: false,
           feedbackReportRetentionDays: 7,
           feedbackReportServerRedactionEnabled: false,
@@ -301,6 +331,7 @@ void main() {
         'providerLinkingPolicy': 'AutomaticWhenVerified',
         'name': 'Home',
         'allowUserRegistration': false,
+        'allowEmailRegistration': false,
         'allowUsernameChange': false,
         'feedbackReportRetentionDays': 7,
         'feedbackReportServerRedactionEnabled': false,
@@ -310,6 +341,17 @@ void main() {
         'householdInviteePolicy': 'FriendsOfFriends',
         'eventInviteePolicy': 'Friends',
       });
+    });
+
+    test('email sign-ups closed alone are sent alone', () async {
+      final remote = answering(_settings());
+
+      await remote.update(
+        'r',
+        const SystemSettingsPatch(allowEmailRegistration: false),
+      );
+
+      expect(adapter.sent.single.data, {'allowEmailRegistration': false});
     });
 
     test('a cleared audit retention is sent as null', () async {

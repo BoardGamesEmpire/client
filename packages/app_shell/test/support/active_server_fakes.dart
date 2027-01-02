@@ -329,6 +329,7 @@ ActiveServer buildActiveServer(
   PluginArtifactRemoteDataSource? pluginArtifactRemoteDataSource,
   PluginUnitRemoteDataSource? pluginUnitRemoteDataSource,
   NotificationRemoteDataSource? notificationRemoteDataSource,
+  ServerIdentityReader? serverIdentityReader,
   FriendshipStore? friendshipStore,
   CallerAccessRepository? callerAccess,
   GamesRemoteDataSource? gamesRemoteDataSource,
@@ -339,6 +340,7 @@ ActiveServer buildActiveServer(
   GameSearchStreamSource? gameSearchStreamSource,
   SessionLease? sessionLease,
   String serverId = 'server-uuid-1',
+  ServerIdentity? identity,
 }) {
   final container = DependencyContainerImpl()
     ..registerSingleton<AuthRepository>(repo);
@@ -512,6 +514,9 @@ ActiveServer buildActiveServer(
       notificationRemoteDataSource,
     );
   }
+  if (serverIdentityReader != null) {
+    container.registerSingleton<ServerIdentityReader>(serverIdentityReader);
+  }
   if (friendshipStore != null) {
     container.registerSingleton<FriendshipStore>(friendshipStore);
   }
@@ -544,7 +549,7 @@ ActiveServer buildActiveServer(
   return ActiveServer(
     serverId: serverId,
     displayName: 'My Server',
-    identity: testServerIdentity(),
+    identity: identity ?? testServerIdentity(),
     container: container,
   );
 }

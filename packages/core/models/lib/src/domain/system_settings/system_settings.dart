@@ -75,6 +75,7 @@ final class SystemSettings extends Equatable {
     required this.providerLinkingPolicy,
     required this.name,
     required this.allowUserRegistration,
+    required this.allowEmailRegistration,
     required this.allowUsernameChange,
     required this.feedbackReportRetentionDays,
     required this.feedbackReportServerRedactionEnabled,
@@ -104,6 +105,12 @@ final class SystemSettings extends Equatable {
 
   /// Whether to allow new user registrations.
   final bool allowUserRegistration;
+
+  /// Whether to allow new users to register with an email and a password.
+  /// That also needs [allowUserRegistration]. Off, a sign-in provider can
+  /// still register people, and anyone who already has a password keeps
+  /// signing in with it (#1575).
+  final bool allowEmailRegistration;
 
   /// Whether to allow users to change their usernames.
   final bool allowUsernameChange;
@@ -162,6 +169,7 @@ final class SystemSettings extends Equatable {
     providerLinkingPolicy,
     name,
     allowUserRegistration,
+    allowEmailRegistration,
     allowUsernameChange,
     feedbackReportRetentionDays,
     feedbackReportServerRedactionEnabled,

@@ -932,6 +932,15 @@ void main() {
           const AuthProviderLinkException(ProviderLinkFailureReason.generic),
           _generic,
         ),
+        // A code the app doesn't know: the server's words say more than the
+        // app's can (#1358).
+        "generic, with the server's message": (
+          const AuthProviderLinkException(
+            ProviderLinkFailureReason.generic,
+            serverMessage: 'Create an account, then link it.',
+          ),
+          'Create an account, then link it.',
+        ),
       };
 
       for (final MapEntry(key: name, value: (error, copy))
@@ -983,6 +992,20 @@ void main() {
         'generic': (
           const AuthProviderLinkException(ProviderLinkFailureReason.generic),
           _generic,
+        ),
+        "generic, with the server's message": (
+          const AuthProviderLinkException(
+            ProviderLinkFailureReason.generic,
+            serverMessage: 'Ask an administrator to unlink it.',
+          ),
+          'Ask an administrator to unlink it.',
+        ),
+        "last way in, over the server's message": (
+          const AuthProviderLinkException(
+            ProviderLinkFailureReason.lastSignInMethod,
+            serverMessage: "You can't unlink your last account",
+          ),
+          "It's your only way to sign in, so it can't be unlinked.",
         ),
       };
 

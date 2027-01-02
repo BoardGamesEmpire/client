@@ -177,8 +177,9 @@ final class ProviderSignInFlow {
 
     final query = returned.queryParameters;
 
-    // Mapped by the code alone. `error_description` is optional, comes in the
-    // server's fallback locale, and is never shown or logged.
+    // Mapped by the code alone. `error_description` is optional and comes in
+    // the server's fallback locale. The screen shows it for a code the app
+    // doesn't know (#1358); it is never logged.
     final error = query['error'];
     if (error != null) {
       _log.warn(
@@ -188,6 +189,10 @@ final class ProviderSignInFlow {
       throw AuthProviderSignInException(
         ProviderSignInFailureReason.forCode(error),
         code: error,
+        serverMessage: serverRefusalMessage(
+          code: error,
+          text: query['error_description'],
+        ),
       );
     }
 
@@ -291,7 +296,8 @@ final class ProviderSignInFlow {
   /// 429 whose envelope carries a `code`, read under the same bound as every
   /// other rejection envelope. A code outside
   /// [ProviderSignInFailureReason.forCode]'s table, `BANNED_USER` among them,
-  /// is the generic refusal.
+  /// is the generic refusal, with the server's message for the screen to show
+  /// (#1358).
   ///
   /// Null for anything else, which is classified as every credential grant
   /// is: a 429 is a rate limit whatever its body says (#559), and a 5xx or a
@@ -315,6 +321,7 @@ final class ProviderSignInFlow {
     return AuthProviderSignInException(
       ProviderSignInFailureReason.forCode(code),
       code: code,
+      serverMessage: authRejectionMessage(status, body),
     );
   }
 

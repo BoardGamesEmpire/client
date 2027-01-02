@@ -10,9 +10,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:household/household.dart';
 import 'package:hydrated_bloc/hydrated_bloc.dart';
+import 'package:logging/logging.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:models/domain.dart';
 import 'package:network_interface/network_interface.dart';
+import 'package:observability/observability.dart';
 import 'package:server_logs/server_logs.dart';
 import 'package:server_settings/server_settings.dart';
 
@@ -47,6 +49,40 @@ class _Notifications implements NotificationRemoteDataSource {
   @override
   dynamic noSuchMethod(Invocation invocation) =>
       throw UnimplementedError('${invocation.memberName}');
+}
+
+/// Answers every read with [identity], or throws [error] when set.
+class _IdentityReader implements ServerIdentityReader {
+  _IdentityReader(this.identity, {this.error});
+
+  final ServerIdentity identity;
+  final WellKnownException? error;
+
+  @override
+  Future<ServerIdentity> read() async {
+    if (error case final error?) throw error;
+    return identity;
+  }
+}
+
+const _oidc = OidcStrategy(
+  providerId: 'authentik',
+  displayName: 'Authentik',
+  discoveryUrl: 'https://id.example.com/.well-known/openid-configuration',
+  authorizationEndpoint: '/api/auth/sign-in/social',
+  appSignInEndpoint: '/api/auth/app/sign-in',
+  appTokenEndpoint: '/api/auth/app/token',
+);
+
+/// The test server's identity, listing a sign-in provider or none.
+ServerIdentity _identity({required bool withProvider}) {
+  final identity = testServerIdentity();
+  return identity.copyWith(
+    strategies: [
+      ...identity.strategies.where((strategy) => strategy is! OidcStrategy),
+      if (withProvider) _oidc,
+    ],
+  );
 }
 
 /// Answers every list read with [rows] on one page, and every detail read
@@ -144,6 +180,8 @@ void main() {
     bool withSystemSettingsClient = true,
     bool withNotificationsClient = true,
     LiveTopics? liveTopics,
+    ServerIdentity? identity,
+    ServerIdentityReader? identityReader,
   }) async {
     access.current =
         answer ??
@@ -170,6 +208,8 @@ void main() {
           pluginRemoteDataSource: _Plugins(),
           liveTopics: liveTopics,
           callerAccess: access,
+          identity: identity,
+          serverIdentityReader: identityReader,
         ),
       ),
     );
@@ -564,6 +604,92 @@ void main() {
 
     expect(find.byType(ServerSettingsScreen), findsNothing);
     expect(find.byType(AdminDashboardScreen), findsOneWidget);
+  });
+
+  // The settings screen is told whether the server lists a sign-in provider
+  // (#1575).
+  group('whether the server lists a sign-in provider', () {
+    /// Opens the settings screen and asks it, as it asks itself.
+    Future<bool?> ask(WidgetTester tester) async {
+      await openDashboard(tester);
+      // The settings read never answers, so its spinner never settles.
+      await tester.tap(settingsSection);
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      return tester
+          .widget<ServerSettingsScreen>(find.byType(ServerSettingsScreen))
+          .readListsSignInProviders!();
+    }
+
+    for (final listed in [true, false]) {
+      testWidgets('is ${listed ? 'a yes' : 'a no'} where a fresh read says '
+          'so, whatever the saved identity says', (tester) async {
+        await pumpHome(
+          tester,
+          settingsRead: AccessExtent.all,
+          identity: _identity(withProvider: !listed),
+          identityReader: _IdentityReader(_identity(withProvider: listed)),
+        );
+
+        expect(await ask(tester), listed);
+      });
+
+      testWidgets('is ${listed ? 'a yes' : 'a no'} where the identity says so '
+          'and nothing can read it afresh', (tester) async {
+        await pumpHome(
+          tester,
+          settingsRead: AccessExtent.all,
+          identity: _identity(withProvider: listed),
+        );
+
+        expect(await ask(tester), listed);
+      });
+    }
+
+    testWidgets('is not known where the fresh read fails, which is logged '
+        "without the server's address", (tester) async {
+      const address = 'https://games.example.com';
+      final records = <LogRecord>[];
+      final subscription = Logger.root.onRecord.listen(records.add);
+      addTearDown(subscription.cancel);
+      await pumpHome(
+        tester,
+        settingsRead: AccessExtent.all,
+        identity: _identity(withProvider: false),
+        identityReader: _IdentityReader(
+          _identity(withProvider: false),
+          error: const WellKnownServerErrorException(
+            serverUrl: address,
+            message: 'Server error HTTP 502 from $address',
+            statusCode: 502,
+          ),
+        ),
+      );
+      await openDashboard(tester);
+      records.clear();
+
+      await tester.tap(settingsSection);
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+
+      final warnings = records
+          .where((record) => record.level >= Level.WARNING)
+          .toList();
+      expect(warnings, hasLength(1));
+      const formatter = LogRecordFormatter();
+      expect(formatter.formatLine(warnings.single), contains('HTTP 502'));
+      expect(
+        formatter.formatLine(warnings.single),
+        isNot(contains('games.example.com')),
+      );
+      expect('${warnings.single.error}', isNot(contains('games.example.com')));
+      expect(
+        await tester
+            .widget<ServerSettingsScreen>(find.byType(ServerSettingsScreen))
+            .readListsSignInProviders!(),
+        isNull,
+      );
+    });
   });
 
   testWidgets('a session with the settings client but no notifications '

@@ -81,6 +81,64 @@ void main() {
     ],
   );
 
+  // For a code the app doesn't know, only the server can say why (#1358).
+  blocTest<AuthBloc, AuthBlocState>(
+    "a refusal carries the server's message",
+    build: () {
+      when(() => repo.signInWithProvider(any())).thenThrow(
+        const AuthProviderSignInException(
+          ProviderSignInFailureReason.generic,
+          code: 'BANNED_USER',
+          serverMessage: 'You are banned.',
+        ),
+      );
+      return AuthBloc(authRepository: repo);
+    },
+    act: (b) => b.add(const AuthProviderSignInRequested(kOidcStrategy)),
+    expect: () => [
+      loading,
+      const AuthFailureProviderSignIn(
+        ProviderSignInFailureReason.generic,
+        serverMessage: 'You are banned.',
+      ),
+    ],
+  );
+
+  blocTest<AuthBloc, AuthBlocState>(
+    "a refusal a web page came back with carries the server's message",
+    build: () {
+      when(() => repo.getSession()).thenAnswer((_) async => null);
+      when(() => repo.takeProviderSignInReturn()).thenReturn(
+        const AuthProviderSignInException(
+          ProviderSignInFailureReason.generic,
+          code: 'BANNED_USER',
+          serverMessage: 'You are banned.',
+        ),
+      );
+      return AuthBloc(authRepository: repo);
+    },
+    act: (b) => b.add(const AuthSessionCheckRequested()),
+    expect: () => [
+      const AuthSessionCheckInProgress(),
+      const AuthFailureProviderSignIn(
+        ProviderSignInFailureReason.generic,
+        serverMessage: 'You are banned.',
+      ),
+    ],
+  );
+
+  test('two refusals with different messages are different states', () {
+    expect(
+      const AuthFailureProviderSignIn(
+        ProviderSignInFailureReason.generic,
+        serverMessage: 'You are banned.',
+      ),
+      isNot(
+        const AuthFailureProviderSignIn(ProviderSignInFailureReason.generic),
+      ),
+    );
+  });
+
   blocTest<AuthBloc, AuthBlocState>(
     'a rate limit carries its wait',
     build: () {

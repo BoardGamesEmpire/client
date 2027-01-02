@@ -200,6 +200,9 @@ class AuthRepositoryImpl implements AuthRepository, Disposable {
     final response = await postSignUp(
       _dio,
       strategy,
+      providerSignUpOpen: _identity.oidcStrategies.any(
+        (provider) => !provider.signUpDisabled,
+      ),
       email: email,
       password: password,
       username: username,

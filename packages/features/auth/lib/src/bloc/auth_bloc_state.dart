@@ -220,6 +220,30 @@ final class AuthFailureRegistrationDisabled extends AuthOperationFailure {
   const AuthFailureRegistrationDisabled();
 }
 
+/// Registration rejected: the server takes no sign-ups with an email and a
+/// password (#1575). It may still register people through a provider, so the
+/// copy points to one where one can be used here.
+final class AuthFailureEmailRegistrationDisabled extends AuthOperationFailure {
+  const AuthFailureEmailRegistrationDisabled();
+}
+
+/// Sign-in or registration refused for a reason only the server can give: it
+/// sent a code this app doesn't know, and a message (#1358). A banned user's
+/// sign-in ends here.
+final class AuthFailureRefused extends AuthOperationFailure {
+  const AuthFailureRefused(this.serverMessage, {this.code});
+
+  /// What the server said, shown as it is. Never logged.
+  final String serverMessage;
+
+  /// The wire code, for the log. Excluded from equality like
+  /// [AuthFailureServer.cause].
+  final String? code;
+
+  @override
+  List<Object?> get props => [serverMessage];
+}
+
 /// Connectivity failure or timeout reaching the server.
 final class AuthFailureNetwork extends AuthOperationFailure {
   const AuthFailureNetwork();
@@ -285,7 +309,12 @@ final class AuthFailureRateLimited extends AuthOperationFailure {
 /// Its own kind, not [AuthFailureServer]: the provider section shows it, the
 /// email form does not, so exactly one surface shows a given failure.
 final class AuthFailureProviderSignIn extends AuthOperationFailure {
-  const AuthFailureProviderSignIn(this.reason, {this.retryAfter, this.cause});
+  const AuthFailureProviderSignIn(
+    this.reason, {
+    this.retryAfter,
+    this.serverMessage,
+    this.cause,
+  });
 
   final ProviderSignInFailureReason reason;
 
@@ -293,13 +322,18 @@ final class AuthFailureProviderSignIn extends AuthOperationFailure {
   /// [ProviderSignInFailureReason.rateLimited].
   final Duration? retryAfter;
 
+  /// What the server said about the refusal, or null when it said nothing to
+  /// show. The screen shows it for [ProviderSignInFailureReason.generic],
+  /// which has no reason of its own to give (#1358). Never logged.
+  final String? serverMessage;
+
   /// The exception behind it, for the log. Excluded from equality like
   /// [AuthFailureServer.cause], and never logged whole: it can carry the
   /// returned address.
   final Object? cause;
 
   @override
-  List<Object?> get props => [reason, retryAfter];
+  List<Object?> get props => [reason, retryAfter, serverMessage];
 }
 
 /// The session could not be started in this tab, and ended in this tab only

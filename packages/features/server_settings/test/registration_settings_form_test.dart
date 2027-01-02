@@ -27,6 +27,16 @@ const _warningCopy =
     'provider can sign in as that user, the Owner included.';
 const _resetsSubtitleCopy =
     'Reset links go out by email, through the Mail settings.';
+const _emailLabel = 'Let people create an account with an email and password';
+const _emailSubtitle =
+    'When this is off, people who already have a password can still sign in '
+    'with it.';
+const _noEffectCopy =
+    "While people can't create an account, the email and password setting has "
+    'no effect.';
+const _noProviderCopy =
+    'This server lists no sign-in provider, so nobody new can register. People '
+    'who already have an account can still sign in.';
 const _savedCopy = 'Registration and sign-in settings saved.';
 const _notSavedCopy = 'Registration and sign-in settings not saved';
 const _rejectedCopy =
@@ -35,6 +45,7 @@ const _otherSavingCopy = 'Available when the save in progress finishes.';
 
 const List<Key> _switchKeys = [
   RegistrationSettingsForm.signUpsSwitchKey,
+  RegistrationSettingsForm.emailSignUpsSwitchKey,
   RegistrationSettingsForm.usernameChangeSwitchKey,
   RegistrationSettingsForm.passwordResetsSwitchKey,
 ];
@@ -61,6 +72,7 @@ void main() {
     bool saved = false,
     bool offline = false,
     bool settle = true,
+    bool? listsSignInProviders,
   }) async {
     await pumpOnPage(
       tester,
@@ -76,6 +88,7 @@ void main() {
           onSave: saves.add,
           onEdited: () => edits++,
         ),
+        listsSignInProviders: listsSignInProviders,
       ),
       offline: offline,
     );
@@ -173,10 +186,11 @@ void main() {
       .length;
 
   group('the controls', () {
-    testWidgets('shows the five controls in order', (tester) async {
+    testWidgets('shows the six controls in order', (tester) async {
       await pumpForm(tester);
 
       expect(find.text('Let people create an account'), findsOneWidget);
+      expect(find.text(_emailLabel), findsOneWidget);
       expect(find.text('Let people change their username'), findsOneWidget);
       expect(
         find.text('Let people reset a forgotten password'),
@@ -199,12 +213,17 @@ void main() {
         tester,
         settings: settingsFixture(
           allowUserRegistration: false,
+          allowEmailRegistration: false,
           allowPasswordResets: false,
         ),
       );
 
       expect(
         switchValue(tester, RegistrationSettingsForm.signUpsSwitchKey),
+        isFalse,
+      );
+      expect(
+        switchValue(tester, RegistrationSettingsForm.emailSignUpsSwitchKey),
         isFalse,
       );
       expect(
@@ -231,11 +250,29 @@ void main() {
       );
     });
 
+    testWidgets('the email sign-ups switch says what turning it off leaves '
+        'alone', (tester) async {
+      await pumpForm(tester);
+
+      expect(
+        find.descendant(
+          of: find.byKey(RegistrationSettingsForm.emailSignUpsSwitchKey),
+          matching: find.text(_emailSubtitle),
+        ),
+        findsOneWidget,
+      );
+    });
+
     for (final (name, key, patch) in [
       (
         'sign-ups',
         RegistrationSettingsForm.signUpsSwitchKey,
         const SystemSettingsPatch(allowUserRegistration: false),
+      ),
+      (
+        'email sign-ups',
+        RegistrationSettingsForm.emailSignUpsSwitchKey,
+        const SystemSettingsPatch(allowEmailRegistration: false),
       ),
       (
         'username change',
@@ -255,6 +292,180 @@ void main() {
         await save(tester);
 
         expect(saves, [patch]);
+      });
+    }
+  });
+
+  // What the email switch means beside the other settings (#1575).
+  group('email sign-ups', () {
+    final note = find.byKey(RegistrationSettingsForm.emailSignUpsNoteKey);
+    final warning = find.byKey(RegistrationSettingsForm.noProviderWarningKey);
+
+    SystemSettings signUps({required bool open, required bool email}) =>
+        settingsFixture(
+          allowUserRegistration: open,
+          allowEmailRegistration: email,
+        );
+
+    bool emailSwitch(WidgetTester tester) =>
+        switchValue(tester, RegistrationSettingsForm.emailSignUpsSwitchKey);
+
+    testWidgets('while sign-ups are off, a note says the switch has no effect, '
+        'and it can still be changed and saved', (tester) async {
+      await pumpForm(tester, settings: signUps(open: false, email: true));
+
+      expect(
+        find.descendant(of: note, matching: find.text(_noEffectCopy)),
+        findsOneWidget,
+      );
+      expect(
+        tester.getRect(note).top,
+        greaterThanOrEqualTo(
+          tester
+              .getRect(
+                find.byKey(RegistrationSettingsForm.emailSignUpsSwitchKey),
+              )
+              .bottom,
+        ),
+      );
+      expect(
+        tester.getRect(note).bottom,
+        lessThanOrEqualTo(
+          tester
+              .getRect(
+                find.byKey(RegistrationSettingsForm.usernameChangeSwitchKey),
+              )
+              .top,
+        ),
+      );
+
+      await tapKey(tester, RegistrationSettingsForm.emailSignUpsSwitchKey);
+      expect(emailSwitch(tester), isFalse);
+      await save(tester);
+
+      expect(saves, [const SystemSettingsPatch(allowEmailRegistration: false)]);
+    });
+
+    testWidgets('the note is a live region, so turning sign-ups off is '
+        'answered', (tester) async {
+      final handle = tester.ensureSemantics();
+      await pumpForm(tester);
+      expect(note, findsNothing);
+
+      await tapKey(tester, RegistrationSettingsForm.signUpsSwitchKey);
+
+      expect(
+        tester.getSemantics(find.text(_noEffectCopy)),
+        isSemantics(isLiveRegion: true, label: _noEffectCopy),
+      );
+      handle.dispose();
+    });
+
+    testWidgets('with sign-ups on there is no note', (tester) async {
+      for (final email in [true, false]) {
+        await pumpForm(tester, settings: signUps(open: true, email: email));
+
+        expect(note, findsNothing, reason: 'email sign-ups $email');
+      }
+    });
+
+    testWidgets('turning the switch off where the server lists no provider '
+        'warns at once, heard and not scrolled to', (tester) async {
+      await pumpForm(tester, listsSignInProviders: false);
+      expect(warning, findsNothing);
+
+      await tapKey(tester, RegistrationSettingsForm.emailSignUpsSwitchKey);
+
+      final banner = tester.widget<BgeInlineBanner>(warning);
+      expect(banner.message, _noProviderCopy);
+      expect(banner.tone, BgeBannerTone.warning);
+      expect(banner.announce, isTrue);
+      expect(banner.reveal, isFalse);
+      expect(saves, isEmpty);
+    });
+
+    for (final (name, open, email, lists) in [
+      ('the server lists a provider', true, false, true),
+      ("it isn't known whether the server lists one", true, false, null),
+      ('email sign-ups are on', true, true, false),
+      ('sign-ups are off altogether', false, false, false),
+    ]) {
+      testWidgets('there is no warning where $name', (tester) async {
+        await pumpForm(
+          tester,
+          settings: signUps(open: open, email: email),
+          listsSignInProviders: lists,
+        );
+
+        expect(warning, findsNothing);
+      });
+    }
+
+    testWidgets('the warning comes up when the answer lands after the form '
+        'did, and keeps what was edited', (tester) async {
+      await pumpForm(tester);
+      await tapKey(tester, RegistrationSettingsForm.emailSignUpsSwitchKey);
+      expect(warning, findsNothing);
+
+      await pumpForm(tester, listsSignInProviders: false);
+
+      expect(warning, findsOneWidget);
+      expect(emailSwitch(tester), isFalse);
+    });
+
+    testWidgets('turning sign-ups off swaps the warning for the note, and on '
+        'again brings it back, the email switch keeping its value '
+        'throughout', (tester) async {
+      await pumpForm(
+        tester,
+        settings: signUps(open: true, email: false),
+        listsSignInProviders: false,
+      );
+      expect(warning, findsOneWidget);
+      expect(note, findsNothing);
+      expect(emailSwitch(tester), isFalse);
+
+      await tapKey(tester, RegistrationSettingsForm.signUpsSwitchKey);
+      expect(warning, findsNothing);
+      expect(note, findsOneWidget);
+      expect(emailSwitch(tester), isFalse);
+
+      await tapKey(tester, RegistrationSettingsForm.signUpsSwitchKey);
+      expect(warning, findsOneWidget);
+      expect(note, findsNothing);
+      expect(emailSwitch(tester), isFalse);
+    });
+
+    testWidgets('the warning stops no save', (tester) async {
+      await pumpForm(tester, listsSignInProviders: false);
+      await tapKey(tester, RegistrationSettingsForm.emailSignUpsSwitchKey);
+      expect(warning, findsOneWidget);
+
+      await save(tester);
+
+      expect(saves, [const SystemSettingsPatch(allowEmailRegistration: false)]);
+    });
+
+    for (final (name, open) in [('the warning', true), ('the note', false)]) {
+      testWidgets('$name fits a 320dp window at 200% text', (tester) async {
+        tester.view
+          ..physicalSize = const Size(320, 480)
+          ..devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        tester.platformDispatcher.textScaleFactorTestValue = 2;
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+
+        await pumpForm(
+          tester,
+          settings: signUps(open: open, email: false),
+          listsSignInProviders: false,
+        );
+        final shown = open ? warning : note;
+        await tester.ensureVisible(shown);
+        await tester.pumpAndSettle();
+
+        expect(shown, findsOneWidget);
+        expect(tester.takeException(), isNull);
       });
     }
   });

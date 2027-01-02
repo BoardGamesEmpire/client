@@ -84,14 +84,18 @@ Future<Response<String>> postSignIn(
 /// POSTs a new account to [strategy]'s sign-up endpoint and returns the
 /// response with its body as untouched text.
 ///
-/// Throws [AuthRegistrationDisabledException] before any request when
-/// [strategy] has sign-up disabled or names no sign-up endpoint. A thrown
-/// [DioException] leaves as [mapAuthDioException]'s credential-grant answer.
-/// A resolved response is returned whatever its status: the caller's grant
-/// check settles it.
+/// Refuses before any request when [strategy] has sign-up disabled or names
+/// no sign-up endpoint: with [AuthEmailRegistrationDisabledException] when
+/// [providerSignUpOpen] says a sign-in provider can still register people, so
+/// that only email sign-up is closed (#1575), and with
+/// [AuthRegistrationDisabledException] when none can. A thrown [DioException]
+/// leaves as [mapAuthDioException]'s credential-grant answer. A resolved
+/// response is returned whatever its status: the caller's grant check settles
+/// it.
 Future<Response<String>> postSignUp(
   Dio dio,
   EmailAndPasswordStrategy strategy, {
+  required bool providerSignUpOpen,
   required String email,
   required String password,
   required String username,
@@ -99,7 +103,9 @@ Future<Response<String>> postSignUp(
   String? lastName,
 }) async {
   if (strategy.signUpDisabled || strategy.signUpEndpoint == null) {
-    throw const AuthRegistrationDisabledException();
+    throw providerSignUpOpen
+        ? const AuthEmailRegistrationDisabledException()
+        : const AuthRegistrationDisabledException();
   }
 
   try {

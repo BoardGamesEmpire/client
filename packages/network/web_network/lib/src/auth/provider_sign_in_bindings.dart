@@ -72,11 +72,12 @@ final class WebProviderSignInBindings {
   final WebProviderSignInReturn? startupReturn;
 }
 
-/// A page load after a provider sign-in or link left the page. [errorCode] is
-/// null for a success.
+/// A page load after a provider sign-in or link left the page. [errorCode] and
+/// [errorDescription] are null for a success.
 final class WebProviderSignInReturn {
   const WebProviderSignInReturn({
     this.errorCode,
+    this.errorDescription,
     this.linkProviderId,
     this.linkUserId,
   }) : assert(
@@ -86,6 +87,11 @@ final class WebProviderSignInReturn {
        );
 
   final String? errorCode;
+
+  /// The address's `error_description` as it came, or null when there was
+  /// none. Not checked here: `serverRefusalMessage` decides whether it can be
+  /// shown (#1358), and a link's return shows none of it. Never logged.
+  final String? errorDescription;
 
   /// The provider a link's return was for, or null for a sign-in's return
   /// (#582).
@@ -136,8 +142,9 @@ const String _linkMarkerPrefix = 'link:';
 /// Not a return, a `?error=` in the address is not this tab's to report, and
 /// stays where it is. A return with an `error` key (even an empty one) is a
 /// failed return whose code is its first value; an empty code is not a valid
-/// one, and downstream maps it to the generic failure. No `error` key is a
-/// success.
+/// one, and downstream maps it to the generic failure. The first
+/// `error_description` beside it is carried as it came (#1358). No `error` key
+/// is a success.
 ///
 /// `cleanedAddress` is non-null when something must leave the address bar:
 /// the return id whenever the address carries one, matched or not, and
@@ -177,6 +184,9 @@ readProviderSignInReturn({required String? marker, required Uri address}) {
       ? null
       : WebProviderSignInReturn(
           errorCode: errors?.first,
+          errorDescription: errors == null
+              ? null
+              : all[_errorDescriptionKey]?.first,
           linkProviderId: read.link?.providerId,
           linkUserId: read.link?.userId,
         );

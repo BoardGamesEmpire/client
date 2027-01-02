@@ -94,15 +94,32 @@ void main() {
       },
     );
 
+    test('a grant 403 with a code it does not know carries what the server '
+        'said', () async {
+      final e = await _rejected(403, body: _envelope('BANNED_USER'));
+
+      expect(
+        mapAuthDioException(e, credentialGrant: true),
+        isA<AuthRefusedException>().having(
+          (e) => e.serverMessage,
+          'serverMessage',
+          'refused',
+        ),
+      );
+    });
+
     test(
       'a 403 off a grant is invalid credentials whatever its code',
       () async {
-        final e = await _rejected(403, body: _envelope('EMAIL_NOT_VERIFIED'));
+        for (final code in ['EMAIL_NOT_VERIFIED', 'BANNED_USER']) {
+          final e = await _rejected(403, body: _envelope(code));
 
-        expect(
-          mapAuthDioException(e, credentialGrant: false),
-          isA<AuthInvalidCredentialsException>(),
-        );
+          expect(
+            mapAuthDioException(e, credentialGrant: false),
+            isA<AuthInvalidCredentialsException>(),
+            reason: code,
+          );
+        }
       },
     );
 
@@ -274,12 +291,119 @@ void main() {
       );
     });
 
+    test('email sign-ups closed on their own are their own refusal', () {
+      expect(
+        forbiddenRefusal(_envelope('EMAIL_REGISTRATION_DISABLED')),
+        isA<AuthEmailRegistrationDisabledException>(),
+      );
+    });
+
+    test('a code it does not know is refused with what the server said, which '
+        'stays out of what is logged', () {
+      final refusal = forbiddenRefusal({
+        'code': 'BANNED_USER',
+        'message': 'You are banned.',
+      });
+
+      expect(
+        refusal,
+        isA<AuthRefusedException>()
+            .having((e) => e.serverMessage, 'serverMessage', 'You are banned.')
+            .having((e) => e.code, 'code', 'BANNED_USER')
+            .having((e) => e.message, 'message', isNot(contains('banned')))
+            .having((e) => '$e', 'toString', isNot(contains('banned'))),
+      );
+    });
+
+    test('reads the message from raw JSON text too', () {
+      expect(
+        forbiddenRefusal('{"code":"BANNED_USER","message":" Banned. "}'),
+        isA<AuthRefusedException>().having(
+          (e) => e.serverMessage,
+          'serverMessage',
+          'Banned.',
+        ),
+      );
+    });
+
     test('is invalid credentials without a readable code', () {
       expect(
         forbiddenRefusal('<html>Forbidden</html>'),
         isA<AuthInvalidCredentialsException>(),
       );
       expect(forbiddenRefusal(null), isA<AuthInvalidCredentialsException>());
+    });
+
+    for (final (name, body) in [
+      ('an unknown code with no message', {'code': 'BANNED_USER'}),
+      (
+        'an unknown code with a blank message',
+        {'code': 'BANNED_USER', 'message': '  '},
+      ),
+      (
+        'an unknown code with a message that is not text',
+        {
+          'code': 'BANNED_USER',
+          'message': ['x'],
+        },
+      ),
+      ('an empty code', {'code': '', 'message': 'x'}),
+      ('a message with no code', {'message': 'x'}),
+    ]) {
+      test('is invalid credentials for $name', () {
+        expect(forbiddenRefusal(body), isA<AuthInvalidCredentialsException>());
+      });
+    }
+  });
+
+  group('serverRefusalMessage', () {
+    String? read(Object? text, {String? code = 'X'}) =>
+        serverRefusalMessage(code: code, text: text);
+
+    test('is the text, trimmed', () {
+      expect(read('  Banned.  '), 'Banned.');
+    });
+
+    test('is null for text that is missing, blank or not text', () {
+      for (final text in [null, '', '   ', '\n', 42]) {
+        expect(read(text), isNull, reason: "'$text'");
+      }
+    });
+
+    test('takes text up to the limit, counted once trimmed', () {
+      final longest = 'x' * maxServerRefusalMessageChars;
+
+      expect(maxServerRefusalMessageChars, 500);
+      expect(read(longest), longest);
+      expect(read('  $longest  '), longest);
+      expect(read('${longest}x'), isNull);
+    });
+
+    test('is null beside no code, or a blank one', () {
+      for (final code in [null, '', ' ', '\n']) {
+        expect(read('Banned.', code: code), isNull, reason: "'$code'");
+      }
+    });
+  });
+
+  group('authRejectionMessage', () {
+    const body = {'code': 'X', 'message': 'Not now.'};
+
+    test('is the message of a refusal, and of a 503', () {
+      for (final status in [400, 403, 404, 409, 503]) {
+        expect(
+          authRejectionMessage(status, body),
+          'Not now.',
+          reason: '$status',
+        );
+      }
+    });
+
+    // better-auth's own text on these two isn't written for the user.
+    test('is null for a 401 and a 500', () {
+      for (final status in [401, 500]) {
+        expect(authRejectionMessage(status, body), isNull, reason: '$status');
+      }
     });
   });
 
