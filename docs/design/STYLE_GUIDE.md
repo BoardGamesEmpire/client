@@ -767,7 +767,17 @@ turn a member's collection sharing on or off; exclude a game from a
 household's game pool, with its reason; put an excluded game back (#493); save
 the user's home page, or go back to the default one (#1371).
 Every other write is direct. A new direct-write control takes the gate; a new
-queued operation leaves its control alone.
+queued operation leaves its control alone. One screen can be either. Customize
+home page queues what a user does to their own page, and sends what an admin
+does to the default one straight to the server, so the same buttons take the
+gate only there (#1371).
+
+The default home page also saves behind its buttons, and none of them is inert
+while a save is out. Each press shows at once, the newest goes out once the
+admin pauses, and a press replaces one that hasn't gone. If a save fails, the
+rows go back and the page's status line says so. That suits a page where every
+press is a whole, small change that is easy to make again. A form still sends
+once, from a button that waits for the answer.
 
 The failure banner stays as the fallback. The gate follows a debounced flag
 (the strip's 2 s wait), so a write can still start in the moments before the

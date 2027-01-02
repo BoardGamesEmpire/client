@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:app_shell/app_shell.dart';
 import 'package:app_shell/src/home/sync/home_layout_hydrator.dart';
 import 'package:bge_test_support/widgets.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -255,10 +256,12 @@ Widget _screen(
   HomeSectionAccess? access,
   _Forms? forms,
   bool canAdd = false,
+  HomeCustomizeFor audience = HomeCustomizeFor.self,
   HomeLayoutHydrationStatus? read,
 }) => HomeCustomizeScreen(
-  editing: editing,
+  audience: audience,
   hydration: read?.watch,
+  editing: editing,
   known: _known,
   access: access ?? _all,
   labelOf: _labelOf,
@@ -268,10 +271,31 @@ Widget _screen(
   newShelfId: () => _minted,
 );
 
-Widget _app(Widget home, {ThemeData? theme}) => MaterialApp(
+/// Why a control that needs the server is disabled while there is no
+/// connection.
+const String _needsConnection = 'You need to be online to do this.';
+
+/// [home] in an app that is offline whenever [offline] says so.
+Widget _app(
+  Widget home, {
+  ThemeData? theme,
+  ValueListenable<bool>? offline,
+}) => MaterialApp(
   theme: theme ?? BgeTheme.light(),
   localizationsDelegates: ShellLocalizations.localizationsDelegates,
   supportedLocales: ShellLocalizations.supportedLocales,
+  builder: offline == null
+      ? null
+      : (context, app) => ValueListenableBuilder<bool>(
+          valueListenable: offline,
+          child: app,
+          builder: (context, isOffline, app) => BgeConnectivityScope(
+            offline: isOffline,
+            noticeShowing: isOffline,
+            onlineOnlyReason: _needsConnection,
+            child: app!,
+          ),
+        ),
   home: home,
 );
 
@@ -285,12 +309,23 @@ Future<_FakeHomeLayouts> _pump(
   _Forms? forms,
   bool canAdd = false,
   double height = 1600,
+  HomeCustomizeFor audience = HomeCustomizeFor.self,
+  ValueListenable<bool>? offline,
 }) async {
   final layouts = fake ?? _FakeHomeLayouts();
   addTearDown(layouts.close);
   useViewSize(tester, Size(400, height));
   await tester.pumpWidget(
-    _app(_screen(layouts, access: access, forms: forms, canAdd: canAdd)),
+    _app(
+      _screen(
+        layouts,
+        access: access,
+        forms: forms,
+        canAdd: canAdd,
+        audience: audience,
+      ),
+      offline: offline,
+    ),
   );
   if (emit) {
     layouts.emit(stored);
@@ -354,6 +389,22 @@ bool _hasFocus(WidgetTester tester, Key key) {
   return found;
 }
 
+/// Whether focus is kept in the place of [key]'s button, which is disabled
+/// and can't hold it.
+bool _keptFor(WidgetTester tester, Key key) {
+  final content = find.descendant(
+    of: find.byKey(key),
+    matching: find.byWidgetPredicate(
+      (widget) => widget is Icon || widget is Text,
+    ),
+  );
+  return !_hasPrimaryFocus(tester, content) &&
+      BgeFocusPark.hasFocusOf(Focus.of(tester.element(content)));
+}
+
+bool _hasPrimaryFocus(WidgetTester tester, Finder content) =>
+    Focus.of(tester.element(content)).hasPrimaryFocus;
+
 String _status(WidgetTester tester) =>
     tester.widget<Text>(find.byKey(HomeCustomizeScreen.statusKey)).data!;
 
@@ -361,6 +412,7 @@ String _status(WidgetTester tester) =>
 List<String> _group(WidgetTester tester, String heading) {
   final headings = [
     'On your home page',
+    'On the default home page',
     'Hidden',
     'Not available',
   ].where((text) => find.text(text).evaluate().isNotEmpty).toList();
@@ -386,6 +438,7 @@ void main() {
     await _pump(tester, emit: false);
 
     expect(find.byType(BgeLoadingState), findsOneWidget);
+    expect(find.bySemanticsLabel('Loading your home page'), findsOneWidget);
     expect(find.text('Customize home page'), findsOneWidget);
     expect(find.byType(IconButton), findsNothing);
     expect(find.byKey(HomeCustomizeScreen.useDefaultKey), findsNothing);
@@ -599,6 +652,7 @@ void main() {
     expect(find.text('Hidden'), findsNothing);
     expect(find.text('Not available'), findsNothing);
     expect(find.text('Using the default home page'), findsOneWidget);
+    expect(find.text('Use the default'), findsOneWidget);
   });
 
   testWidgets('move down writes the swapped layout, keeps focus on that '
@@ -1109,6 +1163,7 @@ void main() {
     await tester.pump();
 
     expect(find.byType(BgeErrorState), findsOneWidget);
+    expect(find.text("Couldn't read your home page layout"), findsOneWidget);
     expect(find.byType(IconButton), findsNothing);
     expect(find.byKey(HomeCustomizeScreen.useDefaultKey), findsNothing);
     expect(find.byKey(HomeCustomizeScreen.rowKey(_events)), findsNothing);
@@ -3105,6 +3160,461 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  group('the home page everyone starts from, which an admin sets (#1371)', () {
+    /// The words that are only for the user's own home page.
+    final ofTheirOwn = RegExp(
+      'your home page|customize home page|your devices|another device|'
+      'us(e|ing) the default',
+      caseSensitive: false,
+    );
+
+    /// Whether the screen says any of [ofTheirOwn], drawn or read out.
+    bool saysTheirOwn() =>
+        find.textContaining(ofTheirOwn).evaluate().isNotEmpty ||
+        find.bySemanticsLabel(ofTheirOwn).evaluate().isNotEmpty;
+
+    Future<_FakeHomeLayouts> pumpEveryone(
+      WidgetTester tester, {
+      HomeLayout? stored,
+      bool emit = true,
+      HomeSectionAccess? access,
+      _Forms? forms,
+      ValueListenable<bool>? offline,
+    }) => _pump(
+      tester,
+      stored: stored,
+      emit: emit,
+      access: access ?? _withShelves,
+      forms: forms,
+      canAdd: true,
+      audience: HomeCustomizeFor.everyone,
+      offline: offline,
+    );
+
+    group('its words', () {
+      testWidgets('with none saved on the server', (tester) async {
+        await pumpEveryone(tester);
+
+        for (final text in [
+          'Default home page',
+          'People see this home page until they customize their own.',
+          "Using the app's own home page",
+          "Use the app's own",
+          'On the default home page',
+        ]) {
+          expect(find.text(text), findsOneWidget, reason: text);
+        }
+        expect(_group(tester, 'On the default home page'), _known);
+        expect(saysTheirOwn(), isFalse);
+      });
+
+      testWidgets('with one saved', (tester) async {
+        await pumpEveryone(
+          tester,
+          stored: HomeLayout(const [
+            HomeLayoutEntry(_stats),
+            HomeLayoutEntry(_events, hidden: true),
+            HomeLayoutEntry(_pluginX),
+          ]),
+        );
+
+        expect(
+          find.text('This server has its own default home page'),
+          findsOneWidget,
+        );
+        expect(_group(tester, 'Not available'), [_pluginX]);
+        expect(saysTheirOwn(), isFalse);
+      });
+
+      testWidgets('while it is read, and when it could not be', (tester) async {
+        final layouts = await pumpEveryone(tester, emit: false);
+        expect(
+          find.bySemanticsLabel('Loading the default home page'),
+          findsOneWidget,
+        );
+        expect(find.text('Default home page'), findsOneWidget);
+        expect(saysTheirOwn(), isFalse);
+
+        layouts.fail();
+        await tester.pump();
+        expect(
+          find.text("Couldn't read the default home page"),
+          findsOneWidget,
+        );
+        expect(find.text('Default home page'), findsOneWidget);
+        expect(saysTheirOwn(), isFalse);
+      });
+
+      testWidgets("going back to the app's own, and again", (tester) async {
+        final layouts = await pumpEveryone(
+          tester,
+          stored: HomeLayout(const [HomeLayoutEntry(_stats)]),
+        );
+
+        await _pressUseDefault(tester);
+        expect(layouts.clears, 1);
+        expect(_status(tester), "Using the app's own home page");
+
+        await _pressUseDefault(tester);
+        expect(layouts.clears, 1);
+        expect(_status(tester), "Already using the app's own home page");
+        expect(saysTheirOwn(), isFalse);
+      });
+
+      for (final (count, body) in [
+        (1, 'This deletes the shelf you added.'),
+        (2, 'This deletes the 2 shelves you added.'),
+      ]) {
+        testWidgets('the question before it deletes $count', (tester) async {
+          final layouts = await pumpEveryone(
+            tester,
+            stored: HomeLayout([
+              ..._builtIn,
+              for (final id in _shelves.take(count)) _shelf(id),
+            ]),
+          );
+
+          await _pressUseDefault(tester);
+          expect(find.text("Use the app's own home page?"), findsOneWidget);
+          expect(find.text(body), findsOneWidget);
+          expect(
+            find.descendant(
+              of: find.byKey(HomeCustomizeScreen.confirmDefaultKey),
+              matching: find.text("Use the app's own"),
+            ),
+            findsOneWidget,
+          );
+          expect(saysTheirOwn(), isFalse);
+
+          await tester.tap(find.byKey(HomeCustomizeScreen.confirmDefaultKey));
+          await tester.pumpAndSettle();
+          expect(layouts.clears, 1);
+          expect(saysTheirOwn(), isFalse);
+        });
+      }
+
+      testWidgets("another admin's came first", (tester) async {
+        final layouts = await pumpEveryone(tester);
+        await _press(tester, _button(_events, HomeCustomizeButton.hide));
+
+        layouts.adopt(
+          HomeLayout(const [HomeLayoutEntry(_stats)]),
+          dropped: true,
+        );
+        await tester.pump();
+        await tester.pump();
+
+        expect(
+          _status(tester),
+          "That change wasn't saved, because someone else changed the default "
+          'home page.',
+        );
+        expect(saysTheirOwn(), isFalse);
+      });
+
+      testWidgets('a full one', (tester) async {
+        await pumpEveryone(
+          tester,
+          stored: HomeLayout([
+            for (var i = 0; i < HomeLayout.maxEntries; i++)
+              HomeLayoutEntry('plugin.p.s$i'),
+          ]),
+        );
+
+        await _pressText(tester, HomeCustomizeScreen.addShelfKey);
+        expect(
+          _status(tester),
+          'The default home page can have up to 100 sections.',
+        );
+        expect(saysTheirOwn(), isFalse);
+      });
+    });
+
+    testWidgets('a save that fails puts the rows back', (tester) async {
+      final layouts = await pumpEveryone(tester);
+      await _press(tester, _button(_events, HomeCustomizeButton.hide));
+      expect(_group(tester, 'Hidden'), [_events]);
+
+      // The server took the save, then refused it: the editor says the layout
+      // to go back to, then that it failed.
+      layouts
+        ..adopt(null)
+        ..failTaken();
+      await tester.pump();
+      await tester.pump();
+
+      expect(_group(tester, 'On the default home page'), _known);
+      expect(_status(tester), "That change wasn't saved.");
+      expect(
+        _hasFocus(tester, _button(_events, HomeCustomizeButton.hide)),
+        isTrue,
+      );
+    });
+
+    testWidgets('shelves are added, up to 10', (tester) async {
+      final forms = _Forms();
+      final layouts = await pumpEveryone(
+        tester,
+        stored: HomeLayout([
+          ..._builtIn,
+          for (final id in _shelves.take(9)) _shelf(id),
+        ]),
+        forms: forms,
+      );
+
+      await _pressText(tester, HomeCustomizeScreen.addShelfKey);
+      await forms.close(
+        tester,
+        const HomeShelfSettings(source: HomeShelfSource.serverRandom),
+      );
+      expect(layouts.writes.single.entries.last.id, _minted);
+
+      await _pressText(tester, HomeCustomizeScreen.addShelfKey);
+      expect(forms.added, 1);
+      expect(
+        _status(tester),
+        'You can add up to 10 shelves. Remove one to add another.',
+      );
+    });
+
+    group('with no connection', () {
+      /// One of each group, with every button a row can have.
+      final oneOfEach = HomeLayout([
+        const HomeLayoutEntry(_stats),
+        _shelf(_shelfA),
+        const HomeLayoutEntry(_newest, hidden: true),
+        const HomeLayoutEntry(_pluginX),
+      ]);
+      const access = HomeSectionAccess(
+        {_stats, _newest},
+        shelfSources: {HomeShelfSource.serverRandom},
+      );
+      final rowButtons = [
+        _button(_stats, HomeCustomizeButton.moveUp),
+        _button(_stats, HomeCustomizeButton.moveDown),
+        _button(_stats, HomeCustomizeButton.hide),
+        _button(_shelfA, HomeCustomizeButton.settings),
+        _button(_shelfA, HomeCustomizeButton.remove),
+        _button(_newest, HomeCustomizeButton.add),
+        _button(_newest, HomeCustomizeButton.settings),
+        _button(_pluginX, HomeCustomizeButton.remove),
+      ];
+      const pageButtons = [
+        HomeCustomizeScreen.addShelfKey,
+        HomeCustomizeScreen.useDefaultKey,
+      ];
+
+      late ValueNotifier<bool> offline;
+      setUp(() => offline = ValueNotifier(false));
+      tearDown(() => offline.dispose());
+
+      /// What a press of [key]'s button does, or null when it is disabled.
+      VoidCallback? press(WidgetTester tester, Key key) {
+        final button = find.descendant(
+          of: find.byKey(key),
+          matching: find.byType(IconButton),
+        );
+        return button.evaluate().isEmpty
+            ? tester.widget<OutlinedButton>(find.byKey(key)).onPressed
+            : tester.widget<IconButton>(button).onPressed;
+      }
+
+      Future<void> setOffline(WidgetTester tester, {required bool to}) async {
+        offline.value = to;
+        await tester.pump();
+        await tester.pump();
+      }
+
+      testWidgets('every button is disabled and says why, and the page says '
+          'it once', (tester) async {
+        await pumpEveryone(
+          tester,
+          stored: oneOfEach,
+          access: access,
+          offline: offline,
+        );
+        for (final key in [...rowButtons, ...pageButtons]) {
+          expect(press(tester, key), isNotNull, reason: '$key');
+        }
+        expect(find.text(_needsConnection), findsNothing);
+
+        await setOffline(tester, to: true);
+
+        for (final key in [...rowButtons, ...pageButtons]) {
+          expect(press(tester, key), isNull, reason: '$key');
+          expect(
+            tester.getSemantics(
+              find.descendant(
+                of: find.byKey(key),
+                matching: find.byWidgetPredicate(
+                  (widget) => widget is Icon || widget is Text,
+                ),
+              ),
+            ),
+            isSemantics(
+              hint: _needsConnection,
+              isButton: true,
+              hasEnabledState: true,
+              isEnabled: false,
+            ),
+            reason: '$key',
+          );
+        }
+        expect(find.text(_needsConnection), findsOneWidget);
+        expect(
+          tester.getRect(find.text(_needsConnection)).top,
+          greaterThanOrEqualTo(
+            tester.getRect(find.byKey(HomeCustomizeScreen.statusKey)).bottom,
+          ),
+        );
+
+        await setOffline(tester, to: false);
+        for (final key in [...rowButtons, ...pageButtons]) {
+          expect(press(tester, key), isNotNull, reason: '$key');
+        }
+        expect(find.text(_needsConnection), findsNothing);
+      });
+
+      for (final key in [
+        _button(_stats, HomeCustomizeButton.hide),
+        HomeCustomizeScreen.useDefaultKey,
+      ]) {
+        testWidgets('focus stays on $key as the connection goes and comes '
+            'back', (tester) async {
+          final layouts = await pumpEveryone(
+            tester,
+            // No shelf, which going back would ask about first.
+            stored: HomeLayout(const [HomeLayoutEntry(_stats)]),
+            offline: offline,
+          );
+          Focus.of(
+            tester.element(
+              find.descendant(
+                of: find.byKey(key),
+                matching: find.byWidgetPredicate(
+                  (widget) => widget is Icon || widget is Text,
+                ),
+              ),
+            ),
+          ).requestFocus();
+          await tester.pump();
+
+          await setOffline(tester, to: true);
+          expect(_keptFor(tester, key), isTrue);
+          await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+          await tester.pump();
+          expect((layouts.writes.length, layouts.clears), (0, 0));
+
+          await setOffline(tester, to: false);
+          expect(_hasFocus(tester, key), isTrue);
+          await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+          await tester.pump();
+          expect(layouts.writes.length + layouts.clears, 1);
+        });
+      }
+
+      testWidgets("a failed save's row goes back with focus kept on it", (
+        tester,
+      ) async {
+        final layouts = await pumpEveryone(tester, offline: offline);
+        await _press(tester, _button(_events, HomeCustomizeButton.hide));
+        expect(
+          _hasFocus(tester, _button(_events, HomeCustomizeButton.add)),
+          isTrue,
+        );
+        await setOffline(tester, to: true);
+
+        layouts
+          ..adopt(null)
+          ..failTaken();
+        await tester.pump();
+        await tester.pump();
+
+        final hide = _button(_events, HomeCustomizeButton.hide);
+        expect(_status(tester), "That change wasn't saved.");
+        expect(_keptFor(tester, hide), isTrue);
+        await setOffline(tester, to: false);
+        expect(_hasFocus(tester, hide), isTrue);
+      });
+
+      testWidgets('so does one on a button the row still has', (tester) async {
+        final layouts = await pumpEveryone(tester, offline: offline);
+        await _press(tester, _button(_newest, HomeCustomizeButton.hide));
+        final settings = _button(_newest, HomeCustomizeButton.settings);
+        await _focusOn(tester, settings);
+        await setOffline(tester, to: true);
+        expect(_keptFor(tester, settings), isTrue);
+
+        // The row goes back to the other group, where it is built anew.
+        layouts
+          ..adopt(null)
+          ..failTaken();
+        await tester.pump();
+        await tester.pump();
+
+        expect(_keptFor(tester, settings), isTrue);
+        await setOffline(tester, to: false);
+        expect(_hasFocus(tester, settings), isTrue);
+      });
+
+      testWidgets('focus the user moves as the rows change stays there', (
+        tester,
+      ) async {
+        final layouts = await pumpEveryone(tester);
+        await _focusOn(tester, _button(_stats, HomeCustomizeButton.hide));
+        // The rows are to be drawn again, and the user is quicker.
+        layouts.adopt(HomeLayout(const [HomeLayoutEntry(_stats)]));
+        await tester.idle();
+        final moveUp = _button(_stats, HomeCustomizeButton.moveUp);
+        await _focusOn(tester, moveUp);
+        await tester.pump();
+
+        expect(_hasFocus(tester, moveUp), isTrue);
+      });
+
+      testWidgets('a form open as it goes: its shelf is still saved, and has '
+          'focus', (tester) async {
+        final forms = _Forms();
+        final layouts = await pumpEveryone(
+          tester,
+          forms: forms,
+          offline: offline,
+        );
+        await _pressText(tester, HomeCustomizeScreen.addShelfKey);
+        await setOffline(tester, to: true);
+        await forms.close(
+          tester,
+          const HomeShelfSettings(source: HomeShelfSource.serverRandom),
+        );
+
+        // Whether it can be sent is the editor's to find out, and to say.
+        expect(layouts.writes.single.entries.last.id, _minted);
+        final settings = _button(_minted, HomeCustomizeButton.settings);
+        expect(_keptFor(tester, settings), isTrue);
+        await setOffline(tester, to: false);
+        expect(_hasFocus(tester, settings), isTrue);
+      });
+
+      testWidgets("the user's own can still be changed", (tester) async {
+        offline.value = true;
+        final layouts = await _pump(
+          tester,
+          stored: oneOfEach,
+          access: access,
+          canAdd: true,
+          offline: offline,
+        );
+
+        for (final key in [...rowButtons, ...pageButtons]) {
+          expect(press(tester, key), isNotNull, reason: '$key');
+        }
+        expect(find.text(_needsConnection), findsNothing);
+        await _press(tester, _button(_stats, HomeCustomizeButton.hide));
+        expect(layouts.writes, hasLength(1));
+      });
+    });
+  });
+
   group('accessibility audit', () {
     auditScreen(
       'loading',
@@ -3183,6 +3693,28 @@ void main() {
         theme: theme,
       ),
     );
+    for (final (state, offline) in [('online', false), ('offline', true)]) {
+      auditScreen(
+        "everyone's home page, $state",
+        build: (theme) => _app(
+          _screen(
+            _says(
+              HomeLayout([
+                const HomeLayoutEntry(_stats),
+                _shelf(_shelfA, title: 'Games for the whole family'),
+                const HomeLayoutEntry(_events, hidden: true),
+                const HomeLayoutEntry(_pluginX),
+              ]),
+            ),
+            access: _withShelves,
+            canAdd: true,
+            audience: HomeCustomizeFor.everyone,
+          ),
+          theme: theme,
+          offline: AlwaysStoppedAnimation(offline),
+        ),
+      );
+    }
   });
 }
 

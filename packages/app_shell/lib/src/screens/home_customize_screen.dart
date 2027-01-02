@@ -18,6 +18,18 @@ import 'package:ui_tokens/ui_tokens.dart';
 /// A button on one of [HomeCustomizeScreen]'s rows.
 enum HomeCustomizeButton { moveUp, moveDown, hide, add, remove, settings }
 
+/// Whose home page [HomeCustomizeScreen] changes.
+enum HomeCustomizeFor {
+  /// The signed-in user's own. It is kept on the device, so it can be changed
+  /// with no connection.
+  self,
+
+  /// The one the server gives everyone without one of their own, for an admin
+  /// (#1371). Its changes go straight to the server, so they need a
+  /// connection.
+  everyone,
+}
+
 /// Where the user chooses and arranges Home's sections (#1369).
 ///
 /// Three groups, each left out while empty: the sections Home shows, in its
@@ -65,6 +77,11 @@ enum HomeCustomizeButton { moveUp, moveDown, hide, add, remove, settings }
 /// when the server refuses it. Either way the rows show the other layout, and
 /// the screen says why. One that no change was lost to is shown without a
 /// word.
+///
+/// An admin arranges the server's default here too ([audience], #1371). "The
+/// user" is then whoever has the page open, the default is the app's own
+/// order, and the words say so. With no connection its buttons are disabled,
+/// and the page says why.
 class HomeCustomizeScreen extends StatefulWidget {
   const HomeCustomizeScreen({
     required this.editing,
@@ -77,11 +94,15 @@ class HomeCustomizeScreen extends StatefulWidget {
     this.firstReadWait = FirstHomeLayoutRead.defaultWait,
     this.addShelf,
     this.newShelfId = HomeSectionIds.newShelfId,
+    this.audience = HomeCustomizeFor.self,
     super.key,
   });
 
   /// The home page shown, and where changes to it go.
   final HomeLayoutEditing editing;
+
+  /// Whose home page [editing] holds.
+  final HomeCustomizeFor audience;
 
   /// Every section id the app can build, in the default order.
   final List<String> known;
@@ -395,21 +416,22 @@ class _HomeCustomizeScreenState extends State<HomeCustomizeScreen> {
   /// What to say of a change of the user's that [stored] is without, or null
   /// with none lost since the last one said.
   String? _lossTo(HomeLayouts stored) {
-    final l10n = ShellLocalizations.of(context);
     final refusedAt = _refusedAt;
     if (stored.dropped > _droppedSaid! ||
         (refusedAt != null && refusedAt != stored.adoption)) {
       _droppedSaid = stored.dropped;
       _refusedAt = null;
       _failed = false;
-      return l10n.homeCustomizeChangedElsewhere;
+      return _words.changedElsewhere;
     }
     if (_failed) {
       _failed = false;
-      return l10n.homeCustomizeNotSaved;
+      return ShellLocalizations.of(context).homeCustomizeNotSaved;
     }
     return null;
   }
+
+  _Words get _words => _Words(ShellLocalizations.of(context), widget.audience);
 
   // ── Saving ──────────────────────────────────────────────────────────────
 
@@ -628,7 +650,7 @@ class _HomeCustomizeScreenState extends State<HomeCustomizeScreen> {
     }
     return homeHasRoom(_entries, basis: _basis, known: widget.known)
         ? null
-        : l10n.homeCustomizeFull(HomeLayout.maxEntries);
+        : _words.full;
   }
 
   Future<void> _addShelf() async {
@@ -680,7 +702,7 @@ class _HomeCustomizeScreenState extends State<HomeCustomizeScreen> {
     var agreed = 0;
     for (var lost = _shelvesLost; lost > agreed; lost = _shelvesLost) {
       final count = lost;
-      final asked = await _ask(() => _confirmDefault(context, count));
+      final asked = await _ask(() => _confirmDefault(context, _words, count));
       if (asked == null || !mounted) return;
       if (asked.answer != true) {
         _focusAfterFrame(() => _useDefaultNode);
@@ -688,14 +710,13 @@ class _HomeCustomizeScreenState extends State<HomeCustomizeScreen> {
       }
       agreed = count;
     }
-    final l10n = ShellLocalizations.of(context);
     _focusAfterFrame(() => _useDefaultNode);
     if (!_customized) {
-      _say(l10n.homeCustomizeAlreadyDefault);
+      _say(_words.alreadyDefault);
       return;
     }
     _put(null);
-    _say(l10n.homeCustomizeUsingDefault);
+    _say(_words.usingDefault);
   }
 
   int get _shelvesLost =>
@@ -714,9 +735,7 @@ class _HomeCustomizeScreenState extends State<HomeCustomizeScreen> {
     final own = saved.isEmpty ? null : HomeLayout(saved);
     if (entries.length > HomeLayout.maxEntries &&
         listEquals(_asListed(_rowsOf(own)), _asListed(_entries))) {
-      _say(
-        ShellLocalizations.of(context).homeCustomizeFull(HomeLayout.maxEntries),
-      );
+      _say(_words.full);
       return false;
     }
     // The rows come from what is saved, not from [entries]: a section left out
@@ -762,8 +781,8 @@ class _HomeCustomizeScreenState extends State<HomeCustomizeScreen> {
       _focusNext = null;
       if (!mounted || _readFailed) return;
       final wanted = target();
-      final node = (wanted.parent == null ? _useDefaultNode : wanted)
-        ..requestFocus();
+      final node = wanted.parent == null ? _useDefaultNode : wanted;
+      BgeFocusPark.orParked(node)?.requestFocus();
       final context = node.context;
       if (context != null && context.mounted) {
         Scrollable.ensureVisible(context);
@@ -790,10 +809,10 @@ class _HomeCustomizeScreenState extends State<HomeCustomizeScreen> {
     return here == null ? _useDefaultNode : _node(here.$1, here.$2);
   }
 
-  /// The row button that has focus, if any.
+  /// The row button that has focus, or whose place it is kept in, if any.
   _ButtonId? _focusedButton() {
     for (final MapEntry(:key, :value) in _nodes.entries) {
-      if (value.hasPrimaryFocus) return key;
+      if (BgeFocusPark.hasFocusOf(value)) return key;
     }
     return null;
   }
@@ -824,8 +843,11 @@ class _HomeCustomizeScreenState extends State<HomeCustomizeScreen> {
     if (focused != null && _focusNext == null) {
       SchedulerBinding.instance.addPostFrameCallback((_) {
         if (!mounted || _readFailed) return;
-        if (_offered().contains(focused)) return;
-        _standIn(focused).requestFocus();
+        // A row that changes group is built anew there. The focus kept in a
+        // disabled button's place goes with the old one.
+        final gone = FocusManager.instance.primaryFocus == null;
+        if (!gone && _offered().contains(focused)) return;
+        BgeFocusPark.orParked(_standIn(focused))?.requestFocus();
       }, debugLabel: 'HomeCustomizeScreen.refocus');
     }
     _pruneAfterFrame();
@@ -906,15 +928,16 @@ class _HomeCustomizeScreenState extends State<HomeCustomizeScreen> {
   @override
   Widget build(BuildContext context) {
     final l10n = ShellLocalizations.of(context);
+    final words = _words;
     if (_readFailed) {
       return BgePage.slivers(
-        title: Text(l10n.homeCustomizeTitle),
+        title: Text(words.title),
         width: BgePageWidth.pane,
         slivers: [
           BgeStateSliver(
             child: BgeErrorState(
               icon: Icons.error_outline,
-              title: l10n.homeCustomizeReadFailedTitle,
+              title: words.readFailed,
               body: l10n.homeCustomizeReadFailedBody,
               retryLabel: l10n.homeCustomizeRetry,
               retryKey: HomeCustomizeScreen.retryKey,
@@ -924,17 +947,7 @@ class _HomeCustomizeScreenState extends State<HomeCustomizeScreen> {
         ],
       );
     }
-    if (!_loaded) {
-      return BgePage.slivers(
-        title: Text(l10n.homeCustomizeTitle),
-        width: BgePageWidth.pane,
-        slivers: [
-          BgeStateSliver(
-            child: BgeLoadingState(label: l10n.homeCustomizeLoading),
-          ),
-        ],
-      );
-    }
+    if (!_loaded) return HomeCustomizeLoadingPage(audience: widget.audience);
 
     // Once for all the rows, of which there can be a hundred.
     _numberRows(context);
@@ -949,6 +962,8 @@ class _HomeCustomizeScreenState extends State<HomeCustomizeScreen> {
         _RowGroup.unavailable => unavailable,
       }).add(entry);
     }
+
+    final needsServer = widget.audience == HomeCustomizeFor.everyone;
 
     Widget row(
       HomeLayoutEntry entry,
@@ -984,6 +999,7 @@ class _HomeCustomizeScreenState extends State<HomeCustomizeScreen> {
         entry.id,
         HomeCustomizeButton.settings,
       ),
+      needsServer: needsServer,
       focusNode: _node(entry.id, HomeCustomizeButton.settings),
       icon: Icons.tune,
       label: l10n.homeCustomizeSettings(name),
@@ -992,6 +1008,7 @@ class _HomeCustomizeScreenState extends State<HomeCustomizeScreen> {
 
     _RowButton removeButton(HomeLayoutEntry entry, String name) => _RowButton(
       key: HomeCustomizeScreen.buttonKey(entry.id, HomeCustomizeButton.remove),
+      needsServer: needsServer,
       focusNode: _node(entry.id, HomeCustomizeButton.remove),
       icon: Icons.delete_outline,
       label: l10n.homeCustomizeRemove(name),
@@ -1005,10 +1022,12 @@ class _HomeCustomizeScreenState extends State<HomeCustomizeScreen> {
     ];
 
     return BgePage.slivers(
-      title: Text(l10n.homeCustomizeTitle),
+      title: Text(words.title),
       width: BgePageWidth.pane,
       semanticChildCount: _entries.length,
       header: _Header(
+        words: words,
+        needsServer: needsServer,
         customized: _customized,
         status: _status,
         useDefaultNode: _useDefaultNode,
@@ -1020,7 +1039,7 @@ class _HomeCustomizeScreenState extends State<HomeCustomizeScreen> {
       ),
       slivers: [
         ...group(
-          l10n.homeCustomizeShownHeading,
+          words.shownHeading,
           shown,
           (entry, name) => [
             _RowButton(
@@ -1028,6 +1047,7 @@ class _HomeCustomizeScreenState extends State<HomeCustomizeScreen> {
                 entry.id,
                 HomeCustomizeButton.moveUp,
               ),
+              needsServer: needsServer,
               focusNode: _node(entry.id, HomeCustomizeButton.moveUp),
               icon: Icons.arrow_upward,
               label: l10n.homeCustomizeMoveUp(name),
@@ -1038,6 +1058,7 @@ class _HomeCustomizeScreenState extends State<HomeCustomizeScreen> {
                 entry.id,
                 HomeCustomizeButton.moveDown,
               ),
+              needsServer: needsServer,
               focusNode: _node(entry.id, HomeCustomizeButton.moveDown),
               icon: Icons.arrow_downward,
               label: l10n.homeCustomizeMoveDown(name),
@@ -1048,6 +1069,7 @@ class _HomeCustomizeScreenState extends State<HomeCustomizeScreen> {
                 entry.id,
                 HomeCustomizeButton.hide,
               ),
+              needsServer: needsServer,
               focusNode: _node(entry.id, HomeCustomizeButton.hide),
               icon: Icons.visibility_off_outlined,
               label: l10n.homeCustomizeHide(name),
@@ -1065,6 +1087,7 @@ class _HomeCustomizeScreenState extends State<HomeCustomizeScreen> {
                 entry.id,
                 HomeCustomizeButton.add,
               ),
+              needsServer: needsServer,
               focusNode: _node(entry.id, HomeCustomizeButton.add),
               icon: Icons.add,
               label: l10n.homeCustomizeAdd(name),
@@ -1086,11 +1109,110 @@ class _HomeCustomizeScreenState extends State<HomeCustomizeScreen> {
 /// Which of the screen's groups a row is in, as they come down the page.
 enum _RowGroup { shown, hidden, unavailable }
 
+/// What the screen says of whose home page it is.
+class _Words {
+  const _Words(this._l10n, this._audience);
+
+  final ShellLocalizations _l10n;
+  final HomeCustomizeFor _audience;
+
+  String _for({required String self, required String everyone}) =>
+      switch (_audience) {
+        HomeCustomizeFor.self => self,
+        HomeCustomizeFor.everyone => everyone,
+      };
+
+  String get title =>
+      _for(self: _l10n.homeCustomizeTitle, everyone: _l10n.homeDefaultTitle);
+
+  /// Who sees the page, or null where that is the user.
+  String? get intro => switch (_audience) {
+    HomeCustomizeFor.self => null,
+    HomeCustomizeFor.everyone => _l10n.homeDefaultIntro,
+  };
+
+  String get loading => _for(
+    self: _l10n.homeCustomizeLoading,
+    everyone: _l10n.homeDefaultLoading,
+  );
+
+  String get readFailed => _for(
+    self: _l10n.homeCustomizeReadFailedTitle,
+    everyone: _l10n.homeDefaultReadFailedTitle,
+  );
+
+  String get customized => _for(
+    self: _l10n.homeCustomizeCustomized,
+    everyone: _l10n.homeDefaultCustomized,
+  );
+
+  String get usingDefault => _for(
+    self: _l10n.homeCustomizeUsingDefault,
+    everyone: _l10n.homeDefaultUsingApps,
+  );
+
+  String get useDefault => _for(
+    self: _l10n.homeCustomizeUseDefault,
+    everyone: _l10n.homeDefaultUseApps,
+  );
+
+  String get alreadyDefault => _for(
+    self: _l10n.homeCustomizeAlreadyDefault,
+    everyone: _l10n.homeDefaultAlreadyApps,
+  );
+
+  String get confirmTitle => _for(
+    self: _l10n.homeCustomizeDefaultConfirmTitle,
+    everyone: _l10n.homeDefaultConfirmTitle,
+  );
+
+  String confirmBody(int shelves) => _for(
+    self: _l10n.homeCustomizeDefaultConfirmBody(shelves),
+    everyone: _l10n.homeDefaultConfirmBody(shelves),
+  );
+
+  String get shownHeading => _for(
+    self: _l10n.homeCustomizeShownHeading,
+    everyone: _l10n.homeDefaultShownHeading,
+  );
+
+  String get changedElsewhere => _for(
+    self: _l10n.homeCustomizeChangedElsewhere,
+    everyone: _l10n.homeDefaultChangedElsewhere,
+  );
+
+  String get full => _for(
+    self: _l10n.homeCustomizeFull(HomeLayout.maxEntries),
+    everyone: _l10n.homeDefaultFull(HomeLayout.maxEntries),
+  );
+}
+
+/// [HomeCustomizeScreen] before there is a home page to show. Its own, and
+/// that of a route still waiting for what the screen needs.
+class HomeCustomizeLoadingPage extends StatelessWidget {
+  const HomeCustomizeLoadingPage({required this.audience, super.key});
+
+  /// Whose home page is being read.
+  final HomeCustomizeFor audience;
+
+  @override
+  Widget build(BuildContext context) {
+    final words = _Words(ShellLocalizations.of(context), audience);
+    return BgePage.slivers(
+      title: Text(words.title),
+      width: BgePageWidth.pane,
+      slivers: [
+        BgeStateSliver(child: BgeLoadingState(label: words.loading)),
+      ],
+    );
+  }
+}
+
 /// Asks whether to go back to the default, which deletes the [added] shelves
 /// the user added. True only when they said so.
-Future<bool?> _confirmDefault(BuildContext context, int added) {
+Future<bool?> _confirmDefault(BuildContext context, _Words words, int added) {
   final l10n = ShellLocalizations.of(context);
-  final title = l10n.homeCustomizeDefaultConfirmTitle;
+  final title = words.confirmTitle;
   return showBgeDialog<bool>(
     context,
     semanticLabel: title,
@@ -1104,7 +1226,7 @@ Future<bool?> _confirmDefault(BuildContext context, int added) {
 
       return BgeAlertDialog(
         title: title,
-        content: Text(l10n.homeCustomizeDefaultConfirmBody(added)),
+        content: Text(words.confirmBody(added)),
         actions: [
           TextButton(
             key: HomeCustomizeScreen.cancelDefaultKey,
@@ -1117,7 +1239,7 @@ Future<bool?> _confirmDefault(BuildContext context, int added) {
               foregroundColor: Theme.of(context).colorScheme.error,
             ),
             onPressed: () => close(confirmed: true),
-            child: Text(l10n.homeCustomizeUseDefault),
+            child: Text(words.useDefault),
           ),
         ],
       );
@@ -1126,12 +1248,15 @@ Future<bool?> _confirmDefault(BuildContext context, int added) {
 }
 
 /// Whether the user has a layout, "Add a shelf" where one can be, "Use the
-/// default", and the status line.
+/// default", the status line, and while the page's buttons wait for a
+/// connection, why.
 ///
 /// "Use the default" is always here once the layout is read, so focus has
 /// somewhere to go whatever else leaves.
 class _Header extends StatelessWidget {
   const _Header({
+    required this.words,
+    required this.needsServer,
     required this.customized,
     required this.status,
     required this.useDefaultNode,
@@ -1140,6 +1265,10 @@ class _Header extends StatelessWidget {
     required this.onAddShelf,
   });
 
+  final _Words words;
+
+  /// As for [_ServerGate].
+  final bool needsServer;
   final bool customized;
   final String status;
   final FocusNode useDefaultNode;
@@ -1158,10 +1287,12 @@ class _Header extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: [
+        if (words.intro case final intro?) ...[
+          Text(intro, style: theme.textTheme.bodyMedium),
+          const BgeGap.sm(),
+        ],
         Text(
-          customized
-              ? l10n.homeCustomizeCustomized
-              : l10n.homeCustomizeUsingDefault,
+          customized ? words.customized : words.usingDefault,
           style: theme.textTheme.bodyMedium,
         ),
         const BgeGap.sm(),
@@ -1171,17 +1302,23 @@ class _Header extends StatelessWidget {
           children: [
             if (onAddShelf != null)
               // Enabled at the limit too, where it says so.
-              OutlinedButton(
-                key: HomeCustomizeScreen.addShelfKey,
-                focusNode: addShelfNode,
-                onPressed: onAddShelf,
-                child: Text(l10n.homeCustomizeAddShelf),
+              _ServerGate(
+                needsServer: needsServer,
+                builder: ({required open}) => OutlinedButton(
+                  key: HomeCustomizeScreen.addShelfKey,
+                  focusNode: addShelfNode,
+                  onPressed: open ? onAddShelf : null,
+                  child: Text(l10n.homeCustomizeAddShelf),
+                ),
               ),
-            OutlinedButton(
-              key: HomeCustomizeScreen.useDefaultKey,
-              focusNode: useDefaultNode,
-              onPressed: onUseDefault,
-              child: Text(l10n.homeCustomizeUseDefault),
+            _ServerGate(
+              needsServer: needsServer,
+              builder: ({required open}) => OutlinedButton(
+                key: HomeCustomizeScreen.useDefaultKey,
+                focusNode: useDefaultNode,
+                onPressed: open ? onUseDefault : null,
+                child: Text(words.useDefault),
+              ),
             ),
           ],
         ),
@@ -1198,9 +1335,32 @@ class _Header extends StatelessWidget {
             style: theme.textTheme.bodyMedium,
           ),
         ),
+        // Once for the page. Each button has it as its hint.
+        if (needsServer && BgeConnectivityScope.offlineOf(context))
+          const BgeOnlineOnlyNote(),
       ],
     );
   }
+}
+
+/// A button that is disabled while there is no connection and it
+/// [needsServer], and says why. It keeps focus in its place meanwhile.
+class _ServerGate extends StatelessWidget {
+  const _ServerGate({required this.needsServer, required this.builder});
+
+  /// Whether what the button does goes straight to the server.
+  final bool needsServer;
+
+  /// Builds the button, disabled unless it is `open`.
+  final Widget Function({required bool open}) builder;
+
+  @override
+  Widget build(BuildContext context) => needsServer
+      ? BgeOnlineOnly(
+          showNote: false,
+          child: builder(open: !BgeConnectivityScope.offlineOf(context)),
+        )
+      : builder(open: true);
 }
 
 class _GroupHeading extends StatelessWidget {
@@ -1247,10 +1407,12 @@ class _Row extends StatelessWidget {
   }
 }
 
-/// One of a row's buttons, named with its section. Always enabled, even at
-/// an edge, where it says so: a disabled button can't hold focus.
+/// One of a row's buttons, named with its section. Enabled even at an edge,
+/// where it says so: a disabled button can't hold focus. Only a connection
+/// that it waits for disables it.
 class _RowButton extends StatelessWidget {
   const _RowButton({
+    required this.needsServer,
     required this.focusNode,
     required this.icon,
     required this.label,
@@ -1258,6 +1420,8 @@ class _RowButton extends StatelessWidget {
     super.key,
   });
 
+  /// As for [_ServerGate].
+  final bool needsServer;
   final FocusNode focusNode;
   final IconData icon;
   final String label;
@@ -1266,13 +1430,16 @@ class _RowButton extends StatelessWidget {
   // Named by the icon's label, with the tooltip kept out of the semantics
   // tree, so a screen reader reads the name once.
   @override
-  Widget build(BuildContext context) => Tooltip(
-    message: label,
-    excludeFromSemantics: true,
-    child: IconButton(
-      focusNode: focusNode,
-      onPressed: onPressed,
-      icon: Icon(icon, semanticLabel: label),
+  Widget build(BuildContext context) => _ServerGate(
+    needsServer: needsServer,
+    builder: ({required open}) => Tooltip(
+      message: label,
+      excludeFromSemantics: true,
+      child: IconButton(
+        focusNode: focusNode,
+        onPressed: open ? onPressed : null,
+        icon: Icon(icon, semanticLabel: label),
+      ),
     ),
   );
 }

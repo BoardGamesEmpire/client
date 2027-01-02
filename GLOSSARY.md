@@ -460,4 +460,8 @@ _Avoid_: dashboard, home config; layout on its own where it could be a list's la
 
 **Default home layout**:
 The home layout a server admin designs for users who haven't chosen their own. Without
-one, the app's built-in order applies.
+one, the app's built-in order applies. It can hold added shelves, and a user who
+customizes starts from it, shelves included. It is changed straight on the server, by
+anyone who may manage it, on a page called Default home page. Of two admins who change it
+at once, the one the server hears first stands.
+_Avoid_: default home page for the app's built-in order, which applies without one

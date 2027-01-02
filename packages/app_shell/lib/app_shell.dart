@@ -35,6 +35,7 @@ export 'src/deep_links/deep_link_source.dart';
 export 'src/deep_links/known_server_lookup.dart';
 export 'src/deep_links/pending_deep_link_holder.dart';
 export 'src/home/default_home_layout_editing.dart';
+export 'src/home/default_home_page_host.dart';
 export 'src/home/home_layout_editing.dart';
 export 'src/home/home_layout_resolution.dart';
 export 'src/home/home_layout_view.dart';
