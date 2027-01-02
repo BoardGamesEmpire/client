@@ -94,27 +94,45 @@ DateTime? nextDetailBoundary(
   return earliest;
 }
 
-/// Whether one of [dates] has started by the clock since it was last looked at
-/// (#1069): a proposed or confirmed one whose start falls after [since] and at
-/// or before [now]. The games in its lineup can come off their owners' games
-/// from then on.
+/// Whether [date] is still to come as of [now], as the server judges it: one
+/// the event may still be held on, and not started ([dateHasStarted]). The
+/// games in the lineup of a date still ahead hold their owners' games
+/// (#520, #905).
+bool dateStillAhead(EventOccurrence date, {required DateTime now}) =>
+    _inPlay(date) && !dateHasStarted(date, now);
+
+/// Whether a date of [event] has stopped being ahead ([dateStillAhead])
+/// between the last look, at [since], which saw [before], and this one, at
+/// [now], which sees [after] (#1069). The games in its lineup can come off
+/// their owners' games from then on.
+///
+/// The clock can do it, as a date starts, and so can a cached change somebody
+/// else made: a host opened the date early, called it off, moved its start
+/// into the past or removed it. A date [before] didn't have is judged then by
+/// its own copy.
 ///
 /// Never on an event that takes no writes ([takesDateWrites]): it offers no
 /// Take back to free.
-bool anyDateStarted(
-  Event event,
-  List<EventOccurrence> dates, {
+bool anyDateNoLongerAhead(
+  Event event, {
+  required List<EventOccurrence> before,
   required DateTime since,
+  required List<EventOccurrence> after,
   required DateTime now,
-}) =>
-    takesDateWrites(event) &&
-    dates.any((date) {
-      final start = date.startDate;
-      return _inPlay(date) &&
-          start != null &&
-          start.isAfter(since) &&
-          !start.isAfter(now);
-    });
+}) {
+  if (!takesDateWrites(event)) return false;
+  final ahead = {
+    for (final date in after)
+      if (dateStillAhead(date, now: now)) date.id,
+  };
+  final then = {
+    for (final date in after) date.id: date,
+    for (final date in before) date.id: date,
+  };
+  return then.values.any(
+    (date) => dateStillAhead(date, now: since) && !ahead.contains(date.id),
+  );
+}
 
 /// Whether [date] is one the event may still be held on: proposed or
 /// confirmed.

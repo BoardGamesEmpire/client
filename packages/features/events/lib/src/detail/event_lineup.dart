@@ -246,7 +246,7 @@ bool lineupStartedFor(
   required DateTime now,
 }) {
   final dates = detail.snapshot.occurrences;
-  bool ahead(EventOccurrence date) => _dateAhead(date, now: now);
+  bool ahead(EventOccurrence date) => dateStillAhead(date, now: now);
 
   return switch (occurrenceId) {
     null => dates.isNotEmpty && !dates.any(ahead),
@@ -256,18 +256,6 @@ bool lineupStartedFor(
     },
   };
 }
-
-/// Whether [date] is still to come as of [now]: proposed or confirmed, and
-/// not started ([dateHasStarted]). A date the server would still play a
-/// lineup on (#520).
-bool _dateAhead(EventOccurrence date, {required DateTime now}) =>
-    switch (date.status) {
-      OccurrenceStatus.proposed || OccurrenceStatus.confirmed => true,
-      OccurrenceStatus.declined ||
-      OccurrenceStatus.cancelled ||
-      OccurrenceStatus.unknown => false,
-    } &&
-    !dateHasStarted(date, now);
 
 /// Whether [game] is still ahead on [detail] as of [now], as a take-back's
 /// 409 counts a lineup game (#905): a date's game while its date is
@@ -282,7 +270,7 @@ bool lineupGameAhead(
   required DateTime now,
 }) {
   final dates = detail.snapshot.occurrences;
-  bool ahead(EventOccurrence date) => _dateAhead(date, now: now);
+  bool ahead(EventOccurrence date) => dateStillAhead(date, now: now);
 
   return switch (game.occurrenceId) {
     null => dates.isEmpty || dates.any(ahead),

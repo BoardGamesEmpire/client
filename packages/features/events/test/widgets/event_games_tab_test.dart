@@ -2989,6 +2989,119 @@ void main() {
           expect(catanPress(tester), isNotNull);
         });
 
+        // Written to the cache by a sync, with no read of the event, whose
+        // end would read the pool.
+        for (final (how, change)
+            in <(String, EventOccurrence? Function(EventOccurrence))>[
+              (
+                'opened early',
+                (date) => date.copyWith(liveState: OccurrenceLiveState.live),
+              ),
+              (
+                'opened early and ended',
+                (date) => date.copyWith(liveState: OccurrenceLiveState.ended),
+              ),
+              (
+                'cancelled',
+                (date) => date.copyWith(status: OccurrenceStatus.cancelled),
+              ),
+              (
+                'moved to a start gone by',
+                (date) => date.copyWith(startDate: now.subtract(hour)),
+              ),
+              ('removed', (_) => null),
+            ]) {
+          testWidgets('a sync that brings its date $how reads the pool once', (
+            tester,
+          ) async {
+            final date = dateAt(now.add(hour * 3));
+            await showPlanned(tester, date);
+            expect(catanPress(tester), isNull);
+            final details = remote.detailRequests.length;
+
+            cache.add(detailOf(occurrences: [?change(date)]));
+            await settle(tester);
+            await animate(tester);
+
+            expect(remote.poolRequests, hasLength(2));
+            expect(remote.detailRequests, hasLength(details));
+            expect(catanPress(tester), isNotNull);
+            expect(reasonOnCatan(_stillInLineupCopy), findsNothing);
+
+            // Told once: the start it had then passes unremarked.
+            clock = now.add(hour * 3);
+            await tester.pump(hour * 3);
+            await animate(tester);
+            expect(remote.poolRequests, hasLength(2));
+          });
+        }
+
+        testWidgets("a change the event's own read brings reads the pool "
+            'once, at its end', (tester) async {
+          final date = dateAt(now.add(hour * 3));
+          await showPlanned(tester, date);
+          final opened = detailOf(
+            occurrences: [date.copyWith(liveState: OccurrenceLiveState.live)],
+          );
+
+          final held = heldRead = Completer<EventSnapshot>();
+          blocOf<EventDetailBloc>(
+            tester,
+          ).add(const EventDetailRereadRequested());
+          await settle(tester);
+          // Written to the cache before the read ends.
+          cache.add(opened);
+          await settle(tester);
+          await animate(tester);
+          expect(remote.poolRequests, hasLength(1));
+
+          heldRead = null;
+          held.complete(opened.snapshot);
+          await settle(tester);
+          await animate(tester);
+
+          expect(remote.poolRequests, hasLength(2));
+          expect(catanPress(tester), isNotNull);
+        });
+
+        testWidgets('a date with no start reads the pool once as a sync '
+            'brings it opened', (tester) async {
+          final date = dateAt(now).copyWith(startDate: null, endDate: null);
+          await showPlanned(tester, date);
+          expect(catanPress(tester), isNull);
+
+          cache.add(
+            detailOf(
+              occurrences: [date.copyWith(liveState: OccurrenceLiveState.live)],
+            ),
+          );
+          await settle(tester);
+          await animate(tester);
+
+          expect(remote.poolRequests, hasLength(2));
+          expect(catanPress(tester), isNotNull);
+        });
+
+        testWidgets('a date put off once it had started reads the pool again '
+            'as its new start passes', (tester) async {
+          final date = dateAt(now.subtract(hour));
+          await showPlanned(tester, date);
+
+          cache.add(
+            detailOf(
+              occurrences: [date.copyWith(startDate: now.add(hour))],
+            ),
+          );
+          await settle(tester);
+          await animate(tester);
+          expect(remote.poolRequests, hasLength(1));
+
+          clock = now.add(hour);
+          await tester.pump(hour);
+          await animate(tester);
+          expect(remote.poolRequests, hasLength(2));
+        });
+
         testWidgets("a date's end, or a nomination's deadline, reads no "
             'pool', (tester) async {
           nominationsAnswer = (_) => [

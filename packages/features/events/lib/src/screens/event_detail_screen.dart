@@ -3492,9 +3492,19 @@ bool _staleDetail(Object? outcome) => switch (outcome) {
 void _readPoolAfterWrite(BuildContext context, Object _) =>
     _readPoolWhereShown(context);
 
+/// Reads the games pool again as a date stops being ahead
+/// ([anyDateNoLongerAhead]), when the games in its lineup can be taken back
+/// (#1069). Not while a read of the event runs, which can be what brought the
+/// change: its end reads the pool ([_readPoolAgain]).
+void _readPoolAsDatePasses(BuildContext context) {
+  final state = context.read<EventDetailBloc>().state;
+  if (state is EventDetailReady && state.reading) return;
+  _readPoolWhereShown(context);
+}
+
 /// Reads the games pool again where the Games tab has shown: after a write
-/// ([_readPoolAfterWrite]), and as a date starts, when the games in its
-/// lineup can be taken back (#1069).
+/// ([_readPoolAfterWrite]), and as a date stops being ahead
+/// ([_readPoolAsDatePasses]).
 void _readPoolWhereShown(BuildContext context) {
   final state = context.read<EventDetailBloc>().state;
   final scope = EventGamesTabScope.of(context);
@@ -3596,7 +3606,7 @@ class _ReadyPage extends StatelessWidget {
       nominations: nominations,
       now: now,
       onTick: onTick,
-      onStarted: hasActions ? () => _readPoolWhereShown(context) : null,
+      onDatePassed: hasActions ? () => _readPoolAsDatePasses(context) : null,
       builder: _page,
     );
 
@@ -4278,9 +4288,10 @@ typedef _OpenInvite = Future<EventInviteRequest?> Function(
 ///
 /// Each time it fires it tells [onTick] too, for what reads the clock
 /// outside the page: a Games tab quick look, on the root navigator, moves
-/// on at the page's boundaries, by the page's clock (#957). Where a date
-/// started since it last fired, it tells [onStarted] as well (#1069), once
-/// however many did.
+/// on at the page's boundaries, by the page's clock (#957). Where a date has
+/// stopped being ahead since, it tells [onDatePassed] as well (#1069), once
+/// however many have. A change to the dates that does that, as when a host
+/// opens one early, sets the timer to fire at once.
 class _ClockedPage extends StatefulWidget {
   const _ClockedPage({
     required this.event,
@@ -4289,7 +4300,7 @@ class _ClockedPage extends StatefulWidget {
     required this.now,
     required this.builder,
     this.onTick,
-    this.onStarted,
+    this.onDatePassed,
   });
 
   final Event event;
@@ -4306,9 +4317,10 @@ class _ClockedPage extends StatefulWidget {
   /// [EventGamesTabController.clockTicked]. Null tells nobody.
   final VoidCallback? onTick;
 
-  /// Told after [onTick] when a date has started since the timer last fired,
-  /// or since the page opened ([anyDateStarted]). Null tells nobody.
-  final VoidCallback? onStarted;
+  /// Told after [onTick] when a date has stopped being ahead
+  /// ([anyDateNoLongerAhead]): by the clock, or by a change to the dates.
+  /// Null tells nobody.
+  final VoidCallback? onDatePassed;
 
   @override
   State<_ClockedPage> createState() => _ClockedPageState();
@@ -4321,15 +4333,17 @@ class _ClockedPageState extends State<_ClockedPage> {
   /// Fires when the page next moves on with the clock, if it will.
   Timer? _timer;
 
-  /// What the clock read as the page opened, or as [_timer] last fired: a
-  /// date that starts after it hasn't been told to [_ClockedPage.onStarted].
-  late DateTime _handled;
+  /// The dates, and what the clock read, as last looked at with nothing left
+  /// to tell [_ClockedPage.onDatePassed]: a date ahead then and not now
+  /// hasn't been told of.
+  late ({List<EventOccurrence> dates, DateTime at}) _handled;
 
   @override
   void initState() {
     super.initState();
-    _handled = widget.now();
-    _arm(_handled);
+    final now = widget.now();
+    _handled = (dates: widget.occurrences, at: now);
+    _arm(now);
   }
 
   @override
@@ -4337,7 +4351,10 @@ class _ClockedPageState extends State<_ClockedPage> {
     super.didUpdateWidget(oldWidget);
     // A read or a sync can have moved the dates, and a nominations read the
     // deadlines, and the boundary with them.
-    _arm(widget.now());
+    final now = widget.now();
+    // Kept where a date is still to be told of, which the timer does.
+    if (!_passedBy(now)) _handled = (dates: widget.occurrences, at: now);
+    _arm(now);
   }
 
   @override
@@ -4346,11 +4363,13 @@ class _ClockedPageState extends State<_ClockedPage> {
     super.dispose();
   }
 
-  /// Whether a date has started by [now] that nobody has been told of.
-  bool _startedBy(DateTime now) => anyDateStarted(
+  /// Whether a date has stopped being ahead by [now] that nobody has been
+  /// told of.
+  bool _passedBy(DateTime now) => anyDateNoLongerAhead(
     widget.event,
-    widget.occurrences,
-    since: _handled,
+    before: _handled.dates,
+    since: _handled.at,
+    after: widget.occurrences,
     now: now,
   );
 
@@ -4360,8 +4379,9 @@ class _ClockedPageState extends State<_ClockedPage> {
     _timer = null;
     // A rebuild can land after a start and before the timer that was due at
     // it, which the cancel above has just dropped. Nothing later need bring
-    // it back: a date with no end has no other boundary.
-    if (_startedBy(now)) {
+    // it back: a date with no end has no other boundary. Or the rebuild
+    // brought the change itself, which no boundary marks.
+    if (_passedBy(now)) {
       _timer = Timer(Duration.zero, _tick);
       return;
     }
@@ -4379,15 +4399,15 @@ class _ClockedPageState extends State<_ClockedPage> {
 
   void _tick() {
     final now = widget.now();
-    final started = _startedBy(now);
-    // Moved on before the timer is set, which fires at once for a start not
+    final passed = _passedBy(now);
+    // Moved on before the timer is set, which fires at once for a date not
     // yet told of.
-    _handled = now;
+    _handled = (dates: widget.occurrences, at: now);
     _arm(now);
     // The page reads the clock again as it builds.
     setState(() {});
     widget.onTick?.call();
-    if (started) widget.onStarted?.call();
+    if (passed) widget.onDatePassed?.call();
   }
 
   @override

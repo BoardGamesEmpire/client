@@ -325,16 +325,25 @@ void main() {
     });
   });
 
-  group('anyDateStarted (#1069)', () {
+  group('anyDateNoLongerAhead (#1069)', () {
     const microsecond = Duration(microseconds: 1);
     final before = start.subtract(const Duration(hours: 1));
 
-    bool started(
+    /// Whether one of [dates] stopped being ahead from [since] to [now],
+    /// [was] being the dates as last looked at where they have changed.
+    bool passed(
       List<EventOccurrence> dates, {
       required DateTime since,
       required DateTime now,
+      List<EventOccurrence>? was,
       EventStatus cached = EventStatus.planning,
-    }) => anyDateStarted(eventWith(cached), dates, since: since, now: now);
+    }) => anyDateNoLongerAhead(
+      eventWith(cached),
+      before: was ?? dates,
+      since: since,
+      after: dates,
+      now: now,
+    );
 
     test('a start after the last look, up to and at this one', () {
       for (final status in [
@@ -343,28 +352,84 @@ void main() {
       ]) {
         final dates = [date(start, end: end, status: status)];
 
-        expect(started(dates, since: before, now: start), isTrue);
-        expect(started(dates, since: before, now: end), isTrue);
+        expect(passed(dates, since: before, now: start), isTrue);
+        expect(passed(dates, since: before, now: end), isTrue);
         expect(
-          started(dates, since: start.subtract(microsecond), now: start),
+          passed(dates, since: start.subtract(microsecond), now: start),
           isTrue,
         );
         // Ahead still, or already seen to.
         expect(
-          started(dates, since: before, now: start.subtract(microsecond)),
+          passed(dates, since: before, now: start.subtract(microsecond)),
           isFalse,
         );
-        expect(started(dates, since: start, now: end), isFalse);
+        expect(passed(dates, since: start, now: end), isFalse);
       }
     });
 
-    test('any one of the dates, and never one with no start', () {
-      final undated = date(start, sortOrder: 1).copyWith(startDate: null);
+    test('any one of the dates, and not one with no start', () {
+      final undated = date(
+        start,
+        sortOrder: 1,
+      ).copyWith(id: 'undated', startDate: null);
 
-      expect(started([undated], since: before, now: end), isFalse);
+      expect(passed([undated], since: before, now: end), isFalse);
       expect(
-        started([undated, date(start)], since: before, now: end),
+        passed([undated, date(start)], since: before, now: end),
         isTrue,
+      );
+    });
+
+    test('a change that ends its time ahead, before its start', () {
+      final was = date(start, end: end);
+      for (final (reason, after) in [
+        ('opened', was.copyWith(liveState: OccurrenceLiveState.live)),
+        ('ended', was.copyWith(liveState: OccurrenceLiveState.ended)),
+        ('declined', was.copyWith(status: OccurrenceStatus.declined)),
+        ('cancelled', was.copyWith(status: OccurrenceStatus.cancelled)),
+        ('moved back', was.copyWith(startDate: before)),
+      ]) {
+        expect(
+          passed([after], was: [was], since: before, now: before),
+          isTrue,
+          reason: reason,
+        );
+        // Seen to, its start passing says nothing new.
+        expect(
+          passed([after], since: before, now: end),
+          isFalse,
+          reason: reason,
+        );
+      }
+      expect(passed([], was: [was], since: before, now: before), isTrue);
+    });
+
+    test('not a change that leaves it ahead, or puts it ahead again', () {
+      final was = date(start, end: end);
+
+      expect(
+        passed(
+          [was.copyWith(startDate: end)],
+          was: [was],
+          since: before,
+          now: start,
+        ),
+        isFalse,
+      );
+      expect(
+        passed([was], was: [date(before)], since: before, now: before),
+        isFalse,
+      );
+    });
+
+    test('a date the last look did not have, by its own start', () {
+      expect(
+        passed([date(start)], was: [], since: before, now: start),
+        isTrue,
+      );
+      expect(
+        passed([date(before)], was: [], since: before, now: start),
+        isFalse,
       );
     });
 
@@ -375,7 +440,7 @@ void main() {
         OccurrenceStatus.unknown,
       ]) {
         expect(
-          started(
+          passed(
             [date(start, status: status)],
             since: before,
             now: end,
@@ -393,7 +458,7 @@ void main() {
         EventStatus.unknown,
       ]) {
         expect(
-          started([date(start)], since: before, now: end, cached: cached),
+          passed([date(start)], since: before, now: end, cached: cached),
           isFalse,
           reason: cached.name,
         );
