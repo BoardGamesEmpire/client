@@ -159,9 +159,9 @@ void main() {
         );
       });
 
-      test('the one access request names the DataGateway, game, household, '
-          'plugin, server log and system setting types (#684, #807, #713, '
-          '#238, #1527)', () async {
+      test('the one access request names the DataGateway, default home '
+          'layout, game, household, plugin, server log and system setting '
+          'types (#684, #807, #713, #238, #1527, #1371)', () async {
         final access = harness.container.get<CallerAccessRepository>();
 
         await pollUntil(
@@ -176,7 +176,8 @@ void main() {
         expect(requests, hasLength(1));
         expect(
           requests.single.queryParameters['resourceTypes'],
-          'Game,DataGateway,Household,Plugin,ServerLog,SystemSetting',
+          'Game,DataGateway,DefaultHomeLayout,Household,Plugin,ServerLog,'
+          'SystemSetting',
         );
       });
 

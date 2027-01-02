@@ -1,5 +1,6 @@
 import 'package:access/access.dart' show CallerAccessInstaller;
-import 'package:app_shell/app_shell.dart' show HomeLayoutHydrateInstaller;
+import 'package:app_shell/app_shell.dart'
+    show HomeLayoutHydrateInstaller, homeResourceTypes;
 import 'package:data_gateway/data_gateway.dart' show dataGatewayResourceTypes;
 import 'package:di/di.dart' show SessionRehydratorInstaller;
 import 'package:dio_network/dio_network.dart' show RealtimeInstaller;
@@ -163,6 +164,7 @@ List<UserScopeInstaller> buildWebUserScopeInstallers({
     resourceTypes: {
       ...catalogResourceTypes,
       ...dataGatewayResourceTypes,
+      ...homeResourceTypes,
       ...householdAdminResourceTypes,
       ...pluginResourceTypes,
       ...serverLogsResourceTypes,
