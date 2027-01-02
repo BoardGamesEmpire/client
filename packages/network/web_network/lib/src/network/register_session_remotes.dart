@@ -20,6 +20,7 @@ import 'package:dio_network/dio_network.dart'
         PartyInviteRemoteDataSourceImpl,
         PluginArtifactRemoteDataSourceImpl,
         PluginRemoteDataSourceImpl,
+        PluginUnitRemoteDataSourceImpl,
         SystemSettingsRemoteDataSourceImpl,
         UpstreamAccountRemoteDataSourceImpl,
         UserProfileRemoteDataSourceImpl,
@@ -47,6 +48,7 @@ import 'package:network_interface/network_interface.dart'
         PartyInviteRemoteDataSource,
         PluginArtifactRemoteDataSource,
         PluginRemoteDataSource,
+        PluginUnitRemoteDataSource,
         SystemSettingsRemoteDataSource,
         UpstreamAccountRemoteDataSource,
         UserProfileRemoteDataSource,
@@ -141,6 +143,10 @@ void registerSessionRemotes(DependencyContainer container, Dio dio) {
     )
     // #238: the per-origin plugin remote.
     ..registerSingleton<PluginRemoteDataSource>(PluginRemoteDataSourceImpl(dio))
+    // #1241: the per-origin remote for what one unit decides about a plugin.
+    ..registerSingleton<PluginUnitRemoteDataSource>(
+      PluginUnitRemoteDataSourceImpl(dio),
+    )
     // #236: the per-origin plugin artifact remote. It knows it runs in a
     // browser, whose adapter times and sends an upload differently.
     ..registerSingleton<PluginArtifactRemoteDataSource>(

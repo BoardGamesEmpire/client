@@ -169,6 +169,32 @@ PluginAdvisoryFinding _advisoryFindingFromJson(Map<String, dynamic> json) =>
       advisoryUrl: json['advisoryUrl'] as String,
     );
 
+/// One unit's settings, which the server answers as the body itself (#1241).
+PluginSettings pluginSettingsFromJson(Map<String, dynamic> json) {
+  final hosts = json['outboundHosts'];
+  return PluginSettings(
+    schema: requireObject(json['schema'], 'schema'),
+    config: requireObject(json['config'], 'config'),
+    secrets: [
+      for (final secret in json['secrets'] as List)
+        _secretFieldFromJson(secret as Map<String, dynamic>),
+    ],
+    // Absent for the server's settings.
+    documentRequired: json['required'] as bool? ?? false,
+    outboundHosts: hosts == null ? null : _strings(hosts),
+  );
+}
+
+PluginSecretField _secretFieldFromJson(Map<String, dynamic> json) =>
+    PluginSecretField(
+      name: json['name'] as String,
+      label: json['label'] as String,
+      description: json['description'] as String?,
+      required: json['required'] as bool,
+      isSet: json['set'] as bool,
+      updatedAt: dateOrNull(json['updatedAt']),
+    );
+
 List<String> _strings(Object? value) => [
   for (final item in value! as List) item as String,
 ];

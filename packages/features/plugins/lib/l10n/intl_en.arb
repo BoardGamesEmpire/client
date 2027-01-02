@@ -1208,5 +1208,33 @@
   "pluginAddStillUnanswered": "The server still isn't answering. Check your connection, then check again.",
   "@pluginAddStillUnanswered": {
     "description": "Said when the user checked again for a plugin whose sending got no answer, and that got no answer either."
+  },
+  "pluginRefusedServerSettings": "A server admin has to fix this plugin's settings first.",
+  "@pluginRefusedServerSettings": {
+    "description": "Said when the server refused a household's or user's request because the server's own settings of the plugin don't fit."
+  },
+  "pluginRefusedUnitSettings": "This plugin needs settings before you can switch it on.",
+  "@pluginRefusedUnitSettings": {
+    "description": "Said when the server refused to switch a plugin on without settings."
+  },
+  "pluginRefusedSettingsInvalid": "Some settings need fixing.",
+  "@pluginRefusedSettingsInvalid": {
+    "description": "Said when the server refused to save a plugin's settings, above what it says about each."
+  },
+  "pluginRefusedSettingsUndeclared": "This version of the plugin has no settings.",
+  "@pluginRefusedSettingsUndeclared": {
+    "description": "Said when settings were saved for a plugin that has none."
+  },
+  "pluginRefusedSettingsUnusable": "This version's settings can't be used. Another version has to be installed.",
+  "@pluginRefusedSettingsUnusable": {
+    "description": "Said when the server can't use the settings schema of the installed plugin version."
+  },
+  "pluginRefusedPluginChanged": "This plugin changed while you were editing. Check its settings and save again.",
+  "@pluginRefusedPluginChanged": {
+    "description": "Said when the plugin was updated or reinstalled while its settings were being saved."
+  },
+  "pluginRefusedNeverSwitchedOn": "Switch this plugin on first. Its settings are saved with that.",
+  "@pluginRefusedNeverSwitchedOn": {
+    "description": "Said when settings were saved for a household or user that never switched the plugin on."
   }
 }

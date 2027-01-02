@@ -36,6 +36,7 @@ import 'package:network_interface/network_interface.dart'
         PartyInviteRemoteDataSource,
         PluginArtifactRemoteDataSource,
         PluginRemoteDataSource,
+        PluginUnitRemoteDataSource,
         PrivacyPolicyRemoteDataSource,
         SystemSettingsRemoteDataSource,
         UpstreamAccountRemoteDataSource,
@@ -313,6 +314,10 @@ void registerServerNetwork({
     // DataGateway remote: the per-server Dio carries the base URL and the
     // session `/api/plugins` requires.
     ..registerSingleton<PluginRemoteDataSource>(PluginRemoteDataSourceImpl(dio))
+    // #1241: the per-server remote for what one unit decides about a plugin.
+    ..registerSingleton<PluginUnitRemoteDataSource>(
+      PluginUnitRemoteDataSourceImpl(dio),
+    )
     // #236: the per-server plugin artifact remote, for adding a plugin and
     // reviewing it before it is installed. Same convention as the plugin
     // remote above. It sets longer timeouts than this Dio's per request.

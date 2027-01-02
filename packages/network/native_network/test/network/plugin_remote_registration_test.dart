@@ -114,4 +114,31 @@ void main() {
       expect(server.requests, hasLength(1));
     });
   });
+
+  group('registerServerNetwork plugin unit remote (#1241)', () {
+    test('registers the interface, not the implementation type', () {
+      expect(
+        container.get<PluginUnitRemoteDataSource>(),
+        isA<PluginUnitRemoteDataSourceImpl>(),
+      );
+      expect(
+        container.isRegistered<PluginUnitRemoteDataSourceImpl>(),
+        isFalse,
+      );
+    });
+
+    test('sends on the shared per-server Dio', () async {
+      final server = ScriptedServer()
+        ..json('PATCH', '/api/plugins/bgg/settings', {'message': 'Saved.'});
+      container.get<Dio>().httpClientAdapter = server;
+
+      await container.get<PluginUnitRemoteDataSource>().saveSettings(
+        const PluginServerUnit(),
+        'bgg',
+        const PluginSettingsWrite(config: {}),
+      );
+
+      expect(server.requests, hasLength(1));
+    });
+  });
 }

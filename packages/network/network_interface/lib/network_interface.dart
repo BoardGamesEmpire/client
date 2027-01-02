@@ -25,6 +25,7 @@ export 'src/plugin_artifact_remote_data_source.dart';
 export 'src/plugin_refusal.dart';
 export 'src/plugin_remote_data_source.dart';
 export 'src/plugin_remote_exception.dart';
+export 'src/plugin_unit_remote_data_source.dart';
 export 'src/privacy_policy_remote_data_source.dart';
 export 'src/realtime_connection.dart';
 export 'src/remote_failure.dart';

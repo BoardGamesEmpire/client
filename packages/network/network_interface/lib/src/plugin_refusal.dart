@@ -11,6 +11,8 @@ final class PluginRefusal {
     this.names = const [],
     this.subject,
     this.issues = const [],
+    this.settingsIssues = const [],
+    this.documentRequired = false,
   });
 
   final PluginRefusalCode code;
@@ -26,6 +28,14 @@ final class PluginRefusal {
 
   /// What is wrong with the plugin manifest, where the refusal lists it.
   final List<PluginManifestIssue> issues;
+
+  /// What is wrong with a unit's settings and secrets, where the refusal lists
+  /// it (#1241).
+  final List<PluginSettingsIssue> settingsIssues;
+
+  /// With [PluginRefusalCode.unitSettingsRequired]: the switch-on brought no
+  /// settings document, and needs one.
+  final bool documentRequired;
 }
 
 /// The refusals the client words. Each is documented with what the server
@@ -105,6 +115,30 @@ enum PluginRefusalCode {
 
   /// The plugin is of a kind that can't run in a process of its own (#1267).
   executionModeUnsupported,
+
+  /// The server's own settings of the plugin don't fit, which only a server
+  /// admin can fix (#1241).
+  serverSettingsRequired,
+
+  /// A household or user can't switch the plugin on without settings. The
+  /// settings issues say what is wrong, unless a document is required.
+  unitSettingsRequired,
+
+  /// The settings or a secret don't fit. The settings issues say where.
+  settingsInvalid,
+
+  /// The plugin has no settings for this unit.
+  settingsUndeclared,
+
+  /// The server can't use the settings schema of the plugin's active version.
+  settingsUnusable,
+
+  /// The plugin's active manifest was replaced while the request was judged
+  /// against the old one.
+  pluginChanged,
+
+  /// The unit has never switched the plugin on, so it has no settings to save.
+  neverSwitchedOn,
 
   /// A refusal whose code this client has no words for.
   unknown,

@@ -5,7 +5,8 @@ import 'package:dio/dio.dart';
 import 'package:dio_network/src/network/api_error_envelope.dart';
 import 'package:dio_network/src/network/decode_json_body.dart';
 import 'package:dio_network/src/network/remote_failure.dart';
-import 'package:models/domain.dart' show PluginManifestIssue;
+import 'package:models/domain.dart'
+    show PluginManifestIssue, PluginSettingsIssue;
 import 'package:network_interface/network_interface.dart';
 
 /// A code the client has words for, and which of the body's fields fill the
@@ -93,6 +94,18 @@ final Map<String, _Worded> _wordedCodes = {
   'PLUGIN_EXECUTION_MODE_UNSUPPORTED': _worded(
     PluginRefusalCode.executionModeUnsupported,
   ),
+  'PLUGIN_SERVER_SETTINGS_REQUIRED': _worded(
+    PluginRefusalCode.serverSettingsRequired,
+  ),
+  'PLUGIN_UNIT_CONFIG_REQUIRED': _worded(
+    PluginRefusalCode.unitSettingsRequired,
+  ),
+  'PLUGIN_CONFIG_VALIDATION': _worded(PluginRefusalCode.settingsInvalid),
+  'PLUGIN_SETTINGS_UNDECLARED': _worded(PluginRefusalCode.settingsUndeclared),
+  'PLUGIN_CONFIG_SCHEMA_UNUSABLE': _worded(PluginRefusalCode.settingsUnusable),
+  'PLUGIN_LIFECYCLE_PLUGIN_CHANGED': _worded(PluginRefusalCode.pluginChanged),
+  'PLUGIN_UNIT_PLUGIN_CHANGED': _worded(PluginRefusalCode.pluginChanged),
+  'PLUGIN_UNIT_NOT_ENROLLED': _worded(PluginRefusalCode.neverSwitchedOn),
 };
 
 /// The statuses that say nothing about the request, whatever their body says:
@@ -163,6 +176,8 @@ Future<PluginRemoteException?> pluginRefusalFor(
       names: _namesIn(decoded, worded.names),
       subject: _textIn(decoded, worded.subject),
       issues: _issuesIn(decoded),
+      settingsIssues: _settingsIssuesIn(decoded),
+      documentRequired: decoded['documentRequired'] == true,
     ),
     message: '$action returned $status',
     statusCode: status,
@@ -197,6 +212,27 @@ List<PluginManifestIssue> _issuesIn(Map<dynamic, dynamic> body) =>
             'message': final String message,
           })
             PluginManifestIssue(code: code, path: path, message: message),
+      ],
+      _ => const [],
+    };
+
+/// What a refusal says is wrong with a unit's settings, read as [_issuesIn]
+/// reads a manifest's. The two bodies share `issues`, and a settings issue is
+/// the one with a `keyword`.
+List<PluginSettingsIssue> _settingsIssuesIn(Map<dynamic, dynamic> body) =>
+    switch (body['issues']) {
+      final List<dynamic> issues => [
+        for (final issue in issues)
+          if (issue case {
+            'keyword': final String keyword,
+            'path': final String path,
+            'message': final String message,
+          })
+            PluginSettingsIssue(
+              keyword: keyword,
+              path: path,
+              message: message,
+            ),
       ],
       _ => const [],
     };

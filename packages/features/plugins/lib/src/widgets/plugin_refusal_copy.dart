@@ -81,6 +81,15 @@ String pluginRefusalCopy(PluginsLocalizations l10n, PluginRefusal refusal) {
     PluginRefusalCode.installAuthority => l10n.pluginRefusedAuthority,
     PluginRefusalCode.executionModeUnsupported =>
       l10n.pluginRefusedExecutionMode,
+    PluginRefusalCode.serverSettingsRequired =>
+      l10n.pluginRefusedServerSettings,
+    PluginRefusalCode.unitSettingsRequired => l10n.pluginRefusedUnitSettings,
+    PluginRefusalCode.settingsInvalid => l10n.pluginRefusedSettingsInvalid,
+    PluginRefusalCode.settingsUndeclared =>
+      l10n.pluginRefusedSettingsUndeclared,
+    PluginRefusalCode.settingsUnusable => l10n.pluginRefusedSettingsUnusable,
+    PluginRefusalCode.pluginChanged => l10n.pluginRefusedPluginChanged,
+    PluginRefusalCode.neverSwitchedOn => l10n.pluginRefusedNeverSwitchedOn,
     PluginRefusalCode.unknown => l10n.pluginRefusedUnknown,
   };
 }
