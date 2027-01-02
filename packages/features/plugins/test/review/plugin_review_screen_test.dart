@@ -289,6 +289,26 @@ void main() {
       expect(find.text('Notes from the server'), findsNothing);
     });
 
+    testWidgets('which feature a permission is for', (tester) async {
+      server = review(
+        features: const [
+          PluginFeature(
+            name: 'search',
+            displayName: 'Game search',
+            description: 'Finds games on BoardGameGeek',
+          ),
+        ],
+        permissions: [
+          _optional.copyWith(feature: 'search'),
+          _household,
+        ],
+      );
+      await pumpScreen(tester);
+
+      expect(find.text('For the feature “Game search”'), findsOneWidget);
+      expect(find.textContaining('For the feature'), findsOneWidget);
+    });
+
     testWidgets('who decides each permission, the riskiest first', (
       tester,
     ) async {

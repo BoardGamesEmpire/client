@@ -24,12 +24,14 @@ class PermissionRow extends StatelessWidget {
 }
 
 /// What to know about a permission besides why it is asked for: its slug,
-/// whether the plugin can do without it, its risk, and where it stands.
+/// whether the plugin can do without it, the feature it is for, its risk, and
+/// where it stands.
 class PermissionFacts extends StatelessWidget {
   const PermissionFacts({
     required this.slug,
     required this.required,
     required this.risk,
+    this.feature,
     this.standing = const [],
     super.key,
   });
@@ -37,6 +39,10 @@ class PermissionFacts extends StatelessWidget {
   final String slug;
   final bool required;
   final RiskLevel risk;
+
+  /// What to call the feature it is for, as `pluginFeatureLabel` does. Null
+  /// where it is for the whole plugin.
+  final String? feature;
 
   /// Where it stands, a line each, as `pluginPermissionStanding` words it.
   /// Empty before the install.
@@ -66,6 +72,8 @@ class PermissionFacts extends StatelessWidget {
           required ? l10n.pluginReviewRequired : l10n.pluginReviewOptional,
           style: quiet,
         ),
+        if (feature case final feature?)
+          Text(l10n.pluginPermissionFeature(feature), style: quiet),
         Row(
           children: [
             Icon(icon, size: BgeTokens.of(context).spaceMd, color: color),

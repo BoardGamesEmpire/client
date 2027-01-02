@@ -26,7 +26,8 @@ import 'package:plugins/src/consent/plugin_consent_state.dart';
 ///
 /// An answer goes out with what was on screen when it was given, not with what
 /// the bloc holds by then, so that the server can tell an answer to something
-/// else. It is never sent again by itself.
+/// else. One confirmed after a read failed under the question goes out all the
+/// same. It is never sent again by itself.
 ///
 /// The banner reports what the read says, whether the answer was confirmed or
 /// its confirmation was lost: a lost one may have been recorded, and two
@@ -160,10 +161,11 @@ class PluginConsentBloc extends Bloc<PluginConsentEvent, PluginConsentState> {
     Future<void> Function() send,
     Emitter<PluginConsentState> emit,
   ) async {
-    if (_shown == null || _writing != null || answers.isEmpty) return;
+    if (_writing != null || answers.isEmpty) return;
     _writing = write;
     _readSequence++;
     _emitReady(emit);
+    _emitReading(emit);
 
     final sentUnder = _access?.current;
     var gone = false;
@@ -257,15 +259,7 @@ class PluginConsentBloc extends Bloc<PluginConsentEvent, PluginConsentState> {
     final read = ++_readSequence;
     final sentUnder = _access?.current;
     _readOwed = false;
-    if (_shown == null) {
-      emit(switch (state) {
-        PluginConsentFailed(:final refusal) => PluginConsentFailed(
-          refusal: refusal,
-          retrying: true,
-        ),
-        _ => const PluginConsentLoading(),
-      });
-    }
+    _emitReading(emit);
     bool dropped() => read != _readSequence || isClosed;
     try {
       final (surface, features) = await _fetch();
@@ -384,6 +378,19 @@ class PluginConsentBloc extends Bloc<PluginConsentEvent, PluginConsentState> {
         answers: _answers,
       ),
     );
+  }
+
+  /// Says that both are on their way, where there is nothing to show until
+  /// they are here.
+  void _emitReading(Emitter<PluginConsentState> emit) {
+    if (_shown != null) return;
+    emit(switch (state) {
+      PluginConsentFailed(:final refusal) => PluginConsentFailed(
+        refusal: refusal,
+        retrying: true,
+      ),
+      _ => const PluginConsentLoading(),
+    });
   }
 
   @override

@@ -527,6 +527,7 @@ class _PluginDetailViewState extends State<_PluginDetailView> {
                           child: FeatureStatesSection(
                             state: consent,
                             notRunning: plugin.notRunning.isNotEmpty,
+                            restartRequired: plugin.restartRequired,
                           ),
                         ),
                       ] else if (plugin.features.isNotEmpty)

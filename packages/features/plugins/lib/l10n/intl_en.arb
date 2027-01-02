@@ -429,6 +429,10 @@
   "@pluginFeatureOn": {
     "description": "Where one feature of a plugin stands."
   },
+  "pluginFeatureOnRestart": "On, but it may not work until the server restarts",
+  "@pluginFeatureOnRestart": {
+    "description": "Where one feature of a plugin stands while the plugin waits for a restart. The server doesn't say whether the plugin runs until then: one just switched on doesn't, and one that was updated, or is to run another way, does."
+  },
   "pluginFeatureOff": "Off",
   "@pluginFeatureOff": {
     "description": "Where one feature of a plugin stands, when the app can't tell why."
@@ -1233,6 +1237,15 @@
   "pluginReviewOptional": "Optional",
   "@pluginReviewOptional": {
     "description": "On a permission a plugin can run without."
+  },
+  "pluginPermissionFeature": "For the feature “{feature}”",
+  "@pluginPermissionFeature": {
+    "description": "On a permission that one of a plugin's features needs. The feature's name is the plugin's own.",
+    "placeholders": {
+      "feature": {
+        "type": "String"
+      }
+    }
   },
   "pluginRiskLow": "Low risk",
   "@pluginRiskLow": {

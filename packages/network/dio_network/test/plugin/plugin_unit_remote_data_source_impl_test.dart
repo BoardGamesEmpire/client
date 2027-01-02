@@ -704,14 +704,24 @@ void main() {
       expect(server.requests, isEmpty);
     });
 
-    test('a body that is no consent read is permanent', () async {
-      server.json('GET', '/api/plugins/bgg/consent', {'plugin': 'no'});
+    for (final (name, body) in [
+      ('a body that is no consent read', {'plugin': 'no'}),
+      (
+        "one that doesn't say which manifest it is of",
+        _consentJson({
+          'source': null,
+        }),
+      ),
+    ]) {
+      test('$name is permanent', () async {
+        server.json('GET', '/api/plugins/bgg/consent', body);
 
-      await expectLater(
-        remoteWith().fetchConsent(const PluginServerUnit(), 'bgg'),
-        throwsA(isA<PluginPermanentException>()),
-      );
-    });
+        await expectLater(
+          remoteWith().fetchConsent(const PluginServerUnit(), 'bgg'),
+          throwsA(isA<PluginPermanentException>()),
+        );
+      });
+    }
   });
 
   group('fetchFeatures', () {
@@ -806,7 +816,6 @@ void main() {
                 displayName: 'Search',
                 description: 'Finds games',
                 active: false,
-                denied: true,
                 blockingSlugs: ['game:read'],
                 perUnitSlugs: ['user:read'],
               ),
@@ -821,6 +830,30 @@ void main() {
           reason: path,
         );
       }
+    });
+
+    test("a feature that doesn't say where it stands is permanent, not "
+        'off', () async {
+      server.json(
+        'GET',
+        '/api/plugins/bgg/features',
+        _featuresJson({
+          'features': [
+            {
+              'name': 'search',
+              'displayName': 'Search',
+              'description': 'Finds games',
+              'blockingSlugs': <Object>[],
+              'perUnitSlugs': <Object>[],
+            },
+          ],
+        }),
+      );
+
+      await expectLater(
+        remoteWith().fetchFeatures(const PluginServerUnit(), 'bgg'),
+        throwsA(isA<PluginPermanentException>()),
+      );
     });
   });
 

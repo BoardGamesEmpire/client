@@ -497,6 +497,20 @@ void main() {
     expect(find.text('Switch it off instead.'), findsOneWidget);
   });
 
+  testWidgets('a server review with nothing to accept offers nothing in its '
+      'place', (tester) async {
+    server.permissions = [
+      requested('a', grantable: false),
+      requested('b', risk: RiskLevel.unknown),
+    ];
+
+    await pumpSections(tester, declineNote: 'Switch it off instead.');
+
+    expect(find.text('Permissions to review'), findsOneWidget);
+    expect(accept, findsNothing);
+    expect(find.text('Switch it off instead.'), findsNothing);
+  });
+
   testWidgets('a unit that can decline a review has the button for it', (
     tester,
   ) async {
@@ -616,6 +630,47 @@ void main() {
     );
   }
 
+  testWidgets('each permission names the feature it is for, wherever it is '
+      'listed', (tester) async {
+    server
+      ..features = [
+        featureState('sync'),
+        featureState('search'),
+        featureState('mail'),
+      ]
+      ..permissions = [
+        requested('required', feature: 'sync'),
+        requested('optional', required: false, feature: 'search'),
+        requested(
+          'settled',
+          feature: 'mail',
+          decision: PluginConsentDecision.granted,
+        ),
+        requested('whole'),
+      ];
+
+    await pumpSections(tester);
+
+    for (final name in ['sync', 'search', 'mail']) {
+      expect(
+        find.text('For the feature “Feature $name”'),
+        findsOneWidget,
+        reason: name,
+      );
+    }
+    expect(find.textContaining('For the feature'), findsNWidgets(3));
+  });
+
+  testWidgets('a feature the read does not list goes by its own name', (
+    tester,
+  ) async {
+    server.permissions = [requested('a', feature: 'sync')];
+
+    await pumpSections(tester);
+
+    expect(find.text('For the feature “sync”'), findsOneWidget);
+  });
+
   group('the other permissions', () {
     testWidgets('say who decides them', (tester) async {
       PluginRequestedPermission perUnit(
@@ -728,10 +783,10 @@ void main() {
     testWidgets('a server admin refused is not said to be refused here', (
       tester,
     ) async {
-      // What a household reads: the feature is denied, by somebody else.
+      // What a household reads: the permission is denied, by somebody else.
       await pumpFeature(
         tester,
-        featureState('sync', active: false, denied: true, blocking: ['p']),
+        featureState('sync', active: false, blocking: ['p']),
         permissions: [
           requested(
             'p',
@@ -818,7 +873,7 @@ void main() {
     void everything() {
       server
         ..permissions = [
-          requested('games:read', reason: long),
+          requested('games:read', reason: long, feature: 'sync'),
           requested(
             'games:administrate-everything',
             risk: RiskLevel.critical,
@@ -827,7 +882,12 @@ void main() {
           requested('b', grantable: false, risk: RiskLevel.high),
           requested('newer', risk: RiskLevel.unknown),
           requested('raised', required: false, reason: long, staleRisk: true),
-          requested('choice', required: false, reason: long),
+          requested(
+            'choice',
+            required: false,
+            reason: long,
+            feature: 'search',
+          ),
           requested('allowed', decision: PluginConsentDecision.granted),
         ]
         ..features = [

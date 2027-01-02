@@ -430,6 +430,21 @@ void main() {
       );
     });
 
+    test("a finding that doesn't say how severe it is is permanent, not "
+        'allowed', () async {
+      final json = _reviewJson();
+      final analysis = json['analysis'] as Map<String, dynamic>;
+      ((analysis['findings'] as List).first as Map<String, dynamic>).remove(
+        'severity',
+      );
+      server.json('GET', _one, json);
+
+      await expectLater(
+        remoteWith().fetch(_sha),
+        throwsA(isA<PluginPermanentException>()),
+      );
+    });
+
     test('refuses a checksum that is no path segment', () async {
       await expectLater(remoteWith().fetch(''), throwsArgumentError);
       await expectLater(

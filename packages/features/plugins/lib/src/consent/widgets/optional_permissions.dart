@@ -99,6 +99,10 @@ class OptionalPermissionsSection extends StatelessWidget {
     final facts = PermissionFacts(
       slug: slug,
       required: false,
+      feature: pluginFeatureLabel(
+        state.surface.features,
+        permission?.feature ?? entry?.feature,
+      ),
       risk: permission?.riskLevel ?? entry?.riskLevel ?? RiskLevel.unknown,
       standing: [
         ...entry == null

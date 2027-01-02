@@ -94,7 +94,7 @@ PluginConsentSurface pluginConsentSurfaceFromJson(Map<String, dynamic> body) {
     version: json['manifestVersion'] as String,
     manifestSha256: json['manifestSha256'] as String,
     locale: json['locale'] as String,
-    staged: json['source'] == 'staged',
+    staged: json['source'] as String == 'staged',
     stagedUpdate: update == null
         ? null
         : (
@@ -156,8 +156,7 @@ PluginFeatureState _featureStateFromJson(Map<String, dynamic> json) =>
       name: json['name'] as String,
       displayName: json['displayName'] as String,
       description: json['description'] as String,
-      active: json['state'] == 'active',
-      denied: json['reason'] == 'denied',
+      active: json['state'] as String == 'active',
       blockingSlugs: _strings(json['blockingSlugs']),
       perUnitSlugs: _strings(json['perUnitSlugs']),
     );
@@ -252,7 +251,7 @@ PluginAnalysisFinding _analysisFindingFromJson(Map<String, dynamic> json) =>
     PluginAnalysisFinding(
       file: json['file'] as String,
       specifier: json['specifier'] as String?,
-      forbidden: json['severity'] == 'forbidden',
+      forbidden: json['severity'] as String == 'forbidden',
     );
 
 PluginAdvisoryCheck _advisoryCheckFromJson(Map<String, dynamic> json) {

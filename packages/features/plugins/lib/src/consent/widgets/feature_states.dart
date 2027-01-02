@@ -10,6 +10,7 @@ class FeatureStatesSection extends StatelessWidget {
   const FeatureStatesSection({
     required this.state,
     this.notRunning = false,
+    this.restartRequired = false,
     super.key,
   });
 
@@ -18,6 +19,11 @@ class FeatureStatesSection extends StatelessWidget {
   /// Whether the page says that the switched-on plugin isn't running (#1267),
   /// which the unit's own standing doesn't.
   final bool notRunning;
+
+  /// Whether the page says that the plugin waits for a restart. The server
+  /// doesn't say whether it runs until then: one just switched on doesn't, and
+  /// one that was updated, or is to run another way, does.
+  final bool restartRequired;
 
   @override
   Widget build(BuildContext context) {
@@ -53,7 +59,7 @@ class FeatureStatesSection extends StatelessWidget {
     else if (feature.blockingSlugs.isEmpty)
       l10n.pluginFeatureOff
     else
-      for (final slug in feature.blockingSlugs) _blocked(l10n, feature, slug),
+      for (final slug in feature.blockingSlugs) _blocked(l10n, slug),
     if (feature.perUnitSlugs.isNotEmpty) l10n.pluginFeaturePerUnit,
   ];
 
@@ -63,8 +69,9 @@ class FeatureStatesSection extends StatelessWidget {
     final PluginUnitFeatures(:served, :serverEnabled, :standing) =
         state.features;
     if (served) {
-      return notRunning
-          ? l10n.pluginFeatureOffNotRunning
+      if (notRunning) return l10n.pluginFeatureOffNotRunning;
+      return restartRequired
+          ? l10n.pluginFeatureOnRestart
           : l10n.pluginFeatureOn;
     }
     if (!serverEnabled || standing.state == PluginUnitState.off) {
@@ -76,14 +83,10 @@ class FeatureStatesSection extends StatelessWidget {
         : l10n.pluginFeatureOffUnavailable;
   }
 
-  /// Why the permission [slug] keeps [feature] off. Who owes an answer comes
-  /// from the entry alone: to a household, one a server admin refused reads
-  /// as refused on the feature, though no one here refused it.
-  String _blocked(
-    PluginsLocalizations l10n,
-    PluginFeatureState feature,
-    String slug,
-  ) {
+  /// Why the permission [slug] keeps a feature off. Who owes an answer comes
+  /// from the entry alone: to a household, the server calls a feature denied
+  /// that a server admin refused, though no one here refused it.
+  String _blocked(PluginsLocalizations l10n, String slug) {
     final permission = state.permissionOf(slug);
     final entry = state.entryOf(slug);
     final reason = permission?.reason ?? entry?.reason ?? slug;

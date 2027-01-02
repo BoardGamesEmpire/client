@@ -1840,6 +1840,60 @@ void main() {
       expect(find.text('On'), findsNothing);
     });
 
+    for (final (name, notRunning, words) in [
+      (
+        'is not said to be on without a doubt',
+        <PluginNotRunning>[],
+        'On, but it may not work until the server restarts',
+      ),
+      (
+        'is off where the plugin is known not to run',
+        [notRunningIn(PluginProcessRole.api)],
+        "Off: the plugin isn't running",
+      ),
+    ]) {
+      testWidgets('a feature of a plugin that waits for a restart $name', (
+        tester,
+      ) async {
+        server = plugin('bgg', restartRequired: true, notRunning: notRunning);
+        consent
+          ..permissions = []
+          ..features = [featureState('sync')];
+
+        await pumpPage(tester);
+
+        expect(find.text(words), findsOneWidget);
+        expect(find.text('On'), findsNothing);
+      });
+    }
+
+    testWidgets('a Critical permission confirmed after a read failed under '
+        'the dialog is sent, and reported', (tester) async {
+      consent.permissions = [requested('asked', risk: RiskLevel.critical)];
+      await pumpPage(tester);
+      // The page reads again behind the dialog, as when it has just come back
+      // into view.
+      final late = Completer<PluginConsentSurface>();
+      units.onFetchConsent = () => late.future;
+      tester
+          .element(accept)
+          .read<PluginConsentBloc>()
+          .add(const PluginConsentLoadRequested());
+      await tester.pump();
+      await press(tester, accept);
+      expect(find.byType(AlertDialog), findsOneWidget);
+
+      late.completeError(unreachable());
+      await tester.pumpAndSettle();
+      expect(accept, findsNothing);
+      consent.attach(units);
+      await tester.tap(find.widgetWithText(TextButton, 'Allow'));
+      await tester.pumpAndSettle();
+
+      expect(units.calls, contains('reviewConsent(asked)'));
+      expect(answered('“Reason for asked” is allowed.'), findsOneWidget);
+    });
+
     testWidgets('a caller who only reads plugins sees them with no control', (
       tester,
     ) async {

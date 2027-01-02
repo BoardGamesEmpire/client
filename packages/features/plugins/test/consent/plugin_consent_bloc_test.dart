@@ -235,6 +235,58 @@ void main() {
       expect(changes, 1);
     });
 
+    group('confirmed after a read failed under the question', () {
+      late PluginConsentReviewed confirmed;
+
+      Future<PluginConsentBloc> failed() async {
+        final consent = await loaded();
+        confirmed = review(consent);
+        remote.onFetchConsent = () async => throw unreachable();
+        consent.add(const PluginConsentLoadRequested());
+        await settle();
+        expect(consent.state, const PluginConsentFailed());
+        remote.calls.clear();
+        return consent;
+      }
+
+      test('goes out on what was shown, and is reported', () async {
+        final consent = await failed();
+        final sent = Completer<void>();
+        server.attach(remote);
+        remote.onReview = (answers) async {
+          await sent.future;
+          server.record(answers);
+        };
+
+        consent.add(confirmed);
+        await settle();
+        expect(consent.state, const PluginConsentFailed(retrying: true));
+
+        sent.complete();
+        await settle();
+        expect(remote.calls, ['reviewConsent(net:bgg, games:read)', ...reads]);
+        expect(remote.answered.single.$1, confirmed.shown);
+        expect(
+          ready(consent).outcome,
+          PluginConsentRecorded(confirmed.answers),
+        );
+        expect(changes, 1);
+      });
+
+      test('is reported by the read that succeeds', () async {
+        final consent = await failed();
+
+        consent.add(confirmed);
+        await settle();
+        expect(consent.state, const PluginConsentFailed());
+
+        server.attach(remote);
+        consent.add(const PluginConsentLoadRequested());
+        await settle();
+        expect(ready(consent).outcome, isA<PluginConsentRecorded>());
+      });
+    });
+
     test('a lost answer is reported from what the server now holds', () async {
       for (final recorded in [true, false]) {
         server.permissions = [requested('games:write', required: false)];

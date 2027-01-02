@@ -48,7 +48,8 @@ class PluginReviewSection extends StatelessWidget {
   /// Turns the review down. Null where it can't be, as for the server.
   final VoidCallback? onDecline;
 
-  /// What to do in place of accepting, where there is no [onDecline].
+  /// What to do in place of accepting, where there is no [onDecline]. Not
+  /// said where there is nothing to accept.
   final String? declineNote;
 
   Future<void> _accept(BuildContext context) async {
@@ -74,7 +75,7 @@ class PluginReviewSection extends StatelessWidget {
     if (outstanding.isEmpty) return const SizedBox.shrink();
 
     final l10n = PluginsLocalizations.of(context);
-    final note = declineNote;
+    final note = state.acceptable.isEmpty ? null : declineNote;
     return PluginSection(
       heading: l10n.pluginConsentReviewHeading,
       children: [
@@ -86,6 +87,10 @@ class PluginReviewSection extends StatelessWidget {
             facts: PermissionFacts(
               slug: entry.slug,
               required: true,
+              feature: pluginFeatureLabel(
+                state.surface.features,
+                state.permissionOf(entry.slug)?.feature ?? entry.feature,
+              ),
               // The risk an answer goes out with. The entry is from another
               // read, which a change can come between.
               risk:

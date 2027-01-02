@@ -4,6 +4,7 @@ import 'package:plugins/l10n/plugins_localizations.dart';
 import 'package:plugins/src/consent/widgets/permission_row.dart';
 import 'package:plugins/src/review/plugin_confirmations.dart';
 import 'package:plugins/src/review/widgets/retype_field.dart';
+import 'package:plugins/src/widgets/plugin_labels.dart';
 import 'package:ui/ui.dart';
 import 'package:ui_tokens/ui_tokens.dart';
 
@@ -97,6 +98,7 @@ class PermissionList extends StatelessWidget {
           facts: PermissionFacts(
             slug: permission.slug,
             required: permission.required,
+            feature: pluginFeatureLabel(review.features, permission.feature),
             risk: permission.riskLevel,
           ),
         ),

@@ -166,10 +166,6 @@ abstract class PluginFeatureState with _$PluginFeatureState {
     /// is there. It says nothing of whether the plugin runs.
     required bool active,
 
-    /// Whether somebody refused one of them. The unit itself may not be who:
-    /// the entry in the unit's standing says.
-    @Default(false) bool denied,
-
     /// The permissions that keep it off.
     @Default(<String>[]) List<String> blockingSlugs,
 

@@ -101,6 +101,15 @@ String pluginRiskLabel(PluginsLocalizations l10n, RiskLevel risk) =>
       RiskLevel.unknown => l10n.pluginRiskUnknown,
     };
 
+/// What to call the feature [name] is the name of: as [features] has it, else
+/// by that name. Null for a permission that is for the whole plugin.
+String? pluginFeatureLabel(List<PluginFeature> features, String? name) =>
+    features
+        .where((feature) => feature.name == name)
+        .firstOrNull
+        ?.displayName ??
+    name;
+
 /// How severe a known security problem is, in words.
 String pluginSeverityLabel(
   PluginsLocalizations l10n,

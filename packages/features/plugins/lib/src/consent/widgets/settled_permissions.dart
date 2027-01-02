@@ -35,6 +35,10 @@ class SettledPermissionsSection extends StatelessWidget {
             facts: PermissionFacts(
               slug: permission.slug,
               required: permission.required,
+              feature: pluginFeatureLabel(
+                state.surface.features,
+                permission.feature,
+              ),
               risk: permission.riskLevel,
               standing: pluginPermissionStanding(l10n, permission),
             ),

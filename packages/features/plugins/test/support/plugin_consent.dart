@@ -33,7 +33,6 @@ PluginRequestedPermission requested(
 PluginFeatureState featureState(
   String name, {
   bool active = true,
-  bool denied = false,
   List<String> blocking = const [],
   List<String> perUnit = const [],
 }) => PluginFeatureState(
@@ -41,7 +40,6 @@ PluginFeatureState featureState(
   displayName: 'Feature $name',
   description: 'What $name does',
   active: active,
-  denied: denied,
   blockingSlugs: blocking,
   perUnitSlugs: perUnit,
 );
@@ -98,6 +96,14 @@ class ConsentServer {
   PluginConsentSurface get surface => PluginConsentSurface(
     displayName: 'BoardGameGeek',
     description: 'Game data from BoardGameGeek',
+    features: [
+      for (final feature in features)
+        PluginFeature(
+          name: feature.name,
+          displayName: feature.displayName,
+          description: feature.description,
+        ),
+    ],
     version: '1.2.0',
     manifestSha256: sha,
     locale: 'en',
