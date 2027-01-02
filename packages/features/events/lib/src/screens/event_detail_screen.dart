@@ -29,6 +29,7 @@ import 'package:events/src/bloc/event_received_invite_state.dart';
 import 'package:events/src/chat/chat_offer.dart';
 import 'package:events/src/date_rules/date_rules_controls.dart'
     show DateRule, ownRulesOf;
+import 'package:events/src/detail/date_end.dart';
 import 'package:events/src/detail/event_actions.dart';
 import 'package:events/src/detail/event_date_actions.dart';
 import 'package:events/src/detail/event_date_outcome.dart';
@@ -407,7 +408,7 @@ typedef OpenEventGame = void Function(BuildContext context, String gameId);
 /// viewer's role no longer allows it, which for a confirm, decline or
 /// cancel the server doesn't check (backend#979). Nor if the date no longer
 /// offers it then, as one that passed while its confirm's dialog was open,
-/// which the server would still confirm (backend#1005, #655). The banner says
+/// which the server would refuse (backend#1005, #655). The banner says
 /// that the date has ended where that is why (#1302), and that the viewer
 /// can't change it where only their role is (#722). Removing a
 /// Confirmed date asks once, and is a cancel and then a remove (#446).
@@ -437,7 +438,8 @@ typedef OpenEventGame = void Function(BuildContext context, String gameId);
 ///
 /// On a poll, Confirm offers to decline the other proposed dates in the
 /// same step (#507). The dates declined are the others proposed as the
-/// event stands once the confirm is sent.
+/// event stands once the confirm is sent. One that has passed is left out, as
+/// its menu offers no Decline either (#654).
 ///
 /// ## The poll
 ///
@@ -447,7 +449,9 @@ typedef OpenEventGame = void Function(BuildContext context, String gameId);
 /// cached, so it is read when the poll first shows and again each time a
 /// detail read ends, for the event the detail shows then and only while
 /// it still shows a poll the server knows. Offline, the dates show from
-/// the cache and the poll says it couldn't load, with a retry.
+/// the cache and the poll says it couldn't load, with a retry. A date that
+/// has passed keeps its tallies and nothing else, from the moment it passes
+/// (#654).
 ///
 /// A vote goes out at once, and waits for no read: no read can overwrite it,
 /// so the chips stay enabled while one runs, and a keyboard user on one keeps
@@ -457,12 +461,12 @@ typedef OpenEventGame = void Function(BuildContext context, String gameId);
 /// then drops it, reading nothing. A vote's end other than done shows a banner
 /// of its own, and reads the event again where [EventActionOutcome.rereads]
 /// says to: a date no longer open for answers has been confirmed, declined or
-/// cancelled meanwhile. A poll read that finds the event gone reads it again
-/// too, since nothing else would tell the screen. Either read waits for a
-/// running read to end, whose answer may predate what the vote or the poll
-/// found, and for a date write or Delete (#589), and isn't made once the event
-/// is deleted (#501). *Who answered* opens a page of everyone's answers,
-/// through [onWhoAnswered], where the roster can be read.
+/// cancelled meanwhile, or has passed. A poll read that finds the event gone
+/// reads it again too, since nothing else would tell the screen. Either read
+/// waits for a running read to end, whose answer may predate what the vote or
+/// the poll found, and for a date write or Delete (#589), and isn't made once
+/// the event is deleted (#501). *Who answered* opens a page of everyone's
+/// answers, through [onWhoAnswered], where the roster can be read.
 ///
 /// ## Your answer
 ///
@@ -4905,6 +4909,7 @@ class _Dates extends StatelessWidget {
       viewer: state.detail.attendance,
       actions: state.actions,
       poll: poll,
+      now: now(),
       acting: acting,
       // Sent at once: no read can overwrite a vote, since the summary
       // isn't cached. Its one check comes once the session is confirmed
@@ -4914,7 +4919,11 @@ class _Dates extends StatelessWidget {
           event.id,
           occurrence.id,
           response,
-          recheck: voteRecheck(context.read<EventDetailBloc>(), occurrence.id),
+          recheck: voteRecheck(
+            context.read<EventDetailBloc>(),
+            occurrence.id,
+            now: now,
+          ),
         ),
       ),
       onRetry: () =>
@@ -4983,13 +4992,14 @@ class _Dates extends StatelessWidget {
           offerDeclineOthers: _offersDeclineOthers(occurrence),
         );
         if (confirm == null) return null;
-        // The others as the event stands once it is sent (#507).
+        // The others as the event stands once it is sent (#507), by the clock
+        // then too: one can have passed while the dialog was open (#654).
         EventActionsEvent confirmRequest(EventSnapshot shown) =>
             EventDateConfirmRequested(
               shown.event.id,
               id,
               decline: confirm.declineOthers
-                  ? _otherProposed(shown.occurrences, id)
+                  ? _otherProposed(shown.occurrences, id, now: now())
                   : const [],
             );
         return confirmRequest;
@@ -5073,21 +5083,29 @@ class _Dates extends StatelessWidget {
   }
 
   /// Whether confirming [occurrence] offers to decline the event's other
-  /// proposed dates in the same step (#507): on a poll that has another, to
-  /// a viewer who may decline them.
+  /// proposed dates in the same step (#507): on a poll that has another not
+  /// passed, to a viewer who may decline them.
   bool _offersDeclineOthers(EventOccurrence occurrence) {
     final snapshot = state.detail.snapshot;
     return snapshot.event.schedulingMode == EventSchedulingMode.poll &&
         state.actions.contains(EventAction.declineDate) &&
-        _otherProposed(snapshot.occurrences, occurrence.id).isNotEmpty;
+        _otherProposed(
+          snapshot.occurrences,
+          occurrence.id,
+          now: now(),
+        ).isNotEmpty;
   }
 }
 
-/// The ids of [occurrences]' proposed dates other than [id], in order.
-List<String> _otherProposed(List<EventOccurrence> occurrences, String id) => [
+/// The ids of [occurrences]' proposed dates other than [id] that haven't
+/// passed as of [now] ([proposalIsOpen]), in order.
+List<String> _otherProposed(
+  List<EventOccurrence> occurrences,
+  String id, {
+  required DateTime now,
+}) => [
   for (final occurrence in occurrences)
-    if (occurrence.id != id && occurrence.status == OccurrenceStatus.proposed)
-      occurrence.id,
+    if (occurrence.id != id && proposalIsOpen(occurrence, now)) occurrence.id,
 ];
 
 /// A date's request, built from the event as the detail shows it once the

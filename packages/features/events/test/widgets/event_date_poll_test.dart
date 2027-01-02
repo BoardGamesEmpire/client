@@ -8,6 +8,8 @@ import '../support/event_list_items.dart';
 /// The poll on an event's dates as the dates section shows it (#507),
 /// worked out from the poll's state, the cached event and the viewer's row.
 void main() {
+  // Before every date below.
+  final now = DateTime.utc(2026, 10, 30);
   const available = AvailabilityResponse.available;
   const maybe = AvailabilityResponse.maybe;
 
@@ -54,12 +56,13 @@ void main() {
   );
 
   /// [datesPollView] for the participant `me` on [occurrences], with
-  /// [roster] and [poll], and every callback offered.
+  /// [roster] and [poll], and every callback offered, as of [at] or [now].
   DatesPollView viewOf(
     List<EventOccurrence> occurrences, {
     List<EventAttendee>? roster,
     EventPollState poll = const EventPollState(),
     EventAttendee? viewer,
+    DateTime? at,
   }) {
     final shown = viewer ?? me;
     return datesPollView(
@@ -72,6 +75,7 @@ void main() {
       actions: eventActionsFor(event, eventRole: shown.role),
       poll: poll,
       onVote: (_, _) {},
+      now: at ?? now,
       onRetry: () {},
       onWhoAnswered: () {},
     );
@@ -142,6 +146,7 @@ void main() {
         viewer: me,
         actions: eventActionsFor(event, eventRole: me.role),
         poll: poll,
+        now: now,
         onVote: (_, _) {},
         onRetry: () {},
       );
@@ -152,6 +157,46 @@ void main() {
     expect(viewOf([date('o1')], roster: roster, poll: poll).awaiting, {
       'o1': 1,
     });
+  });
+
+  test('a date that has passed keeps its tally, and takes no answers '
+      '(#654)', () {
+    final gone = date('o1').copyWith(startDate: now);
+    final open = date('o2');
+    final poll = EventPollState(
+      load: EventPollLoad.loaded,
+      summary: AvailabilitySummary(
+        occurrences: [
+          tally('o1', {'me': available}),
+          tally('o2', {'me': available}),
+        ],
+      ),
+    );
+    final roster = [me, attendee('a2')];
+
+    final view = viewOf([gone, open], roster: roster, poll: poll);
+
+    expect(view.tallies.keys, ['o1', 'o2']);
+    // Nobody is waited on for a date that takes no more answers.
+    expect(view.awaiting, {'o2': 1});
+    expect(view.leaders, {'o2'});
+    expect(view.canVoteOn!(gone), isFalse);
+    expect(view.canVoteOn!(open), isTrue);
+
+    final over = viewOf(
+      [gone, open],
+      roster: roster,
+      poll: poll,
+      at: DateTime.utc(2026, 12),
+    );
+
+    expect(over.tallies.keys, ['o1', 'o2']);
+    expect(over.awaiting, isEmpty);
+    expect(over.leaders, isEmpty);
+    expect(over.canVoteOn, isNull);
+    expect(over.onVote, isNull);
+    // What people answered can still be read.
+    expect(over.onWhoAnswered, isNotNull);
   });
 
   test("the chips wait for the viewer's own answers, and for a request", () {
@@ -188,6 +233,7 @@ void main() {
       viewer: me,
       actions: eventActionsFor(event, eventRole: me.role),
       poll: EventPollState(load: EventPollLoad.loaded, summary: summary),
+      now: now,
       onVote: (_, _) {},
       onRetry: () {},
       acting: true,

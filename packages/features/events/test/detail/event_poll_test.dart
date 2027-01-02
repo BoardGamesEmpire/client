@@ -8,6 +8,9 @@ import '../support/event_list_items.dart';
 /// What the availability poll offers and lists (#507): whether it shows, who
 /// may answer, which date leads and who the who-answered grid holds.
 void main() {
+  // Before every date below.
+  final now = DateTime.utc(2026, 10, 30);
+
   Event eventWith({
     EventStatus status = EventStatus.planning,
     EventSchedulingMode mode = EventSchedulingMode.poll,
@@ -132,13 +135,13 @@ void main() {
     const allowed = {EventAction.voteAvailability};
 
     test('is true on a proposed date of a poll event', () {
-      expect(takesVotes(eventWith(), date('o1'), allowed), true);
+      expect(takesVotes(eventWith(), date('o1'), allowed, now: now), true);
     });
 
     test('is true while the event is scheduled', () {
       final event = eventWith(status: EventStatus.scheduled);
 
-      expect(takesVotes(event, date('o1'), allowed), true);
+      expect(takesVotes(event, date('o1'), allowed, now: now), true);
     });
 
     for (final status in [
@@ -148,7 +151,7 @@ void main() {
     ]) {
       test('is false on a ${status.name} event', () {
         expect(
-          takesVotes(eventWith(status: status), date('o1'), allowed),
+          takesVotes(eventWith(status: status), date('o1'), allowed, now: now),
           false,
         );
       });
@@ -162,7 +165,12 @@ void main() {
     ]) {
       test('is false on a ${status.name} date', () {
         expect(
-          takesVotes(eventWith(), date('o1', status: status), allowed),
+          takesVotes(
+            eventWith(),
+            date('o1', status: status),
+            allowed,
+            now: now,
+          ),
           false,
         );
       });
@@ -173,10 +181,10 @@ void main() {
         takesVotes(eventWith(), date('o1'), {
           EventAction.rsvp,
           EventAction.confirmDate,
-        }),
+        }, now: now),
         false,
       );
-      expect(takesVotes(eventWith(), date('o1'), const {}), false);
+      expect(takesVotes(eventWith(), date('o1'), const {}, now: now), false);
     });
 
     for (final mode in [
@@ -185,9 +193,26 @@ void main() {
       EventSchedulingMode.unknown,
     ]) {
       test('is false on a proposed date of a ${mode.name} event', () {
-        expect(takesVotes(eventWith(mode: mode), date('o1'), allowed), false);
+        expect(
+          takesVotes(eventWith(mode: mode), date('o1'), allowed, now: now),
+          false,
+        );
       });
     }
+
+    test('is false on a date that has passed, and true on one that ends '
+        'after now (#654)', () {
+      final tonight = date('o1').copyWith(
+        startDate: now.subtract(const Duration(hours: 1)),
+        endDate: now.add(const Duration(hours: 1)),
+      );
+
+      expect(takesVotes(eventWith(), tonight, allowed, now: now), true);
+      expect(
+        takesVotes(eventWith(), tonight, allowed, now: tonight.endDate!),
+        false,
+      );
+    });
   });
 
   group('votesIn', () {
@@ -227,7 +252,7 @@ void main() {
         tally('o3', available: 1),
       ]);
 
-      expect(pollLeaders(dates, summary), {'o2'});
+      expect(pollLeaders(dates, summary, now: now), {'o2'});
     });
 
     test('is the date with the fewest Unavailable when level on Available', () {
@@ -237,7 +262,7 @@ void main() {
         tally('o3', available: 2, unavailable: 3),
       ]);
 
-      expect(pollLeaders(dates, summary), {'o2'});
+      expect(pollLeaders(dates, summary, now: now), {'o2'});
     });
 
     test('is every date level on both', () {
@@ -247,7 +272,7 @@ void main() {
         tally('o3', available: 2, unavailable: 2),
       ]);
 
-      expect(pollLeaders(dates, summary), {'o1', 'o2'});
+      expect(pollLeaders(dates, summary, now: now), {'o1', 'o2'});
     });
 
     test('is none while no date has an Available vote', () {
@@ -258,11 +283,11 @@ void main() {
         tally('o3'),
       ]);
 
-      expect(pollLeaders(dates, summary), isEmpty);
+      expect(pollLeaders(dates, summary, now: now), isEmpty);
     });
 
     test('is none with no dates', () {
-      expect(pollLeaders(const [], noSummary), isEmpty);
+      expect(pollLeaders(const [], noSummary, now: now), isEmpty);
     });
 
     test('ignores a date that is not proposed, whatever it has', () {
@@ -273,11 +298,15 @@ void main() {
       ]);
 
       expect(
-        pollLeaders([
-          date('o1'),
-          date('o2', status: OccurrenceStatus.declined),
-          date('o3', status: OccurrenceStatus.confirmed),
-        ], summary),
+        pollLeaders(
+          [
+            date('o1'),
+            date('o2', status: OccurrenceStatus.declined),
+            date('o3', status: OccurrenceStatus.confirmed),
+          ],
+          summary,
+          now: now,
+        ),
         {'o1'},
       );
     });
@@ -285,8 +314,8 @@ void main() {
     test('ignores a proposed date the summary does not list', () {
       final summary = summaryOf([tally('o1', available: 1)]);
 
-      expect(() => pollLeaders(dates, summary), returnsNormally);
-      expect(pollLeaders(dates, summary), {'o1'});
+      expect(() => pollLeaders(dates, summary, now: now), returnsNormally);
+      expect(pollLeaders(dates, summary, now: now), {'o1'});
     });
 
     test('ignores a summary entry for a date the cache does not hold', () {
@@ -295,20 +324,42 @@ void main() {
         tally('elsewhere', available: 9),
       ]);
 
-      expect(() => pollLeaders(dates, summary), returnsNormally);
-      expect(pollLeaders(dates, summary), {'o1'});
+      expect(() => pollLeaders(dates, summary, now: now), returnsNormally);
+      expect(pollLeaders(dates, summary, now: now), {'o1'});
     });
 
     test('is none when the two lists share no date', () {
       final summary = summaryOf([tally('elsewhere', available: 9)]);
 
-      expect(pollLeaders(dates, summary), isEmpty);
+      expect(pollLeaders(dates, summary, now: now), isEmpty);
     });
 
     test('answers a set nothing can change', () {
       final summary = summaryOf([tally('o1', available: 1)]);
 
-      expect(pollLeaders(dates, summary).clear, throwsUnsupportedError);
+      expect(
+        pollLeaders(dates, summary, now: now).clear,
+        throwsUnsupportedError,
+      );
+    });
+
+    test('ignores a date that has passed, and the next one leads (#654)', () {
+      final gone = date('o1').copyWith(startDate: now);
+      final summary = summaryOf([
+        tally('o1', available: 5),
+        tally('o2', available: 2),
+        tally('o3', available: 1),
+      ]);
+
+      expect(
+        pollLeaders([gone, date('o2'), date('o3')], summary, now: now),
+        {'o2'},
+      );
+      // All of them passed: nothing left to lead.
+      expect(
+        pollLeaders(dates, summary, now: DateTime.utc(2026, 12)),
+        isEmpty,
+      );
     });
   });
 

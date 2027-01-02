@@ -203,12 +203,15 @@ class EventDetailHeader extends StatelessWidget {
 /// an empty one.
 ///
 /// Where there is a [poll] (#507), each Proposed date shows it under the
-/// date, and what it says of the whole poll sits above the dates.
+/// date, and what it says of the whole poll sits above the dates. A date's
+/// answer chips and its *Confirm this date* go while the page is open: as the
+/// date passes (#654), and as it is settled elsewhere. Focus on one that goes
+/// is handed to the section's heading, whose next Tab goes on into the dates.
 ///
 /// Where [ownRulesOf] is given (#1010), a date that sets rules of its own
 /// names them in a line under its others. The line is part of the date's one
 /// semantics node, and none of its menu's.
-class EventDatesSection extends StatelessWidget {
+class EventDatesSection extends StatefulWidget {
   const EventDatesSection({
     required this.occurrences,
     required this.schedulingMode,
@@ -262,19 +265,70 @@ class EventDatesSection extends StatelessWidget {
   final bool enabled;
 
   @override
+  State<EventDatesSection> createState() => _EventDatesSectionState();
+}
+
+class _EventDatesSectionState extends State<EventDatesSection> {
+  /// On the heading, which takes focus only when sent there.
+  final FocusNode _headingFocus = FocusNode(
+    debugLabel: 'EventDatesSection.heading',
+    skipTraversal: true,
+  );
+
+  /// Round the poll on each date, by the date's id: each says whether focus
+  /// is inside it, and takes none itself. Kept while the section is, as a
+  /// date's is still in the tree when an update takes the date away.
+  final Map<String, FocusNode> _pollAreas = {};
+
+  FocusNode _pollArea(String id) => _pollAreas.putIfAbsent(
+    id,
+    () => FocusNode(
+      debugLabel: 'EventDatesSection.poll',
+      skipTraversal: true,
+      canRequestFocus: false,
+    ),
+  );
+
+  @override
+  void didUpdateWidget(EventDatesSection oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // Before the frame that may take the control away. The hand-off does
+    // nothing where focus is still on a control after it, so which of them go
+    // needn't be worked out here. The nodes are asked, not the tree: what has
+    // focus elsewhere on the page can have left it earlier in this build.
+    if (!_pollAreas.values.any((area) => area.hasFocus)) return;
+    handFocusOnAfterFrame(
+      context,
+      to: () => nodeIsBuilt(_headingFocus) ? _headingFocus : null,
+    );
+  }
+
+  @override
+  void dispose() {
+    _headingFocus.dispose();
+    for (final area in _pollAreas.values) {
+      area.dispose();
+    }
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     final l10n = EventsLocalizations.of(context);
-    final at = now();
-    final onAdd = this.onAdd;
-    final poll = this.poll;
+    final occurrences = widget.occurrences;
+    final enabled = widget.enabled;
+    final at = widget.now();
+    final onAdd = widget.onAdd;
+    final poll = widget.poll;
 
     return EventDetailSection(
       key: EventDetailScreen.datesKey,
       title: l10n.eventsDetailDates,
+      headingFocus: _headingFocus,
       children: [
         if (occurrences.isEmpty)
           EventDetailNote(
-            schedulingMode == EventSchedulingMode.poll
+            widget.schedulingMode == EventSchedulingMode.poll
                 ? l10n.eventsDateBeingChosen
                 : l10n.eventsNoDateYet,
           ),
@@ -300,10 +354,12 @@ class EventDatesSection extends StatelessWidget {
   }
 
   Widget _entryFor(EventOccurrence occurrence, DateTime now) {
-    final actions = actionsFor?.call(occurrence, now) ?? const <EventAction>{};
-    final onAction = this.onAction;
-    final onOpen = this.onOpen;
-    final poll = this.poll;
+    final actions =
+        widget.actionsFor?.call(occurrence, now) ?? const <EventAction>{};
+    final onAction = widget.onAction;
+    final onOpen = widget.onOpen;
+    final poll = widget.poll;
+    final enabled = widget.enabled;
 
     return _OccurrenceEntry(
       // Dates come and go: unkeyed, one that goes would leave its place, and
@@ -311,7 +367,7 @@ class EventDatesSection extends StatelessWidget {
       key: ValueKey(occurrence.id),
       occurrence: occurrence,
       now: now,
-      ownRules: ownRulesOf?.call(occurrence) ?? const <DateRule>{},
+      ownRules: widget.ownRulesOf?.call(occurrence) ?? const <DateRule>{},
       menu: onAction == null || actions.isEmpty
           ? null
           : _DateMenu(
@@ -329,16 +385,21 @@ class EventDatesSection extends StatelessWidget {
           : () => onOpen(occurrence),
       poll: poll == null || occurrence.status != OccurrenceStatus.proposed
           ? null
-          : DatePollBlock(
-              occurrence: occurrence,
-              poll: poll,
-              now: now,
-              enabled: enabled,
-              // As the menu's Confirm does, so through the same dialog.
-              onConfirm:
-                  onAction != null && actions.contains(EventAction.confirmDate)
-                  ? () => onAction(occurrence, EventAction.confirmDate)
-                  : null,
+          : Focus(
+              focusNode: _pollArea(occurrence.id),
+              includeSemantics: false,
+              child: DatePollBlock(
+                occurrence: occurrence,
+                poll: poll,
+                now: now,
+                enabled: enabled,
+                // As the menu's Confirm does, so through the same dialog.
+                onConfirm:
+                    onAction != null &&
+                        actions.contains(EventAction.confirmDate)
+                    ? () => onAction(occurrence, EventAction.confirmDate)
+                    : null,
+              ),
             ),
     );
   }
