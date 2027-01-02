@@ -18,6 +18,9 @@ class FakePluginUnitRemote implements PluginUnitRemoteDataSource {
   final List<(PluginConsentSurface, List<PluginConsentAnswer>)> answered = [];
 
   Future<PluginConsentSurface> Function()? onFetchConsent;
+
+  /// The staged update's surface, read apart from the active one.
+  Future<PluginConsentSurface> Function()? onFetchStaged;
   Future<PluginUnitFeatures> Function()? onFetchFeatures;
   Future<void> Function(PluginConsentAnswer answer)? onToggle;
   Future<void> Function(List<PluginConsentAnswer> answers)? onReview;
@@ -72,7 +75,8 @@ class FakePluginUnitRemote implements PluginUnitRemoteDataSource {
   }) {
     calls.add('fetchConsent($slug${staged ? ', staged' : ''})');
     final handler =
-        onFetchConsent ?? (throw StateError('unscripted call: fetchConsent'));
+        (staged ? onFetchStaged : onFetchConsent) ??
+        (throw StateError('unscripted call: fetchConsent'));
     return handler();
   }
 

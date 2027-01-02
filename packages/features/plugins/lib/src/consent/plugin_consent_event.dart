@@ -31,6 +31,24 @@ final class PluginConsentReviewed extends PluginConsentEvent {
   List<Object?> get props => [shown, answers];
 }
 
+/// A household or a user pre-consented to what a staged update adds, all at
+/// once. Allowing a Critical permission has been confirmed by now.
+final class PluginConsentPreConsented extends PluginConsentEvent {
+  const PluginConsentPreConsented({
+    required this.shown,
+    required this.answers,
+  });
+
+  /// The staged version's surface, as it was on screen when they agreed.
+  final PluginConsentSurface shown;
+
+  /// An allowance of each permission that can be agreed to here.
+  final List<PluginConsentAnswer> answers;
+
+  @override
+  List<Object?> get props => [shown, answers];
+}
+
 /// The user allowed or refused one optional permission. Allowing a Critical
 /// one has been confirmed by now.
 final class PluginConsentToggled extends PluginConsentEvent {
@@ -104,6 +122,25 @@ final class PluginConsentDraftDropped extends PluginConsentEvent {
 /// A household or a user switched the plugin off, and has confirmed it by now.
 final class PluginConsentSwitchedOff extends PluginConsentEvent {
   const PluginConsentSwitchedOff();
+}
+
+/// The other reads are in, and the staged update they name is to be read.
+/// Internal.
+final class PluginConsentUpdateReadRequested extends PluginConsentEvent {
+  const PluginConsentUpdateReadRequested({
+    required this.read,
+    required this.again,
+  });
+
+  /// Which read asked, as one that has been overtaken is dropped.
+  final int read;
+
+  /// Whether everything is being read a second time, an update having been
+  /// named and then not found.
+  final bool again;
+
+  @override
+  List<Object?> get props => [read, again];
 }
 
 /// The caller's access changed under the screen: the session kept a new
