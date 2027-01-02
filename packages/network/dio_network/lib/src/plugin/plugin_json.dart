@@ -78,7 +78,6 @@ PluginArtifactReview pluginArtifactReviewFromJson(Map<String, dynamic> json) {
   final manifest = requireObject(json['manifest'], 'manifest');
   final analysis = requireObject(json['analysis'], 'analysis');
   final installed = requireObject(json['installedPlugin'], 'installedPlugin');
-  final domains = manifest['outboundDomains'];
 
   return PluginArtifactReview(
     sha256: artifact['sha256'] as String,
@@ -91,8 +90,14 @@ PluginArtifactReview pluginArtifactReviewFromJson(Map<String, dynamic> json) {
     description: manifest['description'] as String,
     category: PluginCategory.fromWire(manifest['category'] as String),
     scope: PluginScope.fromWire(manifest['scope'] as String),
-    // The other shape is the word 'configured': a server admin sets them.
-    outboundDomains: domains == 'configured' ? null : _strings(domains),
+    outboundDomains: _strings(manifest['outboundDomains']),
+    outboundDomainSettings: [
+      for (final entry in manifest['outboundDomainSettings'] as List)
+        PluginDomainSetting(
+          setting: (entry as Map<String, dynamic>)['setting'] as String,
+          title: entry['title'] as String?,
+        ),
+    ],
     features: [
       for (final feature in manifest['features'] as List)
         pluginFeatureFromJson(feature as Map<String, dynamic>),
@@ -167,6 +172,32 @@ PluginAdvisoryFinding _advisoryFindingFromJson(Map<String, dynamic> json) =>
       severity: PluginAdvisorySeverity.fromWire(json['severity'] as String),
       title: json['title'] as String,
       advisoryUrl: json['advisoryUrl'] as String,
+    );
+
+/// One unit's settings, which the server answers as the body itself (#1241).
+PluginSettings pluginSettingsFromJson(Map<String, dynamic> json) {
+  final hosts = json['outboundHosts'];
+  return PluginSettings(
+    schema: requireObject(json['schema'], 'schema'),
+    config: requireObject(json['config'], 'config'),
+    secrets: [
+      for (final secret in json['secrets'] as List)
+        _secretFieldFromJson(secret as Map<String, dynamic>),
+    ],
+    // Absent for the server's settings.
+    documentRequired: json['required'] as bool? ?? false,
+    outboundHosts: hosts == null ? null : _strings(hosts),
+  );
+}
+
+PluginSecretField _secretFieldFromJson(Map<String, dynamic> json) =>
+    PluginSecretField(
+      name: json['name'] as String,
+      label: json['label'] as String,
+      description: json['description'] as String?,
+      required: json['required'] as bool,
+      isSet: json['set'] as bool,
+      updatedAt: dateOrNull(json['updatedAt']),
     );
 
 List<String> _strings(Object? value) => [

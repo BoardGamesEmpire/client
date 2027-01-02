@@ -80,6 +80,7 @@ final Map<String, Object Function(DependencyContainer)> _remotes = {
   'GamesRemoteDataSource': (c) => c.get<GamesRemoteDataSource>(),
   'EventRemoteDataSource': (c) => c.get<EventRemoteDataSource>(),
   'PluginRemoteDataSource': (c) => c.get<PluginRemoteDataSource>(),
+  'PluginUnitRemoteDataSource': (c) => c.get<PluginUnitRemoteDataSource>(),
   'PluginArtifactRemoteDataSource': (c) =>
       c.get<PluginArtifactRemoteDataSource>(),
 };
@@ -135,6 +136,9 @@ final Map<String, Future<Object?> Function(DependencyContainer)> _calls = {
       c.get<GamesRemoteDataSource>().fetchPage(limit: 1),
   'EventRemoteDataSource': (c) => c.get<EventRemoteDataSource>().fetchEvents(),
   'PluginRemoteDataSource': (c) => c.get<PluginRemoteDataSource>().fetchPage(),
+  'PluginUnitRemoteDataSource': (c) => c
+      .get<PluginUnitRemoteDataSource>()
+      .fetchSettings(const PluginServerUnit(), 'bgg'),
   'PluginArtifactRemoteDataSource': (c) =>
       c.get<PluginArtifactRemoteDataSource>().fetch('ab' * 32),
 };

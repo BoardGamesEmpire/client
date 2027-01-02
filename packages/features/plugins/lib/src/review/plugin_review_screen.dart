@@ -402,6 +402,12 @@ class _PluginReviewViewState extends State<_PluginReviewView> {
   List<Widget> _about(BuildContext context, PluginArtifactReview review) {
     final l10n = PluginsLocalizations.of(context);
     final domains = review.outboundDomains;
+    // Each setting it takes a host from, by what its field is called.
+    final settings = [
+      for (final PluginDomainSetting(:setting, :title)
+          in review.outboundDomainSettings)
+        if (title == null || title.isEmpty) setting else title,
+    ];
 
     return [
       BgeHeading(
@@ -434,11 +440,16 @@ class _PluginReviewViewState extends State<_PluginReviewView> {
           ),
       ],
       const BgeGap.sm(),
-      Text(switch (domains) {
-        null => l10n.pluginReviewContactsConfigured,
-        [] => l10n.pluginReviewContactsNone,
-        _ => l10n.pluginReviewContacts(domains.join(', ')),
-      }),
+      if (domains.isNotEmpty)
+        Text(l10n.pluginReviewContacts(domains.join(', ')))
+      else if (settings.isEmpty)
+        Text(l10n.pluginReviewContactsNone),
+      for (final name in settings)
+        Text(
+          domains.isEmpty
+              ? l10n.pluginReviewContactsSetting(name)
+              : l10n.pluginReviewContactsAlsoSetting(name),
+        ),
       Text(l10n.pluginReviewKeptUntil(review.expiresAt.toLocal())),
     ];
   }

@@ -11,6 +11,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:hydrated_bloc/hydrated_bloc.dart';
+import 'package:interfaces/orchestration.dart';
 import 'package:interfaces/plugins.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:models/domain.dart';
@@ -76,6 +77,29 @@ class _Plugins implements PluginRemoteDataSource {
   @override
   Future<void> setExecutionMode(String slug, PluginExecutionMode? mode) =>
       throw UnimplementedError('setExecutionMode');
+}
+
+/// BoardGameGeek's settings, with one field.
+class _Units implements PluginUnitRemoteDataSource {
+  @override
+  Future<PluginSettings?> fetchSettings(PluginUnit unit, String slug) async =>
+      const PluginSettings(
+        schema: {
+          'type': 'object',
+          'properties': {
+            'url': {'type': 'string', 'title': 'Webhook address'},
+          },
+        },
+        config: {},
+        secrets: [],
+      );
+
+  @override
+  Future<void> saveSettings(
+    PluginUnit unit,
+    String slug,
+    PluginSettingsWrite write,
+  ) => throw UnimplementedError('saveSettings');
 }
 
 const _sha = 'a3f5c2b1d4e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e0f1a2';
@@ -240,6 +264,23 @@ void main() {
         ResourceType.plugin: pluginsRead,
       });
 
+  /// Makes [lease]'s session of the server the active one.
+  void serve({bool withPluginClient = true}) {
+    when(() => cubit.activeServerScope).thenReturn(
+      FakeActiveServerScope(
+        buildActiveServer(
+          FakeAuthRepository(initialSession: testAuthResponse()),
+          dataGatewayRemoteDataSource: _Gateways(),
+          pluginRemoteDataSource: withPluginClient ? plugins : null,
+          pluginArtifactRemoteDataSource: withPluginClient ? artifacts : null,
+          pluginUnitRemoteDataSource: withPluginClient ? _Units() : null,
+          sessionLease: lease,
+          callerAccess: access,
+        ),
+      ),
+    );
+  }
+
   Future<GoRouter> pumpHome(
     WidgetTester tester, {
     AccessExtent pluginsRead = AccessExtent.all,
@@ -248,18 +289,7 @@ void main() {
     bool withPicker = false,
   }) async {
     access.current = answer ?? reads(pluginsRead);
-    when(() => cubit.activeServerScope).thenReturn(
-      FakeActiveServerScope(
-        buildActiveServer(
-          FakeAuthRepository(initialSession: testAuthResponse()),
-          dataGatewayRemoteDataSource: _Gateways(),
-          pluginRemoteDataSource: withPluginClient ? plugins : null,
-          pluginArtifactRemoteDataSource: withPluginClient ? artifacts : null,
-          sessionLease: lease,
-          callerAccess: access,
-        ),
-      ),
-    );
+    serve(withPluginClient: withPluginClient);
     whenListen(
       cubit,
       const Stream<AppBootstrapState>.empty(),
@@ -316,6 +346,7 @@ void main() {
     for (final location in [
       AppRoutes.adminPlugins,
       AppRoutes.pluginDetailOf('bgg'),
+      AppRoutes.pluginSettingsOf('bgg'),
       AppRoutes.pluginAdd,
       AppRoutes.pluginReviewOf(_sha),
     ]) {
@@ -356,6 +387,80 @@ void main() {
     await tester.enterText(find.byKey(PluginAddScreen.checksumKey), _sha);
     await tester.pumpAndSettle();
   }
+
+  testWidgets("a plugin's Settings row opens its settings, under its name", (
+    tester,
+  ) async {
+    final router = await pumpHome(tester, answer: managesPlugins());
+    router.go(AppRoutes.pluginDetailOf('bgg'));
+    await tester.pumpAndSettle();
+
+    await press(tester, find.byKey(PluginDetailScreen.settingsKey));
+
+    expect(find.byType(PluginSettingsScreen), findsOneWidget);
+    expect(find.widgetWithText(AppBar, 'BoardGameGeek'), findsOneWidget);
+    expect(find.text('Webhook address'), findsOneWidget);
+
+    router.pop();
+    await tester.pumpAndSettle();
+    expect(find.byType(PluginSettingsScreen), findsNothing);
+    expect(find.byType(PluginDetailScreen), findsOneWidget);
+  });
+
+  testWidgets("a deep link to a plugin's settings has its page beneath, and "
+      'goes by the slug', (tester) async {
+    final router = await pumpHome(tester, answer: managesPlugins());
+
+    router.go(AppRoutes.pluginSettingsOf('bgg'));
+    await tester.pumpAndSettle();
+
+    expect(find.widgetWithText(AppBar, 'bgg'), findsOneWidget);
+    expect(
+      find.byType(PluginDetailScreen, skipOffstage: false),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets("a plugin's page and its settings are keyed by the server and "
+      'the session', (tester) async {
+    final router = await pumpHome(tester, answer: managesPlugins());
+
+    for (final (location, page) in [
+      (AppRoutes.pluginDetailOf('bgg'), PluginDetailScreen),
+      (AppRoutes.pluginSettingsOf('bgg'), PluginSettingsScreen),
+    ]) {
+      router.go(location);
+      await tester.pumpAndSettle();
+
+      expect(
+        tester.widget(find.byType(page)).key,
+        ValueKey<(ActiveServer, SessionLease)>((
+          cubit.activeServerScope!.active!,
+          lease,
+        )),
+        reason: location,
+      );
+    }
+  });
+
+  testWidgets("what was typed into a plugin's settings is gone for the next "
+      'session', (tester) async {
+    final router = await pumpHome(tester, answer: managesPlugins());
+    router.go(AppRoutes.pluginSettingsOf('bgg'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'typed');
+    await tester.pumpAndSettle();
+    expect(find.text('typed'), findsOneWidget);
+
+    lease = FakeSessionLease();
+    serve();
+    // The route is built again in place, as its page stays the same one.
+    router.go(AppRoutes.pluginSettingsOf('bgg'), extra: 'BoardGameGeek');
+    await tester.pumpAndSettle();
+
+    expect(find.byType(PluginSettingsScreen), findsOneWidget);
+    expect(find.text('typed'), findsNothing);
+  });
 
   testWidgets('a plugin is added by link, reviewed, installed and switched '
       'on', (tester) async {

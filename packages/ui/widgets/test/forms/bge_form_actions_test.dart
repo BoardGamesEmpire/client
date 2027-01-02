@@ -132,6 +132,46 @@ void main() {
       handle.dispose();
     });
 
+    testWidgets('leaves the page where it is for a failure not to reveal', (
+      tester,
+    ) async {
+      final failure = ValueNotifier<BgeFormFailure?>(null);
+      addTearDown(failure.dispose);
+      await tester.pumpWidget(
+        hostAtSize(
+          tester,
+          size: const Size(320, 480),
+          BgePage(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const SizedBox(height: 1200),
+                ValueListenableBuilder(
+                  valueListenable: failure,
+                  builder: (context, value, _) => _actions(failure: value),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+      double offset() => tester
+          .state<ScrollableState>(find.byType(Scrollable).first)
+          .position
+          .pixels;
+
+      failure.value = const BgeFormFailure(
+        title: null,
+        message: 'That did not work.',
+        reveal: false,
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('That did not work.'), findsOneWidget);
+      expect(offset(), 0);
+    });
+
     group('its failure, which goes above the action,', () {
       const size = Size(800, 600);
 

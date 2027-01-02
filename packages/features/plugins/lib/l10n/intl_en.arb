@@ -178,7 +178,7 @@
   "@pluginStatusHeading": {
     "description": "Heading of the part of a plugin's screen that says where the plugin stands."
   },
-  "pluginNeedsSettingsNote": "This plugin needs settings before it can run. The app can't change a plugin's settings yet.",
+  "pluginNeedsSettingsNote": "This plugin needs settings before it can run.",
   "@pluginNeedsSettingsNote": {
     "description": "Line on a plugin's screen when it lacks a setting or secret it can't run without."
   },
@@ -943,9 +943,25 @@
   "@pluginReviewContactsNone": {
     "description": "Shown when a plugin names no internet address it reaches."
   },
-  "pluginReviewContactsConfigured": "It contacts addresses a server admin sets.",
-  "@pluginReviewContactsConfigured": {
-    "description": "Shown when a server admin chooses which internet addresses a plugin reaches."
+  "pluginReviewContactsSetting": "It contacts the address entered in its setting “{title}”.",
+  "@pluginReviewContactsSetting": {
+    "description": "A plugin reaches the host a server admin enters in one of its settings, and names no fixed host.",
+    "placeholders": {
+      "title": {
+        "type": "String",
+        "example": "Server address"
+      }
+    }
+  },
+  "pluginReviewContactsAlsoSetting": "It also contacts the address entered in its setting “{title}”.",
+  "@pluginReviewContactsAlsoSetting": {
+    "description": "Follows the fixed addresses a plugin says it reaches: it also reaches the host a server admin enters in one of its settings.",
+    "placeholders": {
+      "title": {
+        "type": "String",
+        "example": "Server address"
+      }
+    }
   },
   "pluginReviewBlockedHeading": "Why it can't be installed",
   "@pluginReviewBlockedHeading": {
@@ -1208,5 +1224,221 @@
   "pluginAddStillUnanswered": "The server still isn't answering. Check your connection, then check again.",
   "@pluginAddStillUnanswered": {
     "description": "Said when the user checked again for a plugin whose sending got no answer, and that got no answer either."
+  },
+  "pluginRefusedServerSettings": "A server admin has to fix this plugin's settings first.",
+  "@pluginRefusedServerSettings": {
+    "description": "Said when the server refused a household's or user's request because the server's own settings of the plugin don't fit."
+  },
+  "pluginRefusedUnitSettings": "This plugin needs settings before you can switch it on.",
+  "@pluginRefusedUnitSettings": {
+    "description": "Said when the server refused to switch a plugin on without settings."
+  },
+  "pluginRefusedSettingsInvalid": "Some settings need fixing.",
+  "@pluginRefusedSettingsInvalid": {
+    "description": "Said when the server refused to save a plugin's settings, above what it says about each."
+  },
+  "pluginRefusedSettingsUndeclared": "This version of the plugin has no settings.",
+  "@pluginRefusedSettingsUndeclared": {
+    "description": "Said when settings were saved for a plugin that has none."
+  },
+  "pluginRefusedSettingsUnusable": "This version's settings can't be used. Another version has to be installed.",
+  "@pluginRefusedSettingsUnusable": {
+    "description": "Said when the server can't use the settings schema of the installed plugin version."
+  },
+  "pluginRefusedPluginChanged": "This plugin changed while you were editing. Check its settings and save again.",
+  "@pluginRefusedPluginChanged": {
+    "description": "Said when the plugin was updated or reinstalled while its settings were being saved."
+  },
+  "pluginRefusedNeverSwitchedOn": "Switch this plugin on first. Its settings are saved with that.",
+  "@pluginRefusedNeverSwitchedOn": {
+    "description": "Said when settings were saved for a household or user that never switched the plugin on."
+  },
+  "pluginSettingsRequired": "Enter a value.",
+  "@pluginSettingsRequired": {
+    "description": "Under a plugin setting or secret that is required and empty."
+  },
+  "pluginSettingsChooseRequired": "Choose a value.",
+  "@pluginSettingsChooseRequired": {
+    "description": "Under a plugin setting chosen from a list that is required and not chosen."
+  },
+  "pluginSettingsNumberInvalid": "Enter a number, with “{mark}” for decimals and no other separators.",
+  "@pluginSettingsNumberInvalid": {
+    "description": "Under a plugin setting that takes a number, when what was typed is none.",
+    "placeholders": {
+      "mark": {
+        "type": "String",
+        "example": "."
+      }
+    }
+  },
+  "pluginSettingsIntegerInvalid": "Enter a whole number, with no separators.",
+  "@pluginSettingsIntegerInvalid": {
+    "description": "Under a plugin setting that takes a whole number, when what was typed is none."
+  },
+  "pluginSettingsMinimum": "Enter {limit} or more.",
+  "@pluginSettingsMinimum": {
+    "description": "Under a number setting that is below its smallest value.",
+    "placeholders": {
+      "limit": {
+        "type": "String",
+        "example": "1"
+      }
+    }
+  },
+  "pluginSettingsMaximum": "Enter {limit} or less.",
+  "@pluginSettingsMaximum": {
+    "description": "Under a number setting that is above its largest value.",
+    "placeholders": {
+      "limit": {
+        "type": "String",
+        "example": "100"
+      }
+    }
+  },
+  "pluginSettingsExclusiveMinimum": "Enter more than {limit}.",
+  "@pluginSettingsExclusiveMinimum": {
+    "description": "Under a number setting that must be above a value.",
+    "placeholders": {
+      "limit": {
+        "type": "String",
+        "example": "0"
+      }
+    }
+  },
+  "pluginSettingsExclusiveMaximum": "Enter less than {limit}.",
+  "@pluginSettingsExclusiveMaximum": {
+    "description": "Under a number setting that must be below a value.",
+    "placeholders": {
+      "limit": {
+        "type": "String",
+        "example": "100"
+      }
+    }
+  },
+  "pluginSettingsJsonInvalid": "This isn't valid JSON.",
+  "@pluginSettingsJsonInvalid": {
+    "description": "Under a setting typed as JSON that does not parse."
+  },
+  "pluginSettingsJsonNotObject": "Enter a JSON object, written in curly brackets.",
+  "@pluginSettingsJsonNotObject": {
+    "description": "Under the box for all of a plugin's settings, when the JSON in it is not an object."
+  },
+  "pluginSettingsDocumentLabel": "Settings, as JSON",
+  "@pluginSettingsDocumentLabel": {
+    "description": "Label of the one box for all of a plugin's settings, used when the app cannot draw a field for each."
+  },
+  "pluginSettingsOnePerLine": "One item on each line.",
+  "@pluginSettingsOnePerLine": {
+    "description": "Under a plugin setting that is a list of text."
+  },
+  "pluginSettingsNotSet": "Not set",
+  "@pluginSettingsNotSet": {
+    "description": "The choice of no value in a plugin setting chosen from a list."
+  },
+  "pluginSettingsGroupRemove": "Optional. To remove it, clear everything here.",
+  "@pluginSettingsGroupRemove": {
+    "description": "Under the heading of a group of plugin settings that is saved and may be left out. It goes with the next save once its fields are empty."
+  },
+  "pluginSettingsGroupRemoveSwitches": "Optional. To remove it, clear everything here and switch everything off.",
+  "@pluginSettingsGroupRemoveSwitches": {
+    "description": "As pluginSettingsGroupRemove, for a group with a switch in it."
+  },
+  "pluginSecretSaved": "Saved",
+  "@pluginSecretSaved": {
+    "description": "Says that a plugin secret, such as an API key, has a value on the server. The value is never shown."
+  },
+  "pluginSecretRemoving": "Will be removed when you save",
+  "@pluginSecretRemoving": {
+    "description": "Says that a saved plugin secret will be cleared by the next save."
+  },
+  "pluginSecretChange": "Change",
+  "@pluginSecretChange": {
+    "description": "Button that opens a field to type a new value for a saved plugin secret."
+  },
+  "pluginSecretRemove": "Remove",
+  "@pluginSecretRemove": {
+    "description": "Button that clears a saved plugin secret at the next save."
+  },
+  "pluginSecretKeep": "Keep saved value",
+  "@pluginSecretKeep": {
+    "description": "Button that leaves a saved plugin secret as it is, after Change or Remove."
+  },
+  "pluginSecretShow": "Show value",
+  "@pluginSecretShow": {
+    "description": "Button that shows what is typed in a plugin secret field."
+  },
+  "pluginSecretHide": "Hide value",
+  "@pluginSecretHide": {
+    "description": "Button that hides what is typed in a plugin secret field."
+  },
+  "pluginSettingsHeading": "Settings",
+  "@pluginSettingsHeading": {
+    "description": "Heading over a plugin's settings, and the row on its page that opens them."
+  },
+  "pluginSettingsLoading": "Loading settings",
+  "@pluginSettingsLoading": {
+    "description": "Announced while a plugin's settings are read."
+  },
+  "pluginSettingsErrorTitle": "Couldn't load the settings",
+  "@pluginSettingsErrorTitle": {
+    "description": "Shown when a plugin's settings could not be read."
+  },
+  "pluginSettingsNoneTitle": "No settings",
+  "@pluginSettingsNoneTitle": {
+    "description": "Title shown when the installed version of a plugin has no settings."
+  },
+  "pluginSettingsUnusableTitle": "Settings can't be used",
+  "@pluginSettingsUnusableTitle": {
+    "description": "Title shown when a plugin version's settings are broken and no form can be built."
+  },
+  "pluginSettingsNothingHere": "There's nothing to change here.",
+  "@pluginSettingsNothingHere": {
+    "description": "Shown on a plugin's settings page that has no field to fill in."
+  },
+  "pluginSettingsSave": "Save settings",
+  "@pluginSettingsSave": {
+    "description": "Button that saves a plugin's settings."
+  },
+  "pluginSettingsSaving": "Saving settings",
+  "@pluginSettingsSaving": {
+    "description": "Announced on the save button while a plugin's settings are saved."
+  },
+  "pluginSettingsSaved": "Settings saved",
+  "@pluginSettingsSaved": {
+    "description": "Says that a plugin's settings were saved."
+  },
+  "pluginSettingsUnchanged": "Nothing has changed, so there's nothing to save.",
+  "@pluginSettingsUnchanged": {
+    "description": "Shown when Save is pressed and there is nothing to send."
+  },
+  "pluginSettingsUnconfirmed": "We couldn't confirm that the settings were saved.",
+  "@pluginSettingsUnconfirmed": {
+    "description": "Shown when the answer to a save was lost and the app cannot tell whether it applied."
+  },
+  "pluginSettingsNotSaved": "The settings weren't saved. Check your connection and try again.",
+  "@pluginSettingsNotSaved": {
+    "description": "Shown when a save of plugin settings failed."
+  },
+  "pluginSettingsRejected": "The settings weren't saved. The server wouldn't take them.",
+  "@pluginSettingsRejected": {
+    "description": "Shown when the server refuses a save of plugin settings for good, without saying why."
+  },
+  "pluginSettingsReachable": "This plugin can reach: {hosts}",
+  "@pluginSettingsReachable": {
+    "description": "The network addresses a plugin is allowed to contact.",
+    "placeholders": {
+      "hosts": {
+        "type": "String",
+        "example": "example.com, 192.168.1.4"
+      }
+    }
+  },
+  "pluginSettingsReachesNothing": "This plugin can't reach any address yet.",
+  "@pluginSettingsReachesNothing": {
+    "description": "Shown when a plugin may contact no network address."
+  },
+  "pluginSettingsHomeNetwork": "An address on your home network must also be allowed by the server's outbound HTTP policy.",
+  "@pluginSettingsHomeNetwork": {
+    "description": "Shown under the addresses a plugin can reach."
   }
 }

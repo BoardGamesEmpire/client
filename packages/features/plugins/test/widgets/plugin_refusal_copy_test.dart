@@ -115,6 +115,40 @@ void main() {
     expect(copy(PluginRefusalCode.tooLarge), contains('100 MiB'));
   });
 
+  for (final (code, words) in [
+    (
+      PluginRefusalCode.serverSettingsRequired,
+      "A server admin has to fix this plugin's settings first.",
+    ),
+    (
+      PluginRefusalCode.unitSettingsRequired,
+      'This plugin needs settings before you can switch it on.',
+    ),
+    (PluginRefusalCode.settingsInvalid, 'Some settings need fixing.'),
+    (
+      PluginRefusalCode.settingsUndeclared,
+      'This version of the plugin has no settings.',
+    ),
+    (
+      PluginRefusalCode.settingsUnusable,
+      "This version's settings can't be used. Another version has to be "
+          'installed.',
+    ),
+    (
+      PluginRefusalCode.pluginChanged,
+      'This plugin changed while you were editing. Check its settings and '
+          'save again.',
+    ),
+    (
+      PluginRefusalCode.neverSwitchedOn,
+      'Switch this plugin on first. Its settings are saved with that.',
+    ),
+  ]) {
+    test('words $code (#1241)', () {
+      expect(copy(code), words);
+    });
+  }
+
   test("lists what is wrong with a manifest, in the server's words", () {
     expect(
       copy(

@@ -21,8 +21,12 @@ import 'package:ui_tokens/ui_tokens.dart';
 /// how it runs (#1267) and what it adds. A switched-on plugin that isn't
 /// running says so above everything else, naming the process.
 ///
+/// Where the plugin has settings, a row under its status opens them (#1241),
+/// for a caller who manages plugins.
+///
 /// Decoupled from DI like the list screen: the caller resolves the per-server
-/// [PluginRemoteDataSource] and the session's [CallerAccessRepository]. The
+/// [PluginRemoteDataSource], the [PluginUnitRemoteDataSource] and the
+/// session's [CallerAccessRepository]. The
 /// screen takes a slug rather than a row, and reads the plugin itself, again
 /// whenever it comes back into view. [PluginDetailBloc] says how a change and
 /// a read that overlap settle.
@@ -46,7 +50,8 @@ import 'package:ui_tokens/ui_tokens.dart';
 ///
 /// ## Keeping keyboard focus
 ///
-/// The button, the menu and the banner's Dismiss can each leave the page:
+/// The button, the menu, the settings row and the banner's Dismiss can each
+/// leave the page:
 /// access falls, a read finds the plugin gone, or the banner is dismissed. If
 /// that control had focus, or the open menu did, it goes to the banner's
 /// Dismiss, else to the switch button, else to the app bar's title. A control
@@ -57,6 +62,8 @@ class PluginDetailScreen extends StatelessWidget {
     required this.remote,
     required this.slug,
     this.access,
+    this.units,
+    this.onOpenSettings,
     super.key,
   });
 
@@ -67,6 +74,7 @@ class PluginDetailScreen extends StatelessWidget {
   static const Key switchKey = Key('plugin_detail.switch');
   static const Key outcomeKey = Key('plugin_detail.outcome');
   static const Key modeKey = Key('plugin_detail.mode');
+  static const Key settingsKey = Key('plugin_detail.settings');
 
   /// The key on a choice's item in the execution mode menu, null being the
   /// server's choice.
@@ -82,28 +90,42 @@ class PluginDetailScreen extends StatelessWidget {
   /// offers no change.
   final CallerAccessRepository? access;
 
+  /// Reads whether the plugin has settings. No row without it.
+  final PluginUnitRemoteDataSource? units;
+
+  /// Opens the plugin's settings, given its name for their page. No row
+  /// without it.
+  final void Function(BuildContext context, String slug, String name)?
+  onOpenSettings;
+
   @override
   Widget build(BuildContext context) => BlocProvider<PluginDetailBloc>(
     // Keyed on the slug: go_router keys a page by its path pattern, so going
     // from one plugin's location straight to another rebuilds this screen in
     // place, and a new slug has to start a new bloc.
     key: ValueKey<String>(slug),
-    create: (_) =>
-        PluginDetailBloc(remote: remote, slug: slug, access: access)
-          ..add(const PluginDetailLoadRequested()),
+    create: (_) => PluginDetailBloc(
+      remote: remote,
+      slug: slug,
+      access: access,
+      units: onOpenSettings == null ? null : units,
+    )..add(const PluginDetailLoadRequested()),
     child: Builder(
       builder: (context) => ReadAgainWhenUncovered(
         onUncovered: () => context.read<PluginDetailBloc>().add(
           const PluginDetailLoadRequested(),
         ),
-        child: const _PluginDetailView(),
+        child: _PluginDetailView(onOpenSettings: onOpenSettings),
       ),
     ),
   );
 }
 
 class _PluginDetailView extends StatefulWidget {
-  const _PluginDetailView();
+  const _PluginDetailView({required this.onOpenSettings});
+
+  final void Function(BuildContext context, String slug, String name)?
+  onOpenSettings;
 
   @override
   State<_PluginDetailView> createState() => _PluginDetailViewState();
@@ -131,13 +153,16 @@ class _PluginDetailViewState extends State<_PluginDetailView> {
 
   final FocusNode _dismiss = FocusNode(debugLabel: 'plugin dismiss');
 
+  final FocusNode _settings = FocusNode(debugLabel: 'plugin settings row');
+
   /// Hands keyboard focus on when the control that has it leaves the page:
   /// see the screen's doc. Runs before the frame that takes the control away.
   void _onState(BuildContext context, PluginDetailState state) {
     final onDismiss = _dismiss.hasFocus;
     if (!onDismiss &&
         !BgeFocusPark.hasFocusOf(_switch) &&
-        !_modeSection.hasFocus) {
+        !_modeSection.hasFocus &&
+        !_settings.hasFocus) {
       return;
     }
     final focused = FocusManager.instance.primaryFocus;
@@ -227,6 +252,7 @@ class _PluginDetailViewState extends State<_PluginDetailView> {
     _modeSection.dispose();
     _switch.dispose();
     _dismiss.dispose();
+    _settings.dispose();
     super.dispose();
   }
 
@@ -308,7 +334,10 @@ class _PluginDetailViewState extends State<_PluginDetailView> {
                     _Section(children: _about(context, plugin)),
                     _Section(
                       heading: l10n.pluginStatusHeading,
-                      children: _status(context, plugin),
+                      children: [
+                        ..._status(context, plugin),
+                        if (state.offersSettings) _settingsRow(context, plugin),
+                      ],
                     ),
                     if (mayManage)
                       _Section(
@@ -418,6 +447,30 @@ class _PluginDetailViewState extends State<_PluginDetailView> {
           l10n.pluginHouseholdNote,
       ]) ...[const BgeGap.sm(), Text(note)],
     ];
+  }
+
+  Widget _settingsRow(BuildContext context, InstalledPlugin plugin) {
+    final l10n = PluginsLocalizations.of(context);
+
+    return BgeRowFocusRing(
+      focusNode: _settings,
+      // Its page hands focus back to the row.
+      focusOnTap: true,
+      outsideSides: true,
+      builder: (context, row) => ListTile(
+        key: PluginDetailScreen.settingsKey,
+        focusNode: row.focusNode,
+        onFocusChange: row.onFocusChange,
+        focusColor: row.focusColor,
+        contentPadding: EdgeInsets.zero,
+        leading: const Icon(Icons.tune),
+        title: Text(l10n.pluginSettingsHeading),
+        trailing: const Icon(Icons.chevron_right),
+        onTap: row.onTap(
+          () => widget.onOpenSettings?.call(context, plugin.slug, plugin.label),
+        ),
+      ),
+    );
   }
 
   Widget _switchButton(BuildContext context, PluginDetailReady state) {

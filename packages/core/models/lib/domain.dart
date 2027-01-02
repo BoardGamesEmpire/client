@@ -120,6 +120,8 @@ export 'src/domain/notification/user_notification.dart';
 export 'src/domain/plugin/installed_plugin.dart';
 export 'src/domain/plugin/plugin_artifact_review.dart';
 export 'src/domain/plugin/plugin_enums.dart';
+export 'src/domain/plugin/plugin_settings.dart';
+export 'src/domain/plugin/plugin_unit.dart';
 export 'src/domain/privacy_policy/privacy_policy.dart';
 export 'src/domain/push/push_notification.dart';
 export 'src/domain/push/push_permission_status.dart';

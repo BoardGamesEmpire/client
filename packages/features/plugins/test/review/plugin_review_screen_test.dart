@@ -228,16 +228,50 @@ void main() {
       expect(find.widgetWithText(SelectableText, sha), findsOneWidget);
     });
 
-    testWidgets('that a server admin sets the addresses, and that it came '
-        'as a file', (tester) async {
-      server = review(outboundDomains: null, url: null);
+    testWidgets('names the setting a host comes from', (tester) async {
+      server = review(
+        outboundDomainSettings: const [
+          PluginDomainSetting(setting: 'host', title: 'Server address'),
+        ],
+        url: null,
+      );
       await pumpScreen(tester);
 
       expect(
-        find.text('It contacts addresses a server admin sets.'),
+        find.text('It says it contacts: boardgamegeek.com'),
+        findsOneWidget,
+      );
+      expect(
+        find.text(
+          'It also contacts the address entered in its setting '
+          '“Server address”.',
+        ),
         findsOneWidget,
       );
       expect(find.text('Uploaded'), findsOneWidget);
+    });
+
+    testWidgets('a setting with no title goes by its name', (tester) async {
+      server = review(
+        outboundDomains: const [],
+        outboundDomainSettings: const [
+          PluginDomainSetting(setting: 'host'),
+          PluginDomainSetting(setting: 'proxy', title: ''),
+        ],
+      );
+      await pumpScreen(tester);
+
+      // With no fixed host there is nothing for it to be "also" to, and
+      // saying it contacts nothing would be wrong.
+      for (final name in ['host', 'proxy']) {
+        expect(
+          find.text(
+            'It contacts the address entered in its setting “$name”.',
+          ),
+          findsOneWidget,
+        );
+      }
+      expect(find.textContaining('no addresses'), findsNothing);
     });
 
     testWidgets('that it contacts nothing, and asks for nothing', (
