@@ -101,6 +101,15 @@ String pluginRiskLabel(PluginsLocalizations l10n, RiskLevel risk) =>
       RiskLevel.unknown => l10n.pluginRiskUnknown,
     };
 
+/// What to call the feature [name] is the name of: as [features] has it, else
+/// by that name. Null for a permission that is for the whole plugin.
+String? pluginFeatureLabel(List<PluginFeature> features, String? name) =>
+    features
+        .where((feature) => feature.name == name)
+        .firstOrNull
+        ?.displayName ??
+    name;
+
 /// How severe a known security problem is, in words.
 String pluginSeverityLabel(
   PluginsLocalizations l10n,
@@ -113,3 +122,46 @@ String pluginSeverityLabel(
   PluginAdvisorySeverity.critical => l10n.pluginSeverityCritical,
   PluginAdvisorySeverity.unknown => l10n.pluginSeverityUnknown,
 };
+
+/// Where a permission the plugin lacks stands, a line each, as [entry] has it.
+/// [permission] is what the plugin asks for, where it is known.
+List<String> pluginEntryStanding(
+  PluginsLocalizations l10n,
+  PluginConsentEntry entry,
+  PluginRequestedPermission? permission,
+) => [
+  switch (entry.kind) {
+    PluginConsentKind.neverAsked ||
+    PluginConsentKind.unknown => l10n.pluginConsentWaiting,
+    PluginConsentKind.refused => l10n.pluginConsentRefused,
+    PluginConsentKind.riskRaised => l10n.pluginConsentRiskRaised,
+    PluginConsentKind.ungrantable => l10n.pluginConsentUngrantable,
+    PluginConsentKind.outstandingElsewhere => l10n.pluginConsentElsewhere,
+  },
+  // A refusal stands when the server can no longer give the permission, and
+  // says nothing of that.
+  if (entry.kind == PluginConsentKind.refused && permission?.grantable == false)
+    l10n.pluginConsentUngrantable,
+];
+
+/// Where a permission the plugin isn't said to lack stands: allowed, or for
+/// others to decide.
+List<String> pluginPermissionStanding(
+  PluginsLocalizations l10n,
+  PluginRequestedPermission? permission,
+) => [
+  switch (permission?.decision) {
+    PluginConsentDecision.granted => l10n.pluginConsentAllowed,
+    PluginConsentDecision.denied => l10n.pluginConsentRefused,
+    PluginConsentDecision.perUnit => switch (permission?.consentScope) {
+      PluginConsentScope.household => l10n.pluginConsentEachHousehold,
+      PluginConsentScope.user => l10n.pluginConsentEachUser,
+      PluginConsentScope.server ||
+      PluginConsentScope.unknown ||
+      null => l10n.pluginConsentOthersDecide,
+    },
+    PluginConsentDecision.pending ||
+    PluginConsentDecision.unknown ||
+    null => l10n.pluginConsentWaiting,
+  },
+];

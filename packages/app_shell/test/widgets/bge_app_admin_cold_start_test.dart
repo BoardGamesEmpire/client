@@ -68,7 +68,10 @@ final _bgg = InstalledPlugin(
   enabled: true,
   installedAt: DateTime.utc(2026, 12),
   provenance: const PluginProvenance(sha256: 'abc'),
-  state: PluginUnitState.on,
+  standing: const PluginUnitStanding(
+    state: PluginUnitState.on,
+    consent: PluginConsentStanding(),
+  ),
   effectiveMode: PluginExecutionMode.separateProcess,
 );
 

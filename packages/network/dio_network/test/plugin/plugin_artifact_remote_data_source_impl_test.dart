@@ -154,7 +154,15 @@ Map<String, dynamic> _pluginJson() => {
   'installedAt': '2026-12-23T10:00:00.000Z',
   'provenance': {'sha256': _sha, 'url': null, 'registrySlug': null},
   'pendingUpdate': null,
-  'unit': {'state': 'off', 'dormancy': null},
+  'unit': {
+    'state': 'off',
+    'dormancy': null,
+    'consent': {
+      'outstanding': <Object>[],
+      'optionalOff': <Object>[],
+      'lastActAt': null,
+    },
+  },
   'features': <Object>[],
 };
 
@@ -415,6 +423,21 @@ void main() {
 
     test('a 200 that is not the contract is permanent', () async {
       server.json('GET', _one, {'artifact': 'bgg'});
+
+      await expectLater(
+        remoteWith().fetch(_sha),
+        throwsA(isA<PluginPermanentException>()),
+      );
+    });
+
+    test("a finding that doesn't say how severe it is is permanent, not "
+        'allowed', () async {
+      final json = _reviewJson();
+      final analysis = json['analysis'] as Map<String, dynamic>;
+      ((analysis['findings'] as List).first as Map<String, dynamic>).remove(
+        'severity',
+      );
+      server.json('GET', _one, json);
 
       await expectLater(
         remoteWith().fetch(_sha),

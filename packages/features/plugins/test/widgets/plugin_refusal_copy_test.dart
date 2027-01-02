@@ -35,17 +35,27 @@ void main() {
     PluginRefusalCode.reinstallConflict,
   };
 
-  test('every code has words of its own, but for those that mean the review '
-      'is out of date', () {
+  /// As [outOfDate], for what was answered after the install.
+  const answersOutOfDate = {
+    PluginRefusalCode.consentRequiredSet,
+    PluginRefusalCode.consentAnswer,
+    PluginRefusalCode.unitOff,
+  };
+
+  test('every code has words of its own, but for those that mean what was '
+      'read is out of date', () {
     final own = [
       for (final code in PluginRefusalCode.values)
-        if (!outOfDate.contains(code)) copy(code),
+        if (!outOfDate.contains(code) && !answersOutOfDate.contains(code))
+          copy(code),
     ];
 
     expect(own.where((text) => text.trim().isEmpty), isEmpty);
     expect(own.toSet(), hasLength(own.length));
     expect(outOfDate.map(copy).toSet(), hasLength(1));
     expect(own, isNot(contains(copy(PluginRefusalCode.consentStale))));
+    expect(answersOutOfDate.map(copy).toSet(), hasLength(1));
+    expect(own, isNot(contains(copy(PluginRefusalCode.unitOff))));
   });
 
   for (final (code, reasons) in [
@@ -145,6 +155,33 @@ void main() {
     ),
   ]) {
     test('words $code (#1241)', () {
+      expect(copy(code), words);
+    });
+  }
+
+  for (final (code, words) in [
+    for (final code in answersOutOfDate)
+      (
+        code,
+        'This plugin changed while you were reading. Check it and choose '
+            'again.',
+      ),
+    (
+      PluginRefusalCode.consentUngrantable,
+      "A permission can't be allowed here. A server admin or a plugin update "
+          'has to fix it.',
+    ),
+    (
+      PluginRefusalCode.consentNoUserScope,
+      "This plugin asks nothing of you, so there's nothing to switch on.",
+    ),
+    (
+      PluginRefusalCode.unitScope,
+      "This plugin works for the whole server, so a household can't decide "
+          'about it.',
+    ),
+  ]) {
+    test('words $code (#237)', () {
       expect(copy(code), words);
     });
   }

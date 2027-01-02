@@ -48,6 +48,110 @@ Map<String, dynamic> _settingsJson([
   ...overrides,
 };
 
+/// Each unit's path, which its consent routes are under.
+const _paths = <(PluginUnit, String)>[
+  (PluginServerUnit(), '/api/plugins/bgg'),
+  (
+    PluginHouseholdUnit('household-1'),
+    '/api/households/household-1/plugins/bgg',
+  ),
+  (PluginUserUnit(), '/api/users/me/plugins/bgg'),
+];
+
+Map<String, dynamic> _text(String value) => {
+  'value': value,
+  'locale': 'en',
+  'usedFallback': true,
+};
+
+/// One requested permission as the server sends it, with [overrides] on top.
+Map<String, dynamic> _checkJson([Map<String, dynamic> overrides = const {}]) =>
+    {
+      'slug': 'game:read',
+      'origin': 'core',
+      'required': true,
+      'consentScope': 'server',
+      'feature': null,
+      'decidableByUnit': true,
+      'decision': 'granted',
+      'riskLevel': 'Low',
+      'decidedRiskLevel': 'Low',
+      'staleRisk': false,
+      'grantable': true,
+      'stagedOnly': false,
+      'reason': _text('To read games'),
+      ...overrides,
+    };
+
+/// A consent read as the server sends it, with [overrides] on top.
+Map<String, dynamic> _consentJson([
+  Map<String, dynamic> overrides = const {},
+]) => {
+  'presentation': {
+    'plugin': {'id': 'p1', 'slug': 'bgg', 'enabled': true},
+    'manifestVersion': '1.2.0',
+    'source': 'active',
+    'manifestSha256': 'abc123',
+    'stagedUpdate': null,
+    'locale': 'de',
+    'unit': {'scopeType': 'Server'},
+    'displayName': _text('BoardGameGeek'),
+    'description': _text('Game data'),
+    'features': [
+      {
+        'name': 'search',
+        'displayName': _text('Search'),
+        'description': _text('Finds games'),
+      },
+    ],
+    'checks': [_checkJson()],
+    ...overrides,
+  },
+};
+
+/// A feature state read as the server sends it, with [overrides] on top.
+Map<String, dynamic> _featuresJson([
+  Map<String, dynamic> overrides = const {},
+]) => {
+  'featureState': {
+    'plugin': {'id': 'p1', 'slug': 'bgg'},
+    'unit': {'scopeType': 'Server'},
+    'served': true,
+    'serverEnabled': true,
+    'state': 'review_pending',
+    'dormancy': null,
+    'consent': {
+      'outstanding': <Object>[],
+      'optionalOff': <Object>[],
+      'lastActAt': '2026-12-01T10:00:00.000Z',
+    },
+    'features': <Object>[],
+    ...overrides,
+  },
+};
+
+/// What an answer was given on.
+const _shown = PluginConsentSurface(
+  displayName: 'BoardGameGeek',
+  description: 'Game data',
+  version: '1.2.0',
+  manifestSha256: 'abc123',
+  locale: 'de',
+  permissions: [],
+);
+
+const _allow = PluginConsentAnswer(
+  slug: 'game:read',
+  granted: true,
+  shownRisk: RiskLevel.critical,
+);
+
+const _refuse = PluginConsentAnswer(
+  slug: 'game:write',
+  granted: false,
+  shownRisk: RiskLevel.low,
+);
+
 /// Nest's rendering of a refusal, coded or not.
 Map<String, dynamic> _refusal(
   int status, {
@@ -156,7 +260,7 @@ void main() {
           const PluginHouseholdUnit('household-1'),
           'bgg',
         ),
-        throwsA(_refusedWith(PluginRefusalCode.unknown)),
+        throwsA(_refusedWith(PluginRefusalCode.unitScope)),
       );
     });
 
@@ -449,5 +553,443 @@ void main() {
         throwsA(_refusedWith(PluginRefusalCode.serverSettingsRequired)),
       );
     });
+  });
+
+  group('fetchConsent', () {
+    test('reads what each unit is asked from its own path', () async {
+      for (final (unit, path) in _paths) {
+        server.json('GET', '$path/consent', _consentJson());
+
+        final surface = await remoteWith().fetchConsent(unit, 'bgg');
+
+        final request = server.requestsTo('GET', '$path/consent').single;
+        expect(request.queryParameters, isEmpty, reason: path);
+        expect(surface.displayName, 'BoardGameGeek');
+        expect(surface.description, 'Game data');
+        expect(surface.version, '1.2.0');
+        expect(surface.manifestSha256, 'abc123');
+        expect(surface.locale, 'de');
+        expect(surface.staged, isFalse);
+        expect(surface.stagedUpdate, isNull);
+        expect(surface.features, const [
+          PluginFeature(
+            name: 'search',
+            displayName: 'Search',
+            description: 'Finds games',
+          ),
+        ]);
+        expect(surface.permissions, const [
+          PluginRequestedPermission(
+            slug: 'game:read',
+            required: true,
+            consentScope: PluginConsentScope.server,
+            decidableByUnit: true,
+            decision: PluginConsentDecision.granted,
+            riskLevel: RiskLevel.low,
+            staleRisk: false,
+            grantable: true,
+            reason: 'To read games',
+          ),
+        ]);
+      }
+    });
+
+    test('reads the rest of a permission, and the update that waits', () async {
+      server.json(
+        'GET',
+        '/api/plugins/bgg/consent',
+        _consentJson({
+          'stagedUpdate': {'manifestVersion': '1.3.0', 'manifestSha256': 'd4'},
+          'checks': [
+            _checkJson({
+              'required': false,
+              'consentScope': 'household',
+              'feature': 'search',
+              'decidableByUnit': false,
+              'decision': 'per-unit',
+              'riskLevel': 'High',
+              'staleRisk': true,
+              'grantable': false,
+              'stagedOnly': true,
+            }),
+          ],
+        }),
+      );
+
+      final surface = await remoteWith().fetchConsent(
+        const PluginServerUnit(),
+        'bgg',
+      );
+
+      expect(surface.stagedUpdate, (version: '1.3.0', sha256: 'd4'));
+      expect(
+        surface.permissions.single,
+        const PluginRequestedPermission(
+          slug: 'game:read',
+          required: false,
+          consentScope: PluginConsentScope.household,
+          feature: 'search',
+          decidableByUnit: false,
+          decision: PluginConsentDecision.perUnit,
+          riskLevel: RiskLevel.high,
+          staleRisk: true,
+          grantable: false,
+          stagedOnly: true,
+          reason: 'To read games',
+        ),
+      );
+    });
+
+    test('a permission with no risk, and names it does not know, degrade and '
+        "can't be answered", () async {
+      server.json(
+        'GET',
+        '/api/plugins/bgg/consent',
+        _consentJson({
+          'checks': [
+            _checkJson({'riskLevel': null}),
+            _checkJson({
+              'riskLevel': 'Apocalyptic',
+              'consentScope': 'galaxy',
+              'decision': 'maybe',
+            }),
+          ],
+        }),
+      );
+
+      final surface = await remoteWith().fetchConsent(
+        const PluginServerUnit(),
+        'bgg',
+      );
+
+      final [none, odd] = surface.permissions;
+      expect(none.riskLevel, RiskLevel.unknown);
+      expect(none.answerable, isFalse);
+      expect(odd.riskLevel, RiskLevel.unknown);
+      expect(odd.consentScope, PluginConsentScope.unknown);
+      expect(odd.decision, PluginConsentDecision.unknown);
+    });
+
+    test('asks a household or a user for the staged update', () async {
+      for (final (unit, path) in _paths.skip(1)) {
+        server.json(
+          'GET',
+          '$path/consent',
+          _consentJson({'source': 'staged'}),
+        );
+
+        final surface = await remoteWith().fetchConsent(
+          unit,
+          'bgg',
+          staged: true,
+        );
+
+        expect(surface.staged, isTrue, reason: path);
+        expect(
+          server.requestsTo('GET', '$path/consent').single.queryParameters,
+          {'manifest': 'staged'},
+        );
+      }
+    });
+
+    test("never asks for the server's staged update", () async {
+      await expectLater(
+        remoteWith().fetchConsent(
+          const PluginServerUnit(),
+          'bgg',
+          staged: true,
+        ),
+        throwsArgumentError,
+      );
+      expect(server.requests, isEmpty);
+    });
+
+    for (final (name, body) in [
+      ('a body that is no consent read', {'plugin': 'no'}),
+      (
+        "one that doesn't say which manifest it is of",
+        _consentJson({
+          'source': null,
+        }),
+      ),
+    ]) {
+      test('$name is permanent', () async {
+        server.json('GET', '/api/plugins/bgg/consent', body);
+
+        await expectLater(
+          remoteWith().fetchConsent(const PluginServerUnit(), 'bgg'),
+          throwsA(isA<PluginPermanentException>()),
+        );
+      });
+    }
+  });
+
+  group('fetchFeatures', () {
+    test("reads each unit's features and standing from its own path", () async {
+      for (final (unit, path) in _paths) {
+        server.json(
+          'GET',
+          '$path/features',
+          _featuresJson({
+            'dormancy': 'needs_configuration',
+            'consent': {
+              'outstanding': [
+                {
+                  'slug': 'game:read',
+                  'kind': 'risk_raised',
+                  'required': true,
+                  'feature': 'search',
+                  'riskLevel': 'Critical',
+                  'reason': 'To read games',
+                },
+              ],
+              'optionalOff': [
+                {
+                  'slug': 'mail:send',
+                  'kind': 'a_new_kind',
+                  'required': false,
+                  'feature': null,
+                  'riskLevel': null,
+                  'reason': 'To send mail',
+                },
+              ],
+              'lastActAt': null,
+            },
+            'features': [
+              {
+                'name': 'search',
+                'displayName': 'Search',
+                'description': 'Finds games',
+                'state': 'disabled',
+                'reason': 'denied',
+                'blockingSlugs': ['game:read'],
+                'perUnitSlugs': ['user:read'],
+              },
+              {
+                'name': 'mail',
+                'displayName': 'Mail',
+                'description': 'Sends mail',
+                'state': 'active',
+                'reason': null,
+                'blockingSlugs': <Object>[],
+                'perUnitSlugs': <Object>[],
+              },
+            ],
+          }),
+        );
+
+        final features = await remoteWith().fetchFeatures(unit, 'bgg');
+
+        expect(
+          features,
+          const PluginUnitFeatures(
+            standing: PluginUnitStanding(
+              state: PluginUnitState.reviewPending,
+              dormancy: PluginDormancy.needsConfiguration,
+              consent: PluginConsentStanding(
+                outstanding: [
+                  PluginConsentEntry(
+                    slug: 'game:read',
+                    kind: PluginConsentKind.riskRaised,
+                    required: true,
+                    feature: 'search',
+                    riskLevel: RiskLevel.critical,
+                    reason: 'To read games',
+                  ),
+                ],
+                optionalOff: [
+                  PluginConsentEntry(
+                    slug: 'mail:send',
+                    kind: PluginConsentKind.unknown,
+                    required: false,
+                    riskLevel: RiskLevel.unknown,
+                    reason: 'To send mail',
+                  ),
+                ],
+              ),
+            ),
+            served: true,
+            serverEnabled: true,
+            features: [
+              PluginFeatureState(
+                name: 'search',
+                displayName: 'Search',
+                description: 'Finds games',
+                active: false,
+                blockingSlugs: ['game:read'],
+                perUnitSlugs: ['user:read'],
+              ),
+              PluginFeatureState(
+                name: 'mail',
+                displayName: 'Mail',
+                description: 'Sends mail',
+                active: true,
+              ),
+            ],
+          ),
+          reason: path,
+        );
+      }
+    });
+
+    test("a feature that doesn't say where it stands is permanent, not "
+        'off', () async {
+      server.json(
+        'GET',
+        '/api/plugins/bgg/features',
+        _featuresJson({
+          'features': [
+            {
+              'name': 'search',
+              'displayName': 'Search',
+              'description': 'Finds games',
+              'blockingSlugs': <Object>[],
+              'perUnitSlugs': <Object>[],
+            },
+          ],
+        }),
+      );
+
+      await expectLater(
+        remoteWith().fetchFeatures(const PluginServerUnit(), 'bgg'),
+        throwsA(isA<PluginPermanentException>()),
+      );
+    });
+  });
+
+  group('answering', () {
+    test('a toggle sends the one answer with what was shown', () async {
+      for (final (unit, path) in _paths) {
+        server.json('POST', '$path/consent/toggle', {'changed': false});
+
+        await remoteWith().toggleConsent(unit, 'bgg', _shown, _refuse);
+
+        expect(
+          server.requestsTo('POST', '$path/consent/toggle').single.data,
+          {
+            'manifestSha256': 'abc123',
+            'locale': 'de',
+            'answer': {
+              'permissionSlug': 'game:write',
+              'status': 'Denied',
+              'riskLevel': 'Low',
+            },
+          },
+          reason: path,
+        );
+      }
+    });
+
+    test('a review sends every answer with what was shown', () async {
+      for (final (unit, path) in _paths) {
+        server.json('POST', '$path/consent/review', {'changed': true});
+
+        await remoteWith().reviewConsent(unit, 'bgg', _shown, [
+          _allow,
+          _refuse,
+        ]);
+
+        expect(
+          server.requestsTo('POST', '$path/consent/review').single.data,
+          {
+            'manifestSha256': 'abc123',
+            'locale': 'de',
+            'answers': [
+              {
+                'permissionSlug': 'game:read',
+                'status': 'Granted',
+                'riskLevel': 'Critical',
+              },
+              {
+                'permissionSlug': 'game:write',
+                'status': 'Denied',
+                'riskLevel': 'Low',
+              },
+            ],
+          },
+          reason: path,
+        );
+      }
+    });
+
+    test('an answer whose risk is unknown is not sent', () async {
+      const answer = PluginConsentAnswer(
+        slug: 'game:read',
+        granted: true,
+        shownRisk: RiskLevel.unknown,
+      );
+
+      await expectLater(
+        remoteWith().toggleConsent(
+          const PluginServerUnit(),
+          'bgg',
+          _shown,
+          answer,
+        ),
+        throwsArgumentError,
+      );
+      await expectLater(
+        remoteWith().reviewConsent(const PluginServerUnit(), 'bgg', _shown, [
+          _allow,
+          answer,
+        ]),
+        throwsArgumentError,
+      );
+      expect(server.requests, isEmpty);
+    });
+
+    for (final (wire, status, code) in [
+      ('PLUGIN_CONSENT_ACT_STALE', 409, PluginRefusalCode.consentStale),
+      (
+        'PLUGIN_CONSENT_ACT_REQUIRED_SET',
+        422,
+        PluginRefusalCode.consentRequiredSet,
+      ),
+      ('PLUGIN_CONSENT_ACT_ANSWER', 422, PluginRefusalCode.consentAnswer),
+      (
+        'PLUGIN_CONSENT_ACT_UNGRANTABLE',
+        409,
+        PluginRefusalCode.consentUngrantable,
+      ),
+      (
+        'PLUGIN_CONSENT_ACT_NO_USER_SCOPE',
+        422,
+        PluginRefusalCode.consentNoUserScope,
+      ),
+      ('PLUGIN_CONSENT_ACT_UNIT_OFF', 409, PluginRefusalCode.unitOff),
+      ('PLUGIN_UNIT_SCOPE', 422, PluginRefusalCode.unitScope),
+    ]) {
+      test('$wire is a refusal the client words', () async {
+        server
+          ..json(
+            'POST',
+            '/api/plugins/bgg/consent/toggle',
+            _refusal(status, code: wire),
+            status: status,
+          )
+          ..json(
+            'POST',
+            '/api/plugins/bgg/consent/review',
+            _refusal(status, code: wire),
+            status: status,
+          );
+
+        await expectLater(
+          remoteWith().toggleConsent(
+            const PluginServerUnit(),
+            'bgg',
+            _shown,
+            _allow,
+          ),
+          throwsA(_refusedWith(code)),
+        );
+        await expectLater(
+          remoteWith().reviewConsent(const PluginServerUnit(), 'bgg', _shown, [
+            _allow,
+          ]),
+          throwsA(_refusedWith(code)),
+        );
+      });
+    }
   });
 }

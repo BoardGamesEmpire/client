@@ -71,7 +71,10 @@ class _Plugins implements PluginRemoteDataSource {
   Future<void> setEnabled(String slug, {required bool enabled}) async =>
       plugin = plugin!.copyWith(
         enabled: enabled,
-        state: enabled ? PluginUnitState.on : PluginUnitState.off,
+        standing: PluginUnitStanding(
+          state: enabled ? PluginUnitState.on : PluginUnitState.off,
+          consent: const PluginConsentStanding(),
+        ),
       );
 
   @override
@@ -100,6 +103,50 @@ class _Units implements PluginUnitRemoteDataSource {
     String slug,
     PluginSettingsWrite write,
   ) => throw UnimplementedError('saveSettings');
+
+  @override
+  Future<PluginConsentSurface> fetchConsent(
+    PluginUnit unit,
+    String slug, {
+    bool staged = false,
+  }) async => const PluginConsentSurface(
+    displayName: 'BoardGameGeek',
+    description: 'Game data from BoardGameGeek',
+    version: '1.2.0',
+    manifestSha256: _sha,
+    locale: 'en',
+    permissions: [],
+  );
+
+  @override
+  Future<PluginUnitFeatures> fetchFeatures(
+    PluginUnit unit,
+    String slug,
+  ) async => const PluginUnitFeatures(
+    standing: PluginUnitStanding(
+      state: PluginUnitState.on,
+      consent: PluginConsentStanding(),
+    ),
+    served: true,
+    serverEnabled: true,
+    features: [],
+  );
+
+  @override
+  Future<void> toggleConsent(
+    PluginUnit unit,
+    String slug,
+    PluginConsentSurface shown,
+    PluginConsentAnswer answer,
+  ) => throw UnimplementedError('toggleConsent');
+
+  @override
+  Future<void> reviewConsent(
+    PluginUnit unit,
+    String slug,
+    PluginConsentSurface shown,
+    List<PluginConsentAnswer> answers,
+  ) => throw UnimplementedError('reviewConsent');
 }
 
 const _sha = 'a3f5c2b1d4e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e0f1a2';
@@ -147,7 +194,10 @@ class _Artifacts implements PluginArtifactRemoteDataSource {
     await holdInstall?.future;
     return _server.plugin = _bgg.copyWith(
       enabled: false,
-      state: PluginUnitState.off,
+      standing: const PluginUnitStanding(
+        state: PluginUnitState.off,
+        consent: PluginConsentStanding(),
+      ),
     );
   }
 }
@@ -197,7 +247,10 @@ final _bgg = InstalledPlugin(
   enabled: true,
   installedAt: DateTime.utc(2026, 12),
   provenance: const PluginProvenance(sha256: 'abc'),
-  state: PluginUnitState.on,
+  standing: const PluginUnitStanding(
+    state: PluginUnitState.on,
+    consent: PluginConsentStanding(),
+  ),
   effectiveMode: PluginExecutionMode.separateProcess,
 );
 

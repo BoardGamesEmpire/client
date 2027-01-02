@@ -1,5 +1,5 @@
 import 'package:freezed_annotation/freezed_annotation.dart';
-
+import 'package:models/src/domain/plugin/plugin_consent.dart';
 import 'package:models/src/domain/plugin/plugin_enums.dart';
 
 part 'installed_plugin.freezed.dart';
@@ -9,9 +9,8 @@ part 'installed_plugin.freezed.dart';
 /// Installation configuration, read from the server whenever a plugin screen
 /// opens and never stored on the device.
 ///
-/// The server also says what the permissions still outstanding are and why
-/// each was asked for. This type reads none of that: nothing shows it yet, and
-/// a field that is read is one more way for a row to fail to parse.
+/// Its [standing] says which of the server's permissions it lacks (#237). What
+/// it asks for in full, and the answers, are in a `PluginConsentSurface`.
 @freezed
 abstract class InstalledPlugin with _$InstalledPlugin {
   const factory InstalledPlugin({
@@ -32,8 +31,8 @@ abstract class InstalledPlugin with _$InstalledPlugin {
     /// Where the plugin artifact came from.
     required PluginProvenance provenance,
 
-    /// The Server unit's state.
-    required PluginUnitState state,
+    /// Where the plugin stands for the Server unit.
+    required PluginUnitStanding standing,
 
     /// The mode the server runs it in: a server admin's choice when there is
     /// one, else the server's own (#1267).
@@ -69,10 +68,6 @@ abstract class InstalledPlugin with _$InstalledPlugin {
     /// and that a restart alone won't change.
     @Default(<PluginNotRunning>[]) List<PluginNotRunning> notRunning,
 
-    /// Whether what keeps it from running is a setting or secret the server
-    /// lacks, whether or not it is switched on.
-    @Default(false) bool needsServerSettings,
-
     /// What the manifest says the plugin adds. Empty from the list, which does
     /// not send them.
     @Default(<PluginFeature>[]) List<PluginFeature> features,
@@ -82,6 +77,14 @@ abstract class InstalledPlugin with _$InstalledPlugin {
   /// What to call the plugin: its name, or its slug when the manifest can't be
   /// read.
   String get label => displayName ?? slug;
+
+  /// The Server unit's state.
+  PluginUnitState get state => standing.state;
+
+  /// Whether what keeps it from running is a setting or secret the server
+  /// lacks, whether or not it is switched on.
+  bool get needsServerSettings =>
+      standing.dormancy == PluginDormancy.needsConfiguration;
 }
 
 /// Why one of the server's processes is not running a switched-on plugin
