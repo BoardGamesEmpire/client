@@ -154,7 +154,7 @@ void main() {
     expect(eventRowDetails(l10n, row()), isEmpty);
   });
 
-  testWidgets("eventRowWhenLabel matches the row's four cases", (
+  testWidgets("eventRowWhenLabel matches the row's five cases", (
     tester,
   ) async {
     late BuildContext context;
@@ -199,6 +199,15 @@ void main() {
         now: now,
       ),
       'Date being chosen',
+    );
+    expect(
+      eventRowWhenLabel(
+        context,
+        l10n,
+        EventRow(event: event, group: EventGroup.planning, needsNewDate: true),
+        now: now,
+      ),
+      'Needs a new date',
     );
     expect(
       eventRowWhenLabel(

@@ -1,5 +1,6 @@
 import 'package:events/l10n/events_localizations.dart';
 import 'package:events/src/bloc/event_poll_state.dart';
+import 'package:events/src/detail/date_end.dart';
 import 'package:events/src/detail/event_actions.dart';
 import 'package:events/src/detail/event_date_actions.dart';
 import 'package:events/src/detail/event_poll.dart';
@@ -54,7 +55,8 @@ final class DatesPollView {
   final Map<String, AvailabilityResponse> answers;
 
   /// How many people whose answers would count haven't answered each date,
-  /// by occurrence id. A date with nobody waited on is left out.
+  /// by occurrence id. A date with nobody waited on is left out, and so is
+  /// one that has passed, which takes no more answers (#654).
   final Map<String, int> awaiting;
 
   /// Whether the viewer's answers count: false while they've answered that
@@ -90,8 +92,9 @@ final class DatesPollView {
   final VoidCallback? onWhoAnswered;
 }
 
-/// The poll on [snapshot]'s dates (#507) as [poll] stands, for the viewer
-/// on the roster row [viewer], allowed [actions] (from eventActionsFor).
+/// The poll on [snapshot]'s dates (#507) as [poll] stands at [now], for the
+/// viewer on the roster row [viewer], allowed [actions] (from
+/// eventActionsFor).
 ///
 /// For an event whose poll the server can be asked about: the screen
 /// checks that first, with the check its reads use, so an event created
@@ -101,8 +104,10 @@ final class DatesPollView {
 /// viewer may answer some date, [onRetry] after a failed read, and
 /// [onWhoAnswered] where the roster can be read. Who hasn't answered is
 /// worked out from the roster's rows too, so only where it can be read, only
-/// on a date the summary lists, and only while the event takes answers; a
-/// date nobody is waited on is left out.
+/// on a date the summary lists, and only while the event and the date take
+/// answers; a date nobody is waited on is left out.
+///
+/// A date that has passed keeps its tallies and nothing else (#654).
 ///
 /// [acting] says a date write or Delete is out, or the delete is done.
 DatesPollView datesPollView({
@@ -110,6 +115,7 @@ DatesPollView datesPollView({
   required EventAttendee? viewer,
   required Set<EventAction> actions,
   required EventPollState poll,
+  required DateTime now,
   required void Function(
     EventOccurrence occurrence,
     AvailabilityResponse response,
@@ -142,14 +148,18 @@ DatesPollView datesPollView({
   final awaiting = <String, int>{};
   if (summary != null && readable && takesDateWrites(event)) {
     final rows = pollRows(event, occurrences, roster, summary);
-    for (final id in tallies.keys) {
+    for (final occurrence in occurrences) {
+      final id = occurrence.id;
+      if (!tallies.containsKey(id) || !proposalIsOpen(occurrence, now)) {
+        continue;
+      }
       final count = awaitingAnswer(event, rows, summary, id);
       if (count > 0) awaiting[id] = count;
     }
   }
 
   bool canVoteOn(EventOccurrence occurrence) =>
-      takesVotes(event, occurrence, actions);
+      takesVotes(event, occurrence, actions, now: now);
   final votes = occurrences.any(canVoteOn);
 
   return DatesPollView(
@@ -159,7 +169,9 @@ DatesPollView datesPollView({
     answersOpen:
         !acting && (summary != null || poll.load == EventPollLoad.hidden),
     tallies: tallies,
-    leaders: summary == null ? const {} : pollLeaders(occurrences, summary),
+    leaders: summary == null
+        ? const {}
+        : pollLeaders(occurrences, summary, now: now),
     answers: answers,
     awaiting: awaiting,
     counts: viewer?.status != EventParticipationStatus.notAttending,
@@ -185,7 +197,8 @@ AvailabilityResponse? _answerOf(
 
 /// The poll under one Proposed date (#507): the viewer's answer chips, the
 /// date's tallies, its mark where it leads, how many haven't answered, and
-/// on the leader alone, *Confirm this date*.
+/// on the leader alone, *Confirm this date*. Once the date has passed, its
+/// tallies alone (#654).
 ///
 /// Each control names its date to a screen reader, which doesn't always say
 /// a group's name with each of its children. The tallies and the lines under

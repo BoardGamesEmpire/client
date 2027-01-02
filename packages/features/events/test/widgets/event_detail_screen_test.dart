@@ -73,6 +73,8 @@ const _confirmedNotAllDeclinedCopy =
     'declined. Any still proposed below can be declined from their menus.';
 const _declineOthersCopy = 'Also decline the other proposed dates';
 const _pollChangedCopy = "This date isn't open for answers any more.";
+const _pollPassedCopy =
+    'This date has already passed, so it no longer takes answers.';
 const _pollRefusedCopy = "You can't answer for this date.";
 const _pollFailedCopy =
     'An error occurred while sending your answer. You may need to try again.';
@@ -8693,6 +8695,33 @@ void main() {
       expect(pollOutcome(), findsNothing);
     });
 
+    for (final (code, said) in [
+      (EventWriteConflictException.occurrenceDatePassed, _pollPassedCopy),
+      (EventWriteConflictException.occurrenceEnded, _pollChangedCopy),
+    ]) {
+      testWidgets('a vote refused with $code says "$said", and reads the '
+          'event again (#654)', (tester) async {
+        // This device's clock is behind the server's, so the chips are up.
+        final remote = serving(
+          voted: (_) => throw EventWriteConflictException(
+            'no',
+            statusCode: 400,
+            code: code,
+          ),
+        );
+        await show(tester, poll([date('o-1')]), remote: remote, onBack: back);
+
+        await tapAnswer(tester, 'o-1', available);
+        await settle(tester);
+
+        expect(remote.voteRequests, hasLength(1));
+        expect(inPollOutcome(said), findsOneWidget);
+        expect(liveRegionSaying(said), findsOne);
+        expect(pollToneOf(tester), BgeBannerTone.warning);
+        expect(remote.detailRequests, ['e-1', 'e-1']);
+      });
+    }
+
     testWidgets('a vote that asks for a read during a read reads again once '
         'that one ends', (tester) async {
       // The running read may have been answered before the vote found the
@@ -11888,27 +11917,34 @@ void main() {
       attendance: _attending(EventRole.host),
     );
 
-    /// A server whose reads serve [detail], whose poll reads answer that
-    /// nobody has answered, and whose date writes answer with the date they
-    /// named.
-    FakeEventRemote serving(EventDetail detail) => FakeEventRemote.detail(
+    /// A server whose reads serve [detail], whose poll reads answer
+    /// [summary], by default that nobody has answered, and whose date writes
+    /// answer with the date they named.
+    FakeEventRemote serving(
+      EventDetail detail, {
+      AvailabilitySummary summary = const AvailabilitySummary(occurrences: []),
+    }) => FakeEventRemote.detail(
       (_) => detail.snapshot,
       deleted: (_) {},
-      summary: (_) => const AvailabilitySummary(occurrences: []),
-      dateWritten: (_) => detail.snapshot.occurrences.single,
+      summary: (_) => summary,
+      dateWritten: (request) => detail.snapshot.occurrences.firstWhere(
+        (each) => each.id == request.occurrenceId,
+      ),
     );
 
     /// Shows [detail] from [remote], on the test's clock.
     Future<void> showClocked(
       WidgetTester tester,
       EventDetail detail,
-      FakeEventRemote remote,
-    ) async {
+      FakeEventRemote remote, {
+      Future<bool> Function()? confirmSession,
+    }) async {
       await show(
         tester,
         detail,
         remote: remote,
         onBack: back,
+        confirmSession: confirmSession,
         clock: () => clock,
       );
       // The poll's read.
@@ -12018,8 +12054,8 @@ void main() {
       expect(offered(tester), ['Confirm', 'Edit', 'Decline', 'Remove']);
       await toggle(tester, dateMenu());
 
-      // Just past its end: a date ending at an instant hasn't passed at it.
-      await elapse(tester, const Duration(hours: 2, microseconds: 1));
+      // To its end: a date ending at an instant has passed at it.
+      await elapse(tester, const Duration(hours: 2));
 
       expect(
         inSection(EventDetailScreen.datesKey, 'Date passed'),
@@ -12033,7 +12069,7 @@ void main() {
 
     testWidgets('a confirm whose date passed while its dialog was open sends '
         'nothing, and says the date changed', (tester) async {
-      // The server still takes a confirm on a passed date (backend#1005).
+      // The server would refuse a confirm on a passed date (backend#1005).
       final detail = hosted(
         date(start: const Duration(hours: 1), end: const Duration(hours: 2)),
       );
@@ -12104,6 +12140,325 @@ void main() {
         inSection(EventDetailScreen.datesKey, 'Confirmed'),
         findsOneWidget,
       );
+    });
+
+    group('a poll date that passes while open (#654)', () {
+      const available = AvailabilityResponse.available;
+      const passes = Duration(hours: 2);
+
+      /// A poll the viewer hosts, holding [dates].
+      EventDetail polling(List<EventOccurrence> dates) => _detail(
+        event: _event(schedulingMode: EventSchedulingMode.poll),
+        occurrences: dates,
+        attendance: _attending(EventRole.host),
+      );
+
+      /// Proposed date [id], an hour long, ending [ends] after the clock as
+      /// it stands when the test begins.
+      EventOccurrence proposed(
+        String id, {
+        required Duration ends,
+        int sortOrder = 0,
+      }) => confirmed(
+        id,
+        now.add(ends - const Duration(hours: 1)),
+        end: now.add(ends),
+        sortOrder: sortOrder,
+      ).copyWith(eventId: 'e-1', status: OccurrenceStatus.proposed);
+
+      /// `o-1`, which passes in two hours, and `o-2`, in two days.
+      List<EventOccurrence> twoDates() => [
+        proposed('o-1', ends: passes),
+        proposed('o-2', ends: const Duration(days: 2), sortOrder: 1),
+      ];
+
+      OccurrenceAvailability votes(String id, int count) =>
+          OccurrenceAvailability(
+            occurrenceId: id,
+            available: count,
+            maybe: 0,
+            unavailable: 0,
+            voters: const [],
+          );
+
+      // `o-1` leads, with `o-2` behind it.
+      final summary = AvailabilitySummary(
+        occurrences: [votes('o-1', 2), votes('o-2', 1)],
+      );
+
+      Finder answer(String id) =>
+          find.byKey(EventDetailScreen.pollAnswerKey(id, available));
+
+      FocusNode answerFocus(WidgetTester tester, String id) => Focus.of(
+        tester.element(
+          find.descendant(of: answer(id), matching: find.text('Available')),
+        ),
+      );
+
+      FocusNode menuFocus(WidgetTester tester, String id) => Focus.of(
+        tester.element(
+          find.descendant(
+            of: find.byKey(EventDetailScreen.dateMenuKey(id)),
+            matching: find.byIcon(Icons.more_vert),
+          ),
+        ),
+      );
+
+      /// Opens [id]'s menu and picks Confirm, which opens its dialog.
+      Future<void> askConfirm(WidgetTester tester, String id) async {
+        final menu = find.byKey(EventDetailScreen.dateMenuKey(id));
+        await tester.ensureVisible(menu);
+        await tester.pump();
+        await toggle(tester, menu);
+        await toggle(
+          tester,
+          find.byKey(
+            EventDetailScreen.dateActionKey(id, EventAction.confirmDate),
+          ),
+        );
+        expect(find.byType(AlertDialog), findsOneWidget);
+      }
+
+      Future<void> confirmDecliningOthers(WidgetTester tester) async {
+        await tester.tap(find.byKey(EventDetailScreen.declineOthersKey));
+        await tester.pump();
+        await tester.tap(find.byKey(EventDateDialogKeys.submit));
+        await animate(tester);
+      }
+
+      testWidgets('drops its chips, leader mark and Confirm this date, and '
+          'keeps its tallies', (tester) async {
+        final detail = polling(twoDates());
+        final remote = serving(detail, summary: summary);
+        await showClocked(tester, detail, remote);
+
+        expect(answer('o-1'), findsOneWidget);
+        expect(
+          find.byKey(EventDetailScreen.pollLeaderKey('o-1')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(EventDetailScreen.confirmLeaderKey('o-1')),
+          findsOneWidget,
+        );
+        final polls = remote.summaryRequests.length;
+
+        await elapse(tester, passes);
+
+        expect(answer('o-1'), findsNothing);
+        expect(
+          find.byKey(EventDetailScreen.pollLeaderKey('o-1')),
+          findsNothing,
+        );
+        expect(
+          find.byKey(EventDetailScreen.confirmLeaderKey('o-1')),
+          findsNothing,
+        );
+        expect(
+          textOf(tester, find.byKey(EventDetailScreen.pollTalliesKey('o-1'))),
+          '2 available · 0 maybe · 0 unavailable',
+        );
+        // The next date leads, and can be confirmed.
+        expect(answer('o-2'), findsOneWidget);
+        expect(
+          find.byKey(EventDetailScreen.pollLeaderKey('o-2')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(EventDetailScreen.confirmLeaderKey('o-2')),
+          findsOneWidget,
+        );
+        // The clock moved the page on, with nothing read.
+        expect(remote.detailRequests, ['e-1']);
+        expect(remote.summaryRequests, hasLength(polls));
+      });
+
+      testWidgets('sends no answer whose session check outlasts it, and says '
+          'so', (tester) async {
+        final check = Completer<bool>();
+        var holding = false;
+        final detail = polling(twoDates());
+        final remote = serving(detail, summary: summary);
+        await showClocked(
+          tester,
+          detail,
+          remote,
+          confirmSession: () => holding ? check.future : Future.value(true),
+        );
+
+        holding = true;
+        await tester.ensureVisible(answer('o-1'));
+        await tester.pump();
+        await tester.tap(answer('o-1'));
+        await tester.pump();
+        await elapse(tester, passes);
+        holding = false;
+        check.complete(true);
+        await animate(tester);
+
+        expect(remote.voteRequests, isEmpty);
+        expect(
+          find.descendant(
+            of: find.byKey(
+              EventDetailScreen.pollOutcomeKey,
+              skipOffstage: false,
+            ),
+            matching: find.text(_pollChangedCopy, skipOffstage: false),
+            skipOffstage: false,
+          ),
+          findsOneWidget,
+        );
+      });
+
+      testWidgets('hands focus on its chip to the Dates heading, and Tab goes '
+          'on into the section', (tester) async {
+        final detail = polling([proposed('o-1', ends: passes)]);
+        await showClocked(tester, detail, serving(detail, summary: summary));
+        final chip = answerFocus(tester, 'o-1')..requestFocus();
+        await tester.pump();
+        expect(FocusManager.instance.primaryFocus, chip);
+
+        await elapse(tester, passes);
+        await tester.pump();
+
+        expect(answer('o-1'), findsNothing);
+        expect(
+          FocusManager.instance.primaryFocus,
+          Focus.of(
+            tester.element(inSection(EventDetailScreen.datesKey, 'Dates')),
+          ),
+        );
+
+        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+        await tester.pump();
+
+        expect(FocusManager.instance.primaryFocus, menuFocus(tester, 'o-1'));
+      });
+
+      testWidgets('hands focus on its chip to the Dates heading as the date '
+          'is confirmed elsewhere too', (tester) async {
+        final dates = twoDates();
+        final detail = polling(dates);
+        await showClocked(tester, detail, serving(detail, summary: summary));
+        answerFocus(tester, 'o-1').requestFocus();
+        await tester.pump();
+
+        cache.add(
+          polling([
+            dates.first.copyWith(status: OccurrenceStatus.confirmed),
+            dates.last,
+          ]),
+        );
+        await settle(tester);
+
+        expect(answer('o-1'), findsNothing);
+        expect(
+          FocusManager.instance.primaryFocus,
+          Focus.of(
+            tester.element(inSection(EventDetailScreen.datesKey, 'Dates')),
+          ),
+        );
+      });
+
+      testWidgets('leaves focus that is not on its chips where it is', (
+        tester,
+      ) async {
+        final detail = polling(twoDates());
+        await showClocked(tester, detail, serving(detail, summary: summary));
+
+        // Its own menu, which stays.
+        final menu = menuFocus(tester, 'o-1')..requestFocus();
+        await tester.pump();
+        await elapse(tester, passes);
+        await tester.pump();
+        expect(answer('o-1'), findsNothing);
+        expect(FocusManager.instance.primaryFocus, menu);
+
+        // A date edited to a later time, with focus on the other's chip.
+        cache.add(
+          polling([
+            proposed('o-1', ends: const Duration(hours: 5)),
+            twoDates().last,
+          ]),
+        );
+        await settle(tester);
+        final chip = answerFocus(tester, 'o-2')..requestFocus();
+        await tester.pump();
+        await elapse(tester, const Duration(hours: 3));
+        await tester.pump();
+        expect(answer('o-1'), findsNothing);
+        expect(FocusManager.instance.primaryFocus, chip);
+      });
+
+      testWidgets('takes answers again once it is moved later', (tester) async {
+        final detail = polling([proposed('o-1', ends: passes)]);
+        await showClocked(tester, detail, serving(detail, summary: summary));
+        await elapse(tester, passes);
+        expect(answer('o-1'), findsNothing);
+
+        cache.add(polling([proposed('o-1', ends: const Duration(days: 1))]));
+        await settle(tester);
+
+        expect(answer('o-1'), findsOneWidget);
+        expect(tester.widget<ChoiceChip>(answer('o-1')).onSelected, isNotNull);
+        expect(
+          find.byKey(EventDetailScreen.pollLeaderKey('o-1')),
+          findsOneWidget,
+        );
+      });
+
+      testWidgets('is not offered to be declined with the others', (
+        tester,
+      ) async {
+        final detail = polling([
+          proposed('o-1', ends: const Duration(days: 1)),
+          proposed('o-2', ends: const Duration(hours: -1), sortOrder: 1),
+        ]);
+        await showClocked(tester, detail, serving(detail));
+
+        await askConfirm(tester, 'o-1');
+
+        expect(find.byKey(EventDetailScreen.declineOthersKey), findsNothing);
+      });
+
+      testWidgets('is left out of the others a confirm declines', (
+        tester,
+      ) async {
+        final detail = polling([
+          proposed('o-1', ends: const Duration(days: 1)),
+          proposed('o-2', ends: const Duration(days: 2), sortOrder: 1),
+          proposed('o-3', ends: const Duration(hours: -1), sortOrder: 2),
+        ]);
+        final remote = serving(detail);
+        await showClocked(tester, detail, remote);
+
+        await askConfirm(tester, 'o-1');
+        await confirmDecliningOthers(tester);
+
+        expect(remote.dateRequests.map((r) => (r.call, r.occurrenceId)), [
+          ('confirm', 'o-1'),
+          ('decline', 'o-2'),
+        ]);
+      });
+
+      testWidgets('with the confirm dialog open is not declined with it', (
+        tester,
+      ) async {
+        final detail = polling([
+          proposed('o-1', ends: const Duration(days: 1)),
+          proposed('o-2', ends: passes, sortOrder: 1),
+        ]);
+        final remote = serving(detail);
+        await showClocked(tester, detail, remote);
+
+        await askConfirm(tester, 'o-1');
+        await elapse(tester, passes);
+        await confirmDecliningOthers(tester);
+
+        expect(remote.dateRequests.map((r) => (r.call, r.occurrenceId)), [
+          ('confirm', 'o-1'),
+        ]);
+      });
     });
 
     testWidgets('the timer stops when the screen goes', (tester) async {

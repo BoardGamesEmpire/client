@@ -45,10 +45,11 @@ void main() {
     rsvp: EventParticipationStatus.attending,
   );
 
-  EventRow bare({bool beingChosen = false}) => EventRow(
+  EventRow bare({bool beingChosen = false, bool needsNew = false}) => EventRow(
     event: item('e-1').event,
     group: EventGroup.planning,
     dateBeingChosen: beingChosen,
+    needsNewDate: needsNew,
   );
 
   final boundary = GlobalKey();
@@ -166,10 +167,14 @@ void main() {
   });
 
   testWidgets(
-    'an event with no date says the date is being chosen, or that it has none',
+    'an event with no date says the date is being chosen, that it needs a new '
+    'one, or that it has none',
     (tester) async {
       await pumpCard(tester, bare(beingChosen: true));
       expect(find.text('Date being chosen'), findsOneWidget);
+
+      await pumpCard(tester, bare(needsNew: true));
+      expect(find.text('Needs a new date'), findsOneWidget);
 
       await pumpCard(tester, bare());
       expect(find.text('No date yet'), findsOneWidget);

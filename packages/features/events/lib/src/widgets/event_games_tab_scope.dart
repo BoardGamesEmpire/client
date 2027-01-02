@@ -68,11 +68,11 @@ class EventGamesTabController extends ChangeNotifier {
   DateTime Function() _clock = DateTime.now;
 
   /// Tells its listeners each time the screen's clock passes one of the
-  /// page's time boundaries (#957): the event's start or end, a proposed
-  /// date passing, a nomination's deadline passing. The page builds itself
-  /// again then; a quick look, on the root navigator outside the page,
-  /// listens here, so it moves on at the same instants by the same clock
-  /// ([clock]) rather than a timer of its own that could disagree.
+  /// page's time boundaries (#957): a date's start or end, an edge of the
+  /// window it may be opened in, a nomination's deadline passing. The page
+  /// builds itself again then; a quick look, on the root navigator outside
+  /// the page, listens here, so it moves on at the same instants by the same
+  /// clock ([clock]) rather than a timer of its own that could disagree.
   Listenable get clockTicks => _clockTicks;
   final _ClockTicks _clockTicks = _ClockTicks();
 

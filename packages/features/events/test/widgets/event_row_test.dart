@@ -62,11 +62,13 @@ void main() {
     rsvp: rsvp,
   );
 
-  EventRow undated({required bool beingChosen}) => EventRow(
-    event: item('e-1').event,
-    group: EventGroup.planning,
-    dateBeingChosen: beingChosen,
-  );
+  EventRow undated({bool beingChosen = false, bool needsNew = false}) =>
+      EventRow(
+        event: item('e-1').event,
+        group: EventGroup.planning,
+        dateBeingChosen: beingChosen,
+        needsNewDate: needsNew,
+      );
 
   String semanticsLabel(WidgetTester tester) =>
       tester.getSemantics(find.byKey(EventOverviewScreen.rowKey('e-1'))).label;
@@ -208,14 +210,30 @@ void main() {
     });
   });
 
-  testWidgets('planning rows read date being chosen or no date yet', (
-    tester,
-  ) async {
+  testWidgets('planning rows read date being chosen, needs a new date or no '
+      'date yet', (tester) async {
     await pumpRow(tester, undated(beingChosen: true));
     expect(find.text('Date being chosen'), findsOneWidget);
 
-    await pumpRow(tester, undated(beingChosen: false));
+    await pumpRow(tester, undated(needsNew: true));
+    expect(find.text('Needs a new date'), findsOneWidget);
+
+    await pumpRow(tester, undated());
     expect(find.text('No date yet'), findsOneWidget);
+  });
+
+  testWidgets('a row that needs a new date holds at 320dp and 2.0 text', (
+    tester,
+  ) async {
+    useViewSize(tester, const Size(320, 800));
+    await pumpRow(
+      tester,
+      undated(needsNew: true),
+      textScaler: const TextScaler.linear(2),
+    );
+
+    expect(tester.takeException(), isNull);
+    expect(find.text('Needs a new date'), findsOneWidget);
   });
 
   group('the detail line', () {
@@ -250,7 +268,7 @@ void main() {
     });
 
     testWidgets('is left off when there is nothing to show', (tester) async {
-      await pumpRow(tester, undated(beingChosen: false));
+      await pumpRow(tester, undated());
 
       // The title and the date line, and nothing under them.
       expect(
@@ -371,7 +389,7 @@ void main() {
 
   testWidgets('is inert without onOpen, and opens with it', (tester) async {
     // A tap that leads nowhere is worse than no tap (#269).
-    await pumpRow(tester, undated(beingChosen: false));
+    await pumpRow(tester, undated());
     expect(
       tester.getSemantics(find.byKey(EventOverviewScreen.rowKey('e-1'))),
       isSemantics(isButton: false, hasTapAction: false, isFocusable: false),
@@ -385,7 +403,7 @@ void main() {
         home: Scaffold(
           body: EventRowTile(
             key: EventOverviewScreen.rowKey('e-1'),
-            row: undated(beingChosen: false),
+            row: undated(),
             now: () => now,
             onOpen: (_, id) => opened.add(id),
           ),
@@ -405,7 +423,7 @@ void main() {
         supportedLocales: EventsLocalizations.supportedLocales,
         home: Scaffold(
           body: EventRowTile(
-            row: undated(beingChosen: false),
+            row: undated(),
             now: () => now,
             onOpen: (_, _) {},
           ),
@@ -435,7 +453,7 @@ void main() {
         supportedLocales: EventsLocalizations.supportedLocales,
         home: Scaffold(
           body: EventRowTile(
-            row: undated(beingChosen: false),
+            row: undated(),
             now: () => now,
             onOpen: (_, _) {},
             separated: separated,

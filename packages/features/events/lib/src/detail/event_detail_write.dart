@@ -137,23 +137,35 @@ Future<bool> sendDetailWrite<T extends Object>(
 }
 
 /// The check of a vote on the poll's date [occurrenceId], against [detail] as
-/// it is once the session is confirmed (#1502). A vote has no other: its
-/// answers are offered only where [takesVotes] holds, and a press sends it at
-/// once.
+/// it is once the session is confirmed (#1502), and against the clock, as the
+/// date can have passed by then (#654). A vote has no other: its answers are
+/// offered only where [takesVotes] holds, and a press sends it at once.
 ///
 /// A date gone from the event goes on to the server, whose answer says so, as
 /// a date write does ([checkDateWrite]). Dropped, it says the viewer may not
 /// answer where only their role keeps them from it (#722).
-WriteRecheck voteRecheck(EventDetailBloc detail, String occurrenceId) => () {
+WriteRecheck voteRecheck(
+  EventDetailBloc detail,
+  String occurrenceId, {
+  required DateTime Function() now,
+}) => () {
   final state = detail.state;
   if (state is! EventDetailReady) return (send: false, dropped: null);
 
   final shown = state.detail.snapshot;
   final date = shown.occurrences.where((o) => o.id == occurrenceId).firstOrNull;
-  if (date == null || takesVotes(shown.event, date, state.actions)) {
+  // Read once for both answers: a date passing between them would be put
+  // down to the viewer's role.
+  final at = now();
+  if (date == null || takesVotes(shown.event, date, state.actions, now: at)) {
     return (send: true, dropped: null);
   }
-  final onlyRole = takesVotes(shown.event, date, EventAction.values.toSet());
+  final onlyRole = takesVotes(
+    shown.event,
+    date,
+    EventAction.values.toSet(),
+    now: at,
+  );
   return (
     send: false,
     dropped: EventWriteDropped(
@@ -195,8 +207,9 @@ DetailWriteCheck checkDateWrite(
   }
 
   // Or the date can have passed while the dialog was open, and the server
-  // still takes a confirm on a passed date (backend#1005), so the clock is
-  // read again (#655). The page moved on as it passed, without the control.
+  // would refuse to confirm it (backend#1005), so the clock is read again and
+  // no request is spent on it (#655). The page moved on as it passed, without
+  // the control.
   // A date that changed meanwhile is checked the same way, and one gone
   // meanwhile goes on to the server, whose answer says so.
   final occurrence = occurrenceId == null

@@ -258,19 +258,42 @@ void main() {
       expect(next(const [], start), isNull);
     });
 
-    test('a proposed date: just past its end', () {
+    test('a proposed date: its start, then its end', () {
       final dates = [date(start, end: end, status: OccurrenceStatus.proposed)];
-      expect(next(dates, before), end.add(const Duration(microseconds: 1)));
+      expect(next(dates, before), start);
+      expect(next(dates, start), end);
     });
 
-    test('a proposed date ending now has not passed yet', () {
-      final dates = [date(start, end: end, status: OccurrenceStatus.proposed)];
-      expect(next(dates, end), end.add(const Duration(microseconds: 1)));
+    test('a second confirmed date: its start, then its end, within the '
+        "event's own (#1069)", () {
+      const day = Duration(days: 1);
+      final dates = [
+        date(start, end: end),
+        date(start.add(day), end: end.add(day), sortOrder: 1),
+        date(start.add(day * 2), end: end.add(day * 2), sortOrder: 2),
+      ];
+      expect(next(dates, start), end);
+      expect(next(dates, end), start.add(day));
+      expect(next(dates, start.add(day)), end.add(day));
+      expect(next(dates, end.add(day)), start.add(day * 2));
     });
 
-    test('a proposed date that has passed is no boundary', () {
+    test('a declined or cancelled date: none', () {
+      for (final status in [
+        OccurrenceStatus.declined,
+        OccurrenceStatus.cancelled,
+      ]) {
+        expect(
+          next([date(start, end: end, status: status)], before),
+          isNull,
+          reason: status.name,
+        );
+      }
+    });
+
+    test('a proposed date ending now has passed, and is no boundary', () {
       final dates = [date(start, end: end, status: OccurrenceStatus.proposed)];
-      expect(next(dates, end.add(const Duration(microseconds: 1))), isNull);
+      expect(next(dates, end), isNull);
     });
 
     test('the earliest of the confirmed and proposed boundaries', () {
@@ -283,21 +306,163 @@ void main() {
           sortOrder: 1,
         ),
       ];
-      expect(
-        next(dates, start.subtract(const Duration(days: 2))),
-        start.subtract(const Duration(hours: 20, microseconds: -1)),
-      );
+      final first = start.subtract(const Duration(days: 1));
+      final passes = start.subtract(const Duration(hours: 20));
+      expect(next(dates, start.subtract(const Duration(days: 2))), first);
+      expect(next(dates, first), passes);
+      expect(next(dates, passes), start);
     });
 
-    test('a cancelled event with a pending proposed date: only that', () {
+    test('a cancelled or archived event with a pending proposed date: only '
+        "that date's end", () {
       final dates = [
         date(start, end: end),
         date(start, end: end, status: OccurrenceStatus.proposed, sortOrder: 1),
       ];
+      for (final cached in [EventStatus.cancelled, EventStatus.archived]) {
+        expect(next(dates, before, cached), end, reason: cached.name);
+      }
+    });
+  });
+
+  group('anyDateNoLongerAhead (#1069)', () {
+    const microsecond = Duration(microseconds: 1);
+    final before = start.subtract(const Duration(hours: 1));
+
+    /// Whether one of [dates] stopped being ahead from [since] to [now],
+    /// [was] being the dates as last looked at where they have changed.
+    bool passed(
+      List<EventOccurrence> dates, {
+      required DateTime since,
+      required DateTime now,
+      List<EventOccurrence>? was,
+      EventStatus cached = EventStatus.planning,
+    }) => anyDateNoLongerAhead(
+      eventWith(cached),
+      before: was ?? dates,
+      since: since,
+      after: dates,
+      now: now,
+    );
+
+    test('a start after the last look, up to and at this one', () {
+      for (final status in [
+        OccurrenceStatus.proposed,
+        OccurrenceStatus.confirmed,
+      ]) {
+        final dates = [date(start, end: end, status: status)];
+
+        expect(passed(dates, since: before, now: start), isTrue);
+        expect(passed(dates, since: before, now: end), isTrue);
+        expect(
+          passed(dates, since: start.subtract(microsecond), now: start),
+          isTrue,
+        );
+        // Ahead still, or already seen to.
+        expect(
+          passed(dates, since: before, now: start.subtract(microsecond)),
+          isFalse,
+        );
+        expect(passed(dates, since: start, now: end), isFalse);
+      }
+    });
+
+    test('any one of the dates, and not one with no start', () {
+      final undated = date(
+        start,
+        sortOrder: 1,
+      ).copyWith(id: 'undated', startDate: null);
+
+      expect(passed([undated], since: before, now: end), isFalse);
       expect(
-        next(dates, before, EventStatus.cancelled),
-        end.add(const Duration(microseconds: 1)),
+        passed([undated, date(start)], since: before, now: end),
+        isTrue,
       );
+    });
+
+    test('a change that ends its time ahead, before its start', () {
+      final was = date(start, end: end);
+      for (final (reason, after) in [
+        ('opened', was.copyWith(liveState: OccurrenceLiveState.live)),
+        ('ended', was.copyWith(liveState: OccurrenceLiveState.ended)),
+        ('declined', was.copyWith(status: OccurrenceStatus.declined)),
+        ('cancelled', was.copyWith(status: OccurrenceStatus.cancelled)),
+        ('moved back', was.copyWith(startDate: before)),
+      ]) {
+        expect(
+          passed([after], was: [was], since: before, now: before),
+          isTrue,
+          reason: reason,
+        );
+        // Seen to, its start passing says nothing new.
+        expect(
+          passed([after], since: before, now: end),
+          isFalse,
+          reason: reason,
+        );
+      }
+      expect(passed([], was: [was], since: before, now: before), isTrue);
+    });
+
+    test('not a change that leaves it ahead, or puts it ahead again', () {
+      final was = date(start, end: end);
+
+      expect(
+        passed(
+          [was.copyWith(startDate: end)],
+          was: [was],
+          since: before,
+          now: start,
+        ),
+        isFalse,
+      );
+      expect(
+        passed([was], was: [date(before)], since: before, now: before),
+        isFalse,
+      );
+    });
+
+    test('a date the last look did not have, by its own start', () {
+      expect(
+        passed([date(start)], was: [], since: before, now: start),
+        isTrue,
+      );
+      expect(
+        passed([date(before)], was: [], since: before, now: start),
+        isFalse,
+      );
+    });
+
+    test('not one declined, cancelled or of unknown status', () {
+      for (final status in [
+        OccurrenceStatus.declined,
+        OccurrenceStatus.cancelled,
+        OccurrenceStatus.unknown,
+      ]) {
+        expect(
+          passed(
+            [date(start, status: status)],
+            since: before,
+            now: end,
+          ),
+          isFalse,
+          reason: status.name,
+        );
+      }
+    });
+
+    test('none on an event that takes no writes', () {
+      for (final cached in [
+        EventStatus.cancelled,
+        EventStatus.archived,
+        EventStatus.unknown,
+      ]) {
+        expect(
+          passed([date(start)], since: before, now: end, cached: cached),
+          isFalse,
+          reason: cached.name,
+        );
+      }
     });
   });
 }

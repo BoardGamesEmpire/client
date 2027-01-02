@@ -7,6 +7,7 @@
 /// the screen shows a control only when both agree.
 library;
 
+import 'package:events/src/detail/date_end.dart';
 import 'package:events/src/detail/event_actions.dart';
 import 'package:events/src/detail/event_live_date.dart';
 import 'package:models/domain.dart';
@@ -85,26 +86,6 @@ EventAction? _liveAction(EventOccurrence occurrence, DateTime now) =>
       OccurrenceLiveState.ended => EventAction.reopenDate,
       OccurrenceLiveState.unknown => null,
     };
-
-/// Whether [occurrence] is a proposed date whose time has gone by, as of [now].
-///
-/// Worked out here because the status can't say: the server leaves a date
-/// Proposed until a host acts on it, however long ago it was. A date ends as
-/// `groupEvents` says: at its end, or its start when it has none, and a date
-/// ending at [now] has not passed. One with no start has no time to pass.
-bool proposalHasPassed(EventOccurrence occurrence, DateTime now) =>
-    occurrence.status == OccurrenceStatus.proposed &&
-    dateHasPassed(occurrence, now);
-
-/// Whether [occurrence], of any status, has passed as of [now]: its end, or
-/// its start when it has none, is before [now]. As [proposalHasPassed]
-/// judges, a date ending at [now] has not passed and one with no start has no
-/// time to pass.
-bool dateHasPassed(EventOccurrence occurrence, DateTime now) {
-  final start = occurrence.startDate;
-  if (start == null) return false;
-  return (occurrence.endDate ?? start).isBefore(now);
-}
 
 /// Whether [event], holding [occurrences], offers Add a date.
 ///

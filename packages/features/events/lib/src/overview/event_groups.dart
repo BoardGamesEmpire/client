@@ -1,4 +1,5 @@
 import 'package:equatable/equatable.dart';
+import 'package:events/src/detail/date_end.dart';
 import 'package:events/src/detail/event_live_date.dart';
 import 'package:events/src/detail/event_status_now.dart';
 import 'package:models/domain.dart';
@@ -18,6 +19,7 @@ final class EventRow extends Equatable {
     required this.group,
     this.date,
     this.dateBeingChosen = false,
+    this.needsNewDate = false,
     this.cancelled = false,
     this.venue,
     this.householdName,
@@ -38,9 +40,16 @@ final class EventRow extends Equatable {
 
   /// Whether a planning row's date is being chosen, which is true of a Poll
   /// event only, and not of a cancelled one: its cancel declined every
-  /// proposed date. Any other event with no date has no date yet: nobody is
-  /// choosing one. Always false outside planning.
+  /// proposed date. Nor of one with no date left to choose ([needsNewDate]).
+  /// Any other event with no date has no date yet: nobody is choosing one.
+  /// Always false outside planning.
   final bool dateBeingChosen;
+
+  /// Whether a planning row's poll has stalled (#656): it has dates, and every
+  /// one is declined, cancelled, or a proposed one that has passed, so nobody
+  /// can choose any until the host adds a date or moves one later. Never true
+  /// with [dateBeingChosen], and always false outside planning.
+  final bool needsNewDate;
 
   /// Whether the event is cancelled (#502), in any group, or was cancelled
   /// before it was archived, as its detail says too. A cancelled event keeps
@@ -71,6 +80,7 @@ final class EventRow extends Equatable {
     group,
     date,
     dateBeingChosen,
+    needsNewDate,
     cancelled,
     venue,
     householdName,
@@ -126,13 +136,16 @@ final class EventGroups extends Equatable {
 ///
 /// Only a date with a start counts, or one that is live. An event with one
 /// that hasn't ended is upcoming; one whose every such date has ended is
-/// past; one with none is planning. A date has ended once its end, or its
-/// start when it has no end, is before [now], so a date ending at [now] is
-/// still upcoming.
+/// past; one with none is planning. A date has ended once its end
+/// ([dateEndOf]) is at or before [now], as the server and the event's own
+/// screen have it, so a date ending at [now] is past (#654).
 ///
 /// A live date (#1302, [isLiveAt]) hasn't ended whatever its times, and one
 /// with no start counts only while it is live, as starting at [now]. A
 /// cancelled or archived event's dates are placed by their times alone.
+///
+/// A Poll event in planning says that its date is being chosen, or that it
+/// needs a new one where none of its dates can be chosen any more (#656).
 ///
 /// Status decides only for an archived event, which is in the archived group
 /// and no other (#502). Otherwise the dates decide: a Poll event is created
@@ -162,14 +175,14 @@ EventGroups groupEvents(
 
   for (final item in items) {
     final event = item.event;
+    final choosing = _choosesDate(event);
+    final stalled = choosing && _pollStalled(item, now: now);
     EventRow row(EventGroup group, {EventOccurrence? date}) => EventRow(
       event: event,
       group: group,
       date: date,
-      dateBeingChosen:
-          group == EventGroup.planning &&
-          event.schedulingMode == EventSchedulingMode.poll &&
-          event.status != EventStatus.cancelled,
+      dateBeingChosen: group == EventGroup.planning && choosing && !stalled,
+      needsNewDate: group == EventGroup.planning && stalled,
       cancelled: wasCancelled(event),
       venue: _venue(date, event),
       householdName: householdNames[event.householdId],
@@ -197,9 +210,7 @@ EventGroups groupEvents(
       continue;
     }
 
-    final notEnded = dates
-        .where((d) => d.live || !d.end.isBefore(now))
-        .toList();
+    final notEnded = dates.where((d) => d.live || d.end.isAfter(now)).toList();
     if (notEnded.isNotEmpty) {
       final soonest = notEnded.reduce(
         (a, b) => _liveFirst(a, b) <= 0 ? a : b,
@@ -245,16 +256,26 @@ EventGroups groupEvents(
 }
 
 /// The first instant after [now] at which [groupEvents] over [items] answers
-/// differently (#497): just past the earliest end among the dates that
-/// haven't ended, or a live date's `endsAt` (#1302). At that instant an event
-/// moves to past or back to planning, or shows its next date. Null when no
-/// date's end lies ahead, so nothing will move.
+/// differently (#497): the earliest end among the dates that haven't ended,
+/// or a live date's `endsAt` (#1302). At that instant an event moves to past
+/// or back to planning, or shows its next date. Or the moment the last open
+/// date of a poll in planning passes, and its row says it needs a new one
+/// (#656). Null when none of them lies ahead, so nothing will change.
 DateTime? nextRegroupAt(List<EventListItem> items, {required DateTime now}) {
   DateTime? earliest;
+  void consider(DateTime at) {
+    if (earliest == null || at.isBefore(earliest!)) earliest = at;
+  }
+
   for (final item in items) {
     // An archived event's place never moves with time.
     if (item.event.status == EventStatus.archived) continue;
-    for (final date in _datesOf(item, now: now)) {
+    final dates = _datesOf(item, now: now);
+    if (dates.isEmpty) {
+      if (_pollStallsAt(item, now: now) case final stalls?) consider(stalls);
+      continue;
+    }
+    for (final date in dates) {
       final DateTime moves;
       if (date.live) {
         // It is over at its `endsAt` itself, and nothing about it moves
@@ -263,19 +284,60 @@ DateTime? nextRegroupAt(List<EventListItem> items, {required DateTime now}) {
         if (endsAt == null) continue;
         moves = endsAt;
       } else {
-        if (date.end.isBefore(now)) continue;
-        // A date ending at an instant has not ended at it.
-        moves = date.end.add(const Duration(microseconds: 1));
+        // One ending now has ended. Answered, it would have the overview
+        // group again with no wait, over and over.
+        if (!date.end.isAfter(now)) continue;
+        moves = date.end;
       }
-      if (earliest == null || moves.isBefore(earliest)) earliest = moves;
+      consider(moves);
     }
   }
   return earliest;
 }
 
-/// A date that counts: an occurrence, its start, its end by its times (its
-/// end, or its start when it has none), and whether it is live, which keeps it
-/// from having ended whatever those times say.
+/// Whether [event]'s date is chosen by a poll that can still go on: a Poll
+/// event that is neither cancelled nor archived.
+bool _choosesDate(Event event) =>
+    event.schedulingMode == EventSchedulingMode.poll &&
+    event.status != EventStatus.cancelled &&
+    event.status != EventStatus.archived;
+
+/// Whether [item]'s poll has dates and none of them can be chosen any more
+/// as of [now] (#656).
+bool _pollStalled(EventListItem item, {required DateTime now}) =>
+    item.occurrences.isNotEmpty &&
+    item.occurrences.every((date) => _choiceClosed(date, now));
+
+/// When [item]'s poll stalls ([_pollStalled]) as time passes: when the last
+/// of its open dates passes. Null for an event with no poll going on, for
+/// one that has stalled or has no dates, and where a date keeps it from
+/// stalling: an open one with no start, which never passes, or one that
+/// passing doesn't close.
+DateTime? _pollStallsAt(EventListItem item, {required DateTime now}) {
+  if (!_choosesDate(item.event)) return null;
+
+  DateTime? last;
+  for (final date in item.occurrences) {
+    if (_choiceClosed(date, now)) continue;
+    final end = proposalIsOpen(date, now) ? dateEndOf(date) : null;
+    if (end == null) return null;
+    if (last == null || end.isAfter(last)) last = end;
+  }
+  return last;
+}
+
+/// Whether a poll can no longer choose [date] as of [now]: it was declined or
+/// cancelled, or it is a proposed one that has passed. Not a confirmed one,
+/// which was chosen, nor one whose status this client can't read.
+bool _choiceClosed(EventOccurrence date, DateTime now) => switch (date.status) {
+  OccurrenceStatus.declined || OccurrenceStatus.cancelled => true,
+  OccurrenceStatus.proposed => dateHasPassed(date, now),
+  OccurrenceStatus.confirmed || OccurrenceStatus.unknown => false,
+};
+
+/// A date that counts: an occurrence, its start, its end by its times
+/// ([dateEndOf]), and whether it is live, which keeps it from having ended
+/// whatever those times say.
 typedef _Date = ({
   EventOccurrence occurrence,
   DateTime start,
@@ -336,7 +398,8 @@ List<_Date> _datesWhere(
     final start = o.startDate ?? (live ? now : null);
     if (start == null) continue;
 
-    final end = o.endDate ?? start;
+    // A live date with no start has no end by its times either.
+    final end = dateEndOf(o) ?? start;
     dates.add((occurrence: o, start: start, end: end, live: live));
   }
   return dates;

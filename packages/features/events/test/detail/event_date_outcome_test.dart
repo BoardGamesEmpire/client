@@ -117,6 +117,30 @@ void main() {
     );
   });
 
+  testWidgets('a confirm refused because the date has passed says to move it '
+      'first (#654)', (tester) async {
+    const passed = EventWriteConflictException.occurrenceDatePassed;
+    expect(
+      await say(tester, refusal(passed, action: EventAction.confirmDate)),
+      "This date has already passed, so it can't be confirmed. Move it to a "
+      'later time first.',
+    );
+    // The server sends it for no other date write, so those words would be
+    // untrue of one.
+    for (final action in [
+      EventAction.addDate,
+      EventAction.editDate,
+      EventAction.declineDate,
+      EventAction.openDate,
+    ]) {
+      expect(
+        await say(tester, refusal(passed, action: action)),
+        changed,
+        reason: '$action',
+      );
+    }
+  });
+
   testWidgets('an unknown code, no code and a write never sent say the date '
       'changed', (tester) async {
     expect(await say(tester, refusal('SOMETHING_NEW')), changed);

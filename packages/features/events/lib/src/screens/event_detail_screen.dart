@@ -29,6 +29,7 @@ import 'package:events/src/bloc/event_received_invite_state.dart';
 import 'package:events/src/chat/chat_offer.dart';
 import 'package:events/src/date_rules/date_rules_controls.dart'
     show DateRule, ownRulesOf;
+import 'package:events/src/detail/date_end.dart';
 import 'package:events/src/detail/event_actions.dart';
 import 'package:events/src/detail/event_date_actions.dart';
 import 'package:events/src/detail/event_date_outcome.dart';
@@ -407,7 +408,7 @@ typedef OpenEventGame = void Function(BuildContext context, String gameId);
 /// viewer's role no longer allows it, which for a confirm, decline or
 /// cancel the server doesn't check (backend#979). Nor if the date no longer
 /// offers it then, as one that passed while its confirm's dialog was open,
-/// which the server would still confirm (backend#1005, #655). The banner says
+/// which the server would refuse (backend#1005, #655). The banner says
 /// that the date has ended where that is why (#1302), and that the viewer
 /// can't change it where only their role is (#722). Removing a
 /// Confirmed date asks once, and is a cancel and then a remove (#446).
@@ -437,7 +438,8 @@ typedef OpenEventGame = void Function(BuildContext context, String gameId);
 ///
 /// On a poll, Confirm offers to decline the other proposed dates in the
 /// same step (#507). The dates declined are the others proposed as the
-/// event stands once the confirm is sent.
+/// event stands once the confirm is sent. One that has passed is left out, as
+/// its menu offers no Decline either (#654).
 ///
 /// ## The poll
 ///
@@ -447,7 +449,9 @@ typedef OpenEventGame = void Function(BuildContext context, String gameId);
 /// cached, so it is read when the poll first shows and again each time a
 /// detail read ends, for the event the detail shows then and only while
 /// it still shows a poll the server knows. Offline, the dates show from
-/// the cache and the poll says it couldn't load, with a retry.
+/// the cache and the poll says it couldn't load, with a retry. A date that
+/// has passed keeps its tallies and nothing else, from the moment it passes
+/// (#654).
 ///
 /// A vote goes out at once, and waits for no read: no read can overwrite it,
 /// so the chips stay enabled while one runs, and a keyboard user on one keeps
@@ -457,12 +461,12 @@ typedef OpenEventGame = void Function(BuildContext context, String gameId);
 /// then drops it, reading nothing. A vote's end other than done shows a banner
 /// of its own, and reads the event again where [EventActionOutcome.rereads]
 /// says to: a date no longer open for answers has been confirmed, declined or
-/// cancelled meanwhile. A poll read that finds the event gone reads it again
-/// too, since nothing else would tell the screen. Either read waits for a
-/// running read to end, whose answer may predate what the vote or the poll
-/// found, and for a date write or Delete (#589), and isn't made once the event
-/// is deleted (#501). *Who answered* opens a page of everyone's answers,
-/// through [onWhoAnswered], where the roster can be read.
+/// cancelled meanwhile, or has passed. A poll read that finds the event gone
+/// reads it again too, since nothing else would tell the screen. Either read
+/// waits for a running read to end, whose answer may predate what the vote or
+/// the poll found, and for a date write or Delete (#589), and isn't made once
+/// the event is deleted (#501). *Who answered* opens a page of everyone's
+/// answers, through [onWhoAnswered], where the roster can be read.
 ///
 /// ## Your answer
 ///
@@ -590,11 +594,16 @@ typedef OpenEventGame = void Function(BuildContext context, String gameId);
 /// ## The clock
 ///
 /// Nothing writes to the cache as time passes, so the page is built again at
-/// its next time boundary: the event's start or end, or a proposed date
-/// passing (#502, #655), or an open nomination's deadline passing (#517).
-/// The status line, the menu, the dates' controls and a nomination's
-/// deadline line move on with the clock while the screen is open, with no
-/// read.
+/// its next time boundary: a date's start or end (#502, #655, #1069), or an
+/// open nomination's deadline passing (#517). The status line, the menu, the
+/// dates' controls and a nomination's deadline line move on with the clock
+/// while the screen is open, with no read.
+///
+/// One boundary does read. Once a date starts, a game in its lineup can be
+/// taken back, but the pool's count of what each game supplies was worked out
+/// before that and would go on saying it can't. So the games pool is read
+/// once as a proposed or confirmed date starts, where the Games tab has shown
+/// (#1069).
 ///
 /// ## Not found is an answer
 ///
@@ -3480,7 +3489,23 @@ bool _staleDetail(Object? outcome) => switch (outcome) {
 
 /// Reads the games pool again after a write ([_changesPoolRow], #905), as
 /// the Games tab asked for it, where it has shown.
-void _readPoolAfterWrite(BuildContext context, Object _) {
+void _readPoolAfterWrite(BuildContext context, Object _) =>
+    _readPoolWhereShown(context);
+
+/// Reads the games pool again as a date stops being ahead
+/// ([anyDateNoLongerAhead]), when the games in its lineup can be taken back
+/// (#1069). Not while a read of the event runs, which can be what brought the
+/// change: its end reads the pool ([_readPoolAgain]).
+void _readPoolAsDatePasses(BuildContext context) {
+  final state = context.read<EventDetailBloc>().state;
+  if (state is EventDetailReady && state.reading) return;
+  _readPoolWhereShown(context);
+}
+
+/// Reads the games pool again where the Games tab has shown: after a write
+/// ([_readPoolAfterWrite]), and as a date stops being ahead
+/// ([_readPoolAsDatePasses]).
+void _readPoolWhereShown(BuildContext context) {
   final state = context.read<EventDetailBloc>().state;
   final scope = EventGamesTabScope.of(context);
   if (state is! EventDetailReady || !scope.shown) return;
@@ -3581,6 +3606,7 @@ class _ReadyPage extends StatelessWidget {
       nominations: nominations,
       now: now,
       onTick: onTick,
+      onDatePassed: hasActions ? () => _readPoolAsDatePasses(context) : null,
       builder: _page,
     );
 
@@ -4247,10 +4273,10 @@ typedef _OpenInvite = Future<EventInviteRequest?> Function(
   InviteToEventArgs args,
 );
 
-/// Builds the page again at its next time boundary (#502, #655): the
-/// event's start or end, or a proposed date passing ([nextDetailBoundary]),
-/// or an open nomination's deadline passing, which turns its line
-/// ([nextDeadlinePassing], #517).
+/// Builds the page again at its next time boundary (#502, #655): a date's
+/// start or end, or an edge of the window it may be opened in
+/// ([nextDetailBoundary]), or an open nomination's deadline passing, which
+/// turns its line ([nextDeadlinePassing], #517).
 ///
 /// Nothing writes to the cache as time passes, and the page reads the clock
 /// only as it builds, so without this its status line, its menu and the
@@ -4262,7 +4288,10 @@ typedef _OpenInvite = Future<EventInviteRequest?> Function(
 ///
 /// Each time it fires it tells [onTick] too, for what reads the clock
 /// outside the page: a Games tab quick look, on the root navigator, moves
-/// on at the page's boundaries, by the page's clock (#957).
+/// on at the page's boundaries, by the page's clock (#957). Where a date has
+/// stopped being ahead since, it tells [onDatePassed] as well (#1069), once
+/// however many have. A change to the dates that does that, as when a host
+/// opens one early, sets the timer to fire at once.
 class _ClockedPage extends StatefulWidget {
   const _ClockedPage({
     required this.event,
@@ -4271,6 +4300,7 @@ class _ClockedPage extends StatefulWidget {
     required this.now,
     required this.builder,
     this.onTick,
+    this.onDatePassed,
   });
 
   final Event event;
@@ -4287,6 +4317,11 @@ class _ClockedPage extends StatefulWidget {
   /// [EventGamesTabController.clockTicked]. Null tells nobody.
   final VoidCallback? onTick;
 
+  /// Told after [onTick] when a date has stopped being ahead
+  /// ([anyDateNoLongerAhead]): by the clock, or by a change to the dates.
+  /// Null tells nobody.
+  final VoidCallback? onDatePassed;
+
   @override
   State<_ClockedPage> createState() => _ClockedPageState();
 }
@@ -4298,10 +4333,17 @@ class _ClockedPageState extends State<_ClockedPage> {
   /// Fires when the page next moves on with the clock, if it will.
   Timer? _timer;
 
+  /// The dates, and what the clock read, as last looked at with nothing left
+  /// to tell [_ClockedPage.onDatePassed]: a date ahead then and not now
+  /// hasn't been told of.
+  late ({List<EventOccurrence> dates, DateTime at}) _handled;
+
   @override
   void initState() {
     super.initState();
-    _arm();
+    final now = widget.now();
+    _handled = (dates: widget.occurrences, at: now);
+    _arm(now);
   }
 
   @override
@@ -4309,7 +4351,10 @@ class _ClockedPageState extends State<_ClockedPage> {
     super.didUpdateWidget(oldWidget);
     // A read or a sync can have moved the dates, and a nominations read the
     // deadlines, and the boundary with them.
-    _arm();
+    final now = widget.now();
+    // Kept where a date is still to be told of, which the timer does.
+    if (!_passedBy(now)) _handled = (dates: widget.occurrences, at: now);
+    _arm(now);
   }
 
   @override
@@ -4318,10 +4363,28 @@ class _ClockedPageState extends State<_ClockedPage> {
     super.dispose();
   }
 
-  void _arm() {
+  /// Whether a date has stopped being ahead by [now] that nobody has been
+  /// told of.
+  bool _passedBy(DateTime now) => anyDateNoLongerAhead(
+    widget.event,
+    before: _handled.dates,
+    since: _handled.at,
+    after: widget.occurrences,
+    now: now,
+  );
+
+  /// Sets [_timer] for the next boundary after [now].
+  void _arm(DateTime now) {
     _timer?.cancel();
     _timer = null;
-    final now = widget.now();
+    // A rebuild can land after a start and before the timer that was due at
+    // it, which the cancel above has just dropped. Nothing later need bring
+    // it back: a date with no end has no other boundary. Or the rebuild
+    // brought the change itself, which no boundary marks.
+    if (_passedBy(now)) {
+      _timer = Timer(Duration.zero, _tick);
+      return;
+    }
     final boundaries = [
       ?nextDetailBoundary(widget.event, widget.occurrences, now: now),
       ?nextDeadlinePassing(widget.nominations, now: now),
@@ -4335,10 +4398,16 @@ class _ClockedPageState extends State<_ClockedPage> {
   }
 
   void _tick() {
-    _arm();
+    final now = widget.now();
+    final passed = _passedBy(now);
+    // Moved on before the timer is set, which fires at once for a date not
+    // yet told of.
+    _handled = (dates: widget.occurrences, at: now);
+    _arm(now);
     // The page reads the clock again as it builds.
     setState(() {});
     widget.onTick?.call();
+    if (passed) widget.onDatePassed?.call();
   }
 
   @override
@@ -4905,6 +4974,7 @@ class _Dates extends StatelessWidget {
       viewer: state.detail.attendance,
       actions: state.actions,
       poll: poll,
+      now: now(),
       acting: acting,
       // Sent at once: no read can overwrite a vote, since the summary
       // isn't cached. Its one check comes once the session is confirmed
@@ -4914,7 +4984,11 @@ class _Dates extends StatelessWidget {
           event.id,
           occurrence.id,
           response,
-          recheck: voteRecheck(context.read<EventDetailBloc>(), occurrence.id),
+          recheck: voteRecheck(
+            context.read<EventDetailBloc>(),
+            occurrence.id,
+            now: now,
+          ),
         ),
       ),
       onRetry: () =>
@@ -4983,13 +5057,14 @@ class _Dates extends StatelessWidget {
           offerDeclineOthers: _offersDeclineOthers(occurrence),
         );
         if (confirm == null) return null;
-        // The others as the event stands once it is sent (#507).
+        // The others as the event stands once it is sent (#507), by the clock
+        // then too: one can have passed while the dialog was open (#654).
         EventActionsEvent confirmRequest(EventSnapshot shown) =>
             EventDateConfirmRequested(
               shown.event.id,
               id,
               decline: confirm.declineOthers
-                  ? _otherProposed(shown.occurrences, id)
+                  ? _otherProposed(shown.occurrences, id, now: now())
                   : const [],
             );
         return confirmRequest;
@@ -5073,21 +5148,29 @@ class _Dates extends StatelessWidget {
   }
 
   /// Whether confirming [occurrence] offers to decline the event's other
-  /// proposed dates in the same step (#507): on a poll that has another, to
-  /// a viewer who may decline them.
+  /// proposed dates in the same step (#507): on a poll that has another not
+  /// passed, to a viewer who may decline them.
   bool _offersDeclineOthers(EventOccurrence occurrence) {
     final snapshot = state.detail.snapshot;
     return snapshot.event.schedulingMode == EventSchedulingMode.poll &&
         state.actions.contains(EventAction.declineDate) &&
-        _otherProposed(snapshot.occurrences, occurrence.id).isNotEmpty;
+        _otherProposed(
+          snapshot.occurrences,
+          occurrence.id,
+          now: now(),
+        ).isNotEmpty;
   }
 }
 
-/// The ids of [occurrences]' proposed dates other than [id], in order.
-List<String> _otherProposed(List<EventOccurrence> occurrences, String id) => [
+/// The ids of [occurrences]' proposed dates other than [id] that haven't
+/// passed as of [now] ([proposalIsOpen]), in order.
+List<String> _otherProposed(
+  List<EventOccurrence> occurrences,
+  String id, {
+  required DateTime now,
+}) => [
   for (final occurrence in occurrences)
-    if (occurrence.id != id && occurrence.status == OccurrenceStatus.proposed)
-      occurrence.id,
+    if (occurrence.id != id && proposalIsOpen(occurrence, now)) occurrence.id,
 ];
 
 /// A date's request, built from the event as the detail shows it once the
@@ -5732,10 +5815,20 @@ class _ActionOutcomeBannerState extends State<_ActionOutcomeBanner> {
 
   /// A vote's copy (#507). A failure never says the answer wasn't saved:
   /// one whose answer was lost may have landed. One dropped for a role the
-  /// viewer lost says what a refusal does (#1502).
+  /// viewer lost says what a refusal does (#1502). One the server turned down
+  /// because the date has passed says so (#654); one this client dropped for
+  /// the same says only that the date isn't open.
   String _voteMessage(EventsLocalizations l10n) => switch (outcome.result) {
     EventActionResult.changed =>
-      _droppedForRole ? l10n.eventsPollVoteRefused : l10n.eventsPollVoteChanged,
+      _droppedForRole
+          ? l10n.eventsPollVoteRefused
+          : switch (outcome.error) {
+              EventWriteConflictException(
+                code: EventWriteConflictException.occurrenceDatePassed,
+              ) =>
+                l10n.eventsPollVotePassed,
+              _ => l10n.eventsPollVoteChanged,
+            },
     EventActionResult.gone => l10n.eventsDateGone,
     EventActionResult.refused => l10n.eventsPollVoteRefused,
     // Done and partly done never come here: done shows on the chip, and a

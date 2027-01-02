@@ -5,6 +5,7 @@
 /// read against the clock here.
 library;
 
+import 'package:events/src/detail/date_end.dart';
 import 'package:models/domain.dart';
 
 /// [date]'s live state as of [now]: a date that was live is ended from its
@@ -26,6 +27,17 @@ bool isLiveAt(EventOccurrence date, DateTime now) =>
     date.status == OccurrenceStatus.confirmed &&
     liveStateAt(date, now) == OccurrenceLiveState.live;
 
+/// Whether [date] has started as of [now] (#1069): a host has opened it, which
+/// can be up to [openWindow] before its start, or its start is at or before
+/// [now]. One ended early has started too. A date with no start that nobody
+/// has opened hasn't.
+bool dateHasStarted(EventOccurrence date, DateTime now) =>
+    switch (date.liveState) {
+      OccurrenceLiveState.live || OccurrenceLiveState.ended => true,
+      OccurrenceLiveState.notOpen || OccurrenceLiveState.unknown =>
+        date.startDate != null && !date.startDate!.isAfter(now),
+    };
+
 /// How long before its start, and after its end, a host may open a date: the
 /// server's fixed window, not a setting of it.
 const Duration openWindow = Duration(hours: 12);
@@ -34,8 +46,8 @@ const Duration openWindow = Duration(hours: 12);
 /// opened it, and [now] is in `[start - openWindow, end + openWindow)`. A
 /// date with no start may be opened at any time.
 ///
-/// The end is the date's end, or its start when it has none or one before
-/// it. A date whose live state isn't known is not offered.
+/// The end is where [dateEndOf] has it. A date whose live state isn't known
+/// is not offered.
 bool mayOpenAt(EventOccurrence date, DateTime now) {
   if (date.status != OccurrenceStatus.confirmed) return false;
   if (liveStateAt(date, now) != OccurrenceLiveState.notOpen) return false;
@@ -49,10 +61,9 @@ bool mayOpenAt(EventOccurrence date, DateTime now) {
 /// null for a date with no start, which has none.
 ({DateTime opensAt, DateTime closesAt})? openWindowOf(EventOccurrence date) {
   final start = date.startDate;
-  if (start == null) return null;
+  final end = dateEndOf(date);
+  if (start == null || end == null) return null;
 
-  final rawEnd = date.endDate;
-  final end = rawEnd == null || rawEnd.isBefore(start) ? start : rawEnd;
   return (
     opensAt: start.subtract(openWindow),
     closesAt: end.add(openWindow),
