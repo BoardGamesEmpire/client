@@ -1236,5 +1236,115 @@
   "pluginRefusedNeverSwitchedOn": "Switch this plugin on first. Its settings are saved with that.",
   "@pluginRefusedNeverSwitchedOn": {
     "description": "Said when settings were saved for a household or user that never switched the plugin on."
+  },
+  "pluginSettingsRequired": "Enter a value.",
+  "@pluginSettingsRequired": {
+    "description": "Under a plugin setting or secret that is required and empty."
+  },
+  "pluginSettingsChooseRequired": "Choose a value.",
+  "@pluginSettingsChooseRequired": {
+    "description": "Under a plugin setting chosen from a list that is required and not chosen."
+  },
+  "pluginSettingsNumberInvalid": "Enter a number, with “{mark}” for decimals and no other separators.",
+  "@pluginSettingsNumberInvalid": {
+    "description": "Under a plugin setting that takes a number, when what was typed is none.",
+    "placeholders": {
+      "mark": {
+        "type": "String",
+        "example": "."
+      }
+    }
+  },
+  "pluginSettingsIntegerInvalid": "Enter a whole number, with no separators.",
+  "@pluginSettingsIntegerInvalid": {
+    "description": "Under a plugin setting that takes a whole number, when what was typed is none."
+  },
+  "pluginSettingsMinimum": "Enter {limit} or more.",
+  "@pluginSettingsMinimum": {
+    "description": "Under a number setting that is below its smallest value.",
+    "placeholders": {
+      "limit": {
+        "type": "String",
+        "example": "1"
+      }
+    }
+  },
+  "pluginSettingsMaximum": "Enter {limit} or less.",
+  "@pluginSettingsMaximum": {
+    "description": "Under a number setting that is above its largest value.",
+    "placeholders": {
+      "limit": {
+        "type": "String",
+        "example": "100"
+      }
+    }
+  },
+  "pluginSettingsExclusiveMinimum": "Enter more than {limit}.",
+  "@pluginSettingsExclusiveMinimum": {
+    "description": "Under a number setting that must be above a value.",
+    "placeholders": {
+      "limit": {
+        "type": "String",
+        "example": "0"
+      }
+    }
+  },
+  "pluginSettingsExclusiveMaximum": "Enter less than {limit}.",
+  "@pluginSettingsExclusiveMaximum": {
+    "description": "Under a number setting that must be below a value.",
+    "placeholders": {
+      "limit": {
+        "type": "String",
+        "example": "100"
+      }
+    }
+  },
+  "pluginSettingsJsonInvalid": "This isn't valid JSON.",
+  "@pluginSettingsJsonInvalid": {
+    "description": "Under a setting typed as JSON that does not parse."
+  },
+  "pluginSettingsJsonNotObject": "Enter a JSON object, written in curly brackets.",
+  "@pluginSettingsJsonNotObject": {
+    "description": "Under the box for all of a plugin's settings, when the JSON in it is not an object."
+  },
+  "pluginSettingsDocumentLabel": "Settings, as JSON",
+  "@pluginSettingsDocumentLabel": {
+    "description": "Label of the one box for all of a plugin's settings, used when the app cannot draw a field for each."
+  },
+  "pluginSettingsOnePerLine": "One item on each line.",
+  "@pluginSettingsOnePerLine": {
+    "description": "Under a plugin setting that is a list of text."
+  },
+  "pluginSettingsNotSet": "Not set",
+  "@pluginSettingsNotSet": {
+    "description": "The choice of no value in a plugin setting chosen from a list."
+  },
+  "pluginSecretSaved": "Saved",
+  "@pluginSecretSaved": {
+    "description": "Says that a plugin secret, such as an API key, has a value on the server. The value is never shown."
+  },
+  "pluginSecretRemoving": "Will be removed when you save",
+  "@pluginSecretRemoving": {
+    "description": "Says that a saved plugin secret will be cleared by the next save."
+  },
+  "pluginSecretChange": "Change",
+  "@pluginSecretChange": {
+    "description": "Button that opens a field to type a new value for a saved plugin secret."
+  },
+  "pluginSecretRemove": "Remove",
+  "@pluginSecretRemove": {
+    "description": "Button that clears a saved plugin secret at the next save."
+  },
+  "pluginSecretKeep": "Keep saved value",
+  "@pluginSecretKeep": {
+    "description": "Button that leaves a saved plugin secret as it is, after Change or Remove."
+  },
+  "pluginSecretShow": "Show value",
+  "@pluginSecretShow": {
+    "description": "Button that shows what is typed in a plugin secret field."
+  },
+  "pluginSecretHide": "Hide value",
+  "@pluginSecretHide": {
+    "description": "Button that hides what is typed in a plugin secret field."
   }
 }
