@@ -120,6 +120,22 @@ String pluginProvenanceLine(
   return l10n.pluginProvenanceUrl(host.isEmpty ? url : host);
 }
 
+/// [permissions] with the riskiest first, and in the plugin's own order within
+/// one risk.
+List<PluginRequestedPermission> riskiestFirst(
+  Iterable<PluginRequestedPermission> permissions,
+) => [
+  for (final risk in const [
+    RiskLevel.critical,
+    RiskLevel.high,
+    RiskLevel.medium,
+    RiskLevel.low,
+    RiskLevel.unknown,
+  ])
+    for (final permission in permissions)
+      if (permission.riskLevel == risk) permission,
+];
+
 /// How risky a permission is, in words.
 String pluginRiskLabel(PluginsLocalizations l10n, RiskLevel risk) =>
     switch (risk) {
@@ -165,7 +181,11 @@ List<String> pluginEntryStanding(
     PluginConsentKind.refused => l10n.pluginConsentRefused,
     PluginConsentKind.riskRaised => l10n.pluginConsentRiskRaised,
     PluginConsentKind.ungrantable => l10n.pluginConsentUngrantable,
-    PluginConsentKind.outstandingElsewhere => l10n.pluginConsentElsewhere,
+    // The plugin does without an optional one, so nothing waits for it.
+    PluginConsentKind.outstandingElsewhere =>
+      entry.required
+          ? l10n.pluginConsentElsewhere
+          : l10n.pluginConsentServerDecides,
   },
   // A refusal stands when the server can no longer give the permission, and
   // says nothing of that.
@@ -180,6 +200,11 @@ List<String> pluginPermissionStanding(
   PluginRequestedPermission? permission,
 ) => [
   switch (permission?.decision) {
+    // For a server admin to decide, and seen from a household or a user.
+    PluginConsentDecision.granted
+        when permission?.decidableByUnit == false &&
+            permission?.consentScope == PluginConsentScope.server =>
+      l10n.pluginConsentServerAllowed,
     PluginConsentDecision.granted => l10n.pluginConsentAllowed,
     PluginConsentDecision.denied => l10n.pluginConsentRefused,
     PluginConsentDecision.perUnit => switch (permission?.consentScope) {

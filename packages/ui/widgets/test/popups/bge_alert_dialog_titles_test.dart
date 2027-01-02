@@ -99,6 +99,7 @@ const Map<String, List<String>> _titles = {
     'pluginModeInServerConfirmTitle',
     'pluginSwitchOffConfirmTitle',
     'pluginCriticalConfirmTitle',
+    'pluginDeclineConfirmTitle',
   ],
   'packages/features/sync/lib/l10n/intl_en.arb': [
     'signOutUnsentTitle',

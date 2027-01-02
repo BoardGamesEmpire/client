@@ -108,6 +108,16 @@ void main() {
       _refused(PluginRefusalCode.settingsUnusable),
       const PluginSettingsUnusable(),
     ),
+    (
+      "the server's alone",
+      _refused(PluginRefusalCode.unitScope),
+      const PluginSettingsUnusable(PluginRefusalCode.unitScope),
+    ),
+    (
+      'unreadable',
+      _refused(PluginRefusalCode.manifestUnreadable),
+      const PluginSettingsUnusable(PluginRefusalCode.manifestUnreadable),
+    ),
     ('failed', _lost, const PluginSettingsFailed()),
   ]) {
     test('a first read answered $name shows that', () async {

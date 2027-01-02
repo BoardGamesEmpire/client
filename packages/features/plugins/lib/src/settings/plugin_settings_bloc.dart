@@ -84,10 +84,16 @@ class PluginSettingsBloc
         return const PluginSettingsDenied();
       case PluginNotFoundException() || PluginUninstalledException():
         return const PluginSettingsGone();
+      // Reading again changes none of these.
       case PluginRefusedException(
-        refusal: PluginRefusal(code: PluginRefusalCode.settingsUnusable),
+        refusal: PluginRefusal(
+          code: final code &&
+              (PluginRefusalCode.settingsUnusable ||
+                  PluginRefusalCode.manifestUnreadable ||
+                  PluginRefusalCode.unitScope),
+        ),
       ):
-        return const PluginSettingsUnusable();
+        return PluginSettingsUnusable(code);
       default:
         _logger.warn(
           'Plugin settings read failed',

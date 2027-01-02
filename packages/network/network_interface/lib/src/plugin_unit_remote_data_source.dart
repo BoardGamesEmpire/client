@@ -36,6 +36,8 @@ import 'package:network_interface/src/plugin_remote_exception.dart';
 /// | [fetchFeatures] | `GET features` | `{ featureState }` |
 /// | [toggleConsent] | `POST consent/toggle` | `{ manifestSha256, locale, answer }` |
 /// | [reviewConsent] | `POST consent/review` | `{ manifestSha256, locale, answers }` |
+/// | [switchOn] | `POST enable` | the review's, and `{ config?, secrets? }` |
+/// | [switchOff] | `POST disable` | nothing |
 ///
 /// The settings are `{ schema, required?, config, outboundHosts?, secrets }`.
 /// An answer is `{ permissionSlug, status: 'Granted' | 'Denied', riskLevel }`.
@@ -112,4 +114,36 @@ abstract class PluginUnitRemoteDataSource {
     PluginConsentSurface shown,
     List<PluginConsentAnswer> answers,
   );
+
+  /// Switches the plugin on for a household or the user, with [answers] to
+  /// what it asks as [shown] had it, and [settings] where they have any to
+  /// save with it (#801).
+  ///
+  /// [answers] must allow every required permission that [unit] decides. An
+  /// optional one left out stays as it is. All of it applies, or nothing.
+  ///
+  /// Throws as [toggleConsent] does, and [PluginRefusedException] with
+  /// [PluginRefusalCode.serverSettingsRequired], or with
+  /// [PluginRefusalCode.unitSettingsRequired] or
+  /// [PluginRefusalCode.settingsInvalid] and its settings issues. With none,
+  /// [PluginRefusalCode.unitSettingsRequired] asks for settings that weren't
+  /// sent.
+  ///
+  /// The server's switch is [PluginRemoteDataSource.setEnabled], so
+  /// [PluginServerUnit] throws [ArgumentError].
+  Future<void> switchOn(
+    PluginUnit unit,
+    String slug,
+    PluginConsentSurface shown,
+    List<PluginConsentAnswer> answers, {
+    PluginSettingsWrite? settings,
+  });
+
+  /// Switches the plugin off for a household or the user. Their answers and
+  /// settings are kept.
+  ///
+  /// It works for a plugin that no longer serves that kind of unit too. Throws
+  /// [PluginRefusedException] with [PluginRefusalCode.neverSwitchedOn] when it
+  /// was never on there, and [ArgumentError] for [PluginServerUnit].
+  Future<void> switchOff(PluginUnit unit, String slug);
 }

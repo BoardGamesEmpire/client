@@ -24,6 +24,13 @@ class FakePluginUnitRemote implements PluginUnitRemoteDataSource {
 
   Future<PaginatedResult<PluginUnitRow>> Function(int page)? onFetchPage;
 
+  /// A switch-on's answers are in [answered], and its settings in [switchedOn].
+  Future<void> Function(List<PluginConsentAnswer> answers)? onSwitchOn;
+  Future<void> Function()? onSwitchOff;
+
+  /// The settings each switch-on sent, null for none.
+  final List<PluginSettingsWrite?> switchedOn = [];
+
   @override
   Future<PaginatedResult<PluginUnitRow>> fetchPage(
     PluginUnit unit, {
@@ -105,5 +112,29 @@ class FakePluginUnitRemote implements PluginUnitRemoteDataSource {
     final handler =
         onReview ?? (throw StateError('unscripted call: reviewConsent'));
     return handler(answers);
+  }
+
+  @override
+  Future<void> switchOn(
+    PluginUnit unit,
+    String slug,
+    PluginConsentSurface shown,
+    List<PluginConsentAnswer> answers, {
+    PluginSettingsWrite? settings,
+  }) {
+    calls.add('switchOn($slug)');
+    answered.add((shown, answers));
+    switchedOn.add(settings);
+    final handler =
+        onSwitchOn ?? (throw StateError('unscripted call: switchOn'));
+    return handler(answers);
+  }
+
+  @override
+  Future<void> switchOff(PluginUnit unit, String slug) {
+    calls.add('switchOff($slug)');
+    final handler =
+        onSwitchOff ?? (throw StateError('unscripted call: switchOff'));
+    return handler();
   }
 }

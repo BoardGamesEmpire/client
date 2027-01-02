@@ -27,6 +27,10 @@ const Map<String, Object?> _schema = {
   'required': ['url'],
 };
 
+/// The server admin's words for a manifest the server can't read.
+const String _unreadable =
+    "The server can't read this plugin. A server admin has to fix that.";
+
 void main() {
   late FakePluginUnitRemote remote;
   late FakePluginRemote plugins;
@@ -387,6 +391,39 @@ void main() {
     expect(saveButton, findsNothing);
   });
 
+  for (final (code, unit, words) in [
+    (
+      PluginRefusalCode.unitScope,
+      const PluginHouseholdUnit('hh'),
+      'it works for the whole server only now',
+    ),
+    (
+      PluginRefusalCode.manifestUnreadable,
+      const PluginUserUnit(),
+      "It can't run here until a server admin fixes that.",
+    ),
+    (
+      PluginRefusalCode.manifestUnreadable,
+      const PluginServerUnit(),
+      _unreadable,
+    ),
+  ]) {
+    testWidgets('a ${unit.runtimeType} refused for good with ${code.name} is '
+        'told why, and not to try again', (tester) async {
+      remote.onFetch = () async =>
+          throw PluginRefusedException(PluginRefusal(code: code));
+
+      await pumpScreen(tester, unit: unit);
+
+      expect(
+        within(find.byKey(PluginSettingsScreen.unusableKey), words),
+        findsOneWidget,
+      );
+      expect(find.byKey(PluginSettingsScreen.errorKey), findsNothing);
+      expect(saveButton, findsNothing);
+    });
+  }
+
   testWidgets('a version with no settings says so', (tester) async {
     remote.onFetch = () async => null;
 
@@ -528,6 +565,39 @@ void main() {
     expect(find.textContaining('can reach'), findsNothing);
     expect(find.textContaining('home network'), findsNothing);
   });
+
+  for (final (unit, denied) in <(PluginUnit, String)>[
+    (
+      const PluginHouseholdUnit('household-1'),
+      'Ask an owner or admin of this household if you need them.',
+    ),
+    (
+      const PluginUserUnit(),
+      'Ask an admin of this server if you need them.',
+    ),
+  ]) {
+    testWidgets('for a ${unit.runtimeType}, a refused read says whom to ask, '
+        'and settings nobody can use are a server admin to fix', (
+      tester,
+    ) async {
+      remote.onFetch = () async => throw forbidden();
+      await pumpScreen(tester, unit: unit);
+      expect(find.text(denied), findsOneWidget);
+
+      await tester.pumpWidget(const SizedBox());
+      remote.onFetch = () async => throw const PluginRefusedException(
+        PluginRefusal(code: PluginRefusalCode.settingsUnusable),
+        statusCode: 500,
+      );
+      await pumpScreen(tester, unit: unit);
+
+      expect(
+        find.textContaining('A server admin has to fix that.'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('has to be installed'), findsNothing);
+    });
+  }
 
   testWidgets('offline, Save is disabled and says why', (tester) async {
     final handle = tester.ensureSemantics();

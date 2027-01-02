@@ -57,19 +57,17 @@ final class PluginConsentFailed extends PluginConsentState {
   List<Object?> get props => [refusal?.code, retrying, busy];
 }
 
-/// What the plugin asks for, and where the unit's answers stand.
-final class PluginConsentReady extends PluginConsentState {
-  const PluginConsentReady({
-    required this.surface,
-    required this.features,
+/// The server said what it can of the plugin, with an answer that may be on
+/// its way and what became of the last one.
+sealed class PluginConsentShown extends PluginConsentState {
+  const PluginConsentShown({
     this.writing,
     this.outcome,
     this.answers = 0,
   });
 
-  final PluginConsentSurface surface;
-
-  final PluginUnitFeatures features;
+  /// What to call the plugin.
+  String get name;
 
   /// The answer on its way, or being read back. Null with none.
   final PluginConsentWrite? writing;
@@ -84,6 +82,92 @@ final class PluginConsentReady extends PluginConsentState {
   /// How many answers have been reported, so that an [outcome] that repeats
   /// the last is told apart from it, and announced again.
   final int answers;
+
+  @override
+  List<Object?> get props => [writing, outcome, answers];
+}
+
+/// The server can't read the plugin's manifest, so it says nothing of what the
+/// plugin asks for or has (#801). A household or a user that has it on can
+/// still switch it off, or it would run again once the manifest is put right.
+final class PluginConsentUnreadable extends PluginConsentShown {
+  const PluginConsentUnreadable({
+    required this.slug,
+    this.switchedOff = false,
+    super.writing,
+    super.outcome,
+    super.answers,
+  });
+
+  final String slug;
+
+  /// As [PluginConsentOutOfScope.switchedOff].
+  final bool switchedOff;
+
+  @override
+  String get name => slug;
+
+  @override
+  List<Object?> get props => [...super.props, slug, switchedOff];
+}
+
+/// The plugin no longer serves this kind of unit, as after an update that made
+/// it the server's alone (#801). All that is left to do here is to switch it
+/// off.
+final class PluginConsentOutOfScope extends PluginConsentShown {
+  const PluginConsentOutOfScope({
+    required this.surface,
+    this.switchedOff = false,
+    super.writing,
+    super.outcome,
+    super.answers,
+  });
+
+  final PluginConsentSurface surface;
+
+  @override
+  String get name => surface.displayName;
+
+  /// Whether it is known to be off. The server says so only in answer to a
+  /// switch-off, as it refuses to say where the plugin stands.
+  final bool switchedOff;
+
+  @override
+  List<Object?> get props => [...super.props, surface, switchedOff];
+}
+
+/// What the plugin asks for, and where the unit's answers stand.
+final class PluginConsentReady extends PluginConsentShown {
+  const PluginConsentReady({
+    required this.surface,
+    required this.features,
+    this.settings,
+    super.writing,
+    super.outcome,
+    super.answers,
+  });
+
+  final PluginConsentSurface surface;
+
+  @override
+  String get name => surface.displayName;
+
+  final PluginUnitFeatures features;
+
+  /// What reading the unit's settings came to. Null for the server, whose
+  /// settings have a page that reads them for itself.
+  final PluginUnitSettings? settings;
+
+  /// Whether the unit has the plugin switched off.
+  bool get switchedOff => features.standing.state == PluginUnitState.off;
+
+  /// Whether its page has a way to its settings. Ones that couldn't be read
+  /// this time have a page that tries again.
+  bool get opensSettings => switch (settings) {
+    PluginUnitSettingsRead(:final settings) => settings != null,
+    PluginUnitSettingsUnread() => true,
+    PluginUnitSettingsRefused() || null => false,
+  };
 
   PluginConsentStanding get _consent => features.standing.consent;
 
@@ -178,8 +262,92 @@ final class PluginConsentReady extends PluginConsentState {
     ];
   }
 
+  /// Why [unit] can't switch the plugin on, or null when it can (#801). Only
+  /// of use while it is switched off.
+  PluginSwitchOnBlock? switchOnBlockFor(PluginUnit unit) {
+    final permissions = surface.permissions;
+    if (unit is PluginUserUnit &&
+        !permissions.any((permission) => permission.decidableByUnit)) {
+      return PluginSwitchOnBlock.asksNothing;
+    }
+    if (settings case PluginUnitSettingsRefused(:final code)) {
+      return code == PluginRefusalCode.unitScope
+          ? PluginSwitchOnBlock.scope
+          : PluginSwitchOnBlock.settings;
+    }
+    final required = permissions.where((permission) => permission.required);
+    if (required.any((permission) => !permission.grantable)) {
+      return PluginSwitchOnBlock.permission;
+    }
+    if (features.standing.dormancy == PluginDormancy.unavailable) {
+      return PluginSwitchOnBlock.unavailable;
+    }
+    return required.any(
+          (permission) => permission.decidableByUnit && !permission.answerable,
+        )
+        ? PluginSwitchOnBlock.newerApp
+        : null;
+  }
+
   @override
-  List<Object?> get props => [surface, features, writing, outcome, answers];
+  List<Object?> get props => [...super.props, surface, features, settings];
+}
+
+/// Why a household or a user can't switch a plugin on. All but [asksNothing]
+/// and [newerApp] are a server admin's to fix, and never theirs (#801).
+enum PluginSwitchOnBlock {
+  /// It asks nothing of a user, so a user has nothing to switch on.
+  asksNothing,
+
+  /// It no longer serves this kind of unit.
+  scope,
+
+  /// Its settings can't be used by anybody.
+  settings,
+
+  /// It requires a permission that can't be allowed.
+  permission,
+
+  /// The server says that it can't run here, whatever the switches say.
+  unavailable,
+
+  /// It requires a permission whose risk this client can't show.
+  newerApp,
+}
+
+/// What reading a household's or a user's settings came to.
+sealed class PluginUnitSettings extends Equatable {
+  const PluginUnitSettings();
+
+  @override
+  List<Object?> get props => [];
+}
+
+/// The settings, or null when the plugin has none for that kind of unit.
+final class PluginUnitSettingsRead extends PluginUnitSettings {
+  const PluginUnitSettingsRead(this.settings);
+
+  final PluginSettings? settings;
+
+  @override
+  List<Object?> get props => [settings];
+}
+
+/// The server can't give them for a reason that only a server admin can
+/// change: [PluginRefusalCode.unitScope] or
+/// [PluginRefusalCode.settingsUnusable].
+final class PluginUnitSettingsRefused extends PluginUnitSettings {
+  const PluginUnitSettingsRefused(this.code);
+
+  final PluginRefusalCode code;
+
+  @override
+  List<Object?> get props => [code];
+}
+
+/// They couldn't be read this time.
+final class PluginUnitSettingsUnread extends PluginUnitSettings {
+  const PluginUnitSettingsUnread();
 }
 
 /// An answer on its way, so that the control that gave it is the one that says
@@ -194,6 +362,21 @@ sealed class PluginConsentWrite extends Equatable {
 /// Answering what the plugin waits for.
 final class PluginConsentReviewing extends PluginConsentWrite {
   const PluginConsentReviewing();
+}
+
+/// Turning down what the plugin waits for.
+final class PluginConsentDeclining extends PluginConsentWrite {
+  const PluginConsentDeclining();
+}
+
+/// Switching the plugin on or off for the unit.
+final class PluginConsentSwitching extends PluginConsentWrite {
+  const PluginConsentSwitching({required this.on});
+
+  final bool on;
+
+  @override
+  List<Object?> get props => [on];
 }
 
 /// Allowing or refusing the optional permission [slug].
@@ -234,6 +417,52 @@ final class PluginConsentNotRecorded extends PluginConsentOutcome {
 
   @override
   List<Object?> get props => [answers];
+}
+
+/// The plugin is switched on or off for the unit, as was asked.
+final class PluginConsentSwitched extends PluginConsentOutcome {
+  const PluginConsentSwitched({required this.on});
+
+  final bool on;
+
+  @override
+  List<Object?> get props => [on];
+}
+
+/// The plugin is switched on, by somebody else as far as anybody can tell, and
+/// what was chosen and entered here to switch it on with isn't known to have
+/// been saved.
+final class PluginConsentSwitchedUnsaved extends PluginConsentOutcome {
+  const PluginConsentSwitchedUnsaved({
+    this.unconfirmed = false,
+    this.issues = const [],
+  });
+
+  /// Whether it may have been saved: it was sent, and the answer was lost.
+  final bool unconfirmed;
+
+  /// What the server found wrong with the settings that were sent.
+  final List<PluginSettingsIssue> issues;
+
+  @override
+  List<Object?> get props => [unconfirmed, issues];
+}
+
+/// The plugin isn't switched as was asked, and the server gave no reason.
+final class PluginConsentNotSwitched extends PluginConsentOutcome {
+  const PluginConsentNotSwitched({required this.on});
+
+  /// What was asked for.
+  final bool on;
+
+  @override
+  List<Object?> get props => [on];
+}
+
+/// A switch-off got no answer, and the server doesn't say where the plugin
+/// stands: see [PluginConsentOutOfScope] and [PluginConsentUnreadable].
+final class PluginConsentSwitchOffUnconfirmed extends PluginConsentOutcome {
+  const PluginConsentSwitchOffUnconfirmed();
 }
 
 /// The plugin is no longer what [answers] were given for. Nothing was sent

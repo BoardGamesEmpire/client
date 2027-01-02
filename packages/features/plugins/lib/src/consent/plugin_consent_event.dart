@@ -45,6 +45,67 @@ final class PluginConsentToggled extends PluginConsentEvent {
   List<Object?> get props => [shown, answer];
 }
 
+/// A household or a user turned down what the plugin waits for, which switches
+/// it off there. They have been told so and have confirmed it by now.
+final class PluginConsentDeclined extends PluginConsentEvent {
+  const PluginConsentDeclined({required this.shown, required this.answers});
+
+  /// As for [PluginConsentReviewed.shown].
+  final PluginConsentSurface shown;
+
+  /// A refusal of each permission that can be answered here.
+  final List<PluginConsentAnswer> answers;
+
+  @override
+  List<Object?> get props => [shown, answers];
+}
+
+/// A household or a user switched the plugin on, with an answer to what it
+/// asks and the settings that go with it. Allowing a Critical permission has
+/// been confirmed by now.
+final class PluginConsentSwitchedOn extends PluginConsentEvent {
+  const PluginConsentSwitchedOn({
+    required this.shown,
+    required this.answers,
+    this.settings,
+  });
+
+  /// As for [PluginConsentReviewed.shown].
+  final PluginConsentSurface shown;
+
+  final List<PluginConsentAnswer> answers;
+
+  /// Null where there is nothing to save. Compared by identity, so that no
+  /// secret of it is ever printed.
+  final PluginSettingsWrite? settings;
+
+  @override
+  List<Object?> get props => [shown, answers, identityHashCode(settings)];
+}
+
+/// A read found the plugin switched on while a household or a user was still
+/// choosing what to switch it on with, which the page has dropped.
+final class PluginConsentDraftDropped extends PluginConsentEvent {
+  const PluginConsentDraftDropped({
+    required this.answers,
+    required this.settingsEdited,
+  });
+
+  /// An answer for each permission that was chosen other than it stood.
+  final List<PluginConsentAnswer> answers;
+
+  /// Whether a setting or a secret had been entered.
+  final bool settingsEdited;
+
+  @override
+  List<Object?> get props => [answers, settingsEdited];
+}
+
+/// A household or a user switched the plugin off, and has confirmed it by now.
+final class PluginConsentSwitchedOff extends PluginConsentEvent {
+  const PluginConsentSwitchedOff();
+}
+
 /// The caller's access changed under the screen: the session kept a new
 /// answer (#456). Internal.
 final class PluginConsentAccessChanged extends PluginConsentEvent {

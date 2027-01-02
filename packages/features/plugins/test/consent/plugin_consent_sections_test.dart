@@ -294,7 +294,7 @@ void main() {
         'a server admin decides',
         requested('p', required: false, decidable: false),
         PluginConsentKind.outstandingElsewhere,
-        'Waiting for a server admin',
+        'Not allowed: a server admin decides',
       ),
       (
         'of a kind this app does not know',
@@ -536,6 +536,22 @@ void main() {
 
     expect(declined, 1);
     expect(find.text('Switch it off instead.'), findsNothing);
+  });
+
+  testWidgets('with nothing that can be answered there is no Decline', (
+    tester,
+  ) async {
+    server
+      ..permissions = [
+        requested('a', grantable: false),
+        requested('b', decidable: false),
+      ]
+      ..kinds = {'b': PluginConsentKind.outstandingElsewhere};
+
+    await pumpSections(tester, onDecline: () {});
+
+    expect(find.text('Permissions to review'), findsOneWidget);
+    expect(anyControl, findsNothing);
   });
 
   testWidgets('accepting a Critical permission asks first and names it', (

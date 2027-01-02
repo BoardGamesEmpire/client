@@ -409,6 +409,40 @@ void main() {
       );
     });
 
+    for (final throwing in [false, true]) {
+      test('a manifest the server cannot read is told from any other 500 '
+          '(${throwing ? 'thrown' : 'answered'})', () async {
+        Future<Object?> settingsAt500(Map<String, dynamic> body) {
+          server.json('GET', _household, body, status: 500);
+          return remoteWith(throwing: throwing).fetchSettings(
+            const PluginHouseholdUnit('household-1'),
+            'bgg',
+          );
+        }
+
+        for (final code in [
+          'PLUGIN_CONSENT_PRESENTATION_MANIFEST',
+          'PLUGIN_FEATURE_STATE_MANIFEST',
+          'PLUGIN_UNIT_MANIFEST',
+        ]) {
+          await expectLater(
+            settingsAt500(
+              _refusal(500, code: code, fields: {'issues': <Object>[]}),
+            ),
+            throwsA(_refusedWith(PluginRefusalCode.manifestUnreadable)),
+            reason: code,
+          );
+        }
+        for (final code in [null, 'PLUGIN_SOMETHING_ELSE']) {
+          await expectLater(
+            settingsAt500(_refusal(500, code: code)),
+            throwsA(isA<PluginTransientException>()),
+            reason: '$code',
+          );
+        }
+      });
+    }
+
     test('a body that is not a settings read is permanent', () async {
       server.json('GET', _server, {'schema': 'no'});
 
@@ -1136,5 +1170,157 @@ void main() {
         );
       });
     }
+  });
+
+  group('the switch of a household or a user', () {
+    const settings = PluginSettingsWrite(
+      config: {'webhookUrl': 'https://example.com/hook'},
+      secrets: {'token': 'hunter2', 'extra': null},
+    );
+
+    test('switching on sends the answers as shown, and no settings without '
+        'any', () async {
+      for (final (unit, path) in _paths.skip(1)) {
+        server.json('POST', '$path/enable', {'changed': true});
+
+        await remoteWith().switchOn(unit, 'bgg', _shown, [_allow]);
+
+        expect(server.requestsTo('POST', '$path/enable').single.data, {
+          'manifestSha256': 'abc123',
+          'locale': 'de',
+          'answers': [
+            {
+              'permissionSlug': 'game:read',
+              'status': 'Granted',
+              'riskLevel': 'Critical',
+            },
+          ],
+        }, reason: path);
+      }
+    });
+
+    test('switching on sends the settings with it, and an empty list of '
+        'answers where it asks for none', () async {
+      const path = '/api/users/me/plugins/bgg/enable';
+      server.json('POST', path, {'changed': true});
+
+      await remoteWith().switchOn(
+        const PluginUserUnit(),
+        'bgg',
+        _shown,
+        const [],
+        settings: settings,
+      );
+
+      expect(server.requestsTo('POST', path).single.data, {
+        'manifestSha256': 'abc123',
+        'locale': 'de',
+        'answers': <Object>[],
+        'config': {'webhookUrl': 'https://example.com/hook'},
+        'secrets': {'token': 'hunter2', 'extra': null},
+      });
+    });
+
+    test('switching off sends nothing but the request', () async {
+      for (final (unit, path) in _paths.skip(1)) {
+        server.json('POST', '$path/disable', {'changed': true});
+
+        await remoteWith().switchOff(unit, 'bgg');
+
+        expect(server.requestsTo('POST', '$path/disable').single.data, isNull);
+      }
+    });
+
+    test("the slug keeps its author's part, and is one segment of the "
+        'path', () async {
+      server
+        ..json('POST', '/api/users/me/plugins/alice.s3-storage/enable', {})
+        ..json('POST', '/api/users/me/plugins/alice.s3-storage/disable', {})
+        ..json('POST', '/api/users/me/plugins/a%2Fb/disable', {});
+
+      await remoteWith().switchOn(
+        const PluginUserUnit(),
+        'alice.s3-storage',
+        _shown,
+        [_allow],
+      );
+      await remoteWith().switchOff(const PluginUserUnit(), 'alice.s3-storage');
+      await remoteWith().switchOff(const PluginUserUnit(), 'a/b');
+
+      expect(server.requests, hasLength(3));
+    });
+
+    test("the server's own switch is not here", () async {
+      await expectLater(
+        remoteWith().switchOn(const PluginServerUnit(), 'bgg', _shown, [
+          _allow,
+        ], settings: settings),
+        throwsA(
+          isA<ArgumentError>().having(
+            (error) => '$error',
+            'words',
+            isNot(contains('hunter2')),
+          ),
+        ),
+      );
+      await expectLater(
+        remoteWith().switchOff(const PluginServerUnit(), 'bgg'),
+        throwsArgumentError,
+      );
+      expect(server.requests, isEmpty);
+    });
+
+    for (final (wire, status, code) in [
+      ('PLUGIN_CONSENT_ACT_STALE', 409, PluginRefusalCode.consentStale),
+      (
+        'PLUGIN_SERVER_SETTINGS_REQUIRED',
+        409,
+        PluginRefusalCode.serverSettingsRequired,
+      ),
+      (
+        'PLUGIN_UNIT_CONFIG_REQUIRED',
+        409,
+        PluginRefusalCode.unitSettingsRequired,
+      ),
+      (
+        'PLUGIN_CONSENT_ACT_NO_USER_SCOPE',
+        422,
+        PluginRefusalCode.consentNoUserScope,
+      ),
+      ('PLUGIN_UNIT_SCOPE', 422, PluginRefusalCode.unitScope),
+    ]) {
+      test('a switch-on refused with $wire is one the client words', () async {
+        server.json(
+          'POST',
+          '/api/households/household-1/plugins/bgg/enable',
+          _refusal(status, code: wire),
+          status: status,
+        );
+
+        await expectLater(
+          remoteWith().switchOn(
+            const PluginHouseholdUnit('household-1'),
+            'bgg',
+            _shown,
+            [_allow],
+          ),
+          throwsA(_refusedWith(code)),
+        );
+      });
+    }
+
+    test('switching off a plugin that was never on says so', () async {
+      server.json(
+        'POST',
+        '/api/users/me/plugins/bgg/disable',
+        _refusal(404, code: 'PLUGIN_UNIT_NOT_ENROLLED'),
+        status: 404,
+      );
+
+      await expectLater(
+        remoteWith().switchOff(const PluginUserUnit(), 'bgg'),
+        throwsA(_refusedWith(PluginRefusalCode.neverSwitchedOn)),
+      );
+    });
   });
 }

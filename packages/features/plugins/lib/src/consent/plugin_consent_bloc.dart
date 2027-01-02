@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:collection/collection.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:interfaces/repositories.dart';
 import 'package:models/domain.dart';
@@ -14,7 +15,22 @@ import 'package:plugins/src/consent/plugin_consent_state.dart';
 ///
 /// Nothing is cached. What the plugin asks for and where its features stand
 /// are read together, whenever the page opens, whenever it comes back into
-/// view, and after every answer.
+/// view, and after every answer. So are the settings of a household or a user,
+/// which a switch-on brings.
+///
+/// ## What a household or a user can't read
+///
+/// The features of a plugin that no longer serves that kind of unit are
+/// refused, and that is [PluginConsentOutOfScope]: it can still be switched
+/// off. So can one whose manifest the server can't read, which it says with a
+/// code of its own, and that is [PluginConsentUnreadable].
+///
+/// Settings that can't be used are refused too, and say why the plugin can't be
+/// switched on. Settings that couldn't be read for any other reason fail the
+/// page while the plugin is off, as a switch-on would leave them out, and not
+/// while it is on, so that it can still be switched off. A read that is refused
+/// for the caller, or finds the plugin gone, is that for the whole page,
+/// whichever read says it.
 ///
 /// ## An answer
 ///
@@ -49,6 +65,18 @@ import 'package:plugins/src/consent/plugin_consent_state.dart';
 /// report goes once a new answer says that they manage every plugin, as no
 /// read of the plugin can say that.
 ///
+/// ## The switch of a household or a user
+///
+/// Switching on, switching off and declining a review each go as an answer
+/// does. The report is whether the plugin is now as was asked, whoever made it
+/// so, and what the server refused only while it isn't.
+///
+/// Somebody else can switch it on while a switch-on is being filled in, asked
+/// about or sent. That it is on is then no news of what was chosen and entered
+/// here, so the report is a success only where the read shows that all of it
+/// stands, and [PluginConsentSwitchedUnsaved] otherwise. A secret is never read
+/// back, so one that was sent with a lost answer can't be confirmed.
+///
 /// ## The page around it
 ///
 /// `onChanged` runs once an answer has settled, whatever came of it, so that
@@ -71,6 +99,10 @@ class PluginConsentBloc extends Bloc<PluginConsentEvent, PluginConsentState> {
     on<PluginConsentLoadRequested>(_onLoadRequested);
     on<PluginConsentReviewed>(_onReviewed);
     on<PluginConsentToggled>(_onToggled);
+    on<PluginConsentDeclined>(_onDeclined);
+    on<PluginConsentSwitchedOn>(_onSwitchedOn);
+    on<PluginConsentSwitchedOff>(_onSwitchedOff);
+    on<PluginConsentDraftDropped>(_onDraftDropped);
     on<PluginConsentAccessChanged>(_onAccessChanged);
     on<PluginConsentOutcomeDismissed>(_onOutcomeDismissed);
     _accessChanges = access?.changes.listen((_) {
@@ -98,9 +130,21 @@ class PluginConsentBloc extends Bloc<PluginConsentEvent, PluginConsentState> {
   PluginConsentOutcome? _outcome;
   int _answers = 0;
 
-  /// What to report once both have been read after an answer. Null with no
-  /// report owed.
-  PluginConsentOutcome Function(PluginConsentSurface read)? _report;
+  /// Whether the last answer was to switch the plugin on or off. Null for one
+  /// that left its switch alone.
+  bool? _aim;
+
+  /// Whether the last switch-on was sent and its answer lost, so that the
+  /// server may take it yet.
+  bool _switchOnLost = false;
+
+  /// Whether the server has said that the plugin is off, where no read does.
+  bool _knownOff = false;
+
+  /// What to report once all have been read after an answer. Null with no
+  /// report owed. It answers null to a read that can't tell, and waits for the
+  /// next.
+  PluginConsentOutcome? Function(_Read read)? _report;
 
   /// Which read is the latest. An older one that answers late is dropped.
   int _readSequence = 0;
@@ -152,30 +196,141 @@ class PluginConsentBloc extends Bloc<PluginConsentEvent, PluginConsentState> {
     emit,
   );
 
-  /// Sends [answers] and settles what came of them, as [PluginConsentBloc]
-  /// says under An answer.
-  Future<void> _answer(
-    PluginConsentWrite write,
-    PluginConsentSurface shown,
-    List<PluginConsentAnswer> answers,
-    Future<void> Function() send,
+  Future<void> _onDeclined(
+    PluginConsentDeclined event,
+    Emitter<PluginConsentState> emit,
+  ) => _answer(
+    const PluginConsentDeclining(),
+    event.shown,
+    event.answers,
+    () => _remote.reviewConsent(_unit, _slug, event.shown, event.answers),
+    emit,
+    aim: false,
+  );
+
+  Future<void> _onSwitchedOn(
+    PluginConsentSwitchedOn event,
+    Emitter<PluginConsentState> emit,
+  ) => _answer(
+    const PluginConsentSwitching(on: true),
+    event.shown,
+    event.answers,
+    () => _remote.switchOn(
+      _unit,
+      _slug,
+      event.shown,
+      event.answers,
+      settings: event.settings,
+    ),
+    emit,
+    aim: true,
+    settings: event.settings,
+  );
+
+  /// Reports what the page dropped, as the plugin is on and nothing more of it
+  /// will be sent.
+  void _onDraftDropped(
+    PluginConsentDraftDropped event,
+    Emitter<PluginConsentState> emit,
+  ) {
+    final held = _shown;
+    if (held == null || _writing != null || _isOn(held) != true) return;
+    _reportUnsent(
+      emit,
+      saved: !event.settingsEdited && _stands(held, event.answers),
+    );
+  }
+
+  /// Reports a switch-on that isn't sent, as the plugin is on already. One sent
+  /// before it, whose answer was lost, may be what switched it on.
+  void _reportUnsent(Emitter<PluginConsentState> emit, {required bool saved}) {
+    _aim = true;
+    _outcome = saved
+        ? const PluginConsentSwitched(on: true)
+        : PluginConsentSwitchedUnsaved(unconfirmed: _switchOnLost);
+    _switchOnLost = false;
+    _answers++;
+    _emitReady(emit);
+  }
+
+  Future<void> _onSwitchedOff(
+    PluginConsentSwitchedOff event,
     Emitter<PluginConsentState> emit,
   ) async {
-    if (_writing != null || answers.isEmpty) return;
+    await _answer(
+      const PluginConsentSwitching(on: false),
+      null,
+      const [],
+      () async {
+        try {
+          await _remote.switchOff(_unit, _slug);
+        } on PluginRefusedException catch (error) {
+          // Off is what was asked for.
+          if (error.refusal.code != PluginRefusalCode.neverSwitchedOn) rethrow;
+        }
+        _knownOff = true;
+      },
+      emit,
+      aim: false,
+    );
+  }
+
+  /// Sends [answers] and settles what came of them, as [PluginConsentBloc]
+  /// says under An answer. With an [aim], they are to leave the plugin
+  /// switched on or off, and [settings] go with them. [shown] is what they were
+  /// given on, null for a switch-off, which answers nothing.
+  Future<void> _answer(
+    PluginConsentWrite write,
+    PluginConsentSurface? shown,
+    List<PluginConsentAnswer> answers,
+    Future<void> Function() send,
+    Emitter<PluginConsentState> emit, {
+    bool? aim,
+    PluginSettingsWrite? settings,
+  }) async {
+    if (_writing != null) return;
+    final held = _shown;
+    // There already, or a review or a toggle with nothing to say.
+    if (held != null && aim != null && _isOn(held) == aim) {
+      // It went on while they were asked to confirm this.
+      if (aim) {
+        _reportUnsent(
+          emit,
+          saved: _stands(held, answers) && _settingsStand(held, settings),
+        );
+      }
+      return;
+    }
+    if (write is! PluginConsentSwitching && answers.isEmpty) return;
     _writing = write;
+    _aim = aim;
+    _switchOnLost = false;
     _readSequence++;
     _emitReady(emit);
     _emitReading(emit);
 
     final sentUnder = _access?.current;
     var gone = false;
-    _report = (read) => _verdict(read, shown, answers);
+    var confirmed = false;
+    PluginConsentOutcome? verdict(_Read read) {
+      if (aim == true && _isOn(read) == true) {
+        // On by this, or by somebody else before or since.
+        return _stands(read, answers) &&
+                (confirmed || _settingsStand(read, settings))
+            ? const PluginConsentSwitched(on: true)
+            : const PluginConsentSwitchedUnsaved(unconfirmed: true);
+      }
+      return _verdict(read, shown, answers, aim);
+    }
+
+    _report = verdict;
     try {
       await send();
+      confirmed = true;
     } on PluginForbiddenException {
       unawaited(_access?.refresh());
       _report = (read) => _mayManage && !identical(_access?.current, sentUnder)
-          ? _verdict(read, shown, answers)
+          ? verdict(read)
           : const PluginConsentForbidden();
     } on PluginNotFoundException {
       gone = true;
@@ -183,8 +338,23 @@ class PluginConsentBloc extends Bloc<PluginConsentEvent, PluginConsentState> {
       gone = true;
     } on PluginRefusedException catch (error) {
       final outcome = _refused(error.refusal, answers);
-      _report = (_) => outcome;
+      _report = (read) {
+        // A read that has the permissions says more than that they couldn't be
+        // read.
+        if (error.refusal.code == PluginRefusalCode.manifestUnreadable &&
+            read.surface != null) {
+          return verdict(read);
+        }
+        if (aim == null || _isOn(read) != aim) return outcome;
+        return !aim ||
+                (_stands(read, answers) && _settingsStand(read, settings))
+            ? PluginConsentSwitched(on: aim)
+            : PluginConsentSwitchedUnsaved(
+                issues: error.refusal.settingsIssues,
+              );
+      };
     } on Object catch (error, stackTrace) {
+      _switchOnLost = aim ?? false;
       _logger.warn(
         'Plugin consent answer failed',
         error: error,
@@ -202,14 +372,29 @@ class PluginConsentBloc extends Bloc<PluginConsentEvent, PluginConsentState> {
     _onChanged?.call();
   }
 
-  /// What a read after [answers] says became of them. [shown] is what they
-  /// were given on.
-  static PluginConsentOutcome _verdict(
-    PluginConsentSurface read,
-    PluginConsentSurface shown,
+  /// What a read after [answers] says became of them, or null when it can't
+  /// tell. [shown] is what they were given on.
+  PluginConsentOutcome? _verdict(
+    _Read all,
+    PluginConsentSurface? shown,
     List<PluginConsentAnswer> answers,
+    bool? aim,
   ) {
-    if (_holds(read, answers)) return PluginConsentRecorded(answers);
+    final read = all.surface;
+    if (aim != null) {
+      final on = _isOn(all);
+      if (on == aim) return PluginConsentSwitched(on: aim);
+      if (on == null) {
+        return aim ? null : const PluginConsentSwitchOffUnconfirmed();
+      }
+      // Nothing that changed about the plugin keeps it from going off.
+      if (answers.isEmpty && !aim) {
+        return const PluginConsentNotSwitched(on: false);
+      }
+    } else if (read != null && _holds(read, answers)) {
+      return PluginConsentRecorded(answers);
+    }
+    if (read == null || shown == null) return null;
     final changed =
         read.manifestSha256 != shown.manifestSha256 ||
         answers.any(
@@ -218,8 +403,17 @@ class PluginConsentBloc extends Bloc<PluginConsentEvent, PluginConsentState> {
         );
     return changed
         ? PluginConsentChangedMeanwhile(answers)
-        : PluginConsentNotRecorded(answers);
+        : aim == null
+        ? PluginConsentNotRecorded(answers)
+        : PluginConsentNotSwitched(on: aim);
   }
+
+  /// Whether the unit has the plugin switched on, as [read] has it. Null where
+  /// the server doesn't say.
+  bool? _isOn(_Read read) => switch (read.features) {
+    null => _knownOff ? false : null,
+    final features => features.standing.state != PluginUnitState.off,
+  };
 
   static PluginConsentOutcome _refused(
     PluginRefusal refusal,
@@ -229,6 +423,7 @@ class PluginConsentBloc extends Bloc<PluginConsentEvent, PluginConsentState> {
     PluginRefusalCode.consentRequiredSet ||
     PluginRefusalCode.consentAnswer ||
     PluginRefusalCode.unitOff ||
+    PluginRefusalCode.settingsUndeclared ||
     // Read again in a language the server still has, and replaced while
     // the answer was judged.
     PluginRefusalCode.consentLocale ||
@@ -248,12 +443,36 @@ class PluginConsentBloc extends Bloc<PluginConsentEvent, PluginConsentState> {
             : PluginConsentDecision.denied),
   );
 
+  /// Whether the plugin is allowed what [answers] allow and nothing that they
+  /// refuse, which it isn't either where nobody has answered.
+  static bool _stands(_Read read, List<PluginConsentAnswer> answers) {
+    final surface = read.surface;
+    return surface != null &&
+        answers.every(
+          (answer) =>
+              (_permissionIn(surface, answer.slug)?.decision ==
+                  PluginConsentDecision.granted) ==
+              answer.granted,
+        );
+  }
+
+  /// Whether [read] shows that the unit has the settings that were [sent].
+  static bool _settingsStand(_Read read, PluginSettingsWrite? sent) {
+    if (sent == null) return true;
+    if (sent.secrets.isNotEmpty) return false;
+    return switch (read.settings) {
+      PluginUnitSettingsRead(:final settings?) =>
+        const DeepCollectionEquality().equals(settings.config, sent.config),
+      _ => false,
+    };
+  }
+
   static PluginRequestedPermission? _permissionIn(
     PluginConsentSurface surface,
     String slug,
   ) => surface.permissions.where((p) => p.slug == slug).firstOrNull;
 
-  /// Reads both and shows what came of it, which ends an answer that was
+  /// Reads them all and shows what came of it, which ends an answer that was
   /// waiting for it. False when the plugin is gone or may not be seen.
   Future<bool> _read(Emitter<PluginConsentState> emit) async {
     final read = ++_readSequence;
@@ -262,15 +481,18 @@ class PluginConsentBloc extends Bloc<PluginConsentEvent, PluginConsentState> {
     _emitReading(emit);
     bool dropped() => read != _readSequence || isClosed;
     try {
-      final (surface, features) = await _fetch();
+      final found = await _fetch();
       if (dropped()) return true;
       _writing = null;
-      _shown = (surface: surface, features: features);
+      _shown = found;
+      if (found.features != null) _knownOff = false;
       if (_report case final report?) {
-        _report = null;
-        _outcome = report(surface);
-        _answers++;
-      } else if (_contradicts(_outcome, surface)) {
+        _outcome = report(found);
+        if (_outcome != null) {
+          _report = null;
+          _answers++;
+        }
+      } else if (_contradicts(_outcome, found)) {
         _outcome = null;
       }
       _emitReady(emit);
@@ -308,29 +530,156 @@ class PluginConsentBloc extends Bloc<PluginConsentEvent, PluginConsentState> {
     }
   }
 
-  Future<(PluginConsentSurface, PluginUnitFeatures)> _fetch() async {
-    final surface = _remote.fetchConsent(_unit, _slug);
-    // Not awaited until the other has answered, and never where that fails.
-    final features = _remote.fetchFeatures(_unit, _slug)..ignore();
-    return (await surface, await features);
+  Future<_Read> _fetch() async {
+    final surfaceRead = _remote.fetchConsent(_unit, _slug);
+    // Not awaited until the one before has answered, and never where that
+    // fails.
+    final featuresRead = _fetchFeatures()..ignore();
+    final settingsRead = _unit is PluginServerUnit ? null : _fetchSettings();
+    settingsRead?.ignore();
+
+    final PluginConsentSurface surface;
+    final PluginUnitFeatures? features;
+    try {
+      surface = await surfaceRead;
+      features = await featuresRead;
+    } on PluginRefusedException catch (error) {
+      if (_unit is PluginServerUnit ||
+          error.refusal.code != PluginRefusalCode.manifestUnreadable) {
+        rethrow;
+      }
+      return (surface: null, features: null, settings: null);
+    }
+    // Where it has no features here it has no settings, for the same reason.
+    if (features == null) {
+      return (surface: surface, features: null, settings: null);
+    }
+    final settings = await settingsRead;
+    if (settings is PluginUnitSettingsUnread &&
+        features.standing.state == PluginUnitState.off) {
+      throw const _SettingsUnread();
+    }
+    return (surface: surface, features: features, settings: settings);
   }
 
-  /// Whether [read] makes [outcome] untrue, as after somebody else has answered
+  /// Null when the plugin no longer serves this kind of unit.
+  Future<PluginUnitFeatures?> _fetchFeatures() async {
+    try {
+      return await _remote.fetchFeatures(_unit, _slug);
+    } on PluginRefusedException catch (error) {
+      if (_unit is PluginServerUnit ||
+          error.refusal.code != PluginRefusalCode.unitScope) {
+        rethrow;
+      }
+      return null;
+    }
+  }
+
+  Future<PluginUnitSettings> _fetchSettings() async {
+    try {
+      return PluginUnitSettingsRead(await _remote.fetchSettings(_unit, _slug));
+    } on PluginForbiddenException {
+      rethrow;
+    } on PluginNotFoundException {
+      rethrow;
+    } on PluginUninstalledException {
+      rethrow;
+    } on PluginRefusedException catch (error, stackTrace) {
+      final code = error.refusal.code;
+      if (code == PluginRefusalCode.unitScope ||
+          code == PluginRefusalCode.settingsUnusable) {
+        return PluginUnitSettingsRefused(code);
+      }
+      return _settingsUnread(error, stackTrace);
+    } on Object catch (error, stackTrace) {
+      return _settingsUnread(error, stackTrace);
+    }
+  }
+
+  PluginUnitSettings _settingsUnread(Object error, StackTrace stackTrace) {
+    _logger.warn(
+      'Plugin settings read failed',
+      error: error,
+      stackTrace: stackTrace,
+    );
+    return const PluginUnitSettingsUnread();
+  }
+
+  /// Whether [all] makes [outcome] untrue, as after somebody else has answered
   /// or put the plugin right since. Of a role, no read says anything.
-  static bool _contradicts(
-    PluginConsentOutcome? outcome,
-    PluginConsentSurface read,
-  ) => switch (outcome) {
-    PluginConsentRecorded(:final answers) => !_holds(read, answers),
-    PluginConsentNotRecorded(:final answers) ||
-    PluginConsentChangedMeanwhile(:final answers) => _holds(read, answers),
-    PluginConsentRefusal(:final refusal, :final answers) =>
-      refusal.code == PluginRefusalCode.consentUngrantable &&
-          answers.every(
-            (answer) => _permissionIn(read, answer.slug)?.grantable ?? true,
-          ),
-    PluginConsentForbidden() || null => false,
-  };
+  bool _contradicts(PluginConsentOutcome? outcome, _Read all) {
+    final read = all.surface;
+    final on = _isOn(all);
+    // What kept the plugin from being switched as asked no longer does.
+    if (_aim != null &&
+        outcome != null &&
+        outcome is! PluginConsentSwitched &&
+        outcome is! PluginConsentSwitchedUnsaved) {
+      if (on == _aim) return true;
+    }
+    // Nothing can be said of a permission that isn't known.
+    if (read == null) {
+      return switch (outcome) {
+        PluginConsentRecorded() ||
+        PluginConsentNotRecorded() ||
+        PluginConsentChangedMeanwhile() => true,
+        PluginConsentSwitched(on: true) ||
+        PluginConsentSwitchedUnsaved() => on == false,
+        _ => false,
+      };
+    }
+    return switch (outcome) {
+      PluginConsentRecorded(:final answers) => !_holds(read, answers),
+      PluginConsentNotRecorded(:final answers) => _holds(read, answers),
+      // A switch's answers can stand with the plugin switched the other way.
+      PluginConsentChangedMeanwhile(:final answers) =>
+        _aim == null && _holds(read, answers),
+      PluginConsentSwitched(on: final switchedOn) =>
+        on != null && on != switchedOn,
+      PluginConsentSwitchedUnsaved() => on == false,
+      PluginConsentRefusal(:final refusal, :final answers) => _putRight(
+        refusal.code,
+        answers,
+        read,
+        all,
+      ),
+      PluginConsentNotSwitched() ||
+      PluginConsentSwitchOffUnconfirmed() ||
+      PluginConsentForbidden() ||
+      null => false,
+    };
+  }
+
+  /// Whether [read], with what it says is asked for in [surface], says that
+  /// what the server refused with [code] no longer stands. Refusals that no
+  /// read speaks of stay until they are dismissed.
+  bool _putRight(
+    PluginRefusalCode code,
+    List<PluginConsentAnswer> answers,
+    PluginConsentSurface surface,
+    _Read read,
+  ) {
+    final permissions = surface.permissions;
+    return switch (code) {
+      PluginRefusalCode.consentUngrantable => answers.every(
+        (answer) => _permissionIn(surface, answer.slug)?.grantable ?? true,
+      ),
+      PluginRefusalCode.consentNoUserScope => permissions.any(
+        (permission) => permission.decidableByUnit,
+      ),
+      PluginRefusalCode.unitScope => read.features != null,
+      PluginRefusalCode.neverSwitchedOn => _isOn(read) ?? false,
+      // A server's settings that don't fit keep the plugin from running for
+      // everybody, which is what a household or a user reads of them.
+      PluginRefusalCode.serverSettingsRequired =>
+        read.features?.standing.dormancy != PluginDormancy.unavailable,
+      PluginRefusalCode.settingsUnusable =>
+        read.settings is PluginUnitSettingsRead,
+      // It was read.
+      PluginRefusalCode.manifestUnreadable => true,
+      _ => false,
+    };
+  }
 
   /// Ends on [state], with nothing left to show or to report.
   void _leave(Emitter<PluginConsentState> emit, PluginConsentState state) {
@@ -369,15 +718,31 @@ class PluginConsentBloc extends Bloc<PluginConsentEvent, PluginConsentState> {
   void _emitReady(Emitter<PluginConsentState> emit) {
     final shown = _shown;
     if (shown == null) return;
-    emit(
-      PluginConsentReady(
-        surface: shown.surface,
-        features: shown.features,
+    emit(switch (shown) {
+      (surface: null, features: _, settings: _) => PluginConsentUnreadable(
+        slug: _slug,
+        switchedOff: _knownOff,
         writing: _writing,
         outcome: _outcome,
         answers: _answers,
       ),
-    );
+      (:final surface?, features: null, settings: _) => PluginConsentOutOfScope(
+        surface: surface,
+        switchedOff: _knownOff,
+        writing: _writing,
+        outcome: _outcome,
+        answers: _answers,
+      ),
+      (:final surface?, :final features?, :final settings) =>
+        PluginConsentReady(
+          surface: surface,
+          features: features,
+          settings: settings,
+          writing: _writing,
+          outcome: _outcome,
+          answers: _answers,
+        ),
+    });
   }
 
   /// Says that both are on their way, where there is nothing to show until
@@ -403,5 +768,17 @@ class PluginConsentBloc extends Bloc<PluginConsentEvent, PluginConsentState> {
   }
 }
 
-/// What one read answered.
-typedef _Read = ({PluginConsentSurface surface, PluginUnitFeatures features});
+/// What one read answered. [PluginConsentBloc] says what it means for
+/// `features` to be null. `surface` is null too where the manifest can't be
+/// read, and `settings` are null with the features and for the server.
+typedef _Read = ({
+  PluginConsentSurface? surface,
+  PluginUnitFeatures? features,
+  PluginUnitSettings? settings,
+});
+
+/// The settings of a plugin that is switched off couldn't be read, which has
+/// been logged.
+class _SettingsUnread implements Exception {
+  const _SettingsUnread();
+}

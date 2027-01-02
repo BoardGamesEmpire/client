@@ -125,6 +125,27 @@ void main() {
     expect(copy(PluginRefusalCode.tooLarge), contains('100 MiB'));
   });
 
+  test('only the server is told to do what a server admin can (#801)', () {
+    String at(PluginUnit unit, PluginRefusalCode code) =>
+        pluginRefusalCopyAt(l10n, PluginRefusal(code: code), unit);
+    const unusable = PluginRefusalCode.settingsUnusable;
+
+    expect(
+      at(const PluginServerUnit(), unusable),
+      l10n.pluginRefusedSettingsUnusable,
+    );
+    for (final unit in const [
+      PluginHouseholdUnit('household-1'),
+      PluginUserUnit(),
+    ]) {
+      expect(at(unit, unusable), l10n.pluginUnitSettingsUnusable);
+      expect(
+        at(unit, PluginRefusalCode.settingsInvalid),
+        l10n.pluginRefusedSettingsInvalid,
+      );
+    }
+  });
+
   for (final (code, words) in [
     (
       PluginRefusalCode.serverSettingsRequired,
@@ -148,6 +169,10 @@ void main() {
       PluginRefusalCode.pluginChanged,
       'This plugin changed while you were editing. Check its settings and '
           'save again.',
+    ),
+    (
+      PluginRefusalCode.manifestUnreadable,
+      "The server can't read this plugin. A server admin has to fix that.",
     ),
     (
       PluginRefusalCode.neverSwitchedOn,

@@ -193,26 +193,51 @@ class PluginUnitRemoteDataSourceImpl implements PluginUnitRemoteDataSource {
     });
   }
 
+  @override
+  Future<void> switchOn(
+    PluginUnit unit,
+    String slug,
+    PluginConsentSurface shown,
+    List<PluginConsentAnswer> answers, {
+    PluginSettingsWrite? settings,
+  }) async {
+    _checkOwnSwitch(unit);
+    final secrets = settings?.secrets ?? const <String, String?>{};
+    await _post('${_pathOf(unit, slug)}/enable', 'Plugin switch-on', {
+      'manifestSha256': shown.manifestSha256,
+      'locale': shown.locale,
+      // Sent empty too: the server asks for it.
+      'answers': [for (final answer in answers) _answerToJson(answer)],
+      'config': ?settings?.config,
+      if (secrets.isNotEmpty) 'secrets': secrets,
+    });
+  }
+
+  @override
+  Future<void> switchOff(PluginUnit unit, String slug) async {
+    _checkOwnSwitch(unit);
+    await _post('${_pathOf(unit, slug)}/disable', 'Plugin switch-off', null);
+  }
+
   Future<void> _act(
     String act,
     PluginUnit unit,
     String slug,
     PluginConsentSurface shown,
     Map<String, Object> answers,
-  ) async {
-    final path = '${_pathOf(unit, slug)}/consent/$act';
+  ) => _post('${_pathOf(unit, slug)}/consent/$act', 'Plugin consent $act', {
+    'manifestSha256': shown.manifestSha256,
+    'locale': shown.locale,
+    ...answers,
+  });
 
-    final action = 'Plugin consent $act';
+  Future<void> _post(
+    String path,
+    String action,
+    Map<String, Object>? body,
+  ) async {
     final response = await sendPluginRequest(
-      () => _dio.post<String>(
-        path,
-        data: {
-          'manifestSha256': shown.manifestSha256,
-          'locale': shown.locale,
-          ...answers,
-        },
-        options: _plainBody,
-      ),
+      () => _dio.post<String>(path, data: body, options: _plainBody),
       action: action,
       family: _failures,
     );
@@ -220,7 +245,7 @@ class PluginUnitRemoteDataSourceImpl implements PluginUnitRemoteDataSource {
       () async => response,
       action: action,
       family: _failures,
-      // The act alone. What stands is what the next read says.
+      // The change alone. What stands is what the next read says.
       readBody: false,
     );
   }

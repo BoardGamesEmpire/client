@@ -150,6 +150,14 @@ final class PluginSettingsController extends ChangeNotifier {
   /// Whether there is a setting or a secret to show.
   bool get hasFields => _inputs.isNotEmpty || settings.secrets.isNotEmpty;
 
+  /// Whether anything is entered other than what the server has: a setting, a
+  /// secret's value, or that a saved one is to be cleared.
+  bool get edited =>
+      _changedSecrets().isNotEmpty ||
+      _inputs.any(
+        (field) => _controls[field.pointer]!.value != _started[field.pointer],
+      );
+
   /// Tells of every edit, a secret's buttons included.
   Listenable get edits => _edits;
 

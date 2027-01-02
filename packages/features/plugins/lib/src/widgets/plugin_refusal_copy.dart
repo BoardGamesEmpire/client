@@ -98,9 +98,22 @@ String pluginRefusalCopy(PluginsLocalizations l10n, PluginRefusal refusal) {
     PluginRefusalCode.settingsUnusable => l10n.pluginRefusedSettingsUnusable,
     PluginRefusalCode.pluginChanged => l10n.pluginRefusedPluginChanged,
     PluginRefusalCode.neverSwitchedOn => l10n.pluginRefusedNeverSwitchedOn,
+    PluginRefusalCode.manifestUnreadable => l10n.pluginRefusedUnreadable,
     PluginRefusalCode.unknown => l10n.pluginRefusedUnknown,
   };
 }
+
+/// As [pluginRefusalCopy], at [unit]: a household or a user is never told to
+/// do what only a server admin can (#801).
+String pluginRefusalCopyAt(
+  PluginsLocalizations l10n,
+  PluginRefusal refusal,
+  PluginUnit unit,
+) =>
+    unit is! PluginServerUnit &&
+        refusal.code == PluginRefusalCode.settingsUnusable
+    ? l10n.pluginUnitSettingsUnusable
+    : pluginRefusalCopy(l10n, refusal);
 
 /// One thing the server says about a manifest: its own words, which are
 /// English data, then where it is and its code.

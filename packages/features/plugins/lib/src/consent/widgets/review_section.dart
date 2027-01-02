@@ -18,8 +18,8 @@ import 'package:ui_tokens/ui_tokens.dart';
 /// Accept for every one that can be allowed here (#237). Nothing while it
 /// lacks none.
 ///
-/// Where none can be allowed here there is no Accept: each row says who or
-/// what it waits for (#1370).
+/// Where none can be allowed here there is no Accept and no Decline: each row
+/// says who or what it waits for (#1370).
 ///
 /// Sends to the [PluginConsentBloc] above it.
 class PluginReviewSection extends StatelessWidget {
@@ -45,7 +45,8 @@ class PluginReviewSection extends StatelessWidget {
   /// writes apart.
   final bool enabled;
 
-  /// Turns the review down. Null where it can't be, as for the server.
+  /// Asks whether to turn the review down, and does. Null where it can't be,
+  /// as for the server.
   final VoidCallback? onDecline;
 
   /// What to do in place of accepting, where there is no [onDecline]. Not
@@ -112,11 +113,10 @@ class PluginReviewSection extends StatelessWidget {
           if (state.acceptable.isNotEmpty) ...[
             _acceptButton(context),
             const BgeGap.sm(),
+            if (onDecline case final onDecline?)
+              _declineButton(context, onDecline),
           ],
-          if (onDecline case final onDecline?)
-            _declineButton(context, onDecline)
-          else if (note != null)
-            Text(note),
+          if (onDecline == null && note != null) Text(note),
         ],
       ],
     );
@@ -157,17 +157,37 @@ class PluginReviewSection extends StatelessWidget {
   }
 
   Widget _declineButton(BuildContext context, VoidCallback onDecline) {
-    final available = enabled && !state.busy;
+    final l10n = PluginsLocalizations.of(context);
+    final declining = state.writing is PluginConsentDeclining;
+    final available = enabled && (declining || !state.busy);
+    final label = declining
+        ? l10n.pluginConsentDeclining
+        : l10n.pluginConsentDecline;
 
     return BgeOnlineOnly(
       key: const ValueKey('decline'),
       enabled: available,
-      child: TextButton(
-        key: declineKey,
+      // Accept's says it for both.
+      showNote: false,
+      child: BgeInertButton(
+        inert: declining,
+        label: label,
         onPressed: available && !BgeConnectivityScope.offlineOf(context)
             ? onDecline
             : null,
-        child: Text(PluginsLocalizations.of(context).pluginConsentDecline),
+        builder: (context, focusNode, onPressed) => BgeBusyInView(
+          busy: declining,
+          child: TextButton.icon(
+            key: declineKey,
+            focusNode: focusNode,
+            onPressed: onPressed,
+            style: declining
+                ? BgeInertButton.heldStyle(context, muted: false)
+                : null,
+            icon: declining ? const BgeSpinner() : const Icon(Icons.close),
+            label: Text(label),
+          ),
+        ),
       ),
     );
   }

@@ -798,6 +798,7 @@ class _OutcomeFooter extends StatelessWidget {
           key: PluginDetailScreen.consentOutcomeKey,
           child: PluginConsentOutcomeBanner(
             state: consent,
+            unit: const PluginServerUnit(),
             dismiss: dismissConsent,
           ),
         ),

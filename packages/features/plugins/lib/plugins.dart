@@ -29,6 +29,7 @@ export 'src/units/plugin_unit_list_bloc.dart';
 export 'src/units/plugin_unit_list_event.dart';
 export 'src/units/plugin_unit_list_screen.dart';
 export 'src/units/plugin_unit_list_state.dart';
+export 'src/units/plugin_unit_screen.dart';
 export 'src/widgets/plugin_labels.dart';
 export 'src/widgets/plugin_refusal_copy.dart';
 export 'src/widgets/plugin_restart_note.dart';

@@ -161,6 +161,10 @@ enum PluginRefusalCode {
   /// The unit has never switched the plugin on, so it has no settings to save.
   neverSwitchedOn,
 
+  /// The server can't read the manifest it stored for the plugin, so it can say
+  /// nothing of it. A unit that has it on can still switch it off (#801).
+  manifestUnreadable,
+
   /// A refusal whose code this client has no words for.
   unknown,
 }
