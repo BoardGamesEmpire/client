@@ -39,6 +39,7 @@ import 'package:app_shell/src/settings/entries/data_export_settings_entry.dart';
 import 'package:app_shell/src/settings/entries/home_layout_settings_entry.dart';
 import 'package:app_shell/src/settings/entries/linked_accounts_settings_entry.dart';
 import 'package:app_shell/src/settings/entries/name_settings_entry.dart';
+import 'package:app_shell/src/settings/entries/plugins_settings_entry.dart';
 import 'package:app_shell/src/settings/entries/privacy_policy_settings_entry.dart';
 import 'package:app_shell/src/settings/entries/privacy_settings_entry.dart';
 import 'package:app_shell/src/settings/entries/profile_settings_entry.dart';
@@ -681,6 +682,9 @@ class _BgeAppState extends State<BgeApp> {
       pluginSettingsBuilder: _buildPluginSettingsRoute,
       pluginAddBuilder: _buildPluginAddRoute,
       pluginReviewBuilder: _buildPluginReviewRoute,
+      pluginUnitListBuilder: _buildPluginUnitListRoute,
+      pluginUnitBuilder: _buildPluginUnitRoute,
+      pluginUnitSettingsBuilder: _buildPluginUnitSettingsRoute,
       adminDashboardBuilder: _buildAdminDashboardRoute,
       adminHouseholdListBuilder: _buildAdminHouseholdListRoute,
       serverSettingsBuilder: _buildServerSettingsRoute,
@@ -2212,6 +2216,13 @@ class _BgeAppState extends State<BgeApp> {
       invites: _inviteClient(container),
       onOpenInvites: (ctx, id) =>
           unawaited(ctx.push<void>(AppRoutes.householdInvitesOf(id))),
+      // #801: Plugins. The screen itself hides it from a viewer who may not
+      // manage them and for a household the server does not know yet; here it
+      // is only whether this composition can reach them.
+      onOpenPlugins: container.isRegistered<PluginUnitRemoteDataSource>()
+          ? (ctx, id) =>
+                unawaited(ctx.push<void>(AppRoutes.householdPluginsOf(id)))
+          : null,
       // #476: Edit. The screen itself hides it from a viewer who may not
       // edit and for a household the server does not know yet; here it is
       // only whether this composition can build the form, so a composition
@@ -4626,6 +4637,78 @@ class _BgeAppState extends State<BgeApp> {
     );
   }
 
+  /// What the plugin pages of a household and of the user (#801) need, or null
+  /// when they cannot be offered: no active server, or its container lacks the
+  /// [PluginUnitRemoteDataSource]. One check for the Settings entry and the
+  /// routes, so the entry is never offered for a route that would fall back.
+  ({ActiveServer active, PluginUnitRemoteDataSource remote})?
+  _pluginUnitDeps() {
+    final active = widget.bootstrapCubit.activeServerScope?.active;
+    if (active == null) return null;
+    final container = active.container;
+    if (!container.isRegistered<PluginUnitRemoteDataSource>()) return null;
+    return (
+      active: active,
+      remote: container.get<PluginUnitRemoteDataSource>(),
+    );
+  }
+
+  /// The plugins [unit] can switch on (#801), keyed by the server and the user
+  /// session's lease ([_sessionLease]) for [_buildDataExportRoute]'s reasons.
+  /// A plugin's page is keyed the same way: what one user typed into its
+  /// settings must never be on screen for the next.
+  Widget? _buildPluginUnitListRoute(BuildContext context, PluginUnit unit) {
+    final deps = _pluginUnitDeps();
+    if (deps == null) return null;
+    return PluginUnitListScreen(
+      key: ValueKey((deps.active, _sessionLease(deps.active.container))),
+      remote: deps.remote,
+      unit: unit,
+      onOpen: (ctx, slug) =>
+          unawaited(ctx.push<void>(_pluginUnitLocation(unit, slug))),
+    );
+  }
+
+  /// One plugin's page for [unit] (#801), keyed as
+  /// [_buildPluginUnitListRoute] keys the list beneath it.
+  Widget? _buildPluginUnitRoute(
+    BuildContext context,
+    PluginUnit unit,
+    String slug,
+  ) {
+    final deps = _pluginUnitDeps();
+    if (deps == null) return null;
+    return PluginUnitScreen(
+      key: ValueKey((deps.active, _sessionLease(deps.active.container))),
+      remote: deps.remote,
+      unit: unit,
+      slug: slug,
+      onOpenSettings: (ctx, slug, name) => unawaited(
+        ctx.push<void>(_pluginUnitSettingsLocation(unit, slug), extra: name),
+      ),
+    );
+  }
+
+  /// The settings [unit] has for a plugin (#1241), keyed as
+  /// [_buildPluginUnitListRoute] keys the list. Without a [name], on a
+  /// location reached directly, the page goes by the slug.
+  Widget? _buildPluginUnitSettingsRoute(
+    BuildContext context,
+    PluginUnit unit,
+    String slug,
+    String? name,
+  ) {
+    final deps = _pluginUnitDeps();
+    if (deps == null) return null;
+    return PluginSettingsScreen(
+      key: ValueKey((deps.active, _sessionLease(deps.active.container))),
+      remote: deps.remote,
+      unit: unit,
+      slug: slug,
+      name: name ?? slug,
+    );
+  }
+
   /// The admin dashboard's sections (#684) on the server whose [container]
   /// this is, in the order the dashboard lists them: each where the server
   /// registers the client its screens read through. Which of them show is
@@ -5609,7 +5692,8 @@ class _BgeAppState extends State<BgeApp> {
   /// so the per-server section is shown/omitted correctly. The per-server
   /// section holds the profile entry (#1477) while [_profileFormDeps]
   /// answers, the name entry (#1478) while [_yourNameDeps] does, the privacy
-  /// entry (#1438) while [_privacySettingsDeps] does, the sign-in methods
+  /// entry (#1438) while [_privacySettingsDeps] does, the plugins entry
+  /// (#801) while [_pluginUnitDeps] does, the sign-in methods
   /// entry (#582) while
   /// [_signInMethodsDeps] does, the linked accounts entry (#1051) while
   /// [_linkedAccountsDeps] does, the API keys entry (#1028) while
@@ -5624,6 +5708,7 @@ class _BgeAppState extends State<BgeApp> {
     final profile = _profileFormDeps();
     final yourName = _yourNameDeps();
     final privacy = _privacySettingsDeps();
+    final plugins = _pluginUnitDeps();
     final signInMethods = _signInMethodsDeps();
     final linkedAccounts = _linkedAccountsDeps();
     final apiKeys = _apiKeysDeps();
@@ -5641,6 +5726,8 @@ class _BgeAppState extends State<BgeApp> {
             NameSettingsEntry(serverName: yourName.active.identity.name),
           if (privacy != null)
             PrivacySettingsEntry(serverName: privacy.active.identity.name),
+          if (plugins != null)
+            PluginsSettingsEntry(serverName: plugins.active.identity.name),
           if (signInMethods != null)
             SignInMethodsSettingsEntry(
               serverName: signInMethods.active.identity.name,
@@ -7722,6 +7809,25 @@ void _backToHouseholds(BuildContext context) {
     router.go(AppRoutes.household);
   }
 }
+
+/// The location of [unit]'s page for the plugin [slug] (#801).
+String _pluginUnitLocation(PluginUnit unit, String slug) => switch (unit) {
+  PluginServerUnit() => AppRoutes.pluginDetailOf(slug),
+  PluginHouseholdUnit(:final householdId) => AppRoutes.householdPluginOf(
+    householdId,
+    slug,
+  ),
+  PluginUserUnit() => AppRoutes.settingsPluginOf(slug),
+};
+
+/// The location of [unit]'s settings of the plugin [slug] (#1241).
+String _pluginUnitSettingsLocation(PluginUnit unit, String slug) =>
+    switch (unit) {
+      PluginServerUnit() => AppRoutes.pluginSettingsOf(slug),
+      PluginHouseholdUnit(:final householdId) =>
+        AppRoutes.householdPluginSettingsOf(householdId, slug),
+      PluginUserUnit() => AppRoutes.settingsPluginSettingsOf(slug),
+    };
 
 /// The pages a member's sent invite pops back to, beneath Sent (#569): the
 /// household's settings, where the Invite row is (#1272), or the household,

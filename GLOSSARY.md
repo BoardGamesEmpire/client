@@ -308,6 +308,29 @@ The packaged, checksummed file one version of a plugin is distributed as. A serv
 installs from one by link or by upload.
 _Avoid_: package, bundle
 
+**Consent unit**:
+The one server, household or user that gives or refuses consent to a plugin's
+permissions, and on whose behalf the plugin is acting at a given moment. A plugin's
+authority is always that of the unit it is acting for. A household's owners and admins
+answer for it.
+_Avoid_: unit on its own (in anything users read), operating unit, principal, scope
+
+**Consent act**:
+One recorded answer a server admin, household or user gives about a plugin: installing it
+or approving an update, switching it on, changing one optional permission, or reviewing
+what an update or a risk change left outstanding. The server records which version of the
+plugin was shown and what it showed, and refuses an act whose permissions have changed
+since. The client then reads them again and asks again.
+_Avoid_: consent event, decision batch
+
+**Review** (of a plugin's permissions):
+The consent act that answers what an update or a risk change left outstanding at one
+consent unit: a required permission never asked about, or a permission allowed before its
+risk rose. The plugin runs on what it was allowed until then, with no time limit. A
+household or a user who declines a required permission switches the plugin off.
+_Avoid_: approval; review on its own where it could mean a server admin's look at a
+plugin artifact before installing it
+
 **Plugin settings**:
 What a plugin manifest declares to be filled in for the server, a household or a user.
 Each of the three has its own schema, its own plugin secrets and its own settings

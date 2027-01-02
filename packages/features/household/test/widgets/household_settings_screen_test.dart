@@ -94,6 +94,7 @@ void main() {
     HouseholdDepartures? departures,
     HouseholdInviteRemoteDataSource? invites,
     void Function(BuildContext context, String householdId)? onOpenInvites,
+    void Function(BuildContext context, String householdId)? onOpenPlugins,
     void Function(BuildContext context, String householdId)? onEdit,
     void Function(BuildContext context, String householdId)? onInvite,
     HouseholdBlockBuilder? sharingSection,
@@ -130,6 +131,7 @@ void main() {
       departures: departures,
       invites: invites,
       onOpenInvites: onOpenInvites,
+      onOpenPlugins: onOpenPlugins,
       onEdit: onEdit,
       onInvite: onInvite,
       sharingSection: sharingSection,
@@ -153,6 +155,7 @@ void main() {
 
   final edit = find.byKey(HouseholdSettingsScreen.editKey);
   final invitesEntry = find.byKey(HouseholdSettingsScreen.invitesKey);
+  final pluginsRow = find.byKey(HouseholdSettingsScreen.pluginsKey);
   final inviteRow = find.byKey(HouseholdSettingsScreen.inviteKey);
   final sharingHeading = find.byKey(HouseholdSettingsScreen.sharingHeadingKey);
   final dangerZone = find.byKey(HouseholdSettingsScreen.dangerZoneKey);
@@ -174,6 +177,7 @@ void main() {
       onBack: (_) {},
       invites: invites,
       onOpenInvites: (_, _) {},
+      onOpenPlugins: (_, _) {},
       onEdit: (_, _) {},
       onInvite: (_, _) {},
       sharingSection: (_, _) =>
@@ -188,8 +192,8 @@ void main() {
       ),
     );
 
-    testWidgets('an owner sees Edit, Invites, Your sharing and a Danger zone '
-        'with Leave, in that order', (tester) async {
+    testWidgets('an owner sees Edit, Invites, Plugins, Your sharing and a '
+        'Danger zone with Leave, in that order', (tester) async {
       await tester.pumpWidget(everything());
       await settleWith(
         tester,
@@ -203,7 +207,8 @@ void main() {
       double top(Finder finder) => tester.getTopLeft(finder).dy;
       double bottom(Finder finder) => tester.getBottomLeft(finder).dy;
       expect(top(invitesEntry), greaterThan(bottom(edit)));
-      expect(top(sharingHeading), greaterThan(bottom(invitesEntry)));
+      expect(top(pluginsRow), greaterThan(bottom(invitesEntry)));
+      expect(top(sharingHeading), greaterThan(bottom(pluginsRow)));
       expect(top(find.byKey(sectionKey)), greaterThan(bottom(sharingHeading)));
       expect(top(dangerZone), greaterThan(bottom(find.byKey(sectionKey))));
       expect(
@@ -227,7 +232,7 @@ void main() {
       (
         HouseholdRole.householdAdmin,
         _household(_id),
-        {edit, invitesEntry, sharingHeading, dangerZone, leave},
+        {edit, invitesEntry, pluginsRow, sharingHeading, dangerZone, leave},
       ),
       (
         HouseholdRole.householdMember,
@@ -265,6 +270,12 @@ void main() {
               : findsNothing,
         );
         expect(
+          pluginsRow,
+          actions.contains(HouseholdAction.managePlugins)
+              ? findsOne
+              : findsNothing,
+        );
+        expect(
           inviteRow,
           actions.contains(HouseholdAction.sendInvite) &&
                   !actions.contains(HouseholdAction.manageInvites)
@@ -278,6 +289,7 @@ void main() {
         for (final finder in [
           edit,
           invitesEntry,
+          pluginsRow,
           inviteRow,
           sharingHeading,
           dangerZone,
@@ -305,6 +317,7 @@ void main() {
       for (final finder in [
         edit,
         invitesEntry,
+        pluginsRow,
         inviteRow,
         sharingHeading,
         find.byKey(sectionKey),
@@ -332,6 +345,53 @@ void main() {
       expect(edit, findsOneWidget);
       expect(dangerZone, findsNothing);
       expect(find.text('Danger zone'), findsNothing);
+    });
+  });
+
+  group('the Plugins row (#801)', () {
+    late List<String> opened;
+
+    setUp(() => opened = []);
+
+    Future<void> pumpAsOwner(WidgetTester tester, {bool offered = true}) async {
+      await tester.pumpWidget(
+        harness(
+          onOpenPlugins: offered
+              ? (_, householdId) => opened.add(householdId)
+              : null,
+        ),
+      );
+      await settleWith(
+        tester,
+        roster: [_member('u-me', role: HouseholdRole.householdOwner)],
+      );
+    }
+
+    testWidgets("opens the household's plugins", (tester) async {
+      await pumpAsOwner(tester);
+      expect(
+        find.descendant(of: pluginsRow, matching: find.text('Plugins')),
+        findsOneWidget,
+      );
+
+      await tester.tap(pluginsRow);
+
+      expect(opened, [_id]);
+    });
+
+    testWidgets('a focused Plugins row is ringed', (tester) async {
+      await pumpAsOwner(tester);
+
+      expect(
+        await keyboardFocusShowsRing(tester, find.text('Plugins')),
+        isTrue,
+      );
+    });
+
+    testWidgets('no onOpenPlugins, no Plugins row', (tester) async {
+      await pumpAsOwner(tester, offered: false);
+
+      expect(pluginsRow, findsNothing);
     });
   });
 
@@ -1173,6 +1233,7 @@ void main() {
         departures: departures,
         invites: invites,
         onOpenInvites: (_, _) {},
+        onOpenPlugins: (_, _) {},
         onEdit: (_, _) {},
         onInvite: (_, _) {},
         sharingSection: (_, id) => CollectionSharingSection(

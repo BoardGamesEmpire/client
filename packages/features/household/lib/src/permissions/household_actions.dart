@@ -38,6 +38,10 @@ enum HouseholdAction {
   /// See the household's invites, and cancel or approve them (#455).
   manageInvites,
 
+  /// Switch plugins on and off for the household, answer what they ask for,
+  /// and change their settings (#801, #1241).
+  managePlugins,
+
   /// Send an invite, under the household's member invite policy (#569).
   sendInvite,
 
@@ -108,6 +112,8 @@ Set<HouseholdAction> householdActionsFor(
 // The sets below are the README's role columns, one per role, read down the
 // rows that match a [HouseholdAction]: editing and deleting the household,
 // leaving it, listing its invites, inviting, and creating a household event.
+// The README has no row for the household's plugins: the server gives
+// `manage:plugin:household` to owners and admins, and to no other role.
 // The test asserts each one in full.
 
 /// The Owner column: every household action.
@@ -116,6 +122,7 @@ const _owner = <HouseholdAction>{
   HouseholdAction.delete,
   HouseholdAction.leave,
   HouseholdAction.manageInvites,
+  HouseholdAction.managePlugins,
   HouseholdAction.sendInvite,
   HouseholdAction.createEvent,
 };
@@ -126,6 +133,7 @@ const _admin = <HouseholdAction>{
   HouseholdAction.edit,
   HouseholdAction.leave,
   HouseholdAction.manageInvites,
+  HouseholdAction.managePlugins,
   HouseholdAction.sendInvite,
   HouseholdAction.createEvent,
 };

@@ -58,6 +58,9 @@ import 'package:ui_tokens/ui_tokens.dart';
 ///   place when the household's member invite policy lets members invite
 ///   (#569), where the composition passes [onInvite]. It opens the send form,
 ///   since a member can't read the household's invites.
+/// - **Plugins** (#801), to its owners and admins, where the composition
+///   passes [onOpenPlugins]: the plugins the household can switch on, and
+///   their settings there.
 /// - **Your sharing** (#493), to every member, guests included, where the
 ///   composition passes a [sharingSection]: a heading and the section the
 ///   composition builds for this household, the viewer's own collection
@@ -181,6 +184,7 @@ class HouseholdSettingsScreen extends StatelessWidget {
     this.departures,
     this.invites,
     this.onOpenInvites,
+    this.onOpenPlugins,
     this.onEdit,
     this.onInvite,
     this.sharingSection,
@@ -198,6 +202,9 @@ class HouseholdSettingsScreen extends StatelessWidget {
 
   /// Key on the entry to the household's invites (#455).
   static const Key invitesKey = Key('household_settings.invites');
+
+  /// Key on the Plugins row (#801).
+  static const Key pluginsKey = Key('household_settings.plugins');
 
   /// Key on a member's Invite row (#569).
   static const Key inviteKey = Key('household_settings.invite');
@@ -290,6 +297,11 @@ class HouseholdSettingsScreen extends StatelessWidget {
   /// household's current id. The count is read again whenever this screen
   /// comes back into view. Null leaves the invites entry out.
   final void Function(BuildContext context, String householdId)? onOpenInvites;
+
+  /// Opens the household's plugins, with this screen's context and the
+  /// household's current id. Offered to its owners and admins only. Null
+  /// leaves Plugins out.
+  final void Function(BuildContext context, String householdId)? onOpenPlugins;
 
   /// Opens the household's edit form, with this screen's context and the
   /// household's current id. Offered to its owners and admins only. Null
@@ -675,6 +687,7 @@ class _HouseholdSettingsBlocsState extends State<_HouseholdSettingsBlocs> {
       canRetry: screen.onRetry != null,
       invites: screen.invites,
       onOpenInvites: screen.onOpenInvites,
+      onOpenPlugins: screen.onOpenPlugins,
       onEdit: screen.onEdit,
       onInvite: screen.onInvite,
       sharingSection: screen.sharingSection,
@@ -726,6 +739,7 @@ class _HouseholdSettingsView extends StatelessWidget {
     this.canRetry = false,
     this.invites,
     this.onOpenInvites,
+    this.onOpenPlugins,
     this.onEdit,
     this.onInvite,
     this.sharingSection,
@@ -741,6 +755,7 @@ class _HouseholdSettingsView extends StatelessWidget {
 
   final HouseholdInviteRemoteDataSource? invites;
   final void Function(BuildContext context, String householdId)? onOpenInvites;
+  final void Function(BuildContext context, String householdId)? onOpenPlugins;
   final void Function(BuildContext context, String householdId)? onEdit;
   final void Function(BuildContext context, String householdId)? onInvite;
   final HouseholdBlockBuilder? sharingSection;
@@ -816,6 +831,7 @@ class _HouseholdSettingsView extends StatelessWidget {
             canRetry: canRetry,
             invites: invites,
             onOpenInvites: onOpenInvites,
+            onOpenPlugins: onOpenPlugins,
             onEdit: onEdit,
             onInvite: onInvite,
             sharingSection: sharingSection,
@@ -839,6 +855,7 @@ class _SettingsPage extends StatefulWidget {
     this.canRetry = false,
     this.invites,
     this.onOpenInvites,
+    this.onOpenPlugins,
     this.onEdit,
     this.onInvite,
     this.sharingSection,
@@ -851,6 +868,7 @@ class _SettingsPage extends StatefulWidget {
 
   final HouseholdInviteRemoteDataSource? invites;
   final void Function(BuildContext context, String householdId)? onOpenInvites;
+  final void Function(BuildContext context, String householdId)? onOpenPlugins;
   final void Function(BuildContext context, String householdId)? onEdit;
   final void Function(BuildContext context, String householdId)? onInvite;
   final HouseholdBlockBuilder? sharingSection;
@@ -969,6 +987,7 @@ class _SettingsPageState extends State<_SettingsPage> {
     final id = household.id;
     final invites = widget.invites;
     final openInvites = widget.onOpenInvites;
+    final openPlugins = widget.onOpenPlugins;
     final edit = widget.onEdit;
     final invite = widget.onInvite;
     final sharingSection = widget.sharingSection;
@@ -1039,6 +1058,22 @@ class _SettingsPageState extends State<_SettingsPage> {
             title: Text(l10n.householdDetailInvite),
             trailing: const Icon(Icons.chevron_right),
             onTap: row.onTap(() => invite(context, id)),
+          ),
+        ),
+      if (openPlugins != null &&
+          actions.contains(HouseholdAction.managePlugins))
+        BgeRowFocusRing(
+          outsideSides: true,
+          builder: (context, row) => ListTile(
+            key: HouseholdSettingsScreen.pluginsKey,
+            focusNode: row.focusNode,
+            onFocusChange: row.onFocusChange,
+            focusColor: row.focusColor,
+            contentPadding: EdgeInsets.zero,
+            leading: const Icon(Icons.extension_outlined),
+            title: Text(l10n.householdSettingsPlugins),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: row.onTap(() => openPlugins(context, id)),
           ),
         ),
       // Every member's own collection sharing with a household the server

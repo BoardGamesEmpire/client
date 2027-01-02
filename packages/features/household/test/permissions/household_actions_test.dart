@@ -84,6 +84,7 @@ void main() {
         HouseholdAction.delete,
         HouseholdAction.leave,
         HouseholdAction.manageInvites,
+        HouseholdAction.managePlugins,
         HouseholdAction.sendInvite,
         HouseholdAction.createEvent,
       },
@@ -91,6 +92,7 @@ void main() {
         HouseholdAction.edit,
         HouseholdAction.leave,
         HouseholdAction.manageInvites,
+        HouseholdAction.managePlugins,
         HouseholdAction.sendInvite,
         HouseholdAction.createEvent,
       },
@@ -182,6 +184,18 @@ void main() {
           role == owner || role == admin
               ? contains(HouseholdAction.manageInvites)
               : isNot(contains(HouseholdAction.manageInvites)),
+          reason: '$role',
+        );
+      }
+    });
+
+    test('managePlugins is for an owner or an admin alone', () {
+      for (final role in roles) {
+        expect(
+          householdRoleActions(role, policy: MemberInvitePolicy.direct),
+          role == owner || role == admin
+              ? contains(HouseholdAction.managePlugins)
+              : isNot(contains(HouseholdAction.managePlugins)),
           reason: '$role',
         );
       }
