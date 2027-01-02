@@ -1,3 +1,7 @@
+import 'dart:convert';
+
+import 'package:freezed_annotation/freezed_annotation.dart'
+    show DeepCollectionEquality;
 import 'package:meta/meta.dart';
 
 /// One section in a user's saved Home layout (#1369): which section, and
@@ -6,6 +10,9 @@ import 'package:meta/meta.dart';
 /// [id] names a section (`core.stats`, or `plugin.<pluginId>.<key>` later).
 /// An id this client doesn't know is kept, not drawn, so a layout saved by a
 /// newer build or a since-removed plugin survives a round trip.
+///
+/// Equal by what [settings] holds, not by its text. The server gives the same
+/// object back with its keys in an order of its own, and 1.0 as 1 (#1371).
 @immutable
 class HomeLayoutEntry {
   const HomeLayoutEntry(this.id, {this.hidden = false, this.settings});
@@ -18,11 +25,11 @@ class HomeLayoutEntry {
   final bool hidden;
 
   /// The entry's settings as JSON text (`jsonEncode` of the value), opaque
-  /// here. It must be exactly that text, for a value other than null: a
-  /// repository refuses to write a layout whose settings aren't, so what it
-  /// reads back is equal. Storage keeps the value nested, not as an escaped
-  /// string, so the wire format of #1371 needs no data migration. The app's
-  /// own shelves read theirs as `HomeShelfSettings` (#1480).
+  /// here. It must be exactly that text, for a value other than null:
+  /// `encodeHomeLayout` refuses a layout whose settings aren't, so what is
+  /// stored reads back as it was. Storage and the server keep the value
+  /// nested, not as an escaped string. The app's own shelves read theirs as
+  /// `HomeShelfSettings` (#1480).
   final String? settings;
 
   /// This entry with [hidden] or [settings] changed. The id carries over, and
@@ -38,10 +45,29 @@ class HomeLayoutEntry {
       other is HomeLayoutEntry &&
       other.id == id &&
       other.hidden == hidden &&
-      other.settings == settings;
+      _sameValue(other.settings, settings);
 
+  // Whether there are settings, and not what they are: their text may differ
+  // between equal entries, and working out the value costs a decode.
   @override
-  int get hashCode => Object.hash(id, hidden, settings);
+  int get hashCode => Object.hash(id, hidden, settings != null);
+
+  /// Whether [a] and [b] are JSON for the same value, however each is written.
+  ///
+  /// The text is compared first, and nearly always settles it. Text that isn't
+  /// JSON is equal only to itself.
+  static bool _sameValue(String? a, String? b) {
+    if (a == b) return true;
+    if (a == null || b == null) return false;
+    try {
+      return const DeepCollectionEquality().equals(
+        jsonDecode(a),
+        jsonDecode(b),
+      );
+    } on FormatException {
+      return false;
+    }
+  }
 
   @override
   String toString() =>
@@ -59,6 +85,9 @@ class HomeLayoutEntry {
 class HomeLayout {
   HomeLayout(Iterable<HomeLayoutEntry> entries)
     : entries = List.unmodifiable(entries);
+
+  /// The most entries the server keeps in one layout (#1371).
+  static const int maxEntries = 100;
 
   /// The sections, in the order Home draws them. Unmodifiable.
   final List<HomeLayoutEntry> entries;
