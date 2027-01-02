@@ -308,6 +308,20 @@ The packaged, checksummed file one version of a plugin is distributed as. A serv
 installs from one by link or by upload.
 _Avoid_: package, bundle
 
+**Plugin settings**:
+What a plugin manifest declares to be filled in for the server, a household or a user.
+Each of the three has its own schema, its own plugin secrets and its own settings
+document, and a plugin may declare none for any of them. A server admin, the household or
+the user fills in their own.
+_Avoid_: config section, settings block, configuration
+
+**Plugin secret**:
+A credential a plugin's settings need, such as an API key or a webhook link, declared in
+the plugin manifest for the server, a household or a user. It is stored encrypted, apart
+from the settings document, and never shown again: the server says only whether it is set
+and since when. It is deleted when the plugin is uninstalled.
+_Avoid_: password, token on its own, credential setting
+
 **Advisory check**:
 A look at npm's list of known security problems for the dependencies in a plugin
 artifact's lockfile, made when the artifact is posted or when a server admin runs it

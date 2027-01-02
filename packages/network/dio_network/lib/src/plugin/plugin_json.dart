@@ -78,7 +78,6 @@ PluginArtifactReview pluginArtifactReviewFromJson(Map<String, dynamic> json) {
   final manifest = requireObject(json['manifest'], 'manifest');
   final analysis = requireObject(json['analysis'], 'analysis');
   final installed = requireObject(json['installedPlugin'], 'installedPlugin');
-  final domains = manifest['outboundDomains'];
 
   return PluginArtifactReview(
     sha256: artifact['sha256'] as String,
@@ -91,8 +90,14 @@ PluginArtifactReview pluginArtifactReviewFromJson(Map<String, dynamic> json) {
     description: manifest['description'] as String,
     category: PluginCategory.fromWire(manifest['category'] as String),
     scope: PluginScope.fromWire(manifest['scope'] as String),
-    // The other shape is the word 'configured': a server admin sets them.
-    outboundDomains: domains == 'configured' ? null : _strings(domains),
+    outboundDomains: _strings(manifest['outboundDomains']),
+    outboundDomainSettings: [
+      for (final entry in manifest['outboundDomainSettings'] as List)
+        PluginDomainSetting(
+          setting: (entry as Map<String, dynamic>)['setting'] as String,
+          title: entry['title'] as String?,
+        ),
+    ],
     features: [
       for (final feature in manifest['features'] as List)
         pluginFeatureFromJson(feature as Map<String, dynamic>),

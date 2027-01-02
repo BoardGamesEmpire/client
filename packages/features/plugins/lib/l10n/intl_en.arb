@@ -943,9 +943,25 @@
   "@pluginReviewContactsNone": {
     "description": "Shown when a plugin names no internet address it reaches."
   },
-  "pluginReviewContactsConfigured": "It contacts addresses a server admin sets.",
-  "@pluginReviewContactsConfigured": {
-    "description": "Shown when a server admin chooses which internet addresses a plugin reaches."
+  "pluginReviewContactsSetting": "It contacts the address entered in its setting “{title}”.",
+  "@pluginReviewContactsSetting": {
+    "description": "A plugin reaches the host a server admin enters in one of its settings, and names no fixed host.",
+    "placeholders": {
+      "title": {
+        "type": "String",
+        "example": "Server address"
+      }
+    }
+  },
+  "pluginReviewContactsAlsoSetting": "It also contacts the address entered in its setting “{title}”.",
+  "@pluginReviewContactsAlsoSetting": {
+    "description": "Follows the fixed addresses a plugin says it reaches: it also reaches the host a server admin enters in one of its settings.",
+    "placeholders": {
+      "title": {
+        "type": "String",
+        "example": "Server address"
+      }
+    }
   },
   "pluginReviewBlockedHeading": "Why it can't be installed",
   "@pluginReviewBlockedHeading": {

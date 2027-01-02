@@ -42,9 +42,13 @@ abstract class PluginArtifactReview with _$PluginArtifactReview {
     /// The link the server downloaded it from; null for an upload.
     String? url,
 
-    /// The domains the plugin says it reaches. Null when a server admin sets
-    /// them instead.
-    List<String>? outboundDomains,
+    /// The domains the plugin says it reaches.
+    @Default(<String>[]) List<String> outboundDomains,
+
+    /// The server settings it takes more hosts from: it may reach whatever
+    /// host is entered in one (#1504).
+    @Default(<PluginDomainSetting>[])
+    List<PluginDomainSetting> outboundDomainSettings,
     @Default(<PluginFeature>[]) List<PluginFeature> features,
     @Default(<PluginPermissionRequest>[])
     List<PluginPermissionRequest> permissions,
@@ -159,4 +163,16 @@ abstract class PluginAdvisoryFinding with _$PluginAdvisoryFinding {
     required String title,
     required String advisoryUrl,
   }) = _PluginAdvisoryFinding;
+}
+
+/// A server setting a plugin takes a host from.
+@freezed
+abstract class PluginDomainSetting with _$PluginDomainSetting {
+  const factory PluginDomainSetting({
+    /// The setting's name in the server's settings.
+    required String setting,
+
+    /// The setting's title as the author wrote it, or null when it has none.
+    String? title,
+  }) = _PluginDomainSetting;
 }

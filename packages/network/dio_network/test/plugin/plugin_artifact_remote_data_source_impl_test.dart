@@ -46,6 +46,7 @@ Map<String, dynamic> _reviewJson([
           'bgeCompat': '^1.0.0',
           'executionMode': null,
           'outboundDomains': ['boardgamegeek.com'],
+          'outboundDomainSettings': <dynamic>[],
           'features': [
             {
               'name': 'search',
@@ -345,13 +346,24 @@ void main() {
       expect(review.installedVersion, '1.0.0');
     });
 
-    test('addresses a server admin sets are null, not a list', () async {
+    test('reads the settings a host comes from', () async {
       final json = _reviewJson();
-      (json['manifest'] as Map<String, dynamic>)['outboundDomains'] =
-          'configured';
+      (json['manifest'] as Map<String, dynamic>)['outboundDomainSettings'] = [
+        {'setting': 'host', 'title': 'Server address'},
+        {'setting': 'proxy', 'title': null},
+      ];
       server.json('GET', _one, json);
 
-      expect((await remoteWith().fetch(_sha)).outboundDomains, isNull);
+      expect((await remoteWith().fetch(_sha)).outboundDomainSettings, const [
+        PluginDomainSetting(setting: 'host', title: 'Server address'),
+        PluginDomainSetting(setting: 'proxy'),
+      ]);
+    });
+
+    test('a review that names no such setting reads none', () async {
+      server.json('GET', _one, _reviewJson());
+
+      expect((await remoteWith().fetch(_sha)).outboundDomainSettings, isEmpty);
     });
 
     test('a permission with no risk level is unknown', () async {
