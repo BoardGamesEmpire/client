@@ -303,6 +303,35 @@ void main() {
       });
     });
 
+    testWidgets('each permission names the feature it is for, required or '
+        'not', (tester) async {
+      server
+        ..features = [featureState('sync'), featureState('search')]
+        ..permissions = [
+          requested(
+            'needed',
+            scope: PluginConsentScope.household,
+            feature: 'sync',
+          ),
+          requested(
+            'extra',
+            scope: PluginConsentScope.household,
+            required: false,
+            feature: 'search',
+          ),
+        ];
+
+      await pumpScreen(tester);
+
+      for (final name in ['sync', 'search']) {
+        expect(
+          find.text('For the feature “Feature $name”'),
+          findsOneWidget,
+          reason: name,
+        );
+      }
+    });
+
     testWidgets('a permission that only a server admin decides says so, and '
         'is not answered', (tester) async {
       server
