@@ -3315,7 +3315,7 @@ void main() {
       expect(adapter.sent, hasLength(3));
     });
 
-    /// A live route's refusal, its extra fields beside the code.
+    /// A coded refusal of a date write, its extra fields beside the code.
     String liveRefusal(String code, Map<String, Object?> fields) => jsonEncode({
       'statusCode': 400,
       'error': 'Bad Request',
@@ -3363,6 +3363,42 @@ void main() {
                 .having((e) => e.state, 'state', state),
           ),
           reason: code,
+        );
+      }
+    });
+
+    test('a confirm and a vote refused because the date has passed each carry '
+        'its code (#654)', () async {
+      expect(
+        EventWriteConflictException.occurrenceDatePassed,
+        'OCCURRENCE_DATE_PASSED',
+      );
+      final remote = answering(
+        liveRefusal('OCCURRENCE_DATE_PASSED', const {}),
+        status: 400,
+      );
+
+      for (final (name, write) in <(String, Future<Object?> Function())>[
+        ('confirm', () => remote.confirmOccurrence('e1', 'o1')),
+        (
+          'vote',
+          () => remote.submitAvailability(
+            'e1',
+            'o1',
+            AvailabilityResponse.available,
+          ),
+        ),
+      ]) {
+        await expectLater(
+          write(),
+          throwsA(
+            isA<EventWriteConflictException>().having(
+              (e) => e.code,
+              'code',
+              EventWriteConflictException.occurrenceDatePassed,
+            ),
+          ),
+          reason: name,
         );
       }
     });

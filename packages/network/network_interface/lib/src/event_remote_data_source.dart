@@ -283,11 +283,12 @@ typedef CreatedEvent = ({EventSnapshot snapshot, DateTime? deletedAt});
 /// ### The poll's answers
 ///
 /// [submitAvailability] is a write to one date, and its answers are the date
-/// writes' above. A 400 carrying the envelope with one message says the date is
-/// not proposed any more, such as one confirmed or declined since the caller
-/// read it ([EventWriteConflictException]), a 404 carrying it says the event or
-/// date is gone, and a 403 carrying it is the API refusing this vote. It
-/// answers 201, and any 2xx is a success.
+/// writes' above. A 400 carrying the envelope with one message says the date
+/// takes no votes any more ([EventWriteConflictException]): it was confirmed
+/// or declined, say, since the caller read it, or it has passed, which its
+/// code says ([EventWriteConflictException.occurrenceDatePassed]). A 404
+/// carrying it says the event or date is gone, and a 403 carrying it is the
+/// API refusing this vote. It answers 201, and any 2xx is a success.
 ///
 /// [fetchAvailabilitySummary] is a read of one event, so it is classified as
 /// [fetchEvent] is: a 403 carrying the envelope is
@@ -592,7 +593,9 @@ abstract class EventRemoteDataSource {
   /// proposed date, and returns it. Answers 201.
   ///
   /// A 400 ([EventWriteConflictException]) can mean the date is no longer
-  /// proposed, or a retry of a confirm that landed (backend#901).
+  /// proposed, or a retry of a confirm that landed (backend#901). One whose
+  /// code is [EventWriteConflictException.occurrenceDatePassed] means the date
+  /// has passed (backend#1005).
   Future<EventOccurrence> confirmOccurrence(
     String eventId,
     String occurrenceId,
@@ -601,7 +604,9 @@ abstract class EventRemoteDataSource {
   /// `POST /api/events/:eventId/occurrences/:occurrenceId/decline`: declines a
   /// proposed date, and returns it. Answers 201.
   ///
-  /// A 400 ([EventWriteConflictException]) reads as for [confirmOccurrence].
+  /// A 400 ([EventWriteConflictException]) can mean the date is no longer
+  /// proposed, as for [confirmOccurrence]. A date that has passed can still be
+  /// declined.
   Future<EventOccurrence> declineOccurrence(
     String eventId,
     String occurrenceId,
@@ -679,7 +684,9 @@ abstract class EventRemoteDataSource {
   /// the summary does.
   ///
   /// A 400 ([EventWriteConflictException]) can mean the date is not proposed
-  /// any more.
+  /// any more. One whose code is
+  /// [EventWriteConflictException.occurrenceDatePassed] means it has passed
+  /// (backend#1005).
   ///
   /// Throws [ArgumentError] before the request for an empty id or for
   /// [AvailabilityResponse.unknown], which has no wire name, and otherwise
@@ -1682,6 +1689,10 @@ final class EventWriteConflictException extends EventRemoteException {
   /// The [code] of a change to a date's own rules naming a platform or
   /// category the server doesn't know (#1010).
   static const String unknownReference = 'EVENT_POLICY_UNKNOWN_REFERENCE';
+
+  /// The [code] of a vote on, or a confirm of, a proposed date that has
+  /// passed (#654). Moved to a later time, it takes both again.
+  static const String occurrenceDatePassed = 'OCCURRENCE_DATE_PASSED';
 
   // The codes of the live routes' refusals (#1302).
 

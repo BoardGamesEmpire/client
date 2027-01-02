@@ -112,6 +112,11 @@ String? _refusal(
           : l10n.eventsDateAlreadyEnded,
     EventWriteConflictException.occurrenceNotLive => l10n.eventsDateNotLive,
     EventWriteConflictException.occurrenceNotEnded => l10n.eventsDateNotEnded,
+    // Sent for a vote too, which has words of its own (#654).
+    EventWriteConflictException.occurrenceDatePassed =>
+      outcome.action == EventAction.confirmDate
+          ? l10n.eventsDateConfirmPassed
+          : null,
     _ => null,
   };
 }

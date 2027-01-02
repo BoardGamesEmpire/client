@@ -5795,10 +5795,20 @@ class _ActionOutcomeBannerState extends State<_ActionOutcomeBanner> {
 
   /// A vote's copy (#507). A failure never says the answer wasn't saved:
   /// one whose answer was lost may have landed. One dropped for a role the
-  /// viewer lost says what a refusal does (#1502).
+  /// viewer lost says what a refusal does (#1502). One the server turned down
+  /// because the date has passed says so (#654); one this client dropped for
+  /// the same says only that the date isn't open.
   String _voteMessage(EventsLocalizations l10n) => switch (outcome.result) {
     EventActionResult.changed =>
-      _droppedForRole ? l10n.eventsPollVoteRefused : l10n.eventsPollVoteChanged,
+      _droppedForRole
+          ? l10n.eventsPollVoteRefused
+          : switch (outcome.error) {
+              EventWriteConflictException(
+                code: EventWriteConflictException.occurrenceDatePassed,
+              ) =>
+                l10n.eventsPollVotePassed,
+              _ => l10n.eventsPollVoteChanged,
+            },
     EventActionResult.gone => l10n.eventsDateGone,
     EventActionResult.refused => l10n.eventsPollVoteRefused,
     // Done and partly done never come here: done shows on the chip, and a

@@ -73,6 +73,8 @@ const _confirmedNotAllDeclinedCopy =
     'declined. Any still proposed below can be declined from their menus.';
 const _declineOthersCopy = 'Also decline the other proposed dates';
 const _pollChangedCopy = "This date isn't open for answers any more.";
+const _pollPassedCopy =
+    'This date has already passed, so it no longer takes answers.';
 const _pollRefusedCopy = "You can't answer for this date.";
 const _pollFailedCopy =
     'An error occurred while sending your answer. You may need to try again.';
@@ -8692,6 +8694,33 @@ void main() {
       await tester.pump();
       expect(pollOutcome(), findsNothing);
     });
+
+    for (final (code, said) in [
+      (EventWriteConflictException.occurrenceDatePassed, _pollPassedCopy),
+      (EventWriteConflictException.occurrenceEnded, _pollChangedCopy),
+    ]) {
+      testWidgets('a vote refused with $code says "$said", and reads the '
+          'event again (#654)', (tester) async {
+        // This device's clock is behind the server's, so the chips are up.
+        final remote = serving(
+          voted: (_) => throw EventWriteConflictException(
+            'no',
+            statusCode: 400,
+            code: code,
+          ),
+        );
+        await show(tester, poll([date('o-1')]), remote: remote, onBack: back);
+
+        await tapAnswer(tester, 'o-1', available);
+        await settle(tester);
+
+        expect(remote.voteRequests, hasLength(1));
+        expect(inPollOutcome(said), findsOneWidget);
+        expect(liveRegionSaying(said), findsOne);
+        expect(pollToneOf(tester), BgeBannerTone.warning);
+        expect(remote.detailRequests, ['e-1', 'e-1']);
+      });
+    }
 
     testWidgets('a vote that asks for a read during a read reads again once '
         'that one ends', (tester) async {

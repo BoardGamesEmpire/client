@@ -3224,6 +3224,10 @@
   "@eventsDateChanged": {
     "description": "Banner on an event's screen when a change to one of its dates was turned down because the date had changed since the screen showed it: someone else changed, confirmed or cancelled it, or an earlier attempt from this device went through. It shows as the screen starts reading the event again, and stays if that read fails, so the copy must not say the date below is up to date: the refresh banner says whether the read went through. It also shows, with no read, when the screen didn't send the change at all: by the time its dialog closed the date no longer offered it, because a sync changed the date or cancelled the event, a proposed date passed, or a date's time to be opened did. A date that ended meanwhile says eventsDateAlreadyEnded instead, and a user whose role no longer allows the change is told eventsDateRefused. A warning, not an error."
   },
+  "eventsDateConfirmPassed": "This date has already passed, so it can't be confirmed. Move it to a later time first.",
+  "@eventsDateConfirmPassed": {
+    "description": "Banner on an event's screen when the server turned down confirming one of its suggested dates because the date's time has gone by. The host can still change when it is, and then confirm it. A confirm this device didn't send, as the date passed on its own clock first, says eventsDateChanged instead. A warning, not an error."
+  },
   "eventsDateCancelledRemoveUnconfirmed": "The date was cancelled. If it's still below, you can remove it now.",
   "@eventsDateCancelledRemoveUnconfirmed": {
     "description": "Banner on an event's screen after trying to remove a confirmed date, which happens in two steps: the date is cancelled first, then removed. The cancel went through and the removal did not come back done, so whether the date is still there is for the re-read of the event to say. It may have been removed after all. If it is still listed it shows as cancelled, and removing it again is offered on the date itself."
@@ -3760,7 +3764,11 @@
   },
   "eventsPollVoteChanged": "This date isn't open for answers any more.",
   "@eventsPollVoteChanged": {
-    "description": "Banner on an event's screen when the server turned down an answer on one of its dates because the date is no longer proposed: someone confirmed, declined or cancelled it since the screen showed it. It shows as the screen reads the event again. A warning, not an error."
+    "description": "Banner on an event's screen when the server turned down an answer on one of its dates because the date is no longer proposed: someone confirmed, declined or cancelled it since the screen showed it. It shows as the screen reads the event again. It also shows, with no read, when the screen didn't send the answer at all, because the date had changed or its time had gone by. A warning, not an error."
+  },
+  "eventsPollVotePassed": "This date has already passed, so it no longer takes answers.",
+  "@eventsPollVotePassed": {
+    "description": "Banner on an event's screen when the server turned down an answer on one of its dates because the date's time has gone by. It shows as the screen reads the event again. An answer this device didn't send, as the date passed on its own clock first, says eventsPollVoteChanged instead. A warning, not an error."
   },
   "eventsPollVoteRefused": "You can't answer for this date.",
   "@eventsPollVoteRefused": {
