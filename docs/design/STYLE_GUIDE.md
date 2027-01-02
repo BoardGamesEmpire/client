@@ -1322,6 +1322,12 @@ These are not aspirations; each is enforced somewhere.
   (#741). `BgeSubmitButton` still disables itself while it sends, and inside
   `BgeOnlineOnly` the park keeps its place through that too. Neither is for a
   text field, which goes read-only.
+- **A section that leaves the page with focus inside it hands the focus on, and
+  says so** (#1505). Left alone, focus goes back to whatever the page focused
+  before, which can be anywhere on it. On Home it goes to the first control of
+  the next section that has one, and a live region says by name which section
+  is no longer shown. A section that goes while focus is elsewhere moves
+  nothing and says nothing.
 
 ---
 

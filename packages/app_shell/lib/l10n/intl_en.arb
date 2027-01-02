@@ -206,6 +206,16 @@
   "@homeEmptyStateBody": {
     "description": "Body text of the home screen's empty state, pointing at the navigation drawer (#129). Deliberately does not enumerate the drawer's actions: the entry set is composed per platform and per session state (create-household appears only where the per-user household scope is installed, #135/#137), so naming actions here would promise unavailable ones and go stale as entries are added."
   },
+  "homeSectionGone": "{name} is no longer shown",
+  "@homeSectionGone": {
+    "description": "Said on the home page when a section goes away while the user's keyboard focus is inside it, as focus moves on to another section (#1505). The same whatever took the section away, so it says nothing about why.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "Your stats"
+      }
+    }
+  },
   "homeCustomizeAction": "Customize home page",
   "@homeCustomizeAction": {
     "description": "Tooltip and screen-reader name of the Home header's button that opens the Customize home page screen, where the user chooses and arranges Home's sections (#1369)."

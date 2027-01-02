@@ -32,7 +32,21 @@ import 'package:ui_tokens/ui_tokens.dart';
 ///   section draws is known only at layout, so that line sits at the top of
 ///   the sections' measure rather than centred, and goes in the same frame a
 ///   section starts drawing.
-class HomeScreen extends StatelessWidget {
+///
+/// ## A section that goes with focus inside it
+///
+/// A section can stop drawing under its own button, as a shelf whose retry is
+/// refused does, or leave the list (#1505). Focus then goes to the first
+/// control of the next section that has one, which moves up into its place.
+/// With none after it, focus goes to the nearest section before it that has
+/// one, and then to the header's Customize button. With none of those, it is
+/// left to the framework. A line above the content, a live region, says by
+/// name that the section is no longer shown, whatever took it away, until
+/// focus next moves.
+///
+/// Focus that has gone anywhere else meanwhile stays there, and nothing is
+/// said.
+class HomeScreen extends StatefulWidget {
   const HomeScreen({
     this.notice,
     this.sections = const [],
@@ -74,10 +88,189 @@ class HomeScreen extends StatelessWidget {
   /// hidden shows.
   static const Key emptiedCustomizeKey = Key('home.emptied.customize');
 
+  /// Key on the text saying that a section has gone, absent while there is
+  /// nothing to say.
+  static const Key statusKey = Key('home.status');
+
+  @override
+  State<HomeScreen> createState() => _HomeScreenState();
+}
+
+/// A section with focus inside it, and the list it was last in, for its name
+/// and its place.
+typedef _Holder = ({String id, List<HomeSection> among});
+
+class _HomeScreenState extends State<HomeScreen> {
+  final FocusNode _customizeNode = FocusNode(
+    debugLabel: 'HomeScreen.customize',
+  );
+
+  /// Round each section, by its id. Kept until the page goes, since a section
+  /// can come back.
+  final Map<String, FocusNode> _nodes = {};
+
+  /// The sections with height, as last reported.
+  Set<String> _drawn = const {};
+
+  /// The section that focus is inside, or was inside when it was last on
+  /// anything. Null once focus is on a control outside every section.
+  ///
+  /// Kept while focus is on nothing: a section can take away the control that
+  /// had focus before it goes itself. A control that focus is on counts however
+  /// focus got there, so one the framework sent the lost focus back to keeps
+  /// it, as one the user moved to does.
+  _Holder? _holder;
+
+  String _status = '';
+  int _statusToken = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    FocusManager.instance.addListener(_onFocusMove);
+  }
+
+  @override
+  void didUpdateWidget(HomeScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final sections = widget.sections;
+    if (sections == null) {
+      // Another user's page is on its way. What went was the last one's.
+      _holder = null;
+      _statusToken++;
+      _status = '';
+      return;
+    }
+    final holder = _holder;
+    if (holder == null) return;
+    if (sections.any((section) => section.id == holder.id)) {
+      _holder = (id: holder.id, among: sections);
+    } else {
+      SchedulerBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _handFocusOn();
+      }, debugLabel: 'HomeScreen.handFocusOn');
+    }
+  }
+
+  @override
+  void dispose() {
+    FocusManager.instance.removeListener(_onFocusMove);
+    _customizeNode.dispose();
+    for (final node in _nodes.values) {
+      node.dispose();
+    }
+    super.dispose();
+  }
+
+  FocusNode _nodeOf(String id) => _nodes.putIfAbsent(
+    id,
+    () => FocusNode(
+      debugLabel: 'HomeScreen $id',
+      canRequestFocus: false,
+      skipTraversal: true,
+    ),
+  );
+
+  void _onDrawnChanged(Set<String> drawn) {
+    _drawn = drawn;
+    _handFocusOn();
+  }
+
+  void _onFocusInside(String id) =>
+      _holder = (id: id, among: widget.sections ?? const []);
+
+  void _onFocusMove() {
+    if (_status.isNotEmpty) setState(() => _status = '');
+    if (_holder == null || focusIsFree(context)) return;
+    if (!_nodes.values.any((node) => node.hasFocus)) _holder = null;
+  }
+
+  /// Hands on the focus of the section that held it, if that section has gone,
+  /// and says that it went.
+  ///
+  /// Runs as the frame that took the section away ends, and not a frame later
+  /// as `handFocusOnAfterFrame` would from here. The framework sends the lost
+  /// focus to whatever the page focused before, wherever that is, once the
+  /// frame is over, and a request made now replaces that one.
+  void _handFocusOn() {
+    final holder = _holder;
+    if (holder == null || _draws(holder.id)) return;
+    _holder = null;
+    final target = _controlNear(holder);
+    if (target != null) focusAndShow(target);
+    final gone = holder.among.firstWhere((section) => section.id == holder.id);
+    _say(ShellLocalizations.of(context).homeSectionGone(gone.label));
+  }
+
+  bool _draws(String id) =>
+      _drawn.contains(id) &&
+      (widget.sections?.any((section) => section.id == id) ?? false);
+
+  /// Where focus goes from [holder]: the first control of the nearest section
+  /// that has one, of those after its place and then of those before it, or
+  /// else the header's Customize button. Null with none of them.
+  FocusNode? _controlNear(_Holder holder) {
+    final ids = [
+      for (final section in widget.sections ?? const <HomeSection>[])
+        section.id,
+    ];
+    final int place;
+    if (ids.contains(holder.id)) {
+      place = ids.indexOf(holder.id);
+      ids.removeAt(place);
+    } else {
+      // Behind whatever is left of the sections that were before it.
+      final before = {
+        for (final section in holder.among.takeWhile(
+          (section) => section.id != holder.id,
+        ))
+          section.id,
+      };
+      place = ids.lastIndexWhere(before.contains) + 1;
+    }
+    return [
+          ...ids.skip(place),
+          ...ids.take(place).toList().reversed,
+        ].map(_firstControlIn).nonNulls.firstOrNull ??
+        (nodeTakesFocus(_customizeNode) ? _customizeNode : null);
+  }
+
+  /// The first control of the section [id] in reading order, or null when it
+  /// has none that can take focus, or has no height: a section can hide and
+  /// keep its controls built. A heading that takes focus only when sent there,
+  /// and is no Tab stop, isn't one.
+  ///
+  /// The height is the section's own, not [_drawn], which has yet to hear of
+  /// this frame when a section leaves the list.
+  FocusNode? _firstControlIn(String id) {
+    final section = _nodeOf(id);
+    if (!nodeIsBuilt(section)) return null;
+    final box = section.context!.findRenderObject();
+    if (box is! RenderBox || box.size.height == 0) return null;
+    final controls = [
+      for (final node in section.traversalDescendants)
+        if (node is! FocusScopeNode && nodeTakesFocus(node)) node,
+    ];
+    return ReadingOrderTraversalPolicy.sort(controls).firstOrNull;
+  }
+
+  /// Says [message] above the content. A live region speaks only when its
+  /// text changes, so the line is emptied for a frame first, and the same
+  /// message twice is said twice. Focus moved during that frame doesn't stop
+  /// it: nothing else says that the section went.
+  void _say(String message) {
+    final token = ++_statusToken;
+    setState(() => _status = '');
+    SchedulerBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || token != _statusToken) return;
+      setState(() => _status = message);
+    }, debugLabel: 'HomeScreen.say');
+  }
+
   @override
   Widget build(BuildContext context) {
-    final sections = this.sections;
-    final onCustomize = this.onCustomize;
+    final sections = widget.sections;
+    final onCustomize = widget.onCustomize;
     final hasSections = sections != null && sections.isNotEmpty;
     // While the layout isn't known, the page is laid out as for sections,
     // so that the notice stays where it is when they arrive.
@@ -89,9 +282,15 @@ class HomeScreen extends StatelessWidget {
     } else if (hasSections) {
       content = _OrWhenBlank(
         fallback: const _WelcomeLine(),
-        child: HomeSections(key: sectionsKey, sections: sections),
+        child: HomeSections(
+          key: HomeScreen.sectionsKey,
+          sections: sections,
+          onDrawnChanged: _onDrawnChanged,
+          onFocusInside: _onFocusInside,
+          nodeOf: _nodeOf,
+        ),
       );
-    } else if (everySectionHidden) {
+    } else if (widget.everySectionHidden) {
       content = _EmptiedLine(onCustomize: onCustomize);
     } else {
       content = const _WelcomeLine();
@@ -102,18 +301,56 @@ class HomeScreen extends StatelessWidget {
       centerVertically: !sectionMeasure,
       title: Text(ShellLocalizations.of(context).homeTitle),
       actions: [
-        if (onCustomize != null) _CustomizeAction(onPressed: onCustomize),
-        ?headerAction,
+        if (onCustomize != null)
+          _CustomizeAction(focusNode: _customizeNode, onPressed: onCustomize),
+        ?widget.headerAction,
       ],
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: sectionMeasure
             ? CrossAxisAlignment.stretch
             : CrossAxisAlignment.center,
-        children: [?notice, ?content],
+        children: [
+          ?widget.notice,
+          // Outside what gives way to the welcome line, which goes by the
+          // sections having no height.
+          _StatusLine(
+            _status,
+            textAlign: sectionMeasure ? TextAlign.start : TextAlign.center,
+          ),
+          ?content,
+        ],
       ),
     );
   }
+}
+
+/// Says what became of a section, above the page's content (#1505).
+///
+/// A live region, not an announcement (#191). It takes no room while it has
+/// nothing to say.
+class _StatusLine extends StatelessWidget {
+  const _StatusLine(this.text, {required this.textAlign});
+
+  final String text;
+  final TextAlign textAlign;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    liveRegion: true,
+    container: true,
+    child: text.isEmpty
+        ? const SizedBox.shrink()
+        : Padding(
+            padding: EdgeInsets.only(bottom: BgeTokens.of(context).spaceLg),
+            child: Text(
+              text,
+              key: HomeScreen.statusKey,
+              style: Theme.of(context).textTheme.bodyMedium,
+              textAlign: textAlign,
+            ),
+          ),
+  );
 }
 
 /// The header's way to the Customize home page screen (#1369).
@@ -121,8 +358,9 @@ class HomeScreen extends StatelessWidget {
 /// Named by its icon's label, with the tooltip kept out of the semantics
 /// tree, so a screen reader reads the name once, as the bell beside it does.
 class _CustomizeAction extends StatelessWidget {
-  const _CustomizeAction({required this.onPressed});
+  const _CustomizeAction({required this.focusNode, required this.onPressed});
 
+  final FocusNode focusNode;
   final VoidCallback onPressed;
 
   @override
@@ -133,6 +371,7 @@ class _CustomizeAction extends StatelessWidget {
       excludeFromSemantics: true,
       child: IconButton(
         key: HomeScreen.customizeButtonKey,
+        focusNode: focusNode,
         onPressed: onPressed,
         icon: Icon(Icons.dashboard_customize_outlined, semanticLabel: label),
       ),

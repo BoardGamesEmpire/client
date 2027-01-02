@@ -24,6 +24,18 @@ const String _statsId = HomeSectionIds.stats;
 const String _newestId = HomeSectionIds.newestGames;
 const String _toPlayId = HomeSectionIds.somethingToPlay;
 
+/// What the app calls each section.
+const _labels = <String, String>{
+  _eventsId: 'Upcoming events',
+  _statsId: 'Your stats',
+  _newestId: 'Recently added',
+  _toPlayId: 'Something to play',
+};
+
+/// The section [id], under the app's name for it.
+HomeSection _named({required String id, required Widget child}) =>
+    HomeSection(id: id, label: _labels[id]!, child: child);
+
 /// A section of a fixed height, which the layout gives its width.
 Widget _section(Key key) => SizedBox(key: key, height: 100);
 
@@ -104,6 +116,58 @@ class _CountsMountsState extends State<_CountsMounts> {
   );
 }
 
+/// What a section draws, which a test changes: a button for each name in the
+/// list, room with no control in it for an empty one, and nothing for null.
+typedef _Draws = ValueNotifier<List<String>?>;
+
+/// Home's four sections, each drawing what [draws] says, in the order given.
+List<HomeSection> _sectionsOf(Map<String, _Draws> draws) => [
+  for (final MapEntry(key: id, value: drawn) in draws.entries)
+    _named(
+      id: id,
+      child: ValueListenableBuilder(
+        valueListenable: drawn,
+        builder: (context, buttons, _) => switch (buttons) {
+          null => const SizedBox.shrink(),
+          [] => const SizedBox(height: 100),
+          _ => Row(
+            children: [
+              for (final name in buttons)
+                TextButton(onPressed: () {}, child: Text(name)),
+            ],
+          ),
+        },
+      ),
+    ),
+];
+
+/// The focus node of the button that [inButton] finds something inside.
+FocusNode _nodeOf(WidgetTester tester, Finder inButton) =>
+    Focus.of(tester.element(inButton));
+
+/// Puts focus on the button [name], as Tab to it does.
+Future<void> _focusOn(WidgetTester tester, String name) async {
+  _nodeOf(tester, find.text(name)).requestFocus();
+  await tester.pump();
+}
+
+void _expectFocusOn(WidgetTester tester, String name) => expect(
+  _nodeOf(tester, find.text(name)).hasPrimaryFocus,
+  isTrue,
+  reason: 'focus is on ${FocusManager.instance.primaryFocus}',
+);
+
+final Finder _customizeIcon = find.descendant(
+  of: find.byKey(HomeScreen.customizeButtonKey),
+  matching: find.byType(Icon),
+);
+
+void _expectFocusOnCustomize(WidgetTester tester) => expect(
+  _nodeOf(tester, _customizeIcon).hasPrimaryFocus,
+  isTrue,
+  reason: 'focus is on ${FocusManager.instance.primaryFocus}',
+);
+
 void main() {
   group('sections (#613)', () {
     testWidgets('draws the sections in the order given (#1369)', (
@@ -112,10 +176,10 @@ void main() {
       await _pumpSections(
         tester,
         sections: [
-          HomeSection(id: _toPlayId, child: _section(_toPlay)),
-          HomeSection(id: _eventsId, child: _section(_events)),
-          HomeSection(id: _newestId, child: _section(_newest)),
-          HomeSection(id: _statsId, child: _section(_stats)),
+          _named(id: _toPlayId, child: _section(_toPlay)),
+          _named(id: _eventsId, child: _section(_events)),
+          _named(id: _newestId, child: _section(_newest)),
+          _named(id: _statsId, child: _section(_stats)),
         ],
       );
 
@@ -136,9 +200,9 @@ void main() {
         tester,
         width: 1200,
         sections: [
-          HomeSection(id: _eventsId, child: _section(_events)),
-          HomeSection(id: _statsId, child: _section(_stats)),
-          HomeSection(id: _newestId, child: _section(_newest)),
+          _named(id: _eventsId, child: _section(_events)),
+          _named(id: _statsId, child: _section(_stats)),
+          _named(id: _newestId, child: _section(_newest)),
         ],
       );
 
@@ -157,7 +221,7 @@ void main() {
     ) async {
       await _pumpSections(
         tester,
-        sections: [HomeSection(id: _newestId, child: _section(_newest))],
+        sections: [_named(id: _newestId, child: _section(_newest))],
       );
 
       final newest = tester.getRect(find.byKey(_newest));
@@ -172,7 +236,7 @@ void main() {
         tester,
         notice: const SizedBox(key: notice, height: 40),
         sections: [
-          HomeSection(id: _eventsId, child: _section(_events)),
+          _named(id: _eventsId, child: _section(_events)),
         ],
       );
 
@@ -187,7 +251,7 @@ void main() {
     ) async {
       await _pumpSections(
         tester,
-        sections: [HomeSection(id: _eventsId, child: _section(_events))],
+        sections: [_named(id: _eventsId, child: _section(_events))],
       );
 
       // The app bar plus the page's padding, not half of a tall window.
@@ -201,7 +265,7 @@ void main() {
         tester,
         width: 2000,
         sections: [
-          HomeSection(id: _eventsId, child: _section(_events)),
+          _named(id: _eventsId, child: _section(_events)),
         ],
       );
 
@@ -222,7 +286,7 @@ void main() {
 
       await _pumpSections(
         tester,
-        sections: [HomeSection(id: _toPlayId, child: _section(_toPlay))],
+        sections: [_named(id: _toPlayId, child: _section(_toPlay))],
       );
       expect(_welcomeShown(tester), isFalse);
       expect(find.byKey(HomeScreen.sectionsKey), findsOneWidget);
@@ -237,19 +301,19 @@ void main() {
         tester,
         width: width,
         sections: [
-          HomeSection(
+          _named(
             id: _eventsId,
             child: _CountsMounts(onMount: () => count('events')),
           ),
-          HomeSection(
+          _named(
             id: _statsId,
             child: _CountsMounts(onMount: () => count('stats')),
           ),
-          HomeSection(
+          _named(
             id: _newestId,
             child: _CountsMounts(onMount: () => count('newest')),
           ),
-          HomeSection(
+          _named(
             id: _toPlayId,
             child: _CountsMounts(onMount: () => count('toPlay')),
           ),
@@ -268,11 +332,11 @@ void main() {
         tester,
         width: width,
         sections: [
-          HomeSection(
+          _named(
             id: _eventsId,
             child: _CountsMounts(onMount: () {}, autofocus: true),
           ),
-          HomeSection(id: _statsId, child: _section(_stats)),
+          _named(id: _statsId, child: _section(_stats)),
         ],
       );
 
@@ -305,21 +369,21 @@ void main() {
           await _pumpSections(
             tester,
             sections: [
-              HomeSection(id: _eventsId, child: probe('events')),
-              HomeSection(id: _statsId, child: probe('stats')),
-              HomeSection(id: _newestId, child: probe('newest')),
-              HomeSection(id: _toPlayId, child: probe('toPlay')),
+              _named(id: _eventsId, child: probe('events')),
+              _named(id: _statsId, child: probe('stats')),
+              _named(id: _newestId, child: probe('newest')),
+              _named(id: _toPlayId, child: probe('toPlay')),
             ],
           );
           await _pumpSections(
             tester,
             sections: [
               if (emptied != 'events')
-                HomeSection(id: _eventsId, child: probe('events')),
+                _named(id: _eventsId, child: probe('events')),
               if (emptied != 'stats')
-                HomeSection(id: _statsId, child: probe('stats')),
-              HomeSection(id: _newestId, child: probe('newest')),
-              HomeSection(id: _toPlayId, child: probe('toPlay')),
+                _named(id: _statsId, child: probe('stats')),
+              _named(id: _newestId, child: probe('newest')),
+              _named(id: _toPlayId, child: probe('toPlay')),
             ],
           );
 
@@ -335,11 +399,11 @@ void main() {
       await _pumpSections(
         tester,
         sections: [
-          HomeSection(
+          _named(
             id: _newestId,
             child: _CountsMounts(onMount: () {}),
           ),
-          HomeSection(
+          _named(
             id: _toPlayId,
             child: _CountsMounts(onMount: () {}),
           ),
@@ -350,7 +414,7 @@ void main() {
       await _pumpSections(
         tester,
         sections: [
-          HomeSection(
+          _named(
             id: _toPlayId,
             child: _CountsMounts(onMount: () {}),
           ),
@@ -370,10 +434,10 @@ void main() {
           width: width,
           textScale: 2,
           sections: [
-            HomeSection(id: _eventsId, child: text('Events')),
-            HomeSection(id: _statsId, child: text('Stats')),
-            HomeSection(id: _newestId, child: text('Newest')),
-            HomeSection(id: _toPlayId, child: text('Something')),
+            _named(id: _eventsId, child: text('Events')),
+            _named(id: _statsId, child: text('Stats')),
+            _named(id: _newestId, child: text('Newest')),
+            _named(id: _toPlayId, child: text('Something')),
           ],
         );
 
@@ -396,10 +460,10 @@ void main() {
       await _pumpSections(
         tester,
         sections: [
-          HomeSection(id: _eventsId, child: _section(_events)),
-          HomeSection(id: _statsId, child: _section(_stats)),
-          HomeSection(id: _newestId, child: _section(_newest)),
-          HomeSection(id: _toPlayId, child: _section(_toPlay)),
+          _named(id: _eventsId, child: _section(_events)),
+          _named(id: _statsId, child: _section(_stats)),
+          _named(id: _newestId, child: _section(_newest)),
+          _named(id: _toPlayId, child: _section(_toPlay)),
         ],
       );
 
@@ -418,10 +482,10 @@ void main() {
       await _pumpSections(
         tester,
         sections: [
-          HomeSection(id: _eventsId, child: _section(_events)),
-          const HomeSection(id: _statsId, child: nothing),
-          HomeSection(id: _newestId, child: _section(_newest)),
-          HomeSection(id: _toPlayId, child: _section(_toPlay)),
+          _named(id: _eventsId, child: _section(_events)),
+          _named(id: _statsId, child: nothing),
+          _named(id: _newestId, child: _section(_newest)),
+          _named(id: _toPlayId, child: _section(_toPlay)),
         ],
       );
 
@@ -433,10 +497,10 @@ void main() {
       await _pumpSections(
         tester,
         sections: [
-          HomeSection(id: _eventsId, child: _section(_events)),
-          HomeSection(id: _statsId, child: _section(_stats)),
-          const HomeSection(id: _newestId, child: nothing),
-          HomeSection(id: _toPlayId, child: _section(_toPlay)),
+          _named(id: _eventsId, child: _section(_events)),
+          _named(id: _statsId, child: _section(_stats)),
+          _named(id: _newestId, child: nothing),
+          _named(id: _toPlayId, child: _section(_toPlay)),
         ],
       );
 
@@ -449,10 +513,10 @@ void main() {
       await _pumpSections(
         tester,
         sections: [
-          HomeSection(id: _eventsId, child: _section(_events)),
-          HomeSection(id: _statsId, child: _section(_stats)),
-          HomeSection(id: _newestId, child: _section(_newest)),
-          const HomeSection(id: _toPlayId, child: nothing),
+          _named(id: _eventsId, child: _section(_events)),
+          _named(id: _statsId, child: _section(_stats)),
+          _named(id: _newestId, child: _section(_newest)),
+          _named(id: _toPlayId, child: nothing),
         ],
       );
 
@@ -468,9 +532,9 @@ void main() {
       await _pumpSections(
         tester,
         sections: [
-          const HomeSection(id: _eventsId, child: nothing),
-          HomeSection(id: _statsId, child: _section(_stats)),
-          HomeSection(id: _newestId, child: _section(_newest)),
+          _named(id: _eventsId, child: nothing),
+          _named(id: _statsId, child: _section(_stats)),
+          _named(id: _newestId, child: _section(_newest)),
         ],
       );
 
@@ -489,8 +553,8 @@ void main() {
       await _pumpSections(
         tester,
         sections: [
-          HomeSection(id: _eventsId, child: _section(_events)),
-          HomeSection(
+          _named(id: _eventsId, child: _section(_events)),
+          _named(
             id: _statsId,
             child: _CountsMounts(
               onMount: () => mounts++,
@@ -501,7 +565,7 @@ void main() {
               ),
             ),
           ),
-          HomeSection(id: _newestId, child: _section(_newest)),
+          _named(id: _newestId, child: _section(_newest)),
         ],
       );
       expect(gap(tester, _events, _newest), xl(tester));
@@ -522,11 +586,11 @@ void main() {
       await _pumpSections(
         tester,
         sections: [
-          HomeSection(id: _eventsId, child: _section(_events)),
-          const HomeSection(id: _statsId, child: nothing),
-          const HomeSection(
+          _named(id: _eventsId, child: _section(_events)),
+          _named(id: _statsId, child: nothing),
+          _named(
             id: _newestId,
-            child: ColoredBox(
+            child: const ColoredBox(
               color: colour,
               child: SizedBox(height: 100),
             ),
@@ -545,9 +609,9 @@ void main() {
       await _pumpSections(
         tester,
         sections: [
-          HomeSection(id: _eventsId, child: _section(_events)),
-          const HomeSection(id: _statsId, child: nothing),
-          HomeSection(
+          _named(id: _eventsId, child: _section(_events)),
+          _named(id: _statsId, child: nothing),
+          _named(
             id: _newestId,
             child: TextButton(
               onPressed: () => tapped++,
@@ -565,9 +629,9 @@ void main() {
       await _pumpSections(
         tester,
         sections: [
-          HomeSection(id: _eventsId, child: _section(_events)),
-          const HomeSection(id: _statsId, child: nothing),
-          HomeSection(id: _newestId, child: _section(_newest)),
+          _named(id: _eventsId, child: _section(_events)),
+          _named(id: _statsId, child: nothing),
+          _named(id: _newestId, child: _section(_newest)),
         ],
       );
 
@@ -590,10 +654,10 @@ void main() {
         // A section that can't be dry laid out, as the shelves can't: the
         // dry baseline must stop at the text and never ask it.
         sections: [
-          HomeSection(id: _eventsId, child: _section(_events)),
-          const HomeSection(id: _statsId, child: nothing),
-          const HomeSection(id: _newestId, child: Text('Recently added')),
-          HomeSection(
+          _named(id: _eventsId, child: _section(_events)),
+          _named(id: _statsId, child: nothing),
+          _named(id: _newestId, child: const Text('Recently added')),
+          _named(
             id: _toPlayId,
             child: LayoutBuilder(
               builder: (context, constraints) => const SizedBox(height: 100),
@@ -644,9 +708,9 @@ void main() {
       await _pumpSections(
         tester,
         sections: [
-          const HomeSection(id: _statsId, child: nothing),
-          const HomeSection(id: _newestId, child: nothing),
-          const HomeSection(id: _toPlayId, child: nothing),
+          _named(id: _statsId, child: nothing),
+          _named(id: _newestId, child: nothing),
+          _named(id: _toPlayId, child: nothing),
         ],
       );
 
@@ -674,9 +738,9 @@ void main() {
       await _pumpSections(
         tester,
         sections: [
-          const HomeSection(id: _statsId, child: nothing),
-          HomeSection(id: _newestId, child: _section(_newest)),
-          const HomeSection(id: _toPlayId, child: nothing),
+          _named(id: _statsId, child: nothing),
+          _named(id: _newestId, child: _section(_newest)),
+          _named(id: _toPlayId, child: nothing),
         ],
       );
 
@@ -696,7 +760,7 @@ void main() {
       await _pumpSections(
         tester,
         sections: [
-          HomeSection(
+          _named(
             id: _statsId,
             child: _CountsMounts(
               onMount: () => mounts++,
@@ -707,7 +771,7 @@ void main() {
               ),
             ),
           ),
-          const HomeSection(id: _newestId, child: nothing),
+          _named(id: _newestId, child: nothing),
         ],
       );
       expect(_welcomeShown(tester), isTrue);
@@ -734,8 +798,8 @@ void main() {
       await _pumpSections(
         tester,
         sections: [
-          const HomeSection(id: _statsId, child: nothing),
-          HomeSection(
+          _named(id: _statsId, child: nothing),
+          _named(
             id: _newestId,
             child: TextButton(
               onPressed: () => tapped++,
@@ -755,8 +819,8 @@ void main() {
         await _pumpSections(
           tester,
           sections: [
-            const HomeSection(id: _statsId, child: nothing),
-            HomeSection(
+            _named(id: _statsId, child: nothing),
+            _named(
               id: _newestId,
               child: blank ? nothing : _section(_newest),
             ),
@@ -779,8 +843,8 @@ void main() {
         await _pumpSections(
           tester,
           sections: [
-            const HomeSection(id: _statsId, child: nothing),
-            HomeSection(
+            _named(id: _statsId, child: nothing),
+            _named(
               id: _newestId,
               child: blank ? nothing : const Text('Recently added'),
             ),
@@ -890,7 +954,7 @@ void main() {
     testWidgets("reordering keeps each section's state", (tester) async {
       final mounts = <String, int>{};
       void count(String name) => mounts[name] = (mounts[name] ?? 0) + 1;
-      HomeSection probe(String id) => HomeSection(
+      HomeSection probe(String id) => _named(
         id: id,
         child: _CountsMounts(
           onMount: () => count(id),
@@ -974,6 +1038,500 @@ void main() {
     });
   });
 
+  group('a section that goes with focus inside (#1505)', () {
+    const statsGone = 'Your stats is no longer shown';
+    const toPlayGone = 'Something to play is no longer shown';
+
+    late Map<String, _Draws> draws;
+
+    setUp(() {
+      draws = {
+        _eventsId: ValueNotifier(const ['Events A', 'Events B']),
+        _statsId: ValueNotifier(const ['Stats A', 'Stats B']),
+        _newestId: ValueNotifier(const ['Newest A', 'Newest B']),
+        _toPlayId: ValueNotifier(const ['To play A', 'To play B']),
+      };
+      for (final drawn in draws.values) {
+        addTearDown(drawn.dispose);
+      }
+    });
+
+    Future<void> pumpHome(
+      WidgetTester tester, {
+      Iterable<String>? order,
+      bool canCustomize = true,
+      bool everySectionHidden = false,
+    }) => _pumpSections(
+      tester,
+      sections: _sectionsOf({
+        for (final id in order ?? draws.keys) id: draws[id]!,
+      }),
+      everySectionHidden: everySectionHidden,
+      onCustomize: canCustomize ? () {} : null,
+    );
+
+    testWidgets('a section that stops drawing with focus inside hands it to '
+        'the next section', (tester) async {
+      final semantics = tester.ensureSemantics();
+      await pumpHome(tester);
+      // The framework would go back to these, the last control first.
+      await _focusOn(tester, 'To play A');
+      await _focusOn(tester, 'Events A');
+      await _focusOn(tester, 'Stats B');
+
+      draws[_statsId]!.value = null;
+      await tester.pumpAndSettle();
+
+      _expectFocusOn(tester, 'Newest A');
+      expect(find.text(statsGone), findsOneWidget);
+      // Read out: a live region of its own, which takes in no section.
+      expect(
+        tester.getSemantics(find.byKey(HomeScreen.statusKey)),
+        isSemantics(label: statsGone, isLiveRegion: true),
+      );
+      semantics.dispose();
+    });
+
+    testWidgets('the next section draws no control: focus goes on to the one '
+        'after it', (tester) async {
+      draws[_newestId]!.value = const [];
+      await pumpHome(tester);
+      await _focusOn(tester, 'Events A');
+      await _focusOn(tester, 'Stats A');
+
+      draws[_statsId]!.value = null;
+      await tester.pumpAndSettle();
+
+      _expectFocusOn(tester, 'To play A');
+      expect(find.text(statsGone), findsOneWidget);
+    });
+
+    testWidgets('the last section goes: focus goes to the nearest one before '
+        'it', (tester) async {
+      await pumpHome(tester);
+      await _focusOn(tester, 'Events A');
+      await _focusOn(tester, 'To play A');
+
+      draws[_toPlayId]!.value = null;
+      await tester.pumpAndSettle();
+
+      _expectFocusOn(tester, 'Newest A');
+      expect(find.text(toPlayGone), findsOneWidget);
+    });
+
+    testWidgets('no section has a control: focus goes to Customize home page', (
+      tester,
+    ) async {
+      draws[_eventsId]!.value = const [];
+      draws[_newestId]!.value = const [];
+      draws[_toPlayId]!.value = null;
+      await pumpHome(tester);
+      await _focusOn(tester, 'Stats A');
+
+      draws[_statsId]!.value = null;
+      await tester.pumpAndSettle();
+
+      _expectFocusOnCustomize(tester);
+      expect(find.text(statsGone), findsOneWidget);
+    });
+
+    testWidgets('nothing takes focus and there is no Customize: nothing '
+        'throws, and the message is said', (tester) async {
+      draws[_eventsId]!.value = const [];
+      draws[_newestId]!.value = const [];
+      draws[_toPlayId]!.value = null;
+      await pumpHome(tester, canCustomize: false);
+      await _focusOn(tester, 'Stats A');
+
+      draws[_statsId]!.value = null;
+      await tester.pumpAndSettle();
+
+      expect(tester.takeException(), isNull);
+      expect(FocusManager.instance.primaryFocus, isA<FocusScopeNode>());
+      expect(find.text(statsGone), findsOneWidget);
+    });
+
+    testWidgets('a section taken out of the list with focus inside is handled '
+        'the same', (tester) async {
+      await pumpHome(tester);
+      await _focusOn(tester, 'Events A');
+      await _focusOn(tester, 'Stats A');
+
+      await pumpHome(tester, order: [_eventsId, _newestId, _toPlayId]);
+      await tester.pumpAndSettle();
+
+      _expectFocusOn(tester, 'Newest A');
+      expect(find.text(statsGone), findsOneWidget);
+    });
+
+    testWidgets('a section taken out as others come: focus goes to the one in '
+        'its place', (tester) async {
+      await pumpHome(tester, order: [_eventsId, _statsId]);
+      await _focusOn(tester, 'Events A');
+      await _focusOn(tester, 'Stats A');
+
+      // Both are new to the page in the frame that takes the other away.
+      await pumpHome(tester, order: [_eventsId, _toPlayId, _newestId]);
+      await tester.pumpAndSettle();
+
+      _expectFocusOn(tester, 'To play A');
+      expect(find.text(statsGone), findsOneWidget);
+    });
+
+    testWidgets('a section taken out after the page was rearranged: focus '
+        'goes on from where it last was', (tester) async {
+      await pumpHome(tester);
+      await _focusOn(tester, 'Stats A');
+      await pumpHome(
+        tester,
+        order: [_toPlayId, _statsId, _eventsId, _newestId],
+      );
+      _expectFocusOn(tester, 'Stats A');
+
+      await pumpHome(tester, order: [_toPlayId, _eventsId, _newestId]);
+      await tester.pumpAndSettle();
+
+      _expectFocusOn(tester, 'Events A');
+      expect(find.text(statsGone), findsOneWidget);
+    });
+
+    testWidgets('a section that hides with its control still there is handled '
+        'the same', (tester) async {
+      final hidden = ValueNotifier(false);
+      addTearDown(hidden.dispose);
+      await _pumpSections(
+        tester,
+        sections: [
+          _named(
+            id: _statsId,
+            child: ValueListenableBuilder(
+              valueListenable: hidden,
+              builder: (context, hidden, child) =>
+                  Offstage(offstage: hidden, child: child),
+              child: TextButton(onPressed: () {}, child: const Text('Kept')),
+            ),
+          ),
+          ..._sectionsOf({_newestId: draws[_newestId]!}),
+        ],
+      );
+      await _focusOn(tester, 'Kept');
+
+      hidden.value = true;
+      await tester.pumpAndSettle();
+
+      _expectFocusOn(tester, 'Newest A');
+      expect(find.text(statsGone), findsOneWidget);
+    });
+
+    testWidgets('a section that is hidden with its control still there is '
+        'passed over', (tester) async {
+      await _pumpSections(
+        tester,
+        sections: [
+          ..._sectionsOf({_statsId: draws[_statsId]!}),
+          _named(
+            id: _newestId,
+            child: Offstage(
+              child: TextButton(onPressed: () {}, child: const Text('Kept')),
+            ),
+          ),
+          ..._sectionsOf({_toPlayId: draws[_toPlayId]!}),
+        ],
+      );
+      await _focusOn(tester, 'Stats A');
+
+      draws[_statsId]!.value = null;
+      await tester.pumpAndSettle();
+
+      _expectFocusOn(tester, 'To play A');
+      expect(find.text(statsGone), findsOneWidget);
+    });
+
+    testWidgets('the only section, with focus, is taken out of the list: focus '
+        'goes to Customize and the message is said', (tester) async {
+      await pumpHome(tester, order: [_statsId]);
+      await _focusOn(tester, 'Stats A');
+
+      await pumpHome(tester, order: [], everySectionHidden: true);
+      await tester.pumpAndSettle();
+
+      _expectFocusOnCustomize(tester);
+      expect(find.text(statsGone), findsOneWidget);
+      expect(find.text('Your home page is empty'), findsOneWidget);
+    });
+
+    testWidgets('the only section, with focus, stops drawing: the same, and '
+        'the welcome line shows', (tester) async {
+      final semantics = tester.ensureSemantics();
+      await pumpHome(tester, order: [_statsId]);
+      await _focusOn(tester, 'Stats A');
+
+      draws[_statsId]!.value = null;
+      await tester.pumpAndSettle();
+
+      _expectFocusOnCustomize(tester);
+      expect(find.text(statsGone), findsOneWidget);
+      expect(_welcomeShown(tester), isTrue);
+      semantics.dispose();
+    });
+
+    testWidgets('the message goes once focus moves on', (tester) async {
+      await pumpHome(tester);
+      double top() => tester.getTopLeft(find.byKey(HomeScreen.sectionsKey)).dy;
+      final before = top();
+      await _focusOn(tester, 'Stats A');
+      draws[_statsId]!.value = null;
+      await tester.pumpAndSettle();
+      expect(find.text(statsGone), findsOneWidget);
+      expect(top(), greaterThan(before));
+
+      await _focusOn(tester, 'To play A');
+      await tester.pumpAndSettle();
+
+      expect(find.text(statsGone), findsNothing);
+      // It takes no room while there is nothing to say.
+      expect(top(), before);
+      _expectFocusOn(tester, 'To play A');
+    });
+
+    testWidgets('focus moved on in the frame before the message shows: it is '
+        'still said', (tester) async {
+      await pumpHome(tester);
+      await _focusOn(tester, 'Stats A');
+      draws[_statsId]!.value = null;
+      await tester.pump();
+      _expectFocusOn(tester, 'Newest A');
+      expect(find.byKey(HomeScreen.statusKey), findsNothing);
+
+      _nodeOf(tester, find.text('To play A')).requestFocus();
+      await tester.pumpAndSettle();
+
+      _expectFocusOn(tester, 'To play A');
+      expect(find.text(statsGone), findsOneWidget);
+    });
+
+    testWidgets('focus lost to a loading state before the section goes still '
+        'counts', (tester) async {
+      await pumpHome(tester);
+      await _focusOn(tester, 'Stats A');
+
+      // The control goes before its section does.
+      draws[_statsId]!.value = const [];
+      await tester.pumpAndSettle();
+      expect(FocusManager.instance.primaryFocus, isA<FocusScopeNode>());
+      expect(find.byKey(HomeScreen.statusKey), findsNothing);
+
+      draws[_statsId]!.value = null;
+      await tester.pumpAndSettle();
+
+      _expectFocusOn(tester, 'Newest A');
+      expect(find.text(statsGone), findsOneWidget);
+    });
+
+    testWidgets('focus that went back to another section before the section '
+        'goes stays there, and nothing is said', (tester) async {
+      await pumpHome(tester);
+      await _focusOn(tester, 'Events A');
+      await _focusOn(tester, 'Stats A');
+
+      // The framework sends the lost focus back to where it was before.
+      draws[_statsId]!.value = const [];
+      await tester.pumpAndSettle();
+      _expectFocusOn(tester, 'Events A');
+
+      draws[_statsId]!.value = null;
+      await tester.pumpAndSettle();
+
+      _expectFocusOn(tester, 'Events A');
+      expect(find.byKey(HomeScreen.statusKey), findsNothing);
+    });
+
+    testWidgets('focus moved to the header first: the section goes, focus '
+        'stays and nothing is said', (tester) async {
+      await pumpHome(tester);
+      await _focusOn(tester, 'Stats A');
+      _nodeOf(tester, _customizeIcon).requestFocus();
+      await tester.pump();
+
+      draws[_statsId]!.value = null;
+      await tester.pumpAndSettle();
+
+      _expectFocusOnCustomize(tester);
+      expect(find.byKey(HomeScreen.statusKey), findsNothing);
+    });
+
+    testWidgets('focus moved to the header and then lost there: nothing is '
+        'handed on', (tester) async {
+      await pumpHome(tester);
+      await _focusOn(tester, 'Stats A');
+      _nodeOf(tester, _customizeIcon).requestFocus();
+      await tester.pump();
+      // Left on nothing by something other than the section.
+      FocusManager.instance.primaryFocus!.unfocus();
+      await tester.pump();
+
+      draws[_statsId]!.value = null;
+      await tester.pumpAndSettle();
+
+      expect(FocusManager.instance.primaryFocus, isA<FocusScopeNode>());
+      expect(find.byKey(HomeScreen.statusKey), findsNothing);
+    });
+
+    testWidgets('a section that goes without focus says nothing', (
+      tester,
+    ) async {
+      await pumpHome(tester);
+      await _focusOn(tester, 'Events A');
+
+      draws[_statsId]!.value = null;
+      await tester.pumpAndSettle();
+
+      _expectFocusOn(tester, 'Events A');
+      expect(find.byKey(HomeScreen.statusKey), findsNothing);
+    });
+
+    testWidgets('a section that moves but stays keeps its focus and says '
+        'nothing', (tester) async {
+      await pumpHome(tester);
+      await _focusOn(tester, 'Stats B');
+
+      await pumpHome(
+        tester,
+        order: [_toPlayId, _newestId, _eventsId, _statsId],
+      );
+      await tester.pumpAndSettle();
+
+      _expectFocusOn(tester, 'Stats B');
+      expect(find.byKey(HomeScreen.statusKey), findsNothing);
+    });
+
+    testWidgets('the same section going twice is said twice', (tester) async {
+      await pumpHome(tester);
+      await _focusOn(tester, 'Stats A');
+      draws[_statsId]!.value = null;
+      await tester.pumpAndSettle();
+      expect(find.text(statsGone), findsOneWidget);
+
+      draws[_statsId]!.value = const ['Stats A'];
+      await tester.pumpAndSettle();
+      await _focusOn(tester, 'Stats A');
+      await tester.pumpAndSettle();
+      expect(find.byKey(HomeScreen.statusKey), findsNothing);
+
+      draws[_statsId]!.value = null;
+      await tester.pumpAndSettle();
+      _expectFocusOn(tester, 'Newest A');
+      expect(find.text(statsGone), findsOneWidget);
+    });
+
+    testWidgets('a second section going while the first is still being said: '
+        'the line is emptied, then says the second', (tester) async {
+      await pumpHome(tester);
+      await _focusOn(tester, 'Stats A');
+      draws[_statsId]!.value = null;
+      await tester.pumpAndSettle();
+      _expectFocusOn(tester, 'Newest A');
+
+      draws[_newestId]!.value = null;
+      final said = <String?>[];
+      for (var frame = 0; frame < 4; frame++) {
+        await tester.pump(Duration.zero);
+        final line = find.byKey(HomeScreen.statusKey);
+        said.add(
+          line.evaluate().isEmpty ? null : tester.widget<Text>(line).data,
+        );
+      }
+
+      _expectFocusOn(tester, 'To play A');
+      expect(said.skipWhile((text) => text == statsGone), [
+        null,
+        'Recently added is no longer shown',
+        'Recently added is no longer shown',
+      ]);
+    });
+
+    testWidgets('the first control is the first Tab stop: not a heading that '
+        'takes focus only when sent there', (tester) async {
+      final heading = FocusNode(skipTraversal: true);
+      addTearDown(heading.dispose);
+      await _pumpSections(
+        tester,
+        sections: [
+          ..._sectionsOf({_statsId: draws[_statsId]!}),
+          _named(
+            id: _newestId,
+            child: Directionality(
+              textDirection: TextDirection.rtl,
+              // Built from the bottom up, so the order they are built in
+              // isn't the one they are read in.
+              child: Column(
+                verticalDirection: VerticalDirection.up,
+                children: [
+                  TextButton(onPressed: () {}, child: const Text('Below')),
+                  Row(
+                    children: [
+                      TextButton(onPressed: () {}, child: const Text('Right')),
+                      TextButton(onPressed: () {}, child: const Text('Left')),
+                    ],
+                  ),
+                  Focus(focusNode: heading, child: const Text('Heading')),
+                ],
+              ),
+            ),
+          ),
+        ],
+      );
+      await _focusOn(tester, 'Stats A');
+
+      draws[_statsId]!.value = null;
+      await tester.pumpAndSettle();
+
+      _expectFocusOn(tester, 'Right');
+    });
+
+    testWidgets("another user's page coming says nothing of this one's", (
+      tester,
+    ) async {
+      await pumpHome(tester);
+      await _focusOn(tester, 'Stats A');
+
+      // Their layout isn't known yet, and then has no stats.
+      await _pumpSections(tester, sections: null, onCustomize: () {});
+      await tester.pumpAndSettle();
+      await pumpHome(tester, order: [_eventsId, _newestId]);
+      await tester.pumpAndSettle();
+
+      expect(FocusManager.instance.primaryFocus, isA<FocusScopeNode>());
+      expect(find.byKey(HomeScreen.statusKey), findsNothing);
+    });
+
+    testWidgets('a section going under a page over Home says nothing', (
+      tester,
+    ) async {
+      await pumpHome(tester);
+      await _focusOn(tester, 'Stats A');
+      Navigator.of(tester.element(find.byType(HomeScreen)))
+          .push<void>(
+            MaterialPageRoute(
+              builder: (_) => const Scaffold(body: Text('Over')),
+            ),
+          )
+          .ignore();
+      await tester.pumpAndSettle();
+      expect(find.text('Over'), findsOneWidget);
+
+      draws[_statsId]!.value = null;
+      await tester.pumpAndSettle();
+
+      expect(find.text(statsGone, skipOffstage: false), findsNothing);
+      expect(
+        ModalRoute.of(tester.element(find.text('Over')))!.isCurrent,
+        isTrue,
+      );
+      expect(tester.takeException(), isNull);
+    });
+  });
+
   // The sections themselves are composed in `BgeApp`, and each is audited in
   // its own package, beside its tests (`test/home/` in events, collection and
   // catalog); this group audits the page round them (#50). The menu has its
@@ -989,10 +1547,10 @@ void main() {
         theme: theme,
         localizationsDelegates: ShellLocalizations.localizationsDelegates,
         supportedLocales: ShellLocalizations.supportedLocales,
-        home: const HomeScreen(
+        home: HomeScreen(
           sections: [
-            HomeSection(id: _newestId, child: SizedBox.shrink()),
-            HomeSection(id: _toPlayId, child: SizedBox.shrink()),
+            _named(id: _newestId, child: const SizedBox.shrink()),
+            _named(id: _toPlayId, child: const SizedBox.shrink()),
           ],
         ),
       ),
@@ -1010,6 +1568,32 @@ void main() {
           onCustomize: () {},
         ),
       ),
+    );
+    // A section went with focus inside it, and the page says so (#1505).
+    late Map<String, _Draws> draws;
+    setUp(() {
+      draws = {
+        _statsId: ValueNotifier(const ['Stats A']),
+        _toPlayId: ValueNotifier(const ['To play A']),
+      };
+      for (final drawn in draws.values) {
+        addTearDown(drawn.dispose);
+      }
+    });
+    auditScreen(
+      'a section gone',
+      build: (theme) => MaterialApp(
+        theme: theme,
+        localizationsDelegates: ShellLocalizations.localizationsDelegates,
+        supportedLocales: ShellLocalizations.supportedLocales,
+        home: HomeScreen(sections: _sectionsOf(draws), onCustomize: () {}),
+      ),
+      arrange: (tester) async {
+        await _focusOn(tester, 'Stats A');
+        draws[_statsId]!.value = null;
+        await tester.pumpAndSettle();
+        expect(find.byKey(HomeScreen.statusKey), findsOneWidget);
+      },
     );
   });
 
@@ -1058,7 +1642,7 @@ void main() {
         delegates: ShellLocalizations.localizationsDelegates,
         child: HomeScreen(
           sections: [
-            HomeSection(
+            _named(
               id: _statsId,
               child: ValueListenableBuilder(
                 valueListenable: height,
