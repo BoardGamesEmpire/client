@@ -3,7 +3,8 @@ import 'dart:async';
 import 'package:di/di.dart' show LocalClockService;
 import 'package:drift_storage/drift_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:interfaces/repositories.dart' show EventAccessSource;
+import 'package:interfaces/repositories.dart'
+    show EventAccessSource, HomeLayoutRepository, QueuedHomeLayout;
 import 'package:interfaces/sync.dart';
 import 'package:models/domain.dart';
 import 'package:network_interface/network_interface.dart';
@@ -145,6 +146,22 @@ Never _raise(Object error) => switch (error) {
   final Error thrown => throw thrown,
   _ => throw ArgumentError.value(error, 'error', 'is no Exception or Error'),
 };
+
+/// A home layout store that fails as a broken database does: on the first
+/// call a send makes, or, without [onBeginSend], once the server has answered.
+class _FaultyHomeLayouts extends Fake implements HomeLayoutRepository {
+  _FaultyHomeLayouts({this.onBeginSend = false});
+
+  final bool onBeginSend;
+
+  @override
+  Future<int?> beginSend(SaveHomeLayoutOperation op) async =>
+      onBeginSend ? throw StateError('the disk is full') : null;
+
+  @override
+  Future<void> settleSaved(String entryId, VersionedHomeLayout? stored) async =>
+      throw StateError('the disk is full');
+}
 
 /// The reason an exclusion fixture gives: the member's own note.
 const _privateReason = 'Lent to my sister until spring';
@@ -3662,6 +3679,480 @@ void main() {
           (await h.entry(change.syncQueueId)).lastError,
         ]);
       });
+    });
+  });
+
+  group('a home layout change (#1371)', () {
+    final a = homeLayout(['core.stats', 'core.events']);
+    final b = homeLayout(['core.events']);
+    final elsewhere = homeLayout(['core.newest']);
+
+    Future<HomeLayouts> known() => h.homeLayouts.watch().first;
+
+    Future<SyncDelivery> deliver(QueuedHomeLayout queued) =>
+        h.sender.deliver(queued.entryId, queued.operation);
+
+    /// What went out: each request's method, and the version it named.
+    List<(String, int?)> sent() => [
+      for (final request in h.homeLayoutRemote.requests)
+        (request.method, request.baseVersion),
+    ];
+
+    /// The next write is applied, and its answer lost on its way back.
+    void loseNextAnswer() {
+      h.homeLayoutRemote.lose = (_) {
+        h.homeLayoutRemote.lose = null;
+        throw const HomeLayoutTransientException('no answer');
+      };
+    }
+
+    Future<void> expectNothingLeft() async =>
+        expect(await h.queue.getOutstandingEntries(), isEmpty);
+
+    test('is sent, settled and completed', () async {
+      final queued = await h.queuedHomeLayout(a);
+
+      expect(await deliver(queued), isA<SyncDelivered>());
+
+      expect(sent(), [('PUT', null)]);
+      expect(h.homeLayoutRemote.stored?.layout, a);
+      expect((await h.entry(queued.entryId)).status, SyncStatus.completed);
+      expect((await known()).own, a);
+    });
+
+    test('the base is the version the last answer gave, not the one at '
+        'queueing', () async {
+      final first = await h.queuedHomeLayout(a);
+      final answer = Completer<void>();
+      h.homeLayoutRemote.until = answer.future;
+      final sending = deliver(first);
+      await pumpEventQueue();
+      // Queued while the server still holds nothing, as far as is known here.
+      final second = await h.queuedHomeLayout(b);
+      answer.complete();
+      expect(await sending, isA<SyncDelivered>());
+      final version = h.homeLayoutRemote.stored!.version;
+
+      expect(await deliver(second), isA<SyncDelivered>());
+
+      expect(sent(), [('PUT', null), ('PUT', version)]);
+      expect(h.homeLayoutRemote.stored?.layout, b);
+      expect((await known()).dropped, 0);
+    });
+
+    test('back to the default removes the layout at the version it is '
+        'at', () async {
+      await h.landedHomeLayout(a);
+      final version = h.homeLayoutRemote.stored!.version;
+
+      expect(
+        await deliver(await h.queuedHomeLayout(null)),
+        isA<SyncDelivered>(),
+      );
+
+      expect(sent().last, ('DELETE', version));
+      expect(h.homeLayoutRemote.stored, isNull);
+      // And the next one is made from none again.
+      await h.landedHomeLayout(b);
+      expect(sent().last, ('PUT', null));
+    });
+
+    test('a 409 from another device completes the op and adopts the '
+        'layout', () async {
+      await h.landedHomeLayout(a);
+      final queued = await h.queuedHomeLayout(b);
+      final theirs = h.homeLayoutRemote.saveElsewhere(elsewhere);
+
+      expect(await deliver(queued), isA<SyncDelivered>());
+
+      expect(sent(), hasLength(2));
+      expect(h.homeLayoutRemote.stored, theirs);
+      final after = await known();
+      expect((after.own, after.dropped), (elsewhere, 1));
+      await expectNothingLeft();
+      expect(await h.queue.watchStuckEntries().first, isEmpty);
+      // What the other device saved is what the next change is made from.
+      await h.landedHomeLayout(b);
+      expect(sent().last, ('PUT', theirs.version));
+    });
+
+    test('a 409 says the layout is gone: another device went back to the '
+        'default, and so does this one', () async {
+      await h.landedHomeLayout(a);
+      final queued = await h.queuedHomeLayout(b);
+      h.homeLayoutRemote.stored = null;
+
+      expect(await deliver(queued), isA<SyncDelivered>());
+
+      final after = await known();
+      expect((after.own, after.dropped), (null, 1));
+      await expectNothingLeft();
+    });
+
+    group('a 409 holding our own lost save', () {
+      /// Saves [a] with its answer lost, then [b] over it.
+      Future<QueuedHomeLayout> changedOverALostSave() async {
+        loseNextAnswer();
+        final lost = await h.queuedHomeLayout(a);
+        expect(await deliver(lost), failed(SyncFailure.unreachable));
+        return h.queuedHomeLayout(b);
+      }
+
+      test('is sent over, once', () async {
+        final queued = await changedOverALostSave();
+        final ours = h.homeLayoutRemote.stored!;
+        expect(ours.layout, a);
+
+        expect(await deliver(queued), isA<SyncDelivered>());
+
+        expect(sent(), [('PUT', null), ('PUT', null), ('PUT', ours.version)]);
+        expect(h.homeLayoutRemote.stored?.layout, b);
+        final after = await known();
+        expect((after.own, after.dropped), (b, 0));
+        await expectNothingLeft();
+      });
+
+      test('and a second 409 gives way', () async {
+        final queued = await changedOverALostSave();
+        // Another device saves between the two requests.
+        h.homeLayoutRemote.refuse = (_) {
+          if (h.homeLayoutRemote.requests.length == 3) {
+            h.homeLayoutRemote.saveElsewhere(elsewhere);
+          }
+        };
+
+        expect(await deliver(queued), isA<SyncDelivered>());
+
+        expect(sent(), hasLength(3));
+        expect(h.homeLayoutRemote.stored?.layout, elsewhere);
+        final after = await known();
+        expect((after.own, after.dropped), (elsewhere, 1));
+        await expectNothingLeft();
+      });
+
+      test('gives way at a second one even when that is ours too', () async {
+        // Two sent from here and not answered, which the server swaps between
+        // the requests, as a proxy that replays an old one could.
+        loseNextAnswer();
+        await deliver(await h.queuedHomeLayout(a));
+        h.homeLayoutRemote.refuse = (_) =>
+            throw const HomeLayoutTransientException('no answer');
+        await deliver(await h.queuedHomeLayout(elsewhere));
+        final queued = await h.queuedHomeLayout(b);
+        h.homeLayoutRemote.refuse = (_) {
+          if (h.homeLayoutRemote.requests.length == 4) {
+            h.homeLayoutRemote.saveElsewhere(elsewhere);
+          }
+        };
+
+        expect(await deliver(queued), isA<SyncDelivered>());
+
+        expect(sent(), hasLength(4));
+        expect((await known()).own, elsewhere);
+      });
+    });
+
+    group('use the default with no version known', () {
+      test('asks first, and with none there sends no DELETE', () async {
+        expect(
+          await deliver(await h.queuedHomeLayout(null)),
+          isA<SyncDelivered>(),
+        );
+
+        expect(sent(), [('GET', null)]);
+        final after = await known();
+        expect((after.own, after.dropped), (null, 0));
+        await expectNothingLeft();
+      });
+
+      test('gives way to one there from another device', () async {
+        final queued = await h.queuedHomeLayout(null);
+        final theirs = h.homeLayoutRemote.saveElsewhere(elsewhere);
+
+        expect(await deliver(queued), isA<SyncDelivered>());
+
+        expect(sent(), [('GET', null)]);
+        expect(h.homeLayoutRemote.stored, theirs);
+        final after = await known();
+        expect((after.own, after.dropped), (elsewhere, 1));
+        await expectNothingLeft();
+      });
+
+      test('removes one there that this device sent', () async {
+        loseNextAnswer();
+        await deliver(await h.queuedHomeLayout(a));
+        final version = h.homeLayoutRemote.stored!.version;
+
+        expect(
+          await deliver(await h.queuedHomeLayout(null)),
+          isA<SyncDelivered>(),
+        );
+
+        expect(sent(), [('PUT', null), ('GET', null), ('DELETE', version)]);
+        expect(h.homeLayoutRemote.stored, isNull);
+        expect((await known()).own, isNull);
+      });
+
+      test('is parked as a 403 when the server withholds the answer, with '
+          'nothing settled', () async {
+        h.homeLayoutRemote
+          ..saveElsewhere(elsewhere)
+          ..ownWithheld = true;
+        final queued = await h.queuedHomeLayout(null);
+
+        expect(await deliver(queued), isA<SyncParked>());
+
+        final entry = await h.entry(queued.entryId);
+        expect((entry.isStuck, entry.refusal?.status), (true, 403));
+        expect(sent(), [('GET', null)]);
+        final after = await known();
+        expect((after.own, after.dropped), (null, 0));
+      });
+    });
+
+    for (final status in [400, 403]) {
+      test('a refusal parks it: a $status', () async {
+        h.homeLayoutRemote.refuse = (_) => throw HomeLayoutPermanentException(
+          'Request returned $status',
+          statusCode: status,
+        );
+        final queued = await h.queuedHomeLayout(a);
+
+        expect(await deliver(queued), isA<SyncParked>());
+
+        final entry = await h.entry(queued.entryId);
+        expect((entry.isStuck, entry.refusal?.status), (true, status));
+        expect((await known()).own, a, reason: 'still the one asked for');
+      });
+    }
+
+    for (final (what, status) in [('no answer', null), ('a 429', 429)]) {
+      test('$what hands it back uncounted', () async {
+        h.homeLayoutRemote.refuse = (_) => throw HomeLayoutTransientException(
+          'Request failed',
+          statusCode: status,
+        );
+        final queued = await h.queuedHomeLayout(a);
+
+        expect(await deliver(queued), failed(SyncFailure.unreachable));
+
+        final entry = await h.entry(queued.entryId);
+        expect((entry.status, entry.retryCount), (SyncStatus.pending, 0));
+      });
+    }
+
+    test('one made while another is on its way waits for it', () async {
+      final answer = Completer<void>();
+      h.homeLayoutRemote.until = answer.future;
+      var asked = 0;
+      h.sender = h.openSender(onHeldOpMayGo: () => asked++);
+      final sending = deliver(await h.queuedHomeLayout(a));
+      await pumpEventQueue();
+
+      expect(
+        await deliver(await h.queuedHomeLayout(b)),
+        isA<SyncNotClaimed>(),
+      );
+      expect(sent(), [('PUT', null)]);
+      expect(asked, 0, reason: 'nothing has been delivered');
+
+      answer.complete();
+      await sending;
+      expect(asked, 1);
+    });
+
+    group('one that fails once a newer one waits leaves only that one, '
+        'ready to go:', () {
+      late int asked;
+
+      setUp(() {
+        asked = 0;
+        h.sender = h.openSender(onHomeLayoutThrottled: () => asked++);
+      });
+
+      /// What [failure] comes to for a change overtaken while it was on its
+      /// way, checked to have left the newer one alone in the queue.
+      Future<SyncDelivery> overtaken(HomeLayoutRemoteException failure) async {
+        final answer = Completer<void>();
+        h.homeLayoutRemote
+          ..until = answer.future
+          ..refuse = (_) {
+            h.homeLayoutRemote.refuse = null;
+            throw failure;
+          };
+        final sending = deliver(await h.queuedHomeLayout(a));
+        await pumpEventQueue();
+        final newer = await h.queuedHomeLayout(b);
+        answer.complete();
+        final delivery = await sending;
+
+        final [left] = await h.queue.getOutstandingEntries();
+        expect(
+          (left.id, left.status, left.retryCount),
+          (newer.entryId, SyncStatus.pending, 0),
+        );
+        expect(await deliver(newer), isA<SyncDelivered>());
+        expect(h.homeLayoutRemote.stored?.layout, b);
+        return delivery;
+      }
+
+      test('with no answer', () async {
+        expect(
+          await overtaken(const HomeLayoutTransientException('no answer')),
+          failed(SyncFailure.unreachable),
+        );
+      });
+
+      test('with a server error, which would have made the newer one '
+          'wait', () async {
+        expect(
+          await overtaken(
+            const HomeLayoutTransientException('broken', statusCode: 503),
+          ),
+          failed(SyncFailure.serverError),
+        );
+      });
+
+      test('with a 429, and a later pass is still asked for', () async {
+        expect(
+          await overtaken(
+            const HomeLayoutTransientException('slow down', statusCode: 429),
+          ),
+          failed(SyncFailure.unreachable),
+        );
+        expect(asked, 1);
+      });
+
+      test('with a refusal, and the user is asked nothing', () async {
+        expect(
+          await overtaken(
+            const HomeLayoutPermanentException('refused', statusCode: 400),
+          ),
+          isA<SyncDelivered>(),
+        );
+      });
+    });
+
+    test('a stuck one holds back no later one, and is moot once that '
+        'lands', () async {
+      h.homeLayoutRemote.refuse = (_) =>
+          throw const HomeLayoutPermanentException(
+            'Request returned 400',
+            statusCode: 400,
+          );
+      final stuck = await h.queuedHomeLayout(a);
+      await deliver(stuck);
+      expect((await h.entry(stuck.entryId)).isStuck, isTrue);
+      // Kept while another one is made, as by another tab between its refusal
+      // and its being recorded.
+      await h.queue.retry(stuck.entryId);
+      await h.queue.claim(stuck.entryId);
+      final later = await h.queuedHomeLayout(b);
+      await h.queue.park(stuck.entryId, error: 'refused');
+      h.homeLayoutRemote.refuse = null;
+
+      expect(await deliver(later), isA<SyncDelivered>());
+
+      expect(h.homeLayoutRemote.stored?.layout, b);
+      await expectNothingLeft();
+    });
+
+    group('a 429', () {
+      late int asked;
+
+      setUp(() {
+        asked = 0;
+        h.sender = h.openSender(onHomeLayoutThrottled: () => asked++);
+      });
+
+      test('asks for a later pass, whoever sent the change', () async {
+        h.homeLayoutRemote.refuse = (_) =>
+            throw const HomeLayoutTransientException(
+              'Request returned 429',
+              statusCode: 429,
+            );
+        final queued = await h.queuedHomeLayout(a);
+        await deliver(queued);
+        expect(asked, 1);
+
+        // As a drain pass sends it.
+        await h.sender.deliverEntry(await h.entry(queued.entryId));
+        expect(asked, 2);
+      });
+
+      test('asks for none when nothing answered, or when it was another '
+          'change that met it', () async {
+        h.homeLayoutRemote.refuse = (_) =>
+            throw const HomeLayoutTransientException('no answer');
+        await deliver(await h.queuedHomeLayout(a));
+        h.householdRemote.respond = (_) =>
+            throw const HouseholdRemoteTransientException(
+              'Request returned 429',
+              statusCode: 429,
+            );
+        final create = await h.queuedCreate();
+        await h.sender.deliver(create.id, create.op);
+
+        expect(asked, 0);
+      });
+
+      test('fails no delivery when asking throws', () async {
+        h.sender = h.openSender(
+          onHomeLayoutThrottled: () => throw StateError('the session ended'),
+        );
+        h.homeLayoutRemote.refuse = (_) =>
+            throw const HomeLayoutTransientException(
+              'Request returned 429',
+              statusCode: 429,
+            );
+
+        expect(
+          await deliver(await h.queuedHomeLayout(a)),
+          failed(SyncFailure.unreachable),
+        );
+      });
+    });
+
+    group('a fault on this device is counted', () {
+      test('before the request, with nothing sent', () async {
+        final queued = await h.queuedHomeLayout(a);
+        h.sender = h.openSender(
+          homeLayoutsOverride: _FaultyHomeLayouts(onBeginSend: true),
+        );
+
+        expect(await deliver(queued), failed(SyncFailure.localFault));
+
+        expect(sent(), isEmpty);
+        expect((await h.entry(queued.entryId)).retryCount, 1);
+      });
+
+      test('after it, and the retry finds the layout already '
+          'there', () async {
+        final queued = await h.queuedHomeLayout(a);
+        h.sender = h.openSender(homeLayoutsOverride: _FaultyHomeLayouts());
+
+        expect(await deliver(queued), failed(SyncFailure.localFault));
+        expect((await h.entry(queued.entryId)).retryCount, 1);
+
+        h.sender = h.openSender();
+        expect(await deliver(queued), isA<SyncDelivered>());
+        expect(h.homeLayoutRemote.stored?.layout, a);
+      });
+    });
+
+    test('with nothing to send it through is counted, and everything else '
+        'still goes', () async {
+      h.sender = h.openSender(withHomeLayouts: false);
+
+      expect(
+        await deliver(await h.queuedHomeLayout(a)),
+        failed(SyncFailure.localFault),
+      );
+      final create = await h.queuedCreate();
+      expect(
+        await h.sender.deliver(create.id, create.op),
+        isA<SyncDelivered>(),
+      );
     });
   });
 }

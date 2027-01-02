@@ -4306,7 +4306,8 @@ class _BgeAppState extends State<BgeApp> {
   /// the cache it undid through that cache's refresher, the pass a retry
   /// button runs, so the undone row comes back as the server has it. A
   /// collection sharing op is discarded through the session's
-  /// [CollectionSharingRepository] (#493).
+  /// [CollectionSharingRepository] (#493), and a home layout change through
+  /// its [HomeLayoutRepository] (#1371).
   ///
   /// Resolved per route build, like every route here, so nothing is held
   /// across a session change.
@@ -4327,6 +4328,7 @@ class _BgeAppState extends State<BgeApp> {
         sharing: container.isRegistered<CollectionSharingRepository>()
             ? container.get<CollectionSharingRepository>()
             : null,
+        homeLayouts: _homeLayouts(container),
         refreshCollection: _collectionRefreshAfterChange(container),
         refreshHouseholds: _householdRetry(container),
         refreshEvents: _eventsRetry(container),

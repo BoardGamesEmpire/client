@@ -22,6 +22,12 @@ enum StuckSyncOpKind {
   /// A restore of an excluded game to a household's game pool (#493).
   restoreExcludedGame,
 
+  /// A change to the user's home page (#1371).
+  saveHomeLayout,
+
+  /// The user's home page set back to the default (#1371).
+  useDefaultHomeLayout,
+
   /// A payload this build can't decode. It can only be discarded usefully:
   /// a retry is counted again without being sent.
   unreadable,

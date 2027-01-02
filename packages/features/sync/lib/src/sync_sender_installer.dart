@@ -35,9 +35,14 @@ import 'package:sync_queue/src/sync_queue_drain.dart';
 /// lands (#493) is optional: `HouseholdHydrateInstaller` registers one only
 /// with a game pool to write to, and runs before this on both platforms.
 ///
+/// So are the [HomeLayoutRepository] and its remote (#1371), which a sender
+/// without them only needs for home layout changes.
+///
 /// Once a delivery ends after the sender held an op back behind an earlier
 /// one, it asks the session's [SyncQueueDrain] for a pass, which sends the
-/// held op in order (#493). The drain is resolved then, not here.
+/// held op in order (#493). When the server throttles a home layout change,
+/// it asks for one [_throttleWindow] later (#1371). The drain is resolved
+/// then, not here.
 ///
 /// ## Nothing here may throw
 ///
@@ -56,6 +61,9 @@ class SyncSenderInstaller implements UserScopeInstaller {
   const SyncSenderInstaller();
 
   static final BgeLogger _log = BgeLogger('bge.sync.sender.install');
+
+  /// How long the server turns a route's requests away once its limit is met.
+  static const Duration _throttleWindow = Duration(seconds: 60);
 
   @override
   Future<void> install(
@@ -90,6 +98,12 @@ class SyncSenderInstaller implements UserScopeInstaller {
       eventRemote: container.get<EventRemoteDataSource>(),
       sharing: container.get<CollectionSharingRepository>(),
       sharingRemote: container.get<CollectionSharingRemoteDataSource>(),
+      homeLayouts: container.isRegistered<HomeLayoutRepository>()
+          ? container.get<HomeLayoutRepository>()
+          : null,
+      homeLayoutRemote: container.isRegistered<HomeLayoutRemoteDataSource>()
+          ? container.get<HomeLayoutRemoteDataSource>()
+          : null,
       gamePool: container.isRegistered<GamePoolRefresher>()
           ? container.get<GamePoolRefresher>()
           : null,
@@ -98,6 +112,11 @@ class SyncSenderInstaller implements UserScopeInstaller {
       onHeldOpMayGo: () {
         if (container.isRegistered<SyncQueueDrain>()) {
           unawaited(container.get<SyncQueueDrain>().drainAfterChange());
+        }
+      },
+      onHomeLayoutThrottled: () {
+        if (container.isRegistered<SyncQueueDrain>()) {
+          container.get<SyncQueueDrain>().drainLater(_throttleWindow);
         }
       },
     );

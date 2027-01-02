@@ -18,8 +18,9 @@ import 'package:models/domain.dart';
 /// - **Processed and failed**, or the client faulted: counted with
 ///   `SyncQueueRepository.markFailed`. See [SyncFailure] for which answers
 ///   those are.
-/// - **Never processed**, or refused for the session: handed back uncounted
-///   with `SyncQueueRepository.release`.
+/// - **Never processed**, for want of an answer or of a route for it, or
+///   refused for the session: handed back uncounted with
+///   `SyncQueueRepository.release`.
 ///
 /// A household or event create that a hydrate settled while its request was
 /// out is a delivery, however the request then failed (#599): the cache holds
@@ -28,6 +29,10 @@ import 'package:models/domain.dart';
 /// A removal the server reports as already done is a delivery: the entry's
 /// tombstone is purged and the op completed together
 /// (`GameCollectionRepository.confirmRemoved`).
+///
+/// A home layout change the server refuses because another device's came
+/// first is a delivery too (#1371). That layout replaces the one here, and the
+/// op is completed: there is nothing left for the user to retry.
 ///
 /// A copy add or removal takes two requests (#1134): the op, and a read of
 /// its entry, which its answer doesn't carry. They are one attempt. A read
@@ -138,8 +143,8 @@ sealed class SyncDelivery {
   const SyncDelivery();
 }
 
-/// The server applied the op and the cache now holds its answer. The entry
-/// is completed.
+/// The server applied the op and the cache now holds its answer, or there is
+/// nothing left to send it for. The entry is completed.
 final class SyncDelivered extends SyncDelivery {
   const SyncDelivered({this.householdId, this.eventId});
 
@@ -171,7 +176,8 @@ final class SyncParked extends SyncDelivery {
   final Object error;
 }
 
-/// The attempt failed and the op stays queued.
+/// The attempt failed. The op stays queued, unless a newer one holds all it
+/// did and goes in its place (#1371).
 final class SyncFailed extends SyncDelivery {
   const SyncFailed(this.failure, this.error);
 
@@ -188,14 +194,21 @@ final class SyncFailed extends SyncDelivery {
 ///
 /// The rule underneath: an attempt counts when the application processed it
 /// or the client faulted, and is handed back uncounted when it never reached
-/// the application. A failure that is about the op itself lets the drain go
-/// on; any other stops it, so a server that is down or throttling costs one
-/// request per pass rather than one per queued op.
+/// the application, or reached one with no route for it. A failure that is
+/// about the op itself lets the drain go on; any other stops it, so a server
+/// that is down or throttling costs one request per pass rather than one per
+/// queued op.
 enum SyncFailure {
   /// No answer, or an answer from something in front of the application:
   /// no response, 408, 429, a 1xx or 3xx, and the 403, 404 and 407 the
   /// remotes classify as never having reached it. Handed back uncounted.
   unreachable(counted: false, stopsPass: true),
+
+  /// The application answered that it has no route for this kind of op, as a
+  /// server older than the op does (#1371). Handed back uncounted, so that it
+  /// goes once the server is updated, and it says nothing of the ops behind
+  /// it.
+  notSupported(counted: false, stopsPass: false),
 
   /// A 401: the session was refused. Handed back uncounted, and worth asking
   /// the auth layer whether the session still stands.

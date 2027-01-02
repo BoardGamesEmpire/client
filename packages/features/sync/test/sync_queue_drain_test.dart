@@ -2166,4 +2166,203 @@ void main() {
       expect(await h.queue.getOutstandingEntries(), isEmpty);
     });
   });
+
+  group('home layout changes (#1371)', () {
+    final a = homeLayout(['core.stats', 'core.events']);
+    final b = homeLayout(['core.events']);
+
+    /// Two changes waiting at once: the later one was made while the earlier
+    /// was on its way. The app was then closed, and that one's claim has run
+    /// out since.
+    Future<(QueuedHomeLayout, QueuedHomeLayout)> twoWaiting() async {
+      final earlier = await h.queuedHomeLayout(a);
+      expect(await h.queue.claim(earlier.entryId), isTrue);
+      final later = await h.queuedHomeLayout(b);
+      h.advance(SyncQueueEntry.claimLease + const Duration(seconds: 1));
+      return (earlier, later);
+    }
+
+    test('two go out in one pass, in order', () async {
+      await twoWaiting();
+
+      await drain.drain();
+
+      expect(h.homeLayoutRemote.requests.map((r) => r.layout), [a, b]);
+      expect(h.homeLayoutRemote.stored?.layout, b);
+      expect(await h.queue.getOutstandingEntries(), isEmpty);
+    });
+
+    test('a later one waits while an earlier one can still go', () async {
+      final (earlier, _) = await twoWaiting();
+      await h.queue.markFailed(earlier.entryId, error: 'server error: 500');
+
+      await drain.drain();
+
+      expect(h.homeLayoutRemote.requests, isEmpty);
+    });
+
+    test('an earlier one that is refused gives way to the later one, in the '
+        'same pass', () async {
+      await twoWaiting();
+      h.homeLayoutRemote.refuse = (_) {
+        h.homeLayoutRemote.refuse = null;
+        throw const HomeLayoutPermanentException('refused', statusCode: 400);
+      };
+
+      await drain.drain();
+
+      expect(h.homeLayoutRemote.requests.map((r) => r.layout), [a, b]);
+      expect(h.homeLayoutRemote.stored?.layout, b);
+      expect(await h.queue.getOutstandingEntries(), isEmpty);
+    });
+
+    test('an earlier one that meets no server stops the pass, and leaves only '
+        'the later one to go', () async {
+      final (_, later) = await twoWaiting();
+      h.homeLayoutRemote.refuse = (_) =>
+          throw const HomeLayoutTransientException('no answer');
+
+      await drain.drain();
+
+      expect(h.homeLayoutRemote.requests, hasLength(1));
+      expect(
+        (await h.queue.getOutstandingEntries()).map((entry) => entry.id),
+        [later.entryId],
+      );
+      expect(drain.isStale, isTrue, reason: 'there is one to send now');
+    });
+
+    test('one that waits holds back no change to the collection', () async {
+      await h.confirmedEntry();
+      final layout = await h.queuedHomeLayout(a);
+      await h.queue.markFailed(layout.entryId, error: 'server error: 500');
+      await h.queuedRating(2);
+      h.collectionRemote.respond = rated;
+
+      await drain.drain();
+
+      expect(h.collectionRemote.requests, ['PATCH gc-server']);
+      expect(h.homeLayoutRemote.requests, isEmpty);
+    });
+
+    test('one the server has no route for holds back nothing else, and goes '
+        'once it has', () async {
+      final layout = await h.queuedHomeLayout(a);
+      final created = await h.queuedCreate();
+      h.homeLayoutRemote.refuse = (_) =>
+          throw const HomeLayoutNotSupportedException('no such route');
+
+      await drain.drain();
+
+      expect((await entry(created.id)).status, SyncStatus.completed);
+      final waiting = await entry(layout.entryId);
+      expect((waiting.status, waiting.retryCount), (SyncStatus.pending, 0));
+      expect((await h.homeLayouts.watch().first).own, a);
+
+      h.homeLayoutRemote.refuse = null;
+      await drain.drain();
+      expect(h.homeLayoutRemote.stored?.layout, a);
+      expect(await h.queue.getOutstandingEntries(), isEmpty);
+    });
+
+    test('one another device beat takes the change behind it along, and the '
+        'pass goes on', () async {
+      await twoWaiting();
+      final created = await h.queuedCreate();
+      final elsewhere = homeLayout(['core.newest']);
+      h.homeLayoutRemote.saveElsewhere(elsewhere);
+
+      await drain.drain();
+
+      expect(h.homeLayoutRemote.requests.map((r) => r.layout), [a]);
+      expect((await h.homeLayouts.watch().first).own, elsewhere);
+      expect((await entry(created.id)).status, SyncStatus.completed);
+      expect(await h.queue.getOutstandingEntries(), isEmpty);
+    });
+  });
+
+  group('drainLater (#1371)', () {
+    const wait = Duration(milliseconds: 40);
+
+    test('runs a pass after the wait, and not before', () async {
+      final queued = await h.queuedCreate();
+
+      drain.drainLater(wait);
+      await pumpEventQueue();
+      expect(h.householdRemote.creates, isEmpty);
+
+      await Future<void>.delayed(wait * 2);
+      await pumpEventQueue();
+      expect((await entry(queued.id)).status, SyncStatus.completed);
+    });
+
+    test('asked for three times within the wait, runs one', () async {
+      final counting = CountingQueue(h.queue);
+      await drain.close();
+      drain = SyncQueueDrain(
+        queue: counting,
+        sender: h.sender,
+        collection: h.collection,
+        now: h.deviceNow,
+      );
+
+      for (var i = 0; i < 3; i++) {
+        drain.drainLater(wait);
+      }
+      await Future<void>.delayed(wait * 3);
+      await pumpEventQueue();
+
+      expect(counting.reads, 2, reason: 'one to send, one to settle');
+
+      // And once it has run, it can be asked for again.
+      drain.drainLater(wait);
+      await Future<void>.delayed(wait * 2);
+      await pumpEventQueue();
+      expect(counting.reads, 4);
+    });
+
+    test('with a pass running as the wait ends, one runs after it, for what '
+        'that one read too early to see', () async {
+      final answer = Completer<void>();
+      h.homeLayoutRemote.until = answer.future;
+      await h.queuedHomeLayout(homeLayout(['core.stats']));
+      drain.drainLater(wait);
+      final running = drain.drain();
+      await pumpEventQueue();
+      expect(h.homeLayoutRemote.requests, hasLength(1));
+
+      final late = await h.queuedCreate();
+      await Future<void>.delayed(wait * 2);
+      answer.complete();
+      await running;
+      await pumpEventQueue();
+
+      expect((await entry(late.id)).status, SyncStatus.completed);
+    });
+
+    test('runs none after close, and leaves no timer behind', () async {
+      await h.queuedCreate();
+      final timers = <Timer>[];
+
+      await runZoned(
+        () async {
+          drain.drainLater(wait);
+          await drain.close();
+          drain.drainLater(wait);
+        },
+        zoneSpecification: ZoneSpecification(
+          createTimer: (self, parent, zone, duration, callback) {
+            final timer = parent.createTimer(zone, duration, callback);
+            if (duration == wait) timers.add(timer);
+            return timer;
+          },
+        ),
+      );
+
+      expect(timers.map((timer) => timer.isActive), [false]);
+      await Future<void>.delayed(wait * 2);
+      await pumpEventQueue();
+      expect(h.householdRemote.creates, isEmpty);
+    });
+  });
 }

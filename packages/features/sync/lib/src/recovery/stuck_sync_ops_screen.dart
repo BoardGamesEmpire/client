@@ -364,6 +364,8 @@ class _StuckRow extends StatelessWidget {
       StuckSyncOpKind.setCollectionSharing ||
       StuckSyncOpKind.excludeGame ||
       StuckSyncOpKind.restoreExcludedGame ||
+      StuckSyncOpKind.saveHomeLayout ||
+      StuckSyncOpKind.useDefaultHomeLayout ||
       StuckSyncOpKind.unreadable => l10n.syncStuckDiscardBody,
     };
     final title = l10n.syncStuckDiscardTitle;
@@ -483,6 +485,8 @@ class _Change extends StatelessWidget {
         noHousehold: l10n.syncStuckRestoreExcludedGameNoHousehold,
         unknown: l10n.syncStuckRestoreExcludedGameUnknown,
       ),
+      StuckSyncOpKind.saveHomeLayout => l10n.syncStuckHomeLayout,
+      StuckSyncOpKind.useDefaultHomeLayout => l10n.syncStuckHomeLayoutDefault,
       StuckSyncOpKind.unreadable => l10n.syncStuckUnreadable,
     };
   }

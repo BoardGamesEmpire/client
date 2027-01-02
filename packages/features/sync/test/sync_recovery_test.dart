@@ -28,20 +28,26 @@ void main() {
   late int householdRefreshes;
   late int eventRefreshes;
   late List<String> excludedGamesRefreshes;
+  late int homeLayoutRefreshes;
   late SyncQueueDrain drain;
 
-  SyncRecovery recovery({bool withSharing = true}) => SyncRecovery(
+  SyncRecovery recovery({
+    bool withSharing = true,
+    bool withHomeLayouts = true,
+  }) => SyncRecovery(
     queue: h.queue,
     collection: h.collection,
     households: h.households,
     events: h.events,
     sharing: withSharing ? h.sharing : null,
+    homeLayouts: withHomeLayouts ? h.homeLayouts : null,
     drain: drain.drainAfterChange,
     refreshCollection: () async => collectionRefreshes++,
     refreshHouseholds: () async => householdRefreshes++,
     refreshEvents: () async => eventRefreshes++,
     refreshExcludedGames: (householdId) async =>
         excludedGamesRefreshes.add(householdId),
+    refreshHomeLayout: () async => homeLayoutRefreshes++,
   );
 
   setUp(() async {
@@ -56,6 +62,7 @@ void main() {
     householdRefreshes = 0;
     eventRefreshes = 0;
     excludedGamesRefreshes = [];
+    homeLayoutRefreshes = 0;
   });
 
   tearDown(() async {
@@ -78,6 +85,10 @@ void main() {
           'rejected: 400',
           statusCode: 400,
         );
+    h.homeLayoutRemote.refuse = (_) => throw const HomeLayoutPermanentException(
+      'rejected: 400',
+      statusCode: 400,
+    );
   }
 
   void acceptEverything() {
@@ -85,6 +96,7 @@ void main() {
     h.collectionRemote.respond = (_) => serverSnapshot();
     h.eventRemote.respond = (_) => (snapshot: serverEvent(), deletedAt: null);
     h.sharingRemote.refuse = null;
+    h.homeLayoutRemote.refuse = null;
   }
 
   /// Sends [id] once while every send is refused, which parks it.
@@ -1009,6 +1021,112 @@ void main() {
           expect(householdRefreshes, 0);
         },
       );
+    });
+  });
+
+  group('a stuck home layout change (#1371)', () {
+    final a = homeLayout(['core.stats', 'core.events']);
+    final b = homeLayout(['core.events']);
+
+    Future<HomeLayout?> own() async => (await h.homeLayouts.watch().first).own;
+
+    test('is listed by what it asks for', () async {
+      final saved = await h.queuedHomeLayout(a);
+      await park(saved.entryId);
+
+      expect(await recovery().watch().first, [
+        StuckSyncOp(
+          entryId: saved.entryId,
+          kind: StuckSyncOpKind.saveHomeLayout,
+          reason: const StuckRefused(),
+        ),
+      ]);
+
+      // A newer change takes its place.
+      final cleared = await h.queuedHomeLayout(null);
+      h.homeLayoutRemote.saveElsewhere(b);
+      await park(cleared.entryId);
+
+      expect(await recovery().watch().first, [
+        StuckSyncOp(
+          entryId: cleared.entryId,
+          kind: StuckSyncOpKind.useDefaultHomeLayout,
+          reason: const StuckRefused(),
+        ),
+      ]);
+    });
+
+    test('is sent by a retry', () async {
+      final saved = await h.queuedHomeLayout(a);
+      await park(saved.entryId);
+      acceptEverything();
+
+      expect(await recovery().retry(saved.entryId), isTrue);
+
+      expect(h.homeLayoutRemote.stored?.layout, a);
+      expect(await h.queue.getOutstandingEntries(), isEmpty);
+    });
+
+    test("is undone by a discard, which puts the server's layout back and "
+        'asks for a read', () async {
+      await h.landedHomeLayout(a);
+      final saved = await h.queuedHomeLayout(b);
+      await park(saved.entryId);
+      expect(await own(), b);
+
+      await recovery().discard(saved.entryId);
+
+      expect(await own(), a);
+      expect(await h.queue.getOutstandingEntries(), isEmpty);
+      expect(homeLayoutRefreshes, 1);
+    });
+
+    test('is undone by a discard when this build cannot read it', () async {
+      await h.landedHomeLayout(a);
+      final saved = await h.queuedHomeLayout(b);
+      await park(saved.entryId);
+      // As another tab on a newer build could have queued it.
+      await h.db.customStatement(
+        'UPDATE sync_queue SET payload = ? WHERE id = ?',
+        [
+          jsonEncode({...saved.operation.toJson(), 'entries': 'packed'}),
+          saved.entryId,
+        ],
+      );
+      expect(
+        (await recovery().watch().first).single.kind,
+        StuckSyncOpKind.unreadable,
+      );
+
+      await recovery().discard(saved.entryId);
+
+      expect(await own(), a);
+      expect(await h.queue.getOutstandingEntries(), isEmpty);
+      expect(homeLayoutRefreshes, 1);
+    });
+
+    test('is left alone by a discard when it is not stuck', () async {
+      final saved = await h.queuedHomeLayout(a);
+
+      await recovery().discard(saved.entryId);
+
+      expect(await own(), a);
+      expect(await h.queue.getOutstandingEntries(), hasLength(1));
+      expect(homeLayoutRefreshes, 0);
+    });
+
+    test('is refused a discard, with nothing changed, without the home '
+        'layout repository', () async {
+      final saved = await h.queuedHomeLayout(a);
+      await park(saved.entryId);
+
+      await expectLater(
+        recovery(withHomeLayouts: false).discard(saved.entryId),
+        throwsStateError,
+      );
+
+      expect(await h.queue.getOutstandingEntries(), hasLength(1));
+      expect(homeLayoutRefreshes, 0);
     });
   });
 }

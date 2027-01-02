@@ -5,7 +5,11 @@ import 'package:drift_storage/drift_storage.dart';
 import 'package:drift_storage/drift_storage_native.dart'
     show inMemoryServerDatabase;
 import 'package:interfaces/repositories.dart'
-    show QueuedCollectionOp, SyncQueueRepository;
+    show
+        HomeLayoutRepository,
+        QueuedCollectionOp,
+        QueuedHomeLayout,
+        SyncQueueRepository;
 import 'package:models/domain.dart';
 import 'package:observability/observability.dart';
 import 'package:sync_queue/sync_queue.dart';
@@ -107,6 +111,10 @@ HouseholdMember serverMember({
   updatedAt: updatedAt ?? DateTime.utc(2026, 10, 2),
 );
 
+/// A home layout of the sections [ids], all shown (#1371).
+HomeLayout homeLayout(List<String> ids) =>
+    HomeLayout([for (final id in ids) HomeLayoutEntry(id)]);
+
 /// What a person asks for when creating an event offline (#499): a Fixed
 /// event on one date, in no household.
 EventDraft eventDraft({String title = 'Game night'}) => EventDraft(
@@ -181,6 +189,7 @@ class Harness {
   late GameCollectionRepositoryImpl collection = _openCollection();
   late EventRepositoryImpl events = _openEvents();
   late CollectionSharingRepositoryImpl sharing = _openSharing();
+  late HomeLayoutRepositoryImpl homeLayouts = _openHomeLayouts();
 
   SyncQueueRepositoryImpl _openQueue() => SyncQueueRepositoryImpl(
     db,
@@ -224,10 +233,18 @@ class Harness {
         clock: const LocalClockService(),
       );
 
+  HomeLayoutRepositoryImpl _openHomeLayouts() => HomeLayoutRepositoryImpl(
+    db,
+    userId: kUserId,
+    syncQueue: queue,
+    localNowUtc: deviceNow,
+  );
+
   /// Ends this session's repositories, as a scope pop does, and opens a new
   /// session's over the same database: a sign-out and back in, or a switch
   /// away and back. The sender is rebuilt over the new ones.
   Future<void> newSession() async {
+    await homeLayouts.onDispose();
     await sharing.onDispose();
     await events.onDispose();
     await collection.onDispose();
@@ -238,6 +255,7 @@ class Harness {
     collection = _openCollection();
     events = _openEvents();
     sharing = _openSharing();
+    homeLayouts = _openHomeLayouts();
     sender = openSender();
   }
 
@@ -253,6 +271,8 @@ class Harness {
 
   final FakeSharingRemote sharingRemote = FakeSharingRemote();
 
+  final FakeHomeLayoutRemote homeLayoutRemote = FakeHomeLayoutRemote();
+
   /// The game pool the sender asks to refresh after a collection sharing
   /// change lands (#493).
   final FakeGamePool gamePool = FakeGamePool();
@@ -263,12 +283,17 @@ class Harness {
   /// [sender] is, logging to [logger] when one is given, with no game pool
   /// to refresh without [withGamePool], asking [onHeldOpMayGo] for a
   /// drain pass when one is given, and reading the queue through
-  /// [queueOverride] when one is given.
+  /// [queueOverride] when one is given. Home layouts are left out without
+  /// [withHomeLayouts], settled through [homeLayoutsOverride] when one is
+  /// given, and [onHomeLayoutThrottled] hears of a 429 to one.
   SyncOperationSenderImpl openSender({
     BgeLogger? logger,
     bool withGamePool = true,
+    bool withHomeLayouts = true,
     void Function()? onHeldOpMayGo,
+    void Function()? onHomeLayoutThrottled,
     SyncQueueRepository? queueOverride,
+    HomeLayoutRepository? homeLayoutsOverride,
   }) => SyncOperationSenderImpl(
     queue: queueOverride ?? queue,
     households: households,
@@ -280,7 +305,10 @@ class Harness {
     sharing: sharing,
     sharingRemote: sharingRemote,
     gamePool: withGamePool ? gamePool : null,
+    homeLayouts: withHomeLayouts ? homeLayoutsOverride ?? homeLayouts : null,
+    homeLayoutRemote: withHomeLayouts ? homeLayoutRemote : null,
     onHeldOpMayGo: onHeldOpMayGo,
+    onHomeLayoutThrottled: onHomeLayoutThrottled,
     logger: logger,
   );
 
@@ -461,6 +489,19 @@ class Harness {
       op: queued.operation as ExcludeGameOperation,
       id: queued.syncQueueId,
     );
+  }
+
+  /// Saves [layout] as the user's home page here, or, for null, goes back to
+  /// the default, and returns the queued change (#1371).
+  Future<QueuedHomeLayout> queuedHomeLayout(HomeLayout? layout) async {
+    final known = await homeLayouts.watch().first;
+    return (await homeLayouts.save(layout, adoption: known.adoption))!;
+  }
+
+  /// Saves [layout] here and has it land on the server.
+  Future<void> landedHomeLayout(HomeLayout layout) async {
+    final queued = await queuedHomeLayout(layout);
+    await sender.deliver(queued.entryId, queued.operation);
   }
 
   /// The ids of the copies [collectionId] shows as owned.
