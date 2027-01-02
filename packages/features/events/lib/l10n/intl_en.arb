@@ -221,6 +221,10 @@
   "@eventsDateBeingChosen": {
     "description": "In place of a date on an event's row, and in the dates on its screen, while the people invited are voting on when it should happen."
   },
+  "eventsNeedsNewDate": "Needs a new date",
+  "@eventsNeedsNewDate": {
+    "description": "In place of a date on an event's row, when the people invited were voting on when it should happen and every suggested date has passed or been turned down, so the host has to suggest another."
+  },
   "eventsNoDateYet": "No date yet",
   "@eventsNoDateYet": {
     "description": "In place of a date on an event's row, and in the dates on its screen, when the event has no date set and no vote is choosing one."

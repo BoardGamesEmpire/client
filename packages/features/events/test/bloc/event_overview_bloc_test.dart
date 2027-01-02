@@ -287,6 +287,45 @@ void main() {
     expect(DateTime.now().isAfter(end), isTrue, reason: 'not before it ends');
   });
 
+  test('a planning row changes when its last proposed date passes, with no '
+      'cache write (#656)', () async {
+    // On the real clock, as above.
+    final end = DateTime.now().add(const Duration(milliseconds: 50));
+    final bloc = build(now: DateTime.now);
+    addTearDown(bloc.close);
+
+    items.add([
+      item(
+        'e-1',
+        schedulingMode: EventSchedulingMode.poll,
+        occurrences: [
+          confirmed(
+            'o-1',
+            end.subtract(const Duration(hours: 1)),
+            end: end,
+          ).copyWith(status: OccurrenceStatus.proposed),
+        ],
+      ),
+    ]);
+    await settle();
+    expect(
+      (bloc.state as EventOverviewReady).groups.planning.single.dateBeingChosen,
+      isTrue,
+    );
+
+    await expectLater(
+      bloc.stream,
+      emitsThrough(
+        isA<EventOverviewReady>().having(
+          (s) => s.groups.planning.single.needsNewDate,
+          'needsNewDate',
+          isTrue,
+        ),
+      ),
+    );
+    expect(DateTime.now().isBefore(end), isFalse, reason: 'not before it ends');
+  });
+
   test('an update still queued at close sets no timer', () async {
     // The queued update is handled during close's own awaits, after the
     // timer was cancelled. A timer it set would fire into the closed bloc.

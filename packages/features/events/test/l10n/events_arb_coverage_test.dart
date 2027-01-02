@@ -25,11 +25,16 @@ void main() {
     });
 
     test('the template defines the undated row key surface (#497)', () {
-      // A planning row shows one or the other in place of a date: a poll is
-      // choosing one, and any other event has none set.
+      // A planning row shows one of them in place of a date: a poll is
+      // choosing one, or has none left to choose (#656), and any other event
+      // has none set.
       expect(
         report.templateKeys,
-        containsAll(<String>['eventsDateBeingChosen', 'eventsNoDateYet']),
+        containsAll(<String>[
+          'eventsDateBeingChosen',
+          'eventsNeedsNewDate',
+          'eventsNoDateYet',
+        ]),
       );
     });
 

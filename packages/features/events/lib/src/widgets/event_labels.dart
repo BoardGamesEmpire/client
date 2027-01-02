@@ -164,7 +164,8 @@ String eventWhenLabel(
 
 /// When [row]'s event happens, as its row and its card say it (#497, #669):
 /// its date ([eventWhenLabel]), else that it is live, else that a date is
-/// being chosen, else that it has none.
+/// being chosen, or that the poll has none left to choose (#656), else that
+/// it has none.
 String eventRowWhenLabel(
   BuildContext context,
   EventsLocalizations l10n,
@@ -173,6 +174,7 @@ String eventRowWhenLabel(
 }) {
   final date = row.date;
   if (date == null) {
+    if (row.needsNewDate) return l10n.eventsNeedsNewDate;
     return row.dateBeingChosen
         ? l10n.eventsDateBeingChosen
         : l10n.eventsNoDateYet;

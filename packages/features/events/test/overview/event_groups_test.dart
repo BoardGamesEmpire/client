@@ -274,6 +274,174 @@ void main() {
     });
   });
 
+  group('a poll with no date left to choose (#656)', () {
+    const microsecond = Duration(microseconds: 1);
+    final gone = at(22, 19);
+    final ahead = at(25, 19);
+
+    EventOccurrence on(
+      String id,
+      OccurrenceStatus status,
+      DateTime? start, {
+      DateTime? end,
+    }) => confirmed(id, at(1)).copyWith(
+      startDate: start,
+      endDate: end,
+      status: status,
+    );
+
+    EventOccurrence proposed(String id, DateTime? start, {DateTime? end}) =>
+        on(id, OccurrenceStatus.proposed, start, end: end);
+
+    EventListItem poll(
+      List<EventOccurrence> dates, {
+      EventStatus status = EventStatus.planning,
+      EventSchedulingMode mode = EventSchedulingMode.poll,
+      String id = 'e-1',
+    }) {
+      final listed = item(id, schedulingMode: mode, occurrences: dates);
+      return listed.copyWith(event: listed.event.copyWith(status: status));
+    }
+
+    final declined = on('o-d', OccurrenceStatus.declined, ahead);
+    final cancelled = on('o-c', OccurrenceStatus.cancelled, ahead);
+
+    for (final (what, dates) in <(String, List<EventOccurrence>)>[
+      ('no dates', const []),
+      (
+        'one date passed and one ahead',
+        [proposed('o-1', gone), proposed('o-2', ahead)],
+      ),
+      (
+        'one date passed and one with no start',
+        [proposed('o-1', gone), proposed('o-2', null)],
+      ),
+      (
+        'one date passed and one of unknown status',
+        [proposed('o-1', gone), on('o-2', OccurrenceStatus.unknown, gone)],
+      ),
+      (
+        'a Confirmed date with no start',
+        [on('o-1', OccurrenceStatus.confirmed, null)],
+      ),
+    ]) {
+      test('with $what has its date being chosen', () {
+        final row = only([poll(dates)]);
+
+        expect(row.group, EventGroup.planning);
+        expect(row.dateBeingChosen, isTrue);
+        expect(row.needsNewDate, isFalse);
+      });
+    }
+
+    for (final (what, dates) in <(String, List<EventOccurrence>)>[
+      (
+        'every date passed',
+        [proposed('o-1', gone), proposed('o-2', at(23, 15), end: now)],
+      ),
+      (
+        'every date declined',
+        [declined, on('o-2', OccurrenceStatus.declined, null)],
+      ),
+      (
+        'one date declined, one cancelled and one passed',
+        [declined, cancelled, proposed('o-1', gone)],
+      ),
+    ]) {
+      test('with $what needs a new date', () {
+        final row = only([poll(dates)]);
+
+        expect(row.group, EventGroup.planning);
+        expect(row.needsNewDate, isTrue);
+        expect(row.dateBeingChosen, isFalse);
+      });
+    }
+
+    test('says neither of a cancelled poll, or of an event that is no '
+        'poll', () {
+      final dates = [proposed('o-1', gone)];
+      for (final each in [
+        poll(dates, status: EventStatus.cancelled),
+        poll(dates, mode: EventSchedulingMode.fixed),
+      ]) {
+        final row = only([each]);
+
+        expect(row.group, EventGroup.planning);
+        expect(row.needsNewDate, isFalse);
+        expect(row.dateBeingChosen, isFalse);
+      }
+    });
+
+    test('regroups as the last open date passes', () {
+      final items = [
+        poll([
+          proposed('o-1', at(24, 19), end: at(24, 22)),
+          proposed('o-2', ahead, end: at(25, 23)),
+          proposed('o-3', gone),
+          declined,
+        ]),
+      ];
+
+      final next = nextRegroupAt(items, now: now)!;
+
+      expect(next, at(25, 23));
+      final before = groupEvents(items, now: next.subtract(microsecond));
+      expect(before.planning.single.dateBeingChosen, isTrue);
+      final after = groupEvents(items, now: next);
+      expect(after.planning.single.needsNewDate, isTrue);
+      expect(nextRegroupAt(items, now: next), isNull);
+    });
+
+    for (final (what, event) in <(String, EventListItem)>[
+      (
+        'an open date has no start',
+        poll([proposed('o-1', ahead), proposed('o-2', null)]),
+      ),
+      (
+        "a date's status is unknown",
+        poll([
+          proposed('o-1', ahead),
+          on('o-2', OccurrenceStatus.unknown, gone),
+        ]),
+      ),
+      (
+        'a Confirmed date has no start',
+        poll([
+          proposed('o-1', ahead),
+          on('o-2', OccurrenceStatus.confirmed, null),
+        ]),
+      ),
+      (
+        'the event is cancelled',
+        poll([proposed('o-1', ahead)], status: EventStatus.cancelled),
+      ),
+      (
+        'the event is archived',
+        poll([proposed('o-1', ahead)], status: EventStatus.archived),
+      ),
+      (
+        'the event is no poll',
+        poll([proposed('o-1', ahead)], mode: EventSchedulingMode.fixed),
+      ),
+    ]) {
+      test('has nothing to regroup for where $what', () {
+        expect(nextRegroupAt([event], now: now), isNull);
+      });
+    }
+
+    test("the earliest of it and another event's end wins", () {
+      final stalls = poll([proposed('o-1', ahead)]);
+      EventListItem ends(DateTime at) =>
+          item('e-2', occurrences: [confirmed('o-2', at)]);
+
+      expect(
+        nextRegroupAt([stalls, ends(at(24, 19))], now: now),
+        at(24, 19),
+      );
+      expect(nextRegroupAt([stalls, ends(at(30, 19))], now: now), ahead);
+    });
+  });
+
   group('the venue', () {
     test("is the shown date's location", () {
       final row = only([
