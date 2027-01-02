@@ -732,6 +732,65 @@ void main() {
         expect(result.target, const ServerUserTarget('u1'));
       });
 
+      test("reads a household's plugin consent", () async {
+        final result = await row({
+          'target': {
+            'kind': 'pluginConsent',
+            'pluginSlug': 'alice.s3-storage',
+            'consentScope': 'household',
+            'householdId': 'h1',
+          },
+        });
+
+        expect(
+          result.target,
+          const ServerPluginConsentTarget(
+            'alice.s3-storage',
+            householdId: 'h1',
+          ),
+        );
+      });
+
+      test("reads the user's own plugin consent, which names no one", () async {
+        // A household on it is no part of the shape, and is ignored.
+        for (final extra in [
+          const <String, Object>{},
+          const {'householdId': 'h1'},
+        ]) {
+          final result = await row({
+            'target': {
+              'kind': 'pluginConsent',
+              'pluginSlug': 'alice.s3-storage',
+              'consentScope': 'user',
+              ...extra,
+            },
+          });
+
+          expect(
+            result.target,
+            const ServerPluginConsentTarget('alice.s3-storage'),
+          );
+        }
+      });
+
+      test('a plugin consent target at a scope this client does not know is '
+          'dropped, and the message stays', () async {
+        for (final scope in ['server', 'team', 'Household']) {
+          final result = await row({
+            'message': message,
+            'target': {
+              'kind': 'pluginConsent',
+              'pluginSlug': 'alice.s3-storage',
+              'consentScope': scope,
+              'householdId': 'h1',
+            },
+          });
+
+          expect(result.target, isNull, reason: scope);
+          expect(result.message, isNotNull, reason: scope);
+        }
+      });
+
       test('an id is read unchanged', () async {
         final result = await row({
           'target': {
@@ -756,13 +815,24 @@ void main() {
         {'kind': 'dataGateway', 'gatewayId': 'd1'},
         {'kind': 'friendRequest', 'friendshipId': 'f1'},
         {'kind': 'user', 'userId': 'u1'},
+        {
+          'kind': 'pluginConsent',
+          'pluginSlug': 'alice.s3-storage',
+          'consentScope': 'household',
+          'householdId': 'h1',
+        },
+        {
+          'kind': 'pluginConsent',
+          'pluginSlug': 'alice.s3-storage',
+          'consentScope': 'user',
+        },
       ];
 
       for (final complete in required) {
         for (final id in complete.keys.where((key) => key != 'kind')) {
           test(
             'a target without a required id is dropped: '
-            '${complete['kind']} $id',
+            '${complete['kind']} ${complete['consentScope'] ?? ''} $id',
             () async {
               // Whole, it reads, so what drops it below is the id alone.
               expect((await row({'target': complete})).target, isNotNull);

@@ -50,6 +50,23 @@ ServerNotificationTarget? notificationTargetFromWire(Object? value) {
         eventId: id('eventId'),
         householdId: id('householdId'),
       );
+    case 'pluginConsent':
+      final pluginSlug = id('pluginSlug');
+      if (pluginSlug == null) return null;
+      switch (value['consentScope']) {
+        // The reader's own, which names no one.
+        case 'user':
+          return ServerPluginConsentTarget(pluginSlug);
+        case 'household':
+          final householdId = id('householdId');
+          if (householdId == null) return null;
+          return ServerPluginConsentTarget(
+            pluginSlug,
+            householdId: householdId,
+          );
+        default:
+          return null;
+      }
     case 'dataGateway':
       final gatewayId = id('gatewayId');
       return gatewayId == null ? null : ServerDataGatewayTarget(gatewayId);

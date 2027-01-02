@@ -124,6 +124,39 @@ void main() {
     );
   });
 
+  group("a plugin's permissions", () {
+    test("a household's open for that household", () {
+      expect(
+        notificationTargetFor(
+          const ServerPluginConsentTarget(
+            'alice.s3-storage',
+            householdId: 'h1',
+          ),
+        ),
+        const PluginConsentTarget('alice.s3-storage', householdId: 'h1'),
+      );
+    });
+
+    test("the user's own open for them", () {
+      expect(
+        notificationTargetFor(
+          const ServerPluginConsentTarget('alice.s3-storage'),
+        ),
+        const PluginConsentTarget('alice.s3-storage'),
+      );
+    });
+
+    test('compare by the plugin and the household', () {
+      PluginConsentTarget consent(String slug, [String? householdId]) =>
+          PluginConsentTarget(slug, householdId: householdId);
+
+      expect(consent('a.b', 'h1'), consent('a.b', 'h1'));
+      expect(consent('a.b', 'h1'), isNot(consent('a.b', 'h2')));
+      expect(consent('a.b', 'h1'), isNot(consent('a.b')));
+      expect(consent('a.b'), isNot(consent('a.c')));
+    });
+  });
+
   test("a user target opens that user's profile", () {
     expect(
       notificationTargetFor(const ServerUserTarget('u1')),
