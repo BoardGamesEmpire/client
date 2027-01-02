@@ -502,6 +502,36 @@ void main() {
       expect(isOn(tester, 'extra'), isFalse);
     });
 
+    for (final (name, sha) in [('the same', 'sha-2'), ('another', 'sha-3')]) {
+      testWidgets('a choice goes once its risk is higher, with $name update '
+          'waiting', (tester) async {
+        await pumpScreen(tester);
+        await press(tester, choice('extra'));
+
+        server
+          ..updateSha = sha
+          ..change('extra', (p) => p.copyWith(riskLevel: RiskLevel.high));
+        await leaveAndReturn(tester);
+        expect(isOn(tester, 'extra'), isFalse);
+
+        await press(tester, accept);
+        expect(sent(), {'more': true});
+      });
+    }
+
+    testWidgets('a choice made at a higher risk is kept at a lower one', (
+      tester,
+    ) async {
+      server.change('extra', (p) => p.copyWith(riskLevel: RiskLevel.high));
+      await pumpScreen(tester);
+      await press(tester, choice('extra'));
+
+      server.change('extra', (p) => p.copyWith(riskLevel: RiskLevel.low));
+      await leaveAndReturn(tester);
+
+      expect(isOn(tester, 'extra'), isTrue);
+    });
+
     testWidgets('a choice goes with the update', (tester) async {
       await pumpScreen(tester);
       await press(tester, choice('extra'));

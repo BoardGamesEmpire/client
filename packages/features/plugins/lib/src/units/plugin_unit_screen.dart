@@ -160,6 +160,9 @@ class _PluginUnitViewState extends State<_PluginUnitView> {
   /// Which of the optional permissions a waiting update adds are switched on.
   final Map<String, bool> _updateChoices = {};
 
+  /// The last read of the waiting update, which [_updateChoices] are made on.
+  PluginConsentSurface? _updateChosenOn;
+
   /// The form of the settings a switch-on sends, over the last read of them.
   /// Null where the plugin has none.
   PluginSettingsController? _settings;
@@ -201,13 +204,37 @@ class _PluginUnitViewState extends State<_PluginUnitView> {
   /// Drops what was switched on for a waiting update once it means nothing:
   /// with the update gone or the plugin off, and for what a read of the update
   /// no longer offers to choose, as once it has been agreed to. A hidden choice
-  /// would come back switched on.
+  /// would come back switched on. One whose risk is higher by now goes too.
   void _keepUpdateChoices(PluginConsentReady state) {
     if (state.switchedOff || state.update == null) {
       _updateChoices.clear();
+      _updateChosenOn = null;
     } else if (state.update case final PluginStagedUpdateRead update) {
       final offered = {for (final p in update.choosable) p.slug};
       _updateChoices.removeWhere((slug, _) => !offered.contains(slug));
+      _dropRisen(_updateChoices, from: _updateChosenOn, to: update.surface);
+      _updateChosenOn = update.surface;
+    }
+  }
+
+  /// Drops from [choices] each permission that was switched on at a lower risk
+  /// than the next read has it at: that yes was to less than it would allow
+  /// now. One switched off stays so.
+  static void _dropRisen(
+    Map<String, bool> choices, {
+    required PluginConsentSurface? from,
+    required PluginConsentSurface to,
+  }) {
+    if (from == null) return;
+    final before = {for (final p in from.permissions) p.slug: p.riskLevel};
+    for (final PluginRequestedPermission(:slug, :riskLevel) in to.permissions) {
+      final chosenAt = before[slug];
+      // The levels are in order, with one that isn't known above the rest.
+      if (chosenAt != null &&
+          riskLevel.index > chosenAt.index &&
+          (choices[slug] ?? false)) {
+        choices.remove(slug);
+      }
     }
   }
 
@@ -273,11 +300,13 @@ class _PluginUnitViewState extends State<_PluginUnitView> {
       _replaceSettings(null);
       return;
     }
+    final chosenOn = _chosenOn;
     _chosenOn = state;
     _draftDropped = false;
     // As for a waiting update: a hidden choice would come back switched on.
     final asked = {for (final p in state.surface.permissions) p.slug};
     _choices.removeWhere((slug, _) => !asked.contains(slug));
+    _dropRisen(_choices, from: chosenOn?.surface, to: state.surface);
     // Settings the server refuses to give leave no form, and what was typed
     // waits for the read that has them again.
     if (state.settings case PluginUnitSettingsRead(:final settings)) {

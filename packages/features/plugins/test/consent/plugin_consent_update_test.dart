@@ -205,6 +205,8 @@ void main() {
         ..permissions = [own('low'), own('opt', required: false)]
         ..update = [own('low'), own('opt', required: false), added('more')];
       final consent = await loaded();
+      // Another took its place, so it is read.
+      server.updateSha = 'sha-3';
       remote.onFetchStaged = () => Completer<PluginConsentSurface>().future;
 
       consent.add(
@@ -220,8 +222,7 @@ void main() {
 
       expect(ready(consent).outcome, isA<PluginConsentRecorded>());
       expect(ready(consent).busy, isFalse);
-      // What was read of it stands until the next is in.
-      expect(ready(consent).update, isA<PluginStagedUpdateRead>());
+      expect(ready(consent).update, const PluginStagedUpdateReading('2.0.0'));
     });
 
     test('a slow read of the update lands on no newer read', () async {
@@ -336,6 +337,8 @@ void main() {
     server
       ..permissions = [own('low'), own('opt', required: false)]
       ..update = [own('low'), own('opt', required: false), added('more')];
+    // It is read after a toggle where the last read of it failed.
+    remote.onFetchStaged = () async => throw unreachable();
     final consent = await loaded();
     final slow = Completer<PluginConsentSurface>();
     remote
@@ -829,6 +832,292 @@ void main() {
       await settle();
 
       expect(ready(consent).outcome, isA<PluginConsentRecorded>());
+    });
+
+    group('for a permission the server decides for the running version, and '
+        'has allowed', () {
+      setUp(() {
+        server
+          ..permissions = [
+            own('low'),
+            requested(
+              'more',
+              decidable: false,
+              decision: PluginConsentDecision.granted,
+            ),
+          ]
+          ..update = [own('low'), added('more')];
+      });
+
+      test('one whose update was rejected is not said to be '
+          'allowed', () async {
+        final consent = await loaded();
+        remote.onReview = (_) async {
+          server.update = null;
+          throw refused(PluginRefusalCode.consentStale);
+        };
+
+        consent.add(accept(consent));
+        await settle();
+
+        expect(ready(consent).outcome, const PluginConsentUpdateGone());
+      });
+
+      test('the report of one goes once the update is rejected', () async {
+        final consent = await loaded();
+        // The unit's own answer, which the server's for the running version
+        // stands apart from.
+        remote.onReview = (_) async => server.update = [
+          own('low'),
+          own('more', stagedOnly: true),
+        ];
+        consent.add(accept(consent));
+        await settle();
+        expect(ready(consent).outcome, isA<PluginConsentPreConsentRecorded>());
+
+        server.update = null;
+        consent.add(const PluginConsentLoadRequested());
+        await settle();
+
+        expect(ready(consent).outcome, isNull);
+      });
+    });
+
+    group('refused in words of its own, with the update gone before it is '
+        'read', () {
+      late PluginConsentBloc consent;
+
+      Future<void> refuse(void Function() meanwhile) async {
+        consent = await loaded();
+        remote
+          ..onReview = ((_) async =>
+              throw refused(PluginRefusalCode.consentUngrantable))
+          ..onFetchStaged = () async {
+            meanwhile();
+            throw const PluginNotFoundException('gone', statusCode: 404);
+          };
+        consent.add(accept(consent));
+        await settle();
+      }
+
+      test("says that the update isn't waiting", () async {
+        await refuse(() => server.update = null);
+
+        expect(ready(consent).outcome, const PluginConsentUpdateGone());
+        expect(ready(consent).answers, 2);
+      });
+
+      test('says so after a read that failed in between, too', () async {
+        await refuse(() {
+          server.update = null;
+          remote.onFetchConsent = () async => throw unreachable();
+        });
+        expect(consent.state, isA<PluginConsentFailed>());
+
+        server.attachUnit(remote);
+        consent.add(const PluginConsentLoadRequested());
+        await settle();
+
+        expect(ready(consent).outcome, const PluginConsentUpdateGone());
+      });
+
+      test('says that it is allowed where the running version has '
+          'it', () async {
+        await refuse(() {
+          server
+            ..change(
+              'more',
+              (p) => p.copyWith(decision: PluginConsentDecision.granted),
+            )
+            ..activate();
+        });
+
+        expect(ready(consent).outcome, isA<PluginConsentPreConsentRecorded>());
+      });
+
+      test('brings nothing back that was dismissed', () async {
+        final again = Completer<PluginConsentSurface>();
+        await refuse(() => remote.onFetchConsent = () => again.future);
+        consent.add(const PluginConsentOutcomeDismissed());
+        await settle();
+
+        server.update = null;
+        again.complete(server.surface);
+        await settle();
+
+        expect(ready(consent).outcome, isNull);
+      });
+    });
+
+    group('whose plugin is switched off meanwhile', () {
+      Future<PluginConsentBloc> sent(
+        void Function(List<PluginConsentAnswer> answers) meanwhile, {
+        Exception? error,
+      }) async {
+        final consent = await loaded();
+        remote.onReview = (answers) async {
+          server.state = PluginUnitState.off;
+          meanwhile(answers);
+          if (error != null) throw error;
+        };
+        consent.add(accept(consent));
+        await settle();
+        return consent;
+      }
+
+      for (final (name, error) in <(String, Exception?)>[
+        ('confirmed', null),
+        ('lost', unreachable()),
+      ]) {
+        test('a $name one the server recorded reads as agreed', () async {
+          final consent = await sent(server.record, error: error);
+
+          expect(
+            ready(consent).outcome,
+            isA<PluginConsentPreConsentRecorded>(),
+          );
+          expect(ready(consent).switchedOff, isTrue);
+          // There is nothing to agree to while it is off.
+          expect(ready(consent).update, isNull);
+        });
+      }
+
+      test('a lost one the server did not record says so', () async {
+        final consent = await sent((_) {}, error: unreachable());
+
+        expect(ready(consent).outcome, isA<PluginConsentNotRecorded>());
+      });
+
+      test("one whose update was rejected too says that it isn't "
+          'waiting', () async {
+        final consent = await sent(
+          (_) => server.update = null,
+          error: unreachable(),
+        );
+
+        expect(ready(consent).outcome, const PluginConsentUpdateGone());
+      });
+
+      test('is reported once, and the update read no more', () async {
+        final consent = await sent(server.record);
+        final reported = ready(consent).answers;
+        remote.calls.clear();
+
+        consent.add(const PluginConsentLoadRequested());
+        await settle();
+        server.state = PluginUnitState.on;
+        consent.add(const PluginConsentLoadRequested());
+        await settle();
+
+        expect(ready(consent).answers, reported);
+        expect(remote.calls, [...reads, ...reads, updateRead]);
+      });
+    });
+  });
+
+  group('an answer about the running version', () {
+    setUp(() {
+      final waits = own('shared', decision: PluginConsentDecision.pending);
+      server
+        ..permissions = [own('low'), own('opt', required: false), waits]
+        ..state = PluginUnitState.reviewPending
+        ..update = [
+          own('low'),
+          own('opt', required: false),
+          waits,
+          added('more'),
+        ];
+    });
+
+    PluginConsentToggled toggle(
+      PluginConsentBloc consent, {
+      required bool granted,
+    }) => PluginConsentToggled(
+      shown: ready(consent).surface,
+      answer: PluginConsentAnswer.to(
+        ready(consent).permissionOf('opt')!,
+        granted: granted,
+      ),
+    );
+
+    test('does not read the same update again', () async {
+      final consent = await loaded();
+
+      consent.add(toggle(consent, granted: false));
+      await settle();
+
+      expect(remote.calls, ['toggleConsent(opt, false)', ...reads]);
+      expect(ready(consent).outcome, isA<PluginConsentRecorded>());
+      expect(update(consent).surface, server.updateSurface);
+    });
+
+    test('shows in the update, which asks for the same', () async {
+      final consent = await loaded();
+      expect(
+        [for (final permission in update(consent).required) permission.slug],
+        ['shared', 'more'],
+      );
+
+      consent.add(
+        PluginConsentReviewed(
+          shown: ready(consent).surface,
+          answers: [
+            PluginConsentAnswer.to(
+              ready(consent).permissionOf('shared')!,
+              granted: true,
+            ),
+          ],
+        ),
+      );
+      await settle();
+
+      expect(remote.calls, isNot(contains(updateRead)));
+      expect(
+        [for (final permission in update(consent).required) permission.slug],
+        ['more'],
+      );
+      expect(update(consent).surface, server.updateSurface);
+    });
+
+    test('reads one that took its place', () async {
+      final consent = await loaded();
+      server
+        ..updateSha = 'sha-3'
+        ..update = [own('low'), added('newer')];
+
+      consent.add(toggle(consent, granted: false));
+      await settle();
+
+      expect(remote.calls, contains(updateRead));
+      expect(update(consent).surface.manifestSha256, 'sha-3');
+    });
+
+    test('reads one whose last read it dropped', () async {
+      final consent = await loaded();
+      remote.onFetchStaged = () => Completer<PluginConsentSurface>().future;
+      consent.add(const PluginConsentLoadRequested());
+      await settle();
+      expect(ready(consent).update, isA<PluginStagedUpdateRead>());
+      server
+        ..attachUnit(remote)
+        ..change('more', (p) => p.copyWith(riskLevel: RiskLevel.high));
+
+      consent.add(toggle(consent, granted: false));
+      await settle();
+
+      expect(update(consent).surface, server.updateSurface);
+    });
+
+    test('leaves the update to the next read of the page', () async {
+      final consent = await loaded();
+      consent.add(toggle(consent, granted: false));
+      await settle();
+      remote.calls.clear();
+
+      consent.add(const PluginConsentLoadRequested());
+      await settle();
+
+      expect(remote.calls, [...reads, updateRead]);
     });
   });
 }

@@ -40,7 +40,10 @@ import 'package:plugins/src/consent/plugin_consent_state.dart';
 /// update that waits for a server admin adds, so what it asks is read too.
 /// That is after the rest, and nothing waits for it: the page is shown, with
 /// the answers free, while it is out. What was read of the same update last
-/// time stands until it is in, and it lands on no later read.
+/// time stands until it is in, and it lands on no later read. An answer about
+/// the running version doesn't read the same update again, as a server limits
+/// how often its route is read, which is the one that the page is read by: the
+/// answer shows in what was read of it before.
 ///
 /// An update that isn't found is no failure. It has most likely been activated
 /// since the rest were read, so they are read once more before it is taken for
@@ -52,7 +55,9 @@ import 'package:plugins/src/consent/plugin_consent_state.dart';
 /// update shown to agree to meanwhile, unless the server refused it in words of
 /// their own, which are said at once. Where the update is gone, it stands if
 /// the running version has what was agreed to, and otherwise the report is
-/// [PluginConsentUpdateGone].
+/// [PluginConsentUpdateGone]. That takes the place of a refusal too where the
+/// update turns out to be gone when it is read after one. A plugin that was
+/// switched off meanwhile has its update read for the report alone.
 ///
 /// ## An answer
 ///
@@ -167,6 +172,15 @@ class PluginConsentBloc extends Bloc<PluginConsentEvent, PluginConsentState> {
   /// Which read settled the last report. What it then reads of the staged
   /// update is of the same moment, and takes nothing of it down.
   int? _reportRead;
+
+  /// Whether the staged update wasn't found by the read that was to follow the
+  /// last report, a pre-consent's refusal. What came of it is open until the
+  /// rest has been read again.
+  bool _refusalOpen = false;
+
+  /// Whether what is shown of the staged update is what the last read of it
+  /// answered, with none asked for since.
+  bool _updateCurrent = false;
 
   /// Whether the last switch-on was sent and its answer lost, so that the
   /// server may take it yet.
@@ -488,17 +502,30 @@ class PluginConsentBloc extends Bloc<PluginConsentEvent, PluginConsentState> {
       case null:
         final running = read.surface;
         if (running == null) return null;
-        if (_holds(running, answers)) {
-          return PluginConsentPreConsentRecorded(answers);
-        }
-        return _updateGone(read) ? const PluginConsentUpdateGone() : null;
+        final outcome = _withoutUpdate(running, answers);
+        return outcome is PluginConsentPreConsentRecorded || _updateGone(read)
+            ? outcome
+            : null;
     }
   }
 
+  /// What became of a pre-consent of [answers] with its update gone and the
+  /// plugin as [running] has it.
+  static PluginConsentOutcome _withoutUpdate(
+    PluginConsentSurface running,
+    List<PluginConsentAnswer> answers,
+  ) => _holds(running, answers)
+      ? PluginConsentPreConsentRecorded(answers)
+      : const PluginConsentUpdateGone();
+
   /// Whether [read] shows that no update waits any more. A plugin that is off
-  /// has its update unread, and may have one yet.
-  bool _updateGone(_Read read) =>
-      read.surface != null && read.update == null && _isOn(read) != false;
+  /// can have one that is named and not read.
+  bool _updateGone(_Read read) => switch (read.surface) {
+    null => false,
+    final surface =>
+      read.update == null &&
+          (surface.stagedUpdate == null || _isOn(read) != false),
+  };
 
   /// Whether the plugin, as [read] has it, is no longer what [answers] were
   /// given for on [shown].
@@ -542,22 +569,24 @@ class PluginConsentBloc extends Bloc<PluginConsentEvent, PluginConsentState> {
     List<PluginConsentAnswer> answers,
   ) => answers.every(
     (answer) =>
-        _permissionIn(read, answer.slug)?.decision ==
+        _ownDecision(read, answer.slug) ==
         (answer.granted
             ? PluginConsentDecision.granted
             : PluginConsentDecision.denied),
   );
 
   /// Whether the plugin is allowed what [answers] allow and nothing that they
-  /// refuse, which it isn't either where nobody has answered.
+  /// refuse, which it isn't either where nobody has answered. Only the unit's
+  /// own yes is one of theirs, and anybody's goes against a refusal.
   static bool _stands(_Read read, List<PluginConsentAnswer> answers) {
     final surface = read.surface;
     return surface != null &&
         answers.every(
-          (answer) =>
-              (_permissionIn(surface, answer.slug)?.decision ==
-                  PluginConsentDecision.granted) ==
-              answer.granted,
+          (answer) => answer.granted
+              ? _ownDecision(surface, answer.slug) ==
+                    PluginConsentDecision.granted
+              : _permissionIn(surface, answer.slug)?.decision !=
+                    PluginConsentDecision.granted,
         );
   }
 
@@ -579,6 +608,18 @@ class PluginConsentBloc extends Bloc<PluginConsentEvent, PluginConsentState> {
       _ => confirmed,
     };
   }
+
+  /// What the unit itself decided for [slug], as [surface] has it. Null where
+  /// others decide it, as they can for one version of a plugin and not for the
+  /// next: their answer is none of the unit's.
+  static PluginConsentDecision? _ownDecision(
+    PluginConsentSurface surface,
+    String slug,
+  ) => switch (_permissionIn(surface, slug)) {
+    PluginRequestedPermission(decidableByUnit: true, :final decision) =>
+      decision,
+    _ => null,
+  };
 
   static PluginRequestedPermission? _permissionIn(
     PluginConsentSurface surface,
@@ -606,14 +647,18 @@ class PluginConsentBloc extends Bloc<PluginConsentEvent, PluginConsentState> {
     try {
       final found = await _fetch();
       if (dropped()) return true;
-      _writing = null;
       final before = _shown?.update;
+      final kept = _writing != null && !_aboutUpdate && _updateCurrent
+          ? _afterAnswer(found, before)
+          : null;
+      _writing = null;
       _shown = found;
-      _showUpdate(_whileReading(found, before));
+      _showUpdate(kept ?? _whileReading(found, before));
       if (found.features != null) _knownOff = false;
       _judge(found);
       _emitReady(emit);
-      if (found.update != null) {
+      if (found.update != null && kept == null) {
+        _updateCurrent = false;
         add(PluginConsentUpdateReadRequested(read: read, again: again));
       }
       return true;
@@ -652,6 +697,8 @@ class PluginConsentBloc extends Bloc<PluginConsentEvent, PluginConsentState> {
 
   /// Settles the report owed, or takes down one that [read] makes untrue.
   void _judge(_Read read) {
+    final refusalOpen = _refusalOpen;
+    _refusalOpen = false;
     if (_report case final report?) {
       final outcome = report(read);
       // A pre-consent refused as out of date waits for the update it was given
@@ -668,8 +715,48 @@ class PluginConsentBloc extends Bloc<PluginConsentEvent, PluginConsentState> {
         _answers++;
       }
     } else if (_contradicts(_outcome, read)) {
-      _outcome = null;
+      // One that goes with the read that belongs to it would leave no word of
+      // what came of the answer.
+      _outcome = switch ((_outcome, read.surface)) {
+        (PluginConsentRefusal(:final answers), final running?)
+            when refusalOpen =>
+          _withoutUpdate(running, answers),
+        _ => null,
+      };
+      if (_outcome != null) _answers++;
     }
+  }
+
+  /// What was read of the staged update [before] an answer about the running
+  /// version, with that answer in it, or null where [found] names another. A
+  /// unit has one answer for what both versions ask of it.
+  static PluginStagedUpdateRead? _afterAnswer(
+    _Read found,
+    PluginStagedUpdate? before,
+  ) {
+    final running = found.surface;
+    if (found.update == null ||
+        running == null ||
+        before is! PluginStagedUpdateRead ||
+        before.surface.manifestSha256 != running.stagedUpdate?.sha256) {
+      return null;
+    }
+    return PluginStagedUpdateRead(
+      before.surface.copyWith(
+        permissions: [
+          for (final permission in before.surface.permissions)
+            if (_permissionIn(running, permission.slug) case final asked?
+                when !permission.stagedOnly)
+              permission.copyWith(
+                decision: asked.decision,
+                riskLevel: asked.riskLevel,
+                staleRisk: asked.staleRisk,
+              )
+            else
+              permission,
+        ],
+      ),
+    );
   }
 
   /// What to show of the update while [found]'s is being read, given what was
@@ -733,6 +820,7 @@ class PluginConsentBloc extends Bloc<PluginConsentEvent, PluginConsentState> {
       // Activated or rejected since the other reads, which say which. Once
       // is enough: a plugin that has gone altogether is said by them too.
       if (!event.again) {
+        _refusalOpen = _aboutUpdate && _reportRead == event.read;
         final found = await _read(emit, again: true);
         if (!found && !isClosed) _onChanged?.call();
         return;
@@ -749,6 +837,7 @@ class PluginConsentBloc extends Bloc<PluginConsentEvent, PluginConsentState> {
       }
     }
     if (dropped()) return;
+    _updateCurrent = update is PluginStagedUpdateRead;
     _showUpdate(update);
     // The rest is as it was when a report about the running version was
     // judged, so only a pre-consent's has anything new to be judged by.
@@ -820,14 +909,15 @@ class PluginConsentBloc extends Bloc<PluginConsentEvent, PluginConsentState> {
   }
 
   /// The staged update that [surface] names, as one still to be read, where
-  /// the unit can pre-consent to it. Null where it can't.
+  /// the unit can pre-consent to it or a report is owed of one. Null elsewhere.
   PluginStagedUpdate? _updateToRead(
     PluginConsentSurface surface,
     PluginUnitFeatures features,
   ) => switch (surface.stagedUpdate) {
     (:final version, sha256: _)
         when _unit is! PluginServerUnit &&
-            features.standing.state != PluginUnitState.off =>
+            (features.standing.state != PluginUnitState.off ||
+                (_aboutUpdate && _report != null)) =>
       PluginStagedUpdateReading(version),
     _ => null,
   };
@@ -1035,7 +1125,10 @@ class PluginConsentBloc extends Bloc<PluginConsentEvent, PluginConsentState> {
           surface: surface,
           features: features,
           settings: settings,
-          update: update,
+          // Read for a report alone.
+          update: features.standing.state == PluginUnitState.off
+              ? null
+              : update,
           writing: _writing,
           outcome: _outcome,
           answers: _answers,
@@ -1069,8 +1162,9 @@ class PluginConsentBloc extends Bloc<PluginConsentEvent, PluginConsentState> {
 /// What one read answered. [PluginConsentBloc] says what it means for
 /// `features` to be null. `surface` is null too where the manifest can't be
 /// read, and `settings` are null with the features and for the server. `update`
-/// is as [PluginConsentReady.update], and as a read brings it, is one still to
-/// be read.
+/// is as [PluginConsentReady.update], but that of a plugin that is off is there
+/// too while a report waits for it. As a read brings it, it is one still to be
+/// read.
 typedef _Read = ({
   PluginConsentSurface? surface,
   PluginUnitFeatures? features,
