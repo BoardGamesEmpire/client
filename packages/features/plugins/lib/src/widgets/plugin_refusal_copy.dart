@@ -62,6 +62,14 @@ String pluginRefusalCopy(PluginsLocalizations l10n, PluginRefusal refusal) {
     PluginRefusalCode.consentLocale ||
     PluginRefusalCode.installConflict ||
     PluginRefusalCode.reinstallConflict => l10n.pluginRefusedChanged,
+    PluginRefusalCode.consentRequiredSet ||
+    PluginRefusalCode.consentAnswer ||
+    PluginRefusalCode.unitOff => l10n.pluginRefusedConsentChanged,
+    PluginRefusalCode.consentUngrantable =>
+      l10n.pluginRefusedConsentUngrantable,
+    PluginRefusalCode.consentNoUserScope =>
+      l10n.pluginRefusedConsentNoUserScope,
+    PluginRefusalCode.unitScope => l10n.pluginRefusedUnitScope,
     PluginRefusalCode.dataGatewayNameConflict =>
       subject == null
           ? l10n.pluginRefusedGatewayName

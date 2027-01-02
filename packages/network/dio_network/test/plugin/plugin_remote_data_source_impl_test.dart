@@ -187,7 +187,15 @@ void main() {
           _pluginJson({
             'uninstalledAt': '2026-12-03T10:00:00.000Z',
             'pendingUpdate': null,
-            'unit': {'state': 'off', 'dormancy': null},
+            'unit': {
+              'state': 'off',
+              'dormancy': null,
+              'consent': {
+                'outstanding': <Object>[],
+                'optionalOff': <Object>[],
+                'lastActAt': null,
+              },
+            },
           }),
         ]),
       );
@@ -224,7 +232,24 @@ void main() {
             'category': 'Hologram',
             'scope': 'Galaxy',
             'restartProcessRoles': ['scheduler'],
-            'unit': {'state': 'sleeping', 'dormancy': 'dreaming'},
+            'unit': {
+              'state': 'sleeping',
+              'dormancy': 'dreaming',
+              'consent': {
+                'outstanding': [
+                  {
+                    'slug': 'game:read',
+                    'kind': 'forgotten',
+                    'required': true,
+                    'feature': null,
+                    'riskLevel': null,
+                    'reason': 'To read games',
+                  },
+                ],
+                'optionalOff': <Object>[],
+                'lastActAt': null,
+              },
+            },
             'executionMode': {
               'effective': 'Remote',
               'override': 'Remote',
@@ -243,6 +268,11 @@ void main() {
       expect(plugin.scope, PluginScope.unknown);
       expect(plugin.restartProcessRoles, [PluginProcessRole.unknown]);
       expect(plugin.state, PluginUnitState.unknown);
+      expect(plugin.standing.dormancy, PluginDormancy.unknown);
+      expect(
+        plugin.standing.consent.outstanding.single.kind,
+        PluginConsentKind.unknown,
+      );
       expect(plugin.needsServerSettings, isFalse);
       expect(plugin.effectiveMode, PluginExecutionMode.unknown);
       expect(plugin.overrideMode, PluginExecutionMode.unknown);

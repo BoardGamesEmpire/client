@@ -15,17 +15,28 @@ import 'package:network_interface/src/plugin_remote_exception.dart';
 ///
 /// ## Wire contract
 ///
-/// Backend `libs/api/plugin`, all under the `api` global prefix:
+/// Backend `libs/api/plugin`, all under the `api` global prefix. Each unit has
+/// the same routes under a path of its own:
 ///
-/// | Unit | Settings |
+/// | Unit | Path |
 /// |---|---|
-/// | [PluginServerUnit] | `/api/plugins/:slug/settings` |
-/// | [PluginHouseholdUnit] | `/api/households/:id/plugins/:slug/settings` |
-/// | [PluginUserUnit] | `/api/users/me/plugins/:slug/settings` |
+/// | [PluginServerUnit] | `/api/plugins/:slug` |
+/// | [PluginHouseholdUnit] | `/api/households/:id/plugins/:slug` |
+/// | [PluginUserUnit] | `/api/users/me/plugins/:slug` |
 ///
-/// [fetchSettings] is a `GET`, which answers `{ schema, required?, config,
-/// outboundHosts?, secrets }`. [saveSettings] is a `PATCH` of `{ config?,
-/// secrets? }`, and answers the unit's database row, which nothing reads.
+/// | Method | Route | Body, or what it answers |
+/// |---|---|---|
+/// | [fetchSettings] | `GET settings` | the settings, unwrapped |
+/// | [saveSettings] | `PATCH settings` | `{ config?, secrets? }` |
+/// | [fetchConsent] | `GET consent[?manifest=staged]` | `{ presentation }` |
+/// | [fetchFeatures] | `GET features` | `{ featureState }` |
+/// | [toggleConsent] | `POST consent/toggle` | `{ manifestSha256, locale, answer }` |
+/// | [reviewConsent] | `POST consent/review` | `{ manifestSha256, locale, answers }` |
+///
+/// The settings are `{ schema, required?, config, outboundHosts?, secrets }`.
+/// An answer is `{ permissionSlug, status: 'Granted' | 'Denied', riskLevel }`.
+/// Nothing reads what a write answers: two can both be recorded, so what
+/// stands is what a read says after it.
 ///
 /// ## Failure classification
 ///
@@ -44,5 +55,44 @@ abstract class PluginUnitRemoteDataSource {
     PluginUnit unit,
     String slug,
     PluginSettingsWrite write,
+  );
+
+  /// What the plugin [slug] asks for, and where the answers of [unit] stand.
+  ///
+  /// With [staged], what its staged update asks for, which a household or a
+  /// user can agree to ahead of the update. The server's own consent to one is
+  /// its approval, so [staged] with [PluginServerUnit] throws [ArgumentError].
+  Future<PluginConsentSurface> fetchConsent(
+    PluginUnit unit,
+    String slug, {
+    bool staged = false,
+  });
+
+  /// Whether each of the plugin's features is on for [unit], and why not.
+  Future<PluginUnitFeatures> fetchFeatures(PluginUnit unit, String slug);
+
+  /// Allows or refuses one optional permission, as [shown] had it.
+  ///
+  /// Throws [PluginRefusedException], among others with
+  /// [PluginRefusalCode.consentStale] when [shown] is out of date. An answer
+  /// whose risk is unknown throws [ArgumentError]: the server takes back only
+  /// the risk it showed.
+  Future<void> toggleConsent(
+    PluginUnit unit,
+    String slug,
+    PluginConsentSurface shown,
+    PluginConsentAnswer answer,
+  );
+
+  /// Answers what the plugin is waiting for, as [shown] had it, in one act.
+  ///
+  /// The server takes only answers that allow for [PluginServerUnit]. For a
+  /// household or a user, refusing a required permission also switches the
+  /// plugin off there. Throws as [toggleConsent] does.
+  Future<void> reviewConsent(
+    PluginUnit unit,
+    String slug,
+    PluginConsentSurface shown,
+    List<PluginConsentAnswer> answers,
   );
 }

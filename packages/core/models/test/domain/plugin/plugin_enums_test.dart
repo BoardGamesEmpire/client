@@ -95,6 +95,32 @@ void main() {
     );
   });
 
+  test("a unit's standing reads from its codes (#237)", () {
+    expect(
+      ['unavailable', 'needs_configuration'].map(PluginDormancy.fromWire),
+      [...PluginDormancy.values]..remove(PluginDormancy.unknown),
+    );
+    expect(
+      [
+        'never_asked',
+        'refused',
+        'ungrantable',
+        'risk_raised',
+        'outstanding_elsewhere',
+      ].map(PluginConsentKind.fromWire),
+      [...PluginConsentKind.values]..remove(PluginConsentKind.unknown),
+    );
+    expect(
+      [
+        'granted',
+        'denied',
+        'pending',
+        'per-unit',
+      ].map(PluginConsentDecision.fromWire),
+      [...PluginConsentDecision.values]..remove(PluginConsentDecision.unknown),
+    );
+  });
+
   test('an execution mode reads from its wire name, and is sent by it '
       '(#1267)', () {
     const names = {
@@ -132,6 +158,12 @@ void main() {
         PluginAdvisorySeverity.unknown,
       );
       expect(PluginInstallState.fromWire(name), PluginInstallState.unknown);
+      expect(PluginDormancy.fromWire(name), PluginDormancy.unknown);
+      expect(PluginConsentKind.fromWire(name), PluginConsentKind.unknown);
+      expect(
+        PluginConsentDecision.fromWire(name),
+        PluginConsentDecision.unknown,
+      );
     }
   });
 }

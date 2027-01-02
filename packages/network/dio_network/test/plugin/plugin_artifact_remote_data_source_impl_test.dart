@@ -154,7 +154,15 @@ Map<String, dynamic> _pluginJson() => {
   'installedAt': '2026-12-23T10:00:00.000Z',
   'provenance': {'sha256': _sha, 'url': null, 'registrySlug': null},
   'pendingUpdate': null,
-  'unit': {'state': 'off', 'dormancy': null},
+  'unit': {
+    'state': 'off',
+    'dormancy': null,
+    'consent': {
+      'outstanding': <Object>[],
+      'optionalOff': <Object>[],
+      'lastActAt': null,
+    },
+  },
   'features': <Object>[],
 };
 

@@ -72,6 +72,18 @@ final Map<String, _Worded> _wordedCodes = {
   ),
   'PLUGIN_CONSENT_ACT_STALE': _worded(PluginRefusalCode.consentStale),
   'PLUGIN_CONSENT_ACT_LOCALE': _worded(PluginRefusalCode.consentLocale),
+  'PLUGIN_CONSENT_ACT_REQUIRED_SET': _worded(
+    PluginRefusalCode.consentRequiredSet,
+  ),
+  'PLUGIN_CONSENT_ACT_ANSWER': _worded(PluginRefusalCode.consentAnswer),
+  'PLUGIN_CONSENT_ACT_UNGRANTABLE': _worded(
+    PluginRefusalCode.consentUngrantable,
+  ),
+  'PLUGIN_CONSENT_ACT_NO_USER_SCOPE': _worded(
+    PluginRefusalCode.consentNoUserScope,
+  ),
+  'PLUGIN_CONSENT_ACT_UNIT_OFF': _worded(PluginRefusalCode.unitOff),
+  'PLUGIN_UNIT_SCOPE': _worded(PluginRefusalCode.unitScope),
   'PLUGIN_INSTALL_CONFLICT': _worded(PluginRefusalCode.installConflict),
   'PLUGIN_REINSTALL_CONFLICT': _worded(PluginRefusalCode.reinstallConflict),
   'PLUGIN_INSTALL_DATA_GATEWAY_NAME_CONFLICT': _worded(

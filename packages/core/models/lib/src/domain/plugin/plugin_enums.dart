@@ -129,6 +129,83 @@ enum PluginUnitState {
   };
 }
 
+/// What keeps a plugin from running at a unit whatever the switches say
+/// (#237).
+enum PluginDormancy {
+  /// The server can't run it there, which only a server admin can change.
+  unavailable,
+
+  /// It lacks a setting or secret it can't run without.
+  needsConfiguration,
+
+  /// A cause this client does not know.
+  unknown;
+
+  static PluginDormancy fromWire(String? code) => switch (code) {
+    'unavailable' => PluginDormancy.unavailable,
+    'needs_configuration' => PluginDormancy.needsConfiguration,
+    _ => PluginDormancy.unknown,
+  };
+}
+
+/// Why a plugin doesn't have a permission it asks for, seen from one unit
+/// (#237, #801).
+enum PluginConsentKind {
+  /// Nobody has answered yet.
+  neverAsked,
+
+  /// The unit said no.
+  refused,
+
+  /// No answer can give it, until a server admin or a plugin update changes
+  /// something.
+  ungrantable,
+
+  /// The unit allowed it, and its risk has risen since.
+  riskRaised,
+
+  /// Somebody else decides it: a server admin, seen from a household or a
+  /// user.
+  outstandingElsewhere,
+
+  /// A reason this client does not know.
+  unknown;
+
+  static PluginConsentKind fromWire(String? code) => switch (code) {
+    'never_asked' => PluginConsentKind.neverAsked,
+    'refused' => PluginConsentKind.refused,
+    'ungrantable' => PluginConsentKind.ungrantable,
+    'risk_raised' => PluginConsentKind.riskRaised,
+    'outstanding_elsewhere' => PluginConsentKind.outstandingElsewhere,
+    _ => PluginConsentKind.unknown,
+  };
+}
+
+/// Where the answer to one permission stands, seen from one unit (#237).
+enum PluginConsentDecision {
+  granted,
+  denied,
+
+  /// There is no answer that holds: none was given, or the one that was no
+  /// longer covers the permission.
+  pending,
+
+  /// Each unit of another kind answers for itself, so there is no one answer
+  /// from here.
+  perUnit,
+
+  /// An answer this client does not know.
+  unknown;
+
+  static PluginConsentDecision fromWire(String? code) => switch (code) {
+    'granted' => PluginConsentDecision.granted,
+    'denied' => PluginConsentDecision.denied,
+    'pending' => PluginConsentDecision.pending,
+    'per-unit' => PluginConsentDecision.perUnit,
+    _ => PluginConsentDecision.unknown,
+  };
+}
+
 /// Who agrees to a permission a plugin asks for (#236).
 enum PluginConsentScope {
   /// A server admin, by installing the plugin.

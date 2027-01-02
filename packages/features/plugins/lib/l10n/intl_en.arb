@@ -1253,6 +1253,22 @@
   "@pluginRefusedNeverSwitchedOn": {
     "description": "Said when settings were saved for a household or user that never switched the plugin on."
   },
+  "pluginRefusedConsentChanged": "This plugin changed while you were reading. Check it and choose again.",
+  "@pluginRefusedConsentChanged": {
+    "description": "Said when what was answered about a plugin's permissions no longer fits the plugin, which has been read again."
+  },
+  "pluginRefusedConsentUngrantable": "A permission can't be allowed here. A server admin or a plugin update has to fix it.",
+  "@pluginRefusedConsentUngrantable": {
+    "description": "Said when the server refused an answer because it can't give a plugin one of the permissions that were allowed."
+  },
+  "pluginRefusedConsentNoUserScope": "This plugin asks nothing of you, so there's nothing to switch on.",
+  "@pluginRefusedConsentNoUserScope": {
+    "description": "Said when a user switched a plugin on for themselves that has nothing for a user to decide."
+  },
+  "pluginRefusedUnitScope": "This plugin works for the whole server, so a household can't decide about it.",
+  "@pluginRefusedUnitScope": {
+    "description": "Said when something about a plugin was changed for a household, and the plugin has no switch or permissions for households."
+  },
   "pluginSettingsRequired": "Enter a value.",
   "@pluginSettingsRequired": {
     "description": "Under a plugin setting or secret that is required and empty."

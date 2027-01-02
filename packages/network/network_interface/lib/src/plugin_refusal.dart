@@ -85,11 +85,32 @@ enum PluginRefusalCode {
   /// left out.
   staticAnalysis,
 
-  /// A permission's risk changed since the review was read.
+  /// The plugin, or a permission's risk, changed since what was answered was
+  /// read.
   consentStale,
 
   /// The server doesn't support the language the review was read in.
   consentLocale,
+
+  /// The answers leave out or refuse a permission the plugin requires.
+  consentRequiredSet,
+
+  /// An answer is not one the unit can give: the plugin doesn't ask for it, or
+  /// not of this unit.
+  consentAnswer,
+
+  /// An answer allows a permission that no answer can give.
+  consentUngrantable,
+
+  /// The plugin asks nothing of a user, so there is nothing to switch on.
+  consentNoUserScope,
+
+  /// The plugin is switched off for the household or user that answered.
+  unitOff,
+
+  /// The plugin serves the whole server, so a household has no switch or
+  /// permissions of its own there.
+  unitScope,
 
   /// Something else changed the plugin while it was being installed.
   installConflict,
