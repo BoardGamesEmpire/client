@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:app_shell/l10n/shell_localizations.dart';
 import 'package:app_shell/src/home/home_layout_resolution.dart';
 import 'package:app_shell/src/home/home_section_access.dart';
 import 'package:app_shell/src/screens/home_screen.dart';
@@ -34,6 +35,7 @@ class HomeLayoutView extends StatefulWidget {
     required this.repository,
     required this.access,
     required this.known,
+    required this.labelOf,
     required this.buildSection,
     this.notice,
     this.onCustomize,
@@ -50,6 +52,9 @@ class HomeLayoutView extends StatefulWidget {
 
   /// Every section id the app can build, in the default order.
   final List<String> known;
+
+  /// The section's name, or null for one this app doesn't know.
+  final String? Function(BuildContext context, HomeLayoutEntry entry) labelOf;
 
   /// Builds an entry's section, given the settings it was saved with. Called
   /// only for the entries Home draws.
@@ -160,7 +165,15 @@ class _HomeLayoutViewState extends State<HomeLayoutView> {
       notice: widget.notice,
       sections: [
         for (final entry in entries)
-          HomeSection(id: entry.id, child: widget.buildSection(entry)),
+          HomeSection(
+            id: entry.id,
+            label:
+                widget.labelOf(context, entry) ??
+                ShellLocalizations.of(
+                  context,
+                ).homeCustomizeUnknownSection(entry.id),
+            child: widget.buildSection(entry),
+          ),
       ],
       everySectionHidden: homeEverySectionHidden(
         saved: _saved,

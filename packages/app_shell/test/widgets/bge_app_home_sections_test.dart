@@ -77,6 +77,9 @@ class _GamesRemote implements GamesRemoteDataSource {
   Future<void>? holdRandom;
   Future<void>? holdPage;
 
+  /// What a list read fails with, while set.
+  GamesRemoteException? pageFailure;
+
   @override
   Future<PaginatedResult<Game>> fetchPage({
     int page = 1,
@@ -86,6 +89,7 @@ class _GamesRemote implements GamesRemoteDataSource {
     sorts.add(sort);
     pageLimits.add(limit);
     await holdPage;
+    if (pageFailure case final failure?) throw failure;
     return PaginatedResult(
       items: games,
       meta: PaginationMeta(
@@ -1155,6 +1159,66 @@ void main() {
 
   // Owed by #613's reconcile: the pair sit side by side, and neither waits on
   // the other.
+  // The page's own rules are pinned in `home_screen_test.dart`; here, that the
+  // two shelves that can go under a press leave by them.
+  group('a shelf that goes with focus inside (#1505)', () {
+    final reshuffle = find.byKey(SomethingToPlaySection.reshuffleKey);
+    final seeAll = find.byKey(NewestGamesSection.linkKey);
+    final retry = find.byKey(NewestGamesSection.retryKey);
+
+    FocusNode nodeOf(WidgetTester tester, Finder button) => Focus.of(
+      tester.element(find.descendant(of: button, matching: find.byType(Text))),
+    );
+
+    /// Focuses [button] from the keyboard and presses Enter.
+    Future<void> press(WidgetTester tester, Finder button) async {
+      nodeOf(tester, button).requestFocus();
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('a reshuffle that finds nothing hands focus to the next '
+        'section, and says what went', (tester) async {
+      final games = _GamesRemote([_game('a')]);
+      await pumpHome(
+        tester,
+        games: games,
+        homeLayouts: _HomeLayouts(
+          HomeLayout(const [
+            HomeLayoutEntry(HomeSectionIds.somethingToPlay),
+            HomeLayoutEntry(HomeSectionIds.newestGames),
+          ]),
+        ),
+      );
+      games.games = const [];
+
+      await press(tester, reshuffle);
+
+      expect(reshuffle, findsNothing);
+      expect(nodeOf(tester, seeAll).hasPrimaryFocus, isTrue);
+      expect(
+        find.text('Something to play is no longer shown'),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('a refused retry hands focus to the next section, and says '
+        'what went', (tester) async {
+      final games = _GamesRemote([_game('a')])
+        ..pageFailure = const GamesRemoteTransientException('down');
+      await pumpHome(tester, games: games);
+      games.pageFailure = const GamesForbiddenException('no');
+
+      await press(tester, retry);
+
+      expect(retry, findsNothing);
+      expect(seeAll, findsNothing);
+      expect(nodeOf(tester, reshuffle).hasPrimaryFocus, isTrue);
+      expect(find.text('Recently added is no longer shown'), findsOneWidget);
+    });
+  });
+
   group('events and the card', () {
     testWidgets('events still loading does not hold up the card', (
       tester,
@@ -2772,6 +2836,7 @@ void main() {
             home: HomeLayoutView(
               repository: repository,
               access: access,
+              labelOf: (_, entry) => entry.id,
               buildSection: sections(builds),
               known: HomeSectionIds.defaultOrder,
               onCustomize: () {},
@@ -2829,6 +2894,7 @@ void main() {
             home: HomeLayoutView(
               repository: null,
               access: access,
+              labelOf: (_, entry) => entry.id,
               buildSection: sections(),
               known: HomeSectionIds.defaultOrder,
               onCustomize: () {},

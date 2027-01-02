@@ -1,17 +1,26 @@
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:ui_tokens/ui_tokens.dart';
 
-/// One of Home's sections, already built, and the id that names it in a
-/// layout (#1369), such as `core.stats`.
+/// One of Home's sections, already built, with the id that names it in a
+/// layout (#1369), such as `core.stats`, and what the user knows it as.
 @immutable
 class HomeSection {
-  const HomeSection({required this.id, required this.child});
+  const HomeSection({
+    required this.id,
+    required this.label,
+    required this.child,
+  });
 
   /// The section's id, unique among the sections Home is given.
   final String id;
+
+  /// The section's name, for saying that it has gone (#1505).
+  final String label;
 
   /// The section.
   final Widget child;
@@ -29,22 +38,55 @@ class HomeSection {
 /// which that position would otherwise give it. Events and stats come from
 /// different packages, and the two shelves share a type, so without a key a
 /// section could take on its neighbour's blocs, scroll offset and focus.
+///
+/// It says which sections draw and which one focus is in, and does nothing
+/// about either: the page looks after focus when a section goes (#1505),
+/// because this goes too once the last section leaves the list.
 class HomeSections extends StatelessWidget {
-  HomeSections({required this.sections, super.key})
-    : assert(
-        sections.map((section) => section.id).toSet().length == sections.length,
-        'Each section id is given once.',
-      );
+  HomeSections({
+    required this.sections,
+    required this.onDrawnChanged,
+    required this.onFocusInside,
+    required this.nodeOf,
+    super.key,
+  }) : assert(
+         sections.map((section) => section.id).toSet().length ==
+             sections.length,
+         'Each section id is given once.',
+       );
 
   /// The sections, top to bottom.
   final List<HomeSection> sections;
 
+  /// Told the ids of the sections that have height, just after each frame
+  /// that changes which do, while that frame's lost focus has yet to land.
+  final void Function(Set<String> drawn) onDrawnChanged;
+
+  /// Told a section's id as focus comes inside it.
+  final void Function(String id) onFocusInside;
+
+  /// Gives the node to put round the section with this id, the same one each
+  /// time. The caller owns it. It takes no focus and is no Tab stop.
+  final FocusNode Function(String id) nodeOf;
+
   @override
   Widget build(BuildContext context) => _SectionColumn(
     gap: BgeTokens.of(context).spaceXl,
+    ids: [for (final section in sections) section.id],
+    onDrawnChanged: onDrawnChanged,
     children: [
       for (final section in sections)
-        KeyedSubtree(key: ValueKey(section.id), child: section.child),
+        Focus(
+          key: ValueKey(section.id),
+          focusNode: nodeOf(section.id),
+          canRequestFocus: false,
+          skipTraversal: true,
+          includeSemantics: false,
+          onFocusChange: (inside) {
+            if (inside) onFocusInside(section.id);
+          },
+          child: section.child,
+        ),
     ],
   );
 }
@@ -54,20 +96,38 @@ class HomeSections extends StatelessWidget {
 /// gap beside a child of no height too, and a section that draws nothing still
 /// sits in its slot.
 class _SectionColumn extends MultiChildRenderObjectWidget {
-  const _SectionColumn({required this.gap, required super.children});
+  const _SectionColumn({
+    required this.gap,
+    required this.ids,
+    required this.onDrawnChanged,
+    required super.children,
+  });
 
   final double gap;
 
+  /// The id of each of [children], in their order.
+  final List<String> ids;
+
+  /// As [HomeSections.onDrawnChanged].
+  final void Function(Set<String> drawn) onDrawnChanged;
+
   @override
   _RenderSectionColumn createRenderObject(BuildContext context) =>
-      _RenderSectionColumn(gap: gap);
+      _RenderSectionColumn(
+        gap: gap,
+        ids: ids,
+        onDrawnChanged: onDrawnChanged,
+      );
 
   @override
   void updateRenderObject(
     BuildContext context,
     _RenderSectionColumn renderObject,
   ) {
-    renderObject.gap = gap;
+    renderObject
+      ..gap = gap
+      ..ids = ids
+      ..onDrawnChanged = onDrawnChanged;
   }
 
   @override
@@ -83,7 +143,11 @@ class _RenderSectionColumn extends RenderBox
     with
         ContainerRenderObjectMixin<RenderBox, _SectionParentData>,
         RenderBoxContainerDefaultsMixin<RenderBox, _SectionParentData> {
-  _RenderSectionColumn({required this._gap});
+  _RenderSectionColumn({
+    required this._gap,
+    required this._ids,
+    required this.onDrawnChanged,
+  });
 
   double get gap => _gap;
   double _gap;
@@ -92,6 +156,21 @@ class _RenderSectionColumn extends RenderBox
     _gap = value;
     markNeedsLayout();
   }
+
+  List<String> get ids => _ids;
+  List<String> _ids;
+  set ids(List<String> value) {
+    if (listEquals(value, _ids)) return;
+    _ids = value;
+    markNeedsLayout();
+  }
+
+  /// Told [_drawn] after the frame whose layout changed it.
+  void Function(Set<String> drawn) onDrawnChanged;
+
+  /// The ids of the children with height, as of the last layout. Null before
+  /// the first.
+  Set<String>? _drawn;
 
   @override
   void setupParentData(RenderBox child) {
@@ -132,14 +211,30 @@ class _RenderSectionColumn extends RenderBox
   @override
   void performLayout() {
     final childConstraints = _childConstraints(constraints);
+    final drawn = <String>{};
+    var index = 0;
     final height = _stack(
       (child) => ChildLayoutHelper.layoutChild(child, childConstraints).height,
       (child, top) {
         (child.parentData! as _SectionParentData).offset = Offset(0, top);
+        if (child.size.height > 0) drawn.add(ids[index]);
+        index++;
         return true;
       },
     );
     size = constraints.constrain(Size(constraints.maxWidth, height));
+    _report(drawn);
+  }
+
+  /// Tells [onDrawnChanged] of [drawn] once this frame is over, if it is not
+  /// what the last layout found. Not now: what hears it may build.
+  void _report(Set<String> drawn) {
+    if (setEquals(drawn, _drawn)) return;
+    _drawn = drawn;
+    SchedulerBinding.instance.addPostFrameCallback((_) {
+      // Only the last of a frame's layouts has anything to say.
+      if (attached && identical(drawn, _drawn)) onDrawnChanged(drawn);
+    }, debugLabel: 'HomeSections.drawn');
   }
 
   @override

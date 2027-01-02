@@ -1671,6 +1671,7 @@ class _BgeAppState extends State<BgeApp> {
       repository: layouts,
       known: HomeSectionIds.defaultOrder,
       access: sections,
+      labelOf: _homeSectionLabel,
       buildSection: (entry) =>
           switch (entry.id) {
             HomeSectionIds.upcomingEvents => (upcomingEvents = once(
@@ -3315,9 +3316,10 @@ class _BgeAppState extends State<BgeApp> {
         ],
       }, shelfSources: AddedShelfBuilder.sourcesOf(container));
 
-  /// A Home section's name on the Customize screen (#1369): the heading
-  /// the section itself shows. Null for an id this app doesn't know, and for
-  /// an added shelf whose settings name nothing it can show.
+  /// A Home section's name, on the Customize screen (#1369) and when Home says
+  /// that it has gone (#1505): the heading the section itself shows. Null for
+  /// an id this app doesn't know, and for an added shelf whose settings name
+  /// nothing it can show.
   static String? _homeSectionLabel(
     BuildContext context,
     HomeLayoutEntry entry,

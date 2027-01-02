@@ -39,8 +39,8 @@ import 'package:ui/ui.dart';
 ///
 /// With nothing to show the section draws nothing, heading included. A
 /// reshuffle comes to that only when the server says it has no games and the
-/// user has none of their own. That takes the button down with it, and its
-/// focus falls back to the route, whose first control is the next Tab's stop.
+/// user has none of their own. That takes the button down with it. Home hands
+/// its focus on to the next section, and says that this one went (#1505).
 ///
 /// The cubit is created with the section, and lives as long as it does with
 /// one [count]. When the section is uncovered it draws again only if there is

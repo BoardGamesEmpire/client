@@ -232,7 +232,8 @@ class _SectionState extends State<_Section> {
 
   /// Hands focus on if the state just heard takes away the control in the row
   /// that has it, as an answer does the retry. Runs before the frame that does
-  /// so. A refusal takes the whole section away, and leaves nowhere to go.
+  /// so. A refusal takes the whole section away and leaves nowhere here to go,
+  /// so Home hands focus on to the next section (#1505).
   void _keepFocus(BuildContext context, NewestGamesState state) {
     if (!_inRow.hasFocus) return;
     handFocusOnAfterFrame(
