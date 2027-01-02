@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:events/events.dart';
+import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:interfaces/repositories.dart';
 import 'package:mocktail/mocktail.dart';
@@ -255,100 +256,109 @@ void main() {
     );
   });
 
-  test('regroups when a shown date ends, with nothing emitting', () async {
-    // The overview left open in the foreground: no stream emits, so only
-    // the bloc's own timer can move the event. On the real clock, with an
-    // end just ahead of it.
-    final end = DateTime.now().add(const Duration(milliseconds: 50));
-    final bloc = build(now: DateTime.now);
-    addTearDown(bloc.close);
+  group('the timer', () {
+    final end = kNow.add(const Duration(hours: 1));
 
-    items.add([
-      item(
-        'e-1',
-        occurrences: [
-          confirmed('o-1', end.subtract(const Duration(hours: 1)), end: end),
-        ],
-      ),
-    ]);
-    await settle();
-    expect(bloc.state, readyWith(upcoming: ['e-1']));
+    /// Runs [body] with the bloc's clock and its timers in fake time, from
+    /// [kNow], so that a slow machine can't reach [end] first.
+    void run(void Function(FakeAsync async, EventOverviewBloc bloc) body) =>
+        fakeAsync((async) {
+          final bloc = build(now: async.getClock(kNow).now);
+          // Not closed in here: close waits on futures that only real
+          // microtasks complete.
+          addTearDown(bloc.close);
+          body(async, bloc);
+        });
 
-    await expectLater(
-      bloc.stream,
-      emitsThrough(
-        isA<EventOverviewReady>()
-            .having((s) => s.groups.upcoming, 'upcoming', isEmpty)
-            .having((s) => s.groups.past.map((r) => r.event.id), 'past', [
-              'e-1',
-            ]),
-      ),
-    );
-    expect(DateTime.now().isAfter(end), isTrue, reason: 'not before it ends');
-  });
-
-  test('a planning row changes when its last proposed date passes, with no '
-      'cache write (#656)', () async {
-    // On the real clock, as above.
-    final end = DateTime.now().add(const Duration(milliseconds: 50));
-    final bloc = build(now: DateTime.now);
-    addTearDown(bloc.close);
-
-    items.add([
-      item(
-        'e-1',
-        schedulingMode: EventSchedulingMode.poll,
-        occurrences: [
-          confirmed(
-            'o-1',
-            end.subtract(const Duration(hours: 1)),
-            end: end,
-          ).copyWith(status: OccurrenceStatus.proposed),
-        ],
-      ),
-    ]);
-    await settle();
-    expect(
-      (bloc.state as EventOverviewReady).groups.planning.single.dateBeingChosen,
-      isTrue,
+    EventListItem endingAtEnd({
+      EventSchedulingMode schedulingMode = EventSchedulingMode.fixed,
+      OccurrenceStatus status = OccurrenceStatus.confirmed,
+    }) => item(
+      'e-1',
+      schedulingMode: schedulingMode,
+      occurrences: [
+        confirmed(
+          'o-1',
+          kNow.subtract(const Duration(hours: 1)),
+          end: end,
+        ).copyWith(status: status),
+      ],
     );
 
-    await expectLater(
-      bloc.stream,
-      emitsThrough(
-        isA<EventOverviewReady>().having(
-          (s) => s.groups.planning.single.needsNewDate,
-          'needsNewDate',
-          isTrue,
-        ),
-      ),
-    );
-    expect(DateTime.now().isBefore(end), isFalse, reason: 'not before it ends');
-  });
+    const moment = Duration(milliseconds: 1);
 
-  test('an update still queued at close sets no timer', () async {
-    // The queued update is handled during close's own awaits, after the
-    // timer was cancelled. A timer it set would fire into the closed bloc.
-    final end = DateTime.now().add(const Duration(milliseconds: 50));
-    final bloc = build(now: DateTime.now)
-      ..add(
-        EventOverviewCacheUpdated([
-          item(
-            'e-1',
-            occurrences: [
-              confirmed(
-                'o-1',
-                end.subtract(const Duration(hours: 1)),
-                end: end,
-              ),
-            ],
+    test('regroups when a shown date ends, with nothing emitting', () {
+      // The overview left open in the foreground: no stream emits, so only
+      // the bloc's own timer can move the event.
+      run((async, bloc) {
+        items.add([endingAtEnd()]);
+        async.flushMicrotasks();
+        expect(bloc.state, readyWith(upcoming: ['e-1']));
+
+        async.elapse(end.difference(kNow) - moment);
+        expect(
+          bloc.state,
+          readyWith(upcoming: ['e-1']),
+          reason: 'not before it ends',
+        );
+
+        async.elapse(moment);
+        expect(
+          bloc.state,
+          isA<EventOverviewReady>()
+              .having((s) => s.groups.upcoming, 'upcoming', isEmpty)
+              .having((s) => s.groups.past.map((r) => r.event.id), 'past', [
+                'e-1',
+              ]),
+        );
+      });
+    });
+
+    test('a planning row changes when its last proposed date passes, with no '
+        'cache write (#656)', () {
+      run((async, bloc) {
+        EventRow row() =>
+            (bloc.state as EventOverviewReady).groups.planning.single;
+
+        items.add([
+          endingAtEnd(
+            schedulingMode: EventSchedulingMode.poll,
+            status: OccurrenceStatus.proposed,
           ),
-        ]),
-      );
-    await bloc.close();
+        ]);
+        async.flushMicrotasks();
+        expect(row().dateBeingChosen, isTrue);
 
-    await Future<void>.delayed(const Duration(milliseconds: 100));
-    expect(DateTime.now().isAfter(end), isTrue, reason: 'not before it ends');
+        async.elapse(end.difference(kNow) - moment);
+        expect(row().needsNewDate, isFalse, reason: 'not before it ends');
+
+        async.elapse(moment);
+        expect(row().needsNewDate, isTrue);
+      });
+    });
+
+    test('an update still queued at close sets no timer', () async {
+      // The queued update is handled during close's own awaits, after the
+      // timer was cancelled. A timer it set would fire into the closed bloc,
+      // so the zone the bloc runs in counts them.
+      final timers = <Duration>[];
+      final bloc = await runZoned(
+        () async {
+          final bloc = build()..add(EventOverviewCacheUpdated([endingAtEnd()]));
+          await bloc.close();
+          return bloc;
+        },
+        zoneSpecification: ZoneSpecification(
+          createTimer: (self, parent, zone, duration, callback) {
+            timers.add(duration);
+            return parent.createTimer(zone, duration, callback);
+          },
+        ),
+      );
+
+      expect(bloc.state, readyWith(upcoming: ['e-1']), reason: 'handled');
+      expect(timers, isEmpty);
+    });
   });
 
   group('the households', () {

@@ -2953,6 +2953,30 @@ void main() {
           expect(reasonOnCatan(_stillInLineupCopy), findsNothing);
         });
 
+        testWidgets('a date with an end reads the pool as it starts, and not '
+            'again as it ends', (tester) async {
+          await showPlanned(
+            tester,
+            dateAt(now.add(hour), end: now.add(hour * 2)),
+          );
+          expect(catanPress(tester), isNull);
+          final ticks = ticksOf(tester);
+
+          clock = now.add(hour);
+          await tester.pump(hour);
+          await animate(tester);
+          expect(ticks, hasLength(1));
+          expect(remote.poolRequests, hasLength(2));
+          expect(catanPress(tester), isNotNull);
+          expect(reasonOnCatan(_stillInLineupCopy), findsNothing);
+
+          clock = now.add(hour * 2);
+          await tester.pump(hour);
+          await animate(tester);
+          expect(ticks, hasLength(2));
+          expect(remote.poolRequests, hasLength(2));
+        });
+
         testWidgets('a clock that jumps past the start reads the pool once', (
           tester,
         ) async {
