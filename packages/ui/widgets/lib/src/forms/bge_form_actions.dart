@@ -10,7 +10,12 @@ import 'package:ui_tokens/ui_tokens.dart';
 /// "Error and outcome surfaces").
 class BgeFormFailure {
   /// Creates a failure outcome.
-  const BgeFormFailure({required this.message, required this.title, this.key});
+  const BgeFormFailure({
+    required this.message,
+    required this.title,
+    this.key,
+    this.reveal = true,
+  });
 
   /// What went wrong. Already localized.
   final String message;
@@ -52,6 +57,10 @@ class BgeFormFailure {
 
   /// Key on the banner, for a test to find it by.
   final Key? key;
+
+  /// Whether the banner scrolls itself into view. Not where the form takes the
+  /// page to what is wrong: the two would pull against each other.
+  final bool reveal;
 }
 
 /// A form's primary action, with the outcome of its last submit directly
@@ -171,6 +180,7 @@ class _BgeFormActionsState extends State<BgeFormActions> {
             tone: BgeBannerTone.error,
             title: failure.title,
             message: failure.message,
+            reveal: failure.reveal,
           ),
           const BgeGap.md(),
         ],

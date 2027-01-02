@@ -685,6 +685,16 @@ abstract final class AppRoutes {
   static String pluginDetailOf(String slug) =>
       '$adminPlugins/installed/${Uri.encodeComponent(slug)}';
 
+  /// One plugin's settings (#1241), beneath its page. Build a concrete
+  /// location with [pluginSettingsOf].
+  static const pluginSettings = '$pluginDetail/$_pluginSettingsSegment';
+
+  static const _pluginSettingsSegment = 'settings';
+
+  /// The location of one plugin's settings.
+  static String pluginSettingsOf(String slug) =>
+      '${pluginDetailOf(slug)}/$_pluginSettingsSegment';
+
   /// The page that adds a plugin (#236), beneath the list.
   static const pluginAdd = '$adminPlugins/$_pluginAddSegment';
 
@@ -1586,6 +1596,15 @@ typedef PluginDetailScreenBuilder = Widget? Function(
   String slug,
 );
 
+/// Builds one plugin's settings (#1241) for [slug]. [name] is the plugin's,
+/// or null for a location reached directly. Same null contract as
+/// [PluginListScreenBuilder], for `PluginUnitRemoteDataSource`.
+typedef PluginSettingsScreenBuilder = Widget? Function(
+  BuildContext context,
+  String slug,
+  String? name,
+);
+
 /// Builds the page that adds a plugin (#236). Same null contract as
 /// [PluginListScreenBuilder], for `PluginArtifactRemoteDataSource`.
 typedef PluginAddScreenBuilder = Widget? Function(BuildContext context);
@@ -1759,6 +1778,7 @@ GoRouter buildAppRouter({
   DataGatewayDetailScreenBuilder? dataGatewayDetailBuilder,
   PluginListScreenBuilder? pluginListBuilder,
   PluginDetailScreenBuilder? pluginDetailBuilder,
+  PluginSettingsScreenBuilder? pluginSettingsBuilder,
   PluginAddScreenBuilder? pluginAddBuilder,
   PluginReviewScreenBuilder? pluginReviewBuilder,
   AdminDashboardScreenBuilder? adminDashboardBuilder,
@@ -3178,6 +3198,27 @@ GoRouter buildAppRouter({
                                 const NotYetAvailableScreen(),
                           );
                         },
+                        routes: [
+                          GoRoute(
+                            path: AppRoutes._pluginSettingsSegment,
+                            pageBuilder: (context, state) {
+                              final slug =
+                                  state.pathParameters[AppRoutes
+                                      .pluginSlugParam] ??
+                                  '';
+                              final extra = state.extra;
+                              return _materialPage(
+                                state,
+                                pluginSettingsBuilder?.call(
+                                      context,
+                                      slug,
+                                      extra is String ? extra : null,
+                                    ) ??
+                                    const NotYetAvailableScreen(),
+                              );
+                            },
+                          ),
+                        ],
                       ),
                     ],
                   ),

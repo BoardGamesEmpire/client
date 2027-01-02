@@ -678,6 +678,7 @@ class _BgeAppState extends State<BgeApp> {
       dataGatewayDetailBuilder: _buildDataGatewayDetailRoute,
       pluginListBuilder: _buildPluginListRoute,
       pluginDetailBuilder: _buildPluginDetailRoute,
+      pluginSettingsBuilder: _buildPluginSettingsRoute,
       pluginAddBuilder: _buildPluginAddRoute,
       pluginReviewBuilder: _buildPluginReviewRoute,
       adminDashboardBuilder: _buildAdminDashboardRoute,
@@ -4570,7 +4571,9 @@ class _BgeAppState extends State<BgeApp> {
   }
 
   /// One plugin's page (#238). Same resolution and null contract as
-  /// [_buildPluginListRoute].
+  /// [_buildPluginListRoute]. Keyed by the server and the user session's lease
+  /// ([_sessionLease]) for [_buildDataExportRoute]'s reasons: an answer must
+  /// never go to a server it was not given for.
   Widget? _buildPluginDetailRoute(BuildContext context, String slug) {
     final active = widget.bootstrapCubit.activeServerScope?.active;
     if (active == null) return null;
@@ -4578,10 +4581,48 @@ class _BgeAppState extends State<BgeApp> {
     final container = active.container;
     if (!container.isRegistered<PluginRemoteDataSource>()) return null;
 
+    final units = container.isRegistered<PluginUnitRemoteDataSource>()
+        ? container.get<PluginUnitRemoteDataSource>()
+        : null;
     return PluginDetailScreen(
+      key: ValueKey((active, _sessionLease(container))),
       remote: container.get<PluginRemoteDataSource>(),
       access: _lateCallerAccess(container, _homeSession),
       slug: slug,
+      units: units,
+      onOpenSettings: units == null
+          ? null
+          : (ctx, slug, name) => unawaited(
+              ctx.push<void>(AppRoutes.pluginSettingsOf(slug), extra: name),
+            ),
+    );
+  }
+
+  /// The server's settings of one plugin (#1241). Same resolution and null
+  /// contract as [_buildPluginListRoute], for [PluginUnitRemoteDataSource].
+  /// Keyed as [_buildPluginDetailRoute] keys the page beneath: a secret one
+  /// user typed must never be on screen for the next, or saved to another
+  /// server.
+  Widget? _buildPluginSettingsRoute(
+    BuildContext context,
+    String slug,
+    String? name,
+  ) {
+    final active = widget.bootstrapCubit.activeServerScope?.active;
+    if (active == null) return null;
+
+    final container = active.container;
+    if (!container.isRegistered<PluginUnitRemoteDataSource>()) return null;
+
+    return PluginSettingsScreen(
+      key: ValueKey((active, _sessionLease(container))),
+      remote: container.get<PluginUnitRemoteDataSource>(),
+      plugins: container.isRegistered<PluginRemoteDataSource>()
+          ? container.get<PluginRemoteDataSource>()
+          : null,
+      unit: const PluginServerUnit(),
+      slug: slug,
+      name: name ?? slug,
     );
   }
 

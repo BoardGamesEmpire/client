@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:app_shell/app_shell.dart';
 import 'package:bloc_test/bloc_test.dart';
 import 'package:flutter/material.dart';
@@ -28,6 +30,7 @@ void main() {
     PluginDetailScreenBuilder? pluginDetailBuilder,
     PluginAddScreenBuilder? pluginAddBuilder,
     PluginReviewScreenBuilder? pluginReviewBuilder,
+    PluginSettingsScreenBuilder? pluginSettingsBuilder,
   }) async {
     whenListen(
       cubit,
@@ -43,6 +46,7 @@ void main() {
       pluginDetailBuilder: pluginDetailBuilder,
       pluginAddBuilder: pluginAddBuilder,
       pluginReviewBuilder: pluginReviewBuilder,
+      pluginSettingsBuilder: pluginSettingsBuilder,
     );
     addTearDown(() {
       router.dispose();
@@ -67,6 +71,10 @@ void main() {
     expect(
       AppRoutes.pluginDetailOf('a b/c'),
       '/admin/plugins/installed/a%20b%2Fc',
+    );
+    expect(
+      AppRoutes.pluginSettingsOf('a b'),
+      '/admin/plugins/installed/a%20b/settings',
     );
     expect(AppRoutes.pluginAdd, '/admin/plugins/add');
     expect(
@@ -135,9 +143,41 @@ void main() {
     expect(find.byKey(_listMarkerKey), findsOneWidget);
   });
 
+  testWidgets("a plugin's settings open under its page, with the name they "
+      'were given', (tester) async {
+    final names = <String?>[];
+    final router = await pumpRouter(
+      tester,
+      pluginDetailBuilder: (_, slug) => Scaffold(body: Text('detail $slug')),
+      pluginSettingsBuilder: (_, slug, name) {
+        names.add(name);
+        return Scaffold(body: Text('settings $slug'));
+      },
+    );
+
+    router.go(AppRoutes.pluginSettingsOf('a b'));
+    await tester.pumpAndSettle();
+    expect(find.text('settings a b'), findsOneWidget);
+    expect(names.last, isNull);
+
+    router.pop();
+    await tester.pumpAndSettle();
+    expect(find.text('detail a b'), findsOneWidget);
+
+    unawaited(
+      router.push<void>(
+        AppRoutes.pluginSettingsOf('bgg'),
+        extra: 'BoardGameGeek',
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(names.last, 'BoardGameGeek');
+  });
+
   for (final (name, location) in [
     ('the list', AppRoutes.adminPlugins),
     ('a plugin', AppRoutes.pluginDetailOf('bgg')),
+    ("a plugin's settings", AppRoutes.pluginSettingsOf('bgg')),
     ('Add plugin', AppRoutes.pluginAdd),
     ('a review', AppRoutes.pluginReviewOf('abc123')),
   ]) {
@@ -160,6 +200,7 @@ void main() {
         pluginDetailBuilder: (_, _) => null,
         pluginAddBuilder: (_) => null,
         pluginReviewBuilder: (_, _) => null,
+        pluginSettingsBuilder: (_, _, _) => null,
       );
 
       router.go(location);

@@ -15,6 +15,8 @@ import 'package:ui_tokens/ui_tokens.dart';
 
 import '../support/connectivity.dart';
 import '../support/fake_plugin_remote.dart';
+import '../support/fake_plugin_unit_remote.dart';
+import '../support/plugin_settings.dart';
 
 void main() {
   late FakePluginRemote remote;
@@ -33,10 +35,14 @@ void main() {
     access = FakeCallerAccessRepository(pluginAccess());
   });
 
+  /// The plugins whose settings were opened, by slug and name.
+  final opened = <(String, String)>[];
+
   Future<void> pumpScreen(
     WidgetTester tester, {
     ThemeData? theme,
     ValueNotifier<bool>? offline,
+    PluginUnitRemoteDataSource? units,
     bool settle = true,
   }) async {
     await tester.pumpWidget(
@@ -45,7 +51,15 @@ void main() {
         localizationsDelegates: PluginsLocalizations.localizationsDelegates,
         supportedLocales: PluginsLocalizations.supportedLocales,
         builder: offline == null ? null : connectivityBuilder(offline),
-        home: PluginDetailScreen(remote: remote, access: access, slug: 'bgg'),
+        home: PluginDetailScreen(
+          remote: remote,
+          access: access,
+          slug: 'bgg',
+          units: units,
+          onOpenSettings: units == null
+              ? null
+              : (_, slug, name) => opened.add((slug, name)),
+        ),
       ),
     );
     if (settle) await tester.pumpAndSettle();
@@ -162,9 +176,7 @@ void main() {
 
     await pumpScreen(tester);
 
-    const settings =
-        "This plugin needs settings before it can run. The app can't change a "
-        "plugin's settings yet.";
+    const settings = 'This plugin needs settings before it can run.';
     const review =
         "A server admin needs to review this plugin's permissions again. The "
         "app can't do that yet.";
@@ -191,6 +203,114 @@ void main() {
     await pumpScreen(tester);
 
     expect(find.textContaining('Each household'), findsNothing);
+  });
+
+  group('the Settings row', () {
+    late FakePluginUnitRemote units;
+    final row = find.byKey(PluginDetailScreen.settingsKey);
+
+    setUp(() {
+      server = plugin('bgg');
+      units = FakePluginUnitRemote()..onFetch = (() async => pluginSettings());
+      opened.clear();
+    });
+
+    testWidgets('opens the settings, with the name for their page', (
+      tester,
+    ) async {
+      await pumpScreen(tester, units: units);
+
+      await tester.ensureVisible(row);
+      await tester.pumpAndSettle();
+      await tester.tap(row);
+
+      expect(opened, [('bgg', 'BoardGameGeek')]);
+    });
+
+    testWidgets('a plugin with no settings offers no Settings row', (
+      tester,
+    ) async {
+      units.onFetch = () async => null;
+
+      await pumpScreen(tester, units: units);
+
+      expect(units.calls, ['fetchSettings(bgg)']);
+      expect(row, findsNothing);
+    });
+
+    testWidgets('a read that failed still offers it', (tester) async {
+      units.onFetch = () async => throw const PluginTransientException('down');
+
+      await pumpScreen(tester, units: units);
+
+      expect(row, findsOneWidget);
+    });
+
+    testWidgets('the Settings row appears once access is known, when the page '
+        'opened before it was', (tester) async {
+      access.current = const CallerAccess.unknown();
+      await pumpScreen(tester, units: units);
+      expect(row, findsNothing);
+      expect(units.calls, isEmpty);
+
+      access.current = pluginAccess();
+      await tester.pumpAndSettle();
+
+      expect(row, findsOneWidget);
+      expect(units.calls, ['fetchSettings(bgg)']);
+    });
+
+    testWidgets('a caller who only reads plugins has no row, and no read', (
+      tester,
+    ) async {
+      access.current = pluginAccess(manage: AccessExtent.none);
+
+      await pumpScreen(tester, units: units);
+
+      expect(row, findsNothing);
+      expect(units.calls, isEmpty);
+    });
+
+    testWidgets('a plugin switched on without its settings says so above the '
+        'Settings row', (tester) async {
+      server = plugin(
+        'bgg',
+        state: PluginUnitState.needsConfiguration,
+        needsServerSettings: true,
+      );
+
+      await pumpScreen(tester, units: units);
+
+      final note = find.text(
+        'This plugin needs settings before it can run.',
+      );
+      expect(note, findsOneWidget);
+      expect(tester.getTopLeft(note).dy, lessThan(tester.getTopLeft(row).dy));
+    });
+
+    testWidgets('focus on the row moves on when access takes it away', (
+      tester,
+    ) async {
+      await pumpScreen(tester, units: units);
+      Focus.of(
+        tester.element(
+          find.descendant(of: row, matching: find.text('Settings')),
+        ),
+      ).requestFocus();
+      await tester.pumpAndSettle();
+
+      access.current = pluginAccess(manage: AccessExtent.none);
+      await tester.pumpAndSettle();
+
+      expect(row, findsNothing);
+      expect(headingNodeOf(tester).hasPrimaryFocus, isTrue);
+    });
+
+    auditScreen(
+      'the page with a Settings row',
+      pump: (tester, theme) => pumpScreen(tester, theme: theme, units: units),
+      arrange: useWholePage,
+    );
   });
 
   testWidgets('lists what the plugin adds', (tester) async {

@@ -327,6 +327,7 @@ ActiveServer buildActiveServer(
   SystemSettingsRemoteDataSource? systemSettingsRemoteDataSource,
   PluginRemoteDataSource? pluginRemoteDataSource,
   PluginArtifactRemoteDataSource? pluginArtifactRemoteDataSource,
+  PluginUnitRemoteDataSource? pluginUnitRemoteDataSource,
   NotificationRemoteDataSource? notificationRemoteDataSource,
   FriendshipStore? friendshipStore,
   CallerAccessRepository? callerAccess,
@@ -485,6 +486,11 @@ ActiveServer buildActiveServer(
   }
   if (pluginRemoteDataSource != null) {
     container.registerSingleton<PluginRemoteDataSource>(pluginRemoteDataSource);
+  }
+  if (pluginUnitRemoteDataSource != null) {
+    container.registerSingleton<PluginUnitRemoteDataSource>(
+      pluginUnitRemoteDataSource,
+    );
   }
   if (pluginArtifactRemoteDataSource != null) {
     container.registerSingleton<PluginArtifactRemoteDataSource>(

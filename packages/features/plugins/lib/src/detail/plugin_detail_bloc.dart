@@ -9,6 +9,9 @@ import 'package:plugins/src/access/read_allowed_since.dart';
 import 'package:plugins/src/detail/plugin_detail_event.dart';
 import 'package:plugins/src/detail/plugin_detail_state.dart';
 
+/// What is known of whether a plugin has settings.
+enum _Settings { unread, none, present }
+
 /// Drives a plugin's page (#238): the plugin, its Server switch, and a server
 /// admin's choice of execution mode (#1267).
 ///
@@ -32,6 +35,13 @@ import 'package:plugins/src/detail/plugin_detail_state.dart';
 /// read that finds the plugin other than a report says takes the report down,
 /// so that the banner never contradicts the page.
 ///
+/// ## Settings
+///
+/// For a caller who manages plugins, the settings are read beside the plugin,
+/// only to know whether the installed version has any (#1241). A failed read
+/// offers them anyway, as their own page says what is wrong. While access is
+/// unknown they are left unread, and read once it allows.
+///
 /// ## Access
 ///
 /// The switch and the choice of mode are offered while the caller manages
@@ -48,6 +58,7 @@ class PluginDetailBloc extends Bloc<PluginDetailEvent, PluginDetailState> {
     required this._remote,
     required this._slug,
     CallerAccessRepository? access,
+    this._units,
     BgeLogger? logger,
   }) : _access = access,
        _logger = logger ?? BgeLogger('bge.plugins.detail'),
@@ -65,6 +76,9 @@ class PluginDetailBloc extends Bloc<PluginDetailEvent, PluginDetailState> {
   final PluginRemoteDataSource _remote;
   final String _slug;
   final CallerAccessRepository? _access;
+
+  /// Null where there is no settings page to open.
+  final PluginUnitRemoteDataSource? _units;
   final BgeLogger _logger;
   StreamSubscription<CallerAccess>? _accessChanges;
 
@@ -84,6 +98,11 @@ class PluginDetailBloc extends Bloc<PluginDetailEvent, PluginDetailState> {
   /// What to report once the plugin is read after a change. Null with no
   /// report owed.
   PluginDetailOutcome Function(InstalledPlugin read)? _report;
+
+  _Settings _settings = _Settings.unread;
+
+  /// Which read of the settings is the latest.
+  int _settingsSequence = 0;
 
   /// Which read is the latest. An older one that answers late is dropped.
   int _readSequence = 0;
@@ -212,6 +231,7 @@ class PluginDetailBloc extends Bloc<PluginDetailEvent, PluginDetailState> {
       }
       _emitReady(emit);
       if (_access?.current.isKnown == false) unawaited(_access?.refresh());
+      await _readSettings(emit);
     } on PluginForbiddenException {
       unawaited(_access?.refresh());
       if (read != _readSequence || isClosed) return;
@@ -235,6 +255,33 @@ class PluginDetailBloc extends Bloc<PluginDetailEvent, PluginDetailState> {
       _plugin = null;
       emit(const PluginDetailFailed());
     }
+  }
+
+  /// Reads whether the plugin has settings, for a caller who manages plugins,
+  /// and shows what came of it.
+  Future<void> _readSettings(Emitter<PluginDetailState> emit) async {
+    final units = _units;
+    if (units == null || !_mayManage) return;
+    final read = ++_settingsSequence;
+    try {
+      final settings = await units.fetchSettings(
+        const PluginServerUnit(),
+        _slug,
+      );
+      if (read != _settingsSequence || isClosed) return;
+      _settings = settings == null ? _Settings.none : _Settings.present;
+    } on Object catch (error, stackTrace) {
+      if (read != _settingsSequence || isClosed) return;
+      if (error is PluginForbiddenException) unawaited(_access?.refresh());
+      _logger.warn(
+        'Plugin settings read failed',
+        error: error,
+        stackTrace: stackTrace,
+      );
+      // The last answer stands. With none, there may be some.
+      if (_settings == _Settings.unread) _settings = _Settings.present;
+    }
+    _emitReady(emit);
   }
 
   /// Whether [outcome] says the plugin stands other than [plugin] has it, as
@@ -275,10 +322,10 @@ class PluginDetailBloc extends Bloc<PluginDetailEvent, PluginDetailState> {
     _emitReady(emit);
   }
 
-  void _onAccessChanged(
+  Future<void> _onAccessChanged(
     PluginDetailAccessChanged event,
     Emitter<PluginDetailState> emit,
-  ) {
+  ) async {
     // A refused read tries again: see Access in the class doc.
     if (state is PluginDetailDenied &&
         (_access?.current.allows(ResourceType.plugin, AccessAction.read) ??
@@ -287,6 +334,10 @@ class PluginDetailBloc extends Bloc<PluginDetailEvent, PluginDetailState> {
       return;
     }
     _emitReady(emit);
+    // The plugin may have been read before access said the caller manages it.
+    if (_plugin != null && _settings == _Settings.unread) {
+      await _readSettings(emit);
+    }
   }
 
   /// Shows the plugin, when there is one to show, with what the caller's
@@ -298,6 +349,7 @@ class PluginDetailBloc extends Bloc<PluginDetailEvent, PluginDetailState> {
       PluginDetailReady(
         plugin: plugin,
         mayManage: _mayManage,
+        offersSettings: _mayManage && _settings == _Settings.present,
         writing: _writing,
         outcome: _outcome,
         answers: _answers,

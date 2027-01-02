@@ -178,7 +178,7 @@
   "@pluginStatusHeading": {
     "description": "Heading of the part of a plugin's screen that says where the plugin stands."
   },
-  "pluginNeedsSettingsNote": "This plugin needs settings before it can run. The app can't change a plugin's settings yet.",
+  "pluginNeedsSettingsNote": "This plugin needs settings before it can run.",
   "@pluginNeedsSettingsNote": {
     "description": "Line on a plugin's screen when it lacks a setting or secret it can't run without."
   },
@@ -1346,5 +1346,75 @@
   "pluginSecretHide": "Hide value",
   "@pluginSecretHide": {
     "description": "Button that hides what is typed in a plugin secret field."
+  },
+  "pluginSettingsHeading": "Settings",
+  "@pluginSettingsHeading": {
+    "description": "Heading over a plugin's settings, and the row on its page that opens them."
+  },
+  "pluginSettingsLoading": "Loading settings",
+  "@pluginSettingsLoading": {
+    "description": "Announced while a plugin's settings are read."
+  },
+  "pluginSettingsErrorTitle": "Couldn't load the settings",
+  "@pluginSettingsErrorTitle": {
+    "description": "Shown when a plugin's settings could not be read."
+  },
+  "pluginSettingsNoneTitle": "No settings",
+  "@pluginSettingsNoneTitle": {
+    "description": "Title shown when the installed version of a plugin has no settings."
+  },
+  "pluginSettingsUnusableTitle": "Settings can't be used",
+  "@pluginSettingsUnusableTitle": {
+    "description": "Title shown when a plugin version's settings are broken and no form can be built."
+  },
+  "pluginSettingsNothingHere": "There's nothing to change here.",
+  "@pluginSettingsNothingHere": {
+    "description": "Shown on a plugin's settings page that has no field to fill in."
+  },
+  "pluginSettingsSave": "Save settings",
+  "@pluginSettingsSave": {
+    "description": "Button that saves a plugin's settings."
+  },
+  "pluginSettingsSaving": "Saving settings",
+  "@pluginSettingsSaving": {
+    "description": "Announced on the save button while a plugin's settings are saved."
+  },
+  "pluginSettingsSaved": "Settings saved",
+  "@pluginSettingsSaved": {
+    "description": "Says that a plugin's settings were saved."
+  },
+  "pluginSettingsUnchanged": "Nothing has changed, so there's nothing to save.",
+  "@pluginSettingsUnchanged": {
+    "description": "Shown when Save is pressed and there is nothing to send."
+  },
+  "pluginSettingsUnconfirmed": "We couldn't confirm that the settings were saved.",
+  "@pluginSettingsUnconfirmed": {
+    "description": "Shown when the answer to a save was lost and the app cannot tell whether it applied."
+  },
+  "pluginSettingsNotSaved": "The settings weren't saved. Check your connection and try again.",
+  "@pluginSettingsNotSaved": {
+    "description": "Shown when a save of plugin settings failed."
+  },
+  "pluginSettingsRejected": "The settings weren't saved. The server wouldn't take them.",
+  "@pluginSettingsRejected": {
+    "description": "Shown when the server refuses a save of plugin settings for good, without saying why."
+  },
+  "pluginSettingsReachable": "This plugin can reach: {hosts}",
+  "@pluginSettingsReachable": {
+    "description": "The network addresses a plugin is allowed to contact.",
+    "placeholders": {
+      "hosts": {
+        "type": "String",
+        "example": "example.com, 192.168.1.4"
+      }
+    }
+  },
+  "pluginSettingsReachesNothing": "This plugin can't reach any address yet.",
+  "@pluginSettingsReachesNothing": {
+    "description": "Shown when a plugin may contact no network address."
+  },
+  "pluginSettingsHomeNetwork": "An address on your home network must also be allowed by the server's outbound HTTP policy.",
+  "@pluginSettingsHomeNetwork": {
+    "description": "Shown under the addresses a plugin can reach."
   }
 }

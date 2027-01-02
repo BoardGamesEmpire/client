@@ -35,6 +35,7 @@ final class PluginDetailReady extends PluginDetailState {
   const PluginDetailReady({
     required this.plugin,
     this.mayManage = false,
+    this.offersSettings = false,
     this.writing,
     this.outcome,
     this.answers = 0,
@@ -46,6 +47,11 @@ final class PluginDetailReady extends PluginDetailState {
   /// caller manages every plugin, as their access says now (#456). False while
   /// that is unknown.
   final bool mayManage;
+
+  /// Whether to offer the row that opens the plugin's settings (#1241): the
+  /// caller manages plugins, and the installed version has some, or the read
+  /// of them failed. False until they have been read once.
+  final bool offersSettings;
 
   /// The change on its way, or whose answer is being read back. Null with
   /// none.
@@ -63,7 +69,14 @@ final class PluginDetailReady extends PluginDetailState {
   final int answers;
 
   @override
-  List<Object?> get props => [plugin, mayManage, writing, outcome, answers];
+  List<Object?> get props => [
+    plugin,
+    mayManage,
+    offersSettings,
+    writing,
+    outcome,
+    answers,
+  ];
 }
 
 /// A change a plugin's page makes, so that the control that started it is the
